@@ -111,6 +111,12 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   sunNeutral: "by day, the share the clouds' sunlight is taken toward neutral white",
   duskAmbient: "the clouds' ambient at a low sun, a share (measured: it does not turn the pink lit sides orange)",
   moonLight: "the moon's light on the clouds, a factor (silver moonlit edges)",
+  // The look wave, round 3: billows that read, and a lit face as bright as a cloud's.
+  lobes: 'round lobes at two sizes carved into tops and sides, a share of the shape (cauliflower tops; 0 none)',
+  lobeSize: "metres, the larger lobes' size in a layer 1.5 km thick (by the root of a thicker layer's, in octaves)",
+  lobeFrom: "the share of a cloud's column over which the lobes ease in from its flat base",
+  octaveGain: "multiple scattering's strength, a factor on its two octaves (bright lit faces; 1 round 2's)",
+  airFront: 'the air between the eye and a cloud, a share (its violet at dusk is what turns lit sides pink; 1 as the air makes it)',
 };
 
 /** The march's and the look's groups (made once a call; the menu asks once). */

@@ -34,7 +34,7 @@ import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
-import { CLOUD_LOOK, shapeOf, type ShapeOps } from './cloudShape.ts';
+import { CLOUD_LOOK, LOBE_MEAN, shapeOf, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, cloudsWhyNot, cloudsWouldDraw, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 import { cloudNoise, pcg3Node, type CloudNoise } from './cloudNoise.ts';
@@ -45,7 +45,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Break, Fn, If, Loop, abs, clamp, cos, dot, exp, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, max, min, mix, normalize, outputStruct, pow, renderGroup, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0 };
@@ -151,6 +151,8 @@ export interface CloudMarchUniforms {
   l10: THREE.Vector4;
   l11: THREE.Vector4;
   t5: THREE.Vector4;
+  /** The look wave, round 3: (lobes, lobe size, lobe from, octave gain). */
+  l12: THREE.Vector4;
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -187,6 +189,7 @@ function newUniforms(): CloudMarchUniforms {
     l10: v(),
     l11: v(),
     t5: new THREE.Vector4(0, 0, 0, 0),
+    l12: v(),
   };
 }
 
@@ -253,6 +256,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   t1.w = T.minTransmittance;
   u.t2.x = T.clearGrow;
   u.t2.y = T.depthMatch;
+  // The look wave, round 3: the air between the eye and a cloud, a share (the composite's).
+  u.t2.z = L.airFront;
   const l0 = u.l0;
   l0.x = L.sigma;
   l0.y = L.erosion;
@@ -324,6 +329,11 @@ export function writeDials(u: CloudMarchUniforms): void {
   l10.w = L.streets;
   u.l11.x = L.rainBelly;
   u.l11.w = L.moonLight;
+  const l12 = u.l12;
+  l12.x = L.lobes;
+  l12.y = L.lobeSize;
+  l12.z = L.lobeFrom;
+  l12.w = L.octaveGain;
 }
 
 /** The types whose layers reach the storm reach (pass 3, wave 2, maker T): towering cumulus and cumulonimbus, by index. */
@@ -501,15 +511,26 @@ interface Reads {
   l10: Any;
   l11: Any;
   t5: Any;
+  /** The look wave, round 3: the lobes' numbers and the octaves' gain (`CLOUD_U.l12`). */
+  l12: Any;
 }
 
 /**
  * The look wave, round 1: the density's three forms. `full` the march's lit samples (the detail, faded out with distance, and
  * the optical depth of its own cell's column above the point for the sky's light); `light` the light march's (no detail, the
  * erosion its mean); `probe` the cheap first pass's (no detail and no erosion at all, so it is never less than the full
- * shape: it cannot miss a cloud the full shape draws).
+ * shape: it cannot miss a cloud the full shape draws). The look wave, round 3: `lightNear` the light march's first steps,
+ * `light` with the lobes read, so a lobe shades its own crevice (the light from the density drawn); `light` takes the lobes'
+ * mean (none) on the far steps, which span several lobes; `probe` takes their most.
  */
-type DensityForm = 'full' | 'light' | 'probe';
+type DensityForm = 'full' | 'light' | 'lightNear' | 'probe';
+
+/**
+ * The look wave, round 3: how many of the light march's first steps read the lobes (`lightNear`): 2, the steps at some 18 and
+ * 63 m whose stretch is within a lobe's size; the farther ones span several lobes and take their mean. Not a look number: the
+ * light march's layout, as `LIGHT_STEPS` is.
+ */
+export const LOBE_LIGHT_STEPS = 2;
 
 /**
  * The cloud at a point `p` (metres from the camera, vec3) whose world height is `y`, as a function of the program: every layer
@@ -523,7 +544,8 @@ type DensityForm = 'full' | 'light' | 'probe';
 function densityFn(R: Reads, form: DensityForm): Any {
   const face = R.face;
   const detail = form === 'full';
-  const tag = form === 'full' ? 'V' : form === 'light' ? 'L' : 'Q';
+  const lobed = form === 'full' || form === 'lightNear';
+  const tag = form === 'full' ? 'V' : form === 'light' ? 'L' : form === 'lightNear' ? 'N' : 'Q';
   return Fn(([p, y, ym]: Any[]) => {
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
     const hw = float(0).toVar(`swgCloud${tag}Hw`);
@@ -597,6 +619,20 @@ function densityFn(R: Reads, form: DensityForm): Any {
           const sTile = vec4(R.streak.element(li)).y;
           const suv = vec3(along.div(sTile).add(o.x), up.div(sTile.mul(R.l5.y)).add(o2.x), across.div(sTile).add(o.y)).toVar(`swgCloud${tag}Suv`);
           const low = vec4(R.shape.sample(suv).level(0)).toVar(`swgCloud${tag}Low`);
+          // The look wave, round 3: the round lobes (`lobes`, L12.x). The shape volume's two coarser Worley octaves (4 and 8 cells a
+          // tile) read again in a frame as tall as wide, at a whole power of two `kf` of the tile's frequency picked from the layer's
+          // thickness (the larger lobes some `lobeSize` at 1.5 km, by the root of the thickness), so each wrap of the offsets moves
+          // the read by whole tiles and the drift never jumps it. Unread with the dial at 0. After the owner's Nubis Cubed demo.
+          const lobe = float(0).toVar(`swgCloud${tag}Lobe`);
+          if (lobed) {
+            If(R.l12.x.greaterThan(0), () => {
+              const want = R.l12.y.mul(sqrt(max(s0.y.sub(s0.x), 1).div(1500)));
+              const kf = exp2(max(round(log2(sTile.div(want.mul(4)))), 0));
+              const lv = vec3(along.div(sTile).add(o.x), up.div(sTile).add(o2.x), across.div(sTile).add(o.y)).mul(kf);
+              const lb = vec4(R.shape.sample(lv).level(0));
+              lobe.assign(lb.y.mul(0.65).add(lb.z.mul(0.35)).sub(LOBE_MEAN));
+            });
+          }
           let det: Any;
           if (detail) {
             // The look wave, round 1: the detail by distance. Past `detailNear` it fades to its mean (0.5 a channel, the light
@@ -629,10 +665,12 @@ function densityFn(R: Reads, form: DensityForm): Any {
           const d = shapeOf(
             SHAPE_NODE,
             // The look wave, round 2: the street rows across the layer's axis (one a shape tile, warped by the coarse Worley).
-            { h, cover: m.x, top: m.w, edge: s0.w, layerDensity: s0.z, low0: low.x, low1: low.y, low2: low.z, low3: low.w, det0: det.x, det1: det.y, det2: det.z, street: cos(suv.z.add(low.y.sub(0.5).mul(0.6)).mul(Math.PI * 2)).mul(0.5).add(0.5) },
+            // The look wave, round 3: the lobes read (the lit samples and the light march's first steps), their most (the cheap
+            // pass: never less than the full shape's), or their mean (the light march's far steps).
+            { h, cover: m.x, top: m.w, edge: s0.w, layerDensity: s0.z, low0: low.x, low1: low.y, low2: low.z, low3: low.w, det0: det.x, det1: det.y, det2: det.z, street: cos(suv.z.add(low.y.sub(0.5).mul(0.6)).mul(Math.PI * 2)).mul(0.5).add(0.5), lobe: lobed ? lobe : form === 'probe' ? float(1 - LOBE_MEAN) : undefined },
             { rise: q0.x, fallFrom: q0.y, fallTo: q0.z, anvil: q0.w, billow: q1.y, erosion: q1.z, taper: q2.z, density: q2.x, reach },
             // The look wave, round 1: the cheap pass's shape has no erosion (never less than the full shape's).
-            { sigma: R.l0.x, erosion: form === 'probe' ? float(0) : R.l0.y, edgeHard: R.l0.z, edgeSoft: R.l0.w, wispyBand: R.l1.x, carve: R.l5.x, taperFrom: R.l5.z, anvilFrom: R.l6.x, anvilTo: R.l6.y, anvilPower: R.l5.w, bite: R.l6.z, softBite: R.l6.w, towerBillow: R.l10.x, topHard: R.l10.y, baseSoft: R.l10.z, streets: R.l10.w },
+            { sigma: R.l0.x, erosion: form === 'probe' ? float(0) : R.l0.y, edgeHard: R.l0.z, edgeSoft: R.l0.w, wispyBand: R.l1.x, carve: R.l5.x, taperFrom: R.l5.z, anvilFrom: R.l6.x, anvilTo: R.l6.y, anvilPower: R.l5.w, bite: R.l6.z, softBite: R.l6.w, towerBillow: R.l10.x, topHard: R.l10.y, baseSoft: R.l10.z, streets: R.l10.w, lobes: R.l12.x, lobeFrom: R.l12.z },
           );
           // Pass 3, wave 2 (maker T): faded out over the last of its reach.
           const dd = float(d).mul(float(1).sub(smoothstep(rc.y, rc.x, far))).toVar(`swgCloud${tag}D`);
@@ -663,7 +701,7 @@ function densityFn(R: Reads, form: DensityForm): Any {
     // The look wave, round 1: the cloud above in z, the layer that gave the most and the most cover met packed in w (the layer
     // its whole part, the cover under one its fraction: `int(w)` the layer, `fract(w)` the cover).
     return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL.add(min(cov, 0.999)));
-  }).setLayout({ name: form === 'full' ? 'swgCloudDensity' : form === 'light' ? 'swgCloudDensityLight' : 'swgCloudDensityProbe', type: 'vec4', inputs: detail ? [{ name: 'p', type: 'vec3' }, { name: 'y', type: 'float' }, { name: 'ym', type: 'float' }] : [{ name: 'p', type: 'vec3' }, { name: 'y', type: 'float' }] });
+  }).setLayout({ name: form === 'full' ? 'swgCloudDensity' : form === 'light' ? 'swgCloudDensityLight' : form === 'lightNear' ? 'swgCloudDensityLightNear' : 'swgCloudDensityProbe', type: 'vec4', inputs: detail ? [{ name: 'p', type: 'vec3' }, { name: 'y', type: 'float' }, { name: 'ym', type: 'float' }] : [{ name: 'p', type: 'vec3' }, { name: 'y', type: 'float' }] });
 }
 
 // ---------------------------------------------------------------- the march's graph
@@ -775,12 +813,15 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
   const L10 = g(u.l10);
   const L11 = g(u.l11);
   const T5 = g(u.t5);
-  const R: Reads = { face: s.face, shape, detail, curl, off: OFF, off2: OFF2, streak: STREAK, l0: L0, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, t4: T4, l9: L9, l10: L10, l11: L11, t5: T5 };
+  // The look wave, round 3: the lobes' numbers and the octaves' gain.
+  const L12 = g(u.l12);
+  const R: Reads = { face: s.face, shape, detail, curl, off: OFF, off2: OFF2, streak: STREAK, l0: L0, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, t4: T4, l9: L9, l10: L10, l11: L11, t5: T5, l12: L12 };
   const dens = densityFn(R, 'full');
   const densL = densityFn(R, 'light');
+  const densLN = densityFn(R, 'lightNear');
   const densP = densityFn(R, 'probe');
   const n = tables.nodes;
-  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, powderDepth: L4.x };
+  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, powderDepth: L4.x, octaveGain: L12.w };
   const face = s.face;
   const out = Fn(() => {
     // Pass 3, wave 2 (maker T): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter
@@ -984,7 +1025,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
               const kv = LIGHT_STEPS.kernel[k];
               const dist = T1.z.mul(mid);
               const lp = p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))).toVar(`swgCloudLp${k}`);
-              tau.addAssign(vec4(densL(lp, heightOf(lp))).x.mul(T1.z.mul(len)));
+              // The look wave, round 3: the first steps read the lobes (`lightNear`), so a lobe shades its own crevice.
+              tau.addAssign(vec4((k < LOBE_LIGHT_STEPS ? densLN : densL)(lp, heightOf(lp))).x.mul(T1.z.mul(len)));
               if (k === DEPTH_STEPS - 1) tauN.assign(tau);
             }
             // Pass 3, wave 2 (maker T): Ultra's eighth light step (`ST.z`), in the cone past the sixth, the far one then shorter.
@@ -1132,7 +1174,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     // past it), the air's light stood in the stored picture's units; what the air adds laid in the share the cloud covers.
     const a = airTerms(tables, ndc, max(meanD, 1), P1, TURN, 'Cloud');
     const Tc = clamp(tr.w, 0, 1).toVar('swgCloudCTc');
-    const cloud = tr.rgb.mul(a.t).add(a.l.mul(storedOf()).mul(float(1).sub(Tc)));
+    // The look wave, round 3: that air eased from none to the whole by `airFront` (T2.z; 1 as the air makes it).
+    const cloud = tr.rgb.mul(mix(vec3(1), a.t, T2.z)).add(a.l.mul(storedOf()).mul(float(1).sub(Tc)).mul(T2.z));
     // The solid as the haze pass left it, less the see-through layer it laid back, times what gets through the cloud; then the
     // cloud; then the layer over it.
     const solid = max(c.rgb.sub(sv.rgb), vec3(0));

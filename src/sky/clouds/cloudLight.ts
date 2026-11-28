@@ -56,12 +56,15 @@ export interface LightLook<N> {
   octavePhase: N;
   powder: N;
   powderDepth: N;
+  /** The look wave, round 3: multiple scattering's strength, a factor on its two octaves' light (`CLOUD_LOOK.octaveGain`). */
+  octaveGain: N;
 }
 
 /** The look's light dials as numbers (the twin's). */
 export function lightLookNumbers(out?: LightLook<number>): LightLook<number> {
-  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, powderDepth: 0 };
+  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, powderDepth: 0, octaveGain: 1 };
   const L = CLOUD_LOOK;
+  o.octaveGain = L.octaveGain;
   o.forward = L.forward;
   o.back = L.back;
   o.forwardShare = L.forwardShare;
@@ -95,10 +98,11 @@ export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, s: N, c: N): N {
  */
 export function octavesOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, c: N): N {
   const a1 = look.octaveExtinction;
-  const b1 = look.octaveLight;
+  // The look wave, round 3: both multiple-scattering octaves' light times `octaveGain`.
+  const b1 = o.mul(look.octaveLight, look.octaveGain);
   const c1 = look.octavePhase;
   const a2 = o.mul(a1, a1);
-  const b2 = o.mul(b1, b1);
+  const b2 = o.mul(o.mul(look.octaveLight, look.octaveLight), look.octaveGain);
   const c2 = o.mul(c1, c1);
   const l0 = o.mul(o.exp(o.mul(tau, o.k(-1))), phaseOf(o, look, o.k(1), c));
   const l1 = o.mul(o.mul(b1, o.exp(o.mul(o.mul(tau, a1), o.k(-1)))), phaseOf(o, look, c1, c));
@@ -196,9 +200,11 @@ export function rayPhasesOf<N>(o: LightOps<N>, look: LightLook<N>, c: N, rimNow:
 export function octaveFallsOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, out: N[]): N[] {
   const a1 = look.octaveExtinction;
   const b1 = look.octaveLight;
+  // The look wave, round 3: the two multiple-scattering octaves' light times `octaveGain` (1 is round 2's).
+  const g = look.octaveGain;
   out[0] = o.exp(o.mul(tau, o.k(-1)));
-  out[1] = o.mul(b1, o.exp(o.mul(o.mul(tau, a1), o.k(-1))));
-  out[2] = o.mul(o.mul(b1, b1), o.exp(o.mul(o.mul(tau, o.mul(a1, a1)), o.k(-1))));
+  out[1] = o.mul(o.mul(b1, g), o.exp(o.mul(o.mul(tau, a1), o.k(-1))));
+  out[2] = o.mul(o.mul(o.mul(b1, b1), g), o.exp(o.mul(o.mul(tau, o.mul(a1, a1)), o.k(-1))));
   return out;
 }
 

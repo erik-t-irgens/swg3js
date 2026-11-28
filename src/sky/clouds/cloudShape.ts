@@ -269,6 +269,41 @@ export const CLOUD_LOOK = {
    * so a moonlit night silvers the edges round the moon through the rim and the glow. 1: the moon as the air gives it.
    */
   moonLight: 8,
+  // ---- the look wave, round 3 (chunk A): billows that read, and a lit face as bright as a cloud's
+  /**
+   * Round lobes at two sizes carved into a heap's or a tower's tops and sides, never its base: the shape volume's two coarser
+   * Worley octaves read again in a frame as tall as it is wide (the shape's own frame is `tallness` times taller, which drew
+   * flutes, not lobes), at a whole multiple of its tile's frequency so the drift's wrap never jumps them, weighted 0.65 and 0.35
+   * and added to the shape before the cover cut about their mean (so a deck covers as much sky as before). A share of the
+   * shape: 0.3, enough that a dome's outline bulges a lobe's own size into stacked round lobes (his photos' cauliflower tops)
+   * while the map's cells still say where the heaps stand. 0: round 2's shapes. After the owner's Nubis Cubed demo (its
+   * generator's lobes at two sizes, 0.65 and 0.35, kept off the base).
+   */
+  lobes: 0.3,
+  /**
+   * The larger lobes' size in a layer 1.5 km thick, metres: 130 (the demo's lobes scaled to a fair cumulus); a thicker layer's
+   * grow by the root of its thickness over 1.5 km (some 320 m in a 9 km tower deck), each taken to the nearest whole power of
+   * two of the shape tile's frequency (so the size moves in octaves). The smaller lobes are half of it.
+   */
+  lobeSize: 130,
+  /** The share of a cloud's own column over which the lobes ease in from its base: 0.15, so a heap's flat bottom stays flat. */
+  lobeFrom: 0.15,
+  /**
+   * Multiple scattering's strength, a factor on its two octaves' light (`octaveLight` and its square): 3, so a cloud's lit face
+   * sends about a fifth of the sun's light toward the eye, as a white wall does (the owner's demo weights the octaves 2.0 and
+   * 1.0, 3.6 and 3.3 times our 0.55 and 0.30; his noon photo's tops are L* 93 where ours were 64 to 69; and at dusk a lit side
+   * this dim was outshone by the violet air in front of it, which turned its orange pink). 1: round 2's light.
+   */
+  octaveGain: 3,
+  /**
+   * The air between the eye and a cloud, a share: what it takes from the cloud's light and what it lays over it (the haze pass's
+   * rule at the cloud's mean distance) eased from none (0) to the whole (1). 1 to start, as the air makes it. Round 3's trace of
+   * the pink dusk, measured switch by switch: this air at 0 changes nothing (lit warmth 0.255 against 0.250), nor the ambient,
+   * the octaves or the lobes; the cause is the sun's own light at the cloud's height through Naboo's live air, magenta at a
+   * 3 degree sun because the fit holds its ozone at the four-times-Earth ceiling (with that world's `ozoneMax` at 1 the lit
+   * sides turn orange, warmth 0.54). Under 1 is a cinematic choice; the ozone ceiling is the owner's.
+   */
+  airFront: 1,
 };
 
 /** The look's dials' ranges (the debug menu's sliders and the console's clamps). */
@@ -324,7 +359,18 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   sunNeutral: [0, 1],
   duskAmbient: [0, 1],
   moonLight: [0, 40],
+  lobes: [0, 1],
+  lobeSize: [20, 1000],
+  lobeFrom: [0.01, 1],
+  octaveGain: [0, 8],
+  airFront: [0, 1],
 };
+
+/**
+ * The look wave, round 3: the mean of the lobes' noise (the two Worley octaves weighted 0.65 and 0.35), which the lobes are
+ * added about: 0.42, the inverted Worley sum's own mean as the owner's demo takes it. A property of the noise, not a look.
+ */
+export const LOBE_MEAN = 0.42;
 
 /** A type's profile blended over a layer's types by their weights at a point (the shape's inputs from the contract's slots). */
 export interface ShapeProfile<N> {
@@ -365,6 +411,11 @@ export interface ShapeIn<N> {
   det2: N;
   /** The look wave, round 2: the street row's wave at the point, 0 between rows to 1 on one (absent: no rows). */
   street?: N;
+  /**
+   * The look wave, round 3: the lobes' noise at the point about its mean (`LOBE_MEAN`), the caller's read of the shape volume
+   * in its unstretched frame (absent: the mean, no lobes; the light march's far steps).
+   */
+  lobe?: N;
 }
 
 /** The look's numbers as the shape reads them, numbers or a graph's uniforms. */
@@ -386,11 +437,16 @@ export interface ShapeLook<N> {
   topHard: N;
   baseSoft: N;
   streets: N;
+  /** The look wave, round 3 (`CLOUD_LOOK`'s): the lobes' share and the column share they ease in over. */
+  lobes: N;
+  lobeFrom: N;
 }
 
 /** The look's dials as numbers (the twin's). */
 export function shapeLookNumbers(out?: ShapeLook<number>): ShapeLook<number> {
-  const o = out ?? { sigma: 0, erosion: 0, edgeHard: 0, edgeSoft: 0, wispyBand: 0, carve: 0, taperFrom: 0, anvilFrom: 0, anvilTo: 0, anvilPower: 0, bite: 0, softBite: 0, towerBillow: 0, topHard: 1, baseSoft: 1, streets: 0 };
+  const o = out ?? { sigma: 0, erosion: 0, edgeHard: 0, edgeSoft: 0, wispyBand: 0, carve: 0, taperFrom: 0, anvilFrom: 0, anvilTo: 0, anvilPower: 0, bite: 0, softBite: 0, towerBillow: 0, topHard: 1, baseSoft: 1, streets: 0, lobes: 0, lobeFrom: 0.15 };
+  o.lobes = CLOUD_LOOK.lobes;
+  o.lobeFrom = CLOUD_LOOK.lobeFrom;
   o.towerBillow = CLOUD_LOOK.towerBillow;
   o.topHard = CLOUD_LOOK.topHard;
   o.baseSoft = CLOUD_LOOK.baseSoft;
@@ -459,7 +515,11 @@ export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, lo
   // 4. The low-frequency shape: the billows dilated by the Worley octaves for a billowy type, the octaves alone for a wispy one.
   const wf = o.add(o.add(o.mul(s.low1, o.k(0.625)), o.mul(s.low2, o.k(0.25))), o.mul(s.low3, o.k(0.125)));
   const billows = o.clamp01(remapOf(o, s.low0, o.sub(wf, one), one, o.k(0), one));
-  const base = o.mul(o.mix(wf, billows, p.billow), env);
+  //    The look wave, round 3: a heap's or a tower's round lobes (`lobes`, the caller's read about its mean), eased in over the
+  //    column's lowest `lobeFrom` so the base stays flat, added before the cut so they bulge its outline.
+  const lobed = s.lobe === undefined ? null : o.mul(o.mul(o.mul(look.lobes, heapy), o.smoothstep(o.k(0), o.max(look.lobeFrom, o.k(1e-3)), hc)), s.lobe);
+  const low = o.mix(wf, billows, p.billow);
+  const base = o.mul(lobed === null ? low : o.add(low, lobed), env);
   // 5. The cover cut over the edge's band, times the cover (a thin cover makes thin clouds); a billowy type's cut, and a
   //    fibrous one's (its erosion high: cirrus), never takes the whole cover, so its noise carves the heap to its heart and
   //    the streaks out of a wisp (`carve`); a sheet (both low) keeps its whole cover.
