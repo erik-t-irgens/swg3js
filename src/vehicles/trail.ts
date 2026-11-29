@@ -2,7 +2,7 @@
 // its length, faced to the camera as it is drawn (a fixed-normal ribbon vanishes edge-on). The
 // faster the ship goes the longer the ribbon reaches, since it keeps a fixed span of time.
 import * as THREE from 'three';
-import { markActor } from '../world/portalRender';
+import { markActor } from '../world/portalRender.ts';
 
 const SAMPLES = 40;
 /** Seconds of exhaust kept. */
@@ -15,21 +15,38 @@ const tmpToCam = new THREE.Vector3();
 const tmpSide = new THREE.Vector3();
 const tmpWorld = new THREE.Vector3();
 
+/** Where the exhaust was and when: a kept record, written in place, so a frame makes nothing. */
+interface Sample {
+  readonly p: THREE.Vector3;
+  t: number;
+}
+
 export class EngineTrail {
   readonly mesh: THREE.Mesh;
-  private readonly points: { p: THREE.Vector3; t: number }[] = [];
+  /**
+   * The samples as a ring of `SAMPLES` kept records: `count` of them from `start`, oldest first. It was an array
+   * pushed with a fresh vector and shifted every frame, which made garbage in every frame a ship's engines ran.
+   */
+  private readonly ring: Sample[] = [];
+  private start = 0;
+  private count = 0;
   private readonly positions: Float32Array;
   private readonly colors: Float32Array;
   private readonly color = new THREE.Color();
   private width = 0.5;
-  private time = 0;
+  /** Seconds since the trail was made; started as a fraction, since it holds one (only differences of it are read). */
+  private time = 0.5;
   /**
    * Hidden whatever the engines do (a hull in a hyperspace jump): `update` takes the strength as 0.
    * At jump speed a 0.9 s ribbon would reach hundreds of metres back past the camera.
    */
   muted = false;
 
-  constructor(color: number, private readonly source: THREE.Object3D) {
+  private readonly source: THREE.Object3D;
+
+  constructor(color: number, source: THREE.Object3D) {
+    this.source = source;
+    for (let i = 0; i < SAMPLES; i++) this.ring.push({ p: new THREE.Vector3(), t: 0.5 });
     const geo = new THREE.BufferGeometry();
     this.positions = new Float32Array(SAMPLES * 2 * 3);
     this.colors = new Float32Array(SAMPLES * 2 * 3);
@@ -62,26 +79,46 @@ export class EngineTrail {
     this.time += dt;
     this.width = width;
     const cutoff = this.time - SPAN;
-    while (this.points.length && this.points[0].t < cutoff) this.points.shift();
+    while (this.count > 0 && this.ring[this.start].t < cutoff) {
+      this.start = (this.start + 1) % SAMPLES;
+      this.count--;
+    }
     if (strength > 0) {
       this.source.getWorldPosition(tmpWorld);
-      const last = this.points[this.points.length - 1];
-      if (!last || last.p.distanceToSquared(tmpWorld) > MIN_STEP * MIN_STEP) {
-        this.points.push({ p: tmpWorld.clone(), t: this.time });
-        if (this.points.length > SAMPLES) this.points.shift();
+      if (this.count === 0 || this.at(this.count - 1).p.distanceToSquared(tmpWorld) > MIN_STEP * MIN_STEP) {
+        // Full: the oldest gives up its record to the newest, as the old push and shift did.
+        if (this.count === SAMPLES) {
+          this.start = (this.start + 1) % SAMPLES;
+          this.count--;
+        }
+        const s = this.at(this.count);
+        s.p.copy(tmpWorld);
+        s.t = this.time;
+        this.count++;
       }
     }
     (this.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, strength);
-    this.mesh.visible = this.points.length > 1 && strength > 0;
+    this.mesh.visible = this.count > 1 && strength > 0;
   }
 
   /** Forget where the exhaust has been (the hull was moved at once): the ribbon starts again from the nozzle. */
   clear(): void {
-    this.points.length = 0;
+    this.start = 0;
+    this.count = 0;
+  }
+
+  /** How many samples the ribbon holds (the allocation test's check that it really ran). */
+  get samples(): number {
+    return this.count;
+  }
+
+  /** The `i`th sample, oldest first. */
+  private at(i: number): Sample {
+    return this.ring[(this.start + i) % SAMPLES];
   }
 
   private lay(camera: THREE.Camera): void {
-    const n = this.points.length;
+    const n = this.count;
     const geo = this.mesh.geometry;
     if (n < 2) {
       geo.setDrawRange(0, 0);
@@ -90,9 +127,11 @@ export class EngineTrail {
     const pos = this.positions;
     const col = this.colors;
     for (let i = 0; i < n; i++) {
-      const { p, t } = this.points[i];
-      const next = this.points[Math.min(n - 1, i + 1)].p;
-      const prev = this.points[Math.max(0, i - 1)].p;
+      const s = this.at(i);
+      const p = s.p;
+      const t = s.t;
+      const next = this.at(Math.min(n - 1, i + 1)).p;
+      const prev = this.at(Math.max(0, i - 1)).p;
       tmpDir.subVectors(next, prev);
       if (tmpDir.lengthSq() < 1e-8) tmpDir.set(0, 0, 1);
       tmpDir.normalize();
