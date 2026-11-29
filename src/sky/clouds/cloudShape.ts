@@ -265,19 +265,25 @@ export const CLOUD_LOOK = {
    */
   duskAmbient: 0.55,
   /**
-   * The moon's light on the clouds, a factor (the long exposure his moonlit photo has, as the night floor lifts the land): 8,
-   * so a moonlit night silvers the edges round the moon through the rim and the glow. 1: the moon as the air gives it.
+   * The moon's light on the clouds, a factor (the long exposure his moonlit photo has, as the night floor lifts the land): 3,
+   * so a moonlit night silvers the edges round the moon through the rim and the glow. 1: the moon as the air gives it. Round 2
+   * started it at 8; since round 3's `octaveGain` 3 multiplies the moon's light as it does the sun's, 8 overshot (round 3's
+   * skeptic: moonlit p95 75 against his photo's 69, the clouds' darkest tenth 3.5 times the night sky), so 3 keeps round 2's
+   * moonlit look, about 8 over the gain.
    */
-  moonLight: 8,
+  moonLight: 3,
   // ---- the look wave, round 3 (chunk A): billows that read, and a lit face as bright as a cloud's
   /**
    * Round lobes at two sizes carved into a heap's or a tower's tops and sides, never its base: the shape volume's two coarser
    * Worley octaves read again in a frame as tall as it is wide (the shape's own frame is `tallness` times taller, which drew
    * flutes, not lobes), at a whole multiple of its tile's frequency so the drift's wrap never jumps them, weighted 0.65 and 0.35
    * and added to the shape before the cover cut about their mean (so a deck covers as much sky as before). A share of the
-   * shape: 0.3, enough that a dome's outline bulges a lobe's own size into stacked round lobes (his photos' cauliflower tops)
-   * while the map's cells still say where the heaps stand. 0: round 2's shapes. After the owner's Nubis Cubed demo (its
-   * generator's lobes at two sizes, 0.65 and 0.35, kept off the base).
+   * shape: 0.3, meant to bulge a dome's outline a lobe's own size into stacked round lobes (his photos' cauliflower tops) while
+   * the map's cells still say where the heaps stand. Round 3's skeptic: at 0.3 they do not read yet (turning them off changes
+   * fewer pixels than three seconds of drift) and at 0.8 they grow fur, because the march's far steps (50 to 900 m against a
+   * lit skin some 17 m deep) average a lobe away; judge them again once the fine surface step is in. Their frame also keeps the
+   * shape's vertical offset, so they rise through a heap at half its billows' rate. 0: round 2's shapes. After the owner's
+   * Nubis Cubed demo (its generator's lobes at two sizes, 0.65 and 0.35, kept off the base).
    */
   lobes: 0.3,
   /**
@@ -301,7 +307,9 @@ export const CLOUD_LOOK = {
    * the pink dusk, measured switch by switch: this air at 0 changes nothing (lit warmth 0.255 against 0.250), nor the ambient,
    * the octaves or the lobes; the cause is the sun's own light at the cloud's height through Naboo's live air, magenta at a
    * 3 degree sun because the fit holds its ozone at the four-times-Earth ceiling (with that world's `ozoneMax` at 1 the lit
-   * sides turn orange, warmth 0.54). Under 1 is a cinematic choice; the ozone ceiling is the owner's.
+   * sides turn toward orange: warmth 0.29 to 0.31, colour 1 / 0.65 / 0.41, against 0.12 at the start and his photo's 0.68, as
+   * round 3's skeptic measured with clouds-off twins at the same ozone; the maker's 0.54 was against a twin at the old ozone).
+   * Under 1 is a cinematic choice; the ozone ceiling is the owner's.
    */
   airFront: 1,
 };
