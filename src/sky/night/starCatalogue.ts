@@ -20,7 +20,7 @@
 // Pure: no three, no DOM; the node test imports it. Worked once a system behind the loading screen (and kept for the session).
 
 import { densityOf, NUM_OPS, hash2Number, numberParams, seeded, type DensityOut, type DensityParams } from './galaxyDensity.ts';
-import { kelvinToLinear } from '../stars.ts';
+import { starLinear } from '../stars.ts';
 
 /** The most stars a sky draws (Ultra's), and so the buffers' size. */
 export const STAR_MOST = 12000;
@@ -61,7 +61,11 @@ export interface StarCatalogue {
   readonly ms: number;
 }
 
-/** A temperature's colour, worked once over the range the catalogue draws (log-spaced) and read by the nearest. */
+/**
+ * A temperature's colour, worked once over the range the catalogue draws (log-spaced) and read by the nearest. The colour wave
+ * (pass 3, W1): as the air takes a star (`starLinear`, white-balanced on a Sun-like star by `STAR_WHITE`'s share as the page
+ * loads), so a G star in the night's sky is as white as the day's sun.
+ */
 const KELVIN_TABLE = (() => {
   const n = 96;
   const lo = Math.log(2400);
@@ -69,7 +73,7 @@ const KELVIN_TABLE = (() => {
   const rgb = new Float32Array(n * 3);
   const c = [1, 1, 1];
   for (let i = 0; i < n; i++) {
-    kelvinToLinear(Math.exp(lo + ((hi - lo) * i) / (n - 1)), c);
+    starLinear(Math.exp(lo + ((hi - lo) * i) / (n - 1)), c);
     rgb[i * 3] = c[0];
     rgb[i * 3 + 1] = c[1];
     rgb[i * 3 + 2] = c[2];

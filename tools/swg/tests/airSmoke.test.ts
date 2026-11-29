@@ -57,6 +57,10 @@ const V = await load(NEW, 'sky/look/airProfile.js');
 const NB = await load(NEW, 'sky/bodies/bodyAir.ts');
 const STARS = await load(NEW, 'sky/stars.ts');
 const GD = await load(NEW, 'sky/night/galaxyDensity.ts');
+// The colour wave (pass 3, W1) moved three of the air's starts (a Sun-like star white, the ozone's top at Earth's, a floor on the
+// noon hold); against the old air they are held at its values here (the star's share 0, the top 4, no floor), so what this file
+// proves stays the smoke and ash's own layout.
+STARS.STAR_WHITE.share = 0;
 
 /** Two arrays the same to the bit over their first `n` numbers (every number by `Object.is`). */
 function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.length, b.length)): boolean {
@@ -238,7 +242,7 @@ const fitRows = (blue: [number, number, number], dusk: [number, number, number])
   ] as [string, [number, number, number], [number, number, number]][]) {
     const sky = { planet: id, sunElevationDegrees: 67.5, blocks: fitRows(blue, dusk) };
     const a = OF.fitWorld(sky, 40);
-    const b = NF.fitWorld(sky, 40, null, 0.75, 4, [1, 1, 1], null, none);
+    const b = NF.fitWorld(sky, 40, null, 0.75, 4, [1, 1, 1], null, none, 0);
     if (a.rows.length !== b.rows.length || !sameBits(a.depth, b.depth)) same = false;
     for (let i = 0; i < a.rows.length; i++) {
       n++;
@@ -248,7 +252,7 @@ const fitRows = (blue: [number, number, number], dusk: [number, number, number])
       if (!sameBits(ra.tint, rb.tint) || !Object.is(ra.ozone, rb.ozone)) same = false;
     }
     const ro = OF.fitReply({ id: 1, sky, visibilityKm: 40, gradients: {} });
-    const rn = NF.fitReply({ id: 1, sky, visibilityKm: 40, gradients: {}, smoke: none });
+    const rn = NF.fitReply({ id: 1, sky, visibilityKm: 40, gradients: {}, smoke: none, ozoneMax: 4, rayleighFloor: 0, starWhite: 0 });
     for (let i = 0; i < ro.records.length; i++) if (!sameBits(ro.records[i], rn.records[i], 28) || !sameBits(ro.psis[i], rn.psis[i])) same = false;
   }
   ok(same, `the fit's ${n} rows over three worlds and the worker's replies, asked with the smoke at none, are the old ones to the bit (records over their 28, tables and words), the layer none in every row`);
@@ -461,7 +465,8 @@ const MUST = (): [Any, Any] => {
 // The fit lays the layer after the hue and the ozone: the first 28 numbers are what the air without it fits to.
 {
   const sky = { planet: 'mustafar', sunElevationDegrees: 67.5, blocks: fitRows([140, 100, 90], [90, 40, 30]) };
-  const plain = NF.fitWorld(sky, 30);
+  // (the colour wave: the plain fit at the same ozone limits as the plume's, now that the top's start is Earth's)
+  const plain = NF.fitWorld(sky, 30, null, 0.75, 4);
   const plume = NF.fitWorld(sky, 30, null, 0.75, 4, [1, 1, 1], null, NP.smokeStartOf('mustafar'));
   let rowsOk = true;
   for (let i = 0; i < plain.rows.length; i++) {

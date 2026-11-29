@@ -249,6 +249,11 @@ export interface AirFrame {
    * the same light, so the floor he sets lights the clouds as it lights the land.
    */
   readonly floor: THREE.Color;
+  /**
+   * The colour wave (pass 3, W1): the ground's albedo in the record in force (`F.groundR..B`: the world's, or his saved air's),
+   * linear rgb, which the clouds take for the sunlit ground's light thrown up into their bases (`CLOUD_LOOK.groundBounce`).
+   */
+  readonly ground: THREE.Color;
 }
 
 /** The frame record, made once: the air's maker writes it, everything else reads it. */
@@ -282,6 +287,7 @@ export function makeAirFrame(): AirFrame {
     ringOut: 0.5,
     ringTop: new THREE.Color(0, 0, 0),
     floor: new THREE.Color(0, 0, 0),
+    ground: new THREE.Color(0.2, 0.2, 0.2),
   };
 }
 

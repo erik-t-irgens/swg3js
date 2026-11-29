@@ -153,6 +153,14 @@ export interface CloudMarchUniforms {
   t5: THREE.Vector4;
   /** The look wave, round 3: (lobes, lobe size, lobe from, octave gain). */
   l12: THREE.Vector4;
+  /**
+   * The colour wave (pass 3, W1): (the third octave's share, the octaves' base share, the rim added, the ground's bounce); the
+   * ground's albedo now (the air record's, rgb); the fine surface step (its count, its longest step, its reach in metres, the
+   * optical depth it walks into a cloud).
+   */
+  l13: THREE.Vector4;
+  g0: THREE.Vector4;
+  t6: THREE.Vector4;
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -190,14 +198,18 @@ function newUniforms(): CloudMarchUniforms {
     l11: v(),
     t5: new THREE.Vector4(0, 0, 0, 0),
     l12: v(),
+    l13: v(),
+    g0: new THREE.Vector4(0, 0, 0, 0),
+    t6: new THREE.Vector4(0, 0, 0, 0),
   };
 }
 
 /**
  * The look wave, round 2: the detail's and the curl's own clocks from the shared clock's seconds (`evolve` m/s), each a share
  * of its tile worked in double precision and wrapped, the detail's along the up axis of its turned frame (minus: the billows
- * rise); and the colour's shares now from the sun's height (`sunNeutral` by day, eased out from 35 to 15 degrees; the ambient's
- * `duskAmbient` eased in from 12 degrees to the horizon). Field by field, allocating nothing.
+ * rise); and the colour's shares now from the sun's height (`sunNeutral` by day, eased out from `neutralFrom` to `neutralTo`
+ * degrees, the colour wave's dials; the ambient's `duskAmbient` eased in from 12 degrees to the horizon). Field by field,
+ * allocating nothing.
  */
 export function writeEvolve(u: CloudMarchUniforms, seconds: number, sunY: number): void {
   const L = CLOUD_LOOK;
@@ -212,9 +224,13 @@ export function writeEvolve(u: CloudMarchUniforms, seconds: number, sunY: number
   t5.z = c - Math.floor(c);
   const w = (seconds * L.evolve * 0.5) / ((L.shapeTile > 1 ? L.shapeTile : 1) * 0.25);
   t5.w = w - Math.floor(w);
-  // 35 and 15 degrees' sines (0.574, 0.259): the finisher moved the window up from 25 and 8 degrees, since at a 15 degree
-  // afternoon the neutral white took the sun's colour away (the skeptic's two-colour contrast 0.28 down to 0.16); 12 degrees' (0.208).
-  const d0 = (sunY - 0.259) / (0.574 - 0.259);
+  // The colour wave (pass 3, W1): the white balance's window is two dials (`neutralFrom` and `neutralTo`, degrees; his 10 and
+  // 3), worked as their sines here (round 2's finisher's window was 35 and 15 degrees, sines 0.574 and 0.259, written in).
+  // 12 degrees' sine (0.208) is the ambient's.
+  const sLo = Math.sin(L.neutralTo * DEG);
+  const sHi = Math.sin(L.neutralFrom * DEG);
+  const span = sHi - sLo > 1e-4 ? sHi - sLo : 1e-4;
+  const d0 = (sunY - sLo) / span;
   const d = d0 < 0 ? 0 : d0 > 1 ? 1 : d0;
   u.l11.y = L.sunNeutral * d * d * (3 - 2 * d);
   const e0 = 1 - sunY / 0.208;
@@ -233,6 +249,15 @@ function writeRimNow(u: CloudMarchUniforms, sunY: number): void {
   const r = L.rim + L.rimLow * t * t * (3 - 2 * t);
   u.l7.x = r < 0.95 ? r : 0.95;
 }
+
+/** Degrees to radians (the white balance's window). */
+const DEG = Math.PI / 180;
+
+/**
+ * The colour wave (pass 3, W1): the most short steps the fine surface step takes into a cloud past the stretch it walked again,
+ * whatever optical depth it has crossed (a thin wisp never holds a ray at the short step). Not a look: the walk's bound.
+ */
+export const SURFACE_INNER_MOST = 8;
 
 /** The session's one set (every chain's pass reads the same objects). */
 export const CLOUD_U: CloudMarchUniforms = newUniforms();
@@ -334,6 +359,17 @@ export function writeDials(u: CloudMarchUniforms): void {
   l12.y = L.lobeSize;
   l12.z = L.lobeFrom;
   l12.w = L.octaveGain;
+  // The colour wave (pass 3, W1): the shade's numbers and the fine surface step's (a count under one is none).
+  const l13 = u.l13;
+  l13.x = L.octaveThird;
+  l13.y = L.octaveBase;
+  l13.z = L.rimAdd;
+  l13.w = L.groundBounce;
+  const t6 = u.t6;
+  t6.x = T.surfaceSteps >= 1 ? Math.floor(T.surfaceSteps) : 0;
+  t6.y = T.surfaceStep > 1 ? T.surfaceStep : 1;
+  t6.z = T.surfaceReach;
+  t6.w = T.surfaceDepth;
 }
 
 /** The types whose layers reach the storm reach (pass 3, wave 2, maker T): towering cumulus and cumulonimbus, by index. */
@@ -821,7 +857,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
   const densLN = densityFn(R, 'lightNear');
   const densP = densityFn(R, 'probe');
   const n = tables.nodes;
-  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, powderDepth: L4.x, octaveGain: L12.w };
+  // The colour wave (pass 3, W1): the shade's numbers (third octave, its ramp, the rim added, the ground's bounce), the ground's
+  // albedo, and the fine surface step's (its count, its longest step, its reach).
+  const L13 = g(u.l13);
+  const G0 = g(u.g0);
+  const T6 = g(u.t6);
+  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, powderDepth: L4.x, octaveGain: L12.w, octaveThird: L13.x, rimAdd: L13.z };
   const face = s.face;
   const out = Fn(() => {
     // Pass 3, wave 2 (maker T): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter
@@ -926,9 +967,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
       .add(NIGHT.xyz)
       .toVar('swgCloudAmb');
     const ambSun = vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun');
-    // The look wave, round 1: the angle terms once a ray (the cosines and each body's three octaves' phases are the same at
+    // The colour wave (pass 3, W1): the ground's light thrown up into a base (`groundBounce`, L13.w), once a ray: the ground's
+    // albedo (the air record's, G0) times each sun's light on level ground through the air over pi (a Lambert ground's
+    // radiance), nought with the suns down.
+    const sunGround = n.sunTop
+      .mul(vec3(tables.transmittanceAt(float(0.001), n.sunDir.y)))
+      .mul(max(n.sunDir.y, 0))
+      .add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001), n.sun2Dir.y))).mul(max(n.sun2Dir.y, 0)));
+    const bounce = G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');
+    // The look wave, round 1: the angle terms once a ray (the cosines and each body's octaves' phases are the same at
     // every sample of it), the rim lobe in single scattering.
-    const phaseRay = (dirB: Any, tag: string): Any[] => rayPhasesOf(LIGHT_NODE, look, dot(dir, dirB), L7.x, L7.y, [0, 0, 0]).map((v: Any, k: number) => float(v).toVar(`swgCloudPh${tag}${k}`));
+    const phaseRay = (dirB: Any, tag: string): Any[] => rayPhasesOf(LIGHT_NODE, look, dot(dir, dirB), L7.x, L7.y, [0, 0, 0, 0]).map((v: Any, k: number) => float(v).toVar(`swgCloudPh${tag}${k}`));
     const phS = phaseRay(n.sunDir, 'S');
     const phS2 = phaseRay(n.sun2Dir, 'S2');
     const phM = phaseRay(n.moonDir, 'M');
@@ -950,9 +999,26 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
     // cloud and stepped back to take the full shape; and the empty full samples in a row since it last met cloud.
     const fine = select(T3.x.greaterThan(0.5), float(0), float(1)).toVar('swgCloudFine');
     const empty = float(0).toVar('swgCloudEmpty');
+    // The colour wave (pass 3, W1): the fine surface step's state: its short steps left and their length, whether the last
+    // full sample at the distance step was empty (the step back is armed: at each band's entry too, so a deck's flat base is met
+    // finely, and at the ray's start where it starts at a band's edge, but not where the camera stands inside a band, where a
+    // cloud round the camera has no surface before it: armed there, flight mode walked every ray's first metres again, +0.43 ms
+    // inside six layers), the last empty sample's distance (the step back never walks behind it), and the steps it has added
+    // to the ray's own (so a re-walked surface never shortens the ray's reach).
+    // Once the walk meets cloud it goes on in short steps into it until the optical depth it has crossed reaches `surfaceDepth`
+    // (T6.w; the skin the eye's light comes from), at most `SURFACE_INNER_MOST` steps past the walked stretch: whether it walks
+    // (`sfOn`), that depth (`sfIn`) and those steps (`sfMore`).
+    const sfLeft = float(0).toVar('swgCloudSfLeft');
+    const sfDs = float(1).toVar('swgCloudSfDs');
+    const sfWas = select(tEnter.greaterThan(0.5), float(1), float(0)).toVar('swgCloudSfWas');
+    const sfLast = float(tEnter).toVar('swgCloudSfLast');
+    const sfSpent = int(0).toVar('swgCloudSfSpent');
+    const sfOn = float(0).toVar('swgCloudSfOn');
+    const sfIn = float(0).toVar('swgCloudSfIn');
+    const sfMore = float(0).toVar('swgCloudSfMore');
     If(tEnter.lessThan(tExit), () => {
       Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs }: Any) => {
-        If(cs.greaterThanEqual(steps).or(t.greaterThanEqual(tExit)).or(T.lessThan(T1.w)), () => {
+        If(cs.greaterThanEqual(steps.add(sfSpent)).or(t.greaterThanEqual(tExit)).or(T.lessThan(T1.w)), () => {
           Break();
         });
         // Inside a band, or jumped to the next one's start along the ray (the gaps between layers cost no step).
@@ -978,12 +1044,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
               bandEnd.assign(min(bandEnd, v.y));
             });
           }
+          // The colour wave: a band entered from the gap below or above it arms the fine surface step at its edge.
+          sfLast.assign(t);
+          sfWas.assign(1);
+          sfLeft.assign(0);
+          sfOn.assign(0);
         });
         // The step: fine over the first kilometre, its distance's share past it, grown over clear map. The look wave, round 1:
-        // the cheap pass takes `probeStep` times it.
+        // the cheap pass takes `probeStep` times it. The colour wave: the fine surface step's own length while its steps last.
         const base = select(t.lessThan(T0.z), T0.y, clamp(t.mul(T0.w), T0.y, T1.x));
         const ds0 = min(base.mul(grow), T1.x).mul(select(fine.lessThan(0.5), T3.y, float(1)));
-        const ds = max(min(ds0, bandEnd.sub(t)), 0.5).toVar('swgCloudDs');
+        const ds = max(min(select(sfOn.greaterThan(0.5), sfDs, ds0), bandEnd.sub(t)), 0.5).toVar('swgCloudDs');
         // Each step's sample jittered within its own stretch (a pixel's own fraction, moving each frame): a sample at each step's
         // middle sliced an opaque tower into stacked discs a step apart, which no jitter of the first step alone broke up.
         const tm = t.add(ds.mul(select(t.greaterThan(T4.w), jitH, jit))).toVar('swgCloudTm');
@@ -1008,7 +1079,42 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
           const yMid = heightOf(dir.mul(t.add(ds.mul(0.5)))).toVar('swgCloudYMid');
           const d = vec4(dens(p, y, yMid)).toVar('swgCloudDen');
           const sig = d.x;
-          If(sig.greaterThan(1e-7), () => {
+          // The colour wave (pass 3, W1; round 3's chunk B item 1): the fine surface step. A sample that meets cloud just after
+          // an empty sample at the distance step is not taken: the march steps back over the stretch since that empty sample
+          // (at most `surfaceSteps` times `surfaceStep`, never behind it) and walks it again in `surfaceSteps` short steps, each
+          // jittered in its own stretch, and once it meets cloud goes on in short steps into it until it has crossed an optical
+          // depth of `surfaceDepth` (the skin the eye's light comes from: at 2, 86 percent of it), then at the distance step, so
+          // the lit skin (some 17 m deep) and the light under it are met in short steps rather than by one sample anywhere in a
+          // long one (hit-or-miss fur). Within `surfaceReach` of the lens. Adapted from the step back on entering cloud in the
+          // open-source browser flight game the voxel study read (its src/world/clouds/Clouds.js, which backs up its last stride
+          // and walks it in quarter steps), MIT licensed: "Copyright (c) 2026 Pranshul Chandhok".
+          const surf = T6.x.greaterThan(0.5).and(sfOn.lessThan(0.5)).and(sfWas.greaterThan(0.5)).and(sig.greaterThan(1e-7)).and(tm.lessThan(T6.z));
+          If(surf, () => {
+            const len = clamp(max(tm.sub(sfLast), 0).div(T6.x), 1, T6.y);
+            const from = max(tm.sub(len.mul(T6.x)), sfLast);
+            sfDs.assign(len);
+            sfLeft.assign(T6.x);
+            sfOn.assign(1);
+            sfIn.assign(0);
+            sfMore.assign(0);
+            sfWas.assign(0);
+            sfSpent.addAssign(int(T6.x));
+            grow.assign(1);
+            // The step below adds `ds`: the walk starts again at `from`.
+            t.assign(from.sub(ds));
+          }).ElseIf(sig.greaterThan(1e-7), () => {
+            sfWas.assign(0);
+            // Within the walk: the depth crossed, a step past the walked stretch counted (and added to the ray's own), the walk
+            // going on while the stretch lasts or the depth is short of `surfaceDepth`.
+            If(sfOn.greaterThan(0.5), () => {
+              sfIn.addAssign(sig.mul(ds));
+              If(sfLeft.lessThan(0.5), () => {
+                sfMore.addAssign(1);
+                sfSpent.addAssign(1);
+              });
+              sfLeft.assign(max(sfLeft.sub(1), 0));
+              sfOn.assign(select(sfLeft.greaterThan(0.5).or(sfIn.lessThan(T6.w).and(sfMore.lessThan(SURFACE_INNER_MOST))), float(1), float(0)));
+            });
             grow.assign(1);
             empty.assign(0);
             // The light march: six steps in a cone toward the light and one far, the cheap density (no detail) at each. The look
@@ -1048,7 +1154,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             // Each body's light at the sample's own height through the air, through the cloud by the light march's depth: the
             // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
             const hKm = max(y.mul(0.001), 0.001).toVar('swgCloudHKm');
-            const falls = octaveFallsOf(LIGHT_NODE, look, tau, [0, 0, 0]).map((v: Any, k: number) => float(v).toVar(`swgCloudFall${k}`));
+            // The colour wave: the multiple-scattering octaves eased up the layer from `octaveBase` (L13.y) at its base.
+            const falls = octaveFallsOf(LIGHT_NODE, look, tau, [0, 0, 0, 0], mix(L13.y, float(1), d.y)).map((v: Any, k: number) => float(v).toVar(`swgCloudFall${k}`));
             const lit = (dirB: Any, top: Any, ph: Any[], tag: string): Any => {
               const ta = vec3(tables.transmittanceAt(hKm, dirB.y)).toVar(`swgCloudTa${tag}`);
               return top.mul(ta).mul(octavesWith(LIGHT_NODE, falls, ph));
@@ -1068,7 +1175,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             // third by the light march's depth (`skyBorrow`), so a shaded side takes the zenith's and the far side's colour.
             const sky = skyLightOf(LIGHT_NODE, d.z, L8.x, L8.z);
             const amb = ambUp.add(ambSun.mul(exp(tau.mul(L8.w).negate()))).mul(sky).mul(ambientShareOf(LIGHT_NODE, ms, msCamL, d.y, L4.z)).mul(L4.y).mul(L11.z);
-            const S = Ls.mul(dl).add(amb).mul(L2.w).toVar('swgCloudS');
+            // The colour wave: the ground's light up into the base, fading to none at the layer's top.
+            const S = Ls.mul(dl).add(amb).add(bounce.mul(float(1).sub(d.y))).mul(L2.w).toVar('swgCloudS');
             const add = stepLightOf(LIGHT_NODE, S, sig, ds);
             const Tn = T.mul(exp(sig.mul(ds).negate())).toVar('swgCloudTn');
             L.addAssign(add.mul(T));
@@ -1078,6 +1186,15 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(T.sub(Tn)));
             T.assign(Tn);
           }).Else(() => {
+            // The colour wave: an empty sample at the distance step arms the fine surface step (an empty short step does not:
+            // a surface past its re-walk is taken at the next sample, never walked again), and none is walked behind it.
+            sfWas.assign(select(sfOn.lessThan(0.5), float(1), sfWas));
+            sfLast.assign(tm);
+            // Within the walk an empty sample past the walked stretch (a hole in the skin, or out the far side) ends it.
+            If(sfOn.greaterThan(0.5), () => {
+              sfLeft.assign(max(sfLeft.sub(1), 0));
+              sfOn.assign(select(sfLeft.greaterThan(0.5), float(1), float(0)));
+            });
             // Over clear map the step grows (where a band holds the point and its map has no cover at all), up to the longest.
             grow.assign(min(grow.mul(select(fract(d.w).lessThan(1e-3), T2.x, float(1))), 8));
             // The look wave, round 1: past a heap's edge, back to the cheap pass.
@@ -1486,6 +1603,12 @@ export class GpuCloudPass implements FxPass {
     nv.y = fl.g * share;
     nv.z = fl.b * share;
     nv.w = 0;
+    // The colour wave (pass 3, W1): the ground's albedo in force (the air record's), for the bounce into a cloud's base.
+    const gr = AIR.frame.ground;
+    const g0 = u.g0;
+    g0.x = gr.r;
+    g0.y = gr.g;
+    g0.z = gr.b;
     writeDials(u);
     writeEvolve(u, CLOUD_FEED.seconds, AIR.frame.sunDir.y);
     this.frameNo++;
@@ -1524,6 +1647,8 @@ export class GpuCloudPass implements FxPass {
     const flying = flightStep(this.flight, CLOUD_FLIGHT.ship, cam.y, dt, F.stack, F.count);
     if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
     CLOUD_FLIGHT.on = flying;
+    // The fine surface step's reach: its own in flight mode, where every ray is marched each frame (`surfaceFlight`).
+    u.t6.z = flying ? CLOUD_TUNE.surfaceFlight : CLOUD_TUNE.surfaceReach;
     const whole = flying || CLOUD_TUNE.reuse < 0.5;
     this.wholeNow = whole;
     const missed = ctx.frame !== this.lastFrame + 1;

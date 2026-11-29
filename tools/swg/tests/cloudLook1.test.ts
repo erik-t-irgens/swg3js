@@ -50,14 +50,22 @@ const fileUrl = (p: string): string => pathToFileURL(new URL(p, root).pathname.r
     }
   }
   ok(same, `a ray's phases and a sample's falls give wave 1's octaves to the bit with no rim (${n} cases)`);
-  // The rim lobe mixed in keeps the phase whole over the sphere and sharpens the forward peak.
-  let sum = 0;
-  const steps = 20000;
-  for (let i = 0; i < steps; i++) {
-    const c = -1 + (2 * (i + 0.5)) / steps;
-    sum += rayPhasesOf(LIGHT_NUM, L, c, 0.3, 0.9, ph)[0] * 2 * Math.PI * (2 / steps);
-  }
-  ok(Math.abs(sum - 1) < 2e-3, `single scattering's phase with the rim mixed in still integrates to one (${sum.toFixed(4)})`);
+  // The rim lobe mixed in (the colour wave's `rimAdd` 0, round 1 to 3's) keeps the phase whole over the sphere; added (its start,
+  // 1) the body light keeps its whole lobe and the rim's share comes on top; both sharpen the forward peak.
+  const integral = (rimAdd: number): number => {
+    const LL = { ...L, rimAdd };
+    let sum = 0;
+    const steps = 20000;
+    for (let i = 0; i < steps; i++) {
+      const c = -1 + (2 * (i + 0.5)) / steps;
+      sum += rayPhasesOf(LIGHT_NUM, LL, c, 0.3, 0.9, ph)[0] * 2 * Math.PI * (2 / steps);
+    }
+    return sum;
+  };
+  const mixed = integral(0);
+  const added = integral(1);
+  ok(Math.abs(mixed - 1) < 2e-3, `single scattering's phase with the rim mixed in still integrates to one (${mixed.toFixed(4)})`);
+  ok(Math.abs(added - 1.3) < 2e-3, `with the rim added (the colour wave's start) it integrates to one and the rim's share, 0.3 (${added.toFixed(4)}): the body light is no longer traded for the rim`);
   const plain = phaseOf(LIGHT_NUM, L, 1, 0.995);
   const rimmed = rayPhasesOf(LIGHT_NUM, L, 0.995, 0.3, 0.9, ph)[0];
   ok(rimmed > 1.5 * plain && hgOf(LIGHT_NUM, 0.9, 0.995) > plain, `the rim lobe sharpens the silver lining toward the sun (${plain.toFixed(2)} to ${rimmed.toFixed(2)} a steradian)`);

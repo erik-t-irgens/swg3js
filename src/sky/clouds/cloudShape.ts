@@ -251,11 +251,23 @@ export const CLOUD_LOOK = {
   rainBelly: 1.5,
   /**
    * Toward a neutral white, by day, the share the clouds' sunlight is taken at the same luminance (the eye's balance under sun
-   * and sky together: his noon photo's tops are white, not cream), eased out as the sun falls from 35 to 15 degrees so a
-   * mid-afternoon and dusk keep the sun's own colour (the window was 25 to 8 degrees in round 2, which greyed a 15 degree
-   * afternoon's two colours): 0.6. 0: the sun's colour through the air as it is.
+   * and sky together: his noon photo's tops are white, not cream), held whole down to `neutralFrom` and eased out to the sun's
+   * own colour by `neutralTo`. The colour wave (pass 3, W1; his answer of 29 November): 1, full strength, since his 20 degree
+   * photos' tops are white (L* 92, warmth -0.03) where round 2's 0.6, eased out from 35 degrees, kept only a tenth of itself at
+   * his 20 degree stands (the voxel skeptic: the tops' warmth +0.19 against his -0.03). 0: the sun's colour through the air as
+   * it is. Round 2's look: 0.6 with the window at 35 and 15.
    */
-  sunNeutral: 0.6,
+  sunNeutral: 1,
+  /**
+   * The colour wave (pass 3, W1; his answer): the sun's height, degrees, down to which the white balance holds whole: 10, since
+   * golden light shows in his photos only below about 10 degrees (his 20 degree afternoon is white). Round 2's window began at 35.
+   */
+  neutralFrom: 10,
+  /**
+   * ...and the height, degrees, by which it has eased out to the sun's own colour: 3, so his 3.6 degree cirrus is still cream to
+   * gold through the fade (warmth 0.10 to 0.31, never orange) and a sunset keeps the sun's colour whole. Round 2's ended at 15.
+   */
+  neutralTo: 3,
   /**
    * The clouds' ambient once the sun is low, a share of itself eased in from 12 degrees up to the horizon: 0.55, meant to let a
    * lit side take the sun's orange rather than orange with the sky's blue over it. It does not: the skeptic measured Naboo's
@@ -312,6 +324,35 @@ export const CLOUD_LOOK = {
    * Under 1 is a cinematic choice; the ozone ceiling is the owner's.
    */
   airFront: 1,
+  // ---- the colour wave (pass 3, W1 of the voxel study's corrected plan): the shade at his photo stands
+  /**
+   * Multiple scattering's third octave, a share of itself (its light `octaveLight` cubed times `octaveGain`, 0.50 of the sun at
+   * the starts, its extinction `octaveExtinction` cubed, an eighth, and its phase's eccentricity `octavePhase` cubed): 1, the
+   * owner's demo's three octaves (light 2.0, 1.0 and 0.5, extinction a half, a quarter and an eighth), since a cloud's shade is
+   * the deep light only a slowly falling octave carries (the voxel skeptic: our dark tenth 0.07 to 0.09 of the lit, his photos'
+   * 0.17 to 0.42; at an optical depth of 20 toward the sun the third octave sends some eight times the first two). 0: two
+   * octaves, as round 3 drew.
+   */
+  octaveThird: 1,
+  /**
+   * The multiple-scattering octaves' light at a layer's base against its top, eased up the layer (`mix(this, 1, h)`): 0.6, the
+   * owner's demo's ramp (its octaves times 0.6 at the box's foot), since less light has been scattered round into a cloud's
+   * foot from above than into its top. 1: no ramp, as round 3 drew.
+   */
+  octaveBase: 0.6,
+  /**
+   * How the rim lobe joins single scattering: 1 added (`phase + rim · hg(rimSharp)`, the owner's demo's way, so the silver rim
+   * takes nothing from a lit face's body light), 0 mixed in (the rim's share of the two lobes replaced by it, as round 1 to 3
+   * drew, which dimmed every lit face by the rim's 15 to 50 percent). Between, a mix of the two.
+   */
+  rimAdd: 1,
+  /**
+   * The light the ground throws up into a cloud's base, a share of the ground's own radiance under the sun (its albedo, the
+   * world's air record's, times the sun's light at the ground over pi), fading to none at the layer's top: 0.5, since the lower
+   * half of the sphere a cloud's base sees is the ground (a sunlit field or desert warms a heap's belly, the demo's ground
+   * bounce, round 3's lessons item 5). 0: none, as round 3 drew.
+   */
+  groundBounce: 0.5,
 };
 
 /** The look's dials' ranges (the debug menu's sliders and the console's clamps). */
@@ -365,6 +406,8 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   fine: [0, 1],
   rainBelly: [0, 6],
   sunNeutral: [0, 1],
+  neutralFrom: [0, 90],
+  neutralTo: [-6, 89],
   duskAmbient: [0, 1],
   moonLight: [0, 40],
   lobes: [0, 1],
@@ -372,6 +415,10 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   lobeFrom: [0.01, 1],
   octaveGain: [0, 8],
   airFront: [0, 1],
+  octaveThird: [0, 2],
+  octaveBase: [0, 1],
+  rimAdd: [0, 1],
+  groundBounce: [0, 4],
 };
 
 /**

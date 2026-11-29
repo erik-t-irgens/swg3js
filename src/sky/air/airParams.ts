@@ -7,7 +7,7 @@
 // the numbers below are the physical constants that method is published with, written here in our own record.
 //
 // Units: kilometres and coefficients per kilometre (`airApi.ts`).
-import { casterOf, kelvinToLinear as starKelvinToLinear, type SunSpec } from '../stars.ts';
+import { STAR_WHITE, casterOf, starLinear, type SunSpec } from '../stars.ts';
 import { SMOKE_DIAL_NAMES, SMOKE_DIAL_RANGE, SMOKE_DIAL_START, SMOKE_NONE, hasSmoke, smokeInto, type SmokeDials } from '../look/airProfile.js';
 
 /** A record: the air's numbers in one kept array, laid out by `F`. */
@@ -205,11 +205,12 @@ const starRgb = [1, 1, 1];
 
 /**
  * A star's numbers written into a record (`src/sky/stars.ts`'s, so the disc the sky draws and the light the air sends are
- * one star's): its temperature's colour (the star table's own black body, luminance 1), its strength against its system's
- * caster and its disc's angular radius.
+ * one star's): its temperature's colour (the star table's own black body as the eye takes it, `starLinear`: the colour wave's
+ * white balance on a Sun-like star, `STAR_WHITE`; luminance 1), its strength against its system's caster and its disc's
+ * angular radius.
  */
 export function setStar(r: AirRecord, star: SunSpec): void {
-  starKelvinToLinear(star.kelvin, starRgb);
+  starLinear(star.kelvin, starRgb);
   r[F.sunR] = starRgb[0];
   r[F.sunG] = starRgb[1];
   r[F.sunB] = starRgb[2];
@@ -362,6 +363,13 @@ export interface AirDialRow {
   ozoneMin: number;
   ozoneMax: number;
   /**
+   * The colour wave (pass 3, W1; the owner's answer of 29 November): this world's own floor on how far the fit's noon hold may
+   * thin its Rayleigh, as a share of Earth's (luminance-weighted); nought takes the all-worlds floor (`AIR_RAYLEIGH`). A world
+   * given its old tint back takes its old ozone top (`ozoneMax` 4) and a floor of 0.05 (the range's least: the hold then thins
+   * as it did, to about a third).
+   */
+  rayleighFloor: number;
+  /**
    * Pass 2, wave 4a (the brief's item 6; the viewer's haze colour, wave B): this world's haze colour, each channel's share of
    * the haze's scattering (`F.mieTintR..B`). **1, 1, 1 to start: a grey haze**, the record as it was (the brief's default,
    * "every world's haze starting grey"), so every world's sky and ground are drawn as before until the owner moves one; a warm
@@ -430,7 +438,7 @@ export function smokeStartOf(planetId: string): SmokeDials {
 }
 
 /** Every row's start but the glow, whose start is each world's own (`glowStartOf`), and the smoke and ash (`smokeStartOf`). */
-export const AIR_DIAL_START: AirDialRow = { visibilityKm: 40, steer: 0, ozoneMin: 0, ozoneMax: 0, hazeR: 1, hazeG: 1, hazeB: 1, glow: EARTH.mieG, ...SMOKE_DIAL_START };
+export const AIR_DIAL_START: AirDialRow = { visibilityKm: 40, steer: 0, ozoneMin: 0, ozoneMax: 0, rayleighFloor: 0, hazeR: 1, hazeG: 1, hazeB: 1, glow: EARTH.mieG, ...SMOKE_DIAL_START };
 
 /** A world's glow round the sun to start (the sky and light fix round): its own haze's g (`AIR_WORLDS`, else the default world's). */
 export function glowStartOf(planetId: string): number {
@@ -438,16 +446,43 @@ export function glowStartOf(planetId: string): number {
 }
 
 /**
- * The fit's ozone limits for every world (the owner's dials since pass 2, wave 2), as shares of Earth's: they start where
- * wave 1 left them and the owner has seen (`airFit.ts`'s `OZONE_MIN` and `OZONE_MAX`, whose reasons are there): at least
- * three quarters, which keeps a clear twilight's zenith blue over green on every world, and at most four times, the top
- * six worlds' fits stand at. Moved, every world whose own limits are nought is fitted again in the worker and its tables
- * made again (numbers only).
+ * The fit's ozone limits for every world (the owner's dials since pass 2, wave 2), as shares of Earth's (`airFit.ts`'s
+ * `OZONE_MIN` and `OZONE_MAX`, whose reasons are there): at least three quarters, which keeps a clear twilight's zenith blue
+ * over green on every world, and (the colour wave, pass 3 W1, his answer of 29 November) at most Earth's own, 1, the value the
+ * voxel study's stands were judged at: at wave 1's four times six worlds' fits stood at the top (Naboo, Endor, Kashyyyk, Lok,
+ * Rori, Yavin 4) and four more over Earth's (Tatooine 3.6, Talus 3.1, Taanab 3.0, Dantooine 2.3), and that ozone took the
+ * green from a low sun (magenta dusks). A world's own `ozoneMax` (4) gives it back. Moved, every world whose own limits are
+ * nought is fitted again in the worker and its tables made again (numbers only).
  */
-export const AIR_OZONE = { min: 0.75, max: 4 };
+export const AIR_OZONE = { min: 0.75, max: 1 };
 
 /** The ozone dials' ranges: the all-worlds limits', and a world's own (nought is "the all-worlds limits"). */
 export const AIR_OZONE_RANGE = { all: [0.05, 12] as const, own: [0, 12] as const };
+
+/**
+ * The colour wave (pass 3, W1; the owner's answer of 29 November): the floor on how far the fit's noon hold (`airFit.ts`'s
+ * `holdNoonSun`, which keeps the noon sun's light by scaling the Rayleigh as one) may thin a world's Rayleigh, as a share of
+ * Earth's strength (luminance-weighted), every world whose own is nought: **0.6 to start**, the brief's. Measured on every
+ * converted world (the wave's fit probe): with the ozone at Earth's the hold thins nothing (0.96 to 1.04 of Earth's), so 0.6
+ * binds nowhere at the starts; it caps a world given a higher ozone top, where the hold thinned the blue scattering to about a
+ * third of Earth's to make up the light the ozone took (the second cause of the magenta dusk: the blue then survived a low
+ * sun's long path), at the cost of that world's noon light (Naboo's global row at an ozone top of 4 and this floor: its noon
+ * sun 2.5% dimmer, its light at 9 km under a 3.6 degree sun still violet, (0.92, 0.37, 1) against (1, 0.37, 1) unfloored: the
+ * ozone, not the floor, is what turns it). 0.05: as good as none. Moved, the world is fitted again.
+ */
+export const AIR_RAYLEIGH = { floor: 0.6 };
+
+/** The floor's ranges: the all-worlds' and a world's own (nought is "the all-worlds floor"). */
+export const AIR_RAYLEIGH_RANGE = { all: [0.05, 1] as const, own: [0, 1] as const };
+
+/** The colour wave: the star's white share's range (`STAR_WHITE.share`, `stars.ts`: 0 the plain black body, 1 a G star white). */
+export const STAR_WHITE_RANGE = [0, 1] as const;
+
+/** A world's floor on the hold's thinning in force: its own where set, else the all-worlds one. */
+export function rayleighFloorOf(planetId: string): number {
+  const d = airDialsOf(planetId);
+  return d.rayleighFloor > 0 ? d.rayleighFloor : AIR_RAYLEIGH.floor;
+}
 
 /** A world's ozone limits in force, into `out` as [least, most]: its own where set, else the all-worlds ones, the most never under the least. */
 export function ozoneOf(planetId: string, out: [number, number]): [number, number] {
@@ -467,17 +502,20 @@ export function airDialsOf(planetId: string): AirDialRow {
   let d = AIR_DIALS[planetId];
   if (!d) {
     const s = AIR_DIAL_START;
-    d = { visibilityKm: s.visibilityKm, steer: s.steer, ozoneMin: s.ozoneMin, ozoneMax: s.ozoneMax, hazeR: s.hazeR, hazeG: s.hazeG, hazeB: s.hazeB, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
+    d = { visibilityKm: s.visibilityKm, steer: s.steer, ozoneMin: s.ozoneMin, ozoneMax: s.ozoneMax, rayleighFloor: s.rayleighFloor, hazeR: s.hazeR, hazeG: s.hazeG, hazeB: s.hazeB, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
     AIR_DIALS[planetId] = d;
   }
   return d;
 }
 
 /** The dials' ranges (the sliders'), and what a value outside is held to. */
-export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1] as const, hazeR: [0, 1] as const, hazeG: [0, 1] as const, hazeB: [0, 1] as const, glow: [0, 0.95] as const, ...SMOKE_DIAL_RANGE };
+export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1] as const, rayleighFloor: AIR_RAYLEIGH_RANGE.own, hazeR: [0, 1] as const, hazeG: [0, 1] as const, hazeB: [0, 1] as const, glow: [0, 0.95] as const, ...SMOKE_DIAL_RANGE };
 
 /** The dials a world's row holds, as `tuneAirDials` takes them. */
-const ROW_DIALS = ['visibilityKm', 'steer', 'ozoneMin', 'ozoneMax', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
+const ROW_DIALS = ['visibilityKm', 'steer', 'ozoneMin', 'ozoneMax', 'rayleighFloor', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
+
+/** The colour wave: the all-worlds row's dials (`{ all: { ... } }`). */
+const ALL_DIALS = ['ozoneMin', 'ozoneMax', 'rayleighFloor', 'starWhite'] as const;
 
 /** Pass 2, wave 6: the smoke and ash dials of a world's row (the names `airProfile.js` and the viewer share). */
 export const SMOKE_ROW_DIALS = SMOKE_DIAL_NAMES;
@@ -509,28 +547,31 @@ export const AIR_DIAL_STATE = { version: 0 };
  */
 export function tuneAirDials(o: Record<string, unknown>): string[] {
   const words: string[] = [];
-  if (!o || typeof o !== 'object') return [`the air dials take { <world>: { ${ROW_DIALS.join(', ')} } } and { all: { ozoneMin, ozoneMax } }`];
+  if (!o || typeof o !== 'object') return [`the air dials take { <world>: { ${ROW_DIALS.join(', ')} } } and { all: { ${ALL_DIALS.join(', ')} } }`];
   for (const [id, v] of Object.entries(o)) {
     if (!v || typeof v !== 'object') {
       words.push(`${id}: not a row`);
       continue;
     }
     const vv = v as Record<string, unknown>;
-    // Pass 2, wave 2: `all` is every world's ozone limits (a world's own nought takes them).
+    // Pass 2, wave 2: `all` is every world's ozone limits (a world's own nought takes them). The colour wave (pass 3, W1): and
+    // the floor on the noon hold's thinning of the Rayleigh, and the share a star's colour is white-balanced on a Sun-like star.
     if (id === 'all') {
-      for (const key of ['ozoneMin', 'ozoneMax'] as const) {
+      for (const key of ALL_DIALS) {
         if (vv[key] === undefined) continue;
         const n = Number(vv[key]);
         if (!Number.isFinite(n)) {
           words.push(`all.${key}: not a number`);
           continue;
         }
-        const [lo, hi] = AIR_OZONE_RANGE.all;
+        const [lo, hi] = key === 'rayleighFloor' ? AIR_RAYLEIGH_RANGE.all : key === 'starWhite' ? STAR_WHITE_RANGE : AIR_OZONE_RANGE.all;
         const held = n < lo ? lo : n > hi ? hi : n;
         if (held !== n) words.push(`all.${key} held to ${held}`);
-        AIR_OZONE[key === 'ozoneMin' ? 'min' : 'max'] = held;
+        if (key === 'rayleighFloor') AIR_RAYLEIGH.floor = held;
+        else if (key === 'starWhite') STAR_WHITE.share = held;
+        else AIR_OZONE[key === 'ozoneMin' ? 'min' : 'max'] = held;
       }
-      for (const k of Object.keys(vv)) if (k !== 'ozoneMin' && k !== 'ozoneMax') words.push(`all.${k}: no such dial (ozoneMin, ozoneMax)`);
+      for (const k of Object.keys(vv)) if (!(ALL_DIALS as readonly string[]).includes(k)) words.push(`all.${k}: no such dial (${ALL_DIALS.join(', ')})`);
       continue;
     }
     const row = airDialsOf(id);
@@ -541,7 +582,7 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
         words.push(`${id}.${key}: not a number`);
         continue;
       }
-      const [lo, hi] = key === 'ozoneMin' || key === 'ozoneMax' ? AIR_OZONE_RANGE.own : AIR_DIAL_RANGE[key];
+      const [lo, hi] = key === 'ozoneMin' || key === 'ozoneMax' ? AIR_OZONE_RANGE.own : AIR_DIAL_RANGE[key as keyof typeof AIR_DIAL_RANGE];
       const held = n < lo ? lo : n > hi ? hi : n;
       if (held !== n) words.push(`${id}.${key} held to ${held}`);
       row[key] = held;

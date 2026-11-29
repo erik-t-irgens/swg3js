@@ -58,13 +58,19 @@ export interface LightLook<N> {
   powderDepth: N;
   /** The look wave, round 3: multiple scattering's strength, a factor on its two octaves' light (`CLOUD_LOOK.octaveGain`). */
   octaveGain: N;
+  /** The colour wave (pass 3, W1): the third octave's share (`CLOUD_LOOK.octaveThird`; 0 two octaves, as round 3). */
+  octaveThird: N;
+  /** The colour wave: the rim lobe added (1) or mixed in (0) (`CLOUD_LOOK.rimAdd`). */
+  rimAdd: N;
 }
 
 /** The look's light dials as numbers (the twin's). */
 export function lightLookNumbers(out?: LightLook<number>): LightLook<number> {
-  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, powderDepth: 0, octaveGain: 1 };
+  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, powderDepth: 0, octaveGain: 1, octaveThird: 0, rimAdd: 0 };
   const L = CLOUD_LOOK;
   o.octaveGain = L.octaveGain;
+  o.octaveThird = L.octaveThird;
+  o.rimAdd = L.rimAdd;
   o.forward = L.forward;
   o.back = L.back;
   o.forwardShare = L.forwardShare;
@@ -92,9 +98,10 @@ export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, s: N, c: N): N {
 
 /**
  * The light a unit of the body's light at the sample sends toward the eye, per unit scattering, with multiple scattering's
- * three octaves: `tau` the cloud's optical depth toward the light (the light march's), `c` the cosine between the light's
+ * octaves: `tau` the cloud's optical depth toward the light (the light march's), `c` the cosine between the light's
  * way (from the sample toward the light) and the way to the eye's opposite (the view's way). Octave i takes `exp(−a^i τ)`,
- * `b^i` of the light and the phase at `c^i` of each lobe's eccentricity.
+ * `b^i` of the light and the phase at `c^i` of each lobe's eccentricity. The colour wave (pass 3, W1): a third octave of
+ * multiple scattering (i = 3) at `octaveThird` of itself, the owner's demo's three.
  */
 export function octavesOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, c: N): N {
   const a1 = look.octaveExtinction;
@@ -104,10 +111,14 @@ export function octavesOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, c: N): 
   const a2 = o.mul(a1, a1);
   const b2 = o.mul(o.mul(look.octaveLight, look.octaveLight), look.octaveGain);
   const c2 = o.mul(c1, c1);
+  const a3 = o.mul(a2, a1);
+  const b3 = o.mul(o.mul(o.mul(look.octaveLight, look.octaveLight), look.octaveLight), o.mul(look.octaveGain, look.octaveThird));
+  const c3 = o.mul(c2, c1);
   const l0 = o.mul(o.exp(o.mul(tau, o.k(-1))), phaseOf(o, look, o.k(1), c));
   const l1 = o.mul(o.mul(b1, o.exp(o.mul(o.mul(tau, a1), o.k(-1)))), phaseOf(o, look, c1, c));
   const l2 = o.mul(o.mul(b2, o.exp(o.mul(o.mul(tau, a2), o.k(-1)))), phaseOf(o, look, c2, c));
-  return o.add(o.add(l0, l1), l2);
+  const l3 = o.mul(o.mul(b3, o.exp(o.mul(o.mul(tau, a3), o.k(-1)))), phaseOf(o, look, c3, c));
+  return o.add(o.add(o.add(l0, l1), l2), l3);
 }
 
 /**
@@ -183,34 +194,49 @@ export const MS_KNOWN = 1e-7;
  * The three octaves' phases for one body along one ray: the cosine `c` between the light's way and the view's is the ray's own
  * (its direction and the body's are the same at every sample), so the six lobes are worked once a ray, not at every lit sample.
  * Octave 0 (single scattering) takes a sharp forward lobe at eccentricity `rimSharp` for `rimNow` of its share: the silver
- * rim round a cloud before a low sun (the cinematic dial over the physics; 0 is the two lobes alone, as wave 1 drew).
+ * rim round a cloud before a low sun (the cinematic dial over the physics; 0 is the two lobes alone, as wave 1 drew). The
+ * colour wave (pass 3, W1): the rim added to the two lobes by `rimAdd` (1: `phase + rimNow · hg`, the owner's demo's, so the
+ * rim takes nothing from the body light; 0: mixed in, as round 1 to 3 drew), and the third octave's phase at `c^3`.
  */
 export function rayPhasesOf<N>(o: LightOps<N>, look: LightLook<N>, c: N, rimNow: N, rimSharp: N, out: N[]): N[] {
   const c1 = look.octavePhase;
-  out[0] = o.mix(phaseOf(o, look, o.k(1), c), hgOf(o, rimSharp, c), rimNow);
+  const p0 = phaseOf(o, look, o.k(1), c);
+  out[0] = o.add(o.mix(p0, hgOf(o, rimSharp, c), rimNow), o.mul(o.mul(look.rimAdd, rimNow), p0));
   out[1] = phaseOf(o, look, c1, c);
-  out[2] = phaseOf(o, look, o.mul(c1, c1), c);
+  const c2 = o.mul(c1, c1);
+  out[2] = phaseOf(o, look, c2, c);
+  out[3] = phaseOf(o, look, o.mul(c2, c1), c);
   return out;
 }
 
 /**
  * What each octave keeps through an optical depth `tau` toward the light, its share of the light in it: `exp(−τ)`,
- * `b·exp(−aτ)`, `b²·exp(−a²τ)`. The same for every body at a sample (they share the light march), so worked once a sample.
+ * `b·exp(−aτ)`, `b²·exp(−a²τ)` and (the colour wave) `third·b³·exp(−a³τ)`. The same for every body at a sample (they share
+ * the light march), so worked once a sample. `ramp`, where handed, multiplies the multiple-scattering octaves (the colour
+ * wave's base-to-top ramp, `mix(octaveBase, 1, h)` at the sample); absent, none (the twin's `octavesOf`, to the bit).
  */
-export function octaveFallsOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, out: N[]): N[] {
+export function octaveFallsOf<N>(o: LightOps<N>, look: LightLook<N>, tau: N, out: N[], ramp?: N): N[] {
   const a1 = look.octaveExtinction;
   const b1 = look.octaveLight;
   // The look wave, round 3: the two multiple-scattering octaves' light times `octaveGain` (1 is round 2's).
   const g = look.octaveGain;
+  const a2 = o.mul(a1, a1);
+  const b2 = o.mul(b1, b1);
   out[0] = o.exp(o.mul(tau, o.k(-1)));
   out[1] = o.mul(o.mul(b1, g), o.exp(o.mul(o.mul(tau, a1), o.k(-1))));
-  out[2] = o.mul(o.mul(o.mul(b1, b1), g), o.exp(o.mul(o.mul(tau, o.mul(a1, a1)), o.k(-1))));
+  out[2] = o.mul(o.mul(b2, g), o.exp(o.mul(o.mul(tau, a2), o.k(-1))));
+  out[3] = o.mul(o.mul(o.mul(b2, b1), o.mul(g, look.octaveThird)), o.exp(o.mul(o.mul(tau, o.mul(a2, a1)), o.k(-1))));
+  if (ramp !== undefined) {
+    out[1] = o.mul(out[1], ramp);
+    out[2] = o.mul(out[2], ramp);
+    out[3] = o.mul(out[3], ramp);
+  }
   return out;
 }
 
 /** One body's octaves from a sample's falls and its ray's phases: `octavesOf` split in two (equal to it at `rimNow` 0). */
 export function octavesWith<N>(o: LightOps<N>, falls: readonly N[], phases: readonly N[]): N {
-  return o.add(o.add(o.mul(falls[0], phases[0]), o.mul(falls[1], phases[1])), o.mul(falls[2], phases[2]));
+  return o.add(o.add(o.add(o.mul(falls[0], phases[0]), o.mul(falls[1], phases[1])), o.mul(falls[2], phases[2])), o.mul(falls[3], phases[3]));
 }
 
 /**

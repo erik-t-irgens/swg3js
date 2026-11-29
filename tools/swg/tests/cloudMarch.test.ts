@@ -348,7 +348,9 @@ AIR.tables = keepTables;
   // Round 3: six (the round lobes' read of the shape volume in its unstretched frame).
   ok(body.length > 0 && reads === samples.length && samples.length === 6, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: WGSL refuses a plain read in a loop that differs per pixel)`);
   ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
-  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps)'), "the march's loop is built to its most and walks the dial's steps (a change of steps builds nothing)");
+  // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
+  // never shortens a ray's reach.
+  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(sfSpent))'), "the march's loop is built to its most and walks the dial's steps and the surface step's own (a change of steps builds nothing)");
   ok(march.includes('shapeOf(\n            SHAPE_NODE,'), "the march's density is the one shape function handed nodes");
 }
 

@@ -12,11 +12,11 @@
 import * as THREE from 'three';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { AIR, AIR_UNITS, type AirTables } from './airApi.ts';
-import { AIR_DIAL_STATE, AIR_FILE_FIELDS, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, newAirRecord, ozoneOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
+import { AIR_DIAL_STATE, AIR_FILE_FIELDS, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
 import { AirTwin, DEPTH_FLOATS, IN, MOON_SHARE, PSI_FLOATS, SMOKE_FLOATS, TWIN_STEPS, buildDepthTable, buildPsiTable, buildSmokeTable, sceneUnits, steerGain, writeTwinLighting, type TwinLighting } from './airTwin.ts';
 import { SMOKE_DIAL_NAMES, type SmokeDials } from '../look/airProfile.js';
 import { fitGradients, fitSkyOf, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
-import { PAIR_TUNE, SYSTEM_SUNS, kelvinToLinear, secondOf } from '../stars.ts';
+import { PAIR_TUNE, STAR_WHITE, SYSTEM_SUNS, casterOf, secondOf, starLinear } from '../stars.ts';
 import { registerAirDials } from './airDials.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
 // (the sky round, maker L) the shade's dials (the night's floor) and the system's star laid on fitted rows
@@ -78,6 +78,9 @@ export class AirRun {
   private readonly ozNow: [number, number] = [0.75, 4];
   /** How many times a moved ozone limit asked for a refit, for the report. */
   refits = 0;
+  /** The colour wave (pass 3, W1): the floor on the noon hold's thinning and the star's white share the rows were last fitted under. */
+  private floorSet = 0.6;
+  private whiteSet = 1;
   /** Pass 2, wave 4a: the haze colour the rows were last set to (the world's dials), and what the last fit was asked with. */
   private readonly hazeSet: [number, number, number] = [1, 1, 1];
   private readonly hazeAsked: [number, number, number] = [1, 1, 1];
@@ -125,12 +128,11 @@ export class AirRun {
       this.mixRecs.push(this.base);
       this.mixPsis.push(this.basePsi);
     }
-    const second = secondOf(planet);
-    if (second) {
-      const c = [1, 1, 1];
-      kelvinToLinear(second.kelvin, c);
-      this.sun2Rgb = new Float64Array([c[0] * second.strength, c[1] * second.strength, c[2] * second.strength]);
-    } else this.sun2Rgb = null;
+    // The colour wave (pass 3, W1): the second star's colour as the air takes it (`starLinear`, white-balanced on a Sun-like star).
+    this.whiteSet = STAR_WHITE.share;
+    this.floorSet = rayleighFloorOf(planet);
+    this.sun2Rgb = secondOf(planet) ? new Float64Array(3) : null;
+    this.secondColour();
     sky.blocks.forEach((b, i) => this.rows.set(b, i));
     const dials = airDialsOf(planet);
     this.visSet = dials.visibilityKm;
@@ -158,6 +160,18 @@ export class AirRun {
     this.twin.useDepth(depth);
     this.smokeShape();
     this.twin.useRecord(this.base, this.basePsi);
+  }
+
+  /** The colour wave: the second star's colour times its strength into its kept slot (at the run's start and a moved white share). */
+  private secondColour(): void {
+    const s2 = this.sun2Rgb;
+    const second = secondOf(this.planet);
+    if (!s2 || !second) return;
+    const c = [1, 1, 1];
+    starLinear(second.kelvin, c);
+    s2[0] = c[0] * second.strength;
+    s2[1] = c[1] * second.strength;
+    s2[2] = c[2] * second.strength;
   }
 
   /**
@@ -198,7 +212,8 @@ export class AirRun {
     this.smokeAsked = { ...this.smokeSet };
     // The world's saved air's record fields (wave 4b) and its glow round the sun (the fix round's dial, which the saved air's
     // forward glow sets: `bodiesFile.ts`) both handed over; the worker lays the fields, then the glow over them.
-    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet } };
+    // The colour wave (pass 3, W1): the world's floor on the noon hold's thinning and the star's white share handed over too.
+    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet };
     this.worker.postMessage(ask);
   }
 
@@ -311,10 +326,22 @@ export class AirRun {
       // Pass 2, wave 2: the ozone's limits moved (the owner's dials): the rows fitted again in the worker, whose answer the
       // twin and the tables follow as they follow a moved visibility (numbers only, nothing built).
       const oz = ozoneOf(this.planet, this.ozNow);
-      const ozMoved = oz[0] !== this.ozSet[0] || oz[1] !== this.ozSet[1];
+      // The colour wave (pass 3, W1): the floor on the noon hold's thinning, and the star's white share (the base record's sun
+      // and the second sun's colour set again at once, the rows' by the refit), each a refit like a moved ozone limit.
+      const floorNow = rayleighFloorOf(this.planet);
+      const whiteNow = STAR_WHITE.share;
+      const whiteMoved = whiteNow !== this.whiteSet;
+      if (whiteMoved) {
+        this.whiteSet = whiteNow;
+        setStar(this.base, casterOf(this.planet));
+        this.secondColour();
+        this.lastN = -1;
+      }
+      const ozMoved = oz[0] !== this.ozSet[0] || oz[1] !== this.ozSet[1] || floorNow !== this.floorSet || whiteMoved;
       if (ozMoved) {
         this.ozSet[0] = oz[0];
         this.ozSet[1] = oz[1];
+        this.floorSet = floorNow;
         this.refits++;
       }
       // Pass 2, wave 4a: the haze's colour moved (the owner's dials): the rows take it at once, the worker their multiple scattering.
@@ -560,6 +587,10 @@ export class AirRun {
     rgbInto(f.moonHere, o.moonHere);
     // (maker L, H) the disc grows and shrinks with the star's true distance against its mean (C's rule for the sun)
     f.sunRadius = shd !== null ? rec[F.sunRadius] * shd.sunScale : rec[F.sunRadius];
+    // The colour wave (pass 3, W1): the ground's albedo in force, for the clouds' ground bounce.
+    f.ground.r = rec[F.groundR];
+    f.ground.g = rec[F.groundG];
+    f.ground.b = rec[F.groundB];
     f.heightKm = heightKm;
     f.clearVisibilityKm = dials.visibilityKm;
     f.visibilityKm = o.visibilityKm;

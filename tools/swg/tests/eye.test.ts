@@ -405,9 +405,10 @@ const reachesAttr = reaches;
 
 // ---------------------------------------------------------------- 7. the ozone's limits as dials
 {
-  ok(AIR_OZONE.min === OZONE_MIN && AIR_OZONE.max === OZONE_MAX && OZONE_MIN === 0.75 && OZONE_MAX === 4, "every world's limits start at wave 1's three quarters and four times Earth's (what the owner has seen)");
+  // The colour wave (pass 3, W1): the top starts at Earth's own (his answer of 29 November), no longer wave 1's four times.
+  ok(AIR_OZONE.min === OZONE_MIN && AIR_OZONE.max === OZONE_MAX && OZONE_MIN === 0.75 && OZONE_MAX === 1, "every world's limits start at wave 1's three quarters and (the colour wave) Earth's own at the top");
   const pair: [number, number] = [0, 0];
-  ok(ozoneOf('naboo', pair)[0] === 0.75 && pair[1] === 4 && airDialsOf('naboo').ozoneMin === 0, "a world's own limits start at nought: the all-worlds ones");
+  ok(ozoneOf('naboo', pair)[0] === 0.75 && pair[1] === 1 && airDialsOf('naboo').ozoneMin === 0, "a world's own limits start at nought: the all-worlds ones");
   const v0 = AIR_DIAL_STATE.version;
   ok(tuneAirDials({ all: { ozoneMax: 2.5 } }).length === 0 && AIR_OZONE.max === 2.5 && AIR_DIAL_STATE.version > v0 && ozoneOf('naboo', pair)[1] === 2.5, 'the all-worlds top moved moves every world without its own');
   tuneAirDials({ naboo: { ozoneMax: 6, ozoneMin: 1 } });

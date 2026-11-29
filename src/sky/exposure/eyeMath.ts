@@ -27,12 +27,13 @@
 //     with, so at `glow` 1 they look as they did at an exposure of 1 whatever the eye does.
 //
 // **The units.** The demo's scene is lit by a sun of illuminance 16 at the top of its air (its `ATMOSPHERE.sunIlluminance`);
-// ours by `AIR_UNITS.scene` times the star's strength (1 for every world's caster) on a colour of luminance 1: 2.4287, the
-// factor `airTwin.ts`'s `sceneUnits()` works at load (a clear Tatooine noon's sun lighting as today's key light of 1.903).
-// So a scene of the demo's lights ours 2.4287 / 16 = 0.1518 as bright, log2 −2.7198 stops, and every absolute number of the
-// demo's in log2 luminance (its clamp's −14 and 4, its knee's −2) is carried over by adding `EYE_DEMO.shift` (−2.7198):
-// −16.72, 1.28 and −4.72. The key (0.18, mid grey on the screen), the share (0.7), the percentiles and the speeds are ratios
-// and rates and carry over as they are. `eye.test.ts` holds `EYE_DEMO.ours` to `sceneUnits()`.
+// ours by `AIR_UNITS.scene` times the star's strength (1 for every world's caster) on a colour of luminance 1: 2.4358, the
+// factor `airTwin.ts`'s `sceneUnits()` works at load (a clear Tatooine noon's sun lighting as today's key light of 1.903; the
+// colour wave's white-balanced star made it 2.4358 from the plain black body's 2.4287, the same light through the air in a
+// whiter colour). So a scene of the demo's lights ours 2.4358 / 16 = 0.1522 as bright, log2 −2.7156 stops, and every absolute
+// number of the demo's in log2 luminance (its clamp's −14 and 4, its knee's −2) is carried over by adding `EYE_DEMO.shift`
+// (−2.7156): −16.72, 1.28 and −4.72. The key (0.18, mid grey on the screen), the share (0.7), the percentiles and the speeds are
+// ratios and rates and carry over as they are. `eye.test.ts` holds `EYE_DEMO.ours` to `sceneUnits()`.
 //
 // The player's own Exposure (±2 stops, the Graphics page) is the output's, over all of it; "off" (the Eye adaptation row)
 // follows the sun's height instead of measuring (`offStops`: the light on a level surface as a scene's brightness, through
@@ -43,10 +44,10 @@ import { EYE_LIGHTS } from '../eyeLights.ts';
 export const EYE_DEMO = {
   /** The demo's sun's illuminance at the top of its air (`ATMOSPHERE.sunIlluminance`). */
   demo: 16,
-  /** Ours: `AIR_UNITS.scene` (2.428696, `sceneUnits()`) times a caster's strength of 1 on a colour of luminance 1. */
-  ours: 2.428696,
+  /** Ours: `AIR_UNITS.scene` (2.435802, `sceneUnits()` with a Sun-like star white) times a caster's strength of 1 on a colour of luminance 1. */
+  ours: 2.435802,
   /** log2(ours / demo): what each of the demo's absolute log2 luminances is moved by to stand in our scene's units. */
-  shift: Math.log2(2.428696 / 16),
+  shift: Math.log2(2.435802 / 16),
 } as const;
 
 /** A demo's log2 luminance in ours, to four places (a dial's start). */

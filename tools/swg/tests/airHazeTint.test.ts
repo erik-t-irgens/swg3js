@@ -53,6 +53,11 @@ const NP = await load(NEW, 'sky/air/airParams.ts');
 const NT = await load(NEW, 'sky/air/airTwin.ts');
 const NF = await load(NEW, 'sky/air/airFit.ts');
 const V = await load(NEW, 'sky/look/airProfile.js');
+// The colour wave (pass 3, W1) moved three of the air's starts (a Sun-like star white, the ozone's top at Earth's, a floor on the
+// noon hold); against the old air they are held at its values here (the star's share 0, the top 4, no floor), so what this file
+// proves stays the haze colour's own path.
+const NS = await load(NEW, 'sky/stars.ts');
+NS.STAR_WHITE.share = 0;
 // (pass 2, wave 6 appended the smoke and ash after the haze's colour: the tree's record is 40 numbers, its first 28 this wave's)
 ok(OP.AIR_FIELD_COUNT === 25 && NP.AIR_FIELD_COUNT === 40 && NP.HAZE_FIELD_COUNT === 28, `the code before the wave (${BASE}) is written out of git beside the tree's: its record of 25 numbers, the tree's of 28 and (since wave 6) the smoke and ash after them`);
 
@@ -230,7 +235,7 @@ const worldPair = (id: string, vis: number): [Any, Any] => {
   ] as [string, [number, number, number], [number, number, number]][]) {
     const sky = { planet: id, sunElevationDegrees: 67.5, blocks: rows(blue, dusk) };
     const a = OF.fitWorld(sky, 40);
-    const b = NF.fitWorld(sky, 40);
+    const b = NF.fitWorld(sky, 40, null, 0.75, 4, [1, 1, 1], null, null, 0);
     if (a.rows.length !== b.rows.length || !sameBits(a.depth, b.depth)) same = false;
     for (let i = 0; i < a.rows.length; i++) {
       n++;
@@ -353,7 +358,8 @@ const worldPair = (id: string, vis: number): [Any, Any] => {
   ok(NP.recordWords(r).hazeColour.join() === '0,1,0.5', "the report says the record's haze colour");
   // The fit with a colour: every row takes it, the fitted hue and ozone are a grey haze's.
   const sky = { planet: 'naboo', sunElevationDegrees: 67.5, blocks: [{ name: 'global', weatherIndex: 0, ramp: null, fog: { enabled: true, min: 0.0004, max: 0.0008 } }, { name: 'global', weatherIndex: 2, ramp: null, fog: { enabled: true, min: 0.002, max: 0.004 } }] };
-  const grey = NF.fitWorld(sky, 30);
+  // (the colour wave: the grey fit at the same ozone limits as the warm one's, now that the top's start is Earth's)
+  const grey = NF.fitWorld(sky, 30, null, 0.75, 4);
   const warm = NF.fitWorld(sky, 30, null, 0.75, 4, [1, 0.8, 0.6]);
   let rowsOk = true;
   for (let i = 0; i < grey.rows.length; i++) {

@@ -55,6 +55,12 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   curveRadius: 'the decks curved as on a planet of this radius, km (0 flat)',
   fineNear: 'metres within which a finer detail frays close edges (Ultra and High; 0 off)',
   jitterHashFrom: "metres past which the steps' jitter is hashed grain, not the far honeycomb (120000: never)",
+  // The colour wave (pass 3, W1): the fine surface step.
+  surfaceSteps: "short steps a cloud's surface is walked again in where a sample first meets it (fur at the edges; 0 off)",
+  surfaceStep: 'the longest of those short steps, metres',
+  surfaceReach: 'metres from the lens within which the surface is walked again',
+  surfaceDepth: 'the optical depth walked on into a cloud in short steps once met (its lit skin; 0 stops at the edge)',
+  surfaceFlight: 'metres from the lens within which the surface is walked again in flight mode (0: not in flight)',
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -109,6 +115,8 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   fine: 'the share of the finer detail laid over edges close in',
   rainBelly: "optical depth added under a tall column's lowest third (darker rain bellies)",
   sunNeutral: "by day, the share the clouds' sunlight is taken toward neutral white",
+  neutralFrom: 'degrees of sun down to which that white balance holds whole',
+  neutralTo: "degrees of sun by which it has eased out to the sun's own colour",
   duskAmbient: "the clouds' ambient at a low sun, a share (measured: it does not turn the pink lit sides orange)",
   moonLight: "the moon's light on the clouds, a factor (silver moonlit edges)",
   // The look wave, round 3: billows that read, and a lit face as bright as a cloud's.
@@ -117,6 +125,11 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   lobeFrom: "the share of a cloud's column over which the lobes ease in from its flat base",
   octaveGain: "multiple scattering's strength, a factor on its two octaves (bright lit faces; 1 round 2's)",
   airFront: 'the air between the eye and a cloud, a share (its violet at dusk is what turns lit sides pink; 1 as the air makes it)',
+  // The colour wave (pass 3, W1): the shade.
+  octaveThird: "multiple scattering's third, slowly falling octave, a share (light in the shade; 0 round 3's two)",
+  octaveBase: "the octaves' light at a layer's base against its top (the demo's ramp; 1 none)",
+  rimAdd: 'the silver rim added to a lit face (1) or mixed in, taking from it (0)',
+  groundBounce: "the sunlit ground's light thrown up into a cloud's base, a share of its radiance (0 none)",
 };
 
 /** The march's and the look's groups (made once a call; the menu asks once). */

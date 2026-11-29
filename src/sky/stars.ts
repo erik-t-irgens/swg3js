@@ -207,6 +207,80 @@ export function kelvinToLinear(kelvin: number, out: Float64Array | number[]): vo
   out[2] = bb * s;
 }
 
+// ---------------------------------------------------------------- a star's colour as the eye takes it (the colour wave)
+
+/**
+ * The colour wave (pass 3, W1; the owner's answer of 29 November, "a Sun-like star is white"): how far a star's colour is taken
+ * as the eye and a camera take it, adapted to a Sun-like star (5,778 K, `STAR_WHITE_KELVIN`) as white, a share: **1 to start**,
+ * so every star keeps its black body's colour relative to a G star (a red dwarf still reads red, a blue star blue) and
+ * Earth-like noon light no longer reads about 5,000 K at the ground (the voxel study's sky reader: the plain black body is
+ * blue over red 0.80, the noon sun through Earth's air (1.00, 0.80, 0.63)). 0: the plain black body, as before. Read wherever
+ * the air takes a star (`starLinear`: the record's sun, so land, sky, clouds and the bodies' light; Tatooine's second sun; the
+ * night's catalogue of stars, at the next page load), never by the black bodies that are not stars (the lava's glow, the
+ * towns' lamps). Moved by `__debug.sky({ air: { all: { starWhite } } })`, which fits the world again.
+ */
+export const STAR_WHITE = { share: 1 };
+
+/** The star a camera's white balance takes as white: our Sun's temperature, kelvin. Not a look: the reference. */
+export const STAR_WHITE_KELVIN = 5778;
+
+/** The adaptation's matrix (linear Rec. 709 to itself), worked once on first ask: null until then. */
+let adaptRgb: Float64Array | null = null;
+
+/**
+ * The von Kries transform in Bradford's cone space (the one camera pipelines and colour management use) that takes the light
+ * of a `STAR_WHITE_KELVIN` black body to D65's white, as a matrix on linear Rec. 709: Rec. 709 to XYZ, XYZ to Bradford's cone
+ * responses, each scaled by D65's over the star's, and back.
+ */
+function adaptMatrix(): Float64Array {
+  if (adaptRgb) return adaptRgb;
+  const toXyz = [0.4124, 0.3576, 0.1805, 0.2126, 0.7152, 0.0722, 0.0193, 0.1192, 0.9505];
+  const toRgb = [3.2406, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.204, 1.057];
+  const brad = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
+  const bradInv = [0.9869929, -0.1470543, 0.1599627, 0.4323053, 0.5183603, 0.0492912, -0.0085287, 0.0400428, 0.9684867];
+  const mul = (a: number[], b: number[]): number[] => {
+    const o: number[] = [];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]);
+    return o;
+  };
+  const apply = (m: number[], v: number[]): number[] => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+  const star = [1, 1, 1];
+  kelvinToLinear(STAR_WHITE_KELVIN, star);
+  const lmsStar = apply(brad, apply(toXyz, star));
+  const lmsWhite = apply(brad, apply(toXyz, [1, 1, 1]));
+  const scale = [lmsWhite[0] / lmsStar[0], 0, 0, 0, lmsWhite[1] / lmsStar[1], 0, 0, 0, lmsWhite[2] / lmsStar[2]];
+  adaptRgb = new Float64Array(mul(toRgb, mul(bradInv, mul(scale, mul(brad, toXyz)))));
+  return adaptRgb;
+}
+
+/**
+ * A star's colour as the air takes it, linear Rec. 709 at a luminance of 1, into `out`: its black body (`kelvinToLinear`)
+ * taken `STAR_WHITE.share` of the way to its colour under a white balance set on a Sun-like star (`adaptMatrix`), a channel
+ * under nought held at nought, the luminance put back to 1. A 5,778 K star comes out white at a share of 1; at 0 this is
+ * `kelvinToLinear` to the bit. Worked at a loading screen or a moved dial; nothing a frame calls it.
+ */
+export function starLinear(kelvin: number, out: Float64Array | number[]): void {
+  kelvinToLinear(kelvin, out);
+  const s0 = STAR_WHITE.share;
+  const s = s0 > 0 ? (s0 < 1 ? s0 : 1) : 0;
+  if (s === 0) return;
+  const m = adaptMatrix();
+  const r = out[0];
+  const g = out[1];
+  const b = out[2];
+  const ar = m[0] * r + m[1] * g + m[2] * b;
+  const ag = m[3] * r + m[4] * g + m[5] * b;
+  const ab = m[6] * r + m[7] * g + m[8] * b;
+  const mr = r + ((ar > 0 ? ar : 0) - r) * s;
+  const mg = g + ((ag > 0 ? ag : 0) - g) * s;
+  const mb = b + ((ab > 0 ? ab : 0) - b) * s;
+  const lum = 0.2126 * mr + 0.7152 * mg + 0.0722 * mb;
+  const k = lum > 0 ? 1 / lum : 0;
+  out[0] = mr * k;
+  out[1] = mg * k;
+  out[2] = mb * k;
+}
+
 // ---------------------------------------------------------------- Tatooine's pair
 
 /**

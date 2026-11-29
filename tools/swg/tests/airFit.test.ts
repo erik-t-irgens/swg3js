@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { AIR_FIELD_COUNT, EARTH, F, KOSCHMIEDER, blendRecords, copyRecord, newAirRecord, recordMoved, setVisibility, visibilityOf, worldRecord } from '../../../src/sky/air/airParams.ts';
-import { casterOf, kelvinToLinear } from '../../../src/sky/stars.ts';
+import { STAR_WHITE, casterOf, kelvinToLinear, starLinear } from '../../../src/sky/stars.ts';
 import { FOG_FAR_T, TINT_EXPONENT, OZONE_MAX, OZONE_MIN, fitGradients, fitOzone, fitReply, fitSkyOf, fitTint, fitWorld, holdNoonSun, noonSunLuminance, pictureSampler, rowFogDensity, visibilityShares, type FitRow } from '../../../src/sky/air/airFit.ts';
 import { AirLights, DEPTH_FLOATS, buildDepthTable, viewRadiance } from '../../../src/sky/air/airTwin.ts';
 // @ts-ignore a plain module of the converter's
@@ -41,8 +41,15 @@ const ok = (cond: boolean, msg: string): void => {
   const tat = worldRecord('tatooine');
   const star = casterOf('tatooine');
   const rgb = [0, 0, 0];
-  kelvinToLinear(star.kelvin, rgb);
+  // The colour wave (pass 3, W1): the star as the air takes it (`starLinear`: its black body white-balanced on a Sun-like star).
+  starLinear(star.kelvin, rgb);
   ok(tat[F.sunR] === rgb[0] && tat[F.sunG] === rgb[1] && Math.abs(tat[F.sunRadius] - (star.radiusDeg * Math.PI) / 180) < 1e-15 && tat[F.sunStrength] === star.strength, `Tatooine's sun is the star table's own ${star.name} (${star.kelvin} K, ${star.radiusDeg} degrees): the disc and the light are one star`);
+  const share = STAR_WHITE.share;
+  STAR_WHITE.share = 0;
+  const plain = worldRecord('tatooine');
+  kelvinToLinear(star.kelvin, rgb);
+  STAR_WHITE.share = share;
+  ok(plain[F.sunR] === rgb[0] && plain[F.sunG] === rgb[1] && plain[F.sunB] === rgb[2], "and with the white share at 0 it is the plain black body to the bit, as before the colour wave");
   const a = worldRecord('naboo');
   const b = worldRecord('naboo');
   setVisibility(a, 40);

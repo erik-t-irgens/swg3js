@@ -157,6 +157,46 @@ export const CLOUD_TUNE = {
    * 120000: the interleaved noise everywhere (round 2's march). The owner's to move.
    */
   jitterHashFrom: 3000,
+  // ---- the colour wave (pass 3, W1 of the voxel study's corrected plan): the fine surface step (round 3's chunk B item 1)
+  /**
+   * The fine surface step's count: where a sample meets cloud just after an empty one at the distance step, the march steps
+   * back over the stretch since that empty sample and walks it again in this many short steps, then goes on at the distance
+   * step: 3, round 3's list's (the open game walks four quarter steps), so near the eye a 30 m step is walked again in 10 m
+   * steps (the voxel skeptic: heaps under a kilometre kept their fur at the 30 m step). 0: off, round 3's march.
+   */
+  surfaceSteps: 3,
+  /**
+   * The longest a fine surface step may be, metres: 25, under the 30 m near step everywhere and about one and a half times the
+   * lit skin's depth (some 17 m at `sigma` 0.06), so a far heap's skin is met within 25 m of its edge rather than anywhere in a
+   * step of 50 to 900 m. The stretch walked again is at most this times `surfaceSteps`.
+   */
+  surfaceStep: 25,
+  /**
+   * The fine surface step's reach, metres from the lens: 6000, the heaps whose fur the voxel skeptic saw thin with finer steps
+   * (2 to 6 km). A cost dial as much as a look one, measured in flight first (High, one moment, on the owner's PC): inside six
+   * layers at 3 km the clouds' whole cost was 1.17 to 1.21 ms with the step off, 1.45 with it to 6 km, 1.56 to 8 km and 1.67
+   * to 1.74 (once 1.91) to 12 km; the open view at dusk 0.74 off, 0.93 to 6 km, 1.09 to 12 km. 6 km leaves flight half a
+   * millisecond under High's 2.0.
+   */
+  surfaceReach: 6000,
+  /**
+   * How far into a cloud the fine surface step goes on in short steps once it has met it, an optical depth (at most
+   * `SURFACE_INNER_MOST`, 8, steps past the walked stretch): 0 to start, the walk ending at the sample that met the cloud, as
+   * round 3's list has it. Measured in flight inside six layers over Mos Eisley (High, one moment): 1.22 to 1.27 ms with the
+   * step off, 1.70 at 0, 1.95 at 1 and 2.01 to 2.02 at 2 (the skin the eye's light comes from: 86 percent of it), over High's
+   * 2.0; and round 3's far heaps kept their fur at 2 as at 0 (the fur there is the long steps' jitter through the eroded
+   * fringe past the skin, which only finer steps everywhere took away). His to try where flight is not the question.
+   */
+  surfaceDepth: 0,
+  /**
+   * The fine surface step's reach in flight mode, metres from the lens (`surfaceReach` holds everywhere else): 0 to start,
+   * off in flight. The colour wave's skeptic measured flight inside six layers over Mos Eisley (High, three held moments,
+   * against 12fefcb): base 1.48 to 1.72 ms, the wave with the step off 1.63 to 1.87, with it to 6 km 1.89 to 2.32, over
+   * High's 2.0 (Naboo's same view stayed under, at 1.33). In flight, the fill-in is off and every ray is marched each
+   * frame, which is why the walk costs most there. W2a replaces the walk with a cheaper search for the edge, and this goes
+   * back to the reach. His to raise where his card has room.
+   */
+  surfaceFlight: 0,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -199,6 +239,11 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   curveRadius: [0, 20_000],
   fineNear: [0, 2000],
   jitterHashFrom: [0, 120_000],
+  surfaceSteps: [0, 8],
+  surfaceStep: [1, 400],
+  surfaceReach: [0, 120_000],
+  surfaceDepth: [0, 8],
+  surfaceFlight: [0, 120_000],
 };
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */

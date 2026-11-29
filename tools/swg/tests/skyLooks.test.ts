@@ -57,6 +57,7 @@ const OF = await load(OLD, 'sky/air/airFit.ts');
 const NP = await load(NEW, 'sky/air/airParams.ts');
 const NT = await load(NEW, 'sky/air/airTwin.ts');
 const NF = await load(NEW, 'sky/air/airFit.ts');
+const NS = await load(NEW, 'sky/stars.ts');
 const B = await load(NEW, 'sky/look/bodiesFile.ts');
 const LP = await load(NEW, 'sky/look/lookPictures.ts');
 const SL = await load(NEW, 'sky/look/skyLooks.ts');
@@ -75,8 +76,15 @@ const WORLDS = [...Object.keys(OP.AIR_WORLDS), 'yavin4', 'unknown_world'];
 /** Everything of the air's dials and fields as text, and the dials' count. */
 const airState = (): string => JSON.stringify({ dials: NP.AIR_DIALS, version: NP.AIR_DIAL_STATE.version, fields: NP.AIR_FILE_FIELDS, oz: NP.AIR_OZONE });
 
-/** The base against the tree over every world: records, column densities, multiple scattering, radiance, twin frames, fits. */
+/**
+ * The base against the tree over every world: records, column densities, multiple scattering, radiance, twin frames, fits. The
+ * colour wave (pass 3, W1) moved three of the air's starts (a Sun-like star white, the ozone's top at Earth's, a floor on the
+ * noon hold): they are held at the base's values here (the star's share 0, the top 4, no floor), so what this proves stays the
+ * saved air's own path.
+ */
 function sameAsBase(what: string): void {
+  const share = NS.STAR_WHITE.share;
+  NS.STAR_WHITE.share = 0;
   let rec = true;
   let tab = true;
   let views = 0;
@@ -148,7 +156,8 @@ function sameAsBase(what: string): void {
     const d = NP.airDialsOf(id);
     const askO = { id: 1, sky, visibilityKm: d.visibilityKm, gradients: {}, hazeTint: [d.hazeR, d.hazeG, d.hazeB] };
     // The page's ask since the merge with the sky and light fix round carries the world's glow dial too (`airRun.ts`).
-    const askN = { ...askO, fileFields: NP.AIR_FILE_FIELDS[id] ?? null, glow: d.glow };
+    // The colour wave's three at the base's values (the top 4, no floor, the plain star).
+    const askN = { ...askO, fileFields: NP.AIR_FILE_FIELDS[id] ?? null, glow: d.glow, ozoneMax: 4, rayleighFloor: 0, starWhite: 0 };
     const a = OF.fitReply(askO);
     const b = NF.fitReply(askN);
     if (a.records.length !== b.records.length || !sameBits(a.depth, b.depth)) fit = false;
@@ -159,6 +168,7 @@ function sameAsBase(what: string): void {
     }
   }
   ok(fit, `${what}: the fit's ${rows} rows over three worlds, as the page asks the worker (the tree's ask with its fields), are the base's to the bit`);
+  NS.STAR_WHITE.share = share;
 }
 
 // ---------------------------------------------------------------- 1. no file, no change
@@ -208,8 +218,13 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   const ext = n[F.rayG] + n[F.mieS] + n[F.mieA];
   ok(Math.abs(ext - NP.KOSCHMIEDER / 30) < 1e-12 && Math.abs(n[F.mieS] / (n[F.mieS] + n[F.mieA]) - 0.8) < 1e-12, `the haze's scattering and absorption from the same visibility and albedo: the surface's extinction ${ext.toFixed(6)} per km sees 30 km, 0.8 of the haze's share scattered (the clear air's own Rayleigh in it is the world's: the game fits its colour, the viewer's sky colour stays the viewer's)`);
   NP.setAirFileFields(id, null);
-  // (pass 2, wave 6: the tree's record is 40, the smoke and ash none after the base's 28)
-  ok(sameBits(NP.worldRecord(id), OP.worldRecord(id), 28), 'the fields taken off, the record is the base again');
+  // (pass 2, wave 6: the tree's record is 40, the smoke and ash none after the base's 28; the colour wave's star at the base's
+  // plain black body, as in `sameAsBase`)
+  const share = NS.STAR_WHITE.share;
+  NS.STAR_WHITE.share = 0;
+  const back = NP.worldRecord(id);
+  NS.STAR_WHITE.share = share;
+  ok(sameBits(back, OP.worldRecord(id), 28), 'the fields taken off, the record is the base again');
 }
 
 // ---------------------------------------------------------------- 3. the saved air made a world's air, and put back
@@ -240,7 +255,12 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(NP.AIR_FILE_FIELDS.naboo?.hazeHeightKm === 3 && NP.AIR_FILE_FIELDS.naboo?.groundAlbedo === 0.25 && r.naboo, "and lays the fields it names on Naboo's record");
   const rec = NP.worldRecord('naboo');
   ok(rec[NP.F.mieH] === 3 && rec[NP.F.groundG] === 0.25, "Naboo's record (its ground sky's base and its body's seen from Rori) carries them");
-  ok(sameBits(NP.worldRecord('rori'), OP.worldRecord('rori'), 28) && NP.airDialsOf('rori').visibilityKm === 40, 'a world the file does not name is as before');
+  // (the colour wave's star at the base's plain black body, as in `sameAsBase`)
+  const share = NS.STAR_WHITE.share;
+  NS.STAR_WHITE.share = 0;
+  const rori = NP.worldRecord('rori');
+  NS.STAR_WHITE.share = share;
+  ok(sameBits(rori, OP.worldRecord('rori'), 28) && NP.airDialsOf('rori').visibilityKm === 40, 'a world the file does not name is as before');
   // The worker is handed them: its fit's records carry the fields.
   const sky = { planet: 'naboo', sunElevationDegrees: 67.5, blocks: [{ name: 'global', weatherIndex: 0, ramp: null, fog: { enabled: false, min: 0, max: 0 } }] };
   const fields = { ...NP.AIR_FILE_FIELDS.naboo };
