@@ -37,7 +37,7 @@ import { celestialFrameInto, nightFrameInto, tiltFrameInto } from './skyTurn.ts'
 import { SKY_MOTION } from '../system/skyMotion.ts';
 // (the sky round's maker P, J)
 import { BeltBand } from './beltBand.ts';
-import { kelvinToLinear } from '../stars.ts';
+import { kelvinToLinear, starLinear } from '../stars.ts';
 import { GALAXY_TUNE } from '../../data/galaxy.ts';
 import { tierIndexOf } from './nightTier.ts';
 import { liveSettings } from '../../core/settings.ts';
@@ -379,8 +379,24 @@ function starsGeometry(cat: StarCatalogue): THREE.InstancedBufferGeometry {
   return g;
 }
 
-/** A temperature's colour (luminance one) as a three colour. */
+/**
+ * A temperature's colour (luminance one) as a three colour: the Milky Way band's two star populations (`NIGHT_FIXED.cool`
+ * and `warm`), taken as the air and the night's catalogue take a star (`starLinear`, white-balanced on a Sun-like star by
+ * `STAR_WHITE.share`; the colour wave's skeptic found the band left on the plain black body). Made once a sky is made, so a
+ * moved `starWhite` reaches the band at the next world's sky, as it reaches the catalogue.
+ */
 function kelvinColour(kelvin: number): THREE.Color {
+  const c = [1, 1, 1];
+  starLinear(kelvin, c);
+  return new THREE.Color(c[0], c[1], c[2]);
+}
+
+/**
+ * Pass 3, W2a's fixer: a black body that is no star (the towns' lamps, `CITY_GLOW.kelvin`) as its plain colour, luminance one
+ * (`kelvinToLinear`), never white-balanced as a star is (`stars.ts`'s `STAR_WHITE` rule: the wave had moved the lamps from
+ * (1, 0.52, 0.20) to (1, 0.58, 0.23) with the band's stars).
+ */
+function plainKelvinColour(kelvin: number): THREE.Color {
   const c = [1, 1, 1];
   kelvinToLinear(kelvin, c);
   return new THREE.Color(c[0], c[1], c[2]);
@@ -464,7 +480,7 @@ export class NightSky {
     if (this.belts) this.group.add(this.belts.mesh);
     this.group.name = 'night sky';
     // The glow's colour and its height's start, fixed.
-    const gc = kelvinColour(CITY_GLOW.kelvin);
+    const gc = plainKelvinColour(CITY_GLOW.kelvin);
     this.u.glow.set(gc.r, gc.g, gc.b, CITY_GLOW.height);
     this.readDials();
     NIGHT_STATS.made++;

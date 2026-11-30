@@ -63,6 +63,7 @@ import { applyFileAir, type BodiesFile } from './bodiesFile.ts';
 // (the sky round's fixer, the brief's H and I) the world's places as the game lays them, and its suns from the applied system
 import { groundPlacesMix } from './groundPlaces.ts';
 import { useSystemSuns } from '../system/systemSuns.ts';
+import { STAR_WHITE, casterOf, starLinear } from '../stars.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -853,6 +854,31 @@ export class GameLook {
     out.star.set(bt.r / Math.PI, bt.g / Math.PI, bt.b / Math.PI);
     return true;
   }
+
+  /**
+   * Pass 3, W2a: the casting star of the world whose air is framed, as the game's air takes it (`starLinear`: its black body
+   * white-balanced on a Sun-like star by `STAR_WHITE.share`, the `starWhite` dial), luminance one, into `out`. The place view's
+   * own drawing lights a body by the world's sun with it, so the viewer and the game agree on a star's colour (the colour
+   * wave's skeptic: only "Draw as the game does" went through the game's run; the viewer's own drawing lit every world's
+   * bodies white). Worked again only when the star or the dial moves; allocates nothing. False where no world's air is framed.
+   */
+  starColour(out: THREE.Vector3): boolean {
+    const a = this.framed;
+    const run = a?.run;
+    if (!a || !run || !a.ready) return false;
+    const k = casterOf(run.planet).kelvin;
+    const s = STAR_WHITE.share;
+    if (k !== this.starK || s !== this.starS) {
+      this.starK = k;
+      this.starS = s;
+      starLinear(k, this.starRgb);
+    }
+    out.set(this.starRgb[0], this.starRgb[1], this.starRgb[2]);
+    return true;
+  }
+  private starK = -1.5;
+  private starS = -1.5;
+  private readonly starRgb = new Float64Array(3);
 
   /** The game's day into the place view's reading of one (`dayView`), field by field. */
   private fillDay(): void {

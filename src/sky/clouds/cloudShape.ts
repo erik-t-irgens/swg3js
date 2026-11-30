@@ -65,10 +65,13 @@ export const SHAPE_NUM: ShapeOps<number> = {
  */
 export const CLOUD_LOOK = {
   /**
-   * Extinction per metre at a shape density of one, before the types' and the layers' own factors: 0.06 /m is a fair-weather
-   * cumulus's (a visibility inside it of some 65 m), so a heap 1 km through is opaque and its thin edges show the sky.
+   * Extinction per metre at a shape density of one, before the types' and the layers' own factors, at a cloud's edge (its
+   * cut's thin rim; `coreLift` raises it toward the heart): 0.04 /m, pass 3 W2a's start (the voxel study's "no fur", his
+   * answer "go as recommended"), a lit skin some 25 m deep where 0.06 (round 1 to W1's, a fair-weather cumulus's visibility of
+   * some 65 m) made it 17 m, a seventh of a far step, so each frame's jittered sample landed in it or not (the fur). The open
+   * game the study read runs 0.028 to 0.042 at a density of about one. The heart's extinction is held by `coreLift`.
    */
-  sigma: 0.06,
+  sigma: 0.04,
   /** How hard the detail noise eats the edges, a factor on each type's own `erosion`: 1 as the types are set. */
   erosion: 1,
   /** How far the cover band reaches into the shape at the hardest `edge` (0) and the softest (1), a share of the cover: 0.35 and 1.6. */
@@ -353,6 +356,26 @@ export const CLOUD_LOOK = {
    * bounce, round 3's lessons item 5). 0: none, as round 3 drew.
    */
   groundBounce: 0.5,
+  // ---- pass 3, W2a ("no fur"): a deeper lit skin with each cloud's opacity and brightness held
+  /**
+   * The extinction at a cloud's heart against its rim's (`sigma`), a factor eased in over the cut's density from the rim (0) to
+   * `coreFrom` of it: 1.5, so with `sigma` at 0.04 a heart's extinction is round 1 to W1's 0.06 (its opacity, its self-shadow in
+   * the light march and so its brightness held), while the rim, where the eye's light comes from, is 0.04 deep: the skin
+   * deepened without thinning the cloud. 1: one extinction throughout (`sigma` alone).
+   */
+  coreLift: 1.5,
+  /**
+   * The share of the cut's density (0 at the cover's edge, 1 well inside it) by which `coreLift` is whole: 0.6, since a soft
+   * edge's cut seldom reaches one and a heart past three fifths of it is past its lit skin.
+   */
+  coreFrom: 0.6,
+  /**
+   * Pass 3, W2a's fixer: a type's density (times its layer's) under which its cloud takes the heart's extinction throughout,
+   * eased in from this down to half of it: 0.2, so the cirrus family (0.015 to 0.04 of a cumulus's), whose cut never reaches a
+   * heart and whose whole cloud is skin, keep W1's opacity (the deeper skin cost the dusk cirrus 4 L* at the owner's 1145 stand),
+   * while every heap and deck (0.5 and up) keeps the deeper rim. 0: none, the rim's `sigma` for thin types too.
+   */
+  coreThin: 0.2,
 };
 
 /** The look's dials' ranges (the debug menu's sliders and the console's clamps). */
@@ -419,6 +442,9 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   octaveBase: [0, 1],
   rimAdd: [0, 1],
   groundBounce: [0, 4],
+  coreLift: [1, 4],
+  coreFrom: [0.05, 1],
+  coreThin: [0, 2],
 };
 
 /**
@@ -471,6 +497,18 @@ export interface ShapeIn<N> {
    * in its unstretched frame (absent: the mean, no lobes; the light march's far steps).
    */
   lobe?: N;
+  /**
+   * Pass 3, W2a: how much wider the cover cut's band is at this point, a share of itself (`width · (1 + rimWiden)`): the march's
+   * far rim widened with its step (`rimStep`), so a far edge fades in over about a step instead of being hit or missed (absent:
+   * none; the light march's reads, the twin's).
+   */
+  rimWiden?: N;
+  /**
+   * Pass 3, W2a's fixer: the most the widened band may reach, a share of the cover it cuts (`rimReach`, the caller's; absent
+   * with `rimWiden`: no most). A band is widened only toward the cover, so a band already as wide (a cirrus's, a soft deck's,
+   * whose cut never reaches its heart) is left as it was.
+   */
+  rimReach?: N;
 }
 
 /** The look's numbers as the shape reads them, numbers or a graph's uniforms. */
@@ -495,11 +533,19 @@ export interface ShapeLook<N> {
   /** The look wave, round 3 (`CLOUD_LOOK`'s): the lobes' share and the column share they ease in over. */
   lobes: N;
   lobeFrom: N;
+  /** Pass 3, W2a (`CLOUD_LOOK`'s): the heart's extinction against the rim's and the cut's share by which it is whole (absent: one extinction). */
+  coreLift?: N;
+  coreFrom?: N;
+  /** Pass 3, W2a's fixer (`CLOUD_LOOK`'s): the type's density under which its cloud takes the heart's extinction throughout (absent: none). */
+  coreThin?: N;
 }
 
 /** The look's dials as numbers (the twin's). */
 export function shapeLookNumbers(out?: ShapeLook<number>): ShapeLook<number> {
-  const o = out ?? { sigma: 0, erosion: 0, edgeHard: 0, edgeSoft: 0, wispyBand: 0, carve: 0, taperFrom: 0, anvilFrom: 0, anvilTo: 0, anvilPower: 0, bite: 0, softBite: 0, towerBillow: 0, topHard: 1, baseSoft: 1, streets: 0, lobes: 0, lobeFrom: 0.15 };
+  const o = out ?? { sigma: 0, erosion: 0, edgeHard: 0, edgeSoft: 0, wispyBand: 0, carve: 0, taperFrom: 0, anvilFrom: 0, anvilTo: 0, anvilPower: 0, bite: 0, softBite: 0, towerBillow: 0, topHard: 1, baseSoft: 1, streets: 0, lobes: 0, lobeFrom: 0.15, coreLift: 1, coreFrom: 0.6, coreThin: 0.5 };
+  o.coreLift = CLOUD_LOOK.coreLift;
+  o.coreFrom = CLOUD_LOOK.coreFrom;
+  o.coreThin = CLOUD_LOOK.coreThin;
   o.lobes = CLOUD_LOOK.lobes;
   o.lobeFrom = CLOUD_LOOK.lobeFrom;
   o.towerBillow = CLOUD_LOOK.towerBillow;
@@ -583,7 +629,13 @@ export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, lo
   //    from there toward its top (crisp domes).
   const wb = o.max(look.wispyBand, o.k(1e-3));
   const band = o.mix(o.mix(look.baseSoft, one, o.smoothstep(o.k(0), wb, hc)), look.topHard, o.smoothstep(wb, one, hc));
-  const width = o.max(o.mul(o.mul(covC, o.mix(look.edgeHard, look.edgeSoft, s.edge)), o.mix(one, band, heapy)), o.k(1e-3));
+  const width0 = o.max(o.mul(o.mul(covC, o.mix(look.edgeHard, look.edgeSoft, s.edge)), o.mix(one, band, heapy)), o.k(1e-3));
+  //    Pass 3, W2a: widened with the march's step far away (`rimWiden`, the caller's), a prefiltered rim. Its fixer: only toward
+  //    the cover the band cuts (`rimReach` of it), never past it, so a hard rim (a heap's band, a third to a half of its cover)
+  //    still softens over a step while a band already that wide (a cirrus's, 1 to 1.6 times its cover, whose cut never reaches
+  //    one) keeps its density: widened whole, every one of its samples thinned by the widening's share (the far cirrus halved).
+  const wide = s.rimWiden === undefined ? width0 : o.mul(width0, o.add(one, s.rimWiden));
+  const width = s.rimWiden === undefined ? width0 : s.rimReach === undefined ? wide : o.max(width0, o.min(wide, o.mul(covC, s.rimReach)));
   const cut = o.mul(o.clamp01(o.div(o.sub(base, o.sub(one, covC)), width)), covH);
   // 6. The erosion: the detail's octaves, wispy at the base and billowy above, eat the edge.
   const df = o.add(o.add(o.mul(s.det0, o.k(0.625)), o.mul(s.det1, o.k(0.25))), o.mul(s.det2, o.k(0.125)));
@@ -592,8 +644,15 @@ export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, lo
   // At most `bite` of the cut is eaten (a third to start), less at a soft edge (to `softBite` of it at the softest), so a soft
   // edge stays a soft band rather than being eaten away.
   const eroded = o.clamp01(remapOf(o, cut, o.mul(o.mul(bite, look.bite), o.mix(one, look.softBite, s.edge)), one, o.k(0), one));
-  // 7. The density, per metre.
-  return o.mul(o.mul(o.mul(eroded, p.density), s.layerDensity), look.sigma);
+  // 7. The density, per metre. Pass 3, W2a: the extinction `sigma` at the rim, raised by `coreLift` toward the heart (eased in
+  //    over the cut's density to `coreFrom` of it), so the lit skin is deeper while a cloud's heart, its opacity and its
+  //    self-shadow, hold.
+  //    Its fixer: a thin type (its density, times the layer's, under `coreThin`: the cirrus family) takes the heart's extinction
+  //    throughout, since its cut never reaches a heart and the whole cloud is skin (the deeper skin only thinned it).
+  const heart = look.coreFrom === undefined ? null : o.smoothstep(o.k(0), o.max(look.coreFrom, o.k(1e-3)), eroded);
+  const thin = look.coreThin === undefined ? null : o.sub(one, o.smoothstep(o.mul(look.coreThin, o.k(0.5)), o.max(look.coreThin, o.k(1e-4)), o.mul(p.density, s.layerDensity)));
+  const sig = look.coreLift === undefined || heart === null ? look.sigma : o.mul(look.sigma, o.mix(one, look.coreLift, thin === null ? heart : o.max(heart, thin)));
+  return o.mul(o.mul(o.mul(eroded, p.density), s.layerDensity), sig);
 }
 
 /** A profile record of numbers (the twin's), filled from the contract's packed type slots blended by weights. */

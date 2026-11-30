@@ -61,24 +61,33 @@ export const CLOUD_TUNE = {
    */
   reuse: 1,
   /**
-   * How much of its history a freshly marched pixel keeps, the rest its new ray: 0.8 averages about nine of its rays (each pixel
-   * is marched every fourth frame: about half a second at 60 fps), enough to gather a moving jitter's grain and far slices away
-   * while a drifting heap's edge still follows within a few frames.
+   * How much of its history a freshly marched pixel keeps, the rest its new ray, for cloud past `historyFar`: 0.88 (pass 3 W2a,
+   * the open game's 0.12 floor), about sixteen of its rays (each pixel marched every fourth frame: about a second at 60 fps),
+   * so the grain of the jitter through a cloud's rim is gathered where 0.8 (wave 2 to W1's, about nine rays) left the fur;
+   * nearer cloud keeps `historyNear`, which moves fast on the screen.
    */
-  history: 0.8,
+  history: 0.88,
   /**
-   * How far past the spread of the new rays round a pixel its history may stand, a share of that spread each side: 0.25, so the
-   * average the history holds (inside the jittered rays' spread) passes while a cloud gone from under it is cut back.
+   * How far past the spread of the new rays round a pixel its history may stand, a share of that spread each side: 0.75 (pass 3
+   * W2a, the open game's pad), since a tight box pulls each pixel toward its newest noisy sample and kept the fur (0.25, wave 2
+   * to W1's); the box now stops only gross ghosts, and the cuts, the same-surface rule and the motion's keep let go of the rest.
    */
-  clampWiden: 0.25,
+  clampWiden: 0.75,
   /** The history's weight starts to fall once its point moves this many trace pixels a frame (the design's "over a trace pixel"): 1. */
   motionFrom: 1,
   /** ...and is down to `motionKeep` by this many: 8, a fast turn, where a reprojected history is blurred by its own resampling. */
   motionTo: 8,
   /** The history's weight left at `motionTo` and past it: 0.35, so a turning view keeps some of its averaging rather than its grain. */
   motionKeep: 0.35,
-  /** A history whose cloud distance changed by more than this share is thrown away (the design's 10%): 0.1. */
-  distChange: 0.1,
+  /**
+   * A history whose cloud distance lies past the new rays' round it by more than this share is thrown away: 1 (pass 3 W2a), so
+   * it is held only where it is wildly off. The design's 0.1 (wave 2 to W1) threw the history away wherever a far heap's
+   * eroded fringe was sampled, since one ray's mean cloud distance there jumps by kilometres between a hit on the fringe and a
+   * pass through it to the heap behind; those pixels took each frame's raw sample, the speckle round 3's crops called fur (the
+   * W2a maker's A/B at Mos Eisley's noon fur stand: the dots gone at 1, most at 0.4). The open game tests only the scene's
+   * surface (`surfaceMatch`); the loose clamp and the motion's keep let go of a cloud gone from under a pixel.
+   */
+  distChange: 1,
   /**
    * How hard a cloud tells the edge smoothing to trust the new frame where it covers the picture (the motion buffer's reactive
    * mark, times what the cloud covers), only where the trace is marched whole with no history of its own (flight mode): 0.05,
@@ -197,6 +206,144 @@ export const CLOUD_TUNE = {
    * back to the reach. His to raise where his card has room.
    */
   surfaceFlight: 0,
+  // ---- pass 3, W2a ("no fur"): the sampling and the history over frames (the voxel study's oss-clouds.md, 1.4, 1.5 and 5)
+  /**
+   * The step at the lens, metres: 3, the open game's, growing by `lensGrow` a metre out until it meets `nearStep` (some 90 m
+   * out at the starts), so a hull 15 m off in flight mode or a chase camera is fogged by degrees by the cloud between, where
+   * the 30 m first step fogged it only through the jitter's average. 30 (the near step) is round 1 to W1's march.
+   */
+  lensStep: 3,
+  /** ...and its growth, metres a metre out: 0.3, the open game's (20 m at some 57 m out, the near step's 30 at 90 m). */
+  lensGrow: 0.3,
+  /**
+   * The edge search's halvings: where a sample meets cloud just after an empty one, the stretch between is halved this many
+   * times with the full shape alone (no light march) to find the cloud's edge, and the skin's lit short steps start there: 4,
+   * a 125 m stretch at 5 km bracketed to 8 m, under the skin's 25 m step. 0: W1's walk (the stretch's last short steps).
+   */
+  edgeSearch: 4,
+  /**
+   * The least the ray must still let through for the edge search and the skin walk to run at a surface it meets, a share: 0, at
+   * every surface, as W1's walk was. A cost dial: the edge search at every surface cost 0.45 ms more than W1's walk in the fill-in
+   * inside six layers at 3 km over Mos Eisley (2.25 ms), and 0.5 here saved nothing measurable there; what took it back was the
+   * search left to the stretches longer than the walk reaches (1.69 to 1.86 ms against W1's 1.72 to 1.87). His to raise where a
+   * sky of many heaps costs his card too much (a surface behind a mostly opaque cloud shows little).
+   */
+  surfaceSeen: 0,
+  /**
+   * The shortest distance step the edge search is for, metres: 20, since under it the lens's metre steps are already skin
+   * steps (the search and the walk would be the same job done twice).
+   */
+  surfaceFrom: 20,
+  /**
+   * How much shorter the steps are in the sun's glow, a share: 0.35, the open game's (its rays within 25 degrees of the sun),
+   * where a thin bright rim is the brightest thing in the frame and shows its sampling first. 0: no cut.
+   */
+  glowStep: 0.35,
+  /** The glow's reach, degrees from the sun: 25, the open game's (full within some 5.7 degrees, the march's cosine 0.995; none past 25). */
+  glowDeg: 25,
+  /**
+   * The rays' jitter from the 64 by 64 blue-noise mask (1) or the interleaved noise near and the hashed grain far (0, round 2 to
+   * W1's), a share between: 1, the open game's, whose blue noise puts neighbouring rays' fractions far apart so the history
+   * averages the grain away within a few frames (the measured grain at rest and in flight: README).
+   */
+  blueNoise: 1,
+  /**
+   * The share of each ray's jitter laid once at its start (and at each band it enters) rather than within every step: 0, each
+   * step's sample still jittered within its own stretch (wave 1's lesson: one start jitter alone sliced an opaque tower into
+   * discs a step apart, and flight mode keeps three frames of history to average them); 1 the open game's ray-start offset.
+   */
+  jitterStart: 0,
+  /**
+   * The far rim's widening at a whole step, a share of the cover cut's band: 1, so a rim met by a step of `rimFrom` plus
+   * `rimSpan` (200 m, past 8 km at the starts) is twice as soft, a prefiltered edge that fades in over about a step instead of
+   * being hit or missed (the open game widens its rim with its step past 90 m). 0: no widening.
+   */
+  rimStep: 1,
+  /**
+   * Pass 3, W2a's fixer: the most the far rim widens a band to, a share of the cover the band cuts: 1, so a heap's hard rim (its
+   * band a third to a half of its cover) is still widened over a step, while a band already as wide as its cover (a cirrus's
+   * or a soft deck's, 1 to 1.6 times it, whose cut never reaches one: widened, every one of its samples thinned) is left whole.
+   * The wave's widening halved the dusk cirrus past 7.6 km (the owner's 1154: 21 to 12 percent of the frame). 8: no most.
+   */
+  rimReach: 1,
+  /** The step, metres, from which the far rim starts to widen: 30, the near step's (every step past the first kilometre). */
+  rimFrom: 30,
+  /** ...and the metres of step over which the widening grows to `rimStep`: 160. */
+  rimSpan: 160,
+  /**
+   * How far the detail noise is faded toward its mean at a whole widening of the far rim, a share: 1, so the eroded fringe past a
+   * far heap's skin, which a long step hits or misses (the fur round 3's crops show at 2 to 3 km), is prefiltered as the step
+   * grows, as the far field past `detailNear` already is (the open game fades its detail with its step). 0: the detail whole.
+   */
+  rimErode: 1,
+  /**
+   * How much of its history a freshly marched pixel keeps for cloud nearer than `historyNear`'s reach: 0.6 (the open game's 0.4
+   * floor), since a near cloud moves fast across the screen and its fresh samples must come in sooner.
+   */
+  historyNear: 0.6,
+  /** The cloud distance, metres, within which `historyNear` holds whole: 1500 (the open game's 1.5 km)... */
+  historyNearTo: 1500,
+  /** ...and past which `history` holds: 7000 (its 7 km). */
+  historyFar: 7000,
+  /**
+   * How much of its history a pixel not marched this frame keeps under the fill-in (the rest the new rays round it): 0.98, the
+   * open game's (its 0.02 floor), so the three pixels of a two by two not marched take a little of their neighbours' new rays
+   * each frame; 1 keeps the history whole, as wave 2 to W1 did.
+   */
+  historyStale: 0.98,
+  /**
+   * The history fetched by Catmull-Rom (five bilinear taps) rather than bilinear, a share: 1, the open game's, since a bilinear
+   * fetch blurs the reprojected history a little more every frame (its own post-mortem: most of why close clouds looked out of
+   * focus). 0: bilinear, as wave 2 to W1.
+   */
+  historySharp: 1,
+  /**
+   * Pass 3, W2a's fixer: the Catmull-Rom fetch held to the range of the four texels the bilinear reads, a share: 1, so its
+   * lobes never overshoot them. Resampled again every frame in motion, the overshoot sharpened the jitter's grain back up: in
+   * the gap at 4.1 km over Mos Eisley at 250 m/s the moving frames' grain was 0.66 to 0.70 against 0.51 to 0.53 still (the
+   * bilinear's 0.50 to 0.51), and held it is 0.53 to 0.54. The loose clamp, the stale keep, the young mean and the motion
+   * falloff each moved it by 0.01 or less. 0: the cubic as the wave drew it.
+   */
+  sharpRing: 1,
+  /**
+   * ...and the history's motion, trace pixels a frame, by which the sharp fetch has given way to the bilinear: 1, so a cloud
+   * drifting in the wind at rest keeps most of its focus (a heap 300 m off in a 10 m/s wind moves some 0.4 of a pixel a
+   * frame) while fast flight past heaps reads as the bilinear (held and faded, the gap pass's moving grain 0.53 against
+   * 0.51 to 0.53 still; at 0.3, 0.51 to 0.52, the focus of a close drifting cloud given up for 0.01). 0: never faded.
+   */
+  sharpMove: 1,
+  /**
+   * The clamp's widening in motion, a share of the new rays' box, eased in from `clampWiden` over the keep's own motion window
+   * (`motionFrom` to `motionTo`): 0.75, `clampWiden`'s own, since the gap pass's moving grain did not move with the clamp
+   * (0.25 read as 0.75 did). His to tighten if a fast pass ever trails.
+   */
+  clampMove: 0.75,
+  /**
+   * The same-surface rule (1 on): where the reprojected history stopped at another surface (a roof's edge, a hull, the sky
+   * beside them under the edge smoothing's sub-pixel jitter), the nearest of the four history texels round it that stopped at
+   * this pixel's surface is taken rather than the history thrown away (the open game's: its horizon flicker fell 6 to 8 times).
+   */
+  sameSurface: 1,
+  /**
+   * The young history's mean: a pixel with few frames behind it averages them evenly (a new ray counts one, a neighbour's guess
+   * a quarter) until it holds this many, after which the keeps above take over: 16, the open game's, so sky uncovered by a hull,
+   * a cut and a turn no longer stay noisy for a second. 0: off (the keeps from the first frame).
+   */
+  youngMost: 16,
+  /**
+   * Two ray ends (the scene's surface under a pixel: a roof, a hull, the reach for the sky) count as one surface within this
+   * share of the pixel's own: 0.12, the open game's (`SURFACE_REL`), beside `surfaceMatchM`; a history whose ray ended
+   * elsewhere is dropped (or, by `sameSurface`, a neighbour's taken). Wave 2 to W1 tested it at `distChange` (0.1).
+   */
+  surfaceMatch: 0.12,
+  /** ...plus this many metres: 4, the open game's (`SURFACE_ABS_KM`). */
+  surfaceMatchM: 4,
+  /** A cut (the history reset) where the camera moved more than this many metres in a frame: 400 (the open game's; Mach 2 at one frame a second). */
+  cutMove: 400,
+  /** ...or turned more than this many degrees in a frame: 25 (its own; 750 degrees a second at 30 fps). 180: never. */
+  cutTurn: 25,
+  /** ...or zoomed by more than this ratio in a frame: 1.33 (its own). */
+  cutZoom: 1.33,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -244,6 +391,35 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   surfaceReach: [0, 120_000],
   surfaceDepth: [0, 8],
   surfaceFlight: [0, 120_000],
+  lensStep: [0.5, 400],
+  lensGrow: [0, 2],
+  edgeSearch: [0, 6],
+  surfaceFrom: [0, 400],
+  surfaceSeen: [0, 1],
+  glowStep: [0, 0.8],
+  glowDeg: [1, 60],
+  blueNoise: [0, 1],
+  jitterStart: [0, 1],
+  rimStep: [0, 4],
+  rimReach: [0, 8],
+  rimFrom: [0, 2000],
+  rimSpan: [1, 5000],
+  rimErode: [0, 8],
+  historyNear: [0, 0.97],
+  historyNearTo: [0, 50_000],
+  historyFar: [0, 120_000],
+  historyStale: [0, 1],
+  historySharp: [0, 1],
+  sharpRing: [0, 1],
+  sharpMove: [0, 16],
+  clampMove: [0, 2],
+  sameSurface: [0, 1],
+  youngMost: [0, 64],
+  surfaceMatch: [0.005, 1],
+  surfaceMatchM: [0, 100],
+  cutMove: [1, 1_000_000],
+  cutTurn: [1, 180],
+  cutZoom: [1.01, 10],
 };
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
@@ -467,7 +643,12 @@ export function traceTexelOf(st: number, size: number): number {
  */
 export function stepAt(t: number): number {
   const T = CLOUD_TUNE;
-  if (t < T.nearReach) return T.nearStep;
+  // Pass 3, W2a: the lens's metre steps under the near step, within the near reach (the sun's glow is the graph's alone: it
+  // needs the ray's way). A `lensStep` at or past `nearStep` is the near step as before.
+  if (t < T.nearReach) {
+    const lens = T.lensStep + T.lensGrow * t;
+    return lens < T.nearStep ? lens : T.nearStep;
+  }
   const g = t * T.grow;
   return g < T.nearStep ? T.nearStep : g > T.farStep ? T.farStep : g;
 }

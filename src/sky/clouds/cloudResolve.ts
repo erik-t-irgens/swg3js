@@ -37,7 +37,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const { Fn, If, abs, clamp, float, floor, ivec2, length, max, min, mix, normalize, outputStruct, select, smoothstep, sqrt, struct, texture, transpose, uniform, uv, vec2, vec3, vec4, renderGroup } = TSL as Any;
 
 /** What the fill-in has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, flightFrames: 0, fullFrames: 0, motionDrawn: 0, flightEntered: 0 };
+export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, flightFrames: 0, fullFrames: 0, motionDrawn: 0, flightEntered: 0, cuts: 0 };
 
 /** The trace's distances are kept in kilometres (a storm's 80 km reach is past a half float's 65,504). */
 export const DIST_UNIT = 0.001;
@@ -89,10 +89,13 @@ export interface FlightState {
   has: boolean;
   /** Metres a second up (+) or down, last worked. */
   vy: number;
+  /** This frame's camera height, metres, and its seconds, as `flightStepKept` reads them (the caller's, written in place). */
+  inY: number;
+  inDt: number;
 }
 
 export function newFlightState(): FlightState {
-  return { on: false, gone: 0.5, lastY: 0.5, has: false, vy: 0.5 };
+  return { on: false, gone: 0.5, lastY: 0.5, has: false, vy: 0.5, inY: 0.5, inDt: 0.5 };
 }
 
 /**
@@ -101,7 +104,22 @@ export function newFlightState(): FlightState {
  * seconds after its reason has gone. `stack` the packed stack (`count` slots). Writes `s` in place; answers whether it is on.
  */
 export function flightStep(s: FlightState, ship: boolean, camY: number, dt: number, stack: Float32Array | null, count: number): boolean {
+  s.inY = camY;
+  s.inDt = dt;
+  return flightStepKept(s, ship, stack, count);
+}
+
+/**
+ * `flightStep` with this frame's camera height and seconds read from the record (`s.inY`, `s.inDt`, the caller's), so the pass's
+ * frame hands the call no number. Pass 3, W2a's fixer: a number handed to a call the compiler does not build in is a number
+ * made, and whether this call was built into the pass's frame changed from process to process with the frame's size (the
+ * march's allocation suite's 24 bytes a frame, in about one process in thirty, so half the suite's runs failed; the cut's rule
+ * the wave first blamed was innocent: without it the suite failed as often).
+ */
+export function flightStepKept(s: FlightState, ship: boolean, stack: Float32Array | null, count: number): boolean {
   const T = CLOUD_TUNE;
+  const camY = s.inY;
+  const dt = s.inDt;
   if (s.has && dt > 1e-4) s.vy = (camY - s.lastY) / dt;
   else s.vy = 0;
   s.lastY = camY;
@@ -202,17 +220,26 @@ export interface CloudReuseUniforms {
   pt: THREE.Vector4;
   /** Last frame's camera turn (its world matrix's upper three rows and columns). */
   prevTurn: THREE.Matrix3;
-  /** (history, clamp widen, motion from, motion to), (motion keep, distance change, reactive, depth match), (flight's history, 0, 0, 0). */
+  /**
+   * (history, clamp widen, motion from, motion to), (motion keep, distance change, reactive, depth match), (flight's history, the
+   * Catmull-Rom share, the same-surface rule on, the young history's most), and pass 3 W2a's (the near history, its reach and the
+   * far one's in kilometres, the stale history).
+   */
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
   rd2: THREE.Vector4;
+  rd3: THREE.Vector4;
+  /** Pass 3, W2a: (the same surface's share of the ray's end, its metres in kilometres, 0, 0). */
+  rd4: THREE.Vector4;
+  /** Pass 3, W2a's fixer: (the sharp fetch held to its texels on 1, the motion it fades out by, the clamp's widening in motion, 0). */
+  rd5: THREE.Vector4;
   /** The picture the composite and the motion read: (its width, its height, 0, 0). */
   ct: THREE.Vector4;
 }
 
 export function newReuseUniforms(): CloudReuseUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
-  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), ct: v() };
+  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), rd3: v(), rd4: v(), rd5: v(), ct: v() };
 }
 
 /** The session's one set (every chain's pass reads the same objects). */
@@ -231,7 +258,54 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   b.y = T.distChange;
   b.z = T.reactive;
   b.w = T.depthMatch;
-  u.rd2.x = T.flightHistory;
+  const c = u.rd2;
+  c.x = T.flightHistory;
+  // Pass 3, W2a: the history's fetch, the same-surface rule, the young history, the near and stale keeps.
+  c.y = T.historySharp;
+  c.z = T.sameSurface;
+  // (Math.max and Math.floor written straight into the fields: a dial's number written conditionally into a local boxed it
+  // on every call, the eye's lesson.)
+  c.w = Math.floor(Math.max(T.youngMost, 0));
+  const d = u.rd3;
+  d.x = T.historyNear;
+  d.y = T.historyNearTo * DIST_UNIT;
+  d.z = Math.max(T.historyFar, T.historyNearTo + 1) * DIST_UNIT;
+  d.w = T.historyStale;
+  const e = u.rd4;
+  e.x = T.surfaceMatch;
+  e.y = T.surfaceMatchM * DIST_UNIT;
+  // Pass 3, W2a's fixer: the sharp fetch's ring and its fade in motion, and the clamp in motion.
+  const g = u.rd5;
+  g.x = T.sharpRing;
+  g.y = T.sharpMove;
+  g.z = T.clampMove;
+}
+
+/**
+ * Pass 3, W2a: the cut's dials as the pass's frame reads them (`GpuCloudPass.prepareReuse`, after the open game's cut in its
+ * `temporal.js`: the camera moved more than `cutMove` metres, turned more than `cutTurn` degrees or zoomed by more than
+ * `cutZoom` in a frame): the move squared, the turn's cosine, the zoom.
+ */
+export const CUT_DIALS = new Float64Array(3);
+
+/** The cut's dials last worked into `CUT_DIALS` (NaN before the first: worked at once). */
+const CUT_SEEN = new Float64Array([NaN, NaN, NaN]);
+
+/**
+ * The cut's dials into `CUT_DIALS`, worked again only when one moved (a cosine a frame is work for nothing), so the frame writes
+ * the rule out itself against these kept numbers. (The 24 bytes a frame the wave laid at the rule's door were the flight step's
+ * numbers handed across a call: `flightStepKept`.)
+ */
+export function writeCutDials(): void {
+  const T = CLOUD_TUNE;
+  const s = CUT_SEEN;
+  if (s[0] === T.cutMove && s[1] === T.cutTurn && s[2] === T.cutZoom) return;
+  s[0] = T.cutMove;
+  s[1] = T.cutTurn;
+  s[2] = T.cutZoom;
+  CUT_DIALS[0] = T.cutMove * T.cutMove;
+  CUT_DIALS[1] = Math.cos(Math.min(T.cutTurn, 180) * (Math.PI / 180));
+  CUT_DIALS[2] = T.cutZoom;
 }
 
 /**
@@ -347,7 +421,7 @@ export function traceTapsOf(tl: Any, td: Any, size: Any, st: Any, distM: Any, ma
  */
 export interface ResolveSources {
   quarter: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null }; pick: { value: THREE.Texture | null } };
-  history: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null } };
+  history: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null }; aux: { value: THREE.Texture | null } };
   depth: THREE.Texture;
   reversed: boolean;
 }
@@ -361,7 +435,32 @@ export interface MarchNodes {
   t1: Any;
 }
 
-const RESOLVE_OUT = struct({ light: 'vec4', dist: 'vec4' });
+/**
+ * Pass 3, W2a: the history's third picture (x: the samples it stands for over `HISTORY_UNIT`, the young history's count). The
+ * wave's history (the young mean, the cuts, the Catmull-Rom fetch, the same-surface rule, the keeps) is adapted from the
+ * open-source browser flight game the voxel study read (its src/world/clouds/temporal.js and Clouds.js's resolve), MIT licensed:
+ * "Copyright (c) 2026 Pranshul Chandhok".
+ */
+const RESOLVE_OUT = struct({ light: 'vec4', dist: 'vec4', aux: 'vec4' });
+
+/** The young history's count is stored over this (a half float holds 64 well). Not a look: the store's scale. */
+export const HISTORY_UNIT = 64;
+
+/** What one frame's guess from the neighbours' new rays counts for beside a ray marched at the pixel (the open game's 0.25). Not a look: the young mean's rule. */
+export const STALE_GAIN = 0.25;
+
+/**
+ * Pass 3, W2a: the share of the new value a history texel takes (the young history's mean, after the open game's
+ * `temporal.js`): `max(floor, gain / (n + gain))` while it holds `n` samples, a new ray's gain one and a guess's `STALE_GAIN`,
+ * so a young pixel averages its few frames evenly until the keep's floor takes over; `most` 0 is the floor alone. The graph's
+ * rule in numbers, for the tests.
+ */
+export function historyBlendOf(n: number, fresh: boolean, floor: number, most: number): number {
+  if (!(most >= 1)) return floor;
+  const gain = fresh ? 1 : STALE_GAIN;
+  const a = gain / (n + gain);
+  return a > floor ? a : floor;
+}
 
 function halfFallback(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -370,9 +469,9 @@ function halfFallback(): THREE.DataTexture {
 }
 
 /** The reuse's vectors as nodes, made once a graph. */
-function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; ct: Any } {
+function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rd3: Any; rd4: Any; rd5: Any; ct: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
-  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), ct: g(u.ct) };
+  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), rd3: g(u.rd3), rd4: g(u.rd4), rd5: g(u.rd5), ct: g(u.ct) };
 }
 
 /**
@@ -388,6 +487,8 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
   const qi = liveTexture(s.quarter.pick, halfFallback());
   const hl = liveTexture(s.history.light, halfFallback());
   const hd = liveTexture(s.history.dist, halfFallback());
+  // Pass 3, W2a: the history's count of samples (the young history's mean).
+  const ha = liveTexture(s.history.aux, halfFallback());
   const depth = texture(s.depth);
   const out = Fn(() => {
     const size = m0.tr.xy;
@@ -461,35 +562,131 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const h = historyUvOf(dir, CB.x.div(DIST_UNIT), CB.zw, R);
     const huv = vec2(h.uv).toVar('swgCloudRHuv');
     const H = vec4(hl.sample(huv).level(0)).toVar('swgCloudRH');
+    // The history's move under this texel, trace pixels a frame (the keep's falloff, and pass 3 W2a's fixer: the sharp fetch's
+    // and the clamp's in motion).
+    const motionPx = length(huv.sub(st).mul(size)).toVar('swgCloudRMpx');
+    // Pass 3, W2a: the light fetched by Catmull-Rom in five bilinear taps (the cubic's two middle weights folded into one tap a
+    // side), blended over the bilinear by `historySharp` (rd2.y); the distances and the count stay bilinear. A bilinear fetch
+    // blurs the reprojected history a little more each frame (the open game's post-mortem of its close clouds' focus). Its
+    // fixer: faded back to the bilinear as the history moves (`sharpMove`, rd5.y, trace pixels a frame by which it is gone; 0
+    // never), since a cubic resampled again every frame in motion sharpens the jitter's grain back up (the gap pass at 250 m/s:
+    // 0.36 to 0.49 against 0.23 still), and its taps skipped where it is gone.
+    const sharp = R.rd2.y.mul(select(R.rd5.y.greaterThan(0), float(1).sub(smoothstep(0, max(R.rd5.y, 1e-3), motionPx)), float(1))).toVar('swgCloudRSh');
+    If(sharp.greaterThan(0), () => {
+      const hp = huv.mul(size);
+      const hc = floor(hp.sub(0.5)).add(0.5);
+      const f = hp.sub(hc).toVar('swgCloudRCf');
+      const f2 = f.mul(f);
+      const f3 = f2.mul(f);
+      // Catmull-Rom's weights over the texels at -1, 0, 1 and 2 from `hc`.
+      const w0 = f2.sub(f3.add(f).mul(0.5));
+      const w1 = f3.mul(1.5).sub(f2.mul(2.5)).add(1);
+      const w3 = f3.sub(f2).mul(0.5);
+      const w2 = vec2(1).sub(w0).sub(w1).sub(w3);
+      const w12 = w1.add(w2).toVar('swgCloudRCw');
+      const inv = vec2(1).div(size);
+      const tA = hc.sub(1).mul(inv);
+      const tB = hc.add(w2.div(max(w12, vec2(1e-6)))).mul(inv);
+      const tC = hc.add(2).mul(inv);
+      const wm = w12.x.mul(w12.y);
+      const wl = w0.x.mul(w12.y);
+      const wr = w3.x.mul(w12.y);
+      const wu = w12.x.mul(w0.y);
+      const wdn = w12.x.mul(w3.y);
+      const cr = vec4(hl.sample(tB).level(0)).mul(wm)
+        .add(vec4(hl.sample(vec2(tA.x, tB.y)).level(0)).mul(wl))
+        .add(vec4(hl.sample(vec2(tC.x, tB.y)).level(0)).mul(wr))
+        .add(vec4(hl.sample(vec2(tB.x, tA.y)).level(0)).mul(wu))
+        .add(vec4(hl.sample(vec2(tB.x, tC.y)).level(0)).mul(wdn))
+        .div(max(wm.add(wl).add(wr).add(wu).add(wdn), 1e-6)).toVar('swgCloudRCr');
+      // Pass 3, W2a's fixer: held to the range of the four texels the bilinear reads (`sharpRing`, rd5.x), so the cubic's
+      // lobes never overshoot them: no ringing for the next frame to sharpen again.
+      If(R.rd5.x.greaterThan(0), () => {
+        const i0 = hc.sub(0.5);
+        const k00 = vec4(hl.load(ivec2(clamp(i0, vec2(0), size.sub(1)))));
+        const k10 = vec4(hl.load(ivec2(clamp(i0.add(vec2(1, 0)), vec2(0), size.sub(1)))));
+        const k01 = vec4(hl.load(ivec2(clamp(i0.add(vec2(0, 1)), vec2(0), size.sub(1)))));
+        const k11 = vec4(hl.load(ivec2(clamp(i0.add(vec2(1, 1)), vec2(0), size.sub(1)))));
+        const kLo = min(min(k00, k10), min(k01, k11));
+        const kHi = max(max(k00, k10), max(k01, k11));
+        cr.assign(mix(cr, clamp(cr, kLo, kHi), R.rd5.x));
+      });
+      H.assign(mix(H, max(cr, vec4(0)), sharp));
+    });
     const HD = vec4(hd.sample(huv).level(0)).toVar('swgCloudRHD');
-    // Last frame's light was stored at last frame's pre-exposure: brought to this frame's (the edge smoothing's own way).
-    const Hn = vec4(H.rgb.mul(preRatioNode()), H.a).toVar('swgCloudRHn');
+    const HA = vec4(ha.sample(huv).level(0)).toVar('swgCloudRHA');
     const onPic = huv.greaterThanEqual(vec2(0)).all().and(huv.lessThanEqual(vec2(1)).all());
     const dm = h.dist.toVar('swgCloudRDm');
     // The history's cloud distance held to the new rays' round it, widened by the share (the design's tenth): one ray's own
     // distance is no measure, since in a sky of several layers one ray through a gap ends tens of kilometres past its
     // neighbour's, and a test against it alone threw the history away on noise and wrote the outlier whole. With no new ray of
     // its depth round it, its own reprojected distance (`dm`) is the measure.
-    const hk = HD.x.toVar('swgCloudRHk');
-    const boxOk = hk.greaterThanEqual(dLo.mul(float(1).sub(R.rd1.y)).sub(DIST_UNIT)).and(hk.lessThanEqual(dHi.mul(float(1).add(R.rd1.y)).add(DIST_UNIT)));
-    const distOk = select(ws.greaterThan(0), boxOk, abs(hk.div(DIST_UNIT).sub(dm)).lessThan(dm.mul(R.rd1.y).add(1)));
-    const endOk = abs(HD.y.sub(re)).lessThan(re.mul(R.rd1.y).add(length(R.dc.xyz).mul(DIST_UNIT)).add(2 * DIST_UNIT));
-    const held = onPic.and(h.front).and(distOk).and(endOk).and(R.ru.z.lessThan(0.5));
-    const motionPx = length(huv.sub(st).mul(size));
-    const keep = mix(float(1), R.rd1.x, smoothstep(R.rd0.z, R.rd0.w, motionPx));
-    // Held to the box of the new rays round it that share its depth, widened by a share of the box.
-    const ext = hi.sub(lo).mul(R.rd0.y).add(1e-6);
+    const distOkOf = (hk: Any): Any => {
+      const boxOk = hk.greaterThanEqual(dLo.mul(float(1).sub(R.rd1.y)).sub(DIST_UNIT)).and(hk.lessThanEqual(dHi.mul(float(1).add(R.rd1.y)).add(DIST_UNIT)));
+      return select(ws.greaterThan(0), boxOk, abs(hk.div(DIST_UNIT).sub(dm)).lessThan(dm.mul(R.rd1.y).add(1)));
+    };
+    // Pass 3, W2a: the ray's end (the scene's surface) matched by its own share (`surfaceMatch`, rd4.x; the open game's 12 percent
+    // plus 4 m), no longer the cloud distance's `distChange`, which now starts loose.
+    const endTol = re.mul(R.rd4.x).add(length(R.dc.xyz).mul(DIST_UNIT)).add(R.rd4.y).toVar('swgCloudREt');
+    const ok = select(distOkOf(HD.x).and(abs(HD.y.sub(re)).lessThan(endTol)), float(1), float(0)).toVar('swgCloudROk');
+    // Pass 3, W2a: the same-surface rule (`sameSurface`, rd2.z; the open game's): where the history under the reprojected point
+    // stopped at another surface (a roof's edge, a hull, the sky beside them, flipped by the edge smoothing's sub-pixel jitter),
+    // the nearest of the four history texels round it whose ray stopped at this pixel's surface is taken instead of none.
+    If(R.rd2.z.greaterThan(0.5).and(ok.lessThan(0.5)).and(onPic).and(h.front), () => {
+      const hb = floor(huv.mul(size).sub(0.5));
+      const bestDev = float(1e30).toVar('swgCloudRSdev');
+      const bestQ = vec2(0).toVar('swgCloudRSq');
+      for (let j = 0; j <= 1; j++) {
+        for (let i = 0; i <= 1; i++) {
+          const qh = clamp(hb.add(vec2(i, j)), vec2(0), size.sub(1));
+          const dq = vec4(hd.load(ivec2(qh))).toVar(`swgCloudRSd${i}${j}`);
+          const dev = abs(dq.y.sub(re));
+          If(dev.lessThan(bestDev).and(distOkOf(dq.x)), () => {
+            bestDev.assign(dev);
+            bestQ.assign(qh);
+          });
+        }
+      }
+      If(bestDev.lessThan(endTol), () => {
+        const at = ivec2(bestQ);
+        H.assign(vec4(hl.load(at)));
+        HD.assign(vec4(hd.load(at)));
+        HA.assign(vec4(ha.load(at)));
+        ok.assign(1);
+      });
+    });
+    // Last frame's light was stored at last frame's pre-exposure: brought to this frame's (the edge smoothing's own way).
+    const Hn = vec4(H.rgb.mul(preRatioNode()), H.a).toVar('swgCloudRHn');
+    const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));
+    const moving = smoothstep(R.rd0.z, R.rd0.w, motionPx);
+    const keep = mix(float(1), R.rd1.x, moving);
+    // Held to the box of the new rays round it that share its depth, widened by a share of the box. Pass 3, W2a's fixer: that
+    // share eased from `clampWiden` at rest to `clampMove` (rd5.z) over the keep's own motion window.
+    const ext = hi.sub(lo).mul(mix(R.rd0.y, R.rd5.z, moving)).add(1e-6);
     const Hc = select(any, clamp(Hn, lo.sub(ext), hi.add(ext)), Hn);
     const w = select(held, keep, float(0));
-    // A marched pixel keeps `history` of its history; in flight mode every pixel is new from the whole trace and keeps only
-    // flight's own short history (`rd2.x`), so a climb at speed lets go within a few frames.
-    const wNew = select(fresh, w.mul(R.rd0.x), select(quarter, w, w.mul(R.rd2.x))).toVar('swgCloudRW');
+    // A marched pixel keeps `history` of its history (pass 3 W2a: `historyNear` for near cloud, eased out from `historyNearTo`
+    // to `historyFar` by its distance); a pixel not marched this frame under the fill-in `historyStale`; in flight mode every
+    // pixel is new from the whole trace and keeps only flight's own short history (`rd2.x`), so a climb at speed lets go within
+    // a few frames.
+    const nearW = float(1).sub(smoothstep(R.rd3.y, R.rd3.z, CB.x));
+    const keepF = mix(R.rd0.x, R.rd3.x, nearW);
+    const wFloor = select(fresh, w.mul(keepF), select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x))).toVar('swgCloudRWf');
+    // Pass 3, W2a: the young history's mean (`youngMost`, rd2.w; the open game's `historyBlend`): a pixel holding `n` samples
+    // takes `gain / (n + gain)` of the new value until that falls under its keep's floor (a new ray's gain one, a neighbours'
+    // guess `STALE_GAIN`), so sky uncovered by a hull, a cut or a turn averages its first frames evenly instead of keeping one.
+    const young = R.rd2.w.greaterThan(0.5);
+    const n = select(held, HA.x.mul(HISTORY_UNIT), float(0)).toVar('swgCloudRN');
+    const gain = select(fresh.or(quarter.not()), float(1), float(STALE_GAIN));
+    const aNew = select(young, max(float(1).sub(wFloor), gain.div(n.add(gain))), float(1).sub(wFloor));
+    const wNew = float(1).sub(aNew).toVar('swgCloudRW');
+    const nNew = select(young, min(n.add(gain), R.rd2.w), float(0));
     const light = mix(C, Hc, wNew);
     const meanK = mix(CB.x, HD.x, wNew);
-    return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w));
+    return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w), vec4(nNew.div(HISTORY_UNIT), 0, 0, 1));
   })().toConst();
-  m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  return graph(m, 6, { uniforms: { ...R }, textures: { quarterLight: ql, quarterDist: qd, quarterPick: qi, historyLight: hl, historyDist: hd, depth } });
+  m.fragmentNode = outputStruct(out.get('light'), out.get('dist'), out.get('aux'));
+  return graph(m, 7, { uniforms: { ...R }, textures: { quarterLight: ql, quarterDist: qd, quarterPick: qi, historyLight: hl, historyDist: hd, historyAux: ha, depth } });
 }
 
 // ---------------------------------------------------------------- the motion

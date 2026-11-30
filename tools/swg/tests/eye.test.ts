@@ -108,7 +108,9 @@ const reachesAttr = reaches;
   // Our scene is 2^shift as bright as the demo's of the same look, so our exposure is 2^-shift the demo's and the exposed
   // picture (luminance times exposure) is the very same.
   // At the demo's own night (the lead started ours darker-adapting, `EYE_DEMO_NIGHT` keeps the demo's) the curve is the demo's.
-  const started = { low: EYE_TUNE.low, share: EYE_TUNE.share };
+  // Pass 3, W2a: the demo meters every stop, so its curve is ours with the partial metering at 1 (its own checks below).
+  const started = { low: EYE_TUNE.low, share: EYE_TUNE.share, meter: EYE_TUNE.meter };
+  EYE_TUNE.meter = 1;
   EYE_TUNE.low = EYE_DEMO_NIGHT.low;
   EYE_TUNE.share = EYE_DEMO_NIGHT.share;
   let worst = 0;
@@ -119,6 +121,16 @@ const reachesAttr = reaches;
   EYE_TUNE.share = started.share;
   ok(near(targetStops(-1), Math.log2(0.18) + 1, 1e-12) && near(targetStops(T.knee), Math.log2(0.18) - T.knee, 1e-12), 'between the knee and the top, every stop is made up, to the key');
   ok(near(targetStops(T.knee - 4), Math.log2(0.18) - (T.knee - T.share * 4), 1e-12), `at the starts four stops under the knee only ${T.share} of each is made up`);
+  // Pass 3, W2a: the partial metering at its starts (his 0.75 above Mos Eisley's clear noon street).
+  EYE_TUNE.meter = started.meter;
+  ok(EYE_TUNE.meter === 0.75 && EYE_TUNE.meterFrom === EYE_TUNE.knee, 'the partial metering starts at his 0.75 above the knee (the study\'s recommendation)');
+  ok(near(targetStops(T.knee), Math.log2(0.18) - T.knee, 1e-12) && near(targetStops(T.knee - 3), Math.log2(0.18) - (T.knee - T.share * 3), 1e-12), 'a scene at the knee and every darker one are exposed as before');
+  ok(near(targetStops(-1.36), Math.log2(0.18) - (T.knee + 0.75 * (-1.36 - T.knee)), 1e-12) && near(targetStops(-1.36) - (Math.log2(0.18) + 1.36), 0.25 * (-1.36 - T.knee), 1e-12), `a clear noon street is a quarter of its stops over the knee brighter (${(0.25 * (-1.36 - T.knee)).toFixed(2)} stops)`);
+  EYE_TUNE.meterFrom = -1.35;
+  ok(near(targetStops(-1.36), Math.log2(0.18) + 1.36, 1e-12) && near(targetStops(0.65), Math.log2(0.18) - (-1.35 + 0.75 * 2), 1e-12), 'moved to the street (-1.35), the street and everything darker as before, only brighter views partly taken back');
+  EYE_TUNE.meterFrom = T.knee;
+  const eg = text('src/sky/exposure/eyeGpu.ts');
+  ok(/const c = min\(c0, meterFrom\)\.add\(meter\.mul\(max\(c0\.sub\(meterFrom\), 0\)\)\)/.test(eg), "the card's eye meters as the main thread's does");
   ok(near(targetStops(-40), targetStops(T.low), 1e-12) && near(targetStops(40), targetStops(T.high), 1e-12), 'darker than the darkest scene adapted to, and brighter than the brightest, is left as it is');
   // The investigator's night (Tatooine at night, saber off, the eye's mean -20.8): the base's eye made up 15.4 stops.
   const nightStops = targetStops(-20.8);
@@ -141,7 +153,9 @@ const reachesAttr = reaches;
   tuneEye({ tune: { glow: 0 } });
   ok(glowOf(4) === 1, 'and with the compensation at nought it glows sixteen times brighter on the screen');
   tuneEye({ tune: { glow: 1 } });
-  ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), Math.log2(0.18 / 0.39), 1e-12), "\"off\" takes today's clear noon on a level surface as the street's measured 0.39 (wave 2's anchor) and brings it to the key: an exposure of 0.18 / 0.39");
+  // Pass 3, W2a: through the same curve, so with the partial metering above the knee (his 0.75) a quarter of the street's stops
+// over the knee is left (the key less 0.75 of them).
+ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), Math.log2(0.18) - (EYE_TUNE.meterFrom + EYE_TUNE.meter * (Math.log2(0.39) - EYE_TUNE.meterFrom)), 1e-12), "\"off\" takes today's clear noon on a level surface as the street's measured 0.39 (wave 2's anchor) and brings it toward the key through the same curve (its partial metering too)");
   ok(offStops(OFF_LEVEL_REF * 1.4) < offStops(OFF_LEVEL_REF) && offStops(OFF_LEVEL_REF * 1e-6) > 10, '"off" closes for more light and opens for less, by the same curve');
   ok(compensationOf(2) === 4 && compensationOf(-2) === 0.25 && compensationOf(3) === 4 && compensationOf(Number.NaN) === 1, "the player's Exposure is ±2 stops, held");
   // The whole frame as the card works it.
@@ -192,7 +206,7 @@ const reachesAttr = reaches;
   i.adapt = 0;
   i.level = OFF_LEVEL_REF / 8;
   eyeFrameRun();
-  ok(EYE_OUT.mode === 1 && near(EYE_OUT.stops, offStops(OFF_LEVEL_REF / 8), 1e-12) && near(EYE_OUT.stops, offStops(OFF_LEVEL_REF) + 3, 1e-12) && EYE_OUT.write === true && EYE_OUT.renderer === 2, "the row off: the sun's height (an eighth of noon's light, 3 stops more made up), written into the buffer, three's exposure still the compensation where a chain multiplies by the buffer");
+  ok(EYE_OUT.mode === 1 && near(EYE_OUT.stops, offStops(OFF_LEVEL_REF / 8), 1e-12) && near(EYE_OUT.stops, offStops(OFF_LEVEL_REF) + 3 * EYE_TUNE.meter, 1e-12) && EYE_OUT.write === true && EYE_OUT.renderer === 2, "the row off: the sun's height (an eighth of noon's light, 3 stops more made up, the partial metering's share of them over the knee), written into the buffer, three's exposure still the compensation where a chain multiplies by the buffer");
   eyeFrameRun();
   ok(EYE_OUT.write === false, 'and a frame whose answer did not move writes nothing');
   i.chain = false;

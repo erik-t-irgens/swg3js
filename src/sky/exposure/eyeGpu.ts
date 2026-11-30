@@ -113,6 +113,9 @@ function kit(): EyeKit {
   const high = dial(() => EYE_TUNE.high);
   const knee = dial(() => EYE_TUNE.knee);
   const share = dial(() => EYE_TUNE.share);
+  // Pass 3, W2a: the partial metering (`meter` of each stop above `meterFrom`).
+  const meter = dial(() => EYE_TUNE.meter);
+  const meterFrom = dial(() => EYE_TUNE.meterFrom);
   const intoLight = dial(() => EYE_TUNE.intoLight);
   const intoDark = dial(() => EYE_TUNE.intoDark);
   const glow = dial(() => EYE_TUNE.glow);
@@ -148,7 +151,9 @@ function kit(): EyeKit {
     });
     const m = logKey.sub(mean).toVar('eyeFull');
     // His demo's curve (`kneeInto`): the mean held to [low, high], below the knee a share of each further stop, to the key.
-    const c = clamp(mean, low, high).toVar('eyeHeld');
+    const c0 = clamp(mean, low, high).toVar('eyeHeld');
+    // Pass 3, W2a: the partial metering (`kneeInto`'s): above `meterFrom` only `meter` of each further stop.
+    const c = min(c0, meterFrom).add(meter.mul(max(c0.sub(meterFrom), 0))).toVar('eyeMetered');
     const p = max(c, knee).add(share.mul(min(c.sub(knee), 0))).toVar('eyePerceived');
     const s = clamp(logKey.sub(p), F.least, F.most).toVar('eyeTarget');
     const prev = float(eye.element(EYE_SLOT.stops)).toVar('eyePrev');

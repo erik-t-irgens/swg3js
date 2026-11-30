@@ -76,8 +76,18 @@ const ourLog = (demoLog: number): number => Number((demoLog + EYE_DEMO.shift).to
  *   - `glow` 1: the emissive things' compensation (the design's "set for an exposure of 1"; the demo has no emissives): at 1 a
  *     saber, a lamp, a bolt or a lit window looks as it did at an exposure of 1 however far the eye has opened; at 0 it takes
  *     the eye's exposure like everything else.
+ *   - `meter` 0.75 (pass 3 W2a, his answer of 29 November; adapted from the open-source browser flight game the voxel study
+ *     read, whose src/fx/post/exposure.js meters 0.6 around a calibrated scene, MIT licensed: "Copyright (c) 2026 Pranshul
+ *     Chandhok"): the share of each stop of a scene brighter than `meterFrom` the eye takes back, so a view filled with sunlit
+ *     cloud stays near white instead of being greyed down to the key (the round-3 skeptic: our eye alone took back a third of a
+ *     stop from brighter clouds). 1: every stop, as before.
+ *   - `meterFrom` −4.72, the knee (the voxel study's recommendation, his answer: "the share of each metered stop the eye makes up
+ *     above the knee"): every daylight scene is a quarter of its stops over the knee brighter than before (a clear noon street,
+ *     log2 −1.36, some 0.84 stops; the open game's tops at noon read L* 84 to 89 where ours read 55 to 67), dusk less, night
+ *     and every scene under the knee as before. −1.35 (just over Mos Eisley's clear noon street, `OFF_MEAN`'s anchor) keeps that
+ *     street and everything darker as it was and takes only brighter views (sunlit cloud filling it) partly back.
  */
-export const EYE_TUNE = { key: 0.18, low: -20.5, high: ourLog(4), knee: ourLog(-2), share: 0.85, intoLight: 2.6, intoDark: 1.1, centre: 3, glow: 1 };
+export const EYE_TUNE = { key: 0.18, low: -20.5, high: ourLog(4), knee: ourLog(-2), share: 0.85, intoLight: 2.6, intoDark: 1.1, centre: 3, glow: 1, meter: 0.75, meterFrom: ourLog(-2) };
 
 /** The demo's own night (its clamp's −14 in our units, its share 0.7): `__debug.exposure({ tune: EYE_DEMO_NIGHT })` puts it back. */
 export const EYE_DEMO_NIGHT = { low: ourLog(-14), share: 0.7 };
@@ -93,6 +103,8 @@ export const EYE_TUNE_RANGE: { readonly [K in keyof typeof EYE_TUNE]: readonly [
   intoDark: [0.05, 20],
   centre: [0, 12],
   glow: [0, 1],
+  meter: [0, 1],
+  meterFrom: [-25, 9],
 };
 
 /**
@@ -204,7 +216,9 @@ export const EK = new Float64Array(2);
  */
 export function kneeInto(): void {
   const T = EYE_TUNE;
-  const c = Math.min(Math.max(EK[0], T.low), T.high);
+  const c0 = Math.min(Math.max(EK[0], T.low), T.high);
+  // Pass 3, W2a: the partial metering, above `meterFrom` only `meter` of each further stop taken back.
+  const c = Math.min(c0, T.meterFrom) + T.meter * Math.max(c0 - T.meterFrom, 0);
   const p = Math.max(c, T.knee) + T.share * Math.min(c - T.knee, 0);
   const s = Math.log2(T.key) - p;
   EK[1] = Math.max(Math.min(s, EYE_FIXED.most), EYE_FIXED.least);

@@ -61,6 +61,36 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   surfaceReach: 'metres from the lens within which the surface is walked again',
   surfaceDepth: 'the optical depth walked on into a cloud in short steps once met (its lit skin; 0 stops at the edge)',
   surfaceFlight: 'metres from the lens within which the surface is walked again in flight mode (0: not in flight)',
+  // Pass 3, W2a ("no fur"): the sampling and the history over frames.
+  lensStep: 'metres a step at the lens (fogs a hull close by in flight by degrees)',
+  lensGrow: "that step's growth, metres a metre out, until it meets the near step",
+  edgeSearch: "halvings of the stretch before a cloud's first sample that find its edge without lighting it (0: W1's walk)",
+  surfaceFrom: 'the shortest distance step, metres, the edge search is for (nearer, the lens steps are skin steps)',
+  surfaceSeen: 'the least a ray must still let through for the edge search and skin walk to run (0: at every surface)',
+  glowStep: "how much shorter the steps are in the sun's glow, a share",
+  glowDeg: "the sun's glow's reach, degrees from the sun",
+  blueNoise: "the rays' jitter from the blue-noise mask (1) or the interleaved noise and hash (0)",
+  jitterStart: "the share of each ray's jitter laid once at its start rather than within each step",
+  rimStep: "the far rim's widening at a whole step, a share of the cover cut's band (0 none)",
+  rimReach: 'the most the far rim widens a band to, a share of the cover it cuts (a soft band already as wide is left whole)',
+  rimFrom: 'the step, metres, from which the far rim widens',
+  rimSpan: 'metres of step over which it widens fully',
+  rimErode: 'how far the detail is faded toward its mean at a whole widening (the far fringe a long step hits or misses; 0 whole)',
+  historyNear: 'how much of its history a freshly marched pixel of near cloud keeps',
+  historyNearTo: 'metres within which the near keep holds whole',
+  historyFar: 'metres past which the far keep (history) holds',
+  historyStale: 'how much of its history a pixel not marched this frame keeps (the rest its neighbours\' new rays)',
+  historySharp: 'the history fetched by Catmull-Rom (1) or bilinear (0)',
+  sharpRing: 'the sharp fetch held to the four texels the bilinear reads (1), no ringing',
+  sharpMove: 'trace pixels a frame of motion by which the sharp fetch has given way to the bilinear (0 never)',
+  clampMove: "the history's clamp widening in motion, a share of the new rays' box (clampWiden's at rest)",
+  sameSurface: "the same-surface rule: a history that stopped elsewhere looks for a neighbour that stopped at this pixel's surface (1)",
+  youngMost: 'samples a young history averages evenly before the keeps take over (0 off)',
+  surfaceMatch: "two ray ends (the scene's surface under a pixel) are one surface within this share",
+  surfaceMatchM: '...plus these metres',
+  cutMove: 'metres a frame the camera moves past which the history resets',
+  cutTurn: 'degrees a frame it turns past which the history resets',
+  cutZoom: 'the zoom ratio a frame past which the history resets',
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -130,6 +160,10 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   octaveBase: "the octaves' light at a layer's base against its top (the demo's ramp; 1 none)",
   rimAdd: 'the silver rim added to a lit face (1) or mixed in, taking from it (0)',
   groundBounce: "the sunlit ground's light thrown up into a cloud's base, a share of its radiance (0 none)",
+  // Pass 3, W2a: a deeper lit skin.
+  coreLift: "the extinction at a cloud's heart against its rim's (sigma), so a deeper skin keeps the cloud as opaque (1: one throughout)",
+  coreFrom: "the share of the cut's density by which the heart's extinction is whole",
+  coreThin: "a type's density under which its cloud takes the heart's extinction throughout (the cirrus family; 0 none)",
 };
 
 /** The march's and the look's groups (made once a call; the menu asks once). */

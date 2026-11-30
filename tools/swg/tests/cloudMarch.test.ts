@@ -178,7 +178,7 @@ const sIn = (o: Partial<ShapeIn<number>>): ShapeIn<number> => ({ h: 0.3, cover: 
   ok(s[0] === 800 && s[1] === 450, 'the trace of a 1600 by 900 display is 800 by 450 (half each way)');
   traceSizeOf(3840, 2160, s);
   ok(s[0] * s[1] <= CLOUD_TUNE.rayBudget && near(s[0] / s[1], 16 / 9, 0.01), `a 4K display's trace is held to the ray budget, its shape kept (${s[0]} by ${s[1]})`);
-  ok(stepAt(10) === CLOUD_TUNE.nearStep && stepAt(999) === CLOUD_TUNE.nearStep, 'the first kilometre from the lens is stepped finely');
+  ok(stepAt(10) === CLOUD_TUNE.lensStep + CLOUD_TUNE.lensGrow * 10 && stepAt(0) === CLOUD_TUNE.lensStep && stepAt(999) === CLOUD_TUNE.nearStep, 'the first kilometre from the lens is stepped finely, in metres at the lens (pass 3, W2a)');
   ok(stepAt(100_000) === CLOUD_TUNE.farStep && stepAt(10_000) === 10_000 * CLOUD_TUNE.grow, "past it a step is its distance's share, never past the longest");
   const said = tuneMarch({ steps: 999, reach: 'x' as unknown as number, bogus: 1 });
   ok(CLOUD_TUNE.steps === CLOUD_TUNE_RANGE.steps[1] && said.length === 3, `the march's dials are held to their ranges and the rest refused in words (${said.join('; ')})`);

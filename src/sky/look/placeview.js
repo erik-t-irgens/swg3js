@@ -723,7 +723,11 @@ export class PlaceView {
         }
         b.built.LU.sunPower.value = L.power;
         // (read again only when it changes: a colour made or parsed each frame is garbage each frame)
-        if (b._lc !== L.colour) { b._lc = L.colour; const c = new THREE.Color(L.colour); b.built.LU.sunColour.value.set(c.r, c.g, c.b); }
+        // (pass 3, W2a) a body lit by the world's sun takes that world's star as the game's air takes it (`starLinear` through
+        // the `starWhite` dial, `GameLook.starColour`), so the viewer's own drawing and the game agree on a star's colour; a
+        // painted, zone or held light keeps its own colour
+        if (e.light.source === 'world-sun' && G && G.starColour(b.built.LU.sunColour.value)) b._lc = null;
+        else if (b._lc !== L.colour) { b._lc = L.colour; const c = new THREE.Color(L.colour); b.built.LU.sunColour.value.set(c.r, c.g, c.b); }
         b.built.LU.gain.value = (e.brightness ?? 1) * (at.alpha ?? 1);
         // (the GPU port's pass 2, wave 4b) drawn as the game does from the ground: the body held as the game holds it, its
         // white held to `seenMost` of the screen's white (below, once the air in front of it is known)

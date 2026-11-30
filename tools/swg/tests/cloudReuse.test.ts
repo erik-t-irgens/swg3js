@@ -163,10 +163,11 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   for (let x = 0; x < 20; x += 0.25) mono = mono && motionShareOf(x + 0.25) <= motionShareOf(x) + 1e-12;
   ok(mono, 'the weight only falls as the motion grows');
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(res.includes('const keep = mix(float(1), R.rd1.x, smoothstep(R.rd0.z, R.rd0.w, motionPx));') && res.includes('const boxOk = hk.greaterThanEqual(dLo.mul(float(1).sub(R.rd1.y)).sub(DIST_UNIT)).and(hk.lessThanEqual(dHi.mul(float(1).add(R.rd1.y)).add(DIST_UNIT)));'), "the resolve weighs it so, and drops a history whose cloud distance lies past the new rays' round it by over the share (the design's tenth), never one ray's alone");
-  ok(res.includes('const held = onPic.and(h.front).and(distOk).and(endOk).and(R.ru.z.lessThan(0.5));'), 'and drops it whole at a reset, off the picture, behind last frame\'s camera, or where its ray now ends elsewhere');
+  ok(res.includes('const moving = smoothstep(R.rd0.z, R.rd0.w, motionPx);') && res.includes('const keep = mix(float(1), R.rd1.x, moving);') && res.includes('const boxOk = hk.greaterThanEqual(dLo.mul(float(1).sub(R.rd1.y)).sub(DIST_UNIT)).and(hk.lessThanEqual(dHi.mul(float(1).add(R.rd1.y)).add(DIST_UNIT)));'), "the resolve weighs it so, and drops a history whose cloud distance lies past the new rays' round it by over the share (the design's tenth), never one ray's alone");
+  // Pass 3, W2a: held where its distance and its ray's end agree, or where the same-surface rule found a neighbour that does.
+  ok(res.includes('const ok = select(distOkOf(HD.x).and(abs(HD.y.sub(re)).lessThan(endTol)), float(1), float(0))') && res.includes('const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), 'and drops it whole at a reset, off the picture, behind last frame\'s camera, or where its ray now ends elsewhere');
   ok(res.includes('const Hn = vec4(H.rgb.mul(preRatioNode()), H.a)'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
-  ok(res.includes('const wNew = select(fresh, w.mul(R.rd0.x), select(quarter, w, w.mul(R.rd2.x)))'), 'a freshly marched pixel keeps only `history` of its history, so its moving jitter is averaged, not frozen');
+  ok(res.includes('const wFloor = select(fresh, w.mul(keepF), select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x)))') && res.includes('const keepF = mix(R.rd0.x, R.rd3.x, nearW);'), 'a freshly marched pixel keeps only `history` of its history (`historyNear` near), so its moving jitter is averaged, not frozen');
 }
 
 // ------------------------------------------------------------------------------------------------ the tiers' steps and the storm reach
@@ -282,6 +283,34 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ctx.cameraCut = false;
   frame();
   ok(CLOUD_RU.ru.z === 0, 'and the frame after gathers again');
+  // Pass 3, W2a: a jump the app did not call a cut resets it too (the open game's: over 400 m, 25 degrees or a third's zoom in
+  // a frame), and a move within them keeps it.
+  {
+    const c0 = CLOUD_REUSE_STATS.cuts;
+    camera.position.x += 300;
+    camera.updateMatrixWorld(true);
+    frame();
+    const kept = CLOUD_RU.ru.z === 0;
+    camera.position.x += 500;
+    camera.updateMatrixWorld(true);
+    frame();
+    const moved = CLOUD_RU.ru.z === 1;
+    frame();
+    const after = CLOUD_RU.ru.z === 0;
+    camera.rotateY((30 * Math.PI) / 180);
+    camera.updateMatrixWorld(true);
+    frame();
+    const turned = CLOUD_RU.ru.z === 1;
+    camera.rotateY((-30 * Math.PI) / 180);
+    camera.updateMatrixWorld(true);
+    frame();
+    frame();
+    ok(kept && moved && after && turned && CLOUD_REUSE_STATS.cuts === c0 + 3 && CLOUD_RU.ru.z === 0, `a jump of 500 m or a turn of 30 degrees in one frame resets the history, 300 m keeps it (cuts ${CLOUD_REUSE_STATS.cuts - c0})`);
+    camera.position.x -= 800;
+    camera.updateMatrixWorld(true);
+    frame();
+    frame();
+  }
   ctx.frame += 5;
   frame();
   ok(CLOUD_RU.ru.z === 1, 'a frame the clouds did not draw resets it too');
@@ -291,13 +320,18 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   camera.position.y = (stack[0] + stack[1]) / 2;
   camera.updateMatrixWorld(true);
   log.length = 0;
+  // Pass 3, W2a: the test's camera jumps into the deck in one frame, which past `cutMove` is a cut of its own (its check below);
+  // a ship flying in keeps its history, so the jump is let through here.
+  const cutMove = CLOUD_TUNE.cutMove;
+  CLOUD_TUNE.cutMove = 1e6;
   frame();
+  CLOUD_TUNE.cutMove = cutMove;
   const ws = [0, 0];
   traceSizeAt(64, 36, CLOUD_TUNE.flightTrace, ws);
   ok(CLOUD_FLIGHT.on && log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.trace.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 0, `in flight mode the whole trace is marched, every texel new, and resolved with flight's short history (${log.join('; ')})`);
   ok(pass.whole.width === ws[0] && pass.whole.height === ws[1] && CLOUD_RU.qs.x === ws[0] && CLOUD_RU.ct.x === pass.report().trace[0], `at flight mode's smaller size (${ws[0]} by ${ws[1]}), which the resolve reads and lays at the trace's`);
   ok(compiles === before && CLOUD_REUSE_STATS.flightEntered >= 1 && CLOUD_RU.ru.z === 0, "entering flight mode compiles nothing (its target is the march's one kind, warmed at the build) and keeps the history");
-  ok(src('sky/clouds/cloudResolve.ts').includes('const wNew = select(fresh, w.mul(R.rd0.x), select(quarter, w, w.mul(R.rd2.x))).toVar('), "in flight mode every pixel keeps only flight's own short history (`flightHistory`, 0 the design's nothing reused)");
+  ok(src('sky/clouds/cloudResolve.ts').includes('select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x))).toVar('), "in flight mode every pixel keeps only flight's own short history (`flightHistory`, 0 the design's nothing reused)");
   CLOUD_FLIGHT.ship = false;
   camera.position.y = 40;
   camera.updateMatrixWorld(true);
@@ -327,7 +361,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const res = src('sky/clouds/cloudResolve.ts');
   ok(res.includes('const react = cover.mul(R.rd1.z).mul(float(1).sub(R.ru.x));') && res.includes('return vec4(mix(mv.xy, cmv, cover), mv.z, max(mv.w, react));'), "the clouds' motion is laid over the scene's by what the cloud covers, the reactive mark raised under cloud only where the trace was marched whole");
   const r = { ...CLOUD_TUNE };
-  ok(r.reuse === 1 && r.history === 0.8 && r.flightTrace === 0.3 && r.flightHistory === 0.5 && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, history 0.8, flight's trace 0.3 and its history 0.5, the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth");
+  ok(r.reuse === 1 && r.history === 0.88 && r.flightTrace === 0.3 && r.flightHistory === 0.5 && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, history 0.88 (pass 3 W2a's), flight's trace 0.3 and its history 0.5, the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth");
 }
 
 console.log(`\ncloudReuse: ${checks} checks passed`);

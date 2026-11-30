@@ -47,6 +47,8 @@ const GROUPS: DialGroup[] = [
       dial('share', 'Make-up share', 0.05, '', 'Of each stop of darkness under the knee, the share made up: 0.85 to start (his demo\'s 0.7 leaves every night black).'),
       { ...dial('low', 'Darkest adapted to', 0.1, 'log2', 'The darkest scene the eye adapts to; darker is left darker: −20.5 to start, a dark but readable night (his demo\'s −14 is −16.72 here, which leaves every night black).'), text: asDemo },
       { ...dial('high', 'Brightest adapted to', 0.1, 'log2', 'The brightest scene the eye adapts to; brighter is left brighter: 1.28 (his demo\'s 4).'), text: asDemo },
+      dial('meter', 'Metering share', 0.05, '', 'Of each stop of a scene brighter than the metering point, the share the eye takes back: 0.75 to start (his answer; the open game meters 0.6), so a view full of sunlit cloud stays near white. 1: every stop, as before.'),
+      { ...dial('meterFrom', 'Metering from', 0.05, 'log2', "The scene brightness above which only that share is taken back: −4.72, the knee (the study's recommendation): every daylight scene a quarter of its stops over the knee brighter (a clear noon street some 0.84). −1.35 keeps Mos Eisley's clear noon street and every darker scene as before."), text: asDemo },
     ],
   },
   {
