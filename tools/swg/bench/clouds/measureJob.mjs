@@ -1,0 +1,86 @@
+// The cloud bench's measuring, off the driver's thread: `bench.mjs` hands each shot's files and its view's measures to this
+// module in a worker thread (so the next view stands while the last is measured), or calls `runMeasures` itself.
+import { parentPort, isMainThread } from 'node:worker_threads';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { loadPng, cropWidth, cloudShare, grain, speck, colourBoxes, edge, outline, baseLine, texture, elementAngle, sawtooth, ghost, degPerPx, medianSpread } from './measure.mjs';
+
+/** The photo reader's boxes (fractions of his photo's frame), from the local config's `boxes` file, by photo. */
+let BOXES = null;
+function boxesOf(file, id) {
+  if (!BOXES) BOXES = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8').replace(/^﻿/, '')) : {};
+  return BOXES[id] ?? null;
+}
+
+/** One measure of a picture (and its clouds-off twin): `spec` is a views.json measure. */
+export function measureOne(spec, img, off, ctx) {
+  const dpp = degPerPx(ctx.fov ?? 60, img.h);
+  switch (spec.m) {
+    case 'share': return off ? cloudShare(img, off, spec.box) : null;
+    case 'grain': return grain(img, { box: spec.box, off });
+    case 'speck': return speck(img, { box: spec.box, off });
+    case 'colour': {
+      const boxes = typeof spec.boxes === 'string' ? boxesOf(ctx.boxesFile, spec.boxes) : spec.boxes;
+      if (!boxes) return { error: `no boxes for ${spec.boxes} (the config's boxes file)` };
+      return colourBoxes(img, { boxes, off });
+    }
+    case 'edge': return edge(img, spec.box, { speckPx: spec.speckPx ?? 16, degPerPx: dpp });
+    case 'outline': return outline(img, spec.box);
+    case 'baseLine': return baseLine(img, spec.box, { sign: spec.sign ?? 1 });
+    case 'texture': return texture(img, spec.box);
+    case 'element': return elementAngle(img, spec.box, dpp);
+    case 'sawtooth': return sawtooth(img, spec.box);
+    default: return { error: `no measure ${spec.m}` };
+  }
+}
+
+/** Every measure of one capture (cropped to the photo's field already) against its twin. */
+function measureAll(job, img, off) {
+  const out = {};
+  for (const spec of job.measures) {
+    if (spec.shot && job.shot && spec.shot !== job.shot) continue;
+    try { out[spec.as ?? spec.m] = measureOne(spec, img, off, job); } catch (e) { out[spec.as ?? spec.m] = { error: String(e?.message ?? e) }; }
+  }
+  return out;
+}
+
+/**
+ * A job: `{ kind, files: { on, off } | { moving: [...], still: [...] }, crop, fov, measures, shot, boxesFile, drop }`. A still
+ * or a strip frame is measured inside the photo's field when `crop` is set; `on` may be a list of captures of the same settled
+ * picture (one twin for all), and then each measure is the median over them (`medianSpread`), the answer's `spread` holding
+ * each number's [least, most] and `captures` the count. A pass's frames are each measured and its ghost share read frame
+ * against still. `drop` lists files to delete once read (the twins, and PNGs the page does not show).
+ */
+export function runMeasures(job) {
+  let out = {};
+  let spread = null;
+  let captures = 1;
+  const t0 = Date.now();
+  try {
+    if (job.kind === 'pass') {
+      const ghosts = [], gm = [], gs = [];
+      for (let k = 0; k < job.files.moving.length; k++) {
+        const a = loadPng(job.files.moving[k]), b = loadPng(job.files.still[k]);
+        ghosts.push(ghost(a, b));
+        gm.push(grain(a));
+        gs.push(grain(b));
+      }
+      const col = (rows, key) => rows.map((r) => r[key]);
+      out.ghost = { over6: Math.max(...col(ghosts, 'over6')), over6s: col(ghosts, 'over6'), meanAbs: col(ghosts, 'meanAbs'), signed: col(ghosts, 'signed') };
+      out.grain = { grainAll: Math.max(...col(gm, 'grainAll')), moving: col(gm, 'grainAll'), still: col(gs, 'grainAll'), litMoving: col(gm, 'grain'), litStill: col(gs, 'grain') };
+    } else {
+      const ons = Array.isArray(job.files.on) ? job.files.on : [job.files.on];
+      let off = job.files.off && existsSync(job.files.off) ? loadPng(job.files.off) : null;
+      if (job.crop && off) off = cropWidth(off, job.crop);
+      const each = ons.map((f) => { const img = loadPng(f); return measureAll(job, job.crop ? cropWidth(img, job.crop) : img, off); });
+      captures = each.length;
+      if (each.length === 1) out = each[0];
+      else { const r = medianSpread(each); out = r.median ?? {}; spread = r.spread; }
+    }
+  } catch (e) {
+    out.error = String(e?.stack ?? e);
+  }
+  for (const f of job.drop ?? []) { try { unlinkSync(f); } catch { /* gone */ } }
+  return { id: job.id, ms: Date.now() - t0, measures: out, spread, captures };
+}
+
+if (!isMainThread && parentPort) parentPort.on('message', (job) => parentPort.postMessage(runMeasures(job)));

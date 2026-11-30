@@ -1,0 +1,2365 @@
+{
+ "about": "The cloud bench's fixed views (tools/swg/bench/clouds/README section in the repo README, 'The cloud bench'). Each entry is one view; `--views` takes ids or groups. Keys: world (travel id), at ({ swg: [x, z] } the game's frame, { world: [x, z] } world metres, null the arrival), stack ('start', 'six', 'close', 'towers', 'storm' or a list of layers, a cover number taken for all five weather levels), level (held), hour ('dawn', 'noon', 'dusk', 'low' = a 15 degree dusk sun), lowDeg (the dawn and dusk sun's height), ship (an X-wing flown), mode ('flight': the clouds must draw flight mode at every shot, the camera moved the least way into the nearest drawn layer's band where the height asked lies outside every band, and a shot not in it fails rather than being measured; 'ground': never in it), exposure ('shared': stood at the base's exposure even when --exposure is auto, as the passes are; 'own'), camera ({ face: 'sun' | 'away' | rot: degrees the sun stands right of the view, or yaw: radians; up: degrees above the horizon; fov: vertical degrees; raise: metres over the player, or y: world metres }), kind ('still', 'strip': frames round the circle from the sun's way, 'pass': moved at pass.speed m/s, frozen at pass.at seconds, then each pose stood still), shots (variants over the entry), crop (the photo's share of our width, measured inside it), photo (his photo for the page, its path in the local config), refs (the reference library's view name), measures (measure.mjs by name, a box [x0, y0, x1, y1] in fractions), targets (a measure's path, an op: '<', '<=', 'between', '~' with tol, or 'info', the briefs' numbers).",
+ "clock": 1795988000,
+ "views": [
+  {
+   "id": "V1",
+   "groups": [
+    "V"
+   ],
+   "title": "V1 bank",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": [
+    {
+     "name": "bank",
+     "types": [
+      "cumulus",
+      "stratocumulus"
+     ],
+     "shares": [
+      0.5,
+      0.5
+     ],
+     "base": 1000,
+     "thickness": 1500,
+     "cover": 0.5
+    }
+   ],
+   "level": 0,
+   "hour": "dawn",
+   "lowDeg": 20.8,
+   "camera": {
+    "rot": -135,
+    "up": 5,
+    "fov": 71.6,
+    "raise": 2
+   },
+   "crop": 0.3808,
+   "photo": "IMG_1192",
+   "shots": [
+    {
+     "name": "cover 0.5"
+    },
+    {
+     "name": "cover 0.75",
+     "stack": [
+      {
+       "name": "bank",
+       "types": [
+        "cumulus",
+        "stratocumulus"
+       ],
+       "shares": [
+        0.5,
+        0.5
+       ],
+       "base": 1000,
+       "thickness": 1500,
+       "cover": 0.75
+      }
+     ]
+    }
+   ],
+   "measures": [
+    {
+     "m": "colour",
+     "boxes": "IMG_1192",
+     "as": "boxes"
+    },
+    {
+     "m": "baseLine",
+     "box": [
+      0.05,
+      0.4,
+      0.95,
+      0.52
+     ],
+     "as": "base line"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Base-line RMS, share of the span",
+     "at": "base line.rmsShare",
+     "op": "<=",
+     "value": 0.025,
+     "his": 0.023,
+     "brief": "W2c"
+    },
+    {
+     "name": "Tops, lit tenth L*",
+     "at": "boxes.box.litL",
+     "op": "~",
+     "value": 92,
+     "tol": 4,
+     "his": 92,
+     "brief": "W2c"
+    },
+    {
+     "name": "Base box L*",
+     "at": "boxes.extra.base.L",
+     "op": "~",
+     "value": 80,
+     "tol": 5,
+     "his": 80,
+     "brief": "W2c"
+    },
+    {
+     "name": "Dark against lit (cloud box)",
+     "at": "boxes.box.darkVsLit",
+     "op": "between",
+     "value": [
+      0.21,
+      0.42
+     ],
+     "his": "0.21 to 0.42",
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Base-line RMS; one merged mass at 0.75; tops L* 92; base box L* 80"
+  },
+  {
+   "id": "V2",
+   "groups": [
+    "V"
+   ],
+   "title": "V2 field",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "close",
+   "level": 0,
+   "camera": {
+    "up": 5.73,
+    "fov": 60,
+    "raise": 250,
+    "face": "away"
+   },
+   "hour": "noon",
+   "photo": "IMG_1183",
+   "measures": [
+    {
+     "m": "sawtooth",
+     "box": [
+      0.06,
+      0.38,
+      0.0903,
+      0.53
+     ],
+     "as": "left heap bands"
+    },
+    {
+     "m": "outline",
+     "box": [
+      0.69,
+      0.33,
+      0.78,
+      0.45
+     ],
+     "as": "right mid heap outline"
+    },
+    {
+     "m": "outline",
+     "box": [
+      0,
+      0.22,
+      0.18,
+      0.34
+     ],
+     "as": "left heap outline"
+    },
+    {
+     "m": "edge",
+     "box": [
+      0.69,
+      0.35,
+      0.78,
+      0.49
+     ],
+     "as": "right mid heap",
+     "speckPx": 16
+    },
+    {
+     "m": "edge",
+     "box": [
+      0.22,
+      0,
+      0.32,
+      0.3
+     ],
+     "as": "near flank",
+     "speckPx": 16
+    },
+    {
+     "m": "edge",
+     "box": [
+      0.28,
+      0.43,
+      0.7,
+      0.53
+     ],
+     "as": "far row",
+     "speckPx": 16
+    },
+    {
+     "m": "baseLine",
+     "box": [
+      0.28,
+      0.37,
+      0.45,
+      0.47
+     ],
+     "as": "mid heap base"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Band sawtooth, left heap",
+     "at": "left heap bands.depthL",
+     "op": "<",
+     "value": 1,
+     "his": "none",
+     "ours": "about 3 L* at 20 px",
+     "brief": "W2c"
+    },
+    {
+     "name": "Band residual, the bench's first reading (peak to trough off a 41 px mean)",
+     "at": "left heap bands.residualL",
+     "op": "info",
+     "brief": "bench"
+    },
+    {
+     "name": "Roughness growth H, right mid heap",
+     "at": "right mid heap outline.H",
+     "op": "between",
+     "value": [
+      0.45,
+      0.65
+     ],
+     "his": "0.49 to 0.65",
+     "ours": 0.18,
+     "brief": "W2c"
+    },
+    {
+     "name": "Fine-to-billow ratio, right mid heap",
+     "at": "right mid heap outline.fineToBillow",
+     "op": "<=",
+     "value": 0.3,
+     "his": "0.16 to 0.26",
+     "ours": 0.61,
+     "brief": "W2c"
+    },
+    {
+     "name": "Specks per 1,000 boundary px, right mid heap",
+     "at": "right mid heap.specksPer1000",
+     "op": "<=",
+     "value": 4,
+     "his": "0 to 4.5",
+     "ours": 14.2,
+     "brief": "W2c"
+    },
+    {
+     "name": "Holes per 1,000 boundary px, right mid heap",
+     "at": "right mid heap.holesPer1000",
+     "op": "<=",
+     "value": 4,
+     "his": "0 to 2.4",
+     "ours": 14.2,
+     "brief": "W2c"
+    },
+    {
+     "name": "Edge angle near (degrees)",
+     "at": "near flank.edgeDeg",
+     "op": "info",
+     "his": 1.46,
+     "ours": 1.3,
+     "brief": "W2c"
+    },
+    {
+     "name": "Edge angle far row (degrees)",
+     "at": "far row.edgeDeg",
+     "op": "<=",
+     "value": 0.5,
+     "his": 0.45,
+     "ours": 1,
+     "brief": "W2c"
+    },
+    {
+     "name": "Base-line RMS, share of the span",
+     "at": "mid heap base.rmsShare",
+     "op": "<=",
+     "value": 0.025,
+     "his": 0.023,
+     "ours": "0.036 to 0.053",
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Bands (the left heap, the far row); roughness H and the fine-to-billow ratio; specks; edge angle against distance; base line"
+  },
+  {
+   "id": "V3",
+   "groups": [
+    "V"
+   ],
+   "title": "V3 field toward a low sun",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "close",
+   "level": 0,
+   "camera": {
+    "up": 5.73,
+    "fov": 60,
+    "raise": 250,
+    "face": "sun"
+   },
+   "hour": "low",
+   "photo": "IMG_1174",
+   "measures": [
+    {
+     "m": "sawtooth",
+     "box": [
+      0.06,
+      0.38,
+      0.0903,
+      0.53
+     ],
+     "as": "left column bands"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Band sawtooth toward the sun",
+     "at": "left column bands.depthL",
+     "op": "<",
+     "value": 1,
+     "his": "none",
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Rims, crevices, the crease term, the far bands toward the sun"
+  },
+  {
+   "id": "V4",
+   "groups": [
+    "V"
+   ],
+   "title": "V4 far tufts",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": [
+    {
+     "name": "tufts",
+     "types": [
+      "cumulus"
+     ],
+     "base": 1000,
+     "thickness": 1500,
+     "cover": 0.35
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 0,
+    "fov": 40,
+    "raise": 2500
+   },
+   "photo": "IMG_1175",
+   "measures": [
+    {
+     "m": "edge",
+     "box": [
+      0,
+      0.52,
+      1,
+      0.6
+     ],
+     "as": "far tufts",
+     "speckPx": 16
+    },
+    {
+     "m": "outline",
+     "box": [
+      0,
+      0.5,
+      1,
+      0.6
+     ],
+     "as": "tufts outline"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Edge angle, far tufts (degrees)",
+     "at": "far tufts.edgeDeg",
+     "op": "<=",
+     "value": 0.5,
+     "his": 0.45,
+     "brief": "W2c"
+    },
+    {
+     "name": "Roughness growth H, tufts",
+     "at": "tufts outline.H",
+     "op": "between",
+     "value": [
+      0.45,
+      0.65
+     ],
+     "his": 0.65,
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Heaps 20 to 50 km off: small, crisp, round, hazy bases; edge angle at or under 0.3 to 0.5 degrees"
+  },
+  {
+   "id": "V5",
+   "groups": [
+    "V"
+   ],
+   "title": "V5 deck from above",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "six",
+   "level": 0,
+   "hour": "noon",
+   "ship": true,
+   "camera": {
+    "yaw": 1.2,
+    "up": -15,
+    "fov": 60,
+    "y": 4100
+   },
+   "photo": "IMG_1176",
+   "measures": [
+    {
+     "m": "texture",
+     "box": [
+      0.02,
+      0.55,
+      0.98,
+      0.7
+     ],
+     "as": "rows near"
+    },
+    {
+     "m": "texture",
+     "box": [
+      0.02,
+      0.3,
+      0.98,
+      0.42
+     ],
+     "as": "rows far"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Rows flatten toward the horizon (Ly / Lx near, far)",
+     "at": "rows far.ratio",
+     "op": "info",
+     "his": "0.60 to 0.40",
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Merged soft masses of many sizes, blue-grey troughs, no pancakes, the rows toward the horizon"
+  },
+  {
+   "id": "V6",
+   "groups": [
+    "V",
+    "passes"
+   ],
+   "title": "V6 near and inside (the through pass, 2.6 km)",
+   "kind": "pass",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "six",
+   "level": 0,
+   "hour": "noon",
+   "lowDeg": 3,
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "yaw": 1.2,
+    "up": 0,
+    "fov": 60,
+    "y": 2600
+   },
+   "pass": {
+    "speed": 250,
+    "secs": 4,
+    "at": [
+     1.5,
+     2.5,
+     3.5
+    ]
+   },
+   "photo": "IMG_1174",
+   "note": "The stills are the pass's three poses stood still (W2a's way), not placed by their distance to a heap's face.",
+   "measures": [
+    {
+     "m": "ghost",
+     "as": "ghost"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Ghost share in the pass (% over 6 L*)",
+     "at": "ghost.over6",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ],
+   "judges": "Soft wisps without grain; the inside a smooth bright fog, lighter toward the top and the sun"
+  },
+  {
+   "id": "V7",
+   "groups": [
+    "V"
+   ],
+   "title": "V7 towers",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "towers",
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "face": "away",
+    "up": 15,
+    "fov": 60,
+    "raise": 2
+   },
+   "measures": [
+    {
+     "m": "sawtooth",
+     "box": [
+      0.48,
+      0.05,
+      0.52,
+      0.55
+     ],
+     "as": "tower bands"
+    },
+    {
+     "m": "outline",
+     "box": [
+      0,
+      0,
+      1,
+      0.6
+     ],
+     "as": "towers outline"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Band sawtooth up a tower",
+     "at": "tower bands.depthL",
+     "op": "<",
+     "value": 1,
+     "his": "none",
+     "ours": "about 3 L*",
+     "brief": "W2c"
+    },
+    {
+     "name": "Band residual, the bench's first reading (peak to trough off a 41 px mean)",
+     "at": "tower bands.residualL",
+     "op": "info",
+     "brief": "bench"
+    }
+   ],
+   "judges": "No stacked plates; billows over billows up the towers"
+  },
+  {
+   "id": "V8",
+   "groups": [
+    "V"
+   ],
+   "title": "V8 altocumulus",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": [
+    {
+     "name": "ac",
+     "types": [
+      "altocumulus"
+     ],
+     "base": 3500,
+     "thickness": 600,
+     "cover": 0.6
+    }
+   ],
+   "level": 0,
+   "hour": "dusk",
+   "lowDeg": 3.6,
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 2
+   },
+   "photo": "IMG_1173",
+   "shots": [
+    {
+     "name": "30 up"
+    },
+    {
+     "name": "5 up",
+     "camera": {
+      "rot": 90,
+      "up": 5,
+      "fov": 60,
+      "raise": 2
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "element",
+     "box": [
+      0.2,
+      0.2,
+      0.8,
+      0.8
+     ],
+     "as": "elements",
+     "shot": "30 up"
+    },
+    {
+     "m": "texture",
+     "box": [
+      0.05,
+      0.4,
+      0.95,
+      0.52
+     ],
+     "as": "rows",
+     "shot": "5 up"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Element angle above 30 degrees (degrees)",
+     "at": "elements.elementDeg",
+     "shot": "30 up",
+     "op": "between",
+     "value": [
+      1,
+      5
+     ],
+     "ours": "7 to 17",
+     "brief": "W2c"
+    },
+    {
+     "name": "Rows flattening toward the horizon (Ly / Lx)",
+     "at": "rows.ratio",
+     "shot": "5 up",
+     "op": "info",
+     "his": "0.67 to 0.28",
+     "brief": "W2c"
+    }
+   ],
+   "judges": "Elements 1 to 5 degrees above 30 degrees; rows flattening toward the horizon"
+  },
+  {
+   "id": "IMG_1154",
+   "groups": [
+    "stands"
+   ],
+   "title": "IMG_1154 stand",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "level": 0,
+   "photo": "IMG_1154",
+   "stack": [
+    {
+     "name": "cirrus",
+     "types": [
+      "cirrus"
+     ],
+     "base": 8000,
+     "thickness": 1500,
+     "cover": 0.4
+    }
+   ],
+   "hour": "dusk",
+   "lowDeg": 3.6,
+   "camera": {
+    "rot": 4,
+    "up": 15,
+    "fov": 14.8,
+    "raise": 2
+   },
+   "crop": 0.6758,
+   "his": {
+    "litL": 79,
+    "warm": 0.22,
+    "dark": 0.47,
+    "sky": 1.7
+   },
+   "measures": [
+    {
+     "m": "colour",
+     "boxes": "IMG_1154",
+     "as": "boxes"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Lit tenth L* (cloud box)",
+     "at": "boxes.box.litL",
+     "op": "info",
+     "his": 79,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit warmth (cloud box)",
+     "at": "boxes.box.litWarm",
+     "op": "info",
+     "his": 0.22,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Dark against lit (cloud box)",
+     "at": "boxes.box.darkVsLit",
+     "op": "info",
+     "his": 0.47,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit against sky (cloud box)",
+     "at": "boxes.box.litVsSky",
+     "op": "info",
+     "his": 1.7,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Cloud's share of the crop (%)",
+     "at": "boxes.mask.share",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Lit L* of the cloud itself (mask)",
+     "at": "boxes.mask.litL",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "IMG_1145",
+   "groups": [
+    "stands"
+   ],
+   "title": "IMG_1145 stand",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "level": 0,
+   "photo": "IMG_1145",
+   "stack": [
+    {
+     "name": "cirrus",
+     "types": [
+      "cirrus"
+     ],
+     "base": 8000,
+     "thickness": 1500,
+     "cover": 0.4
+    }
+   ],
+   "hour": "dusk",
+   "lowDeg": 3.65,
+   "camera": {
+    "rot": 117,
+    "up": 22,
+    "fov": 14.8,
+    "raise": 2
+   },
+   "crop": 0.6758,
+   "his": {
+    "litL": 74,
+    "warm": -0.1,
+    "dark": 0.32,
+    "sky": 2.9
+   },
+   "measures": [
+    {
+     "m": "colour",
+     "boxes": "IMG_1145",
+     "as": "boxes"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Lit tenth L* (cloud box)",
+     "at": "boxes.box.litL",
+     "op": "info",
+     "his": 74,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit warmth (cloud box)",
+     "at": "boxes.box.litWarm",
+     "op": "info",
+     "his": -0.1,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Dark against lit (cloud box)",
+     "at": "boxes.box.darkVsLit",
+     "op": "info",
+     "his": 0.32,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit against sky (cloud box)",
+     "at": "boxes.box.litVsSky",
+     "op": "info",
+     "his": 2.9,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Cloud's share of the crop (%)",
+     "at": "boxes.mask.share",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Lit L* of the cloud itself (mask)",
+     "at": "boxes.mask.litL",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "IMG_1187",
+   "groups": [
+    "stands"
+   ],
+   "title": "IMG_1187 stand",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "level": 0,
+   "photo": "IMG_1187",
+   "stack": [
+    {
+     "name": "deck",
+     "types": [
+      "stratocumulus"
+     ],
+     "base": 1000,
+     "thickness": 700,
+     "cover": 0.88
+    }
+   ],
+   "hour": "dawn",
+   "lowDeg": 19.9,
+   "camera": {
+    "rot": 3,
+    "up": 6,
+    "fov": 71.6,
+    "raise": 2
+   },
+   "crop": 0.3808,
+   "his": {
+    "litL": 86,
+    "warm": 0.05,
+    "dark": 0.17,
+    "sky": null
+   },
+   "measures": [
+    {
+     "m": "colour",
+     "boxes": "IMG_1187",
+     "as": "boxes"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Lit tenth L* (cloud box)",
+     "at": "boxes.box.litL",
+     "op": "info",
+     "his": 86,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit warmth (cloud box)",
+     "at": "boxes.box.litWarm",
+     "op": "info",
+     "his": 0.05,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Dark against lit (cloud box)",
+     "at": "boxes.box.darkVsLit",
+     "op": "info",
+     "his": 0.17,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit against sky (cloud box)",
+     "at": "boxes.box.litVsSky",
+     "op": "info",
+     "his": null,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Cloud's share of the crop (%)",
+     "at": "boxes.mask.share",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Lit L* of the cloud itself (mask)",
+     "at": "boxes.mask.litL",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "IMG_1192",
+   "groups": [
+    "stands"
+   ],
+   "title": "IMG_1192 stand",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "level": 0,
+   "photo": "IMG_1192",
+   "stack": [
+    {
+     "name": "bank",
+     "types": [
+      "cumulus",
+      "stratocumulus"
+     ],
+     "shares": [
+      0.5,
+      0.5
+     ],
+     "base": 1000,
+     "thickness": 1500,
+     "cover": 0.5
+    }
+   ],
+   "hour": "dawn",
+   "lowDeg": 20.8,
+   "camera": {
+    "rot": -135,
+    "up": 5,
+    "fov": 71.6,
+    "raise": 2
+   },
+   "crop": 0.3808,
+   "his": {
+    "litL": 92,
+    "warm": -0.03,
+    "dark": 0.42,
+    "sky": 3.6
+   },
+   "measures": [
+    {
+     "m": "colour",
+     "boxes": "IMG_1192",
+     "as": "boxes"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Lit tenth L* (cloud box)",
+     "at": "boxes.box.litL",
+     "op": "info",
+     "his": 92,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit warmth (cloud box)",
+     "at": "boxes.box.litWarm",
+     "op": "info",
+     "his": -0.03,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Dark against lit (cloud box)",
+     "at": "boxes.box.darkVsLit",
+     "op": "info",
+     "his": 0.42,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Lit against sky (cloud box)",
+     "at": "boxes.box.litVsSky",
+     "op": "info",
+     "his": 3.6,
+     "brief": "owner-photos"
+    },
+    {
+     "name": "Cloud's share of the crop (%)",
+     "at": "boxes.mask.share",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Lit L* of the cloud itself (mask)",
+     "at": "boxes.mask.litL",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "gap",
+   "groups": [
+    "passes"
+   ],
+   "title": "Level in the gap at 4.1 km, 250 m/s",
+   "kind": "pass",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "six",
+   "level": 0,
+   "hour": "noon",
+   "lowDeg": 3,
+   "ship": true,
+   "camera": {
+    "yaw": 1.2,
+    "up": 0,
+    "fov": 60,
+    "y": 4100
+   },
+   "pass": {
+    "speed": 250,
+    "secs": 4,
+    "at": [
+     1.5,
+     2.5,
+     3.5
+    ]
+   },
+   "photo": "IMG_1176",
+   "measures": [
+    {
+     "m": "ghost",
+     "as": "ghost"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Ghost share (% over 6 L* off the settled frame)",
+     "at": "ghost.over6",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Grain moving (all cloud)",
+     "at": "grain.grainAll",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "pod",
+   "groups": [
+    "passes"
+   ],
+   "title": "The Naboo pod run under a deck",
+   "kind": "pass",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": [
+    {
+     "name": "deck",
+     "types": [
+      "stratocumulus"
+     ],
+     "base": 700,
+     "thickness": 500,
+     "cover": 0.6
+    }
+   ],
+   "level": 0,
+   "hour": "dawn",
+   "lowDeg": 20,
+   "camera": {
+    "yaw": 1.2,
+    "up": 10.3,
+    "fov": 60,
+    "raise": 6
+   },
+   "pass": {
+    "speed": 150,
+    "secs": 4,
+    "at": [
+     1.5,
+     2.5,
+     3.5
+    ]
+   },
+   "measures": [
+    {
+     "m": "ghost",
+     "as": "ghost"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Ghost share (% over 6 L* off the settled frame)",
+     "at": "ghost.over6",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Grain moving (all cloud)",
+     "at": "grain.grainAll",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "kachirho",
+   "groups": [
+    "passes"
+   ],
+   "title": "The Kachirho climb through the low deck",
+   "kind": "pass",
+   "world": "kashyyyk",
+   "at": {
+    "world": [
+     92,
+     401
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "camera": {
+    "yaw": 3.74,
+    "up": 30,
+    "fov": 60,
+    "raise": 1200
+   },
+   "pass": {
+    "speed": 300,
+    "secs": 5,
+    "at": [
+     1.5,
+     3,
+     4.5
+    ]
+   },
+   "note": "Flown by the held camera from 1.2 km over the ground beside the arrival, 30 degrees up at 300 m/s, an X-wing flown for flight mode.",
+   "measures": [
+    {
+     "m": "ghost",
+     "as": "ghost"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Ghost share (% over 6 L* off the settled frame)",
+     "at": "ghost.over6",
+     "op": "info",
+     "brief": "W2a"
+    },
+    {
+     "name": "Grain moving (all cloud)",
+     "at": "grain.grainAll",
+     "op": "info",
+     "brief": "W2a"
+    }
+   ]
+  },
+  {
+   "id": "strip-naboo-ground-noon",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Naboo from the ground, noon",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Naboo",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-naboo-ground-low",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Naboo from the ground, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Naboo",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-naboo-flight-noon",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Naboo from 3 km up in flight, noon",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-naboo-flight-low",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Naboo from 3 km up in flight, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-tatooine-ground-noon",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Mos Eisley from the ground, noon",
+   "kind": "strip",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Mos Eisley",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-tatooine-ground-low",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Mos Eisley from the ground, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Mos Eisley",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-tatooine-flight-noon",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Mos Eisley from 3 km up in flight, noon",
+   "kind": "strip",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-tatooine-flight-low",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Mos Eisley from 3 km up in flight, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5001
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-endor-ground-noon",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Endor from the ground, noon",
+   "kind": "strip",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Endor",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-endor-ground-low",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Endor from the ground, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Endor",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-endor-flight-noon",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Endor from 3 km up in flight, noon",
+   "kind": "strip",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-endor-flight-low",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Endor from 3 km up in flight, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-kashyyyk-ground-noon",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Kashyyyk from the ground, noon",
+   "kind": "strip",
+   "world": "kashyyyk",
+   "at": {
+    "world": [
+     92,
+     401
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Kashyyyk",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-kashyyyk-ground-low",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Kashyyyk from the ground, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "kashyyyk",
+   "at": {
+    "world": [
+     92,
+     401
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Kashyyyk",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-kashyyyk-flight-noon",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Kashyyyk from 3 km up in flight, noon",
+   "kind": "strip",
+   "world": "kashyyyk",
+   "at": {
+    "world": [
+     92,
+     401
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-kashyyyk-flight-low",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Kashyyyk from 3 km up in flight, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "kashyyyk",
+   "at": {
+    "world": [
+     92,
+     401
+    ]
+   },
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-lok-ground-noon",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Lok from the ground, noon",
+   "kind": "strip",
+   "world": "lok",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Lok",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-lok-ground-low",
+   "groups": [
+    "strips",
+    "strips-ground"
+   ],
+   "title": "Lok from the ground, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "lok",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "refs": "Strip Lok",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-lok-flight-noon",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Lok from 3 km up in flight, noon",
+   "kind": "strip",
+   "world": "lok",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "strip-lok-flight-low",
+   "groups": [
+    "strips",
+    "strips-flight"
+   ],
+   "title": "Lok from 3 km up in flight, a low sun (15 degrees)",
+   "kind": "strip",
+   "world": "lok",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "low",
+   "ship": true,
+   "mode": "flight",
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "refs": "Flight",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "ridge",
+   "groups": [
+    "strips"
+   ],
+   "title": "Over a ridge toward a far range (Lok)",
+   "world": "lok",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 2,
+    "fov": 50,
+    "raise": 150
+   },
+   "refs": "Ridge",
+   "note": "From 150 m over the arrival on Lok, the sun to the right; the yaw is a start for W2b to aim at its range.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "edge",
+     "box": [
+      0,
+      0.3,
+      1,
+      0.55
+     ],
+     "as": "far edges",
+     "speckPx": 16
+    }
+   ],
+   "targets": [
+    {
+     "name": "Edge angle at the range (degrees)",
+     "at": "far edges.edgeDeg",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  }
+ ]
+}

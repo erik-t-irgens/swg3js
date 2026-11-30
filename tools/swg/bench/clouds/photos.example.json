@@ -1,0 +1,10 @@
+{
+ "about": "The shape of the cloud bench's local config (copy it outside the repo, by default A:\\swg3js\\port\\bench\\photos.local.json, and fill in your own paths; never commit the filled one). Each view id of views.json takes the owner's photo beside it and up to four pictures of the reference library; boxes is the photo reader's boxes file the colour measure reads.",
+ "boxes": "<path to the photo reader's boxes.json>",
+ "views": {
+  "V1": { "photo": "<path to his photo for V1>", "refs": ["<path to a reference picture>", "<another>"] },
+  "V2": { "photo": "<path to his photo for V2>", "refs": [] },
+  "IMG_1192": { "photo": "<path to that photo>", "refs": [] },
+  "strip-naboo-ground-noon": { "photo": "<path to the nearest photo of his>", "refs": ["<a full-circle reference>"] }
+ }
+}

@@ -141,6 +141,34 @@ export const EYE_FLOATS = 8;
 /** A count the dials move by. */
 export const EYE_STATE = { version: 0 };
 
+/**
+ * The eye held for a picture (pass 3's cloud bench, `__debug.exposure({ hold })`): the metered mean clamped to one number,
+ * `low` and `high` both set to it past their ranges (which keep a dial's floor under its ceiling), so the target, and with it
+ * the eased exposure, cannot move whatever the scene does: a clouds-off twin, a pass in motion and its still frame all stand
+ * at one exposure. `held` is null while free; `was` keeps the two dials the hold put aside. Console only: no frame reads it.
+ */
+export const EYE_HOLD: { held: number | null; was: { low: number; high: number } } = { held: null, was: { low: EYE_TUNE.low, high: EYE_TUNE.high } };
+
+/** Hold the eye at a metered mean (log2 luminance, held to the count's range), or free it (`null`): words for what was done. */
+export function holdEye(mean: number | null): string {
+  if (mean === null) {
+    if (EYE_HOLD.held === null) return 'the eye was not held';
+    EYE_TUNE.low = EYE_HOLD.was.low;
+    EYE_TUNE.high = EYE_HOLD.was.high;
+    EYE_HOLD.held = null;
+    EYE_STATE.version++;
+    return `freed: low ${EYE_TUNE.low}, high ${EYE_TUNE.high}`;
+  }
+  if (!Number.isFinite(mean)) return 'hold: not a number';
+  const m = Math.min(Math.max(mean, EYE_FIXED.minLog), EYE_FIXED.maxLog);
+  if (EYE_HOLD.held === null) EYE_HOLD.was = { low: EYE_TUNE.low, high: EYE_TUNE.high };
+  EYE_TUNE.low = m;
+  EYE_TUNE.high = m;
+  EYE_HOLD.held = m;
+  EYE_STATE.version++;
+  return `held at a metered mean of ${m}`;
+}
+
 /** The bin a log2 luminance falls in (held to the range). */
 export function binOf(log2L: number): number {
   const F = EYE_FIXED;

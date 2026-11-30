@@ -35,6 +35,12 @@ export interface FramePerfOptions {
   gpuFrames?: number;
   /** Leave out the counting window. */
   noCount?: boolean;
+  /**
+   * Named sums of sections taken frame by frame (pass 3's cloud bench: `{ clouds: ['chain: clouds.'] }`, every section whose
+   * name starts with one of the prefixes): each sum's p50, p95 and mean over the frames timed, where the sections' own figures
+   * are each section's median alone.
+   */
+  sums?: Record<string, string[]>;
 }
 
 export interface FramePerfDeps {
@@ -462,6 +468,21 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
         const v = sectionFrames.map((m) => m.get(k) ?? 0).sort((a, b) => a - b);
         sections[k] = r2(v[v.length >> 1], 3);
       }
+      // Pass 3's cloud bench: each named sum of sections frame by frame, so a p95 of the whole (the sections' are medians alone).
+      let sums: Record<string, unknown> | null = null;
+      if (o.sums && typeof o.sums === 'object' && sectionFrames.length) {
+        sums = {};
+        for (const [name, prefixes] of Object.entries(o.sums)) {
+          if (!Array.isArray(prefixes)) continue;
+          const per = sectionFrames.map((m) => {
+            let s = 0;
+            for (const [k, v] of m) if (prefixes.some((p) => k.startsWith(p))) s += v;
+            return s;
+          }).sort((a, b) => a - b);
+          const mean = per.reduce((a, v) => a + v, 0) / per.length;
+          sums[name] = { n: per.length, p50: r2(per[per.length >> 1], 3), p95: r2(per[Math.min(per.length - 1, Math.floor(per.length * 0.95))], 3), mean: r2(mean, 3) };
+        }
+      }
       const n = Math.max(1, countTo - countFrom);
       const ms = frames.map((f) => f.ms).sort((a, b) => a - b);
       const passes = frames.map((f) => f.passes).sort((a, b) => a - b);
@@ -471,6 +492,7 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
             // frames timed it is the slowest).
             renderMs: { n: ms.length, p50: r2(ms[ms.length >> 1], 3), p90: r2(ms[Math.floor(ms.length * 0.9)], 3), p95: r2(ms[Math.min(ms.length - 1, Math.floor(ms.length * 0.95))], 3) },
             sections,
+            ...(sums ? { sums } : {}),
             passesTimed: passes[passes.length >> 1],
             passesAFrame: counting ? { begun: r2(begun / n, 1), timed: r2(timed / n, 1), untimed: [...untimed].map(([k, v]) => `${k} ${r2(v / n, 1)}`) } : null,
             covers: 'every render pass three gives timestamp writes, summed over whole frames; WebGL\'s timer queries on ANGLE run from when a pass\'s first commands reach the card to when its last do, the main thread\'s issuing included, so the two are not one measure',

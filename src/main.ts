@@ -449,7 +449,7 @@ import { starsConsole } from './sky/night/nightConsole.ts';
 // Pass 2, wave 4a (maker B): the moons and planets' console (`src/sky/bodies/`).
 import { skyBodiesConsole } from './sky/bodies/bodyConsole.ts';
 import { starsDialsFor } from './sky/night/nightTune.ts';
-import { tuneEye } from './sky/exposure/eyeMath.ts';
+import { EYE_HOLD, holdEye, tuneEye } from './sky/exposure/eyeMath.ts';
 import { MATCH_HOLD, clockOf, forgetMatch, holdFrom, matchList, readMatches, saveMatch, type MatchStore, type SkyMatch } from './sky/skyMatch.ts';
 // Pass 2, wave 4 (maker A): what the last loading screen read of the space body viewer's Save to game (pure).
 import { bodiesReport } from './sky/look/bodiesFile.ts';
@@ -8202,10 +8202,20 @@ class App {
         if (o && typeof o === 'object' && 'lights' in o) said.push(...tuneEyeLights(o.lights));
         // Pass 2, wave 6 (maker A): `exposure({ space: { stops } })`, space's steady exposure (`src/sky/exposure/eyeRun.ts`).
         if (o && typeof o === 'object' && 'space' in o) said.push(...tuneSpaceEye(o.space));
+        // Pass 3's cloud bench: `exposure({ hold: true })` holds the eye at the mean it meters now, `{ hold: <log2> }` at that
+        // mean, `{ hold: false }` frees it (`holdEye`, `eyeMath.ts`); the report's `held` says which.
+        if (o && typeof o === 'object' && 'hold' in o) {
+          if (o.hold === false || o.hold === null) said.push(holdEye(null));
+          else if (typeof o.hold === 'number') said.push(holdEye(o.hold));
+          else if (o.hold === true && GPU.webgpu && GPU.rt) {
+            const now = (await GPU.rt.eye.report(false)) as { card?: { sceneMeanLog2?: number } };
+            said.push(typeof now.card?.sceneMeanLog2 === 'number' ? holdEye(now.card.sceneMeanLog2) : 'hold: the card gave no mean');
+          }
+        }
         if (!GPU.webgpu) return { ...(said.length ? { said } : {}), eye: "WebGPU's: WebGL's exposure is the Graphics page's Exposure row, as before" };
         if (o && typeof o === 'object' && typeof o.pre === 'boolean') GPU.rt!.eye.preSwitch(o.pre);
         const report = await GPU.rt!.eye.report(!!(o && typeof o === 'object' && o.check === true));
-        return { ...(said.length ? { said } : {}), ...report };
+        return { ...(said.length ? { said } : {}), held: EYE_HOLD.held, ...report };
       },
       /**
        * The night sky (pass 2, wave 3, `src/sky/night/`): `stars()` says what this world's night draws (its system, the stars a
