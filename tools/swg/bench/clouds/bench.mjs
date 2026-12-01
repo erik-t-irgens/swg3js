@@ -10,10 +10,13 @@
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
 //        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
+//        [--base-from <an earlier run's folder>]   (with --base: the base's stills, strips and passes lent by an earlier run of
+//                     the same base commit, clock, size, captures, exposure rule, bench code and view, its pictures copied in;
+//                     the base is booted only to be timed (--time), since costs are fair only within one run)
 //        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without\n//                     --time, at every still, with the rain at the camera where the build reads it)
 //   node tools/swg/bench/clouds/bench.mjs --remeasure --out <a finished run's folder>
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
 import { setPriority, constants, freemem, hostname } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
@@ -24,6 +27,7 @@ import { frameChange, maskOf, settleStep } from './measure.mjs';
 import { takeLock } from './gpuLock.mjs';
 import { writePage, evaluateTargets } from './page.mjs';
 import { measuresFor } from './measureJob.mjs';
+import { baseFromMismatch, benchHashOf, takeBaseViews } from './baseFrom.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
@@ -742,11 +746,31 @@ async function main() {
     builds.push({ name: 'tree', root: TREE, head, dirty });
   }
   if (!builds.length) fail('nothing to run: give --base and/or --tree');
-  results.run = { started: new Date(started).toISOString(), args: process.argv.slice(2), clock: CLOCK, size: [W, H], settle: { mean: SETTLE_MEAN, over2: SETTLE_OVER2, capS: SETTLE_CAP / 1000, ratioMost: 1.3, least: 5 }, captures: CAPTURES, captureGapMs: CAPTURE_GAP, exposure: EXPOSURE, builds: builds.map(({ name, commit, sha, head, dirty, root }) => ({ name, commit, sha, head, dirty, root: P(root) })), views: VIEWS.map((v) => v.id), dials: DIALS, timeFrames: TIME_FRAMES };
+  const BENCH = benchHashOf(HERE);
+  results.run = { started: new Date(started).toISOString(), args: process.argv.slice(2), clock: CLOCK, size: [W, H], settle: { mean: SETTLE_MEAN, over2: SETTLE_OVER2, capS: SETTLE_CAP / 1000, ratioMost: 1.3, least: 5 }, captures: CAPTURES, captureGapMs: CAPTURE_GAP, exposure: EXPOSURE, builds: builds.map(({ name, commit, sha, head, dirty, root }) => ({ name, commit, sha, head, dirty, root: P(root) })), views: VIEWS.map((v) => v.id), dials: DIALS, timeFrames: TIME_FRAMES, bench: BENCH, viewDefs: Object.fromEntries(VIEWS.map((v) => [v.id, J(v)])) };
+  // `--base-from`: the base's views an earlier run of the same base can lend, their pictures copied in (a run that lent them
+  // can lend them again, its own folder holding them and its results the same records).
+  let lent = new Set();
+  if (typeof A['base-from'] === 'string') {
+    const b = builds.find((x) => x.name === 'base');
+    if (!b) fail('--base-from wants --base <commit>: it lends that base only');
+    const from = path.resolve(A['base-from']);
+    if (!existsSync(path.join(from, 'results.json'))) fail(`--base-from: no results.json in ${from}`);
+    const prev = JSON.parse(readFileSync(path.join(from, 'results.json'), 'utf8'));
+    const why = baseFromMismatch(prev.run, { sha: b.sha, clock: CLOCK, size: [W, H], captures: CAPTURES, exposure: EXPOSURE, bench: BENCH });
+    if (why) fail(`--base-from ${from}: ${why}; shoot the base again (leave --base-from off)`);
+    lent = new Set(takeBaseViews(prev, VIEWS, results));
+    if (lent.size && from !== OUT) cpSync(path.join(from, 'shots', 'base'), path.join(OUT, 'shots', 'base'), { recursive: true });
+    const missed = VIEWS.filter((v) => !lent.has(v.id)).map((v) => v.id);
+    results.run.baseFrom = { from: P(from), lent: [...lent], shot: missed };
+    log(`base: ${lent.size} of ${VIEWS.length} views lent by ${from}${missed.length ? `; shot here: ${missed.join(', ')}` : ''}`);
+  }
+  // A base every view of which is lent is booted only to be timed, and not at all without --time.
+  const running = builds.filter((b) => !(b.name === 'base' && lent.size === VIEWS.length && !TIME_FRAMES));
   // Each build's Vite: on its own port when two are given (the second warms while the first is measured), else one after the other.
   const vites = {};
   const startFor = async (b, i) => (vites[b.name] = await startVite(b.name, b.root, VITE_PORTS[Math.min(i, VITE_PORTS.length - 1)]));
-  if (VITE_PORTS.length > 1) await Promise.all(builds.map((b, i) => startFor(b, i)));
+  if (VITE_PORTS.length > 1) await Promise.all(running.map((b, i) => startFor(b, i)));
   results.speed.boot = {};
   let chromeNow = null, chromeLockNow = null;
   const letChromeLockGo = async () => {
@@ -768,10 +792,10 @@ async function main() {
     await letChromeLockGo();
   };
   try {
-    for (let i = 0; i < builds.length; i++) {
-      const b = builds[i];
+    for (let i = 0; i < running.length; i++) {
+      const b = running[i];
       if (!vites[b.name]) {
-        if (i > 0 && VITE_PORTS.length === 1) { const prev = vites[builds[i - 1].name]; try { execFileSync('taskkill', ['/PID', String(prev.child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} children.splice(children.indexOf(prev.child), 1); await sleep(500); }
+        if (i > 0 && VITE_PORTS.length === 1) { const prev = vites[running[i - 1].name]; try { execFileSync('taskkill', ['/PID', String(prev.child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} children.splice(children.indexOf(prev.child), 1); await sleep(500); }
         await startFor(b, i);
       }
       chromeLockNow = await takeLock(CHROME_LOCK, { owner: `cloud bench ${A.owner ?? hostname()} (${b.name})`, ttlMs: 3 * 3600000, waitMs: 6 * 3600000, pollMs: 5000, log: (s) => log(s.replace(/^gpu lock/, 'chrome lock')) });
@@ -783,6 +807,7 @@ async function main() {
       results.speed.boot[b.name] = { viteMs: vites[b.name].readyMs, ...bt };
       const built = { pinned: null };
       for (const v of VIEWS) {
+        if (b.name === 'base' && lent.has(v.id)) continue;
         try { await runView(cdp, v, b.name, built); } catch (e) {
           log(`${b.name}: ${v.id} FAILED ${e.message}`);
           ((results.views[v.id] ??= { title: v.title, shots: {} }).errors ??= {})[b.name] = String(e.message).slice(0, 600);
