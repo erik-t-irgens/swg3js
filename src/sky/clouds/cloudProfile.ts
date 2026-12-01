@@ -76,7 +76,10 @@ export interface ProfileCurves {
  *    0, 37.0 and 51.9 at −0.4), so no one lift brings both within a tenth: at −0.6 each is some 18% off, one over and one under,
  *    the least of the two misses;
  *  - with these V5 (six decks) draws 94.8 against 91.2 and IMG_1187 (the stratocumulus deck) 55.5 against 53.5. The other
- *    types stay at 0: no view measured them against today's.
+ *    types stay at 0, though the bench did measure some of them fuller than today's (the second check, run C1): V8, the
+ *    altocumulus deck, 49.3 against 37.6; each type alone from the ground, altocumulus 66.3 against 52.6, cirrocumulus 34.0
+ *    against 18.3, cirrostratus 62.0 against 50.0. They were left at 0 because the brief's fair comparison names only V1, V2,
+ *    V5 and his four stands; a lift for them is the owner's to choose (these sliders) or the shape rebuild's.
  * The fixer's final run (`runs\F`, the march's thin-cloud floor in, `fStep`): V2 32.0 against 31.1, V1 48.9 and 51.7 against
  * 46.5 and 49.5, V5 94.8 against 91.2, IMG_1187 54.4 against 53.2, IMG_1192 48.9 against 46.4 (all within a tenth); IMG_1154
  * 33.1 against 27.4 (21% over) and IMG_1145 34.2 against 39.9 (14% under).
