@@ -309,7 +309,8 @@ export const PROFILE_LOOK = {
    * 900 m), which steps over parts of a heap at the same pixels every frame once the jitter is held; with the fine render's
    * strides alone (`clearMost` and `clearMostFlight` 60) the same still stands 1.07 L* from it. The brief keeps the strides
    * shared, so the dots are reported, not mended here; and those strides cost the profile 2.38 to 2.42 ms in flight on High
-   * (today's 2.56 to 2.63), over its 2.0, so they are no trade either.
+   * (today's 2.56 to 2.63), over its 2.0, so they are no trade either. The owner's pick after the flight stride was measured:
+   * `clearMostFlight` 150, which takes that still to 2.83 L* (its reason in `cloudTune.ts`).
    */
   holdFrom: 0,
   /**

@@ -600,12 +600,19 @@ export const CLOUD_TUNE = {
    */
   clearMost: 150,
   /**
-   * The same in flight mode, metres: 900, the strides before this wave. At 150 in flight every ray marched each frame cost
-   * 2.00 / 2.09 / 2.13 ms at the three flight moments against 1.41 / 1.58 / 1.51 at 900 (High's budget is 2.0). The Tatooine
-   * flight strip's grain at 900 is under today's at every frame; at 2000 its horizon heaps broke into dots (cloud pixels 3,902
-   * against 6,460 at 900, 6,827 before the wave).
+   * The same in flight mode, metres: 150, the owner's pick (1 December 2026) once the flight stride was measured with both density
+   * models (dials only, the bench's four heap types alone, V5 and the Tatooine flight strip; `A:\swg3js\port\scratch\flight-stride\`).
+   * The static wave had left it at 900, the strides before that wave, for cost; with the jitter held, 900 steps over part of a
+   * near heap at the same pixels every frame, so a heap close by in flight is covered in frozen dots (the profile's cumulus
+   * flight still 9.33 L* from its fine-stepped render, today's model dotted the same way). Flight cost on High at the three
+   * flight moments, today's model then the profile: 900 1.41-1.57 / 1.35-1.43 ms; 150 2.01-2.14 / 1.80-1.93, the nearest heap
+   * clean and soft with faint dots left in the heaps behind it (cumulus 2.83 L*, altocumulus 2.86 to 1.34, stratocumulus 2.92
+   * to 0.66); the fine walk and approach in flight to 3 km (`cloudStepFlight` 3000) as dear (1.89-2.20) and clearing only the
+   * nearest heap; 60 nearest the fine render close by but losing every cloud overhead in the high flight strip (its share 13%
+   * to none, both models; why was not taken apart, likely the ray's step budget spent before the layer). At 2000 the strip's horizon heaps broke into dots
+   * (cloud pixels 3,902 against 6,460 at 900). Today's model sits about 0.1 ms over High's 2.0 in flight at 150; his choice.
    */
-  clearMostFlight: 900,
+  clearMostFlight: 150,
   // ---- the static wave, part 3: mips on both noise volumes, read by the pixel's footprint (`cloudNoise.ts`' levels)
   /**
    * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint
