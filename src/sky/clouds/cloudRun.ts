@@ -1030,10 +1030,11 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
       for (const ring of [0, 1] as const) {
         const NR = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
-        // Pass 3, W2b part B: both slices, the twin's in one evaluation.
-        const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
-        evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1]);
-        for (const slice of [0, 1] as const) {
+        // Pass 3, W2b part B: both slices, the twin's in one evaluation. The shape proof's preparation: and the third (the graded
+        // cover and the per-cloud scale the profile density model reads).
+        const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
+        evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1], twins[2]);
+        for (const slice of [0, 1, 2] as const) {
         // The card's ring is kept wrapped in the layer's frame: turned into the twin's centred layout first.
         const card = unwrapRing(await map.readBack(r.renderer, l, ring, slice), snap.plan, l, ring);
         const twin = twins[slice];
@@ -1077,7 +1078,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const share = over2 / card.length;
         const ok = worst <= 2;
         allOk &&= ok;
-        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : 'rain rate, core, tower, level', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : slice === 1 ? 'rain rate, core, tower, level' : 'grade, density scale, spare, spare', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
         }
       }
     }

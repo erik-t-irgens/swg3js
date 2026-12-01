@@ -35,6 +35,9 @@ import { ANCHOR_STEPS, BRIDGE_STEPS, LEVEL_RATE, MOVE_CHANCE, STEP_SECONDS } fro
 import { SHIPPED_HEAP_KEY, SHIPPED_LUTS } from './cloudMapTables.ts';
 // Pass 3, W2b part D: the ground under the clouds (the brief's item 5).
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
+// The shape proof's preparation: the third slice's rule, the same functions the card's graph calls over nodes.
+import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+import { SHAPE_NUM } from './cloudShape.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -302,6 +305,39 @@ export const CLOUD_MAP_TUNE = {
    * 0.257 over its grid). His to choose.
    */
   orogRoom: 1,
+  // ---- the shape proof's preparation: the third slice, read by the profile density model alone (`cloudProfile.ts`'
+  //      `mapGradeOf` and `mapScaleOf`); today's model reads none of it, so none of these moves today's sky
+  /**
+   * How far into a cloud its graded cover reaches whole, a share of the room its cut leaves to the nearer end (the heap's own
+   * rank over the cut where the cover is low, the gaps' where it is high): 1, so a lone heap is graded from its rim to its own
+   * peak (the peak field's cone, a dome under the profile), a broken deck's merged heaps plateau inside with dips at their seams,
+   * and a whole deck is whole. Under one, a solid body inside a thinner graded shell (the 2023 profile's cross-section, C-075);
+   * over one, a softer and thinner body throughout.
+   */
+  gradeReach: 1,
+  /** The grade's power: 1, as the cut's rank gives it (the peak field already rises fastest at a heap's rim). Under one, a fuller body. */
+  gradePower: 1,
+  /**
+   * The density of a heap whose apex just passes its cut (a young heap, a dying one, a fractus), a share of a full heap's: 0.4, so
+   * small heaps are see-through (his ask: "I should be able to see through thin parts of a cloud").
+   */
+  smallScale: 0.4,
+  /** How soon a heap's density grows to whole with its size (its apex's rank over the cut, to this power): 0.5, most heaps near whole, the smallest thin. */
+  sizePower: 0.5,
+  /**
+   * The column, metres, at which a heap's density is one (its factor the root of its column over this): 600, an ordinary
+   * cumulus heap's (18 to 40% of a 1.5 km layer), since a cloud's water grows with its height over its base.
+   */
+  tallRef: 600,
+  /** The least and the most of that factor: 0.6 (a flat young heap of 200 m) and 2 (a tower of 2.4 km and up: storms are dense). */
+  tallLeast: 0.6,
+  tallMost: 2,
+  /** Each heap's own seeded spread, a share either way: 0.25, so neighbours of one size differ as real heaps do. */
+  cloudSpread: 0.25,
+  /** A sheet's slow spread over the living group's patches (5.6 km at cumulus cells), a share either way: 0.15, a deck thicker and thinner in patches. */
+  sheetSpread: 0.15,
+  /** How much denser a cloud is where it rains, a share at a full rate: 0.5, its rain core's water loading. */
+  rainDensity: 0.5,
 };
 export type CloudMapTune = typeof CLOUD_MAP_TUNE;
 
@@ -374,6 +410,16 @@ export const CLOUD_MAP_TUNE_RANGE: Record<keyof CloudMapTune, [number, number]> 
   baseTerrain: [0, 1],
   groundSmooth: [0, 6000],
   orogRoom: [0, 1],
+  gradeReach: [0.05, 4],
+  gradePower: [0.1, 4],
+  smallScale: [0, 1],
+  sizePower: [0.1, 4],
+  tallRef: [100, 5000],
+  tallLeast: [0.05, 1],
+  tallMost: [1, 4],
+  cloudSpread: [0, 0.9],
+  sheetSpread: [0, 0.9],
+  rainDensity: [0, 2],
 };
 
 /**
@@ -1090,6 +1136,26 @@ export class TexelOut {
   shower = 0.5;
   steady = 0.5;
   drizzle = 0.5;
+  // The shape proof's preparation: what the third slice is worked from (`profileTexelInto`, `cloudProfile.ts`' `ProfileMapIn`),
+  // written by `evalTexel` with no call (the twin's alone; the card works them in its own variables), each started as a
+  // fraction so a fraction written never makes a number. The hashes are whole numbers under 2^32, kept as doubles.
+  heapRank = 0.5;
+  sheetRank = 0.5;
+  cut = 0.5;
+  heapBand = 0.5;
+  sheetBand = 0.5;
+  cells = 0.5;
+  coverPre = 0.5;
+  apexA = 0.5;
+  hashA = 0.5;
+  seam = 0.5;
+  group = 0.5;
+  reach = 0.5;
+  span = 0.5;
+  keep = 0.5;
+  /** The third slice itself (`profileTexelInto`'s): the graded cover and the per-cloud density scale (decoded). */
+  grade = 0.5;
+  scale = 0.5;
 }
 
 /**
@@ -1184,6 +1250,21 @@ function emptyTexel(out: TexelOut): void {
   out.shower = 0;
   out.steady = 0;
   out.drizzle = 0;
+  // The shape proof's preparation: nothing laid, so no grade, and a scale of one (an empty texel's, the card's start).
+  out.heapRank = 0;
+  out.sheetRank = 0;
+  out.cut = 1;
+  out.heapBand = 0;
+  out.sheetBand = 0;
+  out.cells = 0;
+  out.coverPre = 0;
+  out.apexA = 0;
+  out.hashA = 0;
+  out.seam = 1;
+  out.group = 0.5;
+  out.reach = 1;
+  out.span = 0;
+  out.keep = 0;
 }
 
 /**
@@ -1204,7 +1285,7 @@ const JOB_N = new Int32Array([11, 12, LAYOUT_N.region0, LAYOUT_N.region1, LAYOUT
 const LUT_OF = new Int32Array([LUT_TWO, LUT_ONE, LUT_LIFE, LUT_HEAP, LUT_ONE, LUT_ONE]);
 const OCT_AMP = new Float64Array([1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125]);
 const OCT_SCALE = new Float64Array([1, 2, 4, 8, 16, 32, 64, 128]);
-const K = new Float64Array(40);
+const K = new Float64Array(48);
 /** Pass 3, W2b part D: the ground's three reads (here, the slope's upwind, the lee's upwind), metres. */
 const GH = new Float64Array(3);
 const K_LEVEL = 0;
@@ -1248,6 +1329,16 @@ const K_DECKST = 35;
 const K_STORM = 36;
 // Pass 3, W2b fix 2: the deck's share at the place's level that is a sheet (what closes its gaps on a wet day).
 const K_SHEETDECK = 37;
+// The shape proof's preparation (the third slice's inputs): the highest cone's apex and hash, how far it stands over the next
+// by the crease's width (the seam), the heaps' rank and band, the sheet's band, the cover before the places that force their
+// weather.
+const K_APEX = 38;
+const K_HASH = 40;
+const K_SEAM = 42;
+const K_US = 43;
+const K_ED = 44;
+const K_WD = 45;
+const K_COVPRE = 46;
 /** Pass 3, W2b fixer: the ground's three reads smoothed (`groundSmooth`) and each read place's edge weight (`groundEdgeOf`). */
 const GS = new Float64Array(3);
 const GW = new Float64Array(3);
@@ -1500,6 +1591,7 @@ export function evalTexel(
   // The group's living noise (`livingNoise` on its lattice, the group's life clock) and, for a heap layer, the peak field
   // (`peaks`, the 3 × 3 at its proven floor, the heaps' life clock): `living`'s rational quarter circle in line in each.
   K[K_PEAK] = 0;
+  K[K_SEAM] = 1;
   for (let lq = 0; lq < 2; lq++) {
     if (lq === 1 && !(cells > 0)) continue;
     const k = lq === 0 ? LAT.group : LAT.peaks;
@@ -1527,6 +1619,9 @@ export function evalTexel(
     // Pass 3, W2b part D (part B's checker, item 6): the next highest cone, held at the same floor (so it too is exact: any cone
     // outside the 3 × 3 stands under the floor everywhere in the middle square).
     K[K_BEST2] = K[K_BEST];
+    // The shape proof's preparation: the highest cone's apex and hash, from the floor and no heap.
+    K[K_APEX] = K[K_BEST];
+    K[K_HASH] = 0;
     const n = lq === 0 ? 4 : 9;
     for (let j = 0; j < n; j++) {
       // The group: the four corners (ix, iz), (ix1, iz), (ix, iz1), (ix1, iz1). The peaks: dx, dz from −1 to 1, x fastest.
@@ -1560,6 +1655,11 @@ export function evalTexel(
         const cone = hgt - fall * (ddx * ddx + ddz * ddz);
         K[K_BEST2] = Math.max(K[K_BEST2], Math.min(K[K_BEST], cone));
         K[K_BEST] = Math.max(K[K_BEST], cone);
+        // The shape proof's preparation: whose apex and hash the highest is (`peaksApexInto`'s rule, read off the highest just
+        // written: this cone where it took the highest's place).
+        const isA = K[K_BEST] === cone;
+        K[K_APEX] = isA ? hgt : K[K_APEX];
+        K[K_HASH] = isA ? h : K[K_HASH];
       }
     }
     if (lq === 0) {
@@ -1574,6 +1674,7 @@ export function evalTexel(
       // between two heaps of one mass, eased to whole over `creaseWidth`).
       const cw = Math.min(1, Math.max(0, (K[K_BEST] - K[K_BEST2]) / Math.max(T.creaseWidth, 1e-4)));
       K[K_CREASE] = 1 - T.heapCrease * (1 - cw * cw * (3 - 2 * cw));
+      K[K_SEAM] = cw;
       K[K_PGU] = gu;
       K[K_PGV] = gv;
       K[K_PIW] = plan[c];
@@ -1677,12 +1778,16 @@ export function evalTexel(
   K[K_TOP] = 1;
   K[K_CORE] = 0;
   K[K_TOWER] = 0;
+  K[K_US] = 0;
+  K[K_ED] = 0;
   if (cells > 0) {
     // Pass 3, W2b part D (part B's checker, item 1): the heaps' rank held `RANK_END` inside its ends (the table reads a value
     // past its most as exactly one, which passed a cut shrunk to nothing: specks popping to full cover as a cover left nought).
     const US = RANK_END + (1 - 2 * RANK_END) * LU[3];
     const th = 1 - c3;
     const ed = Math.min(T.heapEdge, c3, 1 - c3);
+    K[K_US] = US;
+    K[K_ED] = ed;
     if (c3 >= 1) K[K_CC] = 1;
     else if (ed > 1e-6) {
       const x = Math.min(1, Math.max(0, (US - (th - ed)) / (2 * ed)));
@@ -1737,9 +1842,11 @@ export function evalTexel(
   // The continuous sheet for the stratiform weights, cut at the cascade's local cover over a band centred on the cut (wave
   // 1's `(1 − c)(1 + 2w) − w` lost about w of cover where the cover was small).
   K[K_CS] = 0;
+  K[K_WD] = 0;
   if (cells < 1) {
     const w = Math.min(T.edgeMin + T.edgeSpan * edge, c3, 1 - c3);
     const th = 1 - c3;
+    K[K_WD] = w;
     if (c3 >= 1) K[K_CS] = 1;
     else if (w > 1e-6) {
       const x = Math.min(1, Math.max(0, (K[K_SHEET] - (th - w)) / (2 * w)));
@@ -1748,6 +1855,7 @@ export function evalTexel(
   }
   const cs = K[K_CS];
   K[K_COV] = cs + (K[K_CC] - cs) * cells;
+  K[K_COVPRE] = K[K_COV];
   const top = 1 + (K[K_TOP] - 1) * cells;
   // 9. Part C (item 4b): the rain rate here, from the column above: how wet its types are (each type's `wet` by its weight
   //    here), how covered, how thick (its column over `rainDepth`) and how wet the level here is (`wetFrom` to `wetFull` at the
@@ -1854,6 +1962,22 @@ export function evalTexel(
   out.shower = K[K_SHOWER];
   out.steady = K[K_STEADY];
   out.drizzle = K[K_DRIZZLE];
+  // The shape proof's preparation: what the third slice is worked from (`profileTexelInto`), every number the card's graph
+  // works in its own variables beside the same lines. The types' column in the layer is `blendProfile`'s `reach`.
+  out.heapRank = K[K_US];
+  out.sheetRank = K[K_SHEET];
+  out.cut = 1 - c3;
+  out.heapBand = K[K_ED];
+  out.sheetBand = K[K_WD];
+  out.cells = cells;
+  out.coverPre = Math.min(1, Math.max(0, K[K_COVPRE]));
+  out.apexA = K[K_APEX];
+  out.hashA = K[K_HASH];
+  out.seam = K[K_SEAM];
+  out.group = U3;
+  out.reach = (wScratch[0] * types[ta + 11] + wScratch[1] * types[tb + 11] + wScratch[2] * types[tc + 11]) / Math.max(Math.max(types[ta + 11], types[tb + 11]), Math.max(types[tc + 11], 1));
+  out.span = stack[s + 1] - stack[s];
+  out.keep = keep;
 }
 
 /**
@@ -1879,22 +2003,31 @@ function slicesInto(t: TexelOut, scale: number, out: Float64Array, at: number): 
   // Part D (part B's checker, item 7): the level from −2 to 6 (`LEVEL_ENC_LO`, `LEVEL_ENC_SPAN`), the weather field's ends kept.
   const lv = (t.level - LEVEL_ENC_LO) / LEVEL_ENC_SPAN;
   out[at + 7] = lv < 0 ? 0 : lv > 1 ? 1 : lv;
+  // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale over `PROFILE_SCALE_ENC`, two spare
+  // channels written nought), worked by `profileTexelInto` before this is called.
+  out[at + 8] = t.grade;
+  const sc = t.scale / PROFILE_SCALE_ENC;
+  out[at + 9] = sc < 0 ? 0 : sc > 1 ? 1 : sc;
+  out[at + 10] = 0;
+  out[at + 11] = 0;
 }
 
 /**
  * A whole ring of one layer as the card stores it (RGBA8: each channel × 255 rounded), the far ring two samples a texel as
  * the card takes it; pass 3, W2b part B: its second slice into `out2` where handed. Part C: the first slice is (cover, mix,
  * base, top) and the second (rate, core, tower, level / 4) (`slicesInto`). The tests' and the check's; allocates its output.
+ * The shape proof's preparation: the third slice (the graded cover, the per-cloud scale encoded, two spare) into `out3` where
+ * handed (`profileTexelInto` worked at each sample only then, so the first two slices' callers pay nothing for it).
  */
-export function evalRing(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, layer: number, ring: number, out?: Uint8Array, out2?: Uint8Array): Uint8Array {
+export function evalRing(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, layer: number, ring: number, out?: Uint8Array, out2?: Uint8Array, out3?: Uint8Array): Uint8Array {
   const R = ring === 0 ? CLOUD_MAP_RINGS.near : CLOUD_MAP_RINGS.far;
   const N = R.size;
   const px = out ?? new Uint8Array(N * N * 4);
   const t = new TexelOut();
   const h = N / 2;
   const scale = frame.baseScale;
-  const b2 = new Float64Array(8);
-  const acc = new Float64Array(8);
+  const b2 = new Float64Array(12);
+  const acc = new Float64Array(12);
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       acc.fill(0);
@@ -1903,13 +2036,15 @@ export function evalRing(stack: Float32Array, types: Float32Array, plan: Float64
         const sx = ring === 0 ? 0 : k === 0 ? -0.25 : 0.25;
         const sz = ring === 0 ? 0 : k === 0 ? 0.25 : -0.25;
         evalTexel(stack, types, plan, frame, T, layer, ring, i - h + sx, j - h + sz, t);
+        if (out3) profileTexelInto(t, T);
         const wgt = ring === 0 ? 1 : 0.5;
         slicesInto(t, scale, b2, 0);
-        for (let c = 0; c < 8; c++) acc[c] += b2[c] * wgt;
+        for (let c = 0; c < 12; c++) acc[c] += b2[c] * wgt;
       }
       const o = (j * N + i) * 4;
       for (let c = 0; c < 4; c++) px[o + c] = Math.round(acc[c] * 255);
       if (out2) for (let c = 0; c < 4; c++) out2[o + c] = Math.round(acc[4 + c] * 255);
+      if (out3) for (let c = 0; c < 4; c++) out3[o + c] = Math.round(acc[8 + c] * 255);
     }
   }
   return px;
@@ -1946,6 +2081,85 @@ export function sampleRing(rgba: Uint8Array, plan: Float64Array, layer: number, 
 }
 
 /**
+ * The shape proof's preparation: the third slice's two numbers at a texel `evalTexel` has just written (`t`, the twin's), into
+ * its `grade` and `scale`: the graded cover and the per-cloud density scale, by `cloudProfile.ts`' `mapGradeOf` and
+ * `mapScaleOf` over numbers, the very functions the card's graph calls over nodes. The heaps' two apexes are ranked through the
+ * heap table as their rank is, and each heap's own draw is its hash drawn again (`PROFILE_SPREAD_SALT`). Off the frame's path
+ * (the rain's read at the camera never asks for it): `evalRing` and the tests call it.
+ */
+export function profileTexelInto(t: TexelOut, T: CloudMapTune): void {
+  const S = PROFILE_IN;
+  S.heapRank = t.heapRank;
+  S.sheetRank = t.sheetRank;
+  S.cut = t.cut;
+  S.heapBand = t.heapBand;
+  S.sheetBand = t.sheetBand;
+  S.cells = t.cells;
+  S.coverPre = t.coverPre;
+  S.cover = t.cover;
+  S.rankA = RANK_END + (1 - 2 * RANK_END) * lutRead(MAP_LUTS, LUT_HEAP, t.apexA);
+  S.unitA = unit(pcg((t.hashA ^ PROFILE_SPREAD_SALT) >>> 0));
+  S.seam = t.seam;
+  S.group = t.group;
+  S.top = t.top;
+  S.reach = t.reach;
+  S.span = t.span;
+  S.wet = t.wet;
+  S.keep = t.keep;
+  profileMapLookInto(T, PROFILE_MAP_LOOK);
+  t.grade = mapGradeOf(SHAPE_NUM, S, PROFILE_MAP_LOOK);
+  t.scale = mapScaleOf(SHAPE_NUM, S, PROFILE_MAP_LOOK);
+}
+const PROFILE_IN: ProfileMapIn<number> = { heapRank: 0, sheetRank: 0, cut: 0, heapBand: 0, sheetBand: 0, cells: 0, coverPre: 0, cover: 0, rankA: 0, unitA: 0, seam: 0, group: 0, top: 0, reach: 0, span: 0, wet: 0, keep: 0 };
+const PROFILE_MAP_LOOK: ProfileMapLook<number> = { gradeReach: 1, gradePower: 1, smallScale: 1, sizePower: 1, tallInv: 1, tallLeast: 1, tallMost: 1, cloudSpread: 0, sheetSpread: 0, rainDensity: 0 };
+/** The tune's dials of the third slice as `cloudProfile.ts` reads them (`tallRef` as one over it, as the card holds it). */
+export function profileMapLookInto(T: CloudMapTune, out: ProfileMapLook<number>): ProfileMapLook<number> {
+  out.gradeReach = T.gradeReach;
+  out.gradePower = T.gradePower;
+  out.smallScale = T.smallScale;
+  out.sizePower = T.sizePower;
+  out.tallInv = 1 / Math.max(T.tallRef, 1);
+  out.tallLeast = T.tallLeast;
+  out.tallMost = T.tallMost;
+  out.cloudSpread = T.cloudSpread;
+  out.sheetSpread = T.sheetSpread;
+  out.rainDensity = T.rainDensity;
+  return out;
+}
+
+/**
+ * The shape proof's preparation, the tests' reference for the card's and the twin's tracking: the peak field's two highest cones
+ * (as `peaksPairInto`), and the highest one's apex (its living height at its own point) and its lattice point's hash, into
+ * `out` (best, next, apex, hash). The same order and rule as the texel's lines.
+ */
+export function peaksApexInto(ix: number, iz: number, fx: number, fz: number, salt: number, LI: number, LF: number, jit: number, fall: number, floor: number, out: Float64Array): void {
+  let best = floor;
+  let next = floor;
+  let apex = floor;
+  let hash = 0;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const h = hash2((ix + dx) & 0xffff, (iz + dz) & 0xffff, salt);
+      const px = dx + 0.5 + ((h & 255) * (1 / 256) + 1 / 512 - 0.5) * jit;
+      const pz = dz + 0.5 + (((h >>> 8) & 255) * (1 / 256) + 1 / 512 - 0.5) * jit;
+      const hgt = living(h, LI, LF, (h >>> 16) * (1 / 65536));
+      const ddx = fx - px;
+      const ddz = fz - pz;
+      const cone = hgt - fall * (ddx * ddx + ddz * ddz);
+      next = Math.max(next, Math.min(best, cone));
+      best = Math.max(best, cone);
+      const isA = best === cone;
+      apex = isA ? hgt : apex;
+      hash = isA ? h : hash;
+    }
+  }
+  out[0] = best;
+  out[1] = next;
+  out[2] = apex;
+  out[3] = hash;
+}
+
+/**
  * The tune into the card's layout (`MAP_TUNE_FLOATS`): ten vec4, in the order `cloudMapGpu.ts` reads them (pass 3, W2b part B):
  *
  *  t0 = (1 / creaseWidth, mixContrast, edgeMin, edgeSpan)  t5 = (gapFade, heapEdge, heapRough, rainCore)
@@ -1962,8 +2176,13 @@ export function sampleRing(rgba: Uint8Array, plan: Float64Array, layer: number, 
  * reach in it), t10.z the crease, t10.w the ground grid's last texel, t11 and t12 the ground's dials. The W2b fixer: t12.w where
  * the ground's rise takes its room, t13 and t14.x the rows' wet levels (the frame's `rowsWet`), t14.y the embedded rain, t14.z
  * the storm types' towers. The W2b fix 2: t14.w the share of the wet day's fade a deck that rains no sheet takes.
+ *
+ * The shape proof's preparation (the third slice, read by the profile density model alone):
+ *
+ *  t15 = (gradeReach, gradePower, smallScale, sizePower)    t16 = (1 / tallRef, tallLeast, tallMost, cloudSpread)
+ *  t17 = (sheetSpread, rainDensity, 0, 0)
  */
-export const MAP_TUNE_FLOATS = 15 * 4;
+export const MAP_TUNE_FLOATS = 18 * 4;
 export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array): void {
   out[0] = 1 / (T.creaseWidth > 1e-4 ? T.creaseWidth : 1e-4);
   out[1] = T.mixContrast;
@@ -2031,6 +2250,19 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[57] = T.rainEmbed;
   out[58] = T.towerStorm;
   out[59] = T.gapShowers;
+  // The shape proof's preparation: the third slice's dials (`cloudProfile.ts`' `ProfileMapLook`, `profileMapLookInto`'s rule).
+  out[60] = T.gradeReach;
+  out[61] = T.gradePower;
+  out[62] = T.smallScale;
+  out[63] = T.sizePower;
+  out[64] = 1 / Math.max(T.tallRef, 1);
+  out[65] = T.tallLeast;
+  out[66] = T.tallMost;
+  out[67] = T.cloudSpread;
+  out[68] = T.sheetSpread;
+  out[69] = T.rainDensity;
+  out[70] = 0;
+  out[71] = 0;
 }
 
 // ------------------------------------------------------------------------------------------------ the level, in closed form

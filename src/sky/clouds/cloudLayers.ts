@@ -436,6 +436,9 @@ export const CLOUD_DRIFT_WRAP = 65536;
  *  0.5 + 0.5 · metres / `baseScaleOf`, `cloudMap.ts`' `baseEncOf`; until part C the wetness, which moved to the second slice's
  *  r as the rain rate), a = the cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where
  *  the layer is continuous). The second slice (W2b part B, `near2` and `far2`) is (rain rate, core, tower, level / 4).
+ *  The third (the shape proof's preparation, `near3` and `far3`) is (the graded cover edge to heart, the per-cloud density
+ *  scale over `PROFILE_SCALE_ENC`, 0, 0), read by the profile density model alone (`cloudProfile.ts`, `cloudMap.ts`'
+ *  `profileTexelInto`): today's model reads the first slice only, as before.
  */
 export const CLOUD_MAP_RINGS = {
   near: { size: 512, span: 64000 },
@@ -1006,6 +1009,13 @@ export interface CloudMapFace {
    * inside its reach and the far ring beyond, cross-faded over the near ring's last tenth; nought beyond the far ring.
    */
   sample(layer: Tsl, rel: Tsl): Tsl;
+  /**
+   * The shape proof's preparation: the map's third slice at a layer and a place relative to the camera, read as `sample` reads
+   * the first: vec4(the graded cover edge to heart, the per-cloud density scale decoded, 0, 0) (`CLOUD_MAP_RINGS`' third
+   * slice); outside the far ring no grade and a scale of one. Read by the profile density model alone (`cloudProfile.ts`): no
+   * graph calls it until the switch is wired, so it has never been compiled (written is not ready).
+   */
+  sampleProfile(layer: Tsl, rel: Tsl): Tsl;
   /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no

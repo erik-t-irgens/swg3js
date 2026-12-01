@@ -31,10 +31,32 @@ import { LAT, LAYOUT_N, LAYOUT_SALT0, LUT_FLOATS, LUT_HEAP, LUT_LIFE, LUT_N, LUT
 // Pass 3, W2b part D: the sheet's table, the ranks' ends, the level's encoding, the ground's plan and its grid.
 import { LEVEL_ENC_LO, LEVEL_ENC_SPAN, LUT_COUNT, LUT_SHEET, RANK_END, RING_GROUND, RING_UPWIND } from './cloudMap.ts';
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
+// The shape proof's preparation: the third slice's rule, the functions the twin calls over numbers (`profileTexelInto`).
+import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+import type { ShapeOps } from './cloudShape.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, float, floor, instanceIndex, int, ivec2, max, min, mix, renderGroup, select, smoothstep, sqrt, step, storageTexture, texture, uint, uniform, uniformArray, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, Loop, abs, clamp, float, floor, instanceIndex, int, ivec2, max, min, mix, pow, renderGroup, select, smoothstep, sqrt, step, storageTexture, texture, uint, uniform, uniformArray, vec2, vec3, vec4 } = TSL as Any;
+
+/**
+ * The shape proof's preparation: the shape's operations over nodes for the map's own graph (the march's `SHAPE_NODE`, written
+ * here so the map imports nothing of the march), so the third slice's rule on the card is `cloudProfile.ts`' functions
+ * themselves.
+ */
+export const MAP_NODE: ShapeOps<Any> = {
+  k: (v) => float(v),
+  add: (a, b) => a.add(b),
+  sub: (a, b) => a.sub(b),
+  mul: (a, b) => a.mul(b),
+  div: (a, b) => a.div(b),
+  min: (a, b) => min(a, b),
+  max: (a, b) => max(a, b),
+  pow: (a, b) => pow(a, b),
+  clamp01: (a) => clamp(a, 0, 1),
+  smoothstep: (e0, e1, x) => smoothstep(e0, e1, x),
+  mix: (a, b, t) => mix(a, b, t),
+};
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it. */
 const GPUTimer = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -143,6 +165,13 @@ export class CloudMapGpu {
    */
   readonly near2: StorageArrayTexture;
   readonly far2: StorageArrayTexture;
+  /**
+   * The shape proof's preparation: each ring's third slice a layer (the graded cover, the per-cloud density scale over
+   * `PROFILE_SCALE_ENC`, two spare), in pictures of their own, read by the profile density model alone (`face.sampleProfile`;
+   * no graph calls it until the switch is wired). 1.25 MiB a layer more, 7.5 MiB at six.
+   */
+  readonly near3: StorageArrayTexture;
+  readonly far3: StorageArrayTexture;
   /** The uniforms' own vectors, written in place from the run's typed arrays. */
   private readonly stackV: THREE.Vector4[] = [];
   private readonly typesV: THREE.Vector4[] = [];
@@ -193,6 +222,8 @@ export class CloudMapGpu {
     this.far = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far');
     this.near2 = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near2');
     this.far2 = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far2');
+    this.near3 = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near3');
+    this.far3 = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far3');
     for (let i = 0; i < L * CLOUD_LAYER_VEC4; i++) this.stackV.push(new THREE.Vector4());
     for (let i = 0; i < CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4; i++) this.typesV.push(new THREE.Vector4());
     for (let i = 0; i < L * 2 * RING_VEC4; i++) this.planV.push(new THREE.Vector4());
@@ -234,6 +265,8 @@ export class CloudMapGpu {
     const far = this.far;
     const near2 = this.near2;
     const far2 = this.far2;
+    const near3 = this.near3;
+    const far3 = this.far3;
     const NN = CLOUD_MAP_RINGS.near.size;
     const NF = CLOUD_MAP_RINGS.far.size;
     const layersN = int(extra.z);
@@ -244,6 +277,7 @@ export class CloudMapGpu {
       const N = ring === 0 ? NN : NF;
       const target = ring === 0 ? near : far;
       const target2 = ring === 0 ? near2 : far2;
+      const target3 = ring === 0 ? near3 : far3;
       return Fn(() => {
         const idx = instanceIndex;
         const i = int(idx.mod(uint(N)));
@@ -260,17 +294,21 @@ export class CloudMapGpu {
             const tz = float(j.sub(int(r5.y)).add(int(N / 2 + N)).mod(int(N)).sub(int(N / 2)));
             let v: Any;
             let v2: Any;
-            if (ring === 0) [v, v2] = texelN(l, 0, tx, tz);
+            // The shape proof's preparation: the third slice, beside the two (`evalRing`'s `out3`).
+            let v3: Any;
+            if (ring === 0) [v, v2, v3] = texelN(l, 0, tx, tz);
             else {
-              // Two samples on the texel's diagonal, as `evalRing` takes the far ring (`FAR_SAMPLES`), both slices, half of each
+              // Two samples on the texel's diagonal, as `evalRing` takes the far ring (`FAR_SAMPLES`), every slice, half of each
               // added in turn as the twin adds them: a loop of two, so the far ring's program holds one texel's graph, not two.
               v = vec4(0).toVar();
               v2 = vec4(0).toVar();
+              v3 = vec4(0).toVar();
               Loop({ start: int(0), end: int(FAR_SAMPLES), type: 'int', condition: '<', name: 'smp' }, ({ smp }: Any) => {
                 const sd = select(smp.equal(0), float(-0.25), float(0.25));
-                const [a, a2] = texelN(l, 1, tx.add(sd), tz.sub(sd));
+                const [a, a2, a3] = texelN(l, 1, tx.add(sd), tz.sub(sd));
                 v.addAssign(a.mul(0.5));
                 v2.addAssign(a2.mul(0.5));
+                v3.addAssign(a3.mul(0.5));
               });
             }
             const st = storageTexture(target, ivec2(i, j), v).depth(l);
@@ -280,6 +318,10 @@ export class CloudMapGpu {
             const st2 = storageTexture(target2, ivec2(i, j), v2).depth(l);
             st2.toWriteOnly();
             st2.toStack();
+            // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale), in its own picture.
+            const st3 = storageTexture(target3, ivec2(i, j), v3).depth(l);
+            st3.toWriteOnly();
+            st3.toStack();
           });
         });
       })().compute((N * N) / parts, [64]);
@@ -297,16 +339,19 @@ export class CloudMapGpu {
     const fade0 = halfN * 0.9;
     const nearT = texture(near);
     const farT = texture(far);
-    const readN = (l: Any, rel: Any): Any => {
+    // The shape proof's preparation: the third slice's pictures, read by the same rule (`sampleProfile`).
+    const near3T = texture(near3);
+    const far3T = texture(far3);
+    const readN = (l: Any, rel: Any, pic: Any = nearT): Any => {
       const o = off.element(l);
       const uvN = rel.xz.add(o.xy).div(CLOUD_MAP_RINGS.near.span).add(0.5);
-      return nearT.sample(uvN).depth(l).level(0);
+      return pic.sample(uvN).depth(l).level(0);
     };
     // The far ring read through a cubic B-spline in four bilinear taps (Sigg and Hadwiger's, GPU Gems 2, 2005), not one tap
     // (the fixer's, pass 3 wave 1): its texel is a kilometre, a storm's 2 km cell spans two, and a bilinear read's iso-lines
     // are straight, so towers far off drew as boxes with straight sides; the B-spline's are round. Only the far ring's reads.
     const NFR = CLOUD_MAP_RINGS.far.size;
-    const readF = (l: Any, rel: Any): Any => {
+    const readF = (l: Any, rel: Any, pic: Any = farT): Any => {
       const o = off.element(l);
       const uvF = rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5);
       const t = uvF.mul(NFR).sub(0.5);
@@ -323,7 +368,7 @@ export class CloudMapGpu {
       // Each pair's blend as one bilinear tap: its place between the pair's texel middles, in the picture's coordinates.
       const p0 = i0.sub(1).add(w1.div(g0)).add(0.5).div(NFR).toVar();
       const p1 = i0.add(1).add(w3.div(g1)).add(0.5).div(NFR).toVar();
-      const tap = (u: Any, v: Any): Any => farT.sample(vec2(u, v)).depth(l).level(0);
+      const tap = (u: Any, v: Any): Any => pic.sample(vec2(u, v)).depth(l).level(0);
       return tap(p0.x, p0.y).mul(g0.x.mul(g0.y)).add(tap(p1.x, p0.y).mul(g1.x.mul(g0.y))).add(tap(p0.x, p1.y).mul(g0.x.mul(g1.y))).add(tap(p1.x, p1.y).mul(g1.x.mul(g1.y)));
     };
     this.face = {
@@ -341,6 +386,23 @@ export class CloudMapGpu {
             out.assign(readF(l, rel));
           });
         return out;
+      },
+      // The shape proof's preparation: the third slice at a place, as `sample` reads the first (the near ring inside its reach,
+      // cross-faded to the far ring's B-spline over its last tenth, nought past the far ring), its scale decoded.
+      sampleProfile: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const d = max(abs(rel.x), abs(rel.z));
+        const out = vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0).toVar();
+        If(d.lessThan(fade0), () => {
+          out.assign(readN(l, rel, near3T));
+        })
+          .ElseIf(d.lessThan(halfN), () => {
+            out.assign(mix(readN(l, rel, near3T), readF(l, rel, far3T), smoothstep(fade0, halfN, d)));
+          })
+          .ElseIf(d.lessThan(halfF), () => {
+            out.assign(readF(l, rel, far3T));
+          });
+        return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
       },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
@@ -378,7 +440,7 @@ export class CloudMapGpu {
    * rain rate, the core's depth, the tower factor, the level over four). Line for line with the twin: the weather field, the
    * cascade, the heaps, the sheet, the rain, the regions.
    */
-  private texelGraph(stack: Any, types: Any, plan: Any, tune: Any, regions: Any, extra: Any, tables: Any, groundT: Any): (l: Any, ring: number, tx: Any, tz: Any) => [Any, Any] {
+  private texelGraph(stack: Any, types: Any, plan: Any, tune: Any, regions: Any, extra: Any, tables: Any, groundT: Any): (l: Any, ring: number, tx: Any, tz: Any) => [Any, Any, Any] {
     // ---- the layout's pieces (W2b part B), each the twin's function of the same name handed nodes
     /** A layout lattice's place at the texel from the plan (`latAt`): the corner's wrapped integers, the running fractions. */
     const latN = (pb: Any, k: number, tx: Any, tz: Any): { iu: Any; gu: Any; iv: Any; gv: Any } => {
@@ -429,24 +491,31 @@ export class CloudMapGpu {
      * loop on the card, not nine copies: the program is a ninth of the size there, and compiles behind the screen that much
      * sooner (the same arithmetic point by point, the same order of the `max`).
      */
-    const peaksN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any, jit: Any, fall: Any, floorV: Any): [Any, Any] => {
+    const peaksN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any, jit: Any, fall: Any, floorV: Any): [Any, Any, Any, Any] => {
       const best = float(floorV).toVar();
       // Part D (part B's checker, item 6): the next highest cone, held at the same floor (the crease between two heaps).
       const best2 = float(floorV).toVar();
+      // The shape proof's preparation: the highest cone's apex and hash (`peaksApexInto`), from the floor and no heap.
+      const apexA = float(floorV).toVar();
+      const hashA = uint(0).toVar();
       Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkz' }, ({ pkz }: Any) => {
         Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkx' }, ({ pkx }: Any) => {
           const h = hash2N(wrapN(ix.add(pkx)), wrapN(iz.add(pkz)), salt).toVar();
           const px = float(h.bitAnd(uint(255))).mul(1 / 256).add(1 / 512 - 0.5).mul(jit).add(float(pkx).add(0.5));
           const pz = float(h.shiftRight(uint(8)).bitAnd(uint(255))).mul(1 / 256).add(1 / 512 - 0.5).mul(jit).add(float(pkz).add(0.5));
-          const hgt = livingN(h, LI, LF, float(h.shiftRight(uint(16))).mul(1 / 65536));
+          const hgt = livingN(h, LI, LF, float(h.shiftRight(uint(16))).mul(1 / 65536)).toVar();
           const ddx = fx.sub(px);
           const ddz = fz.sub(pz);
           const cone = hgt.sub(fall.mul(ddx.mul(ddx).add(ddz.mul(ddz)))).toVar();
           best2.assign(max(best2, min(best, cone)));
           best.assign(max(best, cone));
+          // The shape proof's preparation: whose apex and hash the highest is, read off the highest just written (the twin's lines).
+          const isA = best.equal(cone).toVar();
+          apexA.assign(select(isA, hgt, apexA));
+          hashA.assign(select(isA, h, hashA));
         });
       });
-      return [best, best2];
+      return [best, best2, apexA, hashA];
     };
     /**
      * A rank table read (`lutRead`): one index and one lerp into the tables' uniform (its vec4 i holds two tables' entries i and
@@ -484,7 +553,7 @@ export class CloudMapGpu {
       return t.mul(t).mul(float(3).sub(t.mul(2)));
     };
 
-    return (l: Any, ring: number, tx: Any, tz: Any): [Any, Any] => {
+    return (l: Any, ring: number, tx: Any, tz: Any): [Any, Any, Any] => {
       const sb = l.mul(CLOUD_LAYER_VEC4);
       const s0 = stack.element(sb);
       const s1 = stack.element(sb.add(1));
@@ -515,6 +584,16 @@ export class CloudMapGpu {
       // Part C: an empty texel's base is the layer's (0.5 encoded), its rate nought. Part D: the level from −2 to 6.
       const out = vec4(0, 0, 0.5, 1).toVar();
       const out2 = vec4(0, 0, 0, float(t3v.w).sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)).toVar();
+      // The shape proof's preparation: the third slice, an empty texel's no grade and a scale of one (`emptyTexel`'s), and what
+      // it is worked from, kept outside the branches that write them (the twin's `TexelOut` fields of the same names).
+      const out3 = vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0).toVar();
+      const pRank = float(0).toVar();
+      const pBand = float(0).toVar();
+      const pSheet = float(0).toVar();
+      const pSheetBand = float(0).toVar();
+      const pApex = float(0).toVar();
+      const pHash = uint(0).toVar();
+      const pSeam = float(1).toVar();
       const count = s1.w;
       If(count.greaterThan(0.5), () => {
         const seed = uint(int(s4.w)).toVar();
@@ -642,7 +721,7 @@ export class CloudMapGpu {
             const p = latN(pb, LAT.peaks, tx, tz);
             const pu = floor(p.gu);
             const pv = floor(p.gv);
-            const [pk, pk2] = peaksN(wrapN(int(p.iu).add(int(pu))), wrapN(int(p.iv).add(int(pv))), p.gu.sub(pu), p.gv.sub(pv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.peaks), t2v.z, t2v.w, t6v.x, t6v.y, t6v.z);
+            const [pk, pk2, apA, hsA] = peaksN(wrapN(int(p.iu).add(int(pu))), wrapN(int(p.iv).add(int(pv))), p.gu.sub(pu), p.gv.sub(pv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.peaks), t2v.z, t2v.w, t6v.x, t6v.y, t6v.z);
             const rough = vnRotN(latN(pb, LAT.rough, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.rough));
             // Part D (part B's checker, item 1): the rank held `RANK_END` inside its ends.
             const US = lutN(LUT_HEAP, pk.add(t5v.z.mul(rough.sub(0.5)))).mul(1 - 2 * RANK_END).add(RANK_END).toVar();
@@ -650,6 +729,12 @@ export class CloudMapGpu {
             const crease = float(1).sub(t10v.z.mul(float(1).sub(smN(pk.sub(pk2).mul(t0v.x)))));
             const th = float(1).sub(c3).toVar();
             const ed = min(t5v.y, c3, float(1).sub(c3)).toVar();
+            // The shape proof's preparation: the third slice's heap numbers (the twin's `K_US`, `K_ED`, `K_APEX`, `K_SEAM`).
+            pRank.assign(US);
+            pBand.assign(ed);
+            pApex.assign(apA);
+            pHash.assign(hsA);
+            pSeam.assign(pk.sub(pk2).mul(t0v.x).clamp(0, 1));
             cc.assign(select(c3.greaterThanEqual(1), float(1), select(ed.greaterThan(1e-6), smN(US.sub(th.sub(ed)).div(ed.mul(2))), select(US.greaterThan(th), float(1), float(0)))));
             core.assign(US.sub(th).div(max(float(1).sub(th), 1e-4)).clamp(0, 1));
             const Ut = lutN(LUT_ONE, vnRotN(latN(pb, LAT.tower, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.tower)));
@@ -682,8 +767,13 @@ export class CloudMapGpu {
             const wd = min(t0v.z.add(t0v.w.mul(edge)), c3, float(1).sub(c3)).toVar();
             const th = float(1).sub(c3);
             cs.assign(select(c3.greaterThanEqual(1), float(1), select(wd.greaterThan(1e-6), smN(n.sub(th.sub(wd)).div(wd.mul(2))), select(n.greaterThan(th), float(1), float(0)))));
+            // The shape proof's preparation: the sheet's rank and band (the twin's `K_SHEET`, `K_WD`).
+            pSheet.assign(n);
+            pSheetBand.assign(wd);
           });
           const cov = cs.add(cc.sub(cs).mul(cells)).toVar();
+          // The shape proof's preparation: the cover before the places that force their weather take their say (`K_COVPRE`).
+          const covPre = cov.clamp(0, 1).toVar();
           const top = float(1).add(heapTop.sub(1).mul(cells)).toVar();
           // 9. Part C (item 4b): the rain rate here, the twin's item 9: the sheet's share of the types' wetness falling evenly,
           // the cellular share (`showeryOf`) from the heaps' cores and harder from towers, by the cover, the column's depth and
@@ -743,9 +833,40 @@ export class CloudMapGpu {
           const tau = w.y.mul(0.5).add(w.z);
           out.assign(vec4(cov.clamp(0, 1), tau.mul(keep), float(0.5).add(base.mul(keep).mul(0.5).div(t6v.w)).clamp(0, 1), float(1).add(top.sub(1).mul(keep)).clamp(0, 1)));
           out2.assign(vec4(wet.clamp(0, 1), core.mul(hk), tower.mul(hk), level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)));
+          // The shape proof's preparation: the third slice (the graded cover, the per-cloud density scale over its encoding), by
+          // `cloudProfile.ts`' `mapGradeOf` and `mapScaleOf` over nodes, the functions the twin's `profileTexelInto` calls over
+          // numbers: the heap's apex ranked through the heap table as the heaps' rank is, its own draw its hash drawn again, the
+          // types' column in the layer as the march blends it (`reach`).
+          const t15v = tune.element(int(15));
+          const t16v = tune.element(int(16));
+          const t17v = tune.element(int(17));
+          const reach = w.x.mul(qT0.w).add(w.y.mul(qT1.w)).add(w.z.mul(qT2.w)).div(max(max(qT0.w, qT1.w), max(qT2.w, 1)));
+          const pin: ProfileMapIn<Any> = {
+            heapRank: pRank,
+            sheetRank: pSheet,
+            cut: float(1).sub(c3),
+            heapBand: pBand,
+            sheetBand: pSheetBand,
+            cells,
+            coverPre: covPre,
+            cover: cov.clamp(0, 1),
+            rankA: lutN(LUT_HEAP, pApex).mul(1 - 2 * RANK_END).add(RANK_END),
+            unitA: unitN(pcgN(pHash.bitXor(uint(PROFILE_SPREAD_SALT)))),
+            seam: pSeam,
+            group: U3,
+            top: float(1).add(top.sub(1).mul(keep)).clamp(0, 1),
+            reach,
+            span: s0.y.sub(s0.x),
+            wet: wet.clamp(0, 1),
+            keep,
+          };
+          const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
+          const grade = mapGradeOf(MAP_NODE, pin, plook);
+          const pscale = mapScaleOf(MAP_NODE, pin, plook);
+          out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
         });
       });
-      return [out, out2];
+      return [out, out2, out3];
     };
   }
 
@@ -906,9 +1027,12 @@ export class CloudMapGpu {
     this.warmed = true;
   }
 
-  /** One layer's ring read back as stored (RGBA8), asynchronously (never in a frame); `slice` 1 its second slice (W2b part B). */
-  async readBack(renderer: Any, layer: number, ring: 0 | 1, slice: 0 | 1 = 0): Promise<Uint8Array> {
-    const t = slice === 1 ? (ring === 0 ? this.near2 : this.far2) : ring === 0 ? this.near : this.far;
+  /**
+   * One layer's ring read back as stored (RGBA8), asynchronously (never in a frame); `slice` 1 its second slice (W2b part B), 2
+   * its third (the shape proof's preparation: the graded cover and the per-cloud scale).
+   */
+  async readBack(renderer: Any, layer: number, ring: 0 | 1, slice: 0 | 1 | 2 = 0): Promise<Uint8Array> {
+    const t = slice === 2 ? (ring === 0 ? this.near3 : this.far3) : slice === 1 ? (ring === 0 ? this.near2 : this.far2) : ring === 0 ? this.near : this.far;
     const N = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
     // Raced against ten seconds: a lost device never answers, and the console must not wait for ever.
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(t, 0, 0, N, N, layer), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
@@ -920,6 +1044,8 @@ export class CloudMapGpu {
     this.far.dispose();
     this.near2.dispose();
     this.far2.dispose();
+    this.near3.dispose();
+    this.far3.dispose();
   }
 }
 
