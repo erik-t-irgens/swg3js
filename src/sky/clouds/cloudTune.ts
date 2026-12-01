@@ -6,6 +6,7 @@
 // is made or drawn and the frame is the base's: the sheets, the flare's sheets and the storm fades as they were.
 
 import { CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
+import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 
 /**
  * The march's numbers: `CLOUD_TUNE` (the design's "ray budget, trace, update share, steps, reach 50 km, history, resets";
@@ -51,6 +52,56 @@ export const CLOUD_TUNE = {
    * fill-in's history gathers it, wave 2): 1 on; 0 samples each step's middle (steady, and sliced into bands).
    */
   jitter: 1,
+  /**
+   * The static wave, part 1 (30 November, the owner's "the flicker/static needs to go"): the distance from the lens, metres, past
+   * which a sample's jitter holds still, each trace pixel keeping its own blue-noise fraction frame after frame; nearer, the
+   * fraction walks each frame by the golden ratio as before, so near cloud in flight still averages over frames. 250, Nubis
+   * Cubed's (animated within 250 m, static beyond). The flicker was the jitter moved every frame: the history (0.88) averaged
+   * only about three quarters of it away, and held at every distance the flicker's 99th fell from 9 to 13 levels to 0.84 to
+   * 1.77 at V2, V3 and V7 (the wave's notes). Held, what a long step gets wrong is a fixed grain, not a flicker; part 2's fine
+   * steps in cloud make that grain small. 0: held everywhere; 120000: walked everywhere (the march before this wave).
+   */
+  jitterHoldFrom: 250,
+  /**
+   * The static wave: how much held cloud (its mean distance past `jitterHoldFrom`, its texels on this pixel's surface) is read
+   * through a cubic B-spline over 4 by 4 cells of the trace (`heldBlur`) rather than its four nearest, a share: 1. Held, a far step that hits
+   * or misses an edge leaves a fixed dither of blue-noise dots (the first bench run of the wave: V2's left heap a dotted band
+   * some 20 to 40 pixels wide, its grain 99th 21 against today's 6), and the fine steps inside cloud do not touch it (it is the
+   * entry, hit or missed, not the cloud's inside: V2's band was the same with them on and off). Blue noise is made to be read
+   * through such a low-pass as the gradient it stands for. 0: the four nearest texels as before.
+   */
+  heldSmooth: 1,
+  /**
+   * The width of that filter's cell, trace texels, 1 to 2: 2 to start, the spline over cells of two by two texels, each cell
+   * read as one filtered tap at its middle (the corner its four texels share, so their mean exactly), sixteen taps; about 2.5
+   * screen pixels of blur. Over the trace's own texels (1) the spline left the dots of a far edge's dither readable (it keeps a
+   * fifth of a texel-sized pattern); the truth render's far edges are soft over some ten screen pixels, so two texels take
+   * nothing it shows. Past 2 a tap at a cell's middle no longer stands for the whole cell. (The wave's first form placed four
+   * folded taps on the cell grid but read each between texels, not cells: its kernel had gaps, and a held dither came out as a
+   * regular lattice, the checker's V8.) The owner's to judge by eye.
+   */
+  heldBlur: 2,
+  /**
+   * The static wave: how wholly a pixel not marched this frame under the fill-in keeps its history where its cloud is held (past
+   * `jitterHoldFrom`), a share: 1, all of it, the young mean's guess and `historyStale`'s two per cent of the neighbours' new
+   * rays left out there. Held, a pixel's own ray gives the same answer every fourth frame, while its neighbours' new rays are
+   * another set each frame of the four: mixed in, they laid a four-frame ripple of the held dither over the picture (the second
+   * bench run: V7's sun behind thin cloud flickered 33 levels at its 99th, against 9 before this wave). At rest only: it eases
+   * out as the history moves (`heldStill`), since in motion a held pixel's reprojected history is no longer its own ray's
+   * answer, and kept whole and unclamped it smeared. 0: as `historyStale`.
+   */
+  heldStale: 1,
+  /**
+   * The motion, trace pixels a frame, over which `heldStale`'s whole keep eases out (none kept whole at this or more): 0.05 to
+   * start. A view standing still moves none, so the ripple it cures stays cured; a ship at 250 m/s moves cloud 5 km to its side
+   * about a third of a trace pixel a frame (a trace pixel some 2.6 milliradians on High). Measured (the fixer's runs, the gap
+   * pass at 250 m/s, the share of pixels over 6 L* off the settled frame): today 3.5, the keep whole at every motion 3.9, the
+   * keep off 2.5, eased over 0.25 pixels 3.65, over 0.05 3.38; over the history's own motion window (1 to 8 pixels) 3.9, since
+   * that cloud moves under a pixel a frame. Not yet seen: a still camera under drifting cloud (a 10 m/s wind moves cloud 5 km
+   * off about a hundredth of a pixel a frame, so at 0.05 some three quarters of the keep is left there; the bench holds the
+   * clock, so it cannot show whether the ripple comes back). Larger keeps more of the keep in slow motion.
+   */
+  heldStill: 0.05,
   /** How far apart (a share of a pixel's distance) two depths still count as one surface when the trace is laid on the picture: 0.08. */
   depthMatch: 0.08,
   // ---- wave 2 (maker T): the fill-in, flight, the storm reach and the fade (the design's 2.2; the plan's ranks 3 and 5)
@@ -178,7 +229,9 @@ export const CLOUD_TUNE = {
    * The fine surface step's count: where a sample meets cloud just after an empty one at the distance step, the march steps
    * back over the stretch since that empty sample and walks it again in this many short steps, then goes on at the distance
    * step: 3, round 3's list's (the open game walks four quarter steps), so near the eye a 30 m step is walked again in 10 m
-   * steps (the voxel skeptic: heaps under a kilometre kept their fur at the 30 m step). 0: off, round 3's march.
+   * steps (the voxel skeptic: heaps under a kilometre kept their fur at the 30 m step). 0: off, round 3's march. The static
+   * wave: with `cloudStepK` on, its fine walk takes every surface first, so this walk (and `straddle`) runs only where that is
+   * off: in flight mode past `cloudStepFlight`. Left at its start for that.
    */
   surfaceSteps: 3,
   /**
@@ -437,6 +490,138 @@ export const CLOUD_TUNE = {
    * within its reach alone, as before.
    */
   growSearch: 1,
+  // ---- the static wave, part 2 (30 November): fine steps inside cloud, big strides over empty air. What a held jitter leaves
+  // is a fixed dither at cloud edges from one sample per 40 to 900 m step (hit or miss at an edge, and a lit sample anywhere
+  // in the step's depth); erosion, the noise's scale, the rim widening, the edge search and the trace's size did not change it,
+  // only shorter steps did. So the step is short where there is cloud and long where there is none.
+  /**
+   * The step inside cloud, as this times the root of its distance (metres, from the edge the entry search found, while the
+   * samples hold cloud): 0.25, so 20 m (`cloudStepMin`) out to 6.4 km, 25 m at 10 km, 50 m at 40 km, never longer than the
+   * distance step. Nubis Cubed steps 0.08 times the root (8 m at 10 km), their 2022 sky about 40 m at 10 km; the render of
+   * 30 to 60 m steps everywhere had no flicker or dither (0.77 levels). An opaque heap ends a ray within some 100 m of its
+   * edge, so the fine steps cost a few lit samples a heap. 0: off, the distance step everywhere (the march before this wave).
+   */
+  cloudStepK: 0.25,
+  /**
+   * ...never shorter than this many metres: 20, about the lit skin's depth (some 17 to 25 m), so a near heap is not walked in
+   * metre steps: within some 1.6 km, where the distance step is the near step's 30 m or under, the fine walk then runs only
+   * where it is much shorter. Measured against 10 (the wave's cost runs): the open view at dusk 2.00 against 1.90 ms (its
+   * stratus 400 m overhead walked in 10 m steps), V2, V3 and V7's flicker and grain the same.
+   */
+  cloudStepMin: 20,
+  /**
+   * Empty samples past a cloud's edge, in a row, after which the fine steps give way to the distance step again: 3, so a hole
+   * in a heap or a gap between two lobes keeps the fine step, while the clear air beyond a heap goes back to long strides.
+   */
+  cloudStepEmpty: 3,
+  /**
+   * The optical depth a fine step should hold, under which it lengthens toward the distance step (a thin cloud, a cirrus or a
+   * thin deck, whose one sample a long step is already right on average and whose fine steps would be many): 0.5, so a step
+   * through a heap's skin (0.04 a metre and more) stays fine while one through a thin deck grows to hold half an optical
+   * depth. A cost dial first, measured (High, the wave's cost runs): with 0 the fine steps walked the thin decks whole, 3.7 ms
+   * at the open view at dusk and 4.4 to 5.2 in flight inside six layers; at 0.25 1.87 and 2.24 to 2.61; at 0.5 (with
+   * `cloudStepDepth` 2) 1.54 and 1.91 to 2.30; at 1 no cheaper. 0: the fine step whatever the cloud's thickness.
+   */
+  cloudStepTau: 0.5,
+  /**
+   * The optical depth the fine steps walk into a cloud from its edge before the distance step takes over again: 2, where 86
+   * percent of the light the eye gets from it has been gathered (the lit skin; the colour wave's `surfaceDepth` measured the
+   * same skin); past it a heap's heart or a thick deck is walked at the distance step. A cost dial with `cloudStepTau`: with no
+   * end and no lengthening, the first cost run of the wave went from 1.3 to 4.6 to 5.3 ms in flight inside six layers.
+   */
+  cloudStepDepth: 2,
+  /**
+   * How near a cloud's cut an empty sample counts as near, in widths of the cut's band (the margin the shape finds before its
+   * erosion): 1. An empty sample at the distance step that near a cloud steps back to the last empty sample and walks that
+   * stretch again in approach steps, so a far edge that one long step would graze is met within an approach step: the dotted
+   * dither the held jitter left at V2's left heap and V7's far deck was that graze, hit or missed by one long step per pixel
+   * (the fine steps inside cloud and every smoothing left it standing). A cost dial with `cloudApproach`. 0: off.
+   */
+  cloudNear: 1,
+  /** The approach step near a cloud, in fine steps (`cloudStepK`), never past the distance step: 2. */
+  cloudApproach: 2,
+  /**
+   * The most steps the fine walk and the approach together add to one ray (its entries, every sample within the walk, each
+   * approach started): 24 to start, a cost dial. Unbounded, a ray skimming a deck within a band's width of its cut walked it
+   * whole in approach and fine steps, every one added to the ray's own budget, up to the march's 256: the open view at dusk
+   * under six layers cost 3.37 ms on High against 1.55 with the approach off (the wave's checker). Once spent, no walk or
+   * approach starts on that ray and one under way ends at its next sample: its later clouds are met at the distance step, as
+   * before the wave. Measured with `cloudApproachEase` 1 (the fixer's runs, mean |dL*| against the render of 60 m steps): 24,
+   * the open view at dusk 1.87 ms, V2 1.35, V3 2.09, V7 0.60; 32, 1.97 ms (at High's 2.0), V2 1.08, V3 1.92, V7 0.50; 48,
+   * 2.12 ms (over), V2 0.95, V3 1.47, V7 0.43. More is nearer the truth at V2 and V3 and dearer under decks. A bound that
+   * counted only the empty samples let the walk be entered again at every hole of a deck past it, each entry searched afresh:
+   * the street cost 1.15 ms. 0: neither runs; 256: unbounded.
+   */
+  cloudApproachMost: 24,
+  /**
+   * How far the approach step eases toward the distance step in the near band's outer part, a share: 1 to start. The step is
+   * the approach step at a cloud's cut and lengthens by the square of how far the last empty sample stood across the near band
+   * (`cloudNear` widths), to the distance step at its outer edge, so a ray crosses the band's outer part in few steps and meets
+   * the cut in short ones (a step as long as the cut is far, as an empty-space skip). Measured at a bound of 24 (the fixer's
+   * runs): at 1 the open view at dusk 1.87 ms against 1.97 at 0, the street 0.52 against 0.61, and the look nearer the render
+   * of 60 m steps at V2 (1.35 against 1.56) and V3 (2.09 against 2.28), V7 alike (0.60 against 0.56). 0: the approach step
+   * all through the band, as the wave was built.
+   */
+  cloudApproachEase: 1,
+  /**
+   * The distance from the lens, metres, from which the approach runs: 0, everywhere. Measured at 2000 (the wave's runs 22 and
+   * 23): the open view at dusk cost the same (its cost is the far decks', not the stratus overhead) and V2's grain rose from 4.8
+   * to 8.4 (its heaps within 2 km dithered again). A cost dial for him to try on other skies.
+   */
+  cloudNearFrom: 0,
+  /**
+   * The fine walk's (and the approach's) reach in flight mode, metres from the lens: 0 to start, off in flight, where every
+   * trace pixel is marched each frame and the fill-in's averaging is off (flight inside six layers at 3 km went from 1.3 ms
+   * to 2.05 to 2.46 with it at every distance, over High's 2.0). On foot it runs at every distance.
+   */
+  cloudStepFlight: 0,
+  // ---- the static wave, part 4: paying for it
+  /**
+   * The far fill-in: under the fill-in, a tile whose cloud stood past this many metres last frame (and on last frame's picture)
+   * is marched one frame in four, each of its trace pixels once in sixteen frames rather than four (Nubis' sixteen-frame
+   * upscaling of far cloud), keeping its history whole the frames it is not marched. 0 to start, OFF: built and measured, it
+   * pays for the approach (the open view at dusk under six layers 3.35 to 1.95 ms at 2000, everything else under 2.0), but its
+   * far heaps settle in steps the bench reads as flicker (V4 6 to 8 levels at the 99th, V5 2.4 to 2.7, V8 about 6, against
+   * 0.7 to 0.9 with it off; a pixel holds a value for some frames and then steps once to its own by 45 levels, which neither a
+   * warm-up after a reset, the history's fetch, the soft read nor the clock's drift explained). The next wave's to finish.
+   */
+  farFill: 0,
+  /**
+   * On foot, the longest a step grows to over clear map and over a heap's top (`clearGrow`, `growMost`), metres: 150. The map's
+   * cover is read at the sample alone, so a stride over clear map can step over a heap narrower than itself; with the jitter
+   * held that hit or miss is fixed per pixel, a heap's body holed right through with dark dots that never move. Measured by the
+   * wave's second check (dial A/B on the same tree, grain 99th at V4 / rain-clear): 900 (the strides before this wave) left
+   * 9.6 / 9.3 against today's 7.9 / 8.0 and holed rain-clear's small heaps overhead; 150 gave 8.6 / 5.9 with the heaps solid
+   * as in the render of 60 m steps (its own grain 6.5 at rain-clear), the street 0.53 to 0.55 ms and the open view at dusk
+   * 1.89 to 1.80 (cheaper: fewer approaches started). Neither the fine walk, the approach, the thin step's lengthening nor the
+   * mips moved it. The wave first started this at 2000: V4's far tufts a sprayed dot dither (13.5). Longer is cheaper over
+   * open sky and loses small heaps; a render with steps capped at 60 m everywhere needs this at 60 too, or its strides outrun
+   * its steps. Flight mode has its own (`clearMostFlight`).
+   */
+  clearMost: 150,
+  /**
+   * The same in flight mode, metres: 900, the strides before this wave. At 150 in flight every ray marched each frame cost
+   * 2.00 / 2.09 / 2.13 ms at the three flight moments against 1.41 / 1.58 / 1.51 at 900 (High's budget is 2.0). The Tatooine
+   * flight strip's grain at 900 is under today's at every frame; at 2000 its horizon heaps broke into dots (cloud pixels 3,902
+   * against 6,460 at 900, 6,827 before the wave).
+   */
+  clearMostFlight: 900,
+  // ---- the static wave, part 3: mips on both noise volumes, read by the pixel's footprint (`cloudNoise.ts`' levels)
+  /**
+   * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint
+   * (the 2023 reading's correction: by the pixel, never by the step, which would blur far heaps into blobs); -1 a level
+   * sharper; -8 level 0 everywhere, as before this wave. At 10 km a trace pixel spans some 29 m (half of 1584 by 805 at 60
+   * degrees), so the shape (16 m texels at its 2048 m tile) is read about a level down and the detail (8 m) two.
+   */
+  noiseMip: 0,
+  /**
+   * The light march's noise level against each light step's own length (never under the lit sample's footprint), in levels:
+   * -8 to start, level 0 everywhere, as before this wave. Read at its own length (0), a step stands for its stretch's mean
+   * noise, but the shape is no mean of its noise (the cut is not straight), so the far steps' shadow moved: measured against
+   * the truth render (the wave's run 17, mean |dL*| over cloud), V3 1.73 at 0 against 1.12 at -8, V2 0.97 against 0.90, V7
+   * alike, for 0.03 ms at the open view at dusk. The owner's to try in motion.
+   */
+  lightMip: -8,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -453,6 +638,11 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   minTransmittance: [0.0005, 0.2],
   clearGrow: [1, 8],
   jitter: [0, 1],
+  jitterHoldFrom: [0, 120_000],
+  heldSmooth: [0, 1],
+  heldBlur: [1, 2],
+  heldStale: [0, 1],
+  heldStill: [0.01, 8],
   depthMatch: [0.005, 1],
   stepsHorizon: [8, 256],
   lightExtra: [0, 1],
@@ -522,6 +712,22 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   growMost: [1, 32],
   growOverTops: [0, 1],
   growSearch: [0, 1],
+  cloudStepK: [0, 4],
+  cloudStepMin: [0.5, 400],
+  cloudStepEmpty: [1, 16],
+  cloudStepTau: [0, 4],
+  cloudStepDepth: [0.1, 20],
+  cloudNear: [0, 8],
+  cloudApproach: [1, 16],
+  cloudApproachMost: [0, 256],
+  cloudApproachEase: [0, 1],
+  cloudNearFrom: [0, 120_000],
+  cloudStepFlight: [0, 120_000],
+  farFill: [0, 120_000],
+  clearMost: [50, 20_000],
+  clearMostFlight: [50, 20_000],
+  noiseMip: [-8, 4],
+  lightMip: [-8, 4],
 };
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
@@ -760,4 +966,37 @@ export function stepAt(t: number): number {
   }
   const g = t * T.grow;
   return g < T.nearStep ? T.nearStep : g > T.farStep ? T.farStep : g;
+}
+
+/**
+ * The static wave, part 2: the step inside cloud at `t` metres (the card's rule, `cloudMarch.ts`' `cloudStepOf`, run over
+ * numbers): `cloudStepK` times the root of the distance, never under `cloudStepMin`, never over the distance step; with the dial
+ * at 0, the distance step (no fine walk). The sun's glow is the graph's alone (it needs the ray's way).
+ */
+export function cloudStepAt(t: number): number {
+  const T = CLOUD_TUNE;
+  const d = stepAt(t);
+  if (!(T.cloudStepK > 0)) return d;
+  return cloudStepOf(SHAPE_NUM, t, d, T.cloudStepK, T.cloudStepMin);
+}
+
+/**
+ * The static wave, part 2: the fine step inside cloud at `t` metres from the lens, one rule for the card (`SHAPE_NODE`) and the
+ * node tests (`SHAPE_NUM`): `k` times the root of the distance, never under `least`, never over the distance step `d` there.
+ */
+export function cloudStepOf<N>(o: ShapeOps<N>, t: N, d: N, k: N, least: N): N {
+  return o.min(o.max(o.mul(k, o.pow(o.max(t, o.k(0)), o.k(0.5))), least), d);
+}
+
+/**
+ * The static wave, part 2: the stride over clear map from a distance step `d` grown by `grow`, one rule for the card
+ * (`SHAPE_NODE`) and the node tests (`SHAPE_NUM`): never past `most` (`clearMost`), never under the distance step itself.
+ */
+export function clearStrideOf<N>(o: ShapeOps<N>, d: N, grow: N, most: N): N {
+  return o.min(o.mul(d, grow), o.max(most, d));
+}
+
+/** ...over numbers at `t` metres (no sun's glow, which is the card's alone). */
+export function clearStrideAt(t: number, grow: number): number {
+  return clearStrideOf(SHAPE_NUM, stepAt(t), grow, CLOUD_TUNE.clearMost);
 }

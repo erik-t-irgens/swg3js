@@ -328,7 +328,7 @@ AIR.tables = { nodes: {}, ready: true } as Any;
   const resolve = src('sky/clouds/cloudResolve.ts');
   ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = tw;\s*\n\s*CLOUD_U\.tr\.y = th;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
   // 4. Nothing to draw draws nothing and says why.
-  const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {} };
+  const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
   const pass = new GpuCloudPass(r, target);
   const ctx: Any = { space: false, cameraUnderwater: true, cameraSubmerged: false };
   setCloudsOn(false);
@@ -359,7 +359,8 @@ AIR.tables = keepTables;
   ok(flare.includes('onRenderUpdate(() => (CLOUD_DRAW.drew ? 1 : 0))'), "its switch is the march's own word for the frame, a small whole number (never boxed)");
   const march = src('sky/clouds/cloudMarch.ts');
   const body = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
-  const samples = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
+  // (The static wave, part 3: the shape, the lobes and both detail reads at a level chosen by the footprint, the curl's two at 0.)
+  const samples = body.match(/\.sample\([^;]*?\)\.level\((0|clamp\([^;]*?\))\)/g) ?? [];
   const reads = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
   // The look wave, round 2: five (the map read's warp by the curl picture, and the finer detail within the tier's `fineNear`).
   // Round 3: six (the round lobes' read of the shape volume in its unstretched frame).

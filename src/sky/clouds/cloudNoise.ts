@@ -26,7 +26,7 @@ import * as TSL from 'three/tsl';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, Loop, abs, clamp, dot, float, floor, instanceIndex, int, ivec2, ivec3, max, min, mix, renderGroup, sqrt, storageTexture3D, textureStore, uint, uniform, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, Loop, abs, clamp, dot, float, floor, instanceIndex, int, ivec2, ivec3, max, min, mix, renderGroup, sqrt, storageTexture3D, texture3D, textureStore, uint, uniform, vec2, vec3, vec4 } = TSL as Any;
 
 /** The pictures' sizes: texels along each side (not dials: the bake's memory and every reader's scale are made for them). */
 export const CLOUD_NOISE_SIZES = { shape: 128, detail: 32, curl: 128 } as const;
@@ -48,7 +48,30 @@ export const CLOUD_NOISE_SPEC = {
 } as const;
 
 /** What the noise has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_NOISE_STATS = { made: 0, compiled: 0, baked: 0, slabsBaked: 0, bakeMs: -1, bakeWhere: 'not yet' as 'not yet' | 'screen' | 'play' };
+export const CLOUD_NOISE_STATS = { made: 0, compiled: 0, baked: 0, slabsBaked: 0, mipsBaked: 0, bakeMs: -1, bakeWhere: 'not yet' as 'not yet' | 'screen' | 'play' };
+
+/**
+ * The static wave, part 3: the mip levels each volume carries, level 0 the bake's own (the shape's 128 cubed: 8, down to one
+ * texel; the detail's 32 cubed: 6). Not dials: the volumes' sizes make them. The curl picture has none (it is read at level 0).
+ */
+export const CLOUD_NOISE_LEVELS = { shape: 8, detail: 6 } as const;
+
+/** The sizes of a volume's levels after the first (`n` texels a side, `levels` in all): 64, 32, ... 1 for the shape's 128. */
+export function mipSizesOf(n: number, levels: number): number[] {
+  const out: number[] = [];
+  for (let l = 1; l < levels; l++) out.push(Math.max(1, n >> l));
+  return out;
+}
+
+/**
+ * One texel of a level below from its 2 by 2 by 2 block in the level above, as numbers (the node tests' twin of `boxBake`'s
+ * graph): the mean of the eight, channel by channel. `at(x, y, z, c)` reads the level above.
+ */
+export function boxTexelOf(at: (x: number, y: number, z: number, c: number) => number, x: number, y: number, z: number, c: number): number {
+  let s = 0;
+  for (let k = 0; k < 8; k++) s += at(2 * x + (k & 1), 2 * y + ((k >> 1) & 1), 2 * z + (k >> 2), c);
+  return s * 0.125;
+}
 
 // ---------------------------------------------------------------- the hash and the two noises, in three's shading language
 
@@ -193,25 +216,51 @@ export class CloudNoise {
   private readonly renderer: Any;
   private compiling: Promise<void> | null = null;
   private compiledOnce = false;
-  /** Slabs of the shape volume baked so far (all of them and the detail and curl: `baked`). */
+  /**
+   * The static wave, part 3: each mip level after the first, shape's then detail's: its own plain volume (`scratch`, written by
+   * its compute `node`, the mean of each 2 by 2 by 2 block of the level above), then copied into the mipped volume's level
+   * (`level`) whole (`box`).
+   */
+  private readonly mips: { node: Any; scratch: Storage3DTexture; into: Storage3DTexture; level: number; box: THREE.Box3 }[] = [];
+  private readonly origin = new THREE.Vector3(0, 0, 0);
+  /** Slabs of the shape volume baked so far (all of them, the detail and curl, and the mips: `baked`). */
   slabsDone = 0;
   detailDone = false;
+  mipsDone = false;
 
   constructor(renderer: Any) {
     this.renderer = renderer;
     const S = CLOUD_NOISE_SIZES;
-    const vol = (n: number, name: string): Storage3DTexture => {
+    // The static wave, part 3: both volumes carry their whole mip chains (`generateMipmaps` sizes the chain; three never makes
+    // them, `mipmapsAutoUpdate` off: the bake's box filter does), read trilinearly at a level chosen by the pixel's footprint.
+    const vol = (n: number, name: string, mipped: boolean): Storage3DTexture => {
       const t = new Storage3DTexture(n, n, n);
       t.type = THREE.UnsignedByteType;
       t.format = THREE.RGBAFormat;
-      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.minFilter = mipped ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
       t.wrapS = t.wrapT = (t as Any).wrapR = THREE.RepeatWrapping;
-      t.generateMipmaps = false;
+      t.generateMipmaps = mipped;
+      t.mipmapsAutoUpdate = false;
       t.name = name;
       return t;
     };
-    this.shape = vol(S.shape, 'clouds-shape-noise');
-    this.detail = vol(S.detail, 'clouds-detail-noise');
+    this.shape = vol(S.shape, 'clouds-shape-noise', true);
+    this.detail = vol(S.detail, 'clouds-detail-noise', true);
+    for (const [into, n, levels, tag] of [
+      [this.shape, S.shape, CLOUD_NOISE_LEVELS.shape, 'shape'],
+      [this.detail, S.detail, CLOUD_NOISE_LEVELS.detail, 'detail'],
+    ] as const) {
+      const sizes = mipSizesOf(n, levels);
+      let src: Storage3DTexture = into;
+      for (let l = 1; l < levels; l++) {
+        const m = sizes[l - 1];
+        const scratch = vol(m, `clouds-${tag}-noise-level${l}`, false);
+        scratch.minFilter = scratch.magFilter = THREE.NearestFilter;
+        this.mips.push({ node: boxBake(src, scratch, m), scratch, into, level: l, box: new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(m, m, m)) });
+        src = scratch;
+      }
+    }
     const curl = new StorageTexture(S.curl, S.curl);
     curl.type = THREE.UnsignedByteType;
     curl.format = THREE.RGBAFormat;
@@ -226,18 +275,18 @@ export class CloudNoise {
     CLOUD_NOISE_STATS.made++;
   }
 
-  /** Every slab, the detail and the curl baked. */
+  /** Every slab, the detail and the curl baked, and both volumes' mips. */
   get baked(): boolean {
-    return this.detailDone && this.slabsDone >= CLOUD_NOISE_SPEC.slabs;
+    return this.detailDone && this.mipsDone && this.slabsDone >= CLOUD_NOISE_SPEC.slabs;
   }
 
-  /** The three computes' pipelines made off the frame (`compileComputeAsync`): asked once, answered by every later call. */
+  /** The computes' pipelines (the three bakes' and every mip level's) made off the frame (`compileComputeAsync`): asked once, answered by every later call. */
   compile(): Promise<void> {
     if (!this.compiling) {
       const r = this.renderer;
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
-        for (const n of [this.shapeNode, this.detailNode, this.curlNode]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
+        for (const n of [this.shapeNode, this.detailNode, this.curlNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {
         this.compiledOnce = true;
@@ -263,6 +312,7 @@ export class CloudNoise {
     const t0 = performance.now();
     while (this.slabsDone < CLOUD_NOISE_SPEC.slabs) this.dispatchSlab();
     if (!this.detailDone) this.dispatchRest();
+    if (!this.mipsDone) this.dispatchMips();
     const dev = r.backend?.device;
     if (dev?.queue?.onSubmittedWorkDone) await dev.queue.onSubmittedWorkDone();
     CLOUD_NOISE_STATS.bakeMs = performance.now() - t0;
@@ -281,12 +331,28 @@ export class CloudNoise {
       return false;
     }
     if (this.slabsDone < CLOUD_NOISE_SPEC.slabs) this.dispatchSlab();
-    else if (!this.detailDone) {
-      this.dispatchRest();
+    else if (!this.detailDone) this.dispatchRest();
+    else if (!this.mipsDone) {
+      this.dispatchMips();
       CLOUD_NOISE_STATS.bakeWhere = 'play';
       CLOUD_NOISE_STATS.baked++;
     }
     return this.baked;
+  }
+
+  /**
+   * The static wave, part 3: every mip level of both volumes, coarser from finer: each level's compute writes its own volume
+   * from the level above (the mipped volume's level 0 for the first, the last level's own volume after), and the level is
+   * copied into the mipped volume whole. The queue keeps the order (each compute and copy is submitted in turn).
+   */
+  private dispatchMips(): void {
+    const r = this.renderer;
+    for (const m of this.mips) {
+      r.compute(m.node);
+      r.copyTextureToTexture(m.scratch, m.into, m.box, this.origin, 0, m.level);
+    }
+    this.mipsDone = true;
+    CLOUD_NOISE_STATS.mipsBaked++;
   }
 
   private dispatchSlab(): void {
@@ -306,11 +372,14 @@ export class CloudNoise {
   /** What `__debug.clouds()` says of the noise. */
   report(): Record<string, unknown> {
     const S = CLOUD_NOISE_SIZES;
+    // The mipped volumes hold 8/7 of their first level; each level's own volume beside them as much again.
+    const vol = (n: number): number => n ** 3 * 4 * (8 / 7) * 2;
     return {
-      sizes: `shape ${S.shape}³, detail ${S.detail}³ (RGBA, 8 bits a channel), curl ${S.curl}²`,
-      memoryMB: Number(((S.shape ** 3 * 4 + S.detail ** 3 * 4 + S.curl ** 2 * 4) / 1048576).toFixed(2)),
+      sizes: `shape ${S.shape}³ (${CLOUD_NOISE_LEVELS.shape} levels), detail ${S.detail}³ (${CLOUD_NOISE_LEVELS.detail} levels) (RGBA, 8 bits a channel), curl ${S.curl}²`,
+      memoryMB: Number(((vol(S.shape) - S.shape ** 3 * 4 + vol(S.detail) - S.detail ** 3 * 4 + S.curl ** 2 * 4) / 1048576).toFixed(2)),
       landed: this.compiledOnce,
       slabs: `${this.slabsDone} of ${CLOUD_NOISE_SPEC.slabs}`,
+      mips: this.mipsDone,
       whole: this.baked,
       stats: { ...CLOUD_NOISE_STATS },
     };
@@ -320,6 +389,7 @@ export class CloudNoise {
     this.shape.dispose();
     this.detail.dispose();
     this.curl.dispose();
+    for (const m of this.mips) m.scratch.dispose();
   }
 }
 
@@ -389,6 +459,26 @@ function curlBake(out: StorageTexture): Any {
     store.toWriteOnly();
     store.toStack();
   })().compute(N * N, [64]);
+}
+
+/**
+ * The static wave, part 3: a mip level's compute, one invocation a texel of `out` (`n` a side): the mean of the 2 by 2 by 2 block
+ * of `src`'s level 0 under it (`boxTexelOf`'s rule). The blocks are aligned, so a tiling volume's levels tile too.
+ */
+function boxBake(src: Storage3DTexture, out: Storage3DTexture, n: number): Any {
+  const read = texture3D(src);
+  return Fn(() => {
+    const idx = instanceIndex;
+    const ix = int(idx.mod(n));
+    const iy = int(idx.div(n).mod(n));
+    const iz = int(idx.div(n * n));
+    const at = ivec3(ix.mul(2), iy.mul(2), iz.mul(2)).toVar('swgCloudMipAt');
+    let sum: Any = vec4(0);
+    for (let k = 0; k < 8; k++) sum = sum.add(vec4(read.load(at.add(ivec3(k & 1, (k >> 1) & 1, k >> 2))).level(0)));
+    const store = storageTexture3D(out, ivec3(ix, iy, iz), sum.mul(0.125));
+    store.toWriteOnly();
+    store.toStack();
+  })().compute(n * n * n, [64]);
 }
 
 /** The session's one noise (made at the first ask, with the clouds on). */

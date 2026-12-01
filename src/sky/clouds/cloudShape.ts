@@ -586,10 +586,21 @@ export function profileOf<N>(o: ShapeOps<N>, p: ShapeProfile<N>, hc: N): N {
 }
 
 /**
- * The extinction (per metre) of a layer's cloud at a point: `s` the point's inputs, `p` the layer's types' profile blended at
- * the point's mix weights, `look` the look's dials. Nought outside the column and where the cover cut leaves no cloud.
+ * The static wave: what `shapeOf` finds on the way besides the density, for the march's sampling (never the shaping): `margin`,
+ * how far the point stands inside (over nought) or outside (under nought) the cover cut, in widths of the cut's band, before the
+ * erosion. The march walks finely where it is close to nought outside a cloud, so a far edge is met there rather than hit or
+ * missed by one long step.
  */
-export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, look: ShapeLook<N>): N {
+export interface ShapeExtra<N> {
+  margin: N | null;
+}
+
+/**
+ * The extinction (per metre) of a layer's cloud at a point: `s` the point's inputs, `p` the layer's types' profile blended at
+ * the point's mix weights, `look` the look's dials. Nought outside the column and where the cover cut leaves no cloud. `extra`,
+ * where handed, is filled with what the march's sampling reads (`ShapeExtra`).
+ */
+export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, look: ShapeLook<N>, extra?: ShapeExtra<N>): N {
   if (o === (SHAPE_NUM as unknown)) SHAPE_CALLS.numbers++;
   else SHAPE_CALLS.graph++;
   const one = o.k(1);
@@ -637,6 +648,7 @@ export function shapeOf<N>(o: ShapeOps<N>, s: ShapeIn<N>, p: ShapeProfile<N>, lo
   const wide = s.rimWiden === undefined ? width0 : o.mul(width0, o.add(one, s.rimWiden));
   const width = s.rimWiden === undefined ? width0 : s.rimReach === undefined ? wide : o.max(width0, o.min(wide, o.mul(covC, s.rimReach)));
   const cut = o.mul(o.clamp01(o.div(o.sub(base, o.sub(one, covC)), width)), covH);
+  if (extra) extra.margin = o.div(o.sub(base, o.sub(one, covC)), width);
   // 6. The erosion: the detail's octaves, wispy at the base and billowy above, eat the edge.
   const df = o.add(o.add(o.mul(s.det0, o.k(0.625)), o.mul(s.det1, o.k(0.25))), o.mul(s.det2, o.k(0.125)));
   const dmod = o.mix(df, o.sub(one, df), o.clamp01(o.div(hc, o.max(look.wispyBand, o.k(1e-3)))));

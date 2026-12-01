@@ -36,7 +36,7 @@ AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
 CLOUD_FACE.face = { sample() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
-const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {} };
+const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);
 camera.matrixWorld.elements[0] = 0.5;

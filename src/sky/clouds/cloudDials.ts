@@ -27,6 +27,11 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   minTransmittance: 'a ray ends when this little gets through',
   clearGrow: 'how fast steps grow over clear map',
   jitter: "the first step's jitter moves each frame (1) or holds (0)",
+  jitterHoldFrom: "metres from the lens past which each pixel's jitter holds still (no flicker); nearer it walks each frame (0 held everywhere)",
+  heldSmooth: "how much held far cloud is read through a smooth 4 by 4 filter of the trace's cells (its fixed dither read as a gradient; 0 none)",
+  heldBlur: "that filter's cell, trace texels, 1 to 2 (1 the trace's own; 2 its two by two means, about two and a half screen pixels of blur)",
+  heldStale: "how wholly a pixel not marched this frame keeps its history where its cloud is held, at rest (1: no neighbours' rays mixed in, no ripple)",
+  heldStill: "trace pixels a frame of motion over which that whole keep eases out (in motion a held history smears)",
   depthMatch: "how near a trace texel's depth must be a pixel's, a share of its distance",
   // Pass 3, wave 2 (maker T): the tier's steps, the fill-in, flight mode, the storm reach and the fade.
   stepsHorizon: 'the most steps a ray along the horizon takes (the tier sets it)',
@@ -102,6 +107,24 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   // Pass 3, W2b fix 2.
   growOverTops: "how much the air over a heap's top or under its base counts as clear map for that growth (0: only clear map)",
   growSearch: "a grown step that meets cloud has its edge searched past the search's reach, flight mode's included (1), or not (0)",
+  // The static wave, part 2: fine steps inside cloud, big strides over empty air.
+  cloudStepK: "the step inside cloud, times the root of its distance (0.25: 25 m at 10 km; 0 off, the distance step everywhere)",
+  cloudStepMin: 'the shortest step inside cloud, metres',
+  cloudStepEmpty: "empty samples in a row past a cloud's edge before the long steps take over again",
+  cloudStepTau: 'the optical depth a fine step should hold, under which it lengthens toward the distance step (thin cloud; 0 never)',
+  cloudStepDepth: "the optical depth walked into a cloud in fine steps from its edge, then the long steps again (its lit skin)",
+  cloudNear: "how near a cloud's cut (widths of its edge band) an empty sample counts, so the stretch is walked again in approach steps (0 off)",
+  cloudApproach: 'the approach step near a cloud, in fine steps',
+  cloudApproachMost: 'the most steps the fine walk and the approach together add to one ray, every entry, sample and approach counted (a cost dial; 0 no approach, 256 unbounded)',
+  cloudApproachEase: "how far the approach step eases toward the distance step in the near band's outer part (0 never)",
+  cloudNearFrom: 'metres from the lens from which the approach runs (nearer, the distance step is already short)',
+  cloudStepFlight: 'metres from the lens within which the fine walk runs in flight mode (0: not in flight)',
+  farFill: 'metres past which a tile of cloud (or sky) is marched one frame in four under the fill-in, each pixel once in sixteen (0 off)',
+  clearMost: "on foot, metres a step may grow to over clear map and over a heap's top (longer is cheaper and steps over small heaps, leaving fixed holes)",
+  clearMostFlight: "the same in flight mode, where every ray is marched each frame (longer is cheaper and loses small far heaps)",
+  // The static wave, part 3: the noise's mips.
+  noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
+  lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {

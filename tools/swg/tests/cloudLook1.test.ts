@@ -212,7 +212,7 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
 // ---------------------------------------------------------------------------------------------- 5. the march's text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  ok(/const q = vec4\(densP\(p, y\)\)\.toVar\('swgCloudProbe'\);\s*If\(q\.x\.greaterThan\(1e-7\), \(\) => \{\s*fine\.assign\(1\);\s*empty\.assign\(0\);\s*grow\.assign\(1\);\s*\}\)\.Else\(\(\) => \{/.test(m), 'the cheap pass steps back where it meets cloud (the step not taken) and walks on with the full shape');
+  ok(/const q = vec4\(densP\(p, y, tm\.mul\(T14\.x\)\)\)\.toVar\('swgCloudProbe'\);\s*If\(q\.x\.greaterThan\(1e-7\), \(\) => \{\s*fine\.assign\(1\);\s*empty\.assign\(0\);\s*grow\.assign\(1\);\s*\}\)\.Else\(\(\) => \{/.test(m), 'the cheap pass steps back where it meets cloud (the step not taken) and walks on with the full shape');
   ok(/If\(T3\.x\.greaterThan\(0\.5\)\.and\(empty\.greaterThanEqual\(T3\.z\)\), \(\) => \{\s*fine\.assign\(0\);/.test(m), 'past a heap it goes back to the cheap pass after its empty samples');
   ok(/erosion: form === 'probe' \? float\(0\) : R\.l0\.y/.test(m), "the cheap pass's shape has no erosion, so it is never less than the full shape's");
   ok(/const dw = float\(1\)\.sub\(smoothstep\(R\.t4\.x, R\.t4\.y, far\)\)/.test(m) && /If\(dw\.greaterThan\(0\), \(\) => \{/.test(m), "the detail fades out with distance and its reads are skipped past its far end");

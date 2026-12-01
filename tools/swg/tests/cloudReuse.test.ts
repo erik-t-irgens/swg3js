@@ -58,7 +58,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const roofs = new Set(picks.filter((p) => p !== 1));
   ok(roofs.size === 3, 'and each near pixel (the roof) in its turn, none left out');
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('const inOrder = select(o4.lessThan(0.5), float(0), select(o4.lessThan(1.5), float(3), select(o4.lessThan(2.5), float(1), float(2))));') && march.includes('const wantFar = select(phase.add(checker).mod(2).lessThan(0.5), float(1), float(0))') && march.includes('const mm = kk.sub(nC.mul(floor(kk.div(nC))))'), "the march's graph is the same rule (its order, its far side on even frames, its turn within a side), as its text");
+  // (The static wave: the order is one helper, `order`, also the far fill-in's.)
+  ok(march.includes('const order = (o: Any): Any => select(o.lessThan(0.5), float(0), select(o.lessThan(1.5), float(3), select(o.lessThan(2.5), float(1), float(2))));') && march.includes('const inOrder = order(o4);') && march.includes('const wantFar = select(phase.add(checker).mod(2).lessThan(0.5), float(1), float(0))') && march.includes('const mm = kk.sub(nC.mul(floor(kk.div(nC))))'), "the march's graph is the same rule (its order, its far side on even frames, its turn within a side), as its text");
 }
 
 // ------------------------------------------------------------------------------------------------ flight mode
@@ -258,6 +259,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
     },
     compileComputeAsync: () => Promise.resolve(),
     compute() {},
+    // The static wave, part 3: each mip level is copied into its volume.
+    copyTextureToTexture() {},
   };
   const pass = new GpuCloudPass(r, target);
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);
