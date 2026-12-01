@@ -10,10 +10,14 @@ import path from 'node:path';
 
 const J = JSON.stringify;
 
-/** The bench's own code and views as one hash (every .mjs, .js and .json beside this file): a base shot by other code is not lent. */
+/**
+ * The bench's own code as one hash (every .mjs and .js beside this file): a base shot by other code is not lent. Its views are
+ * not in it: each view is compared word for word on its own (`takeBaseViews`) and the clock beside them is the run's, so a
+ * wave that adds views keeps every unchanged view's base.
+ */
 export function benchHashOf(dir) {
   const h = createHash('sha1');
-  for (const f of readdirSync(dir).filter((n) => /\.(mjs|js|json)$/.test(n)).sort()) {
+  for (const f of readdirSync(dir).filter((n) => /\.(mjs|js)$/.test(n)).sort()) {
     h.update(f);
     h.update(readFileSync(path.join(dir, f)));
   }

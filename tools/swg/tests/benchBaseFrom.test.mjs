@@ -38,9 +38,11 @@ ok(/no base/.test(baseFromMismatch({ ...run, builds: [{ name: 'tree' }] }, now))
     writeFileSync(path.join(dir, 'notes.txt'), 'x');
     const h0 = benchHashOf(dir);
     writeFileSync(path.join(dir, 'notes.txt'), 'y');
-    ok(benchHashOf(dir) === h0, 'what is not the bench\'s code or views leaves its hash');
-    writeFileSync(path.join(dir, 'views.json'), '{"views":[]}');
-    ok(benchHashOf(dir) !== h0, 'a change to its views moves it');
+    ok(benchHashOf(dir) === h0, "what is not the bench's code leaves its hash");
+    writeFileSync(path.join(dir, 'views.json'), '{"views":[{"id":"NEW"}]}');
+    ok(benchHashOf(dir) === h0, 'so does a view added (each view is compared on its own, so the others keep their base)');
+    writeFileSync(path.join(dir, 'a.mjs'), 'two');
+    ok(benchHashOf(dir) !== h0, 'a change to its code moves it');
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const real = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bench/clouds');
   ok(/^[0-9a-f]{40}$/.test(benchHashOf(real)) && benchHashOf(real) === benchHashOf(real), "the bench's own folder hashes, the same twice");
