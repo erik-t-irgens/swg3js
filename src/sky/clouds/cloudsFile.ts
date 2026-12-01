@@ -28,7 +28,7 @@ import { CLOUD_LAYER_MAX, cleanLayer, type CloudLayer } from './cloudLayers.ts';
 export const CLOUDS_FILE_VERSION = 1;
 
 /** The fields a saved layer may hold (anything else is noted and left). */
-const LAYER_FIELDS = new Set(['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed']);
+const LAYER_FIELDS = new Set(['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed', 'overGround']);
 
 /** The file as read: each world's raw layers (by lower-cased id), what was noted, and why it was refused if it was. */
 export interface CloudsFileRead {

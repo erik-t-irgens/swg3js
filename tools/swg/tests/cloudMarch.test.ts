@@ -84,7 +84,8 @@ const sIn = (o: Partial<ShapeIn<number>>): ShapeIn<number> => ({ h: 0.3, cover: 
   const b = shapeOf(SHAPE_NUM, sIn({ h: 0.4 }), cu, look);
   ok(a === b && a > 0, 'a cumulus at a height share draws the same wherever its layer stands (the shape reads no height but the share)');
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('const h = y.sub(s0.x).div(max(s0.y.sub(s0.x), 1))'), "the march takes the share from the layer's own base and top (s0.xy), so a cumulus at 8 km draws as a cumulus");
+  // Pass 3, W2b part C: from the heap's own base (the map's b about the layer's, `heapBaseOf`) to the layer's top (`cloudBands.test.ts` runs the rule on numbers).
+  ok(march.includes('const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x))') && march.includes('const h = float(heapShareOf(SHAPE_NODE, y, b0, s0.y))'), "the march takes the share from the heap's own base and the layer's top (s0.y), so a cumulus at 8 km draws as a cumulus");
 }
 {
   // The anvil: near the top a cumulonimbus's cover reaches out past its tower where a towering cumulus narrows.

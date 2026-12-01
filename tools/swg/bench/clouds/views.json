@@ -1,5 +1,5 @@
 {
- "about": "The cloud bench's fixed views (tools/swg/bench/clouds/README section in the repo README, 'The cloud bench'). Each entry is one view; `--views` takes ids or groups. Keys: world (travel id), at ({ swg: [x, z] } the game's frame, { world: [x, z] } world metres, null the arrival), stack ('start', 'six', 'close', 'towers', 'storm' or a list of layers, a cover number taken for all five weather levels), level (held), hour ('dawn', 'noon', 'dusk', 'low' = a 15 degree dusk sun), lowDeg (the dawn and dusk sun's height), ship (an X-wing flown), mode ('flight': the clouds must draw flight mode at every shot, the camera moved the least way into the nearest drawn layer's band where the height asked lies outside every band, and a shot not in it fails rather than being measured; 'ground': never in it), exposure ('shared': stood at the base's exposure even when --exposure is auto, as the passes are; 'own'), camera ({ face: 'sun' | 'away' | rot: degrees the sun stands right of the view, or yaw: radians; up: degrees above the horizon; fov: vertical degrees; raise: metres over the player, or y: world metres }), kind ('still', 'strip': frames round the circle from the sun's way, 'pass': moved at pass.speed m/s, frozen at pass.at seconds, then each pose stood still), shots (variants over the entry), crop (the photo's share of our width, measured inside it), photo (his photo for the page, its path in the local config), refs (the reference library's view name), measures (measure.mjs by name, a box [x0, y0, x1, y1] in fractions), targets (a measure's path, an op: '<', '<=', 'between', '~' with tol, or 'info', the briefs' numbers).",
+ "about": "The cloud bench's fixed views (tools/swg/bench/clouds/README section in the repo README, 'The cloud bench'). Each entry is one view; `--views` takes ids or groups. Keys: world (travel id), at ({ swg: [x, z] } the game's frame, { world: [x, z] } world metres, null the arrival), stack ('start', 'six', 'close', 'towers', 'storm' or a list of layers, a cover number taken for all five weather levels), level (held), levelNow (true: that level reached at once, since under the held clock a hold eases from where it began and never moves; part C's rain views), hour ('dawn', 'noon', 'dusk', 'low' = a 15 degree dusk sun), lowDeg (the dawn and dusk sun's height), ship (an X-wing flown), mode ('flight': the clouds must draw flight mode at every shot, the camera moved the least way into the nearest drawn layer's band where the height asked lies outside every band, and a shot not in it fails rather than being measured; 'ground': never in it), exposure ('shared': stood at the base's exposure even when --exposure is auto, as the passes are; 'own'), camera ({ face: 'sun' | 'away' | rot: degrees the sun stands right of the view, or yaw: radians; up: degrees above the horizon; fov: vertical degrees; raise: metres over the player, or y: world metres }), kind ('still', 'strip': frames round the circle from the sun's way, 'pass': moved at pass.speed m/s, frozen at pass.at seconds, then each pose stood still), shots (variants over the entry), crop (the photo's share of our width, measured inside it), photo (his photo for the page, its path in the local config), refs (the reference library's view name), measures (measure.mjs by name, a box [x0, y0, x1, y1] in fractions; boxBase or boxTree a box for that build alone, where a layout wave has moved the clouds under one box and a measure of one heap is aimed at like clouds in each), targets (a measure's path, an op: '<', '<=', 'between', '~' with tol, or 'info', the briefs' numbers).",
  "clock": 1795988000,
  "views": [
   {
@@ -174,7 +174,13 @@
       0.78,
       0.45
      ],
-     "as": "right mid heap outline"
+     "as": "right mid heap outline",
+     "boxTree": [
+      0.515,
+      0.4,
+      0.615,
+      0.475
+     ]
     },
     {
      "m": "outline",
@@ -195,7 +201,13 @@
       0.49
      ],
      "as": "right mid heap",
-     "speckPx": 16
+     "speckPx": 16,
+     "boxTree": [
+      0.515,
+      0.4,
+      0.615,
+      0.49
+     ]
     },
     {
      "m": "edge",
@@ -324,7 +336,8 @@
      "brief": "W2c"
     }
    ],
-   "judges": "Bands (the left heap, the far row); roughness H and the fine-to-billow ratio; specks; edge angle against distance; base line"
+   "judges": "Bands (the left heap, the far row); roughness H and the fine-to-billow ratio; specks; edge angle against distance; base line",
+   "note": "The W2b fix 2 (its gates checker's item 2): the layout moved a wide flat lens under the right mid heap's box, so its specks, holes and outline are read on the tree at the small heap of like size now standing at 0.52 to 0.61 across, 0.44 to 0.49 down (\boxTree), with sky above and the far row below as the base's box holds them."
   },
   {
    "id": "V3",
@@ -615,8 +628,9 @@
    "stack": "towers",
    "level": 0,
    "hour": "noon",
+   "note": "The W2b fixer (part C's checker, item 4): aimed at a tall tower of the storm patch now with clear air before it (bearing 202 degrees, 20 km off, its top 0.85 of the 9 km layer, the low cover 2.5 to 9 km along the line 0.07, by the twin at the bench's place and moment; scratch/w2b-fix/tools/v7clear.ts), since the layout's 30 km mix patches leave the old facing (away from the sun, bearing 0) wholly fair cumulus. Before W2b the 6 km patches put storm heaps in every direction.",
    "camera": {
-    "face": "away",
+    "yaw": 0.384,
     "up": 15,
     "fov": 60,
     "raise": 2
@@ -2324,13 +2338,13 @@
    "level": 2,
    "hour": "noon",
    "camera": {
-    "rot": 90,
+    "yaw": 0.251,
     "up": 2,
     "fov": 50,
     "raise": 150
    },
    "refs": "Ridge",
-   "note": "From 150 m over the arrival on Lok, the sun to the right; the yaw is a start for W2b to aim at its range.",
+   "note": "From 150 m over the arrival on Lok toward its highest ground (330 m, the cloud ground's grid: game (-2560, -9984), 10.3 km off; W2b part D aimed it). Lok's relief is low (-13 to 330 m about a 22 m reference, its low deck at 3 km), so the ground's say here is small.",
    "measures": [
     {
      "m": "share",
@@ -2360,6 +2374,498 @@
      "brief": "W2b"
     }
    ]
+  },
+  {
+   "id": "ridge-endor",
+   "groups": [
+    "strips",
+    "ground"
+   ],
+   "title": "Toward Endor's high ground (W2b part D)",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "camera": {
+    "yaw": 2.447,
+    "up": 3,
+    "fov": 50,
+    "raise": 150
+   },
+   "refs": "Ridge",
+   "note": "From 150 m over the arrival on Endor toward its highest ground (721 m, the cloud ground's grid: game (-7680, 9216), 12 km off), its low deck at 1.1 km over a 102 m reference: the ground's say (more cloud and taller heaps over the high ground and its windward slopes, less in the lee) at its strongest on a shipped world near the arrival.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "box": [
+      0,
+      0.3,
+      1,
+      0.6
+     ],
+     "as": "over the range"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share over the range (%)",
+     "at": "over the range",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ]
+  },
+  {
+   "id": "rain-showers",
+   "groups": [
+    "rain"
+   ],
+   "title": "Yavin 4, a showery day (level 2.5): under a shower (the strip's 60th second)",
+   "world": "yavin4",
+   "at": {
+    "world": [
+     -5999.5,
+     -5999.5
+    ]
+   },
+   "clock": 1795988060,
+   "stack": "start",
+   "level": 2.5,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 75,
+    "fov": 70,
+    "raise": 2
+   },
+   "note": "The W2b fixer's strip (scratch/w2b-fix/strip-yavin4.csv), searched in the game's own page with its own run (its wind aloft, Yavin 4's rows and cloud ground, the bench's noon at day time 0.6, the level held at 2.5) from 1,795,988,000: a shower overhead from second 0 (the share eased out by 150 s), the low deck clear overhead and nothing falling from 150 to 240 s, a shower again from 270 s (the rate whole from 300 to 390 s). A strip searched in node differs from the game's at the same place and moments (node attaches no weather, so its wind aloft is not the world's; that this is the whole cause was not traced). Its three moments are this view, rain-showers-gap and rain-showers-again. Part C's place (0.5, -5999.5) stood under a closed deck the whole ten minutes. The W2b fix 2 searched the strip again in the game's page with the climates' covers set again and gapShowers (A:/swg3js/port/scratch/w2b-fix2/live4/strip-yavin4-game.csv): the same place and start, a shower falling to about 115 s, the low deck and the whole sky clear overhead from 140 to 265 s (the eased share under a hundredth from 210 s), its next heap overhead at 270 s and raining from 280 s (whole at 330 s), clear again from 395 s, so the three moments stand where they were.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b part C"
+    }
+   ]
+  },
+  {
+   "id": "rain-showers-gap",
+   "groups": [
+    "rain"
+   ],
+   "title": "Yavin 4, a showery day (level 2.5): sun between the showers (the strip's 210th second)",
+   "world": "yavin4",
+   "at": {
+    "world": [
+     -5999.5,
+     -5999.5
+    ]
+   },
+   "clock": 1795988210,
+   "stack": "start",
+   "level": 2.5,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 75,
+    "fov": 70,
+    "raise": 2
+   },
+   "note": "The strip's gap: the low deck's cover over the camera 0, the sky's nought, nothing falling.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b fixer"
+    }
+   ]
+  },
+  {
+   "id": "rain-showers-again",
+   "groups": [
+    "rain"
+   ],
+   "title": "Yavin 4, a showery day (level 2.5): the next shower arriving (the strip's 330th second)",
+   "world": "yavin4",
+   "at": {
+    "world": [
+     -5999.5,
+     -5999.5
+    ]
+   },
+   "clock": 1795988330,
+   "stack": "start",
+   "level": 2.5,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 75,
+    "fov": 70,
+    "raise": 2
+   },
+   "note": "The strip's next shower: the rate whole and the eased share 0.94.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b fixer"
+    }
+   ]
+  },
+  {
+   "id": "rain-steady",
+   "groups": [
+    "rain"
+   ],
+   "title": "Naboo, a steady-rain day (level 4): the sky closed",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 4,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 35,
+    "fov": 70,
+    "raise": 2
+   },
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b part C"
+    }
+   ]
+  },
+  {
+   "id": "rain-drizzle",
+   "groups": [
+    "rain"
+   ],
+   "title": "An overcast drizzle day: a whole 500 m stratus deck at level 3 (Naboo)",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": [
+    {
+     "name": "drizzle",
+     "types": [
+      "stratus"
+     ],
+     "base": 300,
+     "thickness": 500,
+     "cover": 1
+    }
+   ],
+   "level": 3,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 35,
+    "fov": 70,
+    "raise": 2
+   },
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b part C"
+    }
+   ]
+  },
+  {
+   "id": "rain-clear",
+   "groups": [
+    "rain"
+   ],
+   "title": "Naboo, a clear day (level 0)",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 0,
+   "levelNow": true,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 35,
+    "fov": 70,
+    "raise": 2
+   },
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b part C"
+    }
+   ]
+  },
+  {
+   "id": "strip-naboo-mixed",
+   "groups": [
+    "fix2",
+    "weather"
+   ],
+   "title": "Naboo from the ground at level 1.5: weather across one view",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 1.5,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 20,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ],
+   "note": "The W2b fix 2 (the realism checker's defects 3 and 4): his test sheet's item 3, a fair sky overhead with heavier cloud or towers some tens of km off in one direction, at the climates' covers set again. The realism checker's x-mixed-naboo."
+  },
+  {
+   "id": "strip-naboo-flight-mixed",
+   "groups": [
+    "fix2",
+    "strips-flight"
+   ],
+   "title": "Naboo from 3 km up in flight at level 1.5",
+   "kind": "strip",
+   "world": "naboo",
+   "at": {
+    "world": [
+     3324,
+     7746
+    ]
+   },
+   "stack": "start",
+   "level": 1.5,
+   "hour": "noon",
+   "ship": true,
+   "camera": {
+    "up": 0,
+    "fov": 60,
+    "raise": 3000
+   },
+   "frames": 6,
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ],
+   "mode": "flight",
+   "note": "The W2b fix 2 (the realism checker's defect 1): the low deck seen from above it, which the march's steps ran out over before `growOverTops`. The realism checker's x-flight-naboo-mixed."
+  },
+  {
+   "id": "strip-showers-yavin-gap",
+   "groups": [
+    "fix2",
+    "rain"
+   ],
+   "title": "Yavin 4 showery (level 2.5) from the ground at the gap (the strip's 210th second)",
+   "kind": "strip",
+   "world": "yavin4",
+   "at": {
+    "world": [
+     -5999.5,
+     -5999.5
+    ]
+   },
+   "stack": "start",
+   "level": 2.5,
+   "hour": "noon",
+   "ship": false,
+   "camera": {
+    "up": 15,
+    "fov": 60,
+    "raise": 2
+   },
+   "frames": 6,
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ],
+   "clock": 1795988210,
+   "levelNow": true,
+   "note": "The W2b fix 2 (the realism checker's defect 2): sun between the showers all round, at rain-showers-gap's place and moment. The realism checker's x-showers-yavin-210."
+  },
+  {
+   "id": "ridge-endor-above",
+   "groups": [
+    "fix2",
+    "ground"
+   ],
+   "title": "Endor's high ground from 2.5 km up (the ground's say from above the low deck)",
+   "world": "endor",
+   "at": null,
+   "stack": "start",
+   "level": 2,
+   "hour": "noon",
+   "camera": {
+    "yaw": 2.447,
+    "up": -12,
+    "fov": 60,
+    "raise": 2500
+   },
+   "note": "The W2b fix 2 (the realism checker's defect 6): ridge-endor's bearing from 2.5 km over the arrival, looking 12 degrees down at the range 12 km off (721 m, the cloud ground's grid: game (-7680, 9216)), so the heaps the high ground and its windward slopes gather, and the lee's clear air, stand on the land beneath them. Run with the ground's dials at nought (`--dials`) for the A/B. Stood at shared second 1,796,042,000, when the low deck lies over the range (the game's own run and twin in its page, every half hour over a day: its cover over the range 0.59 with the ground's dials at their starts against 0.28 at nought; A:/swg3js/port/scratch/w2b-fix2/live5/live.jsonl); at the bench's own second the range stood in one of the deck's clear regions, where at orogRoom 1 the ground has no cloud to move.",
+   "measures": [
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "box": [
+      0.3,
+      0.38,
+      0.7,
+      0.62
+     ],
+     "as": "over the range"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share over the range (%)",
+     "at": "over the range",
+     "op": "info",
+     "brief": "W2b"
+    }
+   ],
+   "clock": 1796042000
   }
  ]
 }

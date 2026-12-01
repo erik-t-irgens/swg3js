@@ -121,6 +121,13 @@ export const CLOUD_TUNE = {
    */
   stormReach: 80_000,
   /**
+   * Pass 3, W2b part D (part B's checker, item 4): whether a layer of heaps the map's tower factor raises into towers (a plain
+   * cumulus deck's few towers, `towerGain` and `towerShare`) reaches `stormReach` too: 1, so a tower 60 km off stands where a real
+   * one would be seen (a 3 km tower clears the horizon's dip, some 280 m at 60 km); 0 is part B's (storm types alone). Its cost
+   * is the march's to those layers' further reach (the part's report says it).
+   */
+  towerReach: 1,
+  /**
    * The share of each layer's reach over which its clouds fade out before it (the plan's rank 5): 0.2, ten kilometres at 50 km,
    * so the march's end is no hard line across the sky.
    */
@@ -344,6 +351,92 @@ export const CLOUD_TUNE = {
   cutTurn: 25,
   /** ...or zoomed by more than this ratio in a frame: 1.33 (its own). */
   cutZoom: 1.33,
+  // ---- pass 3, W2b: the bands go (W2c's item 1, built here). The shape study measured the cause: a camera under a layer starts
+  // every ray at the layer's base plane and steps a share of the distance, grown over clear map, so step k of every ray in a row
+  // ends at nearly the same height and the march's samples are shared horizontal slabs. A slab straddling a heap's surface was
+  // drawn by one jittered sample (a linear ramp of its in-cloud share ending in a seam), and the sky light above it was read at
+  // the step's unjittered middle (a staircase on the same planes that no history averages). Past W1's walk (6 km) nothing
+  // re-walked such a step, so the left heap and the far row of V2 and V7's towers were stacks of saucers.
+  /**
+   * The column above a sample (the sky's light it takes away, and the rain belly) read at the sample's own jittered height (1) or
+   * at the step's unjittered middle (0, round 2 to W2a's). 1 to start: the middle is constant within a slab and jumps at each of
+   * the shared planes, the staircase the study measured (V2's seams at rows 337, 357 and 377 against 337, 359 and 375 predicted).
+   * Round 2 took the middle to cure a lattice on far thin cloud; its own lesson says the middle did not (the lattice went only
+   * with the jitter off), and W2a's blue noise and history now average the sample's own height. His to set back.
+   */
+  skyAtSample: 1,
+  /**
+   * How far from the lens, metres, W2a's edge search runs (with the full shape alone, no light march) where a sample first meets
+   * cloud after an empty one: 50,000, the march's own reach (the brief's start), so no far heap keeps a slab. W1's lit skin walk
+   * stays within `surfaceReach`; past it the edge found serves `straddle`. Its cost is four density reads a far heap entry
+   * (`edgeSearch`), none where nothing is entered or the step is thin. Part A measured +0.5 ms at the open view at dusk on its
+   * own march (1.13 to 1.67 to 1.71); with the wave's layout and the W2b fix 2's growth over the tops it is about 0.20 ms there
+   * and 0.02 on the street (High, the same page with `straddle` 0 against 1: 1.05 to 1.06 against 1.25 to 1.26 ms; in flight,
+   * where the search runs only on grown steps, `growSearch`, 0.21 to 0.24; `A:\swg3js\port\shots\w2b-fix2\cost-straddle0`).
+   * His to lower: the saucers the study blamed on the slabs were the layout's (`docs/lessons/volumetrics.md`), and the
+   * straddle's pixels stand within a capture's noise of the old march's at V2 and V4.
+   */
+  searchReach: 50_000,
+  /**
+   * The same reach in flight mode, metres (where every ray is marched each frame and the walk is off, `surfaceFlight` 0): 0, off
+   * in flight, as the walk is. The brief's start was `searchReach`'s, lowered only if flight went over; it did. High inside six
+   * layers at 3 km over Mos Eisley at the three held moments (base 1.65 to 1.84 ms): 2.13 to 2.37 at 50 km, 1.94 to 2.19 at
+   * 10 km (most entries in flight are within a few km, so no reach both helps and fits). Off, part A's first code shape still
+   * cost flight 0.06 to 0.10 ms net of a base-against-base control with nothing new running (its checker's runs: 2.00 to 2.05
+   * at 1,795,988,000), so part C moved the straddle's own search into the lit branch and kept the colour wave's chain as it was
+   * (`cloudMarch.ts`; the flight numbers now are part C's notes'). His to raise where his card has room.
+   */
+  searchFlight: 0,
+  /**
+   * Past the walk's reach (and wherever the walk is off), the step that straddles a cloud's surface takes its one lit sample in
+   * the stretch that is cloud alone, from the edge the search found to the step's end, and that stretch is its length (1); the
+   * sample is the step's own, which always lies in that stretch. The ray then meets the surface where the surface is, whatever
+   * the jitter: a sample landing short of the edge leaves its step empty and the next step's sample takes the stretch from the
+   * edge on, so both draws hold the same cloud. 0: today's one sample anywhere in the step with the whole step's length (its
+   * mean over frames a ramp of the in-cloud share), and no search past `surfaceReach`.
+   */
+  straddle: 1,
+  /**
+   * The step's optical depth (its sample's extinction times its length) by which the straddle is whole, eased in from nought
+   * (a smoothstep): 2, a step that lets 14% through. The ramp the straddle cures is an opaque step's (one sample's mean opacity
+   * is the in-cloud share where the truth is whole within metres); over a thin step the one sample is already right on
+   * average (it hits a wisp as often as the wisp is long), while the stretch from an edge to the step's end would halve a wisp
+   * thinner than a step. Measured with it whole at every depth: his 1154 dusk cirrus lost 2.1% of its cloud share (21.13 to
+   * 20.69% of the crop, the checker's run; the builder's 21.05 to 20.61) and 1145 0.8% (51.94 to 51.51%). Where the share is
+   * under a hundredth (`STRADDLE_FROM`, a cost cut-off and not a look, so no dial) no search is run.
+   */
+  straddleDepth: 2,
+  /**
+   * The most the clear map's growth multiplies a step (times `clearGrow` an empty sample, never past `farStep`): 8, the march's
+   * constant since wave 1, exposed and left where it was. Lower it only if the bands survive `skyAtSample` and `straddle`: a
+   * smaller most means more steps over clear map before the reach (a dearer open view) and a shorter stretch for the edge
+   * search to bracket. 1: no growth.
+   */
+  growMost: 8,
+  /**
+   * Pass 3, W2b fix 2 (the realism checker's defect 1): how much the air over a heap's own top or under its own base counts as
+   * clear for the step's growth (`clearGrow`, `growMost`): 1, wholly, as over clear map, since the shape there is nought whatever
+   * the map's cover. Part B's heaps stand 18 to 40% of a band as tall as the deck's tallest type (a cumulus deck holding
+   * nimbostratus or towers is 3 to 9 km thick), so with the growth over clear map alone a ray walked that empty air at the
+   * distance's own step: from 3 km over Naboo at level 2 (its low deck closed, 0.88 cover round the camera by the twin) the
+   * steps ran out before the tops and the deck vanished, all but the towers that rose to the camera (the checker's slabs); in
+   * flight inside six layers over Mos Eisley the rays also ran out before the altocumulus deck above (V6). With it, High reads
+   * 1.24, 1.41 and 1.34 ms at the three held flight moments against 1.66, 1.73 and 1.90 at 0, and the open view at dusk 1.27
+   * against 1.35 (the same page, `A:\swg3js\port\shots\w2b-fix2\cost-grow0`); V6's ghost share rose 0.13 to 1.40% because the
+   * deck above is drawn now. The test is the cover's alone, so only 0 and 1 mean anything. 0 is the growth over clear map
+   * alone, as before.
+   */
+  growOverTops: 1,
+  /**
+   * Pass 3, W2b fix 2: whether a step grown over clear air (`clearGrow` to `growMost`, over clear map or a heap's top) that meets
+   * cloud has its edge searched and is lit in its cloud stretch alone (the straddle's search, `edgeSearch` halvings) wherever
+   * `searchReach` is past, flight mode's `searchFlight` 0 included: 1. Flight walks no surface and searched no edge, so a grown
+   * step's one sample in cloud stood for the whole grown step (V6's flight pass, its ghost share 1.64 against 1.40 with it).
+   * Only grown entries pay it, four reads each: 0.20 to 0.23 ms in flight inside six layers, nothing on foot, where the search
+   * already ran (`A:\swg3js\port\shots\w2b-fix2\cost2`); the growth over the tops saves flight 0.32 to 0.56 ms. 0: the search
+   * within its reach alone, as before.
+   */
+  growSearch: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -377,6 +470,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   flightClimb: [0, 400],
   flightHold: [0, 10],
   stormReach: [2000, 120_000],
+  towerReach: [0, 1],
   fade: [0, 0.9],
   probe: [0, 1],
   probeStep: [1, 4],
@@ -420,6 +514,14 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cutMove: [1, 1_000_000],
   cutTurn: [1, 180],
   cutZoom: [1.01, 10],
+  skyAtSample: [0, 1],
+  searchReach: [0, 120_000],
+  searchFlight: [0, 120_000],
+  straddle: [0, 1],
+  straddleDepth: [0.01, 20],
+  growMost: [1, 32],
+  growOverTops: [0, 1],
+  growSearch: [0, 1],
 };
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
@@ -508,9 +610,14 @@ export interface CloudMarchFeed {
    * clouds' light way reads the top that stands, never the whole layer's thickness.
    */
   bandTop: Float64Array | null;
+  /**
+   * Pass 3, W2b part C: the metres the map's base channel spans either way (`baseScaleOf` of the map's tune: its `baseSpread`,
+   * at least a metre), so the march reads each heap's own base as the map wrote it.
+   */
+  baseScale: number;
 }
 
-export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null };
+export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null, baseScale: 300.5 };
 
 /** Set the switch (the console's `on`): answers what it now is. Turning it on asks the march to build; nothing draws until ready. */
 export function setCloudsOn(on: boolean): boolean {
@@ -541,7 +648,9 @@ export function stackDraws(stack: Float32Array | null, count: number): boolean {
   const V = CLOUD_LAYER_VEC4 * 4;
   for (let i = 0; i < count; i++) {
     const o = i * V;
-    if (stack[o + 7] > 0 && stack[o + 11] > 0 && stack[o + 2] > 0) return true;
+    // Pass 3, W2b part D (part B's checker, item 7): the count alone says the layer lays cloud somewhere (the packing gives a
+    // layer clear at the level now a count where the weather field lays it, or a place forces its weather), never the cover now.
+    if (stack[o + 7] > 0 && stack[o + 2] > 0) return true;
   }
   return false;
 }

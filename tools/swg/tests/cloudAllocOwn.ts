@@ -10,6 +10,8 @@ import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_GROUND, setGround } from '../../../src/sky/clouds/cloudGround.ts';
+import { RAIN_ROWS } from '../../../src/world/rainHere.ts';
 
 let scavenges = 0;
 const watch = new PerformanceObserver((list) => {
@@ -42,6 +44,18 @@ const six = [
 ];
 // Made whole as the console makes them (`cleanLayer`), then handed to the run.
 run.setLayers(six.map((l) => cleanLayer(l, null)));
+// Pass 3, W2b part D: a ground under the clouds (a converted world has one), so the frame's plan and the rain's read at the camera
+// run the ground's branch: a ridge and rolling hills round the camera's walk.
+{
+  const n = 129;
+  const h = new Float64Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = 12.5 + 700 * Math.exp(-(((-16384 + 256 * i - 3000) / 2500) ** 2) / 2) + 150 * Math.sin((-16384 + 256 * j) / 4000);
+  // The W2b fixer: smoothed at the dial's start, as the game makes it, so the frame's check of the spread finds it made.
+  setGround(CLOUD_GROUND, h, n, -16384, -16384, 256, 12.5, 'the allocation suite', 1500);
+}
+// The W2b fixer: the weather's rows in force (rain from the first level), so the frame reads them into the map's wet levels.
+RAIN_ROWS.on = 1;
+for (let k = 0; k < 5; k++) RAIN_ROWS.fall[k] = [0, 0.35, 0.6, 1, 1][k];
 // The map's card side made as the game makes it (its pictures and graphs are three's objects; nothing is drawn here).
 const map = new CloudMapGpu();
 // Pass 3, wave 2 (maker B): the run's own dispatch measured (the upload, its whole-or-part choice by the rings' jump and the

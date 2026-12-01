@@ -6,9 +6,11 @@
 //
 //   node tools/swg/bench/clouds/bench.mjs --base <commit> --tree <path> --views V1,V2,strips --out <folder>
 //        --ports <vite>[,<vite2>],<chrome> [--dials "@dials.json" | <json>] [--time [frames]] [--captures 5]
-//        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--mem-floor 6]
+//        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
+//        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
+//        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without\n//                     --time, at every still, with the rain at the camera where the build reads it)
 //   node tools/swg/bench/clouds/bench.mjs --remeasure --out <a finished run's folder>
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
@@ -21,6 +23,7 @@ import { decodePng } from '../../png.mjs';
 import { frameChange, maskOf, settleStep } from './measure.mjs';
 import { takeLock } from './gpuLock.mjs';
 import { writePage, evaluateTargets } from './page.mjs';
+import { measuresFor } from './measureJob.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
@@ -91,6 +94,12 @@ const [SETTLE_MEAN, SETTLE_OVER2] = String(A.settle ?? '0.3,0.5').split(',').map
 const SETTLE_CAP = Number(A['settle-cap'] ?? 15) * 1000;
 const PHOTOS = path.resolve(A.photos ?? process.env.SWG3JS_BENCH_PHOTOS ?? 'A:/swg3js/port/bench/photos.local.json');
 const LOCK = path.resolve(A.lock ?? process.env.SWG3JS_GPU_LOCK ?? 'A:/swg3js/port/scratch/gpu.lock');
+// The Chrome lock (30 Nov): one game Chrome from any bench at a time. A game page holds some 13 GB of commit and this machine's
+// headroom was under two pages' worth, while the memory floor is read before a page grows: two benches opening together both
+// passed it, then ran out and lost their graphics devices mid-run. Taken before the floor is read, held while the Chrome is
+// open (renewed each view), let go when it closes; broken at once when its bench's process is gone (gpuLock.mjs). Always taken
+// before the GPU lock, never while holding it, so two benches cannot wait on each other.
+const CHROME_LOCK = path.resolve(A['chrome-lock'] ?? process.env.SWG3JS_CHROME_LOCK ?? 'A:/swg3js/port/scratch/chrome.lock');
 const TIME_FRAMES = A.time === undefined ? 0 : A.time === true ? 120 : Number(A.time);
 const DIALS = A.dials ? readDials(A.dials, fail) : null;
 // Captures of each settled still (and strip frame) measured, each measure their median: 5 by default, 1 to 9. The fur's own
@@ -554,6 +563,9 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
   const ons = await capturesOf(cdp, dir, base, CAPTURES);
   const after = await cdp.ev('__bench.report()');
   rec.mode = modeCheck(s, rec.stood, [before, after], 'at the shot');
+  // Pass 3, W2b part C: `--check` without `--time` holds the map to its twin at each still too (both slices, and the rain at the
+  // camera where the build reads it), so a raining view proves the rate's channel where the cost views (Mos Eisley) lay none.
+  if (A.check && !A.time) rec.check = await cdp.ev('__bench.check()', 300000);
   rec.captures = ons.length;
   rec.file = rel(keepPng ? ons[0] : ons[0].replace(/\.png$/, '.jpg'));
   if (!keepPng) await cdp.jpeg(ons[0].replace(/\.png$/, '.jpg'));
@@ -562,7 +574,7 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
   rec.twin = keepPng ? rel(off) : null;
   rec.png = keepPng ? rel(ons[0]) : null;
   rec.pngs = keepPng ? ons.map(rel) : null;
-  rec.measuresP = measureLater({ kind: 'still', files: { on: ons, off }, crop: s.crop ?? null, fov: viewFov(s), measures: s.measures ?? [], shot: s.shotName, drop: keepPng ? [] : [off, ...ons] });
+  rec.measuresP = measureLater({ kind: 'still', files: { on: ons, off }, crop: s.crop ?? null, fov: viewFov(s), measures: measuresFor(s.measures, build), shot: s.shotName, drop: keepPng ? [] : [off, ...ons] });
   if (DIALS && build === 'tree') {
     const t0 = now();
     const said = await cdp.ev(`__bench.dials(${J(DIALS)})`);
@@ -579,7 +591,7 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
     await cdp.png(off2);
     await cdp.ev('__bench.clouds(true)');
     rec.dials.twin = rel(off2);
-    rec.dials.measuresP = measureLater({ kind: 'still', files: { on: dfiles, off: off2 }, crop: s.crop ?? null, fov: viewFov(s), measures: s.measures ?? [], shot: s.shotName, drop: [] });
+    rec.dials.measuresP = measureLater({ kind: 'still', files: { on: dfiles, off: off2 }, crop: s.crop ?? null, fov: viewFov(s), measures: measuresFor(s.measures, 'tree'), shot: s.shotName, drop: [] });
   }
   await cdp.ev('__bench.eyeFree()');
   rec.ms.total = now() - t[0];
@@ -652,7 +664,8 @@ async function runView(cdp, v, build, built) {
     ? Array.from({ length: v.frames ?? 6 }, (_, k) => ({ name: `frame ${k + 1}`, camera: { ...(v.camera ?? {}), rot: k * (360 / (v.frames ?? 6)) } }))
     : v.shots ?? [{ name: 'main' }];
   for (const sh of shots) {
-    const s = { ...v, ...sh, camera: { ...(v.camera ?? {}), ...(sh.camera ?? {}) }, shotName: sh.name };
+    // The W2b fixer: the view's clock handed to the stand, which reaches the view's level under it (`stand.js`).
+    const s = { ...v, ...sh, clock, camera: { ...(v.camera ?? {}), ...(sh.camera ?? {}) }, shotName: sh.name };
     if (sh.stack) s.stack = sh.stack;
     const tag = `${v.id}-${sh.name}`.replace(/[^a-zA-Z0-9.-]+/g, '_');
     const rec = kind === 'pass' ? await shootPass(cdp, s, build, dir, tag) : await shootStill(cdp, s, build, dir, tag, A['keep-png'] === true || kind !== 'strip');
@@ -679,13 +692,26 @@ async function runCosts(cdp, build, built) {
       const clock = c.clock ?? CLOCK;
       if (built.pinned !== clock) { await cdp.ev(`__bench.pin(${clock})`); built.pinned = clock; }
       if (c.camera.look) {
-        await cdp.ev(`(async () => { await __bench.unstand(); await __bench.stand(${J({ ...c, camera: { raise: 2 } })}); await __bench.unhold(); __bench.look(${c.camera.look[0]}, ${c.camera.look[1]}); return 'looked'; })()`);
-      } else await cdp.ev(`__bench.stand(${J(c)})`);
+        await cdp.ev(`(async () => { await __bench.unstand(); await __bench.stand(${J({ ...c, clock, camera: { raise: 2 } })}); await __bench.unhold(); __bench.look(${c.camera.look[0]}, ${c.camera.look[1]}); return 'looked'; })()`);
+      } else await cdp.ev(`__bench.stand(${J({ ...c, clock })})`);
       const settle = await settlePixels(cdp);
       const rows = [];
       for (let i = 0; i < 3; i++) rows.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
-      results.costs[build].views[c.id] = { settle, rows, report: await cdp.ev('__bench.report()') };
-      log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95)`);
+      // Pass 3, W2b part D: `--time-dials` with `--dials`: on the tree, the same view timed again at once with the dials moved
+      // (settled again, three readings), then put back: a dial's cost at one moment, back to back (volumetrics.md's lesson).
+      let rowsDials;
+      if (DIALS && A['time-dials'] === true && build === 'tree') {
+        await cdp.ev(`__bench.dials(${J(DIALS)})`);
+        await settlePixels(cdp);
+        rowsDials = [];
+        for (let i = 0; i < 3; i++) rowsDials.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
+        await cdp.ev('__bench.undials()');
+        await settlePixels(cdp);
+      }
+      // `--check`: the map held to its twin at this view (both slices where the build has two).
+      const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
+      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}) };
+      log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}`);
       await lock.renew(30 * 60000);
     }
     await cdp.ev('__bench.unstand()');
@@ -720,11 +746,16 @@ async function main() {
   const startFor = async (b, i) => (vites[b.name] = await startVite(b.name, b.root, VITE_PORTS[Math.min(i, VITE_PORTS.length - 1)]));
   if (VITE_PORTS.length > 1) await Promise.all(builds.map((b, i) => startFor(b, i)));
   results.speed.boot = {};
-  let chromeNow = null;
+  let chromeNow = null, chromeLockNow = null;
+  const letChromeLockGo = async () => {
+    const l = chromeLockNow;
+    chromeLockNow = null;
+    if (l) { try { await l.release(); } catch { /* broken already */ } }
+  };
   // Chrome closed between builds: a game page holds some 13 GB of commit, which neither a blank page nor a new tab gives back
   // at once, so each build opens Chrome afresh on the same profile (its caches warm) after the memory floor is read.
   const closeChrome = async () => {
-    if (!chromeNow) return;
+    if (!chromeNow) return letChromeLockGo();
     const { cdp: c, child } = chromeNow;
     chromeNow = null;
     const gone = new Promise((r) => child.once('exit', r));
@@ -732,6 +763,7 @@ async function main() {
     try { await capped(gone, 15000, 'chrome exit'); } catch { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* gone */ } }
     children.splice(children.indexOf(child), 1);
     await sleep(1500);
+    await letChromeLockGo();
   };
   try {
     for (let i = 0; i < builds.length; i++) {
@@ -740,6 +772,8 @@ async function main() {
         if (i > 0 && VITE_PORTS.length === 1) { const prev = vites[builds[i - 1].name]; try { execFileSync('taskkill', ['/PID', String(prev.child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} children.splice(children.indexOf(prev.child), 1); await sleep(500); }
         await startFor(b, i);
       }
+      chromeLockNow = await takeLock(CHROME_LOCK, { owner: `cloud bench ${A.owner ?? hostname()} (${b.name})`, ttlMs: 3 * 3600000, waitMs: 6 * 3600000, pollMs: 5000, log: (s) => log(s.replace(/^gpu lock/, 'chrome lock')) });
+      results.run[`chrome lock ${b.name}`] = { waitedMs: chromeLockNow.waitedMs };
       results.run[`memory ${b.name}`] = await memoryGate(`opening Chrome for ${b.name}`);
       chromeNow = await startChrome();
       const cdp = chromeNow.cdp;
@@ -752,6 +786,7 @@ async function main() {
           ((results.views[v.id] ??= { title: v.title, shots: {} }).errors ??= {})[b.name] = String(e.message).slice(0, 600);
           try { await cdp.ev('__bench.unstand()', 30000); } catch { /* the page may be gone */ }
         }
+        if (chromeLockNow) { try { await chromeLockNow.renew(3 * 3600000); } catch { /* the breaker was busy: the next view renews */ } }
       }
       if (TIME_FRAMES) await runCosts(cdp, b.name, built);
       try { await cdp.ev('__bench.eyeRestore()', 30000); } catch { /* gone */ }
@@ -794,14 +829,14 @@ async function remeasure() {
     const def = defs[id];
     if (!def || (def.kind ?? 'still') !== 'still') continue;
     for (const [shot, by] of Object.entries(r.shots ?? {})) {
-      for (const rec of [by.base, by.tree, by.tree?.dials].filter(Boolean)) {
+      for (const [rec, build] of [[by.base, 'base'], [by.tree, 'tree'], [by.tree?.dials, 'tree']].filter(([x]) => x)) {
         const png = rec.png ?? (rec.file && rec.file.endsWith('.png') ? rec.file : null);
         if (!png || !existsSync(path.join(OUT, png))) continue;
         const pngs = (rec.pngs ?? [png]).filter((f) => existsSync(path.join(OUT, f)));
         const twin = rec.twin ?? png.replace(/\.png$/, '-off.png');
         const hasTwin = existsSync(path.join(OUT, twin));
         const s = { ...def, ...((def.shots ?? []).find((x) => x.name === shot) ?? {}) };
-        const measures = (def.measures ?? []).filter((m) => hasTwin || !TWIN_NEEDED.has(m.m));
+        const measures = measuresFor(def.measures, build).filter((m) => hasTwin || !TWIN_NEEDED.has(m.m));
         const out = runMeasures({ id: 0, kind: 'still', files: { on: pngs.map((f) => path.join(OUT, f)), off: hasTwin ? path.join(OUT, twin) : null }, crop: def.crop ?? null, fov: s.camera?.fov ?? 60, measures, shot, boxesFile: PHOTO_CFG.boxes });
         rec.measures = { ...(rec.measures ?? {}), ...out.measures };
         if (out.spread) rec.spread = { ...(rec.spread ?? {}), ...out.spread };

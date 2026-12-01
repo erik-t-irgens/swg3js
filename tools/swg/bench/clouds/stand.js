@@ -185,12 +185,15 @@
     close: [{ name: 'close', types: ['cumulus'], base: 900, thickness: 2200, cover: C(0.5) }],
     six: B.SIX,
   };
-  const setStack = (stack, level) => {
-    const key = JSON.stringify([stack, level]);
+  // Pass 3, W2b part C: a view whose `levelNow` is true has its level reached at once (`clouds({ level, now: true })`): under the
+  // bench's held clock a hold eases over the clock and never moves from where it began. Every other view stands as it did.
+  const setStack = (stack, level, now) => {
+    const key = JSON.stringify([stack, level, !!now]);
     if (B.stackNow === key) return false;
-    if (stack === 'start') D.clouds({ reset: true, level: level ?? 2 });
-    else if (typeof stack === 'string' && STACKS[stack]) D.clouds({ layers: STACKS[stack], level: level ?? 0 });
-    else if (Array.isArray(stack)) D.clouds({ layers: stack.map((l) => ({ ...l, cover: typeof l.cover === 'number' ? C(l.cover) : l.cover })), level: level ?? 0 });
+    const n = now ? { now: true } : {};
+    if (stack === 'start') D.clouds({ reset: true, level: level ?? 2, ...n });
+    else if (typeof stack === 'string' && STACKS[stack]) D.clouds({ layers: STACKS[stack], level: level ?? 0, ...n });
+    else if (Array.isArray(stack)) D.clouds({ layers: stack.map((l) => ({ ...l, cover: typeof l.cover === 'number' ? C(l.cover) : l.cover })), level: level ?? 0, ...n });
     B.stackNow = key;
     return true;
   };
@@ -262,7 +265,7 @@
     }
     for (let i = 0; i < 2 && flown(); i++) { D.mount(); await wait(1000); }
     try { D.unspawn?.(); } catch {}
-    B.stackNow = null; B.pinned = null;
+    B.stackNow = null; B.pinned = null; B.levelKey = null;
     return { world, travelled: true, planet: await B.world(), ms: Math.round(performance.now() - t0) };
   };
 
@@ -291,7 +294,23 @@
     if (v.ship && !flown()) { await B.unhold(); out.board = await B.board(v.shipId ?? 'xwing'); }
     if (!v.ship && flown()) { await B.unhold(); out.leave = await B.leave(); }
     if (v.ship) D.clouds({ ship: { above: 12000 } });
-    out.stack = setStack(v.stack ?? 'start', v.level);
+    out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true);
+    // The W2b fixer (part C's checker, item 5): the view's level reached. `clouds({ level })` eases a hold over the shared clock,
+    // and the bench holds the clock, so a view drew whatever level the run held when its hold began (every W2a/W2b view stood at
+    // the schedule's level). So the clock is pinned 200 s before the view's moment, the level asked there, and the clock pinned at
+    // the moment again: a hold reaches any level within 160 s (`LEVEL_RATE`), so the view stands at its own level. Both builds take
+    // this (`stand.js` is the bench's own), so a fec3aca with no `now` is held the same way; a `levelNow` view needs none of it.
+    const lvAsk = typeof v.level === 'number' ? v.level : (v.stack ?? 'start') === 'start' ? 2 : 0;
+    const lvKey = JSON.stringify([v.stack ?? 'start', lvAsk, v.clock ?? null, v.world ?? null]);
+    if (typeof v.clock === 'number' && v.levelNow !== true && (out.stack || B.levelKey !== lvKey)) {
+      await B.pin(v.clock - 200);
+      D.clouds({ level: lvAsk });
+      await frames(3);
+      const pin = await B.pin(v.clock);
+      B.levelKey = lvKey;
+      out.stack = true;
+      out.levelAt = { asked: lvAsk, now: (() => { try { return D.clouds().level?.now ?? null; } catch { return null; } })(), pin };
+    }
     out.hour = await B.hour(v.hour ?? 'noon', v.lowDeg);
     await frames(4);
     const cam = v.camera ?? {};
@@ -407,6 +426,10 @@
     const v = (k) => r4(typeof s[k] === 'object' ? s[k]?.p50 ?? s[k]?.mean : s[k] ?? null);
     let map = null;
     try { const m = await D.clouds({ time: { frames: n } }); map = r4(m?.map?.medianMs ?? m?.map?.p50 ?? (typeof m?.map === 'number' ? m.map : null)); } catch {}
+    // The map's whole bake (both rings every frame, `clouds({ time: { full: true } })`), beside the parts as they run: the
+    // map's own cost before and after a change to its texel (pass 3, W2b part B). Not in `whole`.
+    let mapFull = null;
+    try { const m = await D.clouds({ time: { frames: n, full: true } }); mapFull = r4(m?.map?.medianMs ?? null); } catch {}
     const num = (x) => (typeof x === 'number' ? x : 0);
     const parts = { march: v('chain: clouds.march'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
@@ -415,9 +438,20 @@
       whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map)),
       wholeP95: sum ? r4(sum.p95 + num(map)) : null,
       chainP50: sum ? sum.p50 : null, chainP95: sum ? sum.p95 : null, framesTimed: g.gpu?.renderMs?.n ?? null,
-      ...parts, map, card: g.gpu?.renderMs?.p50 ?? null, cardP95: g.gpu?.renderMs?.p95 ?? null,
+      ...parts, map, mapFull, card: g.gpu?.renderMs?.p50 ?? null, cardP95: g.gpu?.renderMs?.p95 ?? null,
       mode: r.mode ?? null, flight: r.flight?.on ?? null, errors: D.gpu().gpuErrors.count - e0,
     };
+  };
+
+  // The map held to its twin (`clouds({ check: true })`): every drawn layer's rings (and, where the build has them, their second
+  // slices) read back and compared texel for texel; the worst difference in 255ths, by ring and slice (`--check`).
+  B.check = async () => {
+    try {
+      const c = await D.clouds({ check: true });
+      const rings = (c?.rings ?? []).map((g) => ({ layer: g.layer, name: g.name, ring: g.ring, slice: g.slice ?? 'cover, mix, wet, top', worst255: g.worst255, over2: g.over2Share, ...(g.past ? { past: g.past } : {}) }));
+      // Pass 3, W2b part C: the rain at the camera, the twin's read against the card's second slice there (null on a build without it).
+      return { said: c?.check ?? String(c), worst255: rings.reduce((m, g) => Math.max(m, g.worst255 ?? 0), 0), rings, rain: c?.rainAtCamera ?? null };
+    } catch (e) { return { error: String(e).slice(0, 200) }; }
   };
 
   // The street's camera on foot (the cost views' first): the player stood, the view looked.

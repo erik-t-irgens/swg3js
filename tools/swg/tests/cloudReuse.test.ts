@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, TILE_ORDER, flightStep, historyUvInto, motionShareOf, newFlightState, subPixelOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
@@ -187,8 +187,33 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   f.groundY = 0;
   const stack = new Float32Array(CLOUD_STACK_FLOATS);
   const n = packStack(layers, f, stack);
+  // Pass 3, W2b part D (part B's checker, item 4): part B's rule (storm types alone) with `towerReach` at nought; at its start a
+  // heap deck the map's tower factor raises towers in reaches the storm reach too, and a storm type the weather field reaches
+  // (a level the field spans now) does whatever its share now.
+  tuneMarch({ towerReach: 0 });
+  writeReach(CLOUD_U, stack, n);
+  const partB = CLOUD_U.rch[1].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[0].x === CLOUD_TUNE.reach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach;
+  const fr = newStackFrame();
+  fr.level = 0;
+  fr.groundY = 0;
+  fr.reachUp = 1.2;
+  fr.reachDown = 1.2;
+  const yav = [newCloudLayer('cumulus')];
+  yav[0].types = ['cumulus', 'cumulonimbus'];
+  yav[0].levelShares = [[1, 1, 0.7, 0.4, 0.2], [0, 0, 0.3, 0.6, 0.8]];
+  const s2 = new Float32Array(CLOUD_STACK_FLOATS);
+  const n2 = packStack(yav, fr, s2);
+  writeReach(CLOUD_U, s2, n2);
+  const fieldStorm = CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach;
+  fr.reachUp = 0;
+  fr.reachDown = 0;
+  packStack(yav, fr, s2);
+  writeReach(CLOUD_U, s2, n2);
+  const noField = CLOUD_U.rch[0].x === CLOUD_TUNE.reach;
+  tuneMarch({ towerReach: 1 });
   const most = writeReach(CLOUD_U, stack, n);
-  ok(CLOUD_U.rch[1].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[0].x === CLOUD_TUNE.reach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach, `a cumulonimbus layer reaches the storm reach (${CLOUD_TUNE.stormReach} m), a cumulus deck whose towers have no share now and a cirrus the reach (${CLOUD_TUNE.reach} m)`);
+  ok(partB && fieldStorm && noField, `with towerReach 0, a cumulonimbus layer reaches the storm reach (${CLOUD_TUNE.stormReach} m), a cumulus deck whose towers have no share now and a cirrus the reach (${CLOUD_TUNE.reach} m), and a deck whose storm type has a share only at levels the weather field reaches does too (and not with no field)`);
+  ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach && CLOUD_TUNE.towerReach === 1, 'at its start (towerReach 1) a heap deck whose towers the map\'s tower factor raises reaches the storm reach, a cirrus the reach');
   ok(most === CLOUD_TUNE.stormReach, 'the ray runs to the farthest a drawn layer reaches');
   ok(near(CLOUD_U.rch[1].y, CLOUD_TUNE.stormReach * (1 - CLOUD_TUNE.fade) - 1, 1e-6), "each layer's fade begins the fade's share before its reach");
   ok(CLOUD_U.rch[1].z === stack[CLOUD_LAYER_VEC4 * 4] && CLOUD_U.rch[1].w === stack[CLOUD_LAYER_VEC4 * 4 + 1] && CLOUD_U.rch[5].z > CLOUD_U.rch[5].w, "each drawn layer's band is handed beside its reach (a slot not drawn stands its low past its high)");
@@ -197,7 +222,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {') && march.includes('const dd = float(d).mul(float(1).sub(smoothstep(rc.y, rc.x, far))).toVar('), 'the density reads a layer only within its reach and fades it out over the last of it');
+  ok(march.includes('If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {') && march.includes('const dd = float(d).mul(float(1).sub(smoothstep(rc.y, rc.x, far))).toVar('), 'the density reads a layer only within its reach and fades it out over the last of it');
   ok(march.includes('const a1 = min(max(ta, tb), min(maxT, rb));') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }
@@ -324,8 +349,13 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // a ship flying in keeps its history, so the jump is let through here.
   const cutMove = CLOUD_TUNE.cutMove;
   CLOUD_TUNE.cutMove = 1e6;
+  // Pass 3, W2b: the edge search's reach in flight mode is its own (`searchFlight`), written by the frame as the walk's is.
+  const searchWas = [CLOUD_TUNE.searchReach, CLOUD_TUNE.searchFlight];
+  CLOUD_TUNE.searchReach = 41_000;
+  CLOUD_TUNE.searchFlight = 23_000;
   frame();
   CLOUD_TUNE.cutMove = cutMove;
+  const searchInFlight = CLOUD_U.t10.z;
   const ws = [0, 0];
   traceSizeAt(64, 36, CLOUD_TUNE.flightTrace, ws);
   ok(CLOUD_FLIGHT.on && log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.trace.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 0, `in flight mode the whole trace is marched, every texel new, and resolved with flight's short history (${log.join('; ')})`);
@@ -337,6 +367,9 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   camera.updateMatrixWorld(true);
   frame();
   ok(!CLOUD_FLIGHT.on && CLOUD_RU.ru.x === 1, 'leaving it (a pod never stays) the fill-in takes over');
+  ok(searchInFlight === 23_000 && CLOUD_U.t10.z === 41_000, `the edge search reaches \`searchFlight\` in flight mode (${searchInFlight} m) and \`searchReach\` out of it (${CLOUD_U.t10.z} m)`);
+  CLOUD_TUNE.searchReach = searchWas[0];
+  CLOUD_TUNE.searchFlight = searchWas[1];
   // The fill-in off (`reuse` 0): every pixel each frame, read as it is (wave 1's way), and back again from nothing.
   CLOUD_TUNE.reuse = 0;
   log.length = 0;

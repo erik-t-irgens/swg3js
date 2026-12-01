@@ -50,6 +50,8 @@ import {
   type WindNow,
 } from './weatherSchedule';
 import { OPEN_ROOF_GRID, OPEN_ROOF_MAP, WEATHER_UNIFORMS } from './wetness';
+// Pass 3, W2b part C: the rain the cloud over the camera rains (written by the clouds' run on WebGPU).
+import { RAIN_HERE, RAIN_HERE_STALE, RAIN_ROWS } from './rainHere.ts';
 import { WATER_WIND, WATER_WIND_FULL } from './water';
 import { FLORA_WIND } from './floraSway.ts';
 import { sharedClock, sharedNote } from './sharedClock.ts';
@@ -391,6 +393,25 @@ export class Weather {
   rainSheetScale = 0.5;
   snowSheetScale = 0.5;
   /**
+   * Pass 3, W2b part C (the cloud wave's item 4b): the share of the level's falling strength that falls here, from the cloud
+   * over the camera (`RAIN_HERE.factor`, the clouds' read of their map's twin: under a raining cloud its rate, none between
+   * cells, eased in and out over `rainFade`), exactly 1 where the clouds have not written it this second (off, WebGL, space,
+   * between worlds) or `rainFollowsCloud` is 0: today's rain by the level alone. It scales the falling strength alone (the
+   * rain of ours's share, the game's rain and snow sheets) and the wet ground's step; `this.rain` and `fx.rain` stay the
+   * level's for every other reader (the effects pass's list). Started a fraction (see `rainSheetScale`).
+   */
+  fallHere = 0.5;
+  /**
+   * Pass 3, W2b fixer (part C's checker, item 6): the clouds' write count last seen and how long (seconds of frames, not of the
+   * shared clock) it has stood still, so a held clock with the clouds switched off no longer keeps their last factor for ever.
+   */
+  private rainSeen = 0;
+  private rainQuiet = 100.5;
+  /** Pass 3, W2b fixer (part C's checker, item 1): the rows and forced kind `RAIN_ROWS` was last written for. */
+  private rowsWrittenFor: FamilyRows | null = null;
+  private rowsForcedAt: ForcedKind | null = null;
+  private rowsActive = false;
+  /**
    * Whether the rain of ours draws in this scene this frame (written by the world): the pass then draws though no sheet
    * has a quad, and the roof grid is kept, since our drops are discarded under its roofs as the sheets are. False with
    * the volumetrics off, which leaves both today's.
@@ -518,6 +539,7 @@ export class Weather {
   constructor(physics: Physics) {
     this.rainSheetScale = 1;
     this.snowSheetScale = 1;
+    this.fallHere = 1;
     this.roofs = new RoofGrid(physics);
     this.kill = { topAt: (x, z) => this.roofs.topAt(x, z), slack: KILL_SLACK, hull: null };
     this.sources = {
@@ -991,6 +1013,12 @@ export class Weather {
       this.wantCount = 0;
       this.kind = 'clear';
       clearFalls(this.falls);
+      // Pass 3, W2b fixer: no rows in force, so none for the clouds' rain either.
+      if (RAIN_ROWS.on) {
+        RAIN_ROWS.on = 0;
+        RAIN_ROWS.version++;
+        this.rowsWrittenFor = null;
+      }
       this.copyState(false);
       this.cpu.update += (performance.now() - t0 - this.cpu.update) / 60;
       return;
@@ -1093,6 +1121,18 @@ export class Weather {
     this.collect(active);
     this.overcast = clamp01(Math.max(1 - sky.lighting.shadowScale, this.rain, this.snow, this.dust));
     sky.setOvercast(this.overcast);
+    // Pass 3, W2b part C: how much of it falls here, from the cloud over the camera, where the clouds wrote it this second.
+    // The W2b fixer (part C's checker, item 6): and only while they go on writing it (their write count moved within
+    // `RAIN_HERE_STALE` seconds of frames), so a clock held with the clouds then switched off gives today's rain back.
+    const RH = RAIN_HERE;
+    if (RH.writes !== this.rainSeen) {
+      this.rainSeen = RH.writes;
+      this.rainQuiet = 0;
+    } else this.rainQuiet += dt;
+    const fresh = clock - RH.stamp;
+    this.fallHere = this.rainQuiet <= RAIN_HERE_STALE && fresh >= -RAIN_HERE_STALE && fresh <= RAIN_HERE_STALE ? clamp01(RH.factor) : 1;
+    // The W2b fixer (part C's checker, item 1): the rows' rain and snow by level for the clouds, when the rows in force change.
+    this.writeRows(active);
 
     // How wet: arriving, as the last twenty minutes of the schedule would have left it.
     if (snap && this.seedWetPending) {
@@ -1101,7 +1141,8 @@ export class Weather {
     }
     // Drying takes the wind's mean (the speed itself with the unified wind's arm off), so how wet the ground is never
     // flickers with the gusts.
-    stepWet(this.wet, dt, this.rain, this.snow, ctx.daylight, this.windMean);
+    // Pass 3, W2b part C: the ground wets under the rain falling here and dries after it (`fallHere`, 1 with the clouds off).
+    stepWet(this.wet, dt, this.rain * this.fallHere, this.snow * this.fallHere, ctx.daylight, this.windMean);
     const wetOn = this.settings.wetSurfaces && active ? 1 : 0;
     const U = WEATHER_UNIFORMS;
     U.uWetness.value = this.wet.wetness * wetOn;
@@ -1190,6 +1231,24 @@ export class Weather {
   /** The kind forced now (the console's, else the setting's), or null for the area's own. */
   private forcedKind(): ForcedKind | null {
     return this.forced?.kind ?? FORCED_KINDS[this.settings.weatherKind] ?? null;
+  }
+
+  /**
+   * Pass 3, W2b fixer (part C's checker, item 1): how hard rain or snow falls at each whole level in the area now, by the rows in
+   * force and the kind forced, into `RAIN_ROWS` for the clouds' rain (whose level wetness is whole wherever these fall), written
+   * only when the rows, the forced kind or the switch change (a frame compares three references and writes nothing else).
+   */
+  private writeRows(active: boolean): void {
+    const rows = this.current;
+    const forced = this.forcedKind();
+    if (rows === this.rowsWrittenFor && forced === this.rowsForcedAt && active === this.rowsActive) return;
+    this.rowsWrittenFor = rows;
+    this.rowsForcedAt = forced;
+    this.rowsActive = active;
+    const R = RAIN_ROWS;
+    for (let l = 0; l < R.fall.length; l++) R.fall[l] = active && rows ? this.fallingAt(l, 'rain') + this.fallingAt(l, 'snow') : 0;
+    R.on = active && rows ? 1 : 0;
+    R.version++;
   }
 
   /** How hard rain (or snow) falls at a level in the current area: the replay's view of the past. */
@@ -1422,6 +1481,9 @@ export class Weather {
       // Likewise the rain's and the snow's sheets while the rain of ours draws that fall (the fourth wave).
       if (ch.kind === 'rain' && this.rainSheetScale !== 1) ch.handle.rateScale *= this.rainSheetScale;
       if (ch.kind === 'snow' && this.snowSheetScale !== 1) ch.handle.rateScale *= this.snowSheetScale;
+      // Pass 3, W2b part C: the rain and the snow fall where the cloud over the camera rains (`fallHere`, exactly 1 with the
+      // clouds off, which leaves the sheets today's). The channel's own sound below plays at its sheets' rate, as it always has.
+      if ((ch.kind === 'rain' || ch.kind === 'snow') && this.fallHere !== 1) ch.handle.rateScale *= this.fallHere;
       // The game's rain sheets are near solid; the setting thins rain alone, never dust or snow.
       ch.handle.alphaScale = ch.kind === 'rain' ? THREE.MathUtils.clamp(this.settings.rainOpacity, 0, 1) : 1;
       // Only an effect with particles of its own: the attachment-only ones (the light dust storm,
@@ -1617,6 +1679,10 @@ export class Weather {
       // The rain's and the snow's sheets beside it (the volumetrics' fourth wave): exactly 1 unless the rain of ours draws that fall.
       rainSheets: r2(this.rainSheetScale),
       snowSheets: r2(this.snowSheetScale),
+      // Pass 3, W2b part C: the share of the level's fall that falls here, from the cloud over the camera (1 with the clouds off).
+      fallHere: r2(this.fallHere),
+      // The W2b fixer: the rows' rain and snow by whole level the clouds' rain reads (`RAIN_ROWS`), null with none in force.
+      rowsFall: RAIN_ROWS.on ? Array.from(RAIN_ROWS.fall, r2) : null,
       airRainDraws: this.airRainDraws,
       failed: [...this.failedFiles],
       quads: fx?.quads ?? 0,

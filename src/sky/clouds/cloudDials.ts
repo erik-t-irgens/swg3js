@@ -45,6 +45,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   flightClimb: 'metres a second up or down that counts as a fast climb',
   flightHold: 'seconds flight mode holds after its reason has gone',
   stormReach: 'metres a layer holding towers or storms reaches',
+  towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
   fade: "the share of each layer's reach over which its clouds fade out",
   // The look wave, round 1: sampling.
   probe: 'the cheap first pass with a step back (1) or the full shape at every step (0)',
@@ -91,6 +92,16 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cutMove: 'metres a frame the camera moves past which the history resets',
   cutTurn: 'degrees a frame it turns past which the history resets',
   cutZoom: 'the zoom ratio a frame past which the history resets',
+  // Pass 3, W2b: the bands go.
+  skyAtSample: "the column above a sample read at the sample's own height (1) or its step's middle (0: a staircase on far heaps)",
+  searchReach: "metres from the lens within which a cloud's edge is searched for (no light) where a sample first meets it",
+  searchFlight: '...the same in flight mode',
+  straddle: "past the walk's reach, the step across a cloud's surface lit in its cloud stretch alone (1) or anywhere in it (0, wave 1 to W2a's)",
+  straddleDepth: "a step's optical depth by which that is whole (a thin step keeps its one sample, which is right on average)",
+  growMost: "the most a step grows over clear map, a multiple of its distance's own (8 since wave 1)",
+  // Pass 3, W2b fix 2.
+  growOverTops: "how much the air over a heap's top or under its base counts as clear map for that growth (0: only clear map)",
+  growSearch: "a grown step that meets cloud has its edge searched past the search's reach, flight mode's included (1), or not (0)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {

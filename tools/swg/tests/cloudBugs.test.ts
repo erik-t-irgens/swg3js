@@ -26,6 +26,7 @@ import {
   PLAN_FLOATS,
   RING_FLOATS,
   TexelOut,
+  baseEncOf,
   evalRing,
   evalTexel,
   faceOffsetOf,
@@ -224,7 +225,9 @@ const frame = new CloudMapFrame();
         const o = (j * N + i) * 4;
         S[o] = Math.round(t.cover * 255);
         S[o + 1] = Math.round(t.mix * 255);
-        S[o + 2] = Math.round(t.wet * 255);
+        // Pass 3, W2b part C: the first slice's b is the heap's own base (the rain rate moved to the second slice's r).
+        // Pass 3, W2b part D: at the frame's scale (`CloudMapFrame.baseScale`, the run's: the spread and the ground's reach).
+        S[o + 2] = Math.round(baseEncOf(t.base, frame.baseScale) * 255);
         S[o + 3] = Math.round(t.top * 255);
       }
     }

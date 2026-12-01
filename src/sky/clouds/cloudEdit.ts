@@ -13,7 +13,7 @@ export interface StackHost {
   setLayers(list: readonly CloudLayer[]): string[];
   deckOf?(deck: CloudDeckId): CloudLayer | null;
 }
-export const LAYER_KEYS = ['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed'];
+export const LAYER_KEYS = ['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed', 'overGround'];
 
 /** The starts an added layer may begin from besides a type: the world's three decks and a blank layer. */
 export const ADD_STARTS = [...CLOUD_DECKS, 'blank'] as const;
@@ -153,6 +153,8 @@ export function keepLine(layers: readonly CloudLayer[]): string {
     o.thickness = round(l.thickness, 0);
     o.cover = l.cover.map((c) => round(c, 3));
     for (const k of ['density', 'cellSize', 'mixScale', 'drift', 'turn', 'diurnal', 'edge', 'seed'] as const) o[k] = round(l[k], k === 'seed' || k === 'cellSize' || k === 'mixScale' ? 0 : 3);
+    // Pass 3, W2b part D: a layer measured over the ground keeps its share (absent where it is the whole world's: 0).
+    if ((l.overGround ?? 0) > 0) o.overGround = round(l.overGround ?? 0, 3);
     return o;
   });
   return `__debug.clouds(${JSON.stringify({ layers: short })})`;

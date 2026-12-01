@@ -30,6 +30,7 @@ import {
   newCloudLayer,
   newStackFrame,
   packBands,
+  BAND_UNDER,
   packCovers,
   packStack,
   packStackFrame,
@@ -58,16 +59,26 @@ import {
   evalRing,
   hash2,
   packMapTune,
-  pcg,
   planRings,
   saltOf,
   sampleRing,
-  unit,
   type CloudMapTune,
 } from './cloudMap.ts';
+// Pass 3, W2b part B: the layout's heap table, lattices and frame, for the dials and the console's heaps.
+import { LAT, LAYOUT_N, LAYOUT_ROT, LAYOUT_SALT0, RING_FLOATS, RING_LAT0, ensureHeapLut } from './cloudMap.ts';
 // Pass 3, wave 2 (maker B): the card's rings kept wrapped, refreshed in parts.
 import { CLOUD_MAP_PARTS, unwrapRing } from './cloudMap.ts';
 import { cloudMapGpu, type CloudMapGpu } from './cloudMapGpu.ts';
+// Pass 3, W2b part C: where rain falls, read from the twin at the camera for the weather.
+import { RainPlace, RainState, rainAtCamera, stepRain } from './cloudRain.ts';
+import { RAIN_HERE, RAIN_KIND_WORDS, RAIN_ROWS, forgetRainHere } from '../../world/rainHere.ts';
+// Pass 3, W2b part D: the ground under the clouds, its span for the bands, and the map's type coordinate read back.
+import { CLOUD_GROUND, clearGround, groundAt, groundEdgeOf, makeGround, smoothGround, type GroundSource } from './cloudGround.ts';
+// Pass 3, W2b fixer: the base channel's one rule, and the rows' least fall that counts as a wet level.
+import { BASE_IO, ROWS_FALL_LEAST, baseScaleKept } from './cloudMap.ts';
+import { mixDecodeInto } from './cloudLayers.ts';
+/** Pass 3, W2b part D: the most any layer's band rides the ground (`overGround`), the frame's kept slot. */
+const OG_MOST = new Float64Array(1);
 import { LEVEL_RATE, seedOf } from '../../world/weatherSchedule.ts';
 import { WIND_PROFILES, WIND_TUNE, windEntryNow, windWorldOf, windWorldTable } from '../../world/wind.ts';
 import { PACK_FLOATS, WindPattern, defaultWindTable } from '../../world/windMath.ts';
@@ -130,6 +141,9 @@ export class CloudRun {
   fileNotes: string[] = [];
   /** The world's ground: the median of its heights (m), what every layer's base stands on. */
   groundY = 0;
+  /** Pass 3, W2b part D: the camera's place in the world this frame (the map's face reads the ground's grid about it). */
+  camX = 0.5;
+  camZ = 0.5;
   readonly drift = new CloudDrift();
   /** The aloft speeds by whole level (m/s), and the tune they were made at (a dial moved makes them again). */
   readonly speeds = new Float64Array(CLOUD_LEVELS);
@@ -190,6 +204,8 @@ export class CloudRun {
   private lastDispatchFrame = -2;
   readonly ringIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   private readonly lastIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
+  /** Pass 3, W2b part C: the rain's read under the clouds at the camera (`cloudRain.ts`). */
+  readonly rain = new RainState();
 
   // ---------------------------------------------------------------- the world
 
@@ -223,6 +239,11 @@ export class CloudRun {
     this.drift.tau = CLOUD_IN.tau;
     this.drift.at();
     this.attached = true;
+    // Pass 3, W2b part C: the rain read at once at the first frame and its share snapped (no shower eased in over a world just come to).
+    this.rain.snap = 1;
+    this.rain.readAt = -1e12 + 0.5;
+    // The W2b fixer (part C's checker, item 6): the last world's read is not this one's.
+    forgetRainHere();
     // The places that force their weather, as the world's index has them now (its file may land later: `regionsMoved` again).
     this.regionsMoved();
     this.publish();
@@ -262,6 +283,23 @@ export class CloudRun {
     CLOUD_FEED.count = 0;
     // Pass 3, wave 2 (maker B): no deck known between worlds, so the ships' ceiling is its least.
     setDeckTop(Number.NaN);
+    // Pass 3, W2b part D: no ground known between worlds (a world with no terrain keeps none: every ground term off).
+    this.groundToken++;
+    clearGround(CLOUD_GROUND);
+    // The W2b fixer (part C's checker, item 6): nothing the clouds read stands between worlds (today's rain until they read again).
+    forgetRainHere();
+  }
+
+  /**
+   * Pass 3, W2b part D (the brief's item 5): the ground under the clouds made for the world arriving, behind its loading screen
+   * (`world.ts`' `loadClouds`, after `detach` and before `attach`): the terrain's own rules on a coarse pole grid (the terrain
+   * worker's, where it runs), else its heights asked place by place. The map's whole rings are written again at the next frame.
+   */
+  private groundToken = 0;
+  async makeGround(src: GroundSource): Promise<void> {
+    const token = ++this.groundToken;
+    await makeGround(CLOUD_GROUND, src, () => token === this.groundToken, CLOUD_MAP_TUNE.groundSmooth);
+    this.fullWant = true;
   }
 
   /** The clouds file's text read at the loading screen (null: none), kept for every world until the next screen. */
@@ -404,6 +442,15 @@ export class CloudRun {
     this.hold = v;
   }
 
+  /**
+   * Pass 3, W2b part C: the level held reached at once (`clouds({ level, now: true })`): the bench's, whose clock stands still at
+   * a held shared second, so a hold eased over the clock would never move from where it began (a view asking level 4 drew the
+   * schedule's level). The console's hold eases as before.
+   */
+  holdNow(): void {
+    if (this.hold !== null) this.holdFrom = this.hold;
+  }
+
   // ---------------------------------------------------------------- the frame
 
   /**
@@ -486,6 +533,14 @@ export class CloudRun {
     sf.hour = Math.cos(2 * Math.PI * (I.dayTime - 0.625));
     const wt = Math.min(1, Math.max(0, (lv - T.wetFrom) / Math.max(0.01, T.wetFull - T.wetFrom)));
     sf.wet = wt * wt * (3 - 2 * wt);
+    // Pass 3, W2b part B: how far the weather field moves the level anywhere now (up, and down only on a day not wholly wet),
+    // so a layer it lays somewhere keeps its slot though the level now holds none of it.
+    const reach = T.weatherAmp * (1 - T.wetNarrow * sf.wet);
+    sf.reachUp = reach;
+    sf.reachDown = reach * (1 - sf.wet);
+    // Pass 3, W2b part D (part B's checker, item 2): how much each deck's mean is held to its cover now over the field.
+    sf.hold = T.holdMean;
+    sf.holdEnds = T.holdEnds;
     let sec = tau % 65536;
     if (sec < 0) sec += 65536;
     sf.seconds = sec;
@@ -497,14 +552,36 @@ export class CloudRun {
     }
     packStackFrame(this.count, this.coversF, sf, this.stackF);
     packTypes(this.typesF);
+    // Pass 3, W2b part C: each heap stands on its own base (the map's first slice's b, `baseSpread` either way about the
+    // layer's), so the march's bands reach that far under each layer's base, and the march decodes the base at its scale.
+    // Part D: and as far as the ground takes a base (`baseTerrain` of the ground's reach under and over the world's ground, or a
+    // layer measured over the ground its share of the rest: `groundShare`), the channel's scale the same reach either way
+    // (`baseScaleOf`, written out: a number handed back from a call is a number made).
+    // The W2b fixer (part D's checker, item 6): one rule with the tests' frames (`baseScaleKept`, through kept records).
+    const G = CLOUD_GROUND;
+    OG_MOST[0] = 0;
+    for (let i = 0; i < this.count; i++) OG_MOST[0] = Math.max(OG_MOST[0], this.stackF[i * CLOUD_LAYER_VEC4 * 4 + 27]);
+    BASE_IO[0] = OG_MOST[0];
+    baseScaleKept(T, G);
+    BAND_UNDER[0] = BASE_IO[2];
+    CLOUD_FEED.baseScale = BASE_IO[1];
+    this.mf.baseScale = CLOUD_FEED.baseScale;
+    // The W2b fixer (part D's checker, item 1): the smoothed ground made again where its spread's dial moved (not a frame's
+    // path: a moved dial's, tens of milliseconds); and (part C's checker, item 1) the weather's rows' wet levels for the rain.
+    if (G.on > 0 && G.smoothedAt !== T.groundSmooth) {
+      smoothGround(G, T.groundSmooth);
+      this.fullWant = true;
+    }
+    const RR = RAIN_ROWS;
+    const rw = this.mf.rowsWet;
+    for (let k = 0; k < 5; k++) rw[k] = RR.on > 0 && RR.fall[k] > ROWS_FALL_LEAST ? T.wetFromRows : 0;
     this.bands = packBands(this.stackF, this.count, this.bandsF, sf.bandTop);
     const fr = this.frameF;
     fr[0] = this.count;
     fr[1] = this.bands;
     fr[2] = lv;
     fr[3] = sec;
-    planRings(this.stackF, this.count, I, fd, T, this.planF, this.ringIdx);
-    // The cells' life as a wrapped whole number and a fraction of the shared seconds over it.
+    // The heaps' life as a wrapped whole number and a fraction of the shared seconds over it.
     const mf = this.mf;
     mf.groundY = this.groundY + 0;
     if (T.cellLife > 0) {
@@ -518,6 +595,27 @@ export class CloudRun {
       mf.lifeI = 0;
       mf.lifeF = 0;
     }
+    // Pass 3, W2b part B: the groups' life the same way, the level the weather field moves about, the world's seed (the field's
+    // salts) and the one wind aloft's full drift (the field's frame), before the plan reads them.
+    if (T.groupLife > 0) {
+      const u = tau / T.groupLife;
+      const fl = Math.floor(u);
+      let li = fl % 65536;
+      if (li < 0) li += 65536;
+      mf.groupI = li;
+      mf.groupF = u - fl;
+    } else {
+      mf.groupI = 0;
+      mf.groupF = 0;
+    }
+    mf.level = lv;
+    mf.worldSeed = this.seed & 0xffffff;
+    mf.aloftX = D.x;
+    mf.aloftZ = D.z;
+    // Pass 3, W2b part D: the camera, for the face's read of the ground's grid.
+    this.camX = I.camX + 0;
+    this.camZ = I.camZ + 0;
+    planRings(this.stackF, this.count, I, fd, T, this.planF, this.ringIdx, mf);
     // The regions relative to the camera.
     const rn = this.regionsN;
     const R = mf.regions;
@@ -530,6 +628,11 @@ export class CloudRun {
     }
     mf.regionCount = rn;
     packMapTune(T, mf, this.tuneF);
+    // Pass 3, W2b part C (item 4b): the twin read at the camera and its ring a few times a second, the share of today's rain
+    // the cloud over the camera rains eased, for the weather (`src/world/rainHere.ts`).
+    const rs = this.rain;
+    rs.tau = tau;
+    stepRain(this.stackF, this.typesF, this.planF, mf, T, this.count, rs);
     CLOUD_FEED.count = this.count;
     // The look wave, round 2: the shared clock for the detail's and the curl's own clocks (`writeEvolve`). Its finisher: the
     // unwrapped seconds, since `writeEvolve` takes each clock's fraction of its tile itself; the 65536 s wrap above jumped the
@@ -605,6 +708,38 @@ export function groundMedianOf(heightAt: (x: number, z: number) => number | null
   return v[Math.floor(v.length / 2)];
 }
 
+/**
+ * Pass 3, W2b part D: the cloud ground in words for the report: where it came from, its grid, its reach about the world's ground,
+ * and the ground under the camera, so each layer's base reads over the world's ground (its `base`) and over the ground here.
+ */
+function edgeHere(G: typeof CLOUD_GROUND, r: { camX: number; camZ: number }): number {
+  return groundEdgeOf(G.n, (r.camX - G.x0) / G.step, (r.camZ - G.z0) / G.step);
+}
+function groundReport(): Record<string, unknown> {
+  const G = CLOUD_GROUND;
+  const r = CLOUD_RUN;
+  if (!(G.on > 0)) return { on: false, why: 'no ground made for this world: every ground term is off' };
+  const here = groundAt(G, r.camX, r.camZ);
+  const round1 = (v: number): number => Math.round(v * 10) / 10;
+  return {
+    on: true,
+    from: G.from,
+    grid: `${G.n}² every ${G.step} m from (${round1(G.x0)}, ${round1(G.z0)}): ±${round1(((G.n - 1) * G.step) / 2000)} km`,
+    reference: round1(G.hRef),
+    least: round1(G.hMin),
+    most: round1(G.hMax),
+    madeMs: Math.round(G.ms),
+    // The W2b fixer: the spread the cover's terms read the ground smoothed at, and how much the ground has its say here (one a fade's
+    // width inside the grid, nought past it).
+    smoothedAt: G.smoothedAt,
+    sayHere: Math.round(edgeHere(G, r) * 1000) / 1000,
+    underCamera: round1(here),
+    // Each layer's base over the world's ground and over the ground here (its own, before a heap's spread: the share of the rise
+    // here every base follows, `baseTerrain`, and the rest by its `overGround`, by the say here).
+    layersOverHere: r.layers.slice(0, CLOUD_LAYER_MAX).map((l) => ({ name: l.name, overWorld: round1(l.base), overHere: round1(r.groundY + l.base + (CLOUD_MAP_TUNE.baseTerrain + (l.overGround ?? 0) * (1 - CLOUD_MAP_TUNE.baseTerrain)) * (here - G.hRef) * edgeHere(G, r) - here), overGround: l.overGround ?? 0 })),
+  };
+}
+
 /** The places of a world's index that force their weather, as the clouds' regions (a box's middle and half its larger side). */
 export function regionsOfPlaces(idx: { weatherHeld: { count: number; box: Float64Array; tag: Int32Array }; rows: readonly { weather?: string | null }[]; world: { weather?: string | null } | null }): CloudRegion[] {
   const out: CloudRegion[] = [];
@@ -646,6 +781,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
       }
       (CLOUD_MAP_TUNE as Record<string, number>)[k] = Math.min(range[1], Math.max(range[0], n));
     }
+    // Pass 3, W2b part B: the heap table built again where its dials moved (about a tenth of a second, the debug path's).
+    if (ensureHeapLut(CLOUD_MAP_TUNE)) words.push("map: the heaps' rank table was built again for peakJitter, peakFall and heapRough");
     // Pass 3, wave 2 (maker B): the map's tune moved, so the whole map at the next dispatch.
     CLOUD_RUN.fullWant = true;
   }
@@ -684,7 +821,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     on: CLOUD_DRAW.want,
     ready: CLOUD_DRAW.ready,
     waiting: CLOUD_DRAW.waiting || null,
-    world: { planet: r.planetId || null, pack: r.packId || null, start: r.startKey ?? 'the temperate default', why: r.why, ground: round(r.groundY, 1), file: r.fileFrom ? `public/sky/clouds.json's ${r.fileFrom}` : r.file.refused ? `refused: ${r.file.refused}` : 'none for this world', fileNotes: [...r.file.notes, ...r.fileNotes] },
+    world: { planet: r.planetId || null, pack: r.packId || null, start: r.startKey ?? 'the temperate default', why: r.why, ground: round(r.groundY, 1), groundField: groundReport(), file: r.fileFrom ? `public/sky/clouds.json's ${r.fileFrom}` : r.file.refused ? `refused: ${r.file.refused}` : 'none for this world', fileNotes: [...r.file.notes, ...r.fileNotes] },
     level: { now: round(r.level, 3), from: r.levelFrom === 2 ? `held at ${r.hold}` : r.levelFrom === 1 ? "the weather's own (held or forced on this machine)" : "the shared schedule's, in closed form" },
     layers: r.layers.map((l, i) => {
       const o = i * CLOUD_LAYER_VEC4 * 4;
@@ -700,6 +837,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
         base: round(r.stackF[o], 0),
         top: round(r.stackF[o + 1], 0),
         bandTop: round(r.sf.bandTop[i], 0),
+        // Pass 3, W2b part D: the shift every place's cover takes so the deck's mean over the weather field is its cover now.
+        meanShift: round(r.stackF[o + 26], 4),
         drawn: r.stackF[o + 7] > 0,
         coverNow: round(r.stackF[o + 11], 3),
         cover: l.cover,
@@ -714,9 +853,14 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     bands: Array.from({ length: r.bands }, (_, b) => [round(r.bandsF[b * 4], 0), round(r.bandsF[b * 4 + 1], 0)]),
     wind: { speeds: Array.from(r.speeds, (v) => round(v, 2)), now: round(Math.sqrt(D.vx * D.vx + D.vz * D.vz), 2), headingDeg: Math.round((head * 180) / Math.PI), driftKm: [round(D.x / 1000, 3), round(D.z / 1000, 3)], summedSteps: D.steps, sumMs: round(D.primeMs, 1) },
     map: map
-      ? { warmed: map.warmed, dispatches: map.dispatches, rings: { near: `${CLOUD_MAP_RINGS.near.size}² over ±${CLOUD_MAP_RINGS.near.span / 2000} km`, far: `${CLOUD_MAP_RINGS.far.size}² over ±${CLOUD_MAP_RINGS.far.span / 2000} km` }, slices: CLOUD_LAYER_MAX, regions: r.mf.regionCount, mainThreadUs: round(r.cpuUs, 1) }
+      ? { warmed: map.warmed, warmMs: round(map.warmMs, 0), dispatches: map.dispatches, rings: { near: `${CLOUD_MAP_RINGS.near.size}² over ±${CLOUD_MAP_RINGS.near.span / 2000} km`, far: `${CLOUD_MAP_RINGS.far.size}² over ±${CLOUD_MAP_RINGS.far.span / 2000} km` }, slices: CLOUD_LAYER_MAX, regions: r.mf.regionCount, mainThreadUs: round(r.cpuUs, 1) }
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
+    // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
+    rain: (() => {
+      const R = RAIN_HERE;
+      return { rate: round(R.rate, 3), kind: RAIN_KIND_WORDS[R.kind] ?? 'none', parts: { showers: round(R.shower, 3), steady: round(R.steady, 3), drizzle: round(R.drizzle, 3) }, coming: { rate: round(R.coming, 3), kind: RAIN_KIND_WORDS[R.comingKind] ?? 'none', ringM: CLOUD_MAP_TUNE.rainRing }, share: round(R.share, 3), target: round(R.target, 3), factor: round(R.factor, 3), follows: CLOUD_MAP_TUNE.rainFollowsCloud, reads: R.reads, writes: R.writes, rowsWet: Array.from(r.mf.rowsWet, (v) => round(v, 2)), note: "factor is what the weather's falling strength (our rain's share, the game's rain and snow sheets) and the wet ground take; 1 is today's" };
+    })(),
     tune: { map: { ...CLOUD_MAP_TUNE }, mixSoft: CLOUD_MIX_SOFT },
     keep: keepLine(r.layers),
   };
@@ -775,8 +919,11 @@ export function cloudsDebug(o: unknown): unknown {
   if ('level' in a) {
     const lv = a.level;
     if (lv === null || lv === 'follow') r.holdLevel(null);
-    else if (typeof lv === 'number' && Number.isFinite(lv)) r.holdLevel(lv);
-    else said.push(`level ${String(lv)}: a number 0 to 4 holds, null follows`);
+    else if (typeof lv === 'number' && Number.isFinite(lv)) {
+      r.holdLevel(lv);
+      // Pass 3, W2b part C: `now: true` reaches it at once (the bench under a held clock).
+      if (a.now === true) r.holdNow();
+    } else said.push(`level ${String(lv)}: a number 0 to 4 holds, null follows`);
   }
   if (a.tune && typeof a.tune === 'object') said.push(...tuneClouds(a.tune as Record<string, unknown>));
   // Pass 3, wave 2 (maker B): the ships' ceiling's dials (`{ ship: { above, least } }`), and the night's drama in `tune.look`.
@@ -798,9 +945,20 @@ function snapshot(r: CloudRun): { stack: Float32Array; types: Float32Array; plan
   const mf = new CloudMapFrame();
   mf.lifeI = r.mf.lifeI;
   mf.lifeF = r.mf.lifeF;
+  mf.groupI = r.mf.groupI;
+  mf.groupF = r.mf.groupF;
+  mf.level = r.mf.level;
+  mf.worldSeed = r.mf.worldSeed;
+  mf.aloftX = r.mf.aloftX;
+  mf.aloftZ = r.mf.aloftZ;
   mf.groundY = r.mf.groundY;
   mf.regions.set(r.mf.regions);
   mf.regionCount = r.mf.regionCount;
+  // Pass 3, W2b part D: the base channel's scale (the spread and the ground's reach), which the twin encodes the base with.
+  mf.baseScale = r.mf.baseScale;
+  // The W2b fixer: the weather's rows' wet levels the rate reads (left out, the check held a card that read the rows to a twin
+  // that read none: 194/255 in the rain on Yavin 4 while every other channel agreed within 1/255).
+  mf.rowsWet.set(r.mf.rowsWet);
   return { stack: r.stackF.slice(), types: r.typesF.slice(), plan: r.planF.slice(), mf, tune: { ...CLOUD_MAP_TUNE } };
 }
 
@@ -852,13 +1010,26 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   const snap = snapshot(r);
   const out: Record<string, unknown>[] = [];
   let allOk = true;
+  // Pass 3, W2b part C: the rain at the camera, the card's (its near ring's second slice's r read by the sampler's rule there,
+  // summed over the layers) against the twin's own read (`rainAtCamera`, as the weather takes it).
+  let cardRain = 0;
+  const rs = new Float64Array(4);
   try {
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
       for (const ring of [0, 1] as const) {
+        const NR = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
+        // Pass 3, W2b part B: both slices, the twin's in one evaluation.
+        const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
+        evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1]);
+        for (const slice of [0, 1] as const) {
         // The card's ring is kept wrapped in the layer's frame: turned into the twin's centred layout first.
-        const card = unwrapRing(await map.readBack(r.renderer, l, ring), snap.plan, l, ring);
-        const twin = evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring);
+        const card = unwrapRing(await map.readBack(r.renderer, l, ring, slice), snap.plan, l, ring);
+        const twin = twins[slice];
+        if (ring === 0 && slice === 1) {
+          sampleRing(card, snap.plan, l, 0, 0, 0, rs);
+          cardRain += rs[0];
+        }
         let worst = 0;
         let over2 = 0;
         const hist = [0, 0, 0, 0, 0];
@@ -895,7 +1066,8 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const share = over2 / card.length;
         const ok = worst <= 2;
         allOk &&= ok;
-        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : 'rain rate, core, tower, level', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        }
       }
     }
   } finally {
@@ -904,7 +1076,11 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
     r.fullWant = true;
   }
   const what = opt ? `after a snap of ${JSON.stringify(snapM)} m and ${partsRun} of ${CLOUD_MAP_PARTS.far} parts, every texel the ring kept` : 'the map';
-  return { check: allOk ? `${what} is its twin within 2/255 at every texel` : 'NOT within tolerance', tolerance: '2/255 at every texel and channel (the strip just come into the ring counted apart)', rings: out };
+  const place = new RainPlace();
+  rainAtCamera(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, r.count, new RainState(), place);
+  const card1 = cardRain > 1 ? 1 : cardRain;
+  const rain = { twinRead: round(place.rate, 4), card: round(card1, 4), diff255: round(Math.abs(place.rate - card1) * 255, 2), kind: RAIN_KIND_WORDS[place.kind], note: "the twin's read at the camera (as the weather takes it) against the card's near ring's second slice r there, by the sampler's rule, summed over the layers" };
+  return { check: allOk ? `${what} is its twin within 2/255 at every texel` : 'NOT within tolerance', tolerance: '2/255 at every texel and channel (the strip just come into the ring counted apart)', rings: out, rainAtCamera: rain };
 }
 
 /**
@@ -957,35 +1133,39 @@ async function cellsNear(r: CloudRun, a: Record<string, unknown>): Promise<unkno
     }
     rows.push({ at: [x, z], card: cd, twin: tw });
   }
-  // The layer's cells near the camera: each cell's square in the layer's frame, its jittered middle, carried into the world.
+  // Pass 3, W2b part B: the candidate heaps near the camera on the heaps' rotated lattice (the near ring's centre corner on it,
+  // from the plan, the 3 × 3 squares about it), each point's jittered place carried back into the world's frame: what two
+  // browsers compare. A candidate stands as a heap where the field passes its cut there.
   const L = r.layers[layer];
   const cell = L?.cellSize ?? 1600;
   const dx = dAt[0];
   const dz = dAt[1];
-  const qx = I.camX - dx;
-  const qz = I.camZ - dz;
   const T = CLOUD_MAP_TUNE;
-  const salt = saltOf(snap.stack[layer * CLOUD_LAYER_VEC4 * 4 + 19], 0);
+  const salt = saltOf(snap.stack[layer * CLOUD_LAYER_VEC4 * 4 + 19], LAYOUT_SALT0 + LAYOUT_N.peaks);
+  const rot = LAYOUT_ROT[LAYOUT_N.peaks];
+  const Lh = cell * T.heapCells;
+  const c = (layer * 2) * RING_FLOATS + (RING_LAT0 + LAT.peaks) * 4;
+  const iu = snap.plan[c];
+  const iv = snap.plan[c + 2];
+  // The near ring's corner in the layer's frame (the camera less its place past the corner), for the lattice's world frame.
+  const cx = I.camX - dx - snap.plan[layer * 2 * RING_FLOATS];
+  const cz = I.camZ - dz - snap.plan[layer * 2 * RING_FLOATS + 1];
+  const u0 = (cx * rot[0] - cz * rot[1]) / Lh;
+  const v0 = (cx * rot[1] + cz * rot[0]) / Lh;
   const cells: Record<string, unknown>[] = [];
-  const ci = Math.floor(qx / cell);
-  const cj = Math.floor(qz / cell);
-  for (let j = cj - 1; j <= cj + 1; j++) {
-    for (let i = ci - 1; i <= ci + 1; i++) {
-      let h = hash2(i & 0xffff, j & 0xffff, salt);
-      if (T.cellLife > 0) {
-        const ph = snap.mf.lifeF + unit(h);
-        const e = (snap.mf.lifeI + Math.floor(ph)) & 0xffff;
-        h = pcg((h + e) >>> 0);
-      }
-      // The cell's bytes as `evalTexel` reads them: its jitters, whether it is up, its size.
-      const a = pcg(h);
-      const up = ((a >>> 16) & 255) / 256 + 1 / 512 < Math.min(1, r.stackF[layer * CLOUD_LAYER_VEC4 * 4 + 11] * T.cellPresence);
-      const px = (i + 0.5 + ((a & 255) / 256 + 1 / 512 - 0.5) * T.cellJitter) * cell + dx;
-      const pz = (j + 0.5 + (((a >>> 8) & 255) / 256 + 1 / 512 - 0.5) * T.cellJitter) * cell + dz;
-      cells.push({ cell: [i, j], up, world: [round(px, 2), round(pz, 2)] });
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const h = hash2((iu + i) & 0xffff, (iv + j) & 0xffff, salt);
+      // The point's place on the lattice (its square's corner on the plan's integer, jittered as `peaks` jitters it), then back
+      // through the rotation (its transpose) to metres in the layer's frame, then into the world by the layer's drift.
+      const pu = Math.floor(u0) + i + 0.5 + ((h & 255) / 256 + 1 / 512 - 0.5) * T.peakJitter;
+      const pv = Math.floor(v0) + j + 0.5 + (((h >>> 8) & 255) / 256 + 1 / 512 - 0.5) * T.peakJitter;
+      const px = (pu * rot[0] + pv * rot[1]) * Lh + dx;
+      const pz = (-pu * rot[1] + pv * rot[0]) * Lh + dz;
+      cells.push({ square: [(iu + i) & 0xffff, (iv + j) & 0xffff], world: [round(px, 2), round(pz, 2)] });
     }
   }
-  return { tau: tauAt, asked: typeof spec.tau === 'number', cam: [round(I.camX, 2), round(I.camZ, 2)], layer, name: L?.name ?? null, driftM: [round(dx, 3), round(dz, 3)], level: round(levelAt, 4), summedSteps: r.drift.steps, places: rows, cells };
+  return { tau: tauAt, asked: typeof spec.tau === 'number', cam: [round(I.camX, 2), round(I.camZ, 2)], layer, name: L?.name ?? null, driftM: [round(dx, 3), round(dz, 3)], level: round(levelAt, 4), summedSteps: r.drift.steps, places: rows, heaps: cells };
 }
 
 /** A type's colour in the views: one of the palette's eleven non-structural names a type, so every type reads apart. */
@@ -1046,7 +1226,8 @@ async function pictureOf(r: CloudRun, view: string, a: Record<string, unknown>):
         const o = l * CLOUD_LAYER_VEC4 * 4;
         let col: [number, number, number];
         if (view === 'type') {
-          mixWeights(snap.stack[o + 7], snap.stack[o + 8], snap.stack[o + 9], snap.stack[o + 10], s[k * 4 + 1] / 255, w);
+          // Pass 3, W2b part D: the mix channel is the weights' type coordinate, worked at each place's own cuts.
+          mixDecodeInto(s[k * 4 + 1] / 255, w);
           const best = w[0] >= w[1] && w[0] >= w[2] ? 0 : w[1] >= w[2] ? 1 : 2;
           col = TYPE_COLOURS[snap.stack[o + 4 + best] | 0];
         } else col = TYPE_COLOURS[(l * 2 + 1) % TYPE_COLOURS.length];
@@ -1140,6 +1321,7 @@ const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: n
   { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: "How far its drift turns from the wind's heading." },
   { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'Cover added at mid-afternoon and taken at 03:00.' },
   { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge between its cover and clear sky.' },
+  { k: 'overGround', label: 'Over the ground', min: 0, max: 1, step: 0.01, unit: '', note: "How much its base rides the ground under it (1: a fixed height over valleys and ridges alike, its top the world's, so it fills low ground up to a level as valley fog does) rather than standing on the world's ground (0)." },
 ];
 
 function layerGroup(i: number): DialGroup {
@@ -1202,7 +1384,7 @@ export function cloudDialSet(): DialSet {
     for (let i = 0; i < CLOUD_LAYER_MAX; i++) groups.push(layerGroup(i));
     groups.push({
       title: "The map's tune",
-      note: 'How the map lays cells and sheets (CLOUD_MAP_TUNE), for every world.',
+      note: "How the map lays the sky (CLOUD_MAP_TUNE), for every world: the cascade's region, field and group, the heaps, their tops, creases, towers and bases, the weather field across the sky and the hold on each deck's mean, the sheets, the named places, where rain falls (rain*, wetFromRows: the world's own rows say which levels are wet; rainEmbed: a rain deck's rain through its fair heaps), the storm types' towers (towerStorm), and the ground's say (orog*, orogRoom, slopeReach, leeReach, hScale, slopeRef, baseTerrain, groundSmooth: off where a world has no ground).",
       dials: (Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]).map((k) => {
         const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
         return { kind: 'number' as const, key: `tune.map.${k}`, label: k, note: `CLOUD_MAP_TUNE.${k}`, min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) };

@@ -241,6 +241,8 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   ok(u.l13.x === L.octaveThird && u.l13.y === L.octaveBase && u.l13.z === L.rimAdd && u.l13.w === L.groundBounce && u.t6.x === 3 && u.t6.y === 25 && u.t6.z === 6000 && u.t6.w === 0, 'every new dial is written into its uniform each frame');
   const m = text('src/sky/clouds/cloudMarch.ts');
   // Pass 3, W2a: the walk is now an edge search then the skin (`noFur.test.ts` holds the search); W1's walk is its `edgeSearch` 0.
+  // Pass 3, W2b: the colour wave's chain kept as it was (part A's checker: the chain split in two cost flight with nothing new
+  // running); the straddling step's own search runs at the head of the lit branch (`cloudBands.test.ts`).
   ok(/const surf = T6\.x\.greaterThan\(0\.5\)\.and\(sfOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(tm\.lessThan\(T6\.z\)\)/.test(m), 'a sample that meets cloud after an empty one at the distance step, within the reach, starts the walk');
   ok(/const from = select\(searching, ea, max\(tm\.sub\(len\.mul\(T6\.x\)\), sfLast\)\);/.test(m) && /t\.assign\(from\.sub\(ds\)\);/.test(m) && /select\(sfOn\.greaterThan\(0\.5\), sfDs, ds0\)/.test(m), 'it walks from the edge found (or, with no search, back over the stretch since the last empty sample, never behind it), in short steps');
   ok(/const sfWas = select\(tEnter\.greaterThan\(0\.5\), float\(1\), float\(0\)\)/.test(m) && /sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);/.test(m), "armed at a band's edge (a deck's flat base), never where the camera stands inside a band (flight mode's cost)");

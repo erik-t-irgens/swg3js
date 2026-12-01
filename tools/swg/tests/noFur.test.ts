@@ -148,11 +148,12 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 // ---------------------------------------------------------------- 4. the march: the edge search, the lens, the glow, the far rim
 {
   const m = src('sky/clouds/cloudMarch.ts');
+  // (W2b: the straddling step past the walk has a search of its own at the head of the lit branch, held in `cloudBands.test.ts`.)
   ok(/const searching = T7\.z\.greaterThan\(0\.5\)\.and\(tm\.sub\(sfLast\)\.greaterThan\(T6\.x\.mul\(T6\.y\)\)\)/.test(m) && /for \(let k = 0; k < EDGE_SEARCH_MOST; k\+\+\) \{\n\s*If\(searching\.and\(T7\.z\.greaterThan\(k \+ 0\.5\)\), \(\) => \{/.test(m) && /If\(vec4\(dens\(ep, ey, ey, rw\)\)\.x\.greaterThan\(1e-7\), \(\) => \{\n\s*eb\.assign\(em\);\n\s*\}\)\.Else\(\(\) => \{\n\s*ea\.assign\(em\);/.test(m), "the edge is found by halving the whole stretch since the last empty sample with the full shape alone (no light march)");
   ok(/\.and\(ds0\.greaterThan\(T7\.w\)\)\.and\(T\.greaterThan\(L14\.z\)\);/.test(m) && /clamp\(ds0\.div\(T6\.x\), 1, T6\.y\)/.test(m) && CLOUD_TUNE.surfaceSeen === 0, "the skin's lit steps start at the edge found, a share of the distance step never past `surfaceStep`, only past `surfaceFrom` (the lens's steps are skin steps), at every surface to start (`surfaceSeen` a cost dial)");
   ok(/select\(tt\.lessThan\(T0\.z\), min\(T0\.y, T7\.x\.add\(T7\.y\.mul\(tt\)\)\), clamp\(tt\.mul\(T0\.w\), T0\.y, T1\.x\)\)\.mul\(glowK\)/.test(m), "metres at the lens within the near reach (never capping a far step), and every step shorter in the sun's glow");
   ok(/const glowK = float\(1\)\.sub\(T8\.x\.mul\(smoothstep\(T8\.y, float\(0\.995\), dot\(dir, n\.sunDir\)\)\.mul\(smoothstep\(-0\.05, 0\.05, n\.sunDir\.y\)\)\)\)/.test(m), "the glow: rays within `glowDeg` of a risen sun");
-  ok(/const rw = T9\.x\.mul\(clamp\(ds\.sub\(T9\.y\)\.div\(T9\.z\), 0, 1\)\)/.test(m) && /dens\(p, y, yMid, rw\)/.test(m), 'the far rim widened by the step the sample is taken at');
+  ok(/const rw = T9\.x\.mul\(clamp\(ds\.sub\(T9\.y\)\.div\(T9\.z\), 0, 1\)\)/.test(m) && /dens\(p, y, mix\(yMid, y, T10\.y\), rw\)/.test(m), 'the far rim widened by the step the sample is taken at');
   ok(CLOUD_TUNE.edgeSearch === 4 && CLOUD_TUNE.surfaceFrom === 20 && CLOUD_TUNE.lensStep === 3 && CLOUD_TUNE.lensGrow === 0.3 && CLOUD_TUNE.glowStep === 0.35 && CLOUD_TUNE.glowDeg === 25 && CLOUD_TUNE.rimStep === 1, 'the starts: four halvings past 20 m steps, 3 m at the lens growing 0.3, the glow 35 percent within 25 degrees, the rim doubled at a whole step');
   ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(src('sky/clouds/blueNoise.ts')), "the open game's mask it is adapted from is credited with its notice (MIT)");
 }

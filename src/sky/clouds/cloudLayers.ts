@@ -175,6 +175,15 @@ export interface CloudLayer {
   edge: number;
   /** Which arrangement of its noise (an integer; another number, other clouds in the same places' weather). */
   seed: number;
+  /**
+   * Pass 3, W2b part D (the brief's item 5, ready for pass 5's fog): how much the layer's base is measured over the ground under
+   * it rather than over the world's ground (its median height): 0 (every world's deck), its base level over the whole world as
+   * before; 1, its base rides the ground's own height (the cloud ground's grid, `cloudGround.ts`) while its top stays the world's,
+   * so a layer from 50 m over the ground to 400 m over the world's ground fills the low ground up to a level and thins out over a
+   * rise: the shape of valley fog under its inversion. Written into the map's base channel, which the march already reads (a
+   * read of the ground at every sample of the march cost 0.3 ms in flight even untaken). Absent reads 0.
+   */
+  overGround?: number;
 }
 
 /**
@@ -204,6 +213,14 @@ export const CLOUD_LAYER_MAX = 6;
 /** The most types in one layer's mix. */
 export const CLOUD_MIX_MAX = 3;
 
+/**
+ * The layers' mix scale a new layer and a world's deck start at, metres (pass 3, W2b part B: each layer's own `mixScale`, the
+ * Mix patches slider, is the dial): 30 km, since a sky's kind of cloud changes over tens of kilometres, one air mass to the
+ * next (towers over the hills 40 km off while the sky overhead is fair, his photos' and the web `ref4.jpg`'s), where wave 1's
+ * 6 km changed it every few heaps.
+ */
+export const MIX_SCALE_START = 30000;
+
 const clampN = (v: unknown, lo: number, hi: number, d: number): number => {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : d;
   return n < lo ? lo : n > hi ? hi : n;
@@ -218,7 +235,7 @@ export function newCloudLayer(type: CloudTypeId = 'cumulus', name?: string): Clo
     types: [type],
     shares: [1],
     levelShares: null,
-    mixScale: 6000,
+    mixScale: MIX_SCALE_START,
     base: t.base,
     thickness: t.thickness,
     cover: [0.2, 0.35, 0.5, 0.7, 0.9],
@@ -229,6 +246,7 @@ export function newCloudLayer(type: CloudTypeId = 'cumulus', name?: string): Clo
     diurnal: 0,
     edge: 0.5,
     seed: nameSeed(name ?? type),
+    overGround: 0,
   };
 }
 
@@ -302,6 +320,7 @@ export function cleanLayer(raw: Partial<CloudLayer> | Record<string, unknown>, f
     diurnal: clampN(r.diurnal, -C.diurnalMax, C.diurnalMax, base0.diurnal),
     edge: clampN(r.edge, 0, 1, base0.edge),
     seed: Math.floor(clampN(r.seed, 0, C.seedMax, typeof r.name === 'string' && !from ? nameSeed(name) : base0.seed)),
+    overGround: clampN(r.overGround, 0, 1, base0.overGround ?? 0),
   };
 }
 
@@ -367,8 +386,18 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *  s3 = (driftX, driftZ, windX, windZ)     how far the layer has drifted, metres, modulo `CLOUD_DRIFT_WRAP` (sample a noise
  *                                          that tiles over a power of two of metres up to it at p − drift); its wind now, m/s
  *  s4 = (cellSize, mixScale, wet, seed)    metres; metres; the level's wetness now 0 to 1; the seed as a float (< 2^24)
+ *  s5 = (cover0, cover1, cover2, cover3)   pass 3, W2b part B: its cover at each whole weather level, and
+ *  s6 = (cover4, swing, shift, overGround) its diurnal swing now (`diurnal` times the hour's), so the map lays the cover at
+ *                                          the level the world-fixed weather field gives each place (`cloudMap.ts`' item 4);
+ *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
+ *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`), and
+ *                                          how much its band is measured over the ground (`CloudLayer.overGround`, the march's)
+ *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
+ *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives
+ *  s9 = (cut1 at 3 and 4, lvLo, lvHi)      each place; and the levels the field reaches now (the level now less `reachDown`,
+ *                                          plus `reachUp`), what the reach and the band tops read
  */
-export const CLOUD_LAYER_VEC4 = 5;
+export const CLOUD_LAYER_VEC4 = 10;
 export const CLOUD_STACK_FLOATS = CLOUD_LAYER_MAX * CLOUD_LAYER_VEC4 * 4;
 
 /**
@@ -403,8 +432,10 @@ export const CLOUD_DRIFT_WRAP = 65536;
  * cloud does not shimmer across texels), `CLOUD_LAYER_MAX` slices of RGBA8, one a layer:
  *
  *  r = cover 0 to 1 (after the cell function for cellular types, after a region's term), g = the type mix value 0 to 1 (the
- *  layer's cuts turn it into its types' weights, `mixWeights`), b = wetness 0 to 1, a = the cell's top 0 to 1 (a cellular
- *  cloud's own height as a share of the layer's thickness; 1 where the layer is continuous).
+ *  layer's cuts turn it into its types' weights, `mixWeights`), b = the heap's own base about the layer's (pass 3, W2b part C:
+ *  0.5 + 0.5 · metres / `baseScaleOf`, `cloudMap.ts`' `baseEncOf`; until part C the wetness, which moved to the second slice's
+ *  r as the rain rate), a = the cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where
+ *  the layer is continuous). The second slice (W2b part B, `near2` and `far2`) is (rain rate, core, tower, level / 4).
  */
 export const CLOUD_MAP_RINGS = {
   near: { size: 512, span: 64000 },
@@ -495,11 +526,169 @@ export interface CloudStackFrame {
    * its heaps on a fair day.
    */
   bandTop: Float64Array;
+  /**
+   * Pass 3, W2b part B: how far the world-fixed weather field may move the level up and down anywhere now (levels; the run's,
+   * from `CLOUD_MAP_TUNE`'s `weatherAmp`, `wetNarrow` and the wetness), so a layer clear at the level now but cloudy where the
+   * field raises it keeps its slot (its count). Nought both ways is the rule before the field: the level now alone.
+   */
+  reachUp: number;
+  reachDown: number;
+  /**
+   * Pass 3, W2b part D (part B's checker, item 2): how much each deck's cover is held to its cover now on average over the field
+   * (`CLOUD_MAP_TUNE.holdMean`, the run's), 0 to 1.
+   */
+  hold: number;
+  /** And the cover at either end over which the hold gives way (`CLOUD_MAP_TUNE.holdEnds`, the run's). */
+  holdEnds: number;
 }
 
 /** A kept frame record. */
 export function newStackFrame(): CloudStackFrame {
-  return { groundY: 0.5, level: 0.5, hour: 0.5, wet: 0.5, drift: new Float64Array(CLOUD_LAYER_MAX * 4), seconds: 0.5, regions: 0, bandTop: new Float64Array(CLOUD_LAYER_MAX) };
+  return { groundY: 0.5, level: 0.5, hour: 0.5, wet: 0.5, drift: new Float64Array(CLOUD_LAYER_MAX * 4), seconds: 0.5, regions: 0, bandTop: new Float64Array(CLOUD_LAYER_MAX), reachUp: 0, reachDown: 0, hold: 0.5, holdEnds: 0.1 };
+}
+
+/**
+ * Pass 3, W2b part D (part B's checker, item 2): the shift a deck's every place takes off its cover (s6.z) so its cover on
+ * average over the weather field is its cover now. The field moves the level by place, uniformly in its rank: half the world
+ * spread evenly from the level less `down` to the level, half from the level to it plus `up` (`cloudMap.ts`' item 1: the rank
+ * `u` gives `down · (2u − 1)` under a half and `up · (2u − 1)` over). A place's cover is its deck's cover line at its level (the
+ * five covers by level, carried on past 0 and 4 by its end segments) plus the swing, less the shift, clamped to 0 to 1, so its
+ * mean over the field is in closed form: each piece of the line between whole levels is a line `g` in the level, and the
+ * integral of clamp(g) is `G(g) / slope` with `G` = 0 under nought, `g² / 2` to one, `g − ½` over. The shift is found by halving
+ * (the mean falls as the shift grows) so the mean is the cover now on a fair day; the target eases to the field's own mean as
+ * the level's wetness rises (on a wet day the field only adds, by design), as `hold` falls, and within `ends` of cover of either
+ * end (`holdEnds`). Into `MEAN_SHIFT[0]`; allocates nothing (every sum carried in `MS`).
+ */
+export const MEAN_SHIFT = new Float64Array(1);
+const MS = new Float64Array(8);
+/**
+ * `meanShiftKept`'s inputs, a kept record (the frame's packing writes them and hands the call no number: a double handed to a
+ * call the compiler does not build in is a number made, and whether it is built in hangs on the frame's size): the swing now,
+ * the level, the field's reach up and down, the wetness, the hold and its ends.
+ */
+export const MEAN_IN = new Float64Array(7);
+export function meanShiftInto(covers: ArrayLike<number>, at: number, swing: number, level: number, up: number, down: number, wet: number, hold: number, ends: number): void {
+  MEAN_IN[0] = swing;
+  MEAN_IN[1] = level;
+  MEAN_IN[2] = up;
+  MEAN_IN[3] = down;
+  MEAN_IN[4] = wet;
+  MEAN_IN[5] = hold;
+  MEAN_IN[6] = ends;
+  meanShiftKept(covers, at);
+}
+export function meanShiftKept(covers: ArrayLike<number>, at: number): void {
+  const swing = MEAN_IN[0];
+  const level = MEAN_IN[1];
+  const up = MEAN_IN[2];
+  const down = MEAN_IN[3];
+  const wet = MEAN_IN[4];
+  const hold = MEAN_IN[5];
+  const ends = MEAN_IN[6];
+  MEAN_SHIFT[0] = 0;
+  if (!(hold > 0) || !(up > 0 || down > 0)) return;
+  // The cover now, as the packing works it (the level held to 0 to 4).
+  const lv = Math.min(CLOUD_LEVELS - 1, Math.max(0, level));
+  const lo = Math.floor(lv);
+  const hi = Math.min(CLOUD_LEVELS - 1, lo + 1);
+  const cNow = Math.min(1, Math.max(0, covers[at + lo] + (lv - lo) * (covers[at + hi] - covers[at + lo]) + swing));
+  // The hold gives way over `ends` of cover at either end (`holdEnds`), so a deck clear now still lays its weather where the field
+  // raises the level (part B's slot rule) and a whole one keeps the field's holes on a fair day.
+  const ee = Math.min(1, Math.max(0, Math.min(cNow, 1 - cNow) / Math.max(ends, 1e-6)));
+  const keepHold = hold * (1 - wet) * ee * ee * (3 - 2 * ee);
+  // MS[0] the shift tried, MS[1] the mean at it, MS[2] a half's sum, MS[3] and MS[4] the bracket, MS[5] the target.
+  for (let it = 0; it < 42; it++) {
+    MS[0] = it === 0 ? 0 : 0.5 * (MS[3] + MS[4]);
+    MS[1] = 0;
+    for (let h = 0; h < 2; h++) {
+      const a = h === 0 ? level - down : level;
+      const b = h === 0 ? level : level + up;
+      MS[2] = 0;
+      if (b - a < 1e-9) {
+        // A half of no width: the cover at the level itself.
+        const k = Math.min(3, Math.max(0, Math.floor(a)));
+        const g = covers[at + k] + (a - k) * (covers[at + k + 1] - covers[at + k]) + swing - MS[0];
+        MS[1] += 0.5 * Math.min(1, Math.max(0, g));
+        continue;
+      }
+      for (let k = 0; k < 4; k++) {
+        const x0 = Math.max(a, k === 0 ? -1e9 : k);
+        const x1 = Math.min(b, k === 3 ? 1e9 : k + 1);
+        if (!(x1 > x0)) continue;
+        const slope = covers[at + k + 1] - covers[at + k];
+        const p = covers[at + k] - k * slope + swing - MS[0];
+        const g0 = p + slope * x0;
+        const g1 = p + slope * x1;
+        if (Math.abs(slope) < 1e-12) MS[2] += (x1 - x0) * Math.min(1, Math.max(0, g0));
+        else {
+          const q0 = Math.min(1, Math.max(0, g0));
+          const q1 = Math.min(1, Math.max(0, g1));
+          MS[2] += (0.5 * q1 * q1 + Math.max(0, g1 - 1) - (0.5 * q0 * q0 + Math.max(0, g0 - 1))) / slope;
+        }
+      }
+      MS[1] += (0.5 * MS[2]) / (b - a);
+    }
+    if (it === 0) {
+      // The field's own mean (no shift) and the target: the cover now on a fair day, the field's own as the wetness rises.
+      MS[5] = cNow + (1 - keepHold) * (MS[1] - cNow);
+      if (Math.abs(MS[1] - MS[5]) < 1e-9) return;
+      MS[3] = -2;
+      MS[4] = 2;
+      continue;
+    }
+    if (MS[1] > MS[5]) MS[3] = MS[0];
+    else MS[4] = MS[0];
+  }
+  MEAN_SHIFT[0] = 0.5 * (MS[3] + MS[4]);
+}
+
+/**
+ * Pass 3, W2b part D (part B's checker, item 3): the map's mix channel holds the type weights' coordinate, `w1 / 2 + w2` (0 the
+ * first type whole, a half the second, 1 the third), worked at each place's own cuts (the level the weather field gives it), so
+ * the march weighs the types of the place's own weather with no cut of its own. Its inverse into `out`: exact wherever at most
+ * two neighbouring types blend (the mix's soft borders), as they do unless two cuts stand within twice `CLOUD_MIX_SOFT`.
+ */
+export function mixCodeOf(w1: number, w2: number): number {
+  return 0.5 * w1 + w2;
+}
+export function mixDecodeInto(tau: number, out: Float32Array | Float64Array | number[]): void {
+  const t = tau < 0 ? 0 : tau > 1 ? 1 : tau;
+  const lo = t <= 0.5 ? 1 - 2 * t : 0;
+  const hi = t > 0.5 ? 2 * t - 1 : 0;
+  out[0] = lo;
+  out[1] = 1 - lo - hi;
+  out[2] = hi;
+}
+
+/**
+ * The most cover a layer's covers by level (five, from `at` in `covers`) plus the swing lay anywhere between the levels `lo`
+ * and `hi` (`lo` ≤ `hi`), clamped to 0 to 1: the line between whole levels, carried on past 0 and 4 by its end segments (the
+ * map's: the weather field's level is never clamped), at the range's ends and its whole levels between. Pass 3, W2b part B:
+ * whether the weather field can lay any of the layer anywhere now. The answer into `MOST_COVER[0]` (a number handed back from a
+ * call the compiler leaves out is a number made, and the frame's packing calls this). Allocates nothing.
+ */
+export const MOST_COVER = new Float64Array(1);
+/** Pass 3, W2b part D: `mostCoverKept`'s inputs (the swing less the mean's shift, the lowest and highest level), a kept record. */
+export const MOST_IN = new Float64Array(3);
+export function mostCoverIn(covers: ArrayLike<number>, at: number, swing: number, lo: number, hi: number): void {
+  MOST_IN[0] = swing;
+  MOST_IN[1] = lo;
+  MOST_IN[2] = hi;
+  mostCoverKept(covers, at);
+}
+export function mostCoverKept(covers: ArrayLike<number>, at: number): void {
+  const swing = MOST_IN[0];
+  const lo = MOST_IN[1];
+  const hi = MOST_IN[2];
+  const b = hi > lo ? hi : lo;
+  let ia = Math.floor(lo);
+  ia = ia < 0 ? 0 : ia > CLOUD_LEVELS - 2 ? CLOUD_LEVELS - 2 : ia;
+  let ib = Math.floor(b);
+  ib = ib < 0 ? 0 : ib > CLOUD_LEVELS - 2 ? CLOUD_LEVELS - 2 : ib;
+  let most = covers[at + ia] + (lo - ia) * (covers[at + ia + 1] - covers[at + ia]);
+  most = Math.max(most, covers[at + ib] + (b - ib) * (covers[at + ib + 1] - covers[at + ib]));
+  for (let k = 0; k < CLOUD_LEVELS; k++) if (k > lo && k < b) most = Math.max(most, covers[at + k]);
+  MOST_COVER[0] = Math.min(1, Math.max(0, most + swing));
 }
 
 /** The layer's cover now: its level's, plus its diurnal swing at the hour, clamped to 0 to 1. */
@@ -542,6 +731,9 @@ export function levelMixInto(L: CloudLayer, k: number, out: Float64Array, at: nu
 
 const mixLo = new Float64Array(3);
 const mixHi = new Float64Array(3);
+const mixAt = new Float64Array(3);
+/** Pass 3, W2b part D: the frame's packing's carried most (a kept slot: a max carried round a loop from nought is a number made). */
+const TOP_MOST = new Float64Array(1);
 
 /**
  * The stack into the card's layout (`CLOUD_STACK_FLOATS` numbers, `out`), at most `CLOUD_LAYER_MAX` layers; the rest
@@ -575,11 +767,38 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
     out[o + 10] = CLOUD_MIX_SOFT;
     // `coverNow` written out: a number handed back from a call the compiler leaves out is a number made.
     const ca = L.cover[lo];
-    const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + L.diurnal * f.hour));
+    const swing = L.diurnal * f.hour;
+    const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + swing));
     out[o + 11] = cov;
-    // Off, or clear now with no place forcing its weather: count 0, nothing laid and nothing read.
-    out[o + 7] = L.on ? k * Math.min(1, Math.ceil(cov) + f.regions) : 0;
-    f.bandTop[i] = baseY + L.thickness * Math.max(mixLo[2], mixHi[2] * Math.ceil(fr));
+    // Pass 3, W2b part B: the covers by level and the swing now, for the weather field's level at each place. Part D: the
+    // shift that holds the deck's mean over the field (`meanShiftInto`), and its band's share over the ground.
+    for (let c = 0; c < CLOUD_LEVELS; c++) out[o + 20 + c] = L.cover[c];
+    out[o + 25] = swing;
+    meanShiftInto(L.cover, 0, swing, f.level, f.reachUp, f.reachDown, f.wet, f.hold, f.holdEnds);
+    out[o + 26] = MEAN_SHIFT[0];
+    out[o + 27] = L.overGround ?? 0;
+    // Part D (part B's checker, item 3): the cuts at every whole level (s7 to s9), and the levels the field reaches now.
+    for (let c = 0; c < CLOUD_LEVELS; c++) {
+      levelMixInto(L, c, mixAt, 0);
+      out[o + 28 + c] = mixAt[0];
+      out[o + 33 + c] = mixAt[1];
+    }
+    out[o + 38] = f.level - f.reachDown;
+    out[o + 39] = f.level + f.reachUp;
+    // Off, or clear now and wherever the weather field reaches with no place forcing its weather: count 0, nothing laid and
+    // nothing read. With the field's reach at nought, the level now alone (`mostCoverIn` of one level is `cov`). Part D: the
+    // shift taken off (a deck the hold keeps clear everywhere lays nothing).
+    mostCoverIn(L.cover, 0, swing - out[o + 26], lv - f.reachDown, lv + f.reachUp);
+    out[o + 7] = L.on ? k * Math.min(1, Math.ceil(Math.max(cov, MOST_COVER[0])) + f.regions) : 0;
+    // Part D: the band reaches the tallest type present anywhere the field reaches now (each whole level it spans).
+    const kLo = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.floor(lv - f.reachDown)));
+    const kHi = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.ceil(lv + f.reachUp)));
+    let topShare = 0;
+    for (let c = kLo; c <= kHi; c++) {
+      levelMixInto(L, c, mixAt, 0);
+      topShare = Math.max(topShare, mixAt[2]);
+    }
+    f.bandTop[i] = baseY + L.thickness * topShare;
     const d = i * 4;
     out[o + 12] = f.drift[d];
     out[o + 13] = f.drift[d + 1];
@@ -634,25 +853,54 @@ export function packStackFrame(count: number, covers: Float64Array, f: CloudStac
   const lo = Math.floor(lv);
   const hi = Math.min(CLOUD_LEVELS - 1, lo + 1);
   const fr = lv - lo;
-  const frUp = Math.ceil(fr);
   const hour = f.hour;
   const wet = f.wet;
   const dr = f.drift;
   const regions = f.regions;
   const tops = f.bandTop;
+  const up = f.reachUp;
+  const down = f.reachDown;
+  const hold = f.hold;
+  const holdEnds = f.holdEnds;
   for (let i = 0; i < count; i++) {
     const o = i * V;
     const c = i * COVER_FLOATS;
     const ca = covers[c + lo];
-    const cov = Math.min(1, Math.max(0, ca + fr * (covers[c + hi] - ca) + covers[c + A.swing] * hour));
+    const swing = covers[c + A.swing] * hour;
+    const cov = Math.min(1, Math.max(0, ca + fr * (covers[c + hi] - ca) + swing));
     out[o + 11] = cov;
+    // Pass 3, W2b part B: the swing now beside the covers by level (written when the stack was packed), and the count that
+    // keeps a layer the weather field lays somewhere though the level now holds none of it.
+    out[o + 25] = swing;
+    // Pass 3, W2b part D: the shift that holds the deck's mean over the field, and the levels the field reaches now.
+    // Their inputs through kept records: the frame hands the calls no number.
+    MEAN_IN[0] = swing;
+    MEAN_IN[1] = f.level;
+    MEAN_IN[2] = up;
+    MEAN_IN[3] = down;
+    MEAN_IN[4] = wet;
+    MEAN_IN[5] = hold;
+    MEAN_IN[6] = holdEnds;
+    meanShiftKept(covers, c + A.cover);
+    out[o + 26] = MEAN_SHIFT[0];
+    out[o + 38] = f.level - down;
+    out[o + 39] = f.level + up;
+    MOST_IN[0] = swing - MEAN_SHIFT[0];
+    MOST_IN[1] = lv - down;
+    MOST_IN[2] = lv + up;
+    mostCoverKept(covers, c + A.cover);
     // Written by arithmetic, never a conditional (a conditional write of a whole number boxes the local: CLAUDE.md).
-    out[o + 7] = covers[c + A.count] * Math.min(1, Math.ceil(cov) + regions);
+    out[o + 7] = covers[c + A.count] * Math.min(1, Math.ceil(Math.max(cov, MOST_COVER[0])) + regions);
     const a0 = covers[c + A.cut0 + lo];
     out[o + 8] = a0 + fr * (covers[c + A.cut0 + hi] - a0);
     const a1 = covers[c + A.cut1 + lo];
     out[o + 9] = a1 + fr * (covers[c + A.cut1 + hi] - a1);
-    tops[i] = out[o] + (out[o + 1] - out[o]) * Math.max(covers[c + A.top + lo], covers[c + A.top + hi] * frUp);
+    // Part D: the band reaches the tallest type present at any whole level the field spans now (`frUp` is its rule with no field).
+    const kLo = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.floor(lv - down)));
+    const kHi = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.ceil(lv + up)));
+    TOP_MOST[0] = 0;
+    for (let k = kLo; k <= kHi; k++) TOP_MOST[0] = Math.max(TOP_MOST[0], covers[c + A.top + k]);
+    tops[i] = out[o] + (out[o + 1] - out[o]) * TOP_MOST[0];
     const d = i * 4;
     out[o + 12] = dr[d];
     out[o + 13] = dr[d + 1];
@@ -698,16 +946,23 @@ const bandHi = new Float64Array(CLOUD_LAYER_MAX);
  * The march's bands from a packed stack (`packStack`'s `out` and its count): the drawn layers' [baseY, top] (a layer of count
  * 0, or of no density, is left out; its top `tops`' where given, the packing's band tops, else its whole thickness), sorted
  * by base and merged where they overlap or touch, into `out` (`CLOUD_BAND_FLOATS`). Returns how many. Allocates nothing.
+ * Pass 3, W2b part C: each band reaches `BAND_UNDER[0]` metres under its layer's base (the run writes the map's `baseSpread`
+ * there: each heap stands on its own base, as much as that under the layer's), so the march walks down to the lowest base a
+ * heap may have; nought (its start) is the bands as before. A kept record, not an argument: a fraction handed to a call the
+ * compiler leaves out is a number made. Pass 3, W2b part D: the run writes the ground's reach under the world's ground into it
+ * too, by `baseTerrain` and the most any layer's base rides the ground (`overGround`).
  */
+export const BAND_UNDER = new Float64Array(1);
 export function packBands(stack: Float32Array, count: number, out: Float32Array, tops?: Float64Array | null): number {
   const V = CLOUD_LAYER_VEC4 * 4;
   let n = 0;
+  const below = BAND_UNDER[0] > 0 ? BAND_UNDER[0] : 0;
   for (let i = 0; i < count; i++) {
     const o = i * V;
     if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
     // Insertion by base, in place.
     let j = n;
-    const lo = stack[o];
+    const lo = stack[o] - below;
     const hi = tops ? tops[i] : stack[o + 1];
     while (j > 0 && bandLo[j - 1] > lo) {
       bandLo[j] = bandLo[j - 1];
@@ -747,13 +1002,26 @@ type Tsl = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export interface CloudMapFace {
   /**
    * The map at a layer (an int node, 0 to `CLOUD_LAYER_MAX − 1`) and a place RELATIVE TO THE CAMERA (a vec3 node, metres;
-   * its y is not read): vec4(cover, mix, wet, top) as `CLOUD_MAP_RINGS` says, from the near ring inside its reach and the
-   * far ring beyond, cross-faded over the near ring's last tenth; nought beyond the far ring.
+   * its y is not read): vec4(cover, mix, base, top) as `CLOUD_MAP_RINGS` says (part C: the base in b), from the near ring
+   * inside its reach and the far ring beyond, cross-faded over the near ring's last tenth; nought beyond the far ring.
    */
   sample(layer: Tsl, rel: Tsl): Tsl;
-  /** The layer's type weights (vec3, summing to 1) at a mix value (`mixWeights` on the card). */
+  /**
+   * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
+   * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
+   * cut of the layer's.
+   */
   weights(layer: Tsl, mix: Tsl): Tsl;
-  /** The layer's slot k (0 to `CLOUD_LAYER_VEC4 − 1`) of the stack: a vec4 node (`s0` to `s4` above). */
+  /**
+   * Pass 3, W2b part D (written for pass 5's fog): the ground under a place RELATIVE TO THE CAMERA (a vec3 node, metres; its y
+   * not read) less the world's ground (the layers' reference), metres: the cloud ground's bare grid (`cloudGround.ts`) as the map
+   * reads it, nought where none was made. The march does not call it: in the density's layer loop it cost High 0.3 ms in flight
+   * inside six layers even with no layer asking (the part's `shots\w2b-D\cost3-nolift`), so a fog pass reads it in a graph of
+   * its own. The W2b fixer (part D's checker, item 5): no graph calls it yet, so it has never been compiled nor held to
+   * `groundAt`; the read it shares (`groundN`) is held by the map's check, its own coordinates are not. Pass 5 proves it first.
+   */
+  groundRise(rel: Tsl): Tsl;
+  /** The layer's slot k (0 to `CLOUD_LAYER_VEC4 − 1`) of the stack: a vec4 node (`s0` to `s9` above). */
   slot(layer: Tsl, k: number): Tsl;
   /** A type's profile slot k (0 to `CLOUD_TYPE_VEC4 − 1`): a vec4 node (`p0` to `p2` above); `type` an int node. */
   typeSlot(type: Tsl, k: number): Tsl;

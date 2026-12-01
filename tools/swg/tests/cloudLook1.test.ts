@@ -5,17 +5,13 @@
 //      the light behind, the inner glow with it ahead, by the depth toward the light; the sky's light under the cloud above;
 //   3. dusk from below: the sun lights a cloud over its own height's horizon, and the clouds' light way stays the sun's while it
 //      does though the land's has turned to the moon;
-//   4. the map: with the domes, the turrets and the clusters at nought the texel is the base's to the bit (the base loaded out
-//      of git); at their starts the tops are domed and turreted and the cover gathers in clusters with holes, its mean held;
+//   4. the map: the turrets move the tops alone (now on the heaps' lattice), and the cover gathers in groups with holes, its
+//      mean held (pass 3, W2b part B replaced the domes and the clusters with the layout's cascade: `cloudLayout.test.ts`);
 //   5. the march's text: the cheap pass's step back, the detail's fade, the curved decks, the sky's light and the rims.
 //
 // Run: node tools/swg/tests/cloudLook1.test.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPE_FLOATS, cleanLayer, newStackFrame, packStack, packTypes, type CloudLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE, CloudMapFrame, PLAN_FLOATS, TexelOut, evalTexel, planRings } from '../../../src/sky/clouds/cloudMap.ts';
 import { LIGHT_NUM, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesOf, octavesWith, phaseOf, powderOf, rayPhasesOf, skyLightOf, sunLightsClouds } from '../../../src/sky/clouds/cloudLight.ts';
@@ -32,7 +28,6 @@ const ok = (cond: boolean, what: string): void => {
 };
 const root = new URL('../../../', import.meta.url);
 const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
-const fileUrl = (p: string): string => pathToFileURL(new URL(p, root).pathname.replace(/^\/([A-Za-z]:)/, '$1')).href;
 
 // ---------------------------------------------------------------------------------------------- 1. the angle terms once a ray
 {
@@ -139,86 +134,79 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
   return { stack, n: packStack(layers, fr, stack) };
 }
 {
-  const dir = mkdtempSync(join(tmpdir(), 'cloudlook1-'));
-  try {
-    const old = execFileSync('git', ['show', '9a2071e:src/sky/clouds/cloudMap.ts'], { cwd: new URL('.', root), encoding: 'utf8' })
-      .replace("from './cloudLayers.ts'", `from '${fileUrl('src/sky/clouds/cloudLayers.ts')}'`)
-      .replace("from '../../world/weatherSchedule.ts'", `from '${fileUrl('src/world/weatherSchedule.ts')}'`);
-    const file = join(dir, 'cloudMapBase.ts');
-    writeFileSync(file, old);
-    const base = (await import(pathToFileURL(file).href)) as { evalTexel: typeof evalTexel; TexelOut: typeof TexelOut; CloudMapFrame: typeof CloudMapFrame };
-    const decks: CloudLayer[][] = [
-      [cleanLayer({ name: 'cu', types: ['cumulus'], shares: [1], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }, null)],
-      [cleanLayer({ name: 'mix', types: ['cumulus', 'stratocumulus'], shares: [1, 1], cover: [0.6, 0.6, 0.6, 0.6, 0.6] }, null)],
-      [cleanLayer({ name: 'st', types: ['stratus'], shares: [1], cover: [0.5, 0.5, 0.5, 0.5, 0.5] }, null)],
-    ];
-    const drift = new Float64Array(CLOUD_LAYER_MAX * 4);
-    drift[0] = 4321.5;
-    drift[1] = -876.25;
-    const plan = new Float64Array(PLAN_FLOATS);
-    const T0 = { ...CLOUD_MAP_TUNE, cellLife: 0, cellDome: 0, cellTurrets: 0, clusters: 0 };
-    const T1 = { ...CLOUD_MAP_TUNE, cellLife: 0 };
-    const a = new TexelOut();
-    const b = new base.TexelOut();
-    const fr = new CloudMapFrame();
-    const frB = new base.CloudMapFrame();
-    let same = true;
-    let cases = 0;
-    let domed = 0;
-    let differs = 0;
-    for (const layers of decks) {
-      const { stack, n } = stackOf(layers);
-      planRings(stack, n, { camX: 123.5, camZ: -456.25 }, drift, T1, plan);
-      for (let tz = -128; tz < 128; tz += 3) {
-        for (let tx = -128; tx < 128; tx += 3) {
-          evalTexel(stack, types, plan, fr, T0, 0, 0, tx, tz, a);
-          base.evalTexel(stack, types, plan, frB, T0, 0, 0, tx, tz, b);
-          if (a.cover !== b.cover || a.top !== b.top || a.mix !== b.mix || a.wet !== b.wet) same = false;
+  // Pass 3, W2b part B replaced round 1's domes and clusters with the layout's cascade and heaps (`cloudLayout.test.ts` holds
+  // the layout); what of round 1 is kept is held here: the turrets, now on the heaps' own lattice, and the grouping the
+  // clusters stood for, which the cascade now lays.
+  const decks: CloudLayer[][] = [
+    [cleanLayer({ name: 'cu', types: ['cumulus'], shares: [1], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }, null)],
+    [cleanLayer({ name: 'mix', types: ['cumulus', 'stratocumulus'], shares: [1, 1], cover: [0.6, 0.6, 0.6, 0.6, 0.6] }, null)],
+  ];
+  const drift = new Float64Array(CLOUD_LAYER_MAX * 4);
+  drift[0] = 4321.5;
+  drift[1] = -876.25;
+  const plan = new Float64Array(PLAN_FLOATS);
+  const T0 = { ...CLOUD_MAP_TUNE, cellLife: 0, groupLife: 0, cellTurrets: 0 };
+  const T1 = { ...CLOUD_MAP_TUNE, cellLife: 0, groupLife: 0 };
+  const a = new TexelOut();
+  const b = new TexelOut();
+  const fr = new CloudMapFrame();
+  fr.level = 1;
+  let sameElse = true;
+  let cases = 0;
+  let lower = 0;
+  let higher = 0;
+  for (const layers of decks) {
+    const { stack, n } = stackOf(layers);
+    planRings(stack, n, { camX: 123.5, camZ: -456.25 }, drift, T1, plan, undefined, fr);
+    for (let tz = -128; tz < 128; tz += 3) {
+      for (let tx = -128; tx < 128; tx += 3) {
+        evalTexel(stack, types, plan, fr, T0, 0, 0, tx, tz, a);
+        evalTexel(stack, types, plan, fr, T1, 0, 0, tx, tz, b);
+        if (a.cover !== b.cover || a.mix !== b.mix || a.wet !== b.wet || a.base !== b.base || a.core !== b.core || a.tower !== b.tower) sameElse = false;
+        if (a.cover > 0.05) {
           cases++;
-          evalTexel(stack, types, plan, fr, T1, 0, 0, tx, tz, a);
-          if (a.cover !== b.cover || a.top !== b.top) differs++;
-          if (b.cover > 0.05 && a.top < b.top - 1e-6) domed++;
+          if (b.top < a.top - 1e-6) lower++;
+          if (b.top > a.top + 1e-9) higher++;
         }
       }
     }
-    ok(same, `with the domes, the turrets and the clusters at nought the map's texel is the base's to the bit (${cases} texels, three decks)`);
-    ok(differs > cases / 4 && domed > 100, `at their starts the texels move (${differs} of ${cases}) and tops fall from the middle (${domed} lower)`);
-    // Clusters and holes: blocks of cells, their covers spread wider than the even field's, the mean held.
-    const { stack, n } = stackOf([decks[0][0]]);
-    planRings(stack, n, { camX: 0, camZ: 0 }, drift, T1, plan);
-    const blockSpread = (T: typeof T1): { mean: number; sd: number; clear: number } => {
-      const blocks: number[] = [];
-      let all = 0;
-      let k = 0;
-      let clear = 0;
-      for (let bz = -128; bz < 128; bz += 32) {
-        for (let bx = -128; bx < 128; bx += 32) {
-          let s = 0;
-          for (let z = 0; z < 32; z += 2) for (let x = 0; x < 32; x += 2) {
-            evalTexel(stack, types, plan, fr, T, 0, 0, bx + x, bz + z, a);
-            s += a.cover;
-            all += a.cover;
-            k++;
-          }
-          const m = s / 256;
-          blocks.push(m);
-          if (m < 0.02) clear++;
-        }
-      }
-      const mean = blocks.reduce((p, q) => p + q, 0) / blocks.length;
-      const sd = Math.sqrt(blocks.reduce((p, q) => p + (q - mean) * (q - mean), 0) / blocks.length);
-      return { mean: all / k, sd, clear };
-    };
-    const even = blockSpread({ ...T1, clusters: 0 });
-    const grouped = blockSpread(T1);
-    ok(grouped.sd > 1.5 * even.sd, `the cover gathers in clusters: its spread over blocks of four cells ${even.sd.toFixed(3)} even, ${grouped.sd.toFixed(3)} clustered`);
-    ok(Math.abs(grouped.mean - even.mean) < 0.35 * even.mean, `and the mean cover holds near the layer's (${even.mean.toFixed(3)} even, ${grouped.mean.toFixed(3)} clustered)`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
+  ok(sameElse, 'the turrets move only the tops: cover, mix, wet, base, core and tower are the same with them at nought');
+  ok(lower > cases / 2 && higher === 0, `at their start the turrets lower most cloudy texels' tops and raise none (${lower} of ${cases} lower)`);
+  // Groups and holes: blocks of four cells, their covers spread wider than an even field's (the cascade's contrasts at nought),
+  // the mean held.
+  const { stack, n } = stackOf([decks[0][0]]);
+  planRings(stack, n, { camX: 0, camZ: 0 }, drift, T1, plan, undefined, fr);
+  const blockSpread = (T: typeof T1): { mean: number; sd: number } => {
+    const blocks: number[] = [];
+    let all = 0;
+    let k = 0;
+    for (let bz = -256; bz < 256; bz += 32) {
+      for (let bx = -256; bx < 256; bx += 32) {
+        let s = 0;
+        for (let z = 0; z < 32; z += 2) for (let x = 0; x < 32; x += 2) {
+          evalTexel(stack, types, plan, fr, T, 0, 0, bx + x, bz + z, a);
+          s += a.cover;
+          all += a.cover;
+          k++;
+        }
+        blocks.push(s / 256);
+      }
+    }
+    const mean = blocks.reduce((p, q) => p + q, 0) / blocks.length;
+    const sd = Math.sqrt(blocks.reduce((p, q) => p + (q - mean) * (q - mean), 0) / blocks.length);
+    return { mean: all / k, sd };
+  };
+  // The stack is packed wet (its frame's wetness 1), so the region's and the field's contrast is faded as a rain deck's
+  // (`gapShowers` 1): since the W2b fix 2 a deck of heaps alone keeps them whole on a wet day, and one 64 km window then stands in
+  // one or two of the region's 72 km cells, whose wander is the region's own (the mean over 4,000 km is `cloudLayout.test.ts`'s).
+  const even = blockSpread({ ...T1, gapShowers: 1, regionK: 0, fieldK: 0, groupK: 0 });
+  const grouped = blockSpread({ ...T1, gapShowers: 1 });
+  ok(grouped.sd > 1.5 * even.sd, `the cover gathers in groups and fields: its spread over blocks of four cells ${even.sd.toFixed(3)} even, ${grouped.sd.toFixed(3)} by the cascade`);
+  ok(Math.abs(grouped.mean - even.mean) < 0.35 * even.mean, `and the mean cover holds near the layer's (${even.mean.toFixed(3)} even, ${grouped.mean.toFixed(3)} by the cascade)`);
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(/const t5v = tune\.element\(int\(5\)\);/.test(gpu) && /\.mul\(env\)\.mul\(kc\)\.min\(1\.1\)/.test(gpu) && /float\(1\)\.sub\(t5v\.x\)\.add\(t5v\.x\.mul\(sqrt\(v\)\)\)/.test(gpu) && /saltN\(seed, SALT_TURRETS\)/.test(gpu) && /SALT_CLUSTERS\), t2v\.x\)/.test(gpu), "the card's map takes the domes, the turrets and the clusters line for line with the twin");
-  ok(/out\[20\] = T\.cellDome;\s*out\[21\] = T\.cellTurrets;\s*out\[22\] = T\.clusters;/.test(src('src/sky/clouds/cloudMap.ts')), "the map's tune hands them on in its sixth vector");
+  ok(/If\(t2v\.y\.greaterThan\(0\), \(\) => \{/.test(gpu) && /const tix = wrapN\(int\(p\.iu\)\.mul\(1 << TURRET_SHIFT\)\.add\(int\(tfx\)\)\);/.test(gpu) && /saltN\(seed, SALT_TURRETS\)/.test(gpu), "the card's map takes the turrets on the heaps' lattice line for line with the twin");
+  ok(/out\[9\] = T\.cellTurrets;/.test(src('src/sky/clouds/cloudMap.ts')), "the map's tune hands them on in its third vector");
 }
 
 // ---------------------------------------------------------------------------------------------- 5. the march's text

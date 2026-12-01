@@ -37,6 +37,8 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, CLOUD_TYPE_TUNE, type C
 import { CLOUD_LOOK, LOBE_MEAN, shapeOf, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, cloudsWhyNot, cloudsWouldDraw, traceSizeAt, traceSizeOf } from './cloudTune.ts';
+// Pass 3, W2b part D: the map's tower factor, whether a heap layer's towers reach as far as a storm's.
+import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { cloudNoise, pcg3Node, type CloudNoise } from './cloudNoise.ts';
 // Pass 3, wave 2 (maker T): the fill-in over frames, the flight mode and the clouds' motion.
 import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, flightForget, flightStepKept, motionGraph, newFlightState, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
@@ -196,8 +198,18 @@ export interface CloudMarchUniforms {
   t7: THREE.Vector4;
   t8: THREE.Vector4;
   t9: THREE.Vector4;
-  /** Pass 3, W2a's fixer: (the far rim's most, a share of the cover cut's own cover; 0, 0, 0). */
+  /**
+   * Pass 3, W2a's fixer: (the far rim's most, a share of the cover cut's own cover; then W2b's: the column above at the sample's
+   * own height, a share; the edge search's reach now, metres, flight mode's in flight; the step's optical depth by which the
+   * straddling step is lit in its cloud stretch alone, nought with the straddle off). `t2.w` is W2b's most a step grows over
+   * clear map.
+   */
   t10: THREE.Vector4;
+  /**
+   * Pass 3, W2b part C: (the metres the map's base channel spans either way, `CLOUD_FEED.baseScale`; then the W2b fix 2's
+   * `growOverTops`, a share, and `growSearch`, 0 or 1; 0): each heap's own base read from the map's first slice's b.
+   */
+  t11: THREE.Vector4;
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -243,6 +255,7 @@ function newUniforms(): CloudMarchUniforms {
     t8: v(),
     t9: v(),
     t10: v(),
+    t11: new THREE.Vector4(1, 0, 0, 0),
   };
 }
 
@@ -325,6 +338,12 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.y = T.depthMatch;
   // The look wave, round 3: the air between the eye and a cloud, a share (the composite's).
   u.t2.z = L.airFront;
+  // Pass 3, W2b: the most a step grows over clear map (the march's constant 8 until now), never under one.
+  u.t2.w = T.growMost > 1 ? T.growMost : 1;
+  // Pass 3, W2b fix 2: how much the air over or under a heap's own column counts as clear for that growth, and whether a grown
+  // step that meets cloud has its edge searched wherever the search's reach is past.
+  u.t11.y = T.growOverTops;
+  u.t11.z = T.growSearch;
   const l0 = u.l0;
   l0.x = L.sigma;
   l0.y = L.erosion;
@@ -439,8 +458,14 @@ export function writeDials(u: CloudMarchUniforms): void {
   t9.z = Math.max(T.rimSpan, 1);
   t9.w = T.rimErode;
   // Pass 3, W2a's fixer: the far rim's most, and (l14.w) a thin type's whole heart.
-  u.t10.x = T.rimReach;
+  const t10 = u.t10;
+  t10.x = T.rimReach;
   l14.w = L.coreThin;
+  // Pass 3, W2b: the column above at the sample's own height, the edge search's reach (flight mode's own is written by the
+  // frame's `prepareReuse`, as the walk's is) and the straddle: its whole depth, nought where it is off.
+  t10.y = T.skyAtSample;
+  t10.z = T.searchReach;
+  t10.w = T.straddle >= 0.5 ? (T.straddleDepth > 0.01 ? T.straddleDepth : 0.01) : 0;
 }
 
 /** Pass 3, W2a: the glow's reach in degrees last worked and its cosine (NaN before the first). */
@@ -449,8 +474,29 @@ const GLOW_SEEN = new Float64Array([NaN, 1]);
 /** Pass 3, W2a: the most halvings the edge search takes (its loop's bound; `edgeSearch` moves under it with nothing built). */
 export const EDGE_SEARCH_MOST = 6;
 
+/**
+ * Pass 3, W2b: the length a lit sample stands for (`straddle`): the step's own `ds`, or, where the step straddles a cloud's
+ * surface past the walk, the stretch from the edge the search bracketed (the middle of `ea`, the last empty point, and `eb`,
+ * the first in cloud) to the step's end `t + ds`, never under nought, taken by the share `on` (nought off or over a thin step,
+ * one over an opaque one: `straddleDepth`). One rule for the card (`SHAPE_NODE`) and the node tests (numbers): with it whole,
+ * a sample landing short of the edge (its step empty, the next step's stretch reaching back to the edge) and one landing past
+ * it hold the same cloud.
+ */
+export function straddleLengthOf<N>(o: ShapeOps<N>, on: N, t: N, ds: N, ea: N, eb: N): N {
+  return o.mix(ds, o.max(o.sub(o.add(t, ds), o.mul(o.add(ea, eb), o.k(0.5))), o.k(0)), on);
+}
+
+/**
+ * Pass 3, W2b: the share of `straddleDepth` (a step's optical depth) under which no straddle is searched for: 0.06, where the
+ * straddle's smoothstep share passes a hundredth (0.0104). Not a look: where its share stops counting, so a thin far step (a
+ * cirrus's) costs no search.
+ */
+export const STRADDLE_FROM = 0.06;
+
 /** The types whose layers reach the storm reach (pass 3, wave 2, maker T): towering cumulus and cumulonimbus, by index. */
 export const STORM_TYPES: readonly number[] = [CLOUD_TYPES.indexOf('towering'), CLOUD_TYPES.indexOf('cumulonimbus')];
+/** Pass 3, W2b part D: whether each type (by index) is a heap type, wholly cellular (the map's tower factor raises towers from it). */
+export const HEAP_TYPE: readonly number[] = CLOUD_TYPES.map((t) => (CLOUD_TYPE_TUNE[t].cells >= 1 ? 1 : 0));
 
 /**
  * Pass 3, wave 2 (maker T): the tier's steps (`u.st`) and each layer's reach and band (`u.rch`) from the packed stack (`count`
@@ -481,12 +527,20 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     const drawn = stack !== null && i < count && stack[o + 7] > 0 && stack[o + 2] > 0;
     let storm = false;
     if (drawn) {
-      const c0 = stack[o + 8];
-      const c1 = stack[o + 9];
-      for (let k = 0; k < 3; k++) {
-        const share = k === 0 ? c0 : k === 1 ? c1 - c0 : 1 - c1;
-        const ty = stack[o + 4 + k];
-        if (share > 1e-3 && (ty === STORM_TYPES[0] || ty === STORM_TYPES[1])) storm = true;
+      // Pass 3, W2b part D (part B's checker, item 4): a storm type present at any whole level the weather field spans now
+      // (s9.zw, the cuts by level s7 to s9), not the level now alone; and a heap type wherever the map's tower factor grows
+      // towers (`towerGain` and `towerShare`), so a tower the factor raises in a plain cumulus deck is seen as far as a storm's.
+      const kLo = Math.min(4, Math.max(0, Math.floor(stack[o + 38])));
+      const kHi = Math.min(4, Math.max(0, Math.ceil(stack[o + 39])));
+      const towersOn = CLOUD_MAP_TUNE.towerGain > 0 && CLOUD_MAP_TUNE.towerShare > 0 && T.towerReach > 0;
+      for (let lv = kLo; lv <= kHi; lv++) {
+        const c0 = stack[o + 28 + lv];
+        const c1 = stack[o + 33 + lv];
+        for (let k = 0; k < 3; k++) {
+          const share = k === 0 ? c0 : k === 1 ? c1 - c0 : 1 - c1;
+          const ty = stack[o + 4 + k];
+          if (share > 1e-3 && (ty === STORM_TYPES[0] || ty === STORM_TYPES[1] || (towersOn && HEAP_TYPE[ty] > 0))) storm = true;
+        }
       }
     }
     const reach = storm ? T.stormReach : T.reach;
@@ -641,6 +695,22 @@ interface Reads {
   t9: Any;
   /** Pass 3, W2a's fixer: the far rim's most (`CLOUD_U.t10`). */
   t10: Any;
+  /** Pass 3, W2b part C: the map's base channel's scale (`CLOUD_U.t11`). */
+  t11: Any;
+}
+
+/**
+ * Pass 3, W2b part C: a heap's own base, world y, from its layer's base `s0x` and the map's base channel `enc` (0.5 the
+ * layer's; `baseEncOf`'s 0.5 + 0.5 · metres / scale), at the channel's scale in metres (`CLOUD_FEED.baseScale`), held a metre
+ * under the layer's top `s0y`; and a point's height share of its own column, from that base to the layer's top (the base moves,
+ * the top the layer's: a heap whose air condenses lower stands taller, one whose air condenses higher shorter, as a real deck's
+ * tops are held by the air above while its bases follow the dew point). One rule for the card (`SHAPE_NODE`) and the node tests.
+ */
+export function heapBaseOf<N>(o: ShapeOps<N>, s0x: N, s0y: N, enc: N, scale: N): N {
+  return o.min(o.add(s0x, o.mul(o.sub(o.mul(enc, o.k(2)), o.k(1)), scale)), o.sub(s0y, o.k(1)));
+}
+export function heapShareOf<N>(o: ShapeOps<N>, y: N, b0: N, s0y: N): N {
+  return o.div(o.sub(y, b0), o.max(o.sub(s0y, b0), o.k(1)));
 }
 
 /**
@@ -689,7 +759,8 @@ function densityFn(R: Reads, form: DensityForm): Any {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
       const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
       const rc = vec4(R.rch.element(li)).toVar(`swgCloud${tag}Rc`);
-      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
+      // Pass 3, W2b part C: from as far under the layer's base as a heap's own base may stand (`t11.x`, the map's base scale).
+      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
         // The look wave, round 2: the cloud leans downwind (`lean`, by the layer's own drift, more in a stronger wind): the map is
         // read upwind of the point by its height over the base, so a tower's top stands downwind of its foot.
         const wv = vec4(face.slot(li, 3)).zw;
@@ -724,9 +795,21 @@ function densityFn(R: Reads, form: DensityForm): Any {
             m.assign(m2);
           });
         });
-        cov.assign(max(cov, m.x));
+        // Pass 3, W2b part C: the height share of the heap's own column, from its own base (the map's b: `baseSpread` either
+        // way about the layer's, close within a group and apart between air masses) to the layer's top, so the sky no longer
+        // stands on one plane. The shape noise's frame stays the layer's (a heap's billows do not slide as its base moves).
+        const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)).toVar(`swgCloud${tag}B0`);
+        const h = float(heapShareOf(SHAPE_NODE, y, b0, s0.y)).toVar(`swgCloud${tag}H`);
+        // Pass 3, W2b fix 2 (the realism checker's defect 1): the map's cover met counts toward "cloud here" (the step's growth
+        // stops) only where the point stands within the place's own column, its base to the most its top can reach (the map's top,
+        // the types' reach never over one); over a heap's top or under its base the shape is nought whatever the cover, so that air
+        // is clear and the step grows through it as over clear map (`growOverTops`, t11.y; 0 counts the cover at every height, as
+        // before). Since part B's heaps stand 18 to 40% of a band as tall as the deck's tallest type, a ray from above a closed
+        // low deck (Naboo at level 2, flown at 3 km) walked the empty air over its tops at the distance's own step and spent its
+        // steps before it reached them: the deck vanished but for the towers that rose to the camera, cut square at the spot's rim.
+        const inCol = select(h.greaterThanEqual(0).and(h.lessThanEqual(max(m.w, 0.02))), float(1), float(1).sub(R.t11.y));
+        cov.assign(max(cov, m.x.mul(inCol)));
         If(m.x.greaterThan(1e-3), () => {
-          const h = y.sub(s0.x).div(max(s0.y.sub(s0.x), 1)).toVar(`swgCloud${tag}H`);
           const w = vec3(face.weights(li, m.y)).toVar(`swgCloud${tag}W`);
           const ta = int(s1.x);
           const tb = int(s1.y);
@@ -812,15 +895,16 @@ function densityFn(R: Reads, form: DensityForm): Any {
             // The look wave, round 1: the cloud over the point in its cell's own column (the map's cover and cell top the sample
             // already read: no read more), its share `skyFill` counted as cloud at the types' and the layer's density, to the
             // column's top. The sky's light through it is `skyLightOf`'s.
-            const span = max(s0.y.sub(s0.x), 1);
-            const colTop = s0.x.add(max(m.w.mul(reach), 0.02).mul(span));
+            // Pass 3, W2b part C: the heap's own column, from its own base.
+            const span = max(s0.y.sub(b0), 1);
+            const colTop = b0.add(max(m.w.mul(reach), 0.02).mul(span));
             // The look wave, round 2 (the lattice): the column above from the step's unjittered middle (`ym`), never the
             // sample's jittered height: on far steps of hundreds of metres the jitter moved the depth above by as much, and
             // exp() of it printed the jitter's diagonal pattern on thin far cloud.
             const above = max(colTop.sub(ym), 0);
             // The look wave, round 2: darker rain bellies (`rainBelly`): optical depth added in the lowest third of a tall column.
             const colM = max(m.w.mul(reach), 0.02).mul(span);
-            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, ym.sub(s0.x).div(colM))));
+            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, ym.sub(b0).div(colM))));
             // Pass 3, W2a: the column above is a heart's, at the heart's extinction (`sigma` times `coreLift`).
             upTau.addAssign(m.x.mul(q2.x).mul(s0.z).mul(R.l0.x.mul(R.l14.x)).mul(R.l8.y).mul(above).add(belly.mul(m.x)).mul(float(1).sub(smoothstep(rc.y, rc.x, far))));
           }
@@ -955,8 +1039,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
   const T8 = g(u.t8);
   const T9 = g(u.t9);
   const T10 = g(u.t10);
+  // Pass 3, W2b part C: the map's base channel's scale.
+  const T11 = g(u.t11);
   const blue = texture(blueNoiseTexture());
-  const R: Reads = { face: s.face, shape, detail, curl, off: OFF, off2: OFF2, streak: STREAK, l0: L0, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, t4: T4, l9: L9, l10: L10, l11: L11, t5: T5, l12: L12, l14: L14, t9: T9, t10: T10 };
+  const R: Reads = { face: s.face, shape, detail, curl, off: OFF, off2: OFF2, streak: STREAK, l0: L0, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, t4: T4, l9: L9, l10: L10, l11: L11, t5: T5, l12: L12, l14: L14, t9: T9, t10: T10, t11: T11 };
   const dens = densityFn(R, 'full');
   const densL = densityFn(R, 'light');
   const densLN = densityFn(R, 'lightNear');
@@ -1200,15 +1286,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             empty.assign(0);
             grow.assign(1);
           }).Else(() => {
-            grow.assign(min(grow.mul(select(fract(q.w).lessThan(1e-3), T2.x, float(1))), 8));
+            grow.assign(min(grow.mul(select(fract(q.w).lessThan(1e-3), T2.x, float(1))), T2.w));
             t.addAssign(ds);
           });
         }).Else(() => {
           // The look wave, round 2: the step's unjittered middle height, for the column above (the skeptic's trace of the
           // lattice). Taking the light march and the air's light from the middle too was tried and left the lattice as it was;
           // with the jitter off the lattice goes (and the steps band): it is the jitter's own pattern on far steps.
+          // Pass 3, W2b: the column above read at the sample's own height (`skyAtSample`, T10.y, 1 to start): the middle is one
+          // height a slab, jumping at each of the march's shared planes, the staircase on far heaps the shape study measured.
           const yMid = heightOf(dir.mul(t.add(ds.mul(0.5)))).toVar('swgCloudYMid');
-          const d = vec4(dens(p, y, yMid, rw)).toVar('swgCloudDen');
+          const d = vec4(dens(p, y, mix(yMid, y, T10.y), rw)).toVar('swgCloudDen');
           const sig = d.x;
           // The colour wave (pass 3, W1; round 3's chunk B item 1): the fine surface step. A sample that meets cloud just after
           // an empty sample at the distance step is not taken: the march steps back over the stretch since that empty sample
@@ -1228,6 +1316,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
           // W1's walk (the stretch's last short steps).
           // Only while the ray still lets `surfaceSeen` (L14.z; 0 to start, every surface) through: a surface behind a mostly
           // opaque cloud shows little.
+          // Pass 3, W2b: the step's chain is the colour wave's own (`If(surf).ElseIf(lit).Else(empty)`, the walk's search where it
+          // was), and the straddle's search runs at the head of the lit branch alone, behind a test of its own. Part A's first
+          // shape (one search for both, the chain split in two with three conditions kept a step) cost flight inside six layers
+          // 0.06 to 0.10 ms with nothing new running there (`searchFlight` 0, the walk off: its checker's runs against fec3aca
+          // with the starts at nought, net of a base-against-base control); this one leaves the colour wave's chain as it was.
           const surf = T6.x.greaterThan(0.5).and(sfOn.lessThan(0.5)).and(sfWas.greaterThan(0.5)).and(sig.greaterThan(1e-7)).and(tm.lessThan(T6.z)).and(ds0.greaterThan(T7.w)).and(T.greaterThan(L14.z));
           If(surf, () => {
             // The search only where the stretch is longer than the walk reaches (`surfaceSteps` short steps of `surfaceStep`):
@@ -1261,6 +1354,42 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             // The step below adds `ds`: the walk starts again at `from`.
             t.assign(from.sub(ds));
           }).ElseIf(sig.greaterThan(1e-7), () => {
+            // Pass 3, W2b: a straddling step (a surface met past the walk's reach or with the walk off, within `searchReach`,
+            // T10.z, `searchFlight` in flight mode, and only where its share counts: `STRADDLE_FROM` of `straddleDepth`, T10.w,
+            // nought off) is lit in its cloud stretch alone, from the edge its own search brackets (the bracket's middle) to the
+            // step's end. A sample that landed short of the edge last step left that step empty, and this one's stretch reaches
+            // back to the edge, so the cloud a ray holds no longer hangs on the jitter: no ramp of the in-cloud share across the
+            // shared slabs, no seam at their planes. Taken by the step's optical depth (`strW`): a thin step is right on average
+            // and keeps its own length (a wisp thinner than a step is not halved). The step's start moves up to the edge so its
+            // end stays where it was (`t + ds`), and the lit sample below reads `ds` as it always has. Here (the surf branch is
+            // the walk's), the walk's own reach is already out of the test.
+            // The bracket starts at the last empty sample, never more than this step's own length behind the step's start
+            // (part A's checker): with the cheap pass on (`probe`), whose steps leave `sfLast` where it was, the bracket could span
+            // many steps and its stretch run back far past the step or onto another heap's edge; at the starts the last empty
+            // sample is always within that (the previous step is never longer than this one there), so nothing moves.
+            // Pass 3, W2b fix 2: and past that reach (flight mode's included) wherever the step was grown over clear air
+            // (`growSearch`, T11.z): a grown step's one sample in cloud stood for a whole grown step's depth.
+            const straddling = sfOn.lessThan(0.5).and(sfWas.greaterThan(0.5)).and(ds0.greaterThan(T7.w)).and(T.greaterThan(L14.z)).and(T10.w.greaterThan(0)).and(T7.z.greaterThan(0.5)).and(tm.lessThan(T10.z).or(grow.greaterThan(1.5).and(T11.z.greaterThan(0.5)))).and(sig.mul(ds).greaterThan(T10.w.mul(STRADDLE_FROM)));
+            If(straddling, () => {
+              const ea = float(max(sfLast, t.sub(ds))).toVar('swgCloudStA');
+              const eb = float(tm).toVar('swgCloudStB');
+              // One call site of the density for the straddle's halvings (a loop the card keeps, `edgeSearch` of them, never
+              // past `EDGE_SEARCH_MOST`), not a copy of the walk's six.
+              Loop({ start: int(0), end: int(min(T7.z.add(0.5), EDGE_SEARCH_MOST)), type: 'int', condition: '<', name: 'sk' }, () => {
+                const em = ea.add(eb).mul(0.5).toVar('swgCloudStM');
+                const ep = dir.mul(em).toVar('swgCloudStP');
+                const ey = heightOf(ep).toVar('swgCloudStY');
+                If(vec4(dens(ep, ey, ey, rw)).x.greaterThan(1e-7), () => {
+                  eb.assign(em);
+                }).Else(() => {
+                  ea.assign(em);
+                });
+              });
+              const strW = smoothstep(0, max(T10.w, 1e-3), sig.mul(ds));
+              const strL = float(straddleLengthOf(SHAPE_NODE, strW, t, ds, ea, eb)).toVar('swgCloudStrL');
+              t.assign(t.add(ds).sub(strL));
+              ds.assign(strL);
+            });
             sfWas.assign(0);
             // Within the walk: the depth crossed, a step past the walked stretch counted (and added to the ray's own), the walk
             // going on while the stretch lasts or the depth is short of `surfaceDepth`.
@@ -1354,7 +1483,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
               sfOn.assign(select(sfLeft.greaterThan(0.5), float(1), float(0)));
             });
             // Over clear map the step grows (where a band holds the point and its map has no cover at all), up to the longest.
-            grow.assign(min(grow.mul(select(fract(d.w).lessThan(1e-3), T2.x, float(1))), 8));
+            // Pass 3, W2b: never past `growMost` (T2.w) times the distance's own step (the march's constant 8 until now).
+            grow.assign(min(grow.mul(select(fract(d.w).lessThan(1e-3), T2.x, float(1))), T2.w));
             // The look wave, round 1: past a heap's edge, back to the cheap pass.
             empty.addAssign(1);
             If(T3.x.greaterThan(0.5).and(empty.greaterThanEqual(T3.z)), () => {
@@ -1770,6 +1900,8 @@ export class GpuCloudPass implements FxPass {
     g0.z = gr.b;
     writeDials(u);
     writeEvolve(u, CLOUD_FEED.seconds, AIR.frame.sunDir.y);
+    // Pass 3, W2b part C: the map's base channel's scale, as the run packed the map this frame.
+    u.t11.x = CLOUD_FEED.baseScale;
     this.frameNo++;
     // A golden-ratio walk of the jitter's phase, frame by frame (the edge smoothing gathers it).
     u.tr.z = (this.frameNo * 0.6180339887) % 1;
@@ -1813,6 +1945,8 @@ export class GpuCloudPass implements FxPass {
     CLOUD_FLIGHT.on = flying;
     // The fine surface step's reach: its own in flight mode, where every ray is marched each frame (`surfaceFlight`).
     u.t6.z = flying ? CLOUD_TUNE.surfaceFlight : CLOUD_TUNE.surfaceReach;
+    // Pass 3, W2b: and the edge search's (`searchFlight`), for the same reason.
+    u.t10.z = flying ? CLOUD_TUNE.searchFlight : CLOUD_TUNE.searchReach;
     const whole = flying || CLOUD_TUNE.reuse < 0.5;
     this.wholeNow = whole;
     const missed = ctx.frame !== this.lastFrame + 1;

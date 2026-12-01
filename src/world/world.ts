@@ -4182,6 +4182,16 @@ export class World {
     cl.run.readFile(json);
     const terrain = this.terrain;
     const ground = cl.groundMedianOf((x, z) => terrain.heightAt(x, z));
+    // Pass 3, W2b part D (the brief's item 5): the ground under the clouds, one coarse grid of the terrain's own rules every
+    // player makes alike (a converted world's from the terrain worker's pole grid, a world of his own's place by place), so the
+    // clouds rise over high ground and windward slopes and clear in the lee; behind this screen.
+    const swg = terrain.swg;
+    await cl.run.makeGround({
+      swg: swg ? { mapWidth: swg.template.mapWidthInMeters, centerX: swg.centerX, centerZ: swg.centerZ, grid: (sx, sz, n, step) => swg.generatePoles(sx, sz, n, step) } : null,
+      heightAt: (x, z) => terrain.heightAt(x, z),
+      hRef: ground,
+    });
+    if (token !== this.loadToken) return;
     cl.input.tau = this.weather.windClock > 1e6 ? this.weather.windClock : sharedClock.walkSeconds();
     // A world of his own takes the decks of the world whose ground rules it borrows, else whose sky (the fixer's: Granyon's
     // ground is Lok's, Rainier's sky Dantooine's); a world of the game's is found by its own id or pack first.
@@ -5658,7 +5668,8 @@ export class World {
           ? fallShare(hold.share, 1, ws.outside)
           : !ws.enabled
             ? 0
-            : fallShare(snowFalls ? fx.snow : fx.rain, this.weather.fallDensity, ws.outside);
+            : // Pass 3, W2b part C: where the cloud over the camera rains (`fallHere`, exactly 1 with the clouds off).
+              fallShare(snowFalls ? fx.snow : fx.rain, this.weather.fallDensity, ws.outside) * this.weather.fallHere;
     f.dt = dt;
     f.share = share;
     f.snow = snowFalls;

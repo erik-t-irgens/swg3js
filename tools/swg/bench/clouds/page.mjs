@@ -246,8 +246,12 @@ export function writePage(OUT, results, viewDefs, cfg) {
       const crops = [];
       for (const mdef of def.measures ?? []) {
         if (!mdef.box || (mdef.shot && mdef.shot !== shot)) continue;
-        const box = uncrop(mdef.box, def.crop);
-        for (const [label, f, , b] of cols.slice(0, 3)) if (f && !/moving|still/.test(label)) crops.push(cropDiv(f, box, { w: W, h: H }, 2.5, `${mdef.as} · ${label}`, b !== 'photo'));
+        // Pass 3, W2b fix 2: each build's own box where the measure names one (`boxBase`, `boxTree`; the dials' the tree's).
+        for (const [label, f, , b] of cols.slice(0, 3)) {
+          if (!f || /moving|still/.test(label)) continue;
+          const box = uncrop((b === 'base' ? mdef.boxBase : mdef.boxTree) ?? mdef.box, def.crop);
+          crops.push(cropDiv(f, box, { w: W, h: H }, 2.5, `${mdef.as} · ${label}`, b !== 'photo'));
+        }
       }
       if (photo && photoBoxes) {
         const ps = sizeOf(photo);

@@ -1,6 +1,8 @@
 // The cloud map on the card (pass 3, wave 1, maker M): both rings of `cloudMap.ts`'s function on compute, rewritten each
 // frame, one slice a layer of an RGBA8 array picture (the near ring 512² over ±32 km, the far 256² over ±128 km, two samples
-// a texel), and the face the march, the shadow map and the bakes read it through (`CloudMapFace`, `cloudLayers.ts`).
+// a texel), and the face the march, the shadow map and the bakes read it through (`CloudMapFace`, `cloudLayers.ts`). Since
+// pass 3's W2b part B a second slice a layer in pictures of their own (`near2`, `far2`: the base, the core, the tower and the
+// level), written beside the first and read by the march from part C on.
 //
 // The compute is `evalTexel` line for line (`cloudMap.ts`); `checkMap` reads a ring back and holds it to the twin.
 //
@@ -23,11 +25,16 @@ import {
   CLOUD_TYPE_VEC4,
   type CloudMapFace,
 } from './cloudLayers.ts';
-import { CLOUD_MAP_PARTS, CLOUD_REGION_MAX, MAP_TUNE_FLOATS, MIX_OCTAVES, PLAN_FLOATS, REGION_DUST, RING_VEC4, SALT_CLUSTERS, SALT_TURRETS, SHEET_OCTAVES, TURRET_SHIFT } from './cloudMap.ts';
+import { CLOUD_MAP_PARTS, CLOUD_REGION_MAX, EMPTY_FROM, FAR_SAMPLES, HEAP_FROM, MAP_TUNE_FLOATS, MIX_OCTAVES, PLAN_FLOATS, REGION_DUST, RING_VEC4, SALT_TURRETS, SHEET_OCTAVES, STORM_TYPE_A, STORM_TYPE_B, TURRET_SHIFT } from './cloudMap.ts';
+// Pass 3, W2b part B: the layout's lattices, salts and rank tables.
+import { LAT, LAYOUT_N, LAYOUT_SALT0, LUT_FLOATS, LUT_HEAP, LUT_LIFE, LUT_N, LUT_ONE, LUT_TWO, MAP_LUTS, MAP_LUT_STATE, RING_LAT0, RING_STEP0 } from './cloudMap.ts';
+// Pass 3, W2b part D: the sheet's table, the ranks' ends, the level's encoding, the ground's plan and its grid.
+import { LEVEL_ENC_LO, LEVEL_ENC_SPAN, LUT_COUNT, LUT_SHEET, RANK_END, RING_GROUND, RING_UPWIND } from './cloudMap.ts';
+import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, float, floor, instanceIndex, int, ivec2, max, mix, renderGroup, smoothstep, sqrt, step, storageTexture, texture, uint, uniform, uniformArray, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, Loop, abs, float, floor, instanceIndex, int, ivec2, max, min, mix, renderGroup, select, smoothstep, sqrt, step, storageTexture, texture, uint, uniform, uniformArray, vec2, vec3, vec4 } = TSL as Any;
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it. */
 const GPUTimer = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -88,6 +95,39 @@ const HALF_N = CLOUD_MAP_RINGS.near.size / 2;
 const HALF_F = CLOUD_MAP_RINGS.far.size / 2;
 const TEXEL_N = CLOUD_MAP_RINGS.near.span / CLOUD_MAP_RINGS.near.size;
 const TEXEL_F = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.size;
+/** Pass 3, W2b part D: the tables' arrays of 65 vec4 (two tables a vec4): three for the five tables. */
+const TABLE_HALVES = Math.ceil(LUT_COUNT / 2);
+
+/**
+ * Pass 3, W2b part D: the ground at a place in the grid's texels (`cloudGround.ts`' `groundAt`, line for line): the place held to
+ * the grid, the lower pole held a texel inside its last, the four poles loaded and lerped. `last` the grid's last texel.
+ */
+function groundN(gT: Any, u: Any, v: Any, last: Any): Any {
+  const uc = u.clamp(0, last).toVar();
+  const vc = v.clamp(0, last).toVar();
+  const i = min(floor(uc), last.sub(1)).toVar();
+  const j = min(floor(vc), last.sub(1)).toVar();
+  const fu = uc.sub(i);
+  const fv = vc.sub(j);
+  const ii = int(i);
+  const jj = int(j);
+  // The W2b fixer: both of the picture's channels in the same four loads (red the bare height, green the smoothed).
+  const a = gT.load(ivec2(ii, jj)).xy;
+  const b = gT.load(ivec2(ii.add(1), jj)).xy;
+  const c = gT.load(ivec2(ii, jj.add(1))).xy;
+  const d = gT.load(ivec2(ii.add(1), jj.add(1))).xy;
+  const ab = a.add(b.sub(a).mul(fu));
+  return ab.add(c.add(d.sub(c).mul(fu)).sub(ab).mul(fv));
+}
+
+/**
+ * Pass 3, W2b fixer (part D's checker, item 2): how much the ground has its say at a place in the grid's texels (`cloudGround.ts`'
+ * `groundEdgeOf`, line for line): one a fade's width inside the grid, nought at its edge and past it.
+ */
+function groundEdgeN(u: Any, v: Any, last: Any): Any {
+  const e = min(min(u, v), min(last.sub(u), last.sub(v))).div(GROUND_FADE).clamp(0, 1);
+  return e.mul(e).mul(float(3).sub(e.mul(2)));
+}
 
 /**
  * The map's card side: its two array pictures, its uniform arrays (each `Vector4` written in place), its two computes and
@@ -96,6 +136,13 @@ const TEXEL_F = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.size;
 export class CloudMapGpu {
   readonly near: StorageArrayTexture;
   readonly far: StorageArrayTexture;
+  /**
+   * Pass 3, W2b part B: each ring's second slice a layer (the base, the core's depth, the tower factor, the level here), in
+   * array pictures of their own (a writable storage binding may not alias another of one picture), read by the march from part
+   * C on. 1.25 MiB a layer more, 7.5 MiB at six.
+   */
+  readonly near2: StorageArrayTexture;
+  readonly far2: StorageArrayTexture;
   /** The uniforms' own vectors, written in place from the run's typed arrays. */
   private readonly stackV: THREE.Vector4[] = [];
   private readonly typesV: THREE.Vector4[] = [];
@@ -105,6 +152,21 @@ export class CloudMapGpu {
   private readonly regionsV: THREE.Vector4[] = [];
   /** Each layer's (near offX, offZ, far offX, offZ): the face's own, from the plan. */
   private readonly offV: THREE.Vector4[] = [];
+  /**
+   * Pass 3, W2b part B: the rank tables (`MAP_LUTS`) as arrays of 65 vec4 each (two tables a vec4, part D's third array the
+   * sheet's and a spare), copied whenever a table is written.
+   */
+  private readonly tablesV: THREE.Vector4[] = [];
+  private tablesAt = -1;
+  /**
+   * Pass 3, W2b part D: the cloud ground's grid (`cloudGround.ts`) as a float picture read by loads (four a place, the twin's
+   * lerp), its copy's version, and the face's read of it: the camera's place in the grid's texels, one over its step, the
+   * world's ground (the reference) and whether a ground was made.
+   */
+  readonly groundTex: THREE.DataTexture;
+  private groundAt = -1;
+  private readonly groundV = new THREE.Vector4();
+  private readonly groundRefV = new THREE.Vector4();
   private readonly frameV = new THREE.Vector4();
   /** (groundY, regionCount, layers, the parts' turn: 0 to `CLOUD_MAP_PARTS.far` − 1, the near ring's its remainder by `near`). */
   private readonly extraV = new THREE.Vector4();
@@ -129,6 +191,8 @@ export class CloudMapGpu {
     const L = CLOUD_LAYER_MAX;
     this.near = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near');
     this.far = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far');
+    this.near2 = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near2');
+    this.far2 = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far2');
     for (let i = 0; i < L * CLOUD_LAYER_VEC4; i++) this.stackV.push(new THREE.Vector4());
     for (let i = 0; i < CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4; i++) this.typesV.push(new THREE.Vector4());
     for (let i = 0; i < L * 2 * RING_VEC4; i++) this.planV.push(new THREE.Vector4());
@@ -136,6 +200,18 @@ export class CloudMapGpu {
     for (let i = 0; i < MAP_TUNE_FLOATS / 4; i++) this.tuneV.push(new THREE.Vector4());
     for (let i = 0; i < CLOUD_REGION_MAX; i++) this.regionsV.push(new THREE.Vector4());
     for (let i = 0; i < L; i++) this.offV.push(new THREE.Vector4());
+    for (let i = 0; i < TABLE_HALVES * (LUT_N + 1); i++) this.tablesV.push(new THREE.Vector4());
+    // Pass 3, W2b part D: the ground's grid, read by loads (filtered nearest both ways: three fetches it with no sampler).
+    // The W2b fixer: two channels, the bare height and the smoothed (`CloudGround.pic`).
+    const gt = new THREE.DataTexture(CLOUD_GROUND.pic, GROUND_N, GROUND_N, THREE.RGFormat, THREE.FloatType);
+    gt.name = 'clouds.ground';
+    gt.minFilter = THREE.NearestFilter;
+    gt.magFilter = THREE.NearestFilter;
+    gt.wrapS = THREE.ClampToEdgeWrapping;
+    gt.wrapT = THREE.ClampToEdgeWrapping;
+    gt.generateMipmaps = false;
+    gt.needsUpdate = true;
+    this.groundTex = gt;
     // Every number in the render group (refreshed at every dispatch and every render: webgpu.md's lesson on the object group).
     const arr = (v: THREE.Vector4[]): Any => uniformArray(v, 'vec4').setGroup(renderGroup);
     const stack = arr(this.stackV);
@@ -145,12 +221,19 @@ export class CloudMapGpu {
     const tune = arr(this.tuneV);
     const regions = arr(this.regionsV);
     const off = arr(this.offV);
+    const tables = arr(this.tablesV);
     const frame = uniform(this.frameV).setGroup(renderGroup);
     const extra = uniform(this.extraV).setGroup(renderGroup);
+    // Pass 3, W2b part D: the ground's picture (one node, so the map's computes and the march share one binding of it).
+    const groundT = texture(this.groundTex);
+    const groundU = uniform(this.groundV).setGroup(renderGroup);
+    const groundRef = uniform(this.groundRefV).setGroup(renderGroup);
 
-    const texelN = this.texelGraph(stack, types, plan, tune, regions, extra);
+    const texelN = this.texelGraph(stack, types, plan, tune, regions, extra, tables, groundT);
     const near = this.near;
     const far = this.far;
+    const near2 = this.near2;
+    const far2 = this.far2;
     const NN = CLOUD_MAP_RINGS.near.size;
     const NF = CLOUD_MAP_RINGS.far.size;
     const layersN = int(extra.z);
@@ -160,6 +243,7 @@ export class CloudMapGpu {
     const ringNode = (ring: 0 | 1, parts: number): Any => {
       const N = ring === 0 ? NN : NF;
       const target = ring === 0 ? near : far;
+      const target2 = ring === 0 ? near2 : far2;
       return Fn(() => {
         const idx = instanceIndex;
         const i = int(idx.mod(uint(N)));
@@ -175,16 +259,27 @@ export class CloudMapGpu {
             const tx = float(i.sub(int(r5.x)).add(int(N / 2 + N)).mod(int(N)).sub(int(N / 2)));
             const tz = float(j.sub(int(r5.y)).add(int(N / 2 + N)).mod(int(N)).sub(int(N / 2)));
             let v: Any;
-            if (ring === 0) v = texelN(l, 0, tx, tz);
+            let v2: Any;
+            if (ring === 0) [v, v2] = texelN(l, 0, tx, tz);
             else {
-              // Two samples on the texel's diagonal, as `evalRing` takes the far ring (`FAR_SAMPLES`).
-              const a = texelN(l, 1, tx.sub(0.25), tz.add(0.25));
-              const b = texelN(l, 1, tx.add(0.25), tz.sub(0.25));
-              v = a.add(b).mul(0.5);
+              // Two samples on the texel's diagonal, as `evalRing` takes the far ring (`FAR_SAMPLES`), both slices, half of each
+              // added in turn as the twin adds them: a loop of two, so the far ring's program holds one texel's graph, not two.
+              v = vec4(0).toVar();
+              v2 = vec4(0).toVar();
+              Loop({ start: int(0), end: int(FAR_SAMPLES), type: 'int', condition: '<', name: 'smp' }, ({ smp }: Any) => {
+                const sd = select(smp.equal(0), float(-0.25), float(0.25));
+                const [a, a2] = texelN(l, 1, tx.add(sd), tz.sub(sd));
+                v.addAssign(a.mul(0.5));
+                v2.addAssign(a2.mul(0.5));
+              });
             }
             const st = storageTexture(target, ivec2(i, j), v).depth(l);
             st.toWriteOnly();
             st.toStack();
+            // Pass 3, W2b part B: the second slice (base, core, tower, level), in its own picture.
+            const st2 = storageTexture(target2, ivec2(i, j), v2).depth(l);
+            st2.toWriteOnly();
+            st2.toStack();
           });
         });
       })().compute((N * N) / parts, [64]);
@@ -247,10 +342,14 @@ export class CloudMapGpu {
           });
         return out;
       },
-      weights: (layer: Any, mixV: Any): Any => {
-        const s1 = stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(1));
-        const s2 = stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(2));
-        return weightsN(s1.w, s2.x, s2.y, s2.z, mixV);
+      // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
+      weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
+      groundRise: (rel: Any): Any => {
+        const r = float(0).toVar();
+        If(groundU.w.greaterThan(0.5), () => {
+          r.assign(groundN(groundT, groundU.x.add(rel.x.mul(groundU.z)), groundU.y.add(rel.z.mul(groundU.z)), groundRef.y).x.sub(groundRef.x));
+        });
+        return r;
       },
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),
       typeSlot: (type: Any, k: number): Any => types.element(int(type).mul(CLOUD_TYPE_VEC4).add(k)),
@@ -273,17 +372,128 @@ export class CloudMapGpu {
     return t;
   }
 
-  /** `evalTexel` on the card: a layer's vec4(cover, mix, wet, top) at an offset from a ring's centre corner in texels. */
-  private texelGraph(stack: Any, types: Any, plan: Any, tune: Any, regions: Any, extra: Any): (l: Any, ring: number, tx: Any, tz: Any) => Any {
-    return (l: Any, ring: number, tx: Any, tz: Any): Any => {
+  /**
+   * `evalTexel` on the card: a layer's two vec4 at an offset from a ring's centre corner in texels, the first (cover, mix, the
+   * base encoded by `baseEncOf`, top: part C's, every number the march reads) and, pass 3, W2b part B, the second (part C: the
+   * rain rate, the core's depth, the tower factor, the level over four). Line for line with the twin: the weather field, the
+   * cascade, the heaps, the sheet, the rain, the regions.
+   */
+  private texelGraph(stack: Any, types: Any, plan: Any, tune: Any, regions: Any, extra: Any, tables: Any, groundT: Any): (l: Any, ring: number, tx: Any, tz: Any) => [Any, Any] {
+    // ---- the layout's pieces (W2b part B), each the twin's function of the same name handed nodes
+    /** A layout lattice's place at the texel from the plan (`latAt`): the corner's wrapped integers, the running fractions. */
+    const latN = (pb: Any, k: number, tx: Any, tz: Any): { iu: Any; gu: Any; iv: Any; gv: Any } => {
+      const c = plan.element(pb.add(RING_LAT0 + k));
+      const st = plan.element(pb.add(RING_STEP0 + (k >> 1)));
+      const a = (k & 1) === 0 ? st.x : st.z;
+      const b = (k & 1) === 0 ? st.y : st.w;
+      return { iu: c.x, gu: c.y.add(tx.mul(a)).sub(tz.mul(b)).toVar(), iv: c.z, gv: c.w.add(tx.mul(b)).add(tz.mul(a)).toVar() };
+    };
+    /** Value noise at a lattice place (`vnLat`). */
+    const vnRotN = (p: { iu: Any; gu: Any; iv: Any; gv: Any }, salt: Any): Any => {
+      const fu = floor(p.gu);
+      const fv = floor(p.gv);
+      return valueNoiseN(wrapN(int(p.iu).add(int(fu))), wrapN(int(p.iv).add(int(fv))), p.gu.sub(fu), p.gv.sub(fv), salt);
+    };
+    /** A living lattice value (`living`): two draws turned along a rational quarter circle by the point's own phase in its life. */
+    const livingN = (h: Any, LI: Any, LF: Any, phase: Any): Any => {
+      const ph = LF.add(phase);
+      const pf = floor(ph);
+      const e = uint(wrapN(int(LI).add(int(pf))));
+      const f = ph.sub(pf).toVar();
+      const a = unitN(pcgN(h.add(e)));
+      const b = unitN(pcgN(h.add(e).add(uint(1))));
+      const f2 = f.mul(f);
+      const d = float(1).div(float(1).add(f2));
+      return float(0.5).add(a.sub(0.5).mul(float(1).sub(f2)).mul(d)).add(b.sub(0.5).mul(2).mul(f).mul(d));
+    };
+    /** Living value noise (`livingNoise`): the four corners' living values, smoothstepped. */
+    const livingNoiseN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any): Any => {
+      const ix1 = wrapN(ix.add(1));
+      const iz1 = wrapN(iz.add(1));
+      const corner = (cx: Any, cz: Any): Any => {
+        const h = hash2N(cx, cz, salt).toVar();
+        return livingN(h, LI, LF, unitN(h));
+      };
+      const a = corner(ix, iz);
+      const b = corner(ix1, iz);
+      const c = corner(ix, iz1);
+      const d = corner(ix1, iz1);
+      const sx = fx.mul(fx).mul(float(3).sub(fx.mul(2)));
+      const sz = fz.mul(fz).mul(float(3).sub(fz.mul(2)));
+      const ab = a.add(b.sub(a).mul(sx));
+      const cd = c.add(d.sub(c).mul(sx));
+      return ab.add(cd.sub(ab).mul(sz));
+    };
+    /**
+     * The peak field (`peaks`): the highest living cone among the 3 × 3 nearest jittered points, held at the proven floor. A
+     * loop on the card, not nine copies: the program is a ninth of the size there, and compiles behind the screen that much
+     * sooner (the same arithmetic point by point, the same order of the `max`).
+     */
+    const peaksN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any, jit: Any, fall: Any, floorV: Any): [Any, Any] => {
+      const best = float(floorV).toVar();
+      // Part D (part B's checker, item 6): the next highest cone, held at the same floor (the crease between two heaps).
+      const best2 = float(floorV).toVar();
+      Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkz' }, ({ pkz }: Any) => {
+        Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkx' }, ({ pkx }: Any) => {
+          const h = hash2N(wrapN(ix.add(pkx)), wrapN(iz.add(pkz)), salt).toVar();
+          const px = float(h.bitAnd(uint(255))).mul(1 / 256).add(1 / 512 - 0.5).mul(jit).add(float(pkx).add(0.5));
+          const pz = float(h.shiftRight(uint(8)).bitAnd(uint(255))).mul(1 / 256).add(1 / 512 - 0.5).mul(jit).add(float(pkz).add(0.5));
+          const hgt = livingN(h, LI, LF, float(h.shiftRight(uint(16))).mul(1 / 65536));
+          const ddx = fx.sub(px);
+          const ddz = fz.sub(pz);
+          const cone = hgt.sub(fall.mul(ddx.mul(ddx).add(ddz.mul(ddz)))).toVar();
+          best2.assign(max(best2, min(best, cone)));
+          best.assign(max(best, cone));
+        });
+      });
+      return [best, best2];
+    };
+    /**
+     * A rank table read (`lutRead`): one index and one lerp into the tables' uniform (its vec4 i holds two tables' entries i and
+     * i + 1: the first array the static and the living octave's, the second, from 65 on, the two octaves' and the heaps'; each
+     * array's 65th vec4 their lows and highs).
+     */
+    const lutN = (which: number, x: Any): Any => {
+      // Part D: a third array, from 130 on, the sheet's table (and a spare).
+      const at = (which >> 1) * (LUT_N + 1);
+      const lh = tables.element(int(at + LUT_N));
+      const lo = (which & 1) === 0 ? lh.x : lh.z;
+      const hi = (which & 1) === 0 ? lh.y : lh.w;
+      const t = x.sub(lo).div(hi.sub(lo)).mul(LUT_N).clamp(0, LUT_N).toVar();
+      const i = floor(t).min(LUT_N - 1).toVar();
+      const e = tables.element(int(i).add(at));
+      const c0 = (which & 1) === 0 ? e.x : e.z;
+      const c1 = (which & 1) === 0 ? e.y : e.w;
+      return c0.add(c1.sub(c0).mul(t.sub(i)));
+    };
+    /** The region's step (`regionSplit`). */
+    const regionSplitN = (u: Any, c: Any, z: Any, k: Any): Any => {
+      const ze = min(z, float(1).sub(c.mul(2)));
+      const tt = u.sub(ze).div(float(1).sub(ze));
+      const rLo = max(tt, 0).mul(c.mul(2).div(float(1).sub(ze)));
+      const rHi = c.mul(2).sub(1).add(float(2).sub(c.mul(2)).mul(u));
+      const r = select(c.lessThanEqual(0.5), rLo, rHi);
+      const v = float(1).sub(k).mul(c).add(k.mul(r));
+      return select(c.greaterThanEqual(1), float(1), select(c.lessThanEqual(0), float(0), v));
+    };
+    /** The field's and the group's step (`spread`). */
+    const spreadN = (u: Any, c: Any, k: Any): Any => c.add(k.mul(u.mul(2).sub(1)).mul(min(c, float(1).sub(c))));
+    /** smoothstep's curve of an argument already worked out (`sm`): clamped, then t²(3 − 2t). */
+    const smN = (x: Any): Any => {
+      const t = x.clamp(0, 1);
+      return t.mul(t).mul(float(3).sub(t.mul(2)));
+    };
+
+    return (l: Any, ring: number, tx: Any, tz: Any): [Any, Any] => {
       const sb = l.mul(CLOUD_LAYER_VEC4);
       const s0 = stack.element(sb);
       const s1 = stack.element(sb.add(1));
       const s2 = stack.element(sb.add(2));
       const s4 = stack.element(sb.add(4));
+      const s5 = stack.element(sb.add(5));
+      const s6 = stack.element(sb.add(6));
       const pb = l.mul(2).add(ring).mul(RING_VEC4);
       const r0 = plan.element(pb);
-      const r1 = plan.element(pb.add(1));
       const r2 = plan.element(pb.add(2));
       const r3 = plan.element(pb.add(3));
       const r4 = plan.element(pb.add(4));
@@ -292,150 +502,250 @@ export class CloudMapGpu {
       const t2v = tune.element(int(2));
       const t3v = tune.element(int(3));
       const t4v = tune.element(int(4));
-      const out = vec4(0, 0, 0, 1).toVar();
+      const t5v = tune.element(int(5));
+      const t6v = tune.element(int(6));
+      const t7v = tune.element(int(7));
+      const t8v = tune.element(int(8));
+      const t9v = tune.element(int(9));
+      const t10v = tune.element(int(10));
+      const t11v = tune.element(int(11));
+      const t12v = tune.element(int(12));
+      const t13v = tune.element(int(13));
+      const t14v = tune.element(int(14));
+      // Part C: an empty texel's base is the layer's (0.5 encoded), its rate nought. Part D: the level from −2 to 6.
+      const out = vec4(0, 0, 0.5, 1).toVar();
+      const out2 = vec4(0, 0, 0, float(t3v.w).sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)).toVar();
       const count = s1.w;
-      // `evalTexel`'s early answer: no cover and no place forcing its weather lays nothing.
-      If(count.greaterThan(0.5).and(s2.w.greaterThan(0).or(extra.y.greaterThan(0.5))), () => {
+      If(count.greaterThan(0.5), () => {
         const seed = uint(int(s4.w)).toVar();
-        const cover = s2.w.toVar();
-        const edge = s0.w;
-        const texel = r4.z;
-        // The mix and the weights.
-        const m = float(0).toVar();
-        If(count.greaterThan(1.5), () => {
-          const step = r4.x;
-          m.assign(rankedN(fbmN(r3.x, r3.y.add(tx.mul(step)), r3.z, r3.w.add(tz.mul(step)), MIX_OCTAVES, seed, 5), t2v.y));
-        });
-        const w = weightsN(count, s2.x, s2.y, s2.z, m).toVar();
-        const pT0 = types.element(int(s1.x).mul(CLOUD_TYPE_VEC4).add(1));
-        const pT1 = types.element(int(s1.y).mul(CLOUD_TYPE_VEC4).add(1));
-        const pT2 = types.element(int(s1.z).mul(CLOUD_TYPE_VEC4).add(1));
-        const qT0 = types.element(int(s1.x).mul(CLOUD_TYPE_VEC4).add(2));
-        const qT1 = types.element(int(s1.y).mul(CLOUD_TYPE_VEC4).add(2));
-        const qT2 = types.element(int(s1.z).mul(CLOUD_TYPE_VEC4).add(2));
-        const cells = w.x.mul(pT0.x).add(w.y.mul(pT1.x)).add(w.z.mul(pT2.x)).toVar();
-        const wetShare = w.x.mul(qT0.y).add(w.y.mul(qT1.y)).add(w.z.mul(qT2.y)).toVar();
-        // The look wave, round 1: clusters and holes (`evalTexel`'s `kc` and `covL`).
-        const t5v = tune.element(int(5));
-        const kc = float(1).toVar();
-        const covL = float(cover).toVar();
-        If(t5v.z.greaterThan(0), () => {
-          const step = r4.x;
-          const nc = rankedN(fbmN(r3.x, r3.y.add(tx.mul(step)), r3.z, r3.w.add(tz.mul(step)), 2, seed, SALT_CLUSTERS), t2v.x);
-          const sg = nc.mul(2).sub(1);
-          kc.assign(max(float(1).add(t5v.z.mul(sg)), 0));
-          covL.assign(cover.add(t5v.z.mul(sg).mul(cover.min(float(1).sub(cover)))));
-        });
-        // The continuous sheet.
-        const cs = float(0).toVar();
-        If(cells.lessThan(1), () => {
-          const step = r0.w;
-          const n = rankedN(fbmN(r2.x, r2.y.add(tx.mul(step)), r2.z, r2.w.add(tz.mul(step)), SHEET_OCTAVES, seed, 1), t2v.x);
-          const wd = t2v.z.add(t2v.w.mul(edge));
-          const th = float(1).sub(covL).mul(wd.mul(2).add(1)).sub(wd);
-          cs.assign(smoothstep(th.sub(wd), th.add(wd), n));
-        });
-        // The cells.
-        const cc = float(0).toVar();
-        const ctop = float(1).toVar();
-        const tw = float(0).toVar();
-        const tsum = float(0).toVar();
-        If(cells.greaterThan(0), () => {
-          const step = r0.z;
-          const gx = r1.y.add(tx.mul(step));
-          const gz = r1.w.add(tz.mul(step));
-          const fx0 = floor(gx);
-          const fz0 = floor(gz);
-          const ix = wrapN(int(r1.x).add(int(fx0))).toVar();
-          const iz = wrapN(int(r1.z).add(int(fz0))).toVar();
-          const fx = gx.sub(fx0).toVar();
-          const fz = gz.sub(fz0).toVar();
-          const salt = saltN(seed, 0).toVar();
-          const presence = cover.mul(t0v.y).min(1).toVar();
-          const rho0 = t0v.z.add(t0v.w.sub(t0v.z).mul(sqrt(cover))).toVar();
-          const lifeOn = t4v.y;
-          for (let dz = -1; dz <= 1; dz++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              const cx = wrapN(ix.add(dx));
-              const cz = wrapN(iz.add(dz));
-              const h = hash2N(cx, cz, salt).toVar();
-              const env = float(1).toVar();
-              If(lifeOn.greaterThan(0.5), () => {
-                const ph = t4v.w.add(unitN(h));
-                const pf = floor(ph);
-                const e = wrapN(int(t4v.z).add(int(pf)));
-                const phi = ph.sub(pf);
-                env.assign(smoothstep(0, t1v.z, phi).mul(float(1).sub(smoothstep(float(1).sub(t1v.w), 1, phi))));
-                h.assign(pcgN(h.add(uint(e))));
-              });
-              // One hash's four bytes (`evalTexel`): the jitters, whether the cell is up, its size; its top from a second.
-              const a = pcgN(h).toVar();
-              const byteN = (shift: number): Any => float(a.shiftRight(uint(shift)).bitAnd(uint(255))).mul(1 / 256).add(1 / 512);
-              If(byteN(16).lessThan(presence), () => {
-                const px = byteN(0).sub(0.5).mul(t0v.x).add(dx + 0.5);
-                const pz = byteN(8).sub(0.5).mul(t0v.x).add(dz + 0.5);
-                const e2 = pcgN(a);
-                const rho = rho0.mul(float(1).sub(t1v.x.mul(0.5)).add(t1v.x.mul(byteN(24)))).mul(env).mul(kc).min(1.1).toVar();
-                If(rho.greaterThan(1e-4), () => {
-                  const ddx = fx.sub(px);
-                  const ddz = fz.sub(pz);
-                  const v = float(1).sub(ddx.mul(ddx).add(ddz.mul(ddz)).div(rho.mul(rho))).toVar();
-                  cc.assign(max(cc, v));
-                  If(v.greaterThan(0), () => {
-                    const w2 = v.mul(v);
-                    tw.addAssign(w2);
-                    // The look wave, round 1: the dome (`cellDome`).
-                    tsum.addAssign(w2.mul(t1v.y.add(float(1).sub(t1v.y).mul(unitN(e2)).mul(sqrt(env)))).mul(float(1).sub(t5v.x).add(t5v.x.mul(sqrt(v)))));
-                  });
-                });
-              });
-            }
-          }
-          ctop.assign(tsum.add(0.01).div(tw.add(0.01)));
-          // The look wave, round 1: the turrets (`cellTurrets`), on the cells' own lattice at four to a cell.
-          If(t5v.y.greaterThan(0), () => {
-            const ux = gx.mul(1 << TURRET_SHIFT);
-            const uz = gz.mul(1 << TURRET_SHIFT);
-            const tfx = floor(ux);
-            const tfz = floor(uz);
-            const tix = wrapN(int(r1.x).mul(1 << TURRET_SHIFT).add(int(tfx)));
-            const tiz = wrapN(int(r1.z).mul(1 << TURRET_SHIFT).add(int(tfz)));
-            ctop.assign(ctop.mul(float(1).sub(t5v.y.mul(valueNoiseN(tix, tiz, ux.sub(tfx), uz.sub(tfz), saltN(seed, SALT_TURRETS))))));
+        const wetNow = s4.z;
+        // 1. The level here: the run's moved by the world-fixed weather field (item 4), narrowed and one-sided on a wet day.
+        const level = float(t3v.w).toVar();
+        const dLevel = float(0).toVar();
+        If(t9v.x.greaterThan(0), () => {
+          const wSeed = uint(int(t3v.z));
+          const n0 = vnRotN(latN(pb, LAT.weather0, tx, tz), saltN(wSeed, LAYOUT_SALT0 + 11));
+          const n1 = vnRotN(latN(pb, LAT.weather1, tx, tz), saltN(wSeed, LAYOUT_SALT0 + 12));
+          const u = lutN(LUT_TWO, n0.add(n1.mul(0.5)).div(1.5));
+          const d = t9v.x.mul(float(1).sub(t9v.y.mul(wetNow))).mul(u.mul(2).sub(1)).toVar();
+          If(d.lessThan(0), () => {
+            d.assign(d.mul(float(1).sub(wetNow)));
           });
+          dLevel.assign(d);
+          level.assign(level.add(d));
         });
-        const cov = cs.add(cc.sub(cs).mul(cells)).toVar();
-        const top = float(1).add(ctop.sub(1).mul(cells)).toVar();
-        const wet = cov.mul(wetShare).mul(s4.z).toVar();
-        // The regions, world-fixed.
-        const rc = int(extra.y);
-        If(rc.greaterThan(0), () => {
-          const px = tx.add(0.5).mul(texel).sub(r0.x);
-          const pz = tz.add(0.5).mul(texel).sub(r0.y);
-          Loop({ start: int(0), end: rc, type: 'int', condition: '<', name: 'r' }, ({ r }: Any) => {
-            const R = regions.element(r);
-            const ddx = px.sub(R.x);
-            const ddz = pz.sub(R.y);
-            const dist = sqrt(ddx.mul(ddx).add(ddz.mul(ddz)));
-            const k = float(1).sub(smoothstep(R.z.sub(t3v.x), R.z.add(t3v.x), dist)).toVar();
-            If(k.greaterThan(0), () => {
-              If(R.w.equal(float(REGION_DUST)), () => {
-                If(s0.x.lessThan(extra.x.add(t4v.x)), () => {
-                  cov.assign(cov.mul(float(1).sub(k.mul(t3v.w))));
-                  wet.assign(wet.mul(float(1).sub(k)));
+        // The layer's cover at that level (s5, s6: its covers by level and its swing now), its end segments carried on past 0
+        // and 4 (the level is never clamped, so its mean over the world is the run's).
+        const lo = floor(level).clamp(0, 3).toVar();
+        const ca = select(lo.lessThan(0.5), s5.x, select(lo.lessThan(1.5), s5.y, select(lo.lessThan(2.5), s5.z, s5.w)));
+        const cb = select(lo.lessThan(0.5), s5.y, select(lo.lessThan(1.5), s5.z, select(lo.lessThan(2.5), s5.w, s6.x)));
+        // Part D (part B's checker, item 2): less the shift that holds the deck's mean over the field (s6.z).
+        const c0 = ca.add(level.sub(lo).mul(cb.sub(ca))).add(s6.y).sub(s6.z).clamp(0, 1).toVar();
+        out2.w.assign(level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1));
+        // `evalTexel`'s early answer: no cover here and no place forcing its weather lays nothing.
+        If(c0.greaterThan(0).or(extra.y.greaterThan(0.5)), () => {
+          const edge = s0.w;
+          const texel = r4.z;
+          // The mix and the weights.
+          const m = float(0).toVar();
+          If(count.greaterThan(1.5), () => {
+            const step = r4.x;
+            m.assign(rankedN(fbmN(r3.x, r3.y.add(tx.mul(step)), r3.z, r3.w.add(tz.mul(step)), MIX_OCTAVES, seed, 5), t0v.y));
+          });
+          // Part D (part B's checker, item 3): the cuts at the level here (s7 to s9, the layer's cuts by whole level).
+          const s7 = stack.element(sb.add(7));
+          const s8 = stack.element(sb.add(8));
+          const s9 = stack.element(sb.add(9));
+          const lc = level.clamp(0, 4).toVar();
+          const kl = floor(lc).min(3).toVar();
+          const fl = lc.sub(kl);
+          const ka = select(kl.lessThan(0.5), s7.x, select(kl.lessThan(1.5), s7.y, select(kl.lessThan(2.5), s7.z, s7.w)));
+          const kb = select(kl.lessThan(0.5), s7.y, select(kl.lessThan(1.5), s7.z, select(kl.lessThan(2.5), s7.w, s8.x)));
+          const la = select(kl.lessThan(0.5), s8.y, select(kl.lessThan(1.5), s8.z, select(kl.lessThan(2.5), s8.w, s9.x)));
+          const lb = select(kl.lessThan(0.5), s8.z, select(kl.lessThan(1.5), s8.w, select(kl.lessThan(2.5), s9.x, s9.y)));
+          const cut0 = ka.add(fl.mul(kb.sub(ka))).toVar();
+          const cut1 = la.add(fl.mul(lb.sub(la))).toVar();
+          const w = weightsN(count, cut0, cut1, s2.z, m).toVar();
+          const pT0 = types.element(int(s1.x).mul(CLOUD_TYPE_VEC4).add(1));
+          const pT1 = types.element(int(s1.y).mul(CLOUD_TYPE_VEC4).add(1));
+          const pT2 = types.element(int(s1.z).mul(CLOUD_TYPE_VEC4).add(1));
+          const qT0 = types.element(int(s1.x).mul(CLOUD_TYPE_VEC4).add(2));
+          const qT1 = types.element(int(s1.y).mul(CLOUD_TYPE_VEC4).add(2));
+          const qT2 = types.element(int(s1.z).mul(CLOUD_TYPE_VEC4).add(2));
+          const cells = w.x.mul(pT0.x).add(w.y.mul(pT1.x)).add(w.z.mul(pT2.x)).toVar();
+          const wetShare = w.x.mul(qT0.y).add(w.y.mul(qT1.y)).add(w.z.mul(qT2.y)).toVar();
+          // The W2b fixer: the storm types' weight here (part C's checker, item 4) and the deck's sheet rain at the place's level
+          // with its steady share (item 2), the twin's `K_STORM`, `K_DECK` and `K_DECKST`.
+          const isStorm = (t: Any): Any => select(t.equal(float(STORM_TYPE_A)).or(t.equal(float(STORM_TYPE_B))), float(1), float(0));
+          const storm = w.x.mul(isStorm(s1.x)).add(w.y.mul(isStorm(s1.y))).add(w.z.mul(isStorm(s1.z))).toVar();
+          const q0 = qT0.y.mul(float(1).sub(pT0.x.mul(2).sub(1).clamp(0, 1)));
+          const q1 = qT1.y.mul(float(1).sub(pT1.x.mul(2).sub(1).clamp(0, 1)));
+          const q2 = qT2.y.mul(float(1).sub(pT2.x.mul(2).sub(1).clamp(0, 1)));
+          const p1 = cut1.sub(cut0);
+          const p2 = float(1).sub(cut1);
+          const deck = cut0.mul(q0).add(p1.mul(q1)).add(p2.mul(q2)).toVar();
+          // The W2b fix 2: the deck's sheet share at the place's level (each type's one less its shower share), the twin's `K_SHEETDECK`.
+          const ss = (p: Any): Any => float(1).sub(p.x.mul(2).sub(1).clamp(0, 1));
+          const sheetDeck = cut0.mul(ss(pT0)).add(p1.mul(ss(pT1))).add(p2.mul(ss(pT2))).toVar();
+          // 2. The region, two octaves ranked, its contrast fading with the wetness by the deck's sheet share (the W2b fix 2: a deck
+          //    of heaps takes `gapShowers`, t14.w, of it).
+          const fade = float(1).sub(t5v.x.mul(wetNow).mul(t14v.w.add(float(1).sub(t14v.w).mul(sheetDeck)))).toVar();
+          const rr0 = vnRotN(latN(pb, LAT.region0, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.region0));
+          const rr1 = vnRotN(latN(pb, LAT.region1, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.region1));
+          const U1 = lutN(LUT_TWO, rr0.add(rr1.mul(0.5)).div(1.5)).toVar();
+          const c1 = regionSplitN(U1, c0, t4v.x, t4v.y.mul(fade)).toVar();
+          // 3. Part D (the brief's item 5): the ground's say where a ground was made (the plan's r1.z over nought): three reads
+          //    of its grid (here, the slope's and the lee's upwind, r21), more over high ground and on the windward slopes, less
+          //    in the lee, a share of the room either way.
+          const r1 = plan.element(pb.add(RING_GROUND));
+          const dTer = float(0).toVar();
+          const hRel = float(0).toVar();
+          If(r1.z.greaterThan(0), () => {
+            const rU = plan.element(pb.add(RING_UPWIND));
+            const gu0 = r1.x.add(tx.mul(r1.z)).toVar();
+            const gv0 = r1.y.add(tz.mul(r1.z)).toVar();
+            // The W2b fixer (part D's checker, items 1 to 3): the cover's terms from the smoothed grid (green), the base from the
+            // bare (red), each faded by its read place's edge weight, the rise's room the cover here at `orogRoom` 1 (t12.w).
+            const gu1 = gu0.add(rU.x);
+            const gv1 = gv0.add(rU.y);
+            const gu2 = gu0.add(rU.z);
+            const gv2 = gv0.add(rU.w);
+            const hHere = groundN(groundT, gu0, gv0, t10v.w).toVar();
+            const hUp = groundN(groundT, gu1, gv1, t10v.w);
+            const hFar = groundN(groundT, gu2, gv2, t10v.w);
+            const w0 = groundEdgeN(gu0, gv0, t10v.w).toVar();
+            const w1 = groundEdgeN(gu1, gv1, t10v.w);
+            const w2 = groundEdgeN(gu2, gv2, t10v.w);
+            hRel.assign(hHere.x.sub(extra.x).mul(w0));
+            const slope = hHere.y.sub(hUp.y).mul(t12v.x);
+            const high = hHere.y.sub(extra.x).mul(t12v.y);
+            const lee = hFar.y.sub(hHere.y).mul(t12v.y);
+            dTer.assign(w0.mul(t11v.x.mul(high.clamp(-1, 1)).add(t11v.y.mul(w1).mul(slope.clamp(-1, 1))).sub(t11v.z.mul(w2).mul(lee.clamp(0, 1)))));
+            const roomHere = min(c1, float(1).sub(c1)).toVar();
+            const room = roomHere.add(float(1).sub(t12v.w).mul(min(c0, float(1).sub(c1)).sub(roomHere)));
+            c1.assign(c1.add(max(dTer, 0).mul(2).mul(room)).add(min(dTer, 0).mul(2).mul(roomHere)).clamp(0, 1));
+          });
+          // 4. The field and the living group.
+          const U2 = lutN(LUT_ONE, vnRotN(latN(pb, LAT.field, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.field)));
+          const c2 = spreadN(U2, c1, t4v.z.mul(fade)).toVar();
+          const g = latN(pb, LAT.group, tx, tz);
+          const gu = floor(g.gu);
+          const gv = floor(g.gv);
+          const U3 = lutN(LUT_LIFE, livingNoiseN(wrapN(int(g.iu).add(int(gu))), wrapN(int(g.iv).add(int(gv))), g.gu.sub(gu), g.gv.sub(gv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.group), t3v.x, t3v.y)).toVar();
+          const c3 = spreadN(U3, c2, t4v.w).toVar();
+          // 5 to 7. The heaps: the peaks and their rough octave ranked, cut over a centred band; the core; the tower; the top.
+          const cc = float(0).toVar();
+          const heapTop = float(1).toVar();
+          const core = float(0).toVar();
+          const tower = float(0).toVar();
+          If(cells.greaterThan(0), () => {
+            const p = latN(pb, LAT.peaks, tx, tz);
+            const pu = floor(p.gu);
+            const pv = floor(p.gv);
+            const [pk, pk2] = peaksN(wrapN(int(p.iu).add(int(pu))), wrapN(int(p.iv).add(int(pv))), p.gu.sub(pu), p.gv.sub(pv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.peaks), t2v.z, t2v.w, t6v.x, t6v.y, t6v.z);
+            const rough = vnRotN(latN(pb, LAT.rough, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.rough));
+            // Part D (part B's checker, item 1): the rank held `RANK_END` inside its ends.
+            const US = lutN(LUT_HEAP, pk.add(t5v.z.mul(rough.sub(0.5)))).mul(1 - 2 * RANK_END).add(RANK_END).toVar();
+            // Part D (item 6): the crease, from how far the heap's own cone stands over the next.
+            const crease = float(1).sub(t10v.z.mul(float(1).sub(smN(pk.sub(pk2).mul(t0v.x)))));
+            const th = float(1).sub(c3).toVar();
+            const ed = min(t5v.y, c3, float(1).sub(c3)).toVar();
+            cc.assign(select(c3.greaterThanEqual(1), float(1), select(ed.greaterThan(1e-6), smN(US.sub(th.sub(ed)).div(ed.mul(2))), select(US.greaterThan(th), float(1), float(0)))));
+            core.assign(US.sub(th).div(max(float(1).sub(th), 1e-4)).clamp(0, 1));
+            const Ut = lutN(LUT_ONE, vnRotN(latN(pb, LAT.tower, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.tower)));
+            // The W2b fixer (part C's checker, item 4): and the storm types' weight here (`towerStorm`, t14.z).
+            const ts = t8v.y.mul(float(1).add(t8v.z.mul(U3.mul(2).sub(1)))).add(t14v.z.mul(storm)).add(t8v.w.mul(max(dLevel, 0))).add(t11v.w.mul(max(dTer, 0))).clamp(1e-4, 1).toVar();
+            tower.assign(sqrt(Ut.sub(float(1).sub(ts)).div(ts).clamp(0, 1)));
+            heapTop.assign(t7v.z.mul(t7v.w.add(float(1).sub(t7v.w).mul(sqrt(core)))).mul(float(1).add(t8v.x.mul(tower))).mul(crease).min(1));
+            // The look wave, round 1: the turrets (`cellTurrets`), on the heaps' own lattice at four to a square.
+            If(t2v.y.greaterThan(0), () => {
+              const ux = p.gu.mul(1 << TURRET_SHIFT);
+              const uz = p.gv.mul(1 << TURRET_SHIFT);
+              const tfx = floor(ux);
+              const tfz = floor(uz);
+              const tix = wrapN(int(p.iu).mul(1 << TURRET_SHIFT).add(int(tfx)));
+              const tiz = wrapN(int(p.iv).mul(1 << TURRET_SHIFT).add(int(tfz)));
+              heapTop.assign(heapTop.mul(float(1).sub(t2v.y.mul(valueNoiseN(tix, tiz, ux.sub(tfx), uz.sub(tfz), saltN(seed, SALT_TURRETS))))));
+            });
+          });
+          // 8. The base, metres about the layer's: the group's own and the region's.
+          const Ub = lutN(LUT_ONE, vnRotN(latN(pb, LAT.base, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.base)));
+          // Part D: and a share of the ground's rise under it (`baseTerrain`), nought where no ground was made; a layer measured
+          // over the ground (s6.w) the rest of it by its share.
+          const base = t7v.x.mul(t7v.y.mul(Ub.mul(2).sub(1)).sub(float(1).sub(t7v.y).mul(U1.mul(2).sub(1)))).add(t12v.z.add(s6.w.mul(float(1).sub(t12v.z))).mul(hRel));
+          // The continuous sheet, cut at the cascade's local cover over a centred band. Part D (part B's checker, item 1): its
+          // four octaves ranked through their table, held `RANK_END` inside its ends.
+          const cs = float(0).toVar();
+          If(cells.lessThan(1), () => {
+            const step = r0.w;
+            const n = lutN(LUT_SHEET, fbmN(r2.x, r2.y.add(tx.mul(step)), r2.z, r2.w.add(tz.mul(step)), SHEET_OCTAVES, seed, 1)).mul(1 - 2 * RANK_END).add(RANK_END).toVar();
+            const wd = min(t0v.z.add(t0v.w.mul(edge)), c3, float(1).sub(c3)).toVar();
+            const th = float(1).sub(c3);
+            cs.assign(select(c3.greaterThanEqual(1), float(1), select(wd.greaterThan(1e-6), smN(n.sub(th.sub(wd)).div(wd.mul(2))), select(n.greaterThan(th), float(1), float(0)))));
+          });
+          const cov = cs.add(cc.sub(cs).mul(cells)).toVar();
+          const top = float(1).add(heapTop.sub(1).mul(cells)).toVar();
+          // 9. Part C (item 4b): the rain rate here, the twin's item 9: the sheet's share of the types' wetness falling evenly,
+          // the cellular share (`showeryOf`) from the heaps' cores and harder from towers, by the cover, the column's depth and
+          // the wetness of the level here.
+          const sha = pT0.x.mul(2).sub(1).clamp(0, 1);
+          const shb = pT1.x.mul(2).sub(1).clamp(0, 1);
+          const shc = pT2.x.mul(2).sub(1).clamp(0, 1);
+          const showerWet = w.x.mul(qT0.y).mul(sha).add(w.y.mul(qT1.y).mul(shb)).add(w.z.mul(qT2.y).mul(shc)).toVar();
+          const sheetWet = wetShare.sub(showerWet);
+          // The W2b fixer (part C's checker, item 1): the larger of the ramp and the rows' say (t13, t14.x), eased between levels.
+          const rl = level.clamp(0, 4).toVar();
+          const rk0 = floor(rl).min(3).toVar();
+          const rf = rl.sub(rk0);
+          const rwA = select(rk0.lessThan(0.5), t13v.x, select(rk0.lessThan(1.5), t13v.y, select(rk0.lessThan(2.5), t13v.z, t13v.w)));
+          const rwB = select(rk0.lessThan(0.5), t13v.y, select(rk0.lessThan(1.5), t13v.z, select(rk0.lessThan(2.5), t13v.w, t14v.x)));
+          const rwl = rwA.add(rwB.sub(rwA).mul(smN(rf)));
+          const wl = max(smN(level.sub(t9v.z).mul(t9v.w)), rwl);
+          const dk = top.mul(s0.y.sub(s0.x)).mul(t10v.y).clamp(0, 1);
+          const ck = smN(core.sub(t5v.w).div(max(float(1).sub(t5v.w), 1e-4))).mul(float(1).add(t10v.x.mul(tower)));
+          // And (item 2) at least the deck's sheet rain at the place's level (`rainEmbed`, t14.y).
+          const own = sheetWet.add(showerWet.mul(ck));
+          const wet = cov.mul(wl).mul(dk).mul(max(own, t14v.y.mul(deck))).toVar();
+          // The regions, world-fixed.
+          const rc = int(extra.y);
+          If(rc.greaterThan(0), () => {
+            const px = tx.add(0.5).mul(texel).sub(r0.x);
+            const pz = tz.add(0.5).mul(texel).sub(r0.y);
+            Loop({ start: int(0), end: rc, type: 'int', condition: '<', name: 'r' }, ({ r }: Any) => {
+              const R = regions.element(r);
+              const ddx = px.sub(R.x);
+              const ddz = pz.sub(R.y);
+              const dist = sqrt(ddx.mul(ddx).add(ddz.mul(ddz)));
+              const k = float(1).sub(smoothstep(R.z.sub(t1v.x), R.z.add(t1v.x), dist)).toVar();
+              If(k.greaterThan(0), () => {
+                If(R.w.equal(float(REGION_DUST)), () => {
+                  If(s0.x.lessThan(extra.x.add(t2v.x)), () => {
+                    cov.assign(cov.mul(float(1).sub(k.mul(t1v.w))));
+                    wet.assign(wet.mul(float(1).sub(k)));
+                  });
+                }).Else(() => {
+                  const want = max(cov, t1v.y);
+                  cov.assign(cov.add(k.mul(want.sub(cov))));
+                  const ws = max(wetShare, t1v.z);
+                  const wantWet = max(cov.mul(ws), wet);
+                  wet.assign(wet.add(k.mul(wantWet.sub(wet))));
                 });
-              }).Else(() => {
-                const want = max(cov, t3v.y);
-                cov.assign(cov.add(k.mul(want.sub(cov))));
-                const ws = max(wetShare, t3v.z);
-                const wantWet = max(cov.mul(ws), wet);
-                wet.assign(wet.add(k.mul(wantWet.sub(wet))));
               });
             });
           });
+          // Part C: the first slice (cover, mix, base, top), all the march reads in one picture; the second (rate, core, tower,
+          // level / 4), the rain's.
+          // Part C: a place's numbers eased to the empty texel's as its cover at the level comes to none, the heaps' core and tower
+          // as their share does (`EMPTY_FROM`, `HEAP_FROM`), as the twin eases them.
+          const keep = select(extra.y.greaterThan(0.5), float(1), min(c0.div(EMPTY_FROM), 1)).toVar();
+          const hk = keep.mul(min(cells.div(HEAP_FROM), 1));
+          // Part D (part B's checker, item 3): the mix channel the weights' type coordinate (`mixCodeOf`) at the place's own cuts.
+          const tau = w.y.mul(0.5).add(w.z);
+          out.assign(vec4(cov.clamp(0, 1), tau.mul(keep), float(0.5).add(base.mul(keep).mul(0.5).div(t6v.w)).clamp(0, 1), float(1).add(top.sub(1).mul(keep)).clamp(0, 1)));
+          out2.assign(vec4(wet.clamp(0, 1), core.mul(hk), tower.mul(hk), level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)));
         });
-        out.assign(vec4(cov.clamp(0, 1), m, wet.clamp(0, 1), top.clamp(0, 1)));
       });
-      return out;
+      return [out, out2];
     };
   }
 
@@ -458,6 +768,47 @@ export class CloudMapGpu {
     copyInto(this.bandsV, bands, CLOUD_BAND_FLOATS);
     copyInto(this.tuneV, tune, MAP_TUNE_FLOATS);
     copyInto(this.regionsV, regions, CLOUD_REGION_MAX * 4);
+    // Pass 3, W2b part B: the rank tables, whenever one was written (the heap table rebuilt for its dials): each vec4 two
+    // tables' entries k and k + 1 (the static and the living octave's, then from 65 the two octaves' and the heaps'), each
+    // array's 65th their lows and highs.
+    if (this.tablesAt !== MAP_LUT_STATE.version) {
+      this.tablesAt = MAP_LUT_STATE.version;
+      const T = MAP_LUTS;
+      // Part D: a third array, the sheet's table and an empty spare (its lanes nought; nothing reads them).
+      for (let half = 0; half < TABLE_HALVES; half++) {
+        const a = (half * 2) * LUT_FLOATS;
+        const b = (half * 2 + 1) * LUT_FLOATS;
+        const bOn = half * 2 + 1 < LUT_COUNT ? 1 : 0;
+        for (let k = 0; k < LUT_N; k++) {
+          const v = this.tablesV[half * (LUT_N + 1) + k];
+          v.x = T[a + 2 + k];
+          v.y = T[a + 3 + k];
+          v.z = bOn > 0 ? T[b + 2 + k] : 0;
+          v.w = bOn > 0 ? T[b + 3 + k] : 0;
+        }
+        const e = this.tablesV[half * (LUT_N + 1) + LUT_N];
+        e.x = T[a];
+        e.y = T[a + 1];
+        e.z = bOn > 0 ? T[b] : 0;
+        e.w = bOn > 0 ? T[b + 1] : 1;
+      }
+    }
+    // Part D: the ground's grid copied to its picture at every new grid, and the face's read of it: the camera's place in the
+    // grid's texels (each under the grid's size: nothing far reaches the card), one over its step, whether one was made, and the
+    // world's ground (the reference) with the grid's last texel.
+    const G = CLOUD_GROUND;
+    if (this.groundAt !== G.version) {
+      this.groundAt = G.version;
+      this.groundTex.needsUpdate = true;
+    }
+    const gv = this.groundV;
+    gv.x = (src.camX - G.x0) / G.step;
+    gv.y = (src.camZ - G.z0) / G.step;
+    gv.z = 1 / G.step;
+    gv.w = G.on;
+    const gr = this.groundRefV;
+    gr.x = src.groundY;
+    gr.y = G.n - 1;
     // Pass 3, wave 2 (maker B): the face's offsets into the wrapped rings (`faceOffsetOf`: the camera past its centre corner
     // plus where the ring keeps that corner, less half the ring), each under a ring's span, so nothing far reaches the card.
     // Written out here (a number handed back from a helper the compiler leaves out is a number made a frame).
@@ -542,17 +893,22 @@ export class CloudMapGpu {
     return { frames, read: ms.length, medianMs: Number(at(0.5).toFixed(4)), p95Ms: Number(at(0.95).toFixed(4)), mostMs: Number(ms[ms.length - 1].toFixed(4)) };
   }
 
+  /** Pass 3, W2b part B: how long the four computes took to compile behind the screen (ms; the console's report). */
+  warmMs = 0;
+
   /** Both computes compiled, behind the loading screen. */
   async warm(renderer: Any): Promise<void> {
     if (this.warmed) return;
+    const t0 = performance.now();
     // Pass 3, wave 2 (maker B): the parts' computes with the whole rings' (four compute pipelines, none built in play).
     await renderer.compileComputeAsync([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode]);
+    this.warmMs = performance.now() - t0;
     this.warmed = true;
   }
 
-  /** One layer's ring read back as stored (RGBA8), asynchronously (never in a frame). */
-  async readBack(renderer: Any, layer: number, ring: 0 | 1): Promise<Uint8Array> {
-    const t = ring === 0 ? this.near : this.far;
+  /** One layer's ring read back as stored (RGBA8), asynchronously (never in a frame); `slice` 1 its second slice (W2b part B). */
+  async readBack(renderer: Any, layer: number, ring: 0 | 1, slice: 0 | 1 = 0): Promise<Uint8Array> {
+    const t = slice === 1 ? (ring === 0 ? this.near2 : this.far2) : ring === 0 ? this.near : this.far;
     const N = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
     // Raced against ten seconds: a lost device never answers, and the console must not wait for ever.
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(t, 0, 0, N, N, layer), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
@@ -562,6 +918,8 @@ export class CloudMapGpu {
   dispose(): void {
     this.near.dispose();
     this.far.dispose();
+    this.near2.dispose();
+    this.far2.dispose();
   }
 }
 
@@ -576,6 +934,17 @@ export interface CloudMapSource {
   readonly mf: { readonly regions: Float64Array; readonly regionCount: number };
   readonly groundY: number;
   readonly count: number;
+  /** Pass 3, W2b part D: the camera's place in the world (game x, z), the face's read of the ground's grid. */
+  readonly camX: number;
+  readonly camZ: number;
+}
+
+/** Pass 3, W2b part D: the weights from the map's type coordinate (`cloudLayers.ts`' `mixDecodeInto`, line for line). */
+export function mixDecodeN(tau: Any): Any {
+  const t = float(tau).clamp(0, 1);
+  const lo = select(t.lessThanEqual(0.5), float(1).sub(t.mul(2)), float(0));
+  const hi = select(t.greaterThan(0.5), t.mul(2).sub(1), float(0));
+  return vec3(lo, float(1).sub(lo).sub(hi), hi);
 }
 
 /** The mix's weights on the card (`mixWeights`): count, the cuts, their half width, the mix value. */

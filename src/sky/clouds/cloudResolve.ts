@@ -130,8 +130,9 @@ export function flightStepKept(s: FlightState, ship: boolean, stack: Float32Arra
     const fast = s.vy > T.flightClimb || s.vy < -T.flightClimb;
     for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
       const o = i * V;
-      // A drawn layer: on with a type, a density and some cover now (the contract's s1.w, s0.z and s2.w).
-      if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0) || !(stack[o + 11] > 0)) continue;
+      // A drawn layer: on with a type and a density, laying cloud somewhere (the contract's s1.w and s0.z). Pass 3, W2b part D
+      // (part B's checker, item 7): the count, not the cover now, since the weather field lays a layer clear now elsewhere.
+      if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
       const lo = stack[o];
       const hi = stack[o + 1];
       if (camY >= lo && camY <= hi) reason = true;

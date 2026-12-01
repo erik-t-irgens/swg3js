@@ -11,6 +11,16 @@ function boxesOf(file, id) {
   return BOXES[id] ?? null;
 }
 
+/**
+ * A view's measures for one build (`base` or `tree`): a measure's own box for that build where it names one (`boxBase`, `boxTree`,
+ * pass 3's W2b fix 2), else its `box`. A layout wave moves the clouds under a fixed box, so a measure that judges one heap (its
+ * specks, holes and outline) is aimed at like clouds in each build; a measure with one box reads both alike.
+ */
+export function measuresFor(measures, build) {
+  const key = build === 'base' ? 'boxBase' : 'boxTree';
+  return (measures ?? []).map((m) => (m && m[key] ? { ...m, box: m[key] } : m));
+}
+
 /** One measure of a picture (and its clouds-off twin): `spec` is a views.json measure. */
 export function measureOne(spec, img, off, ctx) {
   const dpp = degPerPx(ctx.fov ?? 60, img.h);
