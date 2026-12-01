@@ -36,7 +36,7 @@ import { SHIPPED_HEAP_KEY, SHIPPED_LUTS } from './cloudMapTables.ts';
 // Pass 3, W2b part D: the ground under the clouds (the brief's item 5).
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
 // The shape proof's preparation: the third slice's rule, the same functions the card's graph calls over nodes.
-import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+import { PROFILE_LOOK, PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
@@ -2261,7 +2261,11 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[67] = T.cloudSpread;
   out[68] = T.sheetSpread;
   out[69] = T.rainDensity;
-  out[70] = 0;
+  // The shape proof: whether the card writes the third slice (the profile model drawn: `PROFILE_LOOK.model`). Today's model
+  // never reads it, and its write cost the map's parts 0.004 to 0.011 ms a frame at the bench's cost views (WIRING section
+  // 2(b)), so it is written only while the profile is drawn; the switch asks for the whole map at once (`CloudRun.frame`). The
+  // twin works the third slice whatever the switch (`evalRing`'s `out3`), so the tests and the check hold it alike.
+  out[70] = PROFILE_LOOK.model >= 0.5 ? 1 : 0;
   out[71] = 0;
 }
 

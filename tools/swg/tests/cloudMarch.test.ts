@@ -363,8 +363,10 @@ AIR.tables = keepTables;
   const samples = body.match(/\.sample\([^;]*?\)\.level\((0|clamp\([^;]*?\))\)/g) ?? [];
   const reads = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
   // The look wave, round 2: five (the map read's warp by the curl picture, and the finer detail within the tier's `fineNear`).
-  // Round 3: six (the round lobes' read of the shape volume in its unstretched frame).
-  ok(body.length > 0 && reads === samples.length && samples.length === 6, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: WGSL refuses a plain read in a loop that differs per pixel)`);
+  // Round 3: six (the round lobes' read of the shape volume in its unstretched frame). The shape proof: eight, the profile
+  // model's program's own two (the curl that bends its composite, the composite at the footprint's level), built in that
+  // program alone.
+  ok(body.length > 0 && reads === samples.length && samples.length === 8, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: WGSL refuses a plain read in a loop that differs per pixel)`);
   ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
   // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
   // never shortens a ray's reach.

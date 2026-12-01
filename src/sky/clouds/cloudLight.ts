@@ -186,9 +186,11 @@ export const MS_KNOWN = 1e-7;
 // ------------------------------------------------------------------------------------------------ the look wave, round 1
 // Light that knows its depth in the cloud (the plan's rank 2, §1 items 5 to 8), the sharper sunset rim and the angle terms
 // worked once a ray (rank 4), and the clouds' own light way at dusk (rank 6). The methods are the published ones (Guerrilla's
-// 2024 talk: sky light taken away by the density above, dark rims with the sun behind and an inner glow with it ahead by
-// depth into the cloud; Red Dead Redemption 2's light march borrowed for the ambient), in our own words; every strength is a
-// `CLOUD_LOOK` dial.
+// 2023 talk, "Nubis Cubed": sky light taken away by the density above, dark rims with the sun behind and an inner glow with it
+// ahead by depth into the cloud, its relaxed curve; the shape proof's credit fix: these were credited to a "2024 talk" that
+// does not exist, and the ambient falling with depth into a cloud's profile, which the profile model adds (`cloudProfile.ts`'
+// `ambientDepthOf`), is the 2022 talk's, "Nubis, Evolved"; Red Dead Redemption 2's light march borrowed for the ambient), in
+// our own words; every strength is a `CLOUD_LOOK` dial.
 
 /**
  * The three octaves' phases for one body along one ray: the cosine `c` between the light's way and the view's is the ray's own
@@ -255,7 +257,7 @@ export function depthLightOf<N>(o: LightOps<N>, look: LightLook<N>, glow: N, dep
 }
 
 /**
- * The share of the sky's light that reaches a sample through the cloud above it (the 2024 talk's `e^(−density summed above)`):
+ * The share of the sky's light that reaches a sample through the cloud above it (the 2023 talk's `e^(−density summed above)`):
  * `upTau` the optical depth of the cloud over it (`cloudMarch.ts`' density from its layer's cover and cell top), taken by
  * `above` (1 as the density says), never under `least` (the light from the sides and the ground a real storm base keeps).
  */

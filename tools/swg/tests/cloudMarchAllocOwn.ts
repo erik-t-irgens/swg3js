@@ -15,6 +15,8 @@ import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudsOn, stormFadeOf } fr
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+// The shape proof: the density model switched both ways inside the windows (the profile's program drawn, its dials written).
+import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -94,6 +96,9 @@ function frame(): void {
   CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
+  // The shape proof: today's model and the profile's in turn, 350 frames each (the switch, its history reset and the profile's
+  // dials, frames and curves written each frame).
+  PROFILE_LOOK.model = st[0] % 700 < 350 ? 0 : 1;
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);

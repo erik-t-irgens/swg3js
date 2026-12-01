@@ -169,7 +169,7 @@ export const CLOUD_LOOK = {
   rimLow: 0.35,
   /**
    * The inner glow with the sun ahead: the deep heart's light raised by this share as the depth toward the light fills in
-   * (Guerrilla's 2024 talk's "inner glow"): 0.4, a glow that shows inside a cloud before the sun without washing out its dark
+   * (Guerrilla's 2023 talk's "inner glow", its relaxed curve): 0.4, a glow that shows inside a cloud before the sun without washing out its dark
    * heart. 0 none.
    */
   glow: 0.4,
@@ -180,8 +180,9 @@ export const CLOUD_LOOK = {
    */
   rimsByDepth: 1,
   /**
-   * How strongly the cloud above a sample takes the sky's light away (the 2024 talk's sky light = (1 − profile) ×
-   * e^(−density above), the profile being `belly`): 1, as the density above says, so storm bases and hearts go dark.
+   * How strongly the cloud above a sample takes the sky's light away (the 2023 talk's sky light = (1 − profile) ×
+   * e^(−density above), the profile being `belly`; the (1 − profile) by depth is the 2022 talk's, which the shape proof's
+   * profile model adds): 1, as the density above says, so storm bases and hearts go dark.
    * 0: the sky's light unoccluded, as wave 2 drew.
    */
   skyAbove: 1,

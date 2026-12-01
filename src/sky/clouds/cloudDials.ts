@@ -3,9 +3,11 @@
 // (`tuneMarch`, `tuneLook`), its key the helper's argument path (`clouds({ tune: { march: { steps } } })`), so a slider moved
 // copies out as the line that keeps it. Feel is the owner's: these are his to move. Pure.
 
-import type { DialGroup, NumberDial } from '../../ui/dials.ts';
+import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from './cloudTune.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
+import { CLOUD_TYPES } from './cloudLayers.ts';
+import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_MODELS, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -199,6 +201,76 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   coreFrom: "the share of the cut's density by which the heart's extinction is whole",
   coreThin: "a type's density under which its cloud takes the heart's extinction throughout (the cirrus family; 0 none)",
 };
+
+/** The shape proof: what each of the profile model's dials does, in a line (its start and reason are in `cloudProfile.ts`). */
+const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
+  model: "which density the clouds are drawn with: today's (a noise cut at the map's cover) or the profile's (a body from the map, eroded by noise)",
+  sigma: 'extinction a metre at a density of one: how quickly a path into a heart turns opaque (thin edges stay see-through)',
+  baseStep: "the share of a cloud's column over which every type's base firms (flat bases)",
+  erosion: "how hard the noise eats the body, times each type's own erosion (0: the smooth body alone)",
+  wispyBand: "the half width of the turn from wisps (below each type's own height) to billows (above it), a share of the column",
+  billowFine: 'how soon the billows hand over to their finer channel going in from the edge (a power of the depth)',
+  sharpen: "the power the eroded density is raised to: under one crisper skins, 1 today's soft ramp",
+  anvilFrom: "where an anvil's spread begins, a share of a tower's column",
+  anvilTo: 'where it is whole',
+  anvilPower: "the grade's power at a full anvil (under one spreads the top past the tower)",
+  ambientDepth: "how much the sky's light falls with depth into a cloud (creases and a heart dark in shade; 0 none)",
+  ambientPower: 'that fall as one less the depth to this power',
+  ambientLeast: "the least of the sky's light kept at a heart",
+  glow: "the glow of light scattered many times, by depth into a cloud (a lit heart, dark rims; 0 none)",
+  glowPower: 'that glow by the depth to this power',
+  glowBase: "the glow at a layer's base against its top",
+  relaxAway: "the glow's extinction looking away from the sun, a share of the light march's depth",
+  relaxToward: "...and looking toward it deep inside (the light behind a sheet of cotton)",
+  noiseTile: "metres the noise composite repeats over: the billows' and the wisps' size",
+  coverLift: "the graded cover lifted (over 0) or lowered (under 0: each cloud's footprint drawn further in) in this model alone, every type at once, to compare the two models' amounts of cloud (0: the map's grade; each type's own lift is in the type curves)",
+  nearBand: "how near a cloud's eroded edge an empty sample counts, so the march walks it again in short steps (sampling, not a look)",
+  todayGlow: "today's inner glow's share in this model, beside the glow by depth (1 today's whole)",
+  holdFrom: "metres from the lens past which this model holds each pixel's jitter still (nearer it walks each frame; sampling, not a look)",
+  stepMip: "how much finer than a step its noise may be read, in levels (near cloud's speckle against its sharpness; 12 by the pixel alone; sampling, not a look)",
+};
+
+/** The shape proof: what each type's curve does (`ProfileCurves`). */
+const CURVE_NOTES: Record<keyof ProfileCurves, string> = {
+  baseFloor: 'the density just over the shared base step (a hard flat base near 1, a soft one low)',
+  baseRamp: "the share of the column over which the base rises to whole",
+  topFrom: 'where in the column the top starts to fall',
+  topMid: "what is left of it by the column's top (a dome low, a slab or an anvil near 1)",
+  topCut: "the share of the column over which the top is cut to nothing (a hard top small)",
+  wispyAt: 'where in the column the erosion turns from wisps to billows (over 1: wisps throughout)',
+  coverLift: "this type's own cover lift, added to the model's: under 0 its clouds' footprints drawn further in, over 0 out (to compare the two models' amounts of cloud)",
+};
+
+/**
+ * The shape proof: the profile model's groups for the debug menu: the switch (Today / Profile), every look dial, and each of the
+ * eleven types' curves, each through its own setter (`tuneProfile`, `tuneProfileType`), so a moved slider copies out as the line
+ * that keeps it (`clouds({ tune: { profile: { ... } } })`, `clouds({ tune: { profileTypes: { cumulus: { ... } } } })`).
+ */
+export function profileDialGroups(): DialGroup[] {
+  const look: Dial[] = [
+    { kind: 'choice', key: 'tune.profile.model', label: 'Density model', note: `PROFILE_LOOK.model: ${PROFILE_NOTES.model}`, choices: PROFILE_MODELS, get: () => PROFILE_MODELS[PROFILE_LOOK.model >= 0.5 ? 1 : 0], set: (v: string) => tuneProfile({ model: v }) },
+  ];
+  for (const k of Object.keys(PROFILE_LOOK) as (keyof typeof PROFILE_LOOK)[]) {
+    if (k === 'model') continue;
+    const [min, max] = PROFILE_LOOK_RANGE[k];
+    look.push({ kind: 'number', key: `tune.profile.${k}`, label: k, note: `PROFILE_LOOK.${k}: ${PROFILE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: k === 'noiseTile' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
+  }
+  const curves: NumberDial[] = [];
+  for (const t of CLOUD_TYPES) {
+    for (const k of Object.keys(PROFILE_CURVE_RANGE) as (keyof ProfileCurves)[]) {
+      const [min, max] = PROFILE_CURVE_RANGE[k];
+      curves.push({ kind: 'number', key: `tune.profileTypes.${t}.${k}`, label: `${t} ${k}`, note: `PROFILE_TYPE_TUNE.${t}.${k}: ${CURVE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: '', get: () => PROFILE_TYPE_TUNE[t][k], set: (v: number) => tuneProfileType(t, { [k]: v }) });
+    }
+  }
+  return [
+    {
+      title: 'The profile model',
+      note: "The shape proof: Density model switches today's clouds and the profile's live (clouds({ tune: { profile: { model: 'profile' } } }), back with 'today'). One type alone: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: tune.types.<type>.density; by layer: a layer's Density; by cloud: the map's smallScale, cloudSpread, tallRef. README, 'The shape proof in the game'.",
+      dials: look,
+    },
+    { title: "The profile's type curves", note: "Each type's vertical profile in the profile model (PROFILE_TYPE_TUNE): its base, where its top falls and is cut, where its wisps turn to billows.", dials: curves },
+  ];
+}
 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {

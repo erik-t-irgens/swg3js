@@ -293,7 +293,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   }
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
   const items = pass.materials();
-  ok(items.length === 5 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), 'the warm-up is handed the march against both its targets, the resolve against a history and the motion and composite against a chain buffer');
+  // The shape proof: and the profile model's march beside today's, against both targets (the switch builds nothing in play).
+  ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && (x.material as Any).swgCloudModel === 0).length === 2 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && (x.material as Any).swgCloudModel === 1).length === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed both models' marches against both their targets, the resolve against a history and the motion and composite against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);

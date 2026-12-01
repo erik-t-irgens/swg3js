@@ -349,9 +349,10 @@
   B.unstand = async () => { B.unhour(); await B.unhold(); return 'unstood'; };
 
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
-  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`).
+  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the shape proof's profile: `PROFILE_LOOK`, its
+  // `model` the switch between today's density and the profile's, so `undials` puts today's model back).
   B.dials = async (tune) => {
-    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'] };
+    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'] };
     const back = {};
     for (const [g, keys] of Object.entries(tune ?? {})) {
       if (!groups[g]) continue;

@@ -1,7 +1,7 @@
 // The clouds' second density model (the GPU port's pass 3, the shape proof's preparation; `A:\swg3js\port\SHAPE-PROOF-W.md`):
 // a cloud's body designed from the map and then eroded, beside today's model (`cloudShape.ts`' `shapeOf`, which cuts a noise
-// at the map's cover). The owner switches between the two live (`PROFILE_LOOK.model`, 0 today's, 1 this); nothing here is
-// read by the march until the switch is wired (`A:\swg3js\port\scratch\shape-prep\WIRING.md`).
+// at the map's cover). The owner switches between the two live (`PROFILE_LOOK.model`, 0 today's, 1 this): the march is built
+// as a program of each (`cloudMarch.ts`' `marchP`, the shape proof's wiring, `A:\swg3js\port\scratch\shape-prep\WIRING.md`).
 //
 // What it does, from the published method (Schneider's "Nubis, Evolved", 2022, and "Nubis Cubed", 2023, as two readers took
 // them from their pictures: `A:\swg3js\port\pass3-design\nubis-close\`), in our own words:
@@ -21,7 +21,10 @@
 //      heart go dark in shade), and a glow of multiple scattering weighted by the profile, its extinction relaxed toward the
 //      sun and deeper in.
 // Opacity is extinction times path (Beer's law): a thin part (an edge, a wisp, a young small heap, a thin type) holds little
-// density and is see-through, and a path deeper in crosses more and turns opaque, as a real cloud does.
+// density per metre, and a path deeper in crosses more and turns opaque, as a real cloud does. A thin type is see-through only
+// along a short path: a 1.5 km cirrus deck straight up lets some half through, but seen from the ground at 25 degrees its path
+// is 3.5 km and it lets 8 to 23% through where its grade is whole (24 to 43% at half), before each cloud's own scale (the
+// shape proof's checker, summed by `profileAt`).
 //
 // Written over operations (`ShapeOps`, `cloudShape.ts`): plain numbers for the node tests and the map's twin (`SHAPE_NUM`), and
 // three's shading language for the card (the march's `SHAPE_NODE`, the map's own node operations), so the card's graph is these
@@ -48,6 +51,13 @@ export interface ProfileCurves {
   topMid: number;
   topCut: number;
   wispyAt: number;
+  /**
+   * The type's own cover lift, added to `PROFILE_LOOK.coverLift` (the same rule, `liftGradeOf`): over nought the graded cover is
+   * lifted, under it lowered, the cloud's footprint drawn further in. For the fair comparison of the two models' amounts of
+   * cloud at the same covers, type by type, since one lift for every type cannot match them all; its starts are measured (the
+   * reasons at `PROFILE_TYPE_TUNE`), not his feel.
+   */
+  coverLift: number;
 }
 
 /**
@@ -55,33 +65,48 @@ export interface ProfileCurves {
  * 2022 talk's pictures (its top-type and bottom-type tables, E1-018 and E1-022) were read as: one hard step at every type's
  * base, then a long ramp up; each type's top its own, low for stratus, near the column's top for cumulus, middle types holding
  * grey bands. The starts below are ours, set so each type reads as itself with a graded cover under it.
+ *
+ * Each type's own `coverLift` is for the fair comparison of the two models' amounts of cloud at the same covers, measured on the
+ * bench at one held moment, the cloud's share of the frame, today's against this model's (the shape proof's fixer, runs L1 and
+ * L2 in `A:\swg3js\port\scratch\shape-proof-fix\`): one lift for every type cannot match them (`PROFILE_LOOK.coverLift`), since
+ * this model draws its cumulus a quarter fuller than today's and its cirrus nearly twice as full. So:
+ *  - cumulus −0.35: V2 (the close cumulus deck) 32.0% against today's 31.1 (39.6 at 0, 34.9 at −0.2); V1, the cumulus and
+ *    stratocumulus bank, 48.9 and 51.7 against 46.4 and 49.6; IMG_1192 (the same bank) 49.0 against 46.4;
+ *  - cirrus −0.6: his two cirrus stands move apart, IMG_1154 32.2 against 27.4 and IMG_1145 32.8 against 39.9 (49.2 and 66.9 at
+ *    0, 37.0 and 51.9 at −0.4), so no one lift brings both within a tenth: at −0.6 each is some 18% off, one over and one under,
+ *    the least of the two misses;
+ *  - with these V5 (six decks) draws 94.8 against 91.2 and IMG_1187 (the stratocumulus deck) 55.5 against 53.5. The other
+ *    types stay at 0: no view measured them against today's.
+ * The fixer's final run (`runs\F`, the march's thin-cloud floor in, `fStep`): V2 32.0 against 31.1, V1 48.9 and 51.7 against
+ * 46.5 and 49.5, V5 94.8 against 91.2, IMG_1187 54.4 against 53.2, IMG_1192 48.9 against 46.4 (all within a tenth); IMG_1154
+ * 33.1 against 27.4 (21% over) and IMG_1145 34.2 against 39.9 (14% under).
  */
 export const PROFILE_TYPE_TUNE: Record<CloudTypeId, ProfileCurves> = {
   // A grey even sheet: a soft base firming over its lower third, held near whole to a flat top cut over its last tenth (a slab),
   // wispy through most of its depth.
-  stratus: { baseFloor: 0.35, baseRamp: 0.3, topFrom: 0.6, topMid: 0.85, topCut: 0.1, wispyAt: 0.6 },
+  stratus: { baseFloor: 0.35, baseRamp: 0.3, topFrom: 0.6, topMid: 0.85, topCut: 0.1, wispyAt: 0.6, coverLift: 0 },
   // Rolls in a deck: a firm base, tops falling to half (flattened domes), billowy above its lower third.
-  stratocumulus: { baseFloor: 0.5, baseRamp: 0.2, topFrom: 0.45, topMid: 0.45, topCut: 0.06, wispyAt: 0.3 },
+  stratocumulus: { baseFloor: 0.5, baseRamp: 0.2, topFrom: 0.45, topMid: 0.45, topCut: 0.06, wispyAt: 0.3, coverLift: 0 },
   // A fair heap: a dark flat base dense within its lowest sixth, its top falling from three tenths of the column to a sixth by
   // its end (with the graded cover under it, a dome) and cut hard; wispy under 0.15, billowy above (the 2022 envelope's torn
   // wisps below, round lobes above).
-  cumulus: { baseFloor: 0.6, baseRamp: 0.15, topFrom: 0.3, topMid: 0.15, topCut: 0.04, wispyAt: 0.15 },
+  cumulus: { baseFloor: 0.6, baseRamp: 0.15, topFrom: 0.3, topMid: 0.15, topCut: 0.04, wispyAt: 0.15, coverLift: -0.35 },
   // The same heap grown tall: its density held higher further up (it stands straighter), a cauliflower cap.
-  towering: { baseFloor: 0.65, baseRamp: 0.1, topFrom: 0.55, topMid: 0.35, topCut: 0.03, wispyAt: 0.12 },
+  towering: { baseFloor: 0.65, baseRamp: 0.1, topFrom: 0.55, topMid: 0.35, topCut: 0.03, wispyAt: 0.12, coverLift: 0 },
   // The storm tower: dense to its anvil's flat top (the anvil's spread is the cover's, `PROFILE_LOOK.anvilPower`).
-  cumulonimbus: { baseFloor: 0.7, baseRamp: 0.08, topFrom: 0.8, topMid: 0.8, topCut: 0.03, wispyAt: 0.1 },
+  cumulonimbus: { baseFloor: 0.7, baseRamp: 0.08, topFrom: 0.8, topMid: 0.8, topCut: 0.03, wispyAt: 0.1, coverLift: 0 },
   // The rain deck: a low floor under its base, which the noise eats into a ragged base and fractus, a soft deck top.
-  nimbostratus: { baseFloor: 0.35, baseRamp: 0.25, topFrom: 0.6, topMid: 0.6, topCut: 0.12, wispyAt: 0.45 },
+  nimbostratus: { baseFloor: 0.35, baseRamp: 0.25, topFrom: 0.6, topMid: 0.6, topCut: 0.12, wispyAt: 0.45, coverLift: 0 },
   // A thin, even middle sheet.
-  altostratus: { baseFloor: 0.3, baseRamp: 0.35, topFrom: 0.5, topMid: 0.7, topCut: 0.1, wispyAt: 0.6 },
+  altostratus: { baseFloor: 0.3, baseRamp: 0.35, topFrom: 0.5, topMid: 0.7, topCut: 0.1, wispyAt: 0.6, coverLift: 0 },
   // Small middle heaps: domed as cumulus, a little softer.
-  altocumulus: { baseFloor: 0.5, baseRamp: 0.2, topFrom: 0.35, topMid: 0.25, topCut: 0.05, wispyAt: 0.25 },
+  altocumulus: { baseFloor: 0.5, baseRamp: 0.2, topFrom: 0.35, topMid: 0.25, topCut: 0.05, wispyAt: 0.25, coverLift: 0 },
   // Fibres of ice: thin, soft at both ends (fall streaks under them), wispy throughout.
-  cirrus: { baseFloor: 0.15, baseRamp: 0.5, topFrom: 0.3, topMid: 0.35, topCut: 0.35, wispyAt: 2 },
+  cirrus: { baseFloor: 0.15, baseRamp: 0.5, topFrom: 0.3, topMid: 0.35, topCut: 0.35, wispyAt: 2, coverLift: -0.6 },
   // High ripples of tiny cells.
-  cirrocumulus: { baseFloor: 0.4, baseRamp: 0.3, topFrom: 0.35, topMid: 0.3, topCut: 0.15, wispyAt: 0.35 },
+  cirrocumulus: { baseFloor: 0.4, baseRamp: 0.3, topFrom: 0.35, topMid: 0.3, topCut: 0.15, wispyAt: 0.35, coverLift: 0 },
   // A high milky veil, wispy throughout.
-  cirrostratus: { baseFloor: 0.2, baseRamp: 0.5, topFrom: 0.5, topMid: 0.6, topCut: 0.3, wispyAt: 2 },
+  cirrostratus: { baseFloor: 0.2, baseRamp: 0.5, topFrom: 0.5, topMid: 0.6, topCut: 0.3, wispyAt: 2, coverLift: 0 },
 };
 
 /** Each curve's range (the console's clamps and a menu's sliders). */
@@ -92,6 +117,7 @@ export const PROFILE_CURVE_RANGE: Readonly<Record<keyof ProfileCurves, readonly 
   topMid: [0, 1],
   topCut: [0.001, 1],
   wispyAt: [0, 2],
+  coverLift: [-0.95, 8],
 };
 
 /**
@@ -99,7 +125,7 @@ export const PROFILE_CURVE_RANGE: Readonly<Record<keyof ProfileCurves, readonly 
  * which it already blends by the map's weights):
  *
  *  c0 = (baseFloor, baseRamp, topFrom, topMid)
- *  c1 = (topCut, wispyAt, 0, 0)
+ *  c1 = (topCut, wispyAt, coverLift, 0)
  */
 export const PROFILE_TYPE_VEC4 = 2;
 export const PROFILE_TYPE_FLOATS = CLOUD_TYPE_COUNT * PROFILE_TYPE_VEC4 * 4;
@@ -115,7 +141,7 @@ export function packProfileTypes(out: Float32Array): void {
     out[o + 3] = p.topMid;
     out[o + 4] = p.topCut;
     out[o + 5] = p.wispyAt;
-    out[o + 6] = 0;
+    out[o + 6] = p.coverLift;
     out[o + 7] = 0;
   }
 }
@@ -227,6 +253,80 @@ export const PROFILE_LOOK = {
    */
   relaxAway: 0.25,
   relaxToward: 0.05,
+  // ---- the shape proof's wiring (the march reads these; `profileAt` and the light terms do not)
+  /**
+   * Metres the noise composite repeats over (`cloudNoise.ts`' composite volume, 128 texels a side): 300, so its coarse billows
+   * (three cells a tile) are some 100 m, their octaves 50 and 25 m, and its finer billows 75 m: the readers' 2022 sky (billows
+   * of 25 to 100 m on heaps of 1 to 2 km, E1-019) and 2023's 100 m tile (C-081) against today's billows of 130 to 500 m. His eye
+   * picks the value; the read's level follows the pixel's footprint whatever it is.
+   */
+  noiseTile: 300,
+  /**
+   * The graded cover lifted (over nought) or lowered (under it), in this model alone and every type at once, added to each type's
+   * own (`ProfileCurves.coverLift`; the rule is `liftGradeOf`'s: under nought the outer share of every grade is taken, the
+   * cloud's footprint drawn further in, as a lower cover draws it). Meant for a fair comparison of the two models' amounts of
+   * cloud at the same covers (the climates were fitted to today's map), not his feel. Measured on the bench at one held moment,
+   * the cloud's share of the frame, today's against this model's: this model draws more cloud than today's at every view, the
+   * opposite of the preparation's caution. With no lift: V1 50.3 and 52.6% against today's 46.4 and 49.6, V5 95.1 against 91.2,
+   * his stands IMG_1187 55.0 against 53.8 and IMG_1192 50.3 against 46.4 (within a tenth); V2 39.6 against 31.1 and the cirrus
+   * stands IMG_1154 49.2 against 27.4 and IMG_1145 66.9 against 39.9 (not). One lift for every type cannot close both: the
+   * first rule of this side (the grade to a power, which only thinned the rim) moved V2 to 35.6 at −0.8 and the cirrus to 49.4
+   * and 68.2 (the shape proof's notes, step 7), and the map's `gradeReach` at 3 to 35.7, 44.4 and 63.1 (its checker's run). So
+   * the start is 0 and the two types that differ have their own lifts (`PROFILE_TYPE_TUNE`'s reasons).
+   */
+  coverLift: 0,
+  /**
+   * How near an empty point stands to where the eroded density begins, for the march's approach (the static wave's walk again
+   * in approach steps near a cloud): the profile less the noise's bite over this band, the margin `cloudNear` counts in (today's
+   * model counts widths of its cover cut's band). 0.3: some 200 m at an ordinary heap's edge, where the grade climbs from its
+   * rim to its heart over a heap's radius; wider walks more, narrower lets a far step graze an edge and leave the held dots.
+   * Measured on the bench (the shape proof's notes): the grain's 99th at 0.15 / 0.3 / 0.6, V2 7.12 / 6.55 / 6.36, rain-clear
+   * 9.44 / 8.97 / 8.85, the cumulus alone from the ground 9.16 / 9.20 / 10.50, the cirrocumulus 6.25 / 6.10 / 6.11, against the
+   * profile's own render of fine steps 5.46, 7.68, 8.02 and 4.93; 0.6 buys little more and walked a flicker of 29 once.
+   * The march's sampling, not a look.
+   */
+  nearBand: 0.3,
+  /**
+   * Today's inner glow (`CLOUD_LOOK.glow`) as a share in this model, beside the glow by depth (`glow`): both brighten a heart
+   * toward the sun, so it starts at a half (WIRING section 4) and he judges both. 1 is today's whole.
+   */
+  todayGlow: 0.5,
+  /**
+   * Metres from the lens past which this model's program holds each pixel's jitter still (today's `CLOUD_TUNE.jitterHoldFrom`,
+   * 250, Nubis Cubed's: nearer, the jitter walks each frame and the history averages it). This model's near cloud carries the
+   * composite's finer billows, and in flight mode (every pixel marched each frame, a short history) the walked jitter on it
+   * flickered past the static wave's gate inside a deck: 2.85 and 2.61 levels at the 99th at the bench's altocumulus and
+   * stratocumulus flight stills, held everywhere 0.84 and 0.72 (the shape proof's notes, the flight flicker's experiments; the
+   * finer noise, the sharpening and the noise's level each moved it little). Held everywhere the flown passes in this model
+   * ghost as they do walked (over 6 L*: V6 0.05 against 0.04, the gap 1.07 against 1.07, the pod 0.48 against 0.49, Kachirho
+   * 0.34 against 0.30), so it starts at 0, held at every distance. The march's sampling, not a look. Measured again by the shape
+   * proof's fixer with the noise floored by the step (`stepMip`): walked within 250 m those two stills still flicker 2.59 and
+   * 2.17 (1.74 and 1.90 with `stepMip` 0), and the near heaps' frozen dots in flight do not change (the cumulus flight still
+   * 8.40 L* from its fine-stepped render held, 8.38 walked): those dots are the shared stride over clear map (`clearMostFlight`
+   * 900 m), which steps over parts of a heap at the same pixels every frame once the jitter is held; with the fine render's
+   * strides alone (`clearMost` and `clearMostFlight` 60) the same still stands 1.07 L* from it. The brief keeps the strides
+   * shared, so the dots are reported, not mended here; and those strides cost the profile 2.38 to 2.42 ms in flight on High
+   * (today's 2.56 to 2.63), over its 2.0, so they are no trade either.
+   */
+  holdFrom: 0,
+  /**
+   * How much finer than the march's own step the composite may be read at a lit sample, in levels: its level is the larger of
+   * the pixel's footprint's (the static wave's rule) and the step's length's less this many (the 2023 readers' correction,
+   * `cubed.md` S2: by the pixel, the step only as a floor, its bias starting at 2). Near the lens the pixel's footprint is under
+   * a metre while a step is metres to tens of metres, so read at the footprint alone the composite's metre-scale billows are
+   * sampled once a step: a speckle on near cloud that moves with the camera. The march's sampling, not a look; 12 reads by the
+   * footprint alone. Within the fine walk the step is the walk's own before a thin cloud lengthens it (the march's `fStep`).
+   * The shape proof's fixer measured the trade at the stills whose grain stood over its fine render's plus one (V2, V3,
+   * rain-clear, the cumulus, altocumulus and cirrocumulus alone, the showers strip): at 2 four of fourteen over, at 1 five of
+   * eighteen, at 0 one of fourteen, but at 0 the composite is read at the step's own scale and the picture moves 2.4 to 3.2 L*
+   * from the fine render (V2, V3, the cumulus) against 0.9 to 1.1 at 2. Those misses are the shared stride over clear map with
+   * the held jitter (with the fine render's strides, `clearMost` 60 and `grow` 0.003, the cumulus and altocumulus alone stand
+   * 0.2 L* from it, grain within it), so the start stays the readers' 2, the detail kept, and the misses are reported. Those
+   * strides are no trade on High: with them the profile costs 2.38 to 2.42 ms in flight and today's 2.56 to 2.63 (the gate
+   * 2.0). The final run against its own fine render: within it at 44 of 53 stills and frames, over by 0.13 to 0.63 at eight
+   * (V2, IMG_1145, rain-clear, the altocumulus and cirrocumulus alone, three showers frames) and 1.29 at the cumulus in flight.
+   */
+  stepMip: 2,
 };
 
 /** The dials' ranges (the console's clamps and a menu's sliders). */
@@ -249,6 +349,12 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   glowBase: [0, 1],
   relaxAway: [0.01, 1],
   relaxToward: [0.005, 1],
+  noiseTile: [25, 4000],
+  coverLift: [-0.95, 8],
+  nearBand: [0.01, 1],
+  todayGlow: [0, 2],
+  holdFrom: [0, 20000],
+  stepMip: [0, 12],
 };
 
 /** Set this model's dials from the console (each held to its range; `model` taken whole): answers what was held or refused, in words. */
@@ -508,6 +614,49 @@ export function profileAt<N>(o: ShapeOps<N>, s: ProfileIn<N>, t: ProfileType<N>,
   out.density = density;
   out.sigma = sigma;
   return out;
+}
+
+// ------------------------------------------------------------------------------------------------ the march's own reads of it
+
+/**
+ * The graded cover lifted or lowered (`PROFILE_LOOK.coverLift` plus the type's own, `ProfileCurves.coverLift`), a lift of
+ * nought giving the grade back, nought kept nought (nothing passes the cover's footprint), one kept one, never falling:
+ *   - over nought, `1 − (1 − g)^(1 + lift)`: near the rim the grade times `1 + lift`, so the eroded edge stands further out;
+ *   - under nought, the cover lowered: `(g + lift) / (1 + lift)`, held to nought, so the outer `−lift` of every grade is taken
+ *     and the cloud's footprint is drawn further in, as a lower cover draws it (a lift of −0.3 starts each grade where it stood
+ *     at 0.3). The first shape of this side (the grade to a power, as over nought) only thinned the rim, which the erosion then
+ *     ate into a speckle, and moved the cloud's share of the frame by a few points (the shape proof's notes, step 7).
+ * Both are worked every time (the lift's two sides each the grade itself at the other's), so the card takes no branch.
+ */
+export function liftGradeOf<N>(o: ShapeOps<N>, grade: N, lift: N): N {
+  const g = o.clamp01(grade);
+  const one = o.k(1);
+  const up = o.max(lift, o.k(0));
+  const down = o.max(o.min(lift, o.k(0)), o.k(-0.95));
+  const lifted = o.sub(one, o.pow(o.max(o.sub(one, g), o.k(0)), o.add(one, up)));
+  const lowered = o.clamp01(o.div(o.add(lifted, down), o.add(one, down)));
+  return o.mul(lowered, gateOf(o, g));
+}
+
+/**
+ * The profile's margin for the march's approach (the static wave's `ShapeExtra.margin` in today's model): how far a point stands
+ * from where its eroded density begins, the profile `dim` less the noise's `bite` over `band` (under nought outside, nought at
+ * the eroded edge, over nought inside); far (−8, today's start for "no cloud near") where the point is outside its cloud's own
+ * column or the map lays no grade, so clear sky and the air over a heap's top are never "near" however low the noise stands.
+ */
+export function profileMarginOf<N>(o: ShapeOps<N>, dim: N, bite: N, inside: N, band: N): N {
+  const m = o.div(o.sub(dim, bite), o.max(band, o.k(1e-3)));
+  return o.add(o.k(-8), o.mul(o.add(m, o.k(8)), inside));
+}
+
+/**
+ * The full density's answer carries the light's depth into the profile beside the height share (the lesson "a density that
+ * must say more packs it into the answer it has"): `floor(dim · 1023) + min(hw, 0.9999)`, the profile's extinction-weighted
+ * mean depth in its whole part (1/1023 steps) and the height share in its fraction; read back by `dimOfPacked` and `hwOfPacked`.
+ */
+export const PROFILE_DIM_STEPS = 1023;
+export function packDimHwOf<N>(o: ShapeOps<N>, floor: (x: N) => N, dim: N, hw: N): N {
+  return o.add(floor(o.mul(o.clamp01(dim), o.k(PROFILE_DIM_STEPS))), o.min(o.max(hw, o.k(0)), o.k(0.9999)));
 }
 
 // ------------------------------------------------------------------------------------------------ the light by depth

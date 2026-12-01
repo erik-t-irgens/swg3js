@@ -2866,6 +2866,864 @@
     }
    ],
    "clock": 1796042000
+  },
+  {
+   "id": "type-cumulus",
+   "groups": [
+    "types"
+   ],
+   "title": "cumulus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "cumulus"
+     ],
+     "base": 1000,
+     "thickness": 1500,
+     "cover": 0.35
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 1450
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The cumulus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-towering",
+   "groups": [
+    "types"
+   ],
+   "title": "towering alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "towering"
+     ],
+     "base": 1000,
+     "thickness": 4500,
+     "cover": 0.3
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 2485
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The towering alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-cumulonimbus",
+   "groups": [
+    "types"
+   ],
+   "title": "cumulonimbus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "cumulonimbus"
+     ],
+     "base": 800,
+     "thickness": 9000,
+     "cover": 0.3
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 3050
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The cumulonimbus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-stratocumulus",
+   "groups": [
+    "types"
+   ],
+   "title": "stratocumulus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "stratocumulus"
+     ],
+     "base": 800,
+     "thickness": 700,
+     "cover": 0.6
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": -3,
+      "fov": 60,
+      "raise": 1290
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The stratocumulus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-stratus",
+   "groups": [
+    "types"
+   ],
+   "title": "stratus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "stratus"
+     ],
+     "base": 300,
+     "thickness": 500,
+     "cover": 0.7
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": -3,
+      "fov": 60,
+      "raise": 700
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The stratus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-nimbostratus",
+   "groups": [
+    "types"
+   ],
+   "title": "nimbostratus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "nimbostratus"
+     ],
+     "base": 600,
+     "thickness": 3000,
+     "cover": 0.8
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": -3,
+      "fov": 60,
+      "raise": 3000
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The nimbostratus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-altocumulus",
+   "groups": [
+    "types"
+   ],
+   "title": "altocumulus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "altocumulus"
+     ],
+     "base": 3500,
+     "thickness": 600,
+     "cover": 0.5
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 3800
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The altocumulus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-altostratus",
+   "groups": [
+    "types"
+   ],
+   "title": "altostratus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "altostratus"
+     ],
+     "base": 3500,
+     "thickness": 1500,
+     "cover": 0.7
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": -3,
+      "fov": 60,
+      "raise": 4700
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The altostratus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-cirrus",
+   "groups": [
+    "types"
+   ],
+   "title": "cirrus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "cirrus"
+     ],
+     "base": 8000,
+     "thickness": 1500,
+     "cover": 0.4
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 8900
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The cirrus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-cirrocumulus",
+   "groups": [
+    "types"
+   ],
+   "title": "cirrocumulus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "cirrocumulus"
+     ],
+     "base": 7500,
+     "thickness": 500,
+     "cover": 0.5
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": 0,
+      "fov": 60,
+      "raise": 7800
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The cirrocumulus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
+  },
+  {
+   "id": "type-cirrostratus",
+   "groups": [
+    "types"
+   ],
+   "title": "cirrostratus alone, from the ground and in flight",
+   "world": "tatooine",
+   "at": {
+    "swg": [
+     3351,
+     -5002
+    ]
+   },
+   "stack": [
+    {
+     "name": "alone",
+     "types": [
+      "cirrostratus"
+     ],
+     "base": 8000,
+     "thickness": 1000,
+     "cover": 0.6
+    }
+   ],
+   "level": 0,
+   "hour": "noon",
+   "camera": {
+    "rot": 90,
+    "up": 30,
+    "fov": 60,
+    "raise": 60
+   },
+   "shots": [
+    {
+     "name": "ground"
+    },
+    {
+     "name": "flight",
+     "at": {
+      "swg": [
+       3351,
+       -5000
+      ]
+     },
+     "ship": true,
+     "mode": "flight",
+     "camera": {
+      "rot": 90,
+      "up": -3,
+      "fov": 60,
+      "raise": 8700
+     }
+    }
+   ],
+   "measures": [
+    {
+     "m": "grain",
+     "as": "grain"
+    },
+    {
+     "m": "share",
+     "as": "share"
+    },
+    {
+     "m": "speck",
+     "as": "speck"
+    }
+   ],
+   "targets": [
+    {
+     "name": "Cloud's share of the frame (%)",
+     "at": "share",
+     "op": "info",
+     "brief": "shape proof"
+    }
+   ],
+   "judges": "The cirrostratus alone at its own height and a cover that reads as it: today's density against the profile's (the -dials shot), from the ground and inside its band in flight"
   }
  ]
 }

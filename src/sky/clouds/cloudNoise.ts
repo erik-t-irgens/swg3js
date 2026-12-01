@@ -28,8 +28,11 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const { Fn, Loop, abs, clamp, dot, float, floor, instanceIndex, int, ivec2, ivec3, max, min, mix, renderGroup, sqrt, storageTexture3D, texture3D, textureStore, uint, uniform, vec2, vec3, vec4 } = TSL as Any;
 
-/** The pictures' sizes: texels along each side (not dials: the bake's memory and every reader's scale are made for them). */
-export const CLOUD_NOISE_SIZES = { shape: 128, detail: 32, curl: 128 } as const;
+/**
+ * The pictures' sizes: texels along each side (not dials: the bake's memory and every reader's scale are made for them). The
+ * shape proof's composite (`composite`, 128 cubed) is read by the profile density model alone (`cloudProfile.ts`).
+ */
+export const CLOUD_NOISE_SIZES = { shape: 128, detail: 32, curl: 128, composite: 128 } as const;
 
 /**
  * How the pictures are made (not dials: a picture changed is a new noise everywhere, and the shape's dials read them as
@@ -45,6 +48,19 @@ export const CLOUD_NOISE_SPEC = {
   curl: { freq: 4, octaves: 3, scale: 0.35 },
   fbm: [0.625, 0.25, 0.125] as readonly number[],
   slabs: 16,
+  /**
+   * The shape proof's composite (the 2023 method's four channels, in our own construction): a coarse and a finer wispy channel
+   * (a Perlin-Worley turned so it is high where it erodes, then made sparse: most of an edge stands and streaks are torn out of
+   * it) and a coarse and a finer billowy channel (Worley's distances summed over three octaves: high between the billows, so
+   * eroding by it leaves round billows). The finer of each pair changes faster than its partner by the ratio the 2023 readers
+   * measured in the released noise (1.7 for the wisps, 1.3 for the billows: `wispy` 3 to 5 cells a tile, `billowy` 3 to 4).
+   * Each pair is then carried from `range` onto 0 to 1, the range measured over 16 slices of the baked volume (the shape
+   * proof's notes): the turned Perlin-Worley stands between 0.23 and 0.45 (its 1st and 99th hundredths, median 0.33), so the
+   * wisps are read from its median to its 99th (half of every edge left whole: sparse, as the readers measured the released
+   * noise's wisps, a mean of 0.13), and the billows' sums, 0.25 to 0.81, are read over that whole spread. Not dials: the noise's
+   * own scaling, measured again whenever the noise is changed.
+   */
+  composite: { wispy: [3, 5] as readonly number[], billowy: [3, 4] as readonly number[], perlinOctaves: 4, wispyRange: [0.33, 0.45] as readonly number[], billowyRange: [0.25, 0.81] as readonly number[] },
 } as const;
 
 /** What the noise has done, for `__debug.clouds()` and the tests. */
@@ -54,7 +70,7 @@ export const CLOUD_NOISE_STATS = { made: 0, compiled: 0, baked: 0, slabsBaked: 0
  * The static wave, part 3: the mip levels each volume carries, level 0 the bake's own (the shape's 128 cubed: 8, down to one
  * texel; the detail's 32 cubed: 6). Not dials: the volumes' sizes make them. The curl picture has none (it is read at level 0).
  */
-export const CLOUD_NOISE_LEVELS = { shape: 8, detail: 6 } as const;
+export const CLOUD_NOISE_LEVELS = { shape: 8, detail: 6, composite: 8 } as const;
 
 /** The sizes of a volume's levels after the first (`n` texels a side, `levels` in all): 64, 32, ... 1 for the shape's 128. */
 export function mipSizesOf(n: number, levels: number): number[] {
@@ -202,15 +218,32 @@ const remap = (v: Any, l0: Any, h0: Any, l1: Any, h1: Any): Any => l1.add(v.sub(
 
 // ---------------------------------------------------------------- the bake
 
-/** The session's noise: its three pictures, their compute nodes and how far the bake has come. */
+/** The session's noise: its pictures, their compute nodes and how far the bake has come. */
 export class CloudNoise {
   readonly shape: Storage3DTexture;
   readonly detail: Storage3DTexture;
   readonly curl: StorageTexture;
+  /**
+   * The shape proof: the profile model's noise composite (wispy, wispy finer, billowy, billowy finer: each high where it
+   * erodes), 128 cubed with its mips, baked beside the others whatever the model (the switch is live, so both programs read
+   * pictures that are there), read by the profile's program alone.
+   */
+  readonly composite: Storage3DTexture;
+  /**
+   * The composite's four channels' means over the whole volume (its last level, one texel: the mean of every texel), read back
+   * once after the bake (`readMeans`): the light march's forms take the noise at its mean. A half each until it lands.
+   */
+  readonly means = new Float64Array([0.5, 0.5, 0.5, 0.5]);
+  meansRead = false;
   /** The shape volume's compute for one slab (`slab.x` its first depth), the detail's and the curl's whole. */
   private readonly shapeNode: Any;
   private readonly detailNode: Any;
   private readonly curlNode: Any;
+  /** The shape proof: the composite's compute for one slab (the shape's slab, the same `slab.x`). */
+  private readonly compositeNode: Any;
+  /** The composite's last level's own volume (one texel), the mean read back. */
+  private compositeLast: Storage3DTexture | null = null;
+  private meansAsked = false;
   /** The slab's first texel row in depth (x), written in place. */
   private readonly slab = new THREE.Vector4(0.5, 0, 0, 0);
   private readonly renderer: Any;
@@ -247,9 +280,12 @@ export class CloudNoise {
     };
     this.shape = vol(S.shape, 'clouds-shape-noise', true);
     this.detail = vol(S.detail, 'clouds-detail-noise', true);
+    // The shape proof: the composite, mipped as the static wave's volumes are.
+    this.composite = vol(S.composite, 'clouds-composite-noise', true);
     for (const [into, n, levels, tag] of [
       [this.shape, S.shape, CLOUD_NOISE_LEVELS.shape, 'shape'],
       [this.detail, S.detail, CLOUD_NOISE_LEVELS.detail, 'detail'],
+      [this.composite, S.composite, CLOUD_NOISE_LEVELS.composite, 'composite'],
     ] as const) {
       const sizes = mipSizesOf(n, levels);
       let src: Storage3DTexture = into;
@@ -260,6 +296,7 @@ export class CloudNoise {
         this.mips.push({ node: boxBake(src, scratch, m), scratch, into, level: l, box: new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(m, m, m)) });
         src = scratch;
       }
+      if (tag === 'composite') this.compositeLast = src;
     }
     const curl = new StorageTexture(S.curl, S.curl);
     curl.type = THREE.UnsignedByteType;
@@ -269,9 +306,11 @@ export class CloudNoise {
     curl.generateMipmaps = false;
     curl.name = 'clouds-curl-noise';
     this.curl = curl;
-    this.shapeNode = shapeBake(this.shape, uniform(this.slab).setGroup(renderGroup));
+    const slabU = uniform(this.slab).setGroup(renderGroup);
+    this.shapeNode = shapeBake(this.shape, slabU);
     this.detailNode = detailBake(this.detail);
     this.curlNode = curlBake(this.curl);
+    this.compositeNode = compositeBake(this.composite, slabU);
     CLOUD_NOISE_STATS.made++;
   }
 
@@ -286,7 +325,7 @@ export class CloudNoise {
       const r = this.renderer;
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
-        for (const n of [this.shapeNode, this.detailNode, this.curlNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
+        for (const n of [this.shapeNode, this.detailNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {
         this.compiledOnce = true;
@@ -318,6 +357,27 @@ export class CloudNoise {
     CLOUD_NOISE_STATS.bakeMs = performance.now() - t0;
     CLOUD_NOISE_STATS.bakeWhere = 'screen';
     CLOUD_NOISE_STATS.baked++;
+    await this.readMeans();
+  }
+
+  /**
+   * The shape proof: the composite's channel means read back once, never in a frame (the console's read-back's way, raced
+   * against ten seconds): its last level's own volume is one texel, the box mean of every level above it, so the mean of the
+   * whole volume to the rounding of each level. Written into `means`, which the march's light forms read.
+   */
+  async readMeans(): Promise<void> {
+    if (this.meansAsked || !this.mipsDone || !this.compositeLast) return;
+    this.meansAsked = true;
+    const r = this.renderer;
+    if (typeof r.backend?.copyTextureToBuffer !== 'function') return;
+    try {
+      const raw = await Promise.race([r.backend.copyTextureToBuffer(this.compositeLast, 0, 0, 1, 1, 0), new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer in 10 s')), 10000))]);
+      const b = new Uint8Array(raw.buffer, raw.byteOffset, 4);
+      for (let c = 0; c < 4; c++) this.means[c] = b[c] / 255;
+      this.meansRead = true;
+    } catch {
+      // A half each stays (the light forms' noise at its middle, as today's light march takes its erosion).
+    }
   }
 
   /**
@@ -336,6 +396,7 @@ export class CloudNoise {
       this.dispatchMips();
       CLOUD_NOISE_STATS.bakeWhere = 'play';
       CLOUD_NOISE_STATS.baked++;
+      void this.readMeans();
     }
     return this.baked;
   }
@@ -359,6 +420,8 @@ export class CloudNoise {
     const per = CLOUD_NOISE_SIZES.shape / CLOUD_NOISE_SPEC.slabs;
     this.slab.x = this.slabsDone * per;
     this.renderer.compute(this.shapeNode);
+    // The shape proof: the composite's slab beside the shape's (the same depths, the same slab number).
+    this.renderer.compute(this.compositeNode);
     this.slabsDone++;
     CLOUD_NOISE_STATS.slabsBaked++;
   }
@@ -375,8 +438,9 @@ export class CloudNoise {
     // The mipped volumes hold 8/7 of their first level; each level's own volume beside them as much again.
     const vol = (n: number): number => n ** 3 * 4 * (8 / 7) * 2;
     return {
-      sizes: `shape ${S.shape}³ (${CLOUD_NOISE_LEVELS.shape} levels), detail ${S.detail}³ (${CLOUD_NOISE_LEVELS.detail} levels) (RGBA, 8 bits a channel), curl ${S.curl}²`,
-      memoryMB: Number(((vol(S.shape) - S.shape ** 3 * 4 + vol(S.detail) - S.detail ** 3 * 4 + S.curl ** 2 * 4) / 1048576).toFixed(2)),
+      sizes: `shape ${S.shape}³ (${CLOUD_NOISE_LEVELS.shape} levels), detail ${S.detail}³ (${CLOUD_NOISE_LEVELS.detail} levels), composite ${S.composite}³ (${CLOUD_NOISE_LEVELS.composite} levels) (RGBA, 8 bits a channel), curl ${S.curl}²`,
+      memoryMB: Number(((vol(S.shape) - S.shape ** 3 * 4 + vol(S.detail) - S.detail ** 3 * 4 + vol(S.composite) - S.composite ** 3 * 4 + S.curl ** 2 * 4) / 1048576).toFixed(2)),
+      compositeMeans: { wispy: +this.means[0].toFixed(3), wispyFine: +this.means[1].toFixed(3), billowy: +this.means[2].toFixed(3), billowyFine: +this.means[3].toFixed(3), read: this.meansRead },
       landed: this.compiledOnce,
       slabs: `${this.slabsDone} of ${CLOUD_NOISE_SPEC.slabs}`,
       mips: this.mipsDone,
@@ -389,6 +453,7 @@ export class CloudNoise {
     this.shape.dispose();
     this.detail.dispose();
     this.curl.dispose();
+    this.composite.dispose();
     for (const m of this.mips) m.scratch.dispose();
   }
 }
@@ -435,6 +500,43 @@ function detailBake(out: Storage3DTexture): Any {
     store.toWriteOnly();
     store.toStack();
   })().compute(N * N * N, [64]);
+}
+
+/**
+ * The shape proof: the noise composite's compute for one slab of `128 / slabs` texels deep, one invocation a texel. Each channel
+ * is high where it takes cloud away (`cloudProfile.ts`' `ProfileIn`):
+ *   - r, g: the wisps, coarse and finer: a Perlin-Worley (the shape volume's own rule at `wispy` cells a tile) turned over, so it
+ *     is high between its blobs, then made sparse (read from `sparse` up), so most of an edge stands and streaks are torn out;
+ *   - b, a: the billows, coarse and finer: Worley's distances summed over three octaves from `billowy` cells a tile, high
+ *     between the cells, so eroding by it leaves round billows standing.
+ * The method is the 2023 talk's (as its readers took it, `nubis-close\cubed.md` H2), built here from our own noises.
+ */
+function compositeBake(out: Storage3DTexture, slab: Any): Any {
+  const N = CLOUD_NOISE_SIZES.composite;
+  const per = N / CLOUD_NOISE_SPEC.slabs;
+  const cp = CLOUD_NOISE_SPEC.composite;
+  const seed = CLOUD_NOISE_SPEC.seed + 13000;
+  const wispyOf = (p: Any, f: number, s: number): Any => {
+    const perlin = clamp(gradientFbmNode(p, f, cp.perlinOctaves, s).mul(0.5).add(0.5), 0, 1);
+    const w = worleyFbmNode(p, f, s + 500);
+    const pw = clamp(remap(perlin, w.sub(1), float(1), float(0), float(1)), 0, 1);
+    return clamp(remap(float(1).sub(pw), float(cp.wispyRange[0]), float(cp.wispyRange[1]), float(0), float(1)), 0, 1);
+  };
+  const billowyOf = (p: Any, f: number, s: number): Any => clamp(remap(float(1).sub(worleyFbmNode(p, f, s)), float(cp.billowyRange[0]), float(cp.billowyRange[1]), float(0), float(1)), 0, 1);
+  return Fn(() => {
+    const idx = instanceIndex;
+    const ix = idx.mod(N);
+    const iy = idx.div(N).mod(N);
+    const iz = idx.div(N * N).add(uint(int(slab.x)));
+    const p = vec3(float(ix), float(iy), float(iz)).add(0.5).mul(1 / N).toVar('swgCloudNoiseK');
+    const r = wispyOf(p, cp.wispy[0], seed).toVar('swgCloudNoiseKr');
+    const g = wispyOf(p, cp.wispy[1], seed + 1000).toVar('swgCloudNoiseKg');
+    const b = billowyOf(p, cp.billowy[0], seed + 2000).toVar('swgCloudNoiseKb');
+    const a = billowyOf(p, cp.billowy[1], seed + 3000);
+    const store = storageTexture3D(out, ivec3(int(ix), int(iy), int(iz)), vec4(r, g, b, a));
+    store.toWriteOnly();
+    store.toStack();
+  })().compute(N * N * per, [64]);
 }
 
 /** The curl picture's compute: the curl of a tiling gradient noise by central differences, stored about a half. */

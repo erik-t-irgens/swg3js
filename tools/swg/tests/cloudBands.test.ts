@@ -117,7 +117,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 // ---------------------------------------------------------------- 3. what only the card runs, as the file's text
 {
   const m = src('sky/clouds/cloudMarch.ts');
-  ok(/const d = vec4\(dens\(p, y, mix\(yMid, y, T10\.y\), rw, tm\.mul\(T14\.x\)\)\)\.toVar\('swgCloudDen'\);/.test(m), "the column above a lit sample is read at the sample's own height by `skyAtSample` (the step's middle at 0)");
+  // (The shape proof: the profile's program takes a wider footprint, `stepMip`; the column's height is the same.)
+  ok(/const d = vec4\(dens\(p, y, mix\(yMid, y, T10\.y\), rw, PL5 \? max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\) : tm\.mul\(T14\.x\)\)\)\.toVar\('swgCloudDen'\);/.test(m), "the column above a lit sample is read at the sample's own height by `skyAtSample` (the step's middle at 0)");
   // Part A's checker: the colour wave's chain kept (`If(surf).ElseIf(lit).Else(empty)`); the straddle tested and searched at the
   // head of the lit branch alone, so flight, where nothing new runs, costs what it did.
   ok(/\}\)\.ElseIf\(sig\.greaterThan\(1e-7\), \(\) => \{[\s\S]{0,2600}?const straddling = sfOn\.lessThan\(0\.5\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(ds0\.greaterThan\(T7\.w\)\)\.and\(T\.greaterThan\(L14\.z\)\)\.and\(T10\.w\.greaterThan\(0\)\)\.and\(T7\.z\.greaterThan\(0\.5\)\)\.and\(tm\.lessThan\(T10\.z\)\.or\(grow\.greaterThan\(1\.5\)\.and\(T11\.z\.greaterThan\(0\.5\)\)\)\)\.and\(sig\.mul\(ds\)\.greaterThan\(T10\.w\.mul\(STRADDLE_FROM\)\)\);/.test(m) && !/atEdge|walkHere|surf\.or\(straddling\)/.test(m), "a surface met past the walk's reach (or with the walk off) within the search's reach straddles, and past it (flight mode's included) where the step was grown over clear air (`growSearch`, T11.z: the W2b fix 2), with `straddle` and the search on, and only where its share counts (no search over a thin step), tested in the lit branch alone");

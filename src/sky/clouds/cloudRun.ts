@@ -9,9 +9,11 @@
 import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { marchDialGroups } from './cloudDials.ts';
+import { marchDialGroups, profileDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport } from './cloudMarch.ts';
 import { tuneLook } from './cloudShape.ts';
+// The shape proof: the profile model's switch and dials on the console and the menu.
+import { PROFILE_LOOK, tuneProfile, tuneProfileType } from './cloudProfile.ts';
 import {
   CLOUD_BAND_FLOATS,
   CLOUD_FRAME_FLOATS,
@@ -198,6 +200,11 @@ export class CloudRun {
    * ring's centre corner's lattice index (x, z; never to the card), this frame's and the last dispatch's.
    */
   fullWant = true;
+  /**
+   * The shape proof: the density model the map was last written for (the card writes the third slice only while the profile
+   * is drawn, `packMapTune`'s t17.z), so a switch writes the whole map at once and the profile reads a whole third slice.
+   */
+  private modelSeen = 0;
   /** The console's timing of the whole map every frame (`{ time: { full: true } }`), against the parts. */
   timeFull = false;
   private fullVersion = -1;
@@ -472,6 +479,12 @@ export class CloudRun {
     if (!this.attached) return;
     const I = CLOUD_IN;
     const tau = I.tau;
+    // The shape proof: a switch of the density model writes the whole map at the next dispatch (its third slice with it).
+    const model = PROFILE_LOOK.model >= 0.5 ? 1 : 0;
+    if (model !== this.modelSeen) {
+      this.modelSeen = model;
+      this.fullWant = true;
+    }
     // A dial of the wind aloft moved: the speeds made again and the drift summed again (a jump, as any change of the wind's rule).
     if (WIND_TUNE.aloft.low !== this.speedLow || WIND_TUNE.aloft.floor !== this.speedFloor) this.makeSpeeds();
     // The level.
@@ -820,6 +833,15 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
+  // The shape proof: the profile model's switch and dials (`{ profile: { model: 'profile' } }`, back with 'today'), and each
+  // type's curves (`{ profileTypes: { cumulus: { topFrom: 0.4 } } }`).
+  if (o.profile && typeof o.profile === 'object') words.push(...tuneProfile(o.profile as Record<string, unknown>));
+  if (o.profileTypes && typeof o.profileTypes === 'object') {
+    for (const [t, ch] of Object.entries(o.profileTypes as Record<string, unknown>)) {
+      if (ch && typeof ch === 'object') words.push(...tuneProfileType(t, ch as Record<string, unknown>));
+      else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
+    }
+  }
   return words;
 }
 
@@ -1035,6 +1057,11 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
         evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1], twins[2]);
         for (const slice of [0, 1, 2] as const) {
+        // The shape proof: the card writes the third slice only while the profile model is drawn (`packMapTune`'s t17.z).
+        if (slice === 2 && PROFILE_LOOK.model < 0.5) {
+          out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: 'grade, density scale, spare, spare', ok: true, skipped: "not written while today's model is drawn: switch to the profile (clouds({ tune: { profile: { model: 'profile' } } })) to check it" });
+          continue;
+        }
         // The card's ring is kept wrapped in the layer's frame: turned into the twin's centred layout first.
         const card = unwrapRing(await map.readBack(r.renderer, l, ring, slice), snap.plan, l, ring);
         const twin = twins[slice];
@@ -1404,6 +1431,8 @@ export function cloudDialSet(): DialSet {
     });
     // Pass 3, wave 1 (maker V): the march's and the look's sliders (CLOUD_TUNE, CLOUD_LOOK), set through their own setters.
     groups.push(...marchDialGroups());
+    // The shape proof: the profile model's switch, its look and each type's curves (PROFILE_LOOK, PROFILE_TYPE_TUNE).
+    groups.push(...profileDialGroups());
     // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
     groups.push({
       title: "Ships' ceiling",

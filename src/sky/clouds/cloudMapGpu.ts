@@ -318,10 +318,13 @@ export class CloudMapGpu {
             const st2 = storageTexture(target2, ivec2(i, j), v2).depth(l);
             st2.toWriteOnly();
             st2.toStack();
-            // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale), in its own picture.
-            const st3 = storageTexture(target3, ivec2(i, j), v3).depth(l);
-            st3.toWriteOnly();
-            st3.toStack();
+            // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale), in its own picture; the
+            // shape proof: written only while the profile model is drawn (t17.z, `packMapTune`).
+            If(tune.element(int(17)).z.greaterThan(0.5), () => {
+              const st3 = storageTexture(target3, ivec2(i, j), v3).depth(l);
+              st3.toWriteOnly();
+              st3.toStack();
+            });
           });
         });
       })().compute((N * N) / parts, [64]);
@@ -840,30 +843,33 @@ export class CloudMapGpu {
           const t15v = tune.element(int(15));
           const t16v = tune.element(int(16));
           const t17v = tune.element(int(17));
-          const reach = w.x.mul(qT0.w).add(w.y.mul(qT1.w)).add(w.z.mul(qT2.w)).div(max(max(qT0.w, qT1.w), max(qT2.w, 1)));
-          const pin: ProfileMapIn<Any> = {
-            heapRank: pRank,
-            sheetRank: pSheet,
-            cut: float(1).sub(c3),
-            heapBand: pBand,
-            sheetBand: pSheetBand,
-            cells,
-            coverPre: covPre,
-            cover: cov.clamp(0, 1),
-            rankA: lutN(LUT_HEAP, pApex).mul(1 - 2 * RANK_END).add(RANK_END),
-            unitA: unitN(pcgN(pHash.bitXor(uint(PROFILE_SPREAD_SALT)))),
-            seam: pSeam,
-            group: U3,
-            top: float(1).add(top.sub(1).mul(keep)).clamp(0, 1),
-            reach,
-            span: s0.y.sub(s0.x),
-            wet: wet.clamp(0, 1),
-            keep,
-          };
-          const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
-          const grade = mapGradeOf(MAP_NODE, pin, plook);
-          const pscale = mapScaleOf(MAP_NODE, pin, plook);
-          out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
+          // The shape proof: worked only while the profile model is drawn (t17.z, `packMapTune`): today's never reads it.
+          If(t17v.z.greaterThan(0.5), () => {
+            const reach = w.x.mul(qT0.w).add(w.y.mul(qT1.w)).add(w.z.mul(qT2.w)).div(max(max(qT0.w, qT1.w), max(qT2.w, 1)));
+            const pin: ProfileMapIn<Any> = {
+              heapRank: pRank,
+              sheetRank: pSheet,
+              cut: float(1).sub(c3),
+              heapBand: pBand,
+              sheetBand: pSheetBand,
+              cells,
+              coverPre: covPre,
+              cover: cov.clamp(0, 1),
+              rankA: lutN(LUT_HEAP, pApex).mul(1 - 2 * RANK_END).add(RANK_END),
+              unitA: unitN(pcgN(pHash.bitXor(uint(PROFILE_SPREAD_SALT)))),
+              seam: pSeam,
+              group: U3,
+              top: float(1).add(top.sub(1).mul(keep)).clamp(0, 1),
+              reach,
+              span: s0.y.sub(s0.x),
+              wet: wet.clamp(0, 1),
+              keep,
+            };
+            const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
+            const grade = mapGradeOf(MAP_NODE, pin, plook);
+            const pscale = mapScaleOf(MAP_NODE, pin, plook);
+            out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
+          });
         });
       });
       return [out, out2, out3];
