@@ -760,6 +760,64 @@ export function medianSpread(list) {
   return { median: r.m, spread: r.s ?? {} };
 }
 
+/**
+ * **Flicker** (the static wave, the owner's `flicker.py` of 30 November, ported line for line so its numbers are his): over
+ * several captures of one settled still (the bench's `-main`, `-main-c2` and on), each pixel's 8-bit luminance (the RGB bytes
+ * dotted with 0.2126, 0.7152, 0.0722, not linearised, as his script reads them); cloud where the captures' mean stands more
+ * than 10 from the clouds-off twin's; `median` and `p99` the per-pixel standard deviation over the captures (numpy's, over n)
+ * in cloud, in 8-bit levels; `grain99` the 99th percentile in cloud of |first capture - its Gaussian blur at sigma 1.5| (scipy's
+ * `gaussian_filter`: radius 6, the edge mirrored with the edge pixel repeated). Percentiles interpolated as numpy's. `map`, when
+ * asked, is the flicker as a grey picture (sd x 10, clipped), his `-flicker.png`. Answers null with fewer than two captures.
+ */
+export function flicker(imgs, off, { map = false } = {}) {
+  if (!imgs || imgs.length < 2 || !off) return null;
+  const n = imgs[0].w * imgs[0].h;
+  const W = imgs[0].w, H = imgs[0].h;
+  const Y8 = (img) => {
+    const y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const o = i * 4; y[i] = 0.2126 * img.d[o] + 0.7152 * img.d[o + 1] + 0.0722 * img.d[o + 2]; }
+    return y;
+  };
+  const Ys = imgs.map(Y8);
+  const Yo = Y8(off);
+  const k = Ys.length;
+  const sd = new Float32Array(n);
+  const cloud = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let j = 0; j < k; j++) s += Ys[j][i];
+    const m = s / k;
+    let v = 0;
+    for (let j = 0; j < k; j++) { const d = Ys[j][i] - m; v += d * d; }
+    sd[i] = Math.sqrt(v / k);
+    cloud[i] = Math.abs(m - Yo[i]) > 10 ? 1 : 0;
+  }
+  // scipy.ndimage.gaussian_filter(Y0, 1.5): separable, truncate 4 (radius 6), mode 'reflect' (d c b a | a b c d).
+  const R = 6, sig = 1.5, wts = new Float64Array(2 * R + 1);
+  let ws = 0;
+  for (let t = -R; t <= R; t++) { wts[t + R] = Math.exp(-(t * t) / (2 * sig * sig)); ws += wts[t + R]; }
+  for (let t = 0; t < wts.length; t++) wts[t] /= ws;
+  const refl = (i, N) => { let x = i; while (x < 0 || x >= N) x = x < 0 ? -x - 1 : 2 * N - x - 1; return x; };
+  const Y0 = Ys[0], tmp = new Float64Array(n), blur = new Float64Array(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0; for (let t = -R; t <= R; t++) a += wts[t + R] * Y0[y * W + refl(x + t, W)]; tmp[y * W + x] = a; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0; for (let t = -R; t <= R; t++) a += wts[t + R] * tmp[refl(y + t, H) * W + x]; blur[y * W + x] = a; }
+  const inCloud = [], hp = [];
+  for (let i = 0; i < n; i++) if (cloud[i]) { inCloud.push(sd[i]); hp.push(Math.abs(Y0[i] - blur[i])); }
+  const pct = (a, p) => {
+    if (!a.length) return null;
+    const s = Float64Array.from(a).sort();
+    const r = (p / 100) * (s.length - 1), lo = Math.floor(r), hi = Math.min(s.length - 1, lo + 1);
+    return s[lo] + (s[hi] - s[lo]) * (r - lo);
+  };
+  const out = { median: r2(pct(inCloud, 50)), p99: r2(pct(inCloud, 99)), grain99: r2(pct(hp, 99)), cloudPx: inCloud.length, captures: k };
+  if (map) {
+    const rgba = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) { const g = Math.max(0, Math.min(255, Math.floor(sd[i] * 10))); rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = g; rgba[i * 4 + 3] = 255; }
+    out.map = { w: W, h: H, rgba };
+  }
+  return out;
+}
+
 /** A cloud mask (1 cloud) from a frame and its clouds-off twin, at `levels` (the stands' 8). */
 export function maskOf(img, off, levels = 8) {
   const m = new Uint8Array(img.w * img.h);

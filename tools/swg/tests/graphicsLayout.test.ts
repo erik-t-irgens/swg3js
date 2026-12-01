@@ -213,6 +213,12 @@ else {
   const sk = all.findIndex((c) => c.id === SKY[0]);
   ok(sk >= 0 && sk === all.findIndex((c) => c.id === 'input:fog') + 1, `the Sky row stands in the Picture section after the Fog (${sk})`);
   ok(/ skyAir=1 /.test(` ${reset?.act ?? ''} `), "the page's reset puts the sky back at ours, the default");
+  // The GPU port's pass 3, after W2b (the owner's ask of 30 November): the Clouds row (our sky's clouds, WebGPU's alone, on by
+  // default) under the Sky row; held apart as the Sky row is, and the page's reset puts it back on.
+  const CLOUDS = ['input:skyClouds'];
+  const cl = all.findIndex((c) => c.id === CLOUDS[0]);
+  ok(cl >= 0 && cl === sk + 1, `the Clouds row stands in the Picture section after the Sky row (${cl})`);
+  ok(/ skyClouds=true /.test(` ${reset?.act ?? ''} `), "the page's reset puts the clouds back on, the default");
   // The GPU port's pass 2, wave 2 added the eye's two rows (the Exposure in stops and the Eye adaptation, WebGPU's alone) after
   // the old Exposure, which WebGL keeps; held apart as the Sky row is, and the page's reset puts them at the eye's own, adapting.
   const EYE = ['input:exposureStops', 'select:eyeAdapt'];
@@ -226,7 +232,7 @@ else {
   ok(nb >= 0 && nb === all.findIndex((c) => c.id === 'input:nebulaOpacity') + 1, `the Nebulae row stands in the Space section after the Nebula opacity (${nb})`);
   ok(/ nebulaForm=-1 /.test(` ${reset?.act ?? ''} `), "the page's reset puts the nebulae back on the tier's rule, the default");
   // The reset's act, less the ones it now writes as well, is the reset of before.
-  const nc = all.filter((c) => !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' roomLightSpots=0 roomLightShadows=0', '').replace(' farRings=true terrainDistance=8 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '') } : c));
+  const nc = all.filter((c) => !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' roomLightSpots=0 roomLightShadows=0', '').replace(' farRings=true terrainDistance=8 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '') } : c));
   // (The rings on for everyone since 2026-11-09: the page's reset puts them on, as the defaults now stand.)
   ok(/ farRings=true /.test(reset?.act ?? ''), "the page's reset puts the far rings on, everyone's default since the owner's word");
   const added = all.filter((c) => ADDED.includes(c.id));

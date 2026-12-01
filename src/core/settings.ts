@@ -69,6 +69,12 @@ export interface Settings extends FxSettings {
    * SWG's (today's sky exactly). Read once as the game loads; WebGL never reads it.
    */
   skyAir: number;
+  /**
+   * The GPU port's pass 3 clouds (`src/sky/clouds/`), our sky's on WebGPU: on (the owner's ask of 30 November, so the clouds
+   * are there to explore without a console line) or off, the sky's own cloud sheets as before. Not the Volumetrics section's
+   * older clouds (`volClouds`), which WebGPU never draws. WebGL and SWG's sky never read it.
+   */
+  skyClouds: boolean;
   /** How strongly the normal maps bend the lighting, 0 flat to 2 doubled. */
   normalStrength: number;
   /** Tone mapping exposure (WebGL's row; WebGPU's is `exposureStops`). */
@@ -447,6 +453,8 @@ export const DEFAULT_SETTINGS: Settings = {
   leafShadows: 'self',
   fog: 1,
   skyAir: 1,
+  // On: the owner's ask (30 November), the new clouds there from the start under our sky.
+  skyClouds: true,
   normalStrength: 1,
   exposure: 1,
   exposureStops: 0,

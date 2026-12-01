@@ -275,6 +275,17 @@ export class CloudRun {
     return CLOUD_DRAW.want;
   }
 
+  /**
+   * The switch set from the menu's Clouds row (`skyClouds`) and at the start of the game (the owner's ask, 30 November: on from
+   * the start under our sky). `build` asks the map to build now (in play, off the frame, as the console's `on` does); without it
+   * the next arrival warms it behind its loading screen. Answers the switch as it now stands.
+   */
+  setOn(on: boolean, build: boolean): boolean {
+    setCloudsOn(on);
+    if (on && build) this.ensureMap();
+    return CLOUD_DRAW.want;
+  }
+
   /** Between worlds: nothing drawn, nothing packed. */
   detach(): void {
     this.attached = false;

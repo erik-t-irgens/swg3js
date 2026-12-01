@@ -662,7 +662,7 @@ export function cloudsMarching(): boolean {
 
 /** Why the clouds would not draw, in words (null when they would), for the report. */
 export function cloudsWhyNot(space: boolean, underwater: boolean, airOn: boolean): string | null {
-  if (!CLOUD_DRAW.want) return 'off (__debug.clouds({ on: true }) turns the march on)';
+  if (!CLOUD_DRAW.want) return "off (the menu's Clouds row under Picture, or __debug.clouds({ on: true }) for the session, turns the march on)";
   if (!CLOUD_DRAW.ready) return `waiting: ${CLOUD_DRAW.waiting}`;
   if (!stackDraws(CLOUD_FEED.stack, CLOUD_FEED.count)) return 'no layer would draw (none on, or every one clear or of no density): nothing is marched or laid on';
   if (!airOn) return "the air is not drawing (SWG's Sky row, space, or between worlds): the clouds are our sky's";

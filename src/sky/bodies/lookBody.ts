@@ -55,7 +55,7 @@ import { poseQuatInto } from '../system/bodyPose.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { BodyLook } from '../look/bodiesFile.ts';
-import { LOOK_BODY_TUNE, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookSizeFor, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
+import { LOOK_BODY_TUNE, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookSizeFor, lookTierOf, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
 
 /** A plan's bake size: in a ground sky by its need at its largest (`skyBakeNeedPx`), in space the use's as before. */
 function planBakeSize(plan: LookBodyPlan): number {
@@ -685,8 +685,10 @@ export class LookBodies {
    * first so its bake builds nothing in its draws), its programs compiled against its own picture, drawn once, and its card
    * made (hung by the caller in the group it names, before that group is warmed). `tier` the quality tier (0 Low to 3 Ultra).
    */
-  static async make(renderer: Any, plans: readonly LookBodyPlan[], tier: number): Promise<LookBodies> {
+  static async make(renderer: Any, plans: readonly LookBodyPlan[], tierAsked: number): Promise<LookBodies> {
     const s = new LookBodies(renderer);
+    // a custom set of settings (`tierIndexOf`'s −1) takes High's, as the bodies' air and the night sky do (`lookTierOf`)
+    const tier = lookTierOf(tierAsked);
     s.tier = tier;
     CURRENT.add(s);
     installLookBodiesDebug(renderer);

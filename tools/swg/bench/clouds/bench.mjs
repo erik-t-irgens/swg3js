@@ -574,7 +574,9 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
   rec.twin = keepPng ? rel(off) : null;
   rec.png = keepPng ? rel(ons[0]) : null;
   rec.pngs = keepPng ? ons.map(rel) : null;
-  rec.measuresP = measureLater({ kind: 'still', files: { on: ons, off }, crop: s.crop ?? null, fov: viewFov(s), measures: measuresFor(s.measures, build), shot: s.shotName, drop: keepPng ? [] : [off, ...ons] });
+  // The static wave: a still's flicker over its captures (the owner's `flicker.py`), its map kept beside the shot.
+  rec.flickerMap = keepPng && ons.length > 1 ? rel(path.join(dir, `${base}-flicker.png`)) : null;
+  rec.measuresP = measureLater({ kind: 'still', files: { on: ons, off }, crop: s.crop ?? null, fov: viewFov(s), measures: measuresFor(s.measures, build), shot: s.shotName, flickerMap: rec.flickerMap ? path.join(dir, `${base}-flicker.png`) : null, drop: keepPng ? [] : [off, ...ons] });
   if (DIALS && build === 'tree') {
     const t0 = now();
     const said = await cdp.ev(`__bench.dials(${J(DIALS)})`);

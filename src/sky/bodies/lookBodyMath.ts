@@ -84,16 +84,28 @@ export const LOOK_BODY_RANGE: Record<keyof typeof LOOK_BODY_TUNE, readonly [numb
   bakeScreenH: [480, 4320],
 };
 
+/**
+ * The tier the look bodies read (0 Low to 3 Ultra) from what `tierIndexOf` answers: a custom set of settings (−1) takes
+ * High's, as the bodies' air (`bodyTier.ts`' `tierRule`) and the night sky do. Read as Low before (30 November), a player who
+ * had moved any one setting got every look body at a quarter of its picture (256 in a ground sky) with painted air: the
+ * owner's pixelated Kef Bir and Endor's giant on his Mac.
+ */
+export function lookTierOf(tier: number): number {
+  return tier >= 0 && tier <= 3 ? Math.floor(tier) : 2;
+}
+
 /** The most a body's picture may take at a tier (0 Low to 3 Ultra): the use's most times the tier's share (`lowShare`, `mediumShare`). */
 export function tierMost(where: 'sky' | 'space', tier: number): number {
   const most = where === 'space' ? LOOK_BODY_TUNE.spaceMost : LOOK_BODY_TUNE.skyMost;
-  const share = tier <= 0 ? LOOK_BODY_TUNE.lowShare : tier === 1 ? LOOK_BODY_TUNE.mediumShare : 1;
+  const t = lookTierOf(tier);
+  const share = t === 0 ? LOOK_BODY_TUNE.lowShare : t === 1 ? LOOK_BODY_TUNE.mediumShare : 1;
   return most * share;
 }
 
 /** Every how many frames a moving look is drawn at a tier (0 Low to 3 Ultra): never more often than `everyFrames`. */
 export function everyFor(tier: number): number {
-  const own = tier <= 0 ? LOOK_BODY_TUNE.lowEvery : tier === 1 ? LOOK_BODY_TUNE.mediumEvery : 1;
+  const t = lookTierOf(tier);
+  const own = t === 0 ? LOOK_BODY_TUNE.lowEvery : t === 1 ? LOOK_BODY_TUNE.mediumEvery : 1;
   const all = LOOK_BODY_TUNE.everyFrames >= 1 ? LOOK_BODY_TUNE.everyFrames : 1;
   return own > all ? own : all;
 }
@@ -162,8 +174,9 @@ export function skyBakeNeedPx(halfRad: number, fovDeg: number): number {
  * low, medium and high).
  */
 export function lookAirChoiceFor(tier: number): { all: 'own' | 'painted'; quality: 'low' | 'medium' | 'high' } {
-  if (tier <= 0) return { all: 'painted', quality: 'low' };
-  return { all: 'own', quality: tier === 1 ? 'low' : tier === 2 ? 'medium' : 'high' };
+  const t = lookTierOf(tier);
+  if (t === 0) return { all: 'painted', quality: 'low' };
+  return { all: 'own', quality: t === 1 ? 'low' : t === 2 ? 'medium' : 'high' };
 }
 
 /**

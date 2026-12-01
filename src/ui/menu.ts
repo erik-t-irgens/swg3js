@@ -226,6 +226,8 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'fog', label: 'Fog', hint: 'Over the planet\'s own fog: thinner shows farther, thicker hides more (and what is hidden still draws).', kind: 'range', min: 0.2, max: 3, step: 0.1, format: (v) => `${v.toFixed(1)}×` },
       // The sky on WebGPU (pass 2, wave 1, `src/sky/skyMode.ts`): left off the page on WebGL, taken at the next start of the game.
       { key: 'skyAir', label: 'Sky', hint: "Ours: each world's own air, worked from its numbers, draws the sky, reddens and dims the sun's disc toward the horizon, and hazes the ground out to the very sky behind it (Tatooine's two suns among them). SWG's: the sky as the game drew it, its pictures of the sun and its fog. Taken at the next start of the game.", kind: 'select', options: [{ value: 1, label: 'Ours' }, { value: 0, label: "SWG's" }] },
+      // The pass 3 clouds under our sky on WebGPU (`src/sky/clouds/`): left off the page on WebGL, greyed under SWG's sky.
+      { key: 'skyClouds', label: 'Clouds (our sky)', hint: "Each world's own clouds, drawn in three dimensions under our sky: heaps, decks, towers and storms from the world's climate and the weather, rain falling only under its clouds, ships flying through them. Off: the sky's flat cloud pictures, as the game drew them. Not the Volumetrics section's older clouds, which are not drawn here. Turned on in play they appear once they are built, after a moment.", kind: 'toggle' },
     ],
   },
   {

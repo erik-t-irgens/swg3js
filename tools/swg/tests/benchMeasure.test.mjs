@@ -266,6 +266,27 @@ function gauss(r) { const u = Math.max(1e-12, r()); return Math.sqrt(-2 * Math.l
   }
 }
 
+// The static wave: the flicker (the owner's `flicker.py`, ported). A grey sky (the twin) with a square of cloud 40 levels
+// brighter; five captures, each a frame. Still captures read nought; a square whose pixels swing +-3 levels on alternate
+// captures (3, -3, 3, -3, 3: numpy's sd over n is 2.94) reads that swing at its median and its 99th. Checked besides against
+// his own script's numbers on the recheck's base captures (V2 5.51, V3 4.29, V7 5.00 against his 5.5, 4.3 and 5.0).
+{
+  const W = 64, H = 48;
+  const pic = (f) => { const d = new Uint8Array(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4; const v = f(x, y); d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; } return { w: W, h: H, d }; };
+  const inSq = (x, y) => x >= 16 && x < 48 && y >= 12 && y < 36;
+  const off = pic(() => 100);
+  const still = [0, 1, 2, 3, 4].map(() => pic((x, y) => (inSq(x, y) ? 140 : 100)));
+  const s = M.flicker(still, off);
+  check('flicker: still captures read nought', s && s.median === 0 && s.p99 === 0 && s.cloudPx === 32 * 24, J(s));
+  const swing = [3, -3, 3, -3, 3].map((dv) => pic((x, y) => (inSq(x, y) ? 140 + dv : 100)));
+  const f = M.flicker(swing, off, { map: true });
+  // 143, 137, 143, 137, 143: the mean 140.6, the deviations 2.4 three times and -3.6 twice.
+  const want = Math.round(Math.sqrt((3 * 2.4 ** 2 + 2 * 3.6 ** 2) / 5) * 100) / 100;
+  check('flicker: a known swing reads its numpy sd at the median and the 99th', f && f.median === want && f.p99 === want, `${J({ median: f?.median, p99: f?.p99 })} against ${want}`);
+  check('flicker: the map is the sd x 10, clipped, as his -flicker.png', f.map && f.map.w === W && f.map.rgba[(20 * W + 20) * 4] === Math.floor(want * 10) && f.map.rgba[(2 * W + 2) * 4] === 0, J({ inside: f.map?.rgba[(20 * W + 20) * 4], outside: f.map?.rgba[(2 * W + 2) * 4] }));
+  check('flicker: fewer than two captures, or no twin, answer null', M.flicker(still.slice(0, 1), off) === null && M.flicker(still, null) === null, 'not null');
+}
+
 function J(x) { return JSON.stringify(x); }
 console.log(`benchMeasure: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

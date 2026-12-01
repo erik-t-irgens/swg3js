@@ -390,6 +390,12 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   ok(M.lookBodyPictureSize(1.2, 1440, 'space', 0) === 512 && M.lookBodyPictureSize(1.2, 1440, 'space', 1) === 1024 && M.lookBodyPictureSize(1.2, 1440, 'space', 3) === 2048 && M.lookBodyPictureSize(1.2, 1440, 'space') === 2048, 'a planet filling the screen from orbit drawn at 512 on Low, 1024 on Medium, 2048 above (and 2048 where no tier is said)');
   ok(M.lookBodyPictureSize(0.001, 1440, 'sky', 0) === T.least && M.lookBodyPictureSize(0.3, 1440, 'sky', 0) === 256 && M.lookBodyPictureSize(0.3, 1440, 'sky', 2) === 512 && M.lookBodyPictureSize(1.2, 1440, 'sky', 3) === 1024 && M.lookBodyPictureSize(1.2, 1440, 'sky', 1) === 512, 'a sky body at least `least`, at most 256 on Low, 512 on Medium and 1024 above, and only as big as its pixels ask');
   ok(M.everyFor(0) === T.lowEvery && M.everyFor(1) === T.mediumEvery && M.everyFor(2) === T.everyFrames && M.everyFor(3) === T.everyFrames, `a moving look drawn every ${[0, 1, 2, 3].map((t) => M.everyFor(t)).join(', ')} frames by the tier`);
+  // a custom set of settings (`tierIndexOf`'s -1) takes High's everywhere the look bodies read the tier, as `tierRule` does
+  // (the owner's Mac on Custom, 30 November: every body at picture 256 with painted air, Low's)
+  ok(M.lookTierOf(-1) === 2 && M.lookTierOf(0) === 0 && M.lookTierOf(3) === 3 && M.lookTierOf(7) === 2 && M.lookTierOf(Number.NaN) === 2, `the tier the look bodies read: custom ${M.lookTierOf(-1)}, Low ${M.lookTierOf(0)}, Ultra ${M.lookTierOf(3)}`);
+  ok(M.tierMost('sky', -1) === M.tierMost('sky', 2) && M.tierMost('space', -1) === M.tierMost('space', 2) && M.everyFor(-1) === M.everyFor(2) && M.lookBodyPictureSize(1.2, 1440, 'sky', -1) === M.lookBodyPictureSize(1.2, 1440, 'sky', 2), `a custom set's pictures and cadence are High's: sky ${M.tierMost('sky', -1)}, space ${M.tierMost('space', -1)}, every ${M.everyFor(-1)}`);
+  ok(M.lookAirChoiceFor(-1).all === 'own' && M.lookAirChoiceFor(-1).quality === M.lookAirChoiceFor(2).quality, `a custom set's air is High's: ${JSON.stringify(M.lookAirChoiceFor(-1))}`);
+  ok(/const tier = lookTierOf\(tierAsked\)/.test(read('src/sky/bodies/lookBody.ts')),'the set is made at the tier the bodies read, so its gas quality follows it too');
   const keep = { ...T };
   M.tuneLookBodies({ everyFrames: 6, kitWaitMs: -5, kitsAfterScreen: 99 });
   ok(M.everyFor(0) === 6 && T.kitWaitMs === 0 && T.kitsAfterScreen === 16, 'the cadence never quicker than `everyFrames`; the kits\' dials held to their ranges');

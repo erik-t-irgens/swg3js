@@ -2243,6 +2243,9 @@ class App {
     if (GPU.webgpu) this.forceGpuOff();
     else if (S.effects) this.postfx = this.makePostFX();
     if (GPU.webgpu && S.effects && GPU.rt!.chain.atLoad) this.postfx = this.makePostFX();
+    // Pass 3's clouds on from the start under our sky (the owner's ask, 30 November: no console line to see them), the menu's
+    // Clouds row remembered; the first arrival warms them behind its loading screen (`World.loadClouds`), so nothing builds here.
+    if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, false);
     // The wardrobe and creator dolls take their lens from the same settings (a static, so no panel need exist yet).
     this.syncPreviewEffects();
     // Shaders are warmed for the target the frames are actually drawn into: with the effects on,
@@ -14036,6 +14039,11 @@ class App {
         // number, the chain sized again before its next scene where it draws upscaled.
         if (GPU.webgpu) GPU.rt!.taa.setShare(S.smoothingShare);
         break;
+      case 'skyClouds':
+        // Pass 3's clouds, the menu's row (under our sky on WebGPU alone): in play the map and the march build off the frame and
+        // draw once ready, as `__debug.clouds({ on: true })` always did; out of a world the next arrival warms them.
+        if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);
+        break;
       case 'waterRibbons':
         // The terrain's ribbons (the volumetrics' fifth wave's survey: Mustafar's lava falls), drawn or let go.
         this.world.setRibbons(S.waterRibbons);
@@ -15220,6 +15228,8 @@ class App {
     // The Sky row (pass 2, wave 1, `src/sky/skyMode.ts`): WebGPU's alone, taken at the next start of the game; and our sky's haze
     // detail, WebGPU's and our sky's alone.
     if (key === 'skyAir') return skyRowState(GPU.webgpu, this.settings.skyAir);
+    // Pass 3's clouds (the owner's ask, 30 November: on from the start): WebGPU's and our sky's alone.
+    if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky keeps its own cloud pictures: these clouds are our sky's" };
     // Pass 2, wave 2: the eye's two rows are WebGPU's (the Exposure in stops, the Eye adaptation), the old Exposure WebGL's.
     if (key === 'exposure' && GPU.webgpu) return { hide: true };
     if ((key === 'exposureStops' || key === 'eyeAdapt') && !GPU.webgpu) return { hide: true };

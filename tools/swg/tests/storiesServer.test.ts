@@ -202,7 +202,10 @@ if (typeof WebSocket === 'undefined') {
   writeFileSync(join(assets, 'corellia', 'pois.json'), JSON.stringify({ planet: 'corellia', center: CORELLIA, pois: [] }));
   const port = 18801;
   process.env.PORT = String(port);
-  process.argv.push(`--data=${join(dir, 'world')}`, '--story-tests', `--story=${own}`, `--assets=${assets}`, '--set=story.killPark=600', '--set=story.sweep=200', '--set=story.coalesce=400', '--set=story.evRate=40');
+  // `--bodies` names a file that is not there, so every world keeps the game's own day whatever sky file this checkout carries
+  // (the owner's sky looks, committed 30 November, apply star systems that give Tatooine a day of its own): the hours below are
+  // the game's day's, as this test has always worked them out.
+  process.argv.push(`--data=${join(dir, 'world')}`, `--bodies=${join(dir, 'no-bodies.json')}`, '--story-tests', `--story=${own}`, `--assets=${assets}`, '--set=story.killPark=600', '--set=story.sweep=200', '--set=story.coalesce=400', '--set=story.evRate=40');
   await import('../../../server/relay.mjs');
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const settle = () => wait(150);

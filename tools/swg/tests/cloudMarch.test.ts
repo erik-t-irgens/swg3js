@@ -194,6 +194,22 @@ const sIn = (o: Partial<ShapeIn<number>>): ShapeIn<number> => ({ h: 0.3, cover: 
   ok(main.includes('if (sky) sky.sheets = GPU.webgpu ? !cloudsMarching() : true;'), "SWG's sheets stand down on WebGPU while the march draws; WebGL keeps them as it did");
 }
 {
+  // The owner's ask (30 November): the clouds on from the start under our sky, the menu's Clouds row remembered. The module's
+  // switch still starts off (the block below), and the game sets it from the setting before the first arrival.
+  const settings = src('core/settings.ts');
+  ok(/\n  skyClouds: true,\n/.test(settings) && /\n  skyClouds: boolean;\n/.test(settings), 'the Clouds setting is a switch that starts on');
+  const menu = src('ui/menu.ts');
+  ok(/key: 'skyAir'[^\n]*\n[^\n]*\n\s*\{ key: 'skyClouds', label: 'Clouds \(our sky\)'[^\n]*kind: 'toggle' \}/.test(menu), "its row stands under the Sky row on the Picture page, named apart from the Volumetrics section's older clouds");
+  const main = src('main.ts');
+  ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, false);'), 'the game sets the switch from it at the start, under our sky alone, building nothing (the first arrival warms the clouds behind its screen)');
+  ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);'), 'a move of the row sets the switch, building in play off the frame as the console does');
+  ok(main.includes("if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null :"), "the row is left off the page on WebGL and greyed under SWG's sky");
+  const run = src('sky/clouds/cloudRun.ts');
+  ok(/setOn\(on: boolean, build: boolean\): boolean \{\n\s*setCloudsOn\(on\);\n\s*if \(on && build\) this\.ensureMap\(\);/.test(run), "the run's setOn is the console's switch, the map built only when asked");
+  // The September clouds never draw beside them on WebGPU: the volumetrics' master, which carries them, is held off there.
+  ok(main.includes('if (GPU.webgpu) VOL_TUNE.on = false;'), "WebGPU holds the volumetrics' master off, so the Volumetrics section's older clouds never draw with these");
+}
+{
   setCloudsOn(false);
   CLOUD_DRAW.ready = false;
   ok(!cloudsWouldDraw(false, false, true) && /off/.test(cloudsWhyNot(false, false, true) ?? ''), 'the switch starts off, and says so');

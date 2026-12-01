@@ -1,8 +1,9 @@
 // The cloud bench's measuring, off the driver's thread: `bench.mjs` hands each shot's files and its view's measures to this
 // module in a worker thread (so the next view stands while the last is measured), or calls `runMeasures` itself.
 import { parentPort, isMainThread } from 'node:worker_threads';
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
-import { loadPng, cropWidth, cloudShare, grain, speck, colourBoxes, edge, outline, baseLine, texture, elementAngle, sawtooth, ghost, degPerPx, medianSpread } from './measure.mjs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { encodePng } from '../../png.mjs';
+import { loadPng, cropWidth, cloudShare, grain, speck, colourBoxes, edge, outline, baseLine, texture, elementAngle, sawtooth, ghost, degPerPx, medianSpread, flicker } from './measure.mjs';
 
 /** The photo reader's boxes (fractions of his photo's frame), from the local config's `boxes` file, by photo. */
 let BOXES = null;
@@ -79,12 +80,25 @@ export function runMeasures(job) {
       out.grain = { grainAll: Math.max(...col(gm, 'grainAll')), moving: col(gm, 'grainAll'), still: col(gs, 'grainAll'), litMoving: col(gm, 'grain'), litStill: col(gs, 'grain') };
     } else {
       const ons = Array.isArray(job.files.on) ? job.files.on : [job.files.on];
-      let off = job.files.off && existsSync(job.files.off) ? loadPng(job.files.off) : null;
-      if (job.crop && off) off = cropWidth(off, job.crop);
-      const each = ons.map((f) => { const img = loadPng(f); return measureAll(job, job.crop ? cropWidth(img, job.crop) : img, off); });
+      const offWhole = job.files.off && existsSync(job.files.off) ? loadPng(job.files.off) : null;
+      const off = job.crop && offWhole ? cropWidth(offWhole, job.crop) : offWhole;
+      const imgs = ons.map((f) => loadPng(f));
+      const each = imgs.map((img) => measureAll(job, job.crop ? cropWidth(img, job.crop) : img, off));
       captures = each.length;
       if (each.length === 1) out = each[0];
       else { const r = medianSpread(each); out = r.median ?? {}; spread = r.spread; }
+      // The static wave (the owner's `flicker.py`): the flicker over the captures, on the whole frame as his script reads it,
+      // and its map beside the shots where the job names a file for it.
+      if (imgs.length >= 2 && offWhole) {
+        try {
+          const f = flicker(imgs, offWhole, { map: !!job.flickerMap });
+          if (f) {
+            if (f.map && job.flickerMap) writeFileSync(job.flickerMap, encodePng(f.map.w, f.map.h, f.map.rgba));
+            delete f.map;
+            out.flicker = f;
+          }
+        } catch (e) { out.flicker = { error: String(e?.message ?? e) }; }
+      }
     }
   } catch (e) {
     out.error = String(e?.stack ?? e);
