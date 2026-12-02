@@ -3,8 +3,8 @@
 // steps a share of its distance), each straddling slab drawn by one jittered sample (a ramp of its in-cloud share ending in a
 // seam), and the sky light above read at the step's unjittered middle (a staircase on the same planes); past W1's walk (6 km)
 // nothing re-walked such a step. This holds, as the game's own code runs under node:
-//   - the dials, their starts, ranges and the card's vectors they are written into each frame (`skyAtSample`, `searchReach`,
-//     `searchFlight`, `straddle`, `growMost`); flight mode's own reach is driven through the real pass in `cloudReuse.test.ts`;
+//   - the dials, their starts, ranges and the card's vectors they are written into each frame (`searchReach`, `searchFlight`,
+//     `straddle`, `growMost`; the column above's switch, `skyAtSample`, went in the shape rebuild's step 2); flight mode's own reach is driven through the real pass in `cloudReuse.test.ts`;
 //   - the straddling step's length, the game's own `straddleLengthOf` over numbers (the card runs it over nodes): a sample that
 //     landed short of a surface and one that landed past it hold the same cloud, where the one sample anywhere in the step held
 //     a step more or less (the ramp);
@@ -15,7 +15,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHAPE_NUM, shapeOf } from '../../../src/sky/clouds/cloudShape.ts';
+import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
+import { CLOUD_TYPES, CLOUD_TYPE_FLOATS, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
+import { PROFILE_LOOK, PROFILE_TYPE_FLOATS, blendProfileType, newProfileAt, newProfileType, packProfileTypes, profileAt, profileLookNumbers } from '../../../src/sky/clouds/cloudProfile.ts';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, stepAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_U, EDGE_SEARCH_MOST, STRADDLE_FROM, straddleLengthOf, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
 import { marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
@@ -34,15 +36,17 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 // ---------------------------------------------------------------- 1. the dials
 {
   const T = CLOUD_TUNE;
-  ok(T.skyAtSample === 1 && T.straddle === 1 && T.straddleDepth === 2 && T.searchReach === 50_000 && T.searchReach === T.reach && T.searchFlight === 0 && T.growMost === 8, "the starts: the column above at the sample's own height, the straddling step lit in its cloud stretch (whole by an optical depth of 2), the search to the march's reach on foot and off in flight (where it took flight over High's 2.0 ms at every reach that helps), the clear map's most at the march's constant 8");
+  // (The column above is read at the sample's own height always: its switch, `skyAtSample`, its other side never used, went in
+  // the shape rebuild's step 2, with the far rim's most beside it in t10.)
+  ok(!('skyAtSample' in T) && T.straddle === 1 && T.straddleDepth === 2 && T.searchReach === 50_000 && T.searchReach === T.reach && T.searchFlight === 0 && T.growMost === 8, "the starts: the straddling step lit in its cloud stretch (whole by an optical depth of 2), the search to the march's reach on foot and off in flight (where it took flight over High's 2.0 ms at every reach that helps), the clear map's most at the march's constant 8");
   const keep = { ...T };
-  const said = tuneMarch({ skyAtSample: 2, searchReach: -5, searchFlight: 1e9, straddle: -1, straddleDepth: 0, growMost: 0.2 });
-  ok(T.skyAtSample === 1 && T.searchReach === 0 && T.searchFlight === CLOUD_TUNE_RANGE.searchFlight[1] && T.straddle === 0 && T.straddleDepth === 0.01 && T.growMost === 1 && said.length === 6, `each is held to its range and says so (${said.length} held)`);
+  const said = tuneMarch({ searchReach: -5, searchFlight: 1e9, straddle: -1, straddleDepth: 0, growMost: 0.2 });
+  ok(T.searchReach === 0 && T.searchFlight === CLOUD_TUNE_RANGE.searchFlight[1] && T.straddle === 0 && T.straddleDepth === 0.01 && T.growMost === 1 && said.length === 5, `each is held to its range and says so (${said.length} held)`);
   Object.assign(T, keep);
   const dials = marchDialGroups()[0].dials.map((d) => d.key);
-  ok(['skyAtSample', 'searchReach', 'searchFlight', 'straddle', 'straddleDepth', 'growMost'].every((k) => dials.includes(`tune.march.${k}`)), "each is a slider in the debug menu's march group, keyed by the console's own path");
+  ok(['searchReach', 'searchFlight', 'straddle', 'straddleDepth', 'growMost'].every((k) => dials.includes(`tune.march.${k}`)), "each is a slider in the debug menu's march group, keyed by the console's own path");
   writeDials(CLOUD_U);
-  ok(CLOUD_U.t10.x === T.rimReach && CLOUD_U.t10.y === T.skyAtSample && CLOUD_U.t10.z === T.searchReach && CLOUD_U.t10.w === T.straddleDepth && CLOUD_U.t2.w === T.growMost, "they reach the card's vectors each frame beside the far rim's most (t10: the straddle as its whole depth) and the clear map's growth (t2)");
+  ok(CLOUD_U.t10.z === T.searchReach && CLOUD_U.t10.w === T.straddleDepth && CLOUD_U.t2.w === T.growMost, "they reach the card's vectors each frame (t10: the search's reach and the straddle as its whole depth) beside the clear map's growth (t2)");
   T.straddle = 0;
   writeDials(CLOUD_U);
   const off = CLOUD_U.t10.w;
@@ -111,38 +115,45 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   };
   const truth = sig * w;
   ok(Math.abs(meanTau(share) / truth - 1) < 0.05 && meanTau(1) / truth < 0.6, `a ${w} m wisp in a ${ds.toFixed(0)} m step (its optical depth ${(sig * ds).toFixed(2)}, the straddle's share ${share.toFixed(3)}) keeps its depth over the jitter (${(meanTau(share) / truth).toFixed(3)} of it), where the straddle whole would halve it (${(meanTau(1) / truth).toFixed(3)})`);
-  ok(SHAPE_NUM.smoothstep(0, CLOUD_TUNE.straddleDepth, 0.04 * 225) === 1, "and a heap's step at 9 km (the rim's 0.04 a metre over 225 m) takes it whole");
+  ok(SHAPE_NUM.smoothstep(0, CLOUD_TUNE.straddleDepth, PROFILE_LOOK.sigma * 225) === 1, "and a heap's step at 9 km (its heart's 0.06 a metre over 225 m) takes it whole");
 }
 
 // ---------------------------------------------------------------- 3. what only the card runs, as the file's text
 {
   const m = src('sky/clouds/cloudMarch.ts');
-  // (The shape proof: the profile's program takes a wider footprint, `stepMip`; the column's height is the same.)
-  ok(/const d = vec4\(dens\(p, y, mix\(yMid, y, T10\.y\), rw, PL5 \? max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\) : tm\.mul\(T14\.x\)\)\)\.toVar\('swgCloudDen'\);/.test(m), "the column above a lit sample is read at the sample's own height by `skyAtSample` (the step's middle at 0)");
+  // (The shape proof: the density takes a wider footprint, `stepMip`; the column above is read at the sample's own height, no
+  // step's middle handed in: its switch went in the shape rebuild's step 2.)
+  ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)\)\.toVar\('swgCloudDen'\);/.test(m) && !/yMid/.test(m) && /const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(m), "the column above a lit sample is read at the sample's own height (the step's middle, a staircase on far heaps, is never taken)");
   // Part A's checker: the colour wave's chain kept (`If(surf).ElseIf(lit).Else(empty)`); the straddle tested and searched at the
   // head of the lit branch alone, so flight, where nothing new runs, costs what it did.
   ok(/\}\)\.ElseIf\(sig\.greaterThan\(1e-7\), \(\) => \{[\s\S]{0,2600}?const straddling = sfOn\.lessThan\(0\.5\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(ds0\.greaterThan\(T7\.w\)\)\.and\(T\.greaterThan\(L14\.z\)\)\.and\(T10\.w\.greaterThan\(0\)\)\.and\(T7\.z\.greaterThan\(0\.5\)\)\.and\(tm\.lessThan\(T10\.z\)\.or\(grow\.greaterThan\(1\.5\)\.and\(T11\.z\.greaterThan\(0\.5\)\)\)\)\.and\(sig\.mul\(ds\)\.greaterThan\(T10\.w\.mul\(STRADDLE_FROM\)\)\);/.test(m) && !/atEdge|walkHere|surf\.or\(straddling\)/.test(m), "a surface met past the walk's reach (or with the walk off) within the search's reach straddles, and past it (flight mode's included) where the step was grown over clear air (`growSearch`, T11.z: the W2b fix 2), with `straddle` and the search on, and only where its share counts (no search over a thin step), tested in the lit branch alone");
   const at = SHAPE_NUM.smoothstep(0, 1, STRADDLE_FROM);
   ok(/const strW = smoothstep\(0, max\(T10\.w, 1e-3\), sig\.mul\(ds\)\);/.test(m) && at > 0.009 && at < 0.011, `the straddle's share is the step's optical depth eased to \`straddleDepth\` (the rule the wisp above is held by), searched for only once it passes a hundredth (${at.toFixed(4)} at \`STRADDLE_FROM\`)`);
-  ok(/If\(straddling, \(\) => \{\n\s*const ea = float\(max\(sfLast, t\.sub\(ds\)\)\)\.toVar\('swgCloudStA'\);\n\s*const eb = float\(tm\)\.toVar\('swgCloudStB'\);/.test(m) && /Loop\(\{ start: int\(0\), end: int\(min\(T7\.z\.add\(0\.5\), EDGE_SEARCH_MOST\)\), type: 'int', condition: '<', name: 'sk' \}/.test(m) && (m.match(/dens\(ep, ey, ey, rw, em\.mul\(T14\.x\)\)/g) ?? []).length === 2 && /const searching = T7\.z\.greaterThan\(0\.5\)\.and\(tm\.sub\(sfLast\)\.greaterThan\(T6\.x\.mul\(T6\.y\)\)\)\.toVar\('swgCloudSfFind'\);/.test(m), "the straddle's search is a loop of its own (one call site of the density, `edgeSearch` halvings), its bracket never more than the step's own length behind its start; the walk's is the colour wave's");
-  ok(/const strL = float\(straddleLengthOf\(SHAPE_NODE, strW, t, ds, ea, eb\)\)\.toVar\('swgCloudStrL'\);\n\s*t\.assign\(t\.add\(ds\)\.sub\(strL\)\);\n\s*ds\.assign\(strL\);/.test(m) && /stepLightOf\(LIGHT_NODE, S, sig, ds\)/.test(m) && /const Tn = T\.mul\(exp\(sig\.mul\(ds\)\.negate\(\)\)\)/.test(m) && /t\.addAssign\(ds\);\n\s*\}\);\n\s*\}\);\n\s*\}\);/.test(m), "a straddling step's start moves up to the edge and its length is that stretch (the rule above, run over nodes), so the lit sample reads `ds` as always and the step still ends where it did");
+  ok(/If\(straddling, \(\) => \{\n\s*const ea = float\(max\(sfLast, t\.sub\(ds\)\)\)\.toVar\('swgCloudStA'\);\n\s*const eb = float\(tm\)\.toVar\('swgCloudStB'\);/.test(m) && /Loop\(\{ start: int\(0\), end: int\(min\(T7\.z\.add\(0\.5\), EDGE_SEARCH_MOST\)\), type: 'int', condition: '<', name: 'sk' \}/.test(m) && (m.match(/dens\(ep, ey, em\.mul\(T14\.x\)\)/g) ?? []).length === 2 && /const searching = T7\.z\.greaterThan\(0\.5\)\.and\(tm\.sub\(sfLast\)\.greaterThan\(T6\.x\.mul\(T6\.y\)\)\)\.toVar\('swgCloudSfFind'\);/.test(m), "the straddle's search is a loop of its own (one call site of the density, `edgeSearch` halvings), its bracket never more than the step's own length behind its start; the walk's is the colour wave's");
+  ok(/const strL = float\(straddleLengthOf\(SHAPE_NODE, strW, t, ds, ea, eb\)\)\.toVar\('swgCloudStrL'\);\n\s*t\.assign\(t\.add\(ds\)\.sub\(strL\)\);\n\s*ds\.assign\(strL\);/.test(m) && /stepLightOf\(LIGHT_NODE, S, sig, ds\)/.test(m) && /const Tn = T\.mul\(exp\(sig\.mul\(ds\)\.negate\(\)\)\)/.test(m) && /t\.addAssign\(ds\);\n\s*\}\);\n\s*\}\);\n\s*const endD = /.test(m), "a straddling step's start moves up to the edge and its length is that stretch (the rule above, run over nodes), so the lit sample reads `ds` as always and the step still ends where it did");
   ok(/If\(surf, \(\) => \{/.test(m) && /T\.assign\(Tn\);\n\s*\}\)\.Else\(\(\) => \{\n\s*\/\/ The colour wave: an empty sample at the distance step arms/.test(m), 'a surface walked takes no sample at its step, any other sample in cloud is lit, an empty one arms the next search');
   // (The static wave: the full pass's growth is held at one within the fine walk, `select(inFine, float(1), ...)`.)
   const grows = m.match(/min\(grow\.mul\(select\(fract\([dq]\.w\)\.lessThan\(1e-3\), T2\.x, float\(1\)\)\), [^)]+\)/g) ?? [];
-  ok(grows.length === 2 && grows.every((g) => g.endsWith('T2.w)')), "the clear map's growth stops at `growMost` in both the full and the cheap pass (no 8 written in)");
+  ok(grows.length === 1 && grows.every((g) => g.endsWith('T2.w)')), "the clear map's growth stops at `growMost` (no 8 written in; the cheap pass that grew too went in the shape rebuild's step 2)");
   // The W2b fix 2 (the realism checker's defect 1): the cover met counts only within the place's own column (its base to the
   // most its top can reach, the map's top: the types' reach is never over one), so the growth runs over a heap's top and under
   // its base as over clear map; `growOverTops` 0 counts it at every height, as before. Every form takes it (the cheap pass's
   // growth and the full pass's), before the shape's own test of the cover.
   ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)\.toVar\(`swgCloud\$\{tag\}B0`\);\n\s*const h = float\(heapShareOf\(SHAPE_NODE, y, b0, s0\.y\)\)\.toVar\(`swgCloud\$\{tag\}H`\);[\s\S]{0,1400}?const inCol = select\(h\.greaterThanEqual\(0\)\.and\(h\.lessThanEqual\(max\(m\.w, 0\.02\)\)\), float\(1\), float\(1\)\.sub\(R\.t11\.y\)\);\n\s*cov\.assign\(max\(cov, m\.x\.mul\(inCol\)\)\);\n\s*If\(m\.x\.greaterThan\(1e-3\), \(\) => \{/.test(m) && !/cov\.assign\(max\(cov, m\.x\)\)/.test(m), "the cover met counts toward the growth's stop only within the place's own column (`growOverTops` of it outside, t11.y)");
   // (The static wave: the full form answers the cut's margin in y where there is no cloud.)
-  ok(/return vec4\(sigma, detail \? select\(sigma\.greaterThan\(1e-9\), hw\.div\(max\(sigma, 1e-9\)\), marg\) : hw\.div\(max\(sigma, 1e-9\)\), upTau, mostL\.add\(min\(cov, 0\.999\)\)\);/.test(m), "and the cover met is what the growth reads (`fract` of the density's w)");
-  // The shape is nought outside that column whatever the cover (so counting the air there clear moves no cloud the shape draws):
-  // under its base the profile's rise is nought, over its column its inside is.
-  const P = { rise: 0.1, fallFrom: 0.8, fallTo: 1, anvil: 0, billow: 1, erosion: 0.3, taper: 0.2, density: 1, reach: 0.6 };
-  const look = { sigma: 0.04, erosion: 0.4, edgeHard: 0.3, edgeSoft: 0.8, wispyBand: 0.2, carve: 0.5, taperFrom: 0.6, anvilFrom: 0.7, anvilTo: 1, anvilPower: 0.5, bite: 0.35, softBite: 0.5, towerBillow: 0.3, topHard: 0.5, baseSoft: 1.5, streets: 0, lobes: 0, lobeFrom: 0.2 };
-  const shapeAt = (h: number, top: number): number => shapeOf(SHAPE_NUM, { h, cover: 0.95, top, edge: 0.5, layerDensity: 1, low0: 1, low1: 1, low2: 1, low3: 1, det0: 0.5, det1: 0.5, det2: 0.5 }, P, look);
-  ok(shapeAt(-0.01, 0.4) === 0 && shapeAt(0.41, 0.4) === 0 && shapeAt(0.4 * P.reach + 1e-4, 0.4) === 0 && shapeAt(0.1, 0.4) > 0, 'the shape is nought under a heap\'s own base and over its top (its column: the top times a reach under one), and not inside');
+  ok(/return vec4\(sigma, select\(sigma\.greaterThan\(1e-9\), packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\), marg\), upTau, mostL\.add\(min\(cov, 0\.999\)\)\);/.test(m), "and the cover met is what the growth reads (`fract` of the density's w)");
+  // The density is nought outside that column whatever the grade (so counting the air there clear moves no cloud it draws):
+  // under its base the bottom curve is nought, over its column the top curve is. Its own function, over numbers.
+  const curvesF = new Float32Array(PROFILE_TYPE_FLOATS);
+  packProfileTypes(curvesF);
+  const typesF = new Float32Array(CLOUD_TYPE_FLOATS);
+  packTypes(typesF);
+  const iCu = CLOUD_TYPES.indexOf('cumulus');
+  const iCb = CLOUD_TYPES.indexOf('cumulonimbus');
+  const P = blendProfileType(curvesF, typesF, iCu, iCb, iCb, 1, 0, 0, newProfileType());
+  const look = profileLookNumbers();
+  const shapeAt = (h: number, top: number): number => profileAt(SHAPE_NUM, { h, top, grade: 0.95, cloudScale: 1, layerDensity: 1, wispy: 0, wispyFine: 0, billowy: 0, billowyFine: 0, base: 1 }, P, look, newProfileAt()).sigma;
+  ok(P.reach < 1 && shapeAt(-0.01, 0.4) === 0 && shapeAt(0.4 * P.reach + 1e-4, 0.4) === 0 && shapeAt(0.41, 0.4) === 0 && shapeAt(0.05, 0.4) > 0, 'the density is nought under a heap\'s own base and over its top (its column: the top times a reach under one), and not inside');
   ok(/u\.t6\.z = flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach;\n\s*\/\/[^\n]*\n\s*u\.t10\.z = flying \? CLOUD_TUNE\.searchFlight : CLOUD_TUNE\.searchReach;/.test(m), "the frame writes the search's reach for flight mode beside the walk's");
 }
 // ---------------------------------------------------------------- 4. the growth over the tops (the W2b fix 2), its dial

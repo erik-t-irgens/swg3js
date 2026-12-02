@@ -252,12 +252,12 @@ function gauss(r) { const u = Math.max(1e-12, r()); return Math.sqrt(-2 * Math.l
 }
 
 // ---- 11. the dials' command line: JSON with its quotes stripped (what Windows PowerShell 5.1 hands a program for
-// '{"march":{"rimReach":8}}') is refused before anything starts, in words that name the @file form
+// '{"march":{"nearStep":20}}') is refused before anything starts, in words that name the @file form
 {
   const bench = fileURLToPath(new URL('../bench/clouds/bench.mjs', import.meta.url));
   const dir = mkdtempSync(path.join(tmpdir(), 'bench-dials-'));
   try {
-    const r = spawnSync(process.execPath, [bench, '--out', path.join(dir, 'out'), '--ports', '5189,9964', '--dials', '{march:{rimReach:8}}'], { encoding: 'utf8', timeout: 20000 });
+    const r = spawnSync(process.execPath, [bench, '--out', path.join(dir, 'out'), '--ports', '5189,9964', '--dials', '{march:{nearStep:20}}'], { encoding: 'utf8', timeout: 20000 });
     check('stripped inline dials: refused, naming the @file form', r.status === 2 && /--dials "@dials\.json"/.test(r.stderr) && /PowerShell 5\.1/.test(r.stderr), `${r.status} ${r.stderr}`);
     const m = spawnSync(process.execPath, [bench, '--out', path.join(dir, 'out'), '--ports', '5189,9964', '--dials', `@${path.join(dir, 'none.json')}`], { encoding: 'utf8', timeout: 20000 });
     check('a dials file that is not there: refused in words', m.status === 2 && /no file/.test(m.stderr), `${m.status} ${m.stderr}`);

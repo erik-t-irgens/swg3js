@@ -223,7 +223,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {') && march.includes('const dd = float(d).mul(float(1).sub(smoothstep(rc.y, rc.x, far))).toVar('), 'the density reads a layer only within its reach and fades it out over the last of it');
+  ok(march.includes('If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));') && march.includes('const pd = float(pa.sigma).mul(fadeK).toVar('), 'the density reads a layer only within its reach and fades it out over the last of it');
   ok(march.includes('const a1 = min(max(ta, tb), min(maxT, rb));') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }
@@ -293,8 +293,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   }
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
   const items = pass.materials();
-  // The shape proof: and the profile model's march beside today's, against both targets (the switch builds nothing in play).
-  ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && (x.material as Any).swgCloudModel === 0).length === 2 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && (x.material as Any).swgCloudModel === 1).length === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed both models' marches against both their targets, the resolve against a history and the motion and composite against a chain buffer");
+  // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
+  ok(items.length === 5 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 2 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 1 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the one march against both its targets, the resolve against a history and the motion and composite against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);

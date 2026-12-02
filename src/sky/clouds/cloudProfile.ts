@@ -1,25 +1,29 @@
-// The clouds' second density model (the GPU port's pass 3, the shape proof's preparation; `A:\swg3js\port\SHAPE-PROOF-W.md`):
-// a cloud's body designed from the map and then eroded, beside today's model (`cloudShape.ts`' `shapeOf`, which cuts a noise
-// at the map's cover). The owner switches between the two live (`PROFILE_LOOK.model`, 0 today's, 1 this): the march is built
-// as a program of each (`cloudMarch.ts`' `marchP`, the shape proof's wiring, `A:\swg3js\port\scratch\shape-prep\WIRING.md`).
+// The clouds' density model (the GPU port's pass 3: the shape proof's preparation, `A:\swg3js\port\SHAPE-PROOF-W.md`, and the
+// shape rebuild's step 2): a cloud's body built from the map and the shape volume and then eroded. It is the one model the
+// march draws. Until step 2 (2 December) a second, older model stood beside it behind a switch (it cut a noise at the map's
+// cover, with a detail volume, carve, lobes, tower billows and streets added on); the owner chose this one on Guerrilla's body
+// (the lab's 'guerrilla') and the switch, the older model and everything only it read were removed.
 //
-// What it does, from the published method (Schneider's "Nubis, Evolved", 2022, and "Nubis Cubed", 2023, as two readers took
-// them from their pictures: `A:\swg3js\port\pass3-design\nubis-close\`), in our own words:
+// What it does, from the published method (Schneider's "Real-Time Volumetric Cloudscapes", GPU Pro 7, and "Nubis", 2015, for
+// the body; "Nubis, Evolved", 2022, and "Nubis Cubed", 2023, for the erosion and the light, as two readers took them from their
+// pictures: `A:\swg3js\port\pass3-design\nubis-close\`), in our own words:
 //   1. the profile at the point: each type's bottom curve times its top curve, by the point's height share of its own cloud's
 //      column (the map's base to its top), blended over the layer's types by the map's weights before the function runs. The
 //      bottom curve's first step is shared by every type (flat bases); the top curve is each type's own (a dome, a cauliflower,
 //      an anvil's flat top, a slab);
-//   2. times the map's graded cover: edge to heart, never "whole inside, a soft rim" (`cloudMap.ts`' third slice), spread near
-//      an anvil's top by a power under one;
+//   2. the body in Guerrilla's 2015 order: the shape volume's 3D base shape at the point (its Perlin-Worley dilated by its Worley
+//      octaves for a billowy type, `baseShapeOf`) times that profile, and the map's graded cover (edge to heart, never "whole
+//      inside, a soft rim": `cloudMap.ts`' third slice; spread near an anvil's top by a power under one) cut AFTER it, so a cloud
+//      narrows wherever its curve falls (domes, not drums) and its outline carries the base shape's 128 to 512 m lobes;
 //   3. value erosion by one noise composite: wispy below each type's own band and billowy above it, finer toward the heart;
 //      where the noise stands over the profile the cloud is eaten whole (an edge into wisps and fractus), where the profile is
 //      near one nothing is taken (a heart stays solid);
 //   4. a sharpening power after the erosion (1 keeps the linear softness of a ramp);
 //   5. the density: times the type's own factor, the layer's, the cloud's own (the map's per-cloud scale) and the extinction
 //      per metre;
-//   6. the light by the body's depth, on top of today's light: the ambient falling with depth into the profile (creases and a
-//      heart go dark in shade), and a glow of multiple scattering weighted by the profile, its extinction relaxed toward the
-//      sun and deeper in.
+//   6. the light by the body's depth, on top of the clouds' light (`cloudLight.ts`): the ambient falling with depth into the
+//      profile (creases and a heart go dark in shade), and a glow of multiple scattering weighted by the profile, its extinction
+//      relaxed toward the sun and deeper in.
 // Opacity is extinction times path (Beer's law): a thin part (an edge, a wisp, a young small heap, a thin type) holds little
 // density per metre, and a path deeper in crosses more and turns opaque, as a real cloud does. A thin type is see-through only
 // along a short path: a 1.5 km cirrus deck straight up lets some half through, but seen from the ground at 25 degrees its path
@@ -30,6 +34,9 @@
 // three's shading language for the card (the march's `SHAPE_NODE`, the map's own node operations), so the card's graph is these
 // functions themselves. Pure: no three here. Every number of look is a dial with its start and reason, the owner's to move.
 // None is SWG's and none is Guerrilla's code: only their published methods, in our words.
+//
+// (Some reasons below compare this model's numbers with "today's", the older model measured beside it until step 2: they are
+// the record of why a start is where it is, kept as measured.)
 
 import { CLOUD_TYPES, CLOUD_TYPE_COUNT, CLOUD_TYPE_VEC4, type CloudTypeId } from './cloudLayers.ts';
 import type { ShapeOps } from './cloudShape.ts';
@@ -42,7 +49,7 @@ import type { ShapeOps } from './cloudShape.ts';
  * to one by `baseRamp`; the top curve is one up to `topFrom`, easing to `topMid` by the column's top, where it is cut over the
  * last `topCut`. `wispyAt` is where in the column the erosion turns from wispy to billowy (over `PROFILE_LOOK.wispyBand` either
  * way); over one, never (a type that wisps throughout). The type's billowiness, erosion, anvil, density and thickness are its
- * row of `CLOUD_TYPE_TUNE` (`cloudLayers.ts`), shared with today's model.
+ * row of `CLOUD_TYPE_TUNE` (`cloudLayers.ts`), shared with the map.
  */
 export interface ProfileCurves {
   baseFloor: number;
@@ -173,20 +180,15 @@ export function tuneProfileType(type: string, o: Record<string, unknown>): strin
 
 // ------------------------------------------------------------------------------------------------ the look's dials
 
-/** The density models the switch chooses between: `PROFILE_LOOK.model` is the index. */
-export const PROFILE_MODELS = ['today', 'profile'] as const;
-
 /**
- * This model's dials (each with its start and reason; feel is the owner's). The look's own dials of today's model
- * (`CLOUD_LOOK`) are left as they are: switching models never moves today's look.
+ * The density's dials (each with its start and reason; feel is the owner's). The light's and the map read's own dials are
+ * `CLOUD_LOOK` (`cloudShape.ts`).
  */
 export const PROFILE_LOOK = {
-  /** Which density model the march draws: 0 today's (the start: nothing changes until he asks), 1 this one. */
-  model: 0,
   /**
    * Extinction per metre at a density of one: 0.06, a fair cumulus heart's (a visibility of some 65 m), so a path 50 to 100 m
    * into a heap's heart is opaque (the brief's figure for real fair-weather cumulus) while its graded edges, its wisps and the
-   * thin types stay see-through. Today's model reaches the same at its heart (0.04 at the rim times `coreLift` 1.5).
+   * thin types stay see-through. Today's model reached the same at its heart (0.04 at the rim times its heart's lift of 1.5).
    */
   sigma: 0.06,
   /**
@@ -195,7 +197,7 @@ export const PROFILE_LOOK = {
    */
   baseStep: 0.02,
   /**
-   * A factor on each type's own `erosion` (`CLOUD_TYPE_TUNE`, shared with today's model): 1 as the types are set. With it whole
+   * A factor on each type's own `erosion` (`CLOUD_TYPE_TUNE`): 1 as the types are set. With it whole
    * a cumulus's noise may take up to 0.55 of the profile, so any edge thinner than that is eaten through (today's caps at about
    * a third of its cut, `bite`).
    */
@@ -217,28 +219,18 @@ export const PROFILE_LOOK = {
   /**
    * The anvil's window in a cloud's column and its power (a power under one lifts a low graded cover toward one, so the top
    * spreads past the tower's own footprint), as today's model starts them (the published method's: the coverage's power eased
-   * from one to a half between seven and eight tenths of the height at a full anvil): 0.7, 0.8, 0.5. This model's own, so
-   * moving them never moves today's look.
+   * from one to a half between seven and eight tenths of the height at a full anvil): 0.7, 0.8, 0.5. (The anvil's reach
+   * downwind reads `CLOUD_LOOK.anvilFrom` and `anvilTo`, the map read's own window.)
    */
   anvilFrom: 0.7,
   anvilTo: 0.8,
   anvilPower: 0.5,
-  /**
-   * The body the noise erodes (2 December, the owner's go after the inventory: one shape, Guerrilla's order). 0: the map's
-   * graded cover times the type's height curve, the shape proof's body, whose footprint is as wide at every height as the map's
-   * (a drum standing on a glass table). 1: Nubis 2015's order, as today's model cuts it: today's 3D base shape (the shape
-   * volume's Perlin-Worley, dilated by its Worley octaves for a billowy type) times the type's height curve, and the graded
-   * cover cut AFTER it (`(shaped − (1 − grade)) / grade`, times the grade), so a cloud narrows wherever its curve falls (toward
-   * its base and its top: domes rather than drums) and its outline carries the base shape's 128 to 512 m lobes. Between, a blend.
-   * Starts at 0 so nothing moves until he picks it in the lab ('guerrilla' on its density row).
-   */
-  body: 0,
-  // ---- the light by the body's depth (on top of today's light: the march multiplies its ambient by `ambientDepthOf` and adds
-  //      `depthGlowOf` to its octaves)
+  // ---- the light by the body's depth (on top of the clouds' light, `cloudLight.ts`: the march multiplies its ambient by
+  //      `ambientDepthOf` and adds `depthGlowOf` to its octaves)
   /**
    * How much the ambient falls with depth into the profile: 1, the method's whole (the 2022 talk's ambient alone, E1-050 to
    * E1-052: billow tops stay sky-lit while creases between lobes and the heart go dark, so a shaded side reads in lobes). 0: the
-   * ambient as today's model takes it.
+   * ambient by height alone (`cloudLight.ts`' `ambientShareOf`), as the light took it before the shape proof.
    */
   ambientDepth: 1,
   /** The ambient as (1 − profile) to this power: 0.5, the method's square root. */
@@ -345,7 +337,6 @@ export const PROFILE_LOOK = {
 
 /** The dials' ranges (the console's clamps and a menu's sliders). */
 export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, readonly [number, number]>> = {
-  model: [0, 1],
   sigma: [0.002, 0.4],
   baseStep: [0.001, 0.3],
   erosion: [0, 3],
@@ -355,7 +346,6 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   anvilFrom: [0, 0.99],
   anvilTo: [0.01, 1],
   anvilPower: [0.05, 1],
-  body: [0, 1],
   ambientDepth: [0, 1],
   ambientPower: [0.05, 4],
   ambientLeast: [0, 1],
@@ -372,7 +362,7 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   stepMip: [0, 12],
 };
 
-/** Set this model's dials from the console (each held to its range; `model` taken whole): answers what was held or refused, in words. */
+/** Set the density's dials from the console (each held to its range): answers what was held or refused, in words. */
 export function tuneProfile(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
@@ -380,16 +370,13 @@ export function tuneProfile(o: Record<string, unknown>): string[] {
       said.push(`${k} is not a profile dial (${Object.keys(PROFILE_LOOK).join(', ')})`);
       continue;
     }
-    // The switch also takes its words: 'today' or 'profile'.
-    const n = k === 'model' && typeof v === 'string' ? PROFILE_MODELS.indexOf(v as (typeof PROFILE_MODELS)[number]) : v;
-    if (typeof n !== 'number' || !Number.isFinite(n) || (k === 'model' && n < 0)) {
-      said.push(k === 'model' ? `model wants ${PROFILE_MODELS.map((m, i) => `${i} or '${m}'`).join(', ')}` : `${k} wants a number`);
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      said.push(`${k} wants a number`);
       continue;
     }
     const [lo, hi] = PROFILE_LOOK_RANGE[k as keyof typeof PROFILE_LOOK];
-    let c = n < lo ? lo : n > hi ? hi : n;
-    if (k === 'model') c = Math.round(c);
-    if (c !== n) said.push(`${k} held to ${c} (its range ${lo} to ${hi})`);
+    const c = v < lo ? lo : v > hi ? hi : v;
+    if (c !== v) said.push(`${k} held to ${c} (its range ${lo} to ${hi})`);
     (PROFILE_LOOK as Record<string, number>)[k] = c;
   }
   return said;
@@ -414,8 +401,6 @@ export interface ProfileLook<N> {
   glowBase: N;
   relaxAway: N;
   relaxToward: N;
-  /** `PROFILE_LOOK.body`: 0 the footprint's body, 1 Guerrilla's order (the base shape times the curve, the cover cut after). */
-  body?: N;
 }
 
 /** The look's dials as numbers (the tests' and every pure twin's). */
@@ -439,7 +424,6 @@ export function profileLookNumbers(out?: ProfileLook<number>): ProfileLook<numbe
   o.glowBase = L.glowBase;
   o.relaxAway = L.relaxAway;
   o.relaxToward = L.relaxToward;
-  o.body = L.body;
   return o;
 }
 
@@ -510,20 +494,32 @@ export interface ProfileIn<N> {
   layerDensity: N;
   /**
    * The noise composite's four channels, each 0 to 1 and HIGH WHERE THE NOISE TAKES CLOUD AWAY: a coarse and a finer wispy
-   * channel, a coarse and a finer billowy one (for a billowy Worley, its inverse: high between the billows). Until the
-   * composite volume is baked, the march may hand today's detail octaves (their sum as is for the wisps, one less it for the
-   * billows, as `shapeOf` turns them).
+   * channel, a coarse and a finer billowy one (for a billowy Worley, its inverse: high between the billows). The march's light
+   * forms hand each channel's mean (`CloudNoise.means`).
    */
   wispy: N;
   wispyFine: N;
   billowy: N;
   billowyFine: N;
   /**
-   * Today's 3D base shape at the point, 0 to 1, HIGH WHERE THERE IS CLOUD (the shape volume read in the layer's own frame: its
-   * Perlin-Worley dilated by the Worley octaves for a billowy type, their octaves alone for a wispy one, as `shapeOf` makes
-   * `low`). Read only where the look's `body` asks for Guerrilla's order; absent, the body is the footprint's whatever `body` says.
+   * The 3D base shape at the point, 0 to 1, HIGH WHERE THERE IS CLOUD (`baseShapeOf`: the shape volume read in the layer's own
+   * frame, its Perlin-Worley dilated by the Worley octaves for a billowy type, their octaves alone for a wispy one). Every form
+   * of the march's density reads it (the light march's at its own level).
    */
-  base?: N;
+  base: N;
+}
+
+/**
+ * The 3D base shape from the shape volume's four channels at a point (`l0` its Perlin-Worley, `l1` to `l3` its Worley octaves,
+ * coarse to fine) for a type of `billow` (0 wispy to 1 billowy): the octaves' sum (`CLOUD_NOISE_SPEC.fbm`'s shares) for a
+ * wispy type, the Perlin-Worley dilated by that sum (Schneider's remap from [sum − 1, 1] onto [0, 1]) for a billowy one, mixed
+ * by `billow`. GPU Pro 7's and Nubis 2015's base shape, the mid scale of a cloud's outline (billows of 128 to 512 m at a
+ * cumulus's 2,048 m tile).
+ */
+export function baseShapeOf<N>(o: ShapeOps<N>, l0: N, l1: N, l2: N, l3: N, billow: N): N {
+  const wf = o.add(o.add(o.mul(l1, o.k(0.625)), o.mul(l2, o.k(0.25))), o.mul(l3, o.k(0.125)));
+  const billows = o.clamp01(o.div(o.sub(l0, o.sub(wf, o.k(1))), o.max(o.sub(o.k(2), wf), o.k(1e-5))));
+  return o.mix(wf, billows, billow);
 }
 
 /** What the profile hands back at a point (a record the caller keeps). */
@@ -532,7 +528,10 @@ export interface ProfileAt<N> {
   hc: N;
   /** The type's vertical profile there (bottom curve times top curve). */
   vertical: N;
-  /** The dimensional profile: the vertical profile times the graded cover (spread near an anvil). What the light reads. */
+  /**
+   * The body: the base shape times the vertical profile, the graded cover (spread near an anvil) cut after it, times the grade
+   * (Guerrilla's order). What the erosion eats and the light by depth reads.
+   */
   dim: N;
   /** How much the noise takes there (its composite times the type's erosion). */
   bite: N;
@@ -577,7 +576,7 @@ export function verticalOf<N>(o: ShapeOps<N>, look: ProfileLook<N>, t: ProfileTy
   return o.mul(bottomOf(o, look, t, hc), topOf(o, t, hc));
 }
 
-/** The height share of the cloud's own column: the point's share of the layer over the map's top times the types' reach (as `shapeOf`'s). */
+/** The height share of the cloud's own column: the point's share of the layer over the map's top times the types' reach. */
 export function columnShareOf<N>(o: ShapeOps<N>, h: N, top: N, reach: N): N {
   return o.clamp01(o.div(h, o.max(o.mul(top, reach), o.k(0.02))));
 }
@@ -607,9 +606,9 @@ export function sharpenOf<N>(o: ShapeOps<N>, x: N, power: N): N {
 }
 
 /**
- * The cloud at a point of a layer in this model, into `out`: `s` the point's inputs, `t` the layer's types blended at the point's
- * weights, `look` the dials. Its `sigma` is the extinction per metre the march sums (nought outside the column and wherever the
- * noise eats the profile whole), its `dim` what the light by depth reads.
+ * The cloud at a point of a layer, into `out`: `s` the point's inputs, `t` the layer's types blended at the point's weights,
+ * `look` the dials. Its `sigma` is the extinction per metre the march sums (nought outside the column and wherever the noise
+ * eats the body whole), its `dim` what the light by depth reads.
  */
 export function profileAt<N>(o: ShapeOps<N>, s: ProfileIn<N>, t: ProfileType<N>, look: ProfileLook<N>, out: ProfileAt<N>): ProfileAt<N> {
   if ((o as unknown as { k(v: number): unknown }).k(1) === 1) PROFILE_CALLS.numbers++;
@@ -618,15 +617,14 @@ export function profileAt<N>(o: ShapeOps<N>, s: ProfileIn<N>, t: ProfileType<N>,
   // 1. The height share of the cloud's own column, and the type's vertical profile there.
   const hc = columnShareOf(o, s.h, s.top, t.reach);
   const vertical = verticalOf(o, look, t, hc);
-  // 2. Times the graded cover, spread near an anvil's top by a power under one (a low grade lifted toward one), kept exactly
-  //    nought where the map lays nothing.
+  // 2. The graded cover, spread near an anvil's top by a power under one (a low grade lifted toward one), kept exactly nought
+  //    where the map lays nothing.
   const spread = o.mul(t.anvil, o.smoothstep(look.anvilFrom, o.max(look.anvilTo, o.add(look.anvilFrom, o.k(1e-3))), hc));
   const grade = o.mul(o.pow(o.max(s.grade, o.k(1e-4)), o.mix(one, look.anvilPower, spread)), gateOf(o, s.grade));
-  //    Or Guerrilla's order (`body`): the base shape times the curve, then the cover cut after it (Nubis 2015's remap of the
+  //    The body in Guerrilla's order: the base shape times the curve, then the cover cut after it (Nubis 2015's remap of the
   //    shaped noise from [1 − cover, 1] to [0, 1], times the cover), so the cloud narrows wherever its curve falls rather than
   //    standing the map's footprint at every height. Nought where the map lays nothing (the cut over a nought grade is nought).
-  const flat = o.mul(vertical, grade);
-  const dim = s.base === undefined || look.body === undefined ? flat : o.mix(flat, o.mul(o.clamp01(o.div(o.sub(o.mul(s.base, vertical), o.sub(one, grade)), o.max(grade, o.k(1e-3)))), grade), look.body);
+  const dim = o.mul(o.clamp01(o.div(o.sub(o.mul(s.base, vertical), o.sub(one, grade)), o.max(grade, o.k(1e-3)))), grade);
   // 3. Value erosion by the noise composite (wispy below the type's band, billowy above, finer toward the heart).
   const bite = biteOf(o, look, t, s, hc, dim);
   const eroded = valueErodeOf(o, dim, bite);
@@ -667,9 +665,9 @@ export function liftGradeOf<N>(o: ShapeOps<N>, grade: N, lift: N): N {
 }
 
 /**
- * The profile's margin for the march's approach (the static wave's `ShapeExtra.margin` in today's model): how far a point stands
+ * The profile's margin for the march's approach (the static wave's walk near a cloud): how far a point stands
  * from where its eroded density begins, the profile `dim` less the noise's `bite` over `band` (under nought outside, nought at
- * the eroded edge, over nought inside); far (−8, today's start for "no cloud near") where the point is outside its cloud's own
+ * the eroded edge, over nought inside); far (−8, the march's start for "no cloud near") where the point is outside its cloud's own
  * column or the map lays no grade, so clear sky and the air over a heap's top are never "near" however low the noise stands.
  */
 export function profileMarginOf<N>(o: ShapeOps<N>, dim: N, bite: N, inside: N, band: N): N {
@@ -696,8 +694,8 @@ function expOf<N>(o: ShapeOps<N>, x: N): N {
 
 /**
  * The ambient's share at a sample by its depth into the profile (`dim`): `(1 − dim)^ambientPower`, kept over `ambientLeast`,
- * eased in by `ambientDepth` (0: one, the ambient as today's light takes it). The march multiplies its ambient by this, on top
- * of today's terms (the belly, the column above, the sun-side borrow).
+ * eased in by `ambientDepth` (0: one, the ambient by height alone). The march multiplies its ambient by this, on top of the
+ * light's own terms (the belly, the column above, the sun-side borrow).
  */
 export function ambientDepthOf<N>(o: ShapeOps<N>, look: ProfileLook<N>, dim: N): N {
   const open = o.pow(o.max(o.sub(o.k(1), o.clamp01(dim)), o.k(1e-8)), look.ambientPower);

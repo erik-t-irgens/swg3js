@@ -1,6 +1,6 @@
-// The shape proof's preparation (`A:\swg3js\port\SHAPE-PROOF-W.md`): the profile density model (`cloudProfile.ts`) and the
-// map's third slice (`cloudMap.ts`' `profileTexelInto`, `cloudMapGpu.ts`' third picture), before either is wired into the
-// march. Every check runs the game's own code:
+// The shape proof's preparation (`A:\swg3js\port\SHAPE-PROOF-W.md`): the profile density model (`cloudProfile.ts`, since the
+// shape rebuild's step 2 the march's one model, drawn in Guerrilla's order) and the map's third slice (`cloudMap.ts`'
+// `profileTexelInto`, `cloudMapGpu.ts`' third picture). Every check runs the game's own code:
 //   1. each type's profile has the shared flat base and its own top (domes narrow upward over a graded cover, slabs do not);
 //   2. thin parts come out thin and opacity grows with depth: Beer's law through the graded density of a heap, a thin type;
 //   3. the erosion can take an edge whole and never a whole heart;
@@ -96,8 +96,8 @@ const typeOf = (id: CloudTypeId): ProfileType<number> => {
   const i = CLOUD_TYPES.indexOf(id);
   return blendProfileType(curves, typesF, i, i, i, 1, 0, 0, newProfileType());
 };
-/** A point's inputs: the noise at its mean unless handed (each channel high where it takes cloud away). */
-const pin = (o: Partial<ProfileIn<number>>): ProfileIn<number> => ({ h: 0.5, top: 1, grade: 1, cloudScale: 1, layerDensity: 1, wispy: 0.5, wispyFine: 0.5, billowy: 0.5, billowyFine: 0.5, ...o });
+/** A point's inputs: the noise at its mean unless handed (each channel high where it takes cloud away), the base shape whole. */
+const pin = (o: Partial<ProfileIn<number>>): ProfileIn<number> => ({ h: 0.5, top: 1, grade: 1, base: 1, cloudScale: 1, layerDensity: 1, wispy: 0.5, wispyFine: 0.5, billowy: 0.5, billowyFine: 0.5, ...o });
 
 // ---------------------------------------------------------------------------------------------- 1. the types' profiles
 {
@@ -163,12 +163,15 @@ const pin = (o: Partial<ProfileIn<number>>): ProfileIn<number> => ({ h: 0.5, top
     for (let s = -half; s < half; s += 1) tau += sigAt(Math.sqrt(b * b + (s + 0.5) * (s + 0.5)), scale);
     return Math.exp(-tau);
   };
-  const offs = [0.97, 0.9, 0.8, 0.7, 0.68, 0.675, 0.67, 0.665, 0.66, 0.65, 0.64, 0.62, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0];
+  // The cover is cut after the base shape (Guerrilla's order, the one model since the shape rebuild's step 2), so a heap's edge is
+  // firm: the chords that are partly see-through lie within a few tens of metres, sampled here every two metres.
+  const offs = [0.97, 0.9, 0.8, 0.7, 0.6, ...Array.from({ length: 21 }, (_, i) => 0.57 - i * 0.0025), 0.5, 0.4, 0.3, 0.2, 0.1, 0];
   const T = offs.map((f) => through(f * R));
   ok(T[0] > 0.5, `a chord grazing a heap's edge is see-through (${T[0].toFixed(3)} gets through)`);
   ok(T[T.length - 1] < 0.01, `a chord through its heart is opaque (${T[T.length - 1].toExponential(2)} gets through)`);
   ok(T.every((v, i) => i === 0 || v <= T[i - 1] + 1e-12), `and what gets through falls the deeper the chord (${T.map((v) => v.toFixed(3)).join(', ')})`);
-  ok(T.some((v) => v > 0.05 && v < 0.95), 'with chords between that are partly see-through: the edge is graded, not a wall');
+  const graded = offs.filter((f, i) => T[i] > 0.05 && T[i] < 0.95);
+  ok(graded.length >= 2, `with chords between that are partly see-through: the edge is graded over ${((Math.max(...graded) - Math.min(...graded)) * R).toFixed(0)} m of the chord's offset, not a wall`);
   // Along the middle ray from the rim inward: the extinction never falls, and opacity is reached well inside the heap's radius.
   let first = -1;
   let tau = 0;
@@ -515,8 +518,8 @@ const sizeOf = (x: TexelOut): number => {
   ok(/const plook: ProfileMapLook<Any> = \{ gradeReach: t15v\.x, gradePower: t15v\.y, smallScale: t15v\.z, sizePower: t15v\.w, tallInv: t16v\.x, tallLeast: t16v\.y, tallMost: t16v\.z, cloudSpread: t16v\.w, sheetSpread: t17v\.x, rainDensity: t17v\.y \};/.test(gpu), 'and the card reads them in that order');
   // The third picture: written beside the two, read back, and held to the twin by the run's check.
   ok(/const st3 = storageTexture\(target3, ivec2\(i, j\), v3\)\.depth\(l\);/.test(gpu) && /this\.near3 = this\.array\(/.test(gpu) && /slice === 2 \? \(ring === 0 \? this\.near3 : this\.far3\)/.test(gpu), "the card writes the third slice into pictures of its own and reads it back");
-  ok(/for \(const slice of \[0, 1, 2\] as const\)/.test(src('src/sky/clouds/cloudRun.ts')) && /evalRing\(snap\.stack, snap\.types, snap\.plan, snap\.mf, snap\.tune, l, ring, twins\[0\], twins\[1\], twins\[2\]\);/.test(src('src/sky/clouds/cloudRun.ts')), "and the run's check holds all three slices to the twin (`__debug.clouds({ check: true })` in the game)");
-  ok(/sampleProfile: \(layer: Any, rel: Any\): Any =>/.test(gpu) && /sampleProfile\(layer: Tsl, rel: Tsl\): Tsl;/.test(src('src/sky/clouds/cloudLayers.ts')), "the face reads the third slice for the profile model (no graph calls it yet: never compiled)");
+  ok(/for \(const slice of \[0, 2\] as const\)/.test(src('src/sky/clouds/cloudRun.ts')) && /evalRing\(snap\.stack, snap\.types, snap\.plan, snap\.mf, snap\.tune, l, ring, twins\[0\], twins\[1\], twins\[2\]\);/.test(src('src/sky/clouds/cloudRun.ts')), "and the run's check holds the card's two slices to the twin (`__debug.clouds({ check: true })` in the game; the second, the rain's, is the twin's alone)");
+  ok(/sampleProfile: \(layer: Any, rel: Any\): Any =>/.test(gpu) && /sampleProfile\(layer: Tsl, rel: Tsl\): Tsl;/.test(src('src/sky/clouds/cloudLayers.ts')), "the face reads the third slice for the march's density");
   const keys = (o: object): string => Object.keys(o).sort().join(',');
   const { MAP_NODE } = await import('../../../src/sky/clouds/cloudMapGpu.ts');
   ok(keys(MAP_NODE) === keys(SHAPE_NUM), "the map's node operations are the shape's own set");
@@ -584,58 +587,59 @@ const sizeOf = (x: TexelOut): number => {
   // The card's first two slices: its lines as they stood.
   const oldGpu = readFileSync(join(oldSrc, 'sky', 'clouds', 'cloudMapGpu.ts'), 'utf8').replace(/\r\n/g, '\n');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
-  const lines = oldGpu.split('\n').filter((s) => /^\s*(out|out2)\.assign\(vec4\(/.test(s) || /^\s*const (cov|top|wet|keep|hk|tau|base|cs|cc|core|tower|heapTop) = /.test(s));
+  // (The base's line less its layer-over-the-ground term, `s6.w`, nought in every world, which went in the shape rebuild's step 2.)
+  const lines = oldGpu
+    .split('\n')
+    .filter((s) => /^\s*(out|out2)\.assign\(vec4\(/.test(s) || /^\s*const (cov|top|wet|keep|hk|tau|base|cs|cc|core|tower|heapTop) = /.test(s))
+    .map((s) => s.replace('.add(t12v.z.add(s6.w.mul(float(1).sub(t12v.z))).mul(hRel));', '.add(t12v.z.mul(hRel));'));
   ok(lines.length >= 10 && lines.every((s) => gpu.includes(s)), `the card's first two slices are worked by ${TODAY}'s own lines (${lines.length} lines found again)`);
   const sampleOf = (s: string): string => s.slice(s.indexOf('      sample: (layer: Any, rel: Any): Any => {'), s.indexOf('      // Pass 3, W2b part D (part B\'s checker, item 3)'));
   ok(sampleOf(oldGpu).length > 200 && sampleOf(gpu).startsWith(sampleOf(oldGpu).slice(0, sampleOf(oldGpu).indexOf('return out;'))), "and the face's read of the first slice is its own");
 }
 
-// ---------------------------------------------------------------------------------------------- the switch and its dials
+// ---------------------------------------------------------------------------------------------- the dials
 {
-  ok(PROFILE_LOOK.model === 0, "the switch starts on today's model: nothing changes until he asks");
-  const said = tuneProfile({ model: 'profile', sharpen: 2, nope: 1 });
-  ok(PROFILE_LOOK.model === 1 && PROFILE_LOOK.sharpen === PROFILE_LOOK_RANGE.sharpen[1] && said.length === 2, `the console takes the switch by name, holds a dial to its range and refuses what is no dial (${said.join('; ')})`);
-  tuneProfile({ model: 'today', sharpen: 0.5 });
-  ok(PROFILE_LOOK.model === 0 && PROFILE_LOOK.sharpen === 0.5, 'and back');
+  // The model switch and the body dial went in the shape rebuild's step 2 (the owner chose one model, 2 December): the console
+  // takes the numbers alone and refuses the names that were.
+  ok(!('model' in PROFILE_LOOK) && !('body' in PROFILE_LOOK) && !('model' in PROFILE_LOOK_RANGE) && !('body' in PROFILE_LOOK_RANGE), 'the profile has no model switch and no body dial: one model, drawn in Guerrilla\'s order');
+  const was = PROFILE_LOOK.sharpen;
+  const said = tuneProfile({ model: 'profile', body: 1, sharpen: 2, nope: 1 });
+  ok(PROFILE_LOOK.sharpen === PROFILE_LOOK_RANGE.sharpen[1] && said.length === 4 && said.some((x) => x.startsWith('model is not')) && said.some((x) => x.startsWith('body is not')), `the console holds a dial to its range and refuses what is no dial, the switch and the body among them (${said.join('; ')})`);
+  tuneProfile({ sharpen: was });
+  ok(PROFILE_LOOK.sharpen === was, 'and back');
   ok((Object.keys(PROFILE_LOOK) as (keyof typeof PROFILE_LOOK)[]).every((k) => PROFILE_LOOK[k] >= PROFILE_LOOK_RANGE[k][0] && PROFILE_LOOK[k] <= PROFILE_LOOK_RANGE[k][1]), 'every profile dial starts in its range');
   const text = src('src/sky/clouds/cloudProfile.ts');
   ok(!/three/.test(text.split('\n').filter((s) => s.startsWith('import')).join('\n')), 'the profile is pure: it imports nothing of three');
 }
 
-// ---- The one-shape proof (2 December): Guerrilla's order, the base shape times the height curve and the cover cut after it.
+// ---- The one shape (2 December): Guerrilla's order, the base shape times the height curve and the cover cut after it.
 {
   const cu = typeOf('cumulus');
-  const L0 = { ...profileLookNumbers(), body: 0 };
-  const L1 = { ...profileLookNumbers(), body: 1 };
-  ok(PROFILE_LOOK.body === 0, "the body starts on the footprint's: nothing changes until he picks it");
-  const dimAt = (L: typeof L0, h: number, grade: number, base?: number): number => profileAt(SHAPE_NUM, pin({ h, top: 1, grade, wispy: 0, wispyFine: 0, billowy: 0, billowyFine: 0, ...(base === undefined ? {} : { base }) }), cu, L, newProfileAt()).dim;
-  // Nought keeps the footprint's body exactly, base or none.
-  let same = true;
-  for (let i = 0; i < 200; i++) {
+  const L = profileLookNumbers();
+  const dimAt = (h: number, grade: number, base: number): number => profileAt(SHAPE_NUM, pin({ h, top: 1, grade, base, wispy: 0, wispyFine: 0, billowy: 0, billowyFine: 0 }), cu, L, newProfileAt()).dim;
+  // The body is the formula, to the last bit: (base times the curve, less one less the grade, over the grade, clamped) times the grade.
+  let worst = 0;
+  for (let i = 0; i < 400; i++) {
     const h = (i % 20) / 20;
     const g = (i % 13) / 12;
-    if (Math.abs(dimAt(L0, h, g, (i % 7) / 6) - dimAt(L0, h, g)) > 1e-12) same = false;
+    const b = (i % 7) / 6;
+    const v = profileAt(SHAPE_NUM, pin({ h, top: 1, grade: g, base: b }), cu, L, newProfileAt()).vertical;
+    const want = Math.min(1, Math.max(0, (b * v - (1 - g)) / Math.max(g, 1e-3))) * g;
+    worst = Math.max(worst, Math.abs(dimAt(h, g, b) - want));
   }
-  ok(same, "at nought the body is the footprint's (the base shape is never read into it)");
-  ok(Math.abs(dimAt(L1, 0.3, 0.6) - dimAt(L0, 0.3, 0.6)) < 1e-12, "with no base handed, Guerrilla's order leaves the footprint's body (a caller that hands none)");
-  // At a heart (grade 1) with a whole base the two bodies agree: the cut takes nothing there.
-  ok(Math.abs(dimAt(L1, 0.2, 1, 1) - dimAt(L0, 0.2, 1, 1)) < 1e-9, 'at a whole heart the two bodies agree');
-  ok(dimAt(L1, 0.2, 0, 1) === 0, 'nought where the map lays nothing');
-  // Where the curve falls (toward the top), the cover cut after it narrows the cloud: a point inside the footprint whose shaped
-  // noise stands under one less its grade is clear, where the footprint's body keeps it.
-  const hTop = [0.5, 0.6, 0.7, 0.8, 0.9].find((h) => profileAt(SHAPE_NUM, pin({ h, top: 1, grade: 1 }), cu, L0, newProfileAt()).vertical < 0.5);
+  ok(worst < 1e-12, `the body is Guerrilla's order over every height, grade and base shape (worst ${worst.toExponential(1)})`);
+  ok(dimAt(0.2, 0, 1) === 0, 'nought where the map lays nothing');
+  // Where the curve falls (toward the top), the cover cut after it narrows the cloud: a dome, not a drum.
+  const hTop = [0.5, 0.6, 0.7, 0.8, 0.9].find((h) => profileAt(SHAPE_NUM, pin({ h, top: 1, grade: 1 }), cu, L, newProfileAt()).vertical < 0.5);
   ok(hTop !== undefined, "the cumulus's curve falls under a half high in its column");
   if (hTop !== undefined) {
-    ok(dimAt(L0, hTop, 0.4, 1) > 0 && dimAt(L1, hTop, 0.4, 1) === 0, `high in the column a point at grade 0.4 is clear in Guerrilla's order and cloud in the footprint's (a dome, not a drum): ${dimAt(L0, hTop, 0.4, 1).toFixed(3)} against ${dimAt(L1, hTop, 0.4, 1).toFixed(3)}`);
-    // The footprint's width at a height: the least grade that holds any cloud. Guerrilla's narrows as the curve falls.
-    const edgeAt = (L: typeof L0, h: number): number => { for (let g = 0.01; g <= 1; g += 0.01) if (dimAt(L, h, g, 1) > 1e-6) return g; return 1; };
-    ok(edgeAt(L1, 0.25) < edgeAt(L1, hTop), `Guerrilla's footprint is wider low than high (its edge at grade ${edgeAt(L1, 0.25).toFixed(2)} against ${edgeAt(L1, hTop).toFixed(2)})`);
-    ok(edgeAt(L0, 0.25) === edgeAt(L0, hTop), "the footprint's body stands the same width at every height (the drum)");
+    ok(dimAt(hTop, 0.4, 1) === 0 && dimAt(0.25, 0.4, 1) > 0, `high in the column a point at grade 0.4 is clear where low it is cloud (${dimAt(0.25, 0.4, 1).toFixed(3)})`);
+    // The footprint's width at a height: the least grade that holds any cloud, wider low than high.
+    const edgeAt = (h: number): number => { for (let g = 0.01; g <= 1; g += 0.01) if (dimAt(h, g, 1) > 1e-6) return g; return 1; };
+    ok(edgeAt(0.25) < edgeAt(hTop), `the footprint is wider low than high (its edge at grade ${edgeAt(0.25).toFixed(2)} against ${edgeAt(hTop).toFixed(2)})`);
   }
-  // The base shape carves the outline: two points of one grade and height, one where the base shape is high and one where it is
-  // low, part where the footprint's body keeps both alike.
-  ok(dimAt(L1, 0.25, 0.7, 1) > 0 && dimAt(L1, 0.25, 0.7, 0.2) === 0 && dimAt(L0, 0.25, 0.7, 1) === dimAt(L0, 0.25, 0.7, 0.2), "the base shape's lobes carve the outline in Guerrilla's order and not in the footprint's");
-  ok(PROFILE_LOOK_RANGE.body[0] === 0 && PROFILE_LOOK_RANGE.body[1] === 1, 'the body runs from the footprint (0) to Guerrilla (1)');
+  // The base shape carves the outline: two points of one grade and height, one where the base shape is high and one where it is low.
+  ok(dimAt(0.25, 0.7, 1) > 0 && dimAt(0.25, 0.7, 0.2) === 0, "the base shape's lobes carve the outline");
 }
 
 console.log(`\ncloudProfile: ${checks} checks passed`);

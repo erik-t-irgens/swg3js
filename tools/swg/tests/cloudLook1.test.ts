@@ -1,20 +1,21 @@
 // The clouds' look wave, round 1 (the GPU port's pass 3): light and sampling, and the map's two cheap shape lines.
-//   1. the angle terms once a ray: each body's three octaves' phases worked from the ray's cosine and each sample's falls from
-//      its depth give the octaves exactly, the rim lobe at nought; the rim lobe keeps the phase whole and sharpens the forward peak;
-//   2. light by depth: wave 1's powder exactly where the rims read the sample's own density and there is no glow; dark rims with
-//      the light behind, the inner glow with it ahead, by the depth toward the light; the sky's light under the cloud above;
+//   1. the angle terms once a ray: each body's octaves' phases worked from the ray's cosine and each sample's falls from its
+//      depth give the octaves exactly, the rim lobe at nought; the rim lobe added on top sharpens the forward peak;
+//   2. light by depth: dark rims with the light behind, the inner glow with it ahead, by the depth toward the light; the sky's
+//      light under the cloud above;
 //   3. dusk from below: the sun lights a cloud over its own height's horizon, and the clouds' light way stays the sun's while it
 //      does though the land's has turned to the moon;
 //   4. the map: the turrets move the tops alone (now on the heaps' lattice), and the cover gathers in groups with holes, its
 //      mean held (pass 3, W2b part B replaced the domes and the clusters with the layout's cascade: `cloudLayout.test.ts`);
-//   5. the march's text: the cheap pass's step back, the detail's fade, the curved decks, the sky's light and the rims.
+//   5. the march's text: the plain heights (the cheap pass, the detail's fade and the curved decks gone), the sky's light and the
+//      rims.
 //
 // Run: node tools/swg/tests/cloudLook1.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPE_FLOATS, cleanLayer, newStackFrame, packStack, packTypes, type CloudLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE, CloudMapFrame, PLAN_FLOATS, TexelOut, evalTexel, planRings } from '../../../src/sky/clouds/cloudMap.ts';
-import { LIGHT_NUM, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesOf, octavesWith, phaseOf, powderOf, rayPhasesOf, skyLightOf, sunLightsClouds } from '../../../src/sky/clouds/cloudLight.ts';
+import { LIGHT_NUM, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, skyLightOf, sunLightsClouds } from '../../../src/sky/clouds/cloudLight.ts';
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { CLOUD_FEED, CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_U, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
@@ -32,35 +33,41 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
 // ---------------------------------------------------------------------------------------------- 1. the angle terms once a ray
 {
   const L = lightLookNumbers();
-  const ph: number[] = [0, 0, 0];
-  const fa: number[] = [0, 0, 0];
-  let same = true;
+  const ph: number[] = [0, 0, 0, 0];
+  const fa: number[] = [0, 0, 0, 0];
+  // Wrenninge's octaves written out from the game's own phase (octave i: `exp(−a^i τ)`, `b^i` of the light times the gain past
+  // the first, the phase at `c^i` of each lobe's eccentricity; three past single scattering): what the ray's phases and the
+  // sample's falls must make between them, the rim at nought. (The single function they were held to, `octavesOf`, called by
+  // nothing of the game's, went in the shape rebuild's step 2.)
+  const sum = (tau: number, c: number): number => {
+    const a = L.octaveExtinction;
+    const b = L.octaveLight;
+    const p = L.octavePhase;
+    let s = Math.exp(-tau) * phaseOf(LIGHT_NUM, L, 1, c);
+    for (let i = 1; i <= 3; i++) s += b ** i * L.octaveGain * Math.exp(-(a ** i) * tau) * phaseOf(LIGHT_NUM, L, p ** i, c);
+    return s;
+  };
+  let worst = 0;
   let n = 0;
   for (const c of [-1, -0.7, -0.2, 0, 0.3, 0.8, 0.97, 1]) {
     rayPhasesOf(LIGHT_NUM, L, c, 0, 0.9, ph);
     for (const tau of [0, 0.01, 0.3, 1, 4, 20, 80]) {
       octaveFallsOf(LIGHT_NUM, L, tau, fa);
-      if (octavesWith(LIGHT_NUM, fa, ph) !== octavesOf(LIGHT_NUM, L, tau, c)) same = false;
+      const want = sum(tau, c);
+      worst = Math.max(worst, Math.abs(octavesWith(LIGHT_NUM, fa, ph) - want) / Math.max(want, 1e-300));
       n++;
     }
   }
-  ok(same, `a ray's phases and a sample's falls give wave 1's octaves to the bit with no rim (${n} cases)`);
-  // The rim lobe mixed in (the colour wave's `rimAdd` 0, round 1 to 3's) keeps the phase whole over the sphere; added (its start,
-  // 1) the body light keeps its whole lobe and the rim's share comes on top; both sharpen the forward peak.
-  const integral = (rimAdd: number): number => {
-    const LL = { ...L, rimAdd };
-    let sum = 0;
-    const steps = 20000;
-    for (let i = 0; i < steps; i++) {
-      const c = -1 + (2 * (i + 0.5)) / steps;
-      sum += rayPhasesOf(LIGHT_NUM, LL, c, 0.3, 0.9, ph)[0] * 2 * Math.PI * (2 / steps);
-    }
-    return sum;
-  };
-  const mixed = integral(0);
-  const added = integral(1);
-  ok(Math.abs(mixed - 1) < 2e-3, `single scattering's phase with the rim mixed in still integrates to one (${mixed.toFixed(4)})`);
-  ok(Math.abs(added - 1.3) < 2e-3, `with the rim added (the colour wave's start) it integrates to one and the rim's share, 0.3 (${added.toFixed(4)}): the body light is no longer traded for the rim`);
+  ok(worst < 1e-12, `a ray's phases and a sample's falls give the four octaves (single scattering and three of multiple) with no rim (${n} cases, relative ${worst.toExponential(1)})`);
+  // The rim added (the colour wave's form, the side it shipped and the only one since the shape rebuild's step 2): the body
+  // light keeps its whole lobe and the rim's share comes on top, sharpening the forward peak.
+  let added = 0;
+  const steps = 20000;
+  for (let i = 0; i < steps; i++) {
+    const c = -1 + (2 * (i + 0.5)) / steps;
+    added += rayPhasesOf(LIGHT_NUM, L, c, 0.3, 0.9, ph)[0] * 2 * Math.PI * (2 / steps);
+  }
+  ok(Math.abs(added - 1.3) < 2e-3, `with the rim added single scattering's phase integrates to one and the rim's share, 0.3 (${added.toFixed(4)}): the body light is never traded for the rim`);
   const plain = phaseOf(LIGHT_NUM, L, 1, 0.995);
   const rimmed = rayPhasesOf(LIGHT_NUM, L, 0.995, 0.3, 0.9, ph)[0];
   ok(rimmed > 1.5 * plain && hgOf(LIGHT_NUM, 0.9, 0.995) > plain, `the rim lobe sharpens the silver lining toward the sun (${plain.toFixed(2)} to ${rimmed.toFixed(2)} a steradian)`);
@@ -69,17 +76,15 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
 // ---------------------------------------------------------------------------------------------- 2. light by depth, the sky's light
 {
   const L = lightLookNumbers();
-  let same = true;
-  for (const sig of [0, 1e-5, 1e-3, 0.01, 0.06, 0.2]) for (const c of [-1, -0.4, 0, 0.5, 1]) if (depthLightOf(LIGHT_NUM, L, 0, sig * L.powderDepth, c) !== powderOf(LIGHT_NUM, L, sig, c)) same = false;
-  ok(same, "with the rims read by the sample's own density and no glow, the light is wave 1's powder to the bit");
+  // (Wave 1's powder by the sample's own density, `powderOf` and `rimsByDepth` 0, went in the shape rebuild's step 2: the rims
+  // read the light march's depth, the side shipped since the look wave's round 1.)
   ok(Math.abs(depthLightOf(LIGHT_NUM, L, 0.4, 0, -1) - (1 - L.powder)) < 1e-12, 'with the light behind, the skin (no depth toward the light) keeps one less the powder: a dark rim');
   ok(depthLightOf(LIGHT_NUM, L, 0.4, 6, -1) > 0.999, 'with the light behind, a crevice deep toward the light keeps its whole light: bright');
   ok(Math.abs(depthLightOf(LIGHT_NUM, L, 0.4, 6, 1) - 1.4) < 1e-4 && depthLightOf(LIGHT_NUM, L, 0.4, 0, 1) === 1, 'with the light ahead, the deep heart glows by the glow while the thin edge keeps its own (the phase\'s silver lining)');
   ok(skyLightOf(LIGHT_NUM, 0, 1, 0.08) === 1 && skyLightOf(LIGHT_NUM, 5, 0, 0.08) === 1, 'no cloud above, or the dial at nought, leaves the sky\'s light whole (wave 2\'s)');
   ok(Math.abs(skyLightOf(LIGHT_NUM, 200, 1, 0.08) - 0.08) < 1e-9 && skyLightOf(LIGHT_NUM, 1, 1, 0.08) < 0.45, 'under a storm\'s column the sky\'s light falls to its least: a dark base');
-  ok(CLOUD_LOOK.skyAbove > 0 && CLOUD_LOOK.rimsByDepth === 1 && CLOUD_LOOK.rim > 0 && CLOUD_LOOK.glow > 0 && CLOUD_LOOK.skyBorrow > 0, 'the round\'s light starts on (every strength a dial of his)');
+  ok(CLOUD_LOOK.skyAbove > 0 && CLOUD_LOOK.rim > 0 && CLOUD_LOOK.glow > 0 && CLOUD_LOOK.skyBorrow > 0, 'the round\'s light starts on (every strength a dial of his)');
 }
-
 // ---------------------------------------------------------------------------------------------- 3. dusk from below
 {
   const deg = Math.PI / 180;
@@ -212,16 +217,14 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
 // ---------------------------------------------------------------------------------------------- 5. the march's text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  ok(/const q = vec4\(densP\(p, y, tm\.mul\(T14\.x\)\)\)\.toVar\('swgCloudProbe'\);\s*If\(q\.x\.greaterThan\(1e-7\), \(\) => \{\s*fine\.assign\(1\);\s*empty\.assign\(0\);\s*grow\.assign\(1\);\s*\}\)\.Else\(\(\) => \{/.test(m), 'the cheap pass steps back where it meets cloud (the step not taken) and walks on with the full shape');
-  ok(/If\(T3\.x\.greaterThan\(0\.5\)\.and\(empty\.greaterThanEqual\(T3\.z\)\), \(\) => \{\s*fine\.assign\(0\);/.test(m), 'past a heap it goes back to the cheap pass after its empty samples');
-  ok(/erosion: form === 'probe' \? float\(0\) : R\.l0\.y/.test(m), "the cheap pass's shape has no erosion, so it is never less than the full shape's");
-  ok(/const dw = float\(1\)\.sub\(smoothstep\(R\.t4\.x, R\.t4\.y, far\)\)/.test(m) && /If\(dw\.greaterThan\(0\), \(\) => \{/.test(m), "the detail fades out with distance and its reads are skipped past its far end");
-  ok(/const heightOf = \(q: Any\): Any => camY\.add\(q\.y\)\.add\(q\.x\.mul\(q\.x\)\.add\(q\.z\.mul\(q\.z\)\)\.mul\(T3\.w\)\);/.test(m) && /band\.x\.sub\(T3\.w\.mul\(rb\)\.mul\(rb\)\)/.test(m) && CLOUD_TUNE.curveRadius === 0, 'the decks curve only as an option (flat to start), every sample and band through one height');
+  // The cheap pass (shipped off, measured dearer than the full density at every step), the detail's fade and the curved decks
+  // (shipped flat) went in the shape rebuild's step 2: the march takes the full density at every step, every height plain.
+  ok(!/densP|swgCloudProbe|T3\./.test(m) && !('probe' in CLOUD_TUNE) && !('detailNear' in CLOUD_TUNE) && !('curveRadius' in CLOUD_TUNE), 'no cheap pass, no detail fade and no curved decks are left in the march or its dials');
+  ok(/const heightOf = \(q: Any\): Any => camY\.add\(q\.y\);/.test(m) && /const ta = band\.x\.sub\(camY\)\.div\(dy\);/.test(m), 'every sample and band through one plain height (the flat decks the curve shipped as)');
   ok(/const sky = skyLightOf\(LIGHT_NODE, d\.z, L8\.x, L8\.z\);/.test(m) && /ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
-  ok(/const depthIn = mix\(sig\.mul\(L4\.x\), tauN, L7\.w\);/.test(m) && /if \(k === DEPTH_STEPS - 1\) tauN\.assign\(tau\);/.test(m), "the rims and the glow read the light march's first steps' depth");
-  ok(/const phS = phaseRay\(n\.sunDir, 'S'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m) && !/octavesOf\(LIGHT_NODE/.test(m), 'the phases are worked once a ray and the octaves once a sample, for every body');
+  ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(m) && /if \(k === DEPTH_STEPS - 1\) tauN\.assign\(tau\);/.test(m), "the rims and the glow read the light march's first steps' depth");
+  ok(/const phS = phaseRay\(n\.sunDir, 'S'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m), 'the phases are worked once a ray and the octaves once a sample, for every body');
   ok(/const ld = this\.lightWay\(\);/.test(m), "the light march's way is the clouds' own (the sun while it lights them)");
-  ok(CLOUD_TUNE.probe === 0 && CLOUD_TUNE.detailNear < CLOUD_TUNE.detailFar, 'the cheap pass is a dial that starts off (measured dearer than the full shape at every step), the detail fades from near to far');
 }
 
 console.log(`\ncloudLook1: ${checks} checks passed`);

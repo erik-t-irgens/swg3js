@@ -12,8 +12,8 @@ import { setMarchView } from './cloudTune.ts';
 import { marchDialGroups, profileDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport } from './cloudMarch.ts';
 import { tuneLook } from './cloudShape.ts';
-// The shape proof: the profile model's switch and dials on the console and the menu.
-import { PROFILE_LOOK, tuneProfile, tuneProfileType } from './cloudProfile.ts';
+// The shape proof: the density's dials on the console and the menu.
+import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
 import {
   CLOUD_BAND_FLOATS,
   CLOUD_FRAME_FLOATS,
@@ -28,7 +28,6 @@ import {
   CLOUD_TYPE_WORDS,
   cleanLayer,
   copyStack,
-  mixWeights,
   newCloudLayer,
   newStackFrame,
   packBands,
@@ -79,8 +78,6 @@ import { CLOUD_GROUND, clearGround, groundAt, groundEdgeOf, makeGround, smoothGr
 // Pass 3, W2b fixer: the base channel's one rule, and the rows' least fall that counts as a wet level.
 import { BASE_IO, ROWS_FALL_LEAST, baseScaleKept } from './cloudMap.ts';
 import { mixDecodeInto } from './cloudLayers.ts';
-/** Pass 3, W2b part D: the most any layer's band rides the ground (`overGround`), the frame's kept slot. */
-const OG_MOST = new Float64Array(1);
 import { LEVEL_RATE, seedOf } from '../../world/weatherSchedule.ts';
 import { WIND_PROFILES, WIND_TUNE, windEntryNow, windWorldOf, windWorldTable } from '../../world/wind.ts';
 import { PACK_FLOATS, WindPattern, defaultWindTable } from '../../world/windMath.ts';
@@ -200,11 +197,6 @@ export class CloudRun {
    * ring's centre corner's lattice index (x, z; never to the card), this frame's and the last dispatch's.
    */
   fullWant = true;
-  /**
-   * The shape proof: the density model the map was last written for (the card writes the third slice only while the profile
-   * is drawn, `packMapTune`'s t17.z), so a switch writes the whole map at once and the profile reads a whole third slice.
-   */
-  private modelSeen = 0;
   /** The console's timing of the whole map every frame (`{ time: { full: true } }`), against the parts. */
   timeFull = false;
   private fullVersion = -1;
@@ -479,12 +471,6 @@ export class CloudRun {
     if (!this.attached) return;
     const I = CLOUD_IN;
     const tau = I.tau;
-    // The shape proof: a switch of the density model writes the whole map at the next dispatch (its third slice with it).
-    const model = PROFILE_LOOK.model >= 0.5 ? 1 : 0;
-    if (model !== this.modelSeen) {
-      this.modelSeen = model;
-      this.fullWant = true;
-    }
     // A dial of the wind aloft moved: the speeds made again and the drift summed again (a jump, as any change of the wind's rule).
     if (WIND_TUNE.aloft.low !== this.speedLow || WIND_TUNE.aloft.floor !== this.speedFloor) this.makeSpeeds();
     // The level.
@@ -578,14 +564,10 @@ export class CloudRun {
     packTypes(this.typesF);
     // Pass 3, W2b part C: each heap stands on its own base (the map's first slice's b, `baseSpread` either way about the
     // layer's), so the march's bands reach that far under each layer's base, and the march decodes the base at its scale.
-    // Part D: and as far as the ground takes a base (`baseTerrain` of the ground's reach under and over the world's ground, or a
-    // layer measured over the ground its share of the rest: `groundShare`), the channel's scale the same reach either way
-    // (`baseScaleOf`, written out: a number handed back from a call is a number made).
+    // Part D: and as far as the ground takes a base (`baseTerrain` of the ground's reach under and over the world's ground), the
+    // channel's scale the same reach either way (`baseScaleOf`, written out: a number handed back from a call is a number made).
     // The W2b fixer (part D's checker, item 6): one rule with the tests' frames (`baseScaleKept`, through kept records).
     const G = CLOUD_GROUND;
-    OG_MOST[0] = 0;
-    for (let i = 0; i < this.count; i++) OG_MOST[0] = Math.max(OG_MOST[0], this.stackF[i * CLOUD_LAYER_VEC4 * 4 + 27]);
-    BASE_IO[0] = OG_MOST[0];
     baseScaleKept(T, G);
     BAND_UNDER[0] = BASE_IO[2];
     CLOUD_FEED.baseScale = BASE_IO[1];
@@ -759,8 +741,8 @@ function groundReport(): Record<string, unknown> {
     sayHere: Math.round(edgeHere(G, r) * 1000) / 1000,
     underCamera: round1(here),
     // Each layer's base over the world's ground and over the ground here (its own, before a heap's spread: the share of the rise
-    // here every base follows, `baseTerrain`, and the rest by its `overGround`, by the say here).
-    layersOverHere: r.layers.slice(0, CLOUD_LAYER_MAX).map((l) => ({ name: l.name, overWorld: round1(l.base), overHere: round1(r.groundY + l.base + (CLOUD_MAP_TUNE.baseTerrain + (l.overGround ?? 0) * (1 - CLOUD_MAP_TUNE.baseTerrain)) * (here - G.hRef) * edgeHere(G, r) - here), overGround: l.overGround ?? 0 })),
+    // here every base follows, `baseTerrain`, by the say here).
+    layersOverHere: r.layers.slice(0, CLOUD_LAYER_MAX).map((l) => ({ name: l.name, overWorld: round1(l.base), overHere: round1(r.groundY + l.base + CLOUD_MAP_TUNE.baseTerrain * (here - G.hRef) * edgeHere(G, r) - here) })),
   };
 }
 
@@ -833,8 +815,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
-  // The shape proof: the profile model's switch and dials (`{ profile: { model: 'profile' } }`, back with 'today'), and each
-  // type's curves (`{ profileTypes: { cumulus: { topFrom: 0.4 } } }`).
+  // The shape proof: the density's dials (`{ profile: { sharpen: 0.4 } }`), and each type's curves (`{ profileTypes: { cumulus:
+  // { topFrom: 0.4 } } }`).
   if (o.profile && typeof o.profile === 'object') words.push(...tuneProfile(o.profile as Record<string, unknown>));
   if (o.profileTypes && typeof o.profileTypes === 'object') {
     for (const [t, ch] of Object.entries(o.profileTypes as Record<string, unknown>)) {
@@ -1043,32 +1025,20 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   const snap = snapshot(r);
   const out: Record<string, unknown>[] = [];
   let allOk = true;
-  // Pass 3, W2b part C: the rain at the camera, the card's (its near ring's second slice's r read by the sampler's rule there,
-  // summed over the layers) against the twin's own read (`rainAtCamera`, as the weather takes it).
-  let cardRain = 0;
-  const rs = new Float64Array(4);
   try {
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
       for (const ring of [0, 1] as const) {
         const NR = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
-        // Pass 3, W2b part B: both slices, the twin's in one evaluation. The shape proof's preparation: and the third (the graded
-        // cover and the per-cloud scale the profile density model reads).
+        // The twin's slices in one evaluation: the first and the third (the graded cover and the per-cloud scale the density
+        // reads). (Its second, the rain's, has no picture on the card since the shape rebuild's step 2: the rain at the camera
+        // reads the twin itself, so it has nothing to be held to.)
         const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
         evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1], twins[2]);
-        for (const slice of [0, 1, 2] as const) {
-        // The shape proof: the card writes the third slice only while the profile model is drawn (`packMapTune`'s t17.z).
-        if (slice === 2 && PROFILE_LOOK.model < 0.5) {
-          out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: 'grade, density scale, spare, spare', ok: true, skipped: "not written while today's model is drawn: switch to the profile (clouds({ tune: { profile: { model: 'profile' } } })) to check it" });
-          continue;
-        }
+        for (const slice of [0, 2] as const) {
         // The card's ring is kept wrapped in the layer's frame: turned into the twin's centred layout first.
         const card = unwrapRing(await map.readBack(r.renderer, l, ring, slice), snap.plan, l, ring);
         const twin = twins[slice];
-        if (ring === 0 && slice === 1) {
-          sampleRing(card, snap.plan, l, 0, 0, 0, rs);
-          cardRain += rs[0];
-        }
         let worst = 0;
         let over2 = 0;
         const hist = [0, 0, 0, 0, 0];
@@ -1105,7 +1075,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const share = over2 / card.length;
         const ok = worst <= 2;
         allOk &&= ok;
-        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : slice === 1 ? 'rain rate, core, tower, level' : 'grade, density scale, spare, spare', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : 'grade, density scale, spare, spare', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
         }
       }
     }
@@ -1117,8 +1087,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   const what = opt ? `after a snap of ${JSON.stringify(snapM)} m and ${partsRun} of ${CLOUD_MAP_PARTS.far} parts, every texel the ring kept` : 'the map';
   const place = new RainPlace();
   rainAtCamera(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, r.count, new RainState(), place);
-  const card1 = cardRain > 1 ? 1 : cardRain;
-  const rain = { twinRead: round(place.rate, 4), card: round(card1, 4), diff255: round(Math.abs(place.rate - card1) * 255, 2), kind: RAIN_KIND_WORDS[place.kind], note: "the twin's read at the camera (as the weather takes it) against the card's near ring's second slice r there, by the sampler's rule, summed over the layers" };
+  const rain = { twinRead: round(place.rate, 4), kind: RAIN_KIND_WORDS[place.kind], note: "the twin's read at the camera, as the weather takes it (the card keeps no rain picture to hold it to)" };
   return { check: allOk ? `${what} is its twin within 2/255 at every texel` : 'NOT within tolerance', tolerance: '2/255 at every texel and channel (the strip just come into the ring counted apart)', rings: out, rainAtCamera: rain };
 }
 
@@ -1360,7 +1329,6 @@ const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: n
   { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: "How far its drift turns from the wind's heading." },
   { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'Cover added at mid-afternoon and taken at 03:00.' },
   { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge between its cover and clear sky.' },
-  { k: 'overGround', label: 'Over the ground', min: 0, max: 1, step: 0.01, unit: '', note: "How much its base rides the ground under it (1: a fixed height over valleys and ridges alike, its top the world's, so it fills low ground up to a level as valley fog does) rather than standing on the world's ground (0)." },
 ];
 
 function layerGroup(i: number): DialGroup {
@@ -1431,7 +1399,7 @@ export function cloudDialSet(): DialSet {
     });
     // Pass 3, wave 1 (maker V): the march's and the look's sliders (CLOUD_TUNE, CLOUD_LOOK), set through their own setters.
     groups.push(...marchDialGroups());
-    // The shape proof: the profile model's switch, its look and each type's curves (PROFILE_LOOK, PROFILE_TYPE_TUNE).
+    // The shape proof: the density's dials and each type's curves (PROFILE_LOOK, PROFILE_TYPE_TUNE).
     groups.push(...profileDialGroups());
     // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
     groups.push({

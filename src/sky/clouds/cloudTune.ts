@@ -183,39 +183,10 @@ export const CLOUD_TUNE = {
    * so the march's end is no hard line across the sky.
    */
   fade: 0.2,
-  // ---- the look wave, round 1: sampling (the plan's ranks 5 and 8)
-  /**
-   * The cheap first pass (Schneider 2015's): 1 marches with the shape alone (no detail and no erosion, so its density is never
-   * less than the full shape's) in `probeStep` times longer steps until it meets cloud, then steps back one step and takes the
-   * full shape and the light; 0 takes the full shape at every step, as wave 2 did. 0 to start, measured: on the NVIDIA
-   * Blackwell card at one moment the march cost more with it than without (Mos Eisley's street 0.137 against 0.122 ms, the
-   * open view at dusk under six layers 0.412 against 0.365, flight mode inside them 0.588 against 0.398), since the bands'
-   * jumps and the clear map's growing steps already skip the empty air it would skip, and each step back is a step more.
-   */
-  probe: 0,
-  /** The cheap pass's step against the full one's: 2, Schneider's, so empty air between heaps costs half the steps. */
-  probeStep: 2,
-  /** Empty full samples in a row after which the march goes back to the cheap pass: 3, past a heap's fraying edge. */
-  probeAfter: 3,
-  /**
-   * Where the detail noise starts to fade out, metres from the lens: 10 km, past which a trace pixel (half a 1600 by 900
-   * display) spans more than the detail's finest cells (some 20 to 30 m), so its frays are grain the fill-in must average.
-   */
-  detailNear: 10_000,
-  /** ...and where it is gone (its two reads skipped, the erosion its mean): 20 km, where the detail is under a pixel. */
-  detailFar: 20_000,
-  /**
-   * The decks curved down toward the horizon as on a planet of this radius, km (the plan's rank 5 "forced scale"): 0, flat,
-   * as before (at the air's own 6,360 km a deck drops only 0.2 km at 50 km, which shows nothing). An option only: about
-   * 420 brings a 3 km base down to the horizon within the reach, and every horizon ray it adds is a dear one.
-   */
-  curveRadius: 0,
-  /**
-   * The look wave, round 2: the reach (metres from the lens) within which a finer detail read (the detail volume at four times
-   * its frequency, cells of some 8 m) is laid over the edges, so a heap met close in flight or on a peak frays finely: 150 on
-   * Ultra and High (`CLOUD_TIER_STEPS`), 0 on Medium and Low (the read skipped). The owner's to move.
-   */
-  fineNear: 150,
+  // ---- the look wave, round 1: sampling (the plan's ranks 5 and 8). Its cheap first pass (`probe`, off since it was measured
+  // dearer than the full density at every step) and its curved decks (`curveRadius`, off: nothing shows within the reach) were
+  // removed in the shape rebuild's step 2, with the detail noise's fade (`detailNear`, `detailFar`) and the finer detail near
+  // the lens (`fineNear`), which only the older density model read.
   /**
    * The look wave, round 2's finisher: the distance, metres from the lens, past which each step's jitter is a pixel's own hashed
    * fraction rather than the interleaved gradient noise (both with the same phase moving each frame): 3000, past the close heaps
@@ -313,29 +284,8 @@ export const CLOUD_TUNE = {
    * discs a step apart, and flight mode keeps three frames of history to average them); 1 the open game's ray-start offset.
    */
   jitterStart: 0,
-  /**
-   * The far rim's widening at a whole step, a share of the cover cut's band: 1, so a rim met by a step of `rimFrom` plus
-   * `rimSpan` (200 m, past 8 km at the starts) is twice as soft, a prefiltered edge that fades in over about a step instead of
-   * being hit or missed (the open game widens its rim with its step past 90 m). 0: no widening.
-   */
-  rimStep: 1,
-  /**
-   * Pass 3, W2a's fixer: the most the far rim widens a band to, a share of the cover the band cuts: 1, so a heap's hard rim (its
-   * band a third to a half of its cover) is still widened over a step, while a band already as wide as its cover (a cirrus's
-   * or a soft deck's, 1 to 1.6 times it, whose cut never reaches one: widened, every one of its samples thinned) is left whole.
-   * The wave's widening halved the dusk cirrus past 7.6 km (the owner's 1154: 21 to 12 percent of the frame). 8: no most.
-   */
-  rimReach: 1,
-  /** The step, metres, from which the far rim starts to widen: 30, the near step's (every step past the first kilometre). */
-  rimFrom: 30,
-  /** ...and the metres of step over which the widening grows to `rimStep`: 160. */
-  rimSpan: 160,
-  /**
-   * How far the detail noise is faded toward its mean at a whole widening of the far rim, a share: 1, so the eroded fringe past a
-   * far heap's skin, which a long step hits or misses (the fur round 3's crops show at 2 to 3 km), is prefiltered as the step
-   * grows, as the far field past `detailNear` already is (the open game fades its detail with its step). 0: the detail whole.
-   */
-  rimErode: 1,
+  // (W2a's far rim widened by the step, `rimStep`, `rimReach`, `rimFrom`, `rimSpan` and `rimErode`, was the older density
+  // model's alone: the profile floors its noise's level by the step instead, `PROFILE_LOOK.stepMip`. Removed in step 2.)
   /**
    * How much of its history a freshly marched pixel keeps for cloud nearer than `historyNear`'s reach: 0.6 (the open game's 0.4
    * floor), since a near cloud moves fast across the screen and its fresh samples must come in sooner.
@@ -409,15 +359,11 @@ export const CLOUD_TUNE = {
   // ends at nearly the same height and the march's samples are shared horizontal slabs. A slab straddling a heap's surface was
   // drawn by one jittered sample (a linear ramp of its in-cloud share ending in a seam), and the sky light above it was read at
   // the step's unjittered middle (a staircase on the same planes that no history averages). Past W1's walk (6 km) nothing
-  // re-walked such a step, so the left heap and the far row of V2 and V7's towers were stacks of saucers.
-  /**
-   * The column above a sample (the sky's light it takes away, and the rain belly) read at the sample's own jittered height (1) or
-   * at the step's unjittered middle (0, round 2 to W2a's). 1 to start: the middle is constant within a slab and jumps at each of
-   * the shared planes, the staircase the study measured (V2's seams at rows 337, 357 and 377 against 337, 359 and 375 predicted).
-   * Round 2 took the middle to cure a lattice on far thin cloud; its own lesson says the middle did not (the lattice went only
-   * with the jitter off), and W2a's blue noise and history now average the sample's own height. His to set back.
-   */
-  skyAtSample: 1,
+  // re-walked such a step, so the left heap and the far row of V2 and V7's towers were stacks of saucers. The column above a
+  // sample (the sky's light it takes away, and the rain belly) is read at the sample's own jittered height: at the step's
+  // unjittered middle (round 2 to W2a's) it was constant within a slab and jumped at each of the shared planes, the staircase the
+  // study measured (V2's seams at rows 337, 357 and 377 against 337, 359 and 375 predicted). Its switch (`skyAtSample`, its other
+  // side never used) was removed in step 2.
   /**
    * How far from the lens, metres, W2a's edge search runs (with the full shape alone, no light march) where a sample first meets
    * cloud after an empty one: 50,000, the march's own reach (the brief's start), so no far heap keeps a slab. W1's lit skin walk
@@ -461,7 +407,7 @@ export const CLOUD_TUNE = {
   straddleDepth: 2,
   /**
    * The most the clear map's growth multiplies a step (times `clearGrow` an empty sample, never past `farStep`): 8, the march's
-   * constant since wave 1, exposed and left where it was. Lower it only if the bands survive `skyAtSample` and `straddle`: a
+   * constant since wave 1, exposed and left where it was. Lower it only if the bands survive the sky's read at each sample's height and `straddle`: a
    * smaller most means more steps over clear map before the reach (a dearer open view) and a shorter stretch for the edge
    * search to bracket. 1: no growth.
    */
@@ -575,17 +521,9 @@ export const CLOUD_TUNE = {
    * to 2.05 to 2.46 with it at every distance, over High's 2.0). On foot it runs at every distance.
    */
   cloudStepFlight: 0,
-  // ---- the static wave, part 4: paying for it
-  /**
-   * The far fill-in: under the fill-in, a tile whose cloud stood past this many metres last frame (and on last frame's picture)
-   * is marched one frame in four, each of its trace pixels once in sixteen frames rather than four (Nubis' sixteen-frame
-   * upscaling of far cloud), keeping its history whole the frames it is not marched. 0 to start, OFF: built and measured, it
-   * pays for the approach (the open view at dusk under six layers 3.35 to 1.95 ms at 2000, everything else under 2.0), but its
-   * far heaps settle in steps the bench reads as flicker (V4 6 to 8 levels at the 99th, V5 2.4 to 2.7, V8 about 6, against
-   * 0.7 to 0.9 with it off; a pixel holds a value for some frames and then steps once to its own by 45 levels, which neither a
-   * warm-up after a reset, the history's fetch, the soft read nor the clock's drift explained). The next wave's to finish.
-   */
-  farFill: 0,
+  // ---- the static wave, part 4: paying for it. Its far fill-in (`farFill`: a far tile marched one frame in four, each pixel
+  // once in sixteen) shipped off, since its far heaps settled in single steps of up to 45 levels within the bench's captures
+  // (V4 6 to 8 at the 99th against 0.7 to 0.9 off), a cause not found; it was removed in step 2.
   /**
    * On foot, the longest a step grows to over clear map and over a heap's top (`clearGrow`, `growMost`), metres: 150. The map's
    * cover is read at the sample alone, so a stride over clear map can step over a heap narrower than itself; with the jitter
@@ -618,7 +556,8 @@ export const CLOUD_TUNE = {
    * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint
    * (the 2023 reading's correction: by the pixel, never by the step, which would blur far heaps into blobs); -1 a level
    * sharper; -8 level 0 everywhere, as before this wave. At 10 km a trace pixel spans some 29 m (half of 1584 by 805 at 60
-   * degrees), so the shape (16 m texels at its 2048 m tile) is read about a level down and the detail (8 m) two.
+   * degrees), so the shape (16 m texels at its 2048 m tile) is read about a level down and the noise composite (2.3 m at its
+   * 300 m tile) three.
    */
   noiseMip: 0,
   /**
@@ -669,13 +608,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   stormReach: [2000, 120_000],
   towerReach: [0, 1],
   fade: [0, 0.9],
-  probe: [0, 1],
-  probeStep: [1, 4],
-  probeAfter: [1, 12],
-  detailNear: [500, 120_000],
-  detailFar: [1000, 120_000],
-  curveRadius: [0, 20_000],
-  fineNear: [0, 2000],
   jitterHashFrom: [0, 120_000],
   surfaceSteps: [0, 8],
   surfaceStep: [1, 400],
@@ -691,11 +623,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   glowDeg: [1, 60],
   blueNoise: [0, 1],
   jitterStart: [0, 1],
-  rimStep: [0, 4],
-  rimReach: [0, 8],
-  rimFrom: [0, 2000],
-  rimSpan: [1, 5000],
-  rimErode: [0, 8],
   historyNear: [0, 0.97],
   historyNearTo: [0, 50_000],
   historyFar: [0, 120_000],
@@ -711,7 +638,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cutMove: [1, 1_000_000],
   cutTurn: [1, 180],
   cutZoom: [1.01, 10],
-  skyAtSample: [0, 1],
   searchReach: [0, 120_000],
   searchFlight: [0, 120_000],
   straddle: [0, 1],
@@ -730,7 +656,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cloudApproachEase: [0, 1],
   cloudNearFrom: [0, 120_000],
   cloudStepFlight: [0, 120_000],
-  farFill: [0, 120_000],
   clearMost: [50, 20_000],
   clearMostFlight: [50, 20_000],
   noiseMip: [-8, 4],
@@ -746,10 +671,10 @@ export const CLOUD_STEPS_MOST = 256;
  * `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
  */
 export const CLOUD_TIER_STEPS = {
-  low: { steps: 64, stepsHorizon: 128, lightExtra: 0, fineNear: 0 },
-  medium: { steps: 64, stepsHorizon: 128, lightExtra: 0, fineNear: 0 },
-  high: { steps: 64, stepsHorizon: 128, lightExtra: 0, fineNear: 150 },
-  ultra: { steps: 96, stepsHorizon: 192, lightExtra: 1, fineNear: 150 },
+  low: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
+  medium: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
+  high: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
+  ultra: { steps: 96, stepsHorizon: 192, lightExtra: 1 },
 };
 
 /** The tier the steps were last set for (the report's word). */
@@ -757,12 +682,11 @@ export const CLOUD_TIER = { name: 'high' as string };
 
 /** The quality tier's steps into the march's dials (`App.applyQualityTier` and the boot): answers the tier taken. */
 export function setCloudTier(name: string): string {
-  const row = (CLOUD_TIER_STEPS as Record<string, { steps: number; stepsHorizon: number; lightExtra: number; fineNear: number }>)[name] ?? CLOUD_TIER_STEPS.high;
+  const row = (CLOUD_TIER_STEPS as Record<string, { steps: number; stepsHorizon: number; lightExtra: number }>)[name] ?? CLOUD_TIER_STEPS.high;
   CLOUD_TIER.name = name in CLOUD_TIER_STEPS ? name : 'high';
   CLOUD_TUNE.steps = row.steps;
   CLOUD_TUNE.stepsHorizon = row.stepsHorizon;
   CLOUD_TUNE.lightExtra = row.lightExtra;
-  CLOUD_TUNE.fineNear = row.fineNear;
   return CLOUD_TIER.name;
 }
 
@@ -826,7 +750,7 @@ export interface CloudMarchFeed {
   drift: Float64Array | null;
   layers: readonly { types: readonly string[]; shares: readonly number[]; seed: number; turn: number }[];
   version: number;
-  /** The look wave, round 2: the shared clock's seconds this frame (the detail's and the curl's own clocks read it). */
+  /** The look wave, round 2: the shared clock's seconds this frame (the noise composite's and the curl's own clocks read it). */
   seconds: number;
   /**
    * The look wave, round 2: each layer's band top now (`StackFrame.bandTop`, the tallest type standing at the level), so the

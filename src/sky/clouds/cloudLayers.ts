@@ -58,30 +58,22 @@ export function cloudTypeIndex(id: string): number {
 }
 
 /**
- * A type's profile: the slots the shape function reads (its vertical profile and erosion) and the map reads (how cellular it
- * is, how wet), and the starts a new layer of the type takes (heights, cell size). Every slot a dial (`CLOUD_TYPE_TUNE`).
- *
- * The vertical profile over a layer's height share h (0 at its base, 1 at its top) is
- * `smoothstep(0, rise, h) · (1 − smoothstep(fallFrom, fallTo, h))`, widened toward the top by `anvil` (the shape's).
+ * A type's profile: the slots the density reads (its anvil, billows, erosion, density and column) and the map reads (how
+ * cellular it is, how wet), and the starts a new layer of the type takes (heights, cell size). Every slot a dial
+ * (`CLOUD_TYPE_TUNE`). A type's vertical profile is its curves (`cloudProfile.ts`' `PROFILE_TYPE_TUNE`); the older density
+ * model's own (`rise`, `fallFrom`, `fallTo`) and its `taper` went with that model in the shape rebuild's step 2.
  */
 export interface CloudTypeProfile {
-  /** h at which the density has risen from the base: small, a flat dark base (cumulus); larger, a soft one (stratiform). */
-  rise: number;
-  /** h at which it begins to fall toward the top, and h where it is gone: a cumulus's dome, a sheet's flat top. */
-  fallFrom: number;
-  fallTo: number;
   /** 0 to 1: how far the top spreads out sideways (the cumulonimbus's anvil); 0 for every other type. */
   anvil: number;
   /** 0 to 1: how much of the layer is cells (one cloud each, `cellSize` apart) rather than continuous noise. */
   cells: number;
-  /** 0 wispy (cirrus) to 1 billowy (cumulus): which of the shape noise's channels the shape leans on. */
+  /** 0 wispy (cirrus) to 1 billowy (cumulus): which of the shape noise's channels the body leans on, and how billowy its erosion turns. */
   billow: number;
-  /** 0 to 1: how hard the detail noise eats the edges. */
+  /** 0 to 1: how hard the noise composite eats the body. */
   erosion: number;
   /** 1 round; more, the shape stretched along the layer's wind (cirrus streaks), as a factor on one axis. */
   stretch: number;
-  /** 0 to 1: how far a cell narrows toward its top (a cumulus's dome; a tower stands straighter). */
-  taper: number;
   /** A factor on the layer's own density: a type's typical optical thickness against a cumulus's. */
   density: number;
   /** 0 to 1: how readily the type rains (the map's wetness channel; passes 5 and 6 read it). */
@@ -105,29 +97,29 @@ export interface CloudTypeProfile {
  */
 export const CLOUD_TYPE_TUNE: Record<CloudTypeId, CloudTypeProfile> = {
   // A grey even sheet low over the ground: soft base, flat top, no cells, a drizzle at most.
-  stratus: { rise: 0.25, fallFrom: 0.55, fallTo: 1, anvil: 0, cells: 0, billow: 0.2, erosion: 0.25, stretch: 1.5, taper: 0, density: 0.7, wet: 0.15, base: 300, thickness: 500, cellSize: 1500 },
+  stratus: { anvil: 0, cells: 0, billow: 0.2, erosion: 0.25, stretch: 1.5, density: 0.7, wet: 0.15, base: 300, thickness: 500, cellSize: 1500 },
   // Lumpy rolls in a deck: half cells, half sheet, flattish tops.
-  stratocumulus: { rise: 0.15, fallFrom: 0.5, fallTo: 1, anvil: 0, cells: 0.5, billow: 0.6, erosion: 0.4, stretch: 1.3, taper: 0.25, density: 0.85, wet: 0.1, base: 800, thickness: 700, cellSize: 1200 },
+  stratocumulus: { anvil: 0, cells: 0.5, billow: 0.6, erosion: 0.4, stretch: 1.3, density: 0.85, wet: 0.1, base: 800, thickness: 700, cellSize: 1200 },
   // Fair-weather heaps: flat dark bases, domed tops, one cloud a cell.
-  cumulus: { rise: 0.07, fallFrom: 0.35, fallTo: 1, anvil: 0, cells: 1, billow: 1, erosion: 0.55, stretch: 1, taper: 0.6, density: 1, wet: 0, base: 1000, thickness: 1500, cellSize: 1600 },
+  cumulus: { anvil: 0, cells: 1, billow: 1, erosion: 0.55, stretch: 1, density: 1, wet: 0, base: 1000, thickness: 1500, cellSize: 1600 },
   // Cumulus congestus: the same heaps grown tall, standing straighter.
-  towering: { rise: 0.05, fallFrom: 0.55, fallTo: 1, anvil: 0, cells: 1, billow: 1, erosion: 0.5, stretch: 1, taper: 0.35, density: 1.15, wet: 0.3, base: 1000, thickness: 4500, cellSize: 2000 },
+  towering: { anvil: 0, cells: 1, billow: 1, erosion: 0.5, stretch: 1, density: 1.15, wet: 0.3, base: 1000, thickness: 4500, cellSize: 2000 },
   // The storm tower: a dark base near the ground, up to the high air, its top spread into an anvil.
-  cumulonimbus: { rise: 0.04, fallFrom: 0.8, fallTo: 1, anvil: 1, cells: 1, billow: 0.9, erosion: 0.35, stretch: 1, taper: 0.15, density: 1.6, wet: 1, base: 800, thickness: 9000, cellSize: 2000 },
+  cumulonimbus: { anvil: 1, cells: 1, billow: 0.9, erosion: 0.35, stretch: 1, density: 1.6, wet: 1, base: 800, thickness: 9000, cellSize: 2000 },
   // The rain deck: thick, dark, featureless, its base ragged and low.
-  nimbostratus: { rise: 0.1, fallFrom: 0.7, fallTo: 1, anvil: 0, cells: 0, billow: 0.3, erosion: 0.2, stretch: 1.2, taper: 0, density: 1.3, wet: 1, base: 600, thickness: 3000, cellSize: 2000 },
+  nimbostratus: { anvil: 0, cells: 0, billow: 0.3, erosion: 0.2, stretch: 1.2, density: 1.3, wet: 1, base: 600, thickness: 3000, cellSize: 2000 },
   // A grey middle sheet the sun shows through as a smudge.
-  altostratus: { rise: 0.3, fallFrom: 0.5, fallTo: 1, anvil: 0, cells: 0, billow: 0.15, erosion: 0.2, stretch: 1.5, taper: 0, density: 0.5, wet: 0.05, base: 3500, thickness: 1500, cellSize: 2000 },
+  altostratus: { anvil: 0, cells: 0, billow: 0.15, erosion: 0.2, stretch: 1.5, density: 0.5, wet: 0.05, base: 3500, thickness: 1500, cellSize: 2000 },
   // Small middle heaps in rows and patches: cells, small and many.
-  altocumulus: { rise: 0.15, fallFrom: 0.45, fallTo: 1, anvil: 0, cells: 0.8, billow: 0.75, erosion: 0.5, stretch: 1.4, taper: 0.4, density: 0.6, wet: 0, base: 3500, thickness: 600, cellSize: 700 },
+  altocumulus: { anvil: 0, cells: 0.8, billow: 0.75, erosion: 0.5, stretch: 1.4, density: 0.6, wet: 0, base: 3500, thickness: 600, cellSize: 700 },
   // High wisps of ice streaked along the wind. The three high types' densities (0.02, 0.04, 0.015) are the march's maker's
   // measure of 24 November: at the look's sigma of 0.06 a metre the first starts (0.25, 0.25, 0.15) drew every cirrus opaque,
   // where a real one's optical depth is about one at most; these give a 1.5 km cirrus a depth near a half.
-  cirrus: { rise: 0.35, fallFrom: 0.5, fallTo: 1, anvil: 0, cells: 0, billow: 0, erosion: 0.7, stretch: 4, taper: 0, density: 0.02, wet: 0, base: 8000, thickness: 1500, cellSize: 2000 },
+  cirrus: { anvil: 0, cells: 0, billow: 0, erosion: 0.7, stretch: 4, density: 0.02, wet: 0, base: 8000, thickness: 1500, cellSize: 2000 },
   // High ripples of tiny cells.
-  cirrocumulus: { rise: 0.25, fallFrom: 0.5, fallTo: 1, anvil: 0, cells: 0.7, billow: 0.5, erosion: 0.6, stretch: 1.6, taper: 0.3, density: 0.04, wet: 0, base: 7500, thickness: 500, cellSize: 450 },
+  cirrocumulus: { anvil: 0, cells: 0.7, billow: 0.5, erosion: 0.6, stretch: 1.6, density: 0.04, wet: 0, base: 7500, thickness: 500, cellSize: 450 },
   // A high milky veil: the sun's halo sheet.
-  cirrostratus: { rise: 0.35, fallFrom: 0.55, fallTo: 1, anvil: 0, cells: 0, billow: 0.05, erosion: 0.3, stretch: 2, taper: 0, density: 0.015, wet: 0, base: 8000, thickness: 1000, cellSize: 2000 },
+  cirrostratus: { anvil: 0, cells: 0, billow: 0.05, erosion: 0.3, stretch: 2, density: 0.015, wet: 0, base: 8000, thickness: 1000, cellSize: 2000 },
 };
 
 // ------------------------------------------------------------------------------------------------ the layer
@@ -175,15 +167,8 @@ export interface CloudLayer {
   edge: number;
   /** Which arrangement of its noise (an integer; another number, other clouds in the same places' weather). */
   seed: number;
-  /**
-   * Pass 3, W2b part D (the brief's item 5, ready for pass 5's fog): how much the layer's base is measured over the ground under
-   * it rather than over the world's ground (its median height): 0 (every world's deck), its base level over the whole world as
-   * before; 1, its base rides the ground's own height (the cloud ground's grid, `cloudGround.ts`) while its top stays the world's,
-   * so a layer from 50 m over the ground to 400 m over the world's ground fills the low ground up to a level and thins out over a
-   * rise: the shape of valley fog under its inversion. Written into the map's base channel, which the march already reads (a
-   * read of the ground at every sample of the march cost 0.3 ms in flight even untaken). Absent reads 0.
-   */
-  overGround?: number;
+  // (Pass 3, W2b part D's `overGround`, a layer whose base rode the ground under it for pass 5's fog, was set by no world and
+  // was removed in the shape rebuild's step 2: the fog pass builds its own.)
 }
 
 /**
@@ -246,7 +231,6 @@ export function newCloudLayer(type: CloudTypeId = 'cumulus', name?: string): Clo
     diurnal: 0,
     edge: 0.5,
     seed: nameSeed(name ?? type),
-    overGround: 0,
   };
 }
 
@@ -320,7 +304,6 @@ export function cleanLayer(raw: Partial<CloudLayer> | Record<string, unknown>, f
     diurnal: clampN(r.diurnal, -C.diurnalMax, C.diurnalMax, base0.diurnal),
     edge: clampN(r.edge, 0, 1, base0.edge),
     seed: Math.floor(clampN(r.seed, 0, C.seedMax, typeof r.name === 'string' && !from ? nameSeed(name) : base0.seed)),
-    overGround: clampN(r.overGround, 0, 1, base0.overGround ?? 0),
   };
 }
 
@@ -387,11 +370,11 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *                                          that tiles over a power of two of metres up to it at p − drift); its wind now, m/s
  *  s4 = (cellSize, mixScale, wet, seed)    metres; metres; the level's wetness now 0 to 1; the seed as a float (< 2^24)
  *  s5 = (cover0, cover1, cover2, cover3)   pass 3, W2b part B: its cover at each whole weather level, and
- *  s6 = (cover4, swing, shift, overGround) its diurnal swing now (`diurnal` times the hour's), so the map lays the cover at
+ *  s6 = (cover4, swing, shift, free)       its diurnal swing now (`diurnal` times the hour's), so the map lays the cover at
  *                                          the level the world-fixed weather field gives each place (`cloudMap.ts`' item 4);
  *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
- *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`), and
- *                                          how much its band is measured over the ground (`CloudLayer.overGround`, the march's)
+ *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`); its
+ *                                          last lane held `overGround` until the shape rebuild's step 2 (written nought now)
  *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
  *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives
  *  s9 = (cut1 at 3 and 4, lvLo, lvHi)      each place; and the levels the field reaches now (the level now less `reachDown`,
@@ -403,10 +386,14 @@ export const CLOUD_STACK_FLOATS = CLOUD_LAYER_MAX * CLOUD_LAYER_VEC4 * 4;
 /**
  * The types' uniform: `CLOUD_TYPE_VEC4` vec4 a type, in `CLOUD_TYPES` order.
  *
- *  p0 = (rise, fallFrom, fallTo, anvil)
+ *  p0 = (free, free, free, anvil)
  *  p1 = (cells, billow, erosion, stretch)
- *  p2 = (density, wet, taper, thickness)   thickness in metres: in a mix, a type's column is its thickness over the tallest
- *                                          of the layer's types' (the shape's `reach`; one for a layer of one type)
+ *  p2 = (density, wet, free, thickness)    thickness in metres: in a mix, a type's column is its thickness over the tallest
+ *                                          of the layer's types' (the density's `reach`; one for a layer of one type)
+ *
+ * The free lanes (written nought) held the older density model's vertical profile (`rise`, `fallFrom`, `fallTo`) and its taper,
+ * which only that model read; they went with it in the shape rebuild's step 2. Every lane read keeps its place, so nothing on
+ * the card moved: the density's vertical profile is each type's curves (`cloudProfile.ts`' `PROFILE_TYPE_TUNE`).
  */
 export const CLOUD_TYPE_VEC4 = 3;
 export const CLOUD_TYPE_FLOATS = CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4 * 4;
@@ -472,34 +459,9 @@ export function mixWeights(count: number, cut0: number, cut1: number, soft: numb
   out[2] = w2;
 }
 
-/**
- * The cuts of a layer's mix (into `out`: cut0, cut1): the mix value is near-uniform over 0 to 1 (the map's noise is ranked
- * to be), so the cumulative shares are where one type gives way to the next.
- */
-export function mixCuts(layer: CloudLayer, out: Float32Array | Float64Array | number[]): void {
-  const n = layer.types.length;
-  let total = 0;
-  for (let i = 0; i < n; i++) total += Math.max(0, layer.shares[i]);
-  if (!(total > 0) || n <= 1) {
-    out[0] = 1;
-    out[1] = 1;
-    return;
-  }
-  // Math.max, never a conditional of 0 (the frame packs this: a conditional write of a whole number boxes the local).
-  const s0 = Math.max(0, layer.shares[0]) / total;
-  out[0] = s0;
-  out[1] = n > 2 ? s0 + Math.max(0, layer.shares[1]) / total : 1;
-}
-
-/** The layer's cover at a continuous level (eased between the two whole levels either side). */
-export function coverAtLevel(layer: CloudLayer, level: number): number {
-  const lv = level < 0 ? 0 : level > CLOUD_LEVELS - 1 ? CLOUD_LEVELS - 1 : level;
-  const lo = Math.floor(lv);
-  const hi = lo + 1 < CLOUD_LEVELS ? lo + 1 : lo;
-  const f = lv - lo;
-  const a = layer.cover[lo];
-  return a + f * (layer.cover[hi] - a);
-}
+// (The older pure forms of a layer's cuts and cover, `mixCuts`, `coverAtLevel` and `coverNow`, were called by nothing but a test
+// since the cuts went per level (`levelMixInto`) and the cover into `packStack`'s own arithmetic; removed in the shape rebuild's
+// step 2.)
 
 /**
  * What a frame hands `packStack` beyond the layers: the ground's y, the level, the hour's swing, each layer's drift and wind,
@@ -694,16 +656,11 @@ export function mostCoverKept(covers: ArrayLike<number>, at: number): void {
   MOST_COVER[0] = Math.min(1, Math.max(0, most + swing));
 }
 
-/** The layer's cover now: its level's, plus its diurnal swing at the hour, clamped to 0 to 1. */
-export function coverNow(layer: CloudLayer, f: CloudStackFrame): number {
-  const c = coverAtLevel(layer, f.level) + layer.diurnal * f.hour;
-  return c < 0 ? 0 : c > 1 ? 1 : c;
-}
-
 const shareScratch = new Float64Array(CLOUD_MIX_MAX);
 
 /**
- * A layer's mix at a whole level k into `out` from `at`: its cuts (`mixCuts`'s rule, from its shares at that level) and the
+ * A layer's mix at a whole level k into `out` from `at`: its cuts (the cumulative shares at that level: the mix value is
+ * near-uniform over 0 to 1, the map's noise ranked to be, so they are where one type gives way to the next) and the
  * tallest of its types present there, as a share of the layer's thickness (each type's column its own thickness over the
  * tallest of the layer's types', `CLOUD_TYPE_TUNE`; one for a layer of one type). Allocates nothing; not a frame's path.
  */
@@ -774,12 +731,12 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
     const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + swing));
     out[o + 11] = cov;
     // Pass 3, W2b part B: the covers by level and the swing now, for the weather field's level at each place. Part D: the
-    // shift that holds the deck's mean over the field (`meanShiftInto`), and its band's share over the ground.
+    // shift that holds the deck's mean over the field (`meanShiftInto`); s6.w free (it held `overGround` until step 2).
     for (let c = 0; c < CLOUD_LEVELS; c++) out[o + 20 + c] = L.cover[c];
     out[o + 25] = swing;
     meanShiftInto(L.cover, 0, swing, f.level, f.reachUp, f.reachDown, f.wet, f.hold, f.holdEnds);
     out[o + 26] = MEAN_SHIFT[0];
-    out[o + 27] = L.overGround ?? 0;
+    out[o + 27] = 0;
     // Part D (part B's checker, item 3): the cuts at every whole level (s7 to s9), and the levels the field reaches now.
     for (let c = 0; c < CLOUD_LEVELS; c++) {
       levelMixInto(L, c, mixAt, 0);
@@ -922,14 +879,17 @@ export function setMixSoft(v: number): void {
   CLOUD_MIX_SOFT = v < 0.001 ? 0.001 : v > 0.5 ? 0.5 : v;
 }
 
-/** The types' profiles into the card's layout (`CLOUD_TYPE_FLOATS` numbers). Allocates nothing. */
+/**
+ * The types' profiles into the card's layout (`CLOUD_TYPE_FLOATS` numbers), its free lanes (p0.xyz, p2.z) written nought.
+ * Allocates nothing.
+ */
 export function packTypes(out: Float32Array): void {
   for (let i = 0; i < CLOUD_TYPE_COUNT; i++) {
     const p = CLOUD_TYPE_TUNE[CLOUD_TYPES[i]];
     const o = i * CLOUD_TYPE_VEC4 * 4;
-    out[o] = p.rise;
-    out[o + 1] = p.fallFrom;
-    out[o + 2] = p.fallTo;
+    out[o] = 0;
+    out[o + 1] = 0;
+    out[o + 2] = 0;
     out[o + 3] = p.anvil;
     out[o + 4] = p.cells;
     out[o + 5] = p.billow;
@@ -937,7 +897,7 @@ export function packTypes(out: Float32Array): void {
     out[o + 7] = p.stretch;
     out[o + 8] = p.density;
     out[o + 9] = p.wet;
-    out[o + 10] = p.taper;
+    out[o + 10] = 0;
     out[o + 11] = p.thickness;
   }
 }
@@ -953,7 +913,7 @@ const bandHi = new Float64Array(CLOUD_LAYER_MAX);
  * there: each heap stands on its own base, as much as that under the layer's), so the march walks down to the lowest base a
  * heap may have; nought (its start) is the bands as before. A kept record, not an argument: a fraction handed to a call the
  * compiler leaves out is a number made. Pass 3, W2b part D: the run writes the ground's reach under the world's ground into it
- * too, by `baseTerrain` and the most any layer's base rides the ground (`overGround`).
+ * too, by `baseTerrain`.
  */
 export const BAND_UNDER = new Float64Array(1);
 export function packBands(stack: Float32Array, count: number, out: Float32Array, tops?: Float64Array | null): number {
@@ -1012,8 +972,7 @@ export interface CloudMapFace {
   /**
    * The shape proof's preparation: the map's third slice at a layer and a place relative to the camera, read as `sample` reads
    * the first: vec4(the graded cover edge to heart, the per-cloud density scale decoded, 0, 0) (`CLOUD_MAP_RINGS`' third
-   * slice); outside the far ring no grade and a scale of one. Read by the profile density model alone (`cloudProfile.ts`): no
-   * graph calls it until the switch is wired, so it has never been compiled (written is not ready).
+   * slice); outside the far ring no grade and a scale of one. Read by the density (`cloudProfile.ts`, the march's).
    */
   sampleProfile(layer: Tsl, rel: Tsl): Tsl;
   /**
@@ -1022,15 +981,9 @@ export interface CloudMapFace {
    * cut of the layer's.
    */
   weights(layer: Tsl, mix: Tsl): Tsl;
-  /**
-   * Pass 3, W2b part D (written for pass 5's fog): the ground under a place RELATIVE TO THE CAMERA (a vec3 node, metres; its y
-   * not read) less the world's ground (the layers' reference), metres: the cloud ground's bare grid (`cloudGround.ts`) as the map
-   * reads it, nought where none was made. The march does not call it: in the density's layer loop it cost High 0.3 ms in flight
-   * inside six layers even with no layer asking (the part's `shots\w2b-D\cost3-nolift`), so a fog pass reads it in a graph of
-   * its own. The W2b fixer (part D's checker, item 5): no graph calls it yet, so it has never been compiled nor held to
-   * `groundAt`; the read it shares (`groundN`) is held by the map's check, its own coordinates are not. Pass 5 proves it first.
-   */
-  groundRise(rel: Tsl): Tsl;
+  // (Pass 3, W2b part D's `groundRise`, the ground under a place written for pass 5's fog, was never called by any graph and
+  // never compiled; it was removed in the shape rebuild's step 2. In the density's layer loop a read of the ground cost High
+  // 0.3 ms in flight inside six layers even with no layer asking, so a fog pass reads the ground in a graph of its own.)
   /** The layer's slot k (0 to `CLOUD_LAYER_VEC4 − 1`) of the stack: a vec4 node (`s0` to `s9` above). */
   slot(layer: Tsl, k: number): Tsl;
   /** A type's profile slot k (0 to `CLOUD_TYPE_VEC4 − 1`): a vec4 node (`p0` to `p2` above); `type` an int node. */

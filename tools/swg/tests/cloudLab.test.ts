@@ -7,7 +7,7 @@
 //      writes is one the stand reads;
 //   4. "best possible" moves only the march's own dials, inside their ranges, and the line the lab copies leaves them out;
 //   5. the kept state read back field by field, anything wrong the default's;
-//   6. the density model's row is the menu's own dial;
+//   6. the options' rows: none stands since the density model's went (one model, the shape rebuild's step 2), so none hides;
 //   7. the pictures' middleware answers only pictures and the index inside its folder, and says how to set the folder;
 //   8. the lab is the dev server's alone, draws nothing of its own (no shader, no copy of the clouds' code), and the app's
 //      flight word reads its ask.
@@ -21,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_TYPES } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_FLIGHT, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { PROFILE_LOOK, PROFILE_MODELS } from '../../../src/sky/clouds/cloudProfile.ts';
 import {
   APPROACH,
   LAB_BEST,
@@ -179,9 +178,9 @@ const ok = (what: string) => {
   assert.equal(v.hour, 'dusk');
   assert.equal(v.lowDeg, 15);
   assert.equal(v.ship, undefined, 'on foot: no ship');
-  const vs = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'ship', model: 'profile' }) as Record<string, Any>;
-  assert.deepEqual([vs.ship, vs.mode, vs.labQuality, vs.labModel], [true, 'flight', 'ship', 'profile'], 'in a ship: the stand boards one and asks for flight mode');
-  assert.deepEqual(vs.labDials, { profile: { model: 'profile' } }, "the model as the bench's dials file holds it");
+  const vs = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'ship' }) as Record<string, Any>;
+  assert.deepEqual([vs.ship, vs.mode, vs.labQuality], [true, 'flight', 'ship'], 'in a ship: the stand boards one and asks for flight mode');
+  assert.ok(!('labModel' in vs) && !('labDials' in vs), 'and carries no model and no dials (one model since the shape rebuild\'s step 2)');
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
   assert.deepEqual(vb.labDials, { march: { ...LAB_BEST } }, "best possible's march dials carried for the bench");
   for (const k of ['v.ship', "v.mode === 'flight'"]) assert.ok(stand.includes(k), `the stand reads ${k}`);
@@ -316,29 +315,15 @@ const ok = (what: string) => {
   ok('state');
 }
 
-// ---- 6. the density model's row
+// ---- 6. the options' rows
 {
-  const row = LAB_OPTIONS.find((o) => o.id === 'model');
-  assert.ok(row, 'the first row is the density model');
-  assert.deepEqual([...row.choices], [...PROFILE_MODELS, 'guerrilla'], "its choices are the menu dial's own and the one-shape proof's");
-  const was = PROFILE_LOOK.model;
-  const wasBody = PROFILE_LOOK.body;
-  try {
-    await row.set('profile');
-    assert.equal(PROFILE_LOOK.model, 1, 'profile picks the profile model');
-    assert.equal(PROFILE_LOOK.body, 0, "on the footprint's body");
-    assert.equal(row.get(), 'profile');
-    await row.set('guerrilla');
-    assert.deepEqual([PROFILE_LOOK.model, PROFILE_LOOK.body], [1, 1], "guerrilla: the profile model on Guerrilla's body");
-    assert.equal(row.get(), 'guerrilla');
-    await row.set('today');
-    assert.equal(PROFILE_LOOK.model, 0, "today picks today's model");
-    assert.equal(row.get(), 'today', 'whatever the body');
-  } finally {
-    PROFILE_LOOK.model = was;
-    PROFILE_LOOK.body = wasBody;
-  }
-  ok('model row');
+  // The density model's row went with the second model (the owner chose one, 2 December): no row stands until a wave adds one,
+  // and the section hides whole while none does.
+  assert.equal(LAB_OPTIONS.length, 0, 'no option row stands');
+  assert.ok(!LAB_OPTIONS.some((o) => o.id === 'model'), 'the density model\'s row is gone');
+  const lab = read('src/lab/cloudLab.ts');
+  assert.ok(/if \(this\.optionsSec\) this\.optionsSec\.hidden = LAB_OPTIONS\.length === 0;/.test(lab), 'the options\' section hides while it holds no row');
+  ok('option rows');
 }
 
 // ---- 7. the pictures' middleware

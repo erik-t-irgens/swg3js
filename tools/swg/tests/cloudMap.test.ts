@@ -17,8 +17,7 @@ import {
   CLOUD_TYPE_TUNE,
   COVER_FLOATS,
   cleanLayer,
-  coverAtLevel,
-  mixCuts,
+  levelMixInto,
   mixWeights,
   newCloudLayer,
   newStackFrame,
@@ -86,9 +85,10 @@ const ok = (cond: boolean, what: string) => {
 
 {
   const L = cleanLayer({ name: 'mix', types: ['stratocumulus', 'cumulus', 'cirrus'], shares: [2, 1, 1], cover: [0, 0.25, 0.5, 0.75, 1], base: 900, thickness: 1200 }, null);
-  const cuts = [0, 0];
-  mixCuts(L, cuts);
-  ok(Math.abs(cuts[0] - 0.5) < 1e-9 && Math.abs(cuts[1] - 0.75) < 1e-9, `a mix's cuts are its cumulative shares (${cuts.join(', ')})`);
+  // (The shape rebuild's step 2: the cuts read through the kept per-level rule, `levelMixInto`, the older `mixCuts` gone.)
+  const cuts = new Float64Array(3);
+  levelMixInto(L, 2, cuts, 0);
+  ok(Math.abs(cuts[0] - 0.5) < 1e-9 && Math.abs(cuts[1] - 0.75) < 1e-9, `a mix's cuts are its cumulative shares (${cuts[0]}, ${cuts[1]})`);
   const w = [0, 0, 0];
   let worst = 0;
   for (let m = 0; m <= 1; m += 0.01) {
@@ -100,7 +100,6 @@ const ok = (cond: boolean, what: string) => {
   ok(w[0] > 0.999, 'under the first cut the first type alone');
   mixWeights(3, cuts[0], cuts[1], 0.08, 0.95, w);
   ok(w[2] > 0.999, 'past the last cut the third type alone');
-  ok(Math.abs(coverAtLevel(L, 2.5) - 0.625) < 1e-12, 'the cover eases between whole levels');
   const f = newStackFrame();
   f.groundY = 120;
   f.level = 2;
@@ -117,6 +116,12 @@ const ok = (cond: boolean, what: string) => {
   ok(out[4] === 1 && out[5] === 2 && out[6] === 8 && out[7] === 3, 'its types are their indices and its count three');
   ok(Math.abs(out[11] - 0.5) < 1e-7, "its cover is the level's");
   ok(out[12] === 1000 && out[15] === 4, 'its drift and wind as handed');
+  // The cover eased between whole levels, as the packing works it (the older `coverAtLevel` went in the shape rebuild's step 2).
+  f.level = 2.5;
+  const eased = new Float32Array(CLOUD_STACK_FLOATS);
+  packStack([L], f, eased);
+  f.level = 2;
+  ok(Math.abs(eased[11] - 0.625) < 1e-7, `the cover eases between whole levels (${eased[11]})`);
   ok(out[CLOUD_LAYER_VEC4 * 4 * 2] === 0 && out[CLOUD_STACK_FLOATS - 1] === 0, 'the slots past the stack are nought');
   const off = cleanLayer({ name: 'off', on: false }, null);
   packStack([off], f, out);

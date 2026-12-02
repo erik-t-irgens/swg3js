@@ -240,30 +240,11 @@ export interface CloudReuseUniforms {
   rd5: THREE.Vector4;
   /** The picture the composite and the motion read: (its width, its height, 0, 0). */
   ct: THREE.Vector4;
-  /**
-   * The static wave, part 4: the far fill-in (the distance past which a cloud is far, kilometres, nought off; the frame's place
-   * in its sixteen, 0 to 15; 0, 0).
-   */
-  ff: THREE.Vector4;
 }
 
 export function newReuseUniforms(): CloudReuseUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
-  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), rd3: v(), rd4: v(), rd5: v(), ct: v(), ff: v() };
-}
-
-/**
- * The static wave, part 4: the far fill-in's rule, in numbers (the march's graph is its card form). A tile (a two by two of the
- * trace, `qx`, `qy`) whose cloud was far last frame is marched on one frame in four (its place in its own two by two of tiles,
- * `FAR_RANK`), and on those frames its pixels in the tile's order a quarter as fast, so each of its trace pixels is marched once
- * in sixteen frames: answers the pixel of the tile it marches this frame (`frame16` 0 to 15), or -1 for none.
- */
-export const FAR_RANK: readonly number[] = [0, 2, 3, 1];
-export function farPixelOf(frame16: number, qx: number, qy: number): number {
-  const rank = FAR_RANK[(qx & 1) + 2 * (qy & 1)];
-  if ((frame16 & 3) !== rank) return -1;
-  const checker = (qx + qy) & 1;
-  return TILE_ORDER[((frame16 >> 2) + 2 * checker) & 3];
+  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), rd3: v(), rd4: v(), rd5: v(), ct: v() };
 }
 
 /** The session's one set (every chain's pass reads the same objects). */
@@ -308,8 +289,6 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   g.z = T.clampMove;
   // The static wave's fixer: the motion, trace pixels a frame, past which a held pixel's history is no longer kept whole.
   g.w = T.heldStill;
-  // The static wave, part 4: the far fill-in's distance (nought off), kilometres; its frame is the pass's.
-  u.ff.x = T.farFill > 0 ? T.farFill * DIST_UNIT : 0;
 }
 
 /**
@@ -569,9 +548,9 @@ function halfFallback(): THREE.DataTexture {
 }
 
 /** The reuse's vectors as nodes, made once a graph. */
-export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rd3: Any; rd4: Any; rd5: Any; ct: Any; ff: Any } {
+export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rd3: Any; rd4: Any; rd5: Any; ct: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
-  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), rd3: g(u.rd3), rd4: g(u.rd4), rd5: g(u.rd5), ct: g(u.ct), ff: g(u.ff) };
+  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), rd3: g(u.rd3), rd4: g(u.rd4), rd5: g(u.rd5), ct: g(u.ct) };
 }
 
 /**
@@ -619,9 +598,6 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const selfA = vec4(0, 0, 0, 1).toVar('swgCloudRSA');
     const selfB = vec4(0).toVar('swgCloudRSB');
     const isNew = float(0).toVar('swgCloudRNew');
-    // The static wave, part 4: the quarter's texels round it that hold a new ray this frame, and whether its own tile is a far one.
-    const nLive = float(0).toVar('swgCloudRNLive');
-    const farOwn = float(0).toVar('swgCloudRFarOwn');
     const qMax = R.qs.xy.sub(1);
     for (let j = -1; j <= 1; j++) {
       for (let i = -1; i <= 1; i++) {
@@ -629,20 +605,15 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         const at = ivec2(qn);
         const a = vec4(ql.load(at)).toVar(`swgCloudRA${i + 1}${j + 1}`);
         const b = vec4(qd.load(at)).toVar(`swgCloudRB${i + 1}${j + 1}`);
-        // (The static wave, part 4: a far tile's pick is its pixel plus four, an unmarched far tile's minus one.)
-        const kRaw = float(qi.load(at).x).toVar(`swgCloudRKr${i + 1}${j + 1}`);
-        const k = select(kRaw.greaterThan(3.5), kRaw.sub(4), kRaw).toVar(`swgCloudRK${i + 1}${j + 1}`);
+        // Which pixel of its two by two that texel's ray marched (the march's pick).
+        const k = float(qi.load(at).x).toVar(`swgCloudRK${i + 1}${j + 1}`);
         const ky = floor(k.mul(0.5).add(0.25));
         // Where its ray stood, in this texel's own units: its two by two's marched pixel, or the whole trace texel's middle.
         const pn = select(quarter, qn.mul(2).add(vec2(k.sub(ky.mul(2)), ky)), qn.add(0.5).mul(scale).sub(0.5));
         const gap = abs(b.y.sub(re));
         const dd = pn.sub(p);
         const wd = float(1).div(float(1).add(dd.dot(dd)));
-        // The static wave, part 4: a tile the far fill-in left unmarched this frame says so (its pick under nought) and holds no
-        // new ray: it counts for nothing here.
-        const live = k.greaterThan(-0.5).toVar(`swgCloudRL${i + 1}${j + 1}`);
-        nLive.addAssign(select(live, float(1), float(0)));
-        If(gap.lessThan(tol).and(live), () => {
+        If(gap.lessThan(tol), () => {
           lo.assign(min(lo, a));
           hi.assign(max(hi, a));
           dLo.assign(min(dLo, b.x));
@@ -651,7 +622,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
           accD.addAssign(b.mul(wd));
           ws.addAssign(wd);
         });
-        If(gap.lessThan(best).and(live), () => {
+        If(gap.lessThan(best), () => {
           best.assign(gap);
           bestA.assign(a);
           bestB.assign(b);
@@ -660,7 +631,6 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
           selfA.assign(a);
           selfB.assign(b);
           isNew.assign(select(quarter.and(abs(k.sub(own)).lessThan(0.5)), float(1), float(0)));
-          farOwn.assign(select(quarter.and(kRaw.greaterThan(3.5).or(kRaw.lessThan(-0.5))), float(1), float(0)));
         }
       }
     }
@@ -802,22 +772,15 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // pixels) it still left 3.9. Moving, it is kept as `historyStale` keeps every pixel; standing, the ripple it cures is back
     // nowhere.)
     const heldK = R.rd4.w.mul(float(1).sub(clamp(motionPx.div(max(R.rd5.w, 1e-3)), 0, 1))).toVar('swgCloudRHk');
-    // The static wave, part 4: with no new ray round it at all, or a pixel of a far tile not marched this frame (the far
-    // fill-in's) whose history lands on last frame's picture, in front, on its own surface, the history whole. Its
-    // neighbourhood is too sparse to judge it by (two or three new rays of nine, another set each frame): held to their box,
-    // or dropped by their distances at a heap's edge, it flickered with them (V2's lit faces, 1.4 to 1.8 levels at the 99th).
-    const noNew = quarter.and(nLive.lessThan(0.5));
-    // (And a pixel whose neighbourhood the far fill-in thinned, its own tile not a far one: its few new rays judge nothing.)
-    const sparse = quarter.and(nLive.lessThan(8.5));
-    const farKeep = farOwn.greaterThan(0.5).or(sparse).and(fresh.not()).and(onPic).and(h.front).and(R.ru.z.lessThan(0.5)).and(abs(HD.y.sub(re)).lessThan(endTol));
-    const whole = noNew.or(farKeep);
-    const aNew = select(whole, float(0), select(staleHeld, aNew0.mul(float(1).sub(heldK)), aNew0));
+    // (The static wave's far fill-in kept a far tile's unmarched pixels, and those whose neighbourhood it thinned, on their history
+    // whole; it shipped off and was removed in the shape rebuild's step 2, so every pixel has its nine new rays round it.)
+    const aNew = select(staleHeld, aNew0.mul(float(1).sub(heldK)), aNew0);
     const wNew = float(1).sub(aNew).toVar('swgCloudRW');
-    const nNew = select(young, select(whole, n, min(n.add(gain), R.rd2.w)), float(0));
-    // (A held pixel kept whole keeps its history unclamped: the box of the few new rays round it is another set each frame
-    // under the far fill-in, and a history held to it flickered with it, 9 levels at V2's 99th; a stale held pixel by as much as
-    // it is kept whole, so in motion it is held to the box as any other.)
-    const light = mix(C, select(whole, Hn, select(staleHeld, mix(Hc, Hn, heldK), Hc)), wNew);
+    const nNew = select(young, min(n.add(gain), R.rd2.w), float(0));
+    // (A stale held pixel keeps its history unclamped by as much as it is kept whole (a history held to the box of the new rays
+    // round it, another set each frame, flickered with them: 9 levels at V2's 99th), so in motion it is held to the box as any
+    // other.)
+    const light = mix(C, select(staleHeld, mix(Hc, Hn, heldK), Hc), wNew);
     const meanK = mix(CB.x, HD.x, wNew);
     return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w), vec4(nNew.div(HISTORY_UNIT), 0, 0, 1));
   })().toConst();

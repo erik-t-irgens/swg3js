@@ -36,7 +36,7 @@ import { SHIPPED_HEAP_KEY, SHIPPED_LUTS } from './cloudMapTables.ts';
 // Pass 3, W2b part D: the ground under the clouds (the brief's item 5).
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
 // The shape proof's preparation: the third slice's rule, the same functions the card's graph calls over nodes.
-import { PROFILE_LOOK, PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
@@ -1162,11 +1162,10 @@ export class TexelOut {
  * The base's encoding in the first slice's b (RGBA8): 0.5 + 0.5 · base / `baseScaleOf` of the tune (the spread, at least a
  * metre: the march decodes it with the same scale, `CLOUD_FEED.baseScale`), clamped to 0 to 1.
  */
-export function baseScaleOf(T: { readonly baseSpread: number; readonly baseTerrain?: number }, G?: { readonly on: number; readonly hRef: number; readonly hMin: number; readonly hMax: number } | null, overGround = 0): number {
+export function baseScaleOf(T: { readonly baseSpread: number; readonly baseTerrain?: number }, G?: { readonly on: number; readonly hRef: number; readonly hMin: number; readonly hMax: number } | null): number {
   // Pass 3, W2b part D: and as far as the ground takes a base either way (`baseTerrain` of the ground's farthest from the
   // reference), so the channel holds every base the map writes; the run hands it to the frame (`CloudMapFrame.baseScale`).
-  // The W2b fixer (part D's checker, item 6): one rule with the run's, a layer measured over the ground included (`baseScaleKept`).
-  BASE_IO[0] = overGround;
+  // The W2b fixer (part D's checker, item 6): one rule with the run's (`baseScaleKept`).
   baseScaleKept(T, G ?? NO_GROUND);
   return BASE_IO[1];
 }
@@ -1174,18 +1173,17 @@ const NO_GROUND = { on: 0, hRef: 0, hMin: 0, hMax: 0 };
 /**
  * Pass 3, W2b fixer (part D's checker, item 6): the base channel's scale and how far the march's bands reach under a layer's base,
  * one rule for the run's frame and the tests' (the tests' frames once took a scale that left out a layer measured over the
- * ground). In: `BASE_IO[0]`, the most `overGround` of the stack's layers. Out: `BASE_IO[1]` the scale (metres either way, at least
- * one), `BASE_IO[2]` the reach under the base: the spread, plus the share of the ground's reach under and over the reference a
- * base follows (`baseTerrain`, or a layer over the ground the rest of it by its share). Through kept records: the frame's path.
+ * ground). Out: `BASE_IO[1]` the scale (metres either way, at least one), `BASE_IO[2]` the reach under the base: the spread, plus
+ * the share of the ground's reach under and over the reference a base follows (`baseTerrain`). Through kept records: the frame's
+ * path. (`BASE_IO[0]` is free: it held the most any layer's base rode the ground, `overGround`, written for pass 5's fog and set
+ * by no world, removed in the shape rebuild's step 2.)
  */
 export const BASE_IO = new Float64Array(3);
 export function baseScaleKept(T: { readonly baseSpread: number; readonly baseTerrain?: number }, G: { readonly on: number; readonly hRef: number; readonly hMin: number; readonly hMax: number }): void {
-  const og = BASE_IO[0];
   const gOn = G.on > 0 ? 1 : 0;
   const gUnder = gOn * Math.max(0, G.hRef - G.hMin);
   const gOver = gOn * Math.max(0, G.hMax - G.hRef);
-  const bt = T.baseTerrain ?? 0;
-  const share = bt + og * (1 - bt);
+  const share = T.baseTerrain ?? 0;
   BASE_IO[2] = Math.max(0, T.baseSpread) + share * gUnder;
   const s = T.baseSpread + share * Math.max(gUnder, gOver);
   BASE_IO[1] = s > 1 ? s : 1;
@@ -1835,10 +1833,11 @@ export function evalTexel(
   const tower = K[K_TOWER];
   // 8. The base, metres about the layer's: the group's own (slow over a few km, so neighbours agree) and the region's (lower
   //    where the region is cloudier: moister air condenses lower).
-  //    Part D: and a share of the ground's rise under it (`baseTerrain`), nought where no ground was made; a layer measured over
-  //    the ground (s6.w, `overGround`) the rest of that rise by its share, so its base rides the ground (its top the layer's).
+  //    Part D: and a share of the ground's rise under it (`baseTerrain`), nought where no ground was made. (A layer measured over
+  //    the ground, `overGround`, took the rest of that rise by its share; written for pass 5's fog and set by no world, it was
+  //    removed in the shape rebuild's step 2, its slot s6.w free.)
   const Ub = LU[5];
-  const base = T.baseSpread * (T.baseGroup * (2 * Ub - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + (T.baseTerrain + stack[s + 27] * (1 - T.baseTerrain)) * K[K_HREL];
+  const base = T.baseSpread * (T.baseGroup * (2 * Ub - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + T.baseTerrain * K[K_HREL];
   // The continuous sheet for the stratiform weights, cut at the cascade's local cover over a band centred on the cut (wave
   // 1's `(1 − c)(1 + 2w) − w` lost about w of cover where the cover was small).
   K[K_CS] = 0;
@@ -2177,10 +2176,10 @@ export function peaksApexInto(ix: number, iz: number, fx: number, fz: number, sa
  * the ground's rise takes its room, t13 and t14.x the rows' wet levels (the frame's `rowsWet`), t14.y the embedded rain, t14.z
  * the storm types' towers. The W2b fix 2: t14.w the share of the wet day's fade a deck that rains no sheet takes.
  *
- * The shape proof's preparation (the third slice, read by the profile density model alone):
+ * The shape proof's preparation (the third slice, read by the density):
  *
  *  t15 = (gradeReach, gradePower, smallScale, sizePower)    t16 = (1 / tallRef, tallLeast, tallMost, cloudSpread)
- *  t17 = (sheetSpread, rainDensity, 0, 0)
+ *  t17 = (sheetSpread, rainDensity, free, free)
  */
 export const MAP_TUNE_FLOATS = 18 * 4;
 export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array): void {
@@ -2261,11 +2260,9 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[67] = T.cloudSpread;
   out[68] = T.sheetSpread;
   out[69] = T.rainDensity;
-  // The shape proof: whether the card writes the third slice (the profile model drawn: `PROFILE_LOOK.model`). Today's model
-  // never reads it, and its write cost the map's parts 0.004 to 0.011 ms a frame at the bench's cost views (WIRING section
-  // 2(b)), so it is written only while the profile is drawn; the switch asks for the whole map at once (`CloudRun.frame`). The
-  // twin works the third slice whatever the switch (`evalRing`'s `out3`), so the tests and the check hold it alike.
-  out[70] = PROFILE_LOOK.model >= 0.5 ? 1 : 0;
+  // (t17.z gated the third slice's work and its store on the density model drawn until the shape rebuild's step 2 left one
+  // model, which reads it always; its lane and t17.w are free.)
+  out[70] = 0;
   out[71] = 0;
 }
 

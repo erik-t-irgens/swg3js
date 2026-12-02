@@ -91,9 +91,11 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
 // ---------------------------------------------------------------- 2. the shade
 {
   const look = NL.lightLookNumbers();
-  ok(look.octaveThird === 1 && look.rimAdd === 1 && NSH.CLOUD_LOOK.octaveBase === 0.6 && NSH.CLOUD_LOOK.groundBounce === 0.5, 'the shade starts at the demo\'s: a third octave, the octaves at 0.6 at a base, the rim added, half the ground\'s light into a base');
+  // (The shape rebuild's step 2 removed the switches this wave added, the third octave's share and the rim added or mixed in,
+  // keeping the sides it shipped: so the light at round 3's values can no longer be asked for, and `shapeProof.test.ts` holds
+  // the kept sides to e5c4fc1's shipped light instead. Round 3's two octaves are still the first two of the four, to the bit.)
+  ok(!('octaveThird' in look) && !('rimAdd' in look) && NSH.CLOUD_LOOK.octaveBase === 0.6 && NSH.CLOUD_LOOK.groundBounce === 0.5, 'the shade is the demo\'s: a third octave, the octaves at 0.6 at a base, the rim added (no switch left), half the ground\'s light into a base');
   const oldLook = OL.lightLookNumbers();
-  const at3 = { ...look, octaveThird: 0, rimAdd: 0 };
   let same = true;
   let n = 0;
   const pN: number[] = [0, 0, 0, 0];
@@ -101,20 +103,17 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   const fN: number[] = [0, 0, 0, 0];
   const fO: number[] = [0, 0, 0];
   for (const c of [-1, -0.5, 0, 0.4, 0.9, 0.995, 1]) {
-    for (const rim of [0, 0.15, 0.5]) {
-      NL.rayPhasesOf(NL.LIGHT_NUM, at3, c, rim, 0.9, pN);
-      OL.rayPhasesOf(OL.LIGHT_NUM, oldLook, c, rim, 0.9, pO);
-      if (!sameBits(pN, pO, 3)) same = false;
-      for (const tau of [0, 0.2, 1, 5, 20, 60]) {
-        NL.octaveFallsOf(NL.LIGHT_NUM, at3, tau, fN);
-        OL.octaveFallsOf(OL.LIGHT_NUM, oldLook, tau, fO);
-        if (!sameBits(fN, fO, 3) || fN[3] !== 0) same = false;
-        if (NL.octavesWith(NL.LIGHT_NUM, fN, pN) !== OL.octavesWith(OL.LIGHT_NUM, fO, pO)) same = false;
-        n++;
-      }
+    NL.rayPhasesOf(NL.LIGHT_NUM, look, c, 0, 0.9, pN);
+    OL.rayPhasesOf(OL.LIGHT_NUM, oldLook, c, 0, 0.9, pO);
+    if (!sameBits(pN, pO, 3)) same = false;
+    for (const tau of [0, 0.2, 1, 5, 20, 60]) {
+      NL.octaveFallsOf(NL.LIGHT_NUM, look, tau, fN);
+      OL.octaveFallsOf(OL.LIGHT_NUM, oldLook, tau, fO);
+      if (!sameBits(fN, fO, 3)) same = false;
+      n++;
     }
   }
-  ok(same, `at round 3's values (no third octave, the rim mixed in, no ramp) the light is the base's to the bit (${n} cases)`);
+  ok(same, `with no rim the phases and the first three falls are round 3's to the bit (${n} cases): the third octave only adds`);
   const f = NL.octaveFallsOf(NL.LIGHT_NUM, look, 20, [0, 0, 0, 0]);
   const third = look.octaveLight ** 3 * look.octaveGain * Math.exp(-20 * look.octaveExtinction ** 3);
   ok(Math.abs(f[3] - third) < 1e-12 && f[3] > 5 * (f[1] + f[2]), `the third octave carries the deep shade: at an optical depth of 20 it sends ${f[3].toExponential(2)} of the light against the first two's ${(f[1] + f[2]).toExponential(2)}`);
@@ -238,7 +237,7 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   const u = NM.CLOUD_U;
   NM.writeDials(u);
   const L = NSH.CLOUD_LOOK;
-  ok(u.l13.x === L.octaveThird && u.l13.y === L.octaveBase && u.l13.z === L.rimAdd && u.l13.w === L.groundBounce && u.t6.x === 3 && u.t6.y === 25 && u.t6.z === 6000 && u.t6.w === 0, 'every new dial is written into its uniform each frame');
+  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce && u.t6.x === 3 && u.t6.y === 25 && u.t6.z === 6000 && u.t6.w === 0, 'every dial of the wave still standing is written into its uniform each frame (l13.x and l13.z, the switches removed in the shape rebuild\'s step 2, are free)');
   const m = text('src/sky/clouds/cloudMarch.ts');
   // Pass 3, W2a: the walk is now an edge search then the skin (`noFur.test.ts` holds the search); W1's walk is its `edgeSearch` 0.
   // Pass 3, W2b: the colour wave's chain kept as it was (part A's checker: the chain split in two cost flight with nothing new
@@ -249,8 +248,8 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   ok(/cs\.greaterThanEqual\(steps\.add\(sfSpent\)\)/.test(m) && /sfSpent\.addAssign\(int\(T6\.x\)\);/.test(m), "the steps it takes are added to the ray's own, so a ray reaches as far as before");
   ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(m), "the open game's step back it is adapted from is credited with its notice (MIT)");
   ok(T.surfaceFlight === 0 && /CLOUD_FLIGHT\.on = flying;\n\s*\/\/[^\n]*\n\s*u\.t6\.z = flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach;/.test(m), "in flight mode the walk's reach is its own dial, off to start (flight over Mos Eisley went over High's 2.0 ms with it)");
-  // (The shape proof: the height share is `dY`, today's program's `d.y` itself; the profile's reads it out of its packed y.)
-  ok(/const dY = profile \? fract\(d\.y\)\.toVar\('swgCloudHwP'\) : d\.y;/.test(m) && /octaveFallsOf\(LIGHT_NODE, look, tau, \[0, 0, 0, 0\], mix\(L13\.y, float\(1\), dY\)\)/.test(m) && /add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)/.test(m), "the march takes the octaves' ramp up the layer and the ground's bounce fading to its top");
+  // (The shape proof: the height share is `dY`, read out of the density's packed y, the light's depth beside it.)
+  ok(/const dY = fract\(d\.y\)\.toVar\('swgCloudHwP'\);/.test(m) && /octaveFallsOf\(LIGHT_NODE, look, tau, \[0, 0, 0, 0\], mix\(L13\.y, float\(1\), dY\)\)/.test(m) && /add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)/.test(m), "the march takes the octaves' ramp up the layer and the ground's bounce fading to its top");
   ok(/const gr = AIR\.frame\.ground;/.test(m), "the ground's albedo the bounce takes is the air record's in force");
 }
 

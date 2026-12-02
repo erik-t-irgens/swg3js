@@ -15,7 +15,6 @@ import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
 import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
 import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
-import { PROFILE_LOOK, tuneProfile } from '../sky/clouds/cloudProfile.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
@@ -87,7 +86,11 @@ export interface LabOption {
   set(v: string): string[] | Promise<string[]>;
 }
 
-/** The rows the lab shows. The first is the density model; each later wave adds the rows its answers asked to see. */
+/**
+ * The rows the lab shows: each wave adds the rows its answers asked to see. None stands now: the first, the density model
+ * (today's, the profile's, or the profile on Guerrilla's body), went when the owner chose the last as the one model (the shape
+ * rebuild's step 2), so the section hides until a wave adds a row.
+ */
 export const LAB_OPTIONS: LabOption[] = [];
 
 /**
@@ -133,6 +136,8 @@ export class CloudLab {
   private out: HTMLTextAreaElement | null = null;
   private dialsBox: HTMLDivElement | null = null;
   private optionsBox: HTMLDivElement | null = null;
+  /** The options' section, hidden while no wave has a row in it. */
+  private optionsSec: HTMLElement | null = null;
   private photoIndex: PhotoIndex | null = null;
   private photoWhy = '';
   private dropped: string | null = null;
@@ -183,7 +188,6 @@ export class CloudLab {
     this.host = host;
     this.state = readLabState(this.readStore());
     this.fly.speed = LAB_FLY.speed;
-    if (!LAB_OPTIONS.some((o) => o.id === 'model')) LAB_OPTIONS.unshift(modelOption(() => this.host.cloudDials()));
   }
 
   /** `?lab=clouds`: past the select screen (its Play pressed, as the bench presses it), into a world, then open. */
@@ -904,6 +908,7 @@ export class CloudLab {
 
     // The options
     const op = this.section(root, 'Options to compare', 'Each "show me" from your answers is a row here. F flips between the last two you picked.');
+    this.optionsSec = op;
     this.optionsBox = el('div');
     op.appendChild(this.optionsBox);
     this.renderOptions();
@@ -933,6 +938,8 @@ export class CloudLab {
     const box = this.optionsBox;
     if (!box) return;
     box.textContent = '';
+    // No row stands (the density model's went with the second model): the section hides whole.
+    if (this.optionsSec) this.optionsSec.hidden = LAB_OPTIONS.length === 0;
     for (const o of LAB_OPTIONS) {
       const r = el('div', 'clab-opt');
       r.appendChild(el('div', 'clab-label', o.label));
@@ -943,15 +950,15 @@ export class CloudLab {
     if (LAB_OPTIONS.length < 2) box.appendChild(el('div', 'clab-note', 'The rows for the undersides, the holes, the top fringe, the towers and the scud arrive with their waves.'));
   }
 
-  /** The groups the panel's dials show: this type's curves, the profile model, the look, the march. */
+  /** The groups the panel's dials show: this type's curves, the density, the look, the march. */
   private dialGroups(): { id: string; title: string; group: DialGroup }[] {
     const set = this.host.cloudDials();
     if (!set) return [];
     const by = (title: string) => set.groups.find((g) => g.title === title);
     const out: { id: string; title: string; group: DialGroup }[] = [];
-    const curves = by("The profile's type curves");
+    const curves = by('The type curves');
     if (curves) out.push({ id: 'type', title: `${labTypeOf(this.state.type).label}'s curves`, group: { title: curves.title, note: curves.note, dials: curves.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${this.state.type}.`)) } });
-    for (const [id, title] of [['profile', 'The profile model'], ['look', 'The look'], ['march', 'The march']] as const) {
+    for (const [id, title] of [['profile', 'The density'], ['look', 'The look'], ['march', 'The march']] as const) {
       const g = by(title);
       if (g) out.push({ id, title, group: g });
     }
@@ -997,14 +1004,14 @@ export class CloudLab {
     const set = this.host.cloudDials();
     if (!set) return '';
     const skip = new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
-    const keep = ['The profile model', "The profile's type curves", 'The look', 'The march'];
+    const keep = ['The density', 'The type curves', 'The look', 'The march'];
     const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => keep.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
     return movedLine(only);
   }
 
   private viewNow(): Record<string, unknown> {
     const t = labTypeOf(this.state.type);
-    return benchView({ id: `lab-${t.type}-${this.state.camera}-${this.state.light}`, world: this.host.planetId(), pose: this.pose, fov: this.state.fov, layer: labLayer(t, this.state.cover >= 0 ? { cover: this.state.cover } : undefined), hour: this.hourNow(), lowDeg: this.state.lowDeg, quality: this.state.quality, model: LAB_OPTIONS.find((x) => x.id === 'model')?.get(), title: `lab: ${t.type}, ${this.state.camera}, ${this.state.light}` });
+    return benchView({ id: `lab-${t.type}-${this.state.camera}-${this.state.light}`, world: this.host.planetId(), pose: this.pose, fov: this.state.fov, layer: labLayer(t, this.state.cover >= 0 ? { cover: this.state.cover } : undefined), hour: this.hourNow(), lowDeg: this.state.lowDeg, quality: this.state.quality, title: `lab: ${t.type}, ${this.state.camera}, ${this.state.light}` });
   }
 
   private copy(text: string): void {
@@ -1136,30 +1143,6 @@ export class CloudLab {
       // storage refused: the lab works on without keeping
     }
   }
-}
-
-/** The density model's row: today's model or the shape proof's profile model (the `model` dial's own choices and setter). */
-function modelOption(dials: () => DialSet | null): LabOption {
-  const find = (): Extract<Dial, { kind: 'choice' }> | null => {
-    for (const g of dials()?.groups ?? []) for (const d of g.dials) if (d.key === 'tune.profile.model' && d.kind === 'choice') return d;
-    return null;
-  };
-  return {
-    id: 'model',
-    label: 'Density model',
-    note: "today's model; the shape proof's profile model; or guerrilla: the profile's erosion on Guerrilla's body (the 3D base shape times the height curve, the cover cut after it: the one-shape proof of 2 December)",
-    choices: ['today', 'profile', 'guerrilla'],
-    get: () => {
-      const m = find()?.get() ?? 'today';
-      return m === 'today' ? 'today' : PROFILE_LOOK.body >= 0.5 ? 'guerrilla' : 'profile';
-    },
-    // The model through the menu's own dial, the body through the profile's own setter (`tuneProfile`), so the line the lab
-    // copies keeps both.
-    set: (v: string) => {
-      if (v === 'today') return find()?.set('today') ?? [];
-      return [...(find()?.set('profile') ?? []), ...tuneProfile({ body: v === 'guerrilla' ? 1 : 0 })];
-    },
-  };
 }
 
 let STYLE_DONE = false;

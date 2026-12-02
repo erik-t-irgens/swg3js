@@ -18,13 +18,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { SHAPE_NUM, shapeOf } from '../../../src/sky/clouds/cloudShape.ts';
+import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
+import { PROFILE_LOOK, PROFILE_TYPE_FLOATS, blendProfileType, newProfileAt, newProfileType, packProfileTypes, profileAt, profileLookNumbers, profileMarginOf } from '../../../src/sky/clouds/cloudProfile.ts';
 import { CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, clearStrideAt, clearStrideOf, cloudStepAt, cloudStepOf, setCloudsOn, stepAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, CloudNoise, boxTexelOf, mipSizesOf } from '../../../src/sky/clouds/cloudNoise.ts';
-import { CLOUD_RU, bsplineWeightsOf, bsplineWeightsWith, cellTapAt, farPixelOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
-import { CLOUD_FACE, CLOUD_U, EDGE_SEARCH_MOST, FAR_WARM, GpuCloudPass, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_RU, bsplineWeightsOf, bsplineWeightsWith, cellTapAt, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_FACE, CLOUD_U, EDGE_SEARCH_MOST, GpuCloudPass, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
 import { marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
-import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, newCloudLayer, newStackFrame, packStack, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
@@ -49,8 +50,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   // The card: three fractions a ray read once (`ign`, `hsh`, `bln`), each walked by the frame's golden phase (TR.z) and held
   // without it; `jitAt` takes the walked ones nearer than T12.x and the held ones past it.
   ok(/const jitB = select\(jitOn, fract\(bln\.add\(TR\.z\)\), float\(0\.5\)\)/.test(march) && /const jitHeld = mix\(select\(jitOn, ign, float\(0\.5\)\), select\(jitOn, bln, float\(0\.5\)\), T8\.z\)/.test(march) && /const jitHeldH = mix\(select\(jitOn, hsh, float\(0\.5\)\), select\(jitOn, bln, float\(0\.5\)\), T8\.z\)/.test(march), 'each ray keeps two fractions of each jitter: walked by the golden phase and held without it, blended by `blueNoise` alike');
-  // (The shape proof: today's program holds past T12.x, the profile's past its own `holdFrom`, PL5.x.)
-  ok(/const holdAt = PL5 \? PL5\.x : T12\.x;\s*const jitAt = \(tt: Any\): Any => select\(tt\.lessThan\(holdAt\), mix\(select\(tt\.greaterThan\(T4\.w\), jitH, jit\), jitB, T8\.z\), select\(tt\.greaterThan\(T4\.w\), jitHeldH, jitHeld\)\);/.test(march), 'a step takes the walked fraction nearer than `jitterHoldFrom` (T12.x) and the held one past it, chosen by its own distance');
+  // (The shape proof: the march holds past the density's own `holdFrom`, PL5.x; the static wave's `jitterHoldFrom`, T12.x, the
+  // resolve's and the composite's held reads still take.)
+  ok(/const holdAt = PL5\.x;\s*const jitAt = \(tt: Any\): Any => select\(tt\.lessThan\(holdAt\), mix\(select\(tt\.greaterThan\(T4\.w\), jitH, jit\), jitB, T8\.z\), select\(tt\.greaterThan\(T4\.w\), jitHeldH, jitHeld\)\);/.test(march), 'a step takes the walked fraction nearer than the hold (`holdFrom`, PL5.x) and the held one past it, chosen by its own distance');
   ok(/u\.tr\.z = \(this\.frameNo \* 0\.6180339887\) % 1;/.test(march) && !/jitterHold\b/.test(march), 'the phase walks every frame (the near samples take it), with no switch holding it');
 }
 
@@ -84,7 +86,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   // The bound (the checker's cost, 1 December): every step the walk and the approach add to the ray's own counts on the ray,
   // and once `cloudApproachMost` (T16.x) are spent neither starts again and a walk under way ends at its next sample.
   const added = march.match(/sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);|clSpentN\.addAssign\(1\);/g) ?? [];
-  ok(/const clSpentN = float\(0\)\.toVar\('swgCloudClSpentN'\);/.test(march) && added.length === 4 && /empty\.assign\(0\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clSig\.assign\(sig\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clMiss\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /const back = max\(lastEmpty, t\.sub\(ds\)\);\n\s*clSpentN\.addAssign\(1\);/.test(march), 'the entry, each sample in the walk (in cloud or not) and each approach started count toward the ray\'s bound: every step the wave adds to the ray');
+  ok(/const clSpentN = float\(0\)\.toVar\('swgCloudClSpentN'\);/.test(march) && added.length === 4 && /grow\.assign\(1\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clSig\.assign\(sig\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clMiss\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /const back = max\(lastEmpty, t\.sub\(ds\)\);\n\s*clSpentN\.addAssign\(1\);/.test(march), 'the entry, each sample in the walk (in cloud or not) and each approach started count toward the ray\'s bound: every step the wave adds to the ray');
   ok(/\.and\(clBase\.lessThan\(ds0\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\);/.test(march) && /\.and\(t\.greaterThanEqual\(T15\.w\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\), \(\) => \{/.test(march), 'past the bound no walk is entered and no approach starts on that ray (its clouds are met at the distance step, as before the wave)');
   ok(/If\(clOn\.greaterThan\(0\.5\), \(\) => \{\n\s*clEmpty\.assign\(0\);\n\s*clMiss\.assign\(0\);\n\s*clSig\.assign\(sig\);\n\s*sfSpent\.addAssign\(1\);/.test(march), 'a sample in cloud keeps it going, its step added to the ray\'s own (the fine steps never shorten its reach)');
   ok(/clIn\.addAssign\(sig\.mul\(ds\)\);\n\s*If\(clIn\.greaterThanEqual\(T14\.z\)\.or\(clSpentN\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);/.test(march), 'until it has crossed `cloudStepDepth` (T14.z) of optical depth from the edge (or the ray has spent its bound), then the distance step');
@@ -101,29 +103,33 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/u\.t12\.y = flying \? CLOUD_TUNE\.clearMostFlight : CLOUD_TUNE\.clearMost;/.test(march), 'the frame writes the stride over clear air for where the lens is: `clearMostFlight` in flight mode, `clearMost` on foot');
 }
 
-// ---------------------------------------------------------------- 2b. the shape's margin (what the approach reads)
+// ---------------------------------------------------------------- 2b. the density's margin (what the approach reads)
 {
-  const P = { rise: 0.1, fallFrom: 0.8, fallTo: 1, anvil: 0, billow: 1, erosion: 0.3, taper: 0.2, density: 1, reach: 0.6 };
-  const look = { sigma: 0.04, erosion: 0.4, edgeHard: 0.3, edgeSoft: 0.8, wispyBand: 0.2, carve: 0.5, taperFrom: 0.6, anvilFrom: 0.7, anvilTo: 1, anvilPower: 0.5, bite: 0.35, softBite: 0.5, towerBillow: 0.3, topHard: 0.5, baseSoft: 1.5, streets: 0, lobes: 0, lobeFrom: 0.2 };
-  const at = (cover: number, low: number, ex?: { margin: number | null }): number => shapeOf(SHAPE_NUM, { h: 0.3, cover, top: 1, edge: 0.5, layerDensity: 1, low0: low, low1: low, low2: low, low3: low, det0: 0.5, det1: 0.5, det2: 0.5 }, P, look, ex);
-  let same = true;
+  // (The older model's margin, `ShapeExtra.margin` in widths of its cover cut's band, went with it in the shape rebuild's step 2: the
+  // approach reads the density's own, `profileMarginOf`, in bands of `nearBand`, which `shapeProof.test.ts` also holds.)
+  const curves = new Float32Array(PROFILE_TYPE_FLOATS);
+  packProfileTypes(curves);
+  const typesF = new Float32Array(CLOUD_TYPE_FLOATS);
+  packTypes(typesF);
+  const look = profileLookNumbers();
   let signs = true;
-  for (const cover of [0.2, 0.5, 0.8]) {
-    for (let low = 0.05; low < 1; low += 0.05) {
-      const ex = { margin: null as number | null };
-      const d = at(cover, low, ex);
-      if (d !== at(cover, low)) same = false;
-      if (ex.margin === null || (d > 0 && !(ex.margin > 0)) || (ex.margin < 0 && d !== 0)) signs = false;
+  for (let ty = 0; ty < CLOUD_TYPES.length; ty++) {
+    const t = blendProfileType(curves, typesF, ty, ty, ty, 1, 0, 0, newProfileType());
+    for (const grade of [0.2, 0.5, 0.8]) {
+      for (let n = 0.05; n < 1; n += 0.05) {
+        const pa = profileAt(SHAPE_NUM, { h: 0.1, top: 0.8, grade, cloudScale: 1, layerDensity: 1, wispy: n, wispyFine: n, billowy: n, billowyFine: n, base: 1 - n }, t, look, newProfileAt());
+        const m = profileMarginOf(SHAPE_NUM, pa.dim, pa.bite, 1, PROFILE_LOOK.nearBand);
+        if ((pa.density > 0 && !(m > 0)) || (m < 0 && pa.density !== 0)) signs = false;
+      }
     }
   }
-  ok(same, 'asking the shape for its margin changes no density it answers (the sampling\'s, never the shaping\'s)');
-  ok(signs, 'the margin is over nought wherever there is cloud and under it only where there is none (in widths of the cut\'s band)');
-  ok(/if \(extra\) extra\.margin = o\.div\(o\.sub\(base, o\.sub\(one, covC\)\), width\);/.test(src('sky/clouds/cloudShape.ts')) && /if \(detail && ex\.margin !== null\) marg\.assign\(max\(marg, ex\.margin\)\);/.test(march), "the card takes the same margin, the most over the layers, the full form's alone");
+  ok(signs, 'the margin is over nought wherever there is cloud and under it only where there is none (in bands of `nearBand`)');
+  ok(/marg\.assign\(max\(marg, profileMarginOf\(SHAPE_NODE, pa\.dim, pa\.bite, inside, P\.pl4\.z\)\)\);/.test(march) && /const marg = float\(-8\)\.toVar\(/.test(march), "the card takes the same margin, the most over the layers, the full form's alone");
 }
 
 // ---------------------------------------------------------------- 3. mips on both noise volumes
 {
-  ok(CLOUD_NOISE_LEVELS.shape === 8 && CLOUD_NOISE_LEVELS.detail === 6 && 2 ** (CLOUD_NOISE_LEVELS.shape - 1) === CLOUD_NOISE_SIZES.shape && 2 ** (CLOUD_NOISE_LEVELS.detail - 1) === CLOUD_NOISE_SIZES.detail, 'the shape volume carries 8 levels (128 down to 1), the detail 6 (32 down to 1)');
+  ok(CLOUD_NOISE_LEVELS.shape === 8 && CLOUD_NOISE_LEVELS.composite === 8 && 2 ** (CLOUD_NOISE_LEVELS.shape - 1) === CLOUD_NOISE_SIZES.shape && 2 ** (CLOUD_NOISE_LEVELS.composite - 1) === CLOUD_NOISE_SIZES.composite && !('detail' in CLOUD_NOISE_LEVELS), 'the shape volume and the composite each carry 8 levels (128 down to 1; the detail volume and its 6 went with the older model)');
   ok(JSON.stringify(mipSizesOf(128, 8)) === '[64,32,16,8,4,2,1]' && JSON.stringify(mipSizesOf(32, 6)) === '[16,8,4,2,1]', 'each level after the first halves the side');
   // A tiling volume (8 a side) and its level below by the game's own box rule: each texel the mean of its aligned block; the
   // level tiles too (its wrap is a whole block of the level above), and the mean of the whole is kept.
@@ -143,7 +149,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(near(boxTexelOf(vol, 1, 2, 3, 0), (vol(2, 4, 6, 0) + vol(3, 4, 6, 0) + vol(2, 5, 6, 0) + vol(3, 5, 6, 0) + vol(2, 4, 7, 0) + vol(3, 4, 7, 0) + vol(2, 5, 7, 0) + vol(3, 5, 7, 0)) / 8, 1e-12), 'each texel is the mean of its 2 by 2 by 2 block, aligned');
   const noiseSrc = src('sky/clouds/cloudNoise.ts');
   ok(/for \(let k = 0; k < 8; k\+\+\) sum = sum\.add\(vec4\(read\.load\(at\.add\(ivec3\(k & 1, \(k >> 1\) & 1, k >> 2\)\)\)\.level\(0\)\)\);/.test(noiseSrc) && /storageTexture3D\(out, ivec3\(ix, iy, iz\), sum\.mul\(0\.125\)\)/.test(noiseSrc), "the card's compute is the same box (its eight texels at the block's corner offsets, their mean)");
-  // The bake over a stand-in renderer: every compute dispatched (the shape's slabs, the detail and curl, then each level), each
+  // The bake over a stand-in renderer: every compute dispatched (the shape's and composite's slabs, the curl, then each level), each
   // level copied whole into its level of the mipped volume, in order, and nothing more once baked.
   const calls: string[] = [];
   const r: Any = {
@@ -156,29 +162,29 @@ const march = src('sky/clouds/cloudMarch.ts');
     },
   };
   const noise = new CloudNoise(r);
-  ok(noise.shape.generateMipmaps === true && noise.shape.mipmapsAutoUpdate === false && noise.shape.minFilter === THREE.LinearMipmapLinearFilter && noise.detail.generateMipmaps === true && noise.detail.minFilter === THREE.LinearMipmapLinearFilter && noise.curl.generateMipmaps === false, 'both volumes are made with their mip chains (sized by three, filled by the bake, never by three) and read trilinearly; the curl has none');
+  ok(noise.shape.generateMipmaps === true && noise.shape.mipmapsAutoUpdate === false && noise.shape.minFilter === THREE.LinearMipmapLinearFilter && noise.composite.generateMipmaps === true && noise.composite.minFilter === THREE.LinearMipmapLinearFilter && noise.curl.generateMipmaps === false && !('detail' in noise), 'both volumes are made with their mip chains (sized by three, filled by the bake, never by three) and read trilinearly; the curl has none');
   await noise.compile();
   let guard = 0;
   while (!noise.bakeStep() && guard++ < 100) { /* a slab a frame, then the rest, then the mips */ }
   const copies = calls.filter((c) => c.startsWith('copy'));
   const shapeCopies = copies.filter((c) => c.includes('-> clouds-shape-noise '));
-  const detailCopies = copies.filter((c) => c.includes('-> clouds-detail-noise '));
-  ok(noise.baked && noise.mipsDone && shapeCopies.length === 7 && detailCopies.length === 5, `baked in play, the mips last: ${shapeCopies.length} shape levels and ${detailCopies.length} detail levels copied into their volumes`);
-  ok(shapeCopies.every((c, i) => c.includes(`level${i + 1} -> clouds-shape-noise level ${i + 1} (${128 >> (i + 1)} cubed from 0, at 0,0,0)`)) && detailCopies.every((c, i) => c.includes(`level${i + 1} -> clouds-detail-noise level ${i + 1} (${32 >> (i + 1)} cubed from 0, at 0,0,0)`)), 'each level from its own volume whole, into its own level, coarser after finer');
+  const compCopies = copies.filter((c) => c.includes('-> clouds-composite-noise '));
+  ok(noise.baked && noise.mipsDone && shapeCopies.length === 7 && compCopies.length === 7 && !copies.some((c) => /detail/.test(c)), `baked in play, the mips last: ${shapeCopies.length} shape levels and ${compCopies.length} composite levels copied into their volumes`);
+  ok(shapeCopies.every((c, i) => c.includes(`level${i + 1} -> clouds-shape-noise level ${i + 1} (${128 >> (i + 1)} cubed from 0, at 0,0,0)`)) && compCopies.every((c, i) => c.includes(`level${i + 1} -> clouds-composite-noise level ${i + 1} (${128 >> (i + 1)} cubed from 0, at 0,0,0)`)), 'each level from its own volume whole, into its own level, coarser after finer');
   const idx = calls.findIndex((c) => c.startsWith('copy'));
   ok(idx > 0 && calls[idx - 1].startsWith('compute') && calls.slice(idx).every((c, i) => (i % 2 === 0 ? c.startsWith('copy') : c.startsWith('compute'))), 'each level\'s compute is dispatched just before its copy (the queue keeps the order)');
   const n0 = calls.length;
   noise.bakeStep();
   ok(calls.length === n0, 'once baked, a frame dispatches nothing');
-  // The density's reads at a level: the shape's and the lobes' by the layer's tile over 128, the detail's (and the finer one's,
-  // two levels up) by its tile over 32, each from the footprint `fp` with its bias, held to the volume's levels; the curl at 0.
-  ok(/const lfp = log2\(max\(fp, 1e-3\)\)\.add\(mipB\)/.test(march) && /const mipB = form === 'full' \|\| form === 'probe' \? R\.t13\.z : R\.t13\.w;/.test(march), "each form reads at its footprint's level, the lit samples and the cheap pass by `noiseMip`, the light march by `lightMip`");
-  ok(/const lodS = lfp\.sub\(log2\(sTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.shape\)\)\)/.test(march) && /R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march) && /R\.shape\.sample\(lv\)\.level\(clamp\(lodS\.add\(log2\(kf\)\), 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march), 'the shape at the level whose texel is the footprint, the lobes (read `kf` times finer) that many levels above');
-  ok(/const lodD = lfp\.sub\(log2\(dTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.detail\)\)\)/.test(march) && /R\.detail\.sample\(duv\)\.level\(clamp\(lodD, 0, CLOUD_NOISE_LEVELS\.detail - 1\)\)/.test(march) && /R\.detail\.sample\(duv\.mul\(4\)\)\.level\(clamp\(lodD\.add\(2\), 0, CLOUD_NOISE_LEVELS\.detail - 1\)\)/.test(march), 'the detail likewise, its finer read two levels above');
-  // (The shape proof: three, the profile model's program bending its composite by the curl as today's detail is bent.)
-  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
-  // (The shape proof: in the profile's program the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
-  ok(/dens\(p, y, mix\(yMid, y, T10\.y\), rw, PL5 \? max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\) : tm\.mul\(T14\.x\)\)/.test(march) && /densP\(p, y, tm\.mul\(T14\.x\)\)/.test(march) && (march.match(/max\(fpLit, T1\.z\.mul\(/g) ?? []).length === 3, 'the lit sample and the cheap pass at the trace pixel\'s width there, every light step at its own length (never under that width)');
+  // The density's reads at a level: the shape's by the layer's tile over 128, the composite's by its tile over 128, each from the
+  // footprint `fp` with its bias, held to the volume's levels; the curl at 0.
+  ok(/const lfp = log2\(max\(fp, 1e-3\)\)\.add\(mipB\)/.test(march) && /const mipB = detail \? R\.t13\.z : R\.t13\.w;/.test(march), "each form reads at its footprint's level, the lit samples by `noiseMip`, the light march by `lightMip`");
+  ok(/const lodS = lfp\.sub\(log2\(sTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.shape\)\)\)/.test(march) && /R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march), 'the shape at the level whose texel is the footprint');
+  ok(/const lodC = lfp\.sub\(log2\(tile\.mul\(1 \/ CLOUD_NOISE_SIZES\.composite\)\)\)/.test(march) && /P\.composite\.sample\(cuv\)\.level\(clamp\(lodC, 0, CLOUD_NOISE_LEVELS\.composite - 1\)\)/.test(march), 'the composite likewise (the detail volume and its finer read went with the older model)');
+  // (Two: the map read's warp and the curl that bends the composite.)
+  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 2, 'the curl stays at level 0');
+  // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
+  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && (march.match(/max\(fpLit, T1\.z\.mul\(/g) ?? []).length === 3, 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
 
 // ---------------------------------------------------------------- 4. held cloud read through a smooth filter
@@ -269,58 +275,29 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(CLOUD_TUNE.heldBlur === 2 && CLOUD_TUNE_RANGE.heldBlur[0] === 1 && CLOUD_TUNE_RANGE.heldBlur[1] === 2 && /u\.t14\.w = T\.heldBlur >= 1 \? \(T\.heldBlur <= 2 \? T\.heldBlur : 2\) : 1;/.test(march), 'over cells of `heldBlur` (2) trace texels, 1 to 2 (past 2 a tap at a cell\'s middle no longer stands for the cell)');
 }
 
-// ---------------------------------------------------------------- 6. the resolve's keeps and the far fill-in
+// ---------------------------------------------------------------- 6. the resolve's keeps (the far fill-in went)
 {
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(CLOUD_TUNE.heldStale === 1 && /const staleHeld = quarter\.and\(fresh\.not\(\)\)\.and\(held\)\.and\(CB\.x\.greaterThanEqual\(R\.rd4\.z\)\);/.test(res) && /const heldK = R\.rd4\.w\.mul\(float\(1\)\.sub\(clamp\(motionPx\.div\(max\(R\.rd5\.w, 1e-3\)\), 0, 1\)\)\)/.test(res) && /select\(staleHeld, aNew0\.mul\(float\(1\)\.sub\(heldK\)\), aNew0\)/.test(res) && CLOUD_TUNE.heldStill === 0.05, 'a held pixel not marched this frame keeps its history whole by `heldStale` (no neighbours\' rays mixed in: no four-frame ripple), at rest only: eased out as its history moves to `heldStill` (0.05) trace pixels a frame');
-  ok(/const light = mix\(C, select\(whole, Hn, select\(staleHeld, mix\(Hc, Hn, heldK\), Hc\)\), wNew\);/.test(res), 'and unclamped by as much as it is kept whole (the box of a few new rays is another set each frame); in motion held to the box as any other');
-  // The far fill-in's rule over numbers: in a two by two of tiles one tile a frame, and within it each of its four pixels in
-  // turn, so every trace pixel of a far block is marched exactly once in sixteen frames.
-  let once = true;
-  for (let qy = 0; qy < 4; qy++) {
-    for (let qx = 0; qx < 4; qx++) {
-      const seen = new Map<number, number>();
-      for (let f = 0; f < 16; f++) {
-        const p = farPixelOf(f, qx, qy);
-        if (p >= 0) seen.set(p, (seen.get(p) ?? 0) + 1);
-      }
-      if (seen.size !== 4 || [...seen.values()].some((v) => v !== 1)) once = false;
-    }
-  }
-  let oneTile = true;
-  for (let f = 0; f < 16; f++) {
-    let n = 0;
-    for (let qy = 0; qy < 2; qy++) for (let qx = 0; qx < 2; qx++) if (farPixelOf(f, qx, qy) >= 0) n++;
-    if (n !== 1) oneTile = false;
-  }
-  ok(once && oneTile, 'far, each tile is marched one frame in four (one tile of its two by two a frame) and each of its pixels once in sixteen frames');
-  ok(CLOUD_TUNE.farFill === 0, 'the far fill-in starts off (built and measured: it pays for the approach, but its far heaps settle in steps the bench reads as flicker)');
+  ok(CLOUD_TUNE.heldStale === 1 && /const staleHeld = quarter\.and\(fresh\.not\(\)\)\.and\(held\)\.and\(CB\.x\.greaterThanEqual\(R\.rd4\.z\)\);/.test(res) && /const heldK = R\.rd4\.w\.mul\(float\(1\)\.sub\(clamp\(motionPx\.div\(max\(R\.rd5\.w, 1e-3\)\), 0, 1\)\)\)/.test(res) && /const aNew = select\(staleHeld, aNew0\.mul\(float\(1\)\.sub\(heldK\)\), aNew0\);/.test(res) && CLOUD_TUNE.heldStill === 0.05, 'a held pixel not marched this frame keeps its history whole by `heldStale` (no neighbours\' rays mixed in: no four-frame ripple), at rest only: eased out as its history moves to `heldStill` (0.05) trace pixels a frame');
+  ok(/const light = mix\(C, select\(staleHeld, mix\(Hc, Hn, heldK\), Hc\), wNew\);/.test(res), 'and unclamped by as much as it is kept whole (the box of a few new rays is another set each frame); in motion held to the box as any other');
+  // The far fill-in (a far tile marched one frame in four, each pixel once in sixteen) shipped off, its far heaps settling in
+  // steps the bench read as flicker, and went in the shape rebuild's step 2: every tile is marched every frame, one pixel of four.
+  ok(!('farFill' in CLOUD_TUNE) && !/farOn|histD|RN\.ff|FAR_RANK|sinceReset|FAR_WARM/.test(march) && !/nLive|farOwn|farKeep|sparse/.test(res), 'no far fill-in is left in the dials, the march or the resolve');
+  ok(/vec4\(subPx, 0, 0, 1\)/.test(march) && /const k = float\(qi\.load\(at\)\.x\)/.test(res), "the march's pick says which pixel of its two by two it marched, which the resolve reads as it stands");
   writeReuseDials(CLOUD_RU);
-  const offNow = CLOUD_RU.ff.x;
-  tuneMarch({ farFill: 2000 });
-  writeReuseDials(CLOUD_RU);
-  const onNow = CLOUD_RU.ff.x;
-  tuneMarch({ farFill: 0 });
-  writeReuseDials(CLOUD_RU);
-  ok(offNow === 0 && near(onNow, 2, 1e-12) && near(CLOUD_RU.rd4.z, CLOUD_TUNE.jitterHoldFrom / 1000, 1e-12) && CLOUD_RU.rd4.w === CLOUD_TUNE.heldStale && CLOUD_RU.rd5.w === CLOUD_TUNE.heldStill, "the resolve's vectors carry the far fill-in's distance (nought off), the hold's and the held keep, in kilometres, and the keep's motion");
-  ok(FAR_WARM === 48 && /if \(this\.sinceReset < FAR_WARM\) R\.ff\.x = 0;/.test(march), 'after a reset the far fill-in waits 48 frames of the ordinary fill-in (every pixel its own rays first)');
+  ok(near(CLOUD_RU.rd4.z, CLOUD_TUNE.jitterHoldFrom / 1000, 1e-12) && CLOUD_RU.rd4.w === CLOUD_TUNE.heldStale && CLOUD_RU.rd5.w === CLOUD_TUNE.heldStill && !('ff' in CLOUD_RU), "the resolve's vectors carry the hold's distance and the held keep, in kilometres, and the keep's motion");
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,80}?ru\.w = adv > 0 && adv < 1 \? adv : 0;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
-  ok(/If\(quarter\.and\(RN\.ff\.x\.greaterThan\(0\)\)\.and\(RU\.z\.lessThan\(0\.5\)\)\.and\(edge\.not\(\)\), \(\) => \{\n(\s*[^\n]*\n){1,4}?\s*const hd0 = vec4\(histD\.load\(ivec2\(hq\)\)\)/.test(march) && /farT\.assign\(select\(hd0\.x\.greaterThanEqual\(RN\.ff\.x\)\.and\(onPic0\), float\(1\), float\(0\)\)\);/.test(march) && (march.match(/histD\.load\(/g) ?? []).length === 1 && /const skip = farOn\.and\(abs\(RN\.ff\.y\.mod\(4\)\.sub\(rank\)\)\.greaterThan\(0\.5\)\)/.test(march) && /If\(tEnter\.lessThan\(tExit\)\.and\(skip\.not\(\)\), \(\) => \{/.test(march), "the card's march: a far tile (no depth edge, its cloud past the distance last frame and on last frame's picture, no reset) marches only on its frame and walks nothing the others; last frame's history is read only where the far fill-in is on");
-  ok(/vec4\(select\(skip, float\(-1\), select\(farOn, subPx\.add\(4\), subPx\)\), 0, 0, 1\)/.test(march) && /const k = select\(kRaw\.greaterThan\(3\.5\), kRaw\.sub\(4\), kRaw\)/.test(res) && /const live = k\.greaterThan\(-0\.5\)/.test(res), 'its pick says a far tile\'s marched pixel (plus four) or none (minus one), which the resolve reads');
-  ok(/const sparse = quarter\.and\(nLive\.lessThan\(8\.5\)\);/.test(res) && /const farKeep = farOwn\.greaterThan\(0\.5\)\.or\(sparse\)\.and\(fresh\.not\(\)\)\.and\(onPic\)\.and\(h\.front\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\)\.and\(abs\(HD\.y\.sub\(re\)\)\.lessThan\(endTol\)\);/.test(res) && /const aNew = select\(whole, float\(0\), /.test(res), 'a far tile\'s other pixels keep their own history whole where it lands on the picture on their own surface');
-  // (The shape proof: the march drawn is the model's own program, today's `marchG` or the profile's `marchP`.)
-  ok(/R\.ff\.y = this\.frameNo % 16;/.test(march) && /this\.histIn\.dist\.value = lastH\.textures\[1\];[\s\S]{0,400}?r\.render\(\(this\.modelLast === 1 && this\.marchP \? this\.marchP : this\.marchG\)\.mesh, FX_CAMERA\);/.test(march), "the frame walks its sixteen and hands last frame's history to the march before it draws");
+  ok(/const into = whole \? this\.whole : this\.quarter;\s*r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
-
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {
-  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudNear', 'cloudApproach', 'cloudApproachMost', 'cloudApproachEase', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight', 'noiseMip', 'lightMip', 'farFill'] as const;
+  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudNear', 'cloudApproach', 'cloudApproachMost', 'cloudApproachEase', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight', 'noiseMip', 'lightMip'] as const;
   const dials = marchDialGroups()[0].dials;
   ok(keys.every((k) => dials.some((d) => d.key === `tune.march.${k}` && d.note.length > 30 && d.min === CLOUD_TUNE_RANGE[k][0] && d.max === CLOUD_TUNE_RANGE[k][1])), `each of the wave's ${keys.length} dials is a slider in the debug menu's march group with its note and its range`);
   ok(CLOUD_TUNE.noiseMip === 0 && CLOUD_TUNE.lightMip === -8, 'the lit samples read the noise at their footprint\'s level, the light march at level 0 (measured nearer the truth render)');
   const keep = { ...CLOUD_TUNE };
-  const said = tuneMarch({ jitterHoldFrom: -1, heldSmooth: 2, cloudStepK: 9, cloudStepMin: 0, cloudStepEmpty: 40, cloudStepTau: -1, clearMost: 1, noiseMip: -20, lightMip: 9, farFill: -3, cloudNear: 99, cloudApproach: 0, cloudApproachMost: 999, heldBlur: 4 });
-  ok(said.length === 14 && CLOUD_TUNE.jitterHoldFrom === 0 && CLOUD_TUNE.heldSmooth === 1 && CLOUD_TUNE.cloudStepK === 4 && CLOUD_TUNE.cloudStepMin === 0.5 && CLOUD_TUNE.cloudStepEmpty === 16 && CLOUD_TUNE.clearMost === 50 && CLOUD_TUNE.noiseMip === -8 && CLOUD_TUNE.lightMip === 4 && CLOUD_TUNE.farFill === 0 && CLOUD_TUNE.cloudNear === 8 && CLOUD_TUNE.cloudApproach === 1 && CLOUD_TUNE.cloudApproachMost === 256 && CLOUD_TUNE.heldBlur === 2, 'each is held to its range and says so');
+  const said = tuneMarch({ jitterHoldFrom: -1, heldSmooth: 2, cloudStepK: 9, cloudStepMin: 0, cloudStepEmpty: 40, cloudStepTau: -1, clearMost: 1, noiseMip: -20, lightMip: 9, cloudNear: 99, cloudApproach: 0, cloudApproachMost: 999, heldBlur: 4 });
+  ok(said.length === 13 && CLOUD_TUNE.jitterHoldFrom === 0 && CLOUD_TUNE.heldSmooth === 1 && CLOUD_TUNE.cloudStepK === 4 && CLOUD_TUNE.cloudStepMin === 0.5 && CLOUD_TUNE.cloudStepEmpty === 16 && CLOUD_TUNE.clearMost === 50 && CLOUD_TUNE.noiseMip === -8 && CLOUD_TUNE.lightMip === 4 && CLOUD_TUNE.cloudNear === 8 && CLOUD_TUNE.cloudApproach === 1 && CLOUD_TUNE.cloudApproachMost === 256 && CLOUD_TUNE.heldBlur === 2, 'each is held to its range and says so');
   Object.assign(CLOUD_TUNE, keep);
   writeDials(CLOUD_U);
   const u = CLOUD_U;

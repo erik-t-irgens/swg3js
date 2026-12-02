@@ -330,7 +330,7 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
  * camera's own ground spot (`at.world`), the layer, the level reached at once, the hour, and the held camera's height (`y`),
  * turn (`yaw`, radians), look (`up`, degrees) and field of view. So any lab view is benched as it was seen.
  */
-export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; model?: string }): Record<string, unknown> {
+export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality }): Record<string, unknown> {
   const r = (v: number, k = 100) => Math.round(v * k) / k;
   return {
     id: o.id,
@@ -348,11 +348,11 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
     judges: 'a cloud lab view',
     // "Game, in a ship": the stand boards a ship and asks for flight mode, as the bench's flight views do.
     ...(o.quality === 'ship' ? { ship: true, mode: 'flight' } : {}),
-    // What the stand does not lay itself: the quality and the density model the view was seen at. Best possible's march dials
-    // and the model go to the bench as its `--dials` file holds them (`labDials`).
+    // What the stand does not lay itself: the quality the view was seen at. Best possible's march dials go to the bench as its
+    // `--dials` file holds them (`labDials`). (A view once carried the density model too, `labModel`; one model is drawn since
+    // the shape rebuild's step 2.)
     labQuality: o.quality ?? 'foot',
-    ...(o.model ? { labModel: o.model } : {}),
-    ...(o.quality === 'best' || o.model ? { labDials: { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.model ? { profile: { model: o.model } } : {}) } } : {}),
+    ...(o.quality === 'best' ? { labDials: { march: { ...LAB_BEST } } } : {}),
   };
 }
 

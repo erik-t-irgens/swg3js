@@ -829,27 +829,27 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   });
   const fromGrid = CLOUD_GROUND.from.includes('pole grid') && Math.abs(groundAt(CLOUD_GROUND, 1024, -2048) - src(1024, -2048)) < 1e-3 && Math.abs(groundAt(CLOUD_GROUND, -3072, 5120) - src(-3072, 5120)) < 1e-3;
   ok(fromHeights && fromGrid, "the grid is made the same from a world's heights and from a converted world's raw-frame pole grid (its x turned to the game's)");
-  // A layer measured over the ground (`overGround`): its base in the map's base channel rides its share of the ground's rise
-  // (the rest of it past `baseTerrain`), which the march already reads; a layer of the world's takes `baseTerrain` alone.
+  // A layer measured over the ground (`overGround`, written for pass 5's fog and set by no world) went in the shape rebuild's
+  // step 2: a layer handed one is cleaned without it, packs nought in s6.w, and its base rides the ground's rise by `baseTerrain`
+  // alone, as every layer's does.
   setGround(CLOUD_GROUND, hts, n, x0, x0, step, 0, 'a test ridge');
-  const fogL = cleanLayer({ name: 'fog', types: ['stratus'], cover: [1, 1, 1, 1, 1], base: 100, thickness: 300, overGround: 1, seed: 4242 }, null);
+  const fogL = cleanLayer({ name: 'fog', types: ['stratus'], cover: [1, 1, 1, 1, 1], base: 100, thickness: 300, overGround: 1, seed: 4242 } as never, null);
   const plainL = cleanLayer({ name: 'st', types: ['stratus'], cover: [1, 1, 1, 1, 1], base: 100, thickness: 300, seed: 4242 }, null);
   const Wo = new World([fogL], 1, { weatherAmp: 0 }, NOW, wind(0));
   const Wp = new World([plainL], 1, { weatherAmp: 0 }, NOW, wind(0));
   Wo.cam(0.5, 0.5);
   Wp.cam(0.5, 0.5);
-  let worstRide = 0;
+  let sameBase = true;
+  let rides = false;
   for (const x of [-6000, -2500, 0, 1200, 4000]) {
-    // The texel's middle as the face draws it (the ring's corner at the camera's texel, half a texel on).
     const tx = Math.round(x / TEXEL);
-    const rise = groundAt(CLOUD_GROUND, (tx + 0.5) * TEXEL, 0.5 * TEXEL);
     evalTexel(Wo.stack, types, Wo.plan, Wo.mf, Wo.T, 0, 0, tx, 0, Wo.out);
     const bo = Wo.out.base;
     evalTexel(Wp.stack, types, Wp.plan, Wp.mf, Wp.T, 0, 0, tx, 0, Wp.out);
-    const bp = Wp.out.base;
-    worstRide = Math.max(worstRide, Math.abs(bo - bp - (1 - CLOUD_MAP_TUNE.baseTerrain) * rise));
+    if (!Object.is(bo, Wp.out.base)) sameBase = false;
+    if (Math.abs(groundAt(CLOUD_GROUND, (tx + 0.5) * TEXEL, 0.5 * TEXEL)) > 10) rides = true;
   }
-  ok(Wo.stack[27] === 1 && Wp.stack[27] === 0 && worstRide < 1, `a layer measured over the ground has its base ride the whole rise under it (the rest past baseTerrain, worst ${worstRide.toFixed(2)} m off along the ridge's section), a layer of the world's baseTerrain's share`);
+  ok(!('overGround' in fogL) && Wo.stack[27] === 0 && Wp.stack[27] === 0 && sameBase && rides, "a layer handed `overGround` is cleaned without it (s6.w nought) and its base is any layer's over the ridge, `baseTerrain`'s share of the rise");
   clearGround(CLOUD_GROUND);
 }
 
@@ -1061,10 +1061,11 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   ok(/const c1 = regionSplitN\(U1, c0, t4v\.x, t4v\.y\.mul\(fade\)\)\.toVar\(\);/.test(gpu) && /const c2 = spreadN\(U2, c1, t4v\.z\.mul\(fade\)\)\.toVar\(\);/.test(gpu) && /const c3 = spreadN\(U3, c2, t4v\.w\)\.toVar\(\);/.test(gpu), "the card's cascade is the twin's: the region, the field and the living group");
   ok(/If\(d\.lessThan\(0\), \(\) => \{\s*d\.assign\(d\.mul\(float\(1\)\.sub\(wetNow\)\)\);/.test(gpu) && /saltN\(wSeed, LAYOUT_SALT0 \+ 11\)/.test(gpu), "the card's weather field is one-sided on a wet day and salted from the world's seed");
   ok(/const lutN = \(which: number, x: Any\): Any => \{/.test(gpu) && /tables\.element\(int\(i\)\.add\(at\)\)/.test(gpu) && /this\.tablesAt !== MAP_LUT_STATE\.version/.test(gpu), "the card reads the rank tables by one index and one lerp, copied whenever a table is written");
-  ok(/const st2 = storageTexture\(target2, ivec2\(i, j\), v2\)\.depth\(l\);/.test(gpu) && /this\.near2 = this\.array\(/.test(gpu), "the card writes the second slice into pictures of its own");
+  // (The second slice, the rain's, is the twin's alone since the shape rebuild's step 2: no graph read the card's pictures of it.)
+  ok(!/\bnear2\b|\bfar2\b|\btarget2\b|\bst2\b/.test(gpu.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')) && /const st3 = storageTexture\(target3, ivec2\(i, j\), v3\)\.depth\(l\);/.test(gpu), "the card writes the first and the third slices into pictures of their own, and keeps no second");
   ok(/const cone = hgt\.sub\(fall\.mul\(ddx\.mul\(ddx\)\.add\(ddz\.mul\(ddz\)\)\)\)\.toVar\(\);\s*best2\.assign\(max\(best2, min\(best, cone\)\)\);\s*best\.assign\(max\(best, cone\)\);/.test(gpu), "the card's peak field is the twin's highest cone held at the floor, and the next highest beside it (part D's crease)");
   // The shape proof's preparation: and the third slice beside them (`cloudProfile.test.ts` holds its rule).
-  ok(/\[v, v2, v3\] = texelN\(l, 0, tx, tz\)/.test(gpu) && /const \[a, a2, a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);\s*v\.addAssign\(a\.mul\(0\.5\)\);\s*v2\.addAssign\(a2\.mul\(0\.5\)\);\s*v3\.addAssign\(a3\.mul\(0\.5\)\);/.test(gpu) && /select\(smp\.equal\(0\), float\(-0\.25\), float\(0\.25\)\)/.test(gpu), "the far ring takes every slice at its two samples on the twin's diagonal, in a loop of two");
+  ok(/\[v, , v3\] = texelN\(l, 0, tx, tz\)/.test(gpu) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);\s*v\.addAssign\(a\.mul\(0\.5\)\);\s*v3\.addAssign\(a3\.mul\(0\.5\)\);/.test(gpu) && /select\(smp\.equal\(0\), float\(-0\.25\), float\(0\.25\)\)/.test(gpu), "the far ring takes every slice it stores at its two samples on the twin's diagonal, in a loop of two");
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(/sf\.reachUp = reach;\s*sf\.reachDown = reach \* \(1 - sf\.wet\);/.test(run) && /planRings\(this\.stackF, this\.count, I, fd, T, this\.planF, this\.ringIdx, mf\);/.test(run), 'the run hands the field\'s reach to the packing and the aloft drift to the plan');
   ok(/if \(ensureHeapLut\(CLOUD_MAP_TUNE\)\)/.test(run), 'a heap dial moved builds the heap table again off the frame');

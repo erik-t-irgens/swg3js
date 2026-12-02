@@ -27,8 +27,11 @@ import { CLOUD_LAYER_MAX, cleanLayer, type CloudLayer } from './cloudLayers.ts';
 /** The version this reader reads. A file of a later one is refused whole. */
 export const CLOUDS_FILE_VERSION = 1;
 
-/** The fields a saved layer may hold (anything else is noted and left). */
-const LAYER_FIELDS = new Set(['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed', 'overGround']);
+/**
+ * The fields a saved layer may hold (anything else is noted and left: so is `overGround`, a layer riding the ground, removed in
+ * the shape rebuild's step 2).
+ */
+const LAYER_FIELDS = new Set(['name', 'on', 'types', 'type', 'shares', 'levelShares', 'mixScale', 'base', 'thickness', 'cover', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge', 'seed']);
 
 /** The file as read: each world's raw layers (by lower-cased id), what was noted, and why it was refused if it was. */
 export interface CloudsFileRead {

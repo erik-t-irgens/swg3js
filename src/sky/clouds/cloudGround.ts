@@ -2,11 +2,10 @@
 // rules, in the world's frame, made once at an arrival behind the loading screen and read the same way by the cloud map's
 // JavaScript twin (`cloudMap.ts`' `evalTexel`) and its card (`cloudMapGpu.ts`, four loads of a float picture and the same lerp).
 // Pass 3, W2b fixer: the picture holds the bare grid and the same smoothed (`smoothGround`, `groundSmooth` metres), the bases
-// riding the bare one and the cover's terms reading the smoothed one, each term faded by its read's edge weight. The map's face
-// has the same read written for any other graph (`CloudMapFace.groundRise`), but no graph calls it yet, so it has never been
-// compiled or held to `groundAt`: pass 5's fog builds it into its graph and proves it first. The march reads the ground only
-// through the map's base channel (a layer measured over the ground, `overGround`): a read at every sample of the march cost High
-// 0.3 ms in flight even with no layer asking.
+// riding the bare one and the cover's terms reading the smoothed one, each term faded by its read's edge weight. The march reads
+// the ground only through the map's base channel: a read at every sample of the march cost High 0.3 ms in flight even with no
+// layer asking. (The face's own read of it for other graphs, `groundRise`, and a layer whose base rode the ground, `overGround`,
+// were written for pass 5's fog and never used; both went in the shape rebuild's step 2, so the fog builds its own read.)
 //
 // Where it comes from (the part's trace, `A:\swg3js\port\scratch\w2b\notes.md`): every layer's base stands at the world's
 // ground, `groundMedianOf`'s median of 225 heights over ±7 km about the arrival, the same for the whole world, so the clouds
