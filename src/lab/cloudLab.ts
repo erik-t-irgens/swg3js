@@ -1,0 +1,1121 @@
+// The cloud lab (pass 3, the shape rebuild's wave 1): one cloud, or one type's field, on a quiet stage, drawn by the game's own
+// cloud code at a camera and a light matched to the owner's photos, his photo beside it, the options he asked to see as rows
+// of buttons, the clouds' dials as sliders with a line to paste back, and a switch between the best the code can draw and
+// what the game draws. The dev server's alone: `main.ts` loads it at its first ask (`__debug.lab()`, or `?lab=clouds` on the
+// address) behind `import.meta.env.DEV`, so no build carries it.
+//
+// It draws nothing of its own. It stands the game the way the cloud bench's stand does (`tools/swg/bench/clouds/stand.js`):
+// the player put down on the stage, god mode, the weather's clock held, one layer laid through `__debug.clouds`, the hour
+// held through `__debug.sky`, and the camera held through the sky match's own hold (`MATCH_HOLD`, which `main.ts` puts the
+// camera at every frame). What it writes of a view is the bench's own form (`benchView`), so any view seen here is benched
+// as it was seen. Its numbers are `labMath.ts`'s.
+import type * as THREE from 'three';
+import { MATCH_HOLD } from '../sky/skyMatch.ts';
+import { SKY_HOURS } from '../sky/skyHours.ts';
+import { AIR } from '../sky/air/airApi.ts';
+import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
+import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
+import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
+import {
+  APPROACH,
+  LAB_BEST,
+  LAB_CAMERAS,
+  LAB_LIGHTS,
+  LAB_QUALITIES,
+  LAB_TYPES,
+  approachAt,
+  benchView,
+  clearestTurn,
+  frameCamera,
+  labLayer,
+  labLightOf,
+  labTypeOf,
+  lookOf,
+  orbitPose,
+  pitchTo,
+  quatLooking,
+  readLabState,
+  sightSamples,
+  type LabCamera,
+  type LabPose,
+  type LabQuality,
+  type LabState,
+  type LabSubject,
+} from './labMath.ts';
+
+/** What the app hands the lab (`main.ts`'s `loadCloudLab`): the game's camera, ground and state, read when asked. */
+export interface LabHost {
+  camera(): THREE.PerspectiveCamera;
+  /** Where the player stands (world metres), so a close puts him back. */
+  playerAt(): [number, number, number];
+  /**
+   * The clouds' dial set, as the debug menu has it (the runtime's `clouds.dials('clouds')`), or null with no WebGPU runtime: handed
+   * over rather than imported, since the clouds' run is the WebGPU side's and nothing outside it imports it (`gpuOff.test.ts`).
+   */
+  cloudDials(): DialSet | null;
+  heightAt(x: number, z: number): number;
+  /** A place in the client's own frame (SWG metres) in the world's, or null before a world is laid out. */
+  swgToWorld(x: number, z: number): [number, number] | null;
+  planetId(): string;
+  /** In a world, not travelling and no loading screen up. */
+  inWorld(): boolean;
+}
+
+/** The kept state's key in this browser's storage (a convenience; the lab works without it). */
+const STORE_KEY = 'swg.cloudLab.v1';
+/** Where the dev server answers the owner's pictures (`tools/dev/labPhotos.mjs`). */
+const PHOTOS = '/__dev/lab-photos/';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+interface PhotoIndex {
+  questions: { code: string; title: string; pictures: { file: string; name: string; kind?: string }[] }[];
+}
+
+/** An option row: one of the "show me"s, its choices as buttons. A wave adds its rows here (`LAB_OPTIONS.push`). */
+export interface LabOption {
+  id: string;
+  label: string;
+  note: string;
+  choices: readonly string[];
+  get(): string;
+  set(v: string): string[] | Promise<string[]>;
+}
+
+/** The rows the lab shows. The first is the density model; each later wave adds the rows its answers asked to see. */
+export const LAB_OPTIONS: LabOption[] = [];
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const frames = (n: number) =>
+  new Promise<void>((res) => {
+    let k = 0;
+    const f = () => (++k >= n ? res() : requestAnimationFrame(f));
+    requestAnimationFrame(f);
+  });
+
+function D(): Any {
+  return (window as unknown as { __debug: Any }).__debug;
+}
+
+/** Thrown inside a step the lab was closed under: the step stops where it is and writes nothing more. */
+class LabClosed extends Error {}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export class CloudLab {
+  private readonly host: LabHost;
+  private state: LabState;
+  private open = false;
+  private root: HTMLDivElement | null = null;
+  private photoBox: HTMLDivElement | null = null;
+  private overlay: HTMLDivElement | null = null;
+  private statusLine: HTMLDivElement | null = null;
+  private frameLine: HTMLDivElement | null = null;
+  private out: HTMLTextAreaElement | null = null;
+  private dialsBox: HTMLDivElement | null = null;
+  private optionsBox: HTMLDivElement | null = null;
+  private photoIndex: PhotoIndex | null = null;
+  private photoWhy = '';
+  private dropped: string | null = null;
+  private subject: LabSubject = { x: 0, z: 0, base: 1000, top: 2500, width: 2000 };
+  private heaps: { x: number; z: number; cover: number }[] = [];
+  private pose: LabPose = { x: 0, y: 0, z: 0, yaw: 0, up: 0 };
+  private readonly quat = [0, 0, 0, 1];
+  private skyTimer: ReturnType<typeof setInterval> | null = null;
+  private raf = 0;
+  private approachT0 = -1;
+  /** The turn the camera stands at (the asked one, or the clearest near it in "one cloud"), and the cover left on its line. */
+  private turnNow = 90;
+  private blockedNow = 0;
+  private bestBack: Record<string, number> | null = null;
+  private busy = false;
+  /**
+   * Counted up at every close; a step records it as it starts (`stepGen`) and stops at its next check (`live`) once a close has
+   * moved it, so nothing a step was still doing is written after the lab has given the game back.
+   */
+  private gen = 0;
+  private stepGen = 0;
+  /** What stood when the lab opened, given back when it closes: god mode, the dusk sun's height, the clouds' switch, his place, the eye's hold. */
+  private before: { god: boolean; lowDeg: number; cloudsOn: boolean; at: [number, number, number]; planet: string; eyeHeld: boolean } | null = null;
+  /** Whether the eye's hold now is the lab's own. */
+  private eyeByLab = false;
+  private nextLine = 0;
+  private lastFrame = 0;
+  private frameMs = 16.7;
+  private dialGroup = 'type';
+  private flipPair: { row: string; a: string; b: string } | null = null;
+  private drag: { x: number; y: number } | null = null;
+  private readonly keys = (e: KeyboardEvent) => this.onKey(e);
+  private readonly dropOver = (e: DragEvent) => {
+    e.preventDefault();
+  };
+  private readonly drop = (e: DragEvent) => this.onDrop(e);
+
+  constructor(host: LabHost) {
+    this.host = host;
+    this.state = readLabState(this.readStore());
+    if (!LAB_OPTIONS.some((o) => o.id === 'model')) LAB_OPTIONS.unshift(modelOption(() => this.host.cloudDials()));
+  }
+
+  /** `?lab=clouds`: past the select screen (its Play pressed, as the bench presses it), into a world, then open. */
+  async boot(): Promise<void> {
+    const t0 = performance.now();
+    while (!this.host.inWorld() && performance.now() - t0 < 600_000) {
+      const start = document.querySelector('#start');
+      const play = document.querySelector<HTMLButtonElement>('.cs-go .cs-play[data-act="play"]');
+      if (start && !start.classList.contains('hidden') && !start.classList.contains('is-busy') && play) play.click();
+      await wait(500);
+    }
+    if (this.host.inWorld()) await this.openLab();
+  }
+
+  /** `__debug.lab(o)`: open (the default), `{ close: true }`, or `{ state: true }` for what it holds. */
+  async console(o?: unknown): Promise<unknown> {
+    const a = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+    if (a.close === true) {
+      return this.closeLab();
+    }
+    if (a.state === true) return { open: this.open, state: this.state, subject: this.subject, heaps: this.heaps, pose: this.pose, frameMs: Math.round(this.frameMs * 10) / 10 };
+    if (!this.host.inWorld()) return 'enter a world first (or load the page with ?lab=clouds, which presses Play)';
+    if (!this.open && this.busy) return 'the lab is still stopping its last step: ask again in a moment';
+    if (!this.open) await this.openLab();
+    return 'the cloud lab is open: H hides the panel, F flips between the last two choices of a row, Esc stops the approach; __debug.lab({ close: true }) closes it';
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ the stage
+
+  private async openLab(): Promise<void> {
+    if (this.open || this.busy) return;
+    const d0 = D();
+    let eyeHeld = false;
+    try {
+      const ex = (await d0.exposure()) as Any;
+      eyeHeld = ex?.held !== null && ex?.held !== undefined && ex?.held !== false;
+    } catch {
+      // no eye to read: none held
+    }
+    let cloudsOn = true;
+    try {
+      cloudsOn = d0.clouds()?.on !== false;
+    } catch {
+      // the report refused: taken as on
+    }
+    this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld };
+    this.open = true;
+    this.lastFrame = 0;
+    this.build();
+    window.addEventListener('keydown', this.keys, true);
+    window.addEventListener('dragover', this.dropOver);
+    window.addEventListener('drop', this.drop);
+    try {
+      document.exitPointerLock?.();
+    } catch {
+      // nothing held
+    }
+    const ui = document.getElementById('ui');
+    if (ui) ui.style.visibility = 'hidden';
+    this.loop();
+    await this.withBusy('standing the stage', async () => {
+      const d = D();
+      d.god(true);
+      d.weather(0);
+      d.weather({ timeScale: 0 });
+      d.clouds({ on: true });
+      if (this.host.planetId() !== this.state.world) await this.travel(this.state.world);
+      await this.layType();
+      await this.applyLight(false);
+      await this.applyQuality();
+      if (this.state.eyeHeld) {
+        await d.exposure({ hold: true });
+        this.eyeByLab = true;
+        this.live();
+      }
+      await this.findSubject();
+      await this.standCamera();
+    });
+    void this.loadPhotos();
+  }
+
+  /** A step's check after each wait: stops it (`LabClosed`) once the lab has closed under it. */
+  private live(): void {
+    if (!this.open || this.stepGen !== this.gen) throw new LabClosed('the lab closed');
+  }
+
+  private closeLab(): string {
+    if (!this.open) return 'the cloud lab was not open';
+    this.open = false;
+    this.gen++;
+    this.approachT0 = -1;
+    cancelAnimationFrame(this.raf);
+    if (this.skyTimer) clearInterval(this.skyTimer);
+    this.skyTimer = null;
+    window.removeEventListener('keydown', this.keys, true);
+    window.removeEventListener('dragover', this.dropOver);
+    window.removeEventListener('drop', this.drop);
+    const d = D();
+    if (this.bestBack) d.clouds({ tune: { march: this.bestBack } });
+    this.bestBack = null;
+    CLOUD_FLIGHT.asked = false;
+    MATCH_HOLD.on = false;
+    d.sky({ match: null });
+    const b = this.before;
+    this.before = null;
+    if (b) SKY_HOURS.lowDeg = b.lowDeg;
+    d.weather(null);
+    d.weather({ timeScale: 1 });
+    // The eye freed only where the lab held it and nothing held it before.
+    if (this.eyeByLab && !b?.eyeHeld) void d.exposure({ hold: false });
+    this.eyeByLab = false;
+    // The world's own layers, and its level following the weather again (the lab held it at none).
+    d.clouds({ reset: true, level: null });
+    if (b && !b.cloudsOn) d.clouds({ on: false });
+    if (b) {
+      d.god(b.god);
+      // Put back where he stood, on the world he stood on (a lab that travelled leaves him at its stage, and says so).
+      if (this.host.planetId() === b.planet) d.teleport(b.at[0], b.at[2]);
+    }
+    const ui = document.getElementById('ui');
+    if (ui) ui.style.visibility = '';
+    for (const n of [this.root, this.photoBox, this.overlay]) n?.remove();
+    this.root = this.photoBox = this.overlay = null;
+    if (this.dropped) URL.revokeObjectURL(this.dropped);
+    this.dropped = null;
+    const back = b && this.host.planetId() === b.planet ? 'and you are back where you stood' : `and you are on ${this.host.planetId()}, at the lab's stage (travel back as you like)`;
+    return `the cloud lab is closed: the camera, the hour, the weather, the clouds, god mode and the eye are as they were, ${back}`;
+  }
+
+  private async travel(world: string): Promise<void> {
+    this.say(`travelling to ${world}`);
+    MATCH_HOLD.on = false;
+    D().travel(world);
+    const t0 = performance.now();
+    let seen = false;
+    while (performance.now() - t0 < 900_000) {
+      const loading = !!document.querySelector('#loading.on') || !this.host.inWorld();
+      if (loading) seen = true;
+      if (seen && !loading) break;
+      if (!seen && performance.now() - t0 > 15_000) break;
+      await wait(150);
+      this.live();
+    }
+    const d = D();
+    d.god(true);
+    d.weather(0);
+    d.weather({ timeScale: 0 });
+  }
+
+  /** The player put down at a world place and the ground round it streamed (the world's queue quiet, capped at 20 s). */
+  private async putPlayer(x: number, z: number): Promise<void> {
+    this.live();
+    D().teleport(x, z);
+    await frames(8);
+    this.live();
+    const t0 = performance.now();
+    while (performance.now() - t0 < 20_000) {
+      const p = D().gpu?.()?.warmUp?.pending;
+      if (!p || ((p.items ?? 0) === 0 && (p.inFlight ?? 0) === 0)) break;
+      await wait(100);
+      this.live();
+    }
+  }
+
+  /** The stage's middle in the world's frame (the kept place is in the client's own, as the bench's `at.swg`). */
+  private stage(): [number, number] {
+    return this.host.swgToWorld(this.state.stageX, this.state.stageZ) ?? [0, 0];
+  }
+  // ---------------------------------------------------------------------------------------------------------- the subject
+
+  private async layType(): Promise<void> {
+    this.live();
+    const t = labTypeOf(this.state.type);
+    D().clouds({ layers: [labLayer(t, this.state.cover >= 0 ? { cover: this.state.cover } : undefined)], level: 0, now: true });
+    this.say(`laying ${t.label.toLowerCase()} and waiting for the clouds`);
+    const t0 = performance.now();
+    while (performance.now() - t0 < 60_000) {
+      const r = D().clouds();
+      if (r?.ready && r?.march?.pass?.drewLast) break;
+      await wait(60);
+      this.live();
+    }
+    await frames(3);
+    this.renderDials();
+  }
+
+  /** Whether a type is laid as separate heaps (its cells), so "one cloud" can frame a heap's own middle. */
+  private isHeapType(type: string): boolean {
+    return (CLOUD_TYPE_TUNE[type as CloudTypeId]?.cells ?? 0) >= 1;
+  }
+
+  /** The layer as the run lays it now: its base and top (world heights) and its cells' size. */
+  private layerNow(): { base: number; top: number; cellSize: number } {
+    try {
+      const L = D().clouds()?.layers?.[0];
+      if (L && typeof L.base === 'number' && typeof L.top === 'number') return { base: L.base, top: L.top, cellSize: typeof L.cellSize === 'number' ? L.cellSize : 1600 };
+    } catch {
+      // the report refused: the type's own numbers
+    }
+    const t = labTypeOf(this.state.type);
+    const g = this.host.heightAt(this.stage()[0], this.stage()[1]);
+    return { base: g + t.base, top: g + t.base + t.thickness, cellSize: 1600 };
+  }
+
+  /**
+   * The subject: for a heap type in "one cloud", the heap round the stage with the most cover, or the next ones (`heap`), as the
+   * clouds helper's own read of the map finds them (`clouds({ cells })`: the candidate heaps on the heaps' lattice round the
+   * camera, then the cover at each); else the stage's middle and the field round it.
+   */
+  private async findSubject(): Promise<void> {
+    const L = this.layerNow();
+    const spacing = L.cellSize * (CLOUD_MAP_TUNE.heapCells ?? 2);
+    this.heaps = [];
+    if (this.state.subject === 'one' && this.isHeapType(this.state.type)) {
+      // The camera over the stage's middle first: the candidates are read round the camera.
+      const g = this.host.heightAt(this.stage()[0], this.stage()[1]);
+      this.writeHold({ x: this.stage()[0], y: g + 60, z: this.stage()[1], yaw: 0, up: 10 });
+      await frames(6);
+      this.live();
+      try {
+        const a = (await D().clouds({ cells: { at: [[this.stage()[0], this.stage()[1]]], layer: 0 } })) as Any;
+        this.live();
+        const cands: [number, number][] = (a?.heaps ?? []).map((h: Any) => h.world as [number, number]).filter((w: Any) => Array.isArray(w));
+        if (cands.length) {
+          const b = (await D().clouds({ cells: { at: cands, layer: 0 } })) as Any;
+          this.live();
+          const rows: Any[] = b?.places ?? [];
+          this.heaps = rows
+            .map((r) => ({ x: r.at[0] as number, z: r.at[1] as number, cover: Number((r.card ?? r.twin)?.[0] ?? 0) }))
+            .filter((h) => h.cover > 0.02)
+            .sort((p, q) => q.cover - p.cover);
+        }
+      } catch (e) {
+        if (e instanceof LabClosed) throw e;
+        this.say(`the heaps could not be read (${String(e).slice(0, 80)}): framing the stage's middle`);
+      }
+    }
+    const h = this.heaps.length ? this.heaps[Math.min(this.state.heap, this.heaps.length - 1)] : null;
+    this.subject = h
+      ? { x: h.x, z: h.z, base: L.base, top: L.top, width: 0.6 * spacing }
+      : { x: this.stage()[0], z: this.stage()[1], base: L.base, top: L.top, width: Math.max(4000, 2 * spacing) };
+    this.renderPanel();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------- the camera
+
+  private sunDir(): number[] {
+    const s = AIR.frame.sunDir;
+    return [s.x, s.y, s.z];
+  }
+
+  private writeHold(p: LabPose): void {
+    // Nothing held once the lab has closed (a step stopping, the last frame of the approach).
+    if (!this.open) return;
+    this.pose = p;
+    const d = lookOf(p);
+    quatLooking(d, this.quat);
+    const h = MATCH_HOLD;
+    h.name = 'cloud lab';
+    h.x = p.x;
+    h.y = p.y;
+    h.z = p.z;
+    h.qx = this.quat[0];
+    h.qy = this.quat[1];
+    h.qz = this.quat[2];
+    h.qw = this.quat[3];
+    h.fov = this.state.fov;
+    h.on = true;
+  }
+
+  /**
+   * In "one cloud", the turn round the subject with the clearest line to it: the asked turn and every 15 degrees round, the
+   * map's cover read along each line through the layer's band (`sightSamples`, `clouds({ cells })`), the clearest taken, a turn
+   * farther from the asked one costing a little (`clearestTurn`). Elsewhere the asked turn.
+   */
+  private async clearTurn(cam: LabCamera): Promise<number> {
+    const asked = this.state.rot;
+    if (this.state.subject !== 'one' || !this.heaps.length || cam === 'under' || cam === 'inside') return asked;
+    const turns: number[] = [asked];
+    for (let k = 1; k <= 12; k++) turns.push(asked + 15 * k, asked - 15 * k);
+    const sun = this.sunDir();
+    const ground = (x: number, z: number) => this.host.heightAt(x, z);
+    const lines = turns.map((r) => sightSamples(frameCamera(cam, this.subject, sun, r, this.state.zoom, ground), this.subject, 8));
+    const all = lines.flat();
+    if (!all.length) return asked;
+    // The camera over the subject while the map is read round it.
+    this.writeHold({ x: this.subject.x, y: ground(this.subject.x, this.subject.z) + 60, z: this.subject.z, yaw: this.pose.yaw, up: 10 });
+    await frames(4);
+    this.live();
+    try {
+      const r = (await D().clouds({ cells: { at: all, layer: 0 } })) as Any;
+      this.live();
+      const rows: Any[] = r?.places ?? [];
+      let i = 0;
+      const blocked = lines.map((pts) => {
+        let sum = 0;
+        for (let k = 0; k < pts.length; k++, i++) sum += Number((rows[i]?.card ?? rows[i]?.twin)?.[0] ?? 0);
+        return sum;
+      });
+      const best = clearestTurn(turns, blocked);
+      this.blockedNow = Math.round(blocked[turns.indexOf(best)] * 100) / 100;
+      return best;
+    } catch (e) {
+      if (e instanceof LabClosed) throw e;
+      return asked;
+    }
+  }
+
+  private async standCamera(): Promise<void> {
+    this.approachT0 = -1;
+    const cam = this.state.camera;
+    this.blockedNow = 0;
+    this.turnNow = await this.clearTurn(cam);
+    const pose = frameCamera(cam, this.subject, this.sunDir(), this.turnNow, this.state.zoom, (x, z) => this.host.heightAt(x, z));
+    // The player is put under the camera, so the ground it sees nearest is streamed whole; inside and on the approach, at the
+    // stage's middle.
+    const under = cam !== 'inside' && cam !== 'approach';
+    await this.putPlayer(under ? pose.x : this.stage()[0], under ? pose.z : this.stage()[1]);
+    if (cam === 'ground' || cam === 'under') {
+      // The ground's height read again once it has streamed, and the look aimed again from there.
+      pose.y = this.host.heightAt(pose.x, pose.z) + 30;
+      if (cam === 'ground') pose.up = pitchTo(pose.y, this.subject.base + 0.4 * (this.subject.top - this.subject.base), Math.sqrt((pose.x - this.subject.x) ** 2 + (pose.z - this.subject.z) ** 2));
+    }
+    this.writeHold(pose);
+    if (cam === 'approach') this.approachT0 = performance.now();
+    const turned = Math.round(this.turnNow - this.state.rot);
+    this.say(
+      `${LAB_CAMERAS.find((c) => c.id === cam)?.label ?? cam}${this.heaps.length && this.state.subject === 'one' ? `, heap ${Math.min(this.state.heap, this.heaps.length - 1) + 1} of ${this.heaps.length}` : ''}` +
+        (turned ? `; turned ${turned > 0 ? '+' : ''}${turned}° round from the asked side for a clear view` : '') +
+        (this.blockedNow > 0.5 ? '; other clouds still stand in the way (Next cloud, or a lower cover)' : ''),
+    );
+  }
+
+  private loop(): void {
+    const f = (t: number) => {
+      if (!this.open) return;
+      if (this.lastFrame) this.frameMs += (t - this.lastFrame - this.frameMs) * 0.1;
+      this.lastFrame = t;
+      if (this.approachT0 >= 0) {
+        const k = (t - this.approachT0) / (APPROACH.seconds * 1000);
+        this.writeHold(approachAt(k, this.subject, this.sunDir(), this.turnNow));
+        if (k >= 1) this.approachT0 = -1;
+      }
+      if (this.frameLine && t >= this.nextLine) {
+        this.nextLine = t + 500;
+        const dist = Math.round(Math.sqrt((this.pose.x - this.subject.x) ** 2 + (this.pose.z - this.subject.z) ** 2));
+        this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flight mode ${CLOUD_FLIGHT.on ? 'on' : 'off'}`;
+      }
+      this.raf = requestAnimationFrame(f);
+    };
+    this.raf = requestAnimationFrame(f);
+  }
+
+  // -------------------------------------------------------------------------------------------------------------- the light
+
+  private async applyLight(restand = true): Promise<void> {
+    const l = labLightOf(this.state.light);
+    const hour = l.hour === 'noon' ? 'noon' : 'dusk';
+    const set = () => {
+      SKY_HOURS.lowDeg = this.state.lowDeg;
+      D().sky(hour);
+    };
+    if (!this.open) return;
+    set();
+    if (this.skyTimer) clearInterval(this.skyTimer);
+    // Set again every half second while the lab stands, as the bench's stand does: the sky's hour lets the sun fall slowly.
+    this.skyTimer = setInterval(set, 500);
+    await frames(4);
+    this.live();
+    if (restand) await this.standCamera();
+  }
+
+  private hourNow(): 'noon' | 'dusk' {
+    return labLightOf(this.state.light).hour;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ the quality
+
+  private async applyQuality(): Promise<void> {
+    // Once closed the march's dials and the flight word are the game's: nothing moved again.
+    if (!this.open) return;
+    const q = this.state.quality;
+    const d = D();
+    if (q === 'best') {
+      if (!this.bestBack) {
+        const back: Record<string, number> = {};
+        for (const k of Object.keys(LAB_BEST)) back[k] = (CLOUD_TUNE as Record<string, number>)[k];
+        this.bestBack = back;
+      }
+      d.clouds({ tune: { march: LAB_BEST } });
+    } else if (this.bestBack) {
+      d.clouds({ tune: { march: this.bestBack } });
+      this.bestBack = null;
+    }
+    CLOUD_FLIGHT.asked = q === 'ship';
+    await frames(2);
+    this.live();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------- the photos
+
+  private async loadPhotos(): Promise<void> {
+    try {
+      const r = await fetch(`${PHOTOS}lab.json`, { cache: 'no-store' });
+      const j = (await r.json()) as Partial<PhotoIndex> & { why?: string };
+      if (Array.isArray(j.questions)) this.photoIndex = { questions: j.questions };
+      else this.photoWhy = j.why ?? 'the pictures folder answered nothing';
+    } catch (e) {
+      this.photoWhy = `the pictures could not be read: ${String(e).slice(0, 120)}`;
+    }
+    this.renderPhoto();
+    this.renderPanel();
+  }
+
+  private onDrop(e: DragEvent): void {
+    e.preventDefault();
+    const f = e.dataTransfer?.files?.[0];
+    if (!f || !f.type.startsWith('image/')) return;
+    if (this.dropped) URL.revokeObjectURL(this.dropped);
+    this.dropped = URL.createObjectURL(f);
+    this.state.photoCode = '';
+    this.save();
+    this.renderPhoto(f.name);
+  }
+
+  // --------------------------------------------------------------------------------------------------------------- the keys
+
+  private onKey(e: KeyboardEvent): void {
+    if (!this.open) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'h') {
+      this.state.panel = !this.state.panel;
+      this.save();
+      if (this.root) this.root.classList.toggle('clab-hidden', !this.state.panel);
+    } else if (k === 'f' && this.flipPair) {
+      const p = this.flipPair;
+      const row = LAB_OPTIONS.find((o) => o.id === p.row);
+      if (row) void this.pick(row, row.get() === p.a ? p.b : p.a);
+    } else if (k === 'escape' && this.approachT0 >= 0) {
+      this.approachT0 = -1;
+      this.say('the approach stopped where it was');
+    } else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  private async pick(row: LabOption, v: string): Promise<void> {
+    const was = row.get();
+    if (was !== v) this.flipPair = { row: row.id, a: was, b: v };
+    const words = await row.set(v);
+    this.say(`${row.label}: ${v}${words.length ? ` (${words.join('; ')})` : ''}`);
+    this.renderOptions();
+    this.renderDials();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ the drawing
+
+  private build(): void {
+    ensureStyle();
+    const overlay = el('div', 'clab-overlay');
+    overlay.title = 'Drag to turn round the cloud; the wheel moves nearer or farther';
+    overlay.addEventListener('pointerdown', (e) => {
+      this.drag = { x: e.clientX, y: e.clientY };
+      overlay.setPointerCapture(e.pointerId);
+      this.approachT0 = -1;
+    });
+    overlay.addEventListener('pointermove', (e) => {
+      if (!this.drag) return;
+      const dx = e.clientX - this.drag.x;
+      const dy = e.clientY - this.drag.y;
+      this.drag = { x: e.clientX, y: e.clientY };
+      this.writeHold(orbitPose(this.pose, this.subject, dx * 0.005, -dy * 0.15));
+    });
+    overlay.addEventListener('pointerup', () => {
+      this.drag = null;
+    });
+    overlay.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const k = e.deltaY > 0 ? 1.1 : 1 / 1.1;
+        const p = this.pose;
+        const s = this.subject;
+        // Nearer or farther along the line to the subject's middle (its height kept for a camera on the ground).
+        const nx = s.x + (p.x - s.x) * k;
+        const nz = s.z + (p.z - s.z) * k;
+        const ground = this.state.camera === 'ground' || this.state.camera === 'under';
+        // Never under the ground: on it the camera keeps 30 m over the ground where it moves to, elsewhere at least 10 m.
+        const floor = this.host.heightAt(nx, nz);
+        const ny = ground ? floor + 30 : Math.max(floor + 10, (s.base + s.top) / 2 + (p.y - (s.base + s.top) / 2) * k);
+        this.writeHold({ ...p, x: nx, y: ny, z: nz });
+      },
+      { passive: false },
+    );
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    const photo = el('div', 'clab-photo');
+    document.body.appendChild(photo);
+    this.photoBox = photo;
+    const root = el('div', 'clab-panel');
+    if (!this.state.panel) root.classList.add('clab-hidden');
+    document.body.appendChild(root);
+    this.root = root;
+    this.renderPanel();
+    this.renderPhoto();
+  }
+
+  private renderPanel(): void {
+    const root = this.root;
+    if (!root) return;
+    root.textContent = '';
+    const head = el('div', 'clab-head');
+    head.appendChild(el('b', '', 'Cloud lab'));
+    const close = el('button', 'clab-x', 'Close');
+    close.onclick = () => this.closeLab();
+    head.appendChild(close);
+    root.appendChild(head);
+    this.statusLine = el('div', 'clab-status', this.statusLine?.textContent ?? '');
+    root.appendChild(this.statusLine);
+    this.frameLine = el('div', 'clab-frame', '');
+    root.appendChild(this.frameLine);
+
+    // The subject
+    const sub = this.section(root, 'Cloud', 'One type alone, as the review laid it. One cloud frames a heap; the field frames the stage.');
+    sub.appendChild(this.buttons(LAB_TYPES.map((t) => ({ id: t.type, label: t.label, note: t.type })), this.state.type, (v) => this.run(`laying ${v}`, async () => {
+      this.state.type = v;
+      this.state.heap = 0;
+      this.state.cover = -1;
+      this.save();
+      await this.layType();
+      await this.findSubject();
+      await this.standCamera();
+    })));
+    sub.appendChild(this.slider('Cover', "the layer's cover (the type's own to start); lower thins the field so one cloud stands clear", 0.05, 1, 0.01, () => (this.state.cover >= 0 ? this.state.cover : labTypeOf(this.state.type).cover), (v) => {
+      this.state.cover = v;
+      this.save();
+      void this.run('laying the cover', async () => {
+        await this.layType();
+        await this.findSubject();
+        await this.standCamera();
+      });
+    }));
+    const heapType = this.isHeapType(this.state.type);
+    sub.appendChild(this.buttons([{ id: 'one', label: 'One cloud', note: heapType ? 'a heap of its own, framed' : 'this type lies in a deck: the field is framed' }, { id: 'field', label: 'The field', note: 'the stage and the clouds round it' }], this.state.subject, (v) => this.run('framing', async () => {
+      this.state.subject = v as LabState['subject'];
+      this.save();
+      await this.findSubject();
+      await this.standCamera();
+    })));
+    if (heapType && this.state.subject === 'one') {
+      const n = el('button', 'clab-b', this.heaps.length ? `Next cloud (${Math.min(this.state.heap, this.heaps.length - 1) + 1} of ${this.heaps.length})` : 'Find a cloud');
+      n.title = 'another heap round the stage, by how much cover it has';
+      n.onclick = () => void this.run('the next cloud', async () => {
+        if (this.heaps.length) this.state.heap = (this.state.heap + 1) % this.heaps.length;
+        this.save();
+        await this.findSubject();
+        await this.standCamera();
+      });
+      sub.appendChild(n);
+    }
+
+    // The camera
+    const cam = this.section(root, 'Camera', 'Matched to how your photos were taken. Drag on the picture to turn round the cloud; the wheel moves nearer or farther.');
+    cam.appendChild(this.buttons(LAB_CAMERAS.map((c) => ({ id: c.id, label: c.label, note: c.note })), this.state.camera, (v) => this.run('moving the camera', async () => {
+      this.state.camera = v as LabCamera;
+      this.save();
+      await this.standCamera();
+    })));
+    cam.appendChild(this.slider('Distance', 'the framing distance, a share of its start', 0.3, 4, 0.05, () => this.state.zoom, (v) => {
+      this.state.zoom = v;
+      this.save();
+      void this.run('moving the camera', () => this.standCamera());
+    }));
+    cam.appendChild(this.slider('Field of view', 'degrees, top to bottom', 20, 90, 1, () => this.state.fov, (v) => {
+      this.state.fov = v;
+      this.save();
+      MATCH_HOLD.fov = v;
+    }));
+
+    // The light
+    const light = this.section(root, 'Light', 'The sun is held at its hour; the view is turned round the cloud to put the sun where the light wants it.');
+    light.appendChild(this.buttons(LAB_LIGHTS.map((l) => ({ id: l.id, label: l.label, note: l.note })), this.state.light, (v) => this.run('setting the light', async () => {
+      const l = labLightOf(v);
+      this.state.light = l.id;
+      this.state.lowDeg = l.lowDeg;
+      this.state.rot = l.rot;
+      this.save();
+      await this.applyLight();
+    })));
+    if (this.hourNow() === 'dusk') {
+      light.appendChild(this.slider('Sun height', 'degrees over the horizon', 0, 50, 0.5, () => this.state.lowDeg, (v) => {
+        this.state.lowDeg = v;
+        this.save();
+        SKY_HOURS.lowDeg = v;
+      }));
+    }
+    light.appendChild(this.slider('Sun side', 'the view turned from the sun: 0 faces it, 90 has it to the side, 180 behind you', -180, 180, 5, () => this.state.rot, (v) => {
+      this.state.rot = v;
+      this.save();
+      void this.run('turning the view', () => this.standCamera());
+    }));
+    const eye = el('label', 'clab-check');
+    const eyeBox = el('input');
+    eyeBox.type = 'checkbox';
+    eyeBox.checked = this.state.eyeHeld;
+    eyeBox.onchange = () => {
+      this.state.eyeHeld = eyeBox.checked;
+      this.save();
+      void D().exposure({ hold: eyeBox.checked });
+    };
+    eye.append(eyeBox, document.createTextNode(' Hold the exposure where it is (so two options compare at one brightness)'));
+    light.appendChild(eye);
+
+    // The quality
+    const q = this.section(root, 'Quality', 'Best possible shows what the cloud is; game shows what the game makes of it. Alike means the drawing is fine.');
+    q.appendChild(this.buttons(LAB_QUALITIES.map((x) => ({ id: x.id, label: x.label, note: x.note })), this.state.quality, (v) => this.run('changing the quality', async () => {
+      this.state.quality = v as LabQuality;
+      this.save();
+      await this.applyQuality();
+      this.renderDials();
+    })));
+
+    // The photo
+    const ph = this.section(root, 'Your photo', 'Pick a question to see its pictures beside the cloud, or drag any picture onto the game.');
+    if (this.photoIndex) {
+      const sel = el('select', 'clab-select');
+      sel.appendChild(new Option('(none)', ''));
+      for (const qn of this.photoIndex.questions) sel.appendChild(new Option(`${qn.code}  ${qn.title}`, qn.code));
+      sel.value = this.state.photoCode;
+      sel.onchange = () => {
+        this.state.photoCode = sel.value;
+        this.state.photoIndex = 0;
+        this.save();
+        this.renderPhoto();
+        this.renderPanel();
+      };
+      ph.appendChild(sel);
+      const qn = this.photoIndex.questions.find((x) => x.code === this.state.photoCode);
+      if (qn) {
+        ph.appendChild(this.buttons(qn.pictures.map((p, i) => ({ id: String(i), label: String(i + 1), note: p.name })), String(this.state.photoIndex), (v) => {
+          this.state.photoIndex = Number(v);
+          this.save();
+          this.renderPhoto();
+          this.renderPanel();
+        }));
+      }
+    } else {
+      ph.appendChild(el('div', 'clab-note', this.photoWhy || 'reading the pictures…'));
+    }
+    ph.appendChild(this.slider('Photo size', "a share of the screen's width", 15, 70, 1, () => this.state.photoSize, (v) => {
+      this.state.photoSize = v;
+      this.save();
+      if (this.photoBox) this.photoBox.style.width = `${v}vw`;
+    }));
+
+    // The options
+    const op = this.section(root, 'Options to compare', 'Each "show me" from your answers is a row here. F flips between the last two you picked.');
+    this.optionsBox = el('div');
+    op.appendChild(this.optionsBox);
+    this.renderOptions();
+
+    // The dials
+    const di = this.section(root, 'Dials', 'The clouds\' own sliders. Copy line gives the line to paste back to me.');
+    this.dialsBox = el('div');
+    di.appendChild(this.dialsBox);
+    this.renderDials();
+
+    // Out
+    const ex = this.section(root, 'Keep', 'Copy view writes this view in the bench\'s own form, so I can take the same picture.');
+    const row = el('div', 'clab-row');
+    const line = el('button', 'clab-b', 'Copy line');
+    line.onclick = () => this.copy(this.dialLine() || '(no dial has moved)');
+    const view = el('button', 'clab-b', 'Copy view');
+    view.onclick = () => this.copy(JSON.stringify(this.viewNow(), null, 1));
+    row.append(line, view);
+    ex.appendChild(row);
+    this.out = el('textarea', 'clab-out');
+    this.out.readOnly = true;
+    this.out.rows = 3;
+    ex.appendChild(this.out);
+  }
+
+  private renderOptions(): void {
+    const box = this.optionsBox;
+    if (!box) return;
+    box.textContent = '';
+    for (const o of LAB_OPTIONS) {
+      const r = el('div', 'clab-opt');
+      r.appendChild(el('div', 'clab-label', o.label));
+      r.title = o.note;
+      r.appendChild(this.buttons(o.choices.map((c) => ({ id: c, label: c, note: o.note })), o.get(), (v) => void this.pick(o, v)));
+      box.appendChild(r);
+    }
+    if (LAB_OPTIONS.length < 2) box.appendChild(el('div', 'clab-note', 'The rows for the undersides, the holes, the top fringe, the towers and the scud arrive with their waves.'));
+  }
+
+  /** The groups the panel's dials show: this type's curves, the profile model, the look, the march. */
+  private dialGroups(): { id: string; title: string; group: DialGroup }[] {
+    const set = this.host.cloudDials();
+    if (!set) return [];
+    const by = (title: string) => set.groups.find((g) => g.title === title);
+    const out: { id: string; title: string; group: DialGroup }[] = [];
+    const curves = by("The profile's type curves");
+    if (curves) out.push({ id: 'type', title: `${labTypeOf(this.state.type).label}'s curves`, group: { title: curves.title, note: curves.note, dials: curves.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${this.state.type}.`)) } });
+    for (const [id, title] of [['profile', 'The profile model'], ['look', 'The look'], ['march', 'The march']] as const) {
+      const g = by(title);
+      if (g) out.push({ id, title, group: g });
+    }
+    return out;
+  }
+
+  private renderDials(): void {
+    const box = this.dialsBox;
+    if (!box) return;
+    box.textContent = '';
+    const groups = this.dialGroups();
+    box.appendChild(this.buttons(groups.map((g) => ({ id: g.id, label: g.title, note: g.group.note ?? '' })), this.dialGroup, (v) => {
+      this.dialGroup = v;
+      this.renderDials();
+    }));
+    const g = groups.find((x) => x.id === this.dialGroup) ?? groups[0];
+    if (!g) return;
+    if (g.id === 'march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
+    for (const d of g.group.dials) box.appendChild(this.dialRow(d));
+  }
+
+  private dialRow(d: Dial): HTMLElement {
+    if (d.kind === 'choice') {
+      const r = el('div', 'clab-opt');
+      r.appendChild(el('div', 'clab-label', d.label));
+      r.title = d.note;
+      r.appendChild(this.buttons(d.choices.map((c) => ({ id: c, label: c, note: d.note })), d.get(), (v) => {
+        const w = d.set(v);
+        this.say(`${d.label}: ${v}${w.length ? ` (${w.join('; ')})` : ''}`);
+        this.renderDials();
+        this.renderOptions();
+      }));
+      return r;
+    }
+    return this.slider(d.label, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
+      const w = d.set(v);
+      if (w.length) this.say(`${d.label}: ${w.join('; ')}`);
+    }, (v) => `${dialNumber(d, v)} ${dialUnit(d, v)}`.trim());
+  }
+
+  /** The line of the dials moved, less the march's dials best possible moved for itself. */
+  private dialLine(): string {
+    const set = this.host.cloudDials();
+    if (!set) return '';
+    const skip = new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
+    const keep = ['The profile model', "The profile's type curves", 'The look', 'The march'];
+    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => keep.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
+    return movedLine(only);
+  }
+
+  private viewNow(): Record<string, unknown> {
+    const t = labTypeOf(this.state.type);
+    return benchView({ id: `lab-${t.type}-${this.state.camera}-${this.state.light}`, world: this.host.planetId(), pose: this.pose, fov: this.state.fov, layer: labLayer(t, this.state.cover >= 0 ? { cover: this.state.cover } : undefined), hour: this.hourNow(), lowDeg: this.state.lowDeg, quality: this.state.quality, model: LAB_OPTIONS.find((x) => x.id === 'model')?.get(), title: `lab: ${t.type}, ${this.state.camera}, ${this.state.light}` });
+  }
+
+  private copy(text: string): void {
+    if (this.out) {
+      this.out.value = text;
+      this.out.select();
+    }
+    navigator.clipboard?.writeText(text).then(
+      () => this.say('copied'),
+      () => this.say('select the box and copy it (the browser refused the clipboard)'),
+    );
+  }
+
+  private renderPhoto(dropName?: string): void {
+    const box = this.photoBox;
+    if (!box) return;
+    box.textContent = '';
+    box.style.width = `${this.state.photoSize}vw`;
+    let src = '';
+    let cap = '';
+    if (this.dropped && !this.state.photoCode) {
+      src = this.dropped;
+      cap = dropName ?? 'your picture';
+    } else if (this.photoIndex) {
+      const q = this.photoIndex.questions.find((x) => x.code === this.state.photoCode);
+      const p = q?.pictures[Math.min(this.state.photoIndex, (q?.pictures.length ?? 1) - 1)];
+      if (q && p) {
+        src = `${PHOTOS}${encodeURIComponent(p.file)}`;
+        cap = `${q.code} · ${p.name}`;
+      }
+    }
+    box.style.display = src ? '' : 'none';
+    if (!src) return;
+    const img = el('img');
+    img.src = src;
+    img.alt = cap;
+    box.append(img, el('div', 'clab-cap', cap));
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ the pieces
+
+  private section(root: HTMLElement, title: string, note: string): HTMLElement {
+    const s = el('section', 'clab-sec');
+    s.appendChild(el('h3', '', title));
+    s.appendChild(el('div', 'clab-note', note));
+    root.appendChild(s);
+    return s;
+  }
+
+  private buttons(items: { id: string; label: string; note: string }[], on: string, pick: (v: string) => void): HTMLElement {
+    const row = el('div', 'clab-row');
+    for (const it of items) {
+      const b = el('button', it.id === on ? 'clab-b clab-on' : 'clab-b', it.label);
+      b.title = it.note;
+      b.onclick = () => pick(it.id);
+      row.appendChild(b);
+    }
+    return row;
+  }
+
+  private slider(label: string, note: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text?: (v: number) => string): HTMLElement {
+    const r = el('label', 'clab-slider');
+    r.title = note;
+    const name = el('span', 'clab-label', label);
+    const input = el('input');
+    input.type = 'range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(get());
+    const val = el('span', 'clab-val', text ? text(get()) : String(get()));
+    input.oninput = () => {
+      val.textContent = text ? text(Number(input.value)) : input.value;
+    };
+    input.onchange = () => {
+      set(Number(input.value));
+      val.textContent = text ? text(get()) : String(get());
+    };
+    r.append(name, input, val);
+    return r;
+  }
+
+  private say(words: string): void {
+    if (this.statusLine) this.statusLine.textContent = words;
+  }
+
+  private async withBusy(words: string, fn: () => Promise<void>): Promise<void> {
+    this.busy = true;
+    this.stepGen = this.gen;
+    this.say(`${words}…`);
+    this.root?.classList.add('clab-busy');
+    try {
+      await fn();
+    } catch (e) {
+      // A step the lab was closed under stops quietly; anything else is said.
+      if (!(e instanceof LabClosed)) this.say(`${words} failed: ${String(e).slice(0, 160)}`);
+    } finally {
+      this.busy = false;
+      this.root?.classList.remove('clab-busy');
+      // A change that said nothing of its own leaves its busy words: say it stands.
+      if (this.statusLine?.textContent === `${words}…`) this.say(`${words}: done`);
+    }
+  }
+
+  private run(words: string, fn: () => Promise<void>): Promise<void> {
+    if (this.busy) {
+      this.say('one moment: the last change is still standing');
+      return Promise.resolve();
+    }
+    return this.withBusy(words, async () => {
+      await fn();
+      this.renderPanel();
+    });
+  }
+
+  private readStore(): unknown {
+    try {
+      const s = localStorage.getItem(STORE_KEY);
+      return s ? JSON.parse(s) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private save(): void {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(this.state));
+    } catch {
+      // storage refused: the lab works on without keeping
+    }
+  }
+}
+
+/** The density model's row: today's model or the shape proof's profile model (the `model` dial's own choices and setter). */
+function modelOption(dials: () => DialSet | null): LabOption {
+  const find = (): Extract<Dial, { kind: 'choice' }> | null => {
+    for (const g of dials()?.groups ?? []) for (const d of g.dials) if (d.key === 'tune.profile.model' && d.kind === 'choice') return d;
+    return null;
+  };
+  return {
+    id: 'model',
+    label: 'Density model',
+    note: "today's model, or the shape proof's profile model (the one the rebuild builds on)",
+    get choices() {
+      return find()?.choices ?? ['today', 'profile'];
+    },
+    get: () => find()?.get() ?? 'today',
+    set: (v: string) => find()?.set(v) ?? [],
+  };
+}
+
+let STYLE_DONE = false;
+
+/** The lab's look, from the palette's own colours (`src/style.css`'s block), put in once. */
+function ensureStyle(): void {
+  if (STYLE_DONE) return;
+  STYLE_DONE = true;
+  const s = document.createElement('style');
+  s.id = 'cloud-lab-style';
+  s.textContent = `
+.clab-overlay { position: fixed; inset: 0; z-index: 9000; cursor: grab; background: transparent; touch-action: none; }
+.clab-overlay:active { cursor: grabbing; }
+.clab-panel { position: fixed; top: 12px; right: 12px; width: 360px; max-height: calc(100vh - 24px); overflow-y: auto; z-index: 9002;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 10px 12px 14px;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; backdrop-filter: blur(6px); }
+.clab-panel.clab-hidden { display: none; }
+.clab-panel.clab-busy { opacity: 0.85; }
+.clab-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.clab-status { color: var(--accent); min-height: 1.4em; margin-top: 4px; }
+.clab-frame { color: var(--muted); font-size: 12px; }
+.clab-sec { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 8px; }
+.clab-sec h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+.clab-note { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.clab-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.clab-b, .clab-x { background: var(--plate); color: var(--ink); border: 1px solid var(--edge); border-radius: 5px; padding: 3px 8px;
+  font: inherit; cursor: pointer; }
+.clab-b:hover, .clab-x:hover { border-color: var(--accent); }
+.clab-b.clab-on { background: color-mix(in srgb, var(--accent) 30%, var(--void)); border-color: var(--accent); }
+.clab-slider { display: grid; grid-template-columns: 110px 1fr 70px; gap: 6px; align-items: center; margin: 3px 0; }
+.clab-slider input { width: 100%; }
+.clab-label { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.clab-val { color: var(--muted); font-size: 12px; text-align: right; }
+.clab-select { width: 100%; background: var(--plate); color: var(--ink); border: 1px solid var(--edge); border-radius: 5px; padding: 3px; font: inherit; }
+.clab-opt { margin: 4px 0; }
+.clab-check { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.clab-out { width: 100%; box-sizing: border-box; margin-top: 4px; background: var(--void); color: var(--ink); border: 1px solid var(--rule); font: 11px/1.3 ui-monospace, Consolas, monospace; }
+.clab-photo { position: fixed; top: 12px; left: 12px; z-index: 9001; background: var(--void); border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+.clab-photo img { display: block; width: 100%; height: auto; max-height: calc(100vh - 60px); object-fit: contain; }
+.clab-cap { color: var(--muted); font: 12px system-ui, sans-serif; padding: 4px 8px; }
+`;
+  document.head.appendChild(s);
+}
+
+/** The lab, made once a page (`main.ts`'s `loadCloudLab`). */
+export function makeCloudLab(host: LabHost): CloudLab {
+  return new CloudLab(host);
+}

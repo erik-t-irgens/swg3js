@@ -1,0 +1,458 @@
+// The cloud lab's numbers (pass 3, the shape rebuild's wave 1): the types it stands alone, the cameras and lights it frames
+// a cloud with, the quality it draws at, the view it writes in the cloud bench's own form, and what it keeps between
+// sessions. Pure: no DOM, nothing of the game's running state, so the node test runs every piece as the lab does.
+//
+// The lab itself (`cloudLab.ts`) draws nothing of its own: every picture is the game's, through the game's own cloud code.
+// These numbers only say where the camera stands, which hour the sky is held at, which layer is laid and which of the
+// march's dials move.
+
+/** A type laid alone, as the shape proof's eleven type views lay it (`tools/swg/bench/clouds/views.json`'s `type-*`). */
+export interface LabType {
+  type: string;
+  /** Its base and thickness, metres, and its cover, as the bench's view of it. */
+  base: number;
+  thickness: number;
+  cover: number;
+  /** A word for the panel. */
+  label: string;
+}
+
+/** The eleven types, in the doc's order, each at the layer its bench view lays (the "type alone" lines of the review). */
+export const LAB_TYPES: readonly LabType[] = [
+  { type: 'cumulus', label: 'Cumulus', base: 1000, thickness: 1500, cover: 0.35 },
+  { type: 'towering', label: 'Towering', base: 1000, thickness: 4500, cover: 0.3 },
+  { type: 'cumulonimbus', label: 'Storm', base: 800, thickness: 9000, cover: 0.3 },
+  { type: 'stratocumulus', label: 'Stratocu', base: 800, thickness: 700, cover: 0.6 },
+  { type: 'stratus', label: 'Stratus', base: 300, thickness: 500, cover: 0.7 },
+  { type: 'nimbostratus', label: 'Nimbostr', base: 600, thickness: 3000, cover: 0.8 },
+  { type: 'altocumulus', label: 'Altocu', base: 3500, thickness: 600, cover: 0.5 },
+  { type: 'altostratus', label: 'Altostr', base: 3500, thickness: 1500, cover: 0.7 },
+  { type: 'cirrus', label: 'Cirrus', base: 8000, thickness: 1500, cover: 0.4 },
+  { type: 'cirrocumulus', label: 'Cirrocu', base: 7500, thickness: 500, cover: 0.5 },
+  { type: 'cirrostratus', label: 'Cirrostr', base: 8000, thickness: 1000, cover: 0.6 },
+];
+
+export function labTypeOf(type: string): LabType {
+  return LAB_TYPES.find((t) => t.type === type) ?? LAB_TYPES[0];
+}
+
+/** The layer the lab lays for a type, in `__debug.clouds({ layers })`'s form (cover over the weather's five levels). */
+export function labLayer(t: LabType, over?: { base?: number; thickness?: number; cover?: number }): { name: string; types: string[]; base: number; thickness: number; cover: number[] } {
+  const c = over?.cover ?? t.cover;
+  return { name: 'lab', types: [t.type], base: over?.base ?? t.base, thickness: over?.thickness ?? t.thickness, cover: [c, c, c, c, c] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- cameras
+
+export type LabCamera = 'ground' | 'under' | 'level' | 'above' | 'inside' | 'approach';
+
+export const LAB_CAMERAS: readonly { id: LabCamera; label: string; note: string }[] = [
+  { id: 'ground', label: 'From the ground', note: 'standing on the ground a few km off, the whole cloud in view, as most of your photos were taken' },
+  { id: 'under', label: 'Underneath', note: 'on the ground under the cloud, looking nearly straight up at its base' },
+  { id: 'level', label: 'Level with the base', note: 'at the height of its base, a little way off, looking across: the underside and the sides' },
+  { id: 'above', label: 'From above', note: 'over its top, looking down at it, as from a plane' },
+  { id: 'inside', label: 'Inside', note: 'in the cloud, low in its band where its body is' },
+  { id: 'approach', label: 'The approach', note: 'a steady glide from 20 km to 300 m at the height of its body: a cloud must keep its shape all the way' },
+];
+
+/** What a camera frames: a cloud's middle (world metres), its base and top (world heights) and its width across. */
+export interface LabSubject {
+  x: number;
+  z: number;
+  base: number;
+  top: number;
+  width: number;
+}
+
+/** A held camera: its place (world metres) and its look, `yaw` in radians as the bench's stand reads it, `up` in degrees. */
+export interface LabPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  up: number;
+}
+
+/**
+ * The look along a horizontal direction a turn `rot` degrees round from the sun's own (0 faces the sun, 180 has it behind),
+ * as the bench's stand turns it (`stand.js`'s `dirOf`), so a lab view and a bench view of the same numbers face alike.
+ * `sun` the sun's direction (any length; only x and z are read). Answers a unit [x, z].
+ */
+export function dirFromSun(sun: readonly number[], rot: number): [number, number] {
+  let sx = sun[0];
+  let sz = sun[2];
+  const n = Math.sqrt(sx * sx + sz * sz) || 1;
+  sx /= n;
+  sz /= n;
+  const r = (rot * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return [c * sx + s * sz, c * sz - s * sx];
+}
+
+/** The bench's yaw of a horizontal direction: `dirOf` looks along [-sin(yaw), Â·, -cos(yaw)]. */
+export function yawOf(dx: number, dz: number): number {
+  return Math.atan2(-dx, -dz);
+}
+
+/** The look of a pose as a unit vector, as `stand.js`'s `dirOf` makes it from `yaw` and `up`. */
+export function lookOf(p: { yaw: number; up: number }): [number, number, number] {
+  const u = (p.up * Math.PI) / 180;
+  return [-Math.sin(p.yaw) * Math.cos(u), Math.sin(u), -Math.cos(p.yaw) * Math.cos(u)];
+}
+
+/**
+ * The quaternion of a camera looking along `d` (three's camera looks down its own -z, its up kept toward the sky), as the bench's
+ * stand writes it into the held camera (`stand.js`'s `face`). Writes `out` [x, y, z, w].
+ */
+export function quatLooking(d: readonly number[], out: number[]): number[] {
+  const n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1;
+  const zx = -d[0] / n;
+  const zy = -d[1] / n;
+  const zz = -d[2] / n;
+  let xx = zz;
+  const xy = 0;
+  let xz = -zx;
+  const xl = Math.sqrt(xx * xx + xz * xz) || 1;
+  xx /= xl;
+  xz /= xl;
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+  const m00 = xx;
+  const m01 = yx;
+  const m02 = zx;
+  const m10 = xy;
+  const m11 = yy;
+  const m12 = zy;
+  const m20 = xz;
+  const m21 = yz;
+  const m22 = zz;
+  const tr = m00 + m11 + m22;
+  if (tr > 0) {
+    const s = 0.5 / Math.sqrt(tr + 1);
+    out[3] = 0.25 / s;
+    out[0] = (m21 - m12) * s;
+    out[1] = (m02 - m20) * s;
+    out[2] = (m10 - m01) * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    out[3] = (m21 - m12) / s;
+    out[0] = 0.25 * s;
+    out[1] = (m01 + m10) / s;
+    out[2] = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    out[3] = (m02 - m20) / s;
+    out[0] = (m01 + m10) / s;
+    out[1] = 0.25 * s;
+    out[2] = (m12 + m21) / s;
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    out[3] = (m10 - m01) / s;
+    out[0] = (m02 + m20) / s;
+    out[1] = (m12 + m21) / s;
+    out[2] = 0.25 * s;
+  }
+  return out;
+}
+
+/**
+ * The height of a cloud's body: low in its layer's band, 15% of the way up, since a heap is fullest low (its curve rises fast
+ * off the base and falls slowly to its top) and today's heaps stand well under the band's top: the first lab runs passed over a
+ * cumulus at the band's middle and at a third of the way up, and stood in a tower's body at 15%.
+ */
+export function bodyY(s: LabSubject): number {
+  return s.base + 0.15 * (s.top - s.base);
+}
+
+/** The pitch, degrees, from a point at height `fromY` to one at `toY` a horizontal `dist` away. */
+export function pitchTo(fromY: number, toY: number, dist: number): number {
+  return (Math.atan2(toY - fromY, Math.max(1, dist)) * 180) / Math.PI;
+}
+
+/** How far a camera stands from the subject's middle for each framing, metres: `zoom` 1 the start, larger farther. */
+export function framingDistance(cam: LabCamera, s: LabSubject, zoom: number): number {
+  const h = Math.max(100, s.top - s.base);
+  const w = Math.max(200, s.width);
+  const k = Math.max(0.2, zoom);
+  if (cam === 'ground') return k * Math.max(3000, 1.4 * w, 1.6 * h);
+  if (cam === 'level') return k * Math.max(1500, 1.1 * w);
+  if (cam === 'above') return k * Math.max(2000, 1.3 * w);
+  return 0;
+}
+
+/**
+ * The held camera for a framing: `sunDir` the sun's direction, `rot` the view's turn from the sun (degrees), `zoom` the
+ * distance's share, `groundAt` the ground's height under a point (world metres). The approach answers its start (20 km off);
+ * `approachAt` walks it. Every view faces the subject from the side `rot` puts the sun on.
+ */
+export function frameCamera(cam: LabCamera, s: LabSubject, sunDir: readonly number[], rot: number, zoom: number, groundAt: (x: number, z: number) => number): LabPose {
+  const [dx, dz] = dirFromSun(sunDir, rot);
+  const mid = (s.base + s.top) / 2;
+  const yaw = yawOf(dx, dz);
+  if (cam === 'under') {
+    const g = groundAt(s.x, s.z);
+    return { x: s.x, y: g + 30, z: s.z, yaw, up: 80 };
+  }
+  if (cam === 'inside') return { x: s.x, y: bodyY(s), z: s.z, yaw, up: 0 };
+  if (cam === 'approach') return approachAt(0, s, sunDir, rot);
+  const d = framingDistance(cam, s, zoom);
+  const x = s.x - dx * d;
+  const z = s.z - dz * d;
+  if (cam === 'ground') {
+    const y = groundAt(x, z) + 30;
+    // The whole cloud in view: the look aimed between its base and its top, a little under the middle.
+    return { x, y, z, yaw, up: pitchTo(y, s.base + 0.4 * (s.top - s.base), d) };
+  }
+  if (cam === 'level') {
+    // Just under the base (in its plane the base is a line seen edge on), looking a little up at the underside and the sides.
+    const y = s.base - Math.max(100, 0.08 * (s.top - s.base));
+    return { x, y, z, yaw, up: pitchTo(y, s.base + 0.25 * (s.top - s.base), d) };
+  }
+  // From above: over the top by half the cloud's height or 600 m, looking down at its middle.
+  const y = s.top + Math.max(600, 0.5 * (s.top - s.base));
+  return { x, y, z, yaw, up: pitchTo(y, mid, d) };
+}
+
+/**
+ * Where the line from a camera to the subject's middle runs through the layer's band, short of the subject itself: `n` places
+ * (world x, z) along it, evenly, from where it enters the band to half the subject's width short of its middle. Another cloud
+ * standing at any of them hides the subject; the lab reads the map's cover there and turns the view to the clearest side.
+ */
+export function sightSamples(p: LabPose, s: LabSubject, n: number): [number, number][] {
+  const mid = (s.base + s.top) / 2;
+  const dx = s.x - p.x;
+  const dz = s.z - p.z;
+  const d = Math.sqrt(dx * dx + dz * dz);
+  if (d < 1) return [];
+  // The share of the way where the line stands at a height y (it runs straight from the camera's height to the middle's).
+  const at = (y: number) => (mid === p.y ? (y >= Math.min(s.base, s.top) && y <= Math.max(s.base, s.top) ? 0 : 1) : (y - p.y) / (mid - p.y));
+  const enter = Math.max(0, Math.min(1, p.y < s.base ? at(s.base) : p.y > s.top ? at(s.top) : 0));
+  const stop = Math.max(enter, 1 - (0.5 * s.width) / d);
+  const out: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const t = enter + ((stop - enter) * (i + 0.5)) / n;
+    out.push([p.x + dx * t, p.z + dz * t]);
+  }
+  return out;
+}
+
+/**
+ * The turn to frame from: of the turns tried (`turns`, degrees, the asked one first) and the cover the map holds along each
+ * one's line (`blocked`, summed), the clearest, a turn farther from the asked one costing a little (`perDegree`), so the light
+ * stays as asked wherever the view is clear.
+ */
+export function clearestTurn(turns: readonly number[], blocked: readonly number[], perDegree = 0.004): number {
+  let best = 0;
+  let bestScore = Infinity;
+  for (let i = 0; i < turns.length; i++) {
+    let off = Math.abs(turns[i] - turns[0]) % 360;
+    if (off > 180) off = 360 - off;
+    const score = blocked[i] + perDegree * off;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return turns[best];
+}
+
+/** The approach's reach: from 20 km to 300 m off the subject's middle. */
+export const APPROACH = { from: 20_000, to: 300, seconds: 40 };
+
+/**
+ * The approach at share `t` (0 its start, 1 its end), at the height of the subject's body (`bodyY`), the distance falling evenly in
+ * its logarithm so each halving of the distance takes as long as the one before (a cloud's size on the screen doubles at an
+ * even beat).
+ */
+export function approachAt(t: number, s: LabSubject, sunDir: readonly number[], rot: number): LabPose {
+  const [dx, dz] = dirFromSun(sunDir, rot);
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const d = Math.exp(Math.log(APPROACH.from) + (Math.log(APPROACH.to) - Math.log(APPROACH.from)) * k);
+  return { x: s.x - dx * d, y: bodyY(s), z: s.z - dz * d, yaw: yawOf(dx, dz), up: 0 };
+}
+
+/** A pose turned round the subject (the mouse's orbit): `dYaw` radians round, `dUp` degrees of look, the distance kept. */
+export function orbitPose(p: LabPose, s: LabSubject, dYaw: number, dUp: number): LabPose {
+  const ox = p.x - s.x;
+  const oz = p.z - s.z;
+  const c = Math.cos(dYaw);
+  const sn = Math.sin(dYaw);
+  const x = s.x + ox * c - oz * sn;
+  const z = s.z + ox * sn + oz * c;
+  const up = Math.max(-89, Math.min(89, p.up + dUp));
+  const dist = Math.sqrt(ox * ox + oz * oz);
+  // At the subject itself (under it, inside it) the turn is the look's own; off it the look stays on the subject.
+  const yaw = dist < 1 ? p.yaw + dYaw : yawOf(s.x - x, s.z - z);
+  return { x, y: p.y, z, yaw, up };
+}
+
+// ----------------------------------------------------------------------------------------------------------------- lights
+
+export type LabLight = 'noon' | 'side' | 'back' | 'dusk';
+
+/** The four lights: the hour the sky is held at, the sun's height at dawn or dusk (degrees), and the view's turn from the sun. */
+export const LAB_LIGHTS: readonly { id: LabLight; label: string; hour: 'noon' | 'dusk'; lowDeg: number; rot: number; note: string }[] = [
+  { id: 'noon', label: 'Noon', hour: 'noon', lowDeg: 3, rot: 90, note: 'the sun at its highest, to one side of the view' },
+  { id: 'side', label: 'Low side sun', hour: 'dusk', lowDeg: 15, rot: 90, note: 'a sun 15 degrees up, from the side: relief reads best' },
+  { id: 'back', label: 'Backlit', hour: 'dusk', lowDeg: 12, rot: 0, note: 'looking toward a sun 12 degrees up, through the cloud: thin parts glow' },
+  { id: 'dusk', label: 'Dusk', hour: 'dusk', lowDeg: 3, rot: 90, note: 'a sun 3 degrees up, the air reddening it' },
+];
+
+export function labLightOf(id: string): (typeof LAB_LIGHTS)[number] {
+  return LAB_LIGHTS.find((l) => l.id === id) ?? LAB_LIGHTS[0];
+}
+
+// ---------------------------------------------------------------------------------------------------------------- quality
+
+export type LabQuality = 'best' | 'foot' | 'ship';
+
+export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: string }[] = [
+  { id: 'best', label: 'Best possible', note: 'every pixel at full size every frame, fine steps, built up over a second or two: the drawing adds no blur and no grain' },
+  { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws on foot' },
+  { id: 'ship', label: 'Game, in a ship', note: "exactly what the game draws from a ship: its flight mode where the camera is inside a cloud's band" },
+];
+
+/**
+ * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
+ * display's size, every pixel marched every frame, the truth render's fine steps (pass 3's bench: grow 0.003, farStep 60, the
+ * most steps, the stride over clear air 60 m), the extra light step, the jitter walked at every distance and the history held
+ * long, so a still view gathers its jitter into a clean picture over a second or two rather than holding a fixed grain.
+ */
+export const LAB_BEST: Readonly<Record<string, number>> = {
+  trace: 1,
+  rayBudget: 4_000_000,
+  reuse: 0,
+  steps: 256,
+  stepsHorizon: 256,
+  nearStep: 10,
+  grow: 0.003,
+  farStep: 60,
+  clearMost: 60,
+  clearMostFlight: 60,
+  lightExtra: 1,
+  jitterHoldFrom: 120_000,
+  heldSmooth: 0,
+  history: 0.97,
+  historyNear: 0.97,
+};
+
+// ------------------------------------------------------------------------------------------------------------------ views
+
+/**
+ * The view as the cloud bench's `views.json` writes one (`stand.js`'s `B.stand` reads it): the world, the player put at the
+ * camera's own ground spot (`at.world`), the layer, the level reached at once, the hour, and the held camera's height (`y`),
+ * turn (`yaw`, radians), look (`up`, degrees) and field of view. So any lab view is benched as it was seen.
+ */
+export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; model?: string }): Record<string, unknown> {
+  const r = (v: number, k = 100) => Math.round(v * k) / k;
+  return {
+    id: o.id,
+    groups: ['lab'],
+    title: o.title,
+    world: o.world,
+    at: { world: [r(o.pose.x), r(o.pose.z)] },
+    stack: [{ name: o.layer.name, types: o.layer.types, base: o.layer.base, thickness: o.layer.thickness, cover: o.layer.cover[0] }],
+    level: 0,
+    levelNow: true,
+    hour: o.hour,
+    lowDeg: o.lowDeg,
+    camera: { yaw: r(o.pose.yaw, 10000), up: r(o.pose.up), fov: r(o.fov), y: r(o.pose.y) },
+    measures: [{ m: 'grain', as: 'grain' }, { m: 'speck', as: 'speck' }, { m: 'share', as: 'share' }],
+    judges: 'a cloud lab view',
+    // "Game, in a ship": the stand boards a ship and asks for flight mode, as the bench's flight views do.
+    ...(o.quality === 'ship' ? { ship: true, mode: 'flight' } : {}),
+    // What the stand does not lay itself: the quality and the density model the view was seen at. Best possible's march dials
+    // and the model go to the bench as its `--dials` file holds them (`labDials`).
+    labQuality: o.quality ?? 'foot',
+    ...(o.model ? { labModel: o.model } : {}),
+    ...(o.quality === 'best' || o.model ? { labDials: { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.model ? { profile: { model: o.model } } : {}) } } : {}),
+  };
+}
+
+// ------------------------------------------------------------------------------------------------------------------ state
+
+/** What the lab keeps between sessions in this browser (a convenience: everything works without it). */
+export interface LabState {
+  world: string;
+  /** The stage's middle in the client's own frame (SWG metres, as the bench's `at.swg`): where the player stands and the clouds are laid round. */
+  stageX: number;
+  stageZ: number;
+  type: string;
+  /** One cloud (a heap's own middle) or the type's whole field (the stage's middle). */
+  subject: 'one' | 'field';
+  /** Which of the heaps found round the stage, best cover first. */
+  heap: number;
+  /** The layer's cover, or -1 for the type's own (the review's); a lower one thins a field so one cloud stands clear. */
+  cover: number;
+  camera: LabCamera;
+  light: LabLight;
+  /** The sun's height (degrees, at the dusk hour) and the view's turn from it, as last set (a light preset writes both). */
+  lowDeg: number;
+  rot: number;
+  zoom: number;
+  fov: number;
+  quality: LabQuality;
+  photoCode: string;
+  photoIndex: number;
+  photoSize: number;
+  panel: boolean;
+  eyeHeld: boolean;
+}
+
+export const LAB_DEFAULTS: LabState = {
+  world: 'tatooine',
+  // Tatooine's empty east: some 5 km from Mos Eisley's and Mos Taike's ports, so no ship climbs through the view.
+  stageX: 7000,
+  stageZ: -1000,
+  type: 'cumulus',
+  subject: 'one',
+  heap: 0,
+  cover: -1,
+  camera: 'ground',
+  light: 'side',
+  lowDeg: 15,
+  rot: 90,
+  zoom: 1,
+  fov: 60,
+  quality: 'foot',
+  photoCode: '',
+  photoIndex: 0,
+  photoSize: 34,
+  panel: true,
+  eyeHeld: false,
+};
+
+/** A kept state read back: every field checked, anything missing or wrong the default's. */
+export function readLabState(v: unknown, defaults: LabState = LAB_DEFAULTS): LabState {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const num = (k: keyof LabState, lo: number, hi: number): number => {
+    const x = o[k];
+    return typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi ? x : (defaults[k] as number);
+  };
+  const pick = <T extends string>(k: keyof LabState, ok: readonly T[]): T => (ok.includes(o[k] as T) ? (o[k] as T) : (defaults[k] as T));
+  const str = (k: keyof LabState): string => (typeof o[k] === 'string' && (o[k] as string).length < 200 ? (o[k] as string) : (defaults[k] as string));
+  const bool = (k: keyof LabState): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : (defaults[k] as boolean));
+  return {
+    world: str('world'),
+    stageX: num('stageX', -9000, 9000),
+    stageZ: num('stageZ', -9000, 9000),
+    type: LAB_TYPES.some((t) => t.type === o.type) ? (o.type as string) : defaults.type,
+    subject: pick('subject', ['one', 'field'] as const),
+    heap: Math.round(num('heap', 0, 8)),
+    cover: o.cover === -1 ? -1 : num('cover', 0.02, 1),
+    camera: pick('camera', LAB_CAMERAS.map((c) => c.id)),
+    light: pick('light', LAB_LIGHTS.map((l) => l.id)),
+    lowDeg: num('lowDeg', 0, 60),
+    rot: num('rot', -180, 360),
+    zoom: num('zoom', 0.2, 5),
+    fov: num('fov', 10, 100),
+    quality: pick('quality', LAB_QUALITIES.map((q) => q.id)),
+    photoCode: str('photoCode'),
+    photoIndex: Math.round(num('photoIndex', 0, 200)),
+    photoSize: num('photoSize', 15, 70),
+    panel: bool('panel'),
+    eyeHeld: bool('eyeHeld'),
+  };
+}

@@ -3341,6 +3341,9 @@ class App {
     onBindingsChanged(() => this.refreshPlaceKeys());
     // The placement editor's chip and the two tabs' Yours | Permanent panels: the dev server's alone.
     if (import.meta.env.DEV) this.makeEditor();
+    // The cloud lab (pass 3, the shape rebuild's wave 1): `?lab=clouds` on the address opens it once a world is entered (its
+    // select screen's Play pressed for him). The dev server's alone.
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('lab') === 'clouds') void this.loadCloudLab().then((l) => l?.boot());
     // The creator's hour: play lets the day run at its own rate from wherever it stands, and a drag
     // that has rested takes the reflections again at once rather than on their four-second clock.
     this.placeBar.onPlay = (playing) => {
@@ -5981,6 +5984,18 @@ class App {
         if (typeof opts?.strength === 'number' && Number.isFinite(opts.strength)) fx.strength = Math.max(0, opts.strength);
         if (opts?.view === 0 || opts?.view === 1) fx.view = opts.view;
         return { effects: { ...fx }, wardrobe: this.wardrobe.doll.dofReport(), appearance: this.appearanceUi.doll.dofReport() };
+      },
+      /**
+       * The cloud lab (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`; the README's "The cloud lab"): `lab()` opens it
+       * in this world (one cloud on a quiet stage, cameras and lights matched to the owner's photos, his photo beside it, the
+       * options as buttons, the clouds' dials, best possible against the game's drawing), `lab({ close: true })` gives the camera,
+       * hour, weather and clouds back, `lab({ state: true })` says what it holds. `?lab=clouds` on the address opens it at load.
+       * The dev server's alone.
+       */
+      lab: async (o?: unknown) => {
+        if (!import.meta.env.DEV) return "the cloud lab is the dev server's alone";
+        const l = await this.loadCloudLab();
+        return l ? l.console(o) : 'the cloud lab could not be loaded';
       },
       /**
        * The volumetric clouds: what this world's sky measured, what the march is being asked for, and
@@ -25108,7 +25123,8 @@ class App {
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
       // Pass 3, wave 2 (maker T): the clouds' flight mode asks whether a ship is flown or boarded (a pod or a speeder never is).
-      CLOUD_FLIGHT.ship = !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;
+      // The cloud lab's "game, in a ship" asks for it with no ship flown (`CLOUD_FLIGHT.asked`, the lab's alone).
+      CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;
       f.space = !!this.world.planet?.space;
       f.fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       f.daylight = this.world.day.daylight;
@@ -31522,6 +31538,40 @@ class App {
   private readonly editorTarget = new THREE.Vector3();
   /** What the last permanent write the editor made is waiting on to be built (`landPlacements`). */
   private landBuilt: Promise<void> = Promise.resolve();
+
+  /**
+   * The cloud lab (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`), loaded at its first ask behind
+   * `import.meta.env.DEV`, so a build carries none of it. It drives the game through `__debug` and the sky match's camera hold,
+   * as the cloud bench does; what it reads of the app is handed here.
+   */
+  private cloudLabLoading: Promise<import('./lab/cloudLab.ts').CloudLab | null> | null = null;
+  private loadCloudLab(): Promise<import('./lab/cloudLab.ts').CloudLab | null> {
+    if (!import.meta.env.DEV) return Promise.resolve(null);
+    this.cloudLabLoading ??= import('./lab/cloudLab.ts')
+      .then((m) =>
+      m.makeCloudLab({
+        camera: () => this.cam.camera,
+        playerAt: () => [this.player.pos.x, this.player.pos.y, this.player.pos.z],
+        // The clouds' dials as the debug menu has them, from the WebGPU runtime (the lab never imports the clouds' run itself).
+        cloudDials: () => (GPU.webgpu && GPU.rt ? GPU.rt.clouds.dials('clouds') : null),
+        heightAt: (x, z) => this.world.terrain.heightAt(x, z),
+        // As `__debug.teleportSwg` turns the client's frame into the world's.
+        swgToWorld: (x, z) => {
+          const c = this.world.layoutCenter;
+          return c ? [c.x - x, z - c.z] : null;
+        },
+        planetId: () => this.world.planet?.id ?? '',
+        inWorld: () => this.inWorld && !this.traveling && !document.querySelector('#loading.on'),
+      }),
+      )
+      // A load that failed is said once and asked again at the next ask, as the editor's is not kept either.
+      .catch((err: unknown) => {
+        console.warn(`the cloud lab did not load: ${err instanceof Error ? err.message : String(err)}`);
+        this.cloudLabLoading = null;
+        return null;
+      });
+    return this.cloudLabLoading;
+  }
 
   /**
    * The world editor, loaded the first time it is asked for: the one dynamic `import()` of `src/editor/`, inside

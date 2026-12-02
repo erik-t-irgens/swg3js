@@ -9,6 +9,7 @@ import { trackFileOf } from './src/race/trackPath.ts';
 import { shippedPublic } from './tools/dev/shippedPublic.mjs';
 import { servedFile } from './tools/dev/servedFile.mjs';
 import { skyPrivateMiddleware } from './tools/dev/skyPrivate.mjs';
+import { labPhotosMiddleware } from './tools/dev/labPhotos.mjs';
 import { PREBUNDLED } from './tools/dev/prebundled.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -411,9 +412,25 @@ function privateSky(): Plugin {
   };
 }
 
+/**
+ * The cloud lab's reference pictures in development alone (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`): the
+ * folder `CLOUD_LAB_PHOTOS` names (the process environment over `.env`), at `/__dev/lab-photos/` (`tools/dev/labPhotos.mjs`).
+ * The owner's pictures stay on his machine: no build carries the folder or asks for it.
+ */
+function labPhotos(): Plugin {
+  return {
+    name: 'lab-photos',
+    apply: 'serve',
+    configureServer(server) {
+      const env = { ...loadEnv('development', ROOT, ''), ...process.env } as Record<string, string | undefined>;
+      server.middlewares.use(labPhotosMiddleware(env));
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), shippedPublicList()],
+  plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), labPhotos(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), shippedPublicList()],
   build: { target: 'es2022', sourcemap: false },
   // Every package and three addon the game imports made at the server's start, so none is first met in play (the GPU port's
   // pass 2, wave 6, after the owner's Mac): with reloading off a dependency the optimiser meets in play is made again behind a

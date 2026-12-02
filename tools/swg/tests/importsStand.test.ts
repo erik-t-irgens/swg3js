@@ -310,7 +310,8 @@ for (const way of ['folded', 'in play'] as const) {
   ok(has('src/world/layoutStream.ts', 'for (const prim of model.colliderOnly ? [...model.primitives, ...model.colliderOnly] : model.primitives) {') && has('src/world/layoutStream.ts', 'if (prim.material.userData.swgNoCollide === true) continue;'), "the streamer's colliders take the stand-ins and step over a -nocol piece");
   // (Pass 2, wave 5, maker L: the dev server's read-only sky pictures, `privateSky()`, join after the imports; the shipped list
   // still closes the line.)
-  ok(has('vite.config.ts', 'plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), shippedPublicList()],'), 'the imports plugin is in, and the shipped list stays the last plugin');
+  // (Pass 3, the shape rebuild's wave 1: the cloud lab's pictures, `labPhotos()`, the dev server's alone, join after the sky's.)
+  ok(has('vite.config.ts', 'plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), labPhotos(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), shippedPublicList()],'), 'the imports plugin is in, and the shipped list stays the last plugin');
   ok(text('.gitignore').some((l) => l.trim() === 'imports-private' || l.trim() === 'imports-private/' || l.trim() === '/imports-private'), 'imports-private is git-ignored');
   ok(/'imports'/.test(readFileSync(join(REPO, 'tools', 'dev', 'shippedPublic.mjs'), 'utf8')), "public/imports is among the shipped public folders a build lists");
 }

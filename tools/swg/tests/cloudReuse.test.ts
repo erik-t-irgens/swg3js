@@ -104,7 +104,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const n2 = packStack(layers, f, clear);
   const e = newFlightState();
   ok(!flightStep(e, true, (lo + hi) / 2, dt, clear, n2), 'a deck clear at the level now is no deck to fly in');
-  ok(src('main.ts').includes('CLOUD_FLIGHT.ship = !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;'), "the app says a ship is flown or boarded from the ship's own spec (a pod's is no ship)");
+  ok(src('main.ts').includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;'), "the app says a ship is flown or boarded from the ship's own spec (a pod's is no ship), or the cloud lab asks for one");
 }
 
 // ------------------------------------------------------------------------------------------------ where a cloud stood last frame

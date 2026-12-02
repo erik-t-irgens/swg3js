@@ -770,7 +770,17 @@ export function setCloudTier(name: string): string {
  * What the app tells the clouds of the flight each frame (`main.ts`, beside the effects' input): whether the player is flying a
  * ship or aboard one (a pod or a speeder never is: pods never enter flight mode), and what the pass decided (the report's).
  */
-export const CLOUD_FLIGHT = { ship: false, on: false, why: 'not flying' as string };
+export const CLOUD_FLIGHT = {
+  ship: false,
+  on: false,
+  why: 'not flying' as string,
+  /**
+   * The cloud lab's "game, in a ship" (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`): the app counts a ship as flown
+   * while this is true, so the march takes flight mode by its own rule (the camera inside a drawn band) with no ship spawned.
+   * False everywhere else; nothing but the lab sets it.
+   */
+  asked: false,
+};
 
 /**
  * The switch's draw side: whether the clouds are wanted (the console's `on`), whether everything they need has landed
