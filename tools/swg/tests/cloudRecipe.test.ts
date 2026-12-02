@@ -32,6 +32,7 @@ import {
   NOISE_KIT_NUM,
   NOISE_NUM,
   RECIPE_ASK,
+  RECIPE_CURTAIN,
   RECIPE_CURVE_KEYS,
   RECIPE_CUT_DILATES,
   RECIPE_CUT_N,
@@ -57,6 +58,7 @@ import {
   newRecipeColumn,
   newRecipeFrame,
   newRecipeLow,
+  newRecipeWired,
   offTwoPeriods,
   pcg3Number,
   perlinOctaveOf,
@@ -65,11 +67,14 @@ import {
   recipeAt,
   recipeBandOf,
   recipeColumnOf,
+  recipeCoreOf,
   recipeCoverOfCut,
   recipeCutFrameOf,
   recipeCutOf,
   recipeCutRowInto,
   recipeCutTableOf,
+  recipeCutWiredOf,
+  recipeDensityWiredOf,
   recipeFrameInto,
   recipeNumbers,
   recipeRedSampleOf,
@@ -368,7 +373,24 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // The march builds the cut from these very functions (the card's graph is them over nodes).
   const march = src('sky/clouds/cloudMarch.ts');
   const body = march.slice(march.indexOf('function cutLayerOf('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
-  ok(['recipeColumnOf(SHAPE_NODE,', 'recipeBandOf(SHAPE_NODE,', 'recipeAllowanceOf(SHAPE_NODE,', 'recipeCutOf(SHAPE_NODE,', 'recipeCutFrameOf(SHAPE_NODE,', 'recipeCoverOf(SHAPE_NODE,', 'recipeLowOf(SHAPE_NODE,', 'recipeDetailOf(SHAPE_NODE,', 'recipeRiseOf(SHAPE_NODE,', 'heapBaseOf(SHAPE_NODE,'].every((s) => body.includes(s)), "the march's cut is these very functions handed the card's node operations, in the anchor's order");
+  // The lanes inside the two wired calls are run with the game's own writers' vectors (section 7); what stays text is which vector
+  // goes where and the noise's channels, each argument pinned whole.
+  const pins = [
+    'heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)',
+    'recipeCutWiredOf(SHAPE_NODE, keep, y, s0, g3, cur, b0, reach, q1.x, Q, (v: Any) => floor(v), pairAt,',
+    'const pr = rq(int(i).add(RQ_AT.cut));\n    return [pr.x, pr.y] as const;',
+    'const thr = float(fr.threshold)',
+    'recipeCoverOf(SHAPE_NODE, thr, x,',
+    'const eL = float(fr.eLow)',
+    'const eH = float(fr.eHigh)',
+    'recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, thr, eL,',
+    'const l3 = float(lo.l3)',
+    'recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, col.alt, eH)',
+    'float(recipeDensityWiredOf(SHAPE_NODE, val, l3, col, q2.x, g3, Q)).mul(ext).mul(fadeK)',
+    'const ext = s0.z.mul(P.pl0.x)',
+  ];
+  const missing = pins.filter((s) => !body.includes(s));
+  ok(missing.length === 0 && !/recipe(ColumnOf|BandOf|AllowanceOf|CutOf|CutFrameOf|RiseOf)\(SHAPE_NODE/.test(body), `the march's cut is these very functions handed the card's node operations, in the anchor's order: the column, band, allowance, cut and frame through the one wiring the tests run (\`recipeCutWiredOf\`, none of them called round it), the low cloud on the shape's four channels, the detail on the detail's three, the density through \`recipeDensityWiredOf\`${missing.length ? `; missing: ${missing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance
@@ -574,6 +596,171 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(wetFair === 0 && wetStorm / 2000 > 0.5 && wetCount > 0, `the place's wetness (the rain rate's own wetness term): a fair cumulus deck dry (${wetFair}), a cumulonimbus deck at level 3.5 wet (${(wetStorm / 2000).toFixed(2)} on average), wherever the cut may draw it, outside ours' heaps too`);
   const gpu = src('sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('cutPlaceOf(MAP_NODE, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, core.mul(hk), tower.mul(hk), pin.rankA, pSeam, keep, t7v.z, t7v.w, t8v.x, {} as CutPlace<Any>)') && gpu.includes('If(s6.w.greaterThan(0.5), () => {') && /wetP\.assign\(wetP\.mul\(float\(1\)\.sub\(k\)\)\);/.test(gpu), "the card's map writes the cut's numbers by the twin's very function (`cutPlaceOf` over nodes), choosing by the layer's flag, its wetness line for line with the twin's (the regions' say among it)");
+  ok(gpu.includes('out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.top));'), "the card stores a low layer's third slice as the twin does (the local cover, the rank, the wetness, the whole top)");
+
+  // THE CARD'S WIRING (the checker's finding: only the functions' names were held, so a swapped curve's start and end, the wetness's
+  // lane or a dial's lane passed every suite): the march's own composition (`recipeCutWiredOf`, `recipeDensityWiredOf`) run with
+  // the very vectors the game's writers write -- every dial of the cut moved to a number of its own and written by
+  // `writeRecipeFrame`, the twin's slices as it stores them (bytes), the stack's vector as `packStack` wrote it -- and held to the
+  // composition by name (each number handed by its name: `RECIPE_TUNE`'s, `TexelOut`'s), to the bit, at every texel and height.
+  {
+    const G = await import('../../../src/sky/clouds/cloudRecipeGpu.ts');
+    const { heapBaseOf } = await import('../../../src/sky/clouds/cloudMarch.ts');
+    const { CLOUD_TYPE_TUNE } = await import('../../../src/sky/clouds/cloudLayers.ts');
+    const saved = { ...RECIPE_TUNE };
+    tuneRecipe({ erodeLow: 0.37, erodeHigh: 0.21, density: 1.3, heapsDraw: 0.6, heapHeight: 0.8, flatBase: 280, denseFrom: 1400, anvil: 0.7, anvilDepth: 900, wetThickens: 0.9, wetFirms: 0.45, cumulusFrom: 0.15, cumulusTo: 0.9, cumulonimbusFrom: 0.55, cumulonimbusTo: 0.95, shadeDetail: 0.6 });
+    G.writeRecipeFrame({ x: 0.5, y: 0.5, z: 0.5 });
+    const U = G.RECIPE_U;
+    const R = RECIPE_TUNE;
+    const d = recipeNumbers();
+    const row = new Float64Array(RECIPE_CUT_N);
+    recipeCutRowInto(R.dilate, row);
+    const pairAt = (i: number): readonly [number, number] => [U.rcut[i].x, U.rcut[i].y];
+    const n = CLOUD_MAP_RINGS.near.size;
+    const o1 = new Uint8Array(n * n * 4);
+    const o3 = new Uint8Array(n * n * 4);
+    const wired = newRecipeWired();
+    const col = newRecipeColumn();
+    const fr = newRecipeFrame();
+    const q = (v: number): number => Math.round(v * 255) / 255;
+    let points = 0;
+    let differ = 0;
+    let inCloud = 0;
+    let anvils = 0;
+    let wets = 0;
+    const said: string[] = [];
+    for (const [type, cover, level] of [['cumulus', 0.35, 0], ['cumulonimbus', 0.5, 3.5]] as const) {
+      stand([deck([type], cover)], level);
+      evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, o1, undefined, o3);
+      const s0 = new THREE.Vector4(run.stackF[0], run.stackF[1], run.stackF[2], run.stackF[3]);
+      const cur = U.rc[CLOUD_TYPES.indexOf(type)];
+      const [fromKey, toKey] = RECIPE_CURVE_KEYS[type];
+      const dens = CLOUD_TYPE_TUNE[type].density;
+      const sheetBand = T.edgeMin + T.edgeSpan * run.stackF[3];
+      let diffHere = 0;
+      for (let k = 0; k < 1500; k++) {
+        const i = (k * 151) % n;
+        const j = (k * 89 + (k >> 3)) % n;
+        const o = (j * n + i) * 4;
+        evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, i - n / 2, j - n / 2, t);
+        profileTexelInto(t, T);
+        // The lanes as the twin stores them, the names as it works them (each held to its byte, as the card holds it).
+        const g3 = new THREE.Vector4(o3[o] / 255, o3[o + 1] / 255, o3[o + 2] / 255, o3[o + 3] / 255);
+        const hb = heapBaseOf(SHAPE_NUM, s0.x, s0.y, o1[o + 2] / 255, run.mf.baseScale);
+        const cover1 = q(t.localCover);
+        const wet = q(t.wetPlace);
+        if (wet > 0) wets++;
+        for (let h = 0; h < 24; h++) {
+          const y = run.stackF[0] - 300 + ((run.stackF[1] - run.stackF[0] + 600) * (h + 0.5)) / 24;
+          recipeCutWiredOf(SHAPE_NUM, (_name, v) => v, y, s0, g3, cur, hb, 1, t.cells, U, Math.floor, pairAt, wired);
+          const band = recipeBandOf(SHAPE_NUM, cover1, t.cells, T.heapEdge, sheetBand);
+          const x = recipeAllowanceOf(SHAPE_NUM, cover1, q(t.rankMix), band, d.heapsDraw);
+          const W = cutAt(x, row);
+          recipeColumnOf(SHAPE_NUM, y, run.stackF[0], run.stackF[1], hb, q(t.topWhole), 1, d.heapHeight, col);
+          recipeCutFrameOf(SHAPE_NUM, col, W, R[fromKey], R[toKey], RECIPE_TYPE_VALUE[type], wet, d, fr);
+          const v = rnd();
+          const l3 = rnd();
+          const dw = recipeDensityWiredOf(SHAPE_NUM, v, l3, wired.col, dens, g3, U);
+          const dn = v * recipeRiseOf(SHAPE_NUM, col, d.denseFrom) * R.density * recipeCoreOf(SHAPE_NUM, l3, dens, R.wetThickens, wet);
+          const same =
+            Object.is(wired.x, x) && Object.is(wired.W, W) && Object.is(dw, dn) &&
+            (['base', 'height', 'alt', 'below', 'whole'] as const).every((f) => Object.is(wired.col[f], col[f])) &&
+            (['altCov', 'cover', 'eLow', 'eHigh', 'threshold', 'anvilW', 'lean'] as const).every((f) => Object.is(wired.frame[f], fr[f]));
+          if (!same) diffHere++;
+          if (fr.threshold < 0.9999) inCloud++;
+          if (fr.anvilW > 0) anvils++;
+          points++;
+        }
+      }
+      differ += diffHere;
+      said.push(`${type} ${diffHere}`);
+    }
+    Object.assign(RECIPE_TUNE, saved);
+    G.writeRecipeFrame({ x: 0.5, y: 0.5, z: 0.5 });
+    ok(differ === 0 && inCloud > 5000 && anvils > 200 && wets > 300, `the card's wiring of the cut (\`recipeCutWiredOf\`, \`recipeDensityWiredOf\`), run with the vectors \`writeRecipeFrame\`, the twin's slices and \`packStack\` write, is the composition by name to the bit, every dial at a number of its own (${points} points over a cumulus deck and a cumulonimbus deck at level 3.5, ${inCloud} where the cut lets cloud through, ${anvils} in an anvil, ${wets} wet places; differing: ${said.join(', ')})`);
+  }
+
+  // MORE COVER IS MORE CLOUD (the brief's 2(c)), measured over the twin as the checker did: the game's \`recipeAt\` and the core's
+  // weight at every place and height of a fair cumulus deck, the place's numbers from the twin at two covers and the same noise at
+  // both. The checker found a point near a heap's base getting less cloud where more cover raised the heap's whole top (the flat
+  // base and the density's rise were capped by the heap's own column); measured against the types' whole column now, none does.
+  // The detail's wispy-to-billowy flip is a share of the heap's own column (the brief keeps it so), so it rises with that top: a
+  // point between 40 and 60% of its column may trade one erosion for the other as the cover raises the heap, and nowhere else.
+  {
+    const d = recipeNumbers();
+    const P = 4000;
+    const H = 40;
+    const lowAt = newRecipeLow();
+    const frA = newRecipeFrame();
+    const colA = newRecipeColumn();
+    const noise = new Float64Array(P * H * 7);
+    for (let i = 0; i < noise.length; i++) noise[i] = rnd();
+    // Both covers at one moment of the shared clock (`stand` moves it on, and the map drifts under every place between two stands).
+    const hold = I.tau + 1000;
+    const at = (c: number): Float64Array => {
+      run.setLayers([cleanLayer(deck(['cumulus'], c) as never, null)]);
+      run.setRegions([]);
+      run.holdLevel(0);
+      I.tau = hold;
+      run.frame();
+      const out = new Float64Array(P * 7);
+      for (let k = 0; k < P; k++) {
+        evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, ((k * 37) % 500) - 250, ((k * 101 + (k >> 4)) % 500) - 250, t);
+        profileTexelInto(t, T);
+        out.set([t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, T.edgeMin + T.edgeSpan * run.stackF[3]), t.wetPlace, t.topWhole, Math.min(run.stackF[0] + t.base, run.stackF[1] - 1), 0], k * 7);
+      }
+      return out;
+    };
+    const said: string[] = [];
+    let fallsLow = 0;
+    let fallsDetail = 0;
+    let fallsElsewhere = 0;
+    let rose = 0;
+    let checked = 0;
+    for (const [c0, c1] of [[0.15, 0.17], [0.3, 0.33], [0.5, 0.53]] as const) {
+      const A = at(c0);
+      const B = at(c1);
+      const lb = run.stackF[0];
+      const lt = run.stackF[1];
+      let lowHere = 0;
+      let detHere = 0;
+      for (let k = 0; k < P; k++) {
+        for (let h = 0; h < H; h++) {
+          const y = lb - 200 + ((lt - lb + 200) * (h + 0.5)) / H;
+          const nz = (k * H + h) * 7;
+          const shape = [noise[nz], noise[nz + 1], noise[nz + 2], noise[nz + 3]];
+          const detail = [noise[nz + 4], noise[nz + 5], noise[nz + 6]];
+          const val = (S: Float64Array, det: readonly number[] | null, alt: { v: number }): number => {
+            const o = k * 7;
+            const s: RecipeIn = { y, layerBase: lb, layerTop: lt, heapBase: S[o + 5], topShare: S[o + 4], reach: 1, cover: S[o], rank: S[o + 1], band: S[o + 2], wet: S[o + 3], gs: RECIPE_TUNE.cumulusFrom, ge: RECIPE_TUNE.cumulusTo, typeV: 0.5, shape, detail: det };
+            const v = recipeAt(s, d, ROW, frA, lowAt);
+            recipeColumnOf(SHAPE_NUM, y, lb, lt, S[o + 5], S[o + 4], 1, d.heapHeight, colA);
+            alt.v = colA.alt;
+            return v * recipeCoreOf(SHAPE_NUM, lowAt.l3, 1, RECIPE_TUNE.wetThickens, S[o + 3]);
+          };
+          const a0 = { v: 0 };
+          const a1 = { v: 0 };
+          const v0 = val(A, null, a0);
+          const v1 = val(B, null, a1);
+          if (v1 < v0 - 1e-12) lowHere++;
+          if (v1 > v0 + 1e-12) rose++;
+          const w0 = val(A, detail, a0);
+          const w1 = val(B, detail, a1);
+          if (w1 < w0 - 1e-12) {
+            const flip = (a: number): number => Math.min(1, Math.max(0, (a - 0.4) * 5));
+            if (flip(a0.v) !== flip(a1.v)) detHere++;
+            else fallsElsewhere++;
+          }
+          checked++;
+        }
+      }
+      fallsLow += lowHere;
+      fallsDetail += detHere;
+      said.push(`${c0} to ${c1}: ${lowHere} and ${detHere}`);
+    }
+    ok(fallsLow === 0 && rose > 10_000, `more cover is more cloud at every place and height of a fair cumulus deck on the twin: his low cloud, its rise and the core's weight never fall (${checked} points over three steps of cover, ${rose} rising; falling, the low cloud then the detail's flip: ${said.join('; ')})`);
+    ok(fallsElsewhere === 0, `with the detail read, a point gets less cloud for more cover only where the detail's wispy-to-billowy flip (a share of the heap's own column, the brief's) moved as the heap's top rose (${fallsDetail} such points of ${checked}, none elsewhere)`);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ 8. the column, the frame and the wetness's dials
@@ -594,7 +781,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const thrCb = fr.threshold;
   recipeCutFrameOf(o, col, 0.4, 0.75, 1, 0.5, 0, look, fr);
   ok(fr.anvilW === 0 && thrCb < fr.threshold - 0.3, `our anvil spreads a cumulonimbus's top within its depth under the column's top (the cut ${thrCb.toFixed(3)} against ${fr.threshold.toFixed(3)} at a cumulus's type, nothing there)`);
-  // The flat base and the density's rise in metres, never over his shares of a small column.
+  // The flat base and the density's rise in metres, never over his shares of a shallow type's whole column (here every heap stands
+  // at its whole top, so its column is its type's).
   recipeColumnOf(o, 1300 + 100, 1300, 1300 + 9000, 1300, 1, 1, 1, col);
   recipeCutFrameOf(o, col, 0.4, 0.75, 1, 1, 0, look, fr);
   const rampTall = fr.altCov;
@@ -611,8 +799,45 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(near(fr.eLow, dry.l * 0.7, 1e-12) && near(fr.eHigh, dry.h * 0.7, 1e-12), 'Wet firms: both erosions times (1 - 0.3 × the wetness) at its start, so a raining cloud has firmer edges');
   recipeCutFrameOf(o, col, 0.5, 0.2, 1, 0.5, 1, { ...look, wetFirms: 0 }, fr);
   ok(fr.eLow === dry.l && fr.eHigh === dry.h, 'Wet firms at nought: the erosions as they come, to the bit');
+  // The flat base and the density's rise are measured against the types' whole column, never the heap's own top: a heap the cover
+  // raises opens its base and thickens as before at every height under its old top (the checker's finding: capped by the heap's
+  // own column, a taller heap rose more slowly and a point near its base got less cloud for more cover).
+  {
+    const a = newRecipeColumn();
+    const b = newRecipeColumn();
+    const fa = newRecipeFrame();
+    const fb = newRecipeFrame();
+    let worstRamp = 0;
+    let worstRise = 0;
+    let capped = 0;
+    for (let k = 0; k < 4000; k++) {
+      // A cumulus layer of 2.2 km over a heap's base 200 m under it; the heap's top share and a taller one, a point under the lower.
+      const share = 0.1 + 0.7 * rnd();
+      const share2 = Math.min(1, share + 0.05 + 0.3 * rnd());
+      const y = 1300 + share * 2400 * rnd();
+      recipeColumnOf(o, y, 1500, 3700, 1300, share, 1, 1, a);
+      recipeColumnOf(o, y, 1500, 3700, 1300, share2, 1, 1, b);
+      // A curve whole to the top (gs = ge = 1), so the altitude coverage is the flat base's opening alone.
+      recipeCutFrameOf(o, a, 0.4, 1, 1, 0.5, 0, look, fa);
+      recipeCutFrameOf(o, b, 0.4, 1, 1, 0.5, 0, look, fb);
+      worstRamp = Math.max(worstRamp, Math.abs(fa.altCov - fb.altCov));
+      worstRise = Math.max(worstRise, Math.abs(recipeRiseOf(o, a, 1750) - recipeRiseOf(o, b, 1750)));
+      if (a.whole * 0.5 < 1750) capped++;
+    }
+    ok(worstRamp < 1e-12 && worstRise < 1e-12 && capped === 4000 && a.whole === 2400, `in a 2.2 km cumulus layer (its whole column 2,400 m from a heap's base, so both caps bind: 240 m and 1,200 m), a heap the cover raises has the same flat base and the same density at every height under its old top (4,000 heaps, most ${Math.max(worstRamp, worstRise).toExponential(1)} apart)`);
+  }
+  // Where the extra density goes (the owner's caution of 3 December: towers and nimbostratus read "almost like rocks"): to the core.
+  ok(recipeCoreOf(o, 0.7, 1, 0.5, 0) === 1 && recipeCoreOf(o, 0.7, 1, 0, 1) === 1 && recipeCoreOf(o, 0, 1, 0.5, 1) === 1 && recipeCoreOf(o, 1, 1, 0, 0) === 1, "the core's weight is one for a cumulus with no wetness or Wet thickens at nought (the anchor's), at every depth");
+  ok(recipeCoreOf(o, 0, 1.6, 0.5, 1) === 1 && near(recipeCoreOf(o, 1, 1.6, 0.5, 1), 1.6 * 1.5, 1e-12) && near(recipeCoreOf(o, 0.5, 1.6, 0.5, 1), 1.3 * 1.25, 1e-12) && near(recipeCoreOf(o, 1, 1.3, 0.5, 0.4), 1.3 * 1.2, 1e-12), 'a cumulonimbus on a wet place keeps a cumulus\'s skin (one at a value of nought) and is its density times (1 + Wet thickens × wet) in its core, (1 + (d − 1) v)(1 + k wet v) between: density to the core, never the whole cloud evenly');
+  ok(recipeCoreOf(o, 0, 0.7, 0, 0) === 0.7 && recipeCoreOf(o, 1, 0.7, 0, 0) === 0.7 && near(recipeCoreOf(o, 1, 0.85, 0.5, 1), 0.85 * 1.5, 1e-12), 'a type under a cumulus (stratus 0.7, stratocumulus 0.85) thins evenly as before; its wetness still goes to its core');
+  {
+    let rises = true;
+    for (const d of [0.7, 1, 1.15, 1.3, 1.6]) for (const wet of [0, 0.4, 1]) for (let v = 0; v < 1; v += 0.01) if (recipeCoreOf(o, v + 0.01, d, 0.5, wet) < recipeCoreOf(o, v, d, 0.5, wet)) rises = false;
+    ok(rises, 'the core\'s weight never falls deeper into a cloud, for every type and wetness');
+  }
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('const ext = q2.x.mul(s0.z).mul(P.pl0.x).mul(Q.re.z).mul(float(1).add(Q.rk.z.mul(g3.z))).toVar(`swgCloud${t}Ext`);'), "Wet thickens: the march's extinction times (1 + wetThickens × the place's wetness), on top of the types' density by the map's weights here (cumulonimbus 1.6 times a cumulus)");
+  const cut = march.slice(march.indexOf('function cutLayerOf('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  ok(cut.includes('const extCol = ext.mul(Q.re.z).mul(recipeCoreOf(SHAPE_NODE, float(1), q2.x, Q.rk.z, g3.z));') && !/q2\.x\.mul\(|\.mul\(q2\.x\)/.test(cut) && !/Q\.rk\.z\.mul\(/.test(cut), "the march lays the types' density and the wetness on a point only through the core's weight (its density, `recipeDensityWiredOf`); the cloud over a point for the sky's light, a column's estimate, takes them at a value of one (the build before's even factor), and nothing multiplies the whole cloud by them evenly");
 }
 
 // ------------------------------------------------------------------------------------------------ 9. the wrap of every offset
@@ -766,6 +991,37 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   M.recipeAsk();
   await frames(45);
   RECIPE_ASK.ask = false;
+  // A moved dilation under the app's curtain: its screen paints before its work runs (`CURTAIN_TUNE.paintMs`, 250 ms of frames),
+  // and the frames meanwhile bake nothing (the checker's finding: they baked it a slab a frame through the in-play path, and the
+  // curtain's bake then ran it all again); the curtain's work bakes the shape volume whole once, behind the screen.
+  {
+    let paint = (): void => {};
+    const painted = new Promise<void>((res) => {
+      paint = res;
+    });
+    let worked = false;
+    RECIPE_CURTAIN.run = async (_what, work) => {
+      await painted;
+      await work();
+      worked = true;
+    };
+    tuneRecipe({ dilate: 0.45 });
+    const said2 = M.recipeAsk();
+    const s0 = G.RECIPE_NOISE_STATS.slabsBaked;
+    const d1 = drawn.length;
+    await frames(12);
+    const during = G.RECIPE_NOISE_STATS.slabsBaked - s0;
+    ok(/behind the loading screen/.test(said2) && pass.recipeCurtain && during === 0 && drawn.length === d1 && !G.recipeNoiseNow()!.baked, `while a moved dilation's curtain paints, the frames bake none of his noise and draw nothing (${during} slabs over 12 frames)`);
+    paint();
+    await frames(8);
+    const after = G.RECIPE_NOISE_STATS.slabsBaked - s0;
+    ok(worked && after === RECIPE_SPEC.slabs && G.RECIPE_NOISE_STATS.bakeWhere === 'screen' && !pass.recipeCurtain && pass.drewLast && G.recipeNoiseNow()!.bakedDilate === 0.45, `the curtain's work bakes the shape volume whole once behind the screen (${after} slabs, ${RECIPE_SPEC.slabs} a bake), and the clouds draw again after it`);
+    RECIPE_CURTAIN.run = null;
+    tuneRecipe({ dilate: 0.3 });
+    M.recipeAsk();
+    await frames(45);
+    RECIPE_ASK.ask = false;
+  }
   const rep = (pass.report() as Any).recipe;
   ok(rep.ready === true && typeof rep.noise === 'object' && !('on' in rep), "the report says his noise is whole (no switch: the cut is the low clouds' one model)");
   // The march's text: one density, ours' body for high layers unchanged behind the flag, the cut's for the rest; one draw.

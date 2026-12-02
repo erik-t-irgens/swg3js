@@ -11,7 +11,7 @@ import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, MAP_CELL_LABELS, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
-// His recipe (the overnight experiment): its dials, and the ask behind the loading screen when it is switched on.
+// The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves.
 import { tuneRecipe } from './cloudRecipe.ts';
 import { tuneLook } from './cloudShape.ts';
 // The shape proof: the density's dials on the console and the menu.
@@ -826,7 +826,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
       else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
     }
   }
-  // His recipe's dials (`{ recipe: { on: 1 } }`): switched on, or its dilation moved, it is prepared behind the loading screen.
+  // The cut's dials (`{ recipe: { heapsDraw: 0.5 } }`): each reaches the next frame; a moved dilation bakes his noise again behind
+  // the loading screen.
   if (o.recipe && typeof o.recipe === 'object') {
     words.push(...tuneRecipe(o.recipe as Record<string, unknown>));
     words.push(recipeAsk());
@@ -1380,7 +1381,7 @@ function layerGroup(i: number): DialGroup {
 }
 
 let DIALS: DialSet | null = null;
-// His recipe's sliders reach the console's own setter (so a switch on asks for its preparation behind the loading screen).
+// The cut's sliders reach the console's own setter (so a moved dilation asks for its bake behind the loading screen).
 CLOUDS_TUNE_HOOK.tune = (o) => tuneClouds(o);
 
 /** The clouds' dials (the layers' sliders, the map's tune), read the first time the menu asks. */
@@ -1411,7 +1412,7 @@ export function cloudDialSet(): DialSet {
     groups.push(...marchDialGroups());
     // The shape proof: the density's dials and each type's curves (PROFILE_LOOK, PROFILE_TYPE_TUNE).
     groups.push(...profileDialGroups());
-    // His recipe's dials (RECIPE_TUNE), its switch first.
+    // The cut's dials (RECIPE_TUNE), in the menu's order (`RECIPE_DIAL_ORDER`).
     groups.push(...recipeDialGroups());
     // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
     groups.push({

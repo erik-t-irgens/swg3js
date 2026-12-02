@@ -447,7 +447,7 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
  */
 export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: LabLayer; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; recipe?: Record<string, number> }): Record<string, unknown> {
   const r = (v: number, k = 100) => Math.round(v * k) / k;
-  // His recipe's dials where it was drawn (its switch among them), for the bench's `--dials` file beside best possible's.
+  // The cut's dials as they stood where it was drawn, for the bench's `--dials` file beside best possible's.
   const dials = { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.recipe ? { recipe: { ...o.recipe } } : {}) };
   return {
     id: o.id,

@@ -51,7 +51,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCoverOf, recipeCutFrameOf, recipeCutOf, recipeDetailOf, recipeLowOf, recipeRiseOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLook, type RecipeLow } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipeWired } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1155,13 +1155,15 @@ interface CutSums {
  *      heaps, the wetness, the whole top: `sampleCut`).
  *   2. The types at the place by the map's weights: how cellular, their density, their column in the layer (`reach`), their height
  *      curves and his type value (`rc`).
- *   3. The place's own column (`recipeColumnOf`: the heap's base to its whole top by "Height from heaps"), the map's own band, the
- *      allowance ("Heaps draw the edge", `recipeAllowanceOf`), the calibrated cut for it (`recipeCutOf` over the row `rcut`), his
- *      threshold and erosions against the column with our anvil and the wetness's firming (`recipeCutFrameOf`).
+ *   3. By `recipeCutWiredOf` (the vectors lane by lane, one composition the node tests run): the place's own column
+ *      (`recipeColumnOf`: the heap's base to its whole top by "Height from heaps"), the map's own band, the allowance ("Heaps draw
+ *      the edge", `recipeAllowanceOf`), the calibrated cut for it (`recipeCutOf` over the row `rcut`), his threshold and erosions
+ *      against the column with our anvil and the wetness's firming (`recipeCutFrameOf`).
  *   4. The cover met (1 less the threshold) for the step's growth; where the threshold lets anything through, the shape volume at
  *      the world place (its own offset, our warp, our anvil's lean), his low cloud, his detail (the full form wherever the low cloud
- *      stands; the light march's only where `det` says the view ray still lets enough through), his rise against the column; then
- *      our extinction: our sigma, the types' density, the layer's own, "Thickness", the wetness's thickening, the reach's fade.
+ *      stands; the light march's only where `det` says the view ray still lets enough through); then by `recipeDensityWiredOf` his
+ *      rise against the column, "Thickness" and the core's weight (the types' density and the wetness by the cloud's depth inside,
+ *      `recipeCoreOf`), times our sigma, the layer's own density and the reach's fade.
  *   5. The full form's: the margin (his red's cut before its clamp), the light's depth (his low cloud), and the cloud above for the
  *      sky's light (the allowance counted as cloud up the type's column, our rain belly in a tall column's lowest third).
  */
@@ -1199,20 +1201,18 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, full: boolean, at: Cu
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const rcOf = (type: Any): Any => rq(type.add(RQ_AT.types));
   const cur = rcOf(ta).mul(w.x).add(rcOf(tb).mul(w.y)).add(rcOf(tc).mul(w.z)).toVar(`swgCloud${t}Cur`);
-  // 3. The column, the band, the allowance, the cut and the frame.
+  // 3. The column, the band, the allowance, the cut and the frame: the vectors handed lane by lane to the pure functions by one
+  //    composition the node tests run with the game's own writers' vectors (`recipeCutWiredOf`).
   const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)).toVar(`swgCloud${t}B0`);
-  const c0 = recipeColumnOf(SHAPE_NODE, y, s0.x, s0.y, b0, g3.w, reach, Q.rh.y, {} as RecipeColumn<Any>);
-  const col: RecipeColumn<Any> = { base: float(c0.base).toVar(`swgCloud${t}Base`), height: float(c0.height).toVar(`swgCloud${t}Height`), alt: float(c0.alt).toVar(`swgCloud${t}Alt`), below: float(c0.below).toVar(`swgCloud${t}Below`) };
-  const band = recipeBandOf(SHAPE_NODE, g3.x, q1.x, Q.rm.x, Q.rm.y.add(Q.rm.z.mul(s0.w)));
-  const x = float(recipeAllowanceOf(SHAPE_NODE, g3.x, g3.y, band, Q.rh.x)).toVar(`swgCloud${t}X`);
-  const W = float(
-    recipeCutOf(SHAPE_NODE, x, (v: Any) => floor(v), (i: Any) => {
-      const pr = rq(int(i).add(RQ_AT.cut));
-      return [pr.x, pr.y] as const;
-    }),
-  ).toVar(`swgCloud${t}Cut`);
-  const look: RecipeLook<Any> = { erodeLow: Q.re.x, erodeHigh: Q.re.y, flatBase: Q.rh.z, anvil: Q.rk.x, anvilDepth: Q.rk.y, wetFirms: Q.rk.w };
-  const fr = recipeCutFrameOf(SHAPE_NODE, col, W, cur.x, cur.y, cur.z, g3.z, look, {} as RecipeFrame<Any>);
+  const keep = (name: string, v: Any): Any => float(v).toVar(`swgCloud${t}${name}`);
+  const pairAt = (i: Any): readonly [Any, Any] => {
+    const pr = rq(int(i).add(RQ_AT.cut));
+    return [pr.x, pr.y] as const;
+  };
+  const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, s0, g3, cur, b0, reach, q1.x, Q, (v: Any) => floor(v), pairAt, { col: {} as RecipeColumn<Any>, x: null, W: null, frame: {} as RecipeFrame<Any> } as RecipeWired<Any>);
+  const col = wired.col;
+  const x = wired.x;
+  const fr = wired.frame;
   const thr = float(fr.threshold).toVar(`swgCloud${t}Thr`);
   const leanK = float(fr.lean).toVar(`swgCloud${t}Lean`);
   const ac = float(max(fr.altCov, fr.anvilW)).toVar(`swgCloud${t}Ac`);
@@ -1250,10 +1250,12 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, full: boolean, at: Cu
       const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${t}Dt`);
       val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, col.alt, eH));
     });
-    // Faded out over the last of the layer's reach (ours, as the march's end is no line); our wetness thickens it.
+    // Faded out over the last of the layer's reach (ours, as the march's end is no line). Our extinction (the layer's density and
+    // our sigma) times his rise, "Thickness" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
+    // wetness laid on the cloud by its depth inside (`l3`, nought at the skin), never on the whole cloud evenly.
     const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);
-    const ext = q2.x.mul(s0.z).mul(P.pl0.x).mul(Q.re.z).mul(float(1).add(Q.rk.z.mul(g3.z))).toVar(`swgCloud${t}Ext`);
-    const pd = val.mul(recipeRiseOf(SHAPE_NODE, col, Q.rh.w)).mul(ext).mul(fadeK).toVar(`swgCloud${t}D`);
+    const ext = s0.z.mul(P.pl0.x).toVar(`swgCloud${t}Ext`);
+    const pd = float(recipeDensityWiredOf(SHAPE_NODE, val, l3, col, q2.x, g3, Q)).mul(ext).mul(fadeK).toVar(`swgCloud${t}D`);
     sum.sigma.addAssign(pd);
     sum.hw.addAssign(pd.mul(col.alt));
     if (sum.dimW) {
@@ -1262,11 +1264,14 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, full: boolean, at: Cu
       sum.marg.assign(max(sum.marg, profileMarginOf(SHAPE_NODE, lo.pre, float(0), inside, P.pl4.z)));
       sum.dimW.addAssign(pd.mul(l3));
       // The cloud over the point for the sky's light: the allowance counted as cloud at our extinction up the type's column (to its
-      // curve's end), and our rain belly in a tall column's lowest third.
+      // curve's end), and our rain belly in a tall column's lowest third. A column's estimate, not a point's: it takes "Thickness"
+      // and the core's weight whole (`recipeCoreOf` at a value of one, the types' density and the wetness as the build before took
+      // them), since a column's depth over a point is mostly its clouds' cores.
       const colM = max(cur.y.mul(col.height), 1);
       const above = max(col.base.add(colM).sub(y), 0);
       const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(col.base).div(colM))));
-      sum.upTau.addAssign(cv.fill.mul(ext).mul(R.l8.y).mul(above).add(belly.mul(cv.fill)).mul(fadeK));
+      const extCol = ext.mul(Q.re.z).mul(recipeCoreOf(SHAPE_NODE, float(1), q2.x, Q.rk.z, g3.z));
+      sum.upTau.addAssign(cv.fill.mul(extCol).mul(R.l8.y).mul(above).add(belly.mul(cv.fill)).mul(fadeK));
     }
     If(pd.greaterThan(sum.most), () => {
       sum.most.assign(pd);
@@ -2352,9 +2357,12 @@ export class GpuCloudPass implements FxPass {
       return false;
     }
     // The one model: his noise too, behind the screen at an arrival, else a slab a frame (the clouds turned on in play, or a moved
-    // dilation where no curtain runs its bake); nothing is drawn until it is whole at the dilation now.
-    if (!this.rn!.bakeStep()) {
-      CLOUD_DRAW.waiting = 'his noise (a slab a frame)';
+    // dilation where no curtain runs its bake); nothing is drawn until it is whole at the dilation now. A moved dilation's curtain,
+    // asked and not yet finished (`recipeAsk`: its screen paints first, then `prepareRecipe` bakes it whole), owns the bake: the
+    // frames meanwhile bake nothing, or they ran the bake in play while the screen painted and the curtain's bake ran it again.
+    const curtained = this.recipeCurtain || this.recipePrep !== null;
+    if (curtained ? !this.rn!.baked : !this.rn!.bakeStep()) {
+      CLOUD_DRAW.waiting = curtained ? 'his noise (baked again behind the loading screen)' : 'his noise (a slab a frame)';
       return false;
     }
     if (!CLOUD_FACE.ready()) {
@@ -2365,7 +2373,7 @@ export class GpuCloudPass implements FxPass {
     return true;
   }
 
-  /** Whether a curtain has been asked to bake his noise again on this pass and has not finished. */
+  /** Whether a curtain has been asked to bake his noise again on this pass and has not finished (no slab-a-frame bake meanwhile). */
   recipeCurtain = false;
 
   /** The bakes whole behind a loading screen (the world's arrival, with the switch on), ours' noise and his: answers once they are. */
