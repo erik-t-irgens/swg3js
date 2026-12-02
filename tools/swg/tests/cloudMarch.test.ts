@@ -279,6 +279,44 @@ const sIn = (o: Partial<ShapeIn<number>>): ShapeIn<number> => ({ h: 0.3, cover: 
   ok(Math.log2(CLOUD_U.streak[0].y) % 1 === 0 && 65536 % CLOUD_U.streak[0].y === 0, `the layer's shape tile follows its cell size as a power of two dividing the drift's wrap (${CLOUD_U.streak[0].y} m for cells of ${L[0].cellSize} m)`);
   ok(moved < 0.5, `a streaked layer's noise moves ${moved.toFixed(3)} m when its full drift crosses 65,536 m (0.2 m of drift: no jump)`);
   ok([...CLOUD_U.off[0].toArray()].every((v) => v >= 0 && v < 1), "every offset is a share of its tile in [0, 1): nothing measured from the world's middle reaches the card");
+  // The map read's warp (2 December, the owner's "cells"): its curl picture is read in its own frame, four shape tiles to a
+  // picture, wrapped at those four tiles. One world point reads one warp from any camera, and a camera crossing a shape tile's
+  // boundary moves the read by its own few metres, never by a quarter of the picture (as the warp read through the shape's
+  // one-tile frame and scaled by a quarter did: every cloud's map read jumped at once).
+  const warpAt = (camX: number, camZ: number, px: number, pz: number): [number, number] => {
+    writeOffsets(CLOUD_U, stack, n, drift, streaks, { x: camX, z: camZ });
+    const o2 = CLOUD_U.off2[0];
+    const sk = CLOUD_U.streak[0];
+    const rx = px - camX;
+    const rz = pz - camZ;
+    // The graph's own form, pinned below as text: along over the streak and four tiles, plus the warp's offset.
+    const u = (rx * o2.z + rz * o2.w) / sk.x / (sk.y * 4) + sk.z;
+    const v = (rz * o2.z - rx * o2.w) / (sk.y * 4) + sk.w;
+    return [u - Math.floor(u), v - Math.floor(v)];
+  };
+  drift[0] = 123_456.75;
+  const wA = warpAt(1_234_567.25, -2_345_678.5, 1_240_000, -2_350_000);
+  const wB = warpAt(1_250_000.5, -2_340_000.25, 1_240_000, -2_350_000);
+  ok(wrapGap(wA[0], wB[0]) < 1e-6 && wrapGap(wA[1], wB[1]) < 1e-6, `two cameras 16 km apart read one point's warp at one place in its picture (${wrapGap(wA[0], wB[0]).toExponential(1)}, ${wrapGap(wA[1], wB[1]).toExponential(1)})`);
+  let worst = 0;
+  const tileM = CLOUD_U.streak[0].y;
+  for (let x = -3 * tileM; x <= 3 * tileM; x += 37) {
+    const p = warpAt(x, 250, 1000, 1000);
+    const q = warpAt(x + 2, 250, 1000, 1000);
+    worst = Math.max(worst, wrapGap(p[0], q[0]), wrapGap(p[1], q[1]));
+  }
+  // Held to float noise: a read that slid with the camera (its offset left unwritten) moves 2.4e-4 a step, one that jumped a quarter.
+  ok(worst < 1e-9, `a camera stepping 2 m at a time across six shape tiles never moves one point's warp read (most ${worst.toExponential(1)} of a picture)`);
+  ok([CLOUD_U.streak[0].z, CLOUD_U.streak[0].w].every((v) => v >= 0 && v < 1), "the warp's offsets are shares of its picture in [0, 1)");
+  const march = src('sky/clouds/cloudMarch.ts');
+  ok(march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y.mul(4)).add(skW.w);') && !march.includes('vec2(wa, wc).mul(0.25)'), "the graph reads the warp in its own four-tile frame (as the test's form), never the shape's frame scaled by a quarter");
+  // Every other read of a picture in a layer's frame is the frame times a whole number (the lobes' power of two, the curls' 4):
+  // a wrap of the offsets then moves it by whole pictures. Each `.mul(<number>)` on a read's coordinate is listed here.
+  // Each read's own coordinate, from its .sample( to the first .add( or .level( (an offset added after it is a place, not a scale).
+  const reads = march.split(/\r?\n/).filter((l) => /R\.(curl|shape|detail)\.sample\(|P\.composite\.sample\(/.test(l)).map((l) => { const s = l.slice(l.indexOf('.sample(')); const cut = [s.indexOf('.add('), s.indexOf('.level(')].filter((i) => i > 0); return s.slice(0, cut.length ? Math.min(...cut) : s.length); });
+  ok(reads.length >= 7, `every picture read in the march is scanned (${reads.length})`);
+  const fractions = reads.filter((r) => /\.mul\((0\.\d+|\d+\.\d+)\)/.test(r));
+  ok(fractions.length === 0, `no picture in a layer's frame is read at a fraction of its frame (found: ${fractions.join(' | ') || 'none'})`);
   writeDials(CLOUD_U);
   ok(CLOUD_U.t1.y === CLOUD_TUNE.reach && CLOUD_U.l1.y === CLOUD_LOOK.shapeTile && CLOUD_U.l4.w === CLOUD_LOOK.cone, "the dials reach the card's vectors each frame");
 }

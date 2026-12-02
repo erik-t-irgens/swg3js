@@ -149,7 +149,8 @@ export interface CloudMarchUniforms {
    * Each layer's noise frame: (the shape tile's offset along its streak axis, across it, the detail tile's along, across), each
    * a share of its tile, worked on the main thread in double precision from the camera and the layer's full drift, so nothing
    * measured from the world's middle reaches the card; (the vertical offsets of the shape and the detail, the streak axis's
-   * cosine and sine); (the streak, 0, 0, 0).
+   * cosine and sine); (the streak, the shape tile in metres, the map read's warp offset along and across, wrapped at four shape tiles:
+ * its curl picture spans four, so a wrap at one moved its read a quarter of the picture and every cloud jumped).
    */
   off: THREE.Vector4[];
   off2: THREE.Vector4[];
@@ -815,6 +816,15 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
     const sk = u.streak[i];
     sk.x = s;
     sk.y = st;
+    // The map read's warp (the look's `warp`): its curl picture is read at a quarter of the shape's frequency (a curl tile over
+    // four shape tiles), so its frame is its own, wrapped at four tiles. Read through the shape's frame (wrapped at one tile) and
+    // scaled by a quarter, each tile's boundary the camera crossed moved the read by a quarter of the picture, and every cloud's
+    // map read jumped at once by up to the warp's 400 m, in both models (2 December, the owner's "cells": a 5 km slide in 100 m
+    // steps jumped at 1.9 km apart with the warp on and never with it off).
+    const w0 = along / (4 * st) + sx * 0.25;
+    const w1 = across / (4 * st) + sz * 0.25;
+    sk.z = w0 - Math.floor(w0);
+    sk.w = w1 - Math.floor(w1);
     // The shape proof: the composite's frame, as the detail's at the composite's own tile (the profile's program alone reads it).
     const pt = PROFILE_LOOK.noiseTile > 1 ? PROFILE_LOOK.noiseTile : 1;
     const pa = along / pt;
@@ -986,15 +996,16 @@ function densityFn(R: Reads, form: DensityForm, model = 0): Any {
         // The look wave, round 2: the map's read warped sideways by the curl picture walked up the column (`warp`), so a tower's
         // wall bulges in lobes up its height instead of standing as its cell's cylinder, and a sheet's lattice-aligned gaps lose
         // their straight edges. The curl is read in the layer's own noise frame (its place a function of the world, as the shape's).
-        const oW = vec4(R.off.element(li));
         const o2W = vec4(R.off2.element(li));
         const skW = vec4(R.streak.element(li));
-        const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y).add(oW.x);
-        const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y).add(oW.y);
-        const wy = upM.div(skW.y.mul(R.l5.y)).add(o2W.x);
         // A curl tile over four shape tiles (some 8 km for a cumulus) and walked about a third of a tile up a 9 km tower: at two
         // tiles a shape tile its fine cells shredded the walls into streaks (a warp's change over a cell must stay under the cell).
-        const wq = vec4(R.curl.sample(vec2(wa, wc).mul(0.25).add(vec2(wy.mul(0.35), wy.mul(-0.27)))).level(0)).xy.mul(2).sub(1);
+        // Read in the warp's own frame, wrapped at those four tiles (`streak.zw`, `writeOffsets`), so a wrap of its offset moves
+        // the read by a whole picture and the camera crossing a shape tile's boundary moves nothing.
+        const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);
+        const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y.mul(4)).add(skW.w);
+        const wy = upM.div(skW.y.mul(R.l5.y)).add(o2W.x);
+        const wq = vec4(R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27)))).level(0)).xy.mul(2).sub(1);
         const mp = p.sub(vec3(wd.x, 0, wd.y).mul(lean)).add(vec3(wq.x, 0, wq.y).mul(R.l9.z)).toVar(`swgCloud${tag}Mp`);
         const m = vec4(face.sample(li, mp)).toVar(`swgCloud${tag}M`);
         const h0 = upM.div(max(s0.y.sub(s0.x), 1));
