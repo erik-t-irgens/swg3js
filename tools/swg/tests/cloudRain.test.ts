@@ -38,6 +38,7 @@ import {
   peakFloor,
   peaks,
   peaksPairInto,
+  profileTexelInto,
   RANK_END,
   LUT_SHEET,
   RING_UPWIND,
@@ -57,6 +58,7 @@ import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_ROWS, RAIN_SHOWERS, RAIN_STEAD
 import { heapBaseOf, heapShareOf } from '../../../src/sky/clouds/cloudMarch.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
+import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -351,7 +353,10 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
 {
   stand([deck(['cumulus', 'towering', 'cumulonimbus'], 0.5, { shares: [1, 1, 1], base: 900 })], 2.8);
   const place = new RainPlace();
-  // The read is the stored ring's by the card's sampler: each raining layer's near-ring second slice r at the camera.
+  // The read is the stored ring's by the card's sampler: each raining layer's near-ring second slice r at the camera. (At "Heaps
+  // draw the edge" one, where the cut stands only in ours' heaps, so the gate of the cut's cloud over the camera is one: section 3b.)
+  const heapsWas = RECIPE_TUNE.heapsDraw;
+  RECIPE_TUNE.heapsDraw = 1;
   let worst = 0;
   const N = CLOUD_MAP_RINGS.near.size;
   const a = new Uint8Array(N * N * 4);
@@ -367,6 +372,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
     worst = Math.max(worst, Math.abs(place.rate - Math.min(1, s4[0])));
   }
   ok(worst <= 0.5 / 255 + 1e-9, `the camera's read is the stored ring's rate by the card's sampler there, to its rounding (worst ${(worst * 255).toFixed(3)}/255 over 24 places)`);
+  RECIPE_TUNE.heapsDraw = heapsWas;
   // The ease: snapped at an arrival, then a step of the target eased over `rainFade`; `rainFollowsCloud` 0 is today's.
   const S = new RainState();
   S.tau = I.tau;
@@ -415,6 +421,105 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   rainAtCamera(run.stackF, run.typesF, run.planF, run.mf, T, run.count, new RainState(), place);
   ok(place.rate === here, 'the read is a function of the world, the shared clock and the place alone');
   ok(RAIN_NONE === 0, 'none is nought');
+}
+
+// ---------------------------------------------------------------------------------------------- 3b. rain under the cut's cloud
+// The role swap's fixer: since the role swap the noise draws every low cloud ("Heaps draw the edge" 0), while the map's rain falls
+// from ours' heaps' cores, so a player in a gap of his clouds was rained on from clear sky. A low layer now rains from the cut's own
+// clouds (`cloudRain.ts`' `cutGate`: the place's whole rate where the cut draws cloud over it). Held here by the check's own measure: the game's twin and the
+// game's cut (`recipeAt` on his exact noise at the march's offsets, every channel, sixteen heights a column) over a grid of camera
+// places under a wet cumulonimbus deck, the read at each the game's own `rainAtCamera`.
+{
+  const io = new Float64Array(8);
+  const px: number[] = [];
+  let redWorst = 0;
+  let seed = 977;
+  const rnd = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let k = 0; k < 300; k++) {
+    const x = rnd();
+    const y = rnd();
+    const z = rnd();
+    const d = [0.3, 0, 0.45, 0.5, 0.8, 1][k % 6];
+    io[0] = x;
+    io[1] = y;
+    io[2] = z;
+    io[3] = d;
+    shapeTexelInto(io);
+    shapeTexelOf(NOISE_KIT_NUM, x, y, z, d, px);
+    for (let c = 0; c < 4; c++) redWorst = Math.max(redWorst, Math.abs(io[4 + c] - px[c]));
+  }
+  ok(redWorst === 0, `the rain's read of his red (\`shapeRedInto\`, call-free) is the shape volume's own sums (\`shapeTexelOf\`) to the bit (300 places, six dilations; worst ${redWorst})`);
+  stand([deck(['cumulonimbus'], 0.5)], 3.5);
+  const R = RECIPE_TUNE;
+  const saved = { ...R };
+  const t = new TexelOut();
+  const place = new RainPlace();
+  const st = new RainState();
+  const row = new Float64Array(RECIPE_CUT_N);
+  recipeCutRowInto(R.dilate, row);
+  const fr = newRecipeFrame();
+  const lo = newRecipeLow();
+  const [fromKey, toKey] = RECIPE_CURVE_KEYS.cumulonimbus;
+  const typeV = RECIPE_TYPE_VALUE.cumulonimbus;
+  const x0 = I.camX;
+  const z0 = I.camZ;
+  const counts = { places: 0, rainGated: 0, clearGated: 0, rainMap: 0, clearMap: 0, kinds: 0 };
+  for (let j = 0; j < 24; j++) {
+    for (let i = 0; i < 24; i++) {
+      I.camX = x0 - 12_000 + i * 1000 + 0.25;
+      I.camZ = z0 - 12_000 + j * 1000 + 0.25;
+      run.frame();
+      st.tau = I.tau;
+      st.camX = I.camX;
+      st.camZ = I.camZ;
+      st.drift = run.fullDrift;
+      R.heapsDraw = 0;
+      rainAtCamera(run.stackF, run.typesF, run.planF, run.mf, T, run.count, st, place);
+      const gated = place.rate;
+      counts.kinds = Math.max(counts.kinds, Math.abs(place.shower + place.steady + place.drizzle - place.rate));
+      R.heapsDraw = 1;
+      rainAtCamera(run.stackF, run.typesF, run.planF, run.mf, T, run.count, st, place);
+      const map = place.rate;
+      R.heapsDraw = 0;
+      // The cut's cloud anywhere in the column over the camera, by the game's own functions (the check's measure).
+      const lb = run.stackF[0];
+      const lt = run.stackF[1];
+      const texel = run.planF[18];
+      evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, run.planF[0] / texel - 0.5, run.planF[1] / texel - 0.5, t);
+      profileTexelInto(t, T);
+      const d = recipeNumbers(T.towerGain);
+      const band = recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, T.edgeMin + T.edgeSpan * run.stackF[3]);
+      const st0 = Math.max(R.shapeTile, 1);
+      const dx = run.fullDrift[0] * (R.slide + R.shapeSlide);
+      const dz = run.fullDrift[1] * (R.slide + R.shapeSlide);
+      const up = (R.rise + R.shapeRise) * I.tau;
+      let most = 0;
+      for (let k = 0; k < 16; k++) {
+        const y = lb + ((lt - lb) * (k + 0.5)) / 16;
+        const u = (I.camX - dx) / st0;
+        const v = (y - up) / st0;
+        const w = (I.camZ - dz) / st0;
+        shapeTexelOf(NOISE_KIT_NUM, u - Math.floor(u), v - Math.floor(v), w - Math.floor(w), R.dilate, px);
+        const s = { y, layerBase: lb, layerTop: lt, heapBase: Math.min(lb + t.base, lt - 1), reach: t.reach, tower: t.towerCut, cover: t.localCover, rank: t.rankMix, band, wet: t.wetPlace, gs: R[fromKey], ge: R[toKey], typeV, shape: [px[0], px[1], px[2], px[3]], detail: null };
+        most = Math.max(most, recipeAt(s, d, row, fr, lo));
+      }
+      const clear = !(most > 0.02);
+      counts.places++;
+      if (gated > 0.02) counts.rainGated++;
+      if (gated > 0.02 && clear) counts.clearGated++;
+      if (map > 0.02) counts.rainMap++;
+      if (map > 0.02 && clear) counts.clearMap++;
+    }
+  }
+  Object.assign(R, saved);
+  I.camX = x0;
+  I.camZ = z0;
+  const shareG = counts.clearGated / Math.max(counts.rainGated, 1);
+  const shareM = counts.clearMap / Math.max(counts.rainMap, 1);
+  ok(counts.rainMap > 50 && shareM > 0.05 && shareG <= 0.04 && shareG < shareM / 3 && counts.rainGated > 0.5 * counts.rainMap && counts.kinds < 1e-12, `under a wet cumulonimbus deck at "Heaps draw the edge" nought the player's rain falls from the cut's own clouds: of ${counts.rainGated} raining places of ${counts.places}, ${counts.clearGated} (${(shareG * 100).toFixed(1)}%) have no cloud anywhere in the column over them by the check's line (his density a fiftieth of a whole cloud's: what is left are thin rims, his eroded value over nought at the column's foot), where the map's rain from ours' heaps' cores rained on ${counts.rainMap}, ${counts.clearMap} of them clear columns (${(shareM * 100).toFixed(1)}%); the kinds sum to the rate (worst ${counts.kinds.toExponential(1)})`);
 }
 
 // ---------------------------------------------------------------------------------------------- 4. each cloud at its own height

@@ -432,6 +432,27 @@ export class CloudMapGpu {
             g.assign(tap1(far3T));
           });
       },
+      // The role swap's fixer: a low layer's third slice alone by `cutPair`'s rule (a light step's own cover and wetness, the
+      // column and the types being the lit sample's). Past the far ring nought (no cover).
+      cutCover: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const d = max(abs(rel.x), abs(rel.z));
+        const g = vec4(0, 0, 0, 0).toVar();
+        const tap1 = (pic: Any): Any => {
+          const o = off.element(l);
+          return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
+        };
+        If(d.lessThan(fade0), () => {
+          g.assign(readN(l, rel, near3T));
+        })
+          .ElseIf(d.lessThan(halfN), () => {
+            g.assign(mix(readN(l, rel, near3T), tap1(far3T), smoothstep(fade0, halfN, d)));
+          })
+          .ElseIf(d.lessThan(halfF), () => {
+            g.assign(tap1(far3T));
+          });
+        return g;
+      },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),

@@ -56,7 +56,7 @@ export const RECIPE_TUNE = {
   erodeHigh: 0.25,
   /** Thickness: a factor on our extinction (our sigma, each type's and each layer's density): 1. */
   density: 1,
-  /** Heaps draw the edge: 0 the map's heaps ignored (the noise draws every cloud: the role swap), 1 cloud only inside the map's heaps: 0. */
+  /** Heaps draw the edge: 0 the map's heaps ignored (the noise draws every cloud: the role swap), 1 cloud only inside heaps laid at the cut's cover (ours' own at groupsGather 1): 0. */
   heapsDraw: 0,
   /** Groups gather the cover: 0 the cascade's region and field alone lay the cover (his noise gathers its own groups), 1 the group as the map lays it: 0. */
   groupsGather: 0,
@@ -85,7 +85,7 @@ export const RECIPE_TUNE = {
   wetThickens: 0.5,
   /** Wet firms: both erosions times (1 - this times the place's wetness): 0.3 (ours). */
   wetFirms: 0.3,
-  /** Anvil spread (ours: his recipe has none): the share of the cut taken away near a column's top as its type passes 0.75: 0.9. */
+  /** Anvil spread (ours: his recipe has none): the share of the room the cut leaves (1 - W) taken off the threshold near a column's top as its type passes 0.75 (at 1 the top is cut at the place's own cut, W): 0.9. */
   anvil: 0.9,
   /** Anvil depth (m): metres under a column's top from which the anvil's spread rises: 1,050 (0.3 of his 3.5 km layer). */
   anvilDepth: 1_050,
@@ -531,6 +531,158 @@ export function shapeTexelOf<N>(k: NoiseKit<N>, x: N, y: N, z: N, dil: N, out: N
 }
 
 /**
+ * One texel of the shape volume at a place in tiles (`io[0]`, `io[1]`, `io[2]`, each 0 to 1) and the dilation `io[3]`, into `io[4]`
+ * to `io[7]` (red, green, blue, alpha): the very sums `shapeTexelOf` works (`perlinSumOf`, the Worleys at 6 to 96, `worley3Of`,
+ * `redPartsFrom`, `dilateOf`) written with no call but `Math`'s and the hash in line (`pcg3Number`'s), for the frame's path (the
+ * role swap's fixer: the player's rain asks whether the cut draws cloud over a place, a few times a second, `cloudRain.ts`). Nothing
+ * crosses a call, so nothing is made; `cloudRain.test.ts` holds it to `shapeTexelOf` to the bit.
+ */
+export function shapeTexelInto(io: Float64Array): void {
+  const x = io[0];
+  const y = io[1];
+  const z = io[2];
+  // His seven-octave Perlin, a plain sum (`perlinSumOf` over `gradientOf` and `gradDotOf`), carried in a kept slot (a sum carried
+  // round a loop from a whole nought is a number made: the lesson on call-free code).
+  RED_S[0] = 0;
+  for (let oc = 0; oc < RECIPE_SPEC.shape.perlinOctaves; oc++) {
+    const per = RECIPE_SPEC.shape.perlinBase * 2 ** oc;
+    const salt = (RECIPE_SALT.perlin + oc) >>> 0;
+    const gx = x * per;
+    const gy = y * per;
+    const gz = z * per;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    const iz = Math.floor(gz);
+    const fx = gx - ix;
+    const fy = gy - iy;
+    const fz = gz - iz;
+    for (let c = 0; c < 8; c++) {
+      const cx = c & 1;
+      const cy = (c >> 1) & 1;
+      const cz = (c >> 2) & 1;
+      const wxx = ix + cx;
+      const wyy = iy + cy;
+      const wzz = iz + cz;
+      const hx = wxx - per * Math.floor((wxx + 0.5) / per) + salt;
+      const hy = wyy - per * Math.floor((wyy + 0.5) / per);
+      const hz = wzz - per * Math.floor((wzz + 0.5) / per);
+      let a1 = (Math.imul(hx >>> 0, 1664525) + 1013904223) >>> 0;
+      let b1 = (Math.imul(hy >>> 0, 1664525) + 1013904223) >>> 0;
+      let c1 = (Math.imul(hz >>> 0, 1664525) + 1013904223) >>> 0;
+      a1 = (a1 + Math.imul(b1, c1)) >>> 0;
+      b1 = (b1 + Math.imul(c1, a1)) >>> 0;
+      c1 = (c1 + Math.imul(a1, b1)) >>> 0;
+      a1 = (a1 ^ (a1 >>> 16)) >>> 0;
+      b1 = (b1 ^ (b1 >>> 16)) >>> 0;
+      c1 = (c1 ^ (c1 >>> 16)) >>> 0;
+      a1 = (a1 + Math.imul(b1, c1)) >>> 0;
+      const h = a1 / 4294967296;
+      const dx = fx - cx;
+      const dy = fy - cy;
+      const dz = fz - cz;
+      const gi = Math.floor(h * 12);
+      const ga = Math.floor(gi * 0.25);
+      const gs = gi - ga * 4;
+      const gh = Math.floor(gs * 0.5);
+      const s1 = 1 - 2 * (gs - gh * 2);
+      const s2 = 1 - 2 * gh;
+      const e0t = 1 - ga;
+      const e0 = Math.min(1, Math.max(0, e0t));
+      const e2t = ga - 1;
+      const e2 = Math.min(1, Math.max(0, e2t));
+      const e1 = 1 - e0 - e2;
+      const u = e0 * dy + (e1 + e2) * dx;
+      const v = (e0 + e1) * dz + e2 * dy;
+      RED_N[c] = s1 * u + s2 * v;
+    }
+    const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+    const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+    const x00 = RED_N[0] + (RED_N[1] - RED_N[0]) * ux;
+    const x10 = RED_N[2] + (RED_N[3] - RED_N[2]) * ux;
+    const x01 = RED_N[4] + (RED_N[5] - RED_N[4]) * ux;
+    const x11 = RED_N[6] + (RED_N[7] - RED_N[6]) * ux;
+    const y0 = x00 + (x10 - x00) * uy;
+    const y1 = x01 + (x11 - x01) * uy;
+    const n = y0 + (y1 - y0) * uz;
+    RED_S[0] = RED_S[0] + 0.5 ** oc * (0.5 + 0.75 * n);
+  }
+  const p = RED_S[0];
+  // The Worleys at 6, 12, 24, 48 and 96 cells (`worleyF1Of`: the squared distance to the nearest of 27 feature points, clamped).
+  for (let k = 0; k < SHAPE_CELLS.length; k++) {
+    const cells = SHAPE_CELLS[k];
+    const salt = (RECIPE_SALT.worley + cells * 101) >>> 0;
+    const gx = x * cells + 0.5;
+    const gy = y * cells + 0.5;
+    const gz = z * cells + 0.5;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    const iz = Math.floor(gz);
+    const fx = gx - ix;
+    const fy = gy - iy;
+    const fz = gz - iz;
+    RED_S[1] = 8;
+    for (let i = 0; i < 27; i++) {
+      const ox = (i % 3) - 1;
+      const oy = (Math.floor(i / 3) % 3) - 1;
+      const oz = Math.floor(i / 9) - 1;
+      const wxx = ix + ox;
+      const wyy = iy + oy;
+      const wzz = iz + oz;
+      const hx = wxx - cells * Math.floor((wxx + 0.5) / cells) + salt;
+      const hy = wyy - cells * Math.floor((wyy + 0.5) / cells);
+      const hz = wzz - cells * Math.floor((wzz + 0.5) / cells);
+      let a1 = (Math.imul(hx >>> 0, 1664525) + 1013904223) >>> 0;
+      let b1 = (Math.imul(hy >>> 0, 1664525) + 1013904223) >>> 0;
+      let c1 = (Math.imul(hz >>> 0, 1664525) + 1013904223) >>> 0;
+      a1 = (a1 + Math.imul(b1, c1)) >>> 0;
+      b1 = (b1 + Math.imul(c1, a1)) >>> 0;
+      c1 = (c1 + Math.imul(a1, b1)) >>> 0;
+      a1 = (a1 ^ (a1 >>> 16)) >>> 0;
+      b1 = (b1 ^ (b1 >>> 16)) >>> 0;
+      c1 = (c1 ^ (c1 >>> 16)) >>> 0;
+      a1 = (a1 + Math.imul(b1, c1)) >>> 0;
+      b1 = (b1 + Math.imul(c1, a1)) >>> 0;
+      c1 = (c1 + Math.imul(a1, b1)) >>> 0;
+      const dx = ox + a1 / 4294967296 - fx;
+      const dy = oy + b1 / 4294967296 - fy;
+      const dz = oz + c1 / 4294967296 - fz;
+      const d = dx * dx + dy * dy + dz * dz;
+      RED_S[1] = Math.min(RED_S[1], d);
+    }
+    RED_N[k] = Math.min(1, Math.max(0, RED_S[1]));
+  }
+  const W = RECIPE_SPEC.worleyOctave;
+  const w6 = 1 - RED_N[0] - W * RED_N[1] - W * RED_N[2];
+  const R = RECIPE_SPEC.remap;
+  const prT = (p - R.perlin[0]) / (R.perlin[1] - R.perlin[0]);
+  const pr = Math.min(1, Math.max(0, prT));
+  const wrT = (w6 - R.worleyRed[0]) / (R.worleyRed[1] - R.worleyRed[0]);
+  const wr = Math.min(1, Math.max(0, wrT));
+  // His dilation (`dilateOf`): both forms worked and one taken by a step at a half, as the card does.
+  const dil = io[3];
+  const u1T = dil / 0.5;
+  const u1 = Math.min(1, Math.max(0, u1T));
+  const lo = (pr + u1 * wr) * (1 + (0.5 - 1) * Math.pow(u1, 0.75));
+  const u2T = (dil - 0.5) / 0.5;
+  const u2 = Math.min(1, Math.max(0, u2T));
+  const hi = (wr + (1 - u2) * pr) * (0.5 + (1 - 0.5) * Math.pow(u2, 1 / 0.75));
+  const upT = (dil - 0.5) * 1e8;
+  const up = Math.min(1, Math.max(0, upT));
+  const red = lo + (hi - lo) * up;
+  io[4] = Math.min(1, Math.max(0, red));
+  // Green, blue and alpha: one minus the Worleys at 6, 12 and 24 (each with its two finer octaves) carried from his range.
+  const w12 = 1 - RED_N[1] - W * RED_N[2] - W * RED_N[3];
+  const w24 = 1 - RED_N[2] - W * RED_N[3] - W * RED_N[4];
+  io[5] = 1 - Math.min(1, Math.max(0, (w6 - R.worley[0]) / (R.worley[1] - R.worley[0])));
+  io[6] = 1 - Math.min(1, Math.max(0, (w12 - R.worley[0]) / (R.worley[1] - R.worley[0])));
+  io[7] = 1 - Math.min(1, Math.max(0, (w24 - R.worley[0]) / (R.worley[1] - R.worley[0])));
+}
+/** `shapeTexelInto`'s scratch: the Perlin corners' dot products, then the five Worleys; the Perlin's sum and the Worley's least. */
+const RED_N = new Float64Array(8);
+const RED_S = new Float64Array(2);
+
+/**
  * One texel of the detail volume at a place in tiles, into `out`: his three-octave Worley at 10, 15, 20 and 10 cells a tile
  * (ratios 1 : 1.5 : 2, the red and alpha identical), carried from [-0.2, 1], NOT inverted (the march flips them above 40%).
  */
@@ -846,6 +998,26 @@ export function recipeColumnOf<N>(o: ShapeOps<N>, layerBase: N, layerTop: N, hea
   return out;
 }
 
+/**
+ * How near a place's column reaches the layer's top (the role swap's fixer): 1 where its top stands at the layer's top, nought an
+ * anvil's depth (`anvilDepth` metres) under it or lower, smoothed between. An anvil spreads where the updraft meets the ceiling (the
+ * layer's top stands for the tropopause until step 2): at "Towers raise" nought the mix's blend over a storm patch's edge sets every
+ * column there to some share of the layer, and the anvil, laid at each such top, drew a smooth sheet with a hard rim sloping across
+ * the edge, no cloud's form. Of the place alone (never of its cover), so more cover is still more cloud.
+ */
+export function recipeCeilingOf<N>(o: ShapeOps<N>, col: RecipeColumn<N>, layerTop: N, anvilDepth: N): N {
+  const gap = o.sub(layerTop, o.add(col.base, col.height));
+  return o.smoothstep(o.k(0), o.k(1), o.sub(o.k(1), o.div(gap, o.max(anvilDepth, o.k(1)))));
+}
+
+/**
+ * His type value as the anvil reads it (its weight and its lean): the part over 0.75 (towering, where the anvil begins) scaled by
+ * `ceil` (`recipeCeilingOf`); a value at or under 0.75 is itself, to the bit, and so is any at `ceil` one.
+ */
+export function recipeAnvilTypeOf<N>(o: ShapeOps<N>, typeV: N, ceil: N): N {
+  return o.sub(typeV, o.mul(o.max(o.sub(typeV, o.k(0.75)), o.k(0)), o.sub(o.k(1), ceil)));
+}
+
 /** A point at world height `y` in a place's column (`col`'s base and height): its share `alt` and whether it stands under the top. */
 export function recipeColumnAt<N>(o: ShapeOps<N>, y: N, col: RecipeColumn<N>): RecipeColumn<N> {
   const one = o.k(1);
@@ -1099,16 +1271,40 @@ export function recipePlaceWiredOf<N>(
   const col = recipeColumnOf(o, s0.x, s0.y, heapBase, reach, g3.w, U.rm.w, U.rh.y, U.rv.w, PLACE_COL as unknown as RecipeColumn<N>);
   out.base = keep('Base', col.base);
   out.height = keep('Height', col.height);
-  out.x = keep('X', rims(U.rh.x, () => recipeAllowanceOf(o, g3.x, g3.y, recipeBandOf(o, g3.x, cells, U.rm.x, o.add(U.rm.y, o.mul(U.rm.z, s0.w))), U.rh.x), g3.x));
-  out.W = keep('Cut', recipeCutOf(o, out.x, floorOf, pairAt));
-  out.wet = g3.z;
+  recipeCoverWiredOf(o, keep, s0, g3, cells, U, rims, floorOf, pairAt, out);
   out.gs = cur.x;
   out.ge = cur.y;
-  out.typeV = cur.z;
+  // The anvil only where the column reaches the layer's top (`recipeCeilingOf`, the role swap's fixer).
+  out.typeV = keep('TypeV', recipeAnvilTypeOf(o, cur.z, recipeCeilingOf(o, col, s0.y, U.rk.y)));
   out.density = typeDensity;
   return out;
 }
 const PLACE_COL: RecipeColumn<unknown> = { base: 0, height: 1, alt: 0, below: 1 };
+
+/**
+ * The place's cover as the cut takes it, WIRED (`recipePlaceWiredOf`'s, and each light step's own, `cloudMarch.ts`): from the map's
+ * third slice `g3` the allowance (the local cover itself at "Heaps draw the edge" nought, `rims` the card's branch on the dial), the
+ * calibrated cut for it and the wetness, into `out`'s `x`, `W` and `wet`. The role swap's fixer: the calibrated cut is steep near a
+ * whole cover (a thousandth of cover moves it about a hundredth: His sky's), so a light step reads these at its own place, while the
+ * column, the types and the base, fields of several to tens of km, are the lit sample's.
+ */
+export function recipeCoverWiredOf<N>(
+  o: ShapeOps<N>,
+  keep: (name: string, v: N) => N,
+  s0: Lanes<N>,
+  g3: Lanes<N>,
+  cells: N,
+  U: RecipeLanes<N>,
+  rims: (h: N, heaps: () => N, plain: N) => N,
+  floorOf: (v: N) => N,
+  pairAt: (i: N) => readonly [N, N],
+  out: { x: N; W: N; wet: N },
+): { x: N; W: N; wet: N } {
+  out.x = keep('X', rims(U.rh.x, () => recipeAllowanceOf(o, g3.x, g3.y, recipeBandOf(o, g3.x, cells, U.rm.x, o.add(U.rm.y, o.mul(U.rm.z, s0.w))), U.rh.x), g3.x));
+  out.W = keep('Cut', recipeCutOf(o, out.x, floorOf, pairAt));
+  out.wet = g3.z;
+  return out;
+}
 
 /** What the card's wiring of the cut works at a point of a place's column before any noise is read (`recipeCutWiredOf`). */
 export interface RecipeWired<N> {
@@ -1203,8 +1399,9 @@ export function recipeAt(s: RecipeIn, d: RecipeNumbers, cutRow: Float64Array, ou
     return CUT_PAIR;
   });
   const col = recipeColumnOf(o, s.layerBase, s.layerTop, s.heapBase, s.reach, s.tower, d.baseFromMap, d.towersRaise, d.towerGain, COL_AT);
+  const typeV = recipeAnvilTypeOf(o, s.typeV, recipeCeilingOf(o, col, s.layerTop, d.anvilDepth));
   recipeColumnAt(o, s.y, col);
-  recipeCutFrameOf(o, col, W, s.gs, s.ge, s.typeV, s.wet, d, out);
+  recipeCutFrameOf(o, col, W, s.gs, s.ge, typeV, s.wet, d, out);
   recipeLowOf(o, s.shape[0], s.shape[1], s.shape[2], s.shape[3], out.threshold, out.eLow, low);
   const v = s.detail && low.l3 > 0 ? recipeDetailOf(o, low.l3, s.detail[0], s.detail[1], s.detail[2], col.alt, out.eHigh) : low.l3;
   return v * recipeRiseOf(o, col, d.denseFrom);

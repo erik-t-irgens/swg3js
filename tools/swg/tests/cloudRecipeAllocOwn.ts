@@ -42,7 +42,7 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
@@ -99,12 +99,16 @@ function frame(): void {
   if (st[0] % 1000 === 0) {
     if (st[0] % 2000 === 0) {
       RECIPE_TUNE.heapsDraw = 0.25;
-      RECIPE_TUNE.heapHeight = 0.5;
+      RECIPE_TUNE.groupsGather = 0.5;
+      RECIPE_TUNE.towersRaise = 0.5;
+      RECIPE_TUNE.baseFromMap = 0.25;
       RECIPE_TUNE.wetThickens = 1.25;
       RECIPE_TUNE.cumulusFrom = 0.35;
     } else {
-      RECIPE_TUNE.heapsDraw = 0.75;
-      RECIPE_TUNE.heapHeight = 1;
+      RECIPE_TUNE.heapsDraw = 0;
+      RECIPE_TUNE.groupsGather = 0;
+      RECIPE_TUNE.towersRaise = 1;
+      RECIPE_TUNE.baseFromMap = 1;
       RECIPE_TUNE.wetThickens = 0.5;
       RECIPE_TUNE.cumulusFrom = 0.2;
     }

@@ -1178,6 +1178,13 @@ export class TexelOut {
   towerCut = 0.5;
   coverNoGroup = 0.5;
   towerSoft = 0.5;
+  /**
+   * The role swap's fixer (the twin's alone, for the player's rain under the cut's own clouds, `cloudRain.ts`): the shares of the
+   * place's whole rate (its wetness the cut reads, `wetPlace`) that fall as showers and as drizzle, steady rain the rest: the kinds
+   * the place would rain under a whole cloud, ours' heaps' cover and core left out.
+   */
+  cutShower = 0.5;
+  cutDrizzle = 0.5;
 }
 
 /**
@@ -1292,6 +1299,8 @@ function emptyTexel(out: TexelOut): void {
   out.towerCut = 0;
   out.coverNoGroup = 0;
   out.towerSoft = 0;
+  out.cutShower = 0;
+  out.cutDrizzle = 0;
 }
 
 /**
@@ -1312,7 +1321,7 @@ const JOB_N = new Int32Array([11, 12, LAYOUT_N.region0, LAYOUT_N.region1, LAYOUT
 const LUT_OF = new Int32Array([LUT_TWO, LUT_ONE, LUT_LIFE, LUT_HEAP, LUT_ONE, LUT_ONE]);
 const OCT_AMP = new Float64Array([1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125]);
 const OCT_SCALE = new Float64Array([1, 2, 4, 8, 16, 32, 64, 128]);
-const K = new Float64Array(50);
+const K = new Float64Array(52);
 /** Pass 3, W2b part D: the ground's three reads (here, the slope's upwind, the lee's upwind), metres. */
 const GH = new Float64Array(3);
 const K_LEVEL = 0;
@@ -1372,6 +1381,9 @@ const K_WETP = 47;
 // soft spot (the spot's rank eased over its edge, the column's raise).
 const K_C2 = 48;
 const K_TSOFT = 49;
+// The role swap's fixer: the shares of the place's whole rate the cut's clouds rain as showers and as drizzle (the twin's alone).
+const K_CSH = 50;
+const K_CDR = 51;
 /** Pass 3, W2b fixer: the ground's three reads smoothed (`groundSmooth`) and each read place's edge weight (`groundEdgeOf`). */
 const GS = new Float64Array(3);
 const GW = new Float64Array(3);
@@ -1945,6 +1957,12 @@ export function evalTexel(
   K[K_SHOWER] = rk * showerWet * ck;
   K[K_STEADY] = rk * (steadyWet + extra * stShare);
   K[K_DRIZZLE] = Math.max(0, rk * (sheetWet - steadyWet + extra * (1 - stShare)));
+  // The role swap's fixer: the kinds the place would rain under a whole cloud of the cut's (ours' heaps' cover and core left out:
+  // the core whole, so its own is its types' whole wetness), as shares of that whole rate; steady rain takes the rest.
+  const extraW = Math.max(0, emb - wetShare);
+  const fullW = Math.max(wetShare + extraW, 1e-12);
+  K[K_CSH] = showerWet / fullW;
+  K[K_CDR] = Math.max(0, sheetWet - steadyWet + extraW * (1 - stShare)) / fullW;
   // The regions: world-fixed, so a place forced to rain holds its rain clouds while the layer drifts over it.
   const rc = frame.regionCount;
   if (rc > 0) {
@@ -2032,6 +2050,8 @@ export function evalTexel(
   // The one model: the place's wetness (eased to the empty texel's as its cover at the level comes to none); the cut's other three
   // numbers are `profileTexelInto`'s (off the frame's path).
   out.wetPlace = Math.min(1, Math.max(0, K[K_WETP])) * keep;
+  out.cutShower = Math.min(1, Math.max(0, K[K_CSH]));
+  out.cutDrizzle = Math.min(1 - out.cutShower, Math.max(0, K[K_CDR]));
 }
 
 /**
@@ -2213,7 +2233,8 @@ export function cutPlaceOf<N>(o: ShapeOps<N>, c2: N, c3: N, cover: N, coverPre: 
   out.rank = rankBlendOf(o, sheetRank, heapRank, cells);
   out.tower = o.clamp01(towerSoft);
   return out;
-}const PROFILE_IN: ProfileMapIn<number> = { heapRank: 0, sheetRank: 0, cut: 0, heapBand: 0, sheetBand: 0, cells: 0, coverPre: 0, cover: 0, rankA: 0, unitA: 0, seam: 0, group: 0, top: 0, reach: 0, span: 0, wet: 0, keep: 0 };
+}
+const PROFILE_IN: ProfileMapIn<number> = { heapRank: 0, sheetRank: 0, cut: 0, heapBand: 0, sheetBand: 0, cells: 0, coverPre: 0, cover: 0, rankA: 0, unitA: 0, seam: 0, group: 0, top: 0, reach: 0, span: 0, wet: 0, keep: 0 };
 const PROFILE_MAP_LOOK: ProfileMapLook<number> = { gradeReach: 1, gradePower: 1, smallScale: 1, sizePower: 1, tallInv: 1, tallLeast: 1, tallMost: 1, cloudSpread: 0, sheetSpread: 0, rainDensity: 0 };
 /** The tune's dials of the third slice as `cloudProfile.ts` reads them (`tallRef` as one over it, as the card holds it). */
 export function profileMapLookInto(T: CloudMapTune, out: ProfileMapLook<number>): ProfileMapLook<number> {

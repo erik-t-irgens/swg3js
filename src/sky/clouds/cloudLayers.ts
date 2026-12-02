@@ -1004,6 +1004,11 @@ export interface CloudMapFace {
    */
   cutPair(layer: Tsl, rel: Tsl, out: [Tsl, Tsl]): void;
   /**
+   * The role swap's fixer: a low layer's third slice alone by `cutPair`'s rule (the near ring, the far one bilinear tap; past the far
+   * ring nought): a light step's own cover and wetness, read where it stands since the calibrated cut is steep near a whole cover.
+   */
+  cutCover(layer: Tsl, rel: Tsl): Tsl;
+  /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
    * cut of the layer's.

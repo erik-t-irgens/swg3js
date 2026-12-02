@@ -643,6 +643,10 @@ export class CloudRun {
     // the cloud over the camera rains eased, for the weather (`src/world/rainHere.ts`).
     const rs = this.rain;
     rs.tau = tau;
+    // The role swap's fixer: the camera's world place and the full drift, for whether the cut draws cloud over a place.
+    rs.camX = this.camX;
+    rs.camZ = this.camZ;
+    rs.drift = fd;
     stepRain(this.stackF, this.typesF, this.planF, mf, T, this.count, rs);
     CLOUD_FEED.count = this.count;
     // The look wave, round 2: the shared clock for the detail's and the curl's own clocks (`writeEvolve`). Its finisher: the
@@ -1100,16 +1104,16 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   }
   const what = opt ? `after a snap of ${JSON.stringify(snapM)} m and ${partsRun} of ${CLOUD_MAP_PARTS.far} parts, every texel the ring kept` : 'the map';
   const place = new RainPlace();
-  rainAtCamera(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, r.count, new RainState(), place);
+  const rst = new RainState();
+  rst.tau = CLOUD_IN.tau;
+  rst.camX = r.camX;
+  rst.camZ = r.camZ;
+  rst.drift = r.fullDrift;
+  rainAtCamera(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, r.count, rst, place);
   const rain = { twinRead: round(place.rate, 4), kind: RAIN_KIND_WORDS[place.kind], note: "the twin's read at the camera, as the weather takes it (the card keeps no rain picture to hold it to)" };
   return { check: allOk ? `${what} is its twin within 2/255 at every texel` : 'NOT within tolerance', tolerance: '2/255 at every texel and channel (the strip just come into the ring counted apart)', rings: out, rainAtCamera: rain };
 }
 
-/**
- * Cells and cover at chosen world places, from the card's read-back (`{ cells: { at: [[x, z], ...], layer } }`): each place's
- * stored cover, mix and wetness read by the sampler's rule, and each cellular layer's nearest cells' world places worked out
- * from the twin's lattice (their middles, x and z, metres): what two browsers compare. Asynchronous.
- */
 /**
  * The role swap's read for the lab (`clouds({ cut: { at: [[x, z], ...], layer } })`): where the cut draws cloud now, since the noise
  * draws every cloud and the map's heaps no longer say where one stands. At each world place, over numbers off the frame: the twin's
@@ -1163,6 +1167,11 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
   return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
 }
 
+/**
+ * Cells and cover at chosen world places, from the card's read-back (`{ cells: { at: [[x, z], ...], layer } }`): each place's
+ * stored cover, mix and wetness read by the sampler's rule, and each cellular layer's nearest cells' world places worked out
+ * from the twin's lattice (their middles, x and z, metres): what two browsers compare. Asynchronous.
+ */
 async function cellsNear(r: CloudRun, a: Record<string, unknown>): Promise<unknown> {
   const map = r.map;
   const spec = (typeof a.cells === 'object' && a.cells ? a.cells : {}) as { at?: [number, number][]; layer?: number; tau?: number; dayTime?: number };

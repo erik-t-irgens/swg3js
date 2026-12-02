@@ -65,8 +65,10 @@ import {
   perlinOctaveOf,
   rankBlendOf,
   recipeAllowanceOf,
+  recipeAnvilTypeOf,
   recipeAt,
   recipeBandOf,
+  recipeCeilingOf,
   recipeColumnAt,
   recipeColumnOf,
   recipeCoreOf,
@@ -401,10 +403,23 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ];
   const missing = pins.filter((s) => !body.includes(s));
   ok(missing.length === 0 && !/recipe(ColumnOf|ColumnAt|BandOf|AllowanceOf|CutOf|CutFrameOf|RiseOf)\(SHAPE_NODE/.test(body), `the march's cut is these very functions handed the card's node operations, in the anchor's order: the place (the column, band, allowance and cut) and the point's frame through the wirings the tests run (\`recipePlaceWiredOf\`, \`recipeCutWiredOf\`, none of them called round them), the low cloud on the shape's four channels, the detail on the detail's three, the density through \`recipeDensityWiredOf\`${missing.length ? `; missing: ${missing.join(' | ')}` : ''}`);
-  // The role swap: the light steps take each low layer's place as the lit sample read it (two vectors handed in), and read no map.
+  // The role swap: the light steps take each low layer's column, types and base as the lit sample read them (two vectors handed
+  // in); its fixer: each step reads its own cover and wetness (the third slice alone, by ours' lean and warp at the step), since the
+  // calibrated cut is steep near a whole cover. The light function itself reads no map.
   const graph = march.slice(march.indexOf('export function marchGraph('), march.indexOf('export function marchGraph(') + 60_000);
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
-  ok(graph.includes("const pl = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1).place;") && graph.includes("const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');") && graph.includes("const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');") && graph.includes('const e = float(cutL(lp, heightOf(lp), detL, lc, pa, pb)).mul(len);') && graph.includes('If(Q.rv.z.greaterThan(0.5), () => {') && !/face\.(sample|cutPair|sampleCut)\(/.test(light), "the light march reads each low layer's place once at the lit sample (`cutPlaceNodes`) and hands its two vectors to every light step (`cutLightFn`, which reads no map); ours' light form runs only where the stack holds a high layer");
+  const lightPins = [
+    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1);",
+    "const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');",
+    "const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');",
+    'const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);',
+    'face.cutCover(lc, cutReadAt(R, kitL, `LK${k}`, lp, ly, s0))',
+    'recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL,',
+    'const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb)).mul(len);',
+    'If(Q.rv.z.greaterThan(0.5), () => {',
+  ];
+  const lightMissing = lightPins.filter((s) => !graph.includes(s));
+  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const mp = cutReadAt\(R, cutReadKit\(R, t, li\), t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance
@@ -717,12 +732,14 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
           const W = cutAt(x, row);
           recipeColumnOf(SHAPE_NUM, run.stackF[0], run.stackF[1], hb, reach, tower, d.baseFromMap, d.towersRaise, d.towerGain, col);
           if (col.height > reach * (run.stackF[1] - col.base) + 1) raised++;
-          const placeSame = Object.is(placeW.x, x) && Object.is(placeW.W, W) && Object.is(placeW.base, col.base) && Object.is(placeW.height, col.height) && Object.is(placeW.wet, wet) && Object.is(placeW.gs, R[fromKey]) && Object.is(placeW.ge, R[toKey]) && Object.is(placeW.typeV, RECIPE_TYPE_VALUE[type]) && Object.is(placeW.density, dens);
+          // His type value as the anvil reads it: its part over towering only where the column reaches the layer's top.
+          const typeA = recipeAnvilTypeOf(SHAPE_NUM, RECIPE_TYPE_VALUE[type], recipeCeilingOf(SHAPE_NUM, col, run.stackF[1], d.anvilDepth));
+          const placeSame = Object.is(placeW.x, x) && Object.is(placeW.W, W) && Object.is(placeW.base, col.base) && Object.is(placeW.height, col.height) && Object.is(placeW.wet, wet) && Object.is(placeW.gs, R[fromKey]) && Object.is(placeW.ge, R[toKey]) && Object.is(placeW.typeV, typeA) && Object.is(placeW.density, dens);
           for (let h = 0; h < 20; h++) {
             const y = run.stackF[0] - 300 + ((run.stackF[1] - run.stackF[0] + 600) * (h + 0.5)) / 20;
             recipeCutWiredOf(SHAPE_NUM, (_name, v) => v, y, placeW, U, wired);
             recipeColumnAt(SHAPE_NUM, y, col);
-            recipeCutFrameOf(SHAPE_NUM, col, W, R[fromKey], R[toKey], RECIPE_TYPE_VALUE[type], wet, d, fr);
+            recipeCutFrameOf(SHAPE_NUM, col, W, R[fromKey], R[toKey], typeA, wet, d, fr);
             const v = rnd();
             const l3 = rnd();
             const dw = recipeDensityWiredOf(SHAPE_NUM, v, l3, wired.col, placeW, U);
@@ -866,6 +883,41 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // The role swap: the anvil spreads only what the cut allows (scaled by the room the cut leaves, 1 - W): a clear place stays clear.
   recipeCutFrameOf(o, col, 1, 0.75, 1, 1, 0, look, fr);
   ok(fr.anvilW > 0.3 && fr.threshold === 1, `under a cut that lets nothing through (a cover of nought) the anvil draws nothing either (its spread ${fr.anvilW.toFixed(3)} there, the threshold ${fr.threshold})`);
+  // The role swap's fixer: the anvil spreads only where the column's top reaches the layer's top (`recipeCeilingOf` over the anvil's
+  // depth): at Towers raise nought a storm patch's edge sets its columns to a blend's share of the layer, and the anvil laid at each
+  // such top drew a smooth sloping sheet with a hard rim. His type value's part over towering goes with it; at or under towering, and
+  // at the layer's top, the value is itself.
+  {
+    const top = 1300 + 9000;
+    const ceilAt = (reach: number): number => {
+      recipeColumnOf(o, 1300, top, 1300, reach, 0, 1, 0, 1.5, col);
+      return recipeCeilingOf(o, col, top, 1050);
+    };
+    const low = ceilAt(0.6);
+    const mid = ceilAt(1 - 525 / 9000);
+    const whole = ceilAt(1);
+    ok(low === 0 && whole === 1 && near(mid, 0.5, 1e-9), `a column 3.6 km under the layer's top takes no anvil (${low}), one at it all of it (${whole}), one half an anvil's depth under it half (${mid.toFixed(4)})`);
+    ok(near(recipeAnvilTypeOf(o, 0.9, 0), 0.75, 1e-15) && recipeAnvilTypeOf(o, 0.9, 1) === 0.9 && recipeAnvilTypeOf(o, 1, 1) === 1 && recipeAnvilTypeOf(o, 0.6, 0) === 0.6 && recipeAnvilTypeOf(o, 0.5, 0.3) === 0.5 && recipeAnvilTypeOf(o, 0.75, 0) === 0.75, "his type value as the anvil reads it: its part over towering (0.75) scaled by the ceiling, itself to the bit at or under towering and at the layer's top");
+    // Through the composition by name: a cumulonimbus point near its column's top spreads at the layer's top and not 3.6 km under it.
+    const d = recipeNumbers(1.5);
+    d.heapsDraw = 0;
+    d.towersRaise = 0;
+    d.baseFromMap = 1;
+    d.anvil = 0.9;
+    d.anvilDepth = 1050;
+    const rowC = new Float64Array(RECIPE_CUT_N);
+    recipeCutRowInto(0.3, rowC);
+    const frA = newRecipeFrame();
+    const loA = newRecipeLow();
+    const at = (reach: number): number => {
+      const yTop = 1300 + reach * 9000;
+      recipeAt({ y: yTop - 200, layerBase: 1300, layerTop: top, heapBase: 1300, reach, tower: 0, cover: 0.4, rank: 0.5, band: 0.1, wet: 0, gs: 0.75, ge: 1, typeV: 1, shape: [0.6, 0.5, 0.5, 0.5], detail: null }, d, rowC, frA, loA);
+      return frA.anvilW;
+    };
+    const spreadTop = at(1);
+    const spreadEdge = at(0.6);
+    ok(spreadTop > 0.3 && spreadEdge === 0, `recipeAt: a cumulonimbus 200 m under its top spreads its anvil at the layer's top (${spreadTop.toFixed(3)}) and not where its column stops 3.6 km short of it (${spreadEdge})`);
+  }
   // The flat base and the density's rise in metres, never over his shares of a shallow column.
   recipeColumnAt(o, 1300 + 100, col);
   recipeCutFrameOf(o, col, 0.4, 0.75, 1, 1, 0, look, fr);
@@ -885,7 +937,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   recipeCutFrameOf(o, col, 0.5, 0.2, 1, 0.5, 1, look, fr);
   ok(near(fr.eLow, dry.l * 0.7, 1e-12) && near(fr.eHigh, dry.h * 0.7, 1e-12), 'Wet firms: both erosions times (1 - 0.3 × the wetness) at its start, so a raining cloud has firmer edges');
   recipeCutFrameOf(o, col, 0.5, 0.2, 1, 0.5, 1, { ...look, wetFirms: 0 }, fr);
-  ok(fr.eLow === dry.l && fr.eHigh === dry.h, 'Wet firms at nought: the erosions as they come, to the bit');  // Where the extra density goes (the owner's caution of 3 December: towers and nimbostratus read "almost like rocks"): to the core.
+  ok(fr.eLow === dry.l && fr.eHigh === dry.h, 'Wet firms at nought: the erosions as they come, to the bit');
+  // Where the extra density goes (the owner's caution of 3 December: towers and nimbostratus read "almost like rocks"): to the core.
   ok(recipeCoreOf(o, 0.7, 1, 0.5, 0) === 1 && recipeCoreOf(o, 0.7, 1, 0, 1) === 1 && recipeCoreOf(o, 0, 1, 0.5, 1) === 1 && recipeCoreOf(o, 1, 1, 0, 0) === 1, "the core's weight is one for a cumulus with no wetness or Wet thickens at nought (the anchor's), at every depth");
   ok(recipeCoreOf(o, 0, 1.6, 0.5, 1) === 1 && near(recipeCoreOf(o, 1, 1.6, 0.5, 1), 1.6 * 1.5, 1e-12) && near(recipeCoreOf(o, 0.5, 1.6, 0.5, 1), 1.3 * 1.25, 1e-12) && near(recipeCoreOf(o, 1, 1.3, 0.5, 0.4), 1.3 * 1.2, 1e-12), 'a cumulonimbus on a wet place keeps a cumulus\'s skin (one at a value of nought) and is its density times (1 + Wet thickens × wet) in its core, (1 + (d − 1) v)(1 + k wet v) between: density to the core, never the whole cloud evenly');
   ok(recipeCoreOf(o, 0, 0.7, 0, 0) === 0.7 && recipeCoreOf(o, 1, 0.7, 0, 0) === 0.7 && near(recipeCoreOf(o, 1, 0.85, 0.5, 1), 0.85 * 1.5, 1e-12), 'a type under a cumulus (stratus 0.7, stratocumulus 0.85) thins evenly as before; its wetness still goes to its core');
@@ -974,7 +1027,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(reads.every((l) => !/\.mul\((0\.\d+|\d+\.\d+)\)/.test(l)), 'no picture of his is read at a fraction of another frame');
   const named = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
-  ok(all === 4 && named.length === 4, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}); since the role swap the map's own read takes no curl warp (a warp of a few hundred metres moves nothing in its slow fields)`);
+  ok(all === 5 && named.length === 5 && (body.match(/R\.curl\.sample\(/g) ?? []).length === 1, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}): his four and ours' curl warping the map's read (\`cutReadAt\`, once a place; the role swap took it away, its fixer put it back, since near a whole cover the calibrated cut is steep and the warp's few hundred metres moved His sky)`);
   ok(/If\(Q\.rv\.x\.greaterThan\(0\), \(\) => \{\s*const rl = rq\(lq\.add\(RQ_AT\.rl\)\);\s*const wq2 = vec4\(Q\.curl\.sample\(p\.xz\.mul\(Q\.rv\.y\)\.add\(rl\.xy\)\)\.level\(0\)\)/.test(body), "our warp's read of the curl stands inside its own switch (the warp over nought)");
   // The cut's six arrays are one binding on the card (the one march carries ours' body beside it, under WebGPU's twelve a stage).
   ok((body.match(/uniformArray\(/g) ?? []).length === 0 && march.includes("const RCH = uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup);") && /const rq = \(k: Any\): Any => vec4\(Q\.rq\.element\(int\(k\)\.add\(RQ_BASE\)\)\);/.test(body) && !/uniformArray\(U\.(rq|ro|ro2|rl|rd|rc|rcut)\b/.test(march), "the cut's per-layer numbers, its types' curves and its cut's row ride after the layers' reaches in the march's own array (no binding of their own: ours' body beside the cut bound thirteen of the card's twelve uniform buffers)");
@@ -996,7 +1049,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
+  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
   M.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   let compiles = 0;
@@ -1087,7 +1140,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const march = src('sky/clouds/cloudMarch.ts');
   ok(march.includes("const dens = densityFn(R, Q, 'full');") && march.includes("const densL = densityFn(R, Q, 'light');") && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), 'one density in both its forms, the cut\'s reads always made');
   ok(march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws a high layer by ours' body (behind the stack's flag) and every other by the cut, one uniform branch a layer");
-  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, heightOf(lp), detL, lc, pa, pb)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
+  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   ok(/r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.
   const rec = src('sky/clouds/cloudRecipe.ts');
