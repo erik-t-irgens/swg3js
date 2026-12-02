@@ -7,6 +7,7 @@
 // march's dials move.
 
 import { recipeCoverOfCut } from '../sky/clouds/cloudRecipe.ts';
+import { stepDecimals } from '../ui/dials.ts';
 
 /** A type laid alone, as the shape proof's eleven type views lay it (`tools/swg/bench/clouds/views.json`'s `type-*`). */
 export interface LabType {
@@ -40,10 +41,9 @@ export function labTypeOf(type: string): LabType {
 
 /**
  * The cut's presets (the one model, after the method of the 2016 Stingray clouds plugin and post): each sets every dial of the cut
- * to its start (`RECIPE_START`) and then its own (`recipe`), lays its type at its layer (the layer's own `base` and `thickness`
- * slots, over the world's ground where his stood over a flat sea level) at its cover, framed as the field. Since the one model only
- * His sky stands here (the anchor: the heaps ignored, every column the whole layer, cumulus at his 1,500 to 5,000 m at the cover
- * whose calibrated cut is his own at his coverage 0.35); the lab's panel builder adds Single clouds and Towers.
+ * to its start (`RECIPE_START`) and then its own (`recipe`), lays its layer (its types, with their shares and the mix's patch size
+ * where it mixes several; its own `base` and `thickness` over the world's ground, where his stood over a flat sea level) at its
+ * cover, framed as the field. His sky is the anchor; Single clouds and Towers are ours, each start with its reason in its note.
  */
 export interface LabRecipePreset {
   id: string;
@@ -51,7 +51,11 @@ export interface LabRecipePreset {
   note: string;
   /** The cut's dials the preset sets on top of their starts. */
   recipe: Readonly<Record<string, number>>;
-  layer: { type: string; base: number; thickness: number };
+  /**
+   * The layer: its types (the first is the type the panel lights; more than one is a mix laid in patches by the map's mix noise),
+   * each type's share and the mix's patch size (metres) where it mixes, and its base and thickness (metres over the ground).
+   */
+  layer: { types: readonly string[]; shares?: readonly number[]; mixScale?: number; base: number; thickness: number };
   /** The layer's cover (0 to 1). */
   cover: number;
 }
@@ -60,13 +64,97 @@ export interface LabRecipePreset {
 export const HIS_SKY_COVER = recipeCoverOfCut(0.12, 0.3);
 
 export const LAB_RECIPE_PRESETS: readonly LabRecipePreset[] = [
-  { id: 'his-sky', label: 'His sky', note: "his own sky, the anchor: every dial at its start but Heaps draw the edge 0 and Height from heaps 0 (his: the heaps ignored, every column the whole layer), cumulus at his 1,500 to 5,000 m at the cover whose cut is his own at his coverage 0.35", recipe: { heapsDraw: 0, heapHeight: 0 }, layer: { type: 'cumulus', base: 1500, thickness: 3500 }, cover: HIS_SKY_COVER },
+  {
+    id: 'his-sky',
+    label: 'His sky',
+    note: "his own sky, the anchor: every dial at its start but Heaps draw the edge 0 and Height from heaps 0 (his: the heaps ignored, every column the whole layer), cumulus at his 1,500 to 5,000 m at the cover whose cut is his own at his coverage 0.35",
+    recipe: { heapsDraw: 0, heapHeight: 0 },
+    layer: { types: ['cumulus'], base: 1500, thickness: 3500 },
+    cover: HIS_SKY_COVER,
+  },
+  {
+    // Ours. A fair cumulus at its own layer (1,000 m up, 1,500 m deep, as the review's type view laid it) at a cover of 0.2, under
+    // the review's 0.35, so the heaps stand with clear sky between them; and Heaps draw the edge at 0.9, over its 0.75 start, so
+    // each heap's footprint decides nearly all of where cloud may grow and the noise draws only its edge: one cloud a heap, apart.
+    id: 'single',
+    label: 'Single clouds',
+    note: "ours: a fair cumulus at its own layer (1,000 m up, 1,500 m deep) at a low cover (0.2) with Heaps draw the edge at 0.9 (its start 0.75), so each heap stands as one cloud whose edge the noise draws, with clear sky between them; every other dial at its start",
+    recipe: { heapsDraw: 0.9 },
+    layer: { types: ['cumulus'], base: 1000, thickness: 1500 },
+    cover: 0.2,
+  },
+  {
+    // Ours. A cumulus deck with towering cumulus and storm towers among it, as Yavin 4's low deck mixes them between its weather
+    // levels 1 and 2 (`cloudClimate.ts`): shares 0.5, 0.3 and 0.2, so fair heaps stay the most; base 1,000 m and a 9,000 m layer, so a
+    // cumulonimbus reaches 10 km (that deck's tower top) while Height from heaps keeps each cumulus at its own top; a cover of 0.35
+    // (the review's cumulus); and the mix's patches 8 km across, not a new layer's 30 km, so the field round the stage holds all
+    // three types at once rather than one air mass of one of them. Every dial at its start.
+    id: 'towers',
+    label: 'Towers',
+    note: "ours: a cumulus layer mixed with towering cumulus and cumulonimbus (shares 0.5, 0.3, 0.2, in patches 8 km across so the field holds all three), 1,000 m up and 9,000 m deep so a storm tower reaches 10 km while each heap keeps its own top, at a cover of 0.35; every dial at its start",
+    recipe: {},
+    layer: { types: ['cumulus', 'towering', 'cumulonimbus'], shares: [0.5, 0.3, 0.2], mixScale: 8000, base: 1000, thickness: 9000 },
+    cover: 0.35,
+  },
 ];
 
-/** The layer the lab lays for a type, in `__debug.clouds({ layers })`'s form (cover over the weather's five levels). */
-export function labLayer(t: LabType, over?: { base?: number; thickness?: number; cover?: number }): { name: string; types: string[]; base: number; thickness: number; cover: number[] } {
+/** A preset by its id, or null. */
+export function labPresetOf(id: string): LabRecipePreset | null {
+  return LAB_RECIPE_PRESETS.find((p) => p.id === id) ?? null;
+}
+
+/** What the lab lays over a type's own layer: its cover, base and thickness, and a preset's mix (its types, shares, patch size). */
+export interface LabLayerOver {
+  base?: number;
+  thickness?: number;
+  cover?: number;
+  types?: readonly string[];
+  shares?: readonly number[];
+  mixScale?: number;
+}
+
+/** The layer the lab lays, in `__debug.clouds({ layers })`'s form (its cover over the weather's five levels). */
+export interface LabLayer {
+  name: string;
+  types: string[];
+  base: number;
+  thickness: number;
+  cover: number[];
+  /** Where it mixes types: each one's share, and the mix noise's patch size (metres). */
+  shares?: number[];
+  mixScale?: number;
+}
+
+/** The layer the lab lays for a type, or for a preset's mix over it (`over.types`). */
+export function labLayer(t: LabType, over?: LabLayerOver): LabLayer {
   const c = over?.cover ?? t.cover;
-  return { name: 'lab', types: [t.type], base: over?.base ?? t.base, thickness: over?.thickness ?? t.thickness, cover: [c, c, c, c, c] };
+  const out: LabLayer = { name: 'lab', types: over?.types ? [...over.types] : [t.type], base: over?.base ?? t.base, thickness: over?.thickness ?? t.thickness, cover: [c, c, c, c, c] };
+  if (over?.shares) out.shares = [...over.shares];
+  if (over?.mixScale !== undefined) out.mixScale = over.mixScale;
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------------- typed numbers
+
+/**
+ * A number typed into a slider's field: blanks trimmed, a comma read as a point, held to the slider's range; null where it is no
+ * number (the field then shows the value that stands). Not snapped to the slider's step: a typed value may be finer than a drag.
+ */
+export function labTyped(text: string, min: number, max: number): number | null {
+  const s = text.trim().replace(',', '.');
+  if (!s) return null;
+  const v = Number(s);
+  if (!Number.isFinite(v)) return null;
+  return v < min ? min : v > max ? max : v;
+}
+
+/**
+ * A slider's value as its field shows it: to its step's decimals, or as it is where a typed value has more of them, so the field
+ * never shows a number other than the one that was set (the debug menu's `dialNumber`, for a slider that is not a dial).
+ */
+export function labNumber(v: number, step: number): string {
+  const s = v.toFixed(stepDecimals(step));
+  return Number(s) === v ? s : String(Number(v.toFixed(6)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------- cameras
@@ -357,7 +445,7 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
  * camera's own ground spot (`at.world`), the layer, the level reached at once, the hour, and the held camera's height (`y`),
  * turn (`yaw`, radians), look (`up`, degrees) and field of view. So any lab view is benched as it was seen.
  */
-export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; recipe?: Record<string, number> }): Record<string, unknown> {
+export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: LabLayer; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; recipe?: Record<string, number> }): Record<string, unknown> {
   const r = (v: number, k = 100) => Math.round(v * k) / k;
   // His recipe's dials where it was drawn (its switch among them), for the bench's `--dials` file beside best possible's.
   const dials = { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.recipe ? { recipe: { ...o.recipe } } : {}) };
@@ -367,7 +455,8 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
     title: o.title,
     world: o.world,
     at: { world: [r(o.pose.x), r(o.pose.z)] },
-    stack: [{ name: o.layer.name, types: o.layer.types, base: o.layer.base, thickness: o.layer.thickness, cover: o.layer.cover[0] }],
+    // A mixed layer (the Towers preset) carries its shares and its patch size: the stand lays the layer as it is written.
+    stack: [{ name: o.layer.name, types: o.layer.types, base: o.layer.base, thickness: o.layer.thickness, cover: o.layer.cover[0], ...(o.layer.shares ? { shares: o.layer.shares } : {}), ...(o.layer.mixScale !== undefined ? { mixScale: o.layer.mixScale } : {}) }],
     level: 0,
     levelNow: true,
     hour: o.hour,
@@ -400,9 +489,11 @@ export interface LabState {
   heap: number;
   /** The layer's cover, or -1 for the type's own (the review's); a lower one thins a field so one cloud stands clear. */
   cover: number;
-  /** The layer's base and thickness, metres, or -1 for the type's own (his recipe's presets lay his 1,500 to 5,000 m). */
+  /** The layer's base and thickness, metres, or -1 for the type's own (the presets lay their own: His sky his 1,500 to 5,000 m). */
   base: number;
   thickness: number;
+  /** The preset whose mixed layer stands (its types, shares and patch size laid over `type`, its first), or '' for the type alone. */
+  mix: string;
   camera: LabCamera;
   light: LabLight;
   /** The sun's height (degrees, at the dusk hour) and the view's turn from it, as last set (a light preset writes both). */
@@ -429,6 +520,7 @@ export const LAB_DEFAULTS: LabState = {
   cover: -1,
   base: -1,
   thickness: -1,
+  mix: '',
   camera: 'ground',
   light: 'side',
   lowDeg: 15,
@@ -463,6 +555,8 @@ export function readLabState(v: unknown, defaults: LabState = LAB_DEFAULTS): Lab
     cover: o.cover === -1 ? -1 : num('cover', 0.02, 1),
     base: o.base === -1 ? -1 : num('base', 0, 20000),
     thickness: o.thickness === -1 ? -1 : num('thickness', 1, 20000),
+    // Only a preset that mixes types is kept as a mix; anything else is the type alone.
+    mix: LAB_RECIPE_PRESETS.some((p) => p.id === o.mix && p.layer.types.length > 1) ? (o.mix as string) : '',
     camera: pick('camera', LAB_CAMERAS.map((c) => c.id)),
     light: pick('light', LAB_LIGHTS.map((l) => l.id)),
     lowDeg: num('lowDeg', 0, 60),

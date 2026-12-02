@@ -7,7 +7,13 @@
 //      writes is one the stand reads;
 //   4. "best possible" moves only the march's own dials, inside their ranges, and the line the lab copies leaves them out;
 //   5. the kept state read back field by field, anything wrong the default's;
-//   6. the options' rows: none stands since the density model's went (one model, the shape rebuild's step 2), so none hides;
+//   4d. the number field beside every slider: a typed value set on Enter or on leaving the field, held to the range, the slider
+//      following, the slider writing the field, Escape putting it back, and what is typed kept through the panel's redraws with
+//      the field's focus given back; the cut's labels as the brief's section 6 writes them;
+//   4e. Defaults, the button at the panel's top: every dial of every tab back to its start (the cut's from its code's starts),
+//      the map's own tune, the view, the sun and the quality left as they stand, best possible's dials kept while it stands;
+//   6. the options' rows (none since the one model, the Shape row and its F flip gone) and the presets His sky (the anchor),
+//      Single clouds and Towers (a mixed layer, laid and written whole);
 //   7. the pictures' middleware answers only pictures and the index inside its folder, and says how to set the folder;
 //   8. the lab is the dev server's alone, draws nothing of its own (no shader, no copy of the clouds' code), and the app's
 //      flight word reads its ask.
@@ -19,8 +25,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { CLOUD_TYPES } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_FLIGHT, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
+import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
+import { dialNumber, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import {
   APPROACH,
   LAB_BEST,
@@ -36,6 +45,9 @@ import {
   frameCamera,
   framingDistance,
   labLayer,
+  labNumber,
+  labPresetOf,
+  labTyped,
   labTypeOf,
   lookOf,
   quatLooking,
@@ -44,11 +56,145 @@ import {
   yawOf,
   type LabSubject,
 } from '../../../src/lab/labMath.ts';
-import { CloudLab, LAB_OPTIONS } from '../../../src/lab/cloudLab.ts';
+import { CloudLab, LAB_DIAL_GROUPS, LAB_OPTIONS } from '../../../src/lab/cloudLab.ts';
 // The test hands the lab the dial set as the app does (the runtime's `clouds.dials`); the lab itself never imports the run.
 import { cloudDialSet } from '../../../src/sky/clouds/cloudRun.ts';
 import { EDITOR_TUNE } from '../../../src/editor/editorTune.ts';
 import { LAB_PHOTOS_MOUNT, labPhotoFile, labPhotosMiddleware } from '../../dev/labPhotos.mjs';
+
+/**
+ * A page of stand-in elements, just enough for the lab's panel to be drawn and driven as a browser would: children, text, a class
+ * list, focus, and the worse of the browsers' two ways with a focused element taken out of the page (Chrome's: its blur fires as
+ * it goes), so a redraw under a field he is typing in is tried as it can happen.
+ */
+class FakeEl {
+  tagName: string;
+  className = '';
+  id = '';
+  title = '';
+  type = '';
+  min = '';
+  max = '';
+  step = '';
+  value = '';
+  inputMode = '';
+  spellcheck = true;
+  hidden = false;
+  readOnly = false;
+  checked = false;
+  rows = 0;
+  style: Record<string, string> = {};
+  children: FakeEl[] = [];
+  parent: FakeEl | null = null;
+  own = '';
+  onclick: (() => unknown) | null = null;
+  oninput: (() => unknown) | null = null;
+  onchange: (() => unknown) | null = null;
+  onkeydown: ((e: unknown) => unknown) | null = null;
+  onfocus: (() => unknown) | null = null;
+  onblur: (() => unknown) | null = null;
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    return {
+      add: (c: string) => {
+        if (!names().includes(c)) this.className = [...names(), c].join(' ');
+      },
+      remove: (c: string) => {
+        this.className = names().filter((n) => n !== c).join(' ');
+      },
+      toggle: (c: string, on?: boolean) => {
+        const want = on ?? !names().includes(c);
+        this.className = (want ? [...names().filter((n) => n !== c), c] : names().filter((n) => n !== c)).join(' ');
+        return want;
+      },
+      contains: (c: string) => names().includes(c),
+    };
+  }
+  get textContent(): string {
+    return this.own + this.children.map((c) => c.textContent).join('');
+  }
+  set textContent(v: string) {
+    const was = this.children;
+    this.children = [];
+    for (const c of was) takeOut(c);
+    this.own = String(v ?? '');
+  }
+  appendChild(c: FakeEl): FakeEl {
+    c.parent = this;
+    this.children.push(c);
+    return c;
+  }
+  append(...cs: (FakeEl | string)[]): void {
+    for (const c of cs) this.appendChild(typeof c === 'string' ? textNode(c) : c);
+  }
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+    takeOut(this);
+  }
+  get isConnected(): boolean {
+    for (let e: FakeEl | null = this; e; e = e.parent) if (e === PAGE.body) return true;
+    return false;
+  }
+  focus(): void {
+    const was = PAGE.activeElement;
+    if (was === this) return;
+    PAGE.activeElement = this;
+    was?.onblur?.();
+    this.onfocus?.();
+  }
+  setSelectionRange(): void {}
+  setPointerCapture(): void {}
+  addEventListener(): void {}
+  /** Every element under this one (itself first). */
+  all(): FakeEl[] {
+    return [this, ...this.children.flatMap((c) => c.all())];
+  }
+}
+function textNode(s: string): FakeEl {
+  const t = new FakeEl('#text');
+  t.own = s;
+  return t;
+}
+/** An element taken out of the page: where the focus was in it, it goes, and its blur fires as it goes (Chrome's way). */
+function takeOut(c: FakeEl): void {
+  c.parent = null;
+  const a = PAGE.activeElement;
+  if (!a) return;
+  for (let e: FakeEl | null = a; e; e = e.parent) {
+    if (e === c) {
+      PAGE.activeElement = null;
+      a.onblur?.();
+      return;
+    }
+  }
+}
+const PAGE = {
+  activeElement: null as FakeEl | null,
+  body: new FakeEl('body'),
+  head: new FakeEl('head'),
+  createElement: (t: string) => new FakeEl(t),
+  createTextNode: (s: string) => textNode(s),
+  getElementById: () => null,
+  querySelector: () => null,
+};
+/** The panel's fields' and labels' stand-ins found by class. */
+const byClass = (root: FakeEl, c: string) => root.all().filter((e) => e.classList.contains(c));
+const enter = { key: 'Enter', preventDefault() {} };
+const escape = { key: 'Escape', preventDefault() {} };
+/** A field typed into as a person types: focused, its text written, its input event. */
+const typeInto = (f: FakeEl, text: string) => {
+  f.focus();
+  f.value = text;
+  f.oninput?.();
+};
+/** Until the lab's step (a button's run) has finished. */
+const settled = async (L: Record<string, unknown>) => {
+  for (let i = 0; i < 2000 && L.busy; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(L.busy, false, 'the step finished');
+};
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
@@ -309,6 +455,201 @@ const ok = (what: string) => {
   ok('flight');
 }
 
+// ---- 4d. the number field beside every slider
+{
+  // The pure parts: a typed number read and held to the range (never snapped to the step), and the field's own writing of a value.
+  assert.equal(labTyped(' 0,5 ', 0, 1), 0.5, 'blanks trimmed, a comma read as a point');
+  assert.equal(labTyped('7', 0, 2), 2, 'held to the top of the range');
+  assert.equal(labTyped('-3', 0.05, 1), 0.05, 'and to its foot');
+  assert.equal(labTyped('0.333', 0, 1), 0.333, 'finer than the step: kept as typed');
+  for (const bad of ['', '  ', 'abc', '1..2', 'NaN', 'Infinity']) assert.equal(labTyped(bad, 0, 1), null, `"${bad}" is no number`);
+  assert.deepEqual([labNumber(0.35, 0.01), labNumber(0.333, 0.01), labNumber(90, 5), labNumber(0.5, 0.01)], ['0.35', '0.333', '90', '0.50'], "the field writes the step's decimals, or a typed value's own");
+
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = PAGE;
+  g.window = { __debug: { clouds: () => ({ ready: true, march: { pass: { drewLast: true, recipe: { ready: true, curtain: false } } } }), teleport() {} }, addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
+  g.cancelAnimationFrame = () => {};
+  const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
+  const L = lab as unknown as Record<string, Any>;
+  L.open = true;
+  const box = PAGE.body.appendChild(new FakeEl('div'));
+  L.dialsBox = box;
+  L.dialGroup = 'recipe';
+  L.renderDials();
+  // The cut's labels as the brief's section 6 writes them ("more = more of its label"), the erosions' keys beside their names.
+  const labels = byClass(box, 'clab-label').map((e) => e.textContent);
+  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Height from heaps', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Anvil spread', 'Anvil depth (m)', 'Anvil reach downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
+  for (const w of SECTION6) assert.ok(labels.includes(w), `the lab shows "${w}" (it shows: ${labels.join(' | ')})`);
+  assert.ok(labels.indexOf('Carving (low erode)') < labels.indexOf('Wispy edges (high erode)'), 'Carving before Wispy edges, as the brief orders them');
+  // Every slider of the tab has its field, and every field its slider.
+  const rows = byClass(box, 'clab-slider');
+  assert.ok(rows.length >= SECTION6.length && rows.every((r) => r.children.some((c) => c.type === 'range') && r.children.some((c) => c.classList.contains('clab-num'))), 'a number field beside every slider');
+  const key = 'tune.recipe.erodeLow';
+  const d = cloudDialSet().groups.find((x) => x.title === 'His recipe')!.dials.find((x: Dial) => x.key === key) as NumberDial;
+  const fieldOf = () => L.fields.get(key) as FakeEl;
+  const rangeOf = (f: FakeEl) => f.parent!.children.find((c) => c.type === 'range')!;
+  let f = fieldOf();
+  assert.equal(f.value, dialNumber(d, RECIPE_TUNE.erodeLow), "the field shows the dial's value as the menu's box does");
+  try {
+    // Enter sets the typed value, the slider following.
+    typeInto(f, '0.55');
+    assert.equal(RECIPE_TUNE.erodeLow, RECIPE_START.erodeLow, 'typing alone sets nothing');
+    assert.ok(f.classList.contains('clab-typed'), 'a field typed into and not yet set is marked');
+    f.onkeydown!(enter);
+    assert.equal(RECIPE_TUNE.erodeLow, 0.55, 'Enter sets it, through the dial\'s own setter');
+    assert.deepEqual([rangeOf(f).value, f.value, f.classList.contains('clab-typed')], ['0.55', '0.55', false], 'the slider follows, the field shows what stands');
+    // Leaving the field sets it too, held to the dial's range.
+    typeInto(f, '9');
+    PAGE.activeElement = null;
+    f.onblur!();
+    assert.equal(RECIPE_TUNE.erodeLow, d.max, `leaving the field sets it, held to the range's top (${d.max})`);
+    assert.equal(f.value, dialNumber(d, d.max));
+    // No number: nothing set, the field shows what stands.
+    typeInto(f, 'abc');
+    f.onkeydown!(enter);
+    assert.deepEqual([RECIPE_TUNE.erodeLow, f.value], [d.max, dialNumber(d, d.max)], 'a word sets nothing and is put back');
+    // Finer than the slider's step: set as typed, and shown so.
+    typeInto(f, '0.333');
+    f.onkeydown!(enter);
+    assert.deepEqual([RECIPE_TUNE.erodeLow, f.value], [0.333, '0.333'], 'a value finer than the step is set and shown as typed');
+    // The slider moving writes the field, and drops anything typed.
+    typeInto(f, '1.5');
+    const r = rangeOf(f);
+    r.value = '0.7';
+    r.oninput!();
+    assert.deepEqual([f.value, L.drafts.has(key)], ['0.70', false], 'the slider moving writes the field and wins over what was typed');
+    r.onchange!();
+    assert.equal(RECIPE_TUNE.erodeLow, 0.7, 'and sets the dial where it stops');
+    // Escape puts the field back.
+    typeInto(f, '1.9');
+    f.onkeydown!(escape);
+    assert.deepEqual([RECIPE_TUNE.erodeLow, f.value, L.drafts.has(key)], [0.7, '0.70', false], 'Escape puts the field back and sets nothing');
+    // What is typed survives the tab's redraw (its blur fired as the field went), and the new field has the focus back.
+    typeInto(f, '1.25');
+    L.renderDials();
+    const f2 = fieldOf();
+    assert.notEqual(f2, f, 'the redraw made the field again');
+    assert.deepEqual([f2.value, f2.classList.contains('clab-typed'), RECIPE_TUNE.erodeLow], ['1.25', true, 0.7], 'what he typed is in the new field and nothing was set by the redraw');
+    assert.equal(PAGE.activeElement, f2, 'the field he was typing in has the focus back');
+    // ...and the whole panel's (a step finishing while he types draws it all again).
+    L.root = PAGE.body.appendChild(new FakeEl('div'));
+    L.renderPanel();
+    const f3 = fieldOf();
+    assert.ok(f3 !== f2 && f3.isConnected, 'the panel drew the field again');
+    assert.deepEqual([f3.value, RECIPE_TUNE.erodeLow, PAGE.activeElement === f3], ['1.25', 0.7, true], 'still his, still focused, still not set');
+    f3.onkeydown!(enter);
+    assert.equal(RECIPE_TUNE.erodeLow, 1.25, 'and Enter sets it');
+    // Leaving the field for anything else (a click elsewhere) sets what it holds.
+    typeInto(f3, '0.4');
+    const other = byClass(L.root, 'clab-b')[0];
+    other.focus();
+    assert.equal(RECIPE_TUNE.erodeLow, 0.4, 'leaving the field for another control sets it');
+    // A slider that is not a dial: the Cover, held to its own range (0.05 to 1). Its step is refused here (busy), the value is kept.
+    const cover = L.fields.get('lab.cover') as FakeEl;
+    assert.ok(cover && cover.isConnected, "the Cover's slider has its field");
+    L.busy = true;
+    typeInto(cover, '0.01');
+    cover.onkeydown!(enter);
+    assert.equal(L.state.cover, 0.05, "a typed cover is held to the Cover's range");
+    L.busy = false;
+    // Every slider of the panel has its field: the Cover, Distance, Field of view, the sun's, the photo's and the dials'.
+    for (const k of ['lab.cover', 'lab.zoom', 'lab.fov', 'lab.rot', 'lab.photoSize']) assert.ok((L.fields.get(k) as FakeEl)?.isConnected, `${k} has its field`);
+  } finally {
+    RECIPE_TUNE.erodeLow = RECIPE_START.erodeLow;
+    PAGE.activeElement = null;
+    PAGE.body.children = [];
+    delete g.window;
+    delete g.document;
+    delete g.requestAnimationFrame;
+    delete g.cancelAnimationFrame;
+  }
+  ok('typed values');
+}
+
+// ---- 4e. Defaults: every dial of every tab back to its start, the view, the sun and the quality as they stand
+{
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = PAGE;
+  const asked: unknown[] = [];
+  g.window = { __debug: { clouds: (o?: unknown) => (o === undefined ? { ready: true, march: { pass: { drewLast: true, recipe: { ready: true, curtain: false } } } } : (asked.push(o), { said: ['ok'] })), teleport() {} }, addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
+  g.cancelAnimationFrame = () => {};
+  const set = cloudDialSet();
+  const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => set, heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
+  const L = lab as unknown as Record<string, Any>;
+  L.open = true;
+  const start = (d: Dial) => {
+    const m = /^tune\.recipe\.(\w+)$/.exec(d.key);
+    return m ? RECIPE_START[m[1] as keyof typeof RECIPE_START] : set.shipped.get(d.key);
+  };
+  const labDials = set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title)).flatMap((x) => x.dials);
+  assert.deepEqual([...LAB_DIAL_GROUPS].sort(), ['His recipe', 'The density', 'The look', 'The march', 'The type curves'], "the lab's tabs: every type's curves, the density, his recipe, the look, the march");
+  const mapWas = CLOUD_MAP_TUNE.towerStorm;
+  const traceShipped = set.shipped.get('tune.march.trace') as number;
+  try {
+    // Two dials of each tab moved through their own setters (the first and the last: the dilation, every type's last curve, ...),
+    // and one the lab does not show (the map's tune, the menu's).
+    for (const grp of set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title))) {
+      for (const d of [grp.dials[0], grp.dials[grp.dials.length - 1]]) {
+        if (d.kind !== 'number' || d.key === 'tune.march.trace') continue;
+        const v = d.min + 0.37 * (d.max - d.min);
+        d.set(v === start(d) ? d.max : v);
+        assert.notEqual(d.get(), start(d), `${d.key} moved for the test`);
+      }
+    }
+    assert.notEqual(RECIPE_TUNE.dilate, RECIPE_START.dilate, 'the dilation among them (it bakes again)');
+    CLOUD_MAP_TUNE.towerStorm = mapWas === 0.8 ? 0.6 : 0.8;
+    // Best possible stands: its trace is held at 1 and leaving it gives back 0.5.
+    L.state.quality = 'best';
+    tuneMarch({ trace: 1 });
+    L.bestBack = { trace: 0.5 };
+    L.state = { ...L.state, light: 'back', lowDeg: 12, rot: 33, zoom: 1.7, fov: 47, camera: 'above', cover: 0.22, type: 'towering' };
+    const stateWas = JSON.stringify(L.state);
+    // A value typed and not set.
+    L.drafts.set('tune.recipe.erodeHigh', '1.9');
+    // The button at the panel's top.
+    L.root = PAGE.body.appendChild(new FakeEl('div'));
+    L.dialsBox = null;
+    L.renderPanel();
+    const head = (L.root as FakeEl).children[0];
+    const btn = head.all().find((e) => e.tagName === 'BUTTON' && e.textContent === 'Defaults');
+    assert.ok(btn && (L.root as FakeEl).children.indexOf(head) === 0, 'Defaults stands at the top of the panel, in its head');
+    btn!.onclick!();
+    await settled(L);
+    for (const d of labDials) {
+      if (d.key === 'tune.march.trace') continue;
+      assert.equal(d.get(), start(d), `${d.key} back to its start`);
+    }
+    assert.equal(CLOUD_TUNE.trace, 1, "best possible's own dial still stands while it does (the quality untouched)");
+    assert.equal(L.bestBack.trace, traceShipped, 'and leaving it gives back its start');
+    assert.notEqual(CLOUD_MAP_TUNE.towerStorm, mapWas, "the map's tune is the debug menu's, untouched");
+    assert.equal(JSON.stringify(L.state), stateWas, 'the cloud, its cover, the camera, the sun and the quality as they stood');
+    assert.equal(L.drafts.size, 0, 'what was typed and not set is dropped');
+    assert.equal(L.dialLine(), '', 'nothing moved: the copied line is empty (best possible\'s own left out)');
+    assert.ok(/every dial back to its start/.test(L.statusLine.textContent), `the status line says so: ${L.statusLine.textContent}`);
+    assert.equal(asked.length, 0, 'nothing laid, nothing framed: the stage stands');
+    // Pressed again, nothing had moved.
+    btn!.onclick!();
+    await settled(L);
+    assert.ok(/every dial stood at its start/.test(L.statusLine.textContent), `pressed again: ${L.statusLine.textContent}`);
+  } finally {
+    tuneMarch({ trace: traceShipped });
+    CLOUD_MAP_TUNE.towerStorm = mapWas;
+    for (const d of labDials) {
+      const s = start(d);
+      if (d.kind === 'number' && typeof s === 'number' && d.get() !== s) d.set(s);
+    }
+    PAGE.activeElement = null;
+    PAGE.body.children = [];
+    delete g.window;
+    delete g.document;
+    delete g.requestAnimationFrame;
+    delete g.cancelAnimationFrame;
+  }
+  ok('defaults');
+}
+
 // ---- 5. the kept state
 {
   assert.deepEqual(readLabState(null), LAB_DEFAULTS, 'nothing kept: the defaults');
@@ -329,11 +670,13 @@ const ok = (what: string) => {
 // ---- 6. the options' rows (none since the one model) and the cut's presets
 {
   // The density model's row went with the second model (the owner chose one, 2 December); the Shape row (Guerrilla's body or his
-  // recipe) went when his recipe became the low clouds' one model (3 December). No row stands; the section shows for the presets.
+  // recipe) went with its F flip when his recipe became the low clouds' one model (3 December). No row stands; the section shows
+  // for the presets.
   assert.deepEqual(LAB_OPTIONS.map((o) => o.id), [], 'no option row stands (the Shape row went with its switch)');
   const lab = read('src/lab/cloudLab.ts');
   assert.ok(/if \(this\.optionsSec\) this\.optionsSec\.hidden = LAB_OPTIONS\.length === 0 && LAB_RECIPE_PRESETS\.length === 0;/.test(lab), "the options' section hides only while it holds no row and no preset");
-  const { RECIPE_TUNE, RECIPE_START, recipeCutRowInto, recipeCutOf, RECIPE_CUT_N } = await import('../../../src/sky/clouds/cloudRecipe.ts');
+  assert.ok(!/flipPair|k === 'f'/.test(lab), 'the F flip went with the Shape row');
+  const { recipeCutRowInto, recipeCutOf, RECIPE_CUT_N } = await import('../../../src/sky/clouds/cloudRecipe.ts');
   const { HIS_SKY_COVER } = await import('../../../src/lab/labMath.ts');
   const g = globalThis as unknown as Record<string, unknown>;
   const calls: unknown[] = [];
@@ -341,21 +684,40 @@ const ok = (what: string) => {
   g.document = { getElementById: () => null, querySelector: () => null };
   g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
   g.cancelAnimationFrame = () => {};
+  assert.deepEqual(LAB_RECIPE_PRESETS.map((p) => p.id), ['his-sky', 'single', 'towers'], 'His sky, Single clouds and Towers');
   // His sky: the anchor (the heaps ignored, every column the whole layer, cumulus at his layer at the cover whose cut is his own).
-  assert.deepEqual(LAB_RECIPE_PRESETS.map((p) => p.id), ['his-sky'], 'His sky stands (the panel builder adds Single clouds and Towers)');
+  const his = labPresetOf('his-sky')!;
+  assert.deepEqual(his.layer, { types: ['cumulus'], base: 1500, thickness: 3500 }, 'His sky: cumulus at his 1,500 to 5,000 m');
+  assert.deepEqual(his.recipe, { heapsDraw: 0, heapHeight: 0 }, 'His sky: the heaps ignored and every column the whole layer, his');
   const row = new Float64Array(RECIPE_CUT_N);
   recipeCutRowInto(0.3, row);
   const cut = recipeCutOf({ k: (v: number) => v, add: (a: number, b: number) => a + b, sub: (a: number, b: number) => a - b, mul: (a: number, b: number) => a * b, div: (a: number, b: number) => a / b, min: Math.min, max: Math.max, pow: Math.pow, clamp01: (a: number) => Math.min(1, Math.max(0, a)), smoothstep: (_a: number, _b: number, x: number) => x, mix: (a: number, b: number, t: number) => a + (b - a) * t }, HIS_SKY_COVER, Math.floor, (i) => [row[i], row[i + 1]]);
-  assert.ok(Math.abs(cut - 0.12) < 1e-9 && HIS_SKY_COVER > 0.99, `His sky's cover (${HIS_SKY_COVER.toFixed(4)}) is the one whose calibrated cut is his own at his coverage 0.35 (${cut.toFixed(4)})`);
+  assert.ok(his.cover === HIS_SKY_COVER && Math.abs(cut - 0.12) < 1e-9 && HIS_SKY_COVER > 0.99, `His sky's cover (${HIS_SKY_COVER.toFixed(4)}) is the one whose calibrated cut is his own at his coverage 0.35 (${cut.toFixed(4)})`);
+  // Single clouds: a fair cumulus alone at its own layer, a lower cover than the review's, the heaps drawing more of the edge than
+  // they start at, every other dial at its start.
+  const one = labPresetOf('single')!;
+  const cu = labTypeOf('cumulus');
+  assert.deepEqual([one.layer.types, one.layer.base, one.layer.thickness], [['cumulus'], cu.base, cu.thickness], 'Single clouds: cumulus alone at its own layer');
+  assert.ok(one.cover > 0 && one.cover < cu.cover, `Single clouds: a low cover (${one.cover}, under the review's ${cu.cover})`);
+  assert.deepEqual(Object.keys(one.recipe), ['heapsDraw'], 'Single clouds: only Heaps draw the edge moved');
+  assert.ok(one.recipe.heapsDraw > RECIPE_START.heapsDraw && one.recipe.heapsDraw <= 1, `Single clouds: the heaps draw more of the edge (${one.recipe.heapsDraw} over ${RECIPE_START.heapsDraw})`);
+  // Towers: a cumulus layer mixed with towering cumulus and cumulonimbus, cumulus the most, deep enough for a storm's column.
+  const tw = labPresetOf('towers')!;
+  assert.deepEqual(tw.layer.types, ['cumulus', 'towering', 'cumulonimbus'], 'Towers: cumulus mixed with towering and cumulonimbus');
+  assert.ok(tw.layer.shares && tw.layer.shares.length === 3 && tw.layer.shares[0] === Math.max(...tw.layer.shares), 'Towers: a share each, cumulus the most');
+  assert.ok(tw.layer.thickness >= CLOUD_TYPE_TUNE.cumulonimbus.thickness, `Towers: the layer holds a storm's whole column (${tw.layer.thickness} m)`);
+  assert.ok(tw.layer.mixScale !== undefined && tw.layer.mixScale < MIX_SCALE_START, 'Towers: patches smaller than an air mass, so the field holds all three');
+  assert.deepEqual(tw.recipe, {}, 'Towers: every dial at its start');
+  // The kept state keeps a mix by its preset's name, and only a preset that mixes.
+  assert.deepEqual([readLabState({ mix: 'towers' }).mix, readLabState({ mix: 'his-sky' }).mix, readLabState({ mix: 'fog' }).mix, LAB_DEFAULTS.mix], ['towers', '', '', ''], 'a mix kept by its preset, nothing else');
   for (const p of LAB_RECIPE_PRESETS) {
-    assert.deepEqual(p.layer, { type: 'cumulus', base: 1500, thickness: 3500 }, `${p.id}: cumulus at his 1,500 to 5,000 m`);
-    assert.deepEqual(p.recipe, { heapsDraw: 0, heapHeight: 0 }, `${p.id}: the heaps ignored and every column the whole layer, his`);
     calls.length = 0;
     Object.assign(RECIPE_TUNE, RECIPE_START, { warp: 200, heapsDraw: 0.4 });
     const lab2 = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
     const L2 = lab2 as unknown as Record<string, Any>;
     L2.open = true;
-    L2.state.type = 'towering';
+    L2.state.type = 'altocumulus';
+    L2.state.mix = p.id === 'towers' ? '' : 'towers';
     L2.state.subject = 'one';
     L2.state.cover = 0.5;
     L2.standCamera = async () => {};
@@ -363,20 +725,39 @@ const ok = (what: string) => {
     const tune = calls.find((c) => (c as Any)?.tune?.recipe) as Any;
     assert.deepEqual(tune, { tune: { recipe: { ...RECIPE_START, ...p.recipe } } }, `${p.id}: every dial of the cut at its start, then the preset's own`);
     const laid = calls.find((c) => (c as Any)?.layers) as Any;
-    assert.ok(laid && laid.layers[0].types[0] === 'cumulus' && laid.layers[0].base === 1500 && laid.layers[0].thickness === 3500 && laid.layers[0].cover[0] === p.cover && laid.level === 0, `${p.id}: cumulus laid at his layer and the preset's cover: ${JSON.stringify(laid)}`);
-    assert.ok(L2.state.subject === 'field' && L2.state.cover === p.cover && L2.state.base === 1500 && L2.state.thickness === 3500, `${p.id}: the field framed, the preset's cover and his layer kept`);
+    const L0 = laid?.layers?.[0];
+    assert.ok(L0 && laid.level === 0, `${p.id}: one layer laid at level 0`);
+    assert.deepEqual([L0.types, L0.base, L0.thickness, L0.cover], [[...p.layer.types], p.layer.base, p.layer.thickness, [p.cover, p.cover, p.cover, p.cover, p.cover]], `${p.id}: its layer laid at its cover`);
+    assert.deepEqual([L0.shares, L0.mixScale], [p.layer.shares ? [...p.layer.shares] : undefined, p.layer.mixScale], `${p.id}: a mix's shares and patches laid with it`);
+    // What the clouds make of the laid layer (their own reader): its types, shares and patches kept as written.
+    const clean = cleanLayer(L0, null);
+    assert.deepEqual([clean.types, clean.shares, clean.mixScale === (p.layer.mixScale ?? MIX_SCALE_START)], [[...p.layer.types], p.layer.shares ? [...p.layer.shares] : [1], true], `${p.id}: the clouds read the layer as laid`);
+    const mixed = p.layer.types.length > 1;
+    assert.ok(L2.state.subject === 'field' && L2.state.cover === p.cover && L2.state.base === p.layer.base && L2.state.thickness === p.layer.thickness && L2.state.type === p.layer.types[0] && L2.state.mix === (mixed ? p.id : ''), `${p.id}: the field framed, the preset's layer kept`);
     Object.assign(RECIPE_TUNE, RECIPE_START, p.recipe);
     assert.equal(L2.presetNow(), p.id, `${p.id}: the panel lights its button while it stands`);
     RECIPE_TUNE.erodeLow = 0.5;
     assert.equal(L2.presetNow(), '', `${p.id}: and not once a dial has moved`);
-    assert.equal(L2.layerOver().base, 1500);
+    RECIPE_TUNE.erodeLow = RECIPE_START.erodeLow;
+    // The view it writes is the layer it laid, so the bench stands the same sky.
+    const v = L2.viewNow() as Record<string, Any>;
+    assert.deepEqual([v.stack[0].types, v.stack[0].shares, v.stack[0].mixScale, v.stack[0].base], [[...p.layer.types], p.layer.shares ? [...p.layer.shares] : undefined, p.layer.mixScale, p.layer.base], `${p.id}: the view written carries the layer laid`);
+    assert.ok(String(v.id).startsWith(`lab-${mixed ? p.id : p.layer.types[0]}-`), `${p.id}: the view named for it (${v.id})`);
+    // The curves tab: a low type's are the cut's (it draws them), each type of a mix.
+    const curveKeys = (L2.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
+    assert.deepEqual(curveKeys, p.layer.types.flatMap((t) => [`tune.recipe.${t}From`, `tune.recipe.${t}To`]), `${p.id}: the curves tab shows the cut's curves of the types laid`);
+    assert.equal(L2.layerOver().base, p.layer.base);
     L2.state.base = -1;
     L2.state.thickness = -1;
     L2.state.cover = -1;
+    L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
+    // An alto or cirro type alone: its curves are ours' profile's, which still draws it.
+    L2.state.type = 'cirrus';
+    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).every((d) => d.key.startsWith('tune.profileTypes.cirrus.')), "cirrus's curves are ours' profile's");
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
-  assert.ok(lab.includes('this.state.base = -1;\n      this.state.thickness = -1;'), 'a type button puts the type\'s own base and thickness back');
+  assert.ok(lab.includes("this.state.base = -1;\n      this.state.thickness = -1;\n      this.state.mix = '';"), "a type button puts the type's own base, thickness and layer back");
   delete g.window;
   delete g.document;
   delete g.requestAnimationFrame;

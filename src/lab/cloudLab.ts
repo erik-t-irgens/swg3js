@@ -14,9 +14,9 @@ import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
 import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
-import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPE_TUNE, cloudLayerHigh, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
-// His recipe's dials (pure: the switch and its starts are read here, every change goes through the clouds helper).
+// The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
 import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
@@ -36,6 +36,9 @@ import {
   frameCamera,
   labLayer,
   labLightOf,
+  labNumber,
+  labPresetOf,
+  labTyped,
   labTypeOf,
   lookOf,
   pitchTo,
@@ -43,6 +46,7 @@ import {
   readLabState,
   sightSamples,
   type LabCamera,
+  type LabLayerOver,
   type LabPose,
   type LabQuality,
   type LabState,
@@ -109,10 +113,23 @@ async function recipeDrawn(): Promise<string> {
 /**
  * The rows the lab shows: each wave adds the rows its answers asked to see. The first, the density model (today's, the profile's,
  * or the profile on Guerrilla's body), went when the owner chose the last as the one model (the shape rebuild's step 2); the
- * second, Shape (Guerrilla's body or his recipe), went when his recipe became the low clouds' one model (3 December). None stands
- * now, so the section hides.
+ * second, Shape (Guerrilla's body or his recipe), went with its F flip when his recipe became the low clouds' one model (3
+ * December). None stands now: the section shows the presets alone.
  */
 export const LAB_OPTIONS: LabOption[] = [];
+
+/**
+ * The dial set's groups the lab shows as its tabs (this type's curves are taken from two of them): what Defaults puts back and
+ * what Copy line writes. The map's tune, the layers' own sliders and the ships' ceiling are the debug menu's alone.
+ */
+export const LAB_DIAL_GROUPS: readonly string[] = ['The density', 'The type curves', 'His recipe', 'The look', 'The march'];
+
+/** Where a dial's start is read: the cut's from `RECIPE_START` (its code's own), every other from the set's shipped value. */
+function dialStart(set: DialSet, d: Dial): number | string | undefined {
+  const m = /^tune\.recipe\.(\w+)$/.exec(d.key);
+  if (m && m[1] in RECIPE_START) return RECIPE_START[m[1] as keyof typeof RECIPE_START];
+  return set.shipped.get(d.key);
+}
 
 /**
  * The lab's flight: the map editor's camera numbers (its Shift, Alt, ease and wheel step), but a start of 150 m/s and a reach to
@@ -188,7 +205,15 @@ export class CloudLab {
   private lastFrame = 0;
   private frameMs = 16.7;
   private dialGroup = 'type';
-  private flipPair: { row: string; a: string; b: string } | null = null;
+  /**
+   * The sliders' number fields: what is typed and not yet applied, by the slider's key (kept across every redraw of the panel, so a
+   * step finishing while he types never takes it), the key of the field he is typing in, and the field each key has now.
+   */
+  private readonly drafts = new Map<string, string>();
+  private typing: string | null = null;
+  private readonly fields = new Map<string, HTMLInputElement>();
+  /** Above nought while the panel is drawn again: a field taken out then is not left by him, so nothing is applied. */
+  private rendering = 0;
   private drag: { x: number; y: number } | null = null;
   /** The free camera and the keys held for it; where the player was last put under it. */
   private readonly fly = new FlyCam();
@@ -233,7 +258,7 @@ export class CloudLab {
     if (!this.host.inWorld()) return 'enter a world first (or load the page with ?lab=clouds, which presses Play)';
     if (!this.open && this.busy) return 'the lab is still stopping its last step: ask again in a moment';
     if (!this.open) await this.openLab();
-    return 'the cloud lab is open: H hides the panel, F flips between the last two choices of a row, Esc stops the approach; __debug.lab({ close: true }) closes it';
+    return 'the cloud lab is open: H hides the panel, Esc stops the approach, Defaults puts every dial back; __debug.lab({ close: true }) closes it';
   }
 
   // ------------------------------------------------------------------------------------------------------------ the stage
@@ -401,11 +426,17 @@ export class CloudLab {
     this.renderDials();
   }
 
-  /** The layer's own numbers where the state holds them (the cover's slider, his recipe's presets' base and thickness). */
-  private layerOver(): { cover?: number; base?: number; thickness?: number } | undefined {
+  /** The layer's own numbers where the state holds them (the cover's slider, the presets' base and thickness, a preset's mix). */
+  private layerOver(): LabLayerOver | undefined {
     const s = this.state;
-    if (s.cover < 0 && s.base < 0 && s.thickness < 0) return undefined;
-    return { ...(s.cover >= 0 ? { cover: s.cover } : {}), ...(s.base >= 0 ? { base: s.base } : {}), ...(s.thickness >= 0 ? { thickness: s.thickness } : {}) };
+    const mix = s.mix ? labPresetOf(s.mix) : null;
+    if (s.cover < 0 && s.base < 0 && s.thickness < 0 && !mix) return undefined;
+    return {
+      ...(s.cover >= 0 ? { cover: s.cover } : {}),
+      ...(s.base >= 0 ? { base: s.base } : {}),
+      ...(s.thickness >= 0 ? { thickness: s.thickness } : {}),
+      ...(mix ? { types: mix.layer.types, ...(mix.layer.shares ? { shares: mix.layer.shares } : {}), ...(mix.layer.mixScale !== undefined ? { mixScale: mix.layer.mixScale } : {}) } : {}),
+    };
   }
 
   /** The cut's dials that stand off their starts, for a view's bench line; null where every one stands at its start. */
@@ -419,7 +450,8 @@ export class CloudLab {
   private presetNow(): string {
     const s = this.state;
     for (const p of LAB_RECIPE_PRESETS) {
-      if (s.type !== p.layer.type || s.base !== p.layer.base || s.thickness !== p.layer.thickness || s.cover !== p.cover) continue;
+      const mix = p.layer.types.length > 1 ? p.id : '';
+      if (s.type !== p.layer.types[0] || s.mix !== mix || s.base !== p.layer.base || s.thickness !== p.layer.thickness || s.cover !== p.cover) continue;
       const m = this.recipeMoved() ?? {};
       const keys = new Set([...Object.keys(m), ...Object.keys(p.recipe)]);
       if ([...keys].every((k) => (k in p.recipe ? RECIPE_TUNE[k as keyof typeof RECIPE_TUNE] === p.recipe[k] : false))) return p.id;
@@ -427,11 +459,12 @@ export class CloudLab {
     return '';
   }
 
-  /** The cut's preset: every dial at its start and then the preset's own; its type at its layer and cover; the field framed. */
+  /** The cut's preset: every dial at its start and then the preset's own; its layer (a mix of types where it has one) at its cover; the field framed. */
   private async applyRecipePreset(id: string): Promise<void> {
-    const p = LAB_RECIPE_PRESETS.find((x) => x.id === id);
+    const p = labPresetOf(id);
     if (!p) return;
-    this.state.type = p.layer.type;
+    this.state.type = p.layer.types[0];
+    this.state.mix = p.layer.types.length > 1 ? p.id : '';
     this.state.base = p.layer.base;
     this.state.thickness = p.layer.thickness;
     this.state.cover = p.cover;
@@ -715,10 +748,6 @@ export class CloudLab {
       this.state.panel = !this.state.panel;
       this.save();
       if (this.root) this.root.classList.toggle('clab-hidden', !this.state.panel);
-    } else if (k === 'f' && this.flipPair) {
-      const p = this.flipPair;
-      const row = LAB_OPTIONS.find((o) => o.id === p.row);
-      if (row) void this.pick(row, row.get() === p.a ? p.b : p.a);
     } else if (k === 'escape' && this.approachT0 >= 0) {
       this.approachT0 = -1;
       this.say('the approach stopped where it was');
@@ -777,8 +806,6 @@ export class CloudLab {
   }
 
   private async pick(row: LabOption, v: string): Promise<void> {
-    const was = row.get();
-    if (was !== v) this.flipPair = { row: row.id, a: was, b: v };
     const words = await row.set(v);
     this.say(`${row.label}: ${v}${words.length ? ` (${words.join('; ')})` : ''}`);
     this.renderOptions();
@@ -831,12 +858,28 @@ export class CloudLab {
   private renderPanel(): void {
     const root = this.root;
     if (!root) return;
+    this.rendering++;
+    try {
+      this.drawPanel(root);
+    } finally {
+      this.rendering--;
+    }
+    this.refocus();
+  }
+
+  private drawPanel(root: HTMLElement): void {
     root.textContent = '';
     const head = el('div', 'clab-head');
     head.appendChild(el('b', '', 'Cloud lab'));
+    const tools = el('span', 'clab-tools');
+    const defaults = el('button', 'clab-x', 'Defaults');
+    defaults.title =
+      "every dial of every tab (this type's curves, the density, his recipe, the look, the march) back to its start; the cloud, its cover, the camera, the sun and the quality stay as they are (a type's button puts its own layer and cover back)";
+    defaults.onclick = () => void this.run('putting every dial back to its start', () => this.defaults());
     const close = el('button', 'clab-x', 'Close');
     close.onclick = () => this.closeLab();
-    head.appendChild(close);
+    tools.append(defaults, close);
+    head.appendChild(tools);
     root.appendChild(head);
     this.statusLine = el('div', 'clab-status', this.statusLine?.textContent ?? '');
     root.appendChild(this.statusLine);
@@ -845,18 +888,19 @@ export class CloudLab {
 
     // The subject
     const sub = this.section(root, 'Cloud', 'One type alone, as the review laid it. One cloud frames a heap; the field frames the stage.');
-    sub.appendChild(this.buttons(LAB_TYPES.map((t) => ({ id: t.type, label: t.label, note: t.type })), this.state.type, (v) => this.run(`laying ${v}`, async () => {
+    sub.appendChild(this.buttons(LAB_TYPES.map((t) => ({ id: t.type, label: t.label, note: t.type })), this.state.mix ? '' : this.state.type, (v) => this.run(`laying ${v}`, async () => {
       this.state.type = v;
       this.state.heap = 0;
       this.state.cover = -1;
       this.state.base = -1;
       this.state.thickness = -1;
+      this.state.mix = '';
       this.save();
       await this.layType();
       await this.findSubject();
       await this.standCamera();
     })));
-    sub.appendChild(this.slider('Cover', "the layer's cover (the type's own to start); lower thins the field so one cloud stands clear", 0.05, 1, 0.01, () => (this.state.cover >= 0 ? this.state.cover : labTypeOf(this.state.type).cover), (v) => {
+    sub.appendChild(this.slider('Cover', "the layer's cover, 0 clear to 1 overcast (the type's own to start); lower thins the field so one cloud stands clear", 0.05, 1, 0.01, () => (this.state.cover >= 0 ? this.state.cover : labTypeOf(this.state.type).cover), (v) => {
       this.state.cover = v;
       this.save();
       void this.run('laying the cover', async () => {
@@ -864,7 +908,7 @@ export class CloudLab {
         await this.findSubject();
         await this.standCamera();
       });
-    }));
+    }, { key: 'lab.cover' }));
     const heapType = this.isHeapType(this.state.type);
     sub.appendChild(this.buttons([{ id: 'one', label: 'One cloud', note: heapType ? 'a heap of its own, framed' : 'this type lies in a deck: the field is framed' }, { id: 'field', label: 'The field', note: 'the stage and the clouds round it' }], this.state.subject, (v) => this.run('framing', async () => {
       this.state.subject = v as LabState['subject'];
@@ -895,12 +939,12 @@ export class CloudLab {
       this.state.zoom = v;
       this.save();
       void this.run('moving the camera', () => this.standCamera());
-    }));
+    }, { key: 'lab.zoom', unit: '×' }));
     cam.appendChild(this.slider('Field of view', 'degrees, top to bottom', 20, 90, 1, () => this.state.fov, (v) => {
       this.state.fov = v;
       this.save();
       MATCH_HOLD.fov = v;
-    }));
+    }, { key: 'lab.fov', unit: '°' }));
 
     // The light
     const light = this.section(root, 'Light', 'The sun is held at its hour; the view is turned round the cloud to put the sun where the light wants it.');
@@ -917,13 +961,13 @@ export class CloudLab {
         this.state.lowDeg = v;
         this.save();
         SKY_HOURS.lowDeg = v;
-      }));
+      }, { key: 'lab.lowDeg', unit: '°' }));
     }
     light.appendChild(this.slider('Sun side', 'the view turned from the sun: 0 faces it, 90 has it to the side, 180 behind you', -180, 180, 5, () => this.state.rot, (v) => {
       this.state.rot = v;
       this.save();
       void this.run('turning the view', () => this.standCamera());
-    }));
+    }, { key: 'lab.rot', unit: '°' }));
     const eye = el('label', 'clab-check');
     const eyeBox = el('input');
     eyeBox.type = 'checkbox';
@@ -976,17 +1020,17 @@ export class CloudLab {
       this.state.photoSize = v;
       this.save();
       if (this.photoBox) this.photoBox.style.width = `${v}vw`;
-    }));
+    }, { key: 'lab.photoSize', unit: '%' }));
 
-    // The options
-    const op = this.section(root, 'Options to compare', 'Each "show me" from your answers is a row here. F flips between the last two you picked.');
+    // The presets (and any wave's rows to compare)
+    const op = this.section(root, 'Presets', 'Each lays its cloud and sets every dial of his recipe to its start and then its own. A button stays lit while its preset stands.');
     this.optionsSec = op;
     this.optionsBox = el('div');
     op.appendChild(this.optionsBox);
     this.renderOptions();
 
     // The dials
-    const di = this.section(root, 'Dials', 'The clouds\' own sliders. Copy line gives the line to paste back to me.');
+    const di = this.section(root, 'Dials', "The clouds' own sliders. Type a number in a box and press Enter (or click away) to set it exactly; Defaults, at the top, puts every one back. Copy line gives the line to paste back to me.");
     this.dialsBox = el('div');
     di.appendChild(this.dialsBox);
     this.renderDials();
@@ -1021,24 +1065,43 @@ export class CloudLab {
     }
     // The cut's presets, as the light's presets are buttons that set several things at once.
     const pr = el('div', 'clab-opt');
-    pr.appendChild(el('div', 'clab-label', 'His presets'));
-    pr.title = "every dial of the cut at its start and then the preset's own, its type at its layer and cover: His sky is his own (the heaps ignored, every column the whole layer, cumulus at his 1,500 to 5,000 m at the cover whose cut is his own)";
-    pr.appendChild(this.buttons(LAB_RECIPE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), this.presetNow(), (v) => void this.run(`laying ${v}`, () => this.applyRecipePreset(v))));
+    pr.title = "every dial of the cut at its start and then the preset's own, its layer at its cover, the field framed: His sky is his own (the heaps ignored, every column the whole layer); Single clouds and Towers are ours";
+    pr.appendChild(this.buttons(LAB_RECIPE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), this.presetNow(), (v) => void this.run(`laying ${labPresetOf(v)?.label ?? v}`, () => this.applyRecipePreset(v))));
     box.appendChild(pr);
-    if (LAB_OPTIONS.length < 2) box.appendChild(el('div', 'clab-note', 'The rows for the undersides, the holes, the top fringe, the towers and the scud arrive with their waves.'));
   }
 
-  /** The groups the panel's dials show: this type's curves, the density, the look, the march. */
+  /**
+   * The groups the panel's dials show: the curves of the types laid (a low type's are the cut's, `tune.recipe.<type>From` and `To`,
+   * since his recipe draws it; an alto or cirro type's are ours' profile's, which still draws it), the density (ours', the alto and
+   * cirro layers'), his recipe (the low layers' cut), the look, the march.
+   */
   private dialGroups(): { id: string; title: string; group: DialGroup }[] {
     const set = this.host.cloudDials();
     if (!set) return [];
     const by = (title: string) => set.groups.find((g) => g.title === title);
     const out: { id: string; title: string; group: DialGroup }[] = [];
     const curves = by('The type curves');
-    if (curves) out.push({ id: 'type', title: `${labTypeOf(this.state.type).label}'s curves`, group: { title: curves.title, note: curves.note, dials: curves.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${this.state.type}.`)) } });
-    // His recipe (the low clouds' cut since the one model): every dial of it, beside ours' (the high layers').
-    for (const [id, title] of [['profile', 'The density'], ['recipe', 'His recipe'], ['look', 'The look'], ['march', 'The march']] as const) {
-      const g = by(title);
+    const recipe = by('His recipe');
+    const mix = this.state.mix ? labPresetOf(this.state.mix) : null;
+    const types = mix ? mix.layer.types : [this.state.type];
+    const dials: Dial[] = [];
+    for (const t of types) {
+      if (cloudLayerHigh([t])) dials.push(...(curves?.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${t}.`)) ?? []));
+      else dials.push(...(recipe?.dials.filter((d) => d.key === `tune.recipe.${t}From` || d.key === `tune.recipe.${t}To`) ?? []));
+    }
+    const name = mix ? mix.label : `${labTypeOf(this.state.type).label}'s`;
+    const high = cloudLayerHigh(types);
+    out.push({
+      id: 'type',
+      title: `${name} curves`,
+      group: {
+        title: high ? 'The type curves' : 'His recipe',
+        note: high ? curves?.note : "Each type's height curve in the cut, shares of its column: where its top starts to thin, and where it is gone.",
+        dials,
+      },
+    });
+    for (const [id, gTitle, title] of [['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
+      const g = by(gTitle);
       if (g) out.push({ id, title, group: g });
     }
     return out;
@@ -1047,6 +1110,16 @@ export class CloudLab {
   private renderDials(): void {
     const box = this.dialsBox;
     if (!box) return;
+    this.rendering++;
+    try {
+      this.drawDials(box);
+    } finally {
+      this.rendering--;
+    }
+    this.refocus();
+  }
+
+  private drawDials(box: HTMLElement): void {
     box.textContent = '';
     const groups = this.dialGroups();
     box.appendChild(this.buttons(groups.map((g) => ({ id: g.id, label: g.title, note: g.group.note ?? '' })), this.dialGroup, (v) => {
@@ -1075,23 +1148,72 @@ export class CloudLab {
     return this.slider(d.label, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
       const w = d.set(v);
       if (w.length) this.say(`${d.label}: ${w.join('; ')}`);
-    }, (v) => `${dialNumber(d, v)} ${dialUnit(d, v)}`.trim());
+    }, { key: d.key, num: (v) => dialNumber(d, v), unit: (v) => dialUnit(d, v) });
+  }
+
+  /** The march's dials best possible holds while it stands (their keys), none on the game's drawing. */
+  private bestKeys(): Set<string> {
+    return new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
   }
 
   /** The line of the dials moved, less the march's dials best possible moved for itself. */
   private dialLine(): string {
     const set = this.host.cloudDials();
     if (!set) return '';
-    const skip = new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
-    const keep = ['The density', 'The type curves', 'His recipe', 'The look', 'The march'];
-    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => keep.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
+    const skip = this.bestKeys();
+    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => LAB_DIAL_GROUPS.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
     return movedLine(only);
+  }
+
+  /**
+   * Defaults: every dial of every tab (`LAB_DIAL_GROUPS`: every type's curves, the density, his recipe, the look, the march) back to
+   * its start through its own setter, the cut's from `RECIPE_START` and every other from the set's shipped value. The view, the sun
+   * and the quality stay: best possible's own march dials keep standing while it does, and what leaving it gives back becomes their
+   * starts. What is typed and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and
+   * this waits for it, as a preset does.
+   */
+  private async defaults(): Promise<void> {
+    const set = this.host.cloudDials();
+    if (!set) {
+      this.say('no dials to put back (the clouds are not running on WebGPU)');
+      return;
+    }
+    const best = this.bestKeys();
+    const dilate = RECIPE_TUNE.dilate;
+    const words: string[] = [];
+    let moved = 0;
+    for (const g of set.groups) {
+      if (!LAB_DIAL_GROUPS.includes(g.title)) continue;
+      for (const d of g.dials) {
+        const start = dialStart(set, d);
+        if (start === undefined) continue;
+        if (best.has(d.key)) {
+          // Held by best possible: what leaving it puts back is the start.
+          const k = d.key.slice('tune.march.'.length);
+          if (this.bestBack && typeof start === 'number') this.bestBack[k] = start;
+          continue;
+        }
+        if (d.get() === start) continue;
+        moved++;
+        if (d.kind === 'number' && typeof start === 'number') words.push(...d.set(start));
+        else if (d.kind === 'choice' && typeof start === 'string') words.push(...d.set(start));
+      }
+    }
+    this.drafts.clear();
+    this.typing = null;
+    const baked = RECIPE_TUNE.dilate !== dilate ? `; ${await recipeDrawn()}` : '';
+    this.live();
+    this.renderDials();
+    const said = words.filter((w) => !/^the cut: set/.test(w));
+    this.say(`${moved ? `every dial back to its start (${moved} had moved)` : 'every dial stood at its start'}${baked}${said.length ? ` (${said.join('; ')})` : ''}`);
   }
 
   private viewNow(): Record<string, unknown> {
     const t = labTypeOf(this.state.type);
+    const mix = this.state.mix ? labPresetOf(this.state.mix) : null;
+    const name = mix ? mix.id : t.type;
     const recipe = this.recipeMoved();
-    return benchView({ id: `lab-${t.type}-${this.state.camera}-${this.state.light}${recipe ? '-recipe' : ''}`, world: this.host.planetId(), pose: this.pose, fov: this.state.fov, layer: labLayer(t, this.layerOver()), hour: this.hourNow(), lowDeg: this.state.lowDeg, quality: this.state.quality, title: `lab: ${t.type}, ${this.state.camera}, ${this.state.light}${recipe ? ', his recipe' : ''}`, ...(recipe ? { recipe } : {}) });
+    return benchView({ id: `lab-${name}-${this.state.camera}-${this.state.light}${recipe ? '-recipe' : ''}`, world: this.host.planetId(), pose: this.pose, fov: this.state.fov, layer: labLayer(t, this.layerOver()), hour: this.hourNow(), lowDeg: this.state.lowDeg, quality: this.state.quality, title: `lab: ${name}, ${this.state.camera}, ${this.state.light}${recipe ? ', his recipe' : ''}`, ...(recipe ? { recipe } : {}) });
   }
 
   private copy(text: string): void {
@@ -1152,8 +1274,26 @@ export class CloudLab {
     return row;
   }
 
-  private slider(label: string, note: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text?: (v: number) => string): HTMLElement {
-    const r = el('label', 'clab-slider');
+  /**
+   * A slider with a number field beside it and its unit after. Moving the slider writes the field; a number typed into the field is
+   * set on Enter or on leaving the field (held to the slider's range, not to its step), the slider following; Escape puts the field
+   * back. What is typed and not yet set is kept by the slider's key (`o.key`, the dial's own for a dial) through every redraw of the
+   * panel, and the field he is typing in is given its focus back after one, so a step finishing while he types takes nothing.
+   */
+  private slider(
+    label: string,
+    note: string,
+    min: number,
+    max: number,
+    step: number,
+    get: () => number,
+    set: (v: number) => void,
+    o: { key: string; num?: (v: number) => string; unit?: string | ((v: number) => string) },
+  ): HTMLElement {
+    const key = o.key;
+    const num = o.num ?? ((v: number) => labNumber(v, step));
+    const unitOf = (v: number) => (typeof o.unit === 'function' ? o.unit(v) : (o.unit ?? ''));
+    const r = el('div', 'clab-slider');
     r.title = note;
     const name = el('span', 'clab-label', label);
     const input = el('input');
@@ -1162,16 +1302,93 @@ export class CloudLab {
     input.max = String(max);
     input.step = String(step);
     input.value = String(get());
-    const val = el('span', 'clab-val', text ? text(get()) : String(get()));
+    const field = el('input', 'clab-num');
+    field.type = 'text';
+    field.inputMode = 'decimal';
+    field.spellcheck = false;
+    field.title = `type a number from ${num(min)} to ${num(max)} and press Enter (or click away); Escape puts it back`;
+    const draft = this.drafts.get(key);
+    field.value = draft ?? num(get());
+    if (draft !== undefined) field.classList.add('clab-typed');
+    const unit = el('span', 'clab-val', unitOf(get()));
+    this.fields.set(key, field);
+    // The slider and the field show what stands now, and nothing is waiting to be set.
+    const show = () => {
+      const v = get();
+      input.value = String(v);
+      field.value = num(v);
+      field.classList.remove('clab-typed');
+      unit.textContent = unitOf(v);
+    };
+    const apply = () => {
+      const text = this.drafts.get(key);
+      this.drafts.delete(key);
+      if (text === undefined) return show();
+      const v = labTyped(text, min, max);
+      if (v === null) {
+        this.say(`${label}: "${text.trim()}" is not a number`);
+        return show();
+      }
+      if (v !== get()) set(v);
+      const typed = Number(text.trim().replace(',', '.'));
+      if (typed !== v) this.say(`${label}: held to ${num(v)} (its range ${num(min)} to ${num(max)})`);
+      show();
+    };
     input.oninput = () => {
-      val.textContent = text ? text(Number(input.value)) : input.value;
+      // The slider moved: it wins over anything typed.
+      this.drafts.delete(key);
+      field.value = num(Number(input.value));
+      field.classList.remove('clab-typed');
+      unit.textContent = unitOf(Number(input.value));
     };
     input.onchange = () => {
       set(Number(input.value));
-      val.textContent = text ? text(get()) : String(get());
+      show();
     };
-    r.append(name, input, val);
+    field.onfocus = () => {
+      this.typing = key;
+    };
+    field.oninput = () => {
+      this.drafts.set(key, field.value);
+      field.classList.add('clab-typed');
+    };
+    field.onkeydown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        apply();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.drafts.delete(key);
+        show();
+      }
+    };
+    field.onblur = () => {
+      // Taken out by a redraw (a step finishing while he types), or already replaced by one, not left by him: kept, and the new
+      // field focused once drawn.
+      if (this.rendering > 0 || !field.isConnected || this.fields.get(key) !== field) return;
+      if (this.typing === key) this.typing = null;
+      apply();
+    };
+    r.append(name, input, field, unit);
     return r;
+  }
+
+  /** After a redraw: the field he was typing in has its focus back, its caret at the end of what he typed. */
+  private refocus(): void {
+    if (this.rendering > 0 || this.typing === null) return;
+    const f = this.fields.get(this.typing);
+    if (!f || !f.isConnected) return;
+    if (document.activeElement !== f) {
+      // Held as a redraw while the focus moves: whatever loses it is not being left by him.
+      this.rendering++;
+      try {
+        f.focus();
+      } finally {
+        this.rendering--;
+      }
+      const n = f.value.length;
+      f.setSelectionRange?.(n, n);
+    }
   }
 
   private say(words: string): void {
@@ -1236,12 +1453,13 @@ function ensureStyle(): void {
   s.textContent = `
 .clab-overlay { position: fixed; inset: 0; z-index: 9000; cursor: grab; background: transparent; touch-action: none; }
 .clab-overlay:active { cursor: grabbing; }
-.clab-panel { position: fixed; top: 12px; right: 12px; width: 360px; max-height: calc(100vh - 24px); overflow-y: auto; z-index: 9002;
+.clab-panel { position: fixed; top: 12px; right: 12px; width: 384px; max-height: calc(100vh - 24px); overflow-y: auto; z-index: 9002;
   background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 10px 12px 14px;
   font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; backdrop-filter: blur(6px); }
 .clab-panel.clab-hidden { display: none; }
 .clab-panel.clab-busy { opacity: 0.85; }
 .clab-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.clab-tools { display: flex; gap: 6px; }
 .clab-status { color: var(--accent); min-height: 1.4em; margin-top: 4px; }
 .clab-frame { color: var(--muted); font-size: 12px; }
 .clab-sec { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 8px; }
@@ -1252,10 +1470,14 @@ function ensureStyle(): void {
   font: inherit; cursor: pointer; }
 .clab-b:hover, .clab-x:hover { border-color: var(--accent); }
 .clab-b.clab-on { background: color-mix(in srgb, var(--accent) 30%, var(--void)); border-color: var(--accent); }
-.clab-slider { display: grid; grid-template-columns: 110px 1fr 70px; gap: 6px; align-items: center; margin: 3px 0; }
-.clab-slider input { width: 100%; }
+.clab-slider { display: grid; grid-template-columns: 108px minmax(60px, 1fr) 64px 30px; gap: 6px; align-items: center; margin: 3px 0; }
+.clab-slider input[type=range] { width: 100%; min-width: 0; }
+.clab-num { width: 100%; box-sizing: border-box; background: var(--void); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px;
+  padding: 1px 4px; font: 12px ui-monospace, Consolas, monospace; text-align: right; }
+.clab-num:focus { outline: none; border-color: var(--accent); }
+.clab-num.clab-typed { border-color: var(--accent); color: var(--accent); }
 .clab-label { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
-.clab-val { color: var(--muted); font-size: 12px; text-align: right; }
+.clab-val { color: var(--muted); font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; }
 .clab-select { width: 100%; background: var(--plate); color: var(--ink); border: 1px solid var(--edge); border-radius: 5px; padding: 3px; font: inherit; }
 .clab-opt { margin: 4px 0; }
 .clab-check { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }

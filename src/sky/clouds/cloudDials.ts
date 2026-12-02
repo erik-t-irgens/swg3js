@@ -290,7 +290,10 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
     "Detail in shading: how much of the light march reads the billows (it reads them while the view ray still lets more than 1 - this through). 0, never (smoother, cheaper shading); 1, always. His 0.7 (his rule reads them while more than 0.3 gets through)",
 };
 
-/** The labels he sees, more = more of each (the keys stay the console's). */
+/**
+ * The labels he sees, more = more of each (the keys stay the console's), as the brief's section 6 writes them; the unit (m, m/s)
+ * stands after each slider's number field besides.
+ */
 export const RECIPE_LABELS: Record<RecipeDial, string> = {
   dilate: 'Fluffy to billowy',
   shapeTile: 'Cloud size (m)',
@@ -325,11 +328,11 @@ export const RECIPE_LABELS: Record<RecipeDial, string> = {
   rise: 'Updraft (m/s)',
   curlSlide: 'Swirl drift',
   shapeSlide: 'Shape drift',
-  shapeRise: 'Shape rise (m/s)',
+  shapeRise: 'Shape rise',
   detailSlide: 'Billow drift',
-  detailRise: 'Billow rise (m/s)',
-  warp: 'Outline flow (m)',
-  warpTile: 'Outline flow size (m)',
+  detailRise: 'Billow rise',
+  warp: 'Outline flow',
+  warpTile: 'Outline flow size',
   warpSlide: 'Outline flow drift',
   shadeDetail: 'Detail in shading',
 };
