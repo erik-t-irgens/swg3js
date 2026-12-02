@@ -223,7 +223,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));') && march.includes('const pd = float(pa.sigma).mul(fadeK).toVar('), 'the density reads a layer only within its reach and fades it out over the last of it');
+  // (The one model: the layer's band is one condition, ours' body taking a high layer and the cut every other, each fading by it.)
+  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));') && march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));') && march.includes('const pd = float(pa.sigma).mul(fadeK).toVar(') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (ours\' body and the cut\'s alike)');
   ok(march.includes('const a1 = min(max(ta, tb), min(maxT, rb));') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }
@@ -287,7 +288,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
     pass.prepare(ctx);
     return pass.render(ctx, input, output);
   };
-  for (let i = 0; i < 40 && !pass.drewLast; i++) {
+  // (The one model: his noise, the cut's, bakes a slab a frame after ours' with no screen up, some 34 frames more.)
+  for (let i = 0; i < 120 && !pass.drewLast; i++) {
     frame();
     await new Promise((res) => setImmediate(res));
   }

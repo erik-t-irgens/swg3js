@@ -36,6 +36,19 @@ export const CLOUD_TYPES = [
 export type CloudTypeId = (typeof CLOUD_TYPES)[number];
 export const CLOUD_TYPE_COUNT = CLOUD_TYPES.length;
 
+/**
+ * The high types (the shape rebuild's one model, 3 December): a layer whose every type is one of these is drawn by ours' profile
+ * density as before; every other layer by the cut on our map (`cloudRecipe.ts`). Alto and cirro get a method of their own later.
+ */
+export const CLOUD_HIGH_TYPES: ReadonlySet<string> = new Set<CloudTypeId>(['altostratus', 'altocumulus', 'cirrus', 'cirrocumulus', 'cirrostratus']);
+
+/** Whether a layer's every type is high (drawn by ours), or not (drawn by the cut). A layer of no type is the cut's. */
+export function cloudLayerHigh(types: readonly string[]): boolean {
+  if (types.length === 0) return false;
+  for (const t of types) if (!CLOUD_HIGH_TYPES.has(t)) return false;
+  return true;
+}
+
 /** Each type's name in words (the debug menu's choices and the report). */
 export const CLOUD_TYPE_WORDS: Readonly<Record<CloudTypeId, string>> = {
   stratus: 'Stratus',
@@ -370,11 +383,12 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *                                          that tiles over a power of two of metres up to it at p − drift); its wind now, m/s
  *  s4 = (cellSize, mixScale, wet, seed)    metres; metres; the level's wetness now 0 to 1; the seed as a float (< 2^24)
  *  s5 = (cover0, cover1, cover2, cover3)   pass 3, W2b part B: its cover at each whole weather level, and
- *  s6 = (cover4, swing, shift, free)       its diurnal swing now (`diurnal` times the hour's), so the map lays the cover at
+ *  s6 = (cover4, swing, shift, high)       its diurnal swing now (`diurnal` times the hour's), so the map lays the cover at
  *                                          the level the world-fixed weather field gives each place (`cloudMap.ts`' item 4);
  *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
  *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`); its
- *                                          last lane held `overGround` until the shape rebuild's step 2 (written nought now)
+ *                                          last lane held `overGround` until the shape rebuild's step 2; since the one model, 1
+ *                                          where every type is high (`cloudLayerHigh`: ours draws it), 0 where the cut does
  *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
  *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives
  *  s9 = (cut1 at 3 and 4, lvLo, lvHi)      each place; and the levels the field reaches now (the level now less `reachDown`,
@@ -732,12 +746,13 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
     const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + swing));
     out[o + 11] = cov;
     // Pass 3, W2b part B: the covers by level and the swing now, for the weather field's level at each place. Part D: the
-    // shift that holds the deck's mean over the field (`meanShiftInto`); s6.w free (it held `overGround` until step 2).
+    // shift that holds the deck's mean over the field (`meanShiftInto`). The one model: s6.w whether the layer is high (every
+    // type alto or cirro: ours draws it, the map writes its third slice as ours reads it), 0 for the cut's.
     for (let c = 0; c < CLOUD_LEVELS; c++) out[o + 20 + c] = L.cover[c];
     out[o + 25] = swing;
     meanShiftInto(L.cover, 0, swing, f.level, f.reachUp, f.reachDown, f.wet, f.hold, f.holdEnds);
     out[o + 26] = MEAN_SHIFT[0];
-    out[o + 27] = 0;
+    out[o + 27] = cloudLayerHigh(L.types) ? 1 : 0;
     // Part D (part B's checker, item 3): the cuts at every whole level (s7 to s9), and the levels the field reaches now.
     for (let c = 0; c < CLOUD_LEVELS; c++) {
       levelMixInto(L, c, mixAt, 0);
@@ -976,6 +991,12 @@ export interface CloudMapFace {
    * slice); outside the far ring no grade and a scale of one. Read by the density (`cloudProfile.ts`, the march's).
    */
   sampleProfile(layer: Tsl, rel: Tsl): Tsl;
+  /**
+   * The one model (3 December): a low layer's third slice as stored, read as `sampleProfile` reads it: vec4(the local cover, the
+   * place's rank among the heaps, its wetness, the heap's whole top as a share of the layer) (`cloudMap.ts`' `cutPlaceOf`); past
+   * the far ring nothing (no cover, a whole top). Read by the cut on our map (`cloudMarch.ts`).
+   */
+  sampleCut(layer: Tsl, rel: Tsl): Tsl;
   /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no

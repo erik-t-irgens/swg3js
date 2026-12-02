@@ -61,7 +61,7 @@ const MP = await load(NEW, 'sky/clouds/cloudMap.ts');
 const RS = await load(NEW, 'sky/clouds/cloudResolve.ts');
 const RUN = await load(NEW, 'sky/clouds/cloudRun.ts');
 const WS = await load(NEW, 'world/weatherSchedule.ts');
-const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, cleanLayer, newCloudLayer, newStackFrame, packStack, packTypes } = LY;
+const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, cleanLayer, cloudLayerHigh, newCloudLayer, newStackFrame, packStack, packTypes } = LY;
 const { PROFILE_CURVE_RANGE, PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, baseShapeOf, blendProfileType, liftGradeOf, newProfileAt, newProfileType, packDimHwOf, packProfileTypes, profileAt, profileLookNumbers, profileMarginOf } = PR;
 const { SHAPE_NUM } = SH;
 const { CLOUD_U, DETAIL_TURN, streakInto, writeEvolve, writeOffsets, writeProfileDials } = MA;
@@ -84,14 +84,15 @@ const rnd = (): number => {
 
 // ---------------------------------------------------------------------------------------------- 1. one program, no switch
 {
-  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face \}\);/.test(march) && !/marchP|swgCloudModel|modelLast/.test(march), 'the pass builds the march once (no second program, no model on its material, no model remembered)');
+  // (The one model, 3 December: the march's sources carry his noise, which the cut reads in the same program.)
+  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}\);/.test(march) && !/marchP|marchR|swgCloudModel|modelLast/.test(march), 'the pass builds the march once (no second program, no model on its material, no model remembered)');
   ok(/\[this\.quarter, this\.marchG\],\s*\[this\.whole, this\.marchG\],\s*\[this\.hist\[0\], this\.resolveG\],/.test(march), "it is compiled off the frame against both of the march's targets (the fill-in's quarter and the whole trace)");
   ok(/out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.quarter \}\);/.test(march) && /out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.whole \}\);/.test(march), 'and handed to the warm-up against both behind the loading screen (no frame waits on a program)');
-  // (His recipe, the overnight experiment of 2 December: a program of its own drawn in ours' place on a frame it draws, built only
-  // when it is first switched on; a switch between the two resets the history as a change of layers does. `cloudRecipe.test.ts`.)
-  ok(/r\.render\(\(recipe \? this\.marchR! : this\.marchG\)\.mesh, FX_CAMERA\);/.test(march) && /const moved = F\.version !== this\.layersVersion \|\| model !== this\.recipeLast;/.test(march), 'the frame draws it (his recipe\'s own program in its place where it draws); a change of layers, or of ours to his and back, resets the history');
-  // (The graph takes his recipe's noise as an optional last argument: given, his density in ours' place; `cloudRecipe.test.ts`.)
-  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, recipe\?: RecipeNoise\): ChainGraph \{/.test(march) && /function densityFn\(R: Reads, form: DensityForm\): Any \{/.test(march) && /type DensityForm = 'full' \| 'light';/.test(march), "ours' density takes no model, and it has two forms (the cheap pass's and the lobes' went with the older model)");
+  // (The one model, 3 December: his recipe's own program and its switch went; the one march draws every layer, ours' profile a
+  // high layer and the cut every other. `cloudRecipe.test.ts`.)
+  ok(/r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one program); a change of layers resets the history');
+  // (The graph reads his noise for the cut, from its sources; the density chooses by layer.)
+  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources\): ChainGraph \{/.test(march) && /function densityFn\(R: Reads, Q: RecipeReads, form: DensityForm\): Any \{/.test(march) && /type DensityForm = 'full' \| 'light';/.test(march), "the density takes no model switch (it chooses by layer), and it has two forms (the cheap pass's and the lobes' went with the older model)");
   ok(!('model' in PROFILE_LOOK) && !('body' in PROFILE_LOOK) && !('PROFILE_MODELS' in PR), 'the dials hold no model switch and no body dial');
   const said = PR.tuneProfile({ model: 1, body: 1 });
   ok(said.length === 2 && said.every((w: string) => /is not a profile dial/.test(w)), `the console refuses them in words (${said.join('; ')})`);
@@ -109,7 +110,8 @@ const rnd = (): number => {
   ok(/const low = vec4\(R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)\)\.toVar\(`swgCloud\$\{tag\}Low`\);/.test(body) && /const pBase = float\(baseShapeOf\(SHAPE_NODE, low\.x, low\.y, low\.z, low\.w, q1\.y\)\)/.test(body) && !/pl5\.z|P\.pl5/.test(body), "every form reads the shape volume's base shape through `baseShapeOf` (the light form at its own step's level), with no dial or gate before it");
   ok(/const suv = vec3\(along\.div\(sTile\)\.add\(sO\.x\), upM\.div\(sTile\.mul\(R\.l5\.y\)\)\.add\(o2W\.x\), across\.div\(sTile\)\.add\(sO\.y\)\)/.test(body), "in the layer's own frame (its streak axis, its tile, `tallness` times as tall, the main thread's offsets)");
   ok(/cov\.assign\(max\(cov, m\.x\.mul\(inCol\)\)\);/.test(body) && body.indexOf('cov.assign(max(cov, m.x.mul(inCol)));') < body.indexOf('const g3 ='), 'the cover (never the grade) still decides the growth and the column test (the grade never passes the cover)');
-  ok(/const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(body) && /inputs: \[\{ name: 'p', type: 'vec3' \}, \{ name: 'y', type: 'float' \}, \{ name: 'fp', type: 'float' \}\]/.test(body), "the column above is read at the sample's own height (its switch and the step's middle went), so both forms take the same three inputs");
+  // (The one model: the light form takes a fourth, the view ray's rule for the cut's detail, which ours' body reads nothing of.)
+  ok(/const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(body) && /const inputs = \[\s*\{ name: 'p', type: 'vec3' \},\s*\{ name: 'y', type: 'float' \},\s*\{ name: 'fp', type: 'float' \},\s*\];\s*if \(!detail\) inputs\.push\(\{ name: 'det', type: 'float' \}\);/.test(body), "the column above is read at the sample's own height (its switch and the step's middle went), so both forms take the same three inputs (the light form the cut's fourth)");
 }
 
 // ---------------------------------------------------------------------------------------------- 3. the cut held to e5c4fc1
@@ -262,15 +264,24 @@ const rnd = (): number => {
   const mo: number[] = [];
   for (let i = 0; i < 70; i++) if (!Object.is(tN[i], tO[i])) mo.push(i);
   ok(MP.MAP_TUNE_FLOATS === O_MP.MAP_TUNE_FLOATS && mo.length === 0 && tO[70] === 1 && tN[70] === 0, `the map's tune is e5c4fc1's (with the profile drawn) in every lane read (${mo.length ? mo.join(', ') : 'all 70'}), its gate's lane free`);
-  // The stack: every lane e5c4fc1's, s6.w (a layer's `overGround`, 0 in every world) written nought as it was.
+  // The stack: every lane e5c4fc1's but s6.w, which held a layer's `overGround` (0 in every world) and since the one model holds
+  // the layer's high flag (1 where every type is alto or cirro).
   const sO = new Float32Array(O_LY.CLOUD_STACK_FLOATS);
   const fO2 = O_LY.newStackFrame();
   fO2.level = 1.5;
   fO2.groundY = 20;
   const cO = O_LY.packStack(layers.map((l: Any) => ({ ...l, overGround: 0 })), fO2, sO);
   let sameStack = cO === count;
-  for (let i = 0; i < CLOUD_STACK_FLOATS; i++) if (!Object.is(stack[i], sO[i])) sameStack = false;
-  ok(sameStack, "the packed stack is e5c4fc1's to the bit (s6.w, which held a layer's `overGround`, nought there as here)");
+  let flags = true;
+  const VS = CLOUD_LAYER_VEC4 * 4;
+  for (let i = 0; i < CLOUD_STACK_FLOATS; i++) {
+    const lane = i % VS;
+    const li = Math.floor(i / VS);
+    if (lane === 27 && li < count) {
+      if (sO[i] !== 0 || stack[i] !== (cloudLayerHigh(layers[li].types) ? 1 : 0)) flags = false;
+    } else if (!Object.is(stack[i], sO[i])) sameStack = false;
+  }
+  ok(sameStack && flags, "the packed stack is e5c4fc1's to the bit but s6.w, nought there (`overGround`) and the layer's high flag here");
   // The base channel's scale: e5c4fc1's with no layer over the ground, which no world ever set.
   const G = { on: 1, hRef: 120, hMin: -300, hMax: 900 };
   ok(MP.baseScaleOf(MP.CLOUD_MAP_TUNE, G) === O_MP.baseScaleOf(O_MP.CLOUD_MAP_TUNE, G, 0), "the base channel's scale is e5c4fc1's with no layer riding the ground");

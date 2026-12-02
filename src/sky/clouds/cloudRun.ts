@@ -9,7 +9,7 @@
 import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
+import { CLOUDS_TUNE_HOOK, MAP_CELL_LABELS, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
 // His recipe (the overnight experiment): its dials, and the ask behind the loading screen when it is switched on.
 import { tuneRecipe } from './cloudRecipe.ts';
@@ -620,9 +620,6 @@ export class CloudRun {
     mf.worldSeed = this.seed & 0xffffff;
     mf.aloftX = D.x;
     mf.aloftZ = D.z;
-    // His recipe: the same drift for his weather map, which follows the wind aloft (`cloudRecipe.ts`' `recipeFrameInto`).
-    CLOUD_FEED.aloft[0] = D.x;
-    CLOUD_FEED.aloft[1] = D.z;
     // Pass 3, W2b part D: the camera, for the face's read of the ground's grid.
     this.camX = I.camX + 0;
     this.camZ = I.camZ + 0;
@@ -1406,7 +1403,8 @@ export function cloudDialSet(): DialSet {
       note: "How the map lays the sky (CLOUD_MAP_TUNE), for every world: the cascade's region, field and group, the heaps, their tops, creases, towers and bases, the weather field across the sky and the hold on each deck's mean, the sheets, the named places, where rain falls (rain*, wetFromRows: the world's own rows say which levels are wet; rainEmbed: a rain deck's rain through its fair heaps), the storm types' towers (towerStorm), and the ground's say (orog*, orogRoom, slopeReach, leeReach, hScale, slopeRef, baseTerrain, groundSmooth: off where a world has no ground).",
       dials: (Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]).map((k) => {
         const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
-        return { kind: 'number' as const, key: `tune.map.${k}`, label: k, note: `CLOUD_MAP_TUNE.${k}`, min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) };
+        // The one model: a dial counted in a layer's cells is labelled in km at a cumulus (`MAP_CELL_LABELS`); its value stays in cells.
+        return { kind: 'number' as const, key: `tune.map.${k}`, label: MAP_CELL_LABELS[k] ?? k, note: `CLOUD_MAP_TUNE.${k}${MAP_CELL_LABELS[k] ? ` (${MAP_CELL_LABELS[k]})` : ''}`, min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) };
       }),
     });
     // Pass 3, wave 1 (maker V): the march's and the look's sliders (CLOUD_TUNE, CLOUD_LOOK), set through their own setters.

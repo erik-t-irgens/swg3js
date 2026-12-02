@@ -356,8 +356,9 @@ AIR.tables = keepTables;
   ok(flare.includes("clear.assign(select(marching.greaterThan(0.5), clamp(cloudT, 0, 1), sheets));"), "the flare reads the cloud's transmittance at the sun's pixel on a frame the march drew, the sheets otherwise");
   ok(flare.includes('onRenderUpdate(() => (CLOUD_DRAW.drew ? 1 : 0))'), "its switch is the march's own word for the frame, a small whole number (never boxed)");
   const march = src('sky/clouds/cloudMarch.ts');
-  // (Ours' density alone: his recipe's, the overnight experiment's, follows it and is held to the same rule by its own suite.)
-  const body = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- his recipe's density at a point"));
+  // (Ours' density alone: the cut on our map's layer body, the one model's, follows it and is held to the same rule by its own
+  // suite, `cloudRecipe.test.ts`.)
+  const body = march.slice(march.indexOf('function densityFn('), march.indexOf('// ---------------------------------------------------------------- the cut on our map at a point'));
   // (The static wave, part 3: the shape and the composite at a level chosen by the footprint, the curl's two at 0.)
   const samples = body.match(/\.sample\([^;]*?\)\.level\((0|clamp\([^;]*?\))\)/g) ?? [];
   const reads = (body.match(/(?<!face)\.sample\(/g) ?? []).length;

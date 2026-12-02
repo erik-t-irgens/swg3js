@@ -482,6 +482,27 @@ const sizeOf = (x: TexelOut): number => {
   const o3 = new Uint8Array(N * N * 4);
   evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 0, 1, o1, o2, o3);
   let ringBad = 0;
+  // (The one model, 3 December: this deck is low, so its third slice holds the cut's four (the local cover, the rank, the
+  // wetness, the whole top); a high layer's holds the profile's two, held below on a cirrus deck.)
+  for (let k = 0; k < 2000; k++) {
+    const i = (k * 7919) % N;
+    const j = (k * 104729) % N;
+    const c = [0, 0, 0, 0];
+    for (const d of [-0.25, 0.25]) {
+      const x = at(0, i - N / 2 + d, j - N / 2 - d, 1);
+      c[0] += 0.5 * x.localCover;
+      c[1] += 0.5 * x.rankMix;
+      c[2] += 0.5 * x.wetPlace;
+      c[3] += 0.5 * x.topWhole;
+    }
+    const p = (j * N + i) * 4;
+    if (c.some((v, q) => o3[p + q] !== Math.round(v * 255))) ringBad++;
+  }
+  ok(ringBad === 0, "the far ring stores a low layer's third slice (the cut's four) as it stores the others: two samples on the diagonal, half each");
+  stand([deck(['cirrus'], 0.6, { seed: 17 })], 2.2);
+  evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 0, 1, o1, o2, o3);
+  let highBad = 0;
+  let graded = 0;
   for (let k = 0; k < 2000; k++) {
     const i = (k * 7919) % N;
     const j = (k * 104729) % N;
@@ -493,9 +514,11 @@ const sizeOf = (x: TexelOut): number => {
       s += 0.5 * Math.min(1, Math.max(0, x.scale / PROFILE_SCALE_ENC));
     }
     const p = (j * N + i) * 4;
-    if (o3[p] !== Math.round(g * 255) || o3[p + 1] !== Math.round(s * 255) || o3[p + 2] !== 0 || o3[p + 3] !== 0) ringBad++;
+    if (g > 0) graded++;
+    if (o3[p] !== Math.round(g * 255) || o3[p + 1] !== Math.round(s * 255) || o3[p + 2] !== 0 || o3[p + 3] !== 0) highBad++;
   }
-  ok(ringBad === 0, 'the far ring stores the third slice as it stores the others: two samples on the diagonal, half each, the scale over its encoding, two spare channels nought');
+  ok(highBad === 0 && graded > 100, `and a high layer's (a cirrus deck: ours draws it) as before: the grade and the scale over its encoding, two spare channels nought (${graded} graded places)`);
+  stand([deck(['stratocumulus', 'cumulus', 'cumulonimbus'], 0.6, { shares: [1, 1, 1], base: 900, thickness: 9000, seed: 31 }), deck(['cumulus'], 0.3, { seed: 5 })], 2.2);
   // The card: the same functions over nodes, the same inputs worked line for line.
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   const map = src('src/sky/clouds/cloudMap.ts');
@@ -550,13 +573,17 @@ const sizeOf = (x: TexelOut): number => {
         oldGround.setGround(oldGround.CLOUD_GROUND, ridge, 129, -16384, -16384, 256, 12.5, 'a test ridge', T.groundSmooth);
       }
       stand(layers, lv);
+      // The old twin is handed the stack as its own packing wrote it: s6.w nought (it read that lane as `overGround`, the share
+      // of the ground's rise a layer measured over the ground took; since the one model the lane is the layer's high flag).
+      const oldStack = Float32Array.from(run.stackF);
+      for (let l = 0; l < run.count; l++) oldStack[l * CLOUD_LAYER_VEC4 * 4 + 27] = 0;
       for (let l = 0; l < run.count; l++) {
         for (const ring of [0, 1]) {
           for (let k = 0; k < 1500; k++) {
             const tx = ((k * 37) % 500) - 250 + (ring === 1 && k & 1 ? 0.25 : 0);
             const tz = ((k * 101) % 500) - 250 - (ring === 1 && k & 1 ? 0.25 : 0);
             evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, l, ring, tx, tz, t);
-            old.evalTexel(run.stackF, run.typesF, run.planF, run.mf as never, T as never, l, ring, tx, tz, tOld);
+            old.evalTexel(oldStack, run.typesF, run.planF, run.mf as never, T as never, l, ring, tx, tz, tOld);
             n++;
             const off = fields.find((f) => !Object.is(t[f], tOld[f]));
             if (off) {
@@ -573,7 +600,7 @@ const sizeOf = (x: TexelOut): number => {
         const b1 = new Uint8Array(NF * NF * 4);
         const b2 = new Uint8Array(NF * NF * 4);
         evalRing(run.stackF, run.typesF, run.planF, run.mf, T, l, 1, a1, a2, a3);
-        old.evalRing(run.stackF, run.typesF, run.planF, run.mf as never, T as never, l, 1, b1, b2);
+        old.evalRing(oldStack, run.typesF, run.planF, run.mf as never, T as never, l, 1, b1, b2);
         for (let i = 0; i < a1.length; i++) if (a1[i] !== b1[i] || a2[i] !== b2[i]) ringBad++;
       }
       if (gnd) {

@@ -363,10 +363,11 @@
     }
     B.dialsBack = back;
     const r = D.clouds({ tune });
-    // His recipe switched on (or its dilation moved): its noise bakes and its program builds behind the loading screen; the stand
-    // waits until it draws (or two minutes), then for the screen to go and a few frames.
+    // His recipe's dials moved (before the one model: switched on, its noise baked and its program built behind the loading screen;
+    // since it, a moved dilation baking his noise again there): the stand waits until it is whole and drawn (or two minutes), then
+    // for the screen to go and a few frames. The same words read both builds' reports (`march.pass.recipe.ready`).
     let recipe = null;
-    if (tune && tune.recipe && D.clouds().march?.recipe?.on >= 0.5) {
+    if (tune && tune.recipe) {
       const t0 = performance.now();
       let rp = null;
       while (performance.now() - t0 < 120000) {

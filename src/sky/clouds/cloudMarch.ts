@@ -7,8 +7,9 @@
 //      under it: mountains, ships and rooftops cut it; indoors the walls stop it), walking only the height bands of the layers
 //      that are on (the contract's `band`s, sorted and merged), jumping the gaps between them, stepped finely over the first
 //      kilometre and by its distance's share past it, grown over clear map, ended at 1% transmittance or the reach. At each
-//      sample every layer whose band holds it is read from the map (`CloudMapFace.sample`) and shaped (`cloudProfile.ts`'s
-//      `profileAt`, the one density), and where there is cloud it is lit (`cloudLight.ts`: six light steps in a cone and one far
+//      sample every layer whose band holds it is read from the map (`CloudMapFace.sample`) and shaped: a layer of high types
+//      alone by `cloudProfile.ts`'s `profileAt`, every other by his cut on our map (`cutLayerOf`, `cloudRecipe.ts`; the one
+//      model of 3 December, one program), and where there is cloud it is lit (`cloudLight.ts`: six light steps in a cone and one far
 //      along the air's light, the bodies through the air's transmittance at the sample's own height, the sky's ambient).
 //      Out: the cloud's light (stored pre-exposed, the scene's units times `pre`) and what gets through it, and the cloud's
 //      mean distance (weighted by what each step took) beside the ray's end.
@@ -48,10 +49,10 @@ import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // Pass 3, W2a: the rays' blue-noise jitter.
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
-// His recipe (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post): a second density in a
-// program of its own, built only when it is first switched on.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAnvilOf, recipeCoverOf, recipeDetailOf, recipeFrameOf, recipeLowOf, recipeRiseOf, recipeStormOf, type RecipeCover, type RecipeFrame, type RecipeLook, type RecipeLow, type RecipeStorm } from './cloudRecipe.ts';
-import { RECIPE_U, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
+// The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
+// draws every low layer, ours' profile every layer of high types alone, in one program.
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCoverOf, recipeCutFrameOf, recipeCutOf, recipeDetailOf, recipeLowOf, recipeRiseOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLook, type RecipeLow } from './cloudRecipe.ts';
+import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -82,8 +83,8 @@ const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, float
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0 };
 
-/** What his recipe's march has done: its builds, landings, curtains and the last preparation's time (ms, -1 before one). */
-export const RECIPE_STATS = { compiles: 0, landed: 0, curtains: 0, prepareMs: -1 };
+/** What his noise's bakes behind a curtain have done (a moved dilation): how many curtains, and the last one's time (ms, -1 before one). */
+export const RECIPE_STATS = { curtains: 0, prepareMs: -1 };
 
 // ---------------------------------------------------------------- the operations over three's shading language
 
@@ -402,6 +403,22 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
  * field, allocating nothing. (`t5.xyz` held the detail volume's clock until step 2 removed the volume.)
  */
 export function writeEvolve(u: CloudMarchUniforms, seconds: number, sunY: number): void {
+  EVOLVE_IN[0] = seconds;
+  EVOLVE_IN[1] = sunY;
+  writeEvolveKept(u);
+}
+
+/**
+ * `writeEvolve`'s inputs in a kept record (the shared seconds, the sun's height), the frame's form: a fraction handed across a call
+ * the compiler leaves out is a number made, and the shared seconds always hold one in the game (the 16 bytes a frame the overnight
+ * build found and no suite saw, since each held the seconds whole).
+ */
+export const EVOLVE_IN = new Float64Array(2);
+
+/** `writeEvolve` reading its inputs from `EVOLVE_IN` (the pass's frame writes them there). Allocates nothing. */
+export function writeEvolveKept(u: CloudMarchUniforms): void {
+  const seconds = EVOLVE_IN[0];
+  const sunY = EVOLVE_IN[1];
   const L = CLOUD_LOOK;
   const R = DETAIL_TURN;
   const t5 = u.t5;
@@ -861,17 +878,25 @@ type DensityForm = 'full' | 'light';
  * reach for a layer holding towers), so the march's end is no line; and the layer that gave the most is said, so the ray's
  * drift is its own layer's.
  */
-function densityFn(R: Reads, form: DensityForm): Any {
+function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
   const face = R.face;
   const detail = form === 'full';
   const tag = detail ? 'V' : 'L';
   const P = R.prof;
+  // The one model: the light form takes a fourth input, whether the view ray still lets enough through for the cut's detail (his
+  // rule; ours' layers read nothing of it).
+  const inputs = [
+    { name: 'p', type: 'vec3' },
+    { name: 'y', type: 'float' },
+    { name: 'fp', type: 'float' },
+  ];
+  if (!detail) inputs.push({ name: 'det', type: 'float' });
   return Fn((args: Any[]) => {
-    // The static wave, part 3: the footprint `fp` (metres) the read stands for, last of the inputs: the trace pixel's width at
+    // The static wave, part 3: the footprint `fp` (metres) the read stands for, third of the inputs: the trace pixel's width at
     // the sample for the lit samples and the edge searches (or the step's floor, the profile's `stepMip`); the light step's own
     // length, never under the pixel's, for the light march.
     // (Three hands a laid-out function's inputs as an iterable, not an array: read in order, never by index.)
-    const [p, y, fp] = [...args];
+    const [p, y, fp, det] = [...args];
     const mipB = detail ? R.t13.z : R.t13.w;
     const lfp = log2(max(fp, 1e-3)).add(mipB).toVar(`swgCloud${tag}Lfp`);
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
@@ -893,8 +918,12 @@ function densityFn(R: Reads, form: DensityForm): Any {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
       const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
       const rc = vec4(R.rch.element(li)).toVar(`swgCloud${tag}Rc`);
+      // The one model: whether the layer is high (every type alto or cirro, the stack's s6.w): ours' profile draws it, exactly as
+      // before; every other layer the cut on our map below (`cutLayerOf`). One branch a layer, the same for every pixel.
+      const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);
+      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));
       // Pass 3, W2b part C: from as far under the layer's base as a heap's own base may stand (`t11.x`, the map's base scale).
-      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
+      If(inBand.and(hiL.greaterThan(0.5)), () => {
         // The look wave, round 2: the cloud leans downwind (`lean`, by the layer's own drift, more in a stronger wind): the map is
         // read upwind of the point by its height over the base, so a tower's top stands downwind of its foot.
         const wv = vec4(face.slot(li, 3)).zw;
@@ -1036,6 +1065,10 @@ function densityFn(R: Reads, form: DensityForm): Any {
           });
         });
       });
+      // The one model: every other layer, the cut on our map, its sums into the same records.
+      If(inBand.and(hiL.lessThan(0.5)), () => {
+        cutLayerOf(R, Q, tag, detail, { li, p, y, det, far, s0, s1, rc }, { sigma, hw, cov, upTau, most, mostL, marg, dimW });
+      });
     });
     // The full form packs its light's depth `dim` beside the height share in y where there is cloud (`packDimHwOf`: the depth
     // in the whole part, the share in the fraction), its margin where there is none; the cloud above in z; the layer that gave
@@ -1046,183 +1079,200 @@ function densityFn(R: Reads, form: DensityForm): Any {
       return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), marg), upTau, mostL.add(min(cov, 0.999)));
     }
     return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL.add(min(cov, 0.999)));
-  }).setLayout({ name: detail ? 'swgCloudDensity' : 'swgCloudDensityLight', type: 'vec4', inputs: [{ name: 'p', type: 'vec3' }, { name: 'y', type: 'float' }, { name: 'fp', type: 'float' }] });
+  }).setLayout({ name: detail ? 'swgCloudDensity' : 'swgCloudDensityLight', type: 'vec4', inputs });
 }
 
-// ---------------------------------------------------------------- his recipe's density at a point
+// ---------------------------------------------------------------- the cut on our map at a point
 
-/** What his recipe's program reads beside ours: his noise set, his weather map and their numbers (`RECIPE_U`). */
+/** What the cut reads beside ours: his noise set and its numbers (`RECIPE_U`). */
 interface RecipeReads {
   shape: Any;
   detail: Any;
   curl: Any;
-  weather: Any;
-  ro: Any;
-  ro2: Any;
-  rl: Any;
-  rd: Any;
-  rsw: Any;
+  /**
+   * The cut's six arrays as one (`RQ_AT`'s layout), riding after the layers' reaches in the march's `rch` array from `RQ_BASE`: no
+   * uniform buffer of its own (WebGPU allows twelve a stage, and ours' body beside the cut bound thirteen).
+   */
+  rq: Any;
   rt: Any;
-  rf: Any;
   re: Any;
-  rwo: Any;
+  rh: Any;
   rk: Any;
   rv: Any;
+  rm: Any;
 }
 
-/** His recipe's reads as nodes (made once a recipe program, in its build alone). */
-function recipeReadsOf(rn: RecipeNoise, g: (v: unknown) => Any): RecipeReads {
+/** Where the cut's vectors start in the march's `rch` array: after the layers' reaches. */
+export const RQ_BASE = CLOUD_LAYER_MAX;
+
+/** The cut's reads as nodes (made once a march graph); `rch` the march's array the cut's vectors ride in. */
+function recipeReadsOf(rn: RecipeNoise, g: (v: unknown) => Any, rch: Any): RecipeReads {
   const U = RECIPE_U;
   return {
     shape: texture3D(rn.shape),
     detail: texture3D(rn.detail),
     curl: texture(rn.curl),
-    weather: texture(rn.weather),
-    ro: uniformArray(U.ro, 'vec4').setGroup(renderGroup),
-    ro2: uniformArray(U.ro2, 'vec4').setGroup(renderGroup),
-    rl: uniformArray(U.rl, 'vec4').setGroup(renderGroup),
-    rd: uniformArray(U.rd, 'vec4').setGroup(renderGroup),
-    rsw: g(U.rsw),
+    rq: rch,
     rt: g(U.rt),
-    rf: g(U.rf),
     re: g(U.re),
-    rwo: g(U.rwo),
+    rh: g(U.rh),
     rk: g(U.rk),
     rv: g(U.rv),
+    rm: g(U.rm),
   };
 }
 
+/** What the density's layer loop hands the cut: the layer and the point, and the records the layers' sums go into. */
+interface CutAt {
+  li: Any;
+  p: Any;
+  y: Any;
+  /** The light form's: whether the view ray still lets enough through for the detail (undefined in the full form). */
+  det: Any;
+  far: Any;
+  s0: Any;
+  s1: Any;
+  rc: Any;
+}
+interface CutSums {
+  sigma: Any;
+  hw: Any;
+  cov: Any;
+  upTau: Any;
+  most: Any;
+  mostL: Any;
+  marg: Any;
+  /** The full form's alone (null in the light's). */
+  dimW: Any;
+}
+
 /**
- * His recipe's cloud at a point (after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`' functions handed
- * the march's node operations), answering what ours answers (`densityFn`), so our march and our light take it as they take ours:
- * vec4(extinction per metre, the height share packed with the light's depth (the full form; its margin where there is no cloud),
- * the cloud above for the sky's light, the layer that gave the most and the cover met). Every layer whose own heights hold the
- * point is read: its height share (`alt`), the type (his weather map's, the dial, or the layer's own types'), the coverage (his
- * map's or the dial) less the distance fade, the threshold the type's gradient sets, the shape volume's red cut at it and eroded
- * three times, the detail read at its own coordinate plus the curl's offset and eroded three times (the full form wherever the
- * low cloud stands; the light march's only where `det` says the view ray still lets enough through, his rule), times the density
- * rising with altitude, then our extinction: our sigma, the layer's types' density and the layer's own, times `density`.
- * The light's depth is his low cloud (before the detail), the margin his red's cut before its clamp. No map is read.
- * Ours on his (the owner's morph and our extras, each at its start leaving his to the bit): the storm on his coverage and type
- * (`recipeStormOf`), the anvil's fall of the cut near the top and its lean downwind as the type passes 0.75 (`recipeAnvilOf`),
- * the shape's and the detail's own slides and rises (in their offsets), and the warp of the shape's read by a second curl read.
+ * The cut on our map in one layer at a point (after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`'
+ * functions handed the march's node operations), its sums into ours' records as ours' layers add theirs, so our march and our light
+ * take it as they take ours (`densityFn`, whose layer loop calls this for every layer not of high types alone).
+ *   1. The map read where ours reads it (the same place: the lean downwind by the height over the base and the curl's warp, ours'
+ *      rule and dials): its first slice (the types' mix, the heap's own base) and its third (the local cover, the rank among the
+ *      heaps, the wetness, the whole top: `sampleCut`).
+ *   2. The types at the place by the map's weights: how cellular, their density, their column in the layer (`reach`), their height
+ *      curves and his type value (`rc`).
+ *   3. The place's own column (`recipeColumnOf`: the heap's base to its whole top by "Height from heaps"), the map's own band, the
+ *      allowance ("Heaps draw the edge", `recipeAllowanceOf`), the calibrated cut for it (`recipeCutOf` over the row `rcut`), his
+ *      threshold and erosions against the column with our anvil and the wetness's firming (`recipeCutFrameOf`).
+ *   4. The cover met (1 less the threshold) for the step's growth; where the threshold lets anything through, the shape volume at
+ *      the world place (its own offset, our warp, our anvil's lean), his low cloud, his detail (the full form wherever the low cloud
+ *      stands; the light march's only where `det` says the view ray still lets enough through), his rise against the column; then
+ *      our extinction: our sigma, the types' density, the layer's own, "Thickness", the wetness's thickening, the reach's fade.
+ *   5. The full form's: the margin (his red's cut before its clamp), the light's depth (his low cloud), and the cloud above for the
+ *      sky's light (the allowance counted as cloud up the type's column, our rain belly in a tall column's lowest third).
  */
-function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
+function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, full: boolean, at: CutAt, sum: CutSums): void {
   const face = R.face;
-  const full = form === 'full';
-  const tag = full ? 'RV' : 'RL';
   const P = R.prof;
-  const inputs = [
-    { name: 'p', type: 'vec3' },
-    { name: 'y', type: 'float' },
-    { name: 'fp', type: 'float' },
-  ];
-  if (!full) inputs.push({ name: 'det', type: 'float' });
-  return Fn((args: Any[]) => {
-    // (Read in order, never by index: three hands a laid-out function's inputs as an iterable. `fp` is read by nothing: his
-    // volumes carry no mips, their texels coarser than any footprint his fade lets reach.)
-    const [p, y, , det] = [...args];
-    const sigma = float(0).toVar(`swgCloud${tag}Sig`);
-    const hw = float(0).toVar(`swgCloud${tag}Hw`);
-    const cov = float(0).toVar(`swgCloud${tag}Cov`);
-    const upTau = float(0).toVar(`swgCloud${tag}Up`);
-    const far = length(p).toVar(`swgCloud${tag}Far`);
-    const hd = length(p.xz).toVar(`swgCloud${tag}Hd`);
-    const most = float(0).toVar(`swgCloud${tag}Most`);
-    const mostL = float(0).toVar(`swgCloud${tag}MostL`);
-    const marg = float(-8).toVar(`swgCloud${tag}Marg`);
-    const dimW = full ? float(0).toVar(`swgCloud${tag}DimW`) : null;
-    // His weather map at the point (world-fixed, its channels' slides already in it), or the dials while it is off.
-    const wm = vec4(Q.weather.sample(p.xz.mul(Q.re.z).add(Q.rwo.xy)).level(0)).toVar(`swgCloud${tag}Wm`);
-    const won = Q.rsw.x.greaterThan(0.5);
-    const cRaw = float(select(won, wm.x, Q.rsw.z)).toVar(`swgCloud${tag}CRaw`);
-    const look: RecipeLook<Any> = { fadeFrom: Q.rf.x, fadeSpan: Q.rf.y, farReach: Q.rf.z, erodeLow: Q.re.x, erodeHigh: Q.re.y, storm: Q.rk.x, stormCover: Q.rk.y, anvil: Q.rk.z, anvilFrom: Q.rk.w };
-    const layers = int(face.frame.x);
-    Loop({ start: int(0), end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
-      const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
-      const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
-      const rc = vec4(R.rch.element(li)).toVar(`swgCloud${tag}Rc`);
-      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
-        const rl = vec4(Q.rl.element(li)).toVar(`swgCloud${tag}Rl`);
-        const span = max(s0.y.sub(s0.x), 1).toVar(`swgCloud${tag}Span`);
-        const alt = clamp(y.sub(s0.x).div(span), 0, 1).toVar(`swgCloud${tag}Alt`);
-        const type0 = float(select(won, wm.y, select(Q.rsw.y.greaterThanEqual(0), Q.rsw.y, rl.x))).toVar(`swgCloud${tag}Type0`);
-        // Ours: the storm on top of his map or the dials (the coverage toward `stormCover`, the type up by its square toward 1);
-        // the wetness it raises is read by no shape term, so it is never built here.
-        const sm = recipeStormOf(SHAPE_NODE, look.storm, look.stormCover, cRaw, type0, float(0), {} as RecipeStorm<Any>);
-        const type = float(sm.type).toVar(`swgCloud${tag}Type`);
-        const cStorm = float(sm.cover).toVar(`swgCloud${tag}CStorm`);
-        const fr = recipeFrameOf(SHAPE_NODE, alt, cStorm, type, hd, look, {} as RecipeFrame<Any>);
-        // Ours: the anvil near the top as the type passes 0.75 (nought at or under it: his threshold times one, no lean).
-        const leanK = float(recipeAnvilOf(SHAPE_NODE, type, alt, look.anvil, look.anvilFrom, fr)).toVar(`swgCloud${tag}Lean`);
-        const thr = float(fr.threshold).toVar(`swgCloud${tag}Thr`);
-        const ac = float(max(fr.altCov, fr.anvilW)).toVar(`swgCloud${tag}Ac`);
-        // What the march counts as cloud here, from his cut and never from his coverage number, which in his formula is more cloud
-        // as it falls (`recipeCoverOf`): the cover met (the step's growth stops at it) is 1 less the threshold, nought over the
-        // type's column and our anvil's spread at its top counted; the sky's fill is the column's own cut at its heart.
-        const cv = recipeCoverOf(SHAPE_NODE, thr, fr.cover, {} as RecipeCover<Any>);
-        cov.assign(max(cov, cv.met));
-        If(thr.lessThan(0.9999), () => {
-          const eL = float(fr.eLow).toVar(`swgCloud${tag}EL`);
-          const eH = float(fr.eHigh).toVar(`swgCloud${tag}EH`);
-          const ge = float(fr.ge).toVar(`swgCloud${tag}Ge`);
-          const ro = vec4(Q.ro.element(li)).toVar(`swgCloud${tag}Ro`);
-          const ro2 = vec4(Q.ro2.element(li)).toVar(`swgCloud${tag}Ro2`);
-          const rd = vec4(Q.rd.element(li)).toVar(`swgCloud${tag}Rd`);
-          // Ours: the slow warp of the outlines, a second read of the curl at its own tile and its own offset (`rl.zw`) moving the
-          // shape's read sideways by `warp` metres; off (nought) it reads nothing and moves nothing.
-          const sOff = vec3(0, 0, 0).toVar(`swgCloud${tag}Warp`);
-          If(Q.rv.x.greaterThan(0), () => {
-            const wq = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.zw)).level(0)).xy.mul(2).sub(1);
-            sOff.assign(vec3(wq.x, 0, wq.y).mul(Q.rv.x));
-          });
-          // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`), moved by our
-          // warp and leaned downwind by our anvil (both nought at their starts and at a cumulus).
-          const sh = vec4(Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(leanK))).level(0)).toVar(`swgCloud${tag}Sh`);
-          const lo = recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, thr, eL, {} as RecipeLow<Any>);
-          const l3 = float(lo.l3).toVar(`swgCloud${tag}L3`);
-          const val = float(l3).toVar(`swgCloud${tag}Val`);
-          const want = full ? l3.greaterThan(0) : l3.greaterThan(0).and(det.greaterThan(0.5));
-          If(want, () => {
-            // The curl (2D, at the horizontal place, its own offset) moves the detail's read, less toward the top.
-            const cq = vec4(Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w))).level(0)).xy.mul(2).sub(1);
-            const bend = Q.rt.w.mul(float(1).sub(alt.mul(0.5)));
-            const duv = p.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(leanK));
-            const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${tag}Dt`);
-            val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, alt, eH));
-          });
-          // Faded out over the last of the layer's reach (ours, as the march's end is no line).
-          const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${tag}FadeK`);
-          const pd = val.mul(recipeRiseOf(SHAPE_NODE, alt)).mul(rl.y).mul(s0.z).mul(P.pl0.x).mul(Q.rf.w).mul(fadeK).toVar(`swgCloud${tag}D`);
-          sigma.addAssign(pd);
-          hw.addAssign(pd.mul(alt));
-          if (dimW) {
-            // The approach's margin: his red's cut before its clamp over `nearBand`, far outside the type's column.
-            const inside = select(ac.greaterThan(0), float(1), float(0));
-            marg.assign(max(marg, profileMarginOf(SHAPE_NODE, lo.pre, float(0), inside, P.pl4.z)));
-            dimW.addAssign(pd.mul(l3));
-            // The cloud over the point for the sky's light: the share his cut lets through at the column's heart (`cv.fill`)
-            // counted as cloud at our extinction up the type's column (to its gradient's end), and our rain belly in a tall
-            // column's lowest third.
-            const fill = float(cv.fill).toVar(`swgCloud${tag}Fill`);
-            const colM = max(ge.mul(span), 1);
-            const above = max(s0.x.add(colM).sub(y), 0);
-            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(s0.x).div(colM))));
-            upTau.addAssign(fill.mul(rl.y).mul(s0.z).mul(P.pl0.x).mul(Q.rf.w).mul(R.l8.y).mul(above).add(belly.mul(fill)).mul(fadeK));
-          }
-          If(pd.greaterThan(most), () => {
-            most.assign(pd);
-            mostL.assign(float(li));
-          });
-        });
-      });
+  const { li, p, y, det, far, s0, s1, rc } = at;
+  const t = `${tag}C`;
+  // 1. Where ours reads the map: leaned downwind by the height over the layer's base and warped by the curl walked up the column
+  //    (ours' rule, `densityFn`'s, its dials `lean` and `warp`).
+  const wv = vec4(face.slot(li, 3)).zw;
+  const wl = length(wv);
+  const wd = wv.div(max(wl, 1e-3)).toVar(`swgCloud${t}Wd`);
+  const upM = y.sub(s0.x);
+  const lean = R.l9.x.mul(min(wl.mul(0.1), 2)).mul(upM);
+  const o2W = vec4(R.off2.element(li)).toVar(`swgCloud${t}O2`);
+  const skW = vec4(R.streak.element(li)).toVar(`swgCloud${t}Sk`);
+  const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);
+  const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y.mul(4)).add(skW.w);
+  const wy = upM.div(skW.y.mul(R.l5.y)).add(o2W.x);
+  const wq = vec4(R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27)))).level(0)).xy.mul(2).sub(1);
+  const mp = p.sub(vec3(wd.x, 0, wd.y).mul(lean)).add(vec3(wq.x, 0, wq.y).mul(R.l9.z)).toVar(`swgCloud${t}Mp`);
+  const m = vec4(face.sample(li, mp)).toVar(`swgCloud${t}M`);
+  const g3 = vec4(face.sampleCut(li, mp)).toVar(`swgCloud${t}G3`);
+  // 2. The types here, by the map's weights.
+  const w = vec3(face.weights(li, m.y)).toVar(`swgCloud${t}W`);
+  const ta = int(s1.x);
+  const tb = int(s1.y);
+  const tc = int(s1.z);
+  const blend = (k: number): Any => vec4(face.typeSlot(ta, k)).mul(w.x).add(vec4(face.typeSlot(tb, k)).mul(w.y)).add(vec4(face.typeSlot(tc, k)).mul(w.z));
+  const q1 = blend(1).toVar(`swgCloud${t}P1`);
+  const q2 = blend(2).toVar(`swgCloud${t}P2`);
+  const reach = q2.w.div(max(max(vec4(face.typeSlot(ta, 2)).w, vec4(face.typeSlot(tb, 2)).w), max(vec4(face.typeSlot(tc, 2)).w, 1))).toVar(`swgCloud${t}Reach`);
+  // The cut's one array (`RQ_AT`): a layer's four, the types' curves, the cut's row.
+  const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
+  const rcOf = (type: Any): Any => rq(type.add(RQ_AT.types));
+  const cur = rcOf(ta).mul(w.x).add(rcOf(tb).mul(w.y)).add(rcOf(tc).mul(w.z)).toVar(`swgCloud${t}Cur`);
+  // 3. The column, the band, the allowance, the cut and the frame.
+  const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)).toVar(`swgCloud${t}B0`);
+  const c0 = recipeColumnOf(SHAPE_NODE, y, s0.x, s0.y, b0, g3.w, reach, Q.rh.y, {} as RecipeColumn<Any>);
+  const col: RecipeColumn<Any> = { base: float(c0.base).toVar(`swgCloud${t}Base`), height: float(c0.height).toVar(`swgCloud${t}Height`), alt: float(c0.alt).toVar(`swgCloud${t}Alt`), below: float(c0.below).toVar(`swgCloud${t}Below`) };
+  const band = recipeBandOf(SHAPE_NODE, g3.x, q1.x, Q.rm.x, Q.rm.y.add(Q.rm.z.mul(s0.w)));
+  const x = float(recipeAllowanceOf(SHAPE_NODE, g3.x, g3.y, band, Q.rh.x)).toVar(`swgCloud${t}X`);
+  const W = float(
+    recipeCutOf(SHAPE_NODE, x, (v: Any) => floor(v), (i: Any) => {
+      const pr = rq(int(i).add(RQ_AT.cut));
+      return [pr.x, pr.y] as const;
+    }),
+  ).toVar(`swgCloud${t}Cut`);
+  const look: RecipeLook<Any> = { erodeLow: Q.re.x, erodeHigh: Q.re.y, flatBase: Q.rh.z, anvil: Q.rk.x, anvilDepth: Q.rk.y, wetFirms: Q.rk.w };
+  const fr = recipeCutFrameOf(SHAPE_NODE, col, W, cur.x, cur.y, cur.z, g3.z, look, {} as RecipeFrame<Any>);
+  const thr = float(fr.threshold).toVar(`swgCloud${t}Thr`);
+  const leanK = float(fr.lean).toVar(`swgCloud${t}Lean`);
+  const ac = float(max(fr.altCov, fr.anvilW)).toVar(`swgCloud${t}Ac`);
+  // 4. What the march counts as cloud here, from the cut (`recipeCoverOf`): the cover met is 1 less the threshold (nought over and
+  //    under the column), the sky's fill the allowance.
+  const cv = recipeCoverOf(SHAPE_NODE, thr, x, {} as RecipeCover<Any>);
+  sum.cov.assign(max(sum.cov, cv.met));
+  If(thr.lessThan(0.9999), () => {
+    const eL = float(fr.eLow).toVar(`swgCloud${t}EL`);
+    const eH = float(fr.eHigh).toVar(`swgCloud${t}EH`);
+    const lq = li.mul(RQ_AT.layer).toVar(`swgCloud${t}Lq`);
+    const ro = rq(lq.add(RQ_AT.ro)).toVar(`swgCloud${t}Ro`);
+    const ro2 = rq(lq.add(RQ_AT.ro2)).toVar(`swgCloud${t}Ro2`);
+    const rd = rq(lq.add(RQ_AT.rd)).toVar(`swgCloud${t}Rd`);
+    // Ours: the slow warp of the outlines, a second read of the curl at its own tile and its own offset (`rl.xy`) moving the
+    // shape's read sideways by `warp` metres; off (nought) it reads nothing and moves nothing.
+    const sOff = vec3(0, 0, 0).toVar(`swgCloud${t}Warp`);
+    If(Q.rv.x.greaterThan(0), () => {
+      const rl = rq(lq.add(RQ_AT.rl));
+      const wq2 = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy)).level(0)).xy.mul(2).sub(1);
+      sOff.assign(vec3(wq2.x, 0, wq2.y).mul(Q.rv.x));
     });
-    if (dimW) {
-      const sg = max(sigma, 1e-9);
-      return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), marg), upTau, mostL.add(min(cov, 0.999)));
+    // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`), moved by our warp and
+    // leaned downwind by our anvil (both nought at their starts and at a cumulus).
+    const sh = vec4(Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(leanK))).level(0)).toVar(`swgCloud${t}Sh`);
+    const lo = recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, thr, eL, {} as RecipeLow<Any>);
+    const l3 = float(lo.l3).toVar(`swgCloud${t}L3`);
+    const val = float(l3).toVar(`swgCloud${t}Val`);
+    const want = full ? l3.greaterThan(0) : l3.greaterThan(0).and(det.greaterThan(0.5));
+    If(want, () => {
+      // The curl (2D, at the horizontal place, its own offset) moves the detail's read, less toward the column's top.
+      const cq = vec4(Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w))).level(0)).xy.mul(2).sub(1);
+      const bend = Q.rt.w.mul(float(1).sub(col.alt.mul(0.5)));
+      const duv = p.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(leanK));
+      const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${t}Dt`);
+      val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, col.alt, eH));
+    });
+    // Faded out over the last of the layer's reach (ours, as the march's end is no line); our wetness thickens it.
+    const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);
+    const ext = q2.x.mul(s0.z).mul(P.pl0.x).mul(Q.re.z).mul(float(1).add(Q.rk.z.mul(g3.z))).toVar(`swgCloud${t}Ext`);
+    const pd = val.mul(recipeRiseOf(SHAPE_NODE, col, Q.rh.w)).mul(ext).mul(fadeK).toVar(`swgCloud${t}D`);
+    sum.sigma.addAssign(pd);
+    sum.hw.addAssign(pd.mul(col.alt));
+    if (sum.dimW) {
+      // 5. The approach's margin: his red's cut before its clamp over `nearBand`, far outside the type's column.
+      const inside = select(ac.greaterThan(0), float(1), float(0));
+      sum.marg.assign(max(sum.marg, profileMarginOf(SHAPE_NODE, lo.pre, float(0), inside, P.pl4.z)));
+      sum.dimW.addAssign(pd.mul(l3));
+      // The cloud over the point for the sky's light: the allowance counted as cloud at our extinction up the type's column (to its
+      // curve's end), and our rain belly in a tall column's lowest third.
+      const colM = max(cur.y.mul(col.height), 1);
+      const above = max(col.base.add(colM).sub(y), 0);
+      const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(col.base).div(colM))));
+      sum.upTau.addAssign(cv.fill.mul(ext).mul(R.l8.y).mul(above).add(belly.mul(cv.fill)).mul(fadeK));
     }
-    return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL.add(min(cov, 0.999)));
-  }).setLayout({ name: full ? 'swgCloudRecipe' : 'swgCloudRecipeLight', type: 'vec4', inputs });
+    If(pd.greaterThan(sum.most), () => {
+      sum.most.assign(pd);
+      sum.mostL.assign(float(li));
+    });
+  });
 }
 
 // ---------------------------------------------------------------- the march's graph
@@ -1268,6 +1318,8 @@ export interface MarchSources {
   reversed: boolean;
   noise: CloudNoise;
   face: CloudMapFace;
+  /** The one model: his noise set, which the cut reads (made with the clouds' first graphs, baked behind the loading screen). */
+  recipe: RecipeNoise;
 }
 
 /**
@@ -1283,17 +1335,14 @@ export const DEPTH_STEPS = 3;
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
 
-/** No argument more (ours' light calls: his recipe's alone hands the light march its transmittance rule as a fourth). */
-const NO_ARGS: readonly Any[] = [];
-
 /**
  * The march (the full-screen draw into the trace). Every picture read inside its loops is at a named level; its loop is built
  * to `CLOUD_STEPS_MOST` and walks `CLOUD_TUNE.steps` of it, so a change of steps builds nothing.
- * His recipe (`recipe` given): the same march with his density in our density's place (`recipeDensityFn`, the full form and the
- * light march's) and the light march telling his whether the view ray still lets enough through for the detail; every other
- * line is ours. Without it, the graph is built exactly as before the recipe (the same nodes in the same order).
+ * The one model (3 December): one program; its density (`densityFn`, the full form and the light march's) draws every layer of
+ * high types alone by ours' profile and every other by the cut on our map (`cutLayerOf`), the light march telling the cut whether
+ * the view ray still lets enough through for the detail.
  */
-export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: RecipeNoise): ChainGraph {
+export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
@@ -1323,7 +1372,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: Reci
   const STREAK = uniformArray(u.streak, 'vec4').setGroup(renderGroup);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
   const ST = g(u.st);
-  const RCH = uniformArray(u.rch, 'vec4').setGroup(renderGroup);
+  // The one model: the cut's own vectors (`RECIPE_U.rq`) ride after the layers' reaches in this one array (read by reference, so
+  // each keeps its own writer): every uniform array is a binding, and ours' body beside the cut bound thirteen of the card's twelve.
+  const RCH = uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup);
   const RU = g(CLOUD_RU.ru);
   const QS = g(CLOUD_RU.qs);
   const depth = texture(s.depth);
@@ -1360,10 +1411,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: Reci
   const PL5 = g(u.pl5);
   const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: uniformArray(u.poff, 'vec4').setGroup(renderGroup), ptypes: uniformArray(u.ptypes, 'vec4').setGroup(renderGroup) };
   const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof };
-  // His recipe's reads and its two forms in our two's place (with no recipe, ours exactly as before).
-  const Q = recipe ? recipeReadsOf(recipe, g) : null;
-  const dens = Q ? recipeDensityFn(R, Q, 'full') : densityFn(R, 'full');
-  const densL = Q ? recipeDensityFn(R, Q, 'light') : densityFn(R, 'light');
+  // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
+  const Q = recipeReadsOf(s.recipe, g, RCH);
+  const dens = densityFn(R, Q, 'full');
+  const densL = densityFn(R, Q, 'light');
   // The profile's light terms read the look's dials as `profileAt` does (`ambientDepthOf`, `depthGlowOf`).
   const plookL = profileLookNodes(prof);
   const n = tables.nodes;
@@ -1818,9 +1869,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: Reci
           // The static wave, part 3: the lit sample's footprint (its distance times the trace pixel's angle); each light step
           // reads at its own length's, never under it (`lightMip`'s bias on top).
           const fpLit = tm.mul(T14.x).toVar('swgCloudFpLit');
-          // His recipe: the light march's samples read his detail only while the view ray still lets more than `lightDetail`
-          // through (his rule; the recipe's program alone builds this).
-          const detL = Q ? float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet') : null;
+          // The cut: the light march's samples read his detail only while the view ray still lets more than 1 - `shadeDetail`
+          // through (his rule; ours' layers read nothing of it).
+          const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');
           let prevEnd = 0;
           const cone = LIGHT_STEPS.ends.length - 1;
           for (let k = 0; k < cone; k++) {
@@ -1831,7 +1882,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: Reci
             const kv = LIGHT_STEPS.kernel[k];
             const dist = T1.z.mul(mid);
             const lp = p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))).toVar(`swgCloudLp${k}`);
-            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(len)), ...(detL ? [detL] : NO_ARGS))).x.mul(T1.z.mul(len)));
+            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(len)), detL)).x.mul(T1.z.mul(len)));
             if (k === DEPTH_STEPS - 1) tauN.assign(tau);
           }
           // Pass 3, wave 2 (maker T): Ultra's eighth light step (`ST.z`), in the cone past the sixth, the far one then shorter.
@@ -1841,14 +1892,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, recipe?: Reci
             const kv = LIGHT_EXTRA.kernel;
             const dist = T1.z.mul(xm);
             const lp = p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))).toVar('swgCloudLpX');
-            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(LIGHT_EXTRA.end - prevEnd)), ...(detL ? [detL] : NO_ARGS))).x.mul(T1.z.mul(LIGHT_EXTRA.end - prevEnd)));
+            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(LIGHT_EXTRA.end - prevEnd)), detL)).x.mul(T1.z.mul(LIGHT_EXTRA.end - prevEnd)));
           });
           {
             // The far step, on the light's own axis, from the cone's end to the reach.
             const from = select(xOn, float(LIGHT_EXTRA.end), float(prevEnd));
             const fm = from.add(1).mul(0.5);
             const lp = p.add(Ldir.mul(T1.z.mul(fm))).toVar(`swgCloudLp${cone}`);
-            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(float(1).sub(from))), ...(detL ? [detL] : NO_ARGS))).x.mul(T1.z.mul(float(1).sub(from))));
+            tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, T1.z.mul(float(1).sub(from))), detL)).x.mul(T1.z.mul(float(1).sub(from))));
           }
           // Each body's light at the sample's own height through the air, through the cloud by the light march's depth: the
           // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
@@ -2156,16 +2207,10 @@ export class GpuCloudPass implements FxPass {
   private landed = false;
   private noise: CloudNoise | null = null;
   /**
-   * His recipe: its march (`marchGraph` with his density), built only when the recipe is first switched on and compiled against
-   * both of the march's targets off the frame, so a switch back to ours builds nothing (ours is already warm) and a switch to his
-   * draws only once it has landed and his noise is baked; the model drawn last frame (a switch resets the history, as a change of
-   * layers does); and whether it draws this frame (the frame's `prepare` decides it once).
+   * The one model: his noise set, which the cut reads (made with the graphs, its computes compiled beside them and baked with ours'
+   * noise behind the loading screen), and a bake of it again behind a curtain for a moved dilation (`recipeAsk`).
    */
-  private marchR: ChainGraph | null = null;
-  private recipeBuilding: Promise<void> | null = null;
-  private recipeLanded = false;
-  private recipeLast = 0;
-  private recipeNow = false;
+  private rn: RecipeNoise | null = null;
   private recipePrep: Promise<void> | null = null;
   private readonly size = new Int32Array(2);
   private readonly streaks = new Float64Array(CLOUD_LAYER_MAX * 2);
@@ -2219,16 +2264,18 @@ export class GpuCloudPass implements FxPass {
     if (this.building || !this.see || !AIR.tables || !CLOUD_FACE.face) return;
     const r = this.renderer;
     this.noise = cloudNoise(r);
+    // The one model: his noise set, read by the cut in the one march (its computes compiled beside the graphs, below).
+    this.rn = recipeNoise(r);
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face });
+    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: entering flight mode builds nothing).
     const mn: MarchNodes = this.marchNodes();
     this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, reversed });
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
-    const jobs: Promise<unknown>[] = [this.noise.compile()];
+    const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
     const prev = r.getRenderTarget();
     try {
       for (const [into, g] of [
@@ -2252,38 +2299,8 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * His recipe's march made and compiled off the frame (against both of the march's targets, the renderer's depth and stencil
-   * flags each target's), his noise's computes beside it; only once ours is built (it reads the same face, tables and depth).
-   * Asked once a pass; answers when it has landed.
-   */
-  private buildRecipe(): Promise<void> | null {
-    if (this.recipeBuilding) return this.recipeBuilding;
-    if (!this.marchG || !this.noise || !CLOUD_FACE.face || !AIR.tables) return null;
-    const r = this.renderer;
-    const rn = recipeNoise(r);
-    const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    this.marchR = marchGraph(CLOUD_U, { depth, reversed: r.reversedDepthBuffer === true, noise: this.noise, face: CLOUD_FACE.face }, rn);
-    const jobs: Promise<unknown>[] = [rn.compile()];
-    const prev = r.getRenderTarget();
-    try {
-      for (const into of [this.quarter, this.whole]) {
-        r.setRenderTarget(into);
-        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(this.marchR!.mesh, FX_CAMERA))).catch(() => {}));
-      }
-    } finally {
-      r.setRenderTarget(prev);
-    }
-    RECIPE_STATS.compiles++;
-    this.recipeBuilding = Promise.all(jobs).then(() => {
-      this.recipeLanded = true;
-      RECIPE_STATS.landed++;
-    });
-    return this.recipeBuilding;
-  }
-
-  /**
-   * Everything his recipe needs, the work its curtain runs (`recipeAsk`): ours built first, his march built and landed, his noise
-   * baked at the dilation now. Asked again while it runs, it answers the same work.
+   * His noise baked again at the dilation now, the work a curtain runs (`recipeAsk`, a moved dilation): the graphs built first (his
+   * noise is made with them), then the bake. Asked again while it runs, it answers the same work.
    */
   prepareRecipe(): Promise<void> {
     if (this.recipePrep) return this.recipePrep;
@@ -2291,9 +2308,7 @@ export class GpuCloudPass implements FxPass {
       const t0 = performance.now();
       this.build();
       if (this.building) await this.building;
-      const b = this.buildRecipe();
-      if (b) await b;
-      await recipeNoise(this.renderer).bakeAll();
+      if (this.rn) await this.rn.bakeAll();
       RECIPE_STATS.prepareMs = performance.now() - t0;
     };
     this.recipePrep = run().finally(() => {
@@ -2302,13 +2317,12 @@ export class GpuCloudPass implements FxPass {
     return this.recipePrep;
   }
 
-  /** Whether his recipe would draw now: switched on, its march landed and his noise whole at the dilation now. */
+  /** Whether his noise is whole at the dilation now (the cut draws only then). */
   recipeReady(): boolean {
-    const rn = recipeNoiseNow();
-    return RECIPE_TUNE.on >= 0.5 && this.recipeLanded && this.marchR !== null && rn !== null && rn.baked;
+    return this.rn !== null && this.rn.baked;
   }
 
-  /** Whether a preparation of his recipe is under way on this pass. */
+  /** Whether a bake of his noise behind a curtain is under way on this pass. */
   get recipePreparing(): boolean {
     return this.recipePrep !== null;
   }
@@ -2337,29 +2351,30 @@ export class GpuCloudPass implements FxPass {
       CLOUD_DRAW.waiting = 'the noise (a slab a frame)';
       return false;
     }
+    // The one model: his noise too, behind the screen at an arrival, else a slab a frame (the clouds turned on in play, or a moved
+    // dilation where no curtain runs its bake); nothing is drawn until it is whole at the dilation now.
+    if (!this.rn!.bakeStep()) {
+      CLOUD_DRAW.waiting = 'his noise (a slab a frame)';
+      return false;
+    }
     if (!CLOUD_FACE.ready()) {
       CLOUD_DRAW.waiting = "the map's pipelines";
       return false;
     }
     CLOUD_DRAW.waiting = '';
-    // His recipe switched on where no curtain is running it (the clouds turned on in play with it already on, a new chain): its
-    // march built off the frame and his noise baked a slice a frame once that has landed; ours draws meanwhile.
-    if (RECIPE_TUNE.on >= 0.5 && !this.recipeCurtain && this.recipePrep === null && !this.recipeReady()) {
-      this.buildRecipe();
-      if (this.recipeLanded) recipeNoise(this.renderer).bakeStep();
-    }
     return true;
   }
 
-  /** Whether a curtain has been asked to prepare his recipe on this pass and has not finished (no slice-a-frame bake meanwhile). */
+  /** Whether a curtain has been asked to bake his noise again on this pass and has not finished. */
   recipeCurtain = false;
 
-  /** The bake whole behind a loading screen (the world's arrival, with the switch on): answers once it is. */
+  /** The bakes whole behind a loading screen (the world's arrival, with the switch on), ours' noise and his: answers once they are. */
   async bakeBehindScreen(): Promise<void> {
     if (!CLOUD_DRAW.want) return;
     this.build();
     if (this.building) await this.building;
     if (this.noise) await this.noise.bakeAll();
+    if (this.rn) await this.rn.bakeAll();
   }
 
   enabled(ctx: FxFrameContext): boolean {
@@ -2462,7 +2477,11 @@ export class GpuCloudPass implements FxPass {
     writeDials(u);
     // The shape proof: the density's dials (allocating nothing).
     writeProfileDials(u);
-    writeEvolve(u, CLOUD_FEED.seconds, AIR.frame.sunDir.y);
+    // Through a kept record (`EVOLVE_IN`): the shared seconds always hold a fraction, and handed across the call they were a
+    // number made every frame.
+    EVOLVE_IN[0] = CLOUD_FEED.seconds;
+    EVOLVE_IN[1] = AIR.frame.sunDir.y;
+    writeEvolveKept(u);
     // Pass 3, W2b part C: the map's base channel's scale, as the run packed the map this frame.
     u.t11.x = CLOUD_FEED.baseScale;
     this.frameNo++;
@@ -2483,9 +2502,8 @@ export class GpuCloudPass implements FxPass {
       }
       writeOffsets(u, F.stack, F.count, F.drift, this.streaks, cam);
     }
-    // His recipe: whether it draws this frame (decided once, here), and its numbers where it does (allocating nothing).
-    this.recipeNow = this.recipeReady();
-    if (this.recipeNow) writeRecipeFrame(cam, recipeNoiseNow());
+    // The one model: the cut's numbers (allocating nothing).
+    writeRecipeFrame(cam);
     this.prepareReuse(ctx);
   }
 
@@ -2524,12 +2542,8 @@ export class GpuCloudPass implements FxPass {
     this.wholeNow = whole;
     const missed = ctx.frame !== this.lastFrame + 1;
     this.lastFrame = ctx.frame;
-    // His recipe: a switch of the density drawn resets the history as a change of layers does (the other drawn at once, never
-    // blended in).
-    const model = this.recipeNow ? 1 : 0;
-    const moved = F.version !== this.layersVersion || model !== this.recipeLast;
+    const moved = F.version !== this.layersVersion;
     this.layersVersion = F.version;
-    this.recipeLast = model;
     // Pass 3, W2a: a jump the app did not call a cut (moved, turned or zoomed past `cutMove`, `cutTurn`, `cutZoom` in a frame)
     // resets the history too: reprojected, last frame's clouds would be a picture of somewhere else.
     const pcv = this.pc;
@@ -2623,11 +2637,8 @@ export class GpuCloudPass implements FxPass {
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
-    // His recipe, where it draws this frame: his weather map rewritten first (while it is on), then his march in ours' place.
-    const recipe = this.recipeLast === 1 && this.marchR !== null;
-    if (recipe && RECIPE_TUNE.weather >= 0.5) recipeNoiseNow()?.weatherStep();
     r.setRenderTarget(into);
-    r.render((recipe ? this.marchR! : this.marchG).mesh, FX_CAMERA);
+    r.render(this.marchG.mesh, FX_CAMERA);
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole && !CLOUD_FLIGHT.on) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -2746,21 +2757,14 @@ export class GpuCloudPass implements FxPass {
   materials(): FxWarmItem[] {
     if (!CLOUD_DRAW.want) return [];
     this.build();
-    // The noise baked whole while the warm-up's screen is up (its computes compiled first, off the frame).
-    if (this.noise && !this.noise.baked) void this.bakeBehindScreen();
+    // The noise baked whole while the warm-up's screen is up (its computes compiled first, off the frame), ours' and his.
+    if ((this.noise && !this.noise.baked) || (this.rn && !this.rn.baked)) void this.bakeBehindScreen();
     const out: FxWarmItem[] = [];
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.quarter });
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.whole });
     if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
-    // His recipe, while it is on: its march warmed beside ours against both targets, and his noise prepared while the screen is up.
-    if (RECIPE_TUNE.on >= 0.5) {
-      this.buildRecipe();
-      if (!this.recipeReady()) void this.prepareRecipe();
-      if (this.marchR) out.push({ material: this.marchR.material, object: this.marchR.mesh, where: 'target', into: this.quarter });
-      if (this.marchR) out.push({ material: this.marchR.material, object: this.marchR.mesh, where: 'target', into: this.whole });
-    }
     return out;
   }
 
@@ -2783,17 +2787,12 @@ export class GpuCloudPass implements FxPass {
       },
       graphs: { march: this.marchG !== null, composite: this.compG !== null, resolve: this.resolveG !== null, motion: this.motionG !== null, landed: this.landed },
       noise: this.noise ? this.noise.report() : 'not made (the switch has not been on)',
-      // His recipe: whether it is on, ready and drawn, its march, and his noise.
+      // The one model: his noise (the cut's), whether it is whole, and a bake of it again behind a curtain.
       recipe: {
-        on: RECIPE_TUNE.on >= 0.5,
         ready: this.recipeReady(),
-        drawn: this.recipeLast === 1,
         preparing: this.recipePrep !== null,
         curtain: this.recipeCurtain,
-        march: this.marchR !== null,
-        marchLanded: this.recipeLanded,
-        weather: RECIPE_TUNE.weather >= 0.5,
-        noise: recipeNoiseNow()?.report() ?? 'not made (made the first time the recipe is switched on)',
+        noise: recipeNoiseNow()?.report() ?? 'not made (made with the clouds\' graphs)',
         ...RECIPE_STATS,
       },
       ...CLOUD_MARCH_STATS,
@@ -2802,7 +2801,6 @@ export class GpuCloudPass implements FxPass {
 
   dispose(): void {
     this.marchG?.material.dispose();
-    this.marchR?.material.dispose();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
@@ -2829,37 +2827,32 @@ export function cloudMarchReport(): Record<string, unknown> {
     // The shape proof: the density's dials and each type's curves, beside the look.
     profile: { ...PROFILE_LOOK },
     profileTypes: Object.fromEntries(Object.entries(PROFILE_TYPE_TUNE).map(([k, v]) => [k, { ...v }])),
-    // His recipe's dials (`clouds({ tune: { recipe: { on: 1 } } })`).
+    // The cut's dials (`clouds({ tune: { recipe: { heapsDraw: 0.5 } } })`).
     recipe: { ...RECIPE_TUNE },
   };
 }
 
 /**
- * His recipe asked for (`tuneRecipe` set `RECIPE_ASK.ask`: switched on, or its dilation moved): where it is not ready on the live
- * pass, its preparation (ours built, his march built and landed, his noise baked at the dilation now) run behind the app's
- * curtain (`RECIPE_CURTAIN`), so no frame waits on it; with no curtain (the node tests) run off the frame, ours drawn meanwhile.
- * Switched off, nothing is asked: ours draws at once (its program is warm). Answers what it did, in words.
+ * The cut's dials moved (`tuneRecipe`): a moved dilation (`RECIPE_ASK.ask`) bakes his shape volume again, on the live pass behind
+ * the app's curtain (`RECIPE_CURTAIN`), so no frame waits on it; with no curtain (the node tests) a slab a frame, the clouds drawn
+ * again once it is whole. Every other dial reaches the next frame. Answers what it did, in words.
  */
 export function recipeAsk(): string {
-  if (!RECIPE_ASK.ask) return RECIPE_TUNE.on >= 0.5 ? 'his recipe: on' : 'his recipe: off (ours)';
+  if (!RECIPE_ASK.ask) return 'the cut: set (the next frame draws it)';
   RECIPE_ASK.ask = false;
-  if (RECIPE_TUNE.on < 0.5) return 'his recipe: off (ours); his noise is baked again at the next switch on';
   const p = cloudPassNow();
-  if (!p) return "his recipe: on; no chain now (Effects off, or SWG's sky): prepared when the clouds next draw";
-  if (!CLOUD_DRAW.want) return 'his recipe: on; the clouds are off: prepared when they are next turned on (behind the screen at an arrival; turned on in play, off the frame with ours drawn until it lands)';
-  if (p.recipeReady()) return 'his recipe: on (ready)';
-  if (p.recipeCurtain || p.recipePreparing) return 'his recipe: being prepared';
+  if (!p) return "the cut: no chain now (Effects off, or SWG's sky): its noise is baked at the dilation now when the clouds next draw";
+  if (!CLOUD_DRAW.want) return 'the cut: the clouds are off: its noise is baked at the dilation now when they are next turned on';
+  if (p.recipeReady()) return 'the cut: its noise stands at that dilation already';
+  if (p.recipeCurtain || p.recipePreparing) return 'the cut: its noise is being baked again';
   const run = RECIPE_CURTAIN.run;
-  if (!run) {
-    void p.prepareRecipe();
-    return 'his recipe: being prepared off the frame (ours drawn until it lands)';
-  }
+  if (!run) return 'the cut: its noise is baked again a slab a frame (the clouds drawn once it is whole)';
   p.recipeCurtain = true;
   RECIPE_STATS.curtains++;
-  void run("his recipe's noise and program", () => p.prepareRecipe())
+  void run("the clouds' noise at the new dilation", () => p.prepareRecipe())
     .catch(() => {})
     .finally(() => {
       p.recipeCurtain = false;
     });
-  return 'his recipe: being prepared behind the loading screen';
+  return 'the cut: its noise is being baked again behind the loading screen';
 }

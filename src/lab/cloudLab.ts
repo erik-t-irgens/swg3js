@@ -89,12 +89,9 @@ export interface LabOption {
   set(v: string): string[] | Promise<string[]>;
 }
 
-/** The Shape row's two choices: the game's one model, or his recipe. */
-export const LAB_SHAPES = ['guerrilla', 'his recipe'] as const;
-
 /**
- * Until his recipe draws (its noise made and its program built behind the loading screen the first time), or two minutes: the
- * cloud bench's own wait (`stand.js`' `dials`). Answers a word for the status line.
+ * Until his noise is whole at the dilation now (baked behind the loading screen at an arrival, or again behind it for a moved
+ * dilation), or two minutes: the cloud bench's own wait (`stand.js`' `dials`). Answers a word for the status line.
  */
 async function recipeDrawn(): Promise<string> {
   const t0 = performance.now();
@@ -102,35 +99,20 @@ async function recipeDrawn(): Promise<string> {
     const rp = (D().clouds()?.march?.pass?.recipe ?? null) as Any;
     if (rp && rp.ready && !rp.curtain && !document.querySelector('#loading.on')) {
       await frames(10);
-      return 'his recipe draws';
+      return 'the cut draws';
     }
     await wait(250);
   }
-  return 'his recipe is not ready after two minutes (see clouds().march.pass.recipe)';
+  return 'his noise is not whole after two minutes (see clouds().march.pass.recipe)';
 }
 
 /**
  * The rows the lab shows: each wave adds the rows its answers asked to see. The first, the density model (today's, the profile's,
- * or the profile on Guerrilla's body), went when the owner chose the last as the one model (the shape rebuild's step 2). Now:
- * **Shape**, Guerrilla's body (the game's) or his recipe (the overnight experiment, after the method of the 2016 Stingray clouds
- * plugin and post), so F flips between them at one camera.
+ * or the profile on Guerrilla's body), went when the owner chose the last as the one model (the shape rebuild's step 2); the
+ * second, Shape (Guerrilla's body or his recipe), went when his recipe became the low clouds' one model (3 December). None stands
+ * now, so the section hides.
  */
-export const LAB_OPTIONS: LabOption[] = [
-  {
-    id: 'shape',
-    label: 'Shape',
-    note: "Guerrilla's body (the game's one model) or his recipe (the 2016 Stingray clouds plugin's whole shape generation, our code): the same layer, march, light and camera. The first switch to his shows the loading screen a few seconds while his noise is made. F flips between them.",
-    choices: LAB_SHAPES,
-    get: () => (RECIPE_TUNE.on >= 0.5 ? 'his recipe' : 'guerrilla'),
-    set: async (v: string) => {
-      const on = v === 'his recipe' ? 1 : 0;
-      const r = D().clouds({ tune: { recipe: { on } } }) as Any;
-      const said: string[] = Array.isArray(r?.said) ? [...r.said] : [];
-      if (on) said.push(await recipeDrawn());
-      return said;
-    },
-  },
-];
+export const LAB_OPTIONS: LabOption[] = [];
 
 /**
  * The lab's flight: the map editor's camera numbers (its Shift, Alt, ease and wheel step), but a start of 150 m/s and a reach to
@@ -426,39 +408,38 @@ export class CloudLab {
     return { ...(s.cover >= 0 ? { cover: s.cover } : {}), ...(s.base >= 0 ? { base: s.base } : {}), ...(s.thickness >= 0 ? { thickness: s.thickness } : {}) };
   }
 
-  /** His recipe's dials that stand off their starts (the switch among them), for a view's bench line; null with his recipe off. */
+  /** The cut's dials that stand off their starts, for a view's bench line; null where every one stands at its start. */
   private recipeMoved(): Record<string, number> | null {
-    if (RECIPE_TUNE.on < 0.5) return null;
     const out: Record<string, number> = {};
     for (const k of Object.keys(RECIPE_START) as (keyof typeof RECIPE_START)[]) if (RECIPE_TUNE[k] !== RECIPE_START[k]) out[k] = RECIPE_TUNE[k];
-    return out;
+    return Object.keys(out).length ? out : null;
   }
 
-  /** The preset his recipe and the stage stand at now, or '' where none does (every dial at its start but the switch and weather). */
+  /** The preset the cut and the stage stand at now, or '' where none does (every dial at its start but the preset's own). */
   private presetNow(): string {
     const s = this.state;
     for (const p of LAB_RECIPE_PRESETS) {
-      const m = this.recipeMoved();
-      if (!m || s.type !== p.layer.type || s.base !== p.layer.base || s.thickness !== p.layer.thickness) continue;
-      const rest = Object.keys(m).filter((k) => k !== 'on' && k !== 'weather');
-      if (rest.length === 0 && RECIPE_TUNE.weather === p.weather) return p.id;
+      if (s.type !== p.layer.type || s.base !== p.layer.base || s.thickness !== p.layer.thickness || s.cover !== p.cover) continue;
+      const m = this.recipeMoved() ?? {};
+      const keys = new Set([...Object.keys(m), ...Object.keys(p.recipe)]);
+      if ([...keys].every((k) => (k in p.recipe ? RECIPE_TUNE[k as keyof typeof RECIPE_TUNE] === p.recipe[k] : false))) return p.id;
     }
     return '';
   }
 
-  /** His recipe's preset: every dial of it at its start, his weather as the preset says, on; cumulus at his layer; the field framed. */
+  /** The cut's preset: every dial at its start and then the preset's own; its type at its layer and cover; the field framed. */
   private async applyRecipePreset(id: string): Promise<void> {
     const p = LAB_RECIPE_PRESETS.find((x) => x.id === id);
     if (!p) return;
     this.state.type = p.layer.type;
     this.state.base = p.layer.base;
     this.state.thickness = p.layer.thickness;
-    this.state.cover = -1;
+    this.state.cover = p.cover;
     this.state.heap = 0;
     this.state.subject = 'field';
     this.save();
-    D().clouds({ tune: { recipe: { ...RECIPE_START, on: 1, weather: p.weather } } });
-    this.say(`${p.label}: preparing his recipe`);
+    D().clouds({ tune: { recipe: { ...RECIPE_START, ...p.recipe } } });
+    this.say(`${p.label}: laying the cut`);
     const said = await recipeDrawn();
     this.live();
     await this.layType();
@@ -1029,8 +1010,8 @@ export class CloudLab {
     const box = this.optionsBox;
     if (!box) return;
     box.textContent = '';
-    // The section hides whole while no row stands (as it did between the density model's row and the Shape row).
-    if (this.optionsSec) this.optionsSec.hidden = LAB_OPTIONS.length === 0;
+    // The section hides whole while no row and no preset stands (as it did between the density model's row and the Shape row).
+    if (this.optionsSec) this.optionsSec.hidden = LAB_OPTIONS.length === 0 && LAB_RECIPE_PRESETS.length === 0;
     for (const o of LAB_OPTIONS) {
       const r = el('div', 'clab-opt');
       r.appendChild(el('div', 'clab-label', o.label));
@@ -1038,10 +1019,10 @@ export class CloudLab {
       r.appendChild(this.buttons(o.choices.map((c) => ({ id: c, label: c, note: o.note })), o.get(), (v) => void this.pick(o, v)));
       box.appendChild(r);
     }
-    // His recipe's presets, as the light's presets are buttons that set several things at once.
+    // The cut's presets, as the light's presets are buttons that set several things at once.
     const pr = el('div', 'clab-opt');
     pr.appendChild(el('div', 'clab-label', 'His presets'));
-    pr.title = 'his recipe on with every dial at its start (his numbers where the notes give them, ours elsewhere) with cumulus at his 1,500 to 5,000 m, his weather map off or on; the Storm dial (His recipe) then drags the cumulus into a storm';
+    pr.title = "every dial of the cut at its start and then the preset's own, its type at its layer and cover: His sky is his own (the heaps ignored, every column the whole layer, cumulus at his 1,500 to 5,000 m at the cover whose cut is his own)";
     pr.appendChild(this.buttons(LAB_RECIPE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), this.presetNow(), (v) => void this.run(`laying ${v}`, () => this.applyRecipePreset(v))));
     box.appendChild(pr);
     if (LAB_OPTIONS.length < 2) box.appendChild(el('div', 'clab-note', 'The rows for the undersides, the holes, the top fringe, the towers and the scud arrive with their waves.'));
@@ -1055,7 +1036,7 @@ export class CloudLab {
     const out: { id: string; title: string; group: DialGroup }[] = [];
     const curves = by('The type curves');
     if (curves) out.push({ id: 'type', title: `${labTypeOf(this.state.type).label}'s curves`, group: { title: curves.title, note: curves.note, dials: curves.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${this.state.type}.`)) } });
-    // His recipe (the overnight experiment): its switch and every dial of it, beside ours.
+    // His recipe (the low clouds' cut since the one model): every dial of it, beside ours' (the high layers').
     for (const [id, title] of [['profile', 'The density'], ['recipe', 'His recipe'], ['look', 'The look'], ['march', 'The march']] as const) {
       const g = by(title);
       if (g) out.push({ id, title, group: g });

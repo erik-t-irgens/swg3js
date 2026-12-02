@@ -36,7 +36,7 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
@@ -70,6 +70,9 @@ CLOUD_FEED.version = 1;
 const inBand = (stack[0] + stack[1]) / 2 + 0.5;
 const fade ={ overcast: 0.5, dust: 0.25, kept: 0.5, sheets: 0.5 };
 const st = new Float64Array(4);
+// The shared seconds a fraction a year in and moving by the frame's own fraction, as the game's always are (the one model's fix:
+// held at nought here before, the 16 bytes a frame `writeEvolve`'s seconds made across its call went unseen).
+CLOUD_FEED.seconds = 31_536_000.375;
 
 /** One frame: the camera turned and moved, the drift moved, the fade and the sheets' word, the pass as the chain runs it. */
 function frame(): void {
@@ -87,6 +90,8 @@ function frame(): void {
   drift[0] += 3.5;
   drift[1] -= 1.25;
   drift[4] += 7.5;
+  st[1] += 0.0166;
+  CLOUD_FEED.seconds = 31_536_000.375 + st[1];
   ctx.frame = st[0];
   fade.kept = stormFadeOf(fade.overcast, fade.dust, 0, cloudsMarching());
   fade.sheets = cloudsMarching() ? 0 : 1;
@@ -135,9 +140,10 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
 // Off first: the base frame's share of the pass (its `enabled` answering no).
 setCloudsOn(false);
 const off = await measure(20_000);
-// On: the build asked, its stand-in compiles answered, the noise baked a slab a frame, then the drawing frame.
+// On: the build asked, its stand-in compiles answered, both noises (ours' and his, the cut's) baked a slab a frame, then the
+// drawing frame.
 setCloudsOn(true);
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 80; i++) {
   frame();
   await tick();
 }

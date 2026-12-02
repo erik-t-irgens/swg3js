@@ -1,9 +1,8 @@
-// His recipe's frame makes nothing (the overnight experiment of 2 December): `cloudRecipeAllocOwn.ts` (the pass's frame as the
-// chain runs it with his recipe switched on and drawn, its numbers written each frame, his weather map rewritten each frame while
-// it is on and switched on and off every thousand frames) run in twelve processes, two waves of six, each the least of three
-// clean windows of 60,000 frames, every process asserted under 0.05 bytes a frame with no collection in its window
-// (`testing.md`). Run one copy at a time: it is its own dozen. (With the recipe off the pass's frame is ours, held by
-// `cloudMarchAlloc.test.ts`.)
+// The cut's frame makes nothing (the one model of 3 December): `cloudRecipeAllocOwn.ts` (the pass's frame as the chain runs it
+// over a low layer, a high one and a mixed low one, the cut's numbers written each frame, its dials moved every thousand frames and
+// the dilation every four thousand, the shared seconds a fraction and moving as the game's are) run in twelve processes, two waves
+// of six, each the least of three clean windows of 60,000 frames, every process asserted under 0.05 bytes a frame with no
+// collection in its window (`testing.md`). Run one copy at a time: it is its own dozen.
 //
 // Run: node tools/swg/tests/cloudRecipeAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -22,8 +21,8 @@ interface Answer {
   onMade: number;
   onScavenges: number;
   ready: boolean;
-  recipeDrawn: number;
-  weather: number;
+  drawn: number;
+  rebakes: number;
 }
 const run = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -51,7 +50,7 @@ for (let wave = 0; wave < 2; wave++) all.push(...(await Promise.all(Array.from({
 const word = (made: number, sc: number, frames: number): string => (sc ? `no clean window (${sc} collections in the cleanest)` : `${Math.max(0, made)} bytes over ${frames} frames (${(Math.max(0, made) / frames).toFixed(3)} a frame)`);
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
-  ok(a.ready && a.recipeDrawn > 0 && a.weather > 0, `process ${i + 1} of 12: his recipe came to draw (its march landed, his noise baked) and his weather map was dispatched (${a.recipeDrawn} marches of his, ${a.weather} weather maps)`);
-  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: with his recipe drawn, his numbers written and his weather on and off, the pass's frame makes ${word(a.onMade, a.onScavenges, a.frames)}`);
+  ok(a.ready && a.drawn > 0 && a.rebakes > 0, `process ${i + 1} of 12: the one march came to draw (both noises baked) and drew (${a.drawn} frames), and the moved dilation baked his noise again (${a.rebakes} times)`);
+  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: with the cut drawn, its numbers written, its dials and dilation moved and the shared seconds a moving fraction, the pass's frame makes ${word(a.onMade, a.onScavenges, a.frames)}`);
 }
 console.log(`\ncloudRecipeAlloc: ${checks} checks passed`);

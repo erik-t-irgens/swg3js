@@ -35,6 +35,8 @@ import { LEVEL_ENC_LO, LEVEL_ENC_SPAN, LUT_COUNT, LUT_SHEET, RANK_END, RING_GROU
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
 // The shape proof's preparation: the third slice's rule, the functions the twin calls over numbers (`profileTexelInto`).
 import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+// The one model: the cut's numbers in a low layer's third slice (the twin's own rule).
+import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -386,6 +388,23 @@ export class CloudMapGpu {
           });
         return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
       },
+      // The one model: a low layer's third slice as stored (the local cover, the rank, the wetness, the whole top), read as
+      // `sampleProfile` reads it; past the far ring the cut's nothing.
+      sampleCut: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const d = max(abs(rel.x), abs(rel.z));
+        const out = vec4(0, 0, 0, 1).toVar();
+        If(d.lessThan(fade0), () => {
+          out.assign(readN(l, rel, near3T));
+        })
+          .ElseIf(d.lessThan(halfN), () => {
+            out.assign(mix(readN(l, rel, near3T), readF(l, rel, far3T), smoothstep(fade0, halfN, d)));
+          })
+          .ElseIf(d.lessThan(halfF), () => {
+            out.assign(readF(l, rel, far3T));
+          });
+        return out;
+      },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),
@@ -561,7 +580,8 @@ export class CloudMapGpu {
       const out2 = vec4(0, 0, 0, float(t3v.w).sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)).toVar();
       // The shape proof's preparation: the third slice, an empty texel's no grade and a scale of one (`emptyTexel`'s), and what
       // it is worked from, kept outside the branches that write them (the twin's `TexelOut` fields of the same names).
-      const out3 = vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0).toVar();
+      // The one model: a low layer's empty texel is the cut's nothing (no cover, no rank, dry, its top the layer's whole).
+      const out3 = vec4(select(s6.w.greaterThan(0.5), vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0), vec4(0, 0, 0, 1))).toVar();
       const pRank = float(0).toVar();
       const pBand = float(0).toVar();
       const pSheet = float(0).toVar();
@@ -771,6 +791,8 @@ export class CloudMapGpu {
           // And (item 2) at least the deck's sheet rain at the place's level (`rainEmbed`, t14.y).
           const own = sheetWet.add(showerWet.mul(ck));
           const wet = cov.mul(wl).mul(dk).mul(max(own, t14v.y.mul(deck))).toVar();
+          // The one model: the place's wetness the cut reads (the twin's `K_WETP`), the rate's own wetness term.
+          const wetP = wl.mul(max(wetShare, t14v.y.mul(deck))).toVar();
           // The regions, world-fixed.
           const rc = int(extra.y);
           If(rc.greaterThan(0), () => {
@@ -787,6 +809,7 @@ export class CloudMapGpu {
                   If(s0.x.lessThan(extra.x.add(t2v.x)), () => {
                     cov.assign(cov.mul(float(1).sub(k.mul(t1v.w))));
                     wet.assign(wet.mul(float(1).sub(k)));
+                    wetP.assign(wetP.mul(float(1).sub(k)));
                   });
                 }).Else(() => {
                   const want = max(cov, t1v.y);
@@ -794,6 +817,7 @@ export class CloudMapGpu {
                   const ws = max(wetShare, t1v.z);
                   const wantWet = max(cov.mul(ws), wet);
                   wet.assign(wet.add(k.mul(wantWet.sub(wet))));
+                  wetP.assign(wetP.add(k.mul(max(ws, wetP).sub(wetP))));
                 });
               });
             });
@@ -837,9 +861,16 @@ export class CloudMapGpu {
             keep,
           };
           const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
-          const grade = mapGradeOf(MAP_NODE, pin, plook);
-          const pscale = mapScaleOf(MAP_NODE, pin, plook);
-          out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
+          // The one model: a high layer's third slice the profile's (ours draws it); every other layer's the cut's four (the local
+          // cover, the rank, the wetness, the whole top: `cutPlaceOf`, the twin's `cutTexelInto`). One branch a layer.
+          If(s6.w.greaterThan(0.5), () => {
+            const grade = mapGradeOf(MAP_NODE, pin, plook);
+            const pscale = mapScaleOf(MAP_NODE, pin, plook);
+            out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
+          }).Else(() => {
+            const cp = cutPlaceOf(MAP_NODE, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, core.mul(hk), tower.mul(hk), pin.rankA, pSeam, keep, t7v.z, t7v.w, t8v.x, {} as CutPlace<Any>);
+            out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.top));
+          });
         });
       });
       return [out, out2, out3];

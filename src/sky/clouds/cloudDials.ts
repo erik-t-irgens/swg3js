@@ -221,7 +221,7 @@ export function profileDialGroups(): DialGroup[] {
   return [
     {
       title: 'The density',
-      note: "The clouds' one density model (the profile on Guerrilla's body: the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite). One type alone: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: tune.types.<type>.density; by layer: a layer's Density; by cloud: the map's smallScale, cloudSpread, tallRef. README, 'The shape proof in the game'.",
+      note: "The high clouds' density (since the one model of 3 December it draws only a layer whose every type is alto or cirro; every other layer is His recipe's cut): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: tune.types.<type>.density; by layer: a layer's Density; by cloud: the map's smallScale, cloudSpread, tallRef. README, 'The shape proof in the game'.",
       dials: look,
     },
     { title: 'The type curves', note: "Each type's vertical profile (PROFILE_TYPE_TUNE): its base, where its top falls and is cut, where its wisps turn to billows.", dials: curves },
@@ -229,90 +229,164 @@ export function profileDialGroups(): DialGroup[] {
 }
 
 /**
- * His recipe's dials (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`):
- * what each does, its start and its reason. "His" is the plugin's own number, from the notes' "Exact addenda"; feel is the
- * owner's.
+ * The cut's dials (the one model of 3 December, after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`):
+ * what each does, what he sees at each end, its start and its reason. "His" is the plugin's own number, from the notes' "Exact
+ * addenda"; feel is the owner's. Every dial reads more = more of its label.
  */
 export const RECIPE_NOTES: Record<RecipeDial, string> = {
-  on: 'his recipe (1) in place of ours (0): 0 to start, off in the game until he chooses; switched on, his noise set (some 66 MiB) bakes and his program builds behind the loading screen; off again, ours draws at once (its program is warm). Every layer is drawn by it while on: alto and cirro look wrong (their own models come later)',
-  dilate: "his shape volume's red: its Perlin dilated by its Worley, 0 all Perlin (fluffy) to 1 all Worley (billowy): his 0.3, the number he calls the most important; moved, the shape volume bakes again behind the loading screen",
-  weather:
-    "his weather map (1: coverage, type and wetness from four drifting Perlin signals and his storm mix) or the three dials below in its place (0): 0, his default (his plugin has this mode: one coverage, type and wetness for the whole sky)",
-  coverage: "the coverage while his weather is off: his 0.35, inside his map's own spread (0.1 to 0.5). Mind its sense: in his formula a higher coverage RAISES the threshold (1.2 c - 0.3) and the erosions, so it thins the clouds, and a lower one thickens them (his storm lowers it; his distance fade takes it to nought far out)",
-  type: 'the cloud type while his weather is off (his is 0.5 for the whole sky): -1, ours, takes each layer\'s own types (stratocumulus, stratus and nimbostratus 0, cumulus 0.5, towering 0.75, cumulonimbus 1, alto and cirro 0); 0 to 1 sets every layer (his three height gradients: stratocumulus at 0, cumulus at 0.5, cumulonimbus at 1)',
-  wetness: 'the wetness while his weather is off: his 0; no shape term reads it (his wetness picks look terms, which come with his light later)',
-  weatherSquare: 'metres his weather map tiles over, fixed to the world (every player sees the same sky): his some 50,000',
-  weatherSpeed: "m/s a weather channel of slide 1 moves across the world at a wind aloft of 10 m/s (it follows our wind's own drift, as his slides go with the wind): 4, a feel start, so the coverage (slide 2) drifts at 8 m/s against the clouds' 10 and a weather feature passes over a cloud of 2 to 4 km in some 15 to 35 minutes",
-  coverSlide: 'the coverage channel\'s slide, times weatherSpeed: his 2',
-  typeSlide: 'the type channel\'s slide, times weatherSpeed (the wetness and the storm signals slide with it, his): his 2',
-  wetSlide: "the wetness channel's slide: his 1; his procedural map slides the wetness with the type, so nothing reads this until a painted map of his kind comes",
-  shapeTile: "metres his shape volume repeats over (isotropic, read at world height, so a cloud's walls and height come from it): his some 16,667; its Perlin's features some 4 km, its Worley's cells 2.8 km, 1.4 km and 700 m",
-  detailTile: "metres his detail volume repeats over: his some 2,778 (a sixth of the shape's), its cells some 280, 185 and 140 m",
-  curlTile: "metres his curl picture repeats over (2D, read at the horizontal place): his some 1,667 (a tenth of the shape's)",
-  curlReach: "metres the curl moves the detail's read at a layer's base, less toward the top by (1 - altitude / 2): his 0.025 of a detail tile, some 69 m",
-  fadeFrom: "metres from the camera at which his coverage starts to fade: his 5,000 (his fade takes the coverage toward nought, which in his formula thickens far clouds toward a carpet; his own march ended at 12 km, ours reaches 50, so past 12 km is drawn here as he never drew it)",
-  fadeSpan: 'metres over which it fades to none: his 20,000 (nought 25 km out)',
-  farReach: "metres at which the far clouds' extra bottom coverage (his pancake look for distant clouds) is whole: his 12,000",
-  erodeLow: "how hard the shape volume's Worley channels erode the low cloud (times the coverage over 0.2): his 0.3",
-  erodeHigh: 'how hard the detail erodes it (its red whole, green 0.8 and blue 0.6 of this; times the coverage over 0.2 plus a half): his 0.25',
-  density: "a factor on our extinction for his clouds (our sigma, each type's and each layer's density stay): 1; his own 0.2 x 0.1 is his extinction scale, not ours, so it is not copied",
-  slide: "how the whole noise (shape and detail together) slides, a multiple of our wind's drift: 1 (his wind slide is quadratic in his wind number and in his own units, a quirk not copied)",
-  rise: 'm/s the noise rises through the clouds (the vertical draft; the height curve and the threshold stay put, so the shapes seem to change): his 3.5',
-  curlSlide: "the curl's own slide on top of the noise's, a multiple of our drift: his 0",
-  lightDetail: 'the light march reads his detail only while the view ray still lets more than this through (his rule; else the low cloud alone): his 0.3; 1 never',
-  storm:
-    "OURS, the owner's morph (his recipe has no such dial): one cloud grows from cumulus into a storm cloud without a different shape. On top of his weather map or the dials, the coverage moves toward stormCover by the storm (as Horizon's precipitation takes whatever is there to a coverage of its own; in his sense a storm's coverage is low), the type rises by the storm's square toward 1 (as his storm signal raises it by its square: at 1 the type is cumulonimbus whatever it was) and the wetness by the storm (read by no shape term yet): 0, so his recipe stands as his",
-  stormCover:
-    "the coverage the storm moves toward: 0.1, the floor of his map's own coverage (0.1 to 0.5) and under the cumulus's 0.35, because in his formula a LOWER coverage is more cloud (the cut 1.2 c - 0.3 falls to -0.18 against 0.12 at 0.35, held at nought, and the low erosions keep half their bite), so a storm thickens and fattens the field as his own storm signal does by lowering his coverage. Raise it past 0.35 and the storm thins the field into fewer, taller, harder columns (0.7, Horizon's precipitation's number, is that: Horizon's coverage runs the other way); nought is his storm core's carpet",
+  dilate:
+    "the shape volume's red: its Perlin dilated by its Worley. 0: all Perlin, soft fluffy masses; 1: all Worley, round billowy cells. His 0.3, the number he calls the most important. Moved, the shape volume bakes again behind the loading screen (a few seconds), and the cover's calibration follows it (its table has a row every tenth)",
+  shapeTile: "metres the shape volume repeats over (isotropic, read at world height, so a cloud's walls and height come from it): small, many small clouds; large, few big masses. His some 16,667 (its Perlin's features some 4 km, its Worley's cells 2.8 km, 1.4 km and 700 m)",
+  detailTile: "metres the detail volume repeats over: small, fine billows on the edges; large, coarse lumps. His some 2,778 (a sixth of the shape's; its cells some 280, 185 and 140 m)",
+  curlTile: "metres the swirl picture repeats over (2D, read at the horizontal place): small, tight curls in the edges; large, broad sweeps. His some 1,667 (a tenth of the shape's)",
+  curlReach: "metres the swirl moves the billows' read at a column's base, less toward its top: 0, the billows as they come; more, the edges curl and streak. His 0.025 of a billow tile, some 69 m",
+  erodeLow:
+    "Carving (low erode): how hard the shape's own Worley channels carve the cloud's body (three cuts in turn). 0: smooth masses, the red's cut alone; more, deeper hollows and lumpier outlines, and less cloud. His 0.3",
+  erodeHigh:
+    "Wispy edges (high erode): how hard the billows carve the cloud's edges (the detail's three cuts: wisps low in a column, billows high). 0: clean edges; more, wispier, more eaten edges. His 0.25",
+  density: "a factor on our extinction for the cut's clouds (our sigma, each type's and each layer's density stay): 0, invisible; 1, as the types give it; more, darker, more solid clouds. 1 to start",
+  heapsDraw:
+    "Heaps draw the edge: how much the map's heaps decide where cloud may grow. 0: the heaps are ignored, the noise draws his clouds anywhere at the local cover (the cascade's regions, fields and groups: his look on our layout, its clear stretches kept); 1: cloud only inside the map's heaps as ours laid them (each heap's footprint whole, the noise only shaping it); between, each heap's rim becomes a soft wide allowance and the noise draws its edge inside it. The share of cloud over a wide patch stays the layer's cover at every setting. OURS, 0.75: a heap's allowance reaches a twelfth of the rank past the map's own soft band each way, so at a fair cover (some 0.3) each heap of ours stands as one cloud whose outline his noise draws, its heart passing whole and its rim cut by the noise, while heaps with a clear gap between them stay apart: single clouds in clear sky. 0 with Height from heaps 0 is his own sky (the lab's His sky)",
+  heapHeight:
+    "Height from heaps: 0, every column the whole layer (his: one flat base and one height curve for the whole sky); 1, each heap stands on its own base and rises to its own whole top from the map (small heaps low, towers tall; a sheet keeps its whole layer). 1 to start, the owner's ask (single clouds of their own heights, storms to their real height)",
+  flatBase:
+    "metres over a column's base through which the cut opens: 0, a knife-flat base; more, a softer, rounded base. His bottom tenth of his 3.5 km layer, 350 m; never more than a tenth of the column, so a small heap keeps his share and a tall tower keeps a hard flat base",
+  denseFrom:
+    "metres over a column's base by which the density has risen to whole: small, dense right from the base; large, a thin lower body thickening upward. His half of his 3.5 km layer, 1,750 m; never more than half the column, so a tall column keeps a dense body and a small one his shape",
+  stratusFrom: "stratus: the share of its column it stands whole to before its top starts to thin (more, a fuller, flatter-topped sheet). OURS, 0.8: a sheet fills its layer and only its top fifth feathers out (his recipe has no stratus)",
+  stratusTo: 'stratus: the share of its column by which its top is gone (more, taller). 1, its whole layer',
+  stratocumulusFrom: "stratocumulus: the share of its column it stands whole to (more, fuller rolls). His 0.1 (his shares of his 3.5 km slab: in our own 700 m stratocumulus layer his start draws a roll some 200 m thick; raise the end toward 1 for a deck filling its layer). The alto and cirro types in a low layer take these too",
+  stratocumulusTo: "stratocumulus: the share of its column by which its top is gone (more, taller rolls). His 0.3",
+  cumulusFrom: 'cumulus: the share of its column it stands whole to before its top narrows (more, a straighter, fuller tower; less, a dome). His 0.2',
+  cumulusTo: "cumulus: the share of its column by which its top is gone (more, taller). His 1",
+  toweringFrom: 'towering cumulus: the share of its column it stands whole to (more, straighter walls). 0.475, his blend at his type 0.75 (between his cumulus and his cumulonimbus)',
+  toweringTo: 'towering cumulus: the share of its column by which its top is gone. 1, his blend at 0.75',
+  cumulonimbusFrom: "cumulonimbus: the share of its column it stands whole to (more, a straighter tower to the anvil). His 0.75",
+  cumulonimbusTo: 'cumulonimbus: the share of its column by which its top is gone. His 1',
+  nimbostratusFrom: "nimbostratus: the share of its column it stands whole to (more, a flatter top). OURS, 0.6: a deep rain deck fills its layer, its top two fifths uneven (his recipe has none)",
+  nimbostratusTo: 'nimbostratus: the share of its column by which its top is gone. 1, its whole layer',
+  wetThickens:
+    "Wet thickens: our extinction times (1 + this times the place's wetness, the map's: the types' readiness to rain at the place's level, the term that decides where rain falls). 0: a rain cloud as thick as a fair one; more, a storm reads denser and darker than a fair cumulus beside it (on top of each type's own density, cumulonimbus 1.6 times a cumulus). OURS, 0.5: a fully wet place half again as dense",
+  wetFirms:
+    "Wet firms: both erosions times (1 - this times the place's wetness). 0: rain clouds as wispy as fair ones; 1, a fully wet cloud's edges uncarved. OURS, 0.3: a raining cloud holds more water and has firmer, less wispy edges, a little",
   anvil:
-    "OURS (his recipe has none): how far the cut falls near the layer's top as the type passes 0.75, a share of his threshold taken away at type 1 (the spread rising from anvilFrom to the top), so the top spreads out where his height curve narrows it: 0.9, so at type 1 the top's cut stands at about his body's own or under it (a flat head as wide as the tower or wider), while below type 0.75 it is nothing at all (his cumulus stays his)",
-  anvilFrom: "the share of the layer from which the anvil's spread rises to whole at the top: 0.7, just under his cumulonimbus's own fall (0.75), so the head spreads where his tower would start to narrow",
-  anvilLean:
-    "metres the anvil's read leans downwind over the layer at type 1 (growing with the height's square, so the base stays put and the top is moved this far along the layer's wind, or its drift's heading where the wind is calm): 2,000 over his 3.5 km layer, a shear plain to see from the ground; nought below type 0.75",
+    "Anvil spread (ours; his recipe has none): how far the cut falls near a column's top as its type passes towering (his type 0.75) toward cumulonimbus. 0, no anvil (his narrowing top); 1, the top's cut all but gone, a flat head as wide as the tower. 0.9; nothing at all below towering (a cumulus stays his). Its spread wider than the base and the tropopause come later (step 2)",
+  anvilDepth: "Anvil depth (m): metres under a column's top from which the anvil's spread rises: small, a thin head; large, a deep one. 1,050 m, 0.3 of his 3.5 km layer (the 0.7 share it started at)",
+  anvilLean: "Anvil reach downwind (m): metres the anvil's read leans downwind at a column's top at cumulonimbus (growing with the height's square, so the base stays put): 0, upright; more, sheared downwind. 2,000",
+  slide: "Drift with the wind: how the whole noise (shape and billows together) slides, a multiple of our wind's drift: 0, the noise held still while the map drifts (the clouds morph in place); 1, the clouds ride the wind. 1 (his slide is quadratic in his own wind number, a quirk not copied)",
+  rise: 'Updraft (m/s): how fast the noise rises through the clouds (the height curve and the cut stay put, so the shapes seem to boil up): 0, still; more, faster. His 3.5',
+  curlSlide: "Swirl drift: the swirl's own slide on top of the noise's, a multiple of our drift: 0, the swirls ride with the billows; more, they move through them. His 0",
   shapeSlide:
-    "OURS: the shape read's own slide on top of the whole noise's (slide), a multiple of our drift: 0 (his shape and detail slide together). Moved, the shape and the detail drift apart, so their combination morphs rather than translates (his textures never change: in his plugin only the relative motions change a cloud)",
-  shapeRise: "OURS: the shape read's own rise on top of the whole noise's (rise), m/s: 0 (his: they rise together)",
-  detailSlide: "OURS: the detail read's own slide on top of the whole noise's (slide), a multiple of our drift: 0 (his: they slide together)",
-  detailRise: 'OURS: the detail read\'s own rise on top of the whole noise\'s (rise), m/s: 0 (his: they rise together); a few m/s makes the billows boil through the body',
+    "Shape drift (ours): the shape read's own slide on top of the whole noise's, a multiple of our drift: 0 (his: shape and billows slide together); moved, the shape and the billows drift apart, so their combination morphs rather than translates",
+  shapeRise: "Shape rise (ours): the shape read's own rise on top of the whole noise's, m/s: 0 (his: they rise together)",
+  detailSlide: 'Billow drift (ours): the billows\' own slide on top of the whole noise\'s, a multiple of our drift: 0 (his: they slide together)',
+  detailRise: "Billow rise (ours): the billows' own rise on top of the whole noise's, m/s: 0 (his: they rise together); a few m/s makes the billows boil through the body",
   warp:
-    "OURS: metres a second read of the curl moves the shape's read sideways, a slow warp that makes the outlines flow over time: 0, off (his read as it stands, nothing more read). Keep it well under the warp's tile (a few hundred metres at its start): a warp that changes faster than its own size across a cloud tears the walls into streaks",
-  warpTile: "OURS: metres the warp's curl repeats over: 16,667, the shape's own tile, so the warp bends whole clouds rather than their lumps",
+    "Outline flow (ours): metres a second read of the swirl moves the shape's read sideways, a slow warp that makes the outlines flow over time: 0, off (nothing more read). Keep it well under its own size (a few hundred metres): a warp that changes faster than its own size across a cloud tears the walls into streaks",
+  warpTile: "Outline flow size (ours): metres the warp's swirl repeats over: 16,667, the shape's own tile, so the warp bends whole clouds rather than their lumps",
   warpSlide:
-    "OURS: the warp's own slide, a multiple of our drift: 0.5, half the clouds' own, so the warp's pattern lags the clouds by half the wind and the outlines change over some ten minutes at a 10 m/s wind (at 1 it rides with the clouds and changes nothing over time)",
+    "Outline flow drift (ours): the warp's own slide, a multiple of our drift: 0.5, half the clouds' own, so the warp's pattern lags the clouds and the outlines change over some ten minutes at a 10 m/s wind (at 1 it rides with the clouds and changes nothing over time)",
+  shadeDetail:
+    "Detail in shading: how much of the light march reads the billows (it reads them while the view ray still lets more than 1 - this through). 0, never (smoother, cheaper shading); 1, always. His 0.7 (his rule reads them while more than 0.3 gets through)",
+};
+
+/** The labels he sees, more = more of each (the keys stay the console's). */
+export const RECIPE_LABELS: Record<RecipeDial, string> = {
+  dilate: 'Fluffy to billowy',
+  shapeTile: 'Cloud size (m)',
+  detailTile: 'Billow size (m)',
+  curlTile: 'Swirl size (m)',
+  curlReach: 'Swirl strength (m)',
+  erodeLow: 'Carving (low erode)',
+  erodeHigh: 'Wispy edges (high erode)',
+  density: 'Thickness',
+  heapsDraw: 'Heaps draw the edge',
+  heapHeight: 'Height from heaps',
+  flatBase: 'Flat base (m)',
+  denseFrom: 'Dense from (m)',
+  stratusFrom: 'Stratus full to (share)',
+  stratusTo: 'Stratus top at (share)',
+  stratocumulusFrom: 'Stratocumulus full to (share)',
+  stratocumulusTo: 'Stratocumulus top at (share)',
+  cumulusFrom: 'Cumulus full to (share)',
+  cumulusTo: 'Cumulus top at (share)',
+  toweringFrom: 'Towering full to (share)',
+  toweringTo: 'Towering top at (share)',
+  cumulonimbusFrom: 'Cumulonimbus full to (share)',
+  cumulonimbusTo: 'Cumulonimbus top at (share)',
+  nimbostratusFrom: 'Nimbostratus full to (share)',
+  nimbostratusTo: 'Nimbostratus top at (share)',
+  wetThickens: 'Wet thickens',
+  wetFirms: 'Wet firms',
+  anvil: 'Anvil spread',
+  anvilDepth: 'Anvil depth (m)',
+  anvilLean: 'Anvil reach downwind (m)',
+  slide: 'Drift with the wind',
+  rise: 'Updraft (m/s)',
+  curlSlide: 'Swirl drift',
+  shapeSlide: 'Shape drift',
+  shapeRise: 'Shape rise (m/s)',
+  detailSlide: 'Billow drift',
+  detailRise: 'Billow rise (m/s)',
+  warp: 'Outline flow (m)',
+  warpTile: 'Outline flow size (m)',
+  warpSlide: 'Outline flow drift',
+  shadeDetail: 'Detail in shading',
 };
 
 /**
- * His recipe's dials in the order a person thinks of them (the owner's ask for the lab, 2 December): the switch, then the sizes,
- * then the cloud, then its motion, then his weather map. Every dial of `RECIPE_TUNE` once (held by `cloudRecipe.test.ts`).
+ * The cut's dials in the order a person thinks of them (the brief's section 6): the noise's sizes, the carving, where the cloud
+ * grows and how tall, the wetness, the anvil, the motion, ours' outlines' slow change, the shading. Every dial of `RECIPE_TUNE` once
+ * (held by `cloudRecipe.test.ts`).
  */
 export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDial[] }[] = [
-  { part: 'the switch', keys: ['on'] },
-  { part: 'the sizes', keys: ['shapeTile', 'detailTile', 'curlTile', 'curlReach'] },
-  { part: 'the cloud', keys: ['coverage', 'type', 'wetness', 'storm', 'stormCover', 'anvil', 'anvilFrom', 'anvilLean', 'dilate', 'erodeLow', 'erodeHigh', 'density', 'fadeFrom', 'fadeSpan', 'farReach', 'lightDetail'] },
-  { part: 'the motion', keys: ['slide', 'rise', 'curlSlide', 'shapeSlide', 'shapeRise', 'detailSlide', 'detailRise', 'warp', 'warpTile', 'warpSlide'] },
-  { part: 'the weather', keys: ['weather', 'weatherSquare', 'weatherSpeed', 'coverSlide', 'typeSlide', 'wetSlide'] },
+  { part: 'the noise', keys: ['dilate', 'shapeTile', 'detailTile', 'curlTile', 'curlReach'] },
+  { part: 'the carving', keys: ['erodeLow', 'erodeHigh', 'density'] },
+  {
+    part: 'where and how tall',
+    keys: ['heapsDraw', 'heapHeight', 'flatBase', 'denseFrom', 'stratusFrom', 'stratusTo', 'stratocumulusFrom', 'stratocumulusTo', 'cumulusFrom', 'cumulusTo', 'toweringFrom', 'toweringTo', 'cumulonimbusFrom', 'cumulonimbusTo', 'nimbostratusFrom', 'nimbostratusTo'],
+  },
+  { part: 'the wetness', keys: ['wetThickens', 'wetFirms'] },
+  { part: 'the anvil', keys: ['anvil', 'anvilDepth', 'anvilLean'] },
+  { part: 'the motion', keys: ['slide', 'rise', 'curlSlide'] },
+  { part: "the outlines' slow change", keys: ['shapeSlide', 'shapeRise', 'detailSlide', 'detailRise', 'warp', 'warpTile', 'warpSlide'] },
+  { part: 'the shading', keys: ['shadeDetail'] },
 ];
 
+/** The cut's dials in metres and in metres a second (a slider's unit). */
+const RECIPE_METRES: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean', 'warp', 'warpTile']);
+const RECIPE_SPEEDS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['rise', 'shapeRise', 'detailRise']);
+
 /**
- * His recipe's group for the debug menu and the lab: every dial of `RECIPE_TUNE`, the switch first, each through its own setter
+ * The cut's group for the debug menu and the lab: every dial of `RECIPE_TUNE` in its order, each through its own setter
  * (`clouds({ tune: { recipe: { ... } } })`), so a moved slider copies out as the line that keeps it.
  */
 export function recipeDialGroups(): DialGroup[] {
   const dials: NumberDial[] = RECIPE_DIAL_ORDER.flatMap((p) => p.keys).map((k) => {
     const [min, max] = RECIPE_RANGE[k];
-    const sw = k === 'on' || k === 'weather';
-    const metres = k === 'weatherSquare' || k.endsWith('Tile') || k === 'curlReach' || k === 'fadeFrom' || k === 'fadeSpan' || k === 'farReach' || k === 'warp' || k === 'anvilLean';
-    const speed = k === 'rise' || k === 'weatherSpeed' || k === 'shapeRise' || k === 'detailRise';
-    return { kind: 'number', key: `tune.recipe.${k}`, label: k, note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: sw ? 1 : stepOf(min, max), unit: metres ? 'm' : speed ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
+    return { kind: 'number', key: `tune.recipe.${k}`, label: RECIPE_LABELS[k], note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: RECIPE_METRES.has(k) ? 'm' : RECIPE_SPEEDS.has(k) ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
   });
   return [
     {
       title: 'His recipe',
-      note: "His whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), beside ours: on 1 switches to it (behind the loading screen the first time), 0 back to ours at once. In order: the switch, the sizes (shapeTile to curlReach), the cloud (coverage to lightDetail, with our storm and anvil), the motion (slide to warpSlide, with our own slides, rises and warp) and his weather map (weather to wetSlide). Ours start where his recipe stands as his. Cumulus first: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }). From the console: clouds({ tune: { recipe: { on: 1 } } }).",
+      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Height from heaps, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
       dials,
     },
   ];
 }
+
+/**
+ * The map's dials that are counted in a layer's cells, labelled in km at a cumulus (its cells 1,600 m) as he reads them; their
+ * values and keys stay in cells (the twin's rank tables and the plan are built on them).
+ */
+export const MAP_CELL_LABELS: Readonly<Record<string, string>> = {
+  regionCells: 'regionCells: regions (cells; 1 = 1.6 km at a cumulus, 45 = 72 km)',
+  fieldCells: 'fieldCells: fields (cells; 1 = 1.6 km at a cumulus, 8 = 12.8 km)',
+  groupCells: 'groupCells: groups (cells; 1 = 1.6 km at a cumulus, 3.5 = 5.6 km)',
+  heapCells: 'heapCells: heaps apart (cells; 1 = 1.6 km at a cumulus, 1.2 = 1.9 km)',
+  towerCells: 'towerCells: tower spots (cells; 1 = 1.6 km at a cumulus, 2 = 3.2 km)',
+  sheetScale: 'sheetScale: sheet features (cells; 1 = 1.6 km at a cumulus, 2.5 = 4 km)',
+};
 
 /**
  * How a recipe slider reaches the clouds' own setter (`cloudRun.ts`' `tuneClouds`, which also asks for the preparation behind the

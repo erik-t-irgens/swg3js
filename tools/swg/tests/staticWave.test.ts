@@ -181,8 +181,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const lfp = log2\(max\(fp, 1e-3\)\)\.add\(mipB\)/.test(march) && /const mipB = detail \? R\.t13\.z : R\.t13\.w;/.test(march), "each form reads at its footprint's level, the lit samples by `noiseMip`, the light march by `lightMip`");
   ok(/const lodS = lfp\.sub\(log2\(sTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.shape\)\)\)/.test(march) && /R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march), 'the shape at the level whose texel is the footprint');
   ok(/const lodC = lfp\.sub\(log2\(tile\.mul\(1 \/ CLOUD_NOISE_SIZES\.composite\)\)\)/.test(march) && /P\.composite\.sample\(cuv\)\.level\(clamp\(lodC, 0, CLOUD_NOISE_LEVELS\.composite - 1\)\)/.test(march), 'the composite likewise (the detail volume and its finer read went with the older model)');
-  // (Two: the map read's warp and the curl that bends the composite.)
-  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 2, 'the curl stays at level 0');
+  // (Two in ours' body: the map read's warp and the curl that bends the composite; the one model's cut reads the map where ours
+  // does, by the same warp: three.)
+  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
   // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
   ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && (march.match(/max\(fpLit, T1\.z\.mul\(/g) ?? []).length === 3, 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
@@ -287,8 +288,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   writeReuseDials(CLOUD_RU);
   ok(near(CLOUD_RU.rd4.z, CLOUD_TUNE.jitterHoldFrom / 1000, 1e-12) && CLOUD_RU.rd4.w === CLOUD_TUNE.heldStale && CLOUD_RU.rd5.w === CLOUD_TUNE.heldStill && !('ff' in CLOUD_RU), "the resolve's vectors carry the hold's distance and the held keep, in kilometres, and the keep's motion");
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,80}?ru\.w = adv > 0 && adv < 1 \? adv : 0;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
-  // (His recipe, the overnight experiment: its own march in ours' place on a frame it draws, the same targets.)
-  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);\s*r\.render\(\(recipe \? this\.marchR! : this\.marchG\)\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  // (The one model, 3 December: his recipe's own march and its switch went; the one program draws every layer.)
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {
@@ -332,7 +333,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   CLOUD_FEED.layers = layers;
   CLOUD_FEED.version = 1;
   setCloudsOn(true);
-  for (let i = 0; i < 40 && !pass.drewLast; i++) {
+  // (The one model: his noise, the cut's, bakes a slab a frame after ours' with no screen up, some 34 frames more.)
+  for (let i = 0; i < 120 && !pass.drewLast; i++) {
     ctx.frame++;
     if (pass.enabled(ctx)) {
       pass.prepare(ctx);

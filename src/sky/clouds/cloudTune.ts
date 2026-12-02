@@ -762,14 +762,9 @@ export interface CloudMarchFeed {
    * at least a metre), so the march reads each heap's own base as the map wrote it.
    */
   baseScale: number;
-  /**
-   * His recipe (the overnight experiment): the one wind aloft's full drift (metres, x and z, summed from the shared clock's first
-   * moment, the map's own `aloftX`, `aloftZ`), which his weather map follows; written in place by the run's frame.
-   */
-  aloft: Float64Array;
 }
 
-export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null, baseScale: 300.5, aloft: new Float64Array(2) };
+export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null, baseScale: 300.5 };
 
 /** Set the switch (the console's `on`): answers what it now is. Turning it on asks the march to build; nothing draws until ready. */
 export function setCloudsOn(on: boolean): boolean {

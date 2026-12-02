@@ -1,19 +1,26 @@
-// His recipe's frame makes nothing (the overnight experiment of 2 December): the pass's frame as the chain runs it (`enabled`,
-// `prepare`, `render` over a stand-in renderer that draws nothing) with his recipe switched on and drawn, its numbers written
-// each frame (`writeRecipeFrame`: the offsets from the camera and each layer's drift in doubles, the layers' types, the dials and
-// the weather's slides), his weather map rewritten each frame while it is on, the camera turning and moving a thousand km from the
-// world's middle, the drift and the wind aloft running on (the shared seconds held: below), flight mode in and out and a cut now and then, his
-// weather switched on and off every thousand frames. Each the least of three clean windows of 60,000 frames. Not a test itself:
-// `cloudRecipeAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
+// The cut's frame makes nothing (the one model of 3 December): the pass's frame as the chain runs it (`enabled`, `prepare`,
+// `render` over a stand-in renderer that draws nothing) over a stack of a low layer, a high one and a mixed low one (the cut and
+// ours in the one march), the cut's numbers written each frame (`writeRecipeFrame`: the offsets from the camera and each layer's
+// drift in doubles, the dials, the map's bands, the types' curves, and the calibrated cut's row whenever the dilation moves), the
+// camera turning and moving a thousand km from the world's middle, the drift running on, the SHARED SECONDS A FRACTION and moving
+// as the game's are (no suite held them so before: our pass made 16 bytes a frame with them so), the cut's dials moved every
+// thousand frames, flight mode in and out and a cut now and then. Each the least of three clean windows of 60,000 frames. The
+// dilation is moved BETWEEN the windows (its noise baked again a slab a frame, nothing drawn meanwhile, its cut's row written as
+// the clouds draw again): in the game a moved dilation is baked behind the loading screen, and those few frames run cold code in
+// the interpreter, which boxes every fraction it touches (some 5 KB a move, measured by V8's sampling heap profiler: the row's
+// ease and the bake's step), so they are walked here every attempt but not counted as play. The dials are written as constants:
+// a fraction the harness worked and wrote from its own cold branch would be boxed by the interpreter (the harness's bytes, not
+// the frame's). Not a test itself: `cloudRecipeAlloc.test.ts` runs it in twelve processes (`node --expose-gc
+// --allow-natives-syntax`).
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import * as THREE from 'three';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
-import { CLOUD_FACE, GpuCloudPass, recipeAsk } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_FEED, CLOUD_FLIGHT, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
-import { RECIPE_TUNE, tuneRecipe } from '../../../src/sky/clouds/cloudRecipe.ts';
+import { RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -35,26 +42,9 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
-// The stand-in renderer counts the recipe's march drawn (its mesh is not ours).
-const drawn = new Float64Array(2);
-let oursMesh: Any = null;
-const r: Any = {
-  reversedDepthBuffer: true,
-  getRenderTarget: () => null,
-  setRenderTarget() {},
-  render(mesh: Any) {
-    if (mesh.material && mesh.material.name === 'fx.gpu.clouds.march') {
-      if (oursMesh === null) oursMesh = mesh;
-      if (mesh !== oursMesh) drawn[0] += 1;
-    }
-  },
-  compileAsync: () => Promise.resolve(),
-  compileComputeAsync: () => Promise.resolve(),
-  compute() {},
-  copyTextureToTexture() {},
-};
+const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);
 camera.matrixWorld.elements[0] = 0.5;
@@ -79,11 +69,8 @@ CLOUD_FEED.drift = drift;
 CLOUD_FEED.layers = layers;
 CLOUD_FEED.version = 1;
 const inBand = (stack[0] + stack[1]) / 2 + 0.5;
-// The shared seconds held at a whole number a year in (the recipe's rise reads them every frame, through the feed's record, never
-// across a call). Held whole, as the march's own suite holds them at nought: with them a fraction, moving or not, OUR frame
-// (dadaa94's, the recipe off) makes 16 bytes a frame (962,304 over a window with the recipe off and the same with it on), a
-// finding of ours reported beside this wave, so the recipe's own lines are what this measures.
-CLOUD_FEED.seconds = 31_536_000;
+// The shared seconds a fraction a year in, moving by the frame's own fraction, as the game's are.
+CLOUD_FEED.seconds = 31_536_000.375;
 const st = new Float64Array(4);
 
 function frame(): void {
@@ -101,15 +88,27 @@ function frame(): void {
   drift[0] += 3.5;
   drift[1] -= 1.25;
   drift[4] += 7.5;
-  CLOUD_FEED.aloft[0] += 4.25;
-  CLOUD_FEED.aloft[1] -= 2.5;
+  st[1] += 0.0166;
+  CLOUD_FEED.seconds = 31_536_000.375 + st[1];
   ctx.frame = st[0];
   const k = st[0] % 600;
   CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
-  // His weather on and off every thousand frames (its map's compute dispatched while it is on).
-  RECIPE_TUNE.weather = st[0] % 2000 < 1000 ? 1 : 0;
+  // The cut's dials moved every thousand frames, between two sets of constants.
+  if (st[0] % 1000 === 0) {
+    if (st[0] % 2000 === 0) {
+      RECIPE_TUNE.heapsDraw = 0.25;
+      RECIPE_TUNE.heapHeight = 0.5;
+      RECIPE_TUNE.wetThickens = 1.25;
+      RECIPE_TUNE.cumulusFrom = 0.35;
+    } else {
+      RECIPE_TUNE.heapsDraw = 0.75;
+      RECIPE_TUNE.heapHeight = 1;
+      RECIPE_TUNE.wetThickens = 0.5;
+      RECIPE_TUNE.cumulusFrom = 0.2;
+    }
+  }
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);
@@ -125,11 +124,17 @@ try {
   // Without the flag the loop is left to the compiler.
 }
 const N = 60_000;
+/** Re-bakes walked between the windows (the dilation moved, the frames run until the noise is whole again). */
+const rebakes = new Float64Array(1);
 async function measure(warm: number): Promise<{ made: number; scavenges: number }> {
   frames(warm);
   let best = { made: Infinity, scavenges: Infinity };
   for (let attempt = 0; attempt < 3; attempt++) {
+    // Between the windows: the dilation moved (behind the loading screen in the game) and baked again a slab a frame.
+    RECIPE_TUNE.dilate = attempt % 2 === 0 ? 0.35 : 0.3;
+    const b0 = RECIPE_NOISE_STATS.bakes;
     frames(2000);
+    if (RECIPE_NOISE_STATS.bakes > b0) rebakes[0] += 1;
     for (let i = 0; i < 10; i++) await tick();
     (globalThis as unknown as { gc: (o?: { type: string }) => void }).gc({ type: 'minor' });
     await tick();
@@ -145,20 +150,14 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
   }
   return best;
 }
-// The clouds on, then his recipe switched on (no curtain in node: prepared off the frame, its stand-in compiles answered, his
-// noise baked), then the drawing frames.
+// The clouds on: the build asked, its stand-in compiles answered, both noises baked a slab a frame, then the drawing frames.
 setCloudsOn(true);
-for (let i = 0; i < 40; i++) {
-  frame();
-  await tick();
-}
-tuneRecipe({ on: 1 });
-recipeAsk();
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 80; i++) {
   frame();
   await tick();
 }
 const ready = pass.recipeReady();
+const drawn0 = CLOUD_MARCH_STATS.drawn;
 const on = await measure(20_000);
-console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, recipeDrawn: drawn[0], weather: RECIPE_NOISE_STATS.weatherDispatches }));
+console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, drawn: CLOUD_MARCH_STATS.drawn - drawn0, rebakes: rebakes[0] }));
 process.exit(0);
