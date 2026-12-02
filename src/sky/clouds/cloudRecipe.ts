@@ -35,13 +35,16 @@ export const RECIPE_TUNE = {
   on: 0,
   /** The shape volume's red: Perlin dilated by Worley, 0 all Perlin to 1 all Worley: his 0.3 (fluffy against billowy). Re-bakes. */
   dilate: 0.3,
-  /** His weather map on (1) or the three dials below in its place (0): his default is off. */
+  /**
+   * His weather map on (1) or the three dials below in its place (0): 0, OURS (the notes give his map or a painted picture, and no
+   * mode of dials and no default for one: the dials below are our own way to hold a sky still).
+   */
   weather: 0,
-  /** The coverage while the weather is off: 0.35. */
+  /** The coverage while the weather is off: 0.35, OURS (inside his map's own spread of 0.1 to 0.5; the notes give no number). */
   coverage: 0.35,
-  /** The type while the weather is off: -1 from each layer's types (`RECIPE_TYPE_VALUE`); 0 to 1 overrides every layer. */
+  /** The type while the weather is off, OURS: -1 from each layer's types (`RECIPE_TYPE_VALUE`); 0 to 1 overrides every layer. */
   type: -1,
-  /** The wetness while the weather is off: 0 (no shape term reads it; his picks look terms, which come with the light later). */
+  /** The wetness while the weather is off, OURS: 0 (no shape term reads it; his picks look terms, which come with the light later). */
   wetness: 0,
   /** The weather map's world square, metres: his some 50 km. */
   weatherSquare: 50_000,
@@ -84,8 +87,11 @@ export const RECIPE_TUNE = {
   // ---- Ours, not his (the owner's morph and two extras of our own, 2 December night): each starts where his recipe stands as his.
   /** Our storm, 0 to 1, on top of his weather map or the dials: the coverage moves toward `stormCover`, the type rises by the storm's square toward 1, the wetness by the storm: 0. */
   storm: 0,
-  /** The coverage the storm moves toward: 0.7 (Horizon's precipitation's). */
-  stormCover: 0.7,
+  /**
+   * The coverage the storm moves toward: 0.1, the floor of his map's own coverage, under his cumulus's 0.35, so a storm thickens the
+   * field as his own storm signal does (it lowers his coverage by half the storm: in his formula a lower coverage is more cloud).
+   */
+  stormCover: 0.1,
   /** Our anvil (his recipe has none): how far the cut falls near the layer's top as the type passes 0.75 (a share of his threshold taken away at type 1): 0.9. */
   anvil: 0.9,
   /** The share of the layer from which the anvil's spread rises to whole at the top: 0.7. */
@@ -631,8 +637,9 @@ export function newRecipeStorm(): RecipeStorm<number> {
 /**
  * Our storm (the owner's morph, "a cumulus grows into a storm cloud without a different shape"; his recipe has no such dial), on
  * top of his weather map's channels or the dials: the coverage moves toward `stormCover` by the storm (as Horizon's precipitation
- * takes whatever is there to 70%), the type rises by the storm's square toward 1 (as his storm signal raises it by its square),
- * the wetness rises by the storm (as his storm signal's). At a storm of nought each is handed on as it came, to the bit. Into `out`.
+ * takes whatever is there to a coverage of its own; in his sense of coverage a storm's is low, as his storm signal lowers his), the
+ * type rises by the storm's square toward 1 (as his storm signal raises it by its square), the wetness rises by the storm (as his
+ * storm signal's). At a storm of nought each is handed on as it came, to the bit. Into `out`.
  */
 export function recipeStormOf<N>(o: ShapeOps<N>, storm: N, stormCover: N, cover: N, type: N, wet: N, out: RecipeStorm<N>): RecipeStorm<N> {
   out.cover = o.mix(cover, stormCover, storm);
@@ -699,6 +706,35 @@ export function recipeFrameOf<N>(o: ShapeOps<N>, alt: N, cover: N, type: N, hd: 
   out.eHigh = o.mul(look.erodeHigh, o.clamp01(o.add(c5, o.k(0.5))));
   out.extra = extra;
   out.threshold = o.clamp01(o.mix(one, o.sub(o.sub(o.mul(o.k(1.2), c), o.k(0.3)), extra), altCov));
+  return out;
+}
+
+/** What the march counts as cloud under his recipe (`recipeCoverOf`). */
+export interface RecipeCover<N> {
+  /** The cover met at the point: the march grows its step only where every layer's is nought. */
+  met: N;
+  /** The share of the type's column counted as cloud over the point, for the sky's light. */
+  fill: N;
+}
+
+export function newRecipeCover(): RecipeCover<number> {
+  return { met: 0, fill: 0 };
+}
+
+/**
+ * What the march counts as cloud under his recipe, worked from his cut and never from his coverage number: in his formula a LOWER
+ * coverage is MORE cloud (the threshold 1.2 c - 0.3 falls with it), so where his far fade or his storm takes the coverage to nought
+ * his clouds are at their thickest, and a coverage read as cloud would grow the march's step through them and light them with the
+ * open sky. `met`, the cover met: 1 less the threshold at the point (after our anvil), so nought over the type's column and at its
+ * base, where nothing can pass, and rising as the cut falls. `fill`, the share counted as cloud over the point for the sky's light:
+ * 1 less his cut where the height curve is whole (clamp(1.2 c - 0.3), before the far bottoms' extra), the column's own share and
+ * the same at every height of it, as ours counts the map's cover up a heap's column, so a base is shaded by the column over it.
+ * `threshold` is `recipeFrameOf`'s after `recipeAnvilOf`, `cover` its coverage used (`RecipeFrame.cover`). Into `out`.
+ */
+export function recipeCoverOf<N>(o: ShapeOps<N>, threshold: N, cover: N, out: RecipeCover<N>): RecipeCover<N> {
+  const one = o.k(1);
+  out.met = o.sub(one, threshold);
+  out.fill = o.sub(one, o.clamp01(o.sub(o.mul(o.k(1.2), cover), o.k(0.3))));
   return out;
 }
 

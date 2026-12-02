@@ -38,8 +38,10 @@ import {
   RECIPE_TUNE,
   RECIPE_TYPE_VALUE,
   SHAPE_CELLS,
+  newRecipeCover,
   newRecipeStorm,
   recipeAnvilOf,
+  recipeCoverOf,
   recipeStormOf,
   curlTexelOf,
   detailTexelOf,
@@ -314,6 +316,45 @@ const pct = (a: number[], f: number): number => {
   recipeAt({ alt: 0.5, cover: 0.35, type: 0.5, hd: 0, shape: [0.8, 0, 0, 0], detail: null }, { ...look, erodeLow: 0 }, fr, lo);
   ok(near(lo.l3, lo.l0, 1e-12) && near(lo.l0, (0.8 - 0.45) / 0.55, 1e-12), 'with no erosion the low cloud is the red carried from [threshold, 1] alone');
   ok(recipeLookNumbers().erodeLow === RECIPE_TUNE.erodeLow && RECIPE_TUNE.erodeLow === 0.3 && RECIPE_TUNE.erodeHigh === 0.25 && RECIPE_TUNE.fadeFrom === 5000 && RECIPE_TUNE.fadeSpan === 20000 && RECIPE_TUNE.farReach === 12000, 'the dials read by the cloud are the tune\'s');
+  // What the march counts as cloud (`recipeCoverOf`): from his cut, never from his coverage number, which in his formula is more
+  // cloud as it falls. The cumulus above: met 1 - 0.45 = 0.55, fill 1 - (0.42 - 0.3) = 0.88. Past 25 km, where the coverage is
+  // nought and his clouds thickest: met 1 - 0.1875 = 0.8125, fill whole. Over the type's top nothing is met.
+  const cvr = newRecipeCover();
+  recipeFrameOf(SHAPE_NUM, 0.5, 0.35, 0.5, 0, look, fr);
+  recipeCoverOf(SHAPE_NUM, fr.threshold, fr.cover, cvr);
+  ok(near(cvr.met, 0.55, 1e-12) && near(cvr.fill, 0.88, 1e-12), `a cumulus at mid-layer: the cover met 1 less the threshold (${cvr.met.toFixed(6)}), the sky's fill 1 less the column's cut at its heart (${cvr.fill.toFixed(6)})`);
+  recipeFrameOf(SHAPE_NUM, 0.5, 0.35, 0.5, 30000, look, fr);
+  recipeCoverOf(SHAPE_NUM, fr.threshold, fr.cover, cvr);
+  ok(near(cvr.met, 0.8125, 1e-12) && cvr.fill === 1, `past 25 km, where his coverage number is nought and his clouds thicken, the march meets cloud (${cvr.met.toFixed(4)}) and the sky's light counts the whole column over a point (${cvr.fill}), never clear air`);
+  recipeFrameOf(SHAPE_NUM, 0.95, 0.35, 0, 0, look, fr);
+  recipeCoverOf(SHAPE_NUM, fr.threshold, fr.cover, cvr);
+  ok(cvr.met === 0, "over a stratocumulus's top nothing is met: the step grows there as over clear map");
+  // Over a sweep of the coverage at random heights, types and distances (a storm core's coverage under nought among them): as the
+  // coverage rises his density at a fixed sample, the cover met and the fill never rise (all three go with his cut, the way his
+  // clouds go), and wherever his density stands the cover met is over nought, so the step never grows through his cloud.
+  let sense = true;
+  let metWhere = true;
+  for (let i = 0; i < 400; i++) {
+    const alt = rnd();
+    const type = rnd();
+    const hd = rnd() * 40000;
+    const shape = [rnd(), rnd(), rnd(), rnd()];
+    let pv = Infinity;
+    let pm = Infinity;
+    let pf = Infinity;
+    for (let k = 0; k <= 24; k++) {
+      const c = -0.2 + k * 0.05;
+      const v = recipeAt({ alt, cover: c, type, hd, shape, detail: null }, look, fr, lo);
+      recipeCoverOf(SHAPE_NUM, fr.threshold, fr.cover, cvr);
+      if (v > pv + 1e-12 || cvr.met > pm + 1e-12 || cvr.fill > pf + 1e-12) sense = false;
+      if (v > 0 && !(cvr.met > 0)) metWhere = false;
+      pv = v;
+      pm = cvr.met;
+      pf = cvr.fill;
+    }
+  }
+  ok(sense, "as his coverage number rises his density, the march's cover met and the sky's fill all fall together (400 places, coverage -0.2 to 1)");
+  ok(metWhere, 'wherever his density stands the cover met is over nought (the step never grows through his cloud)');
 }
 
 // ------------------------------------------------------------------------------------------------ 5. the type's gradient blend
@@ -462,7 +503,7 @@ const pct = (a: number[], f: number): number => {
 
 // ------------------------------------------------------------------------------------------------ 7. the switch's off side
 {
-  ok(RECIPE_TUNE.on === 0 && RECIPE_TUNE.weather === 0 && RECIPE_TUNE.dilate === 0.3 && RECIPE_TUNE.coverage === 0.35 && RECIPE_TUNE.type === -1 && RECIPE_TUNE.wetness === 0 && RECIPE_TUNE.weatherSquare === 50000 && RECIPE_TUNE.coverSlide === 2 && RECIPE_TUNE.typeSlide === 2 && RECIPE_TUNE.wetSlide === 1 && RECIPE_TUNE.shapeTile === 16667 && RECIPE_TUNE.detailTile === 2778 && RECIPE_TUNE.curlTile === 1667 && RECIPE_TUNE.density === 1 && RECIPE_TUNE.slide === 1 && RECIPE_TUNE.rise === 3.5 && RECIPE_TUNE.curlSlide === 0, 'the recipe starts off in the game, its dials at his numbers');
+  ok(RECIPE_TUNE.on === 0 && RECIPE_TUNE.weather === 0 && RECIPE_TUNE.dilate === 0.3 && RECIPE_TUNE.coverage === 0.35 && RECIPE_TUNE.type === -1 && RECIPE_TUNE.wetness === 0 && RECIPE_TUNE.weatherSquare === 50000 && RECIPE_TUNE.coverSlide === 2 && RECIPE_TUNE.typeSlide === 2 && RECIPE_TUNE.wetSlide === 1 && RECIPE_TUNE.shapeTile === 16667 && RECIPE_TUNE.detailTile === 2778 && RECIPE_TUNE.curlTile === 1667 && RECIPE_TUNE.density === 1 && RECIPE_TUNE.slide === 1 && RECIPE_TUNE.rise === 3.5 && RECIPE_TUNE.curlSlide === 0, 'the recipe starts off in the game, its dials at their starts (his numbers where the notes give them, ours for the dials that stand in for his weather map)');
   RECIPE_ASK.ask = false;
   const w = tuneRecipe({ on: 0.7, weather: 0.2, nope: 1 });
   ok(RECIPE_TUNE.on === 1 && RECIPE_TUNE.weather === 0 && RECIPE_ASK.ask && w.some((s) => s.includes('nope')), 'the switches are held to 0 or 1, switching on asks for the preparation, a dial that is none is refused in words');
@@ -661,9 +702,19 @@ const pct = (a: number[], f: number): number => {
   }
   ok(still, 'a storm of nought hands the coverage, the type and the wetness on as they came, to the bit');
   recipeStormOf(SHAPE_NUM, 1, 0.7, 0.35, 0.5, 0.1, sm);
-  ok(sm.cover === 0.7 && sm.type === 1 && near(sm.wet, 1.1, 1e-12), "a whole storm: the coverage at stormCover (Horizon's 0.7), the type cumulonimbus (1), the wetness up by the storm");
+  ok(sm.cover === 0.7 && sm.type === 1 && near(sm.wet, 1.1, 1e-12), 'a whole storm: the coverage at stormCover (0.7 handed here), the type cumulonimbus (1), the wetness up by the storm');
   recipeStormOf(SHAPE_NUM, 0.5, 0.7, 0.35, 0.5, 0, sm);
   ok(near(sm.cover, 0.525, 1e-12) && near(sm.type, 0.5 + 0.25 * 0.5, 1e-12) && near(sm.wet, 0.5, 1e-12), 'half a storm: the coverage halfway to stormCover, the type up by the storm\'s square (a quarter) of the way to 1, the wetness up by a half');
+  // The storm's start goes his storm signal's way (it lowers his coverage, which in his formula is more cloud): from the cumulus's
+  // start, a whole storm lowers the cut at a column's heart and lets more of the noise through.
+  const cutOf = (storm: number): number => {
+    const s = newRecipeStorm();
+    recipeStormOf(SHAPE_NUM, storm, RECIPE_START.stormCover, RECIPE_START.coverage, RECIPE_TYPE_VALUE.cumulus, 0, s);
+    const f = newRecipeFrame();
+    recipeFrameOf(SHAPE_NUM, 0.5, s.cover, s.type, 0, look, f);
+    return f.threshold;
+  };
+  ok(cutOf(1) < cutOf(0) && cutOf(0.5) <= cutOf(0), `the storm at its starts thickens his field as his own storm signal does: the cut at mid-layer ${cutOf(0).toFixed(3)} with none, ${cutOf(0.5).toFixed(3)} at half, ${cutOf(1).toFixed(3)} whole`);
 
   // (c) The anvil: nothing at or under type 0.75; at 1 the top spreads where his curve narrows it, and the read leans with height.
   const look0 = { ...look, anvil: 0 };
@@ -761,6 +812,10 @@ const pct = (a: number[], f: number): number => {
   const dens = march.slice(march.indexOf('function recipeDensityFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   ok(dens.includes('recipeStormOf(SHAPE_NODE, look.storm, look.stormCover, cRaw, type0,') && dens.includes('recipeAnvilOf(SHAPE_NODE, type, alt, look.anvil, look.anvilFrom, fr)') && dens.includes('storm: Q.rk.x, stormCover: Q.rk.y, anvil: Q.rk.z, anvilFrom: Q.rk.w'), "the march's density calls the storm's and the anvil's own functions over its node operations, the dials from rk");
   ok(dens.indexOf('recipeStormOf(') < dens.indexOf('recipeFrameOf(') && dens.indexOf('recipeFrameOf(') < dens.indexOf('recipeAnvilOf(') && dens.indexOf('recipeAnvilOf(') < dens.indexOf('recipeLowOf('), "in the order the twin takes them: the storm, his frame, the anvil, his low cloud");
+  // What it counts as cloud is `recipeCoverOf`'s, from the threshold after the anvil; his coverage number never reaches the cover
+  // met or the sky's fill (in his formula it is more cloud as it falls).
+  ok(dens.includes('const cv = recipeCoverOf(SHAPE_NODE, thr, fr.cover, {} as RecipeCover<Any>);') && dens.indexOf('recipeAnvilOf(') < dens.indexOf('recipeCoverOf(') && dens.includes('cov.assign(max(cov, cv.met));') && dens.includes('const fill = float(cv.fill)') && dens.includes('upTau.addAssign(fill.mul(') && dens.includes('.add(belly.mul(fill))'), "the march's cover met is recipeCoverOf's met and its sky fill recipeCoverOf's fill, worked from the threshold after the anvil");
+  ok(!/cov\.assign\([^;]*fr\.cover/.test(dens) && !/upTau\.addAssign\([^;]*(fr\.cover|cRaw|cStorm)/.test(dens) && (dens.match(/cov\.assign\(/g) ?? []).length === 1 && (dens.match(/upTau\.addAssign\(/g) ?? []).length === 1, 'and nothing else is written into either');
 
   // (f) The dials' order, the menu's and the lab's: the switch, the sizes, the cloud, the motion, the weather, every dial once.
   const D = await import('../../../src/sky/clouds/cloudDials.ts');

@@ -50,7 +50,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // His recipe (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post): a second density in a
 // program of its own, built only when it is first switched on.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAnvilOf, recipeDetailOf, recipeFrameOf, recipeLowOf, recipeRiseOf, recipeStormOf, type RecipeFrame, type RecipeLook, type RecipeLow, type RecipeStorm } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAnvilOf, recipeCoverOf, recipeDetailOf, recipeFrameOf, recipeLowOf, recipeRiseOf, recipeStormOf, type RecipeCover, type RecipeFrame, type RecipeLook, type RecipeLow, type RecipeStorm } from './cloudRecipe.ts';
 import { RECIPE_U, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1156,11 +1156,12 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
         // Ours: the anvil near the top as the type passes 0.75 (nought at or under it: his threshold times one, no lean).
         const leanK = float(recipeAnvilOf(SHAPE_NODE, type, alt, look.anvil, look.anvilFrom, fr)).toVar(`swgCloud${tag}Lean`);
         const thr = float(fr.threshold).toVar(`swgCloud${tag}Thr`);
-        const cHere = float(fr.cover).toVar(`swgCloud${tag}C`);
         const ac = float(max(fr.altCov, fr.anvilW)).toVar(`swgCloud${tag}Ac`);
-        // The cover met (the step's growth stops at it): his coverage within the type's own column (and our anvil's spread at its
-        // top), none over its top.
-        cov.assign(max(cov, cHere.mul(ac)));
+        // What the march counts as cloud here, from his cut and never from his coverage number, which in his formula is more cloud
+        // as it falls (`recipeCoverOf`): the cover met (the step's growth stops at it) is 1 less the threshold, nought over the
+        // type's column and our anvil's spread at its top counted; the sky's fill is the column's own cut at its heart.
+        const cv = recipeCoverOf(SHAPE_NODE, thr, fr.cover, {} as RecipeCover<Any>);
+        cov.assign(max(cov, cv.met));
         If(thr.lessThan(0.9999), () => {
           const eL = float(fr.eLow).toVar(`swgCloud${tag}EL`);
           const eH = float(fr.eHigh).toVar(`swgCloud${tag}EH`);
@@ -1200,12 +1201,14 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
             const inside = select(ac.greaterThan(0), float(1), float(0));
             marg.assign(max(marg, profileMarginOf(SHAPE_NODE, lo.pre, float(0), inside, P.pl4.z)));
             dimW.addAssign(pd.mul(l3));
-            // The cloud over the point for the sky's light: his coverage here counted as cloud (`skyFill`) at our extinction up
-            // the type's column (to its gradient's end), and our rain belly in a tall column's lowest third.
+            // The cloud over the point for the sky's light: the share his cut lets through at the column's heart (`cv.fill`)
+            // counted as cloud at our extinction up the type's column (to its gradient's end), and our rain belly in a tall
+            // column's lowest third.
+            const fill = float(cv.fill).toVar(`swgCloud${tag}Fill`);
             const colM = max(ge.mul(span), 1);
             const above = max(s0.x.add(colM).sub(y), 0);
             const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(s0.x).div(colM))));
-            upTau.addAssign(cHere.mul(rl.y).mul(s0.z).mul(P.pl0.x).mul(Q.rf.w).mul(R.l8.y).mul(above).add(belly.mul(cHere)).mul(fadeK));
+            upTau.addAssign(fill.mul(rl.y).mul(s0.z).mul(P.pl0.x).mul(Q.rf.w).mul(R.l8.y).mul(above).add(belly.mul(fill)).mul(fadeK));
           }
           If(pd.greaterThan(most), () => {
             most.assign(pd);
@@ -2843,7 +2846,7 @@ export function recipeAsk(): string {
   if (RECIPE_TUNE.on < 0.5) return 'his recipe: off (ours); his noise is baked again at the next switch on';
   const p = cloudPassNow();
   if (!p) return "his recipe: on; no chain now (Effects off, or SWG's sky): prepared when the clouds next draw";
-  if (!CLOUD_DRAW.want) return 'his recipe: on; the clouds are off: prepared behind the screen when they are next turned on';
+  if (!CLOUD_DRAW.want) return 'his recipe: on; the clouds are off: prepared when they are next turned on (behind the screen at an arrival; turned on in play, off the frame with ours drawn until it lands)';
   if (p.recipeReady()) return 'his recipe: on (ready)';
   if (p.recipeCurtain || p.recipePreparing) return 'his recipe: being prepared';
   const run = RECIPE_CURTAIN.run;

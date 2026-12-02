@@ -1041,7 +1041,7 @@ export class CloudLab {
     // His recipe's presets, as the light's presets are buttons that set several things at once.
     const pr = el('div', 'clab-opt');
     pr.appendChild(el('div', 'clab-label', 'His presets'));
-    pr.title = 'his recipe on at his defaults with cumulus at his 1,500 to 5,000 m, his weather map off or on; the Storm dial (His recipe) then drags the cumulus into a storm';
+    pr.title = 'his recipe on with every dial at its start (his numbers where the notes give them, ours elsewhere) with cumulus at his 1,500 to 5,000 m, his weather map off or on; the Storm dial (His recipe) then drags the cumulus into a storm';
     pr.appendChild(this.buttons(LAB_RECIPE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), this.presetNow(), (v) => void this.run(`laying ${v}`, () => this.applyRecipePreset(v))));
     box.appendChild(pr);
     if (LAB_OPTIONS.length < 2) box.appendChild(el('div', 'clab-note', 'The rows for the undersides, the holes, the top fringe, the towers and the scud arrive with their waves.'));

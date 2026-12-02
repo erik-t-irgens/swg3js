@@ -53,7 +53,7 @@ export interface LabRecipePreset {
 }
 
 export const LAB_RECIPE_PRESETS: readonly LabRecipePreset[] = [
-  { id: 'his-sky', label: 'His sky', note: 'his recipe on at his defaults (weather off, coverage 0.35, the type from the layer, wetness 0, no storm), cumulus at his 1,500 to 5,000 m', weather: 0, layer: { type: 'cumulus', base: 1500, thickness: 3500 } },
+  { id: 'his-sky', label: 'His sky', note: "his recipe on with every dial at its start (his numbers where the notes give them; ours for his weather map off with coverage 0.35, the type from the layer and wetness 0, and no storm), cumulus at his 1,500 to 5,000 m", weather: 0, layer: { type: 'cumulus', base: 1500, thickness: 3500 } },
   { id: 'his-weather', label: 'His weather', note: 'the same with his weather map on: patches of more and less cloud, and storms, drifting over a 50 km square', weather: 1, layer: { type: 'cumulus', base: 1500, thickness: 3500 } },
 ];
 

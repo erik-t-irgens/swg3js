@@ -364,7 +364,7 @@ const ok = (what: string) => {
     const L = labLayer(labTypeOf(p.layer.type), { base: p.layer.base, thickness: p.layer.thickness });
     assert.ok(L.base === 1500 && L.base + L.thickness === 5000 && L.types[0] === 'cumulus' && L.cover[0] === labTypeOf('cumulus').cover, `${p.id}: laid through the layer's own base and thickness slots`);
   }
-  assert.ok(RECIPE_START.weather === 0 && RECIPE_START.coverage === 0.35 && RECIPE_START.type === -1 && RECIPE_START.wetness === 0 && RECIPE_START.storm === 0 && RECIPE_START.warp === 0, 'his defaults: weather off, coverage 0.35, the type from the layer, wetness 0 (and ours at nought)');
+  assert.ok(RECIPE_START.weather === 0 && RECIPE_START.coverage === 0.35 && RECIPE_START.type === -1 && RECIPE_START.wetness === 0 && RECIPE_START.storm === 0 && RECIPE_START.warp === 0, 'the starts His sky stands at, ours where the notes give none: his weather map off, coverage 0.35, the type from the layer, wetness 0 (and our storm and warp at nought)');
   for (const p of LAB_RECIPE_PRESETS) {
     calls.length = 0;
     ready = true;
