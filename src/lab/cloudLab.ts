@@ -15,6 +15,7 @@ import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
 import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
 import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
+import { PROFILE_LOOK, tuneProfile } from '../sky/clouds/cloudProfile.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
@@ -1146,12 +1147,18 @@ function modelOption(dials: () => DialSet | null): LabOption {
   return {
     id: 'model',
     label: 'Density model',
-    note: "today's model, or the shape proof's profile model (the one the rebuild builds on)",
-    get choices() {
-      return find()?.choices ?? ['today', 'profile'];
+    note: "today's model; the shape proof's profile model; or guerrilla: the profile's erosion on Guerrilla's body (the 3D base shape times the height curve, the cover cut after it: the one-shape proof of 2 December)",
+    choices: ['today', 'profile', 'guerrilla'],
+    get: () => {
+      const m = find()?.get() ?? 'today';
+      return m === 'today' ? 'today' : PROFILE_LOOK.body >= 0.5 ? 'guerrilla' : 'profile';
     },
-    get: () => find()?.get() ?? 'today',
-    set: (v: string) => find()?.set(v) ?? [],
+    // The model through the menu's own dial, the body through the profile's own setter (`tuneProfile`), so the line the lab
+    // copies keeps both.
+    set: (v: string) => {
+      if (v === 'today') return find()?.set('today') ?? [];
+      return [...(find()?.set('profile') ?? []), ...tuneProfile({ body: v === 'guerrilla' ? 1 : 0 })];
+    },
   };
 }
 

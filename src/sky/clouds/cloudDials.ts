@@ -214,6 +214,7 @@ const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
   anvilFrom: "where an anvil's spread begins, a share of a tower's column",
   anvilTo: 'where it is whole',
   anvilPower: "the grade's power at a full anvil (under one spreads the top past the tower)",
+  body: "the body the noise erodes: 0 the map's footprint raised by the height curve (a drum), 1 Guerrilla's order: the 3D base shape times the curve, the cover cut after it (domes, lobed outlines)",
   ambientDepth: "how much the sky's light falls with depth into a cloud (creases and a heart dark in shade; 0 none)",
   ambientPower: 'that fall as one less the depth to this power',
   ambientLeast: "the least of the sky's light kept at a heart",

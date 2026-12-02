@@ -254,7 +254,8 @@ export interface CloudMarchUniforms {
   pl4: THREE.Vector4;
   /**
    * (the distance past which the profile's program holds each pixel's jitter still, `holdFrom`; two to the minus `stepMip`, the
-   * share of the step its composite is read no finer than at a lit sample; 0, 0).
+   * share of the step its composite is read no finer than at a lit sample; the body, `body`: 0 the footprint's, 1 Guerrilla's
+   * order, the shape volume read only over nought; 0).
    */
   pl5: THREE.Vector4;
   /** The composite's own clock (x, y, z, shares of its tile, as the detail's `t5`) and its tile in metres (w). */
@@ -365,6 +366,7 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
   e.w = P.todayGlow;
   u.pl5.x = P.holdFrom;
   u.pl5.y = Math.pow(2, -P.stepMip);
+  u.pl5.z = P.body;
   u.pn.w = P.noiseTile > 1 ? P.noiseTile : 1;
   const nz = cloudNoiseNow();
   const pm = u.pm;
@@ -897,12 +899,12 @@ interface Reads {
    * The shape proof: the profile model's reads, present in its program alone: the noise composite, its frames and clock, the
    * types' curves, the look's dials (`CLOUD_U.pl0` to `pl4`, `pn`, `pm`, `poff`, `ptypes`).
    */
-  prof?: { composite: Any; pl0: Any; pl1: Any; pl2: Any; pl3: Any; pl4: Any; pn: Any; pm: Any; poff: Any; ptypes: Any };
+  prof?: { composite: Any; pl0: Any; pl1: Any; pl2: Any; pl3: Any; pl4: Any; pl5: Any; pn: Any; pm: Any; poff: Any; ptypes: Any };
 }
 
 /** The shape proof: the profile look's dials as the card reads them (`CLOUD_U.pl0` to `pl4`), for `profileAt` and the light terms. */
 function profileLookNodes(P: NonNullable<Reads['prof']>, erosion?: Any): ProfileLook<Any> {
-  return { sigma: P.pl0.x, baseStep: P.pl0.y, erosion: erosion ?? P.pl0.z, wispyBand: P.pl0.w, billowFine: P.pl1.x, sharpen: P.pl1.y, anvilFrom: P.pl1.z, anvilTo: P.pl1.w, anvilPower: P.pl2.x, ambientDepth: P.pl2.y, ambientPower: P.pl2.z, ambientLeast: P.pl2.w, glow: P.pl3.x, glowPower: P.pl3.y, glowBase: P.pl3.z, relaxAway: P.pl3.w, relaxToward: P.pl4.x };
+  return { sigma: P.pl0.x, baseStep: P.pl0.y, erosion: erosion ?? P.pl0.z, wispyBand: P.pl0.w, billowFine: P.pl1.x, sharpen: P.pl1.y, anvilFrom: P.pl1.z, anvilTo: P.pl1.w, anvilPower: P.pl2.x, ambientDepth: P.pl2.y, ambientPower: P.pl2.z, ambientLeast: P.pl2.w, glow: P.pl3.x, glowPower: P.pl3.y, glowBase: P.pl3.z, relaxAway: P.pl3.w, relaxToward: P.pl4.x, body: P.pl5.z };
 }
 
 /**
@@ -1090,7 +1092,26 @@ function densityFn(R: Reads, form: DensityForm, model = 0): Any {
             // The graded cover lifted or lowered for the fair comparison (`coverLift`, this model's alone: the look's and the
             // type's own, blended by the map's weights as the curves are).
             const grade = float(liftGradeOf(SHAPE_NODE, g3.x, P.pl4.y.add(c1.z))).toVar(`swgCloud${tag}Grade`);
-            const pin: ProfileIn<Any> = { h, top: m.w, grade, cloudScale: g3.y, layerDensity: s0.z, wispy: nz.x, wispyFine: nz.y, billowy: nz.z, billowyFine: nz.w };
+            // Guerrilla's order (`body`, pl5.z, 2 December): today's 3D base shape, read in the layer's own frame as today's model
+            // reads it, where the dial asks for it alone, so the profile costs what it did with the dial at nought.
+            const pBase = float(1).toVar(`swgCloud${tag}PBase`);
+            If(P.pl5.z.greaterThan(1e-3), () => {
+              const bo = vec4(R.off.element(li));
+              const bo2 = vec4(R.off2.element(li));
+              const bsk = vec4(R.streak.element(li));
+              const bAlong = p.x.mul(bo2.z).add(p.z.mul(bo2.w)).div(bsk.x);
+              const bAcross = p.z.mul(bo2.z).sub(p.x.mul(bo2.w));
+              const bTile = bsk.y;
+              const buv = vec3(bAlong.div(bTile).add(bo.x), upM.div(bTile.mul(R.l5.y)).add(bo2.x), bAcross.div(bTile).add(bo.y));
+              const bLod = lfp.sub(log2(bTile.mul(1 / CLOUD_NOISE_SIZES.shape)));
+              const bLow = vec4(R.shape.sample(buv).level(clamp(bLod, 0, CLOUD_NOISE_LEVELS.shape - 1)));
+              // `shapeOf`'s low: the Worley octaves' sum, and the Perlin-Worley dilated by it (Schneider's remap from [wf − 1, 1]),
+              // mixed by the type's billow.
+              const bWf = bLow.y.mul(0.625).add(bLow.z.mul(0.25)).add(bLow.w.mul(0.125));
+              const bBillows = clamp(bLow.x.sub(bWf.sub(1)).div(max(float(2).sub(bWf), 1e-5)), 0, 1);
+              pBase.assign(mix(bWf, bBillows, q1.y));
+            });
+            const pin: ProfileIn<Any> = { h, top: m.w, grade, cloudScale: g3.y, layerDensity: s0.z, wispy: nz.x, wispyFine: nz.y, billowy: nz.z, billowyFine: nz.w, base: pBase };
             const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);
             // Faded out over the last of its reach, as today's.
             const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));
@@ -1372,7 +1393,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, model = 0): C
   // The shape proof: the profile's reads, in its program alone (the composite in place of the shape and detail volumes).
   const PL4 = profile ? g(u.pl4) : null;
   const PL5 = profile ? g(u.pl5) : null;
-  if (profile) R.prof = { composite: texture3D(s.noise.composite), pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pn: g(u.pn), pm: g(u.pm), poff: uniformArray(u.poff, 'vec4').setGroup(renderGroup), ptypes: uniformArray(u.ptypes, 'vec4').setGroup(renderGroup) };
+  if (profile) R.prof = { composite: texture3D(s.noise.composite), pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: uniformArray(u.poff, 'vec4').setGroup(renderGroup), ptypes: uniformArray(u.ptypes, 'vec4').setGroup(renderGroup) };
   const dens = densityFn(R, 'full', model);
   const densL = densityFn(R, 'light', model);
   const densLN = densityFn(R, 'lightNear', model);

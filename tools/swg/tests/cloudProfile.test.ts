@@ -602,4 +602,40 @@ const sizeOf = (x: TexelOut): number => {
   ok(!/three/.test(text.split('\n').filter((s) => s.startsWith('import')).join('\n')), 'the profile is pure: it imports nothing of three');
 }
 
+// ---- The one-shape proof (2 December): Guerrilla's order, the base shape times the height curve and the cover cut after it.
+{
+  const cu = typeOf('cumulus');
+  const L0 = { ...profileLookNumbers(), body: 0 };
+  const L1 = { ...profileLookNumbers(), body: 1 };
+  ok(PROFILE_LOOK.body === 0, "the body starts on the footprint's: nothing changes until he picks it");
+  const dimAt = (L: typeof L0, h: number, grade: number, base?: number): number => profileAt(SHAPE_NUM, pin({ h, top: 1, grade, wispy: 0, wispyFine: 0, billowy: 0, billowyFine: 0, ...(base === undefined ? {} : { base }) }), cu, L, newProfileAt()).dim;
+  // Nought keeps the footprint's body exactly, base or none.
+  let same = true;
+  for (let i = 0; i < 200; i++) {
+    const h = (i % 20) / 20;
+    const g = (i % 13) / 12;
+    if (Math.abs(dimAt(L0, h, g, (i % 7) / 6) - dimAt(L0, h, g)) > 1e-12) same = false;
+  }
+  ok(same, "at nought the body is the footprint's (the base shape is never read into it)");
+  ok(Math.abs(dimAt(L1, 0.3, 0.6) - dimAt(L0, 0.3, 0.6)) < 1e-12, "with no base handed, Guerrilla's order leaves the footprint's body (a caller that hands none)");
+  // At a heart (grade 1) with a whole base the two bodies agree: the cut takes nothing there.
+  ok(Math.abs(dimAt(L1, 0.2, 1, 1) - dimAt(L0, 0.2, 1, 1)) < 1e-9, 'at a whole heart the two bodies agree');
+  ok(dimAt(L1, 0.2, 0, 1) === 0, 'nought where the map lays nothing');
+  // Where the curve falls (toward the top), the cover cut after it narrows the cloud: a point inside the footprint whose shaped
+  // noise stands under one less its grade is clear, where the footprint's body keeps it.
+  const hTop = [0.5, 0.6, 0.7, 0.8, 0.9].find((h) => profileAt(SHAPE_NUM, pin({ h, top: 1, grade: 1 }), cu, L0, newProfileAt()).vertical < 0.5);
+  ok(hTop !== undefined, "the cumulus's curve falls under a half high in its column");
+  if (hTop !== undefined) {
+    ok(dimAt(L0, hTop, 0.4, 1) > 0 && dimAt(L1, hTop, 0.4, 1) === 0, `high in the column a point at grade 0.4 is clear in Guerrilla's order and cloud in the footprint's (a dome, not a drum): ${dimAt(L0, hTop, 0.4, 1).toFixed(3)} against ${dimAt(L1, hTop, 0.4, 1).toFixed(3)}`);
+    // The footprint's width at a height: the least grade that holds any cloud. Guerrilla's narrows as the curve falls.
+    const edgeAt = (L: typeof L0, h: number): number => { for (let g = 0.01; g <= 1; g += 0.01) if (dimAt(L, h, g, 1) > 1e-6) return g; return 1; };
+    ok(edgeAt(L1, 0.25) < edgeAt(L1, hTop), `Guerrilla's footprint is wider low than high (its edge at grade ${edgeAt(L1, 0.25).toFixed(2)} against ${edgeAt(L1, hTop).toFixed(2)})`);
+    ok(edgeAt(L0, 0.25) === edgeAt(L0, hTop), "the footprint's body stands the same width at every height (the drum)");
+  }
+  // The base shape carves the outline: two points of one grade and height, one where the base shape is high and one where it is
+  // low, part where the footprint's body keeps both alike.
+  ok(dimAt(L1, 0.25, 0.7, 1) > 0 && dimAt(L1, 0.25, 0.7, 0.2) === 0 && dimAt(L0, 0.25, 0.7, 1) === dimAt(L0, 0.25, 0.7, 0.2), "the base shape's lobes carve the outline in Guerrilla's order and not in the footprint's");
+  ok(PROFILE_LOOK_RANGE.body[0] === 0 && PROFILE_LOOK_RANGE.body[1] === 1, 'the body runs from the footprint (0) to Guerrilla (1)');
+}
+
 console.log(`\ncloudProfile: ${checks} checks passed`);

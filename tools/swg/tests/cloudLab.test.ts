@@ -320,16 +320,23 @@ const ok = (what: string) => {
 {
   const row = LAB_OPTIONS.find((o) => o.id === 'model');
   assert.ok(row, 'the first row is the density model');
-  assert.deepEqual([...row.choices], [...PROFILE_MODELS], "its choices are the menu dial's own");
+  assert.deepEqual([...row.choices], [...PROFILE_MODELS, 'guerrilla'], "its choices are the menu dial's own and the one-shape proof's");
   const was = PROFILE_LOOK.model;
+  const wasBody = PROFILE_LOOK.body;
   try {
     await row.set('profile');
     assert.equal(PROFILE_LOOK.model, 1, 'profile picks the profile model');
+    assert.equal(PROFILE_LOOK.body, 0, "on the footprint's body");
     assert.equal(row.get(), 'profile');
+    await row.set('guerrilla');
+    assert.deepEqual([PROFILE_LOOK.model, PROFILE_LOOK.body], [1, 1], "guerrilla: the profile model on Guerrilla's body");
+    assert.equal(row.get(), 'guerrilla');
     await row.set('today');
     assert.equal(PROFILE_LOOK.model, 0, "today picks today's model");
+    assert.equal(row.get(), 'today', 'whatever the body');
   } finally {
     PROFILE_LOOK.model = was;
+    PROFILE_LOOK.body = wasBody;
   }
   ok('model row');
 }

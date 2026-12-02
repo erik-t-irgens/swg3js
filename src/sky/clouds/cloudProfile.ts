@@ -223,6 +223,16 @@ export const PROFILE_LOOK = {
   anvilFrom: 0.7,
   anvilTo: 0.8,
   anvilPower: 0.5,
+  /**
+   * The body the noise erodes (2 December, the owner's go after the inventory: one shape, Guerrilla's order). 0: the map's
+   * graded cover times the type's height curve, the shape proof's body, whose footprint is as wide at every height as the map's
+   * (a drum standing on a glass table). 1: Nubis 2015's order, as today's model cuts it: today's 3D base shape (the shape
+   * volume's Perlin-Worley, dilated by its Worley octaves for a billowy type) times the type's height curve, and the graded
+   * cover cut AFTER it (`(shaped − (1 − grade)) / grade`, times the grade), so a cloud narrows wherever its curve falls (toward
+   * its base and its top: domes rather than drums) and its outline carries the base shape's 128 to 512 m lobes. Between, a blend.
+   * Starts at 0 so nothing moves until he picks it in the lab ('guerrilla' on its density row).
+   */
+  body: 0,
   // ---- the light by the body's depth (on top of today's light: the march multiplies its ambient by `ambientDepthOf` and adds
   //      `depthGlowOf` to its octaves)
   /**
@@ -345,6 +355,7 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   anvilFrom: [0, 0.99],
   anvilTo: [0.01, 1],
   anvilPower: [0.05, 1],
+  body: [0, 1],
   ambientDepth: [0, 1],
   ambientPower: [0.05, 4],
   ambientLeast: [0, 1],
@@ -403,6 +414,8 @@ export interface ProfileLook<N> {
   glowBase: N;
   relaxAway: N;
   relaxToward: N;
+  /** `PROFILE_LOOK.body`: 0 the footprint's body, 1 Guerrilla's order (the base shape times the curve, the cover cut after). */
+  body?: N;
 }
 
 /** The look's dials as numbers (the tests' and every pure twin's). */
@@ -426,6 +439,7 @@ export function profileLookNumbers(out?: ProfileLook<number>): ProfileLook<numbe
   o.glowBase = L.glowBase;
   o.relaxAway = L.relaxAway;
   o.relaxToward = L.relaxToward;
+  o.body = L.body;
   return o;
 }
 
@@ -504,6 +518,12 @@ export interface ProfileIn<N> {
   wispyFine: N;
   billowy: N;
   billowyFine: N;
+  /**
+   * Today's 3D base shape at the point, 0 to 1, HIGH WHERE THERE IS CLOUD (the shape volume read in the layer's own frame: its
+   * Perlin-Worley dilated by the Worley octaves for a billowy type, their octaves alone for a wispy one, as `shapeOf` makes
+   * `low`). Read only where the look's `body` asks for Guerrilla's order; absent, the body is the footprint's whatever `body` says.
+   */
+  base?: N;
 }
 
 /** What the profile hands back at a point (a record the caller keeps). */
@@ -602,7 +622,11 @@ export function profileAt<N>(o: ShapeOps<N>, s: ProfileIn<N>, t: ProfileType<N>,
   //    nought where the map lays nothing.
   const spread = o.mul(t.anvil, o.smoothstep(look.anvilFrom, o.max(look.anvilTo, o.add(look.anvilFrom, o.k(1e-3))), hc));
   const grade = o.mul(o.pow(o.max(s.grade, o.k(1e-4)), o.mix(one, look.anvilPower, spread)), gateOf(o, s.grade));
-  const dim = o.mul(vertical, grade);
+  //    Or Guerrilla's order (`body`): the base shape times the curve, then the cover cut after it (Nubis 2015's remap of the
+  //    shaped noise from [1 − cover, 1] to [0, 1], times the cover), so the cloud narrows wherever its curve falls rather than
+  //    standing the map's footprint at every height. Nought where the map lays nothing (the cut over a nought grade is nought).
+  const flat = o.mul(vertical, grade);
+  const dim = s.base === undefined || look.body === undefined ? flat : o.mix(flat, o.mul(o.clamp01(o.div(o.sub(o.mul(s.base, vertical), o.sub(one, grade)), o.max(grade, o.k(1e-3)))), grade), look.body);
   // 3. Value erosion by the noise composite (wispy below the type's band, billowy above, finer toward the heart).
   const bite = biteOf(o, look, t, s, hc, dim);
   const eroded = valueErodeOf(o, dim, bite);
