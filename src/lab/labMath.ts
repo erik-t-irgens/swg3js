@@ -273,21 +273,6 @@ export function approachAt(t: number, s: LabSubject, sunDir: readonly number[], 
   return { x: s.x - dx * d, y: bodyY(s), z: s.z - dz * d, yaw: yawOf(dx, dz), up: 0 };
 }
 
-/** A pose turned round the subject (the mouse's orbit): `dYaw` radians round, `dUp` degrees of look, the distance kept. */
-export function orbitPose(p: LabPose, s: LabSubject, dYaw: number, dUp: number): LabPose {
-  const ox = p.x - s.x;
-  const oz = p.z - s.z;
-  const c = Math.cos(dYaw);
-  const sn = Math.sin(dYaw);
-  const x = s.x + ox * c - oz * sn;
-  const z = s.z + ox * sn + oz * c;
-  const up = Math.max(-89, Math.min(89, p.up + dUp));
-  const dist = Math.sqrt(ox * ox + oz * oz);
-  // At the subject itself (under it, inside it) the turn is the look's own; off it the look stays on the subject.
-  const yaw = dist < 1 ? p.yaw + dYaw : yawOf(s.x - x, s.z - z);
-  return { x, y: p.y, z, yaw, up };
-}
-
 // ----------------------------------------------------------------------------------------------------------------- lights
 
 export type LabLight = 'noon' | 'side' | 'back' | 'dusk';

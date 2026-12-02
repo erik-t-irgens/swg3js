@@ -1,7 +1,7 @@
 // The cloud lab (pass 3, the shape rebuild's wave 1; `src/lab/cloudLab.ts`, `src/lab/labMath.ts`, `tools/dev/labPhotos.mjs`):
 //   1. the eleven types laid as the review's type views lay them (the bench's `views.json`), every type and only those;
 //   2. the framing: each camera looks at its subject from where it says, the approach falls from 20 km to 300 m evenly in its
-//      logarithm, the orbit keeps its distance and its subject, and a held camera's quaternion looks where three's own
+//      logarithm, and a held camera's quaternion looks where three's own
 //      `lookAt` would;
 //   3. the view's turn from the sun and its yaw are the bench stand's own (`stand.js` pinned as text), and the view the lab
 //      writes is one the stand reads;
@@ -38,7 +38,6 @@ import {
   labLayer,
   labTypeOf,
   lookOf,
-  orbitPose,
   quatLooking,
   readLabState,
   sightSamples,
@@ -48,6 +47,7 @@ import {
 import { CloudLab, LAB_OPTIONS } from '../../../src/lab/cloudLab.ts';
 // The test hands the lab the dial set as the app does (the runtime's `clouds.dials`); the lab itself never imports the run.
 import { cloudDialSet } from '../../../src/sky/clouds/cloudRun.ts';
+import { EDITOR_TUNE } from '../../../src/editor/editorTune.ts';
 import { LAB_PHOTOS_MOUNT, labPhotoFile, labPhotosMiddleware } from '../../dev/labPhotos.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -143,13 +143,6 @@ const ok = (what: string) => {
   near(a0.y, s.base + 0.15 * (s.top - s.base), 1e-9, 'at the height of its body, low in its band');
   near(frameCamera('inside', s, sun, 90, 1, flat).y, a0.y, 1e-9, 'inside at the same height');
   near(Math.hypot(approachAt(2, s, sun, 90).x - s.x, approachAt(2, s, sun, 90).z - s.z), APPROACH.to, 1e-6, 'held at its end');
-  // The orbit keeps its distance and keeps the subject ahead.
-  const o = orbitPose(g, s, 0.7, 5);
-  near(Math.hypot(o.x - s.x, o.z - s.z), Math.hypot(g.x - s.x, g.z - s.z), 1e-6, 'the orbit keeps its distance');
-  const ol = lookOf(o);
-  near(Math.atan2(ol[0], ol[2]), Math.atan2(s.x - o.x, s.z - o.z), 1e-9, 'the orbit keeps the subject ahead');
-  near(o.up, g.up + 5, 1e-9, 'the orbit tilts the look');
-  assert.equal(orbitPose({ ...g, up: 88 }, s, 0, 5).up, 89, 'the tilt held short of straight up');
   // The held camera's quaternion looks where three's own lookAt looks.
   const q = [0, 0, 0, 1];
   for (const d of [[0.3, 0.2, -0.9], [-0.5, 0.7, 0.2], [0, -0.4, 1], [0.9, 0.05, 0.1], lookOf(u)]) {
@@ -278,6 +271,38 @@ const ok = (what: string) => {
   delete g.document;
   delete g.cancelAnimationFrame;
   ok('close');
+}
+
+// ---- 4c. the free camera: the map editor's own flight, its keys the lab's
+{
+  const g = globalThis as unknown as Record<string, unknown>;
+  const teleports: number[][] = [];
+  g.window = { __debug: { teleport: (x: number, z: number) => teleports.push([x, z]) }, addEventListener() {}, removeEventListener() {} };
+  const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 450, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
+  const L = lab as unknown as Record<string, Any>;
+  L.open = true;
+  L.writeHold({ x: 0, y: 500, z: 0, yaw: 0, up: 0 });
+  assert.ok(L.fly.yaw === 0 && L.fly.pitch === 0 && L.fly.moving === 0, 'a placed camera hands the flight its look, at rest');
+  let stopped = 0;
+  const key = (code: string) => ({ code, key: code.slice(-1).toLowerCase(), target: null, preventDefault() {}, stopImmediatePropagation() { stopped++; } });
+  L.onKey(key('KeyW'));
+  assert.equal(stopped, 1, 'a flight key never reaches the game');
+  let t = 1000;
+  // 12 s at the lab's 150 m/s: some 1.8 km.
+  for (let i = 0; i < 120; i++) L.flyStep((t += 100));
+  assert.ok(L.pose.z < -1500 && Math.abs(L.pose.x) < 1e-6, `W flies along the look (yaw 0 looks down -z): ${L.pose.x}, ${L.pose.z}`);
+  L.onKeyUp(key('KeyW'));
+  L.onKey(key('KeyQ'));
+  for (let i = 0; i < 40; i++) L.flyStep((t += 100));
+  assert.ok(L.pose.y >= 452 - 1e-6, `Q flies down but never under the ground (2 m over it): ${L.pose.y}`);
+  L.onKeyUp(key('KeyQ'));
+  for (let i = 0; i < 60; i++) L.flyStep((t += 100));
+  assert.ok(L.fly.moving < 0.05, 'let go, the flight comes to rest');
+  assert.equal(teleports.length, 1, 'at rest 1.5 km or more from the player, the player is put under the camera once');
+  L.lookBy(100, 0);
+  assert.ok(Math.abs(L.pose.yaw - -0.25 * EDITOR_TUNE.cam.look) < 1e-9, "a drag turns the look at the editor's own feel");
+  delete g.window;
+  ok('flight');
 }
 
 // ---- 5. the kept state

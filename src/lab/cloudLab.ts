@@ -17,6 +17,9 @@ import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
 import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
+// The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
+import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
+import { EDITOR_TUNE } from '../editor/editorTune.ts';
 import {
   APPROACH,
   LAB_BEST,
@@ -32,7 +35,6 @@ import {
   labLightOf,
   labTypeOf,
   lookOf,
-  orbitPose,
   pitchTo,
   quatLooking,
   readLabState,
@@ -86,6 +88,15 @@ export interface LabOption {
 
 /** The rows the lab shows. The first is the density model; each later wave adds the rows its answers asked to see. */
 export const LAB_OPTIONS: LabOption[] = [];
+
+/**
+ * The lab's flight: the map editor's camera numbers (its Shift, Alt, ease and wheel step), but a start of 150 m/s and a reach to
+ * 2,000 m/s, since clouds stand kilometres apart where the editor's world is metres.
+ */
+const LAB_FLY = { ...EDITOR_TUNE.cam, speed: 150, min: 2, max: 2000 };
+
+/** The keys the flight reads (`KeyboardEvent.code`), as the editor binds them: W A S D, E or Space up, Q or X down, Shift, Alt. */
+const FLY_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'Space', 'KeyQ', 'KeyX', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const frames = (n: number) =>
@@ -152,7 +163,16 @@ export class CloudLab {
   private dialGroup = 'type';
   private flipPair: { row: string; a: string; b: string } | null = null;
   private drag: { x: number; y: number } | null = null;
+  /** The free camera and the keys held for it; where the player was last put under it. */
+  private readonly fly = new FlyCam();
+  private readonly held = new Set<string>();
+  private readonly flyAt = { x: 0, y: 0, z: 0 };
+  private readonly noMouse = { mouseDX: 0, mouseDY: 0, locked: false };
+  private playerSpot: [number, number] = [0, 0];
+  private lastStep = 0;
   private readonly keys = (e: KeyboardEvent) => this.onKey(e);
+  private readonly keysUp = (e: KeyboardEvent) => this.onKeyUp(e);
+  private readonly blur = () => this.held.clear();
   private readonly dropOver = (e: DragEvent) => {
     e.preventDefault();
   };
@@ -161,6 +181,7 @@ export class CloudLab {
   constructor(host: LabHost) {
     this.host = host;
     this.state = readLabState(this.readStore());
+    this.fly.speed = LAB_FLY.speed;
     if (!LAB_OPTIONS.some((o) => o.id === 'model')) LAB_OPTIONS.unshift(modelOption(() => this.host.cloudDials()));
   }
 
@@ -212,6 +233,8 @@ export class CloudLab {
     this.lastFrame = 0;
     this.build();
     window.addEventListener('keydown', this.keys, true);
+    window.addEventListener('keyup', this.keysUp, true);
+    window.addEventListener('blur', this.blur);
     window.addEventListener('dragover', this.dropOver);
     window.addEventListener('drop', this.drop);
     try {
@@ -257,6 +280,9 @@ export class CloudLab {
     if (this.skyTimer) clearInterval(this.skyTimer);
     this.skyTimer = null;
     window.removeEventListener('keydown', this.keys, true);
+    window.removeEventListener('keyup', this.keysUp, true);
+    window.removeEventListener('blur', this.blur);
+    this.held.clear();
     window.removeEventListener('dragover', this.dropOver);
     window.removeEventListener('drop', this.drop);
     const d = D();
@@ -315,6 +341,7 @@ export class CloudLab {
   private async putPlayer(x: number, z: number): Promise<void> {
     this.live();
     D().teleport(x, z);
+    this.playerSpot = [x, z];
     await frames(8);
     this.live();
     const t0 = performance.now();
@@ -413,10 +440,16 @@ export class CloudLab {
     return [s.x, s.y, s.z];
   }
 
-  private writeHold(p: LabPose): void {
+  private writeHold(p: LabPose, fromFly = false): void {
     // Nothing held once the lab has closed (a step stopping, the last frame of the approach).
     if (!this.open) return;
     this.pose = p;
+    // A camera put anywhere but by the flight itself hands the flight its look and stops it there, so flying on starts from it.
+    if (!fromFly) {
+      this.fly.yaw = p.yaw;
+      this.fly.pitch = (-p.up * Math.PI) / 180;
+      this.fly.stop();
+    }
     const d = lookOf(p);
     quatLooking(d, this.quat);
     const h = MATCH_HOLD;
@@ -500,6 +533,7 @@ export class CloudLab {
       if (!this.open) return;
       if (this.lastFrame) this.frameMs += (t - this.lastFrame - this.frameMs) * 0.1;
       this.lastFrame = t;
+      this.flyStep(t);
       if (this.approachT0 >= 0) {
         const k = (t - this.approachT0) / (APPROACH.seconds * 1000);
         this.writeHold(approachAt(k, this.subject, this.sunDir(), this.turnNow));
@@ -508,7 +542,7 @@ export class CloudLab {
       if (this.frameLine && t >= this.nextLine) {
         this.nextLine = t + 500;
         const dist = Math.round(Math.sqrt((this.pose.x - this.subject.x) ** 2 + (this.pose.z - this.subject.z) ** 2));
-        this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flight mode ${CLOUD_FLIGHT.on ? 'on' : 'off'}`;
+        this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flying ${Math.round(this.fly.speed)} m/s (wheel) · flight mode ${CLOUD_FLIGHT.on ? 'on' : 'off'}`;
       }
       this.raf = requestAnimationFrame(f);
     };
@@ -593,6 +627,14 @@ export class CloudLab {
     if (!this.open) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    // The flight's keys are the lab's while it is open: the player never walks under them.
+    if (FLY_KEYS.has(e.code)) {
+      this.held.add(e.code);
+      this.approachT0 = -1;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === 'h') {
       this.state.panel = !this.state.panel;
@@ -610,6 +652,55 @@ export class CloudLab {
     e.stopImmediatePropagation();
   }
 
+  private onKeyUp(e: KeyboardEvent): void {
+    if (!this.open || !FLY_KEYS.has(e.code)) return;
+    this.held.delete(e.code);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  /** The look turned by a drag on the picture, at the editor's own feel (its 0.0025 a pixel times the look dial). */
+  private lookBy(dx: number, dy: number): void {
+    const k = 0.0025 * EDITOR_TUNE.cam.look;
+    const lim = Math.PI / 2 - EDITOR_TUNE.cam.pitchMargin;
+    this.fly.yaw -= dx * k;
+    this.fly.pitch = Math.min(lim, Math.max(-lim, this.fly.pitch + dy * k));
+    this.writeHold({ x: this.pose.x, y: this.pose.y, z: this.pose.z, yaw: this.fly.yaw, up: (-this.fly.pitch * 180) / Math.PI }, true);
+  }
+
+  /**
+   * One frame of flight: the editor's own step over the keys held, the camera kept 2 m over the ground, and once the flight has
+   * come to rest more than 1.5 km from where the player was last put, the player put under it so the ground there streams.
+   */
+  private flyStep(t: number): void {
+    const dt = this.lastStep ? Math.min(0.1, (t - this.lastStep) / 1000) : 0;
+    this.lastStep = t;
+    const h = this.held;
+    const flying = h.size > 0 || this.fly.moving > 0.05;
+    if (!flying || this.approachT0 >= 0 || this.busy) {
+      if (!flying && !this.busy && Math.sqrt((this.pose.x - this.playerSpot[0]) ** 2 + (this.pose.z - this.playerSpot[1]) ** 2) > 1500) {
+        this.playerSpot = [this.pose.x, this.pose.z];
+        D().teleport(this.pose.x, this.pose.z);
+      }
+      return;
+    }
+    const a = this.fly.ask;
+    a.fwd = (h.has('KeyW') ? 1 : 0) - (h.has('KeyS') ? 1 : 0);
+    a.side = (h.has('KeyD') ? 1 : 0) - (h.has('KeyA') ? 1 : 0);
+    a.up = (h.has('KeyE') || h.has('Space') ? 1 : 0) - (h.has('KeyQ') || h.has('KeyX') ? 1 : 0);
+    a.fast = h.has('ShiftLeft') || h.has('ShiftRight');
+    a.slow = h.has('AltLeft') || h.has('AltRight');
+    a.look = false;
+    const at = this.flyAt;
+    at.x = this.pose.x;
+    at.y = this.pose.y;
+    at.z = this.pose.z;
+    this.fly.step(dt, this.noMouse, at);
+    const floor = this.host.heightAt(at.x, at.z) + 2;
+    if (at.y < floor) at.y = floor;
+    this.writeHold({ x: at.x, y: at.y, z: at.z, yaw: this.fly.yaw, up: (-this.fly.pitch * 180) / Math.PI }, true);
+  }
+
   private async pick(row: LabOption, v: string): Promise<void> {
     const was = row.get();
     if (was !== v) this.flipPair = { row: row.id, a: was, b: v };
@@ -624,7 +715,7 @@ export class CloudLab {
   private build(): void {
     ensureStyle();
     const overlay = el('div', 'clab-overlay');
-    overlay.title = 'Drag to turn round the cloud; the wheel moves nearer or farther';
+    overlay.title = 'Fly as in the map editor: W A S D, E or Space up, Q or X down, Shift faster, Alt slower, the wheel sets the speed; hold the mouse button and drag to look';
     overlay.addEventListener('pointerdown', (e) => {
       this.drag = { x: e.clientX, y: e.clientY };
       overlay.setPointerCapture(e.pointerId);
@@ -635,7 +726,7 @@ export class CloudLab {
       const dx = e.clientX - this.drag.x;
       const dy = e.clientY - this.drag.y;
       this.drag = { x: e.clientX, y: e.clientY };
-      this.writeHold(orbitPose(this.pose, this.subject, dx * 0.005, -dy * 0.15));
+      this.lookBy(dx, dy);
     });
     overlay.addEventListener('pointerup', () => {
       this.drag = null;
@@ -644,17 +735,8 @@ export class CloudLab {
       'wheel',
       (e) => {
         e.preventDefault();
-        const k = e.deltaY > 0 ? 1.1 : 1 / 1.1;
-        const p = this.pose;
-        const s = this.subject;
-        // Nearer or farther along the line to the subject's middle (its height kept for a camera on the ground).
-        const nx = s.x + (p.x - s.x) * k;
-        const nz = s.z + (p.z - s.z) * k;
-        const ground = this.state.camera === 'ground' || this.state.camera === 'under';
-        // Never under the ground: on it the camera keeps 30 m over the ground where it moves to, elsewhere at least 10 m.
-        const floor = this.host.heightAt(nx, nz);
-        const ny = ground ? floor + 30 : Math.max(floor + 10, (s.base + s.top) / 2 + (p.y - (s.base + s.top) / 2) * k);
-        this.writeHold({ ...p, x: nx, y: ny, z: nz });
+        // The flight's speed, a notch at a time, as the map editor's wheel steps it.
+        this.fly.speed = stepSpeed(this.fly.speed, e.deltaY < 0 ? 1 : -1, LAB_FLY);
       },
       { passive: false },
     );
@@ -726,7 +808,7 @@ export class CloudLab {
     }
 
     // The camera
-    const cam = this.section(root, 'Camera', 'Matched to how your photos were taken. Drag on the picture to turn round the cloud; the wheel moves nearer or farther.');
+    const cam = this.section(root, 'Camera', 'Fly as in the map editor: W A S D, E or Space up, Q or X down, Shift faster, Alt slower, the wheel sets the speed, and hold the mouse button on the picture and drag to look. These jump to views matched to how your photos were taken.');
     cam.appendChild(this.buttons(LAB_CAMERAS.map((c) => ({ id: c.id, label: c.label, note: c.note })), this.state.camera, (v) => this.run('moving the camera', async () => {
       this.state.camera = v as LabCamera;
       this.save();
