@@ -2,9 +2,10 @@
 // post): the density of every low layer, from the maths restated in `A:\swg3js\port\pass3-design\shape-rebuild\jpgrenier.md` (its
 // "Exact addenda"); none of its code, comments or textures. Whole clouds and groups of clouds are drawn by a large tiling 3D noise
 // cut by a threshold. His plugin set that threshold from one coverage for the whole sky (or a weather picture of its own); ours sets
-// it at each place from the map (`cloudMap.ts`): the local cover the cascade laid, the heap that stands there, its types' mix, its
-// own base and top and its wetness. Layers of high types alone (alto and cirro) are drawn by ours' profile density as before
-// (`cloudMarch.ts`' one march chooses by layer); they get a method of their own later.
+// it at each place from the map (`cloudMap.ts`). Since the role swap (3 December) the noise draws every cloud and the map does only
+// the slow work: the local cover of the cascade's regions and fields (the groups by a dial), the types' mix, the place's column
+// (its types' own, raised by a tower's soft spot), its base and its wetness. Layers of high types alone (alto and cirro) are drawn by
+// ours' profile density as before (`cloudMarch.ts`' one march chooses by layer); they get a method of their own later.
 //
 // Pure: no three here. Everything is written once over operations: the noise (`NoiseOps`, `NoiseKit`: plain numbers for the node
 // tests, three's shading language for the bake's computes, `cloudRecipeGpu.ts`) and the cloud (`ShapeOps`, `cloudShape.ts`: the
@@ -14,15 +15,16 @@
 //      seven-octave Perlin dilated by a three-octave Worley at 6 cells a tile, green one minus that very Worley, blue and alpha
 //      one minus it at 12 and 24 (`shapeTexelOf`); the detail volume, 64 cubed, the three-octave Worley at 10, 15, 20 and 10
 //      (`detailTexelOf`); the curl picture, 128 square (`curlTexelOf`).
-//   2. **The cut on our map**: the allowance (how much of the noise may pass here, from the local cover and the heap's rank, by
-//      "Heaps draw the edge": `recipeAllowanceOf`), the calibrated cut that lets about that share of the red through
-//      (`recipeCutOf`, its table `cloudRecipeTables.ts`), the place's own column (`recipeColumnOf`) and his threshold, erosions and
-//      our anvil measured against it (`recipeCutFrameOf`).
+//   2. **The cut on our map**: the allowance (how much of the noise may pass here: the local cover itself at "Heaps draw the edge"
+//      nought, its start; from the heap's rank above it, `recipeAllowanceOf`), the calibrated cut that lets about that share of the
+//      red through (`recipeCutOf`, its table `cloudRecipeTables.ts`), the place's own column (`recipeColumnOf`, `recipeColumnAt`)
+//      and his threshold, erosions and our anvil measured against it (`recipeCutFrameOf`).
 //   3. **His cloud** (`recipeLowOf`, `recipeDetailOf`, `recipeRiseOf`): the three erosions by the shape's Worley channels, the
 //      detail's three with its wispy-to-billowy flip, the density rising with height; handed to OUR light as the extinction our
 //      light already takes, the types' extra density and the place's wetness laid on its core (`recipeCoreOf`).
-//   4. **The card's wiring** (`recipeCutWiredOf`, `recipeDensityWiredOf`): the march's vectors, lane by lane, into these functions,
-//      one composition the march builds and the tests run with the very vectors the game's writers write.
+//   4. **The card's wiring** (`recipePlaceWiredOf`, `recipeCutWiredOf`, `recipeDensityWiredOf`): the march's vectors, lane by lane,
+//      into these functions, one composition the march builds and the tests run with the very vectors the game's writers write; the
+//      place apart from the point, so a lit sample's place is handed whole to its light steps.
 // Every number of look or pace is a dial (`RECIPE_TUNE`, with its start, his wherever the notes give one; its reason in
 // `cloudDials.ts`' notes).
 
@@ -54,10 +56,14 @@ export const RECIPE_TUNE = {
   erodeHigh: 0.25,
   /** Thickness: a factor on our extinction (our sigma, each type's and each layer's density): 1. */
   density: 1,
-  /** Heaps draw the edge: 0 the map's heaps ignored (the local cover alone), 1 cloud only inside the map's heaps: 0.75 (ours). */
-  heapsDraw: 0.75,
-  /** Height from heaps: 0 his (every column the whole layer), 1 each heap's own base and top from the map: 1. */
-  heapHeight: 1,
+  /** Heaps draw the edge: 0 the map's heaps ignored (the noise draws every cloud: the role swap), 1 cloud only inside the map's heaps: 0. */
+  heapsDraw: 0,
+  /** Groups gather the cover: 0 the cascade's region and field alone lay the cover (his noise gathers its own groups), 1 the group as the map lays it: 0. */
+  groupsGather: 0,
+  /** Towers raise: 0 every column its types' own, 1 a tower's spot raises it by the map's tower factor in full (never over the layer's top): 1. */
+  towersRaise: 1,
+  /** Bases from the map: 0 every column on the layer's own base (his), 1 on the map's slow base field: 1. */
+  baseFromMap: 1,
   /** Flat base (m): metres over a column's base through which the cut opens (his bottom tenth of his 3,500 m layer), never over a tenth of the types' whole column there: 350. */
   flatBase: 350,
   /** Dense from (m): metres over a column's base by which the density has risen to whole (his half of his layer), never over half the types' whole column there: 1,750. */
@@ -126,7 +132,9 @@ export const RECIPE_RANGE: Readonly<Record<RecipeDial, readonly [number, number]
   erodeHigh: [0, 2],
   density: [0, 8],
   heapsDraw: [0, 1],
-  heapHeight: [0, 1],
+  groupsGather: [0, 1],
+  towersRaise: [0, 1],
+  baseFromMap: [0, 1],
   flatBase: [0, 3_000],
   denseFrom: [100, 10_000],
   stratusFrom: [0, 1],
@@ -804,7 +812,7 @@ export function rankBlendOf<N>(o: ShapeOps<N>, sheetRank: N, heapRank: N, cells:
 
 // ------------------------------------------------------------------------------------------------ the column and the cut
 
-/** A place's own column (`recipeColumnOf`). */
+/** A place's own column (`recipeColumnOf`, `recipeColumnAt`). */
 export interface RecipeColumn<N> {
   /** The column's base and height, metres (world y). */
   base: N;
@@ -813,38 +821,38 @@ export interface RecipeColumn<N> {
   alt: N;
   /** 1 at or under the column's top, 0 over it (what keeps our anvil to the column). */
   below: N;
-  /**
-   * The types' whole column from the same base, metres: the tallest a heap of these types may stand here (the layer from the heap's
-   * base times the types' reach; the whole layer at "Height from heaps" 0). The flat base and the density's rise are capped by their
-   * shares of THIS, never of the heap's own top, which rises with the cover: capped by the heap's own, a taller heap (more cover)
-   * opened its base and raised its density more slowly, and a point near its base got less cloud for more cover.
-   */
-  whole: N;
 }
 
 export function newRecipeColumn(): RecipeColumn<number> {
-  return { base: 0, height: 1, alt: 0, below: 1, whole: 1 };
+  return { base: 0, height: 1, alt: 0, below: 1 };
 }
 
 /**
- * A place's own column: from the heap's own base (`heapBase`, the map's) to its own top (`topShare` of the layer from that base,
- * times the types' reach: the heap's whole top, towers taller; a sheet's whole layer), by "Height from heaps" `heapHeight`
- * (0 the whole layer, his; 1 the heap's own); `y` the point's world height; and the types' whole column from that base (`whole`,
- * the heap's at a top share of one). Into `out`.
+ * A place's own column (the role swap, 3 December: heaps raise, never cap): its TYPES' column, from its base to the share `reach`
+ * of the layer from that base (the types' thickness blended by the map's weights over the tallest of the layer's types', ours'
+ * `reach`: in a mixed layer a cumulus stands its own thickness and a cumulonimbus the layer's; a layer of one type stands its whole
+ * thickness, his), never less; a tower's spot RAISES it by the map's own tower factor (one and `towerGain` times the spot's eased
+ * value `tower`, by "Towers raise" `towersRaise`), never over the layer's top. The base is the map's slow base field (`heapBase`)
+ * by "Bases from the map" `baseFromMap` (0 the layer's own base everywhere, his). A function of the place alone, never of its
+ * cover, so more cover can only lower the cut. Into `out`'s `base` and `height` (`recipeColumnAt` puts a point in it).
  */
-export function recipeColumnOf<N>(o: ShapeOps<N>, y: N, layerBase: N, layerTop: N, heapBase: N, topShare: N, reach: N, heapHeight: N, out: RecipeColumn<N>): RecipeColumn<N> {
+export function recipeColumnOf<N>(o: ShapeOps<N>, layerBase: N, layerTop: N, heapBase: N, reach: N, tower: N, baseFromMap: N, towersRaise: N, towerGain: N, out: RecipeColumn<N>): RecipeColumn<N> {
   const one = o.k(1);
-  const hh = o.clamp01(heapHeight);
-  const base = o.mix(layerBase, heapBase, hh);
-  const top = o.mix(layerTop, o.add(heapBase, o.mul(o.mul(topShare, reach), o.sub(layerTop, heapBase))), hh);
-  const height = o.max(o.sub(top, base), one);
-  const a = o.div(o.sub(y, base), height);
+  const base = o.mix(layerBase, heapBase, o.clamp01(baseFromMap));
+  const raise = o.add(one, o.mul(o.mul(o.clamp01(towersRaise), towerGain), o.clamp01(tower)));
+  const share = o.min(o.mul(reach, raise), one);
   out.base = base;
-  out.height = height;
-  out.alt = o.clamp01(a);
-  out.below = o.clamp01(o.add(o.mul(o.sub(one, a), o.k(1e20)), one));
-  out.whole = o.max(o.mix(o.sub(layerTop, layerBase), o.mul(reach, o.sub(layerTop, heapBase)), hh), one);
+  out.height = o.max(o.mul(share, o.sub(layerTop, base)), one);
   return out;
+}
+
+/** A point at world height `y` in a place's column (`col`'s base and height): its share `alt` and whether it stands under the top. */
+export function recipeColumnAt<N>(o: ShapeOps<N>, y: N, col: RecipeColumn<N>): RecipeColumn<N> {
+  const one = o.k(1);
+  const a = o.div(o.sub(y, col.base), col.height);
+  col.alt = o.clamp01(a);
+  col.below = o.clamp01(o.add(o.mul(o.sub(one, a), o.k(1e20)), one));
+  return col;
 }
 
 /** The dials the cut reads (numbers, or the march's uniforms). */
@@ -881,15 +889,15 @@ export function newRecipeFrame(): RecipeFrame<number> {
 /**
  * His cut at a point measured against its own column (`col`): `W` the calibrated cut for the place's allowance (`recipeCutOf`),
  * `gs`, `ge` the types' height curve blended by their weights here, `typeV` his type value blended so (the anvil's weight), `wet`
- * the place's wetness. The flat base opens over `flatBase` metres (never over a tenth of the types' whole column here, `col.whole`:
- * his tenth of his layer), the type's curve falls from `gs` to `ge` of the column; the threshold is mix(1, W, altitude coverage),
+ * the place's wetness. The flat base opens over `flatBase` metres (never over a tenth of the column, his tenth of his layer: the
+ * column is the place's own, never its cover's), the type's curve falls from `gs` to `ge` of the column; the threshold is mix(1, W, altitude coverage),
  * his; the erosions keep their dependence on his coverage through the cut, c = (W + 0.3) / 1.2, and are firmer by "Wet firms"; our
- * anvil takes `anvil` times its weight of the threshold away over `anvilDepth` metres under the column's top (nought at or under
- * type 0.75, his to the bit). Into `out`.
+ * anvil takes `anvil` times its weight of the threshold away over `anvilDepth` metres under the column's top, scaled by the room the
+ * cut leaves (1 - W, so a clear place stays clear: the role swap's), nought at or under type 0.75 (his to the bit). Into `out`.
  */
 export function recipeCutFrameOf<N>(o: ShapeOps<N>, col: RecipeColumn<N>, W: N, gs: N, ge: N, typeV: N, wet: N, look: RecipeLook<N>, out: RecipeFrame<N>): RecipeFrame<N> {
   const one = o.k(1);
-  const rampM = o.max(o.min(look.flatBase, o.mul(col.whole, o.k(0.1))), o.k(1e-3));
+  const rampM = o.max(o.min(look.flatBase, o.mul(col.height, o.k(0.1))), o.k(1e-3));
   const ramp = o.clamp01(o.div(o.mul(col.alt, col.height), rampM));
   const fall = o.sub(one, o.clamp01(o.div(o.sub(col.alt, gs), o.max(o.sub(ge, gs), o.k(1e-4)))));
   const altCov = o.mul(ramp, fall);
@@ -906,7 +914,10 @@ export function recipeCutFrameOf<N>(o: ShapeOps<N>, col: RecipeColumn<N>, W: N, 
   const from = o.min(o.clamp01(o.sub(one, o.div(look.anvilDepth, col.height))), o.k(0.999));
   const s = o.mul(o.mul(o.mul(look.anvil, aw), o.smoothstep(from, one, col.alt)), col.below);
   out.anvilW = s;
-  out.threshold = o.mul(thr, o.sub(one, s));
+  // The role swap: the anvil spreads only what the cut allows, its share of the threshold taken away scaled by the room the cut
+  // leaves (1 - W): a place whose cover is nought (W 1) stays clear under it, where it had drawn flat plates over every clear region
+  // and every cumulonimbus patch once the heaps no longer confined it. More cover is still more anvil (W falls as the cover rises).
+  out.threshold = o.mul(thr, o.sub(one, o.mul(s, o.sub(one, W))));
   out.lean = o.mul(aw, o.mul(col.alt, col.alt));
   return out;
 }
@@ -988,11 +999,10 @@ export function recipeDetailOf<N>(o: ShapeOps<N>, low: N, dr: N, dg: N, db: N, a
 
 /**
  * His density rising with height, measured against the column: clamp(the metres over its base over `denseFrom` (never over half
- * the types' whole column here, `col.whole`: his half of his layer) + 0.1), so a tall type keeps a dense body and a shallow one his
- * shape, and a heap raised by more cover keeps the density it had at every height under its old top.
+ * the column: his half of his layer) + 0.1), so a tall type keeps a dense body and a shallow one his shape.
  */
 export function recipeRiseOf<N>(o: ShapeOps<N>, col: RecipeColumn<N>, denseFrom: N): N {
-  const riseM = o.max(o.min(denseFrom, o.mul(col.whole, o.k(0.5))), o.k(1e-3));
+  const riseM = o.max(o.min(denseFrom, o.mul(col.height, o.k(0.5))), o.k(1e-3));
   return o.clamp01(o.add(o.div(o.mul(col.alt, col.height), riseM), o.k(0.1)));
 }
 
@@ -1024,89 +1034,131 @@ export interface Lanes<N> {
 
 /**
  * The cut's dials as the march reads them, by lane (`cloudRecipeGpu.ts`' `RECIPE_U`, written by `writeRecipeFrame`):
- * re (erodeLow, erodeHigh, density, 1 - shadeDetail), rh (heapsDraw, heapHeight, flatBase, denseFrom), rk (anvil, anvilDepth,
- * wetThickens, wetFirms), rm (the map's heapEdge, edgeMin, edgeSpan, 0).
+ * re (erodeLow, erodeHigh, density, 1 - shadeDetail), rh (heapsDraw, towersRaise, flatBase, denseFrom), rk (anvil, anvilDepth,
+ * wetThickens, wetFirms), rm (the map's heapEdge, edgeMin, edgeSpan, baseFromMap), rv (ours' warp's two, whether the stack holds a
+ * high layer, the map's towerGain).
  */
 export interface RecipeLanes<N> {
   readonly re: Lanes<N>;
   readonly rh: Lanes<N>;
   readonly rk: Lanes<N>;
   readonly rm: Lanes<N>;
-}
-
-/** What the card's wiring of the cut works at a point before any noise is read (`recipeCutWiredOf`). */
-export interface RecipeWired<N> {
-  col: RecipeColumn<N>;
-  /** The allowance and the calibrated cut for it. */
-  x: N;
-  W: N;
-  frame: RecipeFrame<N>;
-}
-
-export function newRecipeWired(): RecipeWired<number> {
-  return { col: newRecipeColumn(), x: 0, W: 1, frame: newRecipeFrame() };
+  readonly rv: Lanes<N>;
 }
 
 /**
- * The cut at a point WIRED as the march wires it (`cloudMarch.ts`' `cutLayerOf` calls this over its nodes), from the vectors it
- * reads, by lane: the layer's stack vector `s0` (base, top, density, edge), the map's third slice for a low layer `g3` (the local
- * cover, the rank, the wetness, the whole top: `cloudMap.ts`' `slicesInto` and the card's store), the types' curve blended by the
- * map's weights `cur` (from, to, his type value: `RECIPE_U.rc`), the cut's dials `U`, and beside them the heap's own base, the
- * types' reach and how cellular they are; the calibrated cut's row read a pair at a time (`pairAt`). One composition for the card
- * and the tests, which hand it the very vectors the game's writers write (with numbers) and hold it to the composition by name
- * (`recipeAt`'s); `keep` names a value on the card (a variable) and is the value itself over numbers. Into `out`.
+ * What the cut reads at every point of a place's column, worked once where the place is read (the role swap: the map does only the
+ * slow work, so a view-ray sample's place is handed whole to its light steps a few hundred metres toward the sun, where a field of
+ * tens of km does not change): the column's base and height, the allowance and the calibrated cut for it, the wetness, the types'
+ * curve, his type value and their density. On the card two vectors, `(base, height, W, wet)` and `(gs, ge, typeV, density)`
+ * (`recipePlaceVecs`).
  */
-export function recipeCutWiredOf<N>(
+export interface RecipePlace<N> {
+  base: N;
+  height: N;
+  x: N;
+  W: N;
+  wet: N;
+  gs: N;
+  ge: N;
+  typeV: N;
+  density: N;
+}
+
+export function newRecipePlace(): RecipePlace<number> {
+  return { base: 0, height: 1, x: 0, W: 1, wet: 0, gs: 0, ge: 1, typeV: 0, density: 1 };
+}
+
+/**
+ * The place WIRED as the march wires it (`cloudMarch.ts`' `cutPlaceNodes` calls this over its nodes), from the vectors it reads, by
+ * lane: the layer's stack vector `s0` (base, top, density, edge), the map's third slice for a low layer `g3` (the local cover, the
+ * rank, the wetness, the tower's soft spot: `cloudMap.ts`' `slicesInto` and the card's store), the types' curve blended by the map's
+ * weights `cur` (from, to, his type value: `RECIPE_U.rc`), the cut's dials `U`, and beside them the map's base at the place, the
+ * types' reach, how cellular and how dense they are; the calibrated cut's row read a pair at a time (`pairAt`). `rims` takes the
+ * allowance only where "Heaps draw the edge" stands over nought (`rims(h, heaps, plain)`: the card's branch on the dial, so at
+ * nought nothing of the heaps' rims is worked; over numbers the same choice). One composition for the card and the tests, which hand
+ * it the very vectors the game's writers write (with numbers) and hold it to the composition by name (`recipeAt`'s); `keep` names a
+ * value on the card (a variable) and is the value itself over numbers. Into `out`.
+ */
+export function recipePlaceWiredOf<N>(
   o: ShapeOps<N>,
   keep: (name: string, v: N) => N,
-  y: N,
   s0: Lanes<N>,
   g3: Lanes<N>,
   cur: Lanes<N>,
   heapBase: N,
   reach: N,
   cells: N,
+  typeDensity: N,
   U: RecipeLanes<N>,
+  rims: (h: N, heaps: () => N, plain: N) => N,
   floorOf: (v: N) => N,
   pairAt: (i: N) => readonly [N, N],
-  out: RecipeWired<N>,
-): RecipeWired<N> {
-  const col = recipeColumnOf(o, y, s0.x, s0.y, heapBase, g3.w, reach, U.rh.y, out.col);
-  col.base = keep('Base', col.base);
-  col.height = keep('Height', col.height);
+  out: RecipePlace<N>,
+): RecipePlace<N> {
+  const col = recipeColumnOf(o, s0.x, s0.y, heapBase, reach, g3.w, U.rm.w, U.rh.y, U.rv.w, PLACE_COL as unknown as RecipeColumn<N>);
+  out.base = keep('Base', col.base);
+  out.height = keep('Height', col.height);
+  out.x = keep('X', rims(U.rh.x, () => recipeAllowanceOf(o, g3.x, g3.y, recipeBandOf(o, g3.x, cells, U.rm.x, o.add(U.rm.y, o.mul(U.rm.z, s0.w))), U.rh.x), g3.x));
+  out.W = keep('Cut', recipeCutOf(o, out.x, floorOf, pairAt));
+  out.wet = g3.z;
+  out.gs = cur.x;
+  out.ge = cur.y;
+  out.typeV = cur.z;
+  out.density = typeDensity;
+  return out;
+}
+const PLACE_COL: RecipeColumn<unknown> = { base: 0, height: 1, alt: 0, below: 1 };
+
+/** What the card's wiring of the cut works at a point of a place's column before any noise is read (`recipeCutWiredOf`). */
+export interface RecipeWired<N> {
+  col: RecipeColumn<N>;
+  frame: RecipeFrame<N>;
+}
+
+export function newRecipeWired(): RecipeWired<number> {
+  return { col: newRecipeColumn(), frame: newRecipeFrame() };
+}
+
+/**
+ * The cut at a point of world height `y` in a place's column, WIRED as the march wires it (the view-ray sample's own density and its
+ * light steps alike, `cloudMarch.ts`' `cutCloudNodes`): the point's share of the column, then his threshold, erosions and our anvil
+ * against it (`recipeCutFrameOf`), from the place (`recipePlaceWiredOf`'s, or the two vectors it was handed in) and the cut's dials
+ * `U`. Into `out`.
+ */
+export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) => N, y: N, place: RecipePlace<N>, U: RecipeLanes<N>, out: RecipeWired<N>): RecipeWired<N> {
+  const col = out.col;
+  col.base = place.base;
+  col.height = place.height;
+  recipeColumnAt(o, y, col);
   col.alt = keep('Alt', col.alt);
   col.below = keep('Below', col.below);
-  col.whole = keep('Whole', col.whole);
-  const band = recipeBandOf(o, g3.x, cells, U.rm.x, o.add(U.rm.y, o.mul(U.rm.z, s0.w)));
-  out.x = keep('X', recipeAllowanceOf(o, g3.x, g3.y, band, U.rh.x));
-  out.W = keep('Cut', recipeCutOf(o, out.x, floorOf, pairAt));
   const look: RecipeLook<N> = { erodeLow: U.re.x, erodeHigh: U.re.y, flatBase: U.rh.z, anvil: U.rk.x, anvilDepth: U.rk.y, wetFirms: U.rk.w };
-  recipeCutFrameOf(o, col, out.W, cur.x, cur.y, cur.z, g3.z, look, out.frame);
+  recipeCutFrameOf(o, col, place.W, place.gs, place.ge, place.typeV, place.wet, look, out.frame);
   return out;
 }
 
 /**
  * The cut's density at a point WIRED as the march wires it, from the cloud's own value `val` (after the detail where it is read),
- * its value after the low erosions `l3`, the column, the types' density blended by the map's weights here `typeDensity`, the map's
- * third slice `g3` and the cut's dials `U`: his rise against the column, "Thickness", and the core's weight (`recipeCoreOf`: the
- * types' density and the wetness by the depth inside the cloud). The march multiplies it by our sigma, the layer's density and the
- * reach's fade.
+ * its value after the low erosions `l3`, the column, the place (its types' density and its wetness) and the cut's dials `U`: his
+ * rise against the column, "Thickness", and the core's weight (`recipeCoreOf`: the types' density and the wetness by the depth
+ * inside the cloud). The march multiplies it by our sigma, the layer's density and the reach's fade.
  */
-export function recipeDensityWiredOf<N>(o: ShapeOps<N>, val: N, l3: N, col: RecipeColumn<N>, typeDensity: N, g3: Lanes<N>, U: RecipeLanes<N>): N {
-  return o.mul(o.mul(o.mul(val, recipeRiseOf(o, col, U.rh.w)), U.re.z), recipeCoreOf(o, l3, typeDensity, U.rk.z, g3.z));
+export function recipeDensityWiredOf<N>(o: ShapeOps<N>, val: N, l3: N, col: RecipeColumn<N>, place: RecipePlace<N>, U: RecipeLanes<N>): N {
+  return o.mul(o.mul(o.mul(val, recipeRiseOf(o, col, U.rh.w)), U.re.z), recipeCoreOf(o, l3, place.density, U.rk.z, place.wet));
 }
 
 // ------------------------------------------------------------------------------------------------ the whole cloud over numbers
 
 /** Everything the whole cloud reads at a point (the tests' and the twins' form of what the march reads in turn). */
 export interface RecipeIn {
-  /** The point's world height, the layer's base and top, the heap's own base and top share, the types' reach. */
+  /** The point's world height, the layer's base and top, the map's base at the place, the types' reach, the tower's soft spot. */
   y: number;
   layerBase: number;
   layerTop: number;
   heapBase: number;
-  topShare: number;
   reach: number;
+  tower: number;
   /** The map's numbers at the place: the local cover, the rank, the band, the wetness. */
   cover: number;
   rank: number;
@@ -1121,10 +1173,12 @@ export interface RecipeIn {
   detail: readonly number[] | null;
 }
 
-/** The dials the whole cloud reads beside the cut's look (numbers). */
+/** The dials the whole cloud reads beside the cut's look (numbers), and the map's tower factor (`towerGain`, the map's dial). */
 export interface RecipeNumbers extends RecipeLook<number> {
   heapsDraw: number;
-  heapHeight: number;
+  towersRaise: number;
+  baseFromMap: number;
+  towerGain: number;
   denseFrom: number;
 }
 
@@ -1132,32 +1186,34 @@ const COL_AT = newRecipeColumn();
 const CUT_PAIR: [number, number] = [0, 0];
 
 /**
- * The whole cloud at a point over numbers, in the march's order: the allowance, the calibrated cut from `cutRow` (a row of
- * `RECIPE_CUT_N`, `recipeCutRowInto`), the column, the frame, the low cloud, the detail (where it is handed and the low cloud
- * stands), and the density rising with height. Answers the value the march's extinction takes (0 to 1); `out` the frame, `low`
- * the low cloud. (The shape and the detail are handed as read: where our anvil leans or our warp moves the read, the caller reads
- * them there.) The composition by name, which the tests hold the card's wiring to (`recipeCutWiredOf`); "Thickness" and the core's
- * weight (`recipeCoreOf` of `low.l3`: the types' density and our wetness) are the march's factors, after this.
+ * The whole cloud at a point over numbers, in the march's order: the allowance (the local cover itself where "Heaps draw the edge"
+ * is nought), the calibrated cut from `cutRow` (a row of `RECIPE_CUT_N`, `recipeCutRowInto`), the column, the frame, the low cloud,
+ * the detail (where it is handed and the low cloud stands), and the density rising with height. Answers the value the march's
+ * extinction takes (0 to 1); `out` the frame, `low` the low cloud. (The shape and the detail are handed as read: where our anvil
+ * leans or our warp moves the read, the caller reads them there.) The composition by name, which the tests hold the card's wiring
+ * to (`recipePlaceWiredOf`, `recipeCutWiredOf`); "Thickness" and the core's weight (`recipeCoreOf` of `low.l3`: the types' density
+ * and our wetness) are the march's factors, after this.
  */
 export function recipeAt(s: RecipeIn, d: RecipeNumbers, cutRow: Float64Array, out: RecipeFrame<number>, low: RecipeLow<number>): number {
   const o = SHAPE_NUM;
-  const x = recipeAllowanceOf(o, s.cover, s.rank, s.band, d.heapsDraw);
+  const x = d.heapsDraw > 0 ? recipeAllowanceOf(o, s.cover, s.rank, s.band, d.heapsDraw) : s.cover;
   const W = recipeCutOf(o, x, Math.floor, (i) => {
     CUT_PAIR[0] = cutRow[i];
     CUT_PAIR[1] = cutRow[i + 1];
     return CUT_PAIR;
   });
-  const col = recipeColumnOf(o, s.y, s.layerBase, s.layerTop, s.heapBase, s.topShare, s.reach, d.heapHeight, COL_AT);
+  const col = recipeColumnOf(o, s.layerBase, s.layerTop, s.heapBase, s.reach, s.tower, d.baseFromMap, d.towersRaise, d.towerGain, COL_AT);
+  recipeColumnAt(o, s.y, col);
   recipeCutFrameOf(o, col, W, s.gs, s.ge, s.typeV, s.wet, d, out);
   recipeLowOf(o, s.shape[0], s.shape[1], s.shape[2], s.shape[3], out.threshold, out.eLow, low);
   const v = s.detail && low.l3 > 0 ? recipeDetailOf(o, low.l3, s.detail[0], s.detail[1], s.detail[2], col.alt, out.eHigh) : low.l3;
   return v * recipeRiseOf(o, col, d.denseFrom);
 }
 
-/** The dials as the whole cloud reads them (numbers). */
-export function recipeNumbers(out?: RecipeNumbers): RecipeNumbers {
+/** The dials as the whole cloud reads them (numbers); `towerGain` the map's (`CLOUD_MAP_TUNE.towerGain`, handed in: this module reads no map). */
+export function recipeNumbers(towerGain: number, out?: RecipeNumbers): RecipeNumbers {
   const T = RECIPE_TUNE;
-  const o = out ?? { erodeLow: 0, erodeHigh: 0, flatBase: 0, anvil: 0, anvilDepth: 0, wetFirms: 0, heapsDraw: 0, heapHeight: 0, denseFrom: 0 };
+  const o = out ?? { erodeLow: 0, erodeHigh: 0, flatBase: 0, anvil: 0, anvilDepth: 0, wetFirms: 0, heapsDraw: 0, towersRaise: 0, baseFromMap: 0, towerGain: 0, denseFrom: 0 };
   o.erodeLow = T.erodeLow;
   o.erodeHigh = T.erodeHigh;
   o.flatBase = T.flatBase;
@@ -1165,7 +1221,9 @@ export function recipeNumbers(out?: RecipeNumbers): RecipeNumbers {
   o.anvilDepth = T.anvilDepth;
   o.wetFirms = T.wetFirms;
   o.heapsDraw = T.heapsDraw;
-  o.heapHeight = T.heapHeight;
+  o.towersRaise = T.towersRaise;
+  o.baseFromMap = T.baseFromMap;
+  o.towerGain = towerGain;
   o.denseFrom = T.denseFrom;
   return o;
 }

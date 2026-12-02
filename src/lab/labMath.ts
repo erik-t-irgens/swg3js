@@ -58,6 +58,8 @@ export interface LabRecipePreset {
   layer: { types: readonly string[]; shares?: readonly number[]; mixScale?: number; base: number; thickness: number };
   /** The layer's cover (0 to 1). */
   cover: number;
+  /** How the preset is framed: the field (its start), or one cloud (the role swap's Single clouds, toward the nearest the cut draws). */
+  subject?: 'one' | 'field';
 }
 
 /** His sky's cover: the one whose calibrated cut at his dilation (0.3) is his own (1.2 × 0.35 − 0.3 = 0.12). */
@@ -67,37 +69,87 @@ export const LAB_RECIPE_PRESETS: readonly LabRecipePreset[] = [
   {
     id: 'his-sky',
     label: 'His sky',
-    note: "his own sky, the anchor: every dial at its start but Heaps draw the edge 0 and Height from heaps 0 (his: the heaps ignored, every column the whole layer), cumulus at his 1,500 to 5,000 m at the cover whose cut is his own at his coverage 0.35",
-    recipe: { heapsDraw: 0, heapHeight: 0 },
+    // Groups gather the cover 1 here (its start is nought): at a whole cover the cascade's groups move a place's cover by a few
+    // thousandths, and near a whole cover the calibrated cut is steep (a thousandth of cover moves it about a hundredth), so this
+    // keeps His sky the very sky the build before the role swap drew (its cover gathered by the groups) rather than a slightly
+    // thicker or thinner one; his sky is near-uniform either way.
+    note: "his own sky, the anchor: every dial at its start but Towers raise 0 and Bases from the map 0 (his: every column the whole layer on one flat base; the heaps draw nothing) and Groups gather the cover 1 (the cover the build before laid: at a whole cover the groups move it by thousandths), cumulus at his 1,500 to 5,000 m at the cover whose cut is his own at his coverage 0.35",
+    recipe: { heapsDraw: 0, groupsGather: 1, towersRaise: 0, baseFromMap: 0 },
     layer: { types: ['cumulus'], base: 1500, thickness: 3500 },
     cover: HIS_SKY_COVER,
   },
   {
-    // Ours. A fair cumulus at its own layer (1,000 m up, 1,500 m deep, as the review's type view laid it) at a cover of 0.2, under
-    // the review's 0.35, so the heaps stand with clear sky between them; and Heaps draw the edge at 0.9, over its 0.75 start, so
-    // each heap's footprint decides nearly all of where cloud may grow and the noise draws only its edge: one cloud a heap, apart.
+    // Ours (the role swap): single clouds come from a low Cover, as in his: only the noise's highest crests clear the cut, each
+    // standing alone. A fair cumulus at its own layer (1,000 m up, 1,500 m deep, as the review's type view laid it) at a cover of
+    // 0.15: about one place in seven passes the cut at a column's middle before the carving, so the clouds are the red's highest
+    // crests some 4 km apart (his Perlin's features) with sky between them; 0.12 leaves some views empty, 0.2 begins to join
+    // them. Every dial at its start (the heaps drawing nothing), framed toward the nearest cloud the cut draws (`subject` one).
     id: 'single',
     label: 'Single clouds',
-    note: "ours: a fair cumulus at its own layer (1,000 m up, 1,500 m deep) at a low cover (0.2) with Heaps draw the edge at 0.9 (its start 0.75), so each heap stands as one cloud whose edge the noise draws, with clear sky between them; every other dial at its start",
-    recipe: { heapsDraw: 0.9 },
+    note: "ours: a fair cumulus at its own layer (1,000 m up, 1,500 m deep) at a low cover (0.15), so only the noise's highest crests clear the cut and each stands alone in clear sky (his way); every dial at its start, framed toward the nearest cloud the cut draws",
+    recipe: {},
     layer: { types: ['cumulus'], base: 1000, thickness: 1500 },
-    cover: 0.2,
+    cover: 0.15,
+    subject: 'one',
   },
   {
     // Ours. A cumulus deck with towering cumulus and storm towers among it, as Yavin 4's low deck mixes them between its weather
     // levels 1 and 2 (`cloudClimate.ts`): shares 0.5, 0.3 and 0.2, so fair heaps stay the most; base 1,000 m and a 9,000 m layer, so a
-    // cumulonimbus reaches 10 km (that deck's tower top) while Height from heaps keeps each cumulus at its own top; a cover of 0.35
-    // (the review's cumulus); and the mix's patches 8 km across, not a new layer's 30 km, so the field round the stage holds all
-    // three types at once rather than one air mass of one of them. Every dial at its start.
+    // cumulonimbus reaches 10 km (that deck's tower top) while each cumulus keeps its types' own column (its thickness, raised only
+    // where a tower's spot stands: Towers raise); a cover of 0.35 (the review's cumulus); and the mix's patches 8 km across, not a
+    // new layer's 30 km, so the field round the stage holds all three types at once (the storm patches are the mix's). Every dial
+    // at its start.
     id: 'towers',
     label: 'Towers',
-    note: "ours: a cumulus layer mixed with towering cumulus and cumulonimbus (shares 0.5, 0.3, 0.2, in patches 8 km across so the field holds all three), 1,000 m up and 9,000 m deep so a storm tower reaches 10 km while each heap keeps its own top, at a cover of 0.35; every dial at its start",
+    note: "ours: a cumulus layer mixed with towering cumulus and cumulonimbus (shares 0.5, 0.3, 0.2, in patches 8 km across so the field holds all three), 1,000 m up and 9,000 m deep so a storm reaches 10 km while each cumulus keeps its own column, raised where a tower's spot stands, at a cover of 0.35; every dial at its start",
     recipe: {},
     layer: { types: ['cumulus', 'towering', 'cumulonimbus'], shares: [0.5, 0.3, 0.2], mixScale: 8000, base: 1000, thickness: 9000 },
     cover: 0.35,
   },
 ];
 
+/**
+ * The role swap's framing of one cloud: the grid of places round the stage the cut is read at (`clouds({ cut })`), out to
+ * `LAB_CUT_REACH` metres every `LAB_CUT_STEP` (a cloud of his is a Worley cell or a Perlin crest, 1.4 to 4 km), and the width a cut
+ * cloud is framed at (`LAB_CUT_WIDTH`, his 2.8 km cell). Not dials: the framing's.
+ */
+export const LAB_CUT_REACH = 12_000;
+export const LAB_CUT_STEP = 750;
+export const LAB_CUT_WIDTH = 2_800;
+
+/** The places round (x, z) out to `reach` every `step` metres, the middle first (the cut's read for the nearest cloud). */
+export function cutGridOf(x: number, z: number, reach: number, step: number): [number, number][] {
+  const n = Math.floor(reach / step);
+  const out: [number, number][] = [];
+  for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) out.push([x + i * step, z + j * step]);
+  return out;
+}
+
+/**
+ * The clouds the cut draws round (x, z), nearest first: the places whose score passes (his red over the cut), each taken as a
+ * cloud's middle where no cloud already taken stands within two steps and a half, moved to the mean of its passing neighbours within
+ * two steps (weighed by their scores), its `cover` the summed score (the lab's "Next cloud" order is by distance).
+ */
+export function nearestCutClouds(rows: readonly { at: readonly number[]; score?: number }[], x: number, z: number, step: number): { x: number; z: number; cover: number }[] {
+  const pass = rows.filter((r) => Number(r.score) > 0).map((r) => ({ x: r.at[0], z: r.at[1], s: Number(r.score) }));
+  pass.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+  const out: { x: number; z: number; cover: number }[] = [];
+  for (const p of pass) {
+    if (out.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 2.5 * step)) continue;
+    let sx = 0;
+    let sz = 0;
+    let sw = 0;
+    for (const q of pass) {
+      if (Math.hypot(q.x - p.x, q.z - p.z) > 2 * step) continue;
+      sx += q.x * q.s;
+      sz += q.z * q.s;
+      sw += q.s;
+    }
+    out.push({ x: sw > 0 ? sx / sw : p.x, z: sw > 0 ? sz / sw : p.z, cover: Math.round(sw * 1000) / 1000 });
+    if (out.length >= 9) break;
+  }
+  return out;
+}
 /** A preset by its id, or null. */
 export function labPresetOf(id: string): LabRecipePreset | null {
   return LAB_RECIPE_PRESETS.find((p) => p.id === id) ?? null;

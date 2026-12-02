@@ -246,13 +246,16 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
     "Wispy edges (high erode): how hard the billows carve the cloud's edges (the detail's three cuts: wisps low in a column, billows high). 0: clean edges; more, wispier, more eaten edges. His 0.25",
   density: "a factor on our extinction for the cut's clouds (our sigma, each type's and each layer's density stay): 0, invisible; 1, as the types give it; more, darker, more solid clouds. 1 to start",
   heapsDraw:
-    "Heaps draw the edge: how much the map's heaps decide where cloud may grow. 0: the heaps are ignored, the noise draws his clouds anywhere at the local cover (the cascade's regions, fields and groups: his look on our layout, its clear stretches kept); 1: cloud only inside the map's heaps as ours laid them (each heap's footprint whole, the noise only shaping it); between, each heap's rim becomes a soft wide allowance and the noise draws its edge inside it. The share of cloud over a wide patch stays the layer's cover at every setting. OURS, 0.75: a heap's allowance reaches a twelfth of the rank past the map's own soft band each way, so at a fair cover (some 0.3) each heap of ours stands as one cloud whose outline his noise draws, its heart passing whole and its rim cut by the noise, while heaps with a clear gap between them stay apart: single clouds in clear sky. 0 with Height from heaps 0 is his own sky (the lab's His sky)",
-  heapHeight:
-    "Height from heaps: 0, every column the whole layer (his: one flat base and one height curve for the whole sky); 1, each heap stands on its own base and rises to its own whole top from the map (small heaps low, towers tall; a sheet keeps its whole layer). 1 to start, the owner's ask (single clouds of their own heights, storms to their real height)",
-  flatBase:
-    "metres over a column's base through which the cut opens: 0, a knife-flat base; more, a softer, rounded base. His bottom tenth of his 3.5 km layer, 350 m; never more than a tenth of the types' whole column there (the tallest a heap of them may stand), so a shallow type keeps his share, a tall tower keeps a hard flat base, and a heap the cover raises keeps the base it had",
+    "Heaps draw the edge: how much the map's heaps decide where cloud may grow. 0: the heaps are ignored and the noise draws every cloud at the local cover (the cascade's regions and fields, by Groups gather the cover its groups: his look on our layout, its clear stretches kept); 1: cloud only inside the map's heaps as ours laid them (each heap's footprint whole, the noise only shaping it); between, each heap's rim becomes a soft wide allowance and the noise draws its edge inside it. The share of cloud over a wide patch stays the layer's cover at every setting. 0 to start (the role swap): our heaps sit some 2 km apart, the very size at which the noise should be in charge, and wherever they set an edge they override it; at 0 nothing of their rims is worked or read. Single clouds come from a low Cover, as in his",
+  groupsGather:
+    "Groups gather the cover: how much the map's living groups (some 5.6 km across at a cumulus, near a cloud's own size) move the local cover the cut reads. 0: the cover is the cascade's regions and fields alone (tens of km: whole clear regions and cloudier fields), and his noise gathers its own clouds into groups; 1: the groups as the map lays them, a cloudier patch every few km. The mean cover holds at every setting (each group's say is a share of a uniform rank either way). 0 to start, his look",
+  towersRaise:
+    "Towers raise: how much a tower's spot on the map raises the column a cloud may fill. Every place's column is its types' own (in a layer that mixes types a cumulus stands its own thickness and a cumulonimbus the layer's; a layer of one type its whole thickness, his), never less; 0, no tower rises past it; 1, the map's tower factor in full (towerGain, 1.5: a spot's heart stands 2.5 times its types' column, the real tallest tops over the median, 2 to 3), never over the layer's top. The raise is eased over the spot's edge (no wall), so the noise decides whether a tall cloud fills it. 1 to start, the map's own factor (the reason it carries)",
+  baseFromMap:
+    "Bases from the map: 0, every column stands on the layer's own base (his: one flat base for the whole sky); 1, on the map's slow base field (bases a few hundred metres apart between air masses, close within a group, a little higher over high ground). 1 to start, the map's slow work; the lab's His sky sets 0, his",  flatBase:
+    "metres over a column's base through which the cut opens: 0, a knife-flat base; more, a softer, rounded base. His bottom tenth of his 3.5 km layer, 350 m; never more than a tenth of the place's column (its types', raised by a tower's spot), so a shallow type keeps his share and a tall tower keeps a hard flat base",
   denseFrom:
-    "metres over a column's base by which the density has risen to whole: small, dense right from the base; large, a thin lower body thickening upward. His half of his 3.5 km layer, 1,750 m; never more than half the types' whole column there, so a tall type keeps a dense body, a shallow one his shape, and a heap the cover raises is never thinner under its old top",
+    "metres over a column's base by which the density has risen to whole: small, dense right from the base; large, a thin lower body thickening upward. His half of his 3.5 km layer, 1,750 m; never more than half the place's column, so a tall type keeps a dense body and a shallow one his shape",
   stratusFrom: "stratus: the share of its column it stands whole to before its top starts to thin (more, a fuller, flatter-topped sheet). OURS, 0.8: a sheet fills its layer and only its top fifth feathers out (his recipe has no stratus)",
   stratusTo: 'stratus: the share of its column by which its top is gone (more, taller). 1, its whole layer',
   stratocumulusFrom: "stratocumulus: the share of its column it stands whole to (more, fuller rolls). His 0.1 (his shares of his 3.5 km slab: in our own 700 m stratocumulus layer his start draws a roll some 200 m thick; raise the end toward 1 for a deck filling its layer). The alto and cirro types in a low layer take these too",
@@ -304,7 +307,9 @@ export const RECIPE_LABELS: Record<RecipeDial, string> = {
   erodeHigh: 'Wispy edges (high erode)',
   density: 'Thickness',
   heapsDraw: 'Heaps draw the edge',
-  heapHeight: 'Height from heaps',
+  groupsGather: 'Groups gather the cover',
+  towersRaise: 'Towers raise',
+  baseFromMap: 'Bases from the map',
   flatBase: 'Flat base (m)',
   denseFrom: 'Dense from (m)',
   stratusFrom: 'Stratus full to (share)',
@@ -347,7 +352,7 @@ export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDi
   { part: 'the carving', keys: ['erodeLow', 'erodeHigh', 'density'] },
   {
     part: 'where and how tall',
-    keys: ['heapsDraw', 'heapHeight', 'flatBase', 'denseFrom', 'stratusFrom', 'stratusTo', 'stratocumulusFrom', 'stratocumulusTo', 'cumulusFrom', 'cumulusTo', 'toweringFrom', 'toweringTo', 'cumulonimbusFrom', 'cumulonimbusTo', 'nimbostratusFrom', 'nimbostratusTo'],
+    keys: ['heapsDraw', 'groupsGather', 'towersRaise', 'baseFromMap', 'flatBase', 'denseFrom', 'stratusFrom', 'stratusTo', 'stratocumulusFrom', 'stratocumulusTo', 'cumulusFrom', 'cumulusTo', 'toweringFrom', 'toweringTo', 'cumulonimbusFrom', 'cumulonimbusTo', 'nimbostratusFrom', 'nimbostratusTo'],
   },
   { part: 'the wetness', keys: ['wetThickens', 'wetFirms'] },
   { part: 'the anvil', keys: ['anvil', 'anvilDepth', 'anvilLean'] },
@@ -372,7 +377,7 @@ export function recipeDialGroups(): DialGroup[] {
   return [
     {
       title: 'His recipe',
-      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Height from heaps, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
+      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
       dials,
     },
   ];

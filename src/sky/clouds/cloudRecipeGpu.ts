@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { Storage3DTexture, StorageTexture } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { pcg3Node } from './cloudNoise.ts';
-import { CLOUD_LAYER_MAX, CLOUD_TYPE_COUNT } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPE_COUNT } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
@@ -348,10 +348,11 @@ export function recipeNoiseNow(): RecipeNoise | null {
  *   rd[layer]  = ours: the anvil's lean at the top along the layer's downwind (x, z over the shape tile; x, z over the detail tile);
  *   rt = (one over the shape tile, one over the detail tile, one over the curl tile, the curl's reach over the detail tile);
  *   re = (erodeLow, erodeHigh, density, the transmittance over which the light reads the detail: 1 - shadeDetail);
- *   rh = (heapsDraw, heapHeight, flatBase, denseFrom);
+ *   rh = (heapsDraw, towersRaise, flatBase, denseFrom);
  *   rk = (anvil, anvilDepth, wetThickens, wetFirms);
- *   rv = ours: (the warp over the shape tile, one over the warp's tile, 0, 0);
- *   rm = the map's own bands: (heapEdge, edgeMin, edgeSpan, 0) (`CLOUD_MAP_TUNE`'s);
+ *   rv = ours: (the warp over the shape tile, one over the warp's tile, 1 where the stack holds a high layer (ours' light form is
+ *        called only then: the role swap), the map's towerGain (the tower factor "Towers raise" takes in full));
+ *   rm = the map's own bands: (heapEdge, edgeMin, edgeSpan; `CLOUD_MAP_TUNE`'s), baseFromMap;
  *   rc[type] = each type's curve and value (from, to, his type value, 0), `CLOUD_TYPES` order;
  *   rcut[i] = the calibrated cut's row at the dilation now, (cut i, cut i + 1, 0, 0), `RECIPE_CUT_N` of them (the last's y its own).
  * The six arrays are one on the card (`rq`, laid out by `RQ_AT`: each layer's four, then the types', then the cut's row), the
@@ -452,7 +453,7 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   re.w = 1 - T.shadeDetail;
   const rh = U.rh;
   rh.x = T.heapsDraw;
-  rh.y = T.heapHeight;
+  rh.y = T.towersRaise;
   rh.z = T.flatBase;
   rh.w = T.denseFrom;
   const rk = U.rk;
@@ -463,11 +464,21 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   const rv = U.rv;
   rv.x = T.warp / Math.max(T.shapeTile, 1);
   rv.y = 1 / Math.max(T.warpTile, 1);
+  // The role swap: whether any layer drawn is high (ours' light form is called only then), from the feed's stack (s6.w, s1.w).
+  const st = CLOUD_FEED.stack;
+  let high = 0;
+  if (st !== null) {
+    const V = CLOUD_LAYER_VEC4 * 4;
+    for (let i = 0; i < CLOUD_FEED.count; i++) if (st[i * V + 27] > 0.5 && st[i * V + 7] > 0) high = 1;
+  }
+  rv.z = high;
   const M = CLOUD_MAP_TUNE;
+  rv.w = M.towerGain;
   const rm = U.rm;
   rm.x = M.heapEdge;
   rm.y = M.edgeMin;
   rm.z = M.edgeSpan;
+  rm.w = T.baseFromMap;
   recipeCurvesInto(CURVES);
   for (let t = 0; t < CLOUD_TYPE_COUNT; t++) {
     const v = U.rc[t];

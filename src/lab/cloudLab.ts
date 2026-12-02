@@ -26,6 +26,9 @@ import {
   APPROACH,
   LAB_BEST,
   LAB_CAMERAS,
+  LAB_CUT_REACH,
+  LAB_CUT_STEP,
+  LAB_CUT_WIDTH,
   LAB_LIGHTS,
   LAB_QUALITIES,
   LAB_RECIPE_PRESETS,
@@ -33,6 +36,7 @@ import {
   approachAt,
   benchView,
   clearestTurn,
+  cutGridOf,
   frameCamera,
   labLayer,
   labLightOf,
@@ -41,6 +45,7 @@ import {
   labTyped,
   labTypeOf,
   lookOf,
+  nearestCutClouds,
   pitchTo,
   quatLooking,
   readLabState,
@@ -181,6 +186,8 @@ export class CloudLab {
   private dropped: string | null = null;
   private subject: LabSubject = { x: 0, z: 0, base: 1000, top: 2500, width: 2000 };
   private heaps: { x: number; z: number; cover: number }[] = [];
+  /** The role swap: whether the subject's clouds were found by the cut (`clouds({ cut })`), not by ours' heaps. */
+  private cutFramed = false;
   private pose: LabPose = { x: 0, y: 0, z: 0, yaw: 0, up: 0 };
   private readonly quat = [0, 0, 0, 1];
   private skyTimer: ReturnType<typeof setInterval> | null = null;
@@ -469,7 +476,7 @@ export class CloudLab {
     this.state.thickness = p.layer.thickness;
     this.state.cover = p.cover;
     this.state.heap = 0;
-    this.state.subject = 'field';
+    this.state.subject = p.subject ?? 'field';
     this.save();
     D().clouds({ tune: { recipe: { ...RECIPE_START, ...p.recipe } } });
     this.say(`${p.label}: laying the cut`);
@@ -510,7 +517,31 @@ export class CloudLab {
     const L = this.layerNow();
     const spacing = L.cellSize * (CLOUD_MAP_TUNE.heapCells ?? 2);
     this.heaps = [];
-    if (this.state.subject === 'one' && this.isHeapType(this.state.type)) {
+    this.cutFramed = false;
+    if (this.state.subject === 'one' && this.isHeapType(this.state.type) && RECIPE_TUNE.heapsDraw <= 0) {
+      // The role swap: with the heaps drawing nothing the noise draws every cloud, so the clouds are found where the cut lets his
+      // red through (`clouds({ cut })` over a grid round the stage), nearest first (`nearestCutClouds`).
+      const [sx, sz] = this.stage();
+      const g = this.host.heightAt(sx, sz);
+      this.writeHold({ x: sx, y: g + 60, z: sz, yaw: 0, up: 10 });
+      await frames(6);
+      this.live();
+      try {
+        const a = (await D().clouds({ cut: { at: cutGridOf(sx, sz, LAB_CUT_REACH, LAB_CUT_STEP), layer: 0 } })) as Any;
+        this.live();
+        this.heaps = nearestCutClouds(a?.places ?? [], sx, sz, LAB_CUT_STEP);
+        // A clear region (some 72 km across at a cumulus) can hold the stage: then a coarser grid four times as far.
+        if (!this.heaps.length) {
+          const b = (await D().clouds({ cut: { at: cutGridOf(sx, sz, 4 * LAB_CUT_REACH, 4 * LAB_CUT_STEP), layer: 0 } })) as Any;
+          this.live();
+          this.heaps = nearestCutClouds(b?.places ?? [], sx, sz, 4 * LAB_CUT_STEP);
+        }
+        this.cutFramed = true;
+      } catch (e) {
+        if (e instanceof LabClosed) throw e;
+        this.say(`the cut could not be read (${String(e).slice(0, 80)}): framing the stage's middle`);
+      }
+    } else if (this.state.subject === 'one' && this.isHeapType(this.state.type)) {
       // The camera over the stage's middle first: the candidates are read round the camera.
       const g = this.host.heightAt(this.stage()[0], this.stage()[1]);
       this.writeHold({ x: this.stage()[0], y: g + 60, z: this.stage()[1], yaw: 0, up: 10 });
@@ -536,7 +567,7 @@ export class CloudLab {
     }
     const h = this.heaps.length ? this.heaps[Math.min(this.state.heap, this.heaps.length - 1)] : null;
     this.subject = h
-      ? { x: h.x, z: h.z, base: L.base, top: L.top, width: 0.6 * spacing }
+      ? { x: h.x, z: h.z, base: L.base, top: L.top, width: this.cutFramed ? LAB_CUT_WIDTH : 0.6 * spacing }
       : { x: this.stage()[0], z: this.stage()[1], base: L.base, top: L.top, width: Math.max(4000, 2 * spacing) };
     this.renderPanel();
   }
@@ -593,13 +624,15 @@ export class CloudLab {
     await frames(4);
     this.live();
     try {
-      const r = (await D().clouds({ cells: { at: all, layer: 0 } })) as Any;
+      // The role swap: where the cut finds the clouds, what blocks a line is the cut's own cloud along it (its score over nought, a
+      // tenth of the red's range counted whole), not ours' heaps.
+      const r = (this.cutFramed ? await D().clouds({ cut: { at: all, layer: 0 } }) : await D().clouds({ cells: { at: all, layer: 0 } })) as Any;
       this.live();
       const rows: Any[] = r?.places ?? [];
       let i = 0;
       const blocked = lines.map((pts) => {
         let sum = 0;
-        for (let k = 0; k < pts.length; k++, i++) sum += Number((rows[i]?.card ?? rows[i]?.twin)?.[0] ?? 0);
+        for (let k = 0; k < pts.length; k++, i++) sum += this.cutFramed ? Math.min(1, Math.max(0, Number(rows[i]?.score ?? 0) * 10)) : Number((rows[i]?.card ?? rows[i]?.twin)?.[0] ?? 0);
         return sum;
       });
       const best = clearestTurn(turns, blocked);

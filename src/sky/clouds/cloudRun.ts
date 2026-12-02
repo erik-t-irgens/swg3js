@@ -11,8 +11,11 @@ import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, MAP_CELL_LABELS, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
-// The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves.
-import { tuneRecipe } from './cloudRecipe.ts';
+// The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
+// lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
+import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
+import { SHAPE_NUM } from './cloudShape.ts';
+import { TexelOut, evalTexel, profileTexelInto } from './cloudMap.ts';
 import { tuneLook } from './cloudShape.ts';
 // The shape proof: the density's dials on the console and the menu.
 import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
@@ -831,6 +834,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.recipe && typeof o.recipe === 'object') {
     words.push(...tuneRecipe(o.recipe as Record<string, unknown>));
     words.push(recipeAsk());
+    // The role swap: "Groups gather the cover" is worked by the map itself (its tune's t17.z), so the whole map is written again at once.
+    if ('groupsGather' in (o.recipe as Record<string, unknown>)) CLOUD_RUN.fullWant = true;
   }
   return words;
 }
@@ -923,6 +928,7 @@ export function cloudsDebug(o: unknown): unknown {
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);
   if (a.cells) return cellsNear(r, a);
+  if (a.cut) return cutNear(r, a);
   if (typeof a.on === 'boolean') {
     setCloudsOn(a.on);
     if (a.on) r.ensureMap();
@@ -1104,6 +1110,59 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
  * stored cover, mix and wetness read by the sampler's rule, and each cellular layer's nearest cells' world places worked out
  * from the twin's lattice (their middles, x and z, metres): what two browsers compare. Asynchronous.
  */
+/**
+ * The role swap's read for the lab (`clouds({ cut: { at: [[x, z], ...], layer } })`): where the cut draws cloud now, since the noise
+ * draws every cloud and the map's heaps no longer say where one stands. At each world place, over numbers off the frame: the twin's
+ * texel there (its local cover, rank and band, the types' reach and the towers' soft spot, the base), the allowance and the
+ * calibrated cut, the column (`recipeColumnOf`), and his red at a fifth of the column's height read at the world place the march
+ * reads it (the shape tile, the drift times the slide, the rise by the shared seconds); `score` the red less the cut (over nought,
+ * cloud stands there at that height before the erosions). A place's reading of his noise is the exact noise, where the march reads
+ * its 256-cubed bake: close, a framing's tool. Synchronous and off the frame's path (it allocates).
+ */
+function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
+  const spec = (typeof a.cut === 'object' && a.cut ? a.cut : {}) as { at?: [number, number][]; layer?: number };
+  const at = Array.isArray(spec.at) ? spec.at : [];
+  const layer = typeof spec.layer === 'number' ? spec.layer : 0;
+  const I = CLOUD_IN;
+  r.frame();
+  const snap = snapshot(r);
+  const T = snap.tune;
+  const R = RECIPE_TUNE;
+  const V = CLOUD_LAYER_VEC4 * 4;
+  const s = layer * V;
+  const lb = snap.stack[s];
+  const lt = snap.stack[s + 1];
+  const o = layer * 2 * RING_FLOATS;
+  const texel = snap.plan[o + 18];
+  const row = new Float64Array(RECIPE_CUT_N);
+  recipeCutRowInto(R.dilate, row);
+  const t = new TexelOut();
+  const col = newRecipeColumn();
+  const sheetBand = T.edgeMin + T.edgeSpan * snap.stack[s + 3];
+  const st = Math.max(R.shapeTile, 1);
+  const dx = r.fullDrift[layer * 4] * (R.slide + R.shapeSlide);
+  const dz = r.fullDrift[layer * 4 + 1] * (R.slide + R.shapeSlide);
+  const up = (R.rise + R.shapeRise) * CLOUD_FEED.seconds;
+  const px: number[] = [];
+  const out: Record<string, unknown>[] = [];
+  for (const [x, z] of at) {
+    const tx = (x - I.camX + snap.plan[o]) / texel - 0.5;
+    const tz = (z - I.camZ + snap.plan[o + 1]) / texel - 0.5;
+    evalTexel(snap.stack, snap.types, snap.plan, snap.mf, T, layer, 0, tx, tz, t);
+    profileTexelInto(t, T);
+    const x0 = R.heapsDraw > 0 ? recipeAllowanceOf(SHAPE_NUM, t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, sheetBand), R.heapsDraw) : t.localCover;
+    const W = recipeCutOf(SHAPE_NUM, x0, Math.floor, (i) => [row[i], row[i + 1]] as const);
+    recipeColumnOf(SHAPE_NUM, lb, lt, Math.min(lb + t.base, lt - 1), t.reach, t.towerCut, R.baseFromMap, R.towersRaise, T.towerGain, col);
+    const y = col.base + 0.2 * col.height;
+    const u = (x - dx) / st;
+    const v = (y - up) / st;
+    const w = (z - dz) / st;
+    shapeTexelOf(NOISE_KIT_NUM, u - Math.floor(u), v - Math.floor(v), w - Math.floor(w), R.dilate, px);
+    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height) });
+  }
+  return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
+}
+
 async function cellsNear(r: CloudRun, a: Record<string, unknown>): Promise<unknown> {
   const map = r.map;
   const spec = (typeof a.cells === 'object' && a.cells ? a.cells : {}) as { at?: [number, number][]; layer?: number; tau?: number; dayTime?: number };

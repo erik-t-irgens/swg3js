@@ -405,6 +405,33 @@ export class CloudMapGpu {
           });
         return out;
       },
+      // The role swap: a low layer's two slices at a place as the cut reads them, the first (the mix and the base) and the third (the
+      // local cover, the rank, the wetness, the towers' soft spot), both in one branch; the far ring one bilinear tap of each, not the
+      // B-spline's four: the cut reads only slow fields there (the mix's patches, the base's field, the cascade's cover, the towers'
+      // eased spots, all several km), over which a kilometre texel's bilinear read is as round as the spline's. Into `out` (two
+      // vectors); past the far ring an empty place (no cover).
+      cutPair: (layer: Any, rel: Any, out: [Any, Any]): void => {
+        const l = int(layer);
+        const d = max(abs(rel.x), abs(rel.z));
+        const tap1 = (pic: Any): Any => {
+          const o = off.element(l);
+          return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
+        };
+        const [m, g] = out;
+        If(d.lessThan(fade0), () => {
+          m.assign(readN(l, rel));
+          g.assign(readN(l, rel, near3T));
+        })
+          .ElseIf(d.lessThan(halfN), () => {
+            const k = smoothstep(fade0, halfN, d);
+            m.assign(mix(readN(l, rel), tap1(farT), k));
+            g.assign(mix(readN(l, rel, near3T), tap1(far3T), k));
+          })
+          .ElseIf(d.lessThan(halfF), () => {
+            m.assign(tap1(farT));
+            g.assign(tap1(far3T));
+          });
+      },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),
@@ -712,6 +739,7 @@ export class CloudMapGpu {
           const heapTop = float(1).toVar();
           const core = float(0).toVar();
           const tower = float(0).toVar();
+          const towerSoft = float(0).toVar();
           If(cells.greaterThan(0), () => {
             const p = latN(pb, LAT.peaks, tx, tz);
             const pu = floor(p.gu);
@@ -736,6 +764,8 @@ export class CloudMapGpu {
             // The W2b fixer (part C's checker, item 4): and the storm types' weight here (`towerStorm`, t14.z).
             const ts = t8v.y.mul(float(1).add(t8v.z.mul(U3.mul(2).sub(1)))).add(t14v.z.mul(storm)).add(t8v.w.mul(max(dLevel, 0))).add(t11v.w.mul(max(dTer, 0))).clamp(1e-4, 1).toVar();
             tower.assign(sqrt(Ut.sub(float(1).sub(ts)).div(ts).clamp(0, 1)));
+            // The role swap: the same spot eased over its edge for the cut's column (the twin's `K_TSOFT`).
+            towerSoft.assign(smN(Ut.sub(float(1).sub(ts)).div(ts)));
             heapTop.assign(t7v.z.mul(t7v.w.add(float(1).sub(t7v.w).mul(sqrt(core)))).mul(float(1).add(t8v.x.mul(tower))).mul(crease).min(1));
             // The look wave, round 1: the turrets (`cellTurrets`), on the heaps' own lattice at four to a square.
             If(t2v.y.greaterThan(0), () => {
@@ -862,14 +892,15 @@ export class CloudMapGpu {
           };
           const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
           // The one model: a high layer's third slice the profile's (ours draws it); every other layer's the cut's four (the local
-          // cover, the rank, the wetness, the whole top: `cutPlaceOf`, the twin's `cutTexelInto`). One branch a layer.
+          // cover with the group's say by "Groups gather the cover" (t17.z), the rank, the wetness, the towers' soft spot: the role
+          // swap's `cutPlaceOf`, the twin's `cutTexelInto`). One branch a layer.
           If(s6.w.greaterThan(0.5), () => {
             const grade = mapGradeOf(MAP_NODE, pin, plook);
             const pscale = mapScaleOf(MAP_NODE, pin, plook);
             out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
           }).Else(() => {
-            const cp = cutPlaceOf(MAP_NODE, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, core.mul(hk), tower.mul(hk), pin.rankA, pSeam, keep, t7v.z, t7v.w, t8v.x, {} as CutPlace<Any>);
-            out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.top));
+            const cp = cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>);
+            out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));
           });
         });
       });

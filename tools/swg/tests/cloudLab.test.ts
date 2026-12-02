@@ -37,6 +37,8 @@ import {
   LAB_DEFAULTS,
   LAB_LIGHTS,
   LAB_RECIPE_PRESETS,
+  cutGridOf,
+  nearestCutClouds,
   LAB_TYPES,
   approachAt,
   benchView,
@@ -479,7 +481,7 @@ const ok = (what: string) => {
   L.renderDials();
   // The cut's labels as the brief's section 6 writes them ("more = more of its label"), the erosions' keys beside their names.
   const labels = byClass(box, 'clab-label').map((e) => e.textContent);
-  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Height from heaps', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Anvil spread', 'Anvil depth (m)', 'Anvil reach downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
+  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Groups gather the cover', 'Towers raise', 'Bases from the map', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Anvil spread', 'Anvil depth (m)', 'Anvil reach downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
   for (const w of SECTION6) assert.ok(labels.includes(w), `the lab shows "${w}" (it shows: ${labels.join(' | ')})`);
   assert.ok(labels.indexOf('Carving (low erode)') < labels.indexOf('Wispy edges (high erode)'), 'Carving before Wispy edges, as the brief orders them');
   // Every slider of the tab has its field, and every field its slider.
@@ -688,19 +690,24 @@ const ok = (what: string) => {
   // His sky: the anchor (the heaps ignored, every column the whole layer, cumulus at his layer at the cover whose cut is his own).
   const his = labPresetOf('his-sky')!;
   assert.deepEqual(his.layer, { types: ['cumulus'], base: 1500, thickness: 3500 }, 'His sky: cumulus at his 1,500 to 5,000 m');
-  assert.deepEqual(his.recipe, { heapsDraw: 0, heapHeight: 0 }, 'His sky: the heaps ignored and every column the whole layer, his');
+  assert.deepEqual(his.recipe, { heapsDraw: 0, groupsGather: 1, towersRaise: 0, baseFromMap: 0 }, 'His sky: the heaps drawing nothing, no tower raising a column, every column on the layer base (his), its cover gathered by the groups as the build before laid it');
   const row = new Float64Array(RECIPE_CUT_N);
   recipeCutRowInto(0.3, row);
   const cut = recipeCutOf({ k: (v: number) => v, add: (a: number, b: number) => a + b, sub: (a: number, b: number) => a - b, mul: (a: number, b: number) => a * b, div: (a: number, b: number) => a / b, min: Math.min, max: Math.max, pow: Math.pow, clamp01: (a: number) => Math.min(1, Math.max(0, a)), smoothstep: (_a: number, _b: number, x: number) => x, mix: (a: number, b: number, t: number) => a + (b - a) * t }, HIS_SKY_COVER, Math.floor, (i) => [row[i], row[i + 1]]);
   assert.ok(his.cover === HIS_SKY_COVER && Math.abs(cut - 0.12) < 1e-9 && HIS_SKY_COVER > 0.99, `His sky's cover (${HIS_SKY_COVER.toFixed(4)}) is the one whose calibrated cut is his own at his coverage 0.35 (${cut.toFixed(4)})`);
-  // Single clouds: a fair cumulus alone at its own layer, a lower cover than the review's, the heaps drawing more of the edge than
-  // they start at, every other dial at its start.
+  // Single clouds (the role swap): a fair cumulus alone at its own layer at a low cover, as in his (only the noise's highest crests
+  // clear the cut), every dial at its start (the heaps drawing nothing), framed toward the nearest cloud the cut draws.
   const one = labPresetOf('single')!;
   const cu = labTypeOf('cumulus');
   assert.deepEqual([one.layer.types, one.layer.base, one.layer.thickness], [['cumulus'], cu.base, cu.thickness], 'Single clouds: cumulus alone at its own layer');
-  assert.ok(one.cover > 0 && one.cover < cu.cover, `Single clouds: a low cover (${one.cover}, under the review's ${cu.cover})`);
-  assert.deepEqual(Object.keys(one.recipe), ['heapsDraw'], 'Single clouds: only Heaps draw the edge moved');
-  assert.ok(one.recipe.heapsDraw > RECIPE_START.heapsDraw && one.recipe.heapsDraw <= 1, `Single clouds: the heaps draw more of the edge (${one.recipe.heapsDraw} over ${RECIPE_START.heapsDraw})`);
+  assert.ok(one.cover >= 0.12 && one.cover <= 0.2, `Single clouds: a low cover, between the brief's 0.12 and 0.2 (${one.cover})`);
+  assert.deepEqual(one.recipe, {}, 'Single clouds: every dial at its start, the heaps drawing nothing');
+  assert.equal(one.subject, 'one', 'Single clouds: framed as one cloud, toward the nearest the cut draws');
+  // The nearest cloud: the places the cut lets through gathered, nearest first, each a few steps from the next.
+  const grid = cutGridOf(100, -200, 3000, 1000);
+  assert.ok(grid.length === 49 && grid[0][0] === -2900 && grid[0][1] === -3200, 'the cut is read on a grid round the stage');
+  const near1 = nearestCutClouds([{ at: [5100, 0], score: 0.1 }, { at: [600, 0], score: -0.1 }, { at: [1600, 0], score: 0.2 }, { at: [2100, 0], score: 0.05 }, { at: [-3000, 0], score: 0.02 }], 0, 0, 750);
+  assert.ok(near1.length === 3 && Math.abs(near1[0].x - (1600 * 0.2 + 2100 * 0.05) / 0.25) < 1e-9 && near1[1].x === -3000 && near1[2].x === 5100, `the clouds nearest first, a passing place joined to its passing neighbours (${JSON.stringify(near1)})`);
   // Towers: a cumulus layer mixed with towering cumulus and cumulonimbus, cumulus the most, deep enough for a storm's column.
   const tw = labPresetOf('towers')!;
   assert.deepEqual(tw.layer.types, ['cumulus', 'towering', 'cumulonimbus'], 'Towers: cumulus mixed with towering and cumulonimbus');
@@ -733,7 +740,7 @@ const ok = (what: string) => {
     const clean = cleanLayer(L0, null);
     assert.deepEqual([clean.types, clean.shares, clean.mixScale === (p.layer.mixScale ?? MIX_SCALE_START)], [[...p.layer.types], p.layer.shares ? [...p.layer.shares] : [1], true], `${p.id}: the clouds read the layer as laid`);
     const mixed = p.layer.types.length > 1;
-    assert.ok(L2.state.subject === 'field' && L2.state.cover === p.cover && L2.state.base === p.layer.base && L2.state.thickness === p.layer.thickness && L2.state.type === p.layer.types[0] && L2.state.mix === (mixed ? p.id : ''), `${p.id}: the field framed, the preset's layer kept`);
+    assert.ok(L2.state.subject === (p.subject ?? 'field') && L2.state.cover === p.cover && L2.state.base === p.layer.base && L2.state.thickness === p.layer.thickness && L2.state.type === p.layer.types[0] && L2.state.mix === (mixed ? p.id : ''), `${p.id}: the field framed, the preset's layer kept`);
     Object.assign(RECIPE_TUNE, RECIPE_START, p.recipe);
     assert.equal(L2.presetNow(), p.id, `${p.id}: the panel lights its button while it stands`);
     RECIPE_TUNE.erodeLow = 0.5;

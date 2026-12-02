@@ -993,10 +993,16 @@ export interface CloudMapFace {
   sampleProfile(layer: Tsl, rel: Tsl): Tsl;
   /**
    * The one model (3 December): a low layer's third slice as stored, read as `sampleProfile` reads it: vec4(the local cover, the
-   * place's rank among the heaps, its wetness, the heap's whole top as a share of the layer) (`cloudMap.ts`' `cutPlaceOf`); past
-   * the far ring nothing (no cover, a whole top). Read by the cut on our map (`cloudMarch.ts`).
+   * place's rank among the heaps, its wetness, the towers' soft spot: the role swap's) (`cloudMap.ts`' `cutPlaceOf`); past the far
+   * ring nothing (no cover). (The cut itself reads it through `cutPair` since the role swap.)
    */
   sampleCut(layer: Tsl, rel: Tsl): Tsl;
+  /**
+   * The role swap: a low layer's first slice (cover, mix, base, top) and third (as `sampleCut`) at a place relative to the camera, in
+   * one branch, into `out`'s two vec4 variables; the far ring read by one bilinear tap of each (the cut reads only slow fields there).
+   * Past the far ring `out` is left as the caller started it. Read by the cut on our map (`cloudMarch.ts`).
+   */
+  cutPair(layer: Tsl, rel: Tsl, out: [Tsl, Tsl]): void;
   /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no

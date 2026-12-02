@@ -39,7 +39,7 @@ import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
 import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 // The one model: the cut's rank among the heaps (the heap's and the sheet's ranked together).
-import { rankBlendOf } from './cloudRecipe.ts';
+import { RECIPE_TUNE, rankBlendOf } from './cloudRecipe.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -1169,7 +1169,15 @@ export class TexelOut {
   localCover = 0.5;
   rankMix = 0.5;
   wetPlace = 0.5;
-  topWhole = 0.5;
+  /**
+   * The role swap: in the third slice's last lane, the towers' soft spot the column may rise by (the spot eased over its edge, never
+   * a cylinder's wall, the heaps' share taken), in place of the heap's whole top the cut no longer reads. `coverNoGroup` the
+   * cascade's cover before the living group's say (the cut takes the group by "Groups gather the cover"), `towerSoft` the spot's
+   * eased value before the heaps' share (`evalTexel`'s: the third slice's inputs).
+   */
+  towerCut = 0.5;
+  coverNoGroup = 0.5;
+  towerSoft = 0.5;
 }
 
 /**
@@ -1281,7 +1289,9 @@ function emptyTexel(out: TexelOut): void {
   out.localCover = 0;
   out.rankMix = 0;
   out.wetPlace = 0;
-  out.topWhole = 1;
+  out.towerCut = 0;
+  out.coverNoGroup = 0;
+  out.towerSoft = 0;
 }
 
 /**
@@ -1302,7 +1312,7 @@ const JOB_N = new Int32Array([11, 12, LAYOUT_N.region0, LAYOUT_N.region1, LAYOUT
 const LUT_OF = new Int32Array([LUT_TWO, LUT_ONE, LUT_LIFE, LUT_HEAP, LUT_ONE, LUT_ONE]);
 const OCT_AMP = new Float64Array([1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125]);
 const OCT_SCALE = new Float64Array([1, 2, 4, 8, 16, 32, 64, 128]);
-const K = new Float64Array(48);
+const K = new Float64Array(50);
 /** Pass 3, W2b part D: the ground's three reads (here, the slope's upwind, the lee's upwind), metres. */
 const GH = new Float64Array(3);
 const K_LEVEL = 0;
@@ -1358,6 +1368,10 @@ const K_WD = 45;
 const K_COVPRE = 46;
 // The one model: the place's wetness the cut reads (the rain rate's own wetness term, before the cover, the core and the depth).
 const K_WETP = 47;
+// The role swap: the cascade's cover before the living group (the cut takes the group by "Groups gather the cover") and the towers'
+// soft spot (the spot's rank eased over its edge, the column's raise).
+const K_C2 = 48;
+const K_TSOFT = 49;
 /** Pass 3, W2b fixer: the ground's three reads smoothed (`groundSmooth`) and each read place's edge weight (`groundEdgeOf`). */
 const GS = new Float64Array(3);
 const GW = new Float64Array(3);
@@ -1789,6 +1803,7 @@ export function evalTexel(
   const c1g = K[K_C1];
   // 4. The field and the living group, each moving the cover by a uniform rank, a share of the room to the nearer end (`spread`).
   const c2 = c1g + T.fieldK * fade * (2 * LU[1] - 1) * Math.min(c1g, 1 - c1g);
+  K[K_C2] = c2;
   const U3 = LU[2];
   const c3 = c2 + T.groupK * (2 * U3 - 1) * Math.min(c2, 1 - c2);
   // 5 to 7. The heaps: the peak field and its rough octave at twice its frequency, ranked, cut at one less the local cover over
@@ -1799,6 +1814,7 @@ export function evalTexel(
   K[K_TOP] = 1;
   K[K_CORE] = 0;
   K[K_TOWER] = 0;
+  K[K_TSOFT] = 0;
   K[K_US] = 0;
   K[K_ED] = 0;
   if (cells > 0) {
@@ -1821,6 +1837,9 @@ export function evalTexel(
     // The W2b fixer (part C's checker, item 4): and a storm type's weight here (`towerStorm`), so a cumulonimbus deck stands as towers.
     const ts = Math.min(1, Math.max(1e-4, T.towerShare * (1 + T.towerCluster * (2 * U3 - 1)) + T.towerStorm * K[K_STORM] + T.weatherTower * Math.max(dLevel, 0) + T.orogTower * Math.max(K[K_DTER], 0)));
     K[K_TOWER] = Math.sqrt(Math.min(1, Math.max(0, (Ut - (1 - ts)) / ts)));
+    // The role swap: the same spot eased over its edge for the cut's column (a smoothstep of its rank, never the root's wall).
+    const tsx = Math.min(1, Math.max(0, (Ut - (1 - ts)) / ts));
+    K[K_TSOFT] = tsx * tsx * (3 - 2 * tsx);
     // Part D (part B's checker, item 6): each heap of a merged mass its own top, dipping toward the seam with the next (`K_CREASE`).
     K[K_TOP] = Math.min(1, T.restShare * (T.topLow + (1 - T.topLow) * Math.sqrt(core)) * (1 + T.towerGain * K[K_TOWER]) * K[K_CREASE]);
     // The look wave, round 1: the turrets, a value noise of four to a square on the heaps' own lattice, each at its own height.
@@ -2000,6 +2019,9 @@ export function evalTexel(
   out.sheetBand = K[K_WD];
   out.cells = cells;
   out.coverPre = Math.min(1, Math.max(0, K[K_COVPRE]));
+  out.coverNoGroup = K[K_C2];
+  // The towers' soft spot as the cut takes it: the heaps' share (as the tower's) and how cellular the types are here (a sheet never towers).
+  out.towerSoft = K[K_TSOFT] * hk * Math.min(1, Math.max(0, cells));
   out.apexA = K[K_APEX];
   out.hashA = K[K_HASH];
   out.seam = K[K_SEAM];
@@ -2037,7 +2059,7 @@ function slicesInto(t: TexelOut, scale: number, out: Float64Array, at: number): 
   out[at + 7] = lv < 0 ? 0 : lv > 1 ? 1 : lv;
   // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale over `PROFILE_SCALE_ENC`, two spare
   // channels written nought), worked by `profileTexelInto` before this is called. The one model: that for a high layer (ours
-  // draws it); for every other layer the cut's four (the local cover, the rank, the wetness, the whole top).
+  // draws it); for every other layer the cut's four (the local cover, the rank, the wetness, the towers' soft spot: the role swap's).
   if (t.high > 0.5) {
     out[at + 8] = t.grade;
     const sc = t.scale / PROFILE_SCALE_ENC;
@@ -2048,7 +2070,7 @@ function slicesInto(t: TexelOut, scale: number, out: Float64Array, at: number): 
     out[at + 8] = t.localCover;
     out[at + 9] = t.rankMix;
     out[at + 10] = t.wetPlace;
-    out[at + 11] = t.topWhole;
+    out[at + 11] = t.towerCut;
   }
 }
 
@@ -2154,52 +2176,44 @@ export function profileTexelInto(t: TexelOut, T: CloudMapTune): void {
 
 /**
  * The one model: what the cut on our map reads in a low layer's third slice, at a texel `evalTexel` has just written (`t`), by
- * `cutPlaceOf` over numbers (the card's graph calls it over nodes): the local cover, the rank and the whole top. `rankA` the heap's
- * apex ranked (`profileTexelInto`'s).
+ * `cutPlaceOf` over numbers (the card's graph calls it over nodes): the local cover (the living group's say by "Groups gather the
+ * cover", `RECIPE_TUNE.groupsGather`, which the card reads from the map's tune, t17.z), the rank and the towers' soft spot.
+ * (`rankA`, the heap's apex ranked, was the whole top's, which the cut no longer reads since the role swap.)
  */
-function cutTexelInto(t: TexelOut, T: CloudMapTune, rankA: number): void {
+function cutTexelInto(t: TexelOut, _T: CloudMapTune, _rankA: number): void {
   const C = CUT_PLACE;
-  cutPlaceOf(SHAPE_NUM, 1 - t.cut, t.cover, t.coverPre, t.sheetRank, t.heapRank, t.cells, t.core, t.tower, rankA, t.seam, t.keep, T.restShare, T.topLow, T.towerGain, C);
+  cutPlaceOf(SHAPE_NUM, t.coverNoGroup, 1 - t.cut, t.cover, t.coverPre, t.sheetRank, t.heapRank, t.cells, t.towerSoft, RECIPE_TUNE.groupsGather, C);
   t.localCover = C.cover;
   t.rankMix = C.rank;
-  t.topWhole = C.top;
+  t.towerCut = C.tower;
 }
-const CUT_PLACE: CutPlace<number> = { cover: 0, rank: 0, top: 1 };
+const CUT_PLACE: CutPlace<number> = { cover: 0, rank: 0, tower: 0 };
 
 /** The cut's three numbers at a place (`cutPlaceOf`'s). */
 export interface CutPlace<N> {
   cover: N;
   rank: N;
-  top: N;
+  tower: N;
 }
 
 /**
- * The one model: the cut's numbers at a place from the map's own (one rule for the twin and the card):
- *   - the local cover: the cascade's (`c3`) and what the places that force their weather added to the cover or took
- *     (`cover - coverPre`), held to [0, 1];
+ * The cut's numbers at a place from the map's own (one rule for the twin and the card; the role swap of 3 December: the map does
+ * only the slow work and the noise draws every cloud):
+ *   - the local cover: the cascade's region and field (`c2`), the living group's say (`c3` less `c2`, groups of 5.6 km at a cumulus,
+ *     a cloud's own size) by "Groups gather the cover" `gather` (0 none, his noise gathers its own groups; 1 as the map lays it: a
+ *     share of a uniform rank either way, so the mean cover holds at every setting), and what the places that force their weather
+ *     added or took (`cover - coverPre`), held to [0, 1];
  *   - the rank among the heaps: the sheet's and the heap's ranked together by how cellular the types are (`rankBlendOf`), uniform
  *     over the layer at any mix;
- *   - the heap's whole top, a share of the layer: an ordinary heap's (`restShare`) from `topLow` at a heap whose apex just passes
- *     its cut to whole at the highest, by the apex's own core (how far the heap's apex stands over the cut), not the place's, so a
- *     heap's column stands its whole height out to its rim and the noise draws its walls (the place's own core gave a dome falling
- *     toward the rim, which the cut drew as domes); its own core near the seam with the next heap (`seam`, where the highest cone
- *     changes hands, so nothing jumps there); towers taller (`towerGain`); no crease and no turrets (his noise draws the top's
- *     lumps); a sheet's whole layer; eased to the layer's whole as the texel eases to the empty one's (`keep`).
- * `core`, `tower` as the second slice holds them (eased by the heaps' share), `rankA` the apex's rank. Into `out`.
+ *   - the towers' soft spot (`towerSoft`, `evalTexel`'s: the spot's rank eased over its edge, the heaps' share and the types' cells
+ *     taken), what the column may rise by ("Towers raise", `recipeColumnOf`). Into `out`.
  */
-export function cutPlaceOf<N>(o: ShapeOps<N>, c3: N, cover: N, coverPre: N, sheetRank: N, heapRank: N, cells: N, core: N, tower: N, rankA: N, seam: N, keep: N, restShare: N, topLow: N, towerGain: N, out: CutPlace<N>): CutPlace<N> {
-  const one = o.k(1);
-  out.cover = o.clamp01(o.add(c3, o.sub(cover, coverPre)));
+export function cutPlaceOf<N>(o: ShapeOps<N>, c2: N, c3: N, cover: N, coverPre: N, sheetRank: N, heapRank: N, cells: N, towerSoft: N, gather: N, out: CutPlace<N>): CutPlace<N> {
+  out.cover = o.clamp01(o.add(o.add(c2, o.mul(o.clamp01(gather), o.sub(c3, c2))), o.sub(cover, coverPre)));
   out.rank = rankBlendOf(o, sheetRank, heapRank, cells);
-  const th = o.sub(one, c3);
-  const coreA = o.clamp01(o.div(o.sub(rankA, th), o.max(o.sub(one, th), o.k(1e-4))));
-  const coreW = o.add(core, o.mul(o.sub(coreA, core), o.smoothstep(o.k(0), one, seam)));
-  const heap = o.min(one, o.mul(o.mul(restShare, o.add(topLow, o.mul(o.sub(one, topLow), o.pow(o.max(coreW, o.k(0)), o.k(0.5))))), o.add(one, o.mul(towerGain, tower))));
-  const top = o.add(one, o.mul(o.sub(heap, one), o.clamp01(cells)));
-  out.top = o.clamp01(o.add(one, o.mul(o.sub(top, one), keep)));
+  out.tower = o.clamp01(towerSoft);
   return out;
-}
-const PROFILE_IN: ProfileMapIn<number> = { heapRank: 0, sheetRank: 0, cut: 0, heapBand: 0, sheetBand: 0, cells: 0, coverPre: 0, cover: 0, rankA: 0, unitA: 0, seam: 0, group: 0, top: 0, reach: 0, span: 0, wet: 0, keep: 0 };
+}const PROFILE_IN: ProfileMapIn<number> = { heapRank: 0, sheetRank: 0, cut: 0, heapBand: 0, sheetBand: 0, cells: 0, coverPre: 0, cover: 0, rankA: 0, unitA: 0, seam: 0, group: 0, top: 0, reach: 0, span: 0, wet: 0, keep: 0 };
 const PROFILE_MAP_LOOK: ProfileMapLook<number> = { gradeReach: 1, gradePower: 1, smallScale: 1, sizePower: 1, tallInv: 1, tallLeast: 1, tallMost: 1, cloudSpread: 0, sheetSpread: 0, rainDensity: 0 };
 /** The tune's dials of the third slice as `cloudProfile.ts` reads them (`tallRef` as one over it, as the card holds it). */
 export function profileMapLookInto(T: CloudMapTune, out: ProfileMapLook<number>): ProfileMapLook<number> {
@@ -2269,7 +2283,7 @@ export function peaksApexInto(ix: number, iz: number, fx: number, fz: number, sa
  * The shape proof's preparation (the third slice, read by the density):
  *
  *  t15 = (gradeReach, gradePower, smallScale, sizePower)    t16 = (1 / tallRef, tallLeast, tallMost, cloudSpread)
- *  t17 = (sheetSpread, rainDensity, free, free)
+ *  t17 = (sheetSpread, rainDensity, the cut's groupsGather, free)
  */
 export const MAP_TUNE_FLOATS = 18 * 4;
 export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array): void {
@@ -2350,9 +2364,10 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[67] = T.cloudSpread;
   out[68] = T.sheetSpread;
   out[69] = T.rainDensity;
-  // (t17.z gated the third slice's work and its store on the density model drawn until the shape rebuild's step 2 left one
-  // model, which reads it always; its lane and t17.w are free.)
-  out[70] = 0;
+  // The role swap: t17.z is the cut's "Groups gather the cover" (`RECIPE_TUNE.groupsGather`, the living group's say in a low layer's
+  // local cover, `cutPlaceOf`). (It gated the third slice's work on the density model drawn until the shape rebuild's step 2; t17.w
+  // is free.)
+  out[70] = RECIPE_TUNE.groupsGather;
   out[71] = 0;
 }
 

@@ -493,7 +493,7 @@ const sizeOf = (x: TexelOut): number => {
       c[0] += 0.5 * x.localCover;
       c[1] += 0.5 * x.rankMix;
       c[2] += 0.5 * x.wetPlace;
-      c[3] += 0.5 * x.topWhole;
+      c[3] += 0.5 * x.towerCut;
     }
     const p = (j * N + i) * 4;
     if (c.some((v, q) => o3[p + q] !== Math.round(v * 255))) ringBad++;

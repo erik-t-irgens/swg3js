@@ -181,11 +181,11 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const lfp = log2\(max\(fp, 1e-3\)\)\.add\(mipB\)/.test(march) && /const mipB = detail \? R\.t13\.z : R\.t13\.w;/.test(march), "each form reads at its footprint's level, the lit samples by `noiseMip`, the light march by `lightMip`");
   ok(/const lodS = lfp\.sub\(log2\(sTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.shape\)\)\)/.test(march) && /R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march), 'the shape at the level whose texel is the footprint');
   ok(/const lodC = lfp\.sub\(log2\(tile\.mul\(1 \/ CLOUD_NOISE_SIZES\.composite\)\)\)/.test(march) && /P\.composite\.sample\(cuv\)\.level\(clamp\(lodC, 0, CLOUD_NOISE_LEVELS\.composite - 1\)\)/.test(march), 'the composite likewise (the detail volume and its finer read went with the older model)');
-  // (Two in ours' body: the map read's warp and the curl that bends the composite; the one model's cut reads the map where ours
-  // does, by the same warp: three.)
-  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
+  // (Two in ours' body: the map read's warp and the curl that bends the composite; since the role swap the cut reads the map with
+  // no warp, its fields slow: two.)
+  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 2, 'the curl stays at level 0');
   // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
-  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && (march.match(/max\(fpLit, T1\.z\.mul\(/g) ?? []).length === 3, 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
+  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(vec3\(kv\[0\], kv\[1\], kv\[2\]\)\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(len\), k\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
 
 // ---------------------------------------------------------------- 4. held cloud read through a smooth filter
