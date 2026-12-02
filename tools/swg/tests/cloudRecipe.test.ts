@@ -203,6 +203,7 @@ const pct = (a: number[], f: number): number => {
   let worstR = 0;
   let worstG = 0;
   let pmean = 0;
+  let pastEnds = 0;
   const n = 300;
   for (let i = 0; i < n; i++) {
     const x = rnd();
@@ -217,15 +218,19 @@ const pct = (a: number[], f: number): number => {
     const F = (c: number): number => worleyF1Of(O, x, y, z, c, (RECIPE_SALT.worley + c * 101) >>> 0);
     const w6 = 1 - F(6) - 0.3 * F(12) - 0.3 * F(24);
     const t = shapeTexelOf(K, x, y, z, 0.3, []);
-    const pr = (P - 0.3) / 1.1;
-    const wr = (w6 + 0.3) / 1.6;
+    // His remap holds each to [0, 1] before the dilation (the Perlin's sum runs past both ends of [0.3, 1.4]).
+    const pr = Math.min(1, Math.max(0, (P - 0.3) / 1.1));
+    const wrRaw = (w6 + 0.3) / 1.6;
+    const wr = Math.min(1, Math.max(0, wrRaw));
+    if (P < 0.3 || P > 1.4) pastEnds++;
     worstR = Math.max(worstR, Math.abs(t[0] - Math.min(1, Math.max(0, (pr + 0.6 * wr) * (1 - 0.5 * 0.6 ** 0.75)))));
     // Green is one minus the remap of W6 from [-0.4, 1]: where neither clamps, (1 - green) 1.4 - 0.4 and red's Worley 1.6 - 0.3 are W6.
     const g1 = (1 - t[1]) * 1.4 - 0.4;
-    if (t[1] > 0.001 && t[1] < 0.999) worstG = Math.max(worstG, Math.abs(g1 - w6), Math.abs(wr * 1.6 - 0.3 - g1));
+    if (t[1] > 0.001 && t[1] < 0.999) worstG = Math.max(worstG, Math.abs(g1 - w6), Math.abs(wrRaw * 1.6 - 0.3 - g1));
   }
   ok(worstR < 1e-9, `the red is the seven-octave plain-sum Perlin from [0.3, 1.4] dilated by the Worley at 6 from [-0.3, 1.3] at 0.3 ((p + 0.6 w) 0.659), clamped (most ${worstR.toExponential(1)})`);
   ok(worstG < 1e-9, `the green is one minus the very Worley at 6 that dilates the red (the two remaps one field, most ${worstG.toExponential(1)})`);
+  ok(pastEnds > 0, `the sample reaches past [0.3, 1.4] in ${pastEnds} of ${n} places, so the hold before the dilation is tested`);
   ok(pmean > 0.8 && pmean < 1.2, `the Perlin sum is not divided by its amplitudes' total: it centres near 1 (mean ${pmean.toFixed(3)}), which is why its remap is from [0.3, 1.4]`);
   let same = true;
   for (let i = 0; i < 200; i++) {

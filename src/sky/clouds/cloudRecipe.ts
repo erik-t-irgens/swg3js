@@ -36,15 +36,15 @@ export const RECIPE_TUNE = {
   /** The shape volume's red: Perlin dilated by Worley, 0 all Perlin to 1 all Worley: his 0.3 (fluffy against billowy). Re-bakes. */
   dilate: 0.3,
   /**
-   * His weather map on (1) or the three dials below in its place (0): 0, OURS (the notes give his map or a painted picture, and no
-   * mode of dials and no default for one: the dials below are our own way to hold a sky still).
+   * His weather map on (1) or the three dials below in its place (0): 0, his (his plugin has this mode: with no weather picture it
+   * reads one coverage, type and wetness for the whole sky, and its starts are off, 0.35, 0.5 and 0; checked 2 December).
    */
   weather: 0,
-  /** The coverage while the weather is off: 0.35, OURS (inside his map's own spread of 0.1 to 0.5; the notes give no number). */
+  /** The coverage while the weather is off: his 0.35 (inside his map's own spread of 0.1 to 0.5). */
   coverage: 0.35,
-  /** The type while the weather is off, OURS: -1 from each layer's types (`RECIPE_TYPE_VALUE`); 0 to 1 overrides every layer. */
+  /** The type while the weather is off: his is 0.5 for the whole sky; ours -1 takes each layer's types (`RECIPE_TYPE_VALUE`, cumulus his 0.5); 0 to 1 overrides every layer. */
   type: -1,
-  /** The wetness while the weather is off, OURS: 0 (no shape term reads it; his picks look terms, which come with the light later). */
+  /** The wetness while the weather is off: his 0 (no shape term reads it; his picks look terms, which come with the light later). */
   wetness: 0,
   /** The weather map's world square, metres: his some 50 km. */
   weatherSquare: 50_000,
@@ -470,7 +470,7 @@ export const DETAIL_CELLS: readonly number[] = [10, 15, 20, 30, 40, 60, 80];
  * One texel of the shape volume at a place in tiles (`x, y, z`, each 0 to 1), into `out` (r, g, b, a), with the dilation `dil`:
  *   - red: the seven-octave Perlin (a PLAIN sum of his octaves, base 4 periods a tile, each twice the frequency at half the
  *     amplitude, not divided by the amplitudes' total, so it centres near 1) carried from [0.3, 1.4], dilated by the Worley at 6
- *     carried from [-0.3, 1.3];
+ *     carried from [-0.3, 1.3], both held to [0, 1] before the dilation;
  *   - green: one minus that very Worley at 6 carried from [-0.4, 1]; blue and alpha: one minus the Worley at 12 and 24 so.
  * Each clamped to [0, 1] (the eight bits). One set of F1 fields at each cell count serves every Worley that reads it.
  */
@@ -490,8 +490,10 @@ export function shapeTexelOf<N>(k: NoiseKit<N>, x: N, y: N, z: N, dil: N, out: N
   const w12 = worley3Of(o, f[1], f[2], f[3]);
   const w24 = worley3Of(o, f[2], f[3], f[4]);
   const R = S.remap;
-  const pr = rangeOf(o, pk, R.perlin[0], R.perlin[1]);
-  const wr = rangeOf(o, w6, R.worleyRed[0], R.worleyRed[1]);
+  // Both held to [0, 1] BEFORE the dilation, as his remap is (checked against his maths 2 December): unheld, the Perlin's
+  // valleys went below nought and its crests over one, cutting deeper gaps and harder crowns than his volume has.
+  const pr = o.clamp01(rangeOf(o, pk, R.perlin[0], R.perlin[1]));
+  const wr = o.clamp01(rangeOf(o, w6, R.worleyRed[0], R.worleyRed[1]));
   const one = o.k(1);
   out[0] = o.clamp01(dilateOf(o, pr, wr, dil));
   out[1] = o.sub(one, o.clamp01(rangeOf(o, w6, R.worley[0], R.worley[1])));
