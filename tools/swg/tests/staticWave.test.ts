@@ -287,7 +287,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   writeReuseDials(CLOUD_RU);
   ok(near(CLOUD_RU.rd4.z, CLOUD_TUNE.jitterHoldFrom / 1000, 1e-12) && CLOUD_RU.rd4.w === CLOUD_TUNE.heldStale && CLOUD_RU.rd5.w === CLOUD_TUNE.heldStill && !('ff' in CLOUD_RU), "the resolve's vectors carry the hold's distance and the held keep, in kilometres, and the keep's motion");
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,80}?ru\.w = adv > 0 && adv < 1 \? adv : 0;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
-  ok(/const into = whole \? this\.whole : this\.quarter;\s*r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  // (His recipe, the overnight experiment: its own march in ours' place on a frame it draws, the same targets.)
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);\s*r\.render\(\(recipe \? this\.marchR! : this\.marchG\)\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {

@@ -8,6 +8,7 @@ import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from './cloudTune.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_TYPES } from './cloudLayers.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
+import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -226,6 +227,65 @@ export function profileDialGroups(): DialGroup[] {
     { title: 'The type curves', note: "Each type's vertical profile (PROFILE_TYPE_TUNE): its base, where its top falls and is cut, where its wisps turn to billows.", dials: curves },
   ];
 }
+
+/**
+ * His recipe's dials (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`):
+ * what each does, its start and its reason. "His" is the plugin's own number, from the notes' "Exact addenda"; feel is the
+ * owner's.
+ */
+export const RECIPE_NOTES: Record<RecipeDial, string> = {
+  on: 'his recipe (1) in place of ours (0): 0 to start, off in the game until he chooses; switched on, his noise set (some 66 MiB) bakes and his program builds behind the loading screen; off again, ours draws at once (its program is warm). Every layer is drawn by it while on: alto and cirro look wrong (their own models come later)',
+  dilate: "his shape volume's red: its Perlin dilated by its Worley, 0 all Perlin (fluffy) to 1 all Worley (billowy): his 0.3, the number he calls the most important; moved, the shape volume bakes again behind the loading screen",
+  weather: 'his weather map (1: coverage, type and wetness from four drifting Perlin signals and his storm mix) or the three dials below in its place (0): his default, 0',
+  coverage: "the coverage while his weather is off: 0.35, inside his map's own spread (0.1 to 0.5). Mind its sense: in his formula a higher coverage RAISES the threshold (1.2 c - 0.3) and the erosions, so it thins the clouds, and a lower one thickens them (his storm lowers it; his distance fade takes it to nought far out)",
+  type: 'the cloud type while his weather is off: -1 takes each layer\'s own types (stratocumulus, stratus and nimbostratus 0, cumulus 0.5, towering 0.75, cumulonimbus 1, alto and cirro 0); 0 to 1 sets every layer (his three height gradients: stratocumulus at 0, cumulus at 0.5, cumulonimbus at 1)',
+  wetness: 'the wetness while his weather is off: 0; no shape term reads it (his wetness picks look terms, which come with his light later)',
+  weatherSquare: 'metres his weather map tiles over, fixed to the world (every player sees the same sky): his some 50,000',
+  weatherSpeed: "m/s a weather channel of slide 1 moves across the world at a wind aloft of 10 m/s (it follows our wind's own drift, as his slides go with the wind): 4, a feel start, so the coverage (slide 2) drifts at 8 m/s against the clouds' 10 and a weather feature passes over a cloud of 2 to 4 km in some 15 to 35 minutes",
+  coverSlide: 'the coverage channel\'s slide, times weatherSpeed: his 2',
+  typeSlide: 'the type channel\'s slide, times weatherSpeed (the wetness and the storm signals slide with it, his): his 2',
+  wetSlide: "the wetness channel's slide: his 1; his procedural map slides the wetness with the type, so nothing reads this until a painted map of his kind comes",
+  shapeTile: "metres his shape volume repeats over (isotropic, read at world height, so a cloud's walls and height come from it): his some 16,667; its Perlin's features some 4 km, its Worley's cells 2.8 km, 1.4 km and 700 m",
+  detailTile: "metres his detail volume repeats over: his some 2,778 (a sixth of the shape's), its cells some 280, 185 and 140 m",
+  curlTile: "metres his curl picture repeats over (2D, read at the horizontal place): his some 1,667 (a tenth of the shape's)",
+  curlReach: "metres the curl moves the detail's read at a layer's base, less toward the top by (1 - altitude / 2): his 0.025 of a detail tile, some 69 m",
+  fadeFrom: "metres from the camera at which his coverage starts to fade: his 5,000 (his fade takes the coverage toward nought, which in his formula thickens far clouds toward a carpet; his own march ended at 12 km, ours reaches 50, so past 12 km is drawn here as he never drew it)",
+  fadeSpan: 'metres over which it fades to none: his 20,000 (nought 25 km out)',
+  farReach: "metres at which the far clouds' extra bottom coverage (his pancake look for distant clouds) is whole: his 12,000",
+  erodeLow: "how hard the shape volume's Worley channels erode the low cloud (times the coverage over 0.2): his 0.3",
+  erodeHigh: 'how hard the detail erodes it (its red whole, green 0.8 and blue 0.6 of this; times the coverage over 0.2 plus a half): his 0.25',
+  density: "a factor on our extinction for his clouds (our sigma, each type's and each layer's density stay): 1; his own 0.2 x 0.1 is his extinction scale, not ours, so it is not copied",
+  slide: "how the whole noise (shape and detail together) slides, a multiple of our wind's drift: 1 (his wind slide is quadratic in his wind number and in his own units, a quirk not copied)",
+  rise: 'm/s the noise rises through the clouds (the vertical draft; the height curve and the threshold stay put, so the shapes seem to change): his 3.5',
+  curlSlide: "the curl's own slide on top of the noise's, a multiple of our drift: his 0",
+  lightDetail: 'the light march reads his detail only while the view ray still lets more than this through (his rule; else the low cloud alone): his 0.3; 1 never',
+};
+
+/**
+ * His recipe's group for the debug menu and the lab: every dial of `RECIPE_TUNE`, the switch first, each through its own setter
+ * (`clouds({ tune: { recipe: { ... } } })`), so a moved slider copies out as the line that keeps it.
+ */
+export function recipeDialGroups(): DialGroup[] {
+  const dials: NumberDial[] = (Object.keys(RECIPE_TUNE) as RecipeDial[]).map((k) => {
+    const [min, max] = RECIPE_RANGE[k];
+    const sw = k === 'on' || k === 'weather';
+    const metres = k === 'weatherSquare' || k.endsWith('Tile') || k === 'curlReach' || k === 'fadeFrom' || k === 'fadeSpan' || k === 'farReach';
+    return { kind: 'number', key: `tune.recipe.${k}`, label: k, note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: sw ? 1 : stepOf(min, max), unit: metres ? 'm' : k === 'rise' || k === 'weatherSpeed' ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
+  });
+  return [
+    {
+      title: 'His recipe',
+      note: "His whole shape generation (the 2016 Stingray clouds plugin's method, our code), beside ours: on 1 switches to it (behind the loading screen the first time), 0 back to ours at once. Cumulus first: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }). From the console: clouds({ tune: { recipe: { on: 1 } } }).",
+      dials,
+    },
+  ];
+}
+
+/**
+ * How a recipe slider reaches the clouds' own setter (`cloudRun.ts`' `tuneClouds`, which also asks for the preparation behind the
+ * loading screen): handed in by the run as it loads, so this file stays free of the run.
+ */
+export const CLOUDS_TUNE_HOOK: { tune: (o: Record<string, unknown>) => string[] } = { tune: () => ['the clouds are not loaded'] };
 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {

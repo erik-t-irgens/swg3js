@@ -284,7 +284,10 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
   pcg3Number(1, 2, 3, p);
   ok(o.every((v, i) => v === p[i] && v >= 0 && v < 1), 'the noise hash (PCG3D) is the same every time, in [0, 1)');
   const noise = src('sky/clouds/cloudNoise.ts');
-  ok((noise.match(/1664525/g) ?? []).length >= 6 && (noise.match(/1013904223/g) ?? []).length >= 6, "the card's hash and its twin share the paper's constants");
+  // (The twin over numbers, `pcg3Number`, lives in the pure `cloudRecipe.ts` since his recipe's noise twin runs it without
+  // three; `cloudNoise.ts` re-exports it.)
+  const twin = src('sky/clouds/cloudRecipe.ts');
+  ok((noise.match(/1664525/g) ?? []).length >= 3 && (noise.match(/1013904223/g) ?? []).length >= 3 && (twin.match(/1664525/g) ?? []).length >= 3 && (twin.match(/1013904223/g) ?? []).length >= 3 && /export \{ pcg3Number \} from '\.\/cloudRecipe\.ts'/.test(noise), "the card's hash and its twin share the paper's constants");
   ok(CLOUD_NOISE_SIZES.shape === 128 && CLOUD_NOISE_SIZES.composite === 128 && CLOUD_NOISE_SIZES.curl === 128 && CLOUD_NOISE_SIZES.shape % CLOUD_NOISE_SPEC.slabs === 0 && !('detail' in CLOUD_NOISE_SIZES), 'the noise: a 128 cubed shape volume and composite baked in whole slabs and a 128 square curl picture (the 32 cubed detail volume went with the older model)');
   ok(CLOUD_NOISE_SPEC.shape.worley.every((f) => Number.isInteger(f)) && Number.isInteger(CLOUD_NOISE_SPEC.shape.perlinFreq), 'every octave is a whole number of cells a tile, so each picture tiles');
   ok(Math.log2(CLOUD_LOOK.shapeTile) % 1 === 0 && 65536 % CLOUD_LOOK.shapeTile === 0, "the shape noise's tile is a power of two of metres dividing the contract's drift wrap");
@@ -353,7 +356,8 @@ AIR.tables = keepTables;
   ok(flare.includes("clear.assign(select(marching.greaterThan(0.5), clamp(cloudT, 0, 1), sheets));"), "the flare reads the cloud's transmittance at the sun's pixel on a frame the march drew, the sheets otherwise");
   ok(flare.includes('onRenderUpdate(() => (CLOUD_DRAW.drew ? 1 : 0))'), "its switch is the march's own word for the frame, a small whole number (never boxed)");
   const march = src('sky/clouds/cloudMarch.ts');
-  const body = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  // (Ours' density alone: his recipe's, the overnight experiment's, follows it and is held to the same rule by its own suite.)
+  const body = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- his recipe's density at a point"));
   // (The static wave, part 3: the shape and the composite at a level chosen by the footprint, the curl's two at 0.)
   const samples = body.match(/\.sample\([^;]*?\)\.level\((0|clamp\([^;]*?\))\)/g) ?? [];
   const reads = (body.match(/(?<!face)\.sample\(/g) ?? []).length;

@@ -9,8 +9,10 @@
 import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { marchDialGroups, profileDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, cloudMarchReport } from './cloudMarch.ts';
+import { CLOUDS_TUNE_HOOK, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
+import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
+// His recipe (the overnight experiment): its dials, and the ask behind the loading screen when it is switched on.
+import { tuneRecipe } from './cloudRecipe.ts';
 import { tuneLook } from './cloudShape.ts';
 // The shape proof: the density's dials on the console and the menu.
 import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
@@ -618,6 +620,9 @@ export class CloudRun {
     mf.worldSeed = this.seed & 0xffffff;
     mf.aloftX = D.x;
     mf.aloftZ = D.z;
+    // His recipe: the same drift for his weather map, which follows the wind aloft (`cloudRecipe.ts`' `recipeFrameInto`).
+    CLOUD_FEED.aloft[0] = D.x;
+    CLOUD_FEED.aloft[1] = D.z;
     // Pass 3, W2b part D: the camera, for the face's read of the ground's grid.
     this.camX = I.camX + 0;
     this.camZ = I.camZ + 0;
@@ -769,7 +774,7 @@ export function regionsOfPlaces(idx: { weatherHeld: { count: number; box: Float6
 
 const round = (v: number, d: number): number => Number(v.toFixed(d));
 
-/** The tune's change (`tune: { map, types, mixSoft, march, look }`): words for anything held or refused. */
+/** The tune's change (`tune: { map, types, mixSoft, march, look, profile, profileTypes, recipe }`): words for anything held or refused. */
 function tuneClouds(o: Record<string, unknown>): string[] {
   const words: string[] = [];
   const map = o.map as Record<string, unknown> | undefined;
@@ -823,6 +828,11 @@ function tuneClouds(o: Record<string, unknown>): string[] {
       if (ch && typeof ch === 'object') words.push(...tuneProfileType(t, ch as Record<string, unknown>));
       else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
     }
+  }
+  // His recipe's dials (`{ recipe: { on: 1 } }`): switched on, or its dilation moved, it is prepared behind the loading screen.
+  if (o.recipe && typeof o.recipe === 'object') {
+    words.push(...tuneRecipe(o.recipe as Record<string, unknown>));
+    words.push(recipeAsk());
   }
   return words;
 }
@@ -1373,6 +1383,8 @@ function layerGroup(i: number): DialGroup {
 }
 
 let DIALS: DialSet | null = null;
+// His recipe's sliders reach the console's own setter (so a switch on asks for its preparation behind the loading screen).
+CLOUDS_TUNE_HOOK.tune = (o) => tuneClouds(o);
 
 /** The clouds' dials (the layers' sliders, the map's tune), read the first time the menu asks. */
 export function cloudDialSet(): DialSet {
@@ -1401,6 +1413,8 @@ export function cloudDialSet(): DialSet {
     groups.push(...marchDialGroups());
     // The shape proof: the density's dials and each type's curves (PROFILE_LOOK, PROFILE_TYPE_TUNE).
     groups.push(...profileDialGroups());
+    // His recipe's dials (RECIPE_TUNE), its switch first.
+    groups.push(...recipeDialGroups());
     // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
     groups.push({
       title: "Ships' ceiling",

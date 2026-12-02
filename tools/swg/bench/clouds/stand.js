@@ -351,7 +351,8 @@
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
   // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`).
   B.dials = async (tune) => {
-    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'] };
+    // (His recipe, the overnight experiment: `recipe` its dials; switched on, the bench waits below for its preparation.)
+    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'], recipe: ['/src/sky/clouds/cloudRecipe.ts', 'RECIPE_TUNE'] };
     const back = {};
     for (const [g, keys] of Object.entries(tune ?? {})) {
       if (!groups[g]) continue;
@@ -362,7 +363,21 @@
     }
     B.dialsBack = back;
     const r = D.clouds({ tune });
-    return { said: r?.said ?? [], back };
+    // His recipe switched on (or its dilation moved): its noise bakes and its program builds behind the loading screen; the stand
+    // waits until it draws (or two minutes), then for the screen to go and a few frames.
+    let recipe = null;
+    if (tune && tune.recipe && D.clouds().march?.recipe?.on >= 0.5) {
+      const t0 = performance.now();
+      let rp = null;
+      while (performance.now() - t0 < 120000) {
+        rp = D.clouds().march?.pass?.recipe ?? null;
+        if (rp && rp.ready && !rp.curtain && !document.querySelector('#loading.on')) break;
+        await wait(250);
+      }
+      await frames(10);
+      recipe = { ready: !!rp?.ready, waitedMs: Math.round(performance.now() - t0), prepareMs: rp?.prepareMs ?? null, bakeMs: rp?.noise?.stats?.bakeMs ?? null };
+    }
+    return { said: r?.said ?? [], back, recipe };
   };
   B.undials = async () => { if (B.dialsBack) { D.clouds({ tune: B.dialsBack }); B.dialsBack = null; } return 'undials'; };
 

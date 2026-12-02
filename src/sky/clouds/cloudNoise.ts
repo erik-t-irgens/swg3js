@@ -111,24 +111,11 @@ export function pcg3Node(ax: Any, ay: Any, az: Any): Any {
   return vec3(float(x3), float(y3), float(z3)).mul(1 / 4294967296);
 }
 
-/** PCG3D over plain numbers (the node's twin, for the tests): three unsigned whole numbers into `out` as fractions. */
-export function pcg3Number(ax: number, ay: number, az: number, out: Float64Array | number[]): void {
-  let x = (Math.imul(ax >>> 0, 1664525) + 1013904223) >>> 0;
-  let y = (Math.imul(ay >>> 0, 1664525) + 1013904223) >>> 0;
-  let z = (Math.imul(az >>> 0, 1664525) + 1013904223) >>> 0;
-  x = (x + Math.imul(y, z)) >>> 0;
-  y = (y + Math.imul(z, x)) >>> 0;
-  z = (z + Math.imul(x, y)) >>> 0;
-  x = (x ^ (x >>> 16)) >>> 0;
-  y = (y ^ (y >>> 16)) >>> 0;
-  z = (z ^ (z >>> 16)) >>> 0;
-  x = (x + Math.imul(y, z)) >>> 0;
-  y = (y + Math.imul(z, x)) >>> 0;
-  z = (z + Math.imul(x, y)) >>> 0;
-  out[0] = x / 4294967296;
-  out[1] = y / 4294967296;
-  out[2] = z / 4294967296;
-}
+/**
+ * PCG3D over plain numbers (the node's twin, for the tests): three unsigned whole numbers into `out` as fractions. It lives in
+ * the pure `cloudRecipe.ts` since his recipe's noise twin runs it in node without three; one function, re-exported here.
+ */
+export { pcg3Number } from './cloudRecipe.ts';
 
 /** A lattice coordinate (a float node holding a whole number, at least −period) wrapped into [0, period), as a `u32`. */
 const wrapped = (c: Any, period: Any): Any => uint(int(c.add(period).mod(period)));

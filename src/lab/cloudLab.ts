@@ -958,7 +958,8 @@ export class CloudLab {
     const out: { id: string; title: string; group: DialGroup }[] = [];
     const curves = by('The type curves');
     if (curves) out.push({ id: 'type', title: `${labTypeOf(this.state.type).label}'s curves`, group: { title: curves.title, note: curves.note, dials: curves.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${this.state.type}.`)) } });
-    for (const [id, title] of [['profile', 'The density'], ['look', 'The look'], ['march', 'The march']] as const) {
+    // His recipe (the overnight experiment): its switch and every dial of it, beside ours.
+    for (const [id, title] of [['profile', 'The density'], ['recipe', 'His recipe'], ['look', 'The look'], ['march', 'The march']] as const) {
       const g = by(title);
       if (g) out.push({ id, title, group: g });
     }
@@ -1004,7 +1005,7 @@ export class CloudLab {
     const set = this.host.cloudDials();
     if (!set) return '';
     const skip = new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
-    const keep = ['The density', 'The type curves', 'The look', 'The march'];
+    const keep = ['The density', 'The type curves', 'His recipe', 'The look', 'The march'];
     const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => keep.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
     return movedLine(only);
   }

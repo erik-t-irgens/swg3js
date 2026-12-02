@@ -465,6 +465,7 @@ import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_FLIGHT, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
 import { WINGS_KEY, WING_AUTO, WING_RULE, dropPilotChoices } from './vehicles/wings';
@@ -11672,6 +11673,10 @@ class App {
     this.death.querySelector('.respawn')!.addEventListener('click', () => this.respawn());
     this.ui.appendChild(this.death);
     this.loadingScreen = new LoadingScreen(this.ui, import.meta.env.BASE_URL);
+    // His recipe for the clouds (the overnight experiment): switched on, its noise bakes and its program builds behind the far
+    // ground's short curtain, so no frame waits on it; out of a world (or on a journey) the work runs as it stands, the clouds
+    // drawing ours until it lands.
+    RECIPE_CURTAIN.run = (what, work) => (this.inWorld && !this.traveling ? this.groundCurtain(what, work, 'the clouds') : work());
     // The people's loads take `MOBILE_CACHE.screenConcurrency` slots while a screen covers the world (pass 1, wave 8, cut 4).
     this.loadingScreen.onCover = screenLoads;
     // The last trip's screens kept for `__debug.loading()`: each going up and away, its words, and the programs built
