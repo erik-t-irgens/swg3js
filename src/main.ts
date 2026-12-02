@@ -11673,12 +11673,12 @@ class App {
     this.death.querySelector('.respawn')!.addEventListener('click', () => this.respawn());
     this.ui.appendChild(this.death);
     this.loadingScreen = new LoadingScreen(this.ui, import.meta.env.BASE_URL);
-    // His recipe for the clouds (the overnight experiment): switched on, its noise bakes and its program builds behind the far
-    // ground's short curtain, so no frame waits on it; out of a world (or on a journey) the work runs as it stands, the clouds
-    // drawing ours until it lands.
-    RECIPE_CURTAIN.run = (what, work) => (this.inWorld && !this.traveling ? this.groundCurtain(what, work, 'the clouds') : work());
     // The people's loads take `MOBILE_CACHE.screenConcurrency` slots while a screen covers the world (pass 1, wave 8, cut 4).
     this.loadingScreen.onCover = screenLoads;
+    // His recipe for the clouds (the overnight experiment): switched on, its noise bakes and its program builds behind the far
+    // ground's short curtain, so no frame waits on it; out of a world (or on a journey) the work runs as it stands, the clouds
+    // drawing ours until it lands. (After the screen's hand-over above, which `screenLoads.test.ts` holds next to its making.)
+    RECIPE_CURTAIN.run = (what, work) => (this.inWorld && !this.traveling ? this.groundCurtain(what, work, 'the clouds') : work());
     // The last trip's screens kept for `__debug.loading()`: each going up and away, its words, and the programs built
     // behind it off the watch's own loading count (sampled here, so a hidden tab drawing no frames counts too).
     this.loadingScreen.onChange = (kind, text, now) => {

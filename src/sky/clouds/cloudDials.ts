@@ -259,23 +259,55 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
   rise: 'm/s the noise rises through the clouds (the vertical draft; the height curve and the threshold stay put, so the shapes seem to change): his 3.5',
   curlSlide: "the curl's own slide on top of the noise's, a multiple of our drift: his 0",
   lightDetail: 'the light march reads his detail only while the view ray still lets more than this through (his rule; else the low cloud alone): his 0.3; 1 never',
+  storm:
+    "OURS, the owner's morph (his recipe has no such dial): one cloud grows from cumulus into a storm cloud without a different shape. On top of his weather map or the dials, the coverage moves toward stormCover by the storm (as Horizon's precipitation takes whatever is there to 70%), the type rises by the storm's square toward 1 (as his storm signal raises it by its square: at 1 the type is cumulonimbus whatever it was) and the wetness by the storm (read by no shape term yet): 0, so his recipe stands as his",
+  stormCover:
+    "the coverage the storm moves toward: 0.7, Horizon's precipitation's number. Mind his sense of coverage: in his formula 0.7 RAISES the cut (1.2 c - 0.3 = 0.54 against 0.12 at his 0.35), so at a whole storm fewer, taller, harder columns stand than his cumulus field; lower it (toward 0.1) for fatter storms that close the sky, as his own storm signal does by lowering the coverage",
+  anvil:
+    "OURS (his recipe has none): how far the cut falls near the layer's top as the type passes 0.75, a share of his threshold taken away at type 1 (the spread rising from anvilFrom to the top), so the top spreads out where his height curve narrows it: 0.9, so at type 1 the top's cut stands at about his body's own or under it (a flat head as wide as the tower or wider), while below type 0.75 it is nothing at all (his cumulus stays his)",
+  anvilFrom: "the share of the layer from which the anvil's spread rises to whole at the top: 0.7, just under his cumulonimbus's own fall (0.75), so the head spreads where his tower would start to narrow",
+  anvilLean:
+    "metres the anvil's read leans downwind over the layer at type 1 (growing with the height's square, so the base stays put and the top is moved this far along the layer's wind, or its drift's heading where the wind is calm): 2,000 over his 3.5 km layer, a shear plain to see from the ground; nought below type 0.75",
+  shapeSlide:
+    "OURS: the shape read's own slide on top of the whole noise's (slide), a multiple of our drift: 0 (his shape and detail slide together). Moved, the shape and the detail drift apart, so their combination morphs rather than translates (his textures never change: in his plugin only the relative motions change a cloud)",
+  shapeRise: "OURS: the shape read's own rise on top of the whole noise's (rise), m/s: 0 (his: they rise together)",
+  detailSlide: "OURS: the detail read's own slide on top of the whole noise's (slide), a multiple of our drift: 0 (his: they slide together)",
+  detailRise: 'OURS: the detail read\'s own rise on top of the whole noise\'s (rise), m/s: 0 (his: they rise together); a few m/s makes the billows boil through the body',
+  warp:
+    "OURS: metres a second read of the curl moves the shape's read sideways, a slow warp that makes the outlines flow over time: 0, off (his read as it stands, nothing more read). Keep it well under the warp's tile (a few hundred metres at its start): a warp that changes faster than its own size across a cloud tears the walls into streaks",
+  warpTile: "OURS: metres the warp's curl repeats over: 16,667, the shape's own tile, so the warp bends whole clouds rather than their lumps",
+  warpSlide:
+    "OURS: the warp's own slide, a multiple of our drift: 0.5, half the clouds' own, so the warp's pattern lags the clouds by half the wind and the outlines change over some ten minutes at a 10 m/s wind (at 1 it rides with the clouds and changes nothing over time)",
 };
+
+/**
+ * His recipe's dials in the order a person thinks of them (the owner's ask for the lab, 2 December): the switch, then the sizes,
+ * then the cloud, then its motion, then his weather map. Every dial of `RECIPE_TUNE` once (held by `cloudRecipe.test.ts`).
+ */
+export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDial[] }[] = [
+  { part: 'the switch', keys: ['on'] },
+  { part: 'the sizes', keys: ['shapeTile', 'detailTile', 'curlTile', 'curlReach'] },
+  { part: 'the cloud', keys: ['coverage', 'type', 'wetness', 'storm', 'stormCover', 'anvil', 'anvilFrom', 'anvilLean', 'dilate', 'erodeLow', 'erodeHigh', 'density', 'fadeFrom', 'fadeSpan', 'farReach', 'lightDetail'] },
+  { part: 'the motion', keys: ['slide', 'rise', 'curlSlide', 'shapeSlide', 'shapeRise', 'detailSlide', 'detailRise', 'warp', 'warpTile', 'warpSlide'] },
+  { part: 'the weather', keys: ['weather', 'weatherSquare', 'weatherSpeed', 'coverSlide', 'typeSlide', 'wetSlide'] },
+];
 
 /**
  * His recipe's group for the debug menu and the lab: every dial of `RECIPE_TUNE`, the switch first, each through its own setter
  * (`clouds({ tune: { recipe: { ... } } })`), so a moved slider copies out as the line that keeps it.
  */
 export function recipeDialGroups(): DialGroup[] {
-  const dials: NumberDial[] = (Object.keys(RECIPE_TUNE) as RecipeDial[]).map((k) => {
+  const dials: NumberDial[] = RECIPE_DIAL_ORDER.flatMap((p) => p.keys).map((k) => {
     const [min, max] = RECIPE_RANGE[k];
     const sw = k === 'on' || k === 'weather';
-    const metres = k === 'weatherSquare' || k.endsWith('Tile') || k === 'curlReach' || k === 'fadeFrom' || k === 'fadeSpan' || k === 'farReach';
-    return { kind: 'number', key: `tune.recipe.${k}`, label: k, note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: sw ? 1 : stepOf(min, max), unit: metres ? 'm' : k === 'rise' || k === 'weatherSpeed' ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
+    const metres = k === 'weatherSquare' || k.endsWith('Tile') || k === 'curlReach' || k === 'fadeFrom' || k === 'fadeSpan' || k === 'farReach' || k === 'warp' || k === 'anvilLean';
+    const speed = k === 'rise' || k === 'weatherSpeed' || k === 'shapeRise' || k === 'detailRise';
+    return { kind: 'number', key: `tune.recipe.${k}`, label: k, note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: sw ? 1 : stepOf(min, max), unit: metres ? 'm' : speed ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
   });
   return [
     {
       title: 'His recipe',
-      note: "His whole shape generation (the 2016 Stingray clouds plugin's method, our code), beside ours: on 1 switches to it (behind the loading screen the first time), 0 back to ours at once. Cumulus first: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }). From the console: clouds({ tune: { recipe: { on: 1 } } }).",
+      note: "His whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), beside ours: on 1 switches to it (behind the loading screen the first time), 0 back to ours at once. In order: the switch, the sizes (shapeTile to curlReach), the cloud (coverage to lightDetail, with our storm and anvil), the motion (slide to warpSlide, with our own slides, rises and warp) and his weather map (weather to wetSlide). Ours start where his recipe stands as his. Cumulus first: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }). From the console: clouds({ tune: { recipe: { on: 1 } } }).",
       dials,
     },
   ];

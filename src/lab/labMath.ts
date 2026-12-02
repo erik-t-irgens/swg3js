@@ -36,6 +36,27 @@ export function labTypeOf(type: string): LabType {
   return LAB_TYPES.find((t) => t.type === type) ?? LAB_TYPES[0];
 }
 
+/**
+ * His recipe's presets (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post): each switches the
+ * recipe on with every dial of it at its start (`RECIPE_START`: his numbers, ours where his recipe stands as his: weather off,
+ * coverage 0.35, the type from the layer, wetness 0, no storm, no warp), his weather map on or off, and lays cumulus at his layer,
+ * 1,500 to 5,000 m (the layer's own `base` and `thickness` slots, over the world's ground where his stood over a flat sea level),
+ * framed as the field: his clouds come out of his noise, not the map's heaps, so "one cloud" has no heap of his to find.
+ */
+export interface LabRecipePreset {
+  id: string;
+  label: string;
+  note: string;
+  /** His weather map on (1) or off (0); every other dial of the recipe at its start. */
+  weather: 0 | 1;
+  layer: { type: string; base: number; thickness: number };
+}
+
+export const LAB_RECIPE_PRESETS: readonly LabRecipePreset[] = [
+  { id: 'his-sky', label: 'His sky', note: 'his recipe on at his defaults (weather off, coverage 0.35, the type from the layer, wetness 0, no storm), cumulus at his 1,500 to 5,000 m', weather: 0, layer: { type: 'cumulus', base: 1500, thickness: 3500 } },
+  { id: 'his-weather', label: 'His weather', note: 'the same with his weather map on: patches of more and less cloud, and storms, drifting over a 50 km square', weather: 1, layer: { type: 'cumulus', base: 1500, thickness: 3500 } },
+];
+
 /** The layer the lab lays for a type, in `__debug.clouds({ layers })`'s form (cover over the weather's five levels). */
 export function labLayer(t: LabType, over?: { base?: number; thickness?: number; cover?: number }): { name: string; types: string[]; base: number; thickness: number; cover: number[] } {
   const c = over?.cover ?? t.cover;
@@ -330,8 +351,10 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
  * camera's own ground spot (`at.world`), the layer, the level reached at once, the hour, and the held camera's height (`y`),
  * turn (`yaw`, radians), look (`up`, degrees) and field of view. So any lab view is benched as it was seen.
  */
-export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality }): Record<string, unknown> {
+export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: ReturnType<typeof labLayer>; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; recipe?: Record<string, number> }): Record<string, unknown> {
   const r = (v: number, k = 100) => Math.round(v * k) / k;
+  // His recipe's dials where it was drawn (its switch among them), for the bench's `--dials` file beside best possible's.
+  const dials = { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.recipe ? { recipe: { ...o.recipe } } : {}) };
   return {
     id: o.id,
     groups: ['lab'],
@@ -352,7 +375,7 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
     // `--dials` file holds them (`labDials`). (A view once carried the density model too, `labModel`; one model is drawn since
     // the shape rebuild's step 2.)
     labQuality: o.quality ?? 'foot',
-    ...(o.quality === 'best' ? { labDials: { march: { ...LAB_BEST } } } : {}),
+    ...(Object.keys(dials).length ? { labDials: dials } : {}),
   };
 }
 
@@ -371,6 +394,9 @@ export interface LabState {
   heap: number;
   /** The layer's cover, or -1 for the type's own (the review's); a lower one thins a field so one cloud stands clear. */
   cover: number;
+  /** The layer's base and thickness, metres, or -1 for the type's own (his recipe's presets lay his 1,500 to 5,000 m). */
+  base: number;
+  thickness: number;
   camera: LabCamera;
   light: LabLight;
   /** The sun's height (degrees, at the dusk hour) and the view's turn from it, as last set (a light preset writes both). */
@@ -395,6 +421,8 @@ export const LAB_DEFAULTS: LabState = {
   subject: 'one',
   heap: 0,
   cover: -1,
+  base: -1,
+  thickness: -1,
   camera: 'ground',
   light: 'side',
   lowDeg: 15,
@@ -427,6 +455,8 @@ export function readLabState(v: unknown, defaults: LabState = LAB_DEFAULTS): Lab
     subject: pick('subject', ['one', 'field'] as const),
     heap: Math.round(num('heap', 0, 8)),
     cover: o.cover === -1 ? -1 : num('cover', 0.02, 1),
+    base: o.base === -1 ? -1 : num('base', 0, 20000),
+    thickness: o.thickness === -1 ? -1 : num('thickness', 1, 20000),
     camera: pick('camera', LAB_CAMERAS.map((c) => c.id)),
     light: pick('light', LAB_LIGHTS.map((l) => l.id)),
     lowDeg: num('lowDeg', 0, 60),

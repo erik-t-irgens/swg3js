@@ -11,7 +11,11 @@
 //   6. the wrap of every offset: a world point's read holds still as the camera steps across tiles and as the drift and the
 //      rise run on, and every picture the recipe's march reads is read at its own tile with its own offset;
 //   7. the switch's off side: off, the pass builds and bakes nothing of the recipe and draws ours; on, it is prepared off the
-//      frame and drawn; off again, ours at once with nothing built; and ours' graph is built as before.
+//      frame and drawn; off again, ours at once with nothing built; and ours' graph is built as before;
+//   8. ours on his (the owner's morph and our extras): with ours at their starts the density and every offset of his are the
+//      recipe's before them to the bit (its module read out of git at 52a1617); the storm's mix; the anvil nothing at or under
+//      type 0.75 and grown at 1, its lean downwind; the warp's and the extras' offsets handed to the card; the march calling the
+//      pure functions; the dials' order in the menu and the lab.
 //
 // Run: node tools/swg/tests/cloudRecipe.test.ts
 import assert from 'node:assert/strict';
@@ -25,12 +29,18 @@ import {
   RECIPE_ASK,
   RECIPE_FRAME_FLOATS,
   RECIPE_LAYER_FLOATS,
+  RECIPE_RANGE,
   RECIPE_SALT,
   RECIPE_SIZES,
+  RECIPE_SLOT,
   RECIPE_SPEC,
+  RECIPE_START,
   RECIPE_TUNE,
   RECIPE_TYPE_VALUE,
   SHAPE_CELLS,
+  newRecipeStorm,
+  recipeAnvilOf,
+  recipeStormOf,
   curlTexelOf,
   detailTexelOf,
   dilateOf,
@@ -276,7 +286,8 @@ const pct = (a: number[], f: number): number => {
 
 // ------------------------------------------------------------------------------------------------ 4. the density twin
 {
-  const look = { fadeFrom: 5000, fadeSpan: 20000, farReach: 12000, erodeLow: 0.3, erodeHigh: 0.25 };
+  // (Ours at their starts: no storm; the anvil's start, which is nothing at these types.)
+  const look = { fadeFrom: 5000, fadeSpan: 20000, farReach: 12000, erodeLow: 0.3, erodeHigh: 0.25, storm: 0, stormCover: 0.7, anvil: 0.9, anvilFrom: 0.7 };
   const fr = newRecipeFrame();
   const lo = newRecipeLow();
   // A cumulus at mid-layer beside the camera, worked by hand: its gradient (0.2, 1.0), the altitude coverage 1 times (1 - 0.3 /
@@ -362,6 +373,13 @@ const pct = (a: number[], f: number): number => {
   T.slide = 1.3;
   T.curlSlide = 0.4;
   T.rise = 3.5;
+  // Ours moved off nought, each its own: the shape's and the detail's own slides and rises, the warp's tile and slide.
+  T.shapeSlide = 0.27;
+  T.shapeRise = 1.1;
+  T.detailSlide = -0.19;
+  T.detailRise = -0.7;
+  T.warpTile = 7777;
+  T.warpSlide = 0.45;
   const wrapGap = (a: number, b: number): number => {
     const d = Math.abs(a - b) % 1;
     return Math.min(d, 1 - d);
@@ -378,23 +396,29 @@ const pct = (a: number[], f: number): number => {
     const pz = W.z - cam.z;
     const dx = drift[0];
     const dz = drift[1];
-    const up = W.y - T.rise * feed.seconds;
+    const upS = W.y - (T.rise + T.shapeRise) * feed.seconds;
+    const upD = W.y - (T.rise + T.detailRise) * feed.seconds;
     const pairs: [number, number][] = [
-      [px / T.shapeTile + out[0], (W.x - T.slide * dx) / T.shapeTile],
-      [py / T.shapeTile + out[1], up / T.shapeTile],
-      [pz / T.shapeTile + out[2], (W.z - T.slide * dz) / T.shapeTile],
+      [px / T.shapeTile + out[0], (W.x - (T.slide + T.shapeSlide) * dx) / T.shapeTile],
+      [py / T.shapeTile + out[1], upS / T.shapeTile],
+      [pz / T.shapeTile + out[2], (W.z - (T.slide + T.shapeSlide) * dz) / T.shapeTile],
       [px / T.curlTile + out[3], (W.x - (T.slide + T.curlSlide) * dx) / T.curlTile],
-      [px / T.detailTile + out[4], (W.x - T.slide * dx) / T.detailTile],
-      [py / T.detailTile + out[5], up / T.detailTile],
-      [pz / T.detailTile + out[6], (W.z - T.slide * dz) / T.detailTile],
+      [px / T.detailTile + out[4], (W.x - (T.slide + T.detailSlide) * dx) / T.detailTile],
+      [py / T.detailTile + out[5], upD / T.detailTile],
+      [pz / T.detailTile + out[6], (W.z - (T.slide + T.detailSlide) * dz) / T.detailTile],
       [pz / T.curlTile + out[7], (W.z - (T.slide + T.curlSlide) * dz) / T.curlTile],
+      // Ours: the warp's own read of the curl, at its own tile and slide.
+      [px / T.warpTile + out[RECIPE_SLOT.warp], (W.x - T.warpSlide * dx) / T.warpTile],
+      [pz / T.warpTile + out[RECIPE_SLOT.warp + 1], (W.z - T.warpSlide * dz) / T.warpTile],
       [px / T.weatherSquare + out[CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS], W.x / T.weatherSquare],
       [pz / T.weatherSquare + out[CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS + 1], W.z / T.weatherSquare],
     ];
     for (const [a, b] of pairs) worst = Math.max(worst, wrapGap(a, b));
     for (let k = 0; k < RECIPE_FRAME_FLOATS; k++) {
-      const isType = k < CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS && k % RECIPE_LAYER_FLOATS >= 8;
-      if (!isType && !(out[k] >= 0 && out[k] < 1)) worst = Infinity;
+      // The type and density, and the anvil's lean (a bounded move, never a wrapped offset), are no shares of a tile.
+      const slot = k % RECIPE_LAYER_FLOATS;
+      const notWrapped = k < CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS && (slot === RECIPE_SLOT.type || slot === RECIPE_SLOT.density || slot >= RECIPE_SLOT.lean);
+      if (!notWrapped && !(out[k] >= 0 && out[k] < 1)) worst = Infinity;
     }
     cases++;
   };
@@ -408,7 +432,7 @@ const pct = (a: number[], f: number): number => {
     drift[1] = -s * 410_000.7;
     check({ x: 5_000.5 + s, y: 900.5, z: -3_000.25 });
   }
-  ok(worst < 1e-6, `one world point's read in the shape, the detail, the curl and the weather map holds still in every picture as the camera steps across tiles and the drift and the rise run on (${cases} cameras, most ${worst.toExponential(1)} of a tile)`);
+  ok(worst < 1e-6, `one world point's read in the shape, the detail, the curl, our warp and the weather map holds still in every picture as the camera steps across tiles and the drift and the rise run on, each read at its own slide and rise (${cases} cameras, most ${worst.toExponential(1)} of a tile)`);
   // The weather channels' slides: the wind aloft's drift times each channel's slide and weatherSpeed over 10 m/s, wrapped at the square.
   feed.aloft[0] = 3.21e8;
   feed.aloft[1] = -1.07e8;
@@ -424,14 +448,16 @@ const pct = (a: number[], f: number): number => {
   // read's frame times a fraction (the wrap rule).
   const march = src('sky/clouds/cloudMarch.ts');
   const reads = march.split('\n').filter((l) => /Q\.(shape|detail|curl|weather)\.sample\(/.test(l)).map((l) => l.trim());
-  ok(reads.length === 4, `the recipe's march reads four pictures (${reads.length})`);
-  ok(reads.some((l) => l.includes('Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.weather.sample(p.xz.mul(Q.re.z).add(Q.rwo.xy))')) && /const duv = p\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\);/.test(march) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz), the detail (rt.y, ro2.xyz, the curl's move added after), the curl (rt.z, its own x and z), the weather (one over the square, its own offset)");
+  ok(reads.length === 5, `the recipe's march reads five pictures, our warp's second read of the curl among them (${reads.length})`);
+  ok(reads.some((l) => l.includes('Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(leanK)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.zw))')) && reads.some((l) => l.includes('Q.weather.sample(p.xz.mul(Q.re.z).add(Q.rwo.xy))')) && /const duv = p\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\)\.sub\(vec3\(rd\.z, 0, rd\.w\)\.mul\(leanK\)\);/.test(march) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz, then our warp's and our lean's bounded moves), the detail (rt.y, ro2.xyz, the curl's move and our lean after), the curl (rt.z, its own x and z), our warp's curl (rv.y, its own offset rl.zw), the weather (one over the square, its own offset)");
   ok(reads.every((l) => !/\.mul\((0\.\d+|\d+\.\d+)\)/.test(l)), 'no picture of the recipe is read at a fraction of another frame');
   // Inside the march's loops a read must be at a named level (WGSL refuses a plain read in a loop that differs per pixel).
   const body = march.slice(march.indexOf('function recipeDensityFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   const named = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
-  ok(body.length > 0 && all === 4 && named.length === 4, `every picture his density reads inside the march's loops is read at a named level (${named.length} of ${all})`);
+  ok(body.length > 0 && all === 5 && named.length === 5, `every picture his density reads inside the march's loops is read at a named level (${named.length} of ${all})`);
+  // Our warp's read is made only while the warp is over nought (a uniform branch), so his recipe at its start reads no more.
+  ok(/If\(Q\.rv\.x\.greaterThan\(0\), \(\) => \{\s*const wq = vec4\(Q\.curl\.sample\(p\.xz\.mul\(Q\.rv\.y\)\.add\(rl\.zw\)\)\.level\(0\)\)/.test(body), "our warp's read of the curl stands inside its own switch (the warp over nought)");
 }
 
 // ------------------------------------------------------------------------------------------------ 7. the switch's off side
@@ -541,6 +567,209 @@ const pct = (a: number[], f: number): number => {
   ok(march.includes("const dens = Q ? recipeDensityFn(R, Q, 'full') : densityFn(R, 'full');") && march.includes("const densL = Q ? recipeDensityFn(R, Q, 'light') : densityFn(R, 'light');") && march.includes('const Q = recipe ? recipeReadsOf(recipe, g) : null;'), "ours' two density forms are made as before where no recipe is handed, his reads made only for his program");
   const lightCalls = march.match(/tau\.addAssign\(vec4\(densL\(lp, heightOf\(lp\), max\(fpLit, T1\.z\.mul\([^\n]*?\)\), \.\.\.\(detL \? \[detL\] : NO_ARGS\)\)\)\.x\.mul\(/g) ?? [];
   ok(lightCalls.length === 3 && march.includes("const detL = Q ? float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet') : null;"), 'the light march keeps its three calls of ours whole where no recipe is handed (his alone takes the transmittance rule)');
+}
+
+// ------------------------------------------------------------------------------------------------ 8. ours on his: the morph and the extras
+{
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const T = RECIPE_TUNE;
+  Object.assign(T, RECIPE_START);
+  ok(T.storm === 0 && T.shapeSlide === 0 && T.shapeRise === 0 && T.detailSlide === 0 && T.detailRise === 0 && T.warp === 0 && T.anvil > 0 && T.anvilLean > 0, 'ours start where his recipe stands as his: no storm, no warp, no slide or rise of their own (the anvil is nothing below type 0.75)');
+  ok((Object.keys(T) as (keyof typeof T)[]).every((k) => k in RECIPE_RANGE && RECIPE_START[k] >= RECIPE_RANGE[k][0] && RECIPE_START[k] <= RECIPE_RANGE[k][1]), 'every start stands inside its range');
+
+  // (a) The recipe before ours, its own module read out of git (52a1617, Builder A's), its two imports the tree's own modules.
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const oldText = execFileSync('git', ['show', '52a1617:src/sky/clouds/cloudRecipe.ts'], { cwd: root, encoding: 'utf8' })
+    .replace("'./cloudLayers.ts'", `'${pathToFileURL(join(root, 'src/sky/clouds/cloudLayers.ts')).href}'`)
+    .replace("'./cloudShape.ts'", `'${pathToFileURL(join(root, 'src/sky/clouds/cloudShape.ts')).href}'`);
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-before-'));
+  let OLD: Any;
+  try {
+    const f = join(dir, 'cloudRecipeBefore.ts');
+    writeFileSync(f, oldText);
+    OLD = await import(pathToFileURL(f).href);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  ok(OLD.RECIPE_LAYER_FLOATS === 10 && typeof OLD.recipeAt === 'function' && !('storm' in OLD.RECIPE_TUNE), 'the recipe before ours loads out of git (its ten numbers a layer, no storm)');
+  const look = recipeLookNumbers();
+  const fr = newRecipeFrame();
+  const lo = newRecipeLow();
+  const frO = newRecipeFrame();
+  const loO = newRecipeLow();
+  let differ = 0;
+  let n = 0;
+  for (let i = 0; i < 4000; i++) {
+    const s = { alt: rnd(), cover: rnd() * 0.8 - 0.1, type: rnd() * 0.75, hd: rnd() * 40000, shape: [rnd(), rnd(), rnd(), rnd()], detail: i % 3 ? [rnd(), rnd(), rnd()] : null };
+    if (i % 10 === 0) s.type = 0.75;
+    const a = recipeAt(s, look, fr, lo);
+    const b = OLD.recipeAt(s, look, frO, loO);
+    if (!Object.is(a, b) || !Object.is(fr.threshold, frO.threshold) || !Object.is(lo.pre, loO.pre)) differ++;
+    n++;
+  }
+  ok(differ === 0, `at ours' starts his density, its threshold and its cut are the recipe's before ours to the bit wherever the type stands at or under 0.75 (${n} points, ${differ} apart)`);
+  differ = 0;
+  for (let i = 0; i < 2000; i++) {
+    const s = { alt: rnd(), cover: rnd() * 0.6, type: rnd() * 1.5, hd: rnd() * 30000, shape: [rnd(), rnd(), rnd(), rnd()], detail: [rnd(), rnd(), rnd()] };
+    if (!Object.is(recipeAt(s, { ...look, anvil: 0 }, fr, lo), OLD.recipeAt(s, look, frO, loO))) differ++;
+  }
+  ok(differ === 0, `with the anvil at nought his density is the recipe's before ours at every type, a storm's lift past one included (2000 points, ${differ} apart)`);
+  // Every offset of his is the recipe's before ours to the bit with ours at their starts (his dials moved off theirs, alike in both).
+  for (const k of Object.keys(OLD.RECIPE_TUNE)) OLD.RECIPE_TUNE[k] = (T as Any)[k];
+  T.slide = 1.3;
+  T.curlSlide = 0.4;
+  T.shapeTile = 16667;
+  T.detailTile = 2778;
+  T.curlTile = 1667;
+  for (const k of ['slide', 'curlSlide', 'shapeTile', 'detailTile', 'curlTile']) OLD.RECIPE_TUNE[k] = (T as Any)[k];
+  const L = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus')];
+  const stack = new Float32Array(CLOUD_STACK_FLOATS);
+  const count = packStack(L, newStackFrame(), stack);
+  const drift = new Float64Array(CLOUD_LAYER_MAX * 4);
+  const feed: RecipeFeed = { stack, count, drift, seconds: 0, aloft: new Float64Array([3.2e7, -1.1e7]) };
+  const now = new Float64Array(RECIPE_FRAME_FLOATS);
+  const was = new Float64Array(OLD.RECIPE_FRAME_FLOATS);
+  let off = 0;
+  for (let s = 0; s < 300; s++) {
+    feed.seconds = s * 41_231.25;
+    drift[0] = s * 312_345.6;
+    drift[1] = -s * 98_765.4;
+    drift[4] = s * 512_345.6;
+    drift[5] = s * 18_765.4;
+    const cam = { x: 1_234.5 + s * 977.3, y: 950.25 + s, z: -s * 1_313.7 };
+    recipeFrameInto(feed, cam, now);
+    OLD.recipeFrameInto(feed, cam, was);
+    for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (let k = 0; k < 10; k++) if (!Object.is(now[i * RECIPE_LAYER_FLOATS + k], was[i * 10 + k])) off++;
+    for (let k = 0; k < 6; k++) if (!Object.is(now[CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS + k], was[CLOUD_LAYER_MAX * 10 + k])) off++;
+  }
+  ok(off === 0, `at ours' starts every offset, type, density and slide of his is the recipe's before ours to the bit (300 frames of a running drift, rise and camera, ${off} apart)`);
+
+  // (b) The storm's mix.
+  const sm = newRecipeStorm();
+  let still = true;
+  for (let i = 0; i < 500; i++) {
+    const c = rnd() * 0.9 - 0.2;
+    const t = rnd() * 1.4;
+    const w = rnd();
+    recipeStormOf(SHAPE_NUM, 0, 0.7, c, t, w, sm);
+    if (!Object.is(sm.cover, c) || !Object.is(sm.type, t) || !Object.is(sm.wet, w)) still = false;
+  }
+  ok(still, 'a storm of nought hands the coverage, the type and the wetness on as they came, to the bit');
+  recipeStormOf(SHAPE_NUM, 1, 0.7, 0.35, 0.5, 0.1, sm);
+  ok(sm.cover === 0.7 && sm.type === 1 && near(sm.wet, 1.1, 1e-12), "a whole storm: the coverage at stormCover (Horizon's 0.7), the type cumulonimbus (1), the wetness up by the storm");
+  recipeStormOf(SHAPE_NUM, 0.5, 0.7, 0.35, 0.5, 0, sm);
+  ok(near(sm.cover, 0.525, 1e-12) && near(sm.type, 0.5 + 0.25 * 0.5, 1e-12) && near(sm.wet, 0.5, 1e-12), 'half a storm: the coverage halfway to stormCover, the type up by the storm\'s square (a quarter) of the way to 1, the wetness up by a half');
+
+  // (c) The anvil: nothing at or under type 0.75; at 1 the top spreads where his curve narrows it, and the read leans with height.
+  const look0 = { ...look, anvil: 0 };
+  let none = true;
+  for (let i = 0; i < 2000; i++) {
+    const s = { alt: rnd(), cover: rnd() * 0.6, type: i % 7 ? rnd() * 0.75 : 0.75, hd: rnd() * 20000, shape: [rnd(), rnd(), rnd(), rnd()], detail: [rnd(), rnd(), rnd()] };
+    const a = recipeAt(s, look, fr, lo);
+    const b = recipeAt(s, look0, frO, loO);
+    if (!Object.is(a, b) || fr.anvilW !== 0) none = false;
+    if (recipeAnvilOf(SHAPE_NUM, s.type, s.alt, look.anvil, look.anvilFrom, newRecipeFrame()) !== 0) none = false;
+  }
+  ok(none, `the anvil at its start (${look.anvil}) is nothing at or under type 0.75: the density bit-equal to no anvil, no spread, no lean (his cumulus stays his)`);
+  const thrAt = (alt: number, type: number, l: typeof look): number => {
+    const f = newRecipeFrame();
+    recipeFrameOf(SHAPE_NUM, alt, 0.35, type, 0, l, f);
+    recipeAnvilOf(SHAPE_NUM, type, alt, l.anvil, l.anvilFrom, f);
+    return f.threshold;
+  };
+  const body = thrAt(0.5, 1, look);
+  const head = thrAt(0.97, 1, look);
+  const headBare = thrAt(0.97, 1, look0);
+  ok(head <= body && headBare > 0.85, `at type 1 the cut at 97% of the layer falls to ${head.toFixed(3)}, at or under the tower's own (${body.toFixed(3)}), where his curve alone holds it at ${headBare.toFixed(3)}: the top spreads as wide as the tower or wider`);
+  // Over the shape volume's own texels: the share of the top fifth that holds cloud grows with the anvil at type 1, and not at 0.5.
+  const pts: number[][] = [];
+  for (let i = 0; i < 400; i++) pts.push(shapeTexelOf(K, rnd(), rnd(), rnd(), 0.3, []));
+  const share = (type: number, l: typeof look): number => {
+    let k = 0;
+    for (let i = 0; i < pts.length; i++) if (recipeAt({ alt: 0.8 + 0.2 * ((i * 0.618034) % 1), cover: 0.35, type, hd: 0, shape: pts[i], detail: null }, l, fr, lo) > 0) k++;
+    return k / pts.length;
+  };
+  const s1 = share(1, look);
+  const s0 = share(1, look0);
+  ok(s1 > s0 + 0.15 && share(0.5, look) === share(0.5, look0), `over his shape volume's own texels the top fifth of a cumulonimbus holds cloud at ${(100 * s1).toFixed(0)}% with the anvil against ${(100 * s0).toFixed(0)}% without, and a cumulus's not at all differently`);
+  ok(recipeAnvilOf(SHAPE_NUM, 1, 1, 0.9, 0.7, newRecipeFrame()) === 1 && near(recipeAnvilOf(SHAPE_NUM, 1, 0.5, 0.9, 0.7, newRecipeFrame()), 0.25, 1e-12) && near(recipeAnvilOf(SHAPE_NUM, 0.875, 1, 0.9, 0.7, newRecipeFrame()), 0.5, 1e-12), "the lean's share is the anvil's weight times the height's square: whole at the top at type 1, a quarter at mid-layer, half at type 0.875");
+  // The lean in the frame: anvilLean along the layer's wind now over each tile; the drift's heading where the wind is calm.
+  const W = new Float64Array(CLOUD_LAYER_MAX * 4);
+  const L1 = [newCloudLayer('cumulonimbus')];
+  const sf = newStackFrame();
+  const st1 = new Float32Array(CLOUD_STACK_FLOATS);
+  const lf: RecipeFeed = { stack: st1, count: 0, drift: W, seconds: 0, aloft: new Float64Array(2) };
+  const outL = new Float64Array(RECIPE_FRAME_FLOATS);
+  sf.drift[2] = 0;
+  sf.drift[3] = 7;
+  lf.count = packStack(L1, sf, st1);
+  W[0] = 5e6;
+  W[1] = 0;
+  recipeFrameInto(lf, { x: 0, y: 0, z: 0 }, outL);
+  const l0 = RECIPE_SLOT.lean;
+  ok(near(outL[l0], 0, 1e-12) && near(outL[l0 + 1], T.anvilLean / T.shapeTile, 1e-12) && near(outL[l0 + 3], T.anvilLean / T.detailTile, 1e-12), 'the lean is anvilLean along the layer\'s wind now (here +z at 7 m/s), over the shape\'s tile and over the detail\'s');
+  sf.drift[3] = 0.1;
+  lf.count = packStack(L1, sf, st1);
+  recipeFrameInto(lf, { x: 0, y: 0, z: 0 }, outL);
+  const ll = Math.sqrt(outL[l0] ** 2 + outL[l0 + 1] ** 2);
+  ok(near(ll, T.anvilLean / T.shapeTile, 1e-9) && outL[l0] > 0 && outL[l0 + 1] > 0, "in a near calm its heading leans toward the whole drift's (+x here) and its length stays anvilLean");
+  sf.drift[3] = 0;
+  lf.count = packStack(L1, sf, st1);
+  W[0] = 0;
+  recipeFrameInto(lf, { x: 0, y: 0, z: 0 }, outL);
+  ok(outL[l0] === 0 && outL[l0 + 1] === 0 && outL[l0 + 2] === 0 && outL[l0 + 3] === 0, 'with neither a wind nor a drift there is no downwind and no lean');
+
+  // (d) The card's numbers: the warp's offsets, the lean, the storm and the anvil reach the recipe's uniforms as the frame wrote them.
+  const G = await import('../../../src/sky/clouds/cloudRecipeGpu.ts');
+  const { CLOUD_FEED } = await import('../../../src/sky/clouds/cloudTune.ts');
+  T.storm = 0.4;
+  T.stormCover = 0.6;
+  T.anvil = 0.8;
+  T.anvilFrom = 0.65;
+  T.warp = 300;
+  T.warpTile = 9000;
+  T.warpSlide = 0.3;
+  const Lg = [newCloudLayer('cumulonimbus')];
+  const sg = newStackFrame();
+  sg.drift[3] = 5;
+  const stg = new Float32Array(CLOUD_STACK_FLOATS);
+  CLOUD_FEED.stack = stg;
+  CLOUD_FEED.count = packStack(Lg, sg, stg);
+  CLOUD_FEED.drift = new Float64Array(CLOUD_LAYER_MAX * 4).fill(123_456.7);
+  CLOUD_FEED.seconds = 98_765.4;
+  const cam = { x: 4_321.5, y: 1_900.5, z: -8_765.25 };
+  G.writeRecipeFrame(cam, null);
+  const ref = new Float64Array(RECIPE_FRAME_FLOATS);
+  recipeFrameInto(CLOUD_FEED as unknown as RecipeFeed, cam, ref);
+  const U = G.RECIPE_U;
+  let handed = true;
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const o = i * RECIPE_LAYER_FLOATS;
+    if (U.rl[i].z !== ref[o + 10] || U.rl[i].w !== ref[o + 11] || U.rd[i].x !== ref[o + 12] || U.rd[i].y !== ref[o + 13] || U.rd[i].z !== ref[o + 14] || U.rd[i].w !== ref[o + 15]) handed = false;
+  }
+  ok(handed && U.rk.x === 0.4 && U.rk.y === 0.6 && U.rk.z === 0.8 && U.rk.w === 0.65 && near(U.rv.x, 300 / T.shapeTile, 1e-15) && near(U.rv.y, 1 / 9000, 1e-15), "the card is handed the warp's offsets (rl.zw), the lean (rd), the storm and the anvil (rk) and the warp's reach and tile (rv) as the frame wrote them");
+  Object.assign(T, RECIPE_START);
+  CLOUD_FEED.stack = null;
+
+  // (e) The march builds ours on his from the pure functions themselves (written once), never a copy.
+  const march = src('sky/clouds/cloudMarch.ts');
+  const dens = march.slice(march.indexOf('function recipeDensityFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  ok(dens.includes('recipeStormOf(SHAPE_NODE, look.storm, look.stormCover, cRaw, type0,') && dens.includes('recipeAnvilOf(SHAPE_NODE, type, alt, look.anvil, look.anvilFrom, fr)') && dens.includes('storm: Q.rk.x, stormCover: Q.rk.y, anvil: Q.rk.z, anvilFrom: Q.rk.w'), "the march's density calls the storm's and the anvil's own functions over its node operations, the dials from rk");
+  ok(dens.indexOf('recipeStormOf(') < dens.indexOf('recipeFrameOf(') && dens.indexOf('recipeFrameOf(') < dens.indexOf('recipeAnvilOf(') && dens.indexOf('recipeAnvilOf(') < dens.indexOf('recipeLowOf('), "in the order the twin takes them: the storm, his frame, the anvil, his low cloud");
+
+  // (f) The dials' order, the menu's and the lab's: the switch, the sizes, the cloud, the motion, the weather, every dial once.
+  const D = await import('../../../src/sky/clouds/cloudDials.ts');
+  const flat = D.RECIPE_DIAL_ORDER.flatMap((p: { keys: readonly string[] }) => p.keys);
+  ok(flat.length === Object.keys(T).length && new Set(flat).size === flat.length && Object.keys(T).every((k) => flat.includes(k as never)), `every dial of the recipe stands once in the menu's order (${flat.length})`);
+  ok(JSON.stringify(D.RECIPE_DIAL_ORDER.map((p: { part: string }) => p.part)) === JSON.stringify(['the switch', 'the sizes', 'the cloud', 'the motion', 'the weather']), 'the order a person thinks of them: the switch, the sizes, the cloud, the motion, the weather');
+  const grp = D.recipeDialGroups()[0];
+  ok(grp.title === 'His recipe' && JSON.stringify(grp.dials.map((d: { key: string }) => d.key)) === JSON.stringify(flat.map((k: string) => `tune.recipe.${k}`)) && grp.dials.every((d: Any) => typeof d.note === 'string' && d.note.length > 40), "the group \"His recipe\" lists them in that order, each with its start and reason");
+  ok(['storm', 'stormCover', 'anvil', 'anvilFrom', 'anvilLean', 'shapeSlide', 'shapeRise', 'detailSlide', 'detailRise', 'warp', 'warpTile', 'warpSlide'].every((k) => (D.RECIPE_NOTES as Record<string, string>)[k].length > 40), "each of ours has its own note (its start and why)");
 }
 
 console.log(`\ncloudRecipe: ${checks} checks passed`);

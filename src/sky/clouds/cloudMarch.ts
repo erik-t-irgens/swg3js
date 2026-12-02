@@ -50,7 +50,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // His recipe (the overnight experiment, after the method of the 2016 Stingray clouds plugin and post): a second density in a
 // program of its own, built only when it is first switched on.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeDetailOf, recipeFrameOf, recipeLowOf, recipeRiseOf, type RecipeFrame, type RecipeLook, type RecipeLow } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeAnvilOf, recipeDetailOf, recipeFrameOf, recipeLowOf, recipeRiseOf, recipeStormOf, type RecipeFrame, type RecipeLook, type RecipeLow, type RecipeStorm } from './cloudRecipe.ts';
 import { RECIPE_U, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1060,11 +1060,14 @@ interface RecipeReads {
   ro: Any;
   ro2: Any;
   rl: Any;
+  rd: Any;
   rsw: Any;
   rt: Any;
   rf: Any;
   re: Any;
   rwo: Any;
+  rk: Any;
+  rv: Any;
 }
 
 /** His recipe's reads as nodes (made once a recipe program, in its build alone). */
@@ -1078,11 +1081,14 @@ function recipeReadsOf(rn: RecipeNoise, g: (v: unknown) => Any): RecipeReads {
     ro: uniformArray(U.ro, 'vec4').setGroup(renderGroup),
     ro2: uniformArray(U.ro2, 'vec4').setGroup(renderGroup),
     rl: uniformArray(U.rl, 'vec4').setGroup(renderGroup),
+    rd: uniformArray(U.rd, 'vec4').setGroup(renderGroup),
     rsw: g(U.rsw),
     rt: g(U.rt),
     rf: g(U.rf),
     re: g(U.re),
     rwo: g(U.rwo),
+    rk: g(U.rk),
+    rv: g(U.rv),
   };
 }
 
@@ -1097,6 +1103,9 @@ function recipeReadsOf(rn: RecipeNoise, g: (v: unknown) => Any): RecipeReads {
  * low cloud stands; the light march's only where `det` says the view ray still lets enough through, his rule), times the density
  * rising with altitude, then our extinction: our sigma, the layer's types' density and the layer's own, times `density`.
  * The light's depth is his low cloud (before the detail), the margin his red's cut before its clamp. No map is read.
+ * Ours on his (the owner's morph and our extras, each at its start leaving his to the bit): the storm on his coverage and type
+ * (`recipeStormOf`), the anvil's fall of the cut near the top and its lean downwind as the type passes 0.75 (`recipeAnvilOf`),
+ * the shape's and the detail's own slides and rises (in their offsets), and the warp of the shape's read by a second curl read.
  */
 function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
   const face = R.face;
@@ -1127,7 +1136,7 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
     const wm = vec4(Q.weather.sample(p.xz.mul(Q.re.z).add(Q.rwo.xy)).level(0)).toVar(`swgCloud${tag}Wm`);
     const won = Q.rsw.x.greaterThan(0.5);
     const cRaw = float(select(won, wm.x, Q.rsw.z)).toVar(`swgCloud${tag}CRaw`);
-    const look: RecipeLook<Any> = { fadeFrom: Q.rf.x, fadeSpan: Q.rf.y, farReach: Q.rf.z, erodeLow: Q.re.x, erodeHigh: Q.re.y };
+    const look: RecipeLook<Any> = { fadeFrom: Q.rf.x, fadeSpan: Q.rf.y, farReach: Q.rf.z, erodeLow: Q.re.x, erodeHigh: Q.re.y, storm: Q.rk.x, stormCover: Q.rk.y, anvil: Q.rk.z, anvilFrom: Q.rk.w };
     const layers = int(face.frame.x);
     Loop({ start: int(0), end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
@@ -1137,12 +1146,20 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
         const rl = vec4(Q.rl.element(li)).toVar(`swgCloud${tag}Rl`);
         const span = max(s0.y.sub(s0.x), 1).toVar(`swgCloud${tag}Span`);
         const alt = clamp(y.sub(s0.x).div(span), 0, 1).toVar(`swgCloud${tag}Alt`);
-        const type = float(select(won, wm.y, select(Q.rsw.y.greaterThanEqual(0), Q.rsw.y, rl.x))).toVar(`swgCloud${tag}Type`);
-        const fr = recipeFrameOf(SHAPE_NODE, alt, cRaw, type, hd, look, {} as RecipeFrame<Any>);
+        const type0 = float(select(won, wm.y, select(Q.rsw.y.greaterThanEqual(0), Q.rsw.y, rl.x))).toVar(`swgCloud${tag}Type0`);
+        // Ours: the storm on top of his map or the dials (the coverage toward `stormCover`, the type up by its square toward 1);
+        // the wetness it raises is read by no shape term, so it is never built here.
+        const sm = recipeStormOf(SHAPE_NODE, look.storm, look.stormCover, cRaw, type0, float(0), {} as RecipeStorm<Any>);
+        const type = float(sm.type).toVar(`swgCloud${tag}Type`);
+        const cStorm = float(sm.cover).toVar(`swgCloud${tag}CStorm`);
+        const fr = recipeFrameOf(SHAPE_NODE, alt, cStorm, type, hd, look, {} as RecipeFrame<Any>);
+        // Ours: the anvil near the top as the type passes 0.75 (nought at or under it: his threshold times one, no lean).
+        const leanK = float(recipeAnvilOf(SHAPE_NODE, type, alt, look.anvil, look.anvilFrom, fr)).toVar(`swgCloud${tag}Lean`);
         const thr = float(fr.threshold).toVar(`swgCloud${tag}Thr`);
         const cHere = float(fr.cover).toVar(`swgCloud${tag}C`);
-        const ac = float(fr.altCov).toVar(`swgCloud${tag}Ac`);
-        // The cover met (the step's growth stops at it): his coverage within the type's own column, none over its top.
+        const ac = float(max(fr.altCov, fr.anvilW)).toVar(`swgCloud${tag}Ac`);
+        // The cover met (the step's growth stops at it): his coverage within the type's own column (and our anvil's spread at its
+        // top), none over its top.
         cov.assign(max(cov, cHere.mul(ac)));
         If(thr.lessThan(0.9999), () => {
           const eL = float(fr.eLow).toVar(`swgCloud${tag}EL`);
@@ -1150,8 +1167,17 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
           const ge = float(fr.ge).toVar(`swgCloud${tag}Ge`);
           const ro = vec4(Q.ro.element(li)).toVar(`swgCloud${tag}Ro`);
           const ro2 = vec4(Q.ro2.element(li)).toVar(`swgCloud${tag}Ro2`);
-          // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`).
-          const sh = vec4(Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz)).level(0)).toVar(`swgCloud${tag}Sh`);
+          const rd = vec4(Q.rd.element(li)).toVar(`swgCloud${tag}Rd`);
+          // Ours: the slow warp of the outlines, a second read of the curl at its own tile and its own offset (`rl.zw`) moving the
+          // shape's read sideways by `warp` metres; off (nought) it reads nothing and moves nothing.
+          const sOff = vec3(0, 0, 0).toVar(`swgCloud${tag}Warp`);
+          If(Q.rv.x.greaterThan(0), () => {
+            const wq = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.zw)).level(0)).xy.mul(2).sub(1);
+            sOff.assign(vec3(wq.x, 0, wq.y).mul(Q.rv.x));
+          });
+          // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`), moved by our
+          // warp and leaned downwind by our anvil (both nought at their starts and at a cumulus).
+          const sh = vec4(Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(leanK))).level(0)).toVar(`swgCloud${tag}Sh`);
           const lo = recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, thr, eL, {} as RecipeLow<Any>);
           const l3 = float(lo.l3).toVar(`swgCloud${tag}L3`);
           const val = float(l3).toVar(`swgCloud${tag}Val`);
@@ -1160,7 +1186,7 @@ function recipeDensityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
             // The curl (2D, at the horizontal place, its own offset) moves the detail's read, less toward the top.
             const cq = vec4(Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w))).level(0)).xy.mul(2).sub(1);
             const bend = Q.rt.w.mul(float(1).sub(alt.mul(0.5)));
-            const duv = p.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend));
+            const duv = p.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(leanK));
             const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${tag}Dt`);
             val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, alt, eH));
           });

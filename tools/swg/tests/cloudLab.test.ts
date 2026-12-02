@@ -27,6 +27,7 @@ import {
   LAB_CAMERAS,
   LAB_DEFAULTS,
   LAB_LIGHTS,
+  LAB_RECIPE_PRESETS,
   LAB_TYPES,
   approachAt,
   benchView,
@@ -183,6 +184,10 @@ const ok = (what: string) => {
   assert.ok(!('labModel' in vs) && !('labDials' in vs), 'and carries no model and no dials (one model since the shape rebuild\'s step 2)');
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
   assert.deepEqual(vb.labDials, { march: { ...LAB_BEST } }, "best possible's march dials carried for the bench");
+  // His recipe drawn: its moved dials (its switch among them) go to the bench's dials file beside best possible's.
+  const vr = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t, { base: 1500, thickness: 3500 }), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best', recipe: { on: 1, storm: 0.5 } }) as Record<string, Any>;
+  assert.deepEqual(vr.labDials, { march: { ...LAB_BEST }, recipe: { on: 1, storm: 0.5 } }, "his recipe's dials carried for the bench beside best possible's");
+  assert.deepEqual([vr.stack[0].base, vr.stack[0].thickness], [1500, 3500], "the layer's own base and thickness carried");
   for (const k of ['v.ship', "v.mode === 'flight'"]) assert.ok(stand.includes(k), `the stand reads ${k}`);
   ok('stand');
 }
@@ -312,17 +317,89 @@ const ok = (what: string) => {
   assert.deepEqual([s.type, s.camera, s.light, s.quality, s.zoom, s.fov, s.heap, s.panel, s.photoCode, s.stageX], ['cirrus', 'above', 'back', 'best', 2, 45, 3, false, 'CI1-CI6', 100]);
   const bad = readLabState({ type: 'fog', camera: 'sideways', zoom: 99, fov: -1, quality: 'ultra', lowDeg: Number.NaN, stageX: 1e9, panel: 'yes' });
   assert.deepEqual([bad.type, bad.camera, bad.zoom, bad.fov, bad.quality, bad.lowDeg, bad.stageX, bad.panel], [LAB_DEFAULTS.type, LAB_DEFAULTS.camera, LAB_DEFAULTS.zoom, LAB_DEFAULTS.fov, LAB_DEFAULTS.quality, LAB_DEFAULTS.lowDeg, LAB_DEFAULTS.stageX, LAB_DEFAULTS.panel], 'anything out of range or of a wrong kind: the default');
+  // The layer's own base and thickness (his recipe's presets): -1 the type's own, a height kept, anything else the default.
+  assert.deepEqual([LAB_DEFAULTS.base, LAB_DEFAULTS.thickness], [-1, -1], "the type's own base and thickness to start");
+  const kept = readLabState({ base: 1500, thickness: 3500 });
+  assert.deepEqual([kept.base, kept.thickness], [1500, 3500], 'his layer kept');
+  const off = readLabState({ base: -5, thickness: 'tall' });
+  assert.deepEqual([off.base, off.thickness], [-1, -1], 'a wrong base or thickness: the type\'s own');
   ok('state');
 }
 
-// ---- 6. the options' rows
+// ---- 6. the options' rows: Shape (Guerrilla's body or his recipe) and his recipe's presets
 {
-  // The density model's row went with the second model (the owner chose one, 2 December): no row stands until a wave adds one,
-  // and the section hides whole while none does.
-  assert.equal(LAB_OPTIONS.length, 0, 'no option row stands');
+  // The density model's row went with the second model (the owner chose one, 2 December); the overnight experiment's Shape row
+  // stands now, so the section shows again (it hides whole while no row stands).
+  assert.deepEqual(LAB_OPTIONS.map((o) => o.id), ['shape'], 'one option row stands: Shape');
   assert.ok(!LAB_OPTIONS.some((o) => o.id === 'model'), 'the density model\'s row is gone');
   const lab = read('src/lab/cloudLab.ts');
   assert.ok(/if \(this\.optionsSec\) this\.optionsSec\.hidden = LAB_OPTIONS\.length === 0;/.test(lab), 'the options\' section hides while it holds no row');
+  const shape = LAB_OPTIONS[0];
+  assert.deepEqual([...shape.choices], ['guerrilla', 'his recipe'], 'Shape: guerrilla or his recipe');
+  const { RECIPE_TUNE, RECIPE_START } = await import('../../../src/sky/clouds/cloudRecipe.ts');
+  assert.equal(shape.get(), 'guerrilla', 'the recipe off at start: Guerrilla\'s body');
+  RECIPE_TUNE.on = 1;
+  assert.equal(shape.get(), 'his recipe', 'the row reads the recipe\'s own switch');
+  RECIPE_TUNE.on = 0;
+  // Its choices go through the clouds helper's own setter (the lab never imports the run); switched on it waits for his recipe to draw.
+  const g = globalThis as unknown as Record<string, unknown>;
+  const calls: unknown[] = [];
+  let ready = false;
+  g.window = { __debug: { clouds: (o?: unknown) => (o === undefined ? { ready: true, march: { pass: { drewLast: true, recipe: { ready, curtain: false } } } } : (calls.push(o), { said: ['ok'] })) }, addEventListener() {}, removeEventListener() {} };
+  g.document = { getElementById: () => null, querySelector: () => null };
+  g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
+  g.cancelAnimationFrame = () => {};
+  const w0 = await shape.set('guerrilla');
+  assert.deepEqual(calls, [{ tune: { recipe: { on: 0 } } }], `guerrilla sets the recipe's switch off through clouds({ tune }): ${JSON.stringify(calls)}`);
+  assert.deepEqual(w0, ['ok'], 'and says what the helper said');
+  calls.length = 0;
+  setTimeout(() => (ready = true), 600);
+  const w1 = await shape.set('his recipe');
+  assert.deepEqual(calls[0], { tune: { recipe: { on: 1 } } }, 'his recipe sets it on');
+  assert.ok(w1.includes('his recipe draws'), `and waits until his recipe draws: ${JSON.stringify(w1)}`);
+  // The presets: his sky and his weather, every dial of the recipe at its start, his weather off or on, cumulus at his layer.
+  assert.deepEqual(LAB_RECIPE_PRESETS.map((p) => [p.id, p.weather]), [['his-sky', 0], ['his-weather', 1]], 'two presets: his sky (weather off) and his weather (on)');
+  for (const p of LAB_RECIPE_PRESETS) {
+    assert.deepEqual(p.layer, { type: 'cumulus', base: 1500, thickness: 3500 }, `${p.id}: cumulus at his 1,500 to 5,000 m`);
+    const L = labLayer(labTypeOf(p.layer.type), { base: p.layer.base, thickness: p.layer.thickness });
+    assert.ok(L.base === 1500 && L.base + L.thickness === 5000 && L.types[0] === 'cumulus' && L.cover[0] === labTypeOf('cumulus').cover, `${p.id}: laid through the layer's own base and thickness slots`);
+  }
+  assert.ok(RECIPE_START.weather === 0 && RECIPE_START.coverage === 0.35 && RECIPE_START.type === -1 && RECIPE_START.wetness === 0 && RECIPE_START.storm === 0 && RECIPE_START.warp === 0, 'his defaults: weather off, coverage 0.35, the type from the layer, wetness 0 (and ours at nought)');
+  for (const p of LAB_RECIPE_PRESETS) {
+    calls.length = 0;
+    ready = true;
+    Object.assign(RECIPE_TUNE, RECIPE_START, { storm: 0.6, warp: 200, coverage: 0.2 });
+    const lab2 = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
+    const L2 = lab2 as unknown as Record<string, Any>;
+    L2.open = true;
+    L2.state.type = 'towering';
+    L2.state.subject = 'one';
+    L2.state.cover = 0.5;
+    // (The camera's own stand is the camera's suite's; here what the preset lays and sets.)
+    L2.standCamera = async () => {};
+    await L2.applyRecipePreset(p.id);
+    const tune = calls.find((c) => (c as Any)?.tune?.recipe) as Any;
+    assert.deepEqual(tune, { tune: { recipe: { ...RECIPE_START, on: 1, weather: p.weather } } }, `${p.id}: every dial of the recipe at its start, on, his weather ${p.weather ? 'on' : 'off'}`);
+    const laid = calls.find((c) => (c as Any)?.layers) as Any;
+    assert.ok(laid && laid.layers[0].types[0] === 'cumulus' && laid.layers[0].base === 1500 && laid.layers[0].thickness === 3500 && laid.level === 0, `${p.id}: cumulus laid at his layer: ${JSON.stringify(laid)}`);
+    assert.ok(L2.state.subject === 'field' && L2.state.cover === -1 && L2.state.base === 1500 && L2.state.thickness === 3500, `${p.id}: the field framed (his clouds are no heaps of the map's), the type's own cover, his layer kept`);
+    // The preset reads as standing while the recipe and the stage stand at it.
+    Object.assign(RECIPE_TUNE, RECIPE_START, { on: 1, weather: p.weather });
+    assert.equal(L2.presetNow(), p.id, `${p.id}: the panel lights its button while it stands`);
+    RECIPE_TUNE.storm = 0.5;
+    assert.equal(L2.presetNow(), '', `${p.id}: and not once a dial has moved (the storm dragged)`);
+    // A type button puts the type's own layer back.
+    assert.equal(L2.layerOver().base, 1500);
+    L2.state.base = -1;
+    L2.state.thickness = -1;
+    assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
+  }
+  Object.assign(RECIPE_TUNE, RECIPE_START);
+  assert.ok(lab.includes('this.state.base = -1;\n      this.state.thickness = -1;'), 'a type button puts the type\'s own base and thickness back');
+  delete g.window;
+  delete g.document;
+  delete g.requestAnimationFrame;
+  delete g.cancelAnimationFrame;
   ok('option rows');
 }
 

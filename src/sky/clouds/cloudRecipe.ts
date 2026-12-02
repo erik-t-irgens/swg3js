@@ -81,7 +81,35 @@ export const RECIPE_TUNE = {
   curlSlide: 0,
   /** The light march's samples read the detail only while the view ray lets more than this through: his 0.3 (1 never). */
   lightDetail: 0.3,
+  // ---- Ours, not his (the owner's morph and two extras of our own, 2 December night): each starts where his recipe stands as his.
+  /** Our storm, 0 to 1, on top of his weather map or the dials: the coverage moves toward `stormCover`, the type rises by the storm's square toward 1, the wetness by the storm: 0. */
+  storm: 0,
+  /** The coverage the storm moves toward: 0.7 (Horizon's precipitation's). */
+  stormCover: 0.7,
+  /** Our anvil (his recipe has none): how far the cut falls near the layer's top as the type passes 0.75 (a share of his threshold taken away at type 1): 0.9. */
+  anvil: 0.9,
+  /** The share of the layer from which the anvil's spread rises to whole at the top: 0.7. */
+  anvilFrom: 0.7,
+  /** Metres the anvil's read leans downwind over the layer at type 1 (the top's lean, growing with the height's square): 2,000. */
+  anvilLean: 2_000,
+  /** The shape read's own slide on top of the whole noise's, a multiple of our drift: 0 (his: the shape and the detail slide together). */
+  shapeSlide: 0,
+  /** The shape read's own rise on top of the whole noise's, m/s: 0. */
+  shapeRise: 0,
+  /** The detail read's own slide on top of the whole noise's, a multiple of our drift: 0. */
+  detailSlide: 0,
+  /** The detail read's own rise on top of the whole noise's, m/s: 0. */
+  detailRise: 0,
+  /** Metres a second read of the curl moves the shape's read sideways (our slow warp of the outlines): 0, off. */
+  warp: 0,
+  /** Metres that warp's curl repeats over: 16,667 (the shape's own tile). */
+  warpTile: 16_667,
+  /** The warp's own slide, a multiple of our drift: 0.5 (half the clouds' own). */
+  warpSlide: 0.5,
 };
+
+/** Every dial's start (his recipe's and ours'), kept as the module loads: the lab's presets put these back. */
+export const RECIPE_START: Readonly<typeof RECIPE_TUNE> = Object.freeze({ ...RECIPE_TUNE });
 
 export type RecipeDial = keyof typeof RECIPE_TUNE;
 
@@ -112,6 +140,18 @@ export const RECIPE_RANGE: Readonly<Record<RecipeDial, readonly [number, number]
   rise: [-20, 20],
   curlSlide: [-4, 4],
   lightDetail: [0, 1],
+  storm: [0, 1],
+  stormCover: [0, 1],
+  anvil: [0, 1],
+  anvilFrom: [0, 0.95],
+  anvilLean: [0, 20_000],
+  shapeSlide: [-4, 4],
+  shapeRise: [-20, 20],
+  detailSlide: [-4, 4],
+  detailRise: [-20, 20],
+  warp: [0, 4_000],
+  warpTile: [1_000, 100_000],
+  warpSlide: [-4, 4],
 };
 
 /** Dials that are a switch (held to 0 or 1). */
@@ -545,6 +585,11 @@ export interface RecipeLook<N> {
   farReach: N;
   erodeLow: N;
   erodeHigh: N;
+  /** Ours (the owner's morph): the storm and the coverage it moves toward, the anvil's spread and the share it rises from. */
+  storm: N;
+  stormCover: N;
+  anvil: N;
+  anvilFrom: N;
 }
 
 /** What `recipeFrameOf` works at a point before any noise is read. */
@@ -561,13 +606,56 @@ export interface RecipeFrame<N> {
   eHigh: N;
   /** The far clouds' extra bottom coverage. */
   extra: N;
-  /** The threshold the shape's red is cut at: mix(1, 1.2 c - 0.3 - extra, altCov), clamped. */
+  /** The threshold the shape's red is cut at: mix(1, 1.2 c - 0.3 - extra, altCov), clamped (and our anvil's fall, `recipeAnvilOf`). */
   threshold: N;
+  /** Ours: the share of the threshold our anvil took away here (0 below type 0.75 and under `anvilFrom`). */
+  anvilW: N;
 }
 
 /** A fresh frame record (numbers). */
 export function newRecipeFrame(): RecipeFrame<number> {
-  return { gs: 0, ge: 0, altCov: 0, cover: 0, eLow: 0, eHigh: 0, extra: 0, threshold: 1 };
+  return { gs: 0, ge: 0, altCov: 0, cover: 0, eLow: 0, eHigh: 0, extra: 0, threshold: 1, anvilW: 0 };
+}
+
+/** What our storm hands on: the coverage, the type and the wetness it moved. */
+export interface RecipeStorm<N> {
+  cover: N;
+  type: N;
+  wet: N;
+}
+
+export function newRecipeStorm(): RecipeStorm<number> {
+  return { cover: 0, type: 0, wet: 0 };
+}
+
+/**
+ * Our storm (the owner's morph, "a cumulus grows into a storm cloud without a different shape"; his recipe has no such dial), on
+ * top of his weather map's channels or the dials: the coverage moves toward `stormCover` by the storm (as Horizon's precipitation
+ * takes whatever is there to 70%), the type rises by the storm's square toward 1 (as his storm signal raises it by its square),
+ * the wetness rises by the storm (as his storm signal's). At a storm of nought each is handed on as it came, to the bit. Into `out`.
+ */
+export function recipeStormOf<N>(o: ShapeOps<N>, storm: N, stormCover: N, cover: N, type: N, wet: N, out: RecipeStorm<N>): RecipeStorm<N> {
+  out.cover = o.mix(cover, stormCover, storm);
+  out.type = o.mix(type, o.k(1), o.mul(storm, storm));
+  out.wet = o.add(wet, storm);
+  return out;
+}
+
+/**
+ * Our anvil (his recipe has none): as the type passes 0.75 (towering) toward 1 (cumulonimbus), near the layer's top the cut falls
+ * so the top spreads out where his height curve would narrow it, and the read leans downwind with height. `aw` = clamp((type -
+ * 0.75) 4) is nought at or below 0.75, so his recipe there is his to the bit (the threshold times one, the lean nought); the spread
+ * rises over the layer from `anvilFrom` to its top (a smoothstep) and takes `anvil` times it of the threshold away (a share, so the
+ * cut never goes under nought and the top never becomes a blanket of every value). Writes the threshold and `anvilW` into `out`
+ * (after `recipeFrameOf`) and answers the lean's share at this height: `aw` times the height's square (1 at the top at type 1),
+ * which the march multiplies by `anvilLean`'s metres along the layer's downwind.
+ */
+export function recipeAnvilOf<N>(o: ShapeOps<N>, type: N, alt: N, anvil: N, anvilFrom: N, out: RecipeFrame<N>): N {
+  const aw = o.clamp01(o.mul(o.sub(o.clamp01(type), o.k(0.75)), o.k(4)));
+  const s = o.mul(o.mul(anvil, aw), o.smoothstep(anvilFrom, o.k(1), alt));
+  out.anvilW = s;
+  out.threshold = o.mul(out.threshold, o.sub(o.k(1), s));
+  return o.mul(aw, o.mul(alt, alt));
 }
 
 /** |x| over the shape's operations (which hold none). */
@@ -680,13 +768,19 @@ export interface RecipeIn {
   detail: readonly number[] | null;
 }
 
+const STORM_AT = newRecipeStorm();
+
 /**
- * The whole cloud at a point over numbers: the frame, the low cloud, the detail (where it is handed and the low cloud stands),
- * and the density rising with altitude. Answers the value his density scale takes (0 to 1); `out` the frame, `low` the low cloud.
+ * The whole cloud at a point over numbers: our storm on the coverage and the type, the frame, our anvil, the low cloud, the detail
+ * (where it is handed and the low cloud stands), and the density rising with altitude (the march's order). Answers the value his
+ * density scale takes (0 to 1); `out` the frame, `low` the low cloud. (The shape and the detail are handed as read: where our
+ * anvil leans or our warp moves the read, the caller reads them there.)
  */
 export function recipeAt(s: RecipeIn, look: RecipeLook<number>, out: RecipeFrame<number>, low: RecipeLow<number>): number {
   const o = SHAPE_NUM;
-  recipeFrameOf(o, s.alt, s.cover, s.type, s.hd, look, out);
+  const st = recipeStormOf(o, look.storm, look.stormCover, s.cover, s.type, 0, STORM_AT);
+  recipeFrameOf(o, s.alt, st.cover, st.type, s.hd, look, out);
+  recipeAnvilOf(o, st.type, s.alt, look.anvil, look.anvilFrom, out);
   recipeLowOf(o, s.shape[0], s.shape[1], s.shape[2], s.shape[3], out.threshold, out.eLow, low);
   const v = s.detail && low.l3 > 0 ? recipeDetailOf(o, low.l3, s.detail[0], s.detail[1], s.detail[2], s.alt, out.eHigh) : low.l3;
   return v * recipeRiseOf(o, s.alt);
@@ -695,12 +789,16 @@ export function recipeAt(s: RecipeIn, look: RecipeLook<number>, out: RecipeFrame
 /** The dials as the cloud reads them (numbers). */
 export function recipeLookNumbers(out?: RecipeLook<number>): RecipeLook<number> {
   const T = RECIPE_TUNE;
-  const o = out ?? { fadeFrom: 0, fadeSpan: 0, farReach: 0, erodeLow: 0, erodeHigh: 0 };
+  const o = out ?? { fadeFrom: 0, fadeSpan: 0, farReach: 0, erodeLow: 0, erodeHigh: 0, storm: 0, stormCover: 0, anvil: 0, anvilFrom: 0 };
   o.fadeFrom = T.fadeFrom;
   o.fadeSpan = T.fadeSpan;
   o.farReach = T.farReach;
   o.erodeLow = T.erodeLow;
   o.erodeHigh = T.erodeHigh;
+  o.storm = T.storm;
+  o.stormCover = T.stormCover;
+  o.anvil = T.anvil;
+  o.anvilFrom = T.anvilFrom;
   return o;
 }
 
@@ -743,21 +841,29 @@ export interface RecipeFeed {
 
 /**
  * The frame's numbers' layout (`recipeFrameInto`'s `out`): per layer `RECIPE_LAYER_FLOATS` numbers, the shape's offsets (x, up,
- * z), the curl's x, the detail's offsets (x, up, z), the curl's z, then the layer's type value and its types' density; after
- * the layers, `RECIPE_GLOBAL_FLOATS`: the weather read's offset (x, z), the coverage's slide (x, z), the type's slide (x, z).
+ * z), the curl's x, the detail's offsets (x, up, z), the curl's z, then the layer's type value and its types' density, then ours:
+ * the warp's offsets (x, z: its own read of the curl at its own tile) and the anvil's lean along the layer's downwind at the top
+ * (`anvilLean`'s metres over the shape's tile, x and z, and over the detail's, x and z: bounded moves, never wrapped offsets);
+ * after the layers, `RECIPE_GLOBAL_FLOATS`: the weather read's offset (x, z), the coverage's slide (x, z), the type's slide (x, z).
  * Every offset a share of its own tile, worked in doubles and wrapped at that tile (the wrap rule: a read at any other scale
  * gets its own offset, or it jumps when the drift wraps).
  */
-export const RECIPE_LAYER_FLOATS = 10;
+export const RECIPE_LAYER_FLOATS = 16;
+/** Where each layer's numbers stand in its `RECIPE_LAYER_FLOATS` (the tests' and the uniforms' reading of the layout). */
+export const RECIPE_SLOT = { shape: 0, curlX: 3, detail: 4, curlZ: 7, type: 8, density: 9, warp: 10, lean: 12 } as const;
 export const RECIPE_GLOBAL_FLOATS = 6;
 export const RECIPE_FRAME_FLOATS = CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS + RECIPE_GLOBAL_FLOATS;
 
 /**
  * The frame's numbers into `out` (`RECIPE_FRAME_FLOATS`): each layer's offsets from the camera less its own drift times `slide`
- * (the curl's also less its `curlSlide`), the vertical less the rise (`rise` m/s by the shared seconds), each wrapped at its own
- * tile; each layer's type value and density by its types' shares at the level now (the stack's cuts); the weather read's offset
- * and the channels' slides (the wind aloft's drift times each channel's slide times `weatherSpeed` over 10 m/s), wrapped at
- * the square. Fields read, written in place, nothing handed across a call: allocates nothing.
+ * (the curl's also less its `curlSlide`; ours: the shape's and the detail's each less their own `shapeSlide` and `detailSlide` on
+ * top), the vertical less the rise (`rise` m/s by the shared seconds; ours: the shape's and the detail's own `shapeRise` and
+ * `detailRise` on top), each wrapped at its own tile; each layer's type value and density by its types' shares at the level now
+ * (the stack's cuts); ours, the warp's offsets (the camera less the drift times `warpSlide`, over `warpTile`, wrapped there) and
+ * the anvil's lean (`anvilLean` along the layer's wind now, or its drift's heading where the wind is calm, over each tile); the
+ * weather read's offset and the channels' slides (the wind aloft's drift times each channel's slide times `weatherSpeed` over
+ * 10 m/s), wrapped at the square. With ours at their starts every offset of his is what it was to the bit (a sum with nought).
+ * Fields read, written in place, nothing handed across a call: allocates nothing.
  */
 export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; readonly y: number; readonly z: number }, out: Float64Array): void {
   const stack = feed.stack;
@@ -770,7 +876,11 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
   const st = Math.max(T.shapeTile, 1);
   const dt = Math.max(T.detailTile, 1);
   const ct = Math.max(T.curlTile, 1);
-  const up = camY - T.rise * feed.seconds;
+  const wt = Math.max(T.warpTile, 1);
+  const upS = camY - (T.rise + T.shapeRise) * feed.seconds;
+  const upD = camY - (T.rise + T.detailRise) * feed.seconds;
+  const sSlide = T.slide + T.shapeSlide;
+  const dSlide = T.slide + T.detailSlide;
   const V = CLOUD_LAYER_VEC4 * 4;
   const drift = feed.drift;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
@@ -779,16 +889,20 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
     const dz = drift !== null ? drift[i * 4 + 1] : stack[i * V + 13];
     const nx = camX - T.slide * dx;
     const nz = camZ - T.slide * dz;
+    const sx = camX - sSlide * dx;
+    const sz = camZ - sSlide * dz;
+    const ex = camX - dSlide * dx;
+    const ez = camZ - dSlide * dz;
     const cx = nx - T.curlSlide * dx;
     const cz = nz - T.curlSlide * dz;
     const o = i * RECIPE_LAYER_FLOATS;
-    const a0 = nx / st;
-    const a1 = up / st;
-    const a2 = nz / st;
+    const a0 = sx / st;
+    const a1 = upS / st;
+    const a2 = sz / st;
     const a3 = cx / ct;
-    const a4 = nx / dt;
-    const a5 = up / dt;
-    const a6 = nz / dt;
+    const a4 = ex / dt;
+    const a5 = upD / dt;
+    const a6 = ez / dt;
     const a7 = cz / ct;
     out[o] = a0 - Math.floor(a0);
     out[o + 1] = a1 - Math.floor(a1);
@@ -798,6 +912,26 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
     out[o + 5] = a5 - Math.floor(a5);
     out[o + 6] = a6 - Math.floor(a6);
     out[o + 7] = a7 - Math.floor(a7);
+    // Ours: the warp's own read of the curl, at its own tile and its own slide (the wrap rule: its own offset).
+    const w0 = (camX - T.warpSlide * dx) / wt;
+    const w1 = (camZ - T.warpSlide * dz) / wt;
+    out[o + 10] = w0 - Math.floor(w0);
+    out[o + 11] = w1 - Math.floor(w1);
+    // Ours: the anvil's lean along the layer's wind now (`s3.zw`), or the heading of its whole drift where the wind is under half
+    // a metre a second (blended, no branch), nought where neither has a heading; over each tile it moves the read in.
+    const b3 = i * V;
+    const wx = stack[b3 + 14];
+    const wz = stack[b3 + 15];
+    const wl = Math.sqrt(wx * wx + wz * wz);
+    const gl = Math.sqrt(dx * dx + dz * dz);
+    const wk = Math.min(1, wl * 2);
+    const hx = (wk * wx) / Math.max(wl, 1e-9) + ((1 - wk) * dx) / Math.max(gl, 1e-9);
+    const hz = (wk * wz) / Math.max(wl, 1e-9) + ((1 - wk) * dz) / Math.max(gl, 1e-9);
+    const hk = T.anvilLean / Math.max(Math.sqrt(hx * hx + hz * hz), 1e-9);
+    out[o + 12] = (hx * hk) / st;
+    out[o + 13] = (hz * hk) / st;
+    out[o + 14] = (hx * hk) / dt;
+    out[o + 15] = (hz * hk) / dt;
     // The layer's type value and its types' density, by their shares at the level now (cut0, cut1 - cut0, 1 - cut1), written
     // straight into the record (a local begun at a whole number and given a fraction is a number made).
     out[o + 8] = 0;

@@ -371,28 +371,34 @@ export function recipeNoiseNow(): RecipeNoise | null {
  * written into a uniform's `value` is a number made each write), every field begun as a fraction:
  *   ro[layer]  = (the shape's offsets x, up, z; the curl's x), each a share of its own tile;
  *   ro2[layer] = (the detail's offsets x, up, z; the curl's z);
- *   rl[layer]  = (the layer's type value, its types' density, 0, 0);
+ *   rl[layer]  = (the layer's type value, its types' density; ours: the warp's offsets x, z, shares of the warp's tile);
+ *   rd[layer]  = ours: the anvil's lean at the top along the layer's downwind (x, z over the shape tile; x, z over the detail tile);
  *   rsw = (his weather on, the type dial, the coverage dial, the wetness dial);
  *   rt = (one over the shape tile, one over the detail tile, one over the curl tile, the curl's reach over the detail tile);
  *   rf = (fadeFrom, fadeSpan, farReach, the density factor);
  *   re = (erodeLow, erodeHigh, one over the weather square, the transmittance over which the light reads the detail);
- *   rwo = (the weather read's offset x, z, shares of the square; 0, 0).
+ *   rwo = (the weather read's offset x, z, shares of the square; 0, 0);
+ *   rk = ours: (storm, stormCover, anvil, anvilFrom);
+ *   rv = ours: (the warp over the shape tile, one over the warp's tile, 0, 0).
  */
 export interface RecipeUniforms {
   ro: THREE.Vector4[];
   ro2: THREE.Vector4[];
   rl: THREE.Vector4[];
+  rd: THREE.Vector4[];
   rsw: THREE.Vector4;
   rt: THREE.Vector4;
   rf: THREE.Vector4;
   re: THREE.Vector4;
   rwo: THREE.Vector4;
+  rk: THREE.Vector4;
+  rv: THREE.Vector4;
 }
 
 function newRecipeUniforms(): RecipeUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   const each = (): THREE.Vector4[] => Array.from({ length: CLOUD_LAYER_MAX }, v);
-  return { ro: each(), ro2: each(), rl: each(), rsw: v(), rt: v(), rf: v(), re: v(), rwo: v() };
+  return { ro: each(), ro2: each(), rl: each(), rd: each(), rsw: v(), rt: v(), rf: v(), re: v(), rwo: v(), rk: v(), rv: v() };
 }
 
 /** The session's one set (every pass's recipe program reads the same objects). */
@@ -424,6 +430,13 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     const c = U.rl[i];
     c.x = FRAME[o + 8];
     c.y = FRAME[o + 9];
+    c.z = FRAME[o + 10];
+    c.w = FRAME[o + 11];
+    const d = U.rd[i];
+    d.x = FRAME[o + 12];
+    d.y = FRAME[o + 13];
+    d.z = FRAME[o + 14];
+    d.w = FRAME[o + 15];
   }
   const T = RECIPE_TUNE;
   const rsw = U.rsw;
@@ -446,6 +459,15 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   re.y = T.erodeHigh;
   re.z = 1 / Math.max(T.weatherSquare, 1);
   re.w = T.lightDetail;
+  // Ours: the storm and the anvil, and the warp (its metres in shape tiles; a nought warp reads nothing more).
+  const rk = U.rk;
+  rk.x = T.storm;
+  rk.y = T.stormCover;
+  rk.z = T.anvil;
+  rk.w = T.anvilFrom;
+  const rv = U.rv;
+  rv.x = T.warp / Math.max(T.shapeTile, 1);
+  rv.y = 1 / Math.max(T.warpTile, 1);
   const g = CLOUD_LAYER_MAX * RECIPE_LAYER_FLOATS;
   U.rwo.x = FRAME[g];
   U.rwo.y = FRAME[g + 1];
