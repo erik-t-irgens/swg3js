@@ -305,8 +305,8 @@ export const CLOUD_MAP_TUNE = {
    * 0.257 over its grid). His to choose.
    */
   orogRoom: 1,
-  // ---- the shape proof's preparation: the third slice, read by the profile density model alone (`cloudProfile.ts`'
-  //      `mapGradeOf` and `mapScaleOf`); today's model reads none of it, so none of these moves today's sky
+  // ---- the shape proof's preparation: the third slice, read by the density (`cloudProfile.ts`' `mapGradeOf` and
+  //      `mapScaleOf`)
   /**
    * How far into a cloud its graded cover reaches whole, a share of the room its cut leaves to the nearer end (the heap's own
    * rank over the cut where the cover is low, the gaps' where it is high): 1, so a lone heap is graded from its rim to its own

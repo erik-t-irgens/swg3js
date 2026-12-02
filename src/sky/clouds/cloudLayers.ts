@@ -422,10 +422,11 @@ export const CLOUD_DRIFT_WRAP = 65536;
  *  layer's cuts turn it into its types' weights, `mixWeights`), b = the heap's own base about the layer's (pass 3, W2b part C:
  *  0.5 + 0.5 · metres / `baseScaleOf`, `cloudMap.ts`' `baseEncOf`; until part C the wetness, which moved to the second slice's
  *  r as the rain rate), a = the cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where
- *  the layer is continuous). The second slice (W2b part B, `near2` and `far2`) is (rain rate, core, tower, level / 4).
- *  The third (the shape proof's preparation, `near3` and `far3`) is (the graded cover edge to heart, the per-cloud density
- *  scale over `PROFILE_SCALE_ENC`, 0, 0), read by the profile density model alone (`cloudProfile.ts`, `cloudMap.ts`'
- *  `profileTexelInto`): today's model reads the first slice only, as before.
+ *  the layer is continuous). The second slice (W2b part B: rain rate, core, tower, level / 4) is the twin's alone, which
+ *  the rain at the camera reads (`cloudMap.ts`' `evalTexel`); no picture of the card has held it since the shape rebuild's
+ *  step 2. The third (the shape proof's preparation, `near3` and `far3`) is (the graded cover edge to heart, the per-cloud
+ *  density scale over `PROFILE_SCALE_ENC`, 0, 0), read by the density beside the first (`cloudProfile.ts`, `cloudMap.ts`'
+ *  `profileTexelInto`).
  */
 export const CLOUD_MAP_RINGS = {
   near: { size: 512, span: 64000 },
