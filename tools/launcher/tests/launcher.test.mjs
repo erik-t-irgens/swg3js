@@ -391,6 +391,15 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   ok(anims.files.includes('anims/mixamo/test_walk.mxa') && anims.files.includes('anims/mixamo/index.json') && !anims.problems.some((p) => p.includes('anims/mixamo')) && anims.problems.some((p) => p.includes('misc/test_walk.mxa') && p.includes('not a kind of file')), `an imported clip under anims/<pack>/ is packed with its index, and a .mxa anywhere else is refused (${anims.problems.join('; ')})`);
   rmSync(join(dist, 'anims'), { recursive: true });
   rmSync(join(dist, 'misc'), { recursive: true });
+  // A bought model's credits, tracked under public/models/<model>/, travel with the model; a .md anywhere else is not a page's.
+  put('models/death-star-2/CREDITS.md', '# credits');
+  put('models/death-star-2/notes.md', '# notes');
+  put('misc/CREDITS.md', '# credits');
+  const withCredits = new Map([...tracked, ...['models/death-star-2/CREDITS.md', 'misc/CREDITS.md'].map((p) => [`public/${p}`, blobHash(Buffer.from('# credits'))]), ['public/models/death-star-2/notes.md', blobHash(Buffer.from('# notes'))]]);
+  const credits = distFiles(dist, withCredits);
+  ok(credits.files.includes('models/death-star-2/CREDITS.md') && !credits.problems.some((p) => p.includes('models/death-star-2/CREDITS.md')) && credits.problems.some((p) => p.includes('models/death-star-2/notes.md') && p.includes('not a kind of file')) && credits.problems.some((p) => p.includes('misc/CREDITS.md') && p.includes('not a kind of file')), `a bought model's CREDITS.md under models/<model>/ is packed, and any other .md is refused (${credits.problems.join('; ')})`);
+  rmSync(join(dist, 'models'), { recursive: true });
+  rmSync(join(dist, 'misc'), { recursive: true });
   // A world's race tracks (`public/tracks/<world>.json`, src/race/trackFile.ts) are plain JSON in public/, packed as the
   // placements' files are when git tracks them, and an untracked one stops the pack.
   put('tracks/tatooine.json', '{ "version": 1 }');

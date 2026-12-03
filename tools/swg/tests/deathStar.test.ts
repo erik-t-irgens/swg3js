@@ -211,6 +211,19 @@ let shippedDish: number[] | null = null;
   set.frame();
   const b0 = (set as Any).bodies[0];
   ok(cardMesh.visible && b0.cardV.y === 0.7 && b0.cardV.z === 1.5, "shown with its held card's place, the storms' fade and the held body's light");
+  // its middle raised along the card's up to where SWG's picture paints its station's: 4% of the square (1400 wide at 3500)
+  {
+    const k = cardMesh.matrix.elements;
+    const mid = new THREE.Vector3(k[12], k[13], k[14]).normalize();
+    const want = (MATH.MODEL_RISE * 1400) / 3500;
+    ok(Math.abs(MATH.modelRiseTan(1400 / 2 / 3500) - want) < 1e-12, `the rise is ${MATH.MODEL_RISE} of the square's whole width`);
+    const expect = a.st.dir.clone().addScaledVector(a.st.up, want).normalize();
+    const upWant = a.st.up.clone().addScaledVector(a.st.dir, -want).multiplyScalar(1 / Math.sqrt(1 + want * want));
+    const root = b0.root.matrix.elements;
+    const modelMid = new THREE.Vector3(root[12], root[13], root[14]).normalize();
+    const rise = Math.atan2(mid.dot(a.st.up), mid.dot(a.st.dir));
+    ok(mid.distanceTo(expect) < 1e-9 && modelMid.distanceTo(expect) < 1e-9 && b0.upV.distanceTo(upWant) < 1e-9 && b0.rightV.distanceTo(a.st.right) < 1e-12 && Math.abs(rise - Math.atan(want)) < 1e-3, `its card and its model stand ${((rise * 180) / Math.PI).toFixed(3)} degrees above the held card's middle along its up (the picture's ${((Math.atan(want) * 180) / Math.PI).toFixed(3)}), the frame turned with them about the card's right`);
+  }
   set.draw();
   const drawn = renders;
   set.frame();

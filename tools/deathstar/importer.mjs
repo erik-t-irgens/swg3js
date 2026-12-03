@@ -354,7 +354,9 @@ function constantOf(grey) {
  * The outside's opacity laid out by direction from the middle (longitude `atan2(x, z)` across from -180 degrees, latitude down
  * from the north pole): each triangle of the shell drawn into the picture at its corners' directions, its built share read off
  * the shrunk opacity at the coordinate there. The inside is lit through this: a point inside is in the sun where the line from
- * it toward the sun leaves the shell through its cut. Texels no triangle reached (none, on this shell) take their neighbours'.
+ * it toward the sun leaves the shell through its cut. Texels no triangle reached take their neighbours': on this shell 1,746 of
+ * the 131,072, every one in the three rows round each pole, where the triangles meeting the pole narrow to a point in longitude
+ * and slip between the pixels' centres (the report's "filled from neighbours").
  */
 export function coverByDirection(mesh, opa, W = COVER.width, H = COVER.height) {
   const cover = new Float32Array(W * H).fill(-1);

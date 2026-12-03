@@ -3,7 +3,8 @@
 //
 // **Where**: a held body (`heldBodies.ts`, hung by the sky as a card at its own yaw, pitch, size and roll) whose picture names
 // the half-built stage (`modelBodyMath.ts`' `MODEL_PICTURES`) is drawn by the model instead of SWG's picture: the card's place,
-// frame and size are read off the bodies' record (`BodyCardState`, which `SkyBodies.frame` writes), the card stands down while
+// frame and size are read off the bodies' record (`BodyCardState`, which `SkyBodies.frame` writes), the model's middle raised
+// along the card's up to where SWG's picture paints its station's (`MODEL_RISE`, `stand`), the card stands down while
 // the model draws (`lookDrawn`, the look bodies' way), and SWG's picture comes back where the model failed to load or the
 // `on` dial says so.
 //
@@ -46,7 +47,7 @@ import { BODY_TUNE } from './bodyTier.ts';
 import { LOOK_BODY_TUNE } from './lookBodyMath.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
-import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, modelBodyDialsFor, modelForPicture, modelPicturePx, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
+import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, modelBodyDialsFor, modelForPicture, modelPicturePx, modelRiseTan, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -343,6 +344,8 @@ class ModelBody {
   readonly D: number;
   readonly tanC: number;
   readonly startTurn: number;
+  /** The tangent of the angle its middle stands above its held card's (`MODEL_RISE`), along the card's up. */
+  readonly rise: number;
   /** The model's turn in the card's frame, columns (written by `pose`). */
   private readonly M = new Float64Array(9);
   /** What the picture was last drawn with (the star in the model's axes, the light below, the lamps, the dials' count). */
@@ -364,6 +367,7 @@ class ModelBody {
     // the station's angular radius: its share of SWG's square (`MODEL_FILL`) of the card's half width over its distance
     const tanHalf = disc.scale.x / 2 / this.cardR;
     this.alpha = Math.atan(MODEL_FILL * tanHalf);
+    this.rise = modelRiseTan(tanHalf);
     this.D = 1 / Math.sin(this.alpha);
     // the picture's frustum a little past the station's limb (its rim stands to 1.005 of its radius)
     this.tanC = Math.tan(this.alpha) * 1.03;
@@ -406,6 +410,32 @@ class ModelBody {
     this.mesh.visible = false;
     this.mesh.userData.unlit = true;
     this.mesh.matrixAutoUpdate = false;
+  }
+
+  /**
+   * Its frame from its held card's (`dir`, `right`, `up`: unit and square to each other), turned about the card's right by the
+   * rise so its middle stands where SWG's picture paints its station's (`MODEL_RISE`): its way `dir + rise up` and its up
+   * `up - rise dir`, both over `sqrt(1 + rise^2)`, its right the card's. Each number read before any is written, so the card's
+   * own fields may be handed in; written into `dirV`, `rightV` and `upV`, which `pose` and the card's graph read.
+   */
+  stand(dir: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3): void {
+    const k = this.rise;
+    const n = 1 / Math.sqrt(1 + k * k);
+    const dx = dir.x;
+    const dy = dir.y;
+    const dz = dir.z;
+    const ux = up.x;
+    const uy = up.y;
+    const uz = up.z;
+    this.rightV.x = right.x;
+    this.rightV.y = right.y;
+    this.rightV.z = right.z;
+    this.dirV.x = (dx + k * ux) * n;
+    this.dirV.y = (dy + k * uy) * n;
+    this.dirV.z = (dz + k * uz) * n;
+    this.upV.x = (ux - k * dx) * n;
+    this.upV.y = (uy - k * dy) * n;
+    this.upV.z = (uz - k * dz) * n;
   }
 
   /**
@@ -657,9 +687,9 @@ export class ModelBodies {
   /** A body stood as its card hangs (the card's turn as hung: `held.quaternion`'s columns), before the bodies' frame places it. */
   private placeFirst(b: ModelBody): void {
     const h = b.card.held!;
-    b.dirV.copy(h.dir);
     b.rightV.set(1, 0, 0).applyQuaternion(h.quaternion);
     b.upV.set(0, 1, 0).applyQuaternion(h.quaternion);
+    b.stand(h.dir, b.rightV, b.upV);
     b.cardV.z = h.light;
     b.pose();
   }
@@ -693,9 +723,7 @@ export class ModelBodies {
       b.mesh.visible = b.up;
       if (!b.up) continue;
       b.mesh.renderOrder = b.card.disc.renderOrder;
-      b.dirV.copy(st.dir);
-      b.rightV.copy(st.right);
-      b.upV.copy(st.up);
+      b.stand(st.dir, st.right, st.up);
       b.cardV.y = st.card.w;
       const held = b.card.held;
       if (held) b.cardV.z = held.light;

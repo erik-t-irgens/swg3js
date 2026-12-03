@@ -18,6 +18,8 @@ export const MIME = Object.freeze({
   '.map': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  // a bought model's credits (pack.mjs' MODEL_CREDITS), read as text if a player opens them
+  '.md': 'text/markdown; charset=utf-8',
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',

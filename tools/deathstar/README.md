@@ -31,7 +31,8 @@ own converted form does, as with the Mixamo pack.
 - `shell-cover.png`: the shell's opacity laid out by direction from the middle, 512 by 256 (longitude `atan2(x, z)` across from
   -180 degrees, latitude from the north pole down), which the inside's shadow reads.
 - `CREDITS.md`: the model, its maker, the listing, the licence, the purchase, what was done to it and the SHA-256 of every file
-  read.
+  read. A release carries it beside the model: the launcher's pack takes a `CREDITS.md` under `models/<model>/` and refuses
+  any other `.md` (`MODEL_CREDITS` in `tools/launcher/pack.mjs`).
 
 Same files in, same bytes out: nothing of the clock, every number by a fixed rule.
 
@@ -50,3 +51,5 @@ Same files in, same bytes out: nothing of the clock, every number by a fixed rul
 - **The dish and the unbuilt side**: the dish's middle is the direction of the shell's corners sunk under 0.98 of its radius
   (21.6 degrees north, its bowl a tenth of the radius deep); the unbuilt side's middle the cut's share weighed by area over the
   cover picture (36.5% of the sphere is unbuilt). The game turns the model so its dish stands where SWG's stage 1 paints it.
+- **The cover's gaps**: texels of the cover picture no triangle reaches take their neighbours' (1,746 of 131,072 on this shell,
+  all in the three rows round each pole, where the triangles meeting the pole narrow to a point).

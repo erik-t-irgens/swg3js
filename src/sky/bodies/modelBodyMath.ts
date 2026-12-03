@@ -23,10 +23,26 @@ export const CELESTIAL_AT = 3;
 /**
  * The station's width as a share of SWG's square: 0.77, measured off `moon_deathstar1`'s alpha (a circle fitted to its top,
  * its built left limb and its upper edge, where the painted fade does not eat it: its radius 0.38 of the square, its middle at
- * 0.50 across and 0.46 down), so the model stands where SWG's painted station stood at the held body's own size. The picture's
- * middle sits 4% of the square above the card's; the model is hung at the card's middle.
+ * 0.50 across and 0.46 down), so the model stands where SWG's painted station stood at the held body's own size.
  */
 export const MODEL_FILL = 0.77;
+
+/**
+ * How far SWG's painted station's middle stands above its square's middle, as a share of the square's width: 0.04, off the same
+ * circle as `MODEL_FILL` (its middle 0.46 down; fitted again where the alpha first rises from nought, 0.459 to 0.466 down and
+ * 0.51 across, within a pixel and a half of the square's middle across, which is left alone). The model's middle is raised by
+ * it along the card's own up (its roll with it), so its top and its limbs stand where the picture's do rather than about 5% of
+ * the station's width lower. A measure of SWG's picture, not a taste.
+ */
+export const MODEL_RISE = 0.04;
+
+/**
+ * The tangent of the angle the model's middle stands above its held card's, for a card whose half width's tangent is `tanHalf`:
+ * the rise is a share of the square's whole width, twice its half.
+ */
+export function modelRiseTan(tanHalf: number): number {
+  return 2 * MODEL_RISE * tanHalf;
+}
 
 /**
  * Where SWG's stage 1 paints the superlaser's dish: its middle 0.255 of the disc's radius left of the station's middle and 0.393
