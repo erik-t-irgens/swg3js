@@ -263,7 +263,13 @@ export const CLOUD_MAP_TUNE = {
    * heaps' lattice) at its own height, the cauliflower's; 0 none.
    */
   cellTurrets: 0.3,
-  // ---- the ground (pass 3, W2b part D, the brief's item 5; `cloudGround.ts`): every term off where no ground was made
+  // ---- the ground (pass 3, W2b part D, the brief's item 5; `cloudGround.ts`): every term off where no ground was made.
+  //      The ground's say follows the clouds' one scale (the owner's word of 2 December, after step 2's part A): every length and
+  //      height in it is cloud metres, the scale times its own (`slopeReach`, `leeReach`, `hScale`, `groundSmooth`), folded where
+  //      the CPU already hands them over (`planRings`' upwind reads, `packMapTune`'s t12, the twin's `evalTexel`, the run's
+  //      smoothing). The terrain is the world's and is read at the world place; the shares stay as they are; a base's rise
+  //      (`baseTerrain`) is a share of the terrain's own rise, which over a terrain the same shape at another scale is already the
+  //      scale times its own, so the scale is not taken into it again.
   /**
    * More cloud over high ground: the share of the room to full cover (or to none, below the reference) a place takes at
    * `hScale` over the world's ground: 0.35, so a range a kilometre up lays about a third more of what the layer can still lay
@@ -279,11 +285,11 @@ export const CLOUD_MAP_TUNE = {
   orogLee: 0.9,
   /** How much the ground's lift widens the towers' spots (a share at a whole lift): 0.5, so the windward high ground holds more towers. */
   orogTower: 0.5,
-  /** How far upwind the slope is read, metres: 600, a few of the ground's texels, the scale on which a slope forces the air up. */
+  /** How far upwind the slope is read, cloud metres (the clouds' scale times it): 600, a few of the ground's texels, the scale on which a slope forces the air up. */
   slopeReach: 600,
-  /** How far upwind the lee is read, metres: 8,000, a lee of about 8 km behind a range (the wave's first trough downwind). */
+  /** How far upwind the lee is read, cloud metres (the scale times it): 8,000, a lee of about 8 km behind a range (the wave's first trough downwind). */
   leeReach: 8000,
-  /** The height that counts as high, metres over the world's ground: 1,200, a range of about a kilometre. */
+  /** The height that counts as high, cloud metres over the world's ground (the scale times it): 1,200, a range of about a kilometre. */
   hScale: 1200,
   /** The slope that counts as steep: 0.08, 8%, a rise of 48 m over the slope's reach. */
   slopeRef: 0.08,
@@ -298,7 +304,8 @@ export const CLOUD_MAP_TUNE = {
    * Gaussian laid over the grid when it is made (`cloudGround.ts`' `smoothGround`): 1,500, about a heap's spacing (1.9 km at
    * cumulus), so the high ground, the windward slopes and the lee move the cover over whole heaps and fields. Read off the bare
    * 256 m grid the slope followed every small hill and the heaps' cut broke into specks (Dathomir 2.1 → 35 pieces a 100 km²).
-   * The bases still ride the bare grid. 0 reads the bare grid.
+   * The bases still ride the bare grid. 0 reads the bare grid. Cloud metres: the grid is smoothed at the clouds' scale times it
+   * (a heap's spacing at that scale), made again by the run when the scale moves.
    */
   groundSmooth: 1500,
   /**
@@ -842,7 +849,8 @@ export function lutRead(L: Float64Array, which: number, x: number): number {
  *                                            texel in the grid's: texel tx, tz reads the ground at (groundU + tx·texelOver,
  *                                            groundV + tz·texelOver); nought where no ground was made
  *  r21 = (slopeU, slopeV, leeU, leeV)        the upwind reads, in the grid's texels: the layer's own wind's heading (eased to
- *                                            nought in a calm) times `slopeReach` and `leeReach`, upwind
+ *                                            nought in a calm) times `slopeReach` and `leeReach` (each the clouds' scale times
+ *                                            its own), upwind
  *
  * r0.z, wave 1's unrotated cell lattice's step, is written nought: nothing reads it since W2b part B.
  *
@@ -980,6 +988,9 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
       // Pass 3, W2b part D: the ground (r1): the centre texel's middle as the face draws it, in the world's frame (the corner
       // plus the layer's drift plus half a texel), in the grid's texels; and the upwind reads (r21) along the layer's own wind,
       // its heading eased to nought in a calm (w / √(w² + ½²)), so no slope and no lee is read where the air does not move.
+      // The ground's say follows the clouds' one scale: the ground is read at the world place (the terrain is the world's), and
+      // how far upwind it is read is the scale times each reach (cloud metres; the wind's lanes are the cloud space's, so the
+      // calm's ease is a share at every scale).
       const G = CLOUD_GROUND;
       const gOn = G.on > 0 ? 1 : 0;
       const gs = G.step;
@@ -991,10 +1002,10 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
       const wz = stack[l * V + 15];
       const wk = gOn / Math.sqrt(wx * wx + wz * wz + 0.25) / gs;
       const up = o + RING_UPWIND * 4;
-      out[up] = -wx * wk * T.slopeReach;
-      out[up + 1] = -wz * wk * T.slopeReach;
-      out[up + 2] = -wx * wk * T.leeReach;
-      out[up + 3] = -wz * wk * T.leeReach;
+      out[up] = -wx * wk * (sc * T.slopeReach);
+      out[up + 1] = -wz * wk * (sc * T.slopeReach);
+      out[up + 2] = -wx * wk * (sc * T.leeReach);
+      out[up + 3] = -wz * wk * (sc * T.leeReach);
       // Pass 3, W2b part B: the layout's ten rotated lattices. The layer's at its corner (cx, cz), the weather field's at the
       // same place carried into the aloft drift's frame (the layer's drift added back, the one wind's taken off), all in doubles.
       const ax = lx + drift[l * 4] - aloftX;
@@ -1818,9 +1829,11 @@ export function evalTexel(
     }
     const href = frame.groundY;
     K[K_HREL] = (GH[0] - href) * GW[0];
-    const slope = (GS[0] - GS[1]) / (T.slopeReach * T.slopeRef);
-    const high = (GS[0] - href) / T.hScale;
-    const lee = (GS[2] - GS[0]) / T.hScale;
+    // The ground's say follows the clouds' one scale (`packMapTune`'s t12 the same): the slope over the scale times its reach,
+    // the height that counts as high the scale times its own. The rise under a base (K_HREL) is the terrain's own, a share of it.
+    const slope = (GS[0] - GS[1]) / (CLOUD_SCALE[0] * T.slopeReach * T.slopeRef);
+    const high = (GS[0] - href) / (CLOUD_SCALE[0] * T.hScale);
+    const lee = (GS[2] - GS[0]) / (CLOUD_SCALE[0] * T.hScale);
     K[K_DTER] = GW[0] * (T.orogHigh * Math.min(1, Math.max(-1, high)) + T.orogWind * GW[1] * Math.min(1, Math.max(-1, slope)) - T.orogLee * GW[2] * Math.min(1, Math.max(0, lee)));
     const dter = K[K_DTER];
     const room = Math.min(c1, 1 - c1) + (1 - T.orogRoom) * (Math.min(c0, 1 - c1) - Math.min(c1, 1 - c1));
@@ -2307,7 +2320,7 @@ export function peaksApexInto(ix: number, iz: number, fx: number, fz: number, sa
  *  t3 = (groupI, groupF, worldSeed, level)                  t8 = (towerGain, towerShare, towerCluster, weatherTower)
  *  t4 = (regionClear, regionK, fieldK, groupK)              t9 = (weatherAmp, wetNarrow, wetFrom, 1 / wetSpan)
  *                                                           t10 = (rainTower, 1 / rainDepth, heapCrease, groundLast)
- *  t11 = (orogHigh, orogWind, orogLee, orogTower)           t12 = (1 / (slopeReach · slopeRef), 1 / hScale, baseTerrain, orogRoom)
+ *  t11 = (orogHigh, orogWind, orogLee, orogTower)           t12 = (1 / (s · slopeReach · slopeRef), 1 / (s · hScale), baseTerrain, orogRoom)
  *  t13 = (rowsWet at levels 0 to 3)                         t14 = (rowsWet at level 4, rainEmbed, towerStorm, gapShowers)
  *
  * Part C: t5.w is `rainCore`; t9's last two and t10's first two the rain's (the level's wetness worked at each place's own
@@ -2333,7 +2346,8 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[7] = T.regionDustClear;
   // Step 2's part A: the map's dials of a cloud's metres are the clouds' one scale times their own (`cloudScale.ts`; the twin's
   // `evalTexel` and `profileMapLookInto` the same): the dust's low layers, the bases' spread, the rain's depth, the column's
-  // density reference. The places' edge and the ground's dials stay the world's.
+  // density reference. The places' edge stays the world's. The ground's say follows the scale too (its reaches and the height that
+  // counts as high, t12.xy; the reads' places are the plan's, `planRings`), the terrain itself the world's.
   const sc = CLOUD_SCALE[0];
   out[8] = sc * T.regionDustBelow;
   out[9] = T.cellTurrets;
@@ -2380,8 +2394,10 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[45] = T.orogWind;
   out[46] = T.orogLee;
   out[47] = T.orogTower;
-  out[48] = 1 / (T.slopeReach * T.slopeRef > 1e-6 ? T.slopeReach * T.slopeRef : 1e-6);
-  out[49] = 1 / (T.hScale > 1 ? T.hScale : 1);
+  const sr = sc * T.slopeReach * T.slopeRef;
+  const hs = sc * T.hScale;
+  out[48] = 1 / (sr > 1e-6 ? sr : 1e-6);
+  out[49] = 1 / (hs > 1 ? hs : 1);
   out[50] = T.baseTerrain;
   // The W2b fixer: the rise's room, the rows' wet levels, the embedded rain and the storm types' towers.
   out[51] = T.orogRoom;

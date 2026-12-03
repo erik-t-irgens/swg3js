@@ -251,6 +251,9 @@ export class CloudRun {
     this.worldScale = cloudScaleHeld(s.scale);
     CLOUD_SCALE[0] = this.worldScale;
     CLOUD_SCALE[1] = this.groundY;
+    // The ground's say follows the scale: the ground was made (`makeGround`, just before) smoothed at the scale that stood then, so
+    // it is smoothed again here, behind the screen, where this world's own scale differs.
+    this.groundSmoothed();
     // Step 2's part B: the world's air for Humid and Dry, and the last rain walked afresh (its fix: the slow level's steps go with the
     // schedule, `makeSpeeds`).
     this.worldMoist = s.moist + 0;
@@ -311,6 +314,8 @@ export class CloudRun {
       CLOUD_SCALE[0] = s;
       this.version++;
       this.fullWant = true;
+      // The ground's say follows the scale: its smoothing is the scale times `groundSmooth` (tens of milliseconds, a moved dial's).
+      this.groundSmoothed();
       // (Between worlds nothing is drawn: the next arrival publishes and sets the ceiling, at the world's own scale.)
       if (this.attached) {
         this.publish();
@@ -359,8 +364,24 @@ export class CloudRun {
   private groundToken = 0;
   async makeGround(src: GroundSource): Promise<void> {
     const token = ++this.groundToken;
-    await makeGround(CLOUD_GROUND, src, () => token === this.groundToken, CLOUD_MAP_TUNE.groundSmooth);
+    // The ground's say follows the clouds' scale: smoothed at the scale times `groundSmooth` (the scale standing now; `attach`
+    // smooths it again where the arriving world's own differs).
+    await makeGround(CLOUD_GROUND, src, () => token === this.groundToken, CLOUD_SCALE[0] * CLOUD_MAP_TUNE.groundSmooth);
     this.fullWant = true;
+  }
+
+  /**
+   * The ground's smoothed grid made again where it was smoothed at another spread than the scale times `groundSmooth` (an arrival
+   * at a world of another scale, a moved scale); the map's whole rings are written again. Not a frame's path (the frame keeps its
+   * own catch-all for the dial): tens of milliseconds.
+   */
+  private groundSmoothed(): void {
+    const G = CLOUD_GROUND;
+    const want = CLOUD_SCALE[0] * CLOUD_MAP_TUNE.groundSmooth;
+    if (G.on > 0 && G.smoothedAt !== want) {
+      smoothGround(G, want);
+      this.fullWant = true;
+    }
   }
 
   /** The clouds file's text read at the loading screen (null: none), kept for every world until the next screen. */
@@ -631,8 +652,10 @@ export class CloudRun {
     this.mf.baseScale = CLOUD_FEED.baseScale;
     // The W2b fixer (part D's checker, item 1): the smoothed ground made again where its spread's dial moved (not a frame's
     // path: a moved dial's, tens of milliseconds); and (part C's checker, item 1) the weather's rows' wet levels for the rain.
-    if (G.on > 0 && G.smoothedAt !== T.groundSmooth) {
-      smoothGround(G, T.groundSmooth);
+    // The ground's say follows the clouds' scale: the spread is the scale times the dial (an arrival and a moved scale smooth it
+    // before a frame does, `groundSmoothed`).
+    if (G.on > 0 && G.smoothedAt !== sc * T.groundSmooth) {
+      smoothGround(G, sc * T.groundSmooth);
       this.fullWant = true;
     }
     const RR = RAIN_ROWS;
@@ -1761,7 +1784,7 @@ export function cloudDialSet(): DialSet {
     });
     groups.push({
       title: "The map's tune",
-      note: "How the map lays the sky (CLOUD_MAP_TUNE), for every world: the cascade's region, field and group, the heaps, their tops, creases, towers and bases, the weather field across the sky and the hold on each deck's mean, the sheets, the named places, where rain falls (rain*, wetFromRows: the world's own rows say which levels are wet; rainEmbed: a rain deck's rain through its fair heaps), the storm types' towers (towerStorm), and the ground's say (orog*, orogRoom, slopeReach, leeReach, hScale, slopeRef, baseTerrain, groundSmooth: off where a world has no ground).",
+      note: "How the map lays the sky (CLOUD_MAP_TUNE), for every world: the cascade's region, field and group, the heaps, their tops, creases, towers and bases, the weather field across the sky and the hold on each deck's mean, the sheets, the named places, where rain falls (rain*, wetFromRows: the world's own rows say which levels are wet; rainEmbed: a rain deck's rain through its fair heaps), the storm types' towers (towerStorm), and the ground's say (orog*, orogRoom, slopeReach, leeReach, hScale, slopeRef, baseTerrain, groundSmooth: off where a world has no ground; its reaches, its smoothing and the height that counts as high are cloud metres, the clouds' scale times them, the terrain itself the world's).",
       dials: (Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]).map((k) => {
         const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
         // The one model: a dial counted in a layer's cells is labelled in km at a cumulus (`MAP_CELL_LABELS`); its value stays in cells.

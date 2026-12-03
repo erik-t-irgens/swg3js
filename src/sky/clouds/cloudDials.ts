@@ -401,10 +401,11 @@ export const MAP_CELL_LABELS: Readonly<Record<string, string>> = {
 
 /**
  * Step 2's part A: the note of "Cloud scale" (`cloudScale.ts`; the lab's first tab, `clouds({ tune: { scale } })`). Its start, 1,
- * is every world's (the look the decks were set at); its value is proportion against SWG's small worlds, his eye's.
+ * is every world's (the look the decks were set at); its value is proportion against SWG's small worlds, his eye's. The ground's
+ * say follows it too (the owner's word of 2 December, after part A): `cloudMap.ts`' ground dials are cloud metres.
  */
 export const SCALE_NOTE =
-  "Cloud scale: every cloud and its weather, never one piece. More is bigger clouds. At 1 the clouds as they were. At 0.5 a 10 km ceiling stands 5 km over the ground and every cloud is half as wide and tall, the same look in proportion to a small world; at 0.25 a fair cumulus deck sits a few hundred metres up with heaps a few hundred metres across. At 2 everything is twice as big and as high. Its patches of weather, rain under a cloud, the drift and the rise go with it; what can be seen (the march's reach), the air's haze, the ground, the sun and the ground wind stay as they are. Each world starts at its own (1 everywhere for now).";
+  "Cloud scale: every cloud and its weather, never one piece. More is bigger clouds. At 1 the clouds as they were. At 0.5 a 10 km ceiling stands 5 km over the ground and every cloud is half as wide and tall, the same look in proportion to a small world; at 0.25 a fair cumulus deck sits a few hundred metres up with heaps a few hundred metres across. At 2 everything is twice as big and as high. Its patches of weather, rain under a cloud, the drift and the rise go with it, and so does the ground's say on the clouds: how far upwind a slope and a lee are felt, the height that counts as high ground and the smoothing of the ground the cover reads are the scale times their own, so smaller clouds feel the land as clouds of their size would (a 600 m hill counts as a high range at 0.5). The terrain itself stays the world's, as do what can be seen (the march's reach), the air's haze, the sun and the ground wind. Each world starts at its own (1 everywhere for now).";
 
 /**
  * Step 2's part B: what each of the situations' strength dials does (`cloudSheets.ts`' `SHEET_TUNE`; its start and reason are in the
