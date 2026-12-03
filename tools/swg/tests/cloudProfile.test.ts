@@ -42,6 +42,7 @@ import {
   peaksApexInto,
   peaksPairInto,
   profileTexelInto,
+  texelLeastInto,
   saltOf,
 } from '../../../src/sky/clouds/cloudMap.ts';
 import {
@@ -294,6 +295,8 @@ const t = new TexelOut();
 /** The twin's texel at a place of layer `l`'s near ring, with its third slice. */
 const at = (l: number, tx: number, tz: number, ring = 0): TexelOut => {
   evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, l, ring, tx, tz, t);
+  // (Step 3's part 3: a storm layer's least allowance, which its third slice's cover takes, as `evalRing` writes it.)
+  texelLeastInto(run.stackF, run.planF, l, ring, tx, tz, t);
   profileTexelInto(t, T);
   return t;
 };
@@ -532,7 +535,7 @@ const sizeOf = (x: TexelOut): number => {
   // The cover before the places that force their weather: written before the regions on both sides.
   const covPreAt = gpu.indexOf('const covPre = cov.clamp(0, 1).toVar();');
   ok(covPreAt > 0 && covPreAt < gpu.indexOf('// The regions, world-fixed.', covPreAt) && map.indexOf('K[K_COVPRE] = K[K_COV];') < map.indexOf('// The regions: world-fixed'), 'the cover before the places forcing their weather is taken before them on both sides');
-  ok(/top: float\(1\)\.add\(top\.sub\(1\)\.mul\(keep\)\)\.clamp\(0, 1\),/.test(gpu) && /span: s0\.y\.sub\(s0\.x\),/.test(gpu) && /const reach = w\.x\.mul\(qT0\.w\)\.add\(w\.y\.mul\(qT1\.w\)\)\.add\(w\.z\.mul\(qT2\.w\)\)\.div\(max\(max\(qT0\.w, qT1\.w\), max\(qT2\.w, 1\)\)\);/.test(gpu), "the column's top, the layer's thickness and the types' reach are the first slice's and the march's");
+  ok(/top: float\(1\)\.add\(top\.sub\(1\)\.mul\(keep\)\)\.clamp\(0, 1\),/.test(gpu) && /span: s0\.y\.sub\(s0\.x\),/.test(gpu) && /const reach = w\.x\.mul\(qT0\.w\.sub\(qT0\.z\)\)\.add\(w\.y\.mul\(qT1\.w\.sub\(qT1\.z\)\)\)\.add\(w\.z\.mul\(qT2\.w\.sub\(qT2\.z\)\)\)\.div\(max\(max\(qT0\.w, qT1\.w\), max\(qT2\.w, 1\)\)\);/.test(gpu), "the column's top, the layer's thickness and the types' reach are the first slice's and the march's");
   // The dials reach the card in the order the packing writes them.
   const tuneF = new Float32Array(MAP_TUNE_FLOATS);
   packMapTune(T, new CloudMapFrame(), tuneF);

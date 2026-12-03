@@ -18,6 +18,7 @@ import { CloudSchedule } from '../../../src/sky/clouds/cloudMap.ts';
 import { CLOUD_IN, CLOUD_RUN, CloudRun } from '../../../src/sky/clouds/cloudRun.ts';
 import { climateFor, STEP_SECONDS } from '../../../src/world/weatherSchedule.ts';
 import * as S from '../../../src/sky/clouds/cloudSheets.ts';
+import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -81,7 +82,9 @@ const stepAt = (hour: number, tau: number): void => {
   for (let c = 0; c < CLOUD_TYPE_COUNT; c++) {
     if (!(U.tp[c].x === 0 && U.tp[c].y === 0 && U.tp[c].z === 0 && U.tr[c].x === 0 && U.tr[c].y === 0 && U.tr[c].z === 0)) lbad++;
     const [a, b] = RECIPE_CURVE_KEYS[CLOUD_TYPES[c]];
-    if (!(Object.is(U.rc[c].x, RECIPE_START[a]) && Object.is(U.rc[c].y, RECIPE_START[b]))) lbad++;
+    // (Step 3's part 3: with Storms on cumulonimbus's place lanes are the stand-in's, towering's, and its own curve rides in the storm block.)
+    const own = CLOUD_TYPES[c] === 'cumulonimbus' && STORM_TUNE.on > 0.5 ? U.cb[0] : U.rc[c];
+    if (!(Object.is(own.x, RECIPE_START[a]) && Object.is(own.y, RECIPE_START[b]))) lbad++;
   }
   ok(lbad === 0 && U.rk.x === RECIPE_START.anvil && U.rk.y === RECIPE_START.anvilDepth, `at the base sheets every lane the card reads of them is today's: each layer's tiles rt's, its flat base, dense from and wet dials rh's and rk's, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart, no Raining change, every curve the cut's, the anvil cumulonimbus's = the shared (${lbad} differ)`);
   // The quiet re-timing: so the layers' lanes flag stands at 0.5 for every layer (the card reads none of the three vectors and works
@@ -303,7 +306,7 @@ const stepAt = (hour: number, tau: number): void => {
   // The quiet re-timing: the lean and the stretch are worked only where the writer's flag says the layer leans or stretches (over
   // 1.5), the place handed on as it stands elsewhere; and the layer's three vectors are read out of the cut's array only where the
   // flag says it holds lanes of its own (over 0.75), each else the shared number the writer wrote in its place.
-  ok(/const pS = vec3\(p\)\.toVar\(`swgCloud\$\{t\}PS`\);\s*If\(Q\.own\.greaterThan\(1\.5\), \(\) => \{\s*const pL = /.test(marchText) && /const lw = vec4\(Q\.rh\.z, Q\.rh\.w, Q\.rk\.z, Q\.rk\.w\)\.toVar\(`swgCloud\$\{t\}Lw`\);\s*const lz = vec4\(Q\.rt\)\.toVar\(`swgCloud\$\{t\}Lz`\);\s*const lx = vec4\(0, 0, 0, 0\)\.toVar\(`swgCloud\$\{t\}Lx`\);\s*If\(own\.greaterThan\(0\.75\), \(\) => \{\s*lw\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lw\)\)\);\s*lz\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lz\)\)\);\s*lx\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lx\)\)\);/.test(marchText) && marchText.includes('return { place, cur, cells: q1.x, sheet, own: rlF.w };'), "the card leans and stretches only under its layer's flag over 1.5 (the place as it stands elsewhere), and reads the layer's three vectors only under the flag over 0.75 (`rl.w`, the vector the place's sheet flag is read from), each else the shared lanes (`rt`, `rh.zw`, `rk.zw`, no lean)");
+  ok(/const pS = vec3\(p\)\.toVar\(`swgCloud\$\{t\}PS`\);\s*If\(Q\.own\.greaterThan\(1\.5\), \(\) => \{\s*const pL = /.test(marchText) && /const lw = vec4\(Q\.rh\.z, Q\.rh\.w, Q\.rk\.z, Q\.rk\.w\)\.toVar\(`swgCloud\$\{t\}Lw`\);\s*const lz = vec4\(Q\.rt\)\.toVar\(`swgCloud\$\{t\}Lz`\);\s*const lx = vec4\(0, 0, 0, 0\)\.toVar\(`swgCloud\$\{t\}Lx`\);\s*If\(own\.greaterThan\(0\.75\), \(\) => \{\s*lw\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lw\)\)\);\s*lz\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lz\)\)\);\s*lx\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lx\)\)\);/.test(marchText) && marchText.includes('return { place, cur, cells: cellsV, sheet, own: rlF.w };'), "the card leans and stretches only under its layer's flag over 1.5 (the place as it stands elsewhere), and reads the layer's three vectors only under the flag over 0.75 (`rl.w`, the vector the place's sheet flag is read from), each else the shared lanes (`rt`, `rh.zw`, `rk.zw`, no lean)");
   // Stand-in nodes: a scalar and a vector with the shading language's add, sub and mul (a vector times a scalar broadcasts).
   type Num = { v: number; add(b: unknown): Num; sub(b: unknown): Num; mul(b: unknown): Num };
   type Vec = { x: Num; y: Num; z: Num; add(b: unknown): Vec; sub(b: unknown): Vec; mul(b: unknown): Vec };

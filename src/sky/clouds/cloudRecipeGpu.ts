@@ -18,7 +18,8 @@ import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
 // Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { CB_TYPE } from './cloudStorm.ts';
+import { CB_TYPE, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
+import { CLOUD_TYPE_TUNE } from './cloudLayers.ts';
 // Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
@@ -387,6 +388,14 @@ export interface RecipeUniforms {
   lx: THREE.Vector4[];
   tp: THREE.Vector4[];
   tr: THREE.Vector4[];
+  /**
+   * Step 3's part 3 (the storm's core), after the sheets in the one array: cumulonimbus's own numbers, which the core blends toward while
+   * its type's row, curve and sheet stand packed with towering's (the stand-in, with Storms on):
+   *   cb[0] = its curve and value (from, to, his type value, 1);
+   *   cb[1] = (how cellular, its density, "Storm core fill", 0);
+   *   cb[2] = its own Carving, Wispy edges and Thickness less the shared ones (`tp`'s form), cb[3] Raining's change of them (`tr`'s).
+   */
+  cb: THREE.Vector4[];
   rt: THREE.Vector4;
   re: THREE.Vector4;
   rh: THREE.Vector4;
@@ -414,7 +423,9 @@ export const RQ_AT = {
   lx: RQ_LZ + 2 * CLOUD_LAYER_MAX,
   tp: RQ_LZ + 3 * CLOUD_LAYER_MAX,
   tr: RQ_LZ + 3 * CLOUD_LAYER_MAX + CLOUD_TYPE_COUNT,
-  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT,
+  // Step 3's part 3: the storm block, appended after the sheets', so every vector before keeps its place (`RecipeUniforms`' cb).
+  cb: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT,
+  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT + 4,
 } as const;
 
 function newRecipeUniforms(): RecipeUniforms {
@@ -440,6 +451,7 @@ function newRecipeUniforms(): RecipeUniforms {
     lx: rq.slice(RQ_AT.lx, RQ_AT.lx + CLOUD_LAYER_MAX),
     tp: rq.slice(RQ_AT.tp, RQ_AT.tp + CLOUD_TYPE_COUNT),
     tr: rq.slice(RQ_AT.tr, RQ_AT.tr + CLOUD_TYPE_COUNT),
+    cb: rq.slice(RQ_AT.cb, RQ_AT.cb + 4),
   };
 }
 
@@ -561,6 +573,32 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     if (SHEETS.changeSet[rs + SK.density] === 1) r.z = SHEETS.change[rs + SK.density];
     r.w = rainK;
   }
+  // Step 3's part 3: cumulonimbus's own sheet lanes kept in the storm block (its core blends toward them), then, with Storms on, its
+  // place lanes the stand-in's (towering's: the brief's answer 3), so where no storm stands a cumulonimbus weight is drawn as towering.
+  const cp = U.tp[CB_TYPE];
+  const cr = U.tr[CB_TYPE];
+  const b2 = U.cb[2];
+  const b3 = U.cb[3];
+  b2.x = cp.x;
+  b2.y = cp.y;
+  b2.z = cp.z;
+  b2.w = 0;
+  b3.x = cr.x;
+  b3.y = cr.y;
+  b3.z = cr.z;
+  b3.w = 0;
+  if (STORM_TUNE.on > 0.5) {
+    const tp = U.tp[TOWERING_TYPE];
+    const tr = U.tr[TOWERING_TYPE];
+    cp.x = tp.x;
+    cp.y = tp.y;
+    cp.z = tp.z;
+    cp.w = tp.w;
+    cr.x = tr.x;
+    cr.y = tr.y;
+    cr.z = tr.z;
+    cr.w = tr.w;
+  }
   // The flag the card's place reads before it blends the place's own Carving, Wispy edges and Thickness (`rl.z`): 1 where one of
   // the layer's types holds a sheet of its own (its own less the shared, or Raining's change, anything but nought), else 0.5, the
   // lane's value before, so the base sheets write today's numbers and the card blends nothing.
@@ -574,6 +612,9 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
       const p = U.tp[sk[b + j] | 0];
       const r = U.tr[sk[b + j] | 0];
       if (p.x !== 0 || p.y !== 0 || p.z !== 0 || r.x !== 0 || r.y !== 0 || r.z !== 0) c.z = 1;
+      // Step 3's part 3: a layer holding cumulonimbus blends toward its own sheet in a storm's core (the storm block's), so its own
+      // counts too.
+      if ((sk[b + j] | 0) === CB_TYPE && (b2.x !== 0 || b2.y !== 0 || b2.z !== 0 || b3.x !== 0 || b3.y !== 0 || b3.z !== 0)) c.z = 1;
     }
   }
   const rv = U.rv;
@@ -607,6 +648,27 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     // nothing but the storm's column (`recipePlaceWiredOf`). (By a plain branch: a choice between a whole nought and one.)
     v.w = 0;
     if (t === CB_TYPE) v.w = 1;
+  }
+  // Step 3's part 3: cumulonimbus's own curve, value, cells and density in the storm block, and "Storm core fill"; then, with Storms on,
+  // its curve and value the stand-in's (towering's, its last lane nought too, so part 1's rise to the ceiling reaches no stand-in: a
+  // storm's column comes through its core alone).
+  const cbc = U.rc[CB_TYPE];
+  const b0 = U.cb[0];
+  b0.x = cbc.x;
+  b0.y = cbc.y;
+  b0.z = cbc.z;
+  b0.w = 1;
+  const b1 = U.cb[1];
+  b1.x = CLOUD_TYPE_TUNE.cumulonimbus.cells;
+  b1.y = CLOUD_TYPE_TUNE.cumulonimbus.density;
+  b1.z = STORM_TUNE.fill;
+  b1.w = 0;
+  if (STORM_TUNE.on > 0.5) {
+    const tw = U.rc[TOWERING_TYPE];
+    cbc.x = tw.x;
+    cbc.y = tw.y;
+    cbc.z = tw.z;
+    cbc.w = tw.w;
   }
   if (CUT_AT[0] !== T.dilate) {
     CUT_AT[0] = T.dilate;

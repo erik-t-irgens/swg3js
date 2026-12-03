@@ -1017,6 +1017,12 @@ export interface CloudMapFace {
    */
   cutCover(layer: Tsl, rel: Tsl): Tsl;
   /**
+   * Step 3's part 3: the storm slice at a place relative to the camera (`cloudStormSlice.ts`): vec4(the anvil's shape, the age of the
+   * storm that gives it, its core weight k, k times how far its top stands under the layer's storm top), one bilinear tap of the far
+   * ring's 16-bit page of the layer. Read only in a storm layer (its stack slot's s6.w minus one), within the storm reach.
+   */
+  stormAt(layer: Tsl, rel: Tsl): Tsl;
+  /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
    * cut of the layer's.

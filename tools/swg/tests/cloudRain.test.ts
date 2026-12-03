@@ -208,7 +208,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         heapTop *= 1 - T.cellTurrets * valueNoise(((p[0] << TURRET_SHIFT) + tfx) & 0xffff, ((p[2] << TURRET_SHIFT) + tfz) & 0xffff, ux - tfx, uz - tfz, saltOf(seed, SALT_TURRETS));
       }
     }
-    const base = T.baseSpread * (T.baseGroup * (2 * lutRead(MAP_LUTS, LUT_ONE, vn(lat(plan, o, LAT.base, tx, tz), saltOf(seed, LAYOUT_SALT0 + LAYOUT_N.base))) - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + (T.baseTerrain + stack[s + 27] * (1 - T.baseTerrain)) * hRel;
+    const base = T.baseSpread * (T.baseGroup * (2 * lutRead(MAP_LUTS, LUT_ONE, vn(lat(plan, o, LAT.base, tx, tz), saltOf(seed, LAYOUT_SALT0 + LAYOUT_N.base))) - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + (T.baseTerrain + Math.max(0, stack[s + 27]) * (1 - T.baseTerrain)) * hRel;
     let cs = 0;
     if (cells < 1) {
       // Part D: the sheet's four octaves ranked through their table, held `RANK_END` inside its ends.

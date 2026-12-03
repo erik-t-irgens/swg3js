@@ -1249,10 +1249,44 @@ export interface RecipePlace<N> {
   ge: N;
   typeV: N;
   density: N;
+  /**
+   * Step 3's part 3 (a storm's core, `recipePlaceWiredOf`'s `storm`): how cellular the place's types are, blended toward cumulonimbus's
+   * own by the core weight (the light steps' own covers read it). Written only where a storm is handed.
+   */
+  cells?: N;
 }
 
 export function newRecipePlace(): RecipePlace<number> {
-  return { base: 0, height: 1, x: 0, W: 1, wet: 0, gs: 0, ge: 1, typeV: 0, density: 1 };
+  return { base: 0, height: 1, x: 0, W: 1, wet: 0, gs: 0, ge: 1, typeV: 0, density: 1, cells: 1 };
+}
+
+/**
+ * Step 3's part 3 (the storm's core; the brief `storm-life.md`'s part 3): what a storm hands the cut at a place, from the storm slice's one
+ * tap there (`cloudStormSlice.ts`): the core weight `k` (a soft spot of "Storm width" about the storm's core, eased in over "Storm takes
+ * hold" from its birth and out over raining out; nought outside every storm's core and in every layer that is no storm layer), `kd` (k
+ * times how far the storm's top now stands under the layer's storm top, the stack's top lane in a storm layer: premultiplied, so the
+ * sampler's blend of two texels is the blend of their columns), "Storm core fill" (`fill`: the map's rings apply it, writing the larger
+ * of their cut cover and it times k as the cover the cut reads; the tests' twin of that reads it here), and cumulonimbus's own numbers (the type's
+ * row packed with towering's stands in for it where no storm stands, the brief's answer 3): how cellular, how dense, its curve and his
+ * type value.
+ */
+export interface StormCore<N> {
+  k: N;
+  kd: N;
+  fill: N;
+  cells: N;
+  density: N;
+  gs: N;
+  ge: N;
+  typeV: N;
+}
+
+/**
+ * `a (1 - k) + b k`: a blend exact at both ends (`mix(a, b, 1)` is `a + (b - a)`, not b to the bit: the one model's lesson), so at a
+ * mature core every number is cumulonimbus's own to the bit and outside every core the stand-in's.
+ */
+export function coreMixOf<N>(o: ShapeOps<N>, a: N, b: N, k: N): N {
+  return o.add(o.mul(a, o.sub(o.k(1), k)), o.mul(b, k));
 }
 
 /**
@@ -1282,27 +1316,76 @@ export function recipePlaceWiredOf<N>(
   floorOf: (v: N) => N,
   pairAt: (i: N) => readonly [N, N],
   out: RecipePlace<N>,
+  storm?: StormCore<N>,
 ): RecipePlace<N> {
   // Step 3's part 1: in a storm layer the stack's top is the storm's (the world's ceiling: every gate and walk of the layer takes it as
   // it stands), and the deck's own top, every column's measure, is that less the layer's rise (`cloudStorm.ts`' `STORM_LAYERS`, exact:
   // the writer keeps the difference a float the card subtracts back to the bit); in every other layer the rise is nought and the top
   // the deck's own to the bit.
   const col = recipeColumnOf(o, s0.x, o.sub(s0.y, rise), heapBase, reach, g3.w, U.rm.w, U.rh.y, U.rv.w, PLACE_COL as unknown as RecipeColumn<N>);
-  // A cumulonimbus weight's column reaches the ceiling (`recipeStormColumnOf`: the place's cumulonimbus weight, `cur.w` (each type's
-  // curve vector's last lane is 1 for cumulonimbus and nought for every other, so the blend by the map's weights is the weight of the
-  // slot that holds it), times the rise; both nought outside a storm layer and with Storms off).
+  // Part 1's rule: a cumulonimbus weight's column to the ceiling (`recipeStormColumnOf`: the place's cumulonimbus weight, `cur.w`, times
+  // the rise; both nought outside a storm layer and with Storms off, and the weight nought under part 3's stand-in, whose curve vector's
+  // mark is towering's: its column comes through a storm's core alone, `recipeStormAdjustOf`).
   col.height = recipeStormColumnOf(o, col.height, cur.w, rise);
   out.base = keep('Base', col.base);
   out.height = keep('Height', col.height);
   recipeCoverWiredOf(o, keep, s0, g3, cells, U, rims, floorOf, pairAt, out);
-  out.gs = cur.x;
-  out.ge = cur.y;
-  // The anvil only where the column reaches the layer's top (`recipeCeilingOf`, the role swap's fixer): the stack's top, the world's
-  // ceiling in a storm layer (today's anvil spreads there until part 5 replaces it).
+  out.gs = keep('Gs', cur.x);
+  out.ge = keep('Ge', cur.y);
   out.typeV = keep('TypeV', recipeAnvilTypeOf(o, cur.z, recipeCeilingOf(o, col, s0.y, U.rk.y)));
-  out.density = typeDensity;
+  out.density = keep('Dens', typeDensity);
+  // Step 3's part 3: over numbers (the twins' and the tests' form), a storm handed whose core weight is over nought moves the place as
+  // the card's storm branch does (`recipeStormAdjustOf`, only where a storm layer's tap finds k over nought); at nought nothing moves.
+  if (storm && (storm.k as unknown as number) > 0) {
+    const a = recipeStormAdjustOf(o, out, cur, cells, s0, U, storm, STORM_ADJ as unknown as StormAdjust<N>);
+    out.height = a.height;
+    out.gs = a.gs;
+    out.ge = a.ge;
+    out.typeV = a.typeV;
+    out.density = a.density;
+    out.cells = a.cells;
+  } else if (storm) out.cells = cells;
   return out;
 }
+
+/** What a storm's core makes of a place (`recipeStormAdjustOf`'s answer). */
+export interface StormAdjust<N> {
+  height: N;
+  gs: N;
+  ge: N;
+  typeV: N;
+  density: N;
+  cells: N;
+}
+const STORM_ADJ: StormAdjust<unknown> = { height: 1, gs: 0, ge: 1, typeV: 0, density: 1, cells: 1 };
+
+/**
+ * Step 3's part 3 (the storm's core; the brief `storm-life.md`'s part 3): a place as `recipePlaceWiredOf` wired it (its own: with Storms
+ * on a cumulonimbus weight is drawn by the stand-in, towering's numbers, its own column towering's thickness over the deck's tallest), moved
+ * by a storm's core weight k: the column from the place's own to the storm's (the place's base to the storm's top, the layer's storm top
+ * less how far under it the top stands now: `kd`, k times that, premultiplied); every number worked from the type weights from the
+ * place's own toward cumulonimbus's own, each a (1 - k) + b k (`coreMixOf`), so at a mature core they are cumulonimbus's to the bit; the
+ * anvil gated on the storm's column. (The allowance, the larger of the place's own and "Storm core fill" times k, is the map's: its rings
+ * write it into the cut's cover they lay, `cloudStormSlice.ts`' `stormLeastKept`, so the view samples and every light step read it in
+ * the cover they read already, the light steps' code untouched.) The card calls this only in a storm layer where its slice's tap finds
+ * k over nought (a branch), so every other place is the build before's numbers; the twins and the tests call it so too. `place` the
+ * place's own (its base and height), `cur` the types' curve as the map's weights blend it (its z his type value before the anvil's
+ * gate). Into `out`.
+ */
+export function recipeStormAdjustOf<N>(o: ShapeOps<N>, place: RecipePlace<N>, cur: Lanes<N>, cells: N, s0: Lanes<N>, U: RecipeLanes<N>, storm: StormCore<N>, out: StormAdjust<N>): StormAdjust<N> {
+  const k = storm.k;
+  const col = STORM_COL as unknown as RecipeColumn<N>;
+  col.base = place.base;
+  col.height = o.max(o.sub(o.add(o.mul(place.height, o.sub(o.k(1), k)), o.mul(o.sub(s0.y, place.base), k)), storm.kd), o.k(1));
+  out.height = col.height;
+  out.gs = coreMixOf(o, cur.x, storm.gs, k);
+  out.ge = coreMixOf(o, cur.y, storm.ge, k);
+  out.typeV = recipeAnvilTypeOf(o, coreMixOf(o, cur.z, storm.typeV, k), recipeCeilingOf(o, col, s0.y, U.rk.y));
+  out.density = coreMixOf(o, place.density, storm.density, k);
+  out.cells = coreMixOf(o, cells, storm.cells, k);
+  return out;
+}
+const STORM_COL: RecipeColumn<unknown> = { base: 0, height: 1, alt: 0, below: 1 };
 const PLACE_COL: RecipeColumn<unknown> = { base: 0, height: 1, alt: 0, below: 1 };
 
 /**
@@ -1324,6 +1407,7 @@ export function recipeCoverWiredOf<N>(
   pairAt: (i: N) => readonly [N, N],
   out: { x: N; W: N; wet: N },
 ): { x: N; W: N; wet: N } {
+  // (Step 3's part 3: in a storm's core the map's cover `g3.x` is the larger of its own and "Storm core fill" times the core weight.)
   out.x = keep('X', rims(U.rh.x, () => recipeAllowanceOf(o, g3.x, g3.y, recipeBandOf(o, g3.x, cells, U.rm.x, o.add(U.rm.y, o.mul(U.rm.z, s0.w))), U.rh.x), g3.x));
   out.W = keep('Cut', recipeCutOf(o, out.x, floorOf, pairAt));
   out.wet = g3.z;

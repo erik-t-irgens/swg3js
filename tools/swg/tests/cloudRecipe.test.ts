@@ -95,6 +95,7 @@ import {
 } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { SHIPPED_CUTS, SHIPPED_CUT_SAMPLES } from '../../../src/sky/clouds/cloudRecipeTables.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
+import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, cleanLayer, cloudLayerHigh, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { loadOld } from './oldModules.ts';
 
@@ -409,7 +410,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const graph = march.slice(march.indexOf('export function marchGraph('), march.indexOf('export function marchGraph(') + 60_000);
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   const lightPins = [
-    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1);",
+    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);",
     "const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');",
     "const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');",
     'const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);',
@@ -626,6 +627,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, ((k * 37) % 500) - 250, ((k * 101) % 500) - 250, t);
     wetFair = Math.max(wetFair, t.wetPlace);
   }
+  // (Step 3's part 3: with Storms on a cumulonimbus weight with no storm on it is drawn by towering's numbers, its wetness among them;
+  // the map's own rule for a cumulonimbus deck is held with Storms off, and the stand-in's lesser wetness with them on.)
+  STORM_TUNE.on = 0;
   stand([deck(['cumulonimbus'], 0.5)], 3.5);
   let wetStorm = 0;
   let wetCount = 0;
@@ -634,7 +638,15 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     wetStorm += t.wetPlace;
     if (t.wetPlace > 0.3 && t.cover === 0) wetCount++;
   }
-  ok(wetFair === 0 && wetStorm / 2000 > 0.5 && wetCount > 0, `the place's wetness (the rain rate's own wetness term): a fair cumulus deck dry (${wetFair}), a cumulonimbus deck at level 3.5 wet (${(wetStorm / 2000).toFixed(2)} on average), wherever the cut may draw it, outside ours' heaps too`);
+  ok(wetFair === 0 && wetStorm / 2000 > 0.5 && wetCount > 0, `the place's wetness (the rain rate's own wetness term): a fair cumulus deck dry (${wetFair}), a cumulonimbus deck at level 3.5 wet (${(wetStorm / 2000).toFixed(2)} on average, Storms off), wherever the cut may draw it, outside ours' heaps too`);
+  STORM_TUNE.on = 1;
+  stand([deck(['cumulonimbus'], 0.5)], 3.5);
+  let wetStand = 0;
+  for (let k = 0; k < 2000; k++) {
+    evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, ((k * 37) % 500) - 250, ((k * 101) % 500) - 250, t);
+    wetStand += t.wetPlace;
+  }
+  ok(wetStand > 0 && wetStand < wetStorm * 0.5, `with Storms on the same deck's wetness is its stand-in's, towering cumulus's (${(wetStand / 2000).toFixed(2)} on average): a storm's own comes with its life (part 4)`);
   const gpu = src('sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>)') && gpu.includes('towerSoft.assign(smN(Ut.sub(float(1).sub(ts)).div(ts)));') && gpu.includes('If(s6.w.greaterThan(0.5), () => {') && /wetP\.assign\(wetP\.mul\(float\(1\)\.sub\(k\)\)\);/.test(gpu), "the card's map writes the cut's numbers by the twin's very function (`cutPlaceOf` over nodes: the cascade's cover before the group and after it, the group's say by the map's tune t17.z, the towers' soft spot eased as the twin eases it), choosing by the layer's flag, its wetness line for line with the twin's (the regions' say among it)");
   ok(gpu.includes('out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));'), "the card stores a low layer's third slice as the twin does (the local cover, the rank, the wetness, the towers' soft spot)");
@@ -682,6 +694,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     const { heapBaseOf } = await import('../../../src/sky/clouds/cloudMarch.ts');
     const { CLOUD_TYPE_TUNE } = await import('../../../src/sky/clouds/cloudLayers.ts');
     const saved = { ...RECIPE_TUNE };
+    // (Step 3's part 3: the cut's composition by name reads each type's own curve; with Storms on a cumulonimbus weight with no storm on
+    // it is drawn by its stand-in's, towering's, which `cloudStormSlice.test.ts` holds. The wiring is held here with Storms off.)
+    STORM_TUNE.on = 0;
     const n = CLOUD_MAP_RINGS.near.size;
     const o1 = new Uint8Array(n * n * 4);
     const o3 = new Uint8Array(n * n * 4);
@@ -763,6 +778,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
       }
     }
     Object.assign(RECIPE_TUNE, saved);
+    STORM_TUNE.on = 1;
     G.writeRecipeFrame({ x: 0.5, y: 0.5, z: 0.5 });
     ok(differ === 0 && inCloud > 5000 && anvils > 200 && wets > 300 && raised > 100, `the card's wiring of the cut (\`recipePlaceWiredOf\`, \`recipeCutWiredOf\`, \`recipeDensityWiredOf\`), run with the vectors \`writeRecipeFrame\`, the twin's slices and \`packStack\` write, is the composition by name to the bit, every dial at a number of its own, the heaps' rims drawn and not (${points} points over a cumulus deck and a cumulonimbus deck at level 3.5, ${inCloud} where the cut lets cloud through, ${anvils} in an anvil, ${wets} wet places, ${raised} places a tower's spot raises; differing: ${said.join(', ')})`);
   }

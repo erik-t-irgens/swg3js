@@ -42,6 +42,8 @@ import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import { RECIPE_TUNE, rankBlendOf } from './cloudRecipe.ts';
 // Step 2's part A: the clouds' one scale, folded into the map's metre dials and its weather field's lattice.
 import { CLOUD_SCALE } from './cloudScale.ts';
+// Step 3's part 3: a storm core's least allowance, the larger of which and the cut's cover the map writes (`stormLeastKept`).
+import { LEAST_OUT, READ_IN, stormLeastKept } from './cloudStormSlice.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -1208,6 +1210,12 @@ export class TexelOut {
    */
   cutShower = 0.5;
   cutDrizzle = 0.5;
+  /**
+   * Step 3's part 3: in a storm layer, the storm's least allowance at the texel's place ("Storm core fill" times the storm slice's core
+   * weight there, `cloudStormSlice.ts`' `stormLeastKept`; nought in every other layer): the cut's local cover takes the larger of its
+   * own and this (`cutTexelInto`, the rain's gate), as the card's rings write it into the third slice's cover.
+   */
+  stormLeast = 0.5;
 }
 
 /**
@@ -1412,6 +1420,26 @@ const K_CDR = 51;
 /** Pass 3, W2b fixer: the ground's three reads smoothed (`groundSmooth`) and each read place's edge weight (`groundEdgeOf`). */
 const GS = new Float64Array(3);
 const GW = new Float64Array(3);
+/**
+ * Step 3's part 3: a storm layer's (s6.w the storm mark, minus one) least allowance at a texel `evalTexel` has just written into `out`
+ * (the same layer, ring and texel): "Storm core fill" times the storm slice's core weight at the place the sampler shows the texel at (its
+ * middle), into `out.stormLeast` (`cloudStormSlice.ts`' `stormLeastKept`; nought in every other layer). The cut's local cover then takes
+ * the larger of its own and it (`cutTexelInto`, the rain's gate), as the card's rings write it, an empty texel's too (a storm lives in a
+ * layer the level lays nowhere). Every twin that holds a storm layer's cut cover calls it after `evalTexel` (which stays call-free).
+ * Fields read, nothing made.
+ */
+export function texelLeastInto(stack: Float32Array, plan: Float64Array, layer: number, ring: number, tx: number, tz: number, out: TexelOut): void {
+  out.stormLeast = 0;
+  if (!(stack[layer * CLOUD_LAYER_VEC4 * 4 + 27] < -0.5)) return;
+  const o = (layer * 2 + ring) * RING_FLOATS;
+  const tex = plan[o + 18];
+  READ_IN[0] = layer;
+  READ_IN[1] = (tx + 0.5) * tex - plan[o];
+  READ_IN[2] = (tz + 0.5) * tex - plan[o + 1];
+  stormLeastKept(plan);
+  out.stormLeast = LEAST_OUT[0];
+}
+
 /** The storm types (towering cumulus and cumulonimbus: the march's `STORM_TYPES`), by index into the types' table. Not dials. */
 export const STORM_TYPE_A = CLOUD_TYPES.indexOf('towering');
 export const STORM_TYPE_B = CLOUD_TYPES.indexOf('cumulonimbus');
@@ -1451,6 +1479,8 @@ export function evalTexel(
   const o = (layer * 2 + ring) * RING_FLOATS;
   // The one model: whether ours draws this layer (its third slice the profile's) or the cut does (s6.w, `packStack`'s).
   out.high = stack[s + 27];
+  // Step 3's part 3: a storm core's least allowance nought here (the texel stays call-free); `texelLeastInto` writes a storm layer's after.
+  out.stormLeast = 0;
   const count = stack[s + 7];
   if (!(count > 0)) {
     emptyTexel(out);
@@ -2072,7 +2102,8 @@ export function evalTexel(
   out.hashA = K[K_HASH];
   out.seam = K[K_SEAM];
   out.group = U3;
-  out.reach = (wScratch[0] * types[ta + 11] + wScratch[1] * types[tb + 11] + wScratch[2] * types[tc + 11]) / Math.max(Math.max(types[ta + 11], types[tb + 11]), Math.max(types[tc + 11], 1));
+  // Step 3's part 3: a type's own column its thickness less p2.z (nought but for cumulonimbus's stand-in: `cloudStorm.ts`' `standInTypesInto`).
+  out.reach = (wScratch[0] * (types[ta + 11] - types[ta + 10]) + wScratch[1] * (types[tb + 11] - types[tb + 10]) + wScratch[2] * (types[tc + 11] - types[tc + 10])) / Math.max(Math.max(types[ta + 11], types[tb + 11]), Math.max(types[tc + 11], 1));
   out.span = stack[s + 1] - stack[s];
   out.keep = keep;
   // The one model: the place's wetness (eased to the empty texel's as its cover at the level comes to none); the cut's other three
@@ -2146,7 +2177,11 @@ export function evalRing(stack: Float32Array, types: Float32Array, plan: Float64
         const sx = ring === 0 ? 0 : k === 0 ? -0.25 : 0.25;
         const sz = ring === 0 ? 0 : k === 0 ? 0.25 : -0.25;
         evalTexel(stack, types, plan, frame, T, layer, ring, i - h + sx, j - h + sz, t);
-        if (out3) profileTexelInto(t, T);
+        // (Step 3's part 3: a storm layer's least allowance at the sample, which its third slice's cover takes.)
+        if (out3) {
+          texelLeastInto(stack, plan, layer, ring, i - h + sx, j - h + sz, t);
+          profileTexelInto(t, T);
+        }
         const wgt = ring === 0 ? 1 : 0.5;
         slicesInto(t, scale, b2, 0);
         for (let c = 0; c < 12; c++) acc[c] += b2[c] * wgt;
@@ -2293,7 +2328,8 @@ export function weatherFieldKept(T: CloudMapTune): void {
 function cutTexelInto(t: TexelOut, _T: CloudMapTune, _rankA: number): void {
   const C = CUT_PLACE;
   cutPlaceOf(SHAPE_NUM, t.coverNoGroup, 1 - t.cut, t.cover, t.coverPre, t.sheetRank, t.heapRank, t.cells, t.towerSoft, RECIPE_TUNE.groupsGather, C);
-  t.localCover = C.cover;
+  // Step 3's part 3: the larger of it and a storm core's least allowance (nought outside a storm layer: the cover itself).
+  t.localCover = Math.max(C.cover, t.stormLeast);
   t.rankMix = C.rank;
   t.towerCut = C.tower;
 }

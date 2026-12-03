@@ -137,7 +137,8 @@ function runNumbers(T: Any): [string, number][] {
   return out;
 }
 /** Every number a texel of the twin answers (its fields, in their order). */
-const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number').map((k) => [k, t[k]] as [string, number]);
+// (Step 3's part 3's `stormLeast`, a storm layer's least allowance, is new: nought outside a storm layer, written by `texelLeastInto` after.)
+const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast').map((k) => [k, t[k]] as [string, number]);
 const set = (I: Any, tau: number, cam: number[]): void => {
   I.tau = tau;
   I.dayTime = 0.55;
@@ -227,6 +228,8 @@ const set = (I: Any, tau: number, cam: number[]): void => {
             lane[k] = [nm, 0.5];
           }
         }
+        // Step 3's part 3: the storm block appended to the cut's one array (cumulonimbus's own numbers, read only in a storm's core) is new.
+        rq[0] = rq[0].filter(([nm]) => !/^r\.cb\[/.test(nm) && !(Number(/^r\.rq\[(\d+)\]/.exec(nm)?.[1] ?? -1) >= N.RG.RQ_AT.cb));
         marchBad.push(...differing(u[0], u[1]).map((d) => `${where}: ${d}`));
         cutBad.push(...differing(rq[0], rq[1]).map((d) => `${where}: ${d}`));
         // The twin's every channel at texels about the camera, both rings, each tree's own `evalTexel` over its own frame.

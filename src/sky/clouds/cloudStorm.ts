@@ -12,11 +12,30 @@
 // through the clouds' one scale where they are handed over (`cloudScale.ts`), lives never.
 //
 // Pure: no three, no DOM.
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES, CLOUD_TYPE_VEC4 } from './cloudLayers.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 
 /** Cumulonimbus's index in `CLOUD_TYPES` (the storm type). */
 export const CB_TYPE = CLOUD_TYPES.indexOf('cumulonimbus');
+/** Towering cumulus's index (part 3's stand-in: a cumulonimbus weight with no storm on it is drawn by its numbers). */
+export const TOWERING_TYPE = CLOUD_TYPES.indexOf('towering');
+
+/**
+ * Part 3's stand-in (decided: the brief's answer 3, "towering cumulus where the deck lays cumulonimbus but no storm stands"): with Storms
+ * on, cumulonimbus's row of the types' layout (`packTypes`'s, which the map's computes, its twin and the march read) packed with towering's
+ * numbers (how cellular, billowy and eroded, its stretch, its density, its wetness, its anvil lane), its thickness kept cumulonimbus's as
+ * the deck's tallest (every column's measure, so fair cumulus keep their heights) and its own column towering's thickness over that: the
+ * free lane p2.z holds what its thickness stands over its own column (nought for every other type, so `thickness - p2.z` is every other
+ * type's thickness to the bit). Off, the row as packed. Allocates nothing.
+ */
+export function standInTypesInto(types: Float32Array): void {
+  if (STORM_TUNE.on < 0.5) return;
+  const TV = CLOUD_TYPE_VEC4 * 4;
+  const c = CB_TYPE * TV;
+  const t = TOWERING_TYPE * TV;
+  for (let k = 0; k < 10; k++) types[c + k] = types[t + k];
+  types[c + 10] = types[c + 11] - types[t + 11];
+}
 
 /**
  * The Storms tab's dials (feel is the owner's: each start has its reason here and its note in `cloudDials.ts`; the brief's "The new
@@ -50,6 +69,14 @@ export const STORM_TUNE = {
   stream: 6,
   /** Anvil upwind (share): how far it reaches against the wind, times the storm's strength; 0.15 (Argolis's overhang about a tenth, an estimate; strong updrafts push upwind [S10]). */
   upwind: 0.15,
+  /**
+   * Part 3: Storm core fill: the least the cut allows in a storm's core (its allowance the larger of the place's own and this times the
+   * core weight k); 0.5 (his answer 5: the tower keeps today's cumulus shape, drawn by the same noise and cut; the fill only lets more of
+   * the middle be cloud; the study's 0.7 was Horizon 2015's 70% rule).
+   */
+  fill: 0.5,
+  /** Part 3: Storm takes hold (a share of the life): how slowly a new storm's core takes over its place; 0.04, 5 minutes at 130 (the growing stage is about 15 minutes [S2]; its first third, an estimate). */
+  hold: 0.04,
 };
 
 export type StormDial = keyof typeof STORM_TUNE;
@@ -71,6 +98,8 @@ export const STORM_RANGE: Readonly<Record<StormDial, readonly [number, number]>>
   spread: [0, 20],
   stream: [0, 30],
   upwind: [0, 0.5],
+  fill: [0, 1],
+  hold: [0, 0.15],
 };
 
 /** The life every storm speed is given at (minutes): a speed is multiplied by this over the lifetime (his answer 2). */
@@ -183,8 +212,10 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     // (Plain branches into the kept slots: a choice between a whole nought and a fraction makes the fraction a number.)
     S[so + 3] = 0;
     if (!(i < count)) continue;
-    // Every layer's own top back in the stack first (the packing's, `DECK_TOP`), then a storm layer's raised to its storm's.
+    // Every layer's own top back in the stack first (the packing's, `DECK_TOP`), then a storm layer's raised to its storm's. Part 3:
+    // and its storm mark taken back (s6.w, `STORM_MARK`: a low layer's is nought as packed; a high layer's one is never touched).
     stack[o + 1] = DECK_TOP[i];
+    if (stack[o + 27] < -0.5) stack[o + 27] = 0;
     S[so + 3] = stack[o + 1];
     if (off || !(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
     cbHeldAt(stack, o);
@@ -194,9 +225,18 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     S[so + 2] = TOP_IO[1];
     S[so + 3] = TOP_IO[0];
     stack[o + 1] = TOP_IO[0];
+    stack[o + 27] = STORM_MARK;
     STORM_COUNT[0] += 1;
   }
 }
+
+/**
+ * Part 3: a storm layer's mark in its stack slot's s6.w (the lane that says ours draws a high layer at one, the cut a low layer at
+ * nought): minus one, so every reader that asks `> 0.5` (high) or `< 0.5` (low) reads a storm layer as the low layer it is, and the
+ * march, the map's compute and the twins read the storm layer flag in a lane they already read (no read more). Written by
+ * `stormLayersInto` and `stormLayersAliveInto`, taken back to nought at each frame's start.
+ */
+export const STORM_MARK = -1;
 
 /**
  * Step 3's part 2: a layer with a storm of its table still alive in its window (`alive`, by layer: the table's count this frame) is a
@@ -210,11 +250,17 @@ export function stormLayersAliveInto(stack: Float32Array, count: number, f: { re
   for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
     const so = i * STORM_LAYER_FLOATS;
     if (S[so] > 0.5 || !(alive[i] > 0) || STORM_TUNE.on < 0.5) continue;
+    const o = i * V;
     stormTopKept(DECK_TOP[i], ceil);
     S[so] = 1;
     S[so + 2] = TOP_IO[1];
     S[so + 3] = TOP_IO[0];
-    stack[i * V + 1] = TOP_IO[0];
+    stack[o + 1] = TOP_IO[0];
+    stack[o + 27] = STORM_MARK;
+    // Part 3 (part 2's note): a layer the level now lays nowhere is packed with count 0, which the map and the march skip; while a storm
+    // of its table lives it is drawn (its storms' cores need no cover of the deck's), so its count is its types' again (each slot a
+    // type index, a repeat where the layer holds fewer: `packStack`'s), by arithmetic.
+    if (!(stack[o + 7] > 0)) stack[o + 7] = 1 + Math.min(1, Math.abs(stack[o + 5] - stack[o + 4])) + Math.min(1, Math.abs(stack[o + 6] - stack[o + 5]));
     STORM_COUNT[0] += 1;
   }
 }

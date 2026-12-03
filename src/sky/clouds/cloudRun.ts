@@ -15,7 +15,7 @@ import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
 import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
-import { TexelOut, evalTexel, profileTexelInto } from './cloudMap.ts';
+import { TexelOut, evalTexel, profileTexelInto, texelLeastInto } from './cloudMap.ts';
 import { tuneLook } from './cloudShape.ts';
 // The shape proof: the density's dials on the console and the menu.
 import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
@@ -98,9 +98,11 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, stormLayersAliveInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, standInTypesInto, stormLayersAliveInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+// Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
+import { READ_IN, READ_OUT, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
-import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
@@ -230,6 +232,8 @@ export class CloudRun {
   timeFull = false;
   private fullVersion = -1;
   private lastDispatchFrame = -2;
+  /** Step 3's part 3: the storm table's version the storm slice was last written whole at (`STORM_STATE.version`). */
+  private stormVersion = -1;
   readonly ringIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   private readonly lastIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   /** Pass 3, W2b part C: the rain's read under the clouds at the camera (`cloudRain.ts`). */
@@ -691,6 +695,8 @@ export class CloudRun {
     deckTopsBack(this.stackF, this.count);
     packStackFrame(this.count, this.coversF, sf, this.stackF);
     packTypes(this.typesF);
+    // Step 3's part 3: with Storms on, cumulonimbus's row the stand-in's (towering's numbers, its thickness kept the deck's tallest).
+    standInTypesInto(this.typesF);
     // Pass 3, W2b part C: each heap stands on its own base (the map's first slice's b, `baseSpread` either way about the
     // layer's), so the march's bands reach that far under each layer's base, and the march decodes the base at its scale.
     // Part D: and as far as the ground takes a base (`baseTerrain` of the ground's reach under and over the world's ground), the
@@ -731,6 +737,11 @@ export class CloudRun {
     LIST_REACH[0] = CLOUD_TUNE.stormReach;
     stormTableStep(this.drift.sched, this.drift);
     stormLayersAliveInto(this.stackF, this.count, sf, STORM_ALIVE);
+    // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
+    // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
+    stormSliceFrameInto(this.stackF, this.count);
+    if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
+    this.stormVersion = STORM_STATE.version;
     const SL = STORM_LAYERS;
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {
@@ -1022,7 +1033,8 @@ export class CloudRun {
       if (d > 1 || d < -1) full = true;
     }
     for (let k = 0; k < CLOUD_LAYER_MAX * 4; k++) last[k] = idx[k];
-    map.compute(this.renderer, full);
+    // Step 3's part 3: the storm slice beside the rings wherever a storm layer stands now (a fair sky dispatches the rings alone).
+    map.compute(this.renderer, full, STORM_COUNT[0] > 0);
     this.fullWant = false;
     this.fullVersion = this.version;
     this.lastDispatchFrame = this.frames;
@@ -1217,6 +1229,26 @@ function tuneClouds(o: Record<string, unknown>): string[] {
 }
 
 /**
+ * Step 3's part 3: the storm slice in words (the console's): the reach each texel reads (the longest egg the dials allow, held to six
+ * cells each side), the slots a texel reads at it (by where the texel stands in its cell), the stand-in, and the dispatches that wrote it.
+ */
+function stormSliceReport(): Record<string, unknown> {
+  const S = STORM_STATE;
+  let side = 0;
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) if (S.side[l] > 0) side = S.side[l];
+  const per = side > 0 ? stormSlotsPerTexel(S.reachM, side) : null;
+  return {
+    reachKm: Math.round(S.reachM / 100) / 10,
+    cellKm: side > 0 ? Math.round(side / 100) / 10 : null,
+    reachCells: per ? Math.round(per.reachCells * 100) / 100 : null,
+    slotsPerTexel: per ? (per.least === per.most ? per.least : `${per.least} to ${per.most}`) : null,
+    standIn: STORM_TUNE.on > 0.5 ? "cumulonimbus drawn by towering cumulus's numbers where no storm stands (its thickness the deck's tallest)" : 'off (Storms off: cumulonimbus as packed)',
+    dispatches: CLOUD_RUN.map ? CLOUD_RUN.map.stormDispatches : 0,
+    note: "clouds({ time: { part: 'storms' } }) times the slice's compute alone (a storm layer must stand)",
+  };
+}
+
+/**
  * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Storm here and Storm
  * age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
  * named, born, of strength one and held at the age (a share of its life, 0.35 a mature storm), its anvil's axis the layer's wind now;
@@ -1289,6 +1321,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       layers: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 ? [{ i, name: l.name, topM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 3] - r.groundY, 0), riseM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 2], 0) }] : [])),
       // Step 3's part 2: the storm table (its windows, its bytes, the storms in reach, which level they read).
       table: stormTableReport(),
+      // Step 3's part 3: the storm slice (what each texel reads, the stand-in, the dispatches that wrote it).
+      slice: stormSliceReport(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
     },
     layers: r.layers.map((l, i) => {
@@ -1353,7 +1387,8 @@ export function cloudsDebug(o: unknown): unknown {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;
     if (!r.map || !r.map.warmed) return { time: 'the map has not landed: turn the clouds on first ({ on: true })' };
     const part = (a.time as { part?: string }).part;
-    r.map.timePart = part === 'near' ? 1 : part === 'far' ? 2 : 0;
+    // Step 3's part 3: `part: 'storms'` times the storm slice's compute alone (a storm layer must stand: none, no span).
+    r.map.timePart = part === 'near' ? 1 : part === 'far' ? 2 : part === 'storms' ? 3 : 0;
     // The main thread's frame of the model, timed here (the frame reads no clock): 2,000 frames at this moment.
     const c0 = performance.now();
     for (let i = 0; i < 2000; i++) r.frame();
@@ -1363,7 +1398,8 @@ export function cloudsDebug(o: unknown): unknown {
     const whole = r.timeFull;
     return r.map.time(n).then((x) => {
       r.timeFull = false;
-      return { map: x, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' ? part : 'both', refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
+      if (r.map) r.map.timePart = 0;
+      return { map: x, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
     });
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);
@@ -1488,9 +1524,48 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   }
   r.held = true;
   const snap = snapshot(r);
+  // Step 3's part 3: the storm table and the slice's numbers that dispatch read (the world's frames go on rewriting both meanwhile).
+  const tableSnap = STORM_TABLE.slice();
+  const sliceSnap = STORM_SLICE_U.slice();
   const out: Record<string, unknown>[] = [];
   let allOk = true;
   try {
+    // Step 3's part 3: each storm layer's slice read back and held to its twin, each channel within its half float's step (the card
+    // works in 32-bit floats and stores 16; the twin in doubles), plus a ten-thousandth of a whole for the card's own rounding.
+    for (let l = 0; l < r.count; l++) {
+      if (!(sliceSnap[l * 8 + 6] > 0.5)) continue;
+      const card = await map.readBackStorm(r.renderer, l);
+      const keepT = STORM_TABLE.slice();
+      const keepU = STORM_SLICE_U.slice();
+      STORM_TABLE.set(tableSnap);
+      STORM_SLICE_U.set(sliceSnap);
+      const twin = stormSliceTwin(snap.plan, l);
+      STORM_TABLE.set(keepT);
+      STORM_SLICE_U.set(keepU);
+      let worstSteps = 0;
+      let over = 0;
+      let cored = 0;
+      let kMost = 0;
+      const odd: number[][] = [];
+      for (let i = 0; i < card.length; i++) {
+        const tw = twin[i];
+        const stepH = Math.max(Math.abs(tw), 6.1e-5) * 2 ** -10;
+        const d = Math.abs(card[i] - tw);
+        const steps = d / (stepH + 1e-4 * ((i & 3) === 3 ? Math.max(1, Math.abs(tw)) : 1));
+        if (steps > worstSteps) worstSteps = steps;
+        if (steps > 1) {
+          over++;
+          if (odd.length < 6) odd.push([(i >> 2) % CLOUD_MAP_RINGS.far.size, Math.floor((i >> 2) / CLOUD_MAP_RINGS.far.size), i & 3, card[i], tw]);
+        }
+        if ((i & 3) === 2 && tw > 0) {
+          cored++;
+          kMost = Math.max(kMost, tw);
+        }
+      }
+      const ok = over === 0;
+      allOk &&= ok;
+      out.push({ layer: l, name: r.layers[l]?.name, slice: 'storms (shape, age, k, k times the top under the layer\'s)', ok, worstInSteps: Number(worstSteps.toFixed(3)), over, texelsWithCore: cored, kMost: Number(kMost.toFixed(4)), ...(odd.length ? { past: odd } : {}) });
+    }
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
       for (const ring of [0, 1] as const) {
@@ -1499,7 +1574,15 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         // reads). (Its second, the rain's, has no picture on the card since the shape rebuild's step 2: the rain at the camera
         // reads the twin itself, so it has nothing to be held to.)
         const twins = [new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4), new Uint8Array(NR * NR * 4)];
+        // (Step 3's part 3: the storm table and the slice's numbers that dispatch read, put back for the twin's while it works: a storm
+        // layer's cut cover takes a storm core's least allowance from them.)
+        const keepT = STORM_TABLE.slice();
+        const keepU = STORM_SLICE_U.slice();
+        STORM_TABLE.set(tableSnap);
+        STORM_SLICE_U.set(sliceSnap);
         evalRing(snap.stack, snap.types, snap.plan, snap.mf, snap.tune, l, ring, twins[0], twins[1], twins[2]);
+        STORM_TABLE.set(keepT);
+        STORM_SLICE_U.set(keepU);
         for (const slice of [0, 2] as const) {
         // The card's ring is kept wrapped in the layer's frame: turned into the twin's centred layout first.
         const card = unwrapRing(await map.readBack(r.renderer, l, ring, slice), snap.plan, l, ring);
@@ -1602,19 +1685,31 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const tx = (x - I.camX + snap.plan[o]) / texel - 0.5;
     const tz = (z - I.camZ + snap.plan[o + 1]) / texel - 0.5;
     evalTexel(snap.stack, snap.types, snap.plan, snap.mf, T, layer, 0, tx, tz, t);
+    texelLeastInto(snap.stack, snap.plan, layer, 0, tx, tz, t);
     profileTexelInto(t, T);
+    // Step 3's part 3: the storm slice's twin at the place (its core weight k and k times how far its top stands under the layer's).
+    READ_IN[0] = layer;
+    READ_IN[1] = x - I.camX;
+    READ_IN[2] = z - I.camZ;
+    stormReadKept(snap.plan);
+    const k = READ_OUT[2];
+    const kd = READ_OUT[3];
+    // (Its local cover is the larger of the cut's and a storm core's least allowance already: `cutTexelInto`, as the card's rings write it.)
     const x0 = R.heapsDraw > 0 ? recipeAllowanceOf(SHAPE_NUM, t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, sheetBand), R.heapsDraw) : t.localCover;
     const W = recipeCutOf(SHAPE_NUM, x0, Math.floor, (i) => [row[i], row[i + 1]] as const);
     recipeColumnOf(SHAPE_NUM, lb, lt, Math.min(lb + t.base, lt - 1), t.reach, t.towerCut, R.baseFromMap, R.towersRaise, T.towerGain, col);
-    // Step 3's part 1: a cumulonimbus weight's column to the world's ceiling (the card's `recipeStormColumnOf`), its weight from the mix.
+    // Step 3's part 1, then part 3: with no storm handed, a cumulonimbus weight's column to the world's ceiling (part 1's rule, Storms off
+    // and every layer that is no storm layer: a rise of nought); in a storm layer the place's own column toward the storm's by k (the
+    // card's `recipePlaceWiredOf` with its `storm`).
     mixDecodeInto(t.mix, cutMix);
     let cbW = 0;
-    for (let k = 0; k < 3; k++) if (snap.stack[s + 4 + k] === CB_TYPE) cbW += cutMix[k];
-    col.height = recipeStormColumnOf(SHAPE_NUM, col.height, cbW, STORM_LAYERS[layer * STORM_LAYER_FLOATS + 2]);
+    for (let c = 0; c < 3; c++) if (snap.stack[s + 4 + c] === CB_TYPE) cbW += cutMix[c];
+    if (snap.stack[s + 27] < -0.5) col.height = Math.max(col.height * (1 - k) + (snap.stack[s + 1] - col.base) * k - kd, 1);
+    else col.height = recipeStormColumnOf(SHAPE_NUM, col.height, cbW, STORM_LAYERS[layer * STORM_LAYER_FLOATS + 2]);
     const y = col.base + 0.2 * col.height;
     recipeShapeAtInto(snap.stack, r.fullDrift, CLOUD_FEED.seconds, layer, x, y, z, uvw);
     shapeTexelOf(NOISE_KIT_NUM, uvw[0], uvw[1], uvw[2], R.dilate, px);
-    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height) });
+    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height), ...(snap.stack[s + 27] < -0.5 ? { stormK: round(k, 3), stormAge: round(READ_OUT[1], 3) } : {}) });
   }
   return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
 }

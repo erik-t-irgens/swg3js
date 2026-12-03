@@ -160,6 +160,8 @@ export class StormTableState {
   readonly key = new Float64Array(24).fill(Number.NaN);
   /** Slots whose presence was worked this frame (the report's and the tests'). */
   worked = 0;
+  /** Part 3: how many times every slot's presence was worked afresh (a dial, the stand, the level's source, the stack): the slice is then written whole. */
+  version = 0;
   /** The reach in metres (the longest egg the dials allow, the strongest storm's), and in cells (held to `STORM_REACH_CELLS`). */
   reachM = 0.5;
   reachCells = 0;
@@ -311,6 +313,7 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   K[15] = F.worldSeed;
   K[16] = T.on;
   if (fresh > 0.5 || F.levelFrom > 0.5) K[17] = F.levelNow;
+  if (fresh > 0.5) S.version++;
   const sc = CLOUD_SCALE[0];
   // A cell's side, world metres: the square root of 20,000 km² over the storms at most (two slots a cell), at the scale.
   // (By a plain branch into a kept slot: a choice between a whole nought and a fraction makes the fraction a number.)

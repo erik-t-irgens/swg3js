@@ -9,13 +9,15 @@
 // the ring's the nearest texel at each of eight bearings. The frame's path (`stepRain`) allocates nothing: every place handed
 // to the twin is a whole texel (a whole number crosses a call as itself), every answer is written into a kept record.
 import { CLOUD_LAYER_VEC4, CLOUD_TYPE_VEC4 } from './cloudLayers.ts';
-import { RING_FLOATS, TexelOut, evalTexel, type CloudMapFrame, type CloudMapTune } from './cloudMap.ts';
+import { RING_FLOATS, TexelOut, evalTexel, texelLeastInto, type CloudMapFrame, type CloudMapTune } from './cloudMap.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '../../world/rainHere.ts';
 // The role swap's fixer: the rain asks whether the cut draws cloud over a place (his red over the place's own cut).
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './cloudRecipe.ts';
 // Step 2's part A: the clouds' one scale, the gate's read through the door as the march's.
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
+import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
+// Step 3's part 3: the storm slice's twin, read at the gate's place as the card's tap reads it.
+import { READ_IN, READ_OUT, stormReadKept } from './cloudStormSlice.ts';
 // Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
@@ -60,6 +62,8 @@ export class RainState {
   camX = 0.5;
   camZ = 0.5;
   drift: Float64Array | null = null;
+  /** Step 3's part 3: the frame's ring plan (the storm slice's twin reads the far ring's texels by it); written by each read. */
+  plan: Float64Array | null = null;
 }
 
 const OUT = new TexelOut();
@@ -94,6 +98,8 @@ export const RAIN_CUT_EDGE = 0.2;
 /** One layer's texel (whole tx, tz on the near ring's plan) added into `LSUM` by `W[0]`, and its cut's place into `CUT_IN`. */
 function addTexel(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, l: number, tx: number, tz: number): void {
   evalTexel(stack, types, plan, frame, T, l, 0, tx, tz, OUT);
+  // Step 3's part 3: a storm layer's least allowance at the texel (nought elsewhere), which the cut's cover takes.
+  texelLeastInto(stack, plan, l, 0, tx, tz, OUT);
   const w = W[0];
   LSUM[0] += OUT.wet * w;
   LSUM[1] += OUT.shower * w;
@@ -103,7 +109,8 @@ function addTexel(stack: Float32Array, types: Float32Array, plan: Float64Array, 
   // "Groups gather the cover", what the places that force their weather added), the base, the reach and the towers' soft spot.
   const g = Math.min(1, Math.max(0, RECIPE_TUNE.groupsGather));
   const c2 = OUT.coverNoGroup;
-  CUT_IN[0] += Math.min(1, Math.max(0, c2 + g * (1 - OUT.cut - c2) + (OUT.cover - OUT.coverPre))) * w;
+  // (Step 3's part 3: the larger of it and a storm core's least allowance at the texel, as the map writes the cut's cover.)
+  CUT_IN[0] += Math.max(Math.min(1, Math.max(0, c2 + g * (1 - OUT.cut - c2) + (OUT.cover - OUT.coverPre))), OUT.stormLeast) * w;
   CUT_IN[1] += OUT.base * w;
   CUT_IN[2] += OUT.reach * w;
   CUT_IN[3] += Math.min(1, Math.max(0, OUT.towerSoft)) * w;
@@ -158,7 +165,22 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
     recipeCutRowInto(R.dilate, CUT_ROW);
     CUT_ROW_AT[0] = R.dilate;
   }
-  // The calibrated cut for the place's local cover (`recipeCutOf`, the row read a pair at a time).
+  // Step 3's part 3: in a storm layer (its slot's s6.w the storm mark) the storm slice's twin read at the place as the card's tap reads it
+  // (`stormReadKept`): the core weight k and k times how far the storm's top stands under the layer's; nought elsewhere.
+  STORM_K[0] = 0;
+  STORM_K[1] = 0;
+  const storm = stack[s + 27] < -0.5;
+  if (storm && st.plan !== null) {
+    READ_IN[0] = l;
+    READ_IN[1] = GATE[2] - st.camX;
+    READ_IN[2] = GATE[3] - st.camZ;
+    stormReadKept(st.plan);
+    STORM_K[0] = READ_OUT[2];
+    STORM_K[1] = READ_OUT[3];
+  }
+  const kS = STORM_K[0];
+  // The calibrated cut for the place's local cover (`recipeCutOf`, the row read a pair at a time; in a storm's core the map's cover is
+  // already the larger of its own and "Storm core fill" times k, `addTexel`'s, as the card's rings write it).
   const ct = Math.min(1, Math.max(0, CUT_IN[0])) * (RECIPE_CUT_N - 1);
   const ci = Math.min(Math.floor(ct), RECIPE_CUT_N - 2);
   const ca = CUT_ROW[ci];
@@ -179,7 +201,13 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   if (stack[s + 4] === CB_TYPE) CBW[0] += MIX3[0];
   if (stack[s + 5] === CB_TYPE) CBW[0] += MIX3[1];
   if (stack[s + 6] === CB_TYPE) CBW[0] += MIX3[2];
-  const height = Math.max(Math.max(share * (lt - base), 1) + CBW[0] * STORM_LAYERS[l * STORM_LAYER_FLOATS + 2], 1);
+  // Step 3's part 3: in a storm layer the place's own column (a cumulonimbus weight drawn by the stand-in: part 1's rise no longer
+  // reaches it) toward the storm's by k, a (1 - k) + b k, as the card's (`recipePlaceWiredOf`'s `storm`); every other layer part 1's rule.
+  const own = Math.max(share * (lt - base), 1);
+  // (Into a kept slot by plain branches: a fraction written conditionally into a local makes it a number.)
+  STORM_K[2] = Math.max(own + CBW[0] * STORM_LAYERS[l * STORM_LAYER_FLOATS + 2], 1);
+  if (storm) STORM_K[2] = Math.max(own * (1 - kS) + (stack[s + 1] - base) * kS - STORM_K[1], 1);
+  const height = STORM_K[2];
   // The column's foot: where its flat base has opened (`flatBase`, never over a tenth of it) and a tenth of the way up, both under
   // every low type's curve start, so his threshold there is the cut itself.
   // Step 2's part A: read through the door as the march reads it (`recipeFrameInto`, `writeRecipeFrame`): the flat base and the
@@ -220,14 +248,18 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   // (The mix decoded and Raining's changes by type already, `rainChangeInto` above, for the storm's column.)
   const V = SHEET_VALUE;
   const K = SHEET_KEY_COUNT;
-  const ta = SHEET_OF_TYPE[stack[s + 4] | 0] * K;
-  const tb = SHEET_OF_TYPE[stack[s + 5] | 0] * K;
-  const tc = SHEET_OF_TYPE[stack[s + 6] | 0] * K;
+  // Step 3's part 3: a cumulonimbus slot reads the stand-in's sheet (towering's) with Storms on, as the card's place lanes (`standInOf`).
+  const ta = SHEET_OF_TYPE[standInOf(stack[s + 4] | 0)] * K;
+  const tb = SHEET_OF_TYPE[standInOf(stack[s + 5] | 0)] * K;
+  const tc = SHEET_OF_TYPE[standInOf(stack[s + 6] | 0)] * K;
   const da = V[ta + SK.erodeLow] - R.erodeLow;
   const dP = da + (V[tb + SK.erodeLow] - R.erodeLow - da) * MIX3[1] + (V[tc + SK.erodeLow] - R.erodeLow - da) * MIX3[2];
   const sR = Math.min(1, Math.max(0, (CUT_IN[4] - SHEET_TUNE.rainFrom) / Math.max(SHEET_TUNE.rainFull - SHEET_TUNE.rainFrom, 1e-3))) * SHEET_STRENGTH.live[0];
   const dR = RCH[0] + (RCH[1] - RCH[0]) * MIX3[1] + (RCH[2] - RCH[0]) * MIX3[2];
-  const eL = Math.max(R.erodeLow + dP + dR * sR, 0);
+  // ...and in a storm's core toward cumulonimbus's own Carving by k, a (1 - k) + b k (the card's sheet blend; k nought elsewhere).
+  const tcb = SHEET_OF_TYPE[CB_TYPE] * K;
+  const eLc = Math.max(R.erodeLow + (V[tcb + SK.erodeLow] - R.erodeLow) + RCH_CB[0] * sR, 0);
+  const eL = Math.max(R.erodeLow + dP + dR * sR, 0) * (1 - kS) + eLc * kS;
   const eLow = eL * Math.min(1, Math.max(0, c5)) * (1 - L[lo + 11] * Math.min(1, Math.max(0, CUT_IN[4])));
   const v1 = (base + ramp - up) / tile;
   RED_IO[1] = v1 - Math.floor(v1);
@@ -262,6 +294,13 @@ function lowAt(): void {
 const LOW = new Float64Array(2);
 /** Step 3's part 1: the place's cumulonimbus weight in the rain's gate (a kept slot). */
 const CBW = new Float64Array(1);
+/** Step 3's part 3: the storm slice's k and kd at the gate's place, and the column (kept slots); Raining's Carving change of cumulonimbus's own sheet. */
+const STORM_K = new Float64Array(3);
+const RCH_CB = new Float64Array(1);
+/** Step 3's part 3: the type whose sheet a slot reads: cumulonimbus's the stand-in's (towering's) with Storms on, every other its own. */
+function standInOf(t: number): number {
+  return STORM_TUNE.on > 0.5 && t === CB_TYPE ? TOWERING_TYPE : t;
+}
 /** The mix's three weights at the read (decoded once from the filtered mix, as the card's), and Raining's Carving change by type. */
 const MIX3 = new Float64Array(3);
 const RCH = new Float64Array(3);
@@ -273,16 +312,19 @@ const RCH = new Float64Array(3);
 function rainChangeInto(stack: Float32Array, s: number): void {
   const R0 = SIT_RAINING * SHEET_KEY_COUNT + SK.erodeLow;
   const SS = SITUATION_COUNT * SHEET_KEY_COUNT;
-  const ia = SHEET_OF_TYPE[stack[s + 4] | 0] * SS + R0;
-  const ib = SHEET_OF_TYPE[stack[s + 5] | 0] * SS + R0;
-  const ic = SHEET_OF_TYPE[stack[s + 6] | 0] * SS + R0;
+  const ia = SHEET_OF_TYPE[standInOf(stack[s + 4] | 0)] * SS + R0;
+  const ib = SHEET_OF_TYPE[standInOf(stack[s + 5] | 0)] * SS + R0;
+  const ic = SHEET_OF_TYPE[standInOf(stack[s + 6] | 0)] * SS + R0;
+  const icb = SHEET_OF_TYPE[CB_TYPE] * SS + R0;
   // (Each by a plain branch: a choice between a whole nought and a fraction makes the fraction a number.)
   RCH[0] = 0;
   RCH[1] = 0;
   RCH[2] = 0;
+  RCH_CB[0] = 0;
   if (SHEETS.changeSet[ia] === 1) RCH[0] = SHEETS.change[ia];
   if (SHEETS.changeSet[ib] === 1) RCH[1] = SHEETS.change[ib];
   if (SHEETS.changeSet[ic] === 1) RCH[2] = SHEETS.change[ic];
+  if (SHEETS.changeSet[icb] === 1) RCH_CB[0] = SHEETS.change[icb];
   const t = Math.min(1, Math.max(0, CUT_IN[7]));
   MIX3[0] = 0;
   MIX3[2] = 0;
@@ -330,6 +372,7 @@ function placeOf(out: RainPlace): void {
  * read's scratch. The frame's `plan` and `frame` must be this frame's (`planRings`, the regions relative to the camera).
  */
 export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, st: RainState, out: RainPlace): void {
+  st.plan = plan;
   SUM[0] = 0;
   SUM[1] = 0;
   SUM[2] = 0;
@@ -368,6 +411,7 @@ export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Flo
  * ring, reach `st.fu`), summed over the stack.
  */
 function rainOnRing(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, k: number, st: RainState, out: RainPlace): void {
+  st.plan = plan;
   SUM[0] = 0;
   SUM[1] = 0;
   SUM[2] = 0;

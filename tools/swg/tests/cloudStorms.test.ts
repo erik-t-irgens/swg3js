@@ -103,7 +103,8 @@ function runNumbers(T: Any): [string, number][] {
   numbersOf({ rate: rain.rate, shower: rain.shower, steady: rain.steady, drizzle: rain.drizzle, coming: rain.coming }, 'rain', out);
   return out;
 }
-const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number').map((k) => [k, t[k]] as [string, number]);
+// (Part 3's `stormLeast`, a storm layer's least allowance, is new: nought outside a storm layer, written by `texelLeastInto` after.)
+const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast').map((k) => [k, t[k]] as [string, number]);
 const setIn = (I: Any, tau: number, cam: number[]): void => {
   I.tau = tau;
   I.dayTime = 0.55;
@@ -151,12 +152,15 @@ function takeNewLanes(u: [string, number][], r: [string, number][], want: (layer
     if (!m) continue;
     const ti = m[1] !== undefined ? Number(m[1]) : Number(m[2]) - N.RG.RQ_AT.types;
     if (!(ti >= 0 && ti < CLOUD_TYPES.length)) continue;
-    if (r[k][1] !== (ti === CB ? 1 : 0)) good = false;
+    // (Part 3: with Storms on cumulonimbus's curve vector is its stand-in's, towering's, its mark nought.)
+    if (r[k][1] !== (ti === CB && ST.STORM_TUNE.on < 0.5 ? 1 : 0)) good = false;
     r[k] = [r[k][0], 0.5];
   }
   return good;
 }
 
+/** Part 3: the cut's storm block (`RQ_AT.cb` on, and its named view `cb`) taken out of a tree's list, new since the build before. */
+const dropStormBlock = (r: [string, number][]): [string, number][] => r.filter(([nm]) => !/^r\.cb\[/.test(nm) && !(Number(/^r\.rq\[(\d+)\]/.exec(nm)?.[1] ?? -1) >= N.RG.RQ_AT.cb));
 const deck = (types: string[], cover: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ name: types.join('+'), types, cover: [cover, cover, cover, cover, cover], ...extra });
 /**
  * The stacks: a low deck of cumulus, towering and cumulonimbus whose storms grow with the level, a middle and a high layer; a three-type
@@ -334,6 +338,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
         const n = writersOf(N, cam, streaks[0]);
         const o = writersOf(O, cam, streaks[1]);
         if (!takeNewLanes(n.u, n.r, () => 0)) lanes = false;
+        // Part 3: the storm block appended to the cut's one array (cumulonimbus's own numbers, read only in a storm's core) is new.
+        n.r = dropStormBlock(n.r);
         marchBad.push(...differing(n.u, o.u).map((d) => `${where}: ${d}`));
         cutBad.push(...differing(n.r, o.r).map((d) => `${where}: ${d}`));
         const r = N.RUN.CLOUD_RUN;
@@ -408,7 +414,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           const mine = (k: string): boolean => new RegExp(`^u\\.(off|off2|streak|poff|rch)\\[${i}\\]`).test(k);
           // Its stack slot: the build before's but a storm layer's top, which is its storm's (the deck's own its less its rise, exactly).
           const slot = Array.from({ length: V }, (_, k) => [rn.stackF[i * V + k], ro.stackF[i * V + k]]);
-          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1))) bad.push(`${where}: its stack slot`);
+          // (Part 3: and a storm layer's s6.w, its storm mark, minus one.)
+          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0))) bad.push(`${where}: its stack slot`);
           if (storm) {
             stormLayers++;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];
@@ -452,7 +459,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     const q = O.RC.newRecipePlace();
     N.RC.recipePlaceWiredOf(N.SH.SHAPE_NUM, (_n: string, v: number) => v, s0, g3, cur, hb, reach, 1, 1.6, rise, lanesU, rims, Math.floor, pairAt, p);
     O.RC.recipePlaceWiredOf(O.SH.SHAPE_NUM, (_n: string, v: number) => v, s0O, g3, curO, hb, reach, 1, 1.6, O.RG.RECIPE_U, rims, Math.floor, pairAtO, q);
-    const eq = JSON.stringify(p) === JSON.stringify(q);
+    // (The place's fields the build before had: part 3's `cells` and `least` are written only where a storm is handed.)
+    const eq = Object.keys(q).every((kk) => Object.is(p[kk], q[kk]));
     if (cbW === 0) {
       if (eq) same++;
       else wrong++;
@@ -494,7 +502,10 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
       const g3 = new THREE.Vector4(0.5, 0.5, 0.2, 0);
       const cur = new THREE.Vector4(0.75, 1, 1, 1);
       const p = N.RC.newRecipePlace();
-      N.RC.recipePlaceWiredOf(N.SH.SHAPE_NUM, (_n: string, v: number) => v, s0, g3, cur, s0.x, 1, 1, 1.6, rise, N.RG.RECIPE_U, (_h: number, _x: () => number, plain: number) => plain, Math.floor, (i: number) => [N.RG.RECIPE_U.rcut[i].x, N.RG.RECIPE_U.rcut[i].y] as const, p);
+      // Part 3: a cumulonimbus weight reaches the ceiling through a storm's core alone (its stand-in, towering, where none stands): the
+      // card's wiring handed a mature core (k one, its top at the ceiling) stands pure cumulonimbus from its base to the ceiling.
+      const core = { k: 1, kd: 0, fill: 0.5, cells: 1, density: 1.6, gs: 0.75, ge: 1, typeV: 1 };
+      N.RC.recipePlaceWiredOf(N.SH.SHAPE_NUM, (_n: string, v: number) => v, s0, g3, cur, s0.x, 1, 1, 1.6, rise, N.RG.RECIPE_U, (_h: number, _x: () => number, plain: number) => plain, Math.floor, (i: number) => [N.RG.RECIPE_U.rcut[i].x, N.RG.RECIPE_U.rcut[i].y] as const, p, core);
       const top = p.base + p.height;
       worst = Math.max(worst, Math.abs(top - ceil));
       if (flag !== 1) worst = Infinity;
@@ -549,7 +560,7 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const recipe = src('src/sky/clouds/cloudRecipe.ts');
   ok(recipe.includes('const col = recipeColumnOf(o, s0.x, o.sub(s0.y, rise), heapBase,') && recipe.includes('recipeCeilingOf(o, col, s0.y, U.rk.y)'), "the cut's column measures against the deck's own top (the stack's top less the rise) and the anvil gates at the stack's top, the storm's");
   const rain = src('src/sky/clouds/cloudRain.ts');
-  ok(/const lt = stack\[s \+ 1\] - STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\];/.test(rain) && /const height = Math\.max\(Math\.max\(share \* \(lt - base\), 1\) \+ CBW\[0\] \* STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\], 1\);/.test(rain), "the rain's gate takes the storm's column on the deck's own top (its place's cumulonimbus weight times the layer's rise, `recipeStormColumnOf`'s rule)");
+  ok(/const lt = stack\[s \+ 1\] - STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\];/.test(rain) && /STORM_K\[2\] = Math\.max\(own \+ CBW\[0\] \* STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\], 1\);/.test(rain) && /if \(storm\) STORM_K\[2\] = Math\.max\(own \* \(1 - kS\) \+ \(stack\[s \+ 1\] - base\) \* kS - STORM_K\[1\], 1\);/.test(rain), "the rain's gate takes the storm's column on the deck's own top (part 1's rule, a cumulonimbus weight times the layer's rise, in a layer that is no storm layer; part 3's, the place's own toward the storm's by its core weight, in a storm layer)");
 }
 
 // ==================================================================================================== Part 2: the storm table

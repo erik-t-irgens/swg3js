@@ -51,7 +51,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
@@ -1099,7 +1099,7 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
       // swap (the light steps take the cut apart, the place's column and types read at the lit sample: `cutLightFn`).
       if (detail) {
         If(inBand.and(hiL.lessThan(0.5)), () => {
-          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc }, { sigma, hw, cov, upTau, most, mostL, marg, dimW });
+          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, cov, upTau, most, mostL, marg, dimW });
         });
       }
     });
@@ -1207,6 +1207,8 @@ interface CutAt {
   s0: Any;
   s1: Any;
   rc: Any;
+  /** The stack's s6.w for the layer: minus one marks a storm layer (step 3's part 3). */
+  hi: Any;
 }
 interface CutSums {
   sigma: Any;
@@ -1235,7 +1237,7 @@ interface CutSums {
  *      cut. `t` names the place's variables (the density's own, or the march's at a lit sample). `cells` (how cellular the types
  *      are) goes back with the place for the light steps' own covers (`recipeCoverWiredOf`).
  */
-function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any } {
+function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any, hi: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any } {
   const face = R.face;
   const kit = cutReadKit(R, t, li);
   const mp = cutReadAt(R, kit, t, p, y, s0);
@@ -1249,7 +1251,9 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   const blend = (k: number): Any => vec4(face.typeSlot(ta, k)).mul(w.x).add(vec4(face.typeSlot(tb, k)).mul(w.y)).add(vec4(face.typeSlot(tc, k)).mul(w.z));
   const q1 = blend(1).toVar(`swgCloud${t}P1`);
   const q2 = blend(2).toVar(`swgCloud${t}P2`);
-  const reach = q2.w.div(max(max(vec4(face.typeSlot(ta, 2)).w, vec4(face.typeSlot(tb, 2)).w), max(vec4(face.typeSlot(tc, 2)).w, 1))).toVar(`swgCloud${t}Reach`);
+  // Step 3's part 3: a type's own column is its thickness less the lane `p2.z` (nought for every type but cumulonimbus's stand-in, whose
+  // own column is towering's while its thickness, every column's measure, stays the deck's tallest), over the tallest of the three.
+  const reach = q2.w.sub(q2.z).div(max(max(vec4(face.typeSlot(ta, 2)).w, vec4(face.typeSlot(tb, 2)).w), max(vec4(face.typeSlot(tc, 2)).w, 1))).toVar(`swgCloud${t}Reach`);
   // The cut's one array (`RQ_AT`): a layer's four, the types' curves, the cut's row.
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const rcOf = (type: Any): Any => rq(type.add(RQ_AT.types));
@@ -1287,7 +1291,44 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
     const sR = clamp(g3.z.sub(tpA.w).mul(trA.w), 0, 1);
     sheet.assign(max(vec3(Q.re.x, Q.re.y, Q.re.z).add(dP.xyz).add(dR.xyz.mul(sR)), vec3(0, 0, 0)));
   });
-  return { place, cur, cells: q1.x, sheet, own: rlF.w };
+  // Step 3's part 3: in a storm layer (its stack slot's s6.w the storm mark, minus one: `cloudStorm.ts`' `STORM_MARK`, a lane the loop
+  // read already) the storm slice's one bilinear tap beside the pair, at the same place (`face.stormAt`: the anvil's shape, the age, the
+  // core weight k, and k times how far the storm's top stands under the layer's storm top), and where k is over nought the place moved
+  // by the storm's core (`recipeStormAdjustOf`, the composition the twins and the tests run: its column toward the storm's, its type
+  // numbers toward cumulonimbus's own from the cut's array's storm block, `RQ_AT.cb`) and its own Carving, Wispy edges and Thickness
+  // toward cumulonimbus's own sheet (where the writer's flag says a sheet stands), each a (1 - k) + b k. The allowance ("Storm core fill"
+  // times k at least) is in the map's cover `g3.x` already (its rings write it), so the light steps take it with their own covers and
+  // their code is the build before's: a least handed to every light step cost the open view at dusk 0.46 ms on the bench. Every other
+  // layer and place reads nothing more and runs the build before's numbers.
+  const cellsV = float(q1.x).toVar(`swgCloud${t}Cells`);
+  If(hi.lessThan(-0.5), () => {
+    const sv = vec4(face.stormAt(li, mp)).toVar(`swgCloud${t}Sv`);
+    If(sv.z.greaterThan(0), () => {
+      const cbA = rq(int(RQ_AT.cb)).toVar(`swgCloud${t}CbA`);
+      const cbB = rq(int(RQ_AT.cb + 1)).toVar(`swgCloud${t}CbB`);
+      const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z };
+      const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);
+      // (Each answer worked into a variable of its own before any of the place's is written: they read the place's own.)
+      const v = (name: string, x: Any): Any => float(x).toVar(`swgCloud${t}S${name}`);
+      const aH = v('H', a.height);
+      const aGs = v('Gs', a.gs);
+      const aGe = v('Ge', a.ge);
+      const aT = v('T', a.typeV);
+      const aD = v('D', a.density);
+      cellsV.assign(a.cells);
+      place.height.assign(aH);
+      place.gs.assign(aGs);
+      place.ge.assign(aGe);
+      place.typeV.assign(aT);
+      place.density.assign(aD);
+      If(rlF.z.greaterThan(0.75), () => {
+        const sR = clamp(g3.z.sub(rq(int(RQ_AT.tp)).w).mul(rq(int(RQ_AT.tr)).w), 0, 1);
+        const cbS = max(vec3(Q.re.x, Q.re.y, Q.re.z).add(rq(int(RQ_AT.cb + 2)).xyz).add(rq(int(RQ_AT.cb + 3)).xyz.mul(sR)), vec3(0, 0, 0));
+        sheet.assign(sheet.mul(float(1).sub(sv.z)).add(cbS.mul(sv.z)));
+      });
+    });
+  });
+  return { place, cur, cells: cellsV, sheet, own: rlF.w };
 }
 
 /** What a layer's map read needs before its place: the wind's direction and strength, the warp's offset and the layer's streak (`cutReadAt`). */
@@ -1411,9 +1452,9 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
  */
 function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutSums): void {
   const P = R.prof;
-  const { li, p, y, far, s0, s1, rc } = at;
+  const { li, p, y, far, s0, s1, rc, hi } = at;
   const t = `${tag}C`;
-  const { place, sheet, own } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1);
+  const { place, sheet, own } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
   // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
   // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
@@ -2136,10 +2177,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
             const s0 = vec4(face.slot(lc, 0)).toVar('swgCloudPCS0');
             const s1 = vec4(face.slot(lc, 1)).toVar('swgCloudPCS1');
             const rcP = vec4(RCH.element(lc));
-            const lowL = vec4(face.slot(lc, 6)).w.lessThan(0.5);
+            // (Step 3's part 3: the lane kept, minus one a storm layer, for the place's storm read.)
+            const hiP = float(vec4(face.slot(lc, 6)).w).toVar('swgCloudPCHi');
+            const lowL = hiP.lessThan(0.5);
             const meets = y.add(T1.z).greaterThan(s0.x.sub(T11.x)).and(y.sub(T1.z).lessThan(s0.y));
             If(s1.w.greaterThan(0.5).and(lowL).and(meets).and(length(p).lessThan(rcP.x)), () => {
-              const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1);
+              const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
               const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
@@ -2168,6 +2211,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
                   });
                   return x;
                 };
+                // (Step 3's part 3: in a storm's core the cover read here is already at least "Storm core fill" times its k, the map's.)
                 const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
                 const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);
                 tau.addAssign(e);

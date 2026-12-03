@@ -241,7 +241,7 @@ const frame = new CloudMapFrame();
   ok(/v\.x = plan\[on\] \+ \(plan\[on \+ 20\] - HALF_N\) \* TEXEL_N;/.test(gpu) && /v\.w = plan\[of \+ 1\] \+ \(plan\[of \+ 21\] - HALF_F\) \* TEXEL_F;/.test(gpu), "the face's offsets are faceOffsetOf's");
   ok(Math.abs(faceOffsetOf(pb, 0, 0, 0) - (pb[0] + (pb[20] - N / 2) * texel)) < 1e-9, 'faceOffsetOf is the corner past plus the stored corner less half the ring');
   ok(/t\.wrapS = THREE\.RepeatWrapping;\s*t\.wrapT = THREE\.RepeatWrapping;/.test(gpu), 'the rings are sampled repeating');
-  ok(/this\.nearPartNode, this\.farPartNode\]\);/.test(gpu), "the parts' computes are compiled with the whole rings', behind the screen");
+  ok(/this\.nearPartNode, this\.farPartNode(, this\.stormNode, this\.stormPartNode)?\]\);/.test(gpu), "the parts' computes are compiled with the whole rings' (and step 3's storm slice's two with them), behind the screen");
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(/let full = this\.fullWant \|\| this\.timeFull \|\| this\.fullVersion !== this\.version \|\| this\.frames - this\.lastDispatchFrame > 1;/.test(run) && /if \(d > 1 \|\| d < -1\) full = true;/.test(run), 'the whole map is written where a part would leave too much behind (asked, the stack, a missed dispatch, a jump past a texel)');
 }
