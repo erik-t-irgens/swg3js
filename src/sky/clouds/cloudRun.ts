@@ -1725,6 +1725,24 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
 
 // ------------------------------------------------------------------------------------------------ the debug menu's dials
 
+/**
+ * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders, the fixer's of 3 December: label, note, least, most, step, unit. The
+ * ranges hold every start (a high type's density 0.015 among them) on its step; the console's setter takes a number typed past them
+ * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1).
+ */
+const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
+  anvil: ['Anvil spread', 'How far its top spreads out sideways (the cumulonimbus anvil); nought for every other type.', 0, 1, 0.01, ''],
+  cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
+  billow: ['Billowy', 'Nought wispy (cirrus) to one billowy (cumulus): which channels of the shape noise its body leans on, and how billowy its erosion turns.', 0, 1, 0.01, ''],
+  erosion: ['Erosion', 'How hard the noise eats its body.', 0, 1, 0.01, ''],
+  stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind (cirrus streaks), a factor on one axis.", 0.25, 16, 0.05, '×'],
+  density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
+  wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
+  base: ["A new layer's base", "Where a layer added of this type starts, over the world's ground (a layer's own base is its Layer page's).", 0, 12000, 50, 'm'],
+  thickness: ['Thickness (its column in a mix)', "A layer added of it starts this thick; in a layer of several types each type's clouds stand this tall within the tallest type's share.", 50, 12000, 50, 'm'],
+  cellSize: ["A new layer's cell size", 'How far apart the cells of a layer added of this type start.', 100, 8000, 50, 'm'],
+};
+
 const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: number; unit: string; note: string }[] = [
   { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "Its base over the world's ground (its median height): any type at any height." },
   { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: 'From its base to its top.' },
@@ -1801,6 +1819,33 @@ function layerGroup(i: number): DialGroup {
   return { title: `Layer ${i}`, note: `The stack's layer ${i} (its name and types in __debug.clouds()). Moving a slider changes this world's layer live; the copied line keeps it.`, dials };
 }
 
+/**
+ * The stack drawn as the debug menu's undo history keeps it ("The sky"'s `hold.value`): its world, whether it is kept from the lab, and
+ * its layers, as one line of text (a layer is plain numbers, words and lists, so the line gives them back to the bit).
+ */
+function stackNow(): string {
+  return JSON.stringify({ planet: CLOUD_RUN.planetId, kept: CLOUD_RUN.kept, layers: CLOUD_RUN.layers });
+}
+
+/**
+ * A stack `stackNow` kept, laid again (an undo or a redo of "The sky": Reset all taken back lays the kept sky or the changed stack
+ * that stood). Only on the world it stood on: a kept or changed stack holds until a travel, so another world's is refused, in words.
+ */
+function stackAgain(v: string): string[] {
+  type Kept = { planet?: unknown; kept?: unknown; layers?: unknown };
+  let k: Kept | null;
+  try {
+    k = JSON.parse(v) as Kept | null;
+  } catch {
+    k = null;
+  }
+  if (!k || typeof k !== 'object' || !Array.isArray(k.layers)) return ['the sky to lay again could not be read'];
+  if (k.planet !== CLOUD_RUN.planetId) return [`that sky stood on ${String(k.planet)}: a kept or changed stack holds until a travel, so it is not laid here`];
+  const words = CLOUD_RUN.setLayers(k.layers as CloudLayer[]);
+  CLOUD_RUN.kept = k.kept === true;
+  return words;
+}
+
 /** Whether the stack drawn differs from this world's own in its make-up (a layer added, taken out, or another in its place by name). */
 function stackChanged(): boolean {
   const s = CLOUD_RUN.worldStart();
@@ -1853,11 +1898,13 @@ function advancedGroup(): DialGroup {
       kind: 'choice',
       key: 'keep',
       label: 'The sky',
-      note: "Whether the stack drawn is the world's own, a sky kept from the cloud lab (its Keep this sky), or a stack changed here (a layer added or taken out): the world's puts this world's own layers back whole, and so does Reset all. A kept sky is made in the lab, never here; this is a mark, not written into the copied line.",
+      note: "Whether the stack drawn is the world's own, a sky kept from the cloud lab (its Keep this sky), or a stack changed here (a layer added or taken out): the world's puts this world's own layers back whole, and so does Reset all, and Undo after either lays the kept or changed stack again, on the world it stood on. A kept sky is made in the lab, never here; this is a mark, not written into the copied line.",
       choices: ["the world's", 'kept from the lab', 'changed here'],
       get: () => (CLOUD_RUN.kept ? 'kept from the lab' : stackChanged() ? 'changed here' : "the world's"),
       set: (v: string) => (v === "the world's" ? (CLOUD_RUN.kept || stackChanged() ? keepSky(CLOUD_RUN, null) : []) : ["a kept sky is made in the cloud lab (Keep this sky: __debug.lab()), a changed stack by Add a layer or a layer's own sliders"]),
-      hold: { moved: () => CLOUD_RUN.kept || stackChanged(), clear: () => keepSky(CLOUD_RUN, null) },
+      // The fixer's of 3 December: the undo history keeps the stack itself, not the mark's word (which `set` refuses, so Ctrl+Z after
+      // Reset all brought the kept sky's dials back over the world's decks): the whole stack, whether it was kept, and its world.
+      hold: { moved: () => CLOUD_RUN.kept || stackChanged(), clear: () => keepSky(CLOUD_RUN, null), value: stackNow, put: stackAgain },
       page: stack,
       line: false,
     },
@@ -1877,10 +1924,20 @@ function advancedGroup(): DialGroup {
     const [min, max] = SHIP_CEILING_RANGE[k];
     dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
   }
+  // The fixer's of 3 December: what the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by
+  // the map, the mixes and a new layer) and the mix's soft borders (`tune.mixSoft`), which no slider reached; a page each type, through
+  // the console's own setter, so the copied line is the console's.
+  dials.push({ kind: 'number', key: 'tune.mixSoft', label: 'Soft borders between types', note: "In a layer of several types, how wide the band where one type's patches give way to the next, a share of the mix (its cuts' half width): 0.08 gives borders about a sixth of a patch wide, so two types meet in a band rather than a line.", min: 0.01, max: 0.5, step: 0.01, unit: '', page: stack, get: () => CLOUD_MIX_SOFT, set: (v: number) => tuneClouds({ mixSoft: v }) });
+  for (const t of CLOUD_TYPES) {
+    for (const k of Object.keys(TYPE_SLOT_WORDS) as (keyof typeof TYPE_SLOT_WORDS)[]) {
+      const [label, note, min, max, step, unit] = TYPE_SLOT_WORDS[k];
+      dials.push({ kind: 'number', key: `tune.types.${t}.${k}`, label, note, min, max, step, unit, page: [`type-${t}`], get: () => CLOUD_TYPE_TUNE[t][k], set: (v: number) => tuneClouds({ types: { [t]: { [k]: v } } }) });
+    }
+  }
   return {
     title: CLOUD_ADVANCED,
-    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), and how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }] }],
+    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, billows, erosion, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
+    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, billows, erosion, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
     dials,
   };
 }

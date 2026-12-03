@@ -356,6 +356,7 @@ win.__debug = {
   // A helper with dials over a made-up table of its own.
   tuned: () => ({ ...tunedTable }),
   paged: () => ({ ...pagedTable }),
+  marked: () => ({ ...markTable }),
 };
 
 const { DebugMenu } = await import('../../../src/ui/debugMenu.ts');
@@ -408,6 +409,33 @@ const pagedGroups = [
 ];
 const pagedSet = { helper: 'paged', groups: pagedGroups, shipped: readDials(pagedGroups) };
 
+/**
+ * The fixer's of 3 December: a helper with a mark that keeps more than its word (as the clouds' "The sky" keeps a whole stack, which
+ * only the lab makes): its `set` refuses the word, so the history must step through what it keeps (`ChoiceHold.value` and `put`).
+ */
+const markTable = { a: 1, stack: 'world' };
+const markedGroups = [
+  {
+    title: 'marked',
+    note: 'a group whose mark keeps more than the word it shows',
+    dials: [
+      { kind: 'number' as const, key: 'tune.a', label: 'A number', note: 'a made-up number beside the mark', min: 0, max: 10, step: 1, unit: '', get: () => markTable.a, set: (v: number) => ((markTable.a = v), []) },
+      {
+        kind: 'choice' as const,
+        key: 'sky',
+        label: 'The stack',
+        note: 'a mark of a stack only another panel makes',
+        choices: ['own', 'kept'] as const,
+        line: false as const,
+        get: () => (markTable.stack === 'world' ? 'own' : 'kept'),
+        set: (v: string) => (v === 'own' ? ((markTable.stack = 'world'), []) : ['a kept stack is made elsewhere']),
+        hold: { moved: () => markTable.stack !== 'world', clear: () => ((markTable.stack = 'world'), []), value: () => markTable.stack, put: (v: string) => ((markTable.stack = v), []) },
+      },
+    ],
+  },
+];
+const markedSet = { helper: 'marked', groups: markedGroups, shipped: readDials(markedGroups) };
+
 const asked = { freed: 0, handedBack: 0, held: [] as number[] };
 const parent = new FakeNode('div');
 doc.body.append(parent);
@@ -419,7 +447,7 @@ const menu = new DebugMenu(parent as unknown as HTMLElement, {
     else asked.handedBack++;
   },
   holdKeys: (ms) => void asked.held.push(ms),
-  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : null),
+  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : helper === 'marked' ? (markedSet as never) : null),
 });
 const root = menu.root as unknown as FakeNode;
 const panel = root.querySelector('.dbg-panel')!;
@@ -738,6 +766,25 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   menu.pinKeptSky('{ keep: { layers: [{ name: "lab2" }], tune: {} } }');
   ok(pinnedLines().filter((t) => t.startsWith('clouds({ keep:')).length === 1 && menu.keptSkyPin()?.includes('lab2') === true, 'a kept sky pinned again takes the place of the one before');
   ok(/no longer pinned/.test(menu.pinKeptSky(null)) && menu.keptSkyPin() === null && !pinnedLines().some((t) => t.startsWith('clouds({ keep:')), 'Unpin takes it off the list');
+  // The fixer's of 3 December: a mark that keeps more than its word (the clouds' "The sky", whose kept stack only the lab makes, so its
+  // `set` refuses the word): Reset all and Ctrl+Z put back what it kept, the whole stack, with the sliders beside it.
+  await menu.drive({ pick: 'marked', mode: 'sliders' });
+  markTable.stack = 'lab: cumulus at 0.15';
+  const ra = q('dbg-range');
+  ra.value = '6';
+  fire(ra, 'input');
+  pass(400);
+  ok(markTable.a === 6 && q('dbg-dcount').textContent === '2 moved', `the kept stack and a slider stand moved (${q('dbg-dcount').textContent})`);
+  click(q('dbg-dresetall'));
+  ok(markTable.a === 1 && markTable.stack === 'world', 'Reset all puts the slider and the stack back');
+  await menu.drive({ undo: true });
+  ok(markTable.a === 6 && markTable.stack === 'lab: cumulus at 0.15' && !/made elsewhere/.test(status()), `and Ctrl+Z lays the very stack again beside the slider, never asking the refusing word (${status()})`);
+  await menu.drive({ redo: true });
+  ok(markTable.a === 1 && markTable.stack === 'world', 'Ctrl+Y gives the own stack back again');
+  await menu.drive({ undo: true });
+  ok(markTable.stack === 'lab: cumulus at 0.15', 'and Ctrl+Z the kept one');
+  markTable.a = 1;
+  markTable.stack = 'world';
 }
 
 // --- shutting it -------------------------------------------------------------------------------------------

@@ -282,7 +282,7 @@ export function profileDialGroups(): DialGroup[] {
   return [
     {
       title: 'The density (alto, cirro)',
-      note: "The high clouds' density: it draws only a layer whose every type is alto or cirro (every other layer is His recipe's cut, since the one model of 3 December): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. README, 'The shape proof in the game'.",
+      note: "The high clouds' density: it draws only a layer whose every type is alto or cirro (every other layer is His recipe's cut, since the one model of 3 December): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: the ` menu's Advanced, the type's own page; by layer: a layer's Density. README, 'The shape proof in the game'.",
       dials: look,
     },
   ];

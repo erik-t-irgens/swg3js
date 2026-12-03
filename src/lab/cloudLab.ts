@@ -110,6 +110,12 @@ export interface LabHost {
    */
   holdDay?(on: boolean): void;
   /**
+   * The day given back as it stood when the lab opened (the fixer's of 3 December): null, handed to the shared clock and taken there
+   * at the next update outright (`DayCycle.release(true)`), so the lab's sun is never seen running home; a time (the day was held by
+   * hand before the lab opened), written back and held there. Absent (a stand-in), the console's `sky()` hands it back.
+   */
+  dayBack?(time: number | null): void;
+  /**
    * A world's own named places, as the map window reads them (`GalaxyMap.loadPoisFile`: the client's frame, SWG metres; places of his
    * own merged in), the list the lab's place picker offers. Absent (a stand-in), no world offers a place.
    */
@@ -271,7 +277,7 @@ export class CloudLab {
   private gen = 0;
   private stepGen = 0;
   /** What stood when the lab opened, given back when it closes: god mode, the dusk sun's height, the clouds' switch, his place, the eye's hold. */
-  private before: { god: boolean; lowDeg: number; cloudsOn: boolean; at: [number, number, number]; planet: string; eyeHeld: boolean; dayHeld?: boolean } | null = null;
+  private before: { god: boolean; lowDeg: number; cloudsOn: boolean; at: [number, number, number]; planet: string; eyeHeld: boolean; dayHeld?: boolean; dayTime?: number | null } | null = null;
   /** Whether the eye's hold now is the lab's own. */
   private eyeByLab = false;
   private nextLine = 0;
@@ -406,12 +412,16 @@ export class CloudLab {
     // Whether the day's hour was held by hand before (the lab holds it at its own hour; leaving hands it back to the shared clock
     // unless it was held already).
     let dayHeld = false;
+    let dayTime: number | null = null;
     try {
-      dayHeld = d0.sky({ motion: true })?.held === true;
+      const s = d0.sky({ motion: true });
+      dayHeld = s?.held === true;
+      // The hour he held, given back as it stood (the report's to a hundred-thousandth of the day, under a second).
+      dayTime = dayHeld && typeof s?.time === 'number' && Number.isFinite(s.time) ? s.time : null;
     } catch {
       // no sky to read: taken as following the shared clock
     }
-    this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld, dayHeld };
+    this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld, dayHeld, dayTime };
     this.open = true;
     // Each opening's history starts clean (the panel's, in memory).
     this.history.clear();
@@ -510,9 +520,13 @@ export class CloudLab {
     CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
-    // The hour the lab held handed back to the shared clock (writing an hour holds the day; the lab's close long left it held, so the
-    // world stood at the lab's sun after it), unless the day was held by hand before the lab opened.
-    if (!this.before?.dayHeld) d.sky();
+    // The hour the lab held handed back (writing an hour holds the day; the lab's close long left it held, so the world stood at the
+    // lab's sun after it). The match's let-go above releases the day, which then walked home from the lab's hour at the clock's catch-up
+    // rate, a minute or more of the lab's sun running across the sky in play (the fixer's of 3 December): the world's own time is now
+    // taken at the next update outright, or, where the day was held by hand before the lab opened, his held hour written back.
+    const heldAt = this.before?.dayHeld && typeof this.before.dayTime === 'number' ? this.before.dayTime : null;
+    if (this.host.dayBack) this.host.dayBack(heldAt);
+    else if (!this.before?.dayHeld) d.sky();
     // Step 2's part B: the game's own strengths again (the sheets he moved stay, as every dial does).
     setSituationPreview({}, true);
     const b = this.before;

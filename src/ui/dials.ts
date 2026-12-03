@@ -69,7 +69,21 @@ export interface ChoiceDial {
   page?: readonly string[];
   line?: false;
   /** Whether it stands off a start of its own and how it goes back there, in place of the set's shipped word (a cloud layer's type). */
-  hold?: { moved(): boolean; clear(): string[] };
+  hold?: ChoiceHold;
+}
+
+/** What a choice keeps where its word is only a mark (`ChoiceDial.hold`). */
+export interface ChoiceHold {
+  moved(): boolean;
+  clear(): string[];
+  /**
+   * What it keeps, where the word it shows cannot be set back by itself (the clouds' "The sky": a kept or changed stack, which only
+   * the lab or a layer's own sliders make): the undo history steps through this (`dialState`) and puts it back with `put`, so Ctrl+Z
+   * after Reset all lays the very stack again. Absent, the history keeps the word and sets it back through `set`.
+   */
+  value?(): string;
+  /** Keep that again (an undo, a redo); words for anything held or refused. */
+  put?(v: string): string[];
 }
 
 export type Dial = NumberDial | ChoiceDial;
@@ -212,14 +226,18 @@ export interface DialState {
 }
 
 export function dialState(set: DialSet | null, d: Dial): DialState {
-  const v = d.kind === 'number' && d.hold ? d.hold.value() : d.get();
+  const v = d.kind === 'number' && d.hold ? d.hold.value() : d.kind === 'choice' && d.hold?.value ? d.hold.value() : d.get();
   return { v, on: set ? dialMoved(set, d) : true };
 }
 
-/** A dial put back as a state had it (an undo, a redo): a held dial kept again or cleared, any other set to its number or word. */
+/**
+ * A dial put back as a state had it (an undo, a redo): a held dial kept again or cleared (a choice that keeps more than its word, the
+ * same through what it keeps), any other set to its number or word.
+ */
 export function putDialState(d: Dial, s: DialState): string[] {
   if (d.kind === 'number' && d.hold) return s.on && typeof s.v === 'number' ? d.hold.put(s.v) : d.hold.clear();
   if (d.kind === 'number') return typeof s.v === 'number' ? d.set(s.v) : [];
+  if (d.hold?.put) return s.on && typeof s.v === 'string' ? d.hold.put(s.v) : d.hold.clear();
   return typeof s.v === 'string' ? d.set(s.v) : [];
 }
 

@@ -128,10 +128,15 @@ export class DayCycle {
     return m !== null && m.ownsDay ? m.lengthSeconds : this.dayLengthSeconds;
   }
 
-  /** Hand the day back to the shared clock after the console has moved it. */
-  release(): void {
+  /**
+   * Hand the day back to the shared clock after the console has moved it: walked home by the shorter way at `catchUp` times the
+   * day's rate. `outright` (the cloud lab's close, whose hour was its own and never the world's): the next update takes the shared
+   * time at once, as after a loading screen, so the lab's sun is not seen running home across the sky for a minute or more.
+   */
+  release(outright = false): void {
     this.held = false;
     this.lastTime = this.time;
+    if (outright) this.lastWallAt = 0;
     this.tellNote();
   }
 

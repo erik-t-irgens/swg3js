@@ -31580,6 +31580,12 @@ class App {
         holdDay: (on) => {
           this.world.day.paused = on;
         },
+        // The fixer's of 3 December: the lab's close gives the day back as it stood, the world's own time taken outright (the lab's sun
+        // never seen running home), or the hour he held by hand written back and held.
+        dayBack: (time) => {
+          if (time === null) this.world.day.release(true);
+          else this.world.day.time = time;
+        },
         // The lab-and-menu build: a world's own named places for the lab's place picker, the map window's very list (the galaxy tab's
         // `loadPoisFile`, its pack's places with his own merged in), read for the world's first zone where it has zones.
         placesOf: async (world) => {

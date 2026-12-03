@@ -496,6 +496,22 @@ ok(
   }
   ok(!day.held && frames > 0 && frames < dayFrames(1 / 36), `handed back, it walks to the shared time rather than jumping to it (${(frames / 60).toFixed(1)} s)`);
   ok(sharedNote() === '', 'and the display goes quiet');
+  // The cloud lab's close (the fixer's of 3 December): its hour was the lab's own and never the world's, so `release(true)` takes the
+  // shared time at the next update outright, as after a loading screen, rather than walking the lab's sun home in view.
+  day.time = 0.75;
+  wall += dt * 1000;
+  day.update(dt, false);
+  ok(day.held && Math.abs(shortWay(day.time - (sharedClock.timeOfDay(GAME_DAY_SECONDS, 0) as number))) > 0.1, "a lab's hour held, far from the shared time");
+  day.release(true);
+  wall += dt * 1000;
+  day.update(dt, false);
+  ok(!day.held && near(day.time, sharedClock.timeOfDay(GAME_DAY_SECONDS, 0) as number, 1e-12), 'released outright, the next update stands on the shared time');
+  ok(near(day.count - Math.floor(day.count), day.time, 1e-9), "and the sky's count keeps the time as its fraction");
+  const onTime = day.time;
+  wall += dt * 1000;
+  day.update(dt, false);
+  ok(near(shortWay(day.time - onTime), dt / GAME_DAY_SECONDS, 1e-9), "then runs on at the day's own rate, with nothing left to walk");
+  ok(sharedNote() === '', 'the display quiet');
   sharedClock.none();
 }
 

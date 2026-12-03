@@ -24,10 +24,10 @@ import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
-import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
 import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
 import { KEPT_ARGS_MOST, isKeptPin, keptPinOf, keptSkyArgs, pinKeptSky } from '../../../src/sky/clouds/cloudKeep.ts';
-import { dialMoved, movedArgs, resetDials, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
+import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
 import { CloudLab, LAB_DIAL_GROUPS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
@@ -109,6 +109,10 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     ...Object.keys(SHEET_TUNE).map((k) => `tune.situations.${k}`),
     ...Object.keys(CLOUD_MAP_TUNE).map((k) => `tune.map.${k}`),
     'tune.scale',
+    // The fixer's of 3 December: each type's own row and the mix's soft borders, which the game reads (packed for the card, read by the
+    // map, the mixes and a new layer) and no slider reached.
+    ...CLOUD_TYPES.flatMap((t) => Object.keys(CLOUD_TYPE_TUNE[t]).map((k) => `tune.types.${t}.${k}`)),
+    'tune.mixSoft',
     'ship.above',
     'ship.least',
     'layer.add',
@@ -128,6 +132,17 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (const k of ['on', 'type0', 'type1', 'type2', 'base', 'thickness', 'cover0', 'cover4', 'share0', 'mixScale', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge']) want.push(`set.${i}.${k}`);
   const missing = want.filter((k) => !keys.has(k));
   ok(missing.length === 0, `every key the game reads has its slider (${want.length}; missing: ${missing.slice(0, 8).join(', ')})`);
+  // Each type's row and the mix's borders: every start inside its slider's range and on its step (no start moved by being shown), and a
+  // slider reaching the row through the console's own setter.
+  const rowDials = set.groups.flatMap((g) => g.dials).filter((x): x is NumberDial => x.kind === 'number' && (x.key.startsWith('tune.types.') || x.key === 'tune.mixSoft'));
+  const off = rowDials.filter((x) => snapDial(x.get(), x.min, x.max, x.step) !== x.get()).map((x) => `${x.key} ${x.get()}`);
+  ok(rowDials.length === CLOUD_TYPES.length * Object.keys(CLOUD_TYPE_TUNE.cumulus).length + 1 && off.length === 0 && rowDials.every((x) => !dialMoved(set, x)), `each type's row and the soft borders: ${rowDials.length} sliders, every start in range on its step (${off.slice(0, 4).join(', ')})`);
+  const stretch = rowDials.find((x) => x.key === 'tune.types.cirrus.stretch')!;
+  const stretchWas = stretch.get();
+  stretch.set(3.5);
+  ok(CLOUD_TYPE_TUNE.cirrus.stretch === 3.5 && dialMoved(set, stretch) && movedArgs(set).includes('types: { cirrus: { stretch: 3.5 } }'), `a type's slider sets its row and copies out as the console's line (${movedArgs(set)})`);
+  stretch.set(stretchWas);
+  ok(CLOUD_TYPE_TUNE.cirrus.stretch === stretchWas && !dialMoved(set, stretch), 'and back');
   // The stale: the low types' curves of ours' profile, which only a layer whose every type is alto or cirro reads.
   const stale = CLOUD_TYPES.filter((t) => !CLOUD_HIGH_TYPES.has(t)).flatMap((t) => Object.keys(PROFILE_CURVE_RANGE).map((k) => `tune.profileTypes.${t}.${k}`));
   ok(stale.every((k) => !keys.has(k)) && CLOUD_STALE_DIALS.length === 1 && /cloudLayerHigh/.test(CLOUD_STALE_DIALS[0].why), "the low types' profile curves are taken out, and the list says why");
@@ -223,11 +238,35 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(CLOUD_RUN.kept, 'kept again');
   cloudsDebug({ keep: null });
   ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => l.name)) === JSON.stringify(startNames), 'keep: null gives the world its own layers');
+  // The fixer's of 3 December: Ctrl+Z after Reset all lays the kept sky again whole. The menu reads each dial's state before and after
+  // a change (`dialState`) and puts a step back through `putDialState`; "The sky" keeps the stack itself (its `set` refuses the word
+  // "kept from the lab", so the undo once brought the kept sky's dials back over the world's decks).
+  const keepDial = all.find((d) => d.key === 'keep')!;
+  cloudsDebug({ keep: { layers: [single], tune: { recipe: { erodeLow: 0.42 } } } });
+  const keptLayers = JSON.stringify(CLOUD_RUN.layers);
+  const keptState = dialState(set, keepDial);
+  resetDials(set);
+  const worldState = dialState(set, keepDial);
+  ok(!CLOUD_RUN.kept && !worldState.on && keptState.on, 'Reset all: the world\'s sky, the mark\'s state before and after read');
+  const putWords = putDialState(keepDial, keptState);
+  ok(CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers) === keptLayers && keepDial.get() === 'kept from the lab' && putWords.length === 0, `undone, the kept sky is laid again whole, its layer to the bit (${putWords.join('; ')})`);
+  putDialState(keepDial, worldState);
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => l.name)) === JSON.stringify(startNames), "done again, the world's own layers");
+  cloudsDebug({ layer: { add: 'cumulus' } });
+  const changedLayers = JSON.stringify(CLOUD_RUN.layers);
+  const changedState = dialState(set, keepDial);
+  resetDials(set);
+  putDialState(keepDial, changedState);
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers) === changedLayers && keepDial.get() === 'changed here', 'a stack changed here is laid again the same, and not called kept');
+  resetDials(set);
   // On another world than the one the menu first read its dials on: each layer's slider is judged against THIS world's own layers, so
   // nothing reads moved at its arrival and Reset all gives this world's sky back (never the first world's numbers).
   CLOUD_RUN.attach({ planetId: 'dathomir', packId: 'dathomir', weights: climateFor('dathomir', 5), groundY: 40, renderer: null });
   const dath = CLOUD_RUN.layers.map((l) => `${l.name} ${l.types.join('+')} ${l.base} ${l.cover.join(',')}`);
   ok(all.filter((d) => dialMoved(set, d)).length === 0, `arrived on another world, no slider reads moved (${all.filter((d) => dialMoved(set, d)).map((d) => d.key).slice(0, 5).join(', ')})`);
+  // A kept stack holds until a travel: undoing the first world's Reset all here lays nothing, in words.
+  const farWords = putDialState(keepDial, keptState);
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => `${l.name} ${l.types.join('+')} ${l.base} ${l.cover.join(',')}`)) === JSON.stringify(dath) && /stood on naboo/.test(farWords.join(' ')), `another world's kept sky is refused, in words (${farWords.join('; ')})`);
   cloudsDebug({ keep: { layers: [single], tune: {} } });
   cloudsDebug({ layer: { add: 'cumulus' } });
   resetDials(set);

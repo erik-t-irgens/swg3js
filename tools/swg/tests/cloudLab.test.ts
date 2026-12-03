@@ -386,14 +386,16 @@ const ok = (what: string) => {
   g.cancelAnimationFrame = () => {};
   const { MATCH_HOLD } = await import('../../../src/sky/skyMatch.ts');
   const { SKY_HOURS } = await import('../../../src/sky/skyHours.ts');
-  const run = async (eyeHeldBefore: boolean, samePlanet: boolean) => {
+  const run = async (eyeHeldBefore: boolean, samePlanet: boolean, heldBefore: number | null = null) => {
     calls.length = 0;
     planetNow = samePlanet ? 'naboo' : 'tatooine';
     // Step 2's part B fix: the host's day, stopped on the lab's hour while it stands and let run again at the close.
     const dayHeld: boolean[] = [];
+    // The fixer's of 3 December: the day given back as it stood (null: the world's own time, taken outright; a time: his held hour).
+    const dayBacks: (number | null)[] = [];
     // A travel's loading screen: the world is away for a check or two once a travel is asked, then in.
     const inWorld = () => (awayChecks > 0 ? (awayChecks--, false) : true);
-    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => planetNow, inWorld, holdDay: (on) => dayHeld.push(on) });
+    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => planetNow, inWorld, holdDay: (on) => dayHeld.push(on), dayBack: (t) => dayBacks.push(t) });
     const L = lab as unknown as Record<string, Any>;
     L.open = true;
     // The light set: the hour written and the day stopped on it, at once and at each of the timer's writes.
@@ -405,7 +407,7 @@ const ok = (what: string) => {
     delete g2.requestAnimationFrame;
     dayHeld.length = 0;
     calls.length = 0;
-    L.before = { god: false, lowDeg: 3, cloudsOn: false, at: [10, 20, 30], planet: 'naboo', eyeHeld: eyeHeldBefore };
+    L.before = { god: false, lowDeg: 3, cloudsOn: false, at: [10, 20, 30], planet: 'naboo', eyeHeld: eyeHeldBefore, dayHeld: heldBefore !== null, dayTime: heldBefore };
     L.bestBack = { trace: 0.5 };
     L.eyeByLab = true;
     L.skyTimer = setInterval(() => {}, 100000);
@@ -420,7 +422,10 @@ const ok = (what: string) => {
     assert.deepEqual(dayHeld, [false], 'the day runs again');
     assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5}}})'), `best possible's march dials put back: ${calls.join(' ')}`);
     assert.ok(calls.includes('sky({"match":null})'), 'the hour let go');
-    assert.ok(calls.includes('sky()'), "and the day handed back to the shared clock (the lab's hour held it)");
+    // The fixer's of 3 December: the match's let-go releases the day, which then walked home from the lab's hour for minutes in view;
+    // the host now takes the world's own time outright (null), or writes back the hour he held by hand before the lab opened.
+    assert.deepEqual(dayBacks, [heldBefore], `the day given back as it stood: ${heldBefore === null ? "the world's own time, outright" : `his held hour ${heldBefore}`} (${JSON.stringify(dayBacks)})`);
+    assert.ok(!calls.includes('sky()'), "the host's own give-back, not the console's walk home");
     assert.ok(calls.includes('weather(null)') && calls.includes('weather({"timeScale":1})'), "the weather and its clock the game's again");
     // A lab that travelled takes him home first: his world, then (once it is in) his place, and the world's sky laid there.
     if (!samePlanet) {
@@ -446,6 +451,7 @@ const ok = (what: string) => {
   };
   await run(false, true);
   await run(true, false);
+  await run(false, true, 0.61234);
   delete g.window;
   delete g.document;
   delete g.cancelAnimationFrame;
