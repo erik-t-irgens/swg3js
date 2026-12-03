@@ -35,7 +35,11 @@
 // the dev server alone), shown as a third mode beside the sliders and the box and drawn by the game's own code; the
 // window only gives it a place, a status line and a way to be drawn again.
 
-import { allDials, dialMoved, dialNumber, dialText, dialUnit, movedArgs, movedLine, resetDials, snapDial, type Dial, type DialSet } from './dials.ts';
+import { allDials, dialMoved, dialNumber, dialState, dialText, dialUnit, firstPage, movedArgs, movedLine, onPage, putDialState, resetDial, snapDial, type Dial, type DialGroup, type DialSet } from './dials.ts';
+// The lab-and-menu build of 3 December: every slider's undo (its own ↶, and Ctrl+Z and Ctrl+Y over all of them), as the planet viewer's.
+import { DIAL_HISTORY_TUNE, DialHistory, type HistoryState } from './dialHistory.ts';
+// A sky kept from the cloud lab is a pin of this menu's own store: one at a time, the lab's Pin and the list here the same thing.
+import { keptPinOf, pinKeptSky } from '../sky/clouds/cloudKeep.ts';
 import { DEBUG_MENU_TUNE, OTHER_GROUP, bestMatch, callText, captureConsole, describeValue, evaluateArgs, filterGroups, groupHelpers, isThenable, keepsColumns, pushHistory, readStore, sameCall, setAtStart, startCalls, togglePin, toJsonText, writeStore, type CallRecord, type ConsoleLike, type ConsoleLine, type DebugStore, type HelperEntry, type ViewNode } from './debugModel.ts';
 import { docKey, docsByHelper, firstArgs, inlineMarkdown, parseDebugTable, type DebugDoc, type DebugRow } from './debugReadme.ts';
 import { keyLabel } from './hud.ts';
@@ -85,6 +89,8 @@ interface DialRow {
   unit: HTMLElement | null;
   choices: HTMLButtonElement[];
   reset: HTMLButtonElement;
+  /** Its ↶: this slider back through its own earlier values. */
+  back: HTMLButtonElement;
 }
 
 /** One helper the list shows: where it hangs, and what the README says of it (undefined: nothing). */
@@ -279,7 +285,13 @@ const DEBUG_MENU_CSS = `
 .dbg-panel input.dbg-dline { flex: 1 1 220px; min-width: 120px; color: var(--shield); }
 .dbg-dials { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
 .dbg-gnote { color: var(--muted); font-size: 11px; margin: 0 0 4px 12px; }
-.dbg-dial { display: grid; grid-template-columns: minmax(96px, 26%) minmax(80px, 1fr) 64px minmax(36px, 128px) 22px; align-items: center; gap: 2px 6px; padding: 1px 0 1px 12px; }
+.dbg-dial { display: grid; grid-template-columns: minmax(96px, 26%) minmax(80px, 1fr) 64px minmax(36px, 128px) 22px 22px; align-items: center; gap: 2px 6px; padding: 1px 0 1px 12px; }
+.dbg-facet { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 2px 0 4px 12px; }
+.dbg-facet > span { color: var(--muted); font-size: 11px; margin-right: 4px; }
+.dbg-panel button.dbg-page { padding: 1px 7px; font-size: 11px; }
+.dbg-panel button.dbg-page.on { color: var(--accent); border-color: var(--accent); }
+.dbg-panel button.dbg-page.held { color: var(--component); }
+.dbg-pnote { color: var(--muted); font-size: 11px; margin: 0 0 4px 12px; }
 .dbg-dl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbg-dial.moved .dbg-dl { color: var(--component); }
 .dbg-panel input.dbg-range { width: 100%; margin: 0; padding: 0; border: none; background: transparent; accent-color: var(--accent); }
@@ -288,7 +300,7 @@ const DEBUG_MENU_CSS = `
 .dbg-choices { grid-column: 2 / 5; display: flex; gap: 3px; flex-wrap: wrap; }
 .dbg-panel button.dbg-choice { padding: 1px 8px; }
 .dbg-panel button.dbg-choice.on { color: var(--accent); border-color: var(--accent); }
-.dbg-panel button.dbg-dreset.off { visibility: hidden; }
+.dbg-panel button.dbg-dreset.off, .dbg-panel button.dbg-dback.off { visibility: hidden; }
 .dbg-dn { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.3; margin: 0 0 3px; }
 .dbg-listview { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
 `;
@@ -322,6 +334,14 @@ export class DebugMenu {
   private readonly dialResetAll: HTMLButtonElement;
   private readonly dialCopy: HTMLButtonElement;
   private readonly dialPin: HTMLButtonElement;
+  private readonly dialUndo: HTMLButtonElement;
+  private readonly dialRedo: HTMLButtonElement;
+  /** Each helper's sliders' undo history (in memory, the window's: a reload starts clean). */
+  private readonly histories = new Map<string, DialHistory>();
+  /** The timer that makes a change still moving a step once it stands still; 0 when none is out. */
+  private settleTimer = 0;
+  /** The page each group shown a page at a time stands on, by helper and group title. */
+  private readonly pages = new Map<string, string[]>();
   /** The picked helper's dials, or null when it has none. */
   private dialSet: DialSet | null = null;
   /** The picked helper's list, or null when it has none. */
@@ -449,8 +469,12 @@ export class DebugMenu {
     this.dialCopy.title = 'the console line, on the clipboard';
     this.dialPin = el('button', 'dbg-dpin', 'Pin at start');
     this.dialPin.title = 'pin the console line and tick it to run at start, so the dials are set again after a reload';
-    for (const b of [this.dialResetAll, this.dialCopy, this.dialPin]) b.type = 'button';
-    this.dialBar.append(this.dialCount, this.dialLine, this.dialResetAll, this.dialCopy, this.dialPin);
+    this.dialUndo = el('button', 'dbg-dundo', '↶ Undo');
+    this.dialUndo.title = 'the last change of these sliders taken back (Ctrl+Z)';
+    this.dialRedo = el('button', 'dbg-dredo', '↷ Redo');
+    this.dialRedo.title = 'the last change taken back done again (Ctrl+Y or Ctrl+Shift+Z)';
+    for (const b of [this.dialResetAll, this.dialCopy, this.dialPin, this.dialUndo, this.dialRedo]) b.type = 'button';
+    this.dialBar.append(this.dialCount, this.dialLine, this.dialUndo, this.dialRedo, this.dialResetAll, this.dialCopy, this.dialPin);
     this.dialsEl = el('div', 'dbg-dials hidden');
     this.listView = el('div', 'dbg-listview hidden');
     main.append(this.titleEl, this.docEl, this.exEl, this.callRow, this.dialBar, this.statusEl, this.outEl, this.dialsEl, this.listView, this.linesHead, this.linesEl);
@@ -467,6 +491,8 @@ export class DebugMenu {
     this.dialResetAll.addEventListener('click', () => this.resetAllDials());
     this.dialCopy.addEventListener('click', () => void this.copyDials());
     this.dialPin.addEventListener('click', () => this.pinDials());
+    this.dialUndo.addEventListener('click', () => this.undoDials(false));
+    this.dialRedo.addEventListener('click', () => this.undoDials(true));
 
     // Keys pressed inside the window are the window's: Escape shuts it, the menu's own key shuts it
     // (from a typed line only when it types nothing), and nothing else is let through to the game's
@@ -807,7 +833,7 @@ export class DebugMenu {
     });
   }
 
-  /** Every dial's row, made afresh: on a pick, and on a change of mode. */
+  /** Every dial's row, made afresh: on a pick, on a change of mode, and on a group's page picked. */
   private drawDials(): void {
     const set = this.dialSet;
     this.dialRows.clear();
@@ -823,11 +849,119 @@ export class DebugMenu {
           else this.dialShut.add(g.title);
         });
         if (g.note) d.append(el('div', 'dbg-gnote', g.note));
-        for (const dial of g.dials) d.append(this.dialRow(dial));
+        // A group shown a page at a time (a cloud type's sheets: which type, which situation): a row of buttons a facet, the page's
+        // own notes, then its dials. Every dial stays the group's: moved, reset, copied and undone wherever its page stands.
+        const page = g.facets?.length ? this.pageOf(set, g) : null;
+        if (g.facets?.length && page) {
+          g.facets.forEach((f, i) => {
+            const row = el('div', 'dbg-facet');
+            row.append(el('span', '', f.label));
+            for (const c of f.choices) {
+              const want = page.slice();
+              want[i] = c.id;
+              const held = g.dials.some((x) => onPage(x, want.slice(0, i + 1)) && dialMoved(set, x));
+              const b = el('button', `dbg-page${page[i] === c.id ? ' on' : ''}${held ? ' held' : ''}`, c.label);
+              b.type = 'button';
+              b.title = `${c.note ?? c.label}${held ? ' (something here stands off its start)' : ''}`;
+              b.addEventListener('click', () => {
+                this.pages.set(`${set.helper}:${g.title}`, want);
+                this.drawDials();
+              });
+              row.append(b);
+            }
+            d.append(row);
+          });
+          for (const line of g.pageNotes?.(page) ?? []) d.append(el('div', 'dbg-pnote', line));
+        }
+        for (const dial of g.dials) if (onPage(dial, page)) d.append(this.dialRow(dial));
         this.dialsEl.append(d);
       }
     });
     this.drawDialBar();
+  }
+
+  /** The page a group stands on (its first until another is picked). */
+  private pageOf(set: DialSet, g: DialGroup): string[] {
+    const k = `${set.helper}:${g.title}`;
+    let p = this.pages.get(k);
+    if (!p || p.length !== (g.facets?.length ?? 0)) {
+      p = firstPage(g);
+      this.pages.set(k, p);
+    }
+    return p;
+  }
+
+  /** The picked helper's undo history (each helper its own; the window's, in memory). */
+  private history(): DialHistory | null {
+    const set = this.dialSet;
+    if (!set) return null;
+    let h = this.histories.get(set.helper);
+    if (!h) {
+      h = new DialHistory();
+      this.histories.set(set.helper, h);
+    }
+    return h;
+  }
+
+  /** A change still moving becomes a step once it has stood still a moment (the planet viewer's 350 ms). */
+  private settleSoon(): void {
+    if (this.settleTimer) window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = 0;
+      this.history()?.settle(performance.now());
+      this.drawUndoState();
+    }, DIAL_HISTORY_TUNE.settleMs + 20);
+  }
+
+  /** The bar's Undo and Redo and every row's ↶, as the history stands. */
+  private drawUndoState(): void {
+    const h = this.history();
+    this.dialUndo.disabled = !h?.canBack();
+    this.dialRedo.disabled = !h?.canForward();
+    for (const r of this.dialRows.values()) r.back.classList.toggle('off', !h?.canBack(r.dial.key));
+  }
+
+  /** Every dial of the picked helper by its key (a step's dial may stand on a page not drawn). */
+  private dialByKey(key: string): Dial | null {
+    const set = this.dialSet;
+    if (!set) return null;
+    for (const g of set.groups) for (const d of g.dials) if (d.key === key) return d;
+    return null;
+  }
+
+  /** A step's settings put back as `to` or `from` had them, every row drawn again, what the helpers said said. */
+  private putStep(changes: readonly { key: string; from: HistoryState; to: HistoryState }[], forward: boolean, what: string): void {
+    const words: string[] = [];
+    const list = forward ? changes : [...changes].reverse();
+    for (const c of list) {
+      const d = this.dialByKey(c.key);
+      if (d) words.push(...putDialState(d, forward ? c.to : c.from));
+    }
+    this.refreshDials();
+    const first = changes[0] ? this.dialByKey(changes[0].key) : null;
+    const named = changes.length === 1 && first ? `${first.label}: ${dialText(first)}` : `${changes.length} sliders`;
+    this.status(`${what} ${named}${words.length ? ` (${words.join('; ')})` : ''}`, words.length ? 'warn' : 'ok');
+  }
+
+  /** Ctrl+Z (or the bar's Undo), Ctrl+Y (or Redo): the last step of these sliders taken back or done again. */
+  private undoDials(forward: boolean): void {
+    const h = this.history();
+    if (!h || !this.showingDials) return;
+    const step = forward ? h.forward(performance.now()) : h.back(performance.now());
+    if (!step) {
+      this.status(forward ? 'nothing to redo' : 'nothing to undo', '');
+      this.drawUndoState();
+      return;
+    }
+    this.putStep(step, forward, forward ? 'done again:' : 'undone:');
+  }
+
+  /** A row's ↶: that slider alone back to the value it stood at before its last change. */
+  private backDial(key: string): void {
+    const h = this.history();
+    const c = h?.backKey(key, performance.now());
+    if (!c) return;
+    this.putStep([c], false, 'back:');
   }
 
   private dialRow(d: Dial): HTMLElement {
@@ -836,8 +970,11 @@ export class DebugMenu {
     label.title = d.note;
     const reset = el('button', 'dbg-x dbg-dreset', '↺');
     reset.type = 'button';
-    reset.title = 'back where the game shipped it';
-    const r: DialRow = { dial: d, row, range: null, box: null, unit: null, choices: [], reset };
+    reset.title = d.kind === 'number' && d.hold ? 'back to its start (a situation: its change cleared, back to the base)' : 'back where the game shipped it';
+    const back = el('button', 'dbg-x dbg-dback', '↶');
+    back.type = 'button';
+    back.title = 'this slider back through its own earlier values (Ctrl+Z steps back through every slider in the order moved)';
+    const r: DialRow = { dial: d, row, range: null, box: null, unit: null, choices: [], reset, back };
     if (d.kind === 'number') {
       const range = el('input', 'dbg-range');
       range.type = 'range';
@@ -857,7 +994,7 @@ export class DebugMenu {
         else this.drawDialRow(r);
       });
       Object.assign(r, { range, box, unit });
-      row.append(label, range, box, unit, reset);
+      row.append(label, range, box, unit, back, reset);
     } else {
       const wrap = el('span', 'dbg-choices');
       for (const c of d.choices) {
@@ -868,24 +1005,40 @@ export class DebugMenu {
         r.choices.push(b);
         wrap.append(b);
       }
-      row.append(label, wrap, reset);
+      row.append(label, wrap, back, reset);
     }
-    reset.addEventListener('click', () => {
-      const was = this.dialSet?.shipped.get(d.key);
-      if (was !== undefined) this.setDial(r, was);
-    });
+    reset.addEventListener('click', () => this.resetRow(r));
+    back.addEventListener('click', () => this.backDial(d.key));
     row.append(el('div', 'dbg-dn', d.note));
     this.dialRows.set(d.key, r);
     this.drawDialRow(r);
     return r.row;
   }
 
+  /** A row's ↺: back where it shipped (a held dial to its own start: a situation's change cleared), a step of its own at once. */
+  private resetRow(r: DialRow): void {
+    const set = this.dialSet;
+    if (!set) return;
+    const d = r.dial;
+    const from = dialState(set, d);
+    const words = resetDial(set, d);
+    this.history()?.changedNow(d.key, from, dialState(set, d), performance.now());
+    this.drawDialRow(r);
+    this.drawDialBar();
+    this.status(words.length ? `${d.label}: ${words.join('; ')}` : `${d.label}: back at its start, ${dialText(d)}`, words.length ? 'warn' : 'ok');
+  }
+
   /** One dial set through its helper's own setter, its row and the bar written again, and what the helper said. */
   private setDial(r: DialRow, v: number | string): void {
     const d = r.dial;
+    const set = this.dialSet;
+    const from = dialState(set, d);
     let words: string[];
     if (d.kind === 'number') words = typeof v === 'number' ? d.set(v) : [];
     else words = typeof v === 'string' ? d.set(v) : [];
+    // A step of the history a moment after it stops moving (a drag's every input is one change).
+    this.history()?.changed(d.key, from, dialState(set, d), performance.now());
+    this.settleSoon();
     this.drawDialRow(r);
     this.drawDialBar();
     this.status(words.length ? `${d.label}: ${words.join('; ')}` : `${d.label}: ${dialText(d)}`, words.length ? 'warn' : 'ok');
@@ -907,6 +1060,7 @@ export class DebugMenu {
     const moved = !!set && dialMoved(set, d);
     r.row.classList.toggle('moved', moved);
     r.reset.classList.toggle('off', !moved);
+    r.back.classList.toggle('off', !this.history()?.canBack(d.key));
   }
 
   /** Every row read again (the console, or the bar's Reset all, may have moved any of them). */
@@ -926,6 +1080,8 @@ export class DebugMenu {
     this.dialResetAll.disabled = !moved;
     this.dialCopy.disabled = !moved;
     this.dialPin.disabled = !moved;
+    this.dialUndo.disabled = !this.history()?.canBack();
+    this.dialRedo.disabled = !this.history()?.canForward();
   }
 
   private resetAllDials(): void {
@@ -933,7 +1089,16 @@ export class DebugMenu {
     if (!set) return;
     // Its own button is disabled under the pointer by the redraw, and a browser takes the keyboard off it.
     this.panel.focus({ preventScroll: true });
-    const words = resetDials(set);
+    // One step of every dial it moved, so Ctrl+Z puts them all back as they stood.
+    const words: string[] = [];
+    const changes: { key: string; from: HistoryState; to: HistoryState }[] = [];
+    for (const d of allDials(set)) {
+      if (!dialMoved(set, d)) continue;
+      const from = dialState(set, d);
+      words.push(...resetDial(set, d));
+      changes.push({ key: d.key, from, to: dialState(set, d) });
+    }
+    this.history()?.changedTogether(changes, performance.now());
     this.refreshDials();
     this.status(words.length ? `back as shipped: ${words.join('; ')}` : 'every dial back where the game shipped it', words.length ? 'warn' : 'ok');
   }
@@ -983,6 +1148,13 @@ export class DebugMenu {
     }
     // A slider types nothing, so the menu's own key shuts the window from one as from a button.
     const typing = isField(e.target) && (e.target as HTMLInputElement).type !== 'range';
+    // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) over the sliders, as the planet viewer's; a box being typed in keeps its own undo.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY') && this.showingDials && !typing) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.undoDials(e.code === 'KeyY' || e.shiftKey === true);
+      return;
+    }
     // The menu's own key shuts it, except where it would type a character into a box.
     if (!e.repeat && this.deps.keys().includes(e.code) && (!typing || e.key.length !== 1)) {
       e.preventDefault();
@@ -1390,7 +1562,7 @@ export class DebugMenu {
    * the call in the box (or unpins it with false), `atStart` ticks that pin to run at start (or clears
    * the tick), and `start` runs every ticked pin now, as a reload would once its first world is up.
    */
-  async drive(o: { open?: boolean; pick?: string; args?: string; run?: boolean; pin?: boolean; atStart?: boolean; start?: boolean; mode?: 'sliders' | 'console' | 'list'; dial?: { key: string; value: number | string }; resetDials?: boolean; pinDials?: boolean } = {}, say: (line: string) => void = () => {}): Promise<void> {
+  async drive(o: { open?: boolean; pick?: string; args?: string; run?: boolean; pin?: boolean; atStart?: boolean; start?: boolean; mode?: 'sliders' | 'console' | 'list'; dial?: { key: string; value: number | string }; resetDials?: boolean; pinDials?: boolean; page?: { group: string; page: string[] }; undo?: boolean; redo?: boolean; back?: string; reset?: string } = {}, say: (line: string) => void = () => {}): Promise<void> {
     // The list and the README as they stand, so the report that follows is the whole of it.
     this.readHelpers();
     await this.loadDocs();
@@ -1427,6 +1599,22 @@ export class DebugMenu {
       if (r) this.setDial(r, r.dial.kind === 'number' ? snapDial(Number(o.dial.value), r.dial.min, r.dial.max, r.dial.step) : String(o.dial.value));
       else this.status(this.showingDials ? `no dial called ${o.dial.key} here` : 'pick a helper with dials, with its sliders shown, first', 'bad');
     }
+    // A group's page picked as its buttons would pick it; a slider's ↶ and ↺; Ctrl+Z and Ctrl+Y.
+    if (o.page && this.dialSet) {
+      const g = this.dialSet.groups.find((x) => x.title === o.page!.group);
+      if (g?.facets?.length) {
+        this.pages.set(`${this.dialSet.helper}:${g.title}`, o.page.page.slice(0, g.facets.length));
+        if (this.showingDials) this.drawDials();
+      } else this.status(`no group called ${o.page.group} shown a page at a time`, 'bad');
+    }
+    if (o.back) this.backDial(o.back);
+    if (o.reset) {
+      const r = this.dialRows.get(o.reset);
+      if (r) this.resetRow(r);
+      else this.status(`no slider called ${o.reset} drawn here`, 'bad');
+    }
+    if (o.undo) this.undoDials(false);
+    if (o.redo) this.undoDials(true);
     if (o.resetDials) this.resetAllDials();
     if (o.pinDials) this.pinDials();
     if (o.run) await this.run();
@@ -1466,12 +1654,40 @@ export class DebugMenu {
               .filter((d) => dialMoved(ds, d))
               .map((d) => `${d.key} ${dialText(d)}`),
             line: movedLine(ds) || null,
+            // The history of these sliders (the window's, in memory): steps to undo and to redo.
+            undo: this.histories.get(ds.helper)?.undone.length ?? 0,
+            redo: this.histories.get(ds.helper)?.redone.length ?? 0,
+            pages: Object.fromEntries(ds.groups.filter((g) => g.facets?.length).map((g) => [g.title, this.pageOf(ds, g)])),
           }
         : null,
+      keptSky: this.keptSkyPin() !== null,
       list: this.listSource ? { label: this.listSource.label, shown: this.modeNow === 'list', rows: this.listView.childElementCount } : null,
       recent: this.store.history.slice(0, 10).map(callText),
       key: keyLabel(this.deps.keys()[0] ?? ''),
     };
+  }
+
+  // ---- a sky kept from the cloud lab ---------------------------------------------------------------
+
+  /**
+   * The kept sky pinned now, as this window's own store has it (`cloudKeep.ts`): the cloud lab reads this, so its Pin and the
+   * Pinned list here are one thing. Null when none is.
+   */
+  keptSkyPin(): string | null {
+    return keptPinOf(this.store.pinned)?.args ?? null;
+  }
+
+  /**
+   * The cloud lab's Pin: its kept sky pinned and ticked to run at start in place of any kept sky pinned before (`args`), or none
+   * pinned (null). Saved and drawn at once; answers what happened, in words.
+   */
+  pinKeptSky(args: string | null): string {
+    const r = pinKeptSky(this.store.pinned, args);
+    this.store.pinned = r.list;
+    saveStore(this.store);
+    this.drawSaved();
+    this.drawPin();
+    return r.words;
   }
 
   dispose(): void {

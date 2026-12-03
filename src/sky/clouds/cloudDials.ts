@@ -3,14 +3,43 @@
 // (`tuneMarch`, `tuneLook`), its key the helper's argument path (`clouds({ tune: { march: { steps } } })`), so a slider moved
 // copies out as the line that keeps it. Feel is the owner's: these are his to move. Pure.
 
+//
+// The lab and the debug menu draw ONE list (`cloudDialGroups`, the lab-and-menu build of 3 December): the same groups, labels, notes,
+// order and ranges in both, the scale, the type curves and each low type's sheets by situation included, so the two can never drift.
+// Every label is plain words (the key stays the console's). The menu adds one group at the end, Advanced, for what the game reads and
+// the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
+
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from './cloudTune.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
-import { CLOUD_TYPES } from './cloudLayers.ts';
+import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
-// Step 2's part B: the situations' strength dials.
-import { SHEET_TUNE, SHEET_TUNE_RANGE, type SheetTuneKey } from './cloudSheets.ts';
+// Step 2's part B: the situations' strength dials, and each low type's sheets by situation.
+import {
+  SHEET_ANVIL_KEYS,
+  SHEET_KEYS,
+  SHEET_KEY_NOTES,
+  SHEET_KEY_WORDS,
+  SHEET_TUNE,
+  SHEET_TUNE_RANGE,
+  SHEET_TYPES,
+  SHEETS,
+  SITUATIONS,
+  SITUATION_NOTES,
+  SITUATION_WORDS,
+  baseOf,
+  changeHeld,
+  changeOf,
+  clearSheetBase,
+  clearSheetChange,
+  setSheetBase,
+  setSheetChange,
+  sheetRangeOf,
+  situationTakes,
+  type SheetTuneKey,
+} from './cloudSheets.ts';
+import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -24,13 +53,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   rayBudget: 'the most rays a frame; a larger display shrinks its trace to it',
   steps: 'the most steps a ray looking straight up takes (the tier sets it)',
   nearStep: 'metres a step over the first stretch from the lens',
-  nearReach: 'metres from the lens stepped finely',
+  nearReach: 'metres from the lens stepped at the near step',
   grow: "past that, a step is its distance's share",
-  farStep: 'the longest step, metres',
+  farStep: 'the longest a step grows with distance, metres',
   reach: 'metres the march reaches; past it the sky is clear',
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: 'a ray ends when this little gets through',
-  clearGrow: 'how fast steps grow over clear map',
+  clearGrow: 'how fast steps grow where the map holds no cloud',
   jitter: "the first step's jitter moves each frame (1) or holds (0)",
   jitterHoldFrom: "metres from the lens past which each pixel's jitter holds still (no flicker); nearer it walks each frame (0 held everywhere)",
   heldSmooth: "how much held far cloud is read through a smooth 4 by 4 filter of the trace's cells (its fixed dither read as a gradient; 0 none)",
@@ -86,13 +115,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   sameSurface: "the same-surface rule: a history that stopped elsewhere looks for a neighbour that stopped at this pixel's surface (1)",
   youngMost: 'samples a young history averages evenly before the keeps take over (0 off)',
   surfaceMatch: "two ray ends (the scene's surface under a pixel) are one surface within this share",
-  surfaceMatchM: '...plus these metres',
+  surfaceMatchM: 'two ray ends are one surface within the share above plus these metres',
   cutMove: 'metres a frame the camera moves past which the history resets',
   cutTurn: 'degrees a frame it turns past which the history resets',
   cutZoom: 'the zoom ratio a frame past which the history resets',
   // Pass 3, W2b: the bands go.
   searchReach: "metres from the lens within which a cloud's edge is searched for (no light) where a sample first meets it",
-  searchFlight: '...the same in flight mode',
+  searchFlight: "metres from the lens within which a cloud's edge is searched for, in flight mode",
   straddle: "past the walk's reach, the step across a cloud's surface lit in its cloud stretch alone (1) or anywhere in it (0, wave 1 to W2a's)",
   straddleDepth: "a step's optical depth by which that is whole (a thin step keeps its one sample, which is right on average)",
   growMost: "the most a step grows over clear map, a multiple of its distance's own (8 since wave 1)",
@@ -101,7 +130,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   growSearch: "a grown step that meets cloud has its edge searched past the search's reach, flight mode's included (1), or not (0)",
   // The static wave, part 2: fine steps inside cloud, big strides over empty air.
   cloudStepK: "the step inside cloud, times the root of its distance (0.25: 25 m at 10 km; 0 off, the distance step everywhere)",
-  cloudStepMin: 'the shortest step inside cloud, metres',
+  cloudStepMin: 'the shortest the step inside cloud may be, metres',
   cloudStepEmpty: "empty samples in a row past a cloud's edge before the long steps take over again",
   cloudStepTau: 'the optical depth a fine step should hold, under which it lengthens toward the distance step (thin cloud; 0 never)',
   cloudStepDepth: "the optical depth walked into a cloud in fine steps from its edge, then the long steps again (its lit skin)",
@@ -123,16 +152,16 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   tallness: "the shape noise's height against its width",
   curl: 'metres the curl turns the noise composite at a base',
   anvilFrom: "where an anvil's reach downwind begins (less 0.15), a share of a tower's column",
-  anvilTo: 'where it is whole',
+  anvilTo: "where an anvil's reach downwind is whole, a share of a tower's column",
   forward: "the forward lobe's eccentricity (the silver lining)",
   back: "the back lobe's (a sunlit face with the sun behind)",
-  forwardShare: "the forward lobe's share",
+  forwardShare: "the forward lobe's share of the light scattered once (the rest the back lobe's)",
   albedo: 'how much of the light a droplet scatters rather than takes',
   octaveExtinction: "each octave of multiple scattering's light extinction",
-  octaveLight: "each octave's share of the light",
-  octavePhase: "each octave's phase eccentricity",
+  octaveLight: "each octave of multiple scattering's share of the light",
+  octavePhase: "each octave of multiple scattering's phase eccentricity",
   powder: 'how dark thin edges facing away from the light are',
-  ambient: "the sky's light on the clouds",
+  ambient: "the share of the sky's light that reaches the clouds (their shaded sides)",
   belly: "a layer's base's ambient against its top's",
   cone: "the light march's cone, a share of the distance",
   nightDrama: "the share of the night's floor (the land's light from the whole sky) the clouds take: 0 a real night (clouds only as stars missing), 1 lit as the land is",
@@ -173,13 +202,13 @@ const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
   billowFine: 'how soon the billows hand over to their finer channel going in from the edge (a power of the depth)',
   sharpen: "the power the eroded density is raised to: under one crisper skins, 1 a soft linear ramp",
   anvilFrom: "where an anvil's spread begins, a share of a tower's column",
-  anvilTo: 'where it is whole',
+  anvilTo: "where an anvil's spread is whole, a share of a tower's column",
   anvilPower: "the grade's power at a full anvil (under one spreads the top past the tower)",
   ambientDepth: "how much the sky's light falls with depth into a cloud (creases and a heart dark in shade; 0 none)",
   ambientPower: 'that fall as one less the depth to this power',
   ambientLeast: "the least of the sky's light kept at a heart",
   glow: "the glow of light scattered many times, by depth into a cloud (a lit heart, dark rims; 0 none)",
-  glowPower: 'that glow by the depth to this power',
+  glowPower: 'the glow by depth is the depth into the cloud to this power',
   glowBase: "the glow at a layer's base against its top",
   relaxAway: "the glow's extinction looking away from the sun, a share of the light march's depth",
   relaxToward: "...and looking toward it deep inside (the light behind a sheet of cotton)",
@@ -202,32 +231,101 @@ const CURVE_NOTES: Record<keyof ProfileCurves, string> = {
   coverLift: "this type's own cover lift, added to the density's: under 0 its clouds' footprints drawn further in, over 0 out",
 };
 
+/** The density's dials in words (the key stays the console's: `clouds({ tune: { profile: { sigma } } })`). */
+const PROFILE_LABELS: Record<keyof typeof PROFILE_LOOK, string> = {
+  sigma: 'Extinction',
+  baseStep: 'Flat base share',
+  erosion: 'Erosion',
+  wispyBand: 'Wisps to billows band',
+  billowFine: 'Billows to their finer channel',
+  sharpen: 'Skin sharpness',
+  anvilFrom: 'Anvil spread begins',
+  anvilTo: 'Anvil spread whole at',
+  anvilPower: 'Anvil grade power',
+  ambientDepth: 'Sky light falls with depth',
+  ambientPower: "Sky light's fall power",
+  ambientLeast: 'Least sky light at a heart',
+  glow: 'Glow by depth',
+  glowPower: "Glow's power",
+  glowBase: 'Glow at the base',
+  relaxAway: 'Glow away from the sun',
+  relaxToward: 'Glow toward the sun',
+  noiseTile: 'Noise size',
+  coverLift: 'Cover lift',
+  nearBand: 'Walk again near the edge',
+  todayGlow: 'Inner glow share',
+  holdFrom: 'Jitter held from',
+  stepMip: 'Noise finer than the step',
+};
+
+/** Each type's curve in words. */
+const CURVE_LABELS: Record<keyof ProfileCurves, string> = {
+  baseFloor: 'base floor',
+  baseRamp: 'base ramp',
+  topFrom: 'top falls from',
+  topMid: 'top left at the top',
+  topCut: 'top cut over',
+  wispyAt: 'wisps turn to billows at',
+  coverLift: 'cover lift',
+};
+
 /**
- * The shape proof: the density's groups for the debug menu: every one of its dials, and each of the eleven types' curves, each
- * through its own setter (`tuneProfile`, `tuneProfileType`), so a moved slider copies out as the line that keeps it
- * (`clouds({ tune: { profile: { ... } } })`, `clouds({ tune: { profileTypes: { cumulus: { ... } } } })`).
+ * The density's group: every one of its dials, each through its own setter (`tuneProfile`), so a moved slider copies out as the line
+ * that keeps it (`clouds({ tune: { profile: { ... } } })`).
  */
 export function profileDialGroups(): DialGroup[] {
   const look: Dial[] = [];
   for (const k of Object.keys(PROFILE_LOOK) as (keyof typeof PROFILE_LOOK)[]) {
     const [min, max] = PROFILE_LOOK_RANGE[k];
-    look.push({ kind: 'number', key: `tune.profile.${k}`, label: k, note: `PROFILE_LOOK.${k}: ${PROFILE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: k === 'noiseTile' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
-  }
-  const curves: NumberDial[] = [];
-  for (const t of CLOUD_TYPES) {
-    for (const k of Object.keys(PROFILE_CURVE_RANGE) as (keyof ProfileCurves)[]) {
-      const [min, max] = PROFILE_CURVE_RANGE[k];
-      curves.push({ kind: 'number', key: `tune.profileTypes.${t}.${k}`, label: `${t} ${k}`, note: `PROFILE_TYPE_TUNE.${t}.${k}: ${CURVE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: '', get: () => PROFILE_TYPE_TUNE[t][k], set: (v: number) => tuneProfileType(t, { [k]: v }) });
-    }
+    look.push({ kind: 'number', key: `tune.profile.${k}`, label: PROFILE_LABELS[k], note: PROFILE_NOTES[k], min, max, step: stepOf(min, max), unit: k === 'noiseTile' || k === 'holdFrom' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
   }
   return [
     {
-      title: 'The density',
-      note: "The high clouds' density (since the one model of 3 December it draws only a layer whose every type is alto or cirro; every other layer is His recipe's cut): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cumulus'], cover: [0.35, 0.35, 0.35, 0.35, 0.35] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: tune.types.<type>.density; by layer: a layer's Density; by cloud: the map's smallScale, cloudSpread, tallRef. README, 'The shape proof in the game'.",
+      title: 'The density (alto, cirro)',
+      note: "The high clouds' density: it draws only a layer whose every type is alto or cirro (every other layer is His recipe's cut, since the one model of 3 December): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. README, 'The shape proof in the game'.",
       dials: look,
     },
-    { title: 'The type curves', note: "Each type's vertical profile (PROFILE_TYPE_TUNE): its base, where its top falls and is cut, where its wisps turn to billows.", dials: curves },
   ];
+}
+
+/**
+ * The dials taken out of the list, and why (the lab-and-menu build: "remove what is stale"): the game reads none of them, so a slider
+ * would move nothing. Their console keys still take a number, so a line or a bench that sets one keeps working.
+ */
+export const CLOUD_STALE_DIALS: readonly { keys: string; why: string }[] = [
+  {
+    keys: 'tune.profileTypes.<stratus, stratocumulus, cumulus, towering, cumulonimbus, nimbostratus>.<every curve>',
+    why: "the low types' curves of ours' profile: since the one model ours draws only a layer whose every type is alto or cirro (`cloudLayerHigh`), and a low type's place is the cut's, whose curves are His recipe's (the type curves' Full to and Top at)",
+  },
+];
+
+/**
+ * Each type's height curve, as what draws it reads it: a low type's are the cut's (`tune.recipe.<type>From` and `To`, His recipe's
+ * shared start that each type's sheet reads until he moves it there), an alto or cirro type's ours' profile's
+ * (`tune.profileTypes.<type>.<curve>`). One page a type; the lab shows the pages of the types it laid.
+ */
+export function typeCurveGroup(): DialGroup {
+  const dials: NumberDial[] = [];
+  for (const t of CLOUD_TYPES) {
+    if (CLOUD_HIGH_TYPES.has(t)) {
+      for (const k of Object.keys(PROFILE_CURVE_RANGE) as (keyof ProfileCurves)[]) {
+        const [min, max] = PROFILE_CURVE_RANGE[k];
+        dials.push({ kind: 'number', key: `tune.profileTypes.${t}.${k}`, label: `${CLOUD_TYPE_WORDS[t]}: ${CURVE_LABELS[k]}`, note: CURVE_NOTES[k], min, max, step: stepOf(min, max), unit: '', page: [t], get: () => PROFILE_TYPE_TUNE[t][k], set: (v: number) => tuneProfileType(t, { [k]: v }) });
+      }
+      continue;
+    }
+    for (const end of ['From', 'To'] as const) {
+      const k = `${t}${end}` as RecipeDial;
+      const [min, max] = RECIPE_RANGE[k];
+      dials.push({ kind: 'number', key: `tune.recipe.${k}`, label: RECIPE_LABELS[k], note: RECIPE_NOTES[k], min, max, step: stepOf(min, max), unit: '', page: [t], get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) });
+    }
+  }
+  return {
+    title: 'The type curves',
+    note: "Each type's height curve, shares of its column: a low type's are the cut's (where its top starts to thin and where it is gone; each type's sheet reads them until moved there), an alto or cirro type's ours' profile's (its base, where its top falls and is cut, where its wisps turn to billows).",
+    facets: [{ label: 'Type', choices: CLOUD_TYPES.map((t) => ({ id: t, label: CLOUD_TYPE_WORDS[t] })) }],
+    dials,
+  };
 }
 
 /**
@@ -368,22 +466,131 @@ export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDi
 const RECIPE_METRES: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean', 'warp', 'warpTile']);
 const RECIPE_SPEEDS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['rise', 'shapeRise', 'detailRise']);
 
+/** The cut's type curves (each low type's Full to and Top at): their sliders are the type curves' group's, never His recipe's too. */
+export const RECIPE_CURVE_KEYS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(
+  (['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus'] as const).flatMap((t) => [`${t}From`, `${t}To`] as RecipeDial[]),
+);
+
 /**
- * The cut's group for the debug menu and the lab: every dial of `RECIPE_TUNE` in its order, each through its own setter
- * (`clouds({ tune: { recipe: { ... } } })`), so a moved slider copies out as the line that keeps it.
+ * The cut's group for the debug menu and the lab: every dial of `RECIPE_TUNE` in its order but the type curves (the type curves'
+ * group), each through its own setter (`clouds({ tune: { recipe: { ... } } })`), so a moved slider copies out as the line that keeps it.
  */
 export function recipeDialGroups(): DialGroup[] {
-  const dials: NumberDial[] = RECIPE_DIAL_ORDER.flatMap((p) => p.keys).map((k) => {
+  const dials: NumberDial[] = RECIPE_DIAL_ORDER.flatMap((p) => p.keys).filter((k) => !RECIPE_CURVE_KEYS.has(k)).map((k) => {
     const [min, max] = RECIPE_RANGE[k];
-    return { kind: 'number', key: `tune.recipe.${k}`, label: RECIPE_LABELS[k], note: `RECIPE_TUNE.${k}: ${RECIPE_NOTES[k]}`, min, max, step: stepOf(min, max), unit: RECIPE_METRES.has(k) ? 'm' : RECIPE_SPEEDS.has(k) ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
+    return { kind: 'number', key: `tune.recipe.${k}`, label: RECIPE_LABELS[k], note: RECIPE_NOTES[k], min, max, step: stepOf(min, max), unit: RECIPE_METRES.has(k) ? 'm' : RECIPE_SPEEDS.has(k) ? 'm/s' : '', get: () => RECIPE_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ recipe: { [k]: v } }) };
   });
   return [
     {
       title: 'His recipe',
-      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). Step 2's part B: the dials each low type's sheet holds (the sizes, Carving, Wispy edges, Thickness, Flat base, Dense from, the curves, the wetness pair, Updraft, the anvil's three) are here the SHARED START every sheet reads until his sheet moves them for that type (the lab's Type sheets tab; clouds({ tune: { sheets } })). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
+      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from; each type's curve is the type curves' group), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). The dials each low type's sheet holds (the sizes, Carving, Wispy edges, Thickness, Flat base, Dense from, the curves, the wetness pair, Updraft, the anvil's three) are here the SHARED START every sheet reads until its sheet moves them for that type (Type sheets; clouds({ tune: { sheets } })). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
       dials,
     },
   ];
+}
+
+/**
+ * Step 2's part B: each low type's sheet by situation, as sliders (the lab's Type sheets and the menu's, one group): a page for each
+ * sheet and situation (Base and the ten), a slider for every dial the situation may hold. A Base slider shows and keeps the type's
+ * base (the shared start, His recipe's, until moved for that type); a situation's shows the RESULT (base plus its change) and keeps
+ * the change, so what it holds, what is copied and what the history steps through is the change (`hold`), and its ↺ clears it. A
+ * dial a situation may not hold is no slider on that page: the page's notes say why. Keys `tune.sheets.<type>.<base|situation>.<dial>`,
+ * the console's own form, so a moved slider copies out as the line that keeps it.
+ */
+export function sheetDialGroup(): DialGroup {
+  const dials: NumberDial[] = [];
+  for (let t = 0; t < SHEET_TYPES.length; t++) {
+    const type = SHEET_TYPES[t];
+    const tw = CLOUD_TYPE_WORDS[type];
+    for (let s = -1; s < SITUATIONS.length; s++) {
+      const part = s < 0 ? 'base' : SITUATIONS[s];
+      for (let k = 0; k < SHEET_KEYS.length; k++) {
+        const key = SHEET_KEYS[k];
+        if (SHEET_ANVIL_KEYS.has(key) && type !== 'cumulonimbus') continue;
+        if (s >= 0 && situationTakes(s, key)) continue;
+        const [min, max] = sheetRangeOf(key);
+        const more = SHEET_KEY_NOTES[key] ? ` (${SHEET_KEY_NOTES[key]})` : '';
+        const unit = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean'].includes(key) ? 'm' : key === 'rise' ? 'm/s' : '';
+        const common = { kind: 'number' as const, key: `tune.sheets.${type}.${part}.${key}`, label: SHEET_KEY_WORDS[key], min, max, step: stepOf(min, max), unit, page: [type, part] as const };
+        if (s < 0) {
+          dials.push({
+            ...common,
+            note: `${SHEET_KEY_WORDS[key]}, ${tw}'s base: fair air, midday, a mature cloud, calm (the shared start, His recipe's, until moved here)${more}`,
+            get: () => baseOf(t, k),
+            set: (v: number) => setSheetBase(t, k, v),
+            hold: { value: () => baseOf(t, k), put: (v: number) => setSheetBase(t, k, v), moved: () => SHEETS.ownSet[t * SHEET_KEYS.length + k] === 1, clear: () => (clearSheetBase(t, k), []) },
+          });
+          continue;
+        }
+        const sw = SITUATION_WORDS[SITUATIONS[s]];
+        dials.push({
+          ...common,
+          note: `${SHEET_KEY_WORDS[key]} at ${sw} whole, ${tw}: the slider shows the result (the base plus this change); what is kept is the change from the base, added by how strongly ${sw} applies${more}`,
+          get: () => {
+            const v = baseOf(t, k) + changeOf(t, s, k);
+            return v < min ? min : v > max ? max : v;
+          },
+          set: (v: number) => setSheetChange(t, s, k, v - baseOf(t, k)),
+          hold: { value: () => changeOf(t, s, k), put: (v: number) => setSheetChange(t, s, k, v), moved: () => changeHeld(t, s, k), clear: () => (clearSheetChange(t, s, k), []) },
+        });
+      }
+    }
+  }
+  return {
+    title: 'Type sheets',
+    note: "Each low type's own sliders: its Base (fair air, midday, a mature cloud, calm) and the ten situations, each holding only the dials moved as a change from the base, added by how strongly each applies now (The situations). Pick the sheet and the situation; a situation's slider shows the result and keeps the change, and its ↺ clears it. Cover is never in a sheet. From the console: clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } }).",
+    facets: [
+      { label: 'Sheet', choices: SHEET_TYPES.map((x) => ({ id: x, label: CLOUD_TYPE_WORDS[x], note: `${CLOUD_TYPE_WORDS[x]}'s own sheet` })) },
+      { label: 'Situation', choices: [{ id: 'base', label: 'Base', note: 'fair air, midday, a mature cloud, calm' }, ...SITUATIONS.map((x) => ({ id: x, label: SITUATION_WORDS[x] }))] },
+    ],
+    pageNotes: (page) => {
+      const type = page[0] as (typeof SHEET_TYPES)[number];
+      const part = page[1] ?? 'base';
+      const notes = SITUATION_NOTES[type] ?? SITUATION_NOTES.cumulus;
+      const out: string[] = [];
+      const said = notes[part as keyof typeof notes];
+      if (said) out.push(said);
+      const s = (SITUATIONS as readonly string[]).indexOf(part);
+      if (s >= 0) {
+        // What this situation may not hold says why (Updraft and the stretch are a base's alone; After rain moves no size, swirl or
+        // lean; Raining, Growing and Dying only Carving, Wispy edges and Thickness).
+        const refused = new Map<string, string[]>();
+        for (const key of SHEET_KEYS) {
+          if (SHEET_ANVIL_KEYS.has(key) && type !== 'cumulonimbus') continue;
+          const why = situationTakes(s, key);
+          if (!why) continue;
+          const list = refused.get(why) ?? [];
+          list.push(SHEET_KEY_WORDS[key]);
+          refused.set(why, list);
+        }
+        for (const [why, words] of refused) out.push(`Not in ${SITUATION_WORDS[SITUATIONS[s]]}: ${words.join(', ')} (${why})`);
+      }
+      return out;
+    },
+    dials,
+  };
+}
+
+/** Step 2's part A: the clouds' one scale, a group of one dial (the console's own setter, `clouds({ tune: { scale } })`). */
+export function scaleDialGroup(): DialGroup {
+  return {
+    title: 'The scale',
+    note: "One scale for every cloud and its weather, this world's (its climate's start, 1 everywhere). Numbers only: the map lays itself again once, nothing is built or baked.",
+    dials: [{ kind: 'number', key: 'tune.scale', label: 'Cloud scale', note: SCALE_NOTE, min: CLOUD_SCALE_RANGE[0], max: CLOUD_SCALE_RANGE[1], step: 0.01, unit: '×', get: () => CLOUD_SCALE[0], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ scale: v }) }],
+  };
+}
+
+/** The group the debug menu adds after the shared list: what the game reads and the lab does not show (`cloudRun.ts`). */
+export const CLOUD_ADVANCED = 'Advanced';
+
+/**
+ * THE one list of the clouds' dial groups, in the lab's order: the type curves, each low type's sheets, the scale, the situations'
+ * strengths, the high clouds' density, his recipe, the look and the march. The lab draws these as its tabs and the debug menu as its
+ * groups (with Advanced after them), so labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once
+ * a page by the run (`cloudDialSet`), which reads what each shipped.
+ */
+export function cloudDialGroups(): DialGroup[] {
+  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), ...profileDialGroups(), ...recipeDialGroups(), ...marchDialGroups().reverse()];
 }
 
 /**
@@ -391,12 +598,101 @@ export function recipeDialGroups(): DialGroup[] {
  * values and keys stay in cells (the twin's rank tables and the plan are built on them).
  */
 export const MAP_CELL_LABELS: Readonly<Record<string, string>> = {
-  regionCells: 'regionCells: regions (cells; 1 = 1.6 km at a cumulus, 45 = 72 km)',
-  fieldCells: 'fieldCells: fields (cells; 1 = 1.6 km at a cumulus, 8 = 12.8 km)',
-  groupCells: 'groupCells: groups (cells; 1 = 1.6 km at a cumulus, 3.5 = 5.6 km)',
-  heapCells: 'heapCells: heaps apart (cells; 1 = 1.6 km at a cumulus, 1.2 = 1.9 km)',
-  towerCells: 'towerCells: tower spots (cells; 1 = 1.6 km at a cumulus, 2 = 3.2 km)',
-  sheetScale: 'sheetScale: sheet features (cells; 1 = 1.6 km at a cumulus, 2.5 = 4 km)',
+  regionCells: 'Region size (cells; 45 = 72 km at a cumulus)',
+  fieldCells: 'Field size (cells; 8 = 12.8 km at a cumulus)',
+  groupCells: 'Group size (cells; 3.5 = 5.6 km at a cumulus)',
+  heapCells: 'Heaps apart (cells; 1.2 = 1.9 km at a cumulus)',
+  towerCells: 'Tower spot size (cells; 2 = 3.2 km at a cumulus)',
+  sheetScale: 'Sheet features (cells; 2.5 = 4 km at a cumulus)',
+};
+
+/**
+ * The map's tune in words (`CLOUD_MAP_TUNE`, the debug menu's Advanced group, "The map" page): each dial's label and what it does, from
+ * its own comment in `cloudMap.ts` (its start's reason is there). The keys stay the console's (`clouds({ tune: { map: { regionK } } })`).
+ */
+export const MAP_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  cellLife: ["A heap's life (s)", "A heap's life, seconds (0 lives for ever): half an hour, a real cumulus's, so heaps grow and fade while they drift."],
+  regionCells: [MAP_CELL_LABELS.regionCells, 'The region lattice (two octaves): whole clear regions and wide fields of 30 to 100 km come and go (a lake, a lee, the back of a front).'],
+  regionClear: ['Regions left clear', "The share of regions left wholly clear on a fair day: 0.3, the real frames' 19 to 33% of 25 km squares nearly clear; it gives way as the cover passes a half."],
+  regionK: ['Regions split the cover', 'How hard the region splits the cover (0 even, 1 full); Gap fade takes it down in the wet.'],
+  fieldCells: [MAP_CELL_LABELS.fieldCells, 'The field lattice: fields and clear stretches of 10 to 30 km at their own densities.'],
+  fieldK: ['Fields move the cover', 'How hard the field moves the cover up or down, a share of the room to the nearer end (1 full).'],
+  groupCells: [MAP_CELL_LABELS.groupCells, 'The group lattice: groups of heaps a few km across.'],
+  groupK: ['Groups gather the cover (map)', 'How hard the group gathers the cover on the map (the cut takes it in by Groups gather the cover).'],
+  groupLife: ["A group's life (s)", "A group's life, seconds (0 for ever): two hours, so groups outlive their heaps and a field reshapes slowly as it drifts."],
+  gapFade: ['Gap fade when wet', "At full wetness, the share of the region's and the field's contrast taken away: a rain deck closes and showers keep the group's gaps."],
+  gapShowers: ['Gap fade for showers', 'How much of that fade a deck takes where it is heaps (cumulus, towering, cumulonimbus, which rain as showers): 0, so a showery day keeps its gaps.'],
+  heapCells: [MAP_CELL_LABELS.heapCells, 'The candidate heaps lattice: heaps 1 to 10 km across.'],
+  peakJitter: ['Heap placing jitter', "How far a candidate heap may sit from its square's middle, a share of the square (the heap table is built again)."],
+  peakFall: ["Heap's cone fall", "How fast a heap's cone falls a lattice unit: 1.5, a lone heap up to 0.8 of a square across (the heap table is built again)."],
+  heapRough: ['Ragged heap rims', "The rough octave's share: ragged rims (the heap table is built again)."],
+  heapEdge: ["Heap rim's soft band", "The heaps' cut's soft band, half its width in rank: a rim a few hundred metres soft; the mean cover stays exact."],
+  baseSpread: ['Bases spread (m)', "Bases, metres either way about the layer's: the condensation level moves about 125 m a degree of dew-point spread; neighbours sit within tens of metres."],
+  baseGroup: ["Group's share of the bases' spread", "The group's share of that spread (the rest the region's)."],
+  restShare: ["An ordinary heap's top", "An ordinary heap's top, a share of its column: heaps 18 to 40% of the layer, domed by their core."],
+  topLow: ["A heap's rim top", "The least share of that top at a heap's rim."],
+  towerGain: ['Towers stand taller', 'How much taller a tower stands: 1.5, 2.5 times an ordinary heap (the real tallest tops over the median, 2 to 3).'],
+  towerShare: ['Cloud under tower spots', "The share of the cloud under a tower's spot: few towers among many heaps."],
+  towerCluster: ['Towers follow dense groups', "How much the towers' spots follow dense groups: more of them where the heaps crowd."],
+  towerCells: [MAP_CELL_LABELS.towerCells, "The towers' spot lattice: one or two heaps a spot."],
+  towerStorm: ['Storm types widen tower spots', "How much a storm type's weight widens the towers' spots: where the mix lays towering or cumulonimbus whole, about half its cloud stands under a tower."],
+  heapCrease: ['Heaps in a mass keep their tops', 'A top for each heap of a merged mass: where neighbours join, each keeps its own dome rather than one low dome over the whole.'],
+  creaseWidth: ["Crease's width", "The crease's width in the peak field's own height: a shoulder of about a third of a heap's spacing."],
+  weatherScale: ['Weather field size (m)', 'The weather field lattice, metres (two octaves): fair to showery across one view (towers 40 km off while the sky overhead is fair).'],
+  weatherAmp: ['Weather field reach (levels)', "The field's reach, weather levels either way about the schedule's: 0 is one level everywhere."],
+  wetNarrow: ['Wet days narrow the field', "How much a wet day narrows the field (at full wetness, this share of its reach taken away; it only adds weather there)."],
+  weatherTower: ["The field widens tower spots", "How much the field's rise widens the towers' spots, a share a level: a showery place holds more towers."],
+  holdMean: ["Hold each deck's mean cover", "How much a deck's cover is held to its cover at the schedule's level on average while the weather field moves the level by place."],
+  holdEnds: ["Hold eases in at a deck's ends", "The cover at either end of a deck over which the hold eases in: held whole from a tenth of cover to nine tenths."],
+  sheetScale: [MAP_CELL_LABELS.sheetScale, "The continuous noise's largest feature: a sheet's holes and thickenings are several km."],
+  mixContrast: ['Mix patches stretched even', "How hard the mix's noise is stretched toward even (1 as it comes): about 2.4 gives each type its share of the ground."],
+  edgeMin: ['Edge band at a layer edge', 'The edge band where cover meets clear sky, in the noise units, at a layer edge 0.'],
+  edgeSpan: ["Edge band's widening", "How much the edge band where cover meets clear sky widens at a layer's edge of 1."],
+  wetFrom: ['Rain begins at level', 'The weather level at which the wet types begin to rain (the schedule 0 to 4), read at the level the field gives each place.'],
+  wetFull: ['Rain whole at level', 'The level at which they rain their most.'],
+  rainCore: ["A shower falls from its heap's core", "The share of the way from a heap's rim to its top under which nothing falls: the outer third of a showery heap's radius is dry."],
+  rainTower: ['Towers rain harder', "How much harder a whole tower rains than an ordinary heap's core: 1, twice."],
+  rainDepth: ['Depth that rains its whole rate (m)', 'The depth of cloud over which a column rains its whole rate: a 500 m stratus drizzles a third, a 3 km nimbostratus rains whole.'],
+  rainFollowsCloud: ['Rain follows the cloud overhead', 'How much the falling strength follows the cloud over the camera: 1 rains only under a raining cloud, scaled by its rate; 0 rains by the level alone.'],
+  rainFull: ['Rate that falls whole', "The rate at the camera at which the falling strength falls whole: a full nimbostratus deck, a shower's core and a tower rain it whole."],
+  rainFade: ['Rain eases over (s)', "Seconds the rain takes to ease to what the cloud now overhead rains: a shower arrives and leaves instead of switching."],
+  rainEvery: ['Rain read every (s)', 'Seconds of the shared clock between reads of the twin at the camera and its ring.'],
+  rainRing: ['Rain coming read within (m)', 'The ring round the camera read for rain coming: a few minutes of drift away.'],
+  wetFromRows: ["The world's rows say which levels rain", "How much the world's own weather rows say which levels are wet for the rain (1: the larger of the ramp and the rows)."],
+  rainEmbed: ["A rain deck rains through its heaps", "How much a raining deck's sheet rain falls through the heaps the mix lays inside it."],
+  regionEdge: ["A place's region: edge (m)", "A place that forces its weather: its edge's width, metres."],
+  regionCover: ["A place's region: cover", 'The cover its rain or snow lays at its heart.'],
+  regionWet: ["A place's region: least wetness", "The least wetness at the heart of a place that forces its rain or snow."],
+  regionDustClear: ["A place's region: dust clears the low layers", 'How much clear a dust storm makes of the low layers.'],
+  regionDustBelow: ["A place's region: dust clears under (m)", 'The height over the ground under which the dust clears them.'],
+  cellTurrets: ["Turrets on a heap's top", "How much the turrets on a heap's top differ, a share of its top (the cauliflower's); 0 none."],
+  orogHigh: ['More cloud over high ground', "The share of the room to full cover a place takes at the high ground's height: a range a kilometre up lays about a third more."],
+  orogWind: ['More on windward slopes', 'More cloud on the slopes facing the wind aloft, less on those turned from it (forced ascent).'],
+  orogLee: ['Clearer in the lee', "The share of a layer's cover taken away in the lee of high ground: the lee of a high range is almost clear (the föhn gap)."],
+  orogTower: ["The ground's lift widens tower spots", "How much the ground's lift widens the towers' spots: the windward high ground holds more towers."],
+  slopeReach: ['Slope read upwind (cloud m)', 'How far upwind the slope is read, cloud metres (the scale times it): the scale on which a slope forces the air up.'],
+  leeReach: ['Lee read upwind (cloud m)', 'How far upwind the lee is read, cloud metres (the scale times it): a lee of about 8 km behind a range.'],
+  hScale: ['Height that counts as high (cloud m)', "The height that counts as high, cloud metres over the world's ground (the scale times it): a range of about a kilometre."],
+  slopeRef: ['Slope that counts as steep', "The slope that counts as steep for the windward and lee terms: 8%, a rise of 48 m over the slope's reach."],
+  baseTerrain: ['Bases follow the ground', "The share of the ground's rise under a heap that its base follows: a heap over a ridge 600 m up stands 180 m higher."],
+  groundSmooth: ['Ground read smoothed over (cloud m)', "The scale the ground's say on the cover is read at (a Gaussian over the grid, the clouds' scale times it): whole heaps move, not specks."],
+  orogRoom: ["Ground's rise takes its room here", "Where the ground's rise takes its room: 1, the cover here, as its fall does, so the ground moves a deck's cloud about rather than adding to it."],
+  gradeReach: ['Graded cover reaches (high clouds)', "How far into a cloud its graded cover reaches whole, a share of the room its cut leaves (ours' profile, the alto and cirro layers)."],
+  gradePower: ["Grade's power (high clouds)", "The grade's power: under one, a fuller body."],
+  smallScale: ['Small heaps see-through (high clouds)', "The density of a heap whose apex just passes its cut, a share of a full heap's: small heaps are see-through."],
+  sizePower: ['Density grows with size (high clouds)', "How soon a heap's density grows to whole with its size."],
+  tallRef: ['Column at density one (m, high clouds)', "The column, metres, at which a heap's density is one (its factor the root of its column over this)."],
+  tallLeast: ['Least density factor (high clouds)', 'The least of that factor (a flat young heap).'],
+  tallMost: ['Most density factor (high clouds)', 'The most of that factor (a tower: storms are dense).'],
+  cloudSpread: ["Each heap's own spread (high clouds)", "Each heap's own seeded spread, a share either way: neighbours of one size differ as real heaps do."],
+  sheetSpread: ["A sheet's slow spread (high clouds)", "A sheet's slow spread over the living group's patches, a share either way: a deck thicker and thinner in patches."],
+  rainDensity: ['Denser where it rains (high clouds)', "How much denser a cloud is where it rains, a share at a full rate: its rain core's water."],
+};
+
+/** The ships' ceiling's dials in words (`src/vehicles/shipCeiling.ts`, the debug menu's Advanced group). */
+export const SHIP_CEILING_WORDS: Readonly<Record<'above' | 'least', readonly [string, string]>> = {
+  above: ['Ships climb over the low deck', "Metres a ship may climb over the low deck's fair-weather top (1,000 to start)."],
+  least: ['Least ceiling', 'The least ceiling, metres over the ground (1,500 to start, the old fixed one).'],
 };
 
 /**
@@ -422,7 +718,7 @@ export const SITUATION_NOTES_TUNE: Record<SheetTuneKey, string> = {
   moistPerLevel: "Humid and Dry: how much each weather level over the fair one moistens the air beside the world's character (-1 a desert to 1 a jungle, its climate's): more, wetter weather turns Humid sooner",
   moistAt: "Humid and Dry: the weather level a world's character is read at (1, its fair level)",
   windFloor: 'Windy: m/s of the wind aloft under which it is nought (8)',
-  windFull: 'Windy: m/s at which it is whole (16)',
+  windFull: 'Windy: m/s of the wind aloft at which it is whole (16)',
   afterSpan: "After rain: seconds of the shared clock since the schedule's rain ended over which it fades out (1,800: a quarter of the game's day); it comes in over the level's own 40 s as the rain goes, and is nought while it rains",
   rainFrom: "Raining: the place's wetness under which it is nought (0.1)",
   rainFull: "Raining: the place's wetness at which it is whole (0.6)",
@@ -430,11 +726,29 @@ export const SITUATION_NOTES_TUNE: Record<SheetTuneKey, string> = {
     "Game minutes the sizes, the swirl and the lean follow the weather over: Humid, Dry and Windy read for them from the weather level averaged over this span, so a change comes in evenly across it (the same for every player). A size is read about the world's middle, so while it changes the clouds away from the middle drift sideways: a change of a fifth moves them at a 16 km world's edge by about 2.5 m/s at 120 (about what the time of day's own bells do) and 10 m/s at 30. 0 follows the level as it is (its 40 s ease). Start 120, two game hours, from your tab (sizes change only slowly, over in-game hours)",
 };
 
+/** The situations' strength dials in words (the keys stay the console's). */
+const SITUATION_LABELS: Record<SheetTuneKey, string> = {
+  morningAt: 'Morning: whole at',
+  morningWidth: 'Morning: hours either side',
+  afternoonAt: 'Afternoon: whole at',
+  afternoonWidth: 'Afternoon: hours either side',
+  eveningAt: 'Evening: whole at',
+  eveningWidth: 'Evening: hours either side',
+  moistPerLevel: 'Humid and Dry: moisture a level',
+  moistAt: "Humid and Dry: the world's fair level",
+  windFloor: 'Windy: from',
+  windFull: 'Windy: whole at',
+  afterSpan: 'After rain: fades over',
+  rainFrom: 'Raining: from a wetness of',
+  rainFull: 'Raining: whole at a wetness of',
+  sizeEase: 'Sizes follow the weather over',
+};
+
 /** The situations' strength dials for the debug menu and the lab (`clouds({ tune: { situations: { ... } } })`). */
 export function situationDialGroups(): DialGroup[] {
   const dials: NumberDial[] = (Object.keys(SHEET_TUNE) as SheetTuneKey[]).map((k) => {
     const [min, max] = SHEET_TUNE_RANGE[k];
-    return { kind: 'number', key: `tune.situations.${k}`, label: k, note: `SHEET_TUNE.${k}: ${SITUATION_NOTES_TUNE[k]}`, min, max, step: stepOf(min, max), unit: k.endsWith('At') || k.endsWith('Width') ? 'h' : k.startsWith('wind') ? 'm/s' : k === 'afterSpan' ? 's' : k === 'sizeEase' ? 'min' : '', get: () => SHEET_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ situations: { [k]: v } }) };
+    return { kind: 'number', key: `tune.situations.${k}`, label: SITUATION_LABELS[k], note: SITUATION_NOTES_TUNE[k], min, max, step: stepOf(min, max), unit: k.endsWith('At') || k.endsWith('Width') ? 'h' : k.startsWith('wind') ? 'm/s' : k === 'afterSpan' ? 's' : k === 'sizeEase' ? 'min' : '', get: () => SHEET_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ situations: { [k]: v } }) };
   });
   return [
     {
@@ -451,15 +765,153 @@ export function situationDialGroups(): DialGroup[] {
  */
 export const CLOUDS_TUNE_HOOK: { tune: (o: Record<string, unknown>) => string[] } = { tune: () => ['the clouds are not loaded'] };
 
+/** The march's dials in words (the keys stay the console's: `clouds({ tune: { march: { steps } } })`), and their units. */
+const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
+  trace: 'Trace size',
+  rayBudget: 'Most rays a frame',
+  steps: 'Most steps looking up',
+  nearStep: 'Step near the lens',
+  nearReach: 'Fine steps reach',
+  grow: 'Step grows with distance',
+  farStep: 'Longest step',
+  reach: 'How far it reaches',
+  lightReach: 'Light march reach',
+  minTransmittance: 'A ray ends at this little light',
+  clearGrow: 'Step growth over clear map',
+  jitter: 'Jitter moves each frame',
+  jitterHoldFrom: 'Jitter held still from',
+  heldSmooth: 'Held far cloud smoothed',
+  heldBlur: 'Smoothing cell',
+  heldStale: 'Unmarched pixel keeps its history',
+  heldStill: 'That keep eases out in motion',
+  depthMatch: 'Depth match',
+  stepsHorizon: 'Most steps along the horizon',
+  lightExtra: 'Extra light step',
+  reuse: 'Fill-in over frames',
+  history: 'History kept',
+  clampWiden: "History's clamp widened",
+  motionFrom: 'Motion counts from',
+  motionTo: 'Motion counts whole at',
+  motionKeep: 'History kept in fast motion',
+  distChange: 'History dropped past a distance change',
+  reactive: 'Edge smoothing trusts the new frame',
+  flightTrace: 'Flight mode trace size',
+  flightHistory: 'Flight mode history kept',
+  flightNear: 'Flight mode near a deck',
+  flightClimb: 'Flight mode climb speed',
+  flightHold: 'Flight mode holds for',
+  stormReach: 'Storm layer reach',
+  towerReach: 'Towers reach as far as storms',
+  fade: 'Fade at the reach',
+  jitterHashFrom: 'Hashed jitter from',
+  surfaceSteps: 'Surface walk steps',
+  surfaceStep: 'Surface walk step',
+  surfaceReach: 'Surface walk reach',
+  surfaceDepth: 'Surface walk depth',
+  surfaceFlight: 'Surface walk reach in flight',
+  lensStep: 'Step at the lens',
+  lensGrow: "Lens step's growth",
+  edgeSearch: 'Edge search halvings',
+  surfaceFrom: 'Edge search from a step of',
+  surfaceSeen: 'Edge search needs this much light',
+  glowStep: "Shorter steps in the sun's glow",
+  glowDeg: "Sun's glow reach",
+  blueNoise: 'Blue-noise jitter',
+  jitterStart: "Jitter laid at a ray's start",
+  historyNear: 'History kept, near cloud',
+  historyNearTo: 'Near keep reaches',
+  historyFar: 'Far keep from',
+  historyStale: 'History kept, unmarched pixel',
+  historySharp: 'Sharp history fetch',
+  sharpRing: 'Sharp fetch held to four texels',
+  sharpMove: 'Sharp fetch gives way in motion',
+  clampMove: "History's clamp widened in motion",
+  sameSurface: 'Same-surface rule',
+  youngMost: 'Young history averaged evenly',
+  surfaceMatch: 'One surface within (share)',
+  surfaceMatchM: 'One surface within (metres)',
+  cutMove: 'History resets past a move of',
+  cutTurn: 'History resets past a turn of',
+  cutZoom: 'History resets past a zoom of',
+  searchReach: 'Edge search reach',
+  searchFlight: 'Edge search reach in flight',
+  straddle: "Light only a step's cloud stretch",
+  straddleDepth: 'Straddle whole at a depth of',
+  growMost: 'Most a step grows over clear map',
+  growOverTops: 'Air over tops counts as clear',
+  growSearch: 'Search a grown step',
+  cloudStepK: 'Step inside cloud',
+  cloudStepMin: 'Shortest step inside cloud',
+  cloudStepEmpty: 'Empty samples before long steps',
+  cloudStepTau: "A fine step's depth",
+  cloudStepDepth: 'Fine walk into a cloud',
+  cloudNear: 'Walk again near a cut',
+  cloudApproach: 'Approach step',
+  cloudApproachMost: 'Most steps added to a ray',
+  cloudApproachEase: "Approach step's ease",
+  cloudNearFrom: 'Approach from',
+  cloudStepFlight: 'Fine walk reach in flight',
+  clearMost: 'Longest stride over clear map',
+  clearMostFlight: 'Longest stride in flight',
+  noiseMip: "Noise's level against the pixel",
+  lightMip: "Light march noise's level",
+};
+const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
+const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px' };
+
+/** The look's dials in words, and their units. */
+const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
+  shapeTile: 'Shape noise size',
+  tallness: "Shape noise's height to its width",
+  curl: 'Curl at a base',
+  anvilFrom: "Anvil's reach begins",
+  anvilTo: "Anvil's reach whole at",
+  forward: 'Forward scattering (silver lining)',
+  back: 'Back scattering',
+  forwardShare: "Forward scattering's share",
+  albedo: 'Light a droplet scatters',
+  octaveExtinction: 'Multiple scattering: extinction an octave',
+  octaveLight: 'Multiple scattering: light an octave',
+  octavePhase: 'Multiple scattering: phase an octave',
+  powder: 'Dark thin edges (powder)',
+  ambient: "The sky's light on the clouds",
+  belly: "A base's sky light against its top's",
+  cone: "Light march's cone",
+  nightDrama: "Night: share of the land's light",
+  rim: 'Silver rim share',
+  rimSharp: 'Silver rim thinness',
+  rimLow: "Low sun's brighter rim",
+  glow: 'Inner glow, sun ahead',
+  skyAbove: 'Cloud above darkens the sky light',
+  skyFill: 'Column above counted as cloud',
+  skyLeast: 'Least sky light under thick cloud',
+  skyBorrow: 'Shaded side loses the sunward sky',
+  lean: 'Lean downwind',
+  anvilReach: 'Anvil spread downwind',
+  warp: "Map read's warp",
+  evolve: 'Edges churn',
+  rainBelly: 'Darker rain bellies',
+  sunNeutral: 'Sunlight toward white',
+  neutralFrom: 'White balance whole down to',
+  neutralTo: 'White balance gone by',
+  duskAmbient: 'Sky light at a low sun',
+  moonLight: 'Moonlight on the clouds',
+  octaveGain: "Multiple scattering's strength",
+  airFront: 'Air between the eye and a cloud',
+  octaveBase: "Octaves' light at a base",
+  groundBounce: 'Sunlit ground lights the base',
+};
+const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', curl: 'm', anvilReach: 'm', warp: 'm', evolve: 'm/s', neutralFrom: '°', neutralTo: '°' };
+
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
   const march: NumberDial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k) => {
     const [min, max] = CLOUD_TUNE_RANGE[k];
-    return { kind: 'number', key: `tune.march.${k}`, label: k, note: `CLOUD_TUNE.${k}: ${MARCH_NOTES[k]}`, min, max, step: stepOf(min, max), unit: '', get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
+    return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step: stepOf(min, max), unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
   });
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {
     const [min, max] = CLOUD_LOOK_RANGE[k];
-    return { kind: 'number', key: `tune.look.${k}`, label: k, note: `CLOUD_LOOK.${k}: ${LOOK_NOTES[k]}`, min, max, step: stepOf(min, max), unit: '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
+    return { kind: 'number', key: `tune.look.${k}`, label: LOOK_LABELS[k], note: LOOK_NOTES[k], min, max, step: stepOf(min, max), unit: LOOK_UNITS[k] ?? '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
   });
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach. Every world's.", dials: march },

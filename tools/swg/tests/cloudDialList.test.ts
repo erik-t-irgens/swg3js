@@ -1,0 +1,245 @@
+// The lab and the ` menu's clouds (the lab-and-menu build of 3 December, `src/sky/clouds/cloudDials.ts`' `cloudDialGroups`,
+// `cloudRun.ts`' `cloudDialSet`, `src/lab/cloudLab.ts`, `labMath.ts`, `src/sky/clouds/cloudKeep.ts`):
+//   1. ONE list feeds both: the lab's tabs are the menu's groups in order (the same objects: groups, labels, notes, ranges, pages),
+//      the menu's one more group Advanced at the end; a list made again is the set's dial for dial, so the two can never drift;
+//   2. every label is plain words (no code name) and every note says what the dial does;
+//   3. every key the game reads is reachable from a slider (the march, the look, the density, his recipe, the situations, the scale,
+//      the map's tune, the ships' ceiling, the type curves, every sheet's base and situation, every layer's own), and what was taken
+//      out is what nothing reads (the low types' curves of ours' profile, which draws only alto and cirro layers);
+//   4. the place list is the game's own: the map window's worlds and its sections of each world's named places, handed by the app
+//      from the galaxy tab's own reader; Here is the default and the quiet stage is kept by name;
+//   5. the kept sky: what it holds, its pin in the debug menu's own store (one at a time, the menu's other pins left), a reload
+//      (the store written and read back, the pin run at start through the clouds' own console), and the menu's Reset all giving the
+//      world's sky back.
+//
+// Run: node tools/swg/tests/cloudDialList.test.ts
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CLOUD_ADVANCED, CLOUD_STALE_DIALS, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
+import { CLOUD_RUN, CLOUD_IN, cloudDialSet, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
+import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
+import { PROFILE_CURVE_RANGE, PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
+import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
+import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
+import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
+import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
+import { KEPT_ARGS_MOST, isKeptPin, keptPinOf, keptSkyArgs, pinKeptSky } from '../../../src/sky/clouds/cloudKeep.ts';
+import { dialMoved, movedArgs, resetDials, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
+import { evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
+import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
+import { CloudLab, LAB_DIAL_GROUPS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
+import { PLANETS } from '../../../src/data/planets.ts';
+import { climateFor } from '../../../src/world/weatherSchedule.ts';
+
+let checks = 0;
+const ok = (cond: boolean, what: string) => {
+  assert.ok(cond, what);
+  checks++;
+  if (process.env.VERBOSE) console.log(`ok   ${what}`);
+};
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+// The run on a world, as an arrival stands it (its start laid), before anything asks for the dials.
+CLOUD_IN.tau = 1_796_000_000.5;
+CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+const startNames = CLOUD_RUN.layers.map((l) => l.name);
+const set = cloudDialSet();
+const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.note, page: d.page ?? null, ...(d.kind === 'number' ? { min: d.min, max: d.max, step: d.step, unit: d.unit } : { choices: [...d.choices] }) });
+
+// ---- 1. one list feeds both
+{
+  const titles = set.groups.map((g) => g.title);
+  ok(titles[titles.length - 1] === CLOUD_ADVANCED, `the menu's last group is ${CLOUD_ADVANCED}`);
+  const lab = labGroupsOf(set);
+  ok(lab.length === set.groups.length - 1 && lab.every((g, i) => g === set.groups[i]), "the lab's tabs are the menu's groups, the very objects, in its order, all but Advanced");
+  ok(JSON.stringify(lab.map((g) => g.title)) === JSON.stringify(LAB_DIAL_GROUPS), `the lab's tab names: ${lab.map((g) => g.title).join(', ')}`);
+  // A list made again (what the lab and the menu would each make) is the set's, dial for dial: keys, labels, notes, ranges, pages, order.
+  const again = cloudDialGroups();
+  ok(again.length === lab.length && again.every((g, i) => g.title === lab[i].title && g.note === lab[i].note && JSON.stringify(g.dials.map(plain)) === JSON.stringify(lab[i].dials.map(plain)) && JSON.stringify(g.facets ?? null) === JSON.stringify(lab[i].facets ?? null)), 'the one list made again is the set dial for dial (key, label, note, range, step, unit, page, order)');
+  const keys = set.groups.flatMap((g) => g.dials.map((d) => d.key));
+  ok(new Set(keys).size === keys.length, `every key once across the menu's clouds (${keys.length} sliders)`);
+  // The lab draws what the list holds: each tab's dials (the type curves' tab the pages of the types laid; a sheet's page its group's).
+  const L = new CloudLab({ camera: () => ({}) as Any, playerAt: () => [0, 0, 0], cloudDials: () => set, heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'naboo', inWorld: () => false }) as unknown as Record<string, Any>;
+  const tabs = L.dialGroups() as { id: string; title: string; group: { dials: Dial[] } }[];
+  ok(tabs.map((t) => t.id).join('|') === LAB_DIAL_GROUPS.join('|'), "the lab's tabs, in the list's order");
+  ok(tabs.slice(1).every((t, i) => t.group === lab[i + 1]), 'every tab but the curves the group itself');
+  for (const type of CLOUD_TYPES) {
+    L.state.type = type;
+    L.state.mix = '';
+    const shown = (L.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
+    const page = lab[0].dials.filter((d) => d.page?.[0] === type).map((d) => d.key);
+    ok(JSON.stringify(shown) === JSON.stringify(page), `the curves' tab with ${type} laid shows its page of the list (${shown.length})`);
+  }
+  L.state.type = 'cumulus';
+}
+
+// ---- 2. plain labels and notes
+{
+  const code = /^(?:[a-z]+[A-Z]\w*|[a-z]+)$/;
+  const bad: string[] = [];
+  for (const g of set.groups) {
+    for (const d of g.dials) {
+      const last = d.key.split('.').pop() ?? '';
+      if (d.label === last || code.test(d.label) || /[a-z][A-Z]/.test(d.label.replace(/\(.*?\)/g, ''))) bad.push(`${d.key}: label "${d.label}"`);
+      if (/\b(?:CLOUD_TUNE|CLOUD_LOOK|PROFILE_LOOK|PROFILE_TYPE_TUNE|RECIPE_TUNE|SHEET_TUNE|CLOUD_MAP_TUNE)\./.test(d.note)) bad.push(`${d.key}: its note names the code record`);
+      if (d.note.trim().length < 8) bad.push(`${d.key}: no note`);
+    }
+    if (!g.note || g.note.length < 40) bad.push(`${g.title}: no group note`);
+  }
+  ok(bad.length === 0, `every label plain words and every dial a note (${bad.slice(0, 6).join('; ')})`);
+  // The tabs the brief names: the Situations, the March and the Look by their plain words.
+  const label = (k: string) => set.groups.flatMap((g) => g.dials).find((d) => d.key === k)?.label;
+  ok(label('tune.situations.morningAt') === 'Morning: whole at' && label('tune.situations.sizeEase') === 'Sizes follow the weather over' && label('tune.march.steps') === 'Most steps looking up' && label('tune.look.powder') === 'Dark thin edges (powder)', 'morningAt, sizeEase, steps and powder read as words');
+}
+
+// ---- 3. every key the game reads reachable; what was taken out is read by nothing
+{
+  const keys = new Set(set.groups.flatMap((g) => g.dials.map((d) => d.key)));
+  const want: string[] = [
+    ...Object.keys(CLOUD_TUNE).map((k) => `tune.march.${k}`),
+    ...Object.keys(CLOUD_LOOK).map((k) => `tune.look.${k}`),
+    ...Object.keys(PROFILE_LOOK).map((k) => `tune.profile.${k}`),
+    ...Object.keys(RECIPE_TUNE).map((k) => `tune.recipe.${k}`),
+    ...Object.keys(SHEET_TUNE).map((k) => `tune.situations.${k}`),
+    ...Object.keys(CLOUD_MAP_TUNE).map((k) => `tune.map.${k}`),
+    'tune.scale',
+    'ship.above',
+    'ship.least',
+    'layer.add',
+    'reset',
+    'keep',
+  ];
+  for (const t of CLOUD_TYPES) if (CLOUD_HIGH_TYPES.has(t)) for (const k of Object.keys(PROFILE_CURVE_RANGE)) want.push(`tune.profileTypes.${t}.${k}`);
+  for (const type of SHEET_TYPES) {
+    for (let s = -1; s < SITUATIONS.length; s++) {
+      for (const k of SHEET_KEYS) {
+        if (SHEET_ANVIL_KEYS.has(k) && type !== 'cumulonimbus') continue;
+        if (s >= 0 && situationTakes(s, k)) continue;
+        want.push(`tune.sheets.${type}.${s < 0 ? 'base' : SITUATIONS[s]}.${k}`);
+      }
+    }
+  }
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (const k of ['on', 'type0', 'type1', 'type2', 'base', 'thickness', 'cover0', 'cover4', 'share0', 'mixScale', 'density', 'cellSize', 'drift', 'turn', 'diurnal', 'edge']) want.push(`set.${i}.${k}`);
+  const missing = want.filter((k) => !keys.has(k));
+  ok(missing.length === 0, `every key the game reads has its slider (${want.length}; missing: ${missing.slice(0, 8).join(', ')})`);
+  // The stale: the low types' curves of ours' profile, which only a layer whose every type is alto or cirro reads.
+  const stale = CLOUD_TYPES.filter((t) => !CLOUD_HIGH_TYPES.has(t)).flatMap((t) => Object.keys(PROFILE_CURVE_RANGE).map((k) => `tune.profileTypes.${t}.${k}`));
+  ok(stale.every((k) => !keys.has(k)) && CLOUD_STALE_DIALS.length === 1 && /cloudLayerHigh/.test(CLOUD_STALE_DIALS[0].why), "the low types' profile curves are taken out, and the list says why");
+  const layers = read('src/sky/clouds/cloudLayers.ts');
+  ok(/out\[o \+ 27\] = cloudLayerHigh\(L\.types\) \? 1 : 0;|cloudLayerHigh\(/.test(layers) && /export function cloudLayerHigh\(types: readonly string\[\]\): boolean \{\n  if \(types\.length === 0\) return false;\n  for \(const t of types\) if \(!CLOUD_HIGH_TYPES\.has\(t\)\) return false;/.test(layers), "ours' profile is a layer's only where its every type is alto or cirro (`cloudLayerHigh`, the stack's high flag)");
+  // Their console keys still take a number (a line or a bench that sets one keeps working).
+  const said = cloudsDebug({ tune: { profileTypes: { cumulus: { topFrom: 0.41 } } } }) as Any;
+  ok(!(said.said ?? []).some((w: string) => /not/.test(w)), 'a stale curve set from the console is still taken, in silence');
+  cloudsDebug({ tune: { profileTypes: { cumulus: { topFrom: (set.shipped.get('tune.profileTypes.cumulus.topFrom') as number | undefined) ?? 0.5 } } } });
+  // A slider reaches its record through the console's own setter.
+  const d = set.groups.flatMap((g) => g.dials).find((x) => x.key === 'tune.recipe.cumulusFrom') as NumberDial;
+  d.set(0.33);
+  ok(RECIPE_TUNE.cumulusFrom === 0.33, "a type curve's slider sets his recipe's own number");
+  d.set(RECIPE_START.cumulusFrom);
+}
+
+// ---- 4. the place list: the game's own
+{
+  const worlds = labWorlds(PLANETS);
+  ok(worlds.length > 10 && worlds.every((w) => !PLANETS.find((p) => p.id === w.id)?.instances && !PLANETS.find((p) => p.id === w.id)?.space), `every world of the game's own list but the instances zone and space (${worlds.length})`);
+  ok(JSON.stringify(worlds.map((w) => w.id)) === JSON.stringify(PLANETS.filter((p) => !p.instances && !p.space).map((p) => p.id)), "in the list's own order, names as the list has them");
+  const map = read('src/ui/galaxyMap.ts');
+  ok(/for \(const p of PLANETS\) \{\n\s*\/\/ The instances zone is reached only through a dungeon's own way in, never travelled to\.\n\s*if \(p\.instances\) continue;/.test(map), "the map window's cards skip the instances zone, as the lab's worlds do");
+  for (const s of ["section('Cities', cities", "section('Travel', travel", "section('Places', places", "section('Landmarks', landmarks", "section('Regions', areas", "pois.filter((x) => x.kind === 'starport' || x.kind === 'shuttleport')", "pois.filter((x) => x.kind === 'landmark' || x.kind === 'region')", "pois.filter((x) => x.kind === 'area')"]) ok(map.includes(s), `the map window's places list: ${s}`);
+  const pois = [
+    { name: 'A port', x: 1, z: 2, kind: 'starport' },
+    { name: 'A city', x: 3, z: 4, kind: 'city' },
+    { name: 'A ruin', x: 5, z: 6, kind: 'landmark' },
+    { name: 'A spot', x: 7, z: 8, kind: 'place' },
+    { name: 'A shuttle', x: 9, z: 10, kind: 'shuttleport' },
+    { name: 'An area', x: 11, z: 12, kind: 'area' },
+    { name: 'A region', x: 13, z: 14, kind: 'region' },
+  ];
+  const sec = labPlacesOf(pois);
+  ok(JSON.stringify(sec.map((s) => `${s.section}:${s.places.map((p) => p.name).join('+')}`)) === JSON.stringify(['Cities:A city', 'Travel:A port+A shuttle', 'Places:A spot', 'Landmarks:A ruin+A region', 'Regions:An area']), `the map's sections in its order: ${sec.map((s) => s.section).join(', ')}`);
+  ok(sec.flatMap((s) => s.places).every((p) => pois.includes(p)), 'each place as the map has it (nothing added or renamed)');
+  const main = read('src/main.ts');
+  ok(/placesOf: async \(world\) => \{\n\s*const p = PLANETS\.find\(\(x\) => x\.id === world\);\n\s*if \(!p \|\| p\.space \|\| p\.instances\) return \[\];\n\s*return \(await this\.poisFileOf\(packIdOf\(p\)\)\)\.pois;/.test(main) && main.includes('this.poisFileOf = (id) => galaxy.loadPoisFile(id);'), "the app hands the lab the galaxy tab's own reader of a world's places");
+  // The stage: Here by default (opening moves him nowhere), the quiet stage by name, a chosen place kept.
+  ok(LAB_DEFAULTS.place === 'here' && readLabState(null).place === 'here' && readLabState({ place: 'nowhere' }).place === 'here', 'Here is the default, and anything else unread is Here');
+  ok(labStageWorld(readLabState({ place: 'here', world: 'tatooine' }), 'naboo') === 'naboo' && labStageWorld(readLabState({ place: 'quiet' }), 'naboo') === LAB_QUIET.world && labStageWorld(readLabState({ place: 'place', world: 'corellia' }), 'naboo') === 'corellia', "the stage's world: where he stood, the quiet stage's, the chosen place's");
+  const kept = readLabState({ place: 'place', world: 'corellia', stageX: -12000, stageZ: 3200.5, placeName: 'Coronet' });
+  ok(kept.place === 'place' && kept.world === 'corellia' && kept.stageX === -12000 && kept.stageZ === 3200.5 && kept.placeName === 'Coronet', 'a chosen place kept as the lab keeps its other state');
+  ok(LAB_QUIET.world === 'tatooine' && LAB_QUIET.stageX === 7000 && LAB_QUIET.stageZ === -1000, "the quiet stage is today's Tatooine east");
+  const lab = read('src/lab/cloudLab.ts');
+  ok(lab.includes("const want = new URLSearchParams(location.search).get('stage');") && lab.includes("if (want === 'quiet' || want === 'here')"), 'the address names the quiet stage (?lab=clouds&stage=quiet), as the console does');
+}
+
+// ---- 5. the kept sky: what it holds, its pin, a reload, Reset all
+{
+  clearSheets();
+  // A sky as the lab would keep it: Single clouds' layer, a dial of his recipe and the scale moved, a type's sheet moved.
+  const all = set.groups.flatMap((g) => g.dials);
+  const dial = (k: string) => all.find((d) => d.key === k) as NumberDial;
+  const single = labLayer(labTypeOf('cumulus'), { cover: 0.15, base: 1000, thickness: 1500 });
+  const tune = { recipe: { erodeLow: 0.42 }, scale: 0.8, sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } };
+  const args = keptSkyArgs({ layers: [single as unknown as Record<string, unknown>], tune });
+  const parsed = evaluateArgs(args);
+  ok(parsed.ok && (parsed.args[0] as Any).keep.layers[0].cover[0] === 0.15 && (parsed.args[0] as Any).keep.tune.replaceSheets === true, `the kept sky is the clouds helper's own call, read back by the menu's box: ${args.slice(0, 90)}…`);
+  // Its pin: one kept sky at a time, ticked to run at start, the menu's other pins left as they were.
+  const other: CallRecord = { helper: 'clouds', on: 'debug', args: '{ tune: { march: { steps: 90 } } }', atStart: true };
+  const god: CallRecord = { helper: 'god', on: 'debug', args: 'true' };
+  let pins = togglePin([other, god], { helper: 'clouds', on: 'debug', args: '{ keep: { layers: [], tune: {} } }' }).list;
+  const p1 = pinKeptSky(pins, args);
+  ok(p1.list.length === 3 && keptPinOf(p1.list)?.args === args && keptPinOf(p1.list)?.atStart === true && p1.list.includes(other) && p1.list.includes(god), `pinned and ticked in place of the kept sky before it, the other pins left (${p1.words})`);
+  ok(p1.list.filter(isKeptPin).length === 1, 'one kept sky pinned at a time');
+  pins = p1.list;
+  ok(pinKeptSky(pins, null).list.length === 2 && keptPinOf(pinKeptSky(pins, null).list) === null, 'Unpin takes the kept sky off, nothing else');
+  const long = pinKeptSky(pins, `{ keep: ${'x'.repeat(KEPT_ARGS_MOST)} }`);
+  ok(long.list === pins || JSON.stringify(long.list) === JSON.stringify(pins), 'a kept sky longer than a pin keeps is refused, in words');
+  ok(/not pinned/.test(long.words), long.words);
+  // A reload: the store written and read back, the kept sky ticked among the calls run at start.
+  const back = readStore(writeStore({ history: [], pinned: pins, last: null }));
+  const atStart = startCalls(back.pinned);
+  ok(atStart.some((r) => r.args === args && isKeptPin(r)) && atStart.includes(atStart.find((r) => r.args === other.args)!), 'read back after a reload, the kept sky is a call run at start');
+  // The pin run at start, through the clouds' own console (as the menu runs it): the lab's layer laid as the world's, the dials and sheets set.
+  const run = evaluateArgs(keptPinOf(back.pinned)!.args);
+  const said = cloudsDebug((run as { args: unknown[] }).args[0]) as Any;
+  ok(CLOUD_RUN.kept && CLOUD_RUN.layers.length === 1 && CLOUD_RUN.layers[0].name === 'lab' && CLOUD_RUN.layers[0].cover[2] === 0.15 && /kept from the cloud lab/.test(String(said.sky)), `the kept sky laid in play: its layer the stack, the report says so (${said.sky})`);
+  ok(RECIPE_TUNE.erodeLow === 0.42 && Math.abs(changeOf(SHEET_TYPES.indexOf('cumulus'), SITUATIONS.indexOf('evening'), SHEET_KEYS.indexOf('erodeHigh')) - 0.2) < 1e-12 && (said.scale?.now ?? 0) === 0.8, 'its dials, its scale and its sheet set as kept');
+  ok(said.level?.from?.includes?.('schedule') ?? true, 'its level follows the weather');
+  // The ` menu's clouds show it as moved dials.
+  const moved = all.filter((d) => dialMoved(set, d)).map((d) => d.key);
+  ok(['keep', 'tune.recipe.erodeLow', 'tune.scale', 'tune.sheets.cumulus.evening.erodeHigh'].every((k) => moved.includes(k)), `the menu shows it as moved dials: ${moved.slice(0, 8).join(', ')}`);
+  ok(!/keep:/.test(movedArgs(set)) && movedArgs(set).includes('erodeHigh: 0.2'), "the sky's mark is never written into the menu's line, its sheet is");
+  // Reset all in the menu: the world's sky back.
+  resetDials(set);
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => l.name)) === JSON.stringify(startNames), `Reset all gives the world's own layers back (${CLOUD_RUN.layers.map((l) => l.name).join(', ')})`);
+  ok(RECIPE_TUNE.erodeLow === RECIPE_START.erodeLow && sheetsAtStart() && all.filter((d) => dialMoved(set, d)).length === 0 && movedArgs(set) === '', 'and every dial and sheet at its start: nothing moved');
+  ok(dial('tune.scale').get() === 1, 'the scale at its start');
+  // `keep: null` from the console is the world's sky too.
+  cloudsDebug({ keep: { layers: [single], tune: {} } });
+  ok(CLOUD_RUN.kept, 'kept again');
+  cloudsDebug({ keep: null });
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => l.name)) === JSON.stringify(startNames), 'keep: null gives the world its own layers');
+  // On another world than the one the menu first read its dials on: each layer's slider is judged against THIS world's own layers, so
+  // nothing reads moved at its arrival and Reset all gives this world's sky back (never the first world's numbers).
+  CLOUD_RUN.attach({ planetId: 'dathomir', packId: 'dathomir', weights: climateFor('dathomir', 5), groundY: 40, renderer: null });
+  const dath = CLOUD_RUN.layers.map((l) => `${l.name} ${l.types.join('+')} ${l.base} ${l.cover.join(',')}`);
+  ok(all.filter((d) => dialMoved(set, d)).length === 0, `arrived on another world, no slider reads moved (${all.filter((d) => dialMoved(set, d)).map((d) => d.key).slice(0, 5).join(', ')})`);
+  cloudsDebug({ keep: { layers: [single], tune: {} } });
+  cloudsDebug({ layer: { add: 'cumulus' } });
+  resetDials(set);
+  ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => `${l.name} ${l.types.join('+')} ${l.base} ${l.cover.join(',')}`)) === JSON.stringify(dath), `Reset all there gives that world's own layers back, its numbers its own (${dath.length} layers)`);
+  // A layer's own slider moved and its ↺ (or Reset all) puts back this world's number.
+  const base0 = all.find((d) => d.key === 'set.0.base') as NumberDial;
+  const was0 = base0.get();
+  base0.set(was0 + 350);
+  ok(dialMoved(set, base0) && CLOUD_RUN.layers[0].base === was0 + 350, "a layer's slider moved reads moved against this world's own layer");
+  resetDials(set);
+  ok(!dialMoved(set, base0) && CLOUD_RUN.layers[0].base === was0, "and goes back to this world's own number");
+  CLOUD_RUN.detach();
+}
+
+console.log(`cloudDialList: ${checks} checks passed`);

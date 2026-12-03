@@ -33,6 +33,28 @@ export interface NumberDial {
   set(v: number): string[];
   /** The value said another way, after its unit (a speed in m/s said in km/h as well). */
   text?(v: number): string;
+  /**
+   * A dial whose slider shows a number worked from what it keeps (a cloud type's sheet: a situation's slider shows the base plus
+   * the change and keeps the change): what it keeps, whether it stands off its start and how it goes back there, in place of its
+   * shown value and the set's shipped one. Absent, the dial keeps what it shows and its start is where it shipped.
+   */
+  hold?: DialHold;
+  /** Its choice of each of its group's facets (`DialGroup.facets`), in their order: the page it is drawn on. */
+  page?: readonly string[];
+  /** `false`: never written into the copied line (a mark of what stands, not a number to set again). */
+  line?: false;
+}
+
+/** What a dial keeps where it shows something else (`NumberDial.hold`). */
+export interface DialHold {
+  /** The number it keeps: the line writes it and the undo history steps through it. */
+  value(): number;
+  /** Keep that number again (the history's undo and redo); words for anything held or refused. */
+  put(v: number): string[];
+  /** Whether it stands off its start. */
+  moved(): boolean;
+  /** Back to its start (its ↺, Reset all). */
+  clear(): string[];
 }
 
 /** One of a few words, chosen from a row of buttons. */
@@ -44,15 +66,44 @@ export interface ChoiceDial {
   choices: readonly string[];
   get(): string;
   set(v: string): string[];
+  page?: readonly string[];
+  line?: false;
+  /** Whether it stands off a start of its own and how it goes back there, in place of the set's shipped word (a cloud layer's type). */
+  hold?: { moved(): boolean; clear(): string[] };
 }
 
 export type Dial = NumberDial | ChoiceDial;
+
+/**
+ * A way a group is shown a page at a time (a cloud type's sheets: which type, which situation): its choices as a row of buttons.
+ * Every dial of the group stays in it (moved, reset, copied and undone as any other); only what is drawn is the page picked.
+ */
+export interface DialFacet {
+  label: string;
+  choices: readonly { id: string; label: string; note?: string }[];
+}
 
 export interface DialGroup {
   title: string;
   /** A line under the group's title: what the group is for, or what moves with it. */
   note?: string;
   dials: Dial[];
+  /** Shown a page at a time: one choice of each facet picks the page (each dial's `page`). */
+  facets?: readonly DialFacet[];
+  /** Lines drawn over a page's dials (what a situation does, and why a dial is not in it). */
+  pageNotes?(page: readonly string[]): string[];
+}
+
+/** Whether a dial is on a page of its group (a dial with no page is on every page; no page asked, every dial). */
+export function onPage(d: Dial, page: readonly string[] | null): boolean {
+  if (!page || !d.page) return true;
+  for (let i = 0; i < page.length && i < d.page.length; i++) if (d.page[i] !== page[i]) return false;
+  return true;
+}
+
+/** A group's first page: the first choice of each facet. */
+export function firstPage(g: DialGroup): string[] {
+  return (g.facets ?? []).map((f) => f.choices[0]?.id ?? '');
 }
 
 /** Every dial of one helper, in its groups, with the shipped value of each (what Reset puts back). */
@@ -115,8 +166,9 @@ export function allDials(set: DialSet): Dial[] {
   return set.groups.flatMap((g) => g.dials);
 }
 
-/** Whether a dial stands somewhere other than where the game shipped it (to the step's own decimals). */
+/** Whether a dial stands somewhere other than where the game shipped it (to the step's own decimals; a held dial says itself). */
 export function dialMoved(set: DialSet, d: Dial): boolean {
+  if (d.hold) return d.hold.moved();
   const was = set.shipped.get(d.key);
   if (d.kind === 'choice') return was !== d.get();
   if (typeof was !== 'number') return false;
@@ -131,16 +183,44 @@ export function readDials(groups: readonly DialGroup[]): Map<string, number | st
   return out;
 }
 
+/** One dial back where the game shipped it (a held dial to its own start); words for anything its helper said. */
+export function resetDial(set: DialSet, d: Dial): string[] {
+  if (d.hold) return d.hold.clear();
+  const was = set.shipped.get(d.key);
+  if (d.kind === 'choice' && typeof was === 'string') return d.set(was);
+  if (d.kind === 'number' && typeof was === 'number') return d.set(was);
+  return [];
+}
+
 /** Put every dial back where the game shipped it; words for anything its helper said. */
 export function resetDials(set: DialSet): string[] {
   const words: string[] = [];
   for (const d of allDials(set)) {
-    const was = set.shipped.get(d.key);
-    if (was === undefined || !dialMoved(set, d)) continue;
-    if (d.kind === 'choice' && typeof was === 'string') words.push(...d.set(was));
-    else if (d.kind === 'number' && typeof was === 'number') words.push(...d.set(was));
+    if (!dialMoved(set, d)) continue;
+    words.push(...resetDial(set, d));
   }
   return words;
+}
+
+/**
+ * What a dial stands at, as the undo history keeps it (`dialHistory.ts`): the number or word it keeps (a held dial's own, not its
+ * slider's) and whether it stands off its start.
+ */
+export interface DialState {
+  v: number | string;
+  on: boolean;
+}
+
+export function dialState(set: DialSet | null, d: Dial): DialState {
+  const v = d.kind === 'number' && d.hold ? d.hold.value() : d.get();
+  return { v, on: set ? dialMoved(set, d) : true };
+}
+
+/** A dial put back as a state had it (an undo, a redo): a held dial kept again or cleared, any other set to its number or word. */
+export function putDialState(d: Dial, s: DialState): string[] {
+  if (d.kind === 'number' && d.hold) return s.on && typeof s.v === 'number' ? d.hold.put(s.v) : d.hold.clear();
+  if (d.kind === 'number') return typeof s.v === 'number' ? d.set(s.v) : [];
+  return typeof s.v === 'string' ? d.set(s.v) : [];
 }
 
 /** A key the line may write bare: a name, or a whole number (the NPC ship ladder's tiers, `{ grade: { 8: 4 } }`). */
@@ -154,10 +234,15 @@ const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
  * sets exactly these again.
  */
 export function movedArgs(set: DialSet): string {
+  const root = movedTree(set);
+  return Object.keys(root).length ? literal(root) : '';
+}
+
+/** The dials that have moved as the nested object `movedArgs` writes (a kept cloud sky carries it whole); empty when none has. */
+export function movedTree(set: DialSet): Record<string, unknown> {
   const root: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-  let any = false;
   for (const d of allDials(set)) {
-    if (!dialMoved(set, d)) continue;
+    if (d.line === false || !dialMoved(set, d)) continue;
     const path = d.key.split('.');
     if (!path.every((p) => WORD.test(p) && !FORBIDDEN.has(p))) continue;
     let at = root;
@@ -170,10 +255,9 @@ export function movedArgs(set: DialSet): string {
         at = made;
       }
     }
-    at[path[path.length - 1]] = d.get();
-    any = true;
+    at[path[path.length - 1]] = d.kind === 'number' && d.hold ? d.hold.value() : d.get();
   }
-  return any ? literal(root) : '';
+  return root;
 }
 
 function literal(v: unknown): string {

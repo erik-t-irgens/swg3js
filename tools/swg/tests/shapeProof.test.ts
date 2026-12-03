@@ -452,13 +452,16 @@ const rnd = (): number => {
   PROFILE_TYPE_TUNE.cumulus.topFrom = 0.3;
   // The menu: every density dial a slider with its note, each type's curves; no switch.
   const groups = cloudDialSet().groups;
-  const pg = groups.find((g: Any) => g.title === 'The density');
+  const pg = groups.find((g: Any) => g.title === 'The density (alto, cirro)');
   const cg = groups.find((g: Any) => g.title === 'The type curves');
   ok(!!pg && !pg.dials.some((d: Any) => d.kind === 'choice' || d.key === 'tune.profile.model' || d.key === 'tune.profile.body'), "the menu's Clouds section has the density's group with no model switch and no body dial");
   const keys = Object.keys(PROFILE_LOOK) as string[];
   ok(!!pg && keys.every((k) => pg.dials.some((d: Any) => d.key === `tune.profile.${k}` && d.note.length > 30)), `a slider for every one of the density's ${keys.length} dials, each with its note`);
-  ok(!!cg && cg.dials.length === CLOUD_TYPES.length * Object.keys(PROFILE_CURVE_RANGE).length, `and each of the eleven types' ${Object.keys(PROFILE_CURVE_RANGE).length} curves (${cg?.dials.length} sliders)`);
-  ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cumulus'\]/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone, density by type, layer and cloud)");
+  // The lab-and-menu build: ours' profile draws only a layer whose every type is alto or cirro, so only those five types' curves are its
+  // sliders (the low types' profile curves read by nothing were taken out); a low type's curve is the cut's pair.
+  const high = CLOUD_TYPES.filter((t) => ['altostratus', 'altocumulus', 'cirrus', 'cirrocumulus', 'cirrostratus'].includes(t));
+  ok(!!cg && cg.dials.filter((d: Any) => d.key.startsWith('tune.profileTypes.')).length === high.length * Object.keys(PROFILE_CURVE_RANGE).length && cg.dials.filter((d: Any) => d.key.startsWith('tune.recipe.')).length === 2 * (CLOUD_TYPES.length - high.length), `and each alto and cirro type's ${Object.keys(PROFILE_CURVE_RANGE).length} curves, each low type's two (${cg?.dials.length} sliders)`);
+  ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cirrus'\]/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone)");
   ok(keys.every((k) => (PROFILE_LOOK as Any)[k] >= (PROFILE_LOOK_RANGE as Any)[k][0] && (PROFILE_LOOK as Any)[k] <= (PROFILE_LOOK_RANGE as Any)[k][1]), 'every dial starts in its range');
   const readme = src('README.md');
   ok(keys.every((k) => readme.includes(`\`${k}\``)) && ['gradeReach', 'gradePower', 'smallScale', 'sizePower', 'tallRef', 'tallLeast', 'tallMost', 'cloudSpread', 'sheetSpread', 'rainDensity'].every((k) => readme.includes(`\`${k}\``)), "every density dial and the third slice's ten map dials have their README rows");

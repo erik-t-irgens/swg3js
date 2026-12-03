@@ -31580,6 +31580,16 @@ class App {
         holdDay: (on) => {
           this.world.day.paused = on;
         },
+        // The lab-and-menu build: a world's own named places for the lab's place picker, the map window's very list (the galaxy tab's
+        // `loadPoisFile`, its pack's places with his own merged in), read for the world's first zone where it has zones.
+        placesOf: async (world) => {
+          const p = PLANETS.find((x) => x.id === world);
+          if (!p || p.space || p.instances) return [];
+          return (await this.poisFileOf(packIdOf(p))).pois;
+        },
+        // A sky kept from the lab is a pin of the debug menu's own store, so the lab and the menu never disagree about what is pinned.
+        keptPin: () => this.debugMenu.keptSkyPin(),
+        pinKept: (args) => this.debugMenu.pinKeptSky(args),
       }),
       )
       // A load that failed is said once and asked again at the next ask, as the editor's is not kept either.

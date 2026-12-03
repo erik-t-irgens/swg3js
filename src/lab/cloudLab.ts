@@ -18,14 +18,16 @@ import { CLOUD_TYPE_TUNE, cloudLayerHigh, type CloudTypeId } from '../sky/clouds
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 // The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
-import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
-// Step 2's part B: each low type's sheet by situation (pure: the lab sets them through their own setters and previews strengths).
+import { dialMoved, dialNumber, dialState, dialUnit, movedLine, movedTree, onPage, putDialState, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
+// The lab-and-menu build of 3 December: every slider's undo and reset (the planet viewer's way), one list of dials with the menu, the
+// place picked, and the sky kept for play.
+import { DIAL_HISTORY_TUNE, DialHistory, type HistoryChange, type HistoryState } from '../ui/dialHistory.ts';
+import { CLOUD_ADVANCED } from '../sky/clouds/cloudDials.ts';
+import { keptSkyArgs, type KeptSky } from '../sky/clouds/cloudKeep.ts';
+import { PLANETS } from '../data/planets.ts';
+// Step 2's part B: each low type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab
+// previews the strengths and puts a sheet back to its start).
 import {
-  PLACE_KEYS,
-  SHEET_ANVIL_KEYS,
-  SHEET_KEYS,
-  SHEET_KEY_NOTES,
-  SHEET_KEY_WORDS,
   SHEET_STRENGTH,
   SHEET_TYPES,
   SITUATIONS,
@@ -33,21 +35,9 @@ import {
   SITUATION_WORDS,
   SIT_AFTER_RAIN,
   SIT_RAINING,
-  situationTakes,
-  baseOf,
-  changeHeld,
-  changeOf,
   clearSheet,
-  clearSheetBase,
-  clearSheetChange,
   clearSheets,
-  setSheetBase,
-  setSheetChange,
   setSituationPreview,
-  sheetRangeOf,
-  sheetsMoved,
-  SHEETS,
-  type SheetKey,
   type SheetType,
 } from '../sky/clouds/cloudSheets.ts';
 import { CLOUD_TYPE_WORDS } from '../sky/clouds/cloudLayers.ts';
@@ -61,10 +51,17 @@ import {
   LAB_CUT_REACH,
   LAB_CUT_STEP,
   LAB_CUT_WIDTH,
+  LAB_DEFAULTS,
   LAB_LIGHTS,
   LAB_QUALITIES,
+  LAB_QUIET,
   LAB_RECIPE_PRESETS,
   LAB_TYPES,
+  labPlacesOf,
+  labPlaceWords,
+  labStageWorld,
+  labWorlds,
+  type LabPoi,
   approachAt,
   benchView,
   clearestTurn,
@@ -112,6 +109,24 @@ export interface LabHost {
    * 4e-4 rad from one run to the next. Absent (a stand-in), the day runs as before.
    */
   holdDay?(on: boolean): void;
+  /**
+   * A world's own named places, as the map window reads them (`GalaxyMap.loadPoisFile`: the client's frame, SWG metres; places of his
+   * own merged in), the list the lab's place picker offers. Absent (a stand-in), no world offers a place.
+   */
+  placesOf?(world: string): Promise<LabPoi[]>;
+  /** The sky kept from the lab pinned in the debug menu's own store now (its call's arguments), or null (`DebugMenu.keptSkyPin`). */
+  keptPin?(): string | null;
+  /** The lab's Pin through that same store: a kept sky pinned in place of any before it, or none (null). Answers in words. */
+  pinKept?(args: string | null): string;
+}
+
+/** A slider of the lab's own that is no dial (the cover, the camera's, the sun's, the photo's, a situation's preview strength). */
+interface LabKnob {
+  get(): number;
+  /** Set it as its slider would (the step it takes, the camera stood again, ...). */
+  set(v: number): void;
+  /** Its start, where its ↺ puts it. */
+  start(): number;
 }
 
 /** The kept state's key in this browser's storage (a convenience; the lab works without it). */
@@ -162,14 +177,15 @@ async function recipeDrawn(): Promise<string> {
 export const LAB_OPTIONS: LabOption[] = [];
 
 /**
- * The dial set's groups the lab shows as its tabs (this type's curves are taken from two of them): what Defaults puts back and
- * what Copy line writes. The map's tune, the layers' own sliders and the ships' ceiling are the debug menu's alone.
+ * The dial set's groups the lab shows as its tabs, in their order: the one list the debug menu shows too (`cloudDials.ts`'
+ * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
+ * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The scale', 'The situations', 'The density', 'The type curves', 'His recipe', 'The look', 'The march'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'The density (alto, cirro)', 'His recipe', 'The look', 'The march'];
 
-/** Step 2's part B: whether every sheet stands at its start (Defaults' count). */
-function sheetsAtStartNow(): boolean {
-  return Object.keys(sheetsMoved()).length === 0;
+/** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
+export function labGroupsOf(set: DialSet): DialGroup[] {
+  return set.groups.filter((g) => g.title !== CLOUD_ADVANCED);
 }
 
 /** Where a dial's start is read: the cut's from `RECIPE_START` (its code's own), every other from the set's shipped value. */
@@ -210,6 +226,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
+/** A select's option, its words and its value (made as any element is, so a page of stand-ins draws it too). */
+function option(text: string, value: string): HTMLOptionElement {
+  const o = el('option', '', text);
+  o.value = value;
+  return o;
+}
+
 export class CloudLab {
   private readonly host: LabHost;
   private state: LabState;
@@ -248,7 +271,7 @@ export class CloudLab {
   private gen = 0;
   private stepGen = 0;
   /** What stood when the lab opened, given back when it closes: god mode, the dusk sun's height, the clouds' switch, his place, the eye's hold. */
-  private before: { god: boolean; lowDeg: number; cloudsOn: boolean; at: [number, number, number]; planet: string; eyeHeld: boolean } | null = null;
+  private before: { god: boolean; lowDeg: number; cloudsOn: boolean; at: [number, number, number]; planet: string; eyeHeld: boolean; dayHeld?: boolean } | null = null;
   /** Whether the eye's hold now is the lab's own. */
   private eyeByLab = false;
   private nextLine = 0;
@@ -267,6 +290,24 @@ export class CloudLab {
   private readonly fields = new Map<string, HTMLInputElement>();
   /** Above nought while the panel is drawn again: a field taken out then is not left by him, so nothing is applied. */
   private rendering = 0;
+  /**
+   * The lab-and-menu build: the undo history of every slider of the panel (the planet viewer's way: a change a step a moment after it
+   * stops moving, Ctrl+Z and Ctrl+Y over all of them, ↶ beside each through its own earlier values). The panel's, in memory: a reload
+   * starts clean, and so does each opening.
+   */
+  private readonly history = new DialHistory();
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Each slider's ↶ drawn now, by its key (enabled as the history stands). */
+  private readonly backs = new Map<string, HTMLButtonElement>();
+  /** The lab's own sliders that are no dials, by key (their undo and their reset reach them whether drawn or not). */
+  private readonly knobs = new Map<string, LabKnob>();
+  /** The leave row's Pin: a sky kept is pinned to come back after a reload (the debug menu's own store). */
+  private pinKeep = false;
+  /** The place picker's world (its places listed), and each world's places once read. */
+  private placeWorld = '';
+  private readonly placeLists = new Map<string, LabPoi[] | null>();
+  /** A step that travelled home when the lab closed (the next opening waits for it). */
+  private homeward: Promise<void> | null = null;
   private drag: { x: number; y: number } | null = null;
   /** The free camera and the keys held for it; where the player was last put under it. */
   private readonly fly = new FlyCam();
@@ -287,10 +328,24 @@ export class CloudLab {
     this.host = host;
     this.state = readLabState(this.readStore());
     this.fly.speed = LAB_FLY.speed;
+    this.placeWorld = this.state.world;
+    this.registerKnobs();
   }
 
-  /** `?lab=clouds`: past the select screen (its Play pressed, as the bench presses it), into a world, then open. */
+  /**
+   * `?lab=clouds`: past the select screen (its Play pressed, as the bench presses it), into a world, then open. `&stage=quiet` stands it
+   * on the quiet stage by name (the pictures' and the bench's), `&stage=here` where the character comes in.
+   */
   async boot(): Promise<void> {
+    try {
+      const want = new URLSearchParams(location.search).get('stage');
+      if (want === 'quiet' || want === 'here') {
+        this.state.place = want;
+        this.save();
+      }
+    } catch {
+      // no address to read (a stand-in): the kept place stands
+    }
     const t0 = performance.now();
     while (!this.host.inWorld() && performance.now() - t0 < 600_000) {
       const start = document.querySelector('#start');
@@ -301,22 +356,38 @@ export class CloudLab {
     if (this.host.inWorld()) await this.openLab();
   }
 
-  /** `__debug.lab(o)`: open (the default), `{ close: true }`, or `{ state: true }` for what it holds. */
+  /**
+   * `__debug.lab(o)`: open (the default; `{ place: 'here' | 'quiet' }` first stands the stage there by name), `{ close: true }` (the
+   * world's sky back; with `keep: true` this sky kept for play, and `pin: true` pinned to come back after a reload), or `{ state: true }`
+   * for what it holds. `{ undo: true }` and `{ redo: true }` are Ctrl+Z and Ctrl+Y.
+   */
   async console(o?: unknown): Promise<unknown> {
     const a = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
     if (a.close === true) {
-      return this.closeLab();
+      return this.closeLab(a.keep === true, a.pin === true);
     }
-    if (a.state === true) return { open: this.open, state: this.state, subject: this.subject, heaps: this.heaps, pose: this.pose, frameMs: Math.round(this.frameMs * 10) / 10 };
+    if (a.state === true) return { open: this.open, state: this.state, place: labPlaceWords(this.state, this.before ? { planet: this.before.planet } : null), subject: this.subject, heaps: this.heaps, pose: this.pose, frameMs: Math.round(this.frameMs * 10) / 10, history: { undo: this.history.undone.length, redo: this.history.redone.length }, keptPin: this.host.keptPin?.() ?? null };
+    if (a.undo === true || a.redo === true) {
+      this.undoRedo(a.redo === true);
+      return this.statusLine?.textContent ?? '';
+    }
+    if (a.place === 'here' || a.place === 'quiet') {
+      this.state.place = a.place;
+      this.save();
+      if (this.open) await this.run(`standing the stage ${a.place === 'quiet' ? 'on the quiet stage' : 'where you stood'}`, () => this.restage());
+    }
     if (!this.host.inWorld()) return 'enter a world first (or load the page with ?lab=clouds, which presses Play)';
     if (!this.open && this.busy) return 'the lab is still stopping its last step: ask again in a moment';
     if (!this.open) await this.openLab();
-    return 'the cloud lab is open: H hides the panel, Esc stops the approach, Defaults puts every dial back; __debug.lab({ close: true }) closes it';
+    return 'the cloud lab is open: H hides the panel, Esc stops the approach, Ctrl+Z and Ctrl+Y undo and redo the sliders, Defaults puts every dial back; Keep this sky or Back to the world\'s sky leaves it (__debug.lab({ close: true, keep: true, pin: true }))';
   }
 
   // ------------------------------------------------------------------------------------------------------------ the stage
 
   private async openLab(): Promise<void> {
+    if (this.open || this.busy) return;
+    // A close that travelled home is let finish first (it gives the world back before this takes it again).
+    if (this.homeward) await this.homeward;
     if (this.open || this.busy) return;
     const d0 = D();
     let eyeHeld = false;
@@ -332,8 +403,19 @@ export class CloudLab {
     } catch {
       // the report refused: taken as on
     }
-    this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld };
+    // Whether the day's hour was held by hand before (the lab holds it at its own hour; leaving hands it back to the shared clock
+    // unless it was held already).
+    let dayHeld = false;
+    try {
+      dayHeld = d0.sky({ motion: true })?.held === true;
+    } catch {
+      // no sky to read: taken as following the shared clock
+    }
+    this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld, dayHeld };
     this.open = true;
+    // Each opening's history starts clean (the panel's, in memory).
+    this.history.clear();
+    this.placeWorld = this.state.place === 'place' ? this.state.world : this.host.planetId();
     // Step 2's part B: the lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
     // was), the Type sheets tab on the laid type's sheet where it has one.
     setSituationPreview({}, false);
@@ -360,7 +442,8 @@ export class CloudLab {
       d.weather(0);
       d.weather({ timeScale: 0 });
       d.clouds({ on: true });
-      if (this.host.planetId() !== this.state.world) await this.travel(this.state.world);
+      // The stage's world: where he stands (Here, the default: no travel), the quiet stage's, or the chosen place's.
+      if (this.host.planetId() !== this.stageWorld()) await this.travel(this.stageWorld());
       await this.layType();
       await this.applyLight(false);
       await this.applyQuality();
@@ -380,8 +463,33 @@ export class CloudLab {
     if (!this.open || this.stepGen !== this.gen) throw new LabClosed('the lab closed');
   }
 
-  private closeLab(): string {
+  /**
+   * The sky the lab stands now, kept for play (`cloudKeep.ts`): its stack (the type it laid, or a preset's mix, at its cover, base and
+   * thickness) and every dial of its tabs standing off its start, the sheets among them, best possible's march dials left out (they
+   * go back as it closes). Null with no dials (no WebGPU clouds).
+   */
+  private keptSkyNow(): KeptSky | null {
+    const set = this.host.cloudDials();
+    if (!set) return null;
+    const skip = this.bestKeys();
+    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: labGroupsOf(set).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
+    const tree = movedTree(only) as { tune?: Record<string, unknown> };
+    const layer = labLayer(labTypeOf(this.state.type), this.layerOver());
+    return { layers: [layer as unknown as Record<string, unknown>], tune: { ...(tree.tune ?? {}) } };
+  }
+
+  /**
+   * Leave the lab. `keep` false, "Back to the world's sky" (the lab's close as it always was): the world's own layers, its level
+   * following the weather, its clock and weather, and every dial and sheet as he moved them (the menu's Reset all, or Defaults here,
+   * puts those back). `keep` true, "Keep this sky": the same, but the lab's stack, dials and sheets laid for play at his own place
+   * (`clouds({ keep })`), and with `pin` pinned in the debug menu's store to be laid again after a reload. Either way what stood when
+   * the lab opened comes back: his world (travelling home where the lab travelled), his place, god mode, the eye, the camera, the
+   * hour and the sun. Never carried: the held clock, the sun, the camera, god mode, best possible, the preview strengths.
+   */
+  private closeLab(keep = false, pin = false): string {
     if (!this.open) return 'the cloud lab was not open';
+    // What is kept is read while the lab still stands (best possible's march dials are left out by key).
+    const kept = keep ? this.keptSkyNow() : null;
     this.open = false;
     this.gen++;
     this.approachT0 = -1;
@@ -402,6 +510,9 @@ export class CloudLab {
     CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
+    // The hour the lab held handed back to the shared clock (writing an hour holds the day; the lab's close long left it held, so the
+    // world stood at the lab's sun after it), unless the day was held by hand before the lab opened.
+    if (!this.before?.dayHeld) d.sky();
     // Step 2's part B: the game's own strengths again (the sheets he moved stay, as every dial does).
     setSituationPreview({}, true);
     const b = this.before;
@@ -412,13 +523,23 @@ export class CloudLab {
     // The eye freed only where the lab held it and nothing held it before.
     if (this.eyeByLab && !b?.eyeHeld) void d.exposure({ hold: false });
     this.eyeByLab = false;
-    // The world's own layers, and its level following the weather again (the lab held it at none).
-    d.clouds({ reset: true, level: null });
-    if (b && !b.cloudsOn) d.clouds({ on: false });
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+    this.history.settle(performance.now(), true);
+    // The sky: the world's own layers and its level following the weather again (the lab held it at none), or the lab's kept for play.
+    const keptArgs = kept ? keptSkyArgs(kept) : null;
+    const pinWords = keep && pin && keptArgs ? (this.host.pinKept?.(keptArgs) ?? 'no debug menu to pin it in') : '';
+    const lay = () => {
+      if (kept) D().clouds({ keep: kept });
+      else D().clouds({ reset: true, level: null });
+      if (b && !b.cloudsOn) D().clouds({ on: false });
+    };
+    const home = !!b && this.host.planetId() !== b.planet;
+    if (!home) lay();
     if (b) {
       d.god(b.god);
-      // Put back where he stood, on the world he stood on (a lab that travelled leaves him at its stage, and says so).
-      if (this.host.planetId() === b.planet) d.teleport(b.at[0], b.at[2]);
+      // Put back where he stood, on the world he stood on.
+      if (!home) d.teleport(b.at[0], b.at[2]);
     }
     const ui = document.getElementById('ui');
     if (ui) ui.style.visibility = '';
@@ -426,8 +547,34 @@ export class CloudLab {
     this.root = this.photoBox = this.overlay = null;
     if (this.dropped) URL.revokeObjectURL(this.dropped);
     this.dropped = null;
-    const back = b && this.host.planetId() === b.planet ? 'and you are back where you stood' : `and you are on ${this.host.planetId()}, at the lab's stage (travel back as you like)`;
-    return `the cloud lab is closed: the camera, the hour, the weather, the clouds, god mode and the eye are as they were, ${back}`;
+    // A lab that travelled takes him home: his world, then his place, then the sky laid there (an arrival lays the world's own first).
+    if (home && b) this.homeward = this.goHome(b, lay).finally(() => (this.homeward = null));
+    const sky = kept ? `this sky is kept for play (its layer, its dials and its sheets; the world's own clock and weather)${pinWords ? `, ${pinWords}` : ''}` : "the world's own sky is back (the dials and sheets you moved stay as they are: Defaults here, or Reset all in the ` menu, puts them back)";
+    const back = home && b ? `travelling back to ${b.planet}, where you stood` : 'and you are back where you stood';
+    return `the cloud lab is closed: ${sky}; the camera, the hour, the weather, god mode and the eye are as they were, ${back}`;
+  }
+
+  /** Home after a lab that travelled: his world, the weather's clock and god mode again (an arrival keeps neither), his place, his sky. */
+  private async goHome(b: { god: boolean; at: [number, number, number]; planet: string }, lay: () => void): Promise<void> {
+    const d = D();
+    d.travel(b.planet);
+    const t0 = performance.now();
+    let seen = false;
+    while (performance.now() - t0 < 900_000) {
+      const loading = !!document.querySelector('#loading.on') || !this.host.inWorld();
+      if (loading) seen = true;
+      if (seen && !loading) break;
+      if (!seen && performance.now() - t0 > 15_000) break;
+      await wait(150);
+      // Opened again meanwhile: that opening stands the stage, nothing more is done here.
+      if (this.open) return;
+    }
+    if (this.open || this.host.planetId() !== b.planet) return;
+    d.weather(null);
+    d.weather({ timeScale: 1 });
+    d.god(b.god);
+    d.teleport(b.at[0], b.at[2]);
+    lay();
   }
 
   private async travel(world: string): Promise<void> {
@@ -466,9 +613,43 @@ export class CloudLab {
     }
   }
 
-  /** The stage's middle in the world's frame (the kept place is in the client's own, as the bench's `at.swg`). */
+  /**
+   * The stage's middle in the world's frame: Here, where he stood when the lab opened; the quiet stage's, or a chosen place's, in the
+   * client's own frame as the map's places and the bench's `at.swg` are, turned into the world's.
+   */
   private stage(): [number, number] {
-    return this.host.swgToWorld(this.state.stageX, this.state.stageZ) ?? [0, 0];
+    const s = this.state;
+    if (s.place === 'here' && this.before) return [this.before.at[0], this.before.at[2]];
+    const x = s.place === 'quiet' ? LAB_QUIET.stageX : s.stageX;
+    const z = s.place === 'quiet' ? LAB_QUIET.stageZ : s.stageZ;
+    return this.host.swgToWorld(x, z) ?? [0, 0];
+  }
+
+  /** The world the stage stands on (`labStageWorld`): Here's is where he opened the lab. */
+  private stageWorld(): string {
+    return labStageWorld(this.state, this.before?.planet ?? this.host.planetId());
+  }
+
+  /** The stage stood again where the place now says: the world travelled to where it differs, the type laid, the subject framed. */
+  private async restage(): Promise<void> {
+    if (this.host.planetId() !== this.stageWorld()) await this.travel(this.stageWorld());
+    await this.layType();
+    await this.findSubject();
+    await this.standCamera();
+    this.say(`the stage: ${labPlaceWords(this.state, this.before ? { planet: this.before.planet } : null)}`);
+  }
+
+  /** A world's named places, read once (the map window's own list); null where none could be read. */
+  private async placesOfWorld(world: string): Promise<LabPoi[] | null> {
+    if (this.placeLists.has(world)) return this.placeLists.get(world) ?? null;
+    let list: LabPoi[] | null = null;
+    try {
+      list = this.host.placesOf ? await this.host.placesOf(world) : null;
+    } catch {
+      list = null;
+    }
+    this.placeLists.set(world, list);
+    return list;
   }
   // ---------------------------------------------------------------------------------------------------------- the subject
 
@@ -835,6 +1016,15 @@ export class CloudLab {
   private onKey(e: KeyboardEvent): void {
     if (!this.open) return;
     const t = e.target as HTMLElement | null;
+    // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, over every slider in the order he moved them (the planet viewer's keys); a number
+    // field being typed in keeps its own undo of what is typed in it.
+    const typing = !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'range' && (t as HTMLInputElement).type !== 'checkbox'));
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY') && !typing) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.undoRedo(e.code === 'KeyY' || e.shiftKey);
+      return;
+    }
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
     // The flight's keys are the lab's while it is open: the player never walks under them.
     if (FLY_KEYS.has(e.code)) {
@@ -973,19 +1163,55 @@ export class CloudLab {
     const head = el('div', 'clab-head');
     head.appendChild(el('b', '', 'Cloud lab'));
     const tools = el('span', 'clab-tools');
+    const undo = el('button', 'clab-x clab-undo', '↶');
+    undo.title = 'undo the last change of any slider (Ctrl+Z)';
+    undo.onclick = () => this.undoRedo(false);
+    const redo = el('button', 'clab-x clab-redo', '↷');
+    redo.title = 'redo what was undone (Ctrl+Y or Ctrl+Shift+Z)';
+    redo.onclick = () => this.undoRedo(true);
     const defaults = el('button', 'clab-x', 'Defaults');
     defaults.title =
-      "every dial of every tab (this type's curves, the density, his recipe, the look, the march) back to its start; the cloud, its cover, the camera, the sun and the quality stay as they are (a type's button puts its own layer and cover back)";
+      "every dial of every tab (the type curves, the type sheets, the scale, the situations, the density, his recipe, the look, the march) back to its start, one step Ctrl+Z takes back; the cloud, its cover, the place, the camera, the sun and the quality stay as they are (a type's button puts its own layer and cover back)";
     defaults.onclick = () => void this.run('putting every dial back to its start', () => this.defaults());
-    const close = el('button', 'clab-x', 'Close');
-    close.onclick = () => this.closeLab();
-    tools.append(defaults, close);
+    tools.append(undo, redo, defaults);
     head.appendChild(tools);
     root.appendChild(head);
+    // Leaving: this sky kept for play (and pinned to come back after a reload), or the world's own sky back.
+    const leave = el('div', 'clab-row clab-leave');
+    const keepB = el('button', 'clab-b', 'Keep this sky');
+    keepB.title =
+      "leave the lab and play in this sky at your own place: its layer (the type or the preset laid, at its cover), every dial of the tabs and every type's sheets, with the world's own clock and weather; never the lab's held clock, its sun, the camera or god mode. It holds until a travel, or Reset all in the ` menu's clouds";
+    keepB.onclick = () => this.closeLab(true, this.pinKeep);
+    const backB = el('button', 'clab-b', "Back to the world's sky");
+    backB.title = "leave the lab with the world's own layers, level, clock and weather (the lab's close as it always was; the dials and sheets you moved stay moved until Defaults or Reset all)";
+    backB.onclick = () => this.closeLab(false, false);
+    const pinL = el('label', 'clab-check clab-pin');
+    const pinBox = el('input');
+    pinBox.type = 'checkbox';
+    pinBox.checked = this.pinKeep;
+    pinBox.onchange = () => {
+      this.pinKeep = pinBox.checked;
+    };
+    const pinned = this.host.keptPin?.() ?? null;
+    pinL.append(pinBox, document.createTextNode(` Pin (kept across reloads, the \` menu's Pinned list)${pinned ? ': a kept sky is pinned now' : ''}`));
+    leave.append(keepB, backB, pinL);
+    if (pinned && this.host.pinKept) {
+      const unpin = el('button', 'clab-x', 'Unpin');
+      unpin.title = "the kept sky pinned in the ` menu's store comes back no more after a reload (it stays in play until a travel or Reset all)";
+      unpin.onclick = () => {
+        this.say(this.host.pinKept?.(null) ?? '');
+        this.renderPanel();
+      };
+      leave.appendChild(unpin);
+    }
+    root.appendChild(leave);
     this.statusLine = el('div', 'clab-status', this.statusLine?.textContent ?? '');
     root.appendChild(this.statusLine);
     this.frameLine = el('div', 'clab-frame', '');
     root.appendChild(this.frameLine);
+
+    // The place
+    this.drawPlace(root);
 
     // The subject
     const sub = this.section(root, 'Cloud', 'One type alone, as the review laid it. One cloud frames a heap; the field frames the stage.');
@@ -1001,15 +1227,8 @@ export class CloudLab {
       await this.findSubject();
       await this.standCamera();
     })));
-    sub.appendChild(this.slider('Cover', "the layer's cover, 0 clear to 1 overcast (the type's own to start); lower thins the field so one cloud stands clear", 0.05, 1, 0.01, () => (this.state.cover >= 0 ? this.state.cover : labTypeOf(this.state.type).cover), (v) => {
-      this.state.cover = v;
-      this.save();
-      void this.run('laying the cover', async () => {
-        await this.layType();
-        await this.findSubject();
-        await this.standCamera();
-      });
-    }, { key: 'lab.cover' }));
+    const knob = (key: string) => this.knobs.get(key)!;
+    sub.appendChild(this.slider('Cover', "the layer's cover, 0 clear to 1 overcast (the type's own to start, where ↺ puts it); lower thins the field so one cloud stands clear", 0.05, 1, 0.01, () => knob('lab.cover').get(), (v) => knob('lab.cover').set(v), { key: 'lab.cover' }));
     const heapType = this.isHeapType(this.state.type);
     sub.appendChild(this.buttons([{ id: 'one', label: 'One cloud', note: heapType ? 'a heap of its own, framed' : 'this type lies in a deck: the field is framed' }, { id: 'field', label: 'The field', note: 'the stage and the clouds round it' }], this.state.subject, (v) => this.run('framing', async () => {
       this.state.subject = v as LabState['subject'];
@@ -1036,16 +1255,8 @@ export class CloudLab {
       this.save();
       await this.standCamera();
     })));
-    cam.appendChild(this.slider('Distance', 'the framing distance, a share of its start', 0.3, 4, 0.05, () => this.state.zoom, (v) => {
-      this.state.zoom = v;
-      this.save();
-      void this.run('moving the camera', () => this.standCamera());
-    }, { key: 'lab.zoom', unit: '×' }));
-    cam.appendChild(this.slider('Field of view', 'degrees, top to bottom', 20, 90, 1, () => this.state.fov, (v) => {
-      this.state.fov = v;
-      this.save();
-      MATCH_HOLD.fov = v;
-    }, { key: 'lab.fov', unit: '°' }));
+    cam.appendChild(this.slider('Distance', 'the framing distance, a share of its start', 0.3, 4, 0.05, () => knob('lab.zoom').get(), (v) => knob('lab.zoom').set(v), { key: 'lab.zoom', unit: '×' }));
+    cam.appendChild(this.slider('Field of view', 'degrees, top to bottom', 20, 90, 1, () => knob('lab.fov').get(), (v) => knob('lab.fov').set(v), { key: 'lab.fov', unit: '°' }));
 
     // The light
     const light = this.section(root, 'Light', 'The sun is held at its hour; the view is turned round the cloud to put the sun where the light wants it.');
@@ -1058,17 +1269,9 @@ export class CloudLab {
       await this.applyLight();
     })));
     if (this.hourNow() === 'dusk') {
-      light.appendChild(this.slider('Sun height', 'degrees over the horizon', 0, 50, 0.5, () => this.state.lowDeg, (v) => {
-        this.state.lowDeg = v;
-        this.save();
-        SKY_HOURS.lowDeg = v;
-      }, { key: 'lab.lowDeg', unit: '°' }));
+      light.appendChild(this.slider('Sun height', "degrees over the horizon (↺: the light's own)", 0, 50, 0.5, () => knob('lab.lowDeg').get(), (v) => knob('lab.lowDeg').set(v), { key: 'lab.lowDeg', unit: '°' }));
     }
-    light.appendChild(this.slider('Sun side', 'the view turned from the sun: 0 faces it, 90 has it to the side, 180 behind you', -180, 180, 5, () => this.state.rot, (v) => {
-      this.state.rot = v;
-      this.save();
-      void this.run('turning the view', () => this.standCamera());
-    }, { key: 'lab.rot', unit: '°' }));
+    light.appendChild(this.slider('Sun side', "the view turned from the sun: 0 faces it, 90 has it to the side, 180 behind you (↺: the light's own)", -180, 180, 5, () => knob('lab.rot').get(), (v) => knob('lab.rot').set(v), { key: 'lab.rot', unit: '°' }));
     const eye = el('label', 'clab-check');
     const eyeBox = el('input');
     eyeBox.type = 'checkbox';
@@ -1117,11 +1320,7 @@ export class CloudLab {
     } else {
       ph.appendChild(el('div', 'clab-note', this.photoWhy || 'reading the pictures…'));
     }
-    ph.appendChild(this.slider('Photo size', "a share of the screen's width", 15, 70, 1, () => this.state.photoSize, (v) => {
-      this.state.photoSize = v;
-      this.save();
-      if (this.photoBox) this.photoBox.style.width = `${v}vw`;
-    }, { key: 'lab.photoSize', unit: '%' }));
+    ph.appendChild(this.slider('Photo size', "a share of the screen's width", 15, 70, 1, () => knob('lab.photoSize').get(), (v) => knob('lab.photoSize').set(v), { key: 'lab.photoSize', unit: '%' }));
 
     // The presets (and any wave's rows to compare)
     const op = this.section(root, 'Presets', 'Each lays its cloud and sets every dial of his recipe to its start and then its own. A button stays lit while its preset stands.');
@@ -1151,6 +1350,80 @@ export class CloudLab {
     ex.appendChild(this.out);
   }
 
+  /**
+   * The Place section: Here (where he stood when he opened the lab, the default: no travel), the quiet stage (Tatooine's empty east, the
+   * pictures' and the bench's by name), or any world and one of the game's own named places on it (the map window's list, read through
+   * the host). The choice is kept as the lab's other state is.
+   */
+  private drawPlace(root: HTMLElement): void {
+    const s = this.state;
+    const here = this.before ? { planet: this.before.planet } : null;
+    const sec = this.section(root, 'Place', `The stage stands at ${labPlaceWords(s, here)}. Here is where you stood when you opened the lab (it moves you nowhere); the quiet stage is Tatooine's empty east; or pick a world and one of its own named places (the map's). Leaving gives back your world and place.`);
+    sec.appendChild(this.buttons([
+      { id: 'here', label: 'Here', note: here ? `where you stood on ${here.planet} when you opened the lab` : 'where you stand when you open the lab' },
+      { id: 'quiet', label: 'Quiet stage', note: LAB_QUIET.name },
+    ], s.place === 'place' ? '' : s.place, (v) => this.run(v === 'quiet' ? 'standing the stage on the quiet stage' : 'standing the stage where you stood', async () => {
+      this.state.place = v as 'here' | 'quiet';
+      this.state.heap = 0;
+      this.save();
+      await this.restage();
+    })));
+    const row = el('div', 'clab-row');
+    const worlds = el('select', 'clab-select clab-world');
+    worlds.title = "a world (the map's list, every world but the dungeons' copies and space)";
+    for (const w of labWorlds(PLANETS)) worlds.appendChild(option(w.name, w.id));
+    worlds.value = this.placeWorld || s.world;
+    const places = el('select', 'clab-select clab-place');
+    places.title = "one of the world's own named places (the map window's sections: cities, travel, places, landmarks, regions)";
+    places.appendChild(option('reading its places…', ''));
+    row.append(worlds, places);
+    sec.appendChild(row);
+    const fill = async (world: string) => {
+      const list = await this.placesOfWorld(world);
+      if (!places.isConnected || worlds.value !== world) return;
+      places.textContent = '';
+      const sections = labPlacesOf(list ?? []);
+      if (!sections.length) {
+        places.appendChild(option(list === null ? 'its places could not be read' : 'no named places converted for this world', ''));
+        return;
+      }
+      places.appendChild(option('(pick a place)', ''));
+      sections.forEach((sct, i) => {
+        const g = document.createElement('optgroup');
+        g.label = sct.section;
+        sct.places.forEach((p, j) => g.appendChild(option(p.name, `${i}:${j}`)));
+        places.appendChild(g);
+      });
+      if (s.place === 'place' && s.world === world) {
+        sections.forEach((sct, i) => sct.places.forEach((p, j) => {
+          if (p.name === s.placeName && p.x === s.stageX && p.z === s.stageZ) places.value = `${i}:${j}`;
+        }));
+      }
+      places.onchange = () => {
+        const m = /^(\d+):(\d+)$/.exec(places.value);
+        const p = m ? sections[Number(m[1])]?.places[Number(m[2])] : null;
+        if (!p) return;
+        void this.run(`standing the stage at ${p.name}`, async () => {
+          this.state.place = 'place';
+          this.state.world = world;
+          this.state.stageX = p.x;
+          this.state.stageZ = p.z;
+          this.state.placeName = p.name;
+          this.state.heap = 0;
+          this.save();
+          await this.restage();
+        });
+      };
+    };
+    worlds.onchange = () => {
+      this.placeWorld = worlds.value;
+      places.textContent = '';
+      places.appendChild(option('reading its places…', ''));
+      void fill(worlds.value);
+    };
+    void fill(worlds.value);
+  }
+
   private renderOptions(): void {
     const box = this.optionsBox;
     if (!box) return;
@@ -1172,85 +1445,63 @@ export class CloudLab {
   }
 
   /**
-   * The groups the panel's dials show: the curves of the types laid (a low type's are the cut's, `tune.recipe.<type>From` and `To`,
-   * since his recipe draws it; an alto or cirro type's are ours' profile's, which still draws it), the density (ours', the alto and
-   * cirro layers'), his recipe (the low layers' cut), the look, the march.
+   * The lab's tabs: the one list of the clouds' dial groups the debug menu shows too (`labGroupsOf`: every group of the set but the
+   * menu's Advanced), in its order. The type curves' tab shows the pages of the types laid (a preset's mix, each of its types); the
+   * Type sheets tab picks its page (a sheet, a situation) with the group's own facets. Labels, notes and ranges are the list's own.
    */
   private dialGroups(): { id: string; title: string; group: DialGroup }[] {
     const set = this.host.cloudDials();
     if (!set) return [];
-    const by = (title: string) => set.groups.find((g) => g.title === title);
-    const out: { id: string; title: string; group: DialGroup }[] = [];
-    const curves = by('The type curves');
-    const recipe = by('His recipe');
     const mix = this.state.mix ? labPresetOf(this.state.mix) : null;
     const types = mix ? mix.layer.types : [this.state.type];
-    const dials: Dial[] = [];
-    for (const t of types) {
-      if (cloudLayerHigh([t])) dials.push(...(curves?.dials.filter((d) => d.key.startsWith(`tune.profileTypes.${t}.`)) ?? []));
-      else dials.push(...(recipe?.dials.filter((d) => d.key === `tune.recipe.${t}From` || d.key === `tune.recipe.${t}To`) ?? []));
-    }
-    const name = mix ? mix.label : `${labTypeOf(this.state.type).label}'s`;
-    const high = cloudLayerHigh(types);
-    out.push({
-      id: 'type',
-      title: `${name} curves`,
-      group: {
-        title: high ? 'The type curves' : 'His recipe',
-        note: high ? curves?.note : "Each type's height curve in the cut, shares of its column: where its top starts to thin, and where it is gone.",
-        dials,
-      },
+    const name = mix ? mix.label : labTypeOf(this.state.type).label;
+    return labGroupsOf(set).map((g) => {
+      if (g.title === 'The type curves') return { id: g.title, title: `The type curves (${name})`, group: { ...g, dials: g.dials.filter((d) => types.includes(d.page?.[0] ?? '')) } };
+      return { id: g.title, title: g.title, group: g };
     });
-    // Step 2's part B: each low type's sheet by situation (drawn by `drawSheets`, its dials the sheets' own setters).
-    out.push({ id: 'sheets', title: 'Type sheets', group: { title: 'Type sheets', note: "Each low type's own sliders: its Base (fair air, midday, a mature cloud, calm) and the ten situations, each holding only the dials you move as a change from the base, added by how strongly each applies now.", dials: [] } });
-    for (const [id, gTitle, title] of [['scale', 'The scale', 'Scale'], ['situations', 'The situations', 'Situations'], ['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
-      const g = by(gTitle);
-      if (g) out.push({ id, title, group: g });
-    }
-    return out;
+  }
+
+  /** Whether any dial on a page of a group stands off its start (the page's button's mark). */
+  private pageHeld(g: DialGroup, page: readonly string[]): boolean {
+    const set = this.host.cloudDials();
+    return !!set && g.dials.some((d) => onPage(d, page) && dialMoved(set, d));
   }
 
   /**
-   * Step 2's part B, the Type sheets tab: the sheet (one of the six low types; the laid type's to start), the situation (Base or one
-   * of the ten: picking one puts it at full and every other at nought, unless Live), its note (what real clouds do and the sliders
-   * to try, from his tab), every dial of the sheet as a slider showing the RESULT (base plus the situation's change) and storing the
-   * change, a "moved" mark where the situation (or the base) holds it and a clear beside it, the sheet's own Defaults, and a strength
-   * slider for each situation to preview blends, or with Live the game's own strengths as numbers.
+   * The Type sheets tab (step 2's part B, from the one list since the lab-and-menu build): the sheet and the situation as the group's
+   * own facets (picking a situation puts it at full and every other at nought, unless Live), the page's notes (what real clouds do and
+   * the sliders to try, from his tab; what the situation may not hold and why), the page's sliders (a situation's showing the RESULT
+   * and keeping the change, marked • where held, its ↺ the clear), the sheet's own Defaults, and a strength slider for each situation
+   * to preview blends, or with Live the game's own strengths as numbers.
    */
-  private drawSheets(box: HTMLElement): void {
+  private drawSheets(box: HTMLElement, g: DialGroup): void {
     const t = SHEET_TYPES.indexOf(this.sheetPick);
     const live = SHEET_STRENGTH.live[0] > 0.5;
-    box.appendChild(el('div', 'clab-note', "Sheet: the low type whose own sliders these are (Towers' mix holds three). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and stores the change from the base."));
-    box.appendChild(this.buttons(SHEET_TYPES.map((x) => ({ id: x, label: CLOUD_TYPE_WORDS[x], note: `${CLOUD_TYPE_WORDS[x]}'s own sheet` })), this.sheetPick, (v) => {
+    const [fSheet, fSit] = g.facets ?? [];
+    if (!fSheet || !fSit) return;
+    box.appendChild(el('div', 'clab-note', "Sheet: the low type whose own sliders these are (Towers' mix holds three). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
+    box.appendChild(this.buttons(fSheet.choices.map((c) => ({ id: c.id, label: `${c.label}${this.pageHeld(g, [c.id]) ? ' •' : ''}`, note: c.note ?? '' })), this.sheetPick, (v) => {
       this.sheetPick = v as SheetType;
       this.renderDials();
     }));
-    box.appendChild(this.buttons([{ id: 'base', label: 'Base', note: 'fair air, midday, a mature cloud, calm' }, ...SITUATIONS.map((s, i) => ({ id: s, label: `${SITUATION_WORDS[s]}${this.situationMoved(t, i) ? ' •' : ''}`, note: SITUATION_NOTES[this.sheetPick][s] ?? '' }))], this.situationPick, (v) => {
+    box.appendChild(this.buttons(fSit.choices.map((c) => ({ id: c.id, label: `${c.label}${c.id !== 'base' && this.pageHeld(g, [this.sheetPick, c.id]) ? ' •' : ''}`, note: (SITUATION_NOTES[this.sheetPick] as Record<string, string | undefined>)[c.id] ?? c.note ?? '' })), this.situationPick, (v) => {
       this.situationPick = v;
       if (!(SHEET_STRENGTH.live[0] > 0.5)) setSituationPreview(v === 'base' ? {} : { [v]: 1 }, false);
-      this.say(v === 'base' ? `${CLOUD_TYPE_WORDS[this.sheetPick]}: its base` : `${SITUATION_WORDS[v as keyof typeof SITUATION_WORDS]}${live ? ' (Live: the game\'s own strengths stand)' : ' at full, every other at nought'}`);
+      this.say(v === 'base' ? `${CLOUD_TYPE_WORDS[this.sheetPick]}: its base` : `${SITUATION_WORDS[v as keyof typeof SITUATION_WORDS]}${live ? " (Live: the game's own strengths stand)" : ' at full, every other at nought'}`);
       this.renderDials();
     }));
-    const s = this.situationPick === 'base' ? -1 : SITUATIONS.indexOf(this.situationPick as (typeof SITUATIONS)[number]);
-    box.appendChild(el('div', 'clab-note', SITUATION_NOTES[this.sheetPick][s < 0 ? 'base' : SITUATIONS[s]] ?? ''));
-    for (let k = 0; k < SHEET_KEYS.length; k++) {
-      const key = SHEET_KEYS[k];
-      if (SHEET_ANVIL_KEYS.has(key) && this.sheetPick !== 'cumulonimbus') continue;
-      if (s >= SIT_RAINING && !PLACE_KEYS.includes(key)) continue;
-      // Step 2's part B fix: what this situation may not hold says why (Updraft and the stretch are a base's alone; After rain moves
-      // no size, swirl or lean).
-      const why = s >= 0 ? situationTakes(s, key) : null;
-      if (why) {
-        box.appendChild(el('div', 'clab-note', `${SHEET_KEY_WORDS[key]}: not in ${SITUATION_WORDS[SITUATIONS[s]]} (${why})`));
-        continue;
-      }
-      box.appendChild(this.sheetRow(t, s, k, key));
-    }
+    const page = [this.sheetPick, this.situationPick];
+    for (const line of g.pageNotes?.(page) ?? []) box.appendChild(el('div', 'clab-note', line));
+    for (const d of g.dials) if (onPage(d, page)) box.appendChild(this.dialRow(d));
     const row = el('div', 'clab-row');
     const def = el('button', 'clab-b', `Defaults of ${CLOUD_TYPE_WORDS[this.sheetPick]}`);
-    def.title = "this sheet's base back to the shared start (His recipe's) and every one of its situations empty";
+    def.title = "this sheet's base back to the shared start (His recipe's) and every one of its situations empty (one step Ctrl+Z takes back)";
     def.onclick = () => {
+      const set = this.host.cloudDials();
+      const mine = g.dials.filter((d) => d.page?.[0] === this.sheetPick);
+      const before = set ? mine.map((d) => ({ d, from: dialState(set, d) })) : [];
       clearSheet(t);
+      if (set) this.history.changedTogether(before.map(({ d, from }) => ({ key: d.key, from, to: dialState(set, d) })), performance.now());
       this.say(`${CLOUD_TYPE_WORDS[this.sheetPick]}'s sheet back to its start`);
       this.renderDials();
     };
@@ -1277,43 +1528,9 @@ export class CloudLab {
         box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${slow}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? ' (no age until step 3)' : ''}`));
         continue;
       }
-      box.appendChild(this.slider(`${name} strength`, `how strongly ${name} applies in this preview (0 none, 1 whole)`, 0, 1, 0.01, () => SHEET_STRENGTH.preview[i], (v) => {
-        setSituationPreview({ [SITUATIONS[i]]: v }, false, true);
-      }, { key: `lab.strength.${SITUATIONS[i]}` }));
+      const knob = this.knobs.get(`lab.strength.${SITUATIONS[i]}`)!;
+      box.appendChild(this.slider(`${name} strength`, `how strongly ${name} applies in this preview (0 none, 1 whole)`, 0, 1, 0.01, () => knob.get(), (v) => knob.set(v), { key: `lab.strength.${SITUATIONS[i]}` }));
     }
-  }
-
-  /** Whether a situation of a sheet holds any dial (its button's mark). */
-  private situationMoved(t: number, s: number): boolean {
-    for (let k = 0; k < SHEET_KEYS.length; k++) if (changeHeld(t, s, k)) return true;
-    return false;
-  }
-
-  /** One sheet dial's row: its slider showing the result (base plus the situation's change), a "moved" mark and its clear. */
-  private sheetRow(t: number, s: number, k: number, key: SheetKey): HTMLElement {
-    const [lo, hi] = sheetRangeOf(key);
-    const span = hi - lo;
-    const step = span > 10000 ? 100 : span > 100 ? 1 : span > 10 ? 0.5 : span > 1 ? 0.01 : 0.001;
-    const metres = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean'].includes(key);
-    const held = s < 0 ? SHEETS.ownSet[t * SHEET_KEYS.length + k] === 1 : changeHeld(t, s, k);
-    const more = SHEET_KEY_NOTES[key] ? ` (${SHEET_KEY_NOTES[key]})` : '';
-    const note = s < 0 ? `${SHEET_KEY_WORDS[key]}, ${CLOUD_TYPE_WORDS[SHEET_TYPES[t]]}'s base (the shared start, His recipe's, until moved here)${more}` : `${SHEET_KEY_WORDS[key]} at ${SITUATION_WORDS[SITUATIONS[s]]} whole: the slider shows the result; what is kept is its change from the base (${changeOf(t, s, k) >= 0 ? '+' : ''}${changeOf(t, s, k)})${more}`;
-    const r = this.slider(`${held ? '• ' : ''}${SHEET_KEY_WORDS[key]}`, note, lo, hi, step, () => (s < 0 ? baseOf(t, k) : Math.min(hi, Math.max(lo, baseOf(t, k) + changeOf(t, s, k)))), (v) => {
-      const w = s < 0 ? setSheetBase(t, k, v) : setSheetChange(t, s, k, v - baseOf(t, k));
-      if (w.length) this.say(w.join('; '));
-      this.renderDials();
-    }, { key: `sheet.${SHEET_TYPES[t]}.${s < 0 ? 'base' : SITUATIONS[s]}.${key}`, unit: metres ? 'm' : key === 'rise' ? 'm/s' : '' });
-    if (held) {
-      const c = el('button', 'clab-x', 'clear');
-      c.title = s < 0 ? 'back to the shared start' : 'this situation changes it no more';
-      c.onclick = () => {
-        if (s < 0) clearSheetBase(t, k);
-        else clearSheetChange(t, s, k);
-        this.renderDials();
-      };
-      r.appendChild(c);
-    }
-    return r;
   }
 
   private renderDials(): void {
@@ -1337,11 +1554,12 @@ export class CloudLab {
     }));
     const g = groups.find((x) => x.id === this.dialGroup) ?? groups[0];
     if (!g) return;
-    if (g.id === 'sheets') {
-      this.drawSheets(box);
+    if (g.group.facets?.length && g.id === 'Type sheets') {
+      this.drawSheets(box, g.group);
       return;
     }
-    if (g.id === 'march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
+    if (g.group.note) box.appendChild(el('div', 'clab-note', g.group.note));
+    if (g.id === 'The march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
     for (const d of g.group.dials) box.appendChild(this.dialRow(d));
   }
 
@@ -1351,17 +1569,191 @@ export class CloudLab {
       r.appendChild(el('div', 'clab-label', d.label));
       r.title = d.note;
       r.appendChild(this.buttons(d.choices.map((c) => ({ id: c, label: c, note: d.note })), d.get(), (v) => {
+        const set = this.host.cloudDials();
+        const from = dialState(set, d);
         const w = d.set(v);
+        this.history.changedNow(d.key, from, dialState(set, d), performance.now());
         this.say(`${d.label}: ${v}${w.length ? ` (${w.join('; ')})` : ''}`);
         this.renderDials();
         this.renderOptions();
       }));
       return r;
     }
-    return this.slider(d.label, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
+    // A held dial (a sheet's) is marked where it holds a number of its own (a situation's change, a type's own base).
+    const held = !!d.hold && d.hold.moved();
+    return this.slider(`${held ? '• ' : ''}${d.label}`, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
       const w = d.set(v);
       if (w.length) this.say(`${d.label}: ${w.join('; ')}`);
+      // A sheet's moved mark and its page's are drawn again with the slider's own result.
+      if (d.hold) this.renderDials();
     }, { key: d.key, num: (v) => dialNumber(d, v), unit: (v) => dialUnit(d, v) });
+  }
+
+  // ------------------------------------------------------------------------------------------------- undo and reset
+
+  /** Every dial of the set by its key (a step's dial may stand on a page or a tab not drawn). */
+  private dialOf(key: string): Dial | null {
+    const set = this.host.cloudDials();
+    if (!set) return null;
+    for (const g of set.groups) for (const d of g.dials) if (d.key === key) return d;
+    return null;
+  }
+
+  /** A slider's state as the history keeps it: a dial's (`dialState`: a held dial's own number), or a knob of the lab's own. */
+  private stateOfKey(key: string): HistoryState | null {
+    const d = this.dialOf(key);
+    if (d) return dialState(this.host.cloudDials(), d);
+    const k = this.knobs.get(key);
+    return k ? { v: k.get(), on: true } : null;
+  }
+
+  /** A slider put back as a state had it (an undo, a redo, a ↶): a dial through `putDialState`, a knob through its own setter. */
+  private putKeyState(key: string, s: HistoryState): string[] {
+    const d = this.dialOf(key);
+    if (d) return putDialState(d, s);
+    const k = this.knobs.get(key);
+    if (k && typeof s.v === 'number') k.set(s.v);
+    return [];
+  }
+
+  /** A slider's ↺: a held dial cleared (a situation's change, a type's own base), any other dial to its start, a knob to its own. */
+  private resetKey(key: string): string[] {
+    const set = this.host.cloudDials();
+    const d = this.dialOf(key);
+    if (d && set) {
+      if (d.kind === 'number' && d.hold) return d.hold.clear();
+      const start = dialStart(set, d);
+      if (d.kind === 'number' && typeof start === 'number') return d.set(start);
+      if (d.kind === 'choice' && typeof start === 'string') return d.set(start);
+      return [];
+    }
+    const k = this.knobs.get(key);
+    if (k) k.set(k.start());
+    return [];
+  }
+
+  /** Whether a slider stands at its start (its ↺ dimmed): a held dial holding nothing, any other dial at its start, a knob at its own. */
+  private atStartKey(key: string): boolean {
+    const set = this.host.cloudDials();
+    const d = this.dialOf(key);
+    if (d && set) {
+      if (d.hold) return !d.hold.moved();
+      return d.get() === dialStart(set, d);
+    }
+    const k = this.knobs.get(key);
+    return k ? Math.abs(k.get() - k.start()) < 1e-9 : true;
+  }
+
+  /** A change of a slider recorded: one step a moment after it stops moving (the planet viewer's 350 ms). */
+  private recorded(key: string, from: HistoryState | null): void {
+    const to = this.stateOfKey(key);
+    if (!from || !to) return;
+    this.history.changed(key, from, to, performance.now());
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      this.history.settle(performance.now());
+      this.drawUndoState();
+    }, DIAL_HISTORY_TUNE.settleMs + 20);
+    this.drawUndoState();
+  }
+
+  /** The head's ↶ and ↷ and every slider's ↶, as the history stands. */
+  private drawUndoState(): void {
+    const root = this.root;
+    if (root) {
+      const u = root.querySelector?.('.clab-undo') as HTMLButtonElement | null;
+      const r = root.querySelector?.('.clab-redo') as HTMLButtonElement | null;
+      if (u) u.disabled = !this.history.canBack();
+      if (r) r.disabled = !this.history.canForward();
+    }
+    for (const [key, b] of this.backs) b.disabled = !this.history.canBack(key);
+  }
+
+  /** A step's sliders put back (`to` doing it again, `from` taking it back, the last change first), the panel drawn again, said. */
+  private putChanges(changes: readonly HistoryChange[], forward: boolean, what: string): void {
+    const words: string[] = [];
+    for (const c of forward ? changes : [...changes].reverse()) words.push(...this.putKeyState(c.key, forward ? c.to : c.from));
+    this.renderDials();
+    this.renderPanelLight();
+    const one = changes.length === 1 ? (this.dialOf(changes[0].key)?.label ?? changes[0].key.replace(/^lab\./, '')) : `${changes.length} sliders`;
+    this.say(`${what} ${one}${words.length ? ` (${words.join('; ')})` : ''}`);
+    this.drawUndoState();
+  }
+
+  /** Ctrl+Z (`forward` false) or Ctrl+Y: the last step of any slider taken back or done again. */
+  private undoRedo(forward: boolean): void {
+    const step = forward ? this.history.forward(performance.now()) : this.history.back(performance.now());
+    if (!step) {
+      this.say(forward ? 'nothing to redo' : 'nothing to undo');
+      this.drawUndoState();
+      return;
+    }
+    this.putChanges(step, forward, forward ? 'redone:' : 'undone:');
+  }
+
+  /** A slider's ↶: that slider alone back to where it stood before its last change. */
+  private backKey(key: string): void {
+    const c = this.history.backKey(key, performance.now());
+    if (c) this.putChanges([c], false, 'back:');
+  }
+
+  /** The sliders of the panel's own sections drawn again with the values a step put back (the dials' tab is drawn by `renderDials`). */
+  private renderPanelLight(): void {
+    for (const [key, f] of this.fields) {
+      if (!f.isConnected || !key.startsWith('lab.')) continue;
+      const k = this.knobs.get(key);
+      const r = f.parentElement?.querySelector?.('input[type=range]') as HTMLInputElement | null;
+      if (!k) continue;
+      f.value = labNumber(k.get(), Number(r?.step ?? 0.01));
+      if (r) r.value = String(k.get());
+    }
+  }
+
+  /**
+   * The lab's own sliders that are no dials, by key: the cover, the camera's distance and field of view, the dusk sun's height, the
+   * view's turn from the sun, the photo's size and each situation's preview strength, each with its setter (the slider's own) and its
+   * start (where its ↺ puts it: the type's own cover, the light's own sun, the lab's defaults, nought).
+   */
+  private registerKnobs(): void {
+    const k = (key: string, get: () => number, set: (v: number) => void, start: () => number) => this.knobs.set(key, { get, set, start });
+    k('lab.cover', () => (this.state.cover >= 0 ? this.state.cover : labTypeOf(this.state.type).cover), (v) => {
+      this.state.cover = v;
+      this.save();
+      void this.run('laying the cover', async () => {
+        await this.layType();
+        await this.findSubject();
+        await this.standCamera();
+      });
+    }, () => labTypeOf(this.state.type).cover);
+    k('lab.zoom', () => this.state.zoom, (v) => {
+      this.state.zoom = v;
+      this.save();
+      void this.run('moving the camera', () => this.standCamera());
+    }, () => LAB_DEFAULTS.zoom);
+    k('lab.fov', () => this.state.fov, (v) => {
+      this.state.fov = v;
+      this.save();
+      MATCH_HOLD.fov = v;
+    }, () => LAB_DEFAULTS.fov);
+    k('lab.lowDeg', () => this.state.lowDeg, (v) => {
+      this.state.lowDeg = v;
+      this.save();
+      SKY_HOURS.lowDeg = v;
+    }, () => labLightOf(this.state.light).lowDeg);
+    k('lab.rot', () => this.state.rot, (v) => {
+      this.state.rot = v;
+      this.save();
+      void this.run('turning the view', () => this.standCamera());
+    }, () => labLightOf(this.state.light).rot);
+    k('lab.photoSize', () => this.state.photoSize, (v) => {
+      this.state.photoSize = v;
+      this.save();
+      if (this.photoBox) this.photoBox.style.width = `${v}vw`;
+    }, () => LAB_DEFAULTS.photoSize);
+    for (let i = 0; i < SITUATIONS.length; i++) {
+      k(`lab.strength.${SITUATIONS[i]}`, () => SHEET_STRENGTH.preview[i], (v) => setSituationPreview({ [SITUATIONS[i]]: v }, false, true), () => 0);
+    }
   }
 
   /** The march's dials best possible holds while it stands (their keys), none on the game's drawing. */
@@ -1369,24 +1761,25 @@ export class CloudLab {
     return new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
   }
 
-  /** The line of the dials moved, less the march's dials best possible moved for itself. */
+  /**
+   * The line of the dials moved, less the march's dials best possible moved for itself: every tab's, each type's sheets among them (a
+   * sheet dial writes what it keeps, a situation's change: `tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } }`).
+   */
   private dialLine(): string {
     const set = this.host.cloudDials();
     if (!set) return '';
     const skip = this.bestKeys();
-    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => LAB_DIAL_GROUPS.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
-    // Step 2's part B: and every sheet's moved values, compact, standing alone (each sheet put back to its start first).
-    const moved = sheetsMoved();
-    const sheets = Object.keys(moved).length ? `__debug.clouds({ tune: { sheets: ${JSON.stringify(moved)}, replaceSheets: true } })` : '';
-    return [movedLine(only), sheets].filter((x) => x).join('\n');
+    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: labGroupsOf(set).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
+    return movedLine(only);
   }
 
   /**
-   * Defaults: every dial of every tab (`LAB_DIAL_GROUPS`: the scale, every type's curves, the density, his recipe, the look, the march) back to
-   * its start through its own setter, the cut's from `RECIPE_START` and every other from the set's shipped value. The view, the sun
-   * and the quality stay: best possible's own march dials keep standing while it does, and what leaving it gives back becomes their
-   * starts. What is typed and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and
-   * this waits for it, as a preset does.
+   * Defaults: every dial of every tab (the one list: the type curves, each type's sheets, the scale, the situations, the density, his
+   * recipe, the look, the march) back to its start through its own setter, the cut's from `RECIPE_START`, a sheet's cleared, every
+   * other from the set's shipped value: one step of the history, which Ctrl+Z takes back whole. The view, the sun and the quality stay:
+   * best possible's own march dials keep standing while it does, and what leaving it gives back becomes their starts. What is typed
+   * and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and this waits for it, as a
+   * preset does.
    */
   private async defaults(): Promise<void> {
     const set = this.host.cloudDials();
@@ -1397,10 +1790,19 @@ export class CloudLab {
     const best = this.bestKeys();
     const dilate = RECIPE_TUNE.dilate;
     const words: string[] = [];
+    const changes: HistoryChange[] = [];
     let moved = 0;
-    for (const g of set.groups) {
-      if (!LAB_DIAL_GROUPS.includes(g.title)) continue;
+    for (const g of labGroupsOf(set)) {
       for (const d of g.dials) {
+        if (d.kind === 'number' && d.hold) {
+          // A sheet's dial: cleared (a type's own base, a situation's change).
+          if (!d.hold.moved()) continue;
+          const from = dialState(set, d);
+          moved++;
+          words.push(...d.hold.clear());
+          changes.push({ key: d.key, from, to: dialState(set, d) });
+          continue;
+        }
         const start = dialStart(set, d);
         if (start === undefined) continue;
         if (best.has(d.key)) {
@@ -1410,23 +1812,26 @@ export class CloudLab {
           continue;
         }
         if (d.get() === start) continue;
+        const from = dialState(set, d);
         moved++;
         if (d.kind === 'number' && typeof start === 'number') words.push(...d.set(start));
         else if (d.kind === 'choice' && typeof start === 'string') words.push(...d.set(start));
+        changes.push({ key: d.key, from, to: dialState(set, d) });
       }
     }
-    // Step 2's part B: every sheet back to its start and the preview at Base (the situations' dials are a tab of their own, above).
-    if (!sheetsAtStartNow()) moved++;
+    // Every sheet back to its start (the dials above cleared each held one) and the preview at Base.
     clearSheets();
     setSituationPreview({}, SHEET_STRENGTH.live[0] > 0.5);
     this.situationPick = 'base';
     this.drafts.clear();
     this.typing = null;
+    this.history.changedTogether(changes, performance.now());
     const baked = RECIPE_TUNE.dilate !== dilate ? `; ${await recipeDrawn()}` : '';
     this.live();
     this.renderDials();
+    this.drawUndoState();
     const said = words.filter((w) => !/^the cut: set/.test(w));
-    this.say(`${moved ? `every dial back to its start (${moved} had moved)` : 'every dial stood at its start'}${baked}${said.length ? ` (${said.join('; ')})` : ''}`);
+    this.say(`${moved ? `every dial back to its start (${moved} had moved; Ctrl+Z puts them back)` : 'every dial stood at its start'}${baked}${said.length ? ` (${said.join('; ')})` : ''}`);
   }
 
   private viewNow(): Record<string, unknown> {
@@ -1533,6 +1938,36 @@ export class CloudLab {
     if (draft !== undefined) field.classList.add('clab-typed');
     const unit = el('span', 'clab-val', unitOf(get()));
     this.fields.set(key, field);
+    // The lab-and-menu build: its ↶ (this slider back through its own earlier values) and its ↺ (back to its start; a situation's
+    // change cleared), as the planet viewer has them; every change it makes a step of the panel's history.
+    const back = el('button', 'clab-x clab-back', '↶');
+    back.title = 'this slider back through its own earlier values (Ctrl+Z steps back through every slider in the order moved)';
+    back.disabled = !this.history.canBack(key);
+    back.onclick = () => this.backKey(key);
+    this.backs.set(key, back);
+    const reset = el('button', 'clab-x clab-reset', '↺');
+    reset.title = key.startsWith('tune.sheets.') && !key.includes('.base.') ? 'clear: this situation changes it no more (back to the base)' : 'back to its start';
+    reset.onclick = () => {
+      const from = this.stateOfKey(key);
+      const words = this.resetKey(key);
+      const to = this.stateOfKey(key);
+      if (from && to) this.history.changedNow(key, from, to, performance.now());
+      this.say(`${label.replace(/^• /, '')}: back to its start${words.length ? ` (${words.join('; ')})` : ''}`);
+      if (key.startsWith('lab.')) {
+        show();
+        reset.disabled = this.atStartKey(key);
+      } else this.renderDials();
+      this.drawUndoState();
+    };
+    // Dimmed while it stands at its start, as the planet viewer's ↺ is.
+    reset.disabled = this.atStartKey(key);
+    // Set through its own setter, the change recorded for the history.
+    const setRecorded = (v: number) => {
+      const from = this.stateOfKey(key);
+      set(v);
+      this.recorded(key, from);
+      reset.disabled = this.atStartKey(key);
+    };
     // The slider and the field show what stands now, and nothing is waiting to be set.
     const show = () => {
       const v = get();
@@ -1550,7 +1985,7 @@ export class CloudLab {
         this.say(`${label}: "${text.trim()}" is not a number`);
         return show();
       }
-      if (v !== get()) set(v);
+      if (v !== get()) setRecorded(v);
       const typed = Number(text.trim().replace(',', '.'));
       if (typed !== v) this.say(`${label}: held to ${num(v)} (its range ${num(min)} to ${num(max)})`);
       show();
@@ -1563,7 +1998,7 @@ export class CloudLab {
       unit.textContent = unitOf(Number(input.value));
     };
     input.onchange = () => {
-      set(Number(input.value));
+      setRecorded(Number(input.value));
       show();
     };
     field.onfocus = () => {
@@ -1590,7 +2025,7 @@ export class CloudLab {
       if (this.typing === key) this.typing = null;
       apply();
     };
-    r.append(name, input, field, unit);
+    r.append(name, input, field, unit, back, reset);
     return r;
   }
 
@@ -1691,7 +2126,12 @@ function ensureStyle(): void {
   font: inherit; cursor: pointer; }
 .clab-b:hover, .clab-x:hover { border-color: var(--accent); }
 .clab-b.clab-on { background: color-mix(in srgb, var(--accent) 30%, var(--void)); border-color: var(--accent); }
-.clab-slider { display: grid; grid-template-columns: 108px minmax(60px, 1fr) 64px 30px; gap: 6px; align-items: center; margin: 3px 0; }
+.clab-slider { display: grid; grid-template-columns: 100px minmax(50px, 1fr) 58px 28px 20px 20px; gap: 4px; align-items: center; margin: 3px 0; }
+.clab-back, .clab-reset { padding: 0 2px !important; font-size: 12px; line-height: 18px; }
+.clab-x:disabled, .clab-b:disabled { opacity: 0.35; cursor: default; border-color: var(--rule); }
+.clab-leave { margin-top: 6px; align-items: center; }
+.clab-pin { display: inline; margin: 0 0 0 4px; }
+.clab-world, .clab-place { width: auto; flex: 1 1 140px; min-width: 0; }
 .clab-slider input[type=range] { width: 100%; min-width: 0; }
 .clab-num { width: 100%; box-sizing: border-box; background: var(--void); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px;
   padding: 1px 4px; font: 12px ui-monospace, Consolas, monospace; text-align: right; }

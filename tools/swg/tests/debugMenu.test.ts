@@ -42,6 +42,7 @@ interface FakeEvent {
   code?: string;
   key?: string;
   shiftKey?: boolean;
+  ctrlKey?: boolean;
   repeat?: boolean;
   stopped: boolean;
   stoppedNow: boolean;
@@ -233,14 +234,15 @@ const doc = {
 };
 
 /** A key pressed wherever the keyboard is: up through the page, then to the window, as a browser sends it. */
-function press(code: string, key = code.length === 1 ? code : code.replace(/^Key/, '').toLowerCase()): FakeEvent {
+function press(code: string, key = code.length === 1 ? code : code.replace(/^Key/, '').toLowerCase(), mods: { ctrl?: boolean; shift?: boolean } = {}): FakeEvent {
   const target = doc.activeElement;
   const e: FakeEvent = {
     type: 'keydown',
     target,
     code,
     key,
-    shiftKey: false,
+    ctrlKey: mods.ctrl === true,
+    shiftKey: mods.shift === true,
     repeat: false,
     stopped: false,
     stoppedNow: false,
@@ -353,6 +355,7 @@ win.__debug = {
   never: () => void startOrder.push('never'),
   // A helper with dials over a made-up table of its own.
   tuned: () => ({ ...tunedTable }),
+  paged: () => ({ ...pagedTable }),
 };
 
 const { DebugMenu } = await import('../../../src/ui/debugMenu.ts');
@@ -373,6 +376,38 @@ const tunedGroups = [
 ];
 const tunedSet = { helper: 'tuned', groups: tunedGroups, shipped: readDials(tunedGroups) };
 
+/**
+ * The lab-and-menu build: a helper whose group is shown a page at a time (as a cloud type's sheets are), one of its dials showing a
+ * number worked from what it keeps (a situation's slider: the base plus the change, keeping the change).
+ */
+const pagedTable = { a: 1, base: 5, kept: 0, keptOn: false };
+const pagedGroups = [
+  {
+    title: 'paged',
+    note: 'a group shown a page at a time',
+    facets: [{ label: 'Side', choices: [{ id: 'left', label: 'Left' }, { id: 'right', label: 'Right' }] }],
+    pageNotes: (p: readonly string[]) => [`the ${p[0]} page's own words`],
+    dials: [
+      { kind: 'number' as const, key: 'tune.left.a', label: 'Left number', note: 'a made-up number on the left page', min: 0, max: 10, step: 1, unit: '', page: ['left'], get: () => pagedTable.a, set: (v: number) => ((pagedTable.a = v), []) },
+      {
+        kind: 'number' as const,
+        key: 'tune.right.kept',
+        label: 'Right kept',
+        note: 'shows the base plus what it keeps, keeps the change',
+        min: 0,
+        max: 30,
+        step: 1,
+        unit: '',
+        page: ['right'],
+        get: () => pagedTable.base + pagedTable.kept,
+        set: (v: number) => ((pagedTable.kept = v - pagedTable.base), (pagedTable.keptOn = true), []),
+        hold: { value: () => pagedTable.kept, put: (v: number) => ((pagedTable.kept = v), (pagedTable.keptOn = true), []), moved: () => pagedTable.keptOn, clear: () => ((pagedTable.kept = 0), (pagedTable.keptOn = false), []) },
+      },
+    ],
+  },
+];
+const pagedSet = { helper: 'paged', groups: pagedGroups, shipped: readDials(pagedGroups) };
+
 const asked = { freed: 0, handedBack: 0, held: [] as number[] };
 const parent = new FakeNode('div');
 doc.body.append(parent);
@@ -384,7 +419,7 @@ const menu = new DebugMenu(parent as unknown as HTMLElement, {
     else asked.handedBack++;
   },
   holdKeys: (ms) => void asked.held.push(ms),
-  dials: (helper) => (helper === 'tuned' ? tunedSet : null),
+  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : null),
 });
 const root = menu.root as unknown as FakeNode;
 const panel = root.querySelector('.dbg-panel')!;
@@ -627,6 +662,82 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   ok(tunedTable.a === 3, `__debug.debugMenu({ dial }) moves a dial on its step, as the slider would (${tunedTable.a})`);
   await menu.drive({ resetDials: true });
   ok(tunedTable.a === 2, 'and { resetDials: true } is Reset all');
+}
+
+// --- pages, undo and reset (the lab-and-menu build) -----------------------------------------------------------
+//
+// A group shown a page at a time draws a row of buttons a facet, the page's own words and the page's dials; every row has its ↶
+// (that slider back through its own earlier values) beside its ↺; a change is one step a moment after it stops moving, Ctrl+Z and
+// Ctrl+Y undo and redo over every slider in the order moved; a held dial's ↺ is its clear and its line writes what it keeps; Reset
+// all is one step; and the cloud lab's kept sky is a pin of this window's own store.
+{
+  const fire = (n: FakeNode, type: string) => n.deliver({ type, target: n, stopped: false, stoppedNow: false, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} } as FakeEvent);
+  const q = (cls: string) => panel.querySelector(`.${cls}`)!;
+  const rows = () => panel.querySelectorAll('dbg-dial');
+  const rep = () => (menu.report() as { dials: { undo: number; redo: number; pages: Record<string, string[]>; line: string | null } | null; keptSky: boolean }).dials!;
+  if (!menu.open) menu.show();
+  await menu.drive({ pick: 'paged', mode: 'sliders' });
+  const pages = () => panel.querySelectorAll('dbg-page');
+  ok(pages().map((b) => b.textContent).join(',') === 'Left,Right' && pages()[0].classList.contains('on'), "a group shown a page at a time draws its facet's choices, the first lit");
+  ok(rows().length === 1 && rows()[0].querySelector('.dbg-dl')?.textContent === 'Left number' && q('dbg-pnote').textContent === "the left page's own words", "and only that page's dials, under the page's own words");
+  click(pages()[1]);
+  ok(rows().length === 1 && rows()[0].querySelector('.dbg-dl')?.textContent === 'Right kept' && rep().pages.paged.join() === 'right', 'a page picked draws its own dials');
+  // A held dial: its slider shows the base plus what it keeps; moved three times, each settling into a step.
+  const slide = (v: number) => {
+    const r = q('dbg-range');
+    r.value = String(v);
+    fire(r, 'input');
+  };
+  slide(12);
+  slide(13);
+  ok(rep().undo === 0, 'a drag still moving is no step yet');
+  pass(400);
+  ok(pagedTable.kept === 8 && pagedTable.keptOn && rep().undo === 1, `once it stands still the drag is one step (it keeps the change, ${pagedTable.kept})`);
+  slide(15);
+  pass(400);
+  slide(17);
+  pass(400);
+  ok(pagedTable.kept === 12 && rep().undo === 3 && q('dbg-dline').value === '__debug.paged({ tune: { right: { kept: 12 } } })', `three moves, three steps; the line writes what it keeps (${q('dbg-dline').value})`);
+  ok(!q('dbg-dback').classList.contains('off') && !(q('dbg-dundo') as FakeNode).disabled && (q('dbg-dredo') as FakeNode).disabled, 'its ↶ and the bar\'s Undo stand ready, Redo not');
+  // ↶ twice: the slider back through its own earlier values.
+  click(q('dbg-dback'));
+  ok(pagedTable.kept === 10 && q('dbg-dv').value === '15', `↶ once: its value before its last change (${q('dbg-dv').value})`);
+  click(q('dbg-dback'));
+  ok(pagedTable.kept === 8 && q('dbg-dv').value === '13', `↶ twice: before the one before (${q('dbg-dv').value})`);
+  // ↺: a held dial cleared, back to its start, a step of its own.
+  click(q('dbg-dreset'));
+  ok(!pagedTable.keptOn && pagedTable.kept === 0 && q('dbg-dv').value === '5' && !rows()[0].classList.contains('moved'), '↺ clears what it keeps: back to its base, not moved');
+  // Ctrl+Z and Ctrl+Y on the slider, as the keys go to the window.
+  q('dbg-range').focus();
+  const heardWas = gameHeard.length;
+  press('KeyZ', 'z', { ctrl: true });
+  ok(pagedTable.keptOn && pagedTable.kept === 8 && gameHeard.length === heardWas, 'Ctrl+Z takes the reset back (the key the window\'s, never the game\'s)');
+  press('KeyY', 'y', { ctrl: true });
+  ok(!pagedTable.keptOn, 'Ctrl+Y does the reset again');
+  press('KeyZ', 'z', { ctrl: true, shift: true });
+  ok(!pagedTable.keptOn && /nothing to redo/.test(status()), 'Ctrl+Shift+Z is redo too, with nothing left to redo');
+  press('KeyZ', 'z', { ctrl: true });
+  ok(pagedTable.keptOn && pagedTable.kept === 8, 'Ctrl+Z again: the reset taken back');
+  // Reset all is one step: two sliders on two pages put back together, Ctrl+Z puts both back.
+  click(pages()[0]);
+  const rl = q('dbg-range');
+  rl.value = '7';
+  fire(rl, 'input');
+  pass(400);
+  click(q('dbg-dresetall'));
+  ok(pagedTable.a === 1 && !pagedTable.keptOn && q('dbg-dcount').textContent === 'as shipped', 'Reset all puts both back, on both pages');
+  const undoWas = rep().undo;
+  await menu.drive({ undo: true });
+  ok(pagedTable.a === 7 && pagedTable.keptOn && pagedTable.kept === 8 && rep().undo === undoWas - 1, 'and one Ctrl+Z puts both back as they stood');
+  await menu.drive({ redo: true });
+  ok(pagedTable.a === 1 && !pagedTable.keptOn, 'and Ctrl+Y resets both again');
+  // The cloud lab's kept sky: a pin of this window's own store, one at a time, shown in its Pinned list.
+  const pinnedLines = () => panel.querySelector('.dbg-pins')!.querySelectorAll('dbg-item').map((b) => b.textContent);
+  const said = menu.pinKeptSky('{ keep: { layers: [{ name: "lab" }], tune: {} } }');
+  ok(menu.keptSkyPin()?.includes('keep:') === true && (menu.report() as { keptSky: boolean }).keptSky && (menu.report() as { atStart: string[] }).atStart.some((c) => c.startsWith('clouds({ keep:')) && pinnedLines().some((t) => t.startsWith('clouds({ keep:')), `the lab's Pin is a ticked pin here, in the Pinned list (${said})`);
+  menu.pinKeptSky('{ keep: { layers: [{ name: "lab2" }], tune: {} } }');
+  ok(pinnedLines().filter((t) => t.startsWith('clouds({ keep:')).length === 1 && menu.keptSkyPin()?.includes('lab2') === true, 'a kept sky pinned again takes the place of the one before');
+  ok(/no longer pinned/.test(menu.pinKeptSky(null)) && menu.keptSkyPin() === null && !pinnedLines().some((t) => t.startsWith('clouds({ keep:')), 'Unpin takes it off the list');
 }
 
 // --- shutting it -------------------------------------------------------------------------------------------

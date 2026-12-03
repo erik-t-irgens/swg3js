@@ -376,18 +376,24 @@ const ok = (what: string) => {
     calls.push(`${name}(${a.map((x) => JSON.stringify(x)).join(', ')})`);
     return name === 'god' ? { on: false } : name === 'clouds' ? { on: true } : name === 'exposure' ? Promise.resolve({ held: null }) : 'ok';
   };
-  const debug = { clouds: say('clouds'), sky: say('sky'), weather: say('weather'), exposure: say('exposure'), god: say('god'), teleport: say('teleport'), gpu: () => ({}) };
+  // The lab-and-menu build: a lab that travelled takes him home as it closes (his world, then his place, then the sky laid there).
+  let planetNow = 'naboo';
+  let awayChecks = 0;
+  const debug = { clouds: say('clouds'), sky: say('sky'), weather: say('weather'), exposure: say('exposure'), god: say('god'), teleport: say('teleport'), gpu: () => ({}), travel: (id: string) => (calls.push(`travel(${JSON.stringify(id)})`), (awayChecks = 2), (planetNow = id), 'ok') };
   const g = globalThis as unknown as Record<string, unknown>;
   g.window = { __debug: debug, addEventListener() {}, removeEventListener() {} };
-  g.document = { getElementById: () => null };
+  g.document = { getElementById: () => null, querySelector: () => null };
   g.cancelAnimationFrame = () => {};
   const { MATCH_HOLD } = await import('../../../src/sky/skyMatch.ts');
   const { SKY_HOURS } = await import('../../../src/sky/skyHours.ts');
   const run = async (eyeHeldBefore: boolean, samePlanet: boolean) => {
     calls.length = 0;
+    planetNow = samePlanet ? 'naboo' : 'tatooine';
     // Step 2's part B fix: the host's day, stopped on the lab's hour while it stands and let run again at the close.
     const dayHeld: boolean[] = [];
-    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => (samePlanet ? 'naboo' : 'tatooine'), inWorld: () => true, holdDay: (on) => dayHeld.push(on) });
+    // A travel's loading screen: the world is away for a check or two once a travel is asked, then in.
+    const inWorld = () => (awayChecks > 0 ? (awayChecks--, false) : true);
+    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => planetNow, inWorld, holdDay: (on) => dayHeld.push(on) });
     const L = lab as unknown as Record<string, Any>;
     L.open = true;
     // The light set: the hour written and the day stopped on it, at once and at each of the timer's writes.
@@ -414,13 +420,22 @@ const ok = (what: string) => {
     assert.deepEqual(dayHeld, [false], 'the day runs again');
     assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5}}})'), `best possible's march dials put back: ${calls.join(' ')}`);
     assert.ok(calls.includes('sky({"match":null})'), 'the hour let go');
+    assert.ok(calls.includes('sky()'), "and the day handed back to the shared clock (the lab's hour held it)");
     assert.ok(calls.includes('weather(null)') && calls.includes('weather({"timeScale":1})'), "the weather and its clock the game's again");
+    // A lab that travelled takes him home first: his world, then (once it is in) his place, and the world's sky laid there.
+    if (!samePlanet) {
+      assert.ok(calls.includes('travel("naboo")') && said.includes('travelling back to naboo'), `a lab that travelled takes him home: ${said} ${calls.join(' ')}`);
+      assert.ok(!calls.includes('teleport(10, 30)'), 'his place is stood only once his world is in');
+      await L.homeward;
+    }
     assert.ok(calls.includes('clouds({"reset":true,"level":null})'), "the world's layers back and its level following the weather");
     assert.ok(calls.includes('clouds({"on":false})'), 'the clouds off again, as they were');
     assert.ok(calls.includes('god(false)'), 'god mode as it was');
     assert.equal(calls.includes('exposure({"hold":false})'), !eyeHeldBefore, 'the eye freed only where the lab held it and nothing did before');
-    assert.equal(calls.includes('teleport(10, 30)'), samePlanet, 'put back where he stood, on the world he stood on');
-    assert.ok(samePlanet ? said.includes('back where you stood') : said.includes("at the lab's stage"), `the close says where he is: ${said}`);
+    assert.ok(calls.includes('teleport(10, 30)'), 'put back where he stood, on the world he stood on (home first where the lab travelled)');
+    assert.ok(planetNow === 'naboo', 'on the world he stood on');
+    assert.ok(samePlanet ? said.includes('back where you stood') : said.includes('where you stood'), `the close says where he is: ${said}`);
+    assert.ok(said.includes("the world's own sky is back"), `Back to the world's sky says so: ${said}`);
     // A step begun before the close: it stops at its next check and holds nothing.
     calls.length = 0;
     L.writeHold({ x: 1, y: 2, z: 3, yaw: 0, up: 0 });
@@ -489,7 +504,7 @@ const ok = (what: string) => {
   L.open = true;
   const box = PAGE.body.appendChild(new FakeEl('div'));
   L.dialsBox = box;
-  L.dialGroup = 'recipe';
+  L.dialGroup = 'His recipe';
   L.renderDials();
   // The cut's labels as the brief's section 6 writes them ("more = more of its label"), the erosions' keys beside their names.
   const labels = byClass(box, 'clab-label').map((e) => e.textContent);
@@ -599,7 +614,7 @@ const ok = (what: string) => {
   };
   const labDials = set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title)).flatMap((x) => x.dials);
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
-  assert.deepEqual([...LAB_DIAL_GROUPS].sort(), ['His recipe', 'The density', 'The look', 'The march', 'The scale', 'The situations', 'The type curves'], "the lab's tabs: the scale, the situations' strengths (step 2's part B; each type's sheets are a tab of their own, kept by their own line), every type's curves, the density, his recipe, the look, the march");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'The density (alto, cirro)', 'His recipe', 'The look', 'The march'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the density, his recipe, the look, the march");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
@@ -663,6 +678,157 @@ const ok = (what: string) => {
     delete g.cancelAnimationFrame;
   }
   ok('defaults');
+}
+
+// ---- 4f. the lab-and-menu build: ↶ and ↺ on every slider, Ctrl+Z and Ctrl+Y, the place picker, and Keep this sky with its Pin
+{
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = PAGE;
+  const asked: unknown[] = [];
+  const debugCalls: string[] = [];
+  g.window = { __debug: { clouds: (o?: unknown) => (o === undefined ? { ready: true, march: { pass: { drewLast: true, recipe: { ready: true, curtain: false } } } } : (asked.push(o), { said: ['ok'] })), teleport: (...a: unknown[]) => debugCalls.push(`teleport(${a.join(', ')})`), sky: () => 'ok', weather: () => 'ok', exposure: () => Promise.resolve({ held: null }), god: () => ({ on: false }) }, addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
+  g.cancelAnimationFrame = () => {};
+  const set = cloudDialSet();
+  const pinned: (string | null)[] = [];
+  let pinNow: string | null = null;
+  const lab = new CloudLab({
+    camera: () => new THREE.PerspectiveCamera(),
+    playerAt: () => [0, 0, 0],
+    cloudDials: () => set,
+    heightAt: () => 0,
+    swgToWorld: (x, z) => [x, z],
+    planetId: () => 'naboo',
+    inWorld: () => true,
+    placesOf: async (w) => (w === 'naboo' ? [{ name: 'Theed', x: -4856, z: 4162, kind: 'city' }, { name: 'Theed Starport', x: -4860, z: 4170, kind: 'starport' }] : []),
+    keptPin: () => pinNow,
+    pinKept: (a) => (pinned.push(a), (pinNow = a), a ? 'the kept sky pinned' : 'unpinned'),
+  });
+  const L = lab as unknown as Record<string, Any>;
+  L.open = true;
+  L.before = { god: false, lowDeg: 3, cloudsOn: true, at: [10, 20, 30], planet: 'naboo', eyeHeld: false };
+  const box = PAGE.body.appendChild(new FakeEl('div'));
+  L.dialsBox = box;
+  L.dialGroup = 'His recipe';
+  L.renderDials();
+  const key = 'tune.recipe.erodeHigh';
+  const d = set.groups.find((x) => x.title === 'His recipe')!.dials.find((x: Dial) => x.key === key) as NumberDial;
+  const rowOf = () => (L.fields.get(key) as FakeEl).parent!;
+  const btn = (cls: string) => rowOf().children.find((c) => c.classList.contains(cls))!;
+  const slide = (v: number) => {
+    const r = rowOf().children.find((c) => c.type === 'range')!;
+    r.value = String(v);
+    r.oninput?.();
+    r.onchange!();
+  };
+  try {
+    ok('the lab history test set up');
+    const settle = () => L.history.settle(performance.now() + 10_000);
+    assert.ok(btn('clab-back') && btn('clab-reset'), 'every slider has its ↶ and its ↺');
+    // The proof: a slider moved three times, undone twice, reset.
+    slide(0.4);
+    settle();
+    slide(0.5);
+    settle();
+    slide(0.6);
+    settle();
+    assert.equal(RECIPE_TUNE.erodeHigh, 0.6, 'moved three times');
+    assert.equal(L.history.undone.length, 3, 'three steps');
+    btn('clab-back').onclick!();
+    assert.equal(RECIPE_TUNE.erodeHigh, 0.5, '↶ once: its value before its last change');
+    btn('clab-back').onclick!();
+    assert.equal(RECIPE_TUNE.erodeHigh, 0.4, '↶ twice: the one before');
+    btn('clab-reset').onclick!();
+    assert.equal(RECIPE_TUNE.erodeHigh, RECIPE_START.erodeHigh, '↺: back to its start (the cut\'s own)');
+    // Ctrl+Z (the key the lab's, not the game's) takes the reset back; Ctrl+Y does it again.
+    let stopped = 0;
+    const ctrl = (code: string, shift = false) => ({ code, key: code.slice(-1).toLowerCase(), ctrlKey: true, shiftKey: shift, altKey: false, metaKey: false, target: null, preventDefault() {}, stopImmediatePropagation() { stopped++; } });
+    L.onKey(ctrl('KeyZ'));
+    assert.ok(RECIPE_TUNE.erodeHigh === 0.4 && stopped === 1, `Ctrl+Z takes the reset back (${RECIPE_TUNE.erodeHigh})`);
+    L.onKey(ctrl('KeyY'));
+    assert.equal(RECIPE_TUNE.erodeHigh, RECIPE_START.erodeHigh, 'Ctrl+Y does it again');
+    L.onKey(ctrl('KeyZ'));
+    L.onKey(ctrl('KeyZ', true));
+    assert.equal(RECIPE_TUNE.erodeHigh, RECIPE_START.erodeHigh, 'Ctrl+Shift+Z is redo too');
+    // A number typed in a field: Ctrl+Z there is the field's own (the lab leaves it).
+    const field = L.fields.get(key) as FakeEl;
+    const typedZ = { ...ctrl('KeyZ'), target: field };
+    stopped = 0;
+    L.onKey(typedZ);
+    assert.equal(stopped, 0, "Ctrl+Z in a number field being typed in is the field's own");
+    // A sheet's situation: its ↺ is the clear, and the history steps through the change it keeps.
+    L.dialGroup = 'Type sheets';
+    L.sheetPick = 'cumulus';
+    L.situationPick = 'evening';
+    L.renderDials();
+    const sk = 'tune.sheets.cumulus.evening.erodeHigh';
+    const sf = L.fields.get(sk) as FakeEl;
+    assert.ok(sf?.isConnected, "the evening page's Wispy edges slider is drawn from the one list");
+    const sr = sf.parent!.children.find((c) => c.type === 'range')!;
+    sr.value = String(RECIPE_TUNE.erodeHigh + 0.2);
+    sr.onchange!();
+    settle();
+    const sd = set.groups.find((x) => x.title === 'Type sheets')!.dials.find((x: Dial) => x.key === sk) as NumberDial;
+    assert.ok(sd.hold!.moved() && Math.abs(sd.hold!.value() - 0.2) < 1e-9, 'the situation keeps the change (+0.2)');
+    const labels = byClass(box, 'clab-label').map((e) => e.textContent);
+    assert.ok(labels.includes('• Wispy edges (high erode)'), `the held dial marked • (${labels.slice(0, 6).join(' | ')})`);
+    assert.ok(byClass(box, 'clab-note').some((n) => /Not in Evening: Updraft \(m\/s\)/.test(n.textContent) && /Not in Evening: Stretch along the layer's axis/.test(byClass(box, 'clab-note').map((x) => x.textContent).join('\n'))), "the refusals and their reasons stand beside the page's dials");
+    (L.fields.get(sk) as FakeEl).parent!.children.find((c) => c.classList.contains('clab-reset'))!.onclick!();
+    assert.ok(!sd.hold!.moved(), "↺ on a situation's slider clears its change (back to the base)");
+    L.undoRedo(false);
+    assert.ok(sd.hold!.moved() && Math.abs(sd.hold!.value() - 0.2) < 1e-9, 'Ctrl+Z puts the change back');
+    // Defaults is one step Ctrl+Z takes back whole.
+    RECIPE_TUNE.erodeLow = 0.5;
+    await L.defaults();
+    assert.ok(!sd.hold!.moved() && RECIPE_TUNE.erodeLow === RECIPE_START.erodeLow, 'Defaults clears every dial and sheet');
+    L.undoRedo(false);
+    assert.ok(sd.hold!.moved() && RECIPE_TUNE.erodeLow === 0.5, 'and one Ctrl+Z puts them all back');
+    await L.defaults();
+    // The place picker: Here and the quiet stage as buttons, a world and its own named places (the host's, the map's list).
+    // (Opening the lab lists the world he stands on; here, as the opening would set it.)
+    L.placeWorld = 'naboo';
+    L.root = PAGE.body.appendChild(new FakeEl('div'));
+    L.renderPanel();
+    const root = L.root as FakeEl;
+    const buttons = root.all().filter((e) => e.tagName === 'BUTTON').map((e) => e.textContent);
+    assert.ok(['Here', 'Quiet stage', 'Keep this sky', "Back to the world's sky", 'Defaults', '↶', '↷'].every((b) => buttons.includes(b)), `the panel has the place's buttons and the leave row (${buttons.slice(0, 12).join(' | ')})`);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    const sel = root.all().find((e) => e.classList.contains('clab-place'))!;
+    const opts = sel.all().filter((e) => e.tagName === 'OPTION').map((e) => e.textContent);
+    assert.ok(opts.includes('Theed') && opts.includes('Theed Starport') && sel.all().some((e) => e.tagName === 'OPTGROUP' && (e as Any).label === 'Cities'), `the world's places listed in the map's sections (${opts.join(', ')})`);
+    // Keep this sky, pinned: the lab's layer, its dials and sheets kept for play; best possible's march dials left out.
+    L.state.type = 'cumulus';
+    L.state.cover = 0.15;
+    L.state.base = 1000;
+    L.state.thickness = 1500;
+    L.state.mix = '';
+    L.state.quality = 'best';
+    L.bestBack = { trace: 0.5 };
+    tuneMarch({ trace: 1 });
+    RECIPE_TUNE.erodeLow = 0.44;
+    asked.length = 0;
+    const said = L.closeLab(true, true) as string;
+    const kept = asked.find((o) => (o as Any)?.keep) as Any;
+    assert.ok(kept && kept.keep.layers[0].name === 'lab' && kept.keep.layers[0].cover[0] === 0.15 && kept.keep.layers[0].types[0] === 'cumulus', `Keep lays the lab's layer for play: ${JSON.stringify(kept?.keep?.layers?.[0])}`);
+    assert.ok(kept.keep.tune.recipe?.erodeLow === 0.44 && !kept.keep.tune.march?.trace, "its dials kept, best possible's march dials left out");
+    assert.ok(!('level' in kept.keep) && !('weather' in kept.keep) && !('hour' in kept.keep) && !('camera' in kept.keep), 'never the held clock, the hour, the camera');
+    assert.ok(asked.some((o) => JSON.stringify(o) === '{"tune":{"march":{"trace":0.5}}}'), "best possible's march dials given back to the game's");
+    assert.ok(pinned.length === 1 && /^\{ keep: /.test(String(pinned[0])) && said.includes('kept for play') && said.includes('the kept sky pinned'), `pinned through the menu's store: ${said}`);
+    assert.ok(debugCalls.includes('teleport(10, 30)'), 'and back where he stood');
+    ok('lab undo, reset, place picker, keep');
+  } finally {
+    tuneMarch({ trace: set.shipped.get('tune.march.trace') as number });
+    Object.assign(RECIPE_TUNE, RECIPE_START);
+    const { clearSheets: clear } = await import('../../../src/sky/clouds/cloudSheets.ts');
+    clear();
+    PAGE.activeElement = null;
+    PAGE.body.children = [];
+    delete g.window;
+    delete g.document;
+    delete g.requestAnimationFrame;
+    delete g.cancelAnimationFrame;
+  }
 }
 
 // ---- 5. the kept state

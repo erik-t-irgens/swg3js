@@ -528,8 +528,87 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
 
 // ------------------------------------------------------------------------------------------------------------------ state
 
+// ------------------------------------------------------------------------------------------------------------------ places
+
+/**
+ * Where the lab stands its stage (the lab-and-menu build of 3 December, the owner's "I wish the lab didn't take me back to tatooine
+ * always and I could select a place"):
+ *   - `here`: the world and place where he stood when he opened the lab (the default: opening the lab moves him nowhere);
+ *   - `quiet`: the quiet stage, Tatooine's empty east (`LAB_QUIET`), kept by name for pictures and the bench (`?lab=clouds&stage=quiet`,
+ *     `__debug.lab({ place: 'quiet' })`);
+ *   - `place`: a world and one of the game's own named places on it (the map window's list, `labPlacesOf`), kept as `world`,
+ *     `stageX`, `stageZ` and `placeName`.
+ */
+export type LabPlace = 'here' | 'quiet' | 'place';
+
+/** The quiet stage: Tatooine's empty east, some 5 km from Mos Eisley's and Mos Taike's ports, so no ship climbs through the view. */
+export const LAB_QUIET = { world: 'tatooine', stageX: 7000, stageZ: -1000, name: "Tatooine's empty east (the quiet stage)" } as const;
+
+/** A world as the lab's picker lists it (the planet list's own fields it reads). */
+export interface LabWorldDef {
+  id: string;
+  name: string;
+  instances?: boolean;
+  space?: string;
+}
+
+/**
+ * The worlds the lab offers: the map window's list of worlds (its cards, `GalaxyMap.buildCards`: every world but the instances
+ * zone, which is reached only through a dungeon's own way in), less the space zones (clouds are a ground world's), in its order.
+ * Handed the game's own planet list (`PLANETS`, worlds of his own merged in), never a list of the lab's.
+ */
+export function labWorlds(planets: readonly LabWorldDef[]): { id: string; name: string }[] {
+  return planets.filter((p) => !p.instances && !p.space).map((p) => ({ id: p.id, name: p.name }));
+}
+
+/** A named place as the map window reads it (`galaxyMap.ts`' `Poi`: the client's frame, SWG metres). */
+export interface LabPoi {
+  name: string;
+  x: number;
+  z: number;
+  kind: string;
+  desc?: string;
+}
+
+/**
+ * A world's named places in the map window's own sections and order (`GalaxyMap.fillPackPois`): its cities, its travel (starports and
+ * shuttleports), the client's own named places, its landmarks (and regions of the emulator's), and its areas. Each place keeps its
+ * name, kind and place; nothing is added or renamed.
+ */
+export function labPlacesOf(pois: readonly LabPoi[]): { section: string; places: LabPoi[] }[] {
+  const sections: [string, (p: LabPoi) => boolean][] = [
+    ['Cities', (p) => p.kind === 'city'],
+    ['Travel', (p) => p.kind === 'starport' || p.kind === 'shuttleport'],
+    ['Places', (p) => p.kind === 'place'],
+    ['Landmarks', (p) => p.kind === 'landmark' || p.kind === 'region'],
+    ['Regions', (p) => p.kind === 'area'],
+  ];
+  const out: { section: string; places: LabPoi[] }[] = [];
+  for (const [section, take] of sections) {
+    const places = pois.filter(take);
+    if (places.length) out.push({ section, places });
+  }
+  return out;
+}
+
+/** The place the stage stands at, in words, for the panel's line. */
+export function labPlaceWords(s: LabState, here: { planet: string } | null): string {
+  if (s.place === 'quiet') return LAB_QUIET.name;
+  if (s.place === 'place') return `${s.placeName || 'a place'} on ${s.world}`;
+  return here ? `where you stood on ${here.planet} when you opened the lab` : 'where you stood when you opened the lab';
+}
+
+/** The world the stage stands on: here's (where he opened the lab), the quiet stage's, or the chosen place's. */
+export function labStageWorld(s: LabState, herePlanet: string): string {
+  return s.place === 'here' ? herePlanet : s.place === 'quiet' ? LAB_QUIET.world : s.world;
+}
+
 /** What the lab keeps between sessions in this browser (a convenience: everything works without it). */
 export interface LabState {
+  /** Where the stage stands (`LabPlace`): where he stood, the quiet stage, or a chosen place (`world`, `stageX`, `stageZ`). */
+  place: LabPlace;
+  /** The chosen place's name (the map's own), for the panel. */
+  placeName: string;
   world: string;
   /** The stage's middle in the client's own frame (SWG metres, as the bench's `at.swg`): where the player stands and the clouds are laid round. */
   stageX: number;
@@ -562,10 +641,13 @@ export interface LabState {
 }
 
 export const LAB_DEFAULTS: LabState = {
-  world: 'tatooine',
-  // Tatooine's empty east: some 5 km from Mos Eisley's and Mos Taike's ports, so no ship climbs through the view.
-  stageX: 7000,
-  stageZ: -1000,
+  // The lab-and-menu build: where he stands (opening the lab moves him nowhere); the quiet stage and a chosen place are a click away.
+  place: 'here',
+  placeName: '',
+  // A chosen place's world and its middle; until one is chosen, the quiet stage's.
+  world: LAB_QUIET.world,
+  stageX: LAB_QUIET.stageX,
+  stageZ: LAB_QUIET.stageZ,
   type: 'cumulus',
   subject: 'one',
   heap: 0,
@@ -598,9 +680,12 @@ export function readLabState(v: unknown, defaults: LabState = LAB_DEFAULTS): Lab
   const str = (k: keyof LabState): string => (typeof o[k] === 'string' && (o[k] as string).length < 200 ? (o[k] as string) : (defaults[k] as string));
   const bool = (k: keyof LabState): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : (defaults[k] as boolean));
   return {
+    place: pick('place', ['here', 'quiet', 'place'] as const),
+    placeName: str('placeName'),
     world: str('world'),
-    stageX: num('stageX', -9000, 9000),
-    stageZ: num('stageZ', -9000, 9000),
+    // A chosen place on any world (a converted world's map spans 16 km; one of his own may be larger), never past 64 km of its middle.
+    stageX: num('stageX', -64000, 64000),
+    stageZ: num('stageZ', -64000, 64000),
     type: LAB_TYPES.some((t) => t.type === o.type) ? (o.type as string) : defaults.type,
     subject: pick('subject', ['one', 'field'] as const),
     heap: Math.round(num('heap', 0, 8)),
