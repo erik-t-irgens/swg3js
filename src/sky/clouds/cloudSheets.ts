@@ -14,12 +14,18 @@
 //     records and handed to the card as numbers: free on the card;
 //   - per PLACE, on the card, by the place's own type weights: Carving, Wispy edges and Thickness (the only dials Raining, Growing
 //     and Dying change; Raining's strength is the place's wetness, `rainingStrengthOf`) and each type's curve (Full to, Top at);
-//   - per LAYER, by the layer's mean mix on the CPU: the sizes (Cloud size, Billow size, Swirl size, Swirl strength), Lean with the
-//     wind and Stretch along the wind (each eased over game time, `sizeEase`, so no cloud ever visibly swells), Flat base, Dense
-//     from, Wet thickens, Wet firms, and Updraft (base sheets only: see `SITUATION_REFUSED`);
+//   - per LAYER, by the layer's MEAN mix on the CPU (its shares over the levels, so the weather level never moves them): the sizes
+//     (Cloud size, Billow size, Swirl size, Swirl strength), Lean with the wind and Stretch along the layer's axis, each following
+//     the SLOW strengths (`slowStrengthsInto`: the time of day's bells, and the air's read from the schedule's level averaged over
+//     the last `sizeEase` game minutes in closed form), so a size comes in slowly and every player has the same at the same moment;
+//     and Updraft (base sheets only: see `SITUATION_REFUSED`);
+//   - per LAYER, by the layer's mix at the level NOW: Flat base, Dense from, Wet thickens and Wet firms (no read's coordinate: a
+//     change moves no cloud sideways, and a deck turning to its rain type takes that type's);
 //   - the anvil's three (spread, depth, reach downwind) are cumulonimbus's alone (only a type past towering carries an anvil), so
 //     one value a frame for the sky.
 // Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world), nor the high layers.
+// No sheet number is a history: each is a function of the sheets, the shared clock, the world's hour and the schedule, so two
+// players in one world see the same clouds whenever they came.
 //
 // Every frame's function writes kept typed arrays and reads kept records (a number handed across a call is a number made).
 
@@ -71,8 +77,11 @@ export const SK: Readonly<Record<SheetKey, number>> = Object.freeze(Object.fromE
 
 /** The dials only cumulonimbus's sheet shows (no other low type carries an anvil). */
 export const SHEET_ANVIL_KEYS: ReadonlySet<SheetKey> = new Set<SheetKey>(['anvil', 'anvilDepth', 'anvilLean']);
-/** The dials read per layer that ease over game time (a read's scale or shape: never swelled at once). */
-export const SHEET_EASED_KEYS: readonly SheetKey[] = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'lean', 'stretch'];
+/**
+ * The dials read per layer that follow the SLOW strengths (a read's scale or shape: a change scales the noise's read about the world's
+ * middle, so it must come in slowly or the far clouds sweep sideways; `slowStrengthsInto`), blended by the layer's mean mix.
+ */
+export const SHEET_SLOW_KEYS: readonly SheetKey[] = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'lean', 'stretch'];
 
 /** The ten situations, in the lab's order. */
 export const SITUATIONS = ['morning', 'afternoon', 'evening', 'humid', 'dry', 'windy', 'afterRain', 'raining', 'growing', 'dying'] as const;
@@ -90,6 +99,8 @@ export const SITUATION_WORDS: Readonly<Record<Situation, string>> = {
   growing: 'Growing',
   dying: 'Dying',
 };
+/** After rain's index: it may not move a slow dial (`AFTER_RAIN_SLOW`). */
+export const SIT_AFTER_RAIN = 6;
 /** The situations that vary from place to place (their strength is the place's own on the card), by index. */
 export const SIT_RAINING = 7;
 export const SIT_GROWING = 8;
@@ -98,14 +109,26 @@ export const SIT_DYING = 9;
 export const PLACE_KEYS: readonly SheetKey[] = ['erodeLow', 'erodeHigh', 'density'];
 
 /**
- * The dial no situation may change, and why: Updraft is a speed, and the noise's vertical offset is the updraft times the shared
+ * The dials no situation may change, and why. Updraft is a speed, and the noise's vertical offset is the updraft times the shared
  * seconds since 1 January 2026 (some 10^9 s), so a change of a tenth of a metre a second would move every cloud's read by some
- * 100,000 km at once; a changing updraft needs the rise summed through time from the epoch, as the drift is. It is each sheet's base
- * (blended per layer by the layer's mean shares over the levels, so it never moves with the weather).
+ * 100,000 km at once; a changing updraft needs the rise summed through time from the epoch, as the drift is. The stretch takes in
+ * the read along the layer's axis while the drift is read along it unstretched (the drift since the epoch is some 10^8 m, so it
+ * cannot be stretched by a share that changes), so a stretch a situation set would make the clouds race along the axis at 1 + 2
+ * stretch times the wind (three times at 1) for as long as it held; it needs the drift summed through time in stretched units first.
+ * Each is a sheet's base (blended per layer by the layer's mean shares over the levels, so it never moves with the weather).
  */
 export const SITUATION_REFUSED: Readonly<Partial<Record<SheetKey, string>>> = {
   rise: "Updraft is a speed: the noise's rise is it times the shared seconds since the epoch (some 10^9 s), so any change in time would throw every cloud's read across the sky at once. It is the type's base alone (step 3's storm life may sum it through time, as the drift is summed)",
+  stretch: "the stretch takes in the noise along the layer's axis while the drift since the epoch is read along it unstretched, so a stretch that changed with a situation would make the clouds race along the axis (three times the wind at 1) for as long as it held. It is the type's base alone, where the clouds ride the wind (a later step may sum the drift in stretched units)",
 };
+
+/**
+ * Why After rain may not move a slow dial (a size, the swirl or the lean): it starts the moment the schedule's rain ends, far faster
+ * than a size may change without the far clouds sweeping sideways, and the slow strengths are the weather's level averaged in closed
+ * form, which After rain is not. It moves every other dial freely.
+ */
+export const AFTER_RAIN_SLOW =
+  'After rain starts the moment the rain ends, faster than a size may change without the far clouds sweeping sideways, so it moves no size, swirl or lean (Carving, Wispy edges, Thickness, the curve and the wet and base dials it moves freely)';
 
 /** The labels he sees (the cut's own, and the two new ones), with the sheet's curve named for its type. */
 export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
@@ -124,10 +147,21 @@ export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   wetFirms: 'Wet firms',
   rise: 'Updraft (m/s)',
   lean: 'Lean with the wind',
-  stretch: 'Stretch along the wind',
+  stretch: "Stretch along the layer's axis",
   anvil: 'Anvil spread',
   anvilDepth: 'Anvil depth (m)',
   anvilLean: 'Anvil reach downwind (m)',
+};
+
+/** What a sheet dial does beyond its label, where the label cannot say it (the lab adds it to the slider's note). */
+export const SHEET_KEY_NOTES: Readonly<Partial<Record<SheetKey, string>>> = {
+  shapeTile: "a situation's change comes in slowly (the weather averaged over sizeEase game minutes), since a size is read about the world's middle and moves the far clouds sideways while it changes",
+  detailTile: "a situation's change comes in slowly, as Cloud size's does",
+  curlTile: "a situation's change comes in slowly, as Cloud size's does",
+  curlReach: "a situation's change comes in slowly, as Cloud size's does",
+  lean: "metres downwind a metre up (0 upright, 1 at 45 degrees), along the layer's wind now; a situation's change comes in slowly, as a size's does",
+  stretch:
+    "rolls and streets: the noise drawn out along the layer's own fixed axis (its seed, turned by the layer's turn; 0 round as today, 1 three times as long), never along the wind's heading, which wanders and would sweep the whole field round. A type's base alone: no situation may change it (the clouds would race along the axis)",
 };
 
 /** The cut's own key behind each sheet dial (the curve's is the type's own pair); null for the two new dials. */
@@ -173,7 +207,7 @@ function rangesReady(): void {
 
 /**
  * A sheet dial's shared start for a type: the cut's own dial (`RECIPE_TUNE`, today's value; the curve the type's own pair), or
- * nought for the two new dials (Lean with the wind, Stretch along the wind: no change, today's look).
+ * nought for the two new dials (Lean with the wind, Stretch along the layer's axis: no change, today's look).
  */
 export function sharedOf(t: number, k: number): number {
   const rk = SHARED_KEY[t * SHEET_KEYS.length + k];
@@ -186,7 +220,7 @@ export function sharedOf(t: number, k: number): number {
  * The sheets as he set them, kept records (the console's and the lab's setters write them; the frame reads them):
  *   - `own`: each type's base where he moved it (`ownSet` 1), else the shared start reads through;
  *   - `change`: each type's change for each situation, with `changeSet` 1 for the dials the situation holds ("moved" in the lab);
- *   - `version`: moved by every edit (the eased dials snap to an edited sheet: his slider shows at once).
+ *   - `version`: moved by every edit (what a panel or a writer reads to know a sheet moved; nothing is eased, so his slider shows at once).
  */
 export const SHEETS = {
   own: new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT),
@@ -216,11 +250,15 @@ export function changeHeld(t: number, s: number, k: number): boolean {
   return SHEETS.changeSet[at3(t, s, k)] === 1;
 }
 
-/** Whether a dial may be in a situation at all: a per-place situation's are the three place dials; none holds Updraft. */
+/**
+ * Whether a dial may be in a situation at all: a per-place situation's are the three place dials; none holds Updraft or the stretch;
+ * After rain holds no slow dial.
+ */
 export function situationTakes(s: number, k: SheetKey): string | null {
   const why = SITUATION_REFUSED[k];
   if (why) return why;
   if (s >= SIT_RAINING && !PLACE_KEYS.includes(k)) return `${SITUATION_WORDS[SITUATIONS[s]]} varies from place to place, so it changes only Carving, Wispy edges and Thickness (a dial read once a sample; anything else would warp the noise or need more reads)`;
+  if (s === SIT_AFTER_RAIN && SHEET_SLOW_KEYS.includes(k)) return AFTER_RAIN_SLOW;
   return null;
 }
 
@@ -397,10 +435,16 @@ export const SHEET_TUNE = {
   /** Raining's full: the place's wetness at which it applies whole (most raining places of a storm deck stand over it): 0.6. */
   rainFull: 0.6,
   /**
-   * How long a size, a lean or a stretch takes to follow a change (minutes of the game's day, about 5.4 s each at its 7,716 s day):
-   * 30, so a cloud never visibly swells; the time of day's bells move over hours and are far slower still.
+   * The span the sizes and the lean follow the weather over (minutes of the world's own day, about 5.4 s each at the game's 7,716 s
+   * day): Humid, Dry and Windy read for them from the schedule's level averaged over this span behind the moment (in closed form,
+   * so every player has the same), so a size a level step brings comes in evenly over the span. A size is read about the world's
+   * middle (the drift since the epoch cannot be rescaled), so while it changes the clouds away from the middle move sideways: a
+   * change of a fifth moves them at a 16 km world's edge (8 km out) by a fifth of 8 km over the span, some 2.5 m/s at the start,
+   * about what the time of day's own bells give (Evening's at its steepest, 2.6 m/s), and 10 m/s at 30. Start: 120 (two game hours),
+   * from his tab ("sizes change only slowly, over in-game hours, or the clouds would swell in place"). At 0 they follow the level as
+   * it is (its own 40 s ease). The span is held to 48 of the schedule's steps (4 hours of the shared clock).
    */
-  sizeEase: 30,
+  sizeEase: 120,
 };
 export type SheetTuneKey = keyof typeof SHEET_TUNE;
 export const SHEET_TUNE_START: Readonly<typeof SHEET_TUNE> = Object.freeze({ ...SHEET_TUNE });
@@ -448,15 +492,20 @@ export function tuneSituations(o: Record<string, unknown>): string[] {
  *   - `hour` the world's own hour (0 to 24, its day's time as the sky reads it);
  *   - `level` the weather's continuous level now, `moist` the world's climate character (-1 a desert to 1 a jungle, `cloudClimate.ts`);
  *   - `wind` the one wind aloft's speed now, m/s (the clouds' drift, `wind.ts`' aloft rule through `windMath.ts`' pattern);
- *   - `sinceRain` seconds since the schedule's rain last ended (negative: none within reach), `wetNow` how wet the level is now
- *     (the map's ramp, 0 dry to 1 raining);
- *   - `tau` the shared seconds, `daySeconds` the game's day's length in seconds.
+ *   - `levelSlow` the schedule's level averaged over the last `sizeEase` game minutes (a level held or forced on this machine as it
+ *     stands), `windSlow` the wind aloft at it, m/s: what the slow strengths read (`slowStrengthsInto`);
+ *   - `sinceRain` seconds since the schedule's rain last ended (negative: none within reach; while it rains again, still the last
+ *     end's), `wetNow` how wet the level is now by the very rule that decides the rain (the schedule's whole levels' rain, eased
+ *     between them as the level is: 1 while it rains, 0 dry);
+ *   - `tau` the shared seconds, `daySeconds` the world's own day's length in seconds (`DayCycle.lengthNow`).
  */
 export class SheetIn {
   hour = 12.5;
   level = 0.5;
   moist = 0.5;
   wind = 0.5;
+  levelSlow = 0.5;
+  windSlow = 0.5;
   sinceRain = -1.5;
   wetNow = 0.5;
   tau = 0.5;
@@ -473,6 +522,9 @@ export const SHEET_IN = new SheetIn();
 export const SHEET_STRENGTH = {
   now: new Float64Array(SITUATION_COUNT),
   liveNow: new Float64Array(SITUATION_COUNT),
+  /** The slow strengths the sizes, the swirl and the lean follow (`slowStrengthsInto`): in use, and the game's whatever the switch. */
+  slow: new Float64Array(SITUATION_COUNT),
+  liveSlow: new Float64Array(SITUATION_COUNT),
   preview: new Float64Array(SITUATION_COUNT),
   live: new Float64Array([1]),
 };
@@ -526,8 +578,10 @@ const BELL = new Float64Array(6);
  *   - the moisture is the world's character plus `moistPerLevel` per level over `moistAt`: Humid is how far over nought it stands,
  *     Dry how far under, each held to one;
  *   - Windy rises from `windFloor` to whole at `windFull` (m/s of the one wind aloft);
- *   - After rain is whole the moment the schedule's rain ends and fades out over `afterSpan` seconds (a smoothstep), never while the
- *     level is still wet (times one less the level's wetness now), nought where no rain ended within reach.
+ *   - After rain fades out over `afterSpan` seconds (a smoothstep) from the moment the schedule's rain ends, times one less how wet
+ *     the level is now by the rule that decides the rain (`wetNow`): so it comes in over the level's own 40 s ease as the rain goes,
+ *     is nought while the level rains, goes out the same way if rain comes back, and is nought where no rain ended within reach.
+ *     Never a jump: at the rain's end the level is still wholly wet.
  */
 export function airStrengthsInto(inp: SheetIn, out: Float64Array): void {
   const T = SHEET_TUNE;
@@ -541,6 +595,29 @@ export function airStrengthsInto(inp: SheetIn, out: Float64Array): void {
   const dry = 1 - Math.min(1, Math.max(0, inp.wetNow));
   out[6] = 0;
   if (inp.sinceRain >= 0) out[6] = fade * dry;
+}
+
+/**
+ * The SLOW strengths into `out` (`SITUATIONS` order): what the sizes, the swirl and the lean follow, each a function of the shared
+ * clock with no history, slow enough that a size changing with them moves no cloud visibly. The time of day's bells as they stand
+ * (`fast[0..2]`, already moving over hours); Humid and Dry by `airStrengthsInto`'s rule at `levelSlow` and Windy at `windSlow` (the
+ * schedule's level averaged over the last `sizeEase` game minutes, and the wind aloft at it: the run's `slowLevelStep`); After rain
+ * and the per-place three nought (none may move a slow dial: `situationTakes`).
+ */
+export function slowStrengthsInto(inp: SheetIn, fast: Float64Array, out: Float64Array): void {
+  const T = SHEET_TUNE;
+  out[0] = fast[0];
+  out[1] = fast[1];
+  out[2] = fast[2];
+  const m = inp.moist + T.moistPerLevel * (inp.levelSlow - T.moistAt);
+  out[3] = Math.min(1, Math.max(0, m));
+  out[4] = Math.min(1, Math.max(0, -m));
+  const span = Math.max(T.windFull - T.windFloor, 1e-3);
+  out[5] = Math.min(1, Math.max(0, (inp.windSlow - T.windFloor) / span));
+  out[6] = 0;
+  out[7] = 0;
+  out[8] = 0;
+  out[9] = 0;
 }
 
 /** Raining's strength at a place from its wetness (the card's own rule, `rainFrom` to `rainFull`); the twins' and the tests'. */
@@ -559,25 +636,26 @@ export function lifeStrengthsInto(out: Float64Array): void {
 
 /** Each type's values now (`SHEET_TYPE_COUNT` x `SHEET_KEY_COUNT`): its base plus every situation's change by its strength, held to range. */
 export const SHEET_VALUE = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
+/** The same by the slow strengths (`SHEET_STRENGTH.slow`): what the slow dials (`SHEET_SLOW_KEYS`) read. */
+export const SHEET_SLOW = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
 
 /**
  * The per-layer numbers (`LAYER_FLOATS` a layer), the card's and the twins' (each in cloud space, as the dials are: the writers
  * multiply by the scale):
- *   0 to 3: the shape's, the billows' and the swirl's tiles and the swirl's reach now (eased);
+ *   0 to 3: the shape's, the billows' and the swirl's tiles and the swirl's reach now (the slow values, by the mean mix);
  *   4 to 6: the three tiles at the layer's base sheets (its mean shares over the levels): the reference the drift and the rise are
  *           read over, so a size changing in time never moves the read under the drift (see `recipeFrameInto`);
  *   7: the updraft (base sheets alone); 8 to 11: flat base, dense from, wet thickens, wet firms (by the mix now);
- *   12: the lean (eased); 13: the stretch's share f = 1 - 1 / (1 + 2 stretch) (eased; 0 round);
+ *   12: the lean (slow, by the mean mix); 13: the stretch's share f = 1 - 1 / (1 + 2 stretch) (0 round; a base's alone, so f is 18's);
  *   14, 15: the stretch's axis (cos, sin: the layer's own fixed axis, its seed and turn, never the wandering wind's heading);
  *   16, 17: the lean's direction (the layer's wind now, or its drift's heading where calm);
  *   18: the stretch's share at the base sheets (the reference the drift is read over, as the tiles' are).
  */
 export const LAYER_FLOATS = 19;
 export const SHEET_LAYER = new Float64Array(CLOUD_LAYER_MAX * LAYER_FLOATS);
-/** The eased dials' targets (`SHEET_EASED_KEYS` order a layer), and the ease's own state: the second it last stepped, the version it snapped at. */
-const TARGET = new Float64Array(CLOUD_LAYER_MAX * SHEET_EASED_KEYS.length);
-const EASE = new Float64Array([Number.NaN, -1, 0, 1]);
-const EASED_K = new Int32Array(SHEET_EASED_KEYS.map((k) => SK[k]));
+/** Each slow dial's key and its slot in a layer's numbers (`SHEET_SLOW_KEYS` order). */
+const SLOW_K = new Int32Array(SHEET_SLOW_KEYS.map((k) => SK[k]));
+const SLOW_SLOT = new Int32Array(SHEET_SLOW_KEYS.map((k) => (k === 'lean' ? 12 : k === 'stretch' ? 13 : SK[k])));
 /** The layer's mean shares (now and over the levels) and the sheets they read, a layer's scratch. */
 const SHARE_NOW = new Float64Array(3);
 const SHARE_MEAN = new Float64Array(3);
@@ -604,14 +682,10 @@ export interface SheetFeed {
 }
 const NO_LAYERS: readonly SheetLayer[] = [];
 
-/** Snap the eased dials to their targets at the next step (an arrival, a moved scale). */
-export function snapSheets(): void {
-  EASE[2] = 1;
-}
-
 /**
  * The strengths now (`SHEET_STRENGTH.now`): the time of day's, the air's and the per-place situations' (the lab's preview where
- * `live` is 0; in play the per-place ones are nought here and the card's own per place). `liveNow` keeps the game's whatever.
+ * `live` is 0; in play the per-place ones are nought here and the card's own per place), and the slow ones (`slow`: the lab's same
+ * preview where `live` is 0, a slow dial's change then shown at once). `liveNow` and `liveSlow` keep the game's whatever.
  */
 export function strengthsStep(): void {
   const L = SHEET_STRENGTH.liveNow;
@@ -619,21 +693,30 @@ export function strengthsStep(): void {
   airStrengthsInto(SHEET_IN, L);
   L[SIT_RAINING] = 0;
   lifeStrengthsInto(L);
+  slowStrengthsInto(SHEET_IN, L, SHEET_STRENGTH.liveSlow);
   const N = SHEET_STRENGTH.now;
-  if (SHEET_STRENGTH.live[0] > 0.5) N.set(L);
-  else N.set(SHEET_STRENGTH.preview);
+  const W = SHEET_STRENGTH.slow;
+  if (SHEET_STRENGTH.live[0] > 0.5) {
+    N.set(L);
+    W.set(SHEET_STRENGTH.liveSlow);
+  } else {
+    N.set(SHEET_STRENGTH.preview);
+    W.set(SHEET_STRENGTH.preview);
+  }
 }
 
 /** Each type's base now (`SHEET_TYPE_COUNT` x `SHEET_KEY_COUNT`): its own where he moved it, else the shared start. */
 export const SHEET_BASE = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
 
 /**
- * Each type's base and values now from its base and the strengths (`SHEET_BASE`, `SHEET_VALUE`), every number read and written in
- * place (the shared start read by its kept key, no call answering a number). Allocates nothing.
+ * Each type's base and values now from its base and the strengths (`SHEET_BASE`, `SHEET_VALUE`, and by the slow strengths
+ * `SHEET_SLOW`), every number read and written in place (the shared start read by its kept key, no call answering a number).
+ * Allocates nothing.
  */
 export function valuesStep(): void {
   rangesReady();
   const N = SHEET_STRENGTH.now;
+  const W = SHEET_STRENGTH.slow;
   const own = SHEETS.own;
   const ownSet = SHEETS.ownSet;
   const ch = SHEETS.change;
@@ -647,15 +730,20 @@ export function valuesStep(): void {
       else if (rk !== null) SHEET_BASE[i2] = RECIPE_TUNE[rk];
       // The changes summed only where a situation holds the dial (so an empty sheet is its base to the bit).
       SHEET_VALUE[i2] = SHEET_BASE[i2];
+      SHEET_SLOW[i2] = SHEET_BASE[i2];
       let moved = 0;
       for (let s = 0; s < SITUATION_COUNT; s++) {
         const i = (t * SITUATION_COUNT + s) * SHEET_KEY_COUNT + k;
         if (chSet[i] === 1) {
           SHEET_VALUE[i2] = SHEET_VALUE[i2] + N[s] * ch[i];
+          SHEET_SLOW[i2] = SHEET_SLOW[i2] + W[s] * ch[i];
           moved = 1;
         }
       }
-      if (moved === 1) SHEET_VALUE[i2] = Math.min(KEY_HI[k], Math.max(KEY_LO[k], SHEET_VALUE[i2]));
+      if (moved === 1) {
+        SHEET_VALUE[i2] = Math.min(KEY_HI[k], Math.max(KEY_LO[k], SHEET_VALUE[i2]));
+        SHEET_SLOW[i2] = Math.min(KEY_HI[k], Math.max(KEY_LO[k], SHEET_SLOW[i2]));
+      }
     }
   }
 }
@@ -717,27 +805,14 @@ function blendInto(rows: Float64Array, k: number, n: number, w: Float64Array, ou
 }
 
 /**
- * The per-layer numbers (`SHEET_LAYER`) from the values now and the feed: the eased dials' targets by the mix now, each eased toward
- * its target over `sizeEase` game minutes of the shared clock (snapped at an arrival, an edit of any sheet or of the strengths'
- * dials, a clock gone back or jumped past a minute); the base tiles and the updraft by the layer's mean shares over the levels; the
- * wet and base dials by the mix now; the stretch's axis and the lean's direction. Every slot past the stack's count reads the shared
- * start (a twin with no run reads today's numbers). Allocates nothing.
+ * The per-layer numbers (`SHEET_LAYER`) from the values now and the feed: the slow dials (the sizes, the swirl, the lean and the
+ * stretch) from their slow values by the layer's MEAN shares over the levels, so the weather level never moves a size and only the
+ * situations do, slowly (`slowStrengthsInto`), with no history kept: every player at one moment has the same; the base tiles and
+ * the updraft by the same mean shares at the base sheets; the wet and base dials by the mix now; the stretch's axis and the lean's
+ * direction. Every slot past the stack's count reads the shared start (a twin with no run reads today's numbers). Allocates nothing.
  */
 export function layersStep(feed: SheetFeed): void {
-  const E = SHEET_EASED_KEYS.length;
-  const tau = SHEET_IN.tau;
-  const ver = SHEETS.version[0];
-  const dtS = tau - EASE[0];
-  const snap = EASE[2] > 0.5 || EASE[1] !== ver || !(dtS >= 0) || dtS > 60;
-  const minute = Math.max(SHEET_IN.daySeconds, 1) / 1440;
-  const tauE = SHEET_TUNE.sizeEase * minute;
-  // The ease's share this step, kept in a typed slot (a choice between a whole one and a fraction makes the fraction a number).
-  EASE[3] = 1 - Math.exp(-Math.max(dtS, 0) / Math.max(tauE, 1e-9));
-  if (snap || !(tauE > 1e-3)) EASE[3] = 1;
-  EASE[0] = tau;
-  EASE[1] = ver;
-  EASE[2] = 0;
-  const k = EASE[3];
+  const E = SHEET_SLOW_KEYS.length;
   const V = CLOUD_LAYER_VEC4 * 4;
   const st = feed.stack;
   const layers = feed.layers ?? NO_LAYERS;
@@ -745,13 +820,10 @@ export function layersStep(feed: SheetFeed): void {
     const o = i * LAYER_FLOATS;
     const on = i < feed.count && i < layers.length;
     const n = on ? layerSharesOf(feed, layers, i) : sharedLayer();
-    for (let e = 0; e < E; e++) blendInto(SHEET_VALUE, EASED_K[e], n, SHARE_NOW, TARGET, i * E + e);
-    // The stretch's target as its share f = 1 - 1 / (1 + 2 stretch) (written in place: a stretch of nought is nought to the bit).
-    TARGET[i * E + 5] = 1 - 1 / (1 + 2 * TARGET[i * E + 5]);
-    for (let e = 0; e < E; e++) {
-      const slot = e < 4 ? e : e === 4 ? 12 : 13;
-      SHEET_LAYER[o + slot] = k >= 1 ? TARGET[i * E + e] : SHEET_LAYER[o + slot] + (TARGET[i * E + e] - SHEET_LAYER[o + slot]) * k;
-    }
+    for (let e = 0; e < E; e++) blendInto(SHEET_SLOW, SLOW_K[e], n, SHARE_MEAN, SHEET_LAYER, o + SLOW_SLOT[e]);
+    // The stretch as its share f = 1 - 1 / (1 + 2 stretch) (written in place: a stretch of nought is nought to the bit; a base's
+    // alone, so to the bit the reference's below).
+    SHEET_LAYER[o + 13] = 1 - 1 / (1 + 2 * SHEET_LAYER[o + 13]);
     blendInto(SHEET_BASE, SK.shapeTile, n, SHARE_MEAN, SHEET_LAYER, o + 4);
     blendInto(SHEET_BASE, SK.detailTile, n, SHARE_MEAN, SHEET_LAYER, o + 5);
     blendInto(SHEET_BASE, SK.curlTile, n, SHARE_MEAN, SHEET_LAYER, o + 6);
@@ -822,7 +894,7 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     evening: 'Thermals die; tops sink and flatten, edges fray and soften. Try Top at lower, Wispy edges more, Carving less, Thickness less.',
     humid: 'Moist air holds more water: taller, harder tops, darker undersides. Try Thickness more.',
     dry: 'Dry air eats the clouds as they form: small ragged clouds. Try Wispy edges more, Thickness less.',
-    windy: 'Torn ragged pieces leaning downwind, rows along the wind. Try Lean with the wind, Stretch along the wind, Wispy edges more, Cloud size smaller.',
+    windy: "Torn ragged pieces leaning downwind, rows along the wind. Try Lean with the wind, Wispy edges more, Cloud size smaller (rows: Stretch along the layer's axis, set in the Base; no situation may change it).",
     afterRain: 'Behind a cold front: very crisp bright heaps with sharp outlines. Try Wispy edges less, Carving more.',
     raining: 'Not in the tab for cumulus (a raining heap is a storm cloud\'s row).',
     growing: 'A fresh thermal pushing up: a hard, bright, sharply outlined top. Try Wispy edges less (no age is given until step 3: preview only).',
@@ -861,7 +933,7 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     evening: 'Fair cumulus spread out under the lid into a deck: flattened, soft-topped lumps merging. Try Top at lower, Wispy edges more.',
     humid: 'Not in the tab for stratocumulus.',
     dry: 'Not in the tab for stratocumulus.',
-    windy: 'Steady wind lines the cells up into long parallel rolls. Try Stretch along the wind.',
+    windy: "Steady wind lines the cells up into long parallel rolls. Try Stretch along the layer's axis in the Base (no situation may change it: the rolls would race along the axis); here, Wispy edges or Carving.",
     afterRain: 'Not in the tab for stratocumulus.',
     raining: 'Drizzle from a thick deck: darker, thicker, a smoother base. Try Thickness more.',
     growing: 'Not in the tab for stratocumulus.',
@@ -874,7 +946,7 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     evening: 'Not in the tab for stratus.',
     humid: 'Not in the tab for stratus.',
     dry: 'Not in the tab for stratus.',
-    windy: 'Wind tears the sheet into ragged grey shreds. Try Wispy edges more, Stretch along the wind.',
+    windy: "Wind tears the sheet into ragged grey shreds. Try Wispy edges more (shreds drawn out: Stretch along the layer's axis, in the Base).",
     afterRain: 'Not in the tab for stratus.',
     raining: 'A thick sheet drizzles: thicker, darker, very even. Try Thickness more.',
     growing: 'Not in the tab for stratus.',

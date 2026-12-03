@@ -4210,6 +4210,12 @@ export class World {
       const ws = this.weather.state;
       I.tau = this.weather.windClock;
       I.dayTime = this.day.time;
+      // Step 2's part B fix: the world's own day's length, which the sizes' span is counted in (game minutes): `DayCycle.lengthNow`'s
+      // rule written out by plain branches (a number handed back from a call, or a choice between a whole number and a fraction, is a
+      // number made).
+      I.daySeconds = this.day.dayLengthSeconds;
+      const mo = this.day.motion;
+      if (mo !== null && mo.ownsDay) I.daySeconds = mo.lengthSeconds;
       I.camX = e[12];
       I.camY = e[13];
       I.camZ = e[14];

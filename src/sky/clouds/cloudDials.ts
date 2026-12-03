@@ -422,10 +422,11 @@ export const SITUATION_NOTES_TUNE: Record<SheetTuneKey, string> = {
   moistAt: "Humid and Dry: the weather level a world's character is read at (1, its fair level)",
   windFloor: 'Windy: m/s of the wind aloft under which it is nought (8)',
   windFull: 'Windy: m/s at which it is whole (16)',
-  afterSpan: "After rain: seconds of the shared clock since the schedule's rain ended over which it fades out (1,800: a quarter of the game's day)",
+  afterSpan: "After rain: seconds of the shared clock since the schedule's rain ended over which it fades out (1,800: a quarter of the game's day); it comes in over the level's own 40 s as the rain goes, and is nought while it rains",
   rainFrom: "Raining: the place's wetness under which it is nought (0.1)",
   rainFull: "Raining: the place's wetness at which it is whole (0.6)",
-  sizeEase: 'Minutes of the game\'s day a size, a lean or a stretch takes to follow a situation (30: no cloud ever visibly swells; 0 at once)',
+  sizeEase:
+    "Game minutes the sizes, the swirl and the lean follow the weather over: Humid, Dry and Windy read for them from the weather level averaged over this span, so a change comes in evenly across it (the same for every player). A size is read about the world's middle, so while it changes the clouds away from the middle drift sideways: a change of a fifth moves them at a 16 km world's edge by about 2.5 m/s at 120 (about what the time of day's own bells do) and 10 m/s at 30. 0 follows the level as it is (its 40 s ease). Start 120, two game hours, from your tab (sizes change only slowly, over in-game hours)",
 };
 
 /** The situations' strength dials for the debug menu and the lab (`clouds({ tune: { situations: { ... } } })`). */
@@ -437,7 +438,7 @@ export function situationDialGroups(): DialGroup[] {
   return [
     {
       title: 'The situations',
-      note: "How strongly each of the ten situations applies now (step 2's part B): the time of day's bells over the world's own day, the air's moisture by the world's character and the weather level, the wind aloft, the time since the rain ended, a place's wetness, and how slowly a size follows. Each low type's own changes for each situation are the lab's Type sheets tab (or clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } })).",
+      note: "How strongly each of the ten situations applies now (step 2's part B): the time of day's bells over the world's own day, the air's moisture by the world's character and the weather level, the wind aloft, the time since the rain ended, a place's wetness, and the span the sizes and the lean follow the weather over. Each low type's own changes for each situation are the lab's Type sheets tab (or clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } })).",
       dials,
     },
   ];

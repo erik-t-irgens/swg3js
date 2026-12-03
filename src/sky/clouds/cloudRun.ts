@@ -96,7 +96,7 @@ import { SHIP_CEILING, SHIP_CEILING_RANGE, setDeckTop, tuneShipCeiling } from '.
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts';
 import { SCALE_NOTE } from './cloudDials.ts';
 // Step 2's part B: each low type's sheet by situation (the frame's step, the console's sheets and situations, the report).
-import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, snapSheets, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
+import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -105,13 +105,14 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /**
  * What the world hands the clouds each frame, written field by field (a number handed across a call is a number made): the
- * shared seconds the weather walks on (`Weather.windClock`), the day's time (0 midnight), the camera, the weather's own
- * continuous level and whether it follows the shared schedule (1) or is held or forced on this machine (0), and whether the
- * world is a space zone.
+ * shared seconds the weather walks on (`Weather.windClock`), the day's time (0 midnight) and its length in seconds (the world's
+ * own day, `DayCycle.lengthNow`), the camera, the weather's own continuous level and whether it follows the shared schedule (1)
+ * or is held or forced on this machine (0), and whether the world is a space zone.
  */
 export class CloudInput {
   tau = 0.5;
   dayTime = 0.5;
+  daySeconds = 7716.5;
   camX = 0.5;
   camY = 0.5;
   camZ = 0.5;
@@ -133,6 +134,14 @@ export interface CloudRegion {
 
 /** The anchors' layout: [drift x, z at the anchor; the base drift x, z at the anchor; the factor; the turn in radians]. */
 const ANCHOR_W = 6;
+
+/**
+ * Step 2's part B fix: the most of the schedule's steps the slow level averages over (48, four hours of the shared clock: `sizeEase`'s
+ * whole range, 600 game minutes, on any day up to 9.6 hours long; a star system's longest is 6), and the steps the window keeps (the
+ * span, the step before it and the step ahead, within 64).
+ */
+const SLOW_MOST_STEPS = 48;
+const SLOW_KEEP = 64;
 
 export class CloudRun {
   /** The world the run is attached to, and its start's key and line of why. */
@@ -242,10 +251,10 @@ export class CloudRun {
     this.worldScale = cloudScaleHeld(s.scale);
     CLOUD_SCALE[0] = this.worldScale;
     CLOUD_SCALE[1] = this.groundY;
-    // Step 2's part B: the world's air for Humid and Dry, the last rain walked afresh, and the eased sizes snapped (a world just come to).
+    // Step 2's part B: the world's air for Humid and Dry, and the last rain walked afresh (its fix: the slow level's steps go with the
+    // schedule, `makeSpeeds`).
     this.worldMoist = s.moist + 0;
     this.rainEnd[1] = Number.NaN;
-    snapSheets();
     // The schedule's own seed (the weather's: FNV-1a of the pack id), unless handed one.
     this.seed = (o.seed ?? seedOf(o.packId)) | 0;
     this.weights = o.weights.slice();
@@ -302,7 +311,6 @@ export class CloudRun {
       CLOUD_SCALE[0] = s;
       this.version++;
       this.fullWant = true;
-      snapSheets();
       // (Between worlds nothing is drawn: the next arrival publishes and sets the ceiling, at the world's own scale.)
       if (this.attached) {
         this.publish();
@@ -379,6 +387,8 @@ export class CloudRun {
       }
     }
     this.drift.setWorld(this.seed, this.weights, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    // Step 2's part B fix: the slow level's kept step levels are this schedule's no more.
+    this.slowStep.fill(Number.NaN);
   }
 
   /** The places that force their weather (the world's frame), the nearest `CLOUD_REGION_MAX` taken each frame. */
@@ -698,7 +708,9 @@ export class CloudRun {
     SI.level = lv;
     SI.moist = this.worldMoist + 0;
     SI.wind = Math.sqrt(D.vx * D.vx + D.vz * D.vz);
+    SI.daySeconds = I.daySeconds + 0;
     this.rainSheetStep();
+    this.slowLevelStep();
     const sfd = this.sheetFeed;
     sfd.count = this.count;
     sfd.layers = this.layers;
@@ -716,17 +728,48 @@ export class CloudRun {
   readonly sheetFeed: SheetFeed = { stack: this.stackF, count: 0, drift: this.fullDrift, layers: [] };
   /** The world's air (its climate's character, `cloudClimate.ts`' `moist`): what Humid and Dry read at its fair level. */
   worldMoist = 0.5;
-  /** The schedule's last rain's end (shared seconds; -1 none within reach), the step it was walked at and the rows' wet levels then. */
-  private readonly rainEnd = new Float64Array([-1, Number.NaN, -1]);
+  /**
+   * The schedule's last rain's end (shared seconds: the start of the first dry step after a raining one; -1 none within reach), the
+   * step it was walked at, the rows' wet levels then, whether that step rained (1) and the wet ramp's middle then.
+   */
+  private readonly rainEnd = new Float64Array([-1, Number.NaN, -1, 0.5, Number.NaN]);
+  /** `rainsLevel`'s whole level asked and its answer (1 it rains, 0 dry); `rainsStep`'s step asked (fields: no number across a call). */
+  private rainLv = 0.5;
+  private rainOut = 0.5;
+  private rainAsk = 0.5;
 
   /**
-   * The situation After rain's inputs, into `SHEET_IN` (fields read and written: no number crosses a call):
-   *   - `wetNow`, how wet the level now is: the clouds' wet ramp (`sf.wet`) or the weather's rows raining at it (eased between whole
-   *     levels), the larger;
-   *   - `sinceRain`, seconds since the schedule's rain last ended: the schedule's steps walked back from now while they reach
-   *     `afterSpan`, the latest whose level rains (the rows say it falls, or the clouds' wet ramp stands past its middle) ending at its
-   *     step's end; 0 while the step now rains, -1 where none did within reach. Walked again only when the step changes (every 300 s);
-   *     a pure function of the world and the shared clock, so every player has the same.
+   * Whether a whole level `rainLv` rains, into `rainOut`: the weather's rows say rain falls there, or the clouds' wet ramp stands past
+   * its middle there. The one rule both the rain's end and how wet the level is now are read by (step 2's part B fix: After rain's
+   * onset and its "still wet" were two rules, so it came in at whole strength the moment rain began).
+   */
+  private rainsLevel(): void {
+    const RR = RAIN_ROWS;
+    const T = CLOUD_MAP_TUNE;
+    const L = this.rainLv;
+    this.rainOut = 0;
+    if (L >= 0.5 * (T.wetFrom + T.wetFull) || (RR.on > 0 && RR.fall[Math.min(4, Math.max(0, Math.round(L)))] > ROWS_FALL_LEAST)) this.rainOut = 1;
+  }
+
+  /** Whether the schedule's step `rainAsk` rains, into `rainOut` (its level through the run's own schedule's memo). */
+  private rainsStep(): void {
+    const S = this.drift.sched;
+    S.askStep = this.rainAsk;
+    S.levelAsked();
+    this.rainLv = S.asked;
+    this.rainsLevel();
+  }
+
+  /**
+   * The situation After rain's inputs, into `SHEET_IN` (fields read and written: no number crosses a call), both by the one rule of
+   * which whole levels rain (`rainsLevel`), so the rain's end and the wetness after it never disagree:
+   *   - `wetNow`, how wet the level the clouds draw now is: that rule at the whole levels either side, eased between them as the level
+   *     is (following the schedule, the step before's rain eased to the step's over the level's 40 s ease): 1 while it rains, 0 dry;
+   *   - `sinceRain`, seconds since the schedule's rain last ended: the start of the latest step at or before now that is dry after a
+   *     raining one (while rain comes back, still the last end's, so After rain goes out over the ease as the wetness comes in), -1
+   *     where none did within `afterSpan`'s reach. Carried on at each step's turn, walked back whole only where the record cannot
+   *     carry on (an arrival, a clock moved by more than a step, the rows or the ramp changed); a pure function of the world and the
+   *     shared clock, so every player has the same.
    */
   private rainSheetStep(): void {
     const RR = RAIN_ROWS;
@@ -734,50 +777,135 @@ export class CloudRun {
     const c = Math.min(4, Math.max(0, this.level));
     const lo0 = Math.floor(c);
     const hi0 = lo0 < 4 ? lo0 + 1 : lo0;
-    const ra = RR.on > 0 && RR.fall[lo0] > ROWS_FALL_LEAST ? 1 : 0;
-    const rb = RR.on > 0 && RR.fall[hi0] > ROWS_FALL_LEAST ? 1 : 0;
-    SI.wetNow = Math.max(this.sf.wet, ra + (rb - ra) * (c - lo0));
+    this.rainLv = lo0;
+    this.rainsLevel();
+    const ra = this.rainOut;
+    this.rainLv = hi0;
+    this.rainsLevel();
+    const rb = this.rainOut;
+    SI.wetNow = ra + (rb - ra) * (c - lo0);
     const tau = SI.tau;
     const step = Math.floor(tau / STEP_SECONDS);
     const rowsKey = RR.on > 0 ? RR.fall[0] + 2 * RR.fall[1] + 4 * RR.fall[2] + 8 * RR.fall[3] + 16 * RR.fall[4] : -1;
     const E = this.rainEnd;
     const T = CLOUD_MAP_TUNE;
     const mid = 0.5 * (T.wetFrom + T.wetFull);
-    // The step now read every frame (kept hot: code run only now and then runs unoptimised and makes every number it works out), the
-    // end carried on from the last step; the whole walk back only where the record cannot carry on (an arrival, a clock moved by more
-    // than a step, the rows changed), which gives the same answer as walking every frame.
-    // (The run's own schedule, `CloudSchedule`: the same levels as the weather's `levelAtStep`, read through its kept memo with no
-    // number made; the step now is in the memo already, `at` walked it this frame.)
-    const S = this.drift.sched;
-    S.askStep = step;
-    S.levelAsked();
-    const lvNow = S.asked;
-    const rainsNow = lvNow >= mid || (RR.on > 0 && RR.fall[Math.min(4, Math.max(0, Math.round(lvNow)))] > ROWS_FALL_LEAST);
-    const carry = E[2] === rowsKey && (E[1] === step || E[1] === step - 1);
+    // The step now asked every frame (kept hot: code run only now and then runs unoptimised and makes every number it works out), the
+    // end carried on at a step's turn; the whole walk back only where the record cannot carry on, which gives the same answer as
+    // walking every frame. (The run's own schedule, `CloudSchedule`: the same levels as the weather's `levelAtStep`, read through its
+    // kept memo with no number made; the step now is in the memo already, `at` walked it this frame.)
+    this.rainAsk = step;
+    this.rainsStep();
+    const rNow = this.rainOut;
+    const carry = E[2] === rowsKey && E[4] === mid && (E[1] === step || E[1] === step - 1);
     if (carry) {
-      if (rainsNow) E[0] = Number.POSITIVE_INFINITY;
-      else if (E[0] === Number.POSITIVE_INFINITY) E[0] = step * STEP_SECONDS;
+      // A step turned: dry now after a raining step is the rain's end, at this step's start.
+      if (E[1] === step - 1 && rNow === 0 && E[3] === 1) E[0] = step * STEP_SECONDS;
       E[1] = step;
+      E[3] = rNow;
     } else {
       E[1] = step;
       E[2] = rowsKey;
+      E[3] = rNow;
+      E[4] = mid;
       E[0] = -1;
       const reach = Math.min(64, Math.ceil(SHEET_TUNE.afterSpan / STEP_SECONDS) + 1);
+      // Back from now: the latest step that is dry while the one before it rained.
+      let rj = rNow;
       for (let k = 0; k <= reach; k++) {
-        S.askStep = step - k;
-        S.levelAsked();
-        const lv = S.asked;
-        const rains = lv >= mid || (RR.on > 0 && RR.fall[Math.min(4, Math.max(0, Math.round(lv)))] > ROWS_FALL_LEAST);
-        if (rains) {
-          E[0] = k === 0 ? Number.POSITIVE_INFINITY : (step - k + 1) * STEP_SECONDS;
+        this.rainAsk = step - k - 1;
+        this.rainsStep();
+        if (rj === 0 && this.rainOut === 1) {
+          E[0] = (step - k) * STEP_SECONDS;
           break;
         }
+        rj = this.rainOut;
       }
     }
     // (By plain branches: a choice between a whole number and a fraction makes the fraction a number.)
-    if (E[0] === Number.POSITIVE_INFINITY) SI.sinceRain = 0;
-    else if (E[0] < 0) SI.sinceRain = -1;
+    if (E[0] < 0) SI.sinceRain = -1;
     else SI.sinceRain = tau - E[0];
+  }
+
+  /** The slow level's window: each step's level kept by its step modulo `SLOW_KEEP` (its step beside it), and the scratch. */
+  private readonly slowStep = new Float64Array(SLOW_KEEP).fill(Number.NaN);
+  private readonly slowLv = new Float64Array(SLOW_KEEP);
+  /** [0] a step's level answered, [1] the span (s), [2] the window's start, [3] the sum, [4] [5] the step's levels before and its own, [6] [7] the ease's integral at the piece's ends, [8] the average. */
+  private readonly slowK = new Float64Array(9);
+  /** The step `slowLevelOf` asks (a field: no number across a call). */
+  private slowAsk = 0.5;
+
+  /** The schedule's level at step `slowAsk` into `slowK[0]`: kept by the window, walked through the schedule's memo where not. */
+  private slowLevelOf(): void {
+    const k = this.slowAsk;
+    const i = k - SLOW_KEEP * Math.floor(k / SLOW_KEEP);
+    if (this.slowStep[i] !== k) {
+      const S = this.drift.sched;
+      S.askStep = k;
+      S.levelAsked();
+      this.slowStep[i] = k;
+      this.slowLv[i] = S.asked;
+    }
+    this.slowK[0] = this.slowLv[i];
+  }
+
+  /**
+   * Step 2's part B fix: the slow level the sizes, the swirl and the lean follow (`SHEET_IN.levelSlow`, `windSlow`): the schedule's
+   * level averaged over the last `sizeEase` game minutes of the shared clock, in closed form (each step's piece of the window
+   * integrated exactly: the step before's level, then the level's ease to the step's own at `LEVEL_RATE`, a share of `R u^2 / 2`
+   * then `u - 1 / (2R)`), so it keeps no history and every player has the same at the same moment, and a level step comes in evenly
+   * over the span. A level held or forced on this machine (the frame's level not the schedule's) is taken as it stands. The wind
+   * aloft at it is the drift's own speeds' (the wind follows the schedule, as the drift does). Allocates nothing.
+   */
+  private slowLevelStep(): void {
+    const SI = SHEET_IN;
+    const S = this.drift.sched;
+    const K = this.slowK;
+    const tau = SI.tau;
+    const step = Math.floor(tau / STEP_SECONDS);
+    // The step ahead asked afresh every frame (its level is in the schedule's memo: `at` walked it), so the window's own keeping runs
+    // hot and a step's turn finds its level kept.
+    this.slowAsk = step + 1;
+    this.slowStep[step + 1 - SLOW_KEEP * Math.floor((step + 1) / SLOW_KEEP)] = Number.NaN;
+    this.slowLevelOf();
+    K[1] = Math.min((SHEET_TUNE.sizeEase * Math.max(SI.daySeconds, 1)) / 1440, SLOW_MOST_STEPS * STEP_SECONDS);
+    K[8] = S.level;
+    if (K[1] >= 1) {
+      K[2] = tau - K[1];
+      K[3] = 0;
+      const r = LEVEL_RATE;
+      const e1 = 1 / r;
+      const kA = Math.floor(K[2] / STEP_SECONDS);
+      for (let k = kA; k <= step; k++) {
+        const st = k * STEP_SECONDS;
+        const lo = Math.max(K[2], st);
+        const hi = Math.min(tau, st + STEP_SECONDS);
+        if (!(hi > lo)) continue;
+        this.slowAsk = k - 1;
+        this.slowLevelOf();
+        K[4] = K[0];
+        this.slowAsk = k;
+        this.slowLevelOf();
+        K[5] = K[0];
+        // The ease's integral from the step's start to each end (by plain branches into the kept slots: the lesson on a choice).
+        const ua = lo - st;
+        const ub = hi - st;
+        K[6] = ua - 0.5 * e1;
+        if (ua < e1) K[6] = 0.5 * r * ua * ua;
+        K[7] = ub - 0.5 * e1;
+        if (ub < e1) K[7] = 0.5 * r * ub * ub;
+        K[3] = K[3] + K[4] * (hi - lo) + (K[5] - K[4]) * (K[7] - K[6]);
+      }
+      K[8] = K[3] / K[1];
+    }
+    // The wind aloft at the averaged level (the drift's speeds by whole level, eased between them as the drift's own are).
+    const lc = Math.min(4, Math.max(0, K[8]));
+    const l0 = Math.floor(lc);
+    const l1 = l0 < 4 ? l0 + 1 : l0;
+    const sp = this.drift.speeds;
+    SI.windSlow = Math.abs(sp[l0] + (lc - l0) * (sp[l1] - sp[l0]));
+    SI.levelSlow = K[8];
+    if (!(this.level === S.level)) SI.levelSlow = this.level + 0;
   }
 
   /** The map rewritten on the card for this frame (the march's `CLOUD_FACE.frame`, before it marches). */
@@ -1005,7 +1133,9 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       live: SHEET_STRENGTH.live[0] > 0.5,
       strengths: Object.fromEntries(SITUATIONS.map((s, i) => [s, round(SHEET_STRENGTH.now[i], 3)])),
       game: Object.fromEntries(SITUATIONS.map((s, i) => [s, round(SHEET_STRENGTH.liveNow[i], 3)])),
-      inputs: { hour: round(SHEET_IN.hour, 2), level: round(SHEET_IN.level, 3), moist: r.worldMoist, windAloft: round(SHEET_IN.wind, 2), sinceRain: Math.round(SHEET_IN.sinceRain), wetNow: round(SHEET_IN.wetNow, 3) },
+      // The slow strengths: what the sizes, the swirl and the lean follow (the air's from the schedule's level averaged over sizeEase).
+      slow: Object.fromEntries(SITUATIONS.map((s, i) => [s, round(SHEET_STRENGTH.slow[i], 3)])),
+      inputs: { hour: round(SHEET_IN.hour, 2), level: round(SHEET_IN.level, 3), levelSlow: round(SHEET_IN.levelSlow, 3), moist: r.worldMoist, windAloft: round(SHEET_IN.wind, 2), windSlow: round(SHEET_IN.windSlow, 2), daySeconds: round(SHEET_IN.daySeconds, 1), sinceRain: Math.round(SHEET_IN.sinceRain), wetNow: round(SHEET_IN.wetNow, 3) },
       moved: sheetsMoved(),
       note: 'clouds({ tune: { sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } } }); the strengths\' dials: clouds({ tune: { situations: { eveningAt: 18.5 } } }); README, "Each type\'s sheet"',
     },

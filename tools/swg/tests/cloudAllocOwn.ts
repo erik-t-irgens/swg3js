@@ -48,9 +48,10 @@ run.setLayers(six.map((l) => cleanLayer(l, null)));
 // Step 2's part A: the clouds' one scale at a fraction (the drifts, the stack, the map's metre dials and the rain's reads all fold
 // it in): a whole scale could hide a number made where a fraction is written, as whole seconds once hid one.
 run.setScale(0.73);
-// Step 2's part B: sheets moved (situations' changes on cumulus and stratocumulus: a size, a lean, a stretch, Raining's, the air's),
-// so the frame's blend, the layers' ease and the rain's per-place Carving run their moved branches with the strengths live.
-tuneSheets({ cumulus: { base: { erodeLow: 0.33 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, stretch: 0.4 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } } });
+// Step 2's part B: sheets moved (situations' changes on cumulus and stratocumulus: a size, a lean, a stretch in the base, Raining's,
+// the air's), so the frame's blend, the slow strengths and the rain's per-place Carving run their moved branches with the strengths
+// live (its fix: the stretch a base's alone, a windy size and lean through the slow level the run averages each frame).
+tuneSheets({ cumulus: { base: { erodeLow: 0.33, stretch: 0.4 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, shapeTile: -1500 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2, detailTile: 300 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } } });
 // Pass 3, W2b part D: a ground under the clouds (a converted world has one), so the frame's plan and the rain's read at the camera
 // run the ground's branch: a ridge and rolling hills round the camera's walk.
 {

@@ -24,14 +24,16 @@ import {
   PLACE_KEYS,
   SHEET_ANVIL_KEYS,
   SHEET_KEYS,
+  SHEET_KEY_NOTES,
   SHEET_KEY_WORDS,
   SHEET_STRENGTH,
   SHEET_TYPES,
   SITUATIONS,
   SITUATION_NOTES,
-  SITUATION_REFUSED,
   SITUATION_WORDS,
+  SIT_AFTER_RAIN,
   SIT_RAINING,
+  situationTakes,
   baseOf,
   changeHeld,
   changeOf,
@@ -104,6 +106,12 @@ export interface LabHost {
   planetId(): string;
   /** In a world, not travelling and no loading screen up. */
   inWorld(): boolean;
+  /**
+   * The day stopped where its hour was written (true) or let run again (false), as the creator's places stop it (`DayCycle.paused`):
+   * the lab's framing turns the view from the sun, so a sun that walked on between the hour's writes turned the same view by up to
+   * 4e-4 rad from one run to the next. Absent (a stand-in), the day runs as before.
+   */
+  holdDay?(on: boolean): void;
 }
 
 /** The kept state's key in this browser's storage (a convenience; the lab works without it). */
@@ -380,6 +388,8 @@ export class CloudLab {
     cancelAnimationFrame(this.raf);
     if (this.skyTimer) clearInterval(this.skyTimer);
     this.skyTimer = null;
+    // The day runs again (a played world's day always runs).
+    this.host.holdDay?.(false);
     window.removeEventListener('keydown', this.keys, true);
     window.removeEventListener('keyup', this.keysUp, true);
     window.removeEventListener('blur', this.blur);
@@ -753,11 +763,14 @@ export class CloudLab {
     const set = () => {
       SKY_HOURS.lowDeg = this.state.lowDeg;
       D().sky(hour);
+      // Step 2's part B fix: the day stopped on the hour, so the sun stands exactly there whenever the framing reads it (it walked on
+      // up to half a second of the day between writes, and the same view stood up to a metre apart from run to run).
+      this.host.holdDay?.(true);
     };
     if (!this.open) return;
     set();
     if (this.skyTimer) clearInterval(this.skyTimer);
-    // Set again every half second while the lab stands, as the bench's stand does: the sky's hour lets the sun fall slowly.
+    // Set again every half second while the lab stands, as the bench's stand does (a travel's arrival lets the day run again).
     this.skyTimer = setInterval(set, 500);
     await frames(4);
     this.live();
@@ -1224,8 +1237,11 @@ export class CloudLab {
       const key = SHEET_KEYS[k];
       if (SHEET_ANVIL_KEYS.has(key) && this.sheetPick !== 'cumulonimbus') continue;
       if (s >= SIT_RAINING && !PLACE_KEYS.includes(key)) continue;
-      if (s >= 0 && SITUATION_REFUSED[key]) {
-        box.appendChild(el('div', 'clab-note', `${SHEET_KEY_WORDS[key]}: the base's alone (${SITUATION_REFUSED[key]})`));
+      // Step 2's part B fix: what this situation may not hold says why (Updraft and the stretch are a base's alone; After rain moves
+      // no size, swirl or lean).
+      const why = s >= 0 ? situationTakes(s, key) : null;
+      if (why) {
+        box.appendChild(el('div', 'clab-note', `${SHEET_KEY_WORDS[key]}: not in ${SITUATION_WORDS[SITUATIONS[s]]} (${why})`));
         continue;
       }
       box.appendChild(this.sheetRow(t, s, k, key));
@@ -1256,7 +1272,9 @@ export class CloudLab {
     for (let i = 0; i < SITUATIONS.length; i++) {
       const name = SITUATION_WORDS[SITUATIONS[i]];
       if (live) {
-        box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? ' (no age until step 3)' : ''}`));
+        // Step 2's part B fix: the air's three also as the sizes, the swirl and the lean read them (the weather averaged over sizeEase).
+        const slow = i >= 3 && i < SIT_AFTER_RAIN ? `; sizes and lean ${SHEET_STRENGTH.liveSlow[i].toFixed(2)}` : i === SIT_AFTER_RAIN ? '; never a size or the lean' : '';
+        box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${slow}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? ' (no age until step 3)' : ''}`));
         continue;
       }
       box.appendChild(this.slider(`${name} strength`, `how strongly ${name} applies in this preview (0 none, 1 whole)`, 0, 1, 0.01, () => SHEET_STRENGTH.preview[i], (v) => {
@@ -1278,7 +1296,8 @@ export class CloudLab {
     const step = span > 10000 ? 100 : span > 100 ? 1 : span > 10 ? 0.5 : span > 1 ? 0.01 : 0.001;
     const metres = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean'].includes(key);
     const held = s < 0 ? SHEETS.ownSet[t * SHEET_KEYS.length + k] === 1 : changeHeld(t, s, k);
-    const note = s < 0 ? `${SHEET_KEY_WORDS[key]}, ${CLOUD_TYPE_WORDS[SHEET_TYPES[t]]}'s base (the shared start, His recipe's, until moved here)` : `${SHEET_KEY_WORDS[key]} at ${SITUATION_WORDS[SITUATIONS[s]]} whole: the slider shows the result; what is kept is its change from the base (${changeOf(t, s, k) >= 0 ? '+' : ''}${changeOf(t, s, k)})`;
+    const more = SHEET_KEY_NOTES[key] ? ` (${SHEET_KEY_NOTES[key]})` : '';
+    const note = s < 0 ? `${SHEET_KEY_WORDS[key]}, ${CLOUD_TYPE_WORDS[SHEET_TYPES[t]]}'s base (the shared start, His recipe's, until moved here)${more}` : `${SHEET_KEY_WORDS[key]} at ${SITUATION_WORDS[SITUATIONS[s]]} whole: the slider shows the result; what is kept is its change from the base (${changeOf(t, s, k) >= 0 ? '+' : ''}${changeOf(t, s, k)})${more}`;
     const r = this.slider(`${held ? '• ' : ''}${SHEET_KEY_WORDS[key]}`, note, lo, hi, step, () => (s < 0 ? baseOf(t, k) : Math.min(hi, Math.max(lo, baseOf(t, k) + changeOf(t, s, k)))), (v) => {
       const w = s < 0 ? setSheetBase(t, k, v) : setSheetChange(t, s, k, v - baseOf(t, k));
       if (w.length) this.say(w.join('; '));

@@ -1583,8 +1583,10 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
     // Step 2's part B: the layer's own tiles now (its sheets', eased; cloud space) and at its base sheets (the reference): the drift
     // and the rise are read over the reference tile times the ratio (a share exactly one while the size stands at its base), so a size
     // a situation changes over time scales the read about the world's middle and never sweeps it under the drift, which is some
-    // 10^8 m (the ratio's side effect: a changed size rides the wind by the ratio, a tenth smaller a tenth slower). The stretch
-    // likewise: the camera's place turned onto the layer's axis and its along-axis taken in by f now, the drift by f at the base.
+    // 10^8 m (the ratio's side effects: a changed size rides the wind by the ratio, a tenth smaller a tenth slower, and while it
+    // changes the clouds away from the world's middle move sideways, so a size follows only the slow strengths: `cloudSheets.ts`).
+    // The stretch likewise: the camera's place turned onto the layer's axis and its along-axis taken in by f now, the drift by f at
+    // the base; a stretch is a sheet's base alone (no situation may move it), so the two are one and the clouds ride the wind.
     // (Every clamp by `Math.max` and `Math.min`, no local begun at a whole number: either boxes a fraction written after it.)
     const lo = i * LAYER_FLOATS;
     const stC = Math.max(L[lo], 1);

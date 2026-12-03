@@ -20401,7 +20401,8 @@ class App {
     // In no dungeon copy until a travel into one stands the player there.
     this.instanceHere = null;
     this.copyFittings = [];
-    // A played world's day always runs. Only the creator stops it, and `hideScene` starts it again;
+    // A played world's day always runs. Only the creator stops it, and `hideScene` starts it again (and
+    // the cloud lab, a dev page, on its hour while it stands, stopping it again after an arrival);
     // this is the backstop for a place stood from the console and never left.
     this.world.day.paused = false;
     this.placeNames = [];
@@ -31567,6 +31568,10 @@ class App {
         },
         planetId: () => this.world.planet?.id ?? '',
         inWorld: () => this.inWorld && !this.traveling && !document.querySelector('#loading.on'),
+        // Step 2's part B fix: the lab stops the day on its hour while it stands, as the creator's places do (so its framing reads one sun).
+        holdDay: (on) => {
+          this.world.day.paused = on;
+        },
       }),
       )
       // A load that failed is said once and asked again at the next ask, as the editor's is not kept either.

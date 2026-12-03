@@ -385,9 +385,20 @@ const ok = (what: string) => {
   const { SKY_HOURS } = await import('../../../src/sky/skyHours.ts');
   const run = async (eyeHeldBefore: boolean, samePlanet: boolean) => {
     calls.length = 0;
-    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => (samePlanet ? 'naboo' : 'tatooine'), inWorld: () => true });
+    // Step 2's part B fix: the host's day, stopped on the lab's hour while it stands and let run again at the close.
+    const dayHeld: boolean[] = [];
+    const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [10, 20, 30], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => (samePlanet ? 'naboo' : 'tatooine'), inWorld: () => true, holdDay: (on) => dayHeld.push(on) });
     const L = lab as unknown as Record<string, Any>;
     L.open = true;
+    // The light set: the hour written and the day stopped on it, at once and at each of the timer's writes.
+    const g2 = globalThis as unknown as Record<string, unknown>;
+    g2.requestAnimationFrame = (f: () => void) => setTimeout(f, 0);
+    await L.applyLight(false);
+    assert.ok(dayHeld.length === 1 && dayHeld[0] === true && calls.some((c) => c.startsWith('sky("')), `setting the light writes the hour and stops the day on it: ${JSON.stringify(dayHeld)} ${calls.join(' ')}`);
+    clearInterval(L.skyTimer);
+    delete g2.requestAnimationFrame;
+    dayHeld.length = 0;
+    calls.length = 0;
     L.before = { god: false, lowDeg: 3, cloudsOn: false, at: [10, 20, 30], planet: 'naboo', eyeHeld: eyeHeldBefore };
     L.bestBack = { trace: 0.5 };
     L.eyeByLab = true;
@@ -400,6 +411,7 @@ const ok = (what: string) => {
     assert.equal(MATCH_HOLD.on, false, 'the camera the game\'s again');
     assert.equal(SKY_HOURS.lowDeg, 3, "the dusk sun's height as it was");
     assert.equal(L.skyTimer, null, "the hour's timer stopped");
+    assert.deepEqual(dayHeld, [false], 'the day runs again');
     assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5}}})'), `best possible's march dials put back: ${calls.join(' ')}`);
     assert.ok(calls.includes('sky({"match":null})'), 'the hour let go');
     assert.ok(calls.includes('weather(null)') && calls.includes('weather({"timeScale":1})'), "the weather and its clock the game's again");
