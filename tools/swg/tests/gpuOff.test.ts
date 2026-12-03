@@ -66,6 +66,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudResolve.ts');
 // His recipe (the overnight experiment of 2 December): its noise's and weather's computes and its numbers on the card, reached only
 // through the march (`cloudMarch.ts`); its maths, dials and curtain hook (`cloudRecipe.ts`) are pure and loaded by the WebGL boot.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudRecipeGpu.ts');
+// The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
+// which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');
 const inGpuDir = (f: string): boolean => rel(f).startsWith('src/core/gpu/') || GPU_SIDE_FILES.has(rel(f));
 /** A bare specifier of three's WebGPU build or its node shadows. */
 const WEBGPU_BARE = /^three\/(webgpu|tsl)(\/|$)|CSMShadowNode|three\.webgpu|three\.tsl/;
@@ -902,8 +905,9 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const els = w.indexOf('} else this.applySwgLighting(this.swgSky.update(this.day, camPos, dt), playerPos);', sky);
     // (pass 2, wave 4a: the bodies' frame, two lines, joins the WebGPU branch after the night's; pass 2, wave 5, maker L: the
     // bodies drawn whole in their looks, five lines, after it; pass 3, wave 1, maker V: the storm fade's rule where the clouds'
-    // march draws, four lines more, before the twin's frame)
-    ok(els > sky && els - sky < 23, "world.ts: the twin writes the lighting in the WebGPU branch, WebGL's the line 8a7de51 had");
+    // march draws, four lines more, before the twin's frame; the Death Star wave: the model's stations, two lines, after the
+    // bodies' frame)
+    ok(els > sky && els - sky < 25, "world.ts: the twin writes the lighting in the WebGPU branch, WebGL's the line 8a7de51 had");
     const fade = once('this.skyAir.overcast = wst.enabled ? stormFadeOf(wfx.overcast, wfx.dust, wst.kind === \'fog\' ? wfx.overcast : 0, cloudsMarching()) : 0;');
     ok(fade > sky && fade < els, "world.ts: the storm fade's rule where the clouds' march draws (pass 3, wave 1) is the WebGPU branch's alone");
     const m = lines('src/main.ts');

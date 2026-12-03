@@ -81,7 +81,7 @@ export const DEBUG_GROUPS: readonly { title: string; helpers: readonly string[] 
   { title: 'Water and weather', helpers: ['water', 'waterFx', 'waterSurface', 'sea', 'afloat', 'lava', 'ripples', 'fountains', 'weather'] },
   // The sky and light fix round (the owner could not find the sky's helpers under "Other"): the air and its dials, the eye, the
   // night sky, the moons and planets, the reflections of the sky, the colour grade and the lens flare, under one heading.
-  { title: 'Sky and light', helpers: ['sky', 'exposure', 'stars', 'skyBodies', 'reflections', 'grade', 'flare', 'flareTune'] },
+  { title: 'Sky and light', helpers: ['sky', 'exposure', 'stars', 'skyBodies', 'deathStar', 'reflections', 'grade', 'flare', 'flareTune'] },
   { title: 'Frame cost', helpers: ['perf', 'bench', 'cull', 'skeletons', 'farTiles', 'horizon', 'landmarks', 'placed', 'passes', 'passLog', 'drawCalls', 'shaders', 'loading', 'links', 'skinnedLoad', 'gpu', 'shadowPass', 'personKeys', 'files', 'physics', 'props'] },
   { title: 'Sound', helpers: ['audio', 'sound', 'soundGain', 'ambience', 'audioSelfTest', 'footsteps', 'gunSounds', 'vehicleSounds', 'sabers', 'surface', 'band'] },
   { title: 'Display and keys', helpers: ['hud', 'hurt', 'hit', 'say', 'windows', 'bind', 'bindings', 'resetBindings', 'debugMenu'] },

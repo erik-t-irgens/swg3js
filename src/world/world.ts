@@ -1,6 +1,6 @@
 import { followCameraDepth } from './csmDepth.ts';
 import { REVERSED_DEPTH } from '../core/depthMode.ts';
-import { GPU, type GpuNightSky, type GpuSkyBodySet, type GpuSun } from '../core/gpuSwitch.ts';
+import { GPU, type GpuModelBodySet, type GpuNightSky, type GpuSkyBodySet, type GpuSun } from '../core/gpuSwitch.ts';
 // Pass 2, wave 5 (agent P): what the world takes down for good let go by three's WebGPU renderer too (nothing on WebGL).
 import { keeperLike, letGoDrawn } from './letGo.ts';
 // Pass 2, wave 4b (maker C): a space zone's planets' air and nebula volumes, the runtime's (types alone); the map's globes'
@@ -4230,6 +4230,8 @@ export class World {
     // Pass 2, wave 5 (maker L): each shown body's look drawn into its own picture where it is due.
     this.lookBodies?.draw();
     this.spaceLookBodies?.draw();
+    // The Death Star wave: each shown station drawn into its own picture where it is due.
+    this.modelBodies?.draw();
   }
 
   /**
@@ -4322,6 +4324,23 @@ export class World {
     }
     this.skyBodies = set;
     this.skyLooks = worn;
+    // The Death Star wave: a held body that names SWG's half-built station is drawn by the owner's bought model
+    // (`src/sky/bodies/modelBody.ts`): loaded, built against its own picture and drawn once here, its card hung in the sky's
+    // group before the sky is built and the held card stood down for it (SWG's picture stays where the model does not load).
+    if (worn.cards.some((c) => c.held)) {
+      const canvas = this.renderer?.domElement as HTMLCanvasElement | undefined;
+      const seen = GPU.rt!.modelBodies.seen;
+      seen.w = canvas?.width || 1920;
+      seen.h = canvas?.height || 1080;
+      seen.fovDeg = this.camera?.fov ?? 60;
+      const models = await GPU.rt!.modelBodies.make(worn.cards, { screenH: seen.h, fovDeg: seen.fovDeg, base: import.meta.env.BASE_URL });
+      if (this.swgSky !== sky) {
+        models.dispose((m) => this.forgetMaterials(m));
+        return;
+      }
+      // (kept with none drawn too, so the console can say why: a model that did not load)
+      this.modelBodies = models;
+    }
     if (lookPlans.length) {
       markLookDrawn(lookPlans);
       GPU.rt!.lookBodies.lookIn.screenH = (this.renderer?.domElement as HTMLCanvasElement | undefined)?.height || 1080;
@@ -4356,8 +4375,16 @@ export class World {
     if (motion) console.info(`sky: ${motion.world} follows ${motion.name} (${motion.ownsDay ? `its own day of ${(motion.lengthSeconds / 3600).toFixed(2)} h` : "the game's day"}, ${motion.items.length} bodies)`);
   }
 
+  /** The Death Star wave: this sky's held stations drawn by the bought model (`modelBody.ts`), or none. */
+  modelBodies: GpuModelBodySet | null = null;
+
   /** The bodies let go, with their sky. */
   private dropBodies(): void {
+    // The Death Star wave: the model's stations let go with their cards (the held cards shown again).
+    if (this.modelBodies) {
+      this.modelBodies.dispose((m) => this.forgetMaterials(m));
+      this.modelBodies = null;
+    }
     // Pass 2, wave 5 (maker L): the bodies drawn in their looks let go with their cards.
     if (this.lookBodies) {
       this.lookBodies.dispose((m) => this.forgetMaterials(m));
@@ -12349,6 +12376,8 @@ export class World {
         this.nightFrame(camPos);
         // Pass 2, wave 4a (maker B): the moons and planets after the sky has placed their cards and the air its sun.
         if (this.skyBodies && this.camera) this.skyBodies.frame(this.camera);
+        // The Death Star wave: the model's stations placed off their held cards, after the bodies' frame has placed them.
+        this.modelBodies?.frame();
         // Pass 2, wave 5 (maker L): the bodies drawn in their looks, after the bodies' frame has read their cards.
         if (this.lookBodies) {
           GPU.rt!.lookBodies.lookIn.dt = dt;

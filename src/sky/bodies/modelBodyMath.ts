@@ -1,0 +1,211 @@
+// The owner's bought model of the second Death Star in a ground sky (the Death Star wave): its pure rules and its dials. Which
+// held pictures it stands for, how big it is on SWG's square, the face it starts by, how big its picture is, and what it covers
+// on the screen; the drawing is `modelBody.ts` (WebGPU alone). Pure: no three, no page, so the node tests read these very rules.
+import type { DialGroup, DialSet, NumberDial } from '../../ui/dials.ts';
+import { readDials } from '../../ui/dials.ts';
+
+/**
+ * The held pictures the model is drawn for, and its folder under `public/models/`. SWG's stage 1 (`moon_deathstar1`, the
+ * half-built sphere, about 1 ABY: the owner's answer) and its stage-less picture (`moon_deathstar`, the same half-built station
+ * painted again) are the model: side by side, its open side, its dish and its trench are theirs. Stage 2 (a whole sphere) and
+ * stage 3 (the station breaking up in fire) are not this model, so they keep SWG's pictures.
+ */
+export const MODEL_PICTURES: Readonly<Record<string, string>> = { moon_deathstar1: 'death-star-2', moon_deathstar: 'death-star-2' };
+
+/** The model's folder for a held picture's SWG name, or null where SWG's picture stays. */
+export function modelForPicture(picture: string): string | null {
+  return Object.prototype.hasOwnProperty.call(MODEL_PICTURES, picture) ? MODEL_PICTURES[picture] : null;
+}
+
+/** SWG's celestial distance: a held body's `size` is its square's half width at 3 m (`sky.ts`' `CELESTIAL_DISTANCE`). */
+export const CELESTIAL_AT = 3;
+
+/**
+ * The station's width as a share of SWG's square: 0.77, measured off `moon_deathstar1`'s alpha (a circle fitted to its top,
+ * its built left limb and its upper edge, where the painted fade does not eat it: its radius 0.38 of the square, its middle at
+ * 0.50 across and 0.46 down), so the model stands where SWG's painted station stood at the held body's own size. The picture's
+ * middle sits 4% of the square above the card's; the model is hung at the card's middle.
+ */
+export const MODEL_FILL = 0.77;
+
+/**
+ * Where SWG's stage 1 paints the superlaser's dish: its middle 0.255 of the disc's radius left of the station's middle and 0.393
+ * above it (read off `moon_deathstar1`), the face the film shows from the forest moon: the dish up and to the left, the
+ * unbuilt half on the right limb. The model's own dish (the importer's `dish`, 21.6 degrees north) stands 0.368 above at no
+ * tilt, so its turn alone matches the picture.
+ */
+export const SWG_DISH = { x: -0.255, y: 0.393 } as const;
+
+/**
+ * The model's start turn about its own pole (radians, its +Z toward the eye and its +Y the card's up before the turn): the turn
+ * that puts its dish where SWG's picture paints it, `SWG_DISH.x` across. `dish` the importer's unit direction in the model's
+ * axes. For this model, -105.9 degrees, which leaves its unbuilt side's middle on the right limb as SWG's picture has it.
+ */
+export function startTurnOf(dish: readonly number[]): number {
+  const x = Number(dish?.[0]) || 0;
+  const z = Number(dish?.[2]) || 0;
+  const across = Math.sqrt(x * x + z * z);
+  if (!(across > 1e-6)) return 0;
+  const s = SWG_DISH.x / across;
+  return Math.asin(s < -1 ? -1 : s > 1 ? 1 : s) - Math.atan2(x, z);
+}
+
+/**
+ * The dials (feel and taste are the owner's; each start's reason beside it). `__debug.deathStar({ tune })` and the debug menu's
+ * `deathStar` sliders move them through `tuneModelBodies`.
+ */
+export const MODEL_BODY_TUNE = {
+  /** The model (1) or SWG's own picture at the same numbers (0): the dial to compare the two by. 1 to start: the owner's word. */
+  on: 1,
+  /**
+   * Its turn about its own pole, degrees from the face SWG's stage 1 shows (`startTurnOf`): 0 to start, the dish up and to the
+   * left and the unbuilt half on the right limb, toward the forest moon's ground as SWG's picture and the film hang it. The face
+   * it shows is the owner's to pick.
+   */
+  turnDeg: 0,
+  /** Its pole tipped toward the eye, degrees. 0 to start: the model's dish already stands where SWG paints it at no tilt. */
+  tiltDeg: 0,
+  /**
+   * Its own lights (the model's `Emissive`), as a share of the light a white surface facing the star sends: 6 to start. The
+   * lamps are a few texels each, so on a station some 290 pixels across a pixel averages a lamp with the dark hull round it; at
+   * 1 they read as a faint dust on the night side, at 6 as the points of light the film shows, still under the bloom's knee.
+   */
+  glow: 6,
+  /**
+   * Light from the ground under it on its lower side, as a share of the star's: the forest moon's daylight thrown back up (a
+   * ground's reflectance of about a sixth over the half of the sky it fills below a low orbit), while the sun is up over that
+   * ground. 0.08 to start; 0 is space's own black on the side away from the star.
+   */
+  fill: 0.08,
+  /**
+   * The cut's edge sharpened by its own screen derivative where the map is magnified (1) or left soft (0). 1 to start: at a
+   * size the owner gives that brings the station near, the 2048 map's edges would blur; at SWG's size the map is minified and
+   * the lattice is drawn by its mean cover, which this leaves alone.
+   */
+  sharpen: 1,
+  /**
+   * The picture's largest side, pixels. 2048 to start: at SWG's size the station needs a 512 picture on a 1440-line screen; a
+   * size the owner makes large is held here rather than at the card's whole width.
+   */
+  pictureMost: 2048,
+};
+
+/** Each dial's range. */
+export const MODEL_BODY_RANGE: Record<keyof typeof MODEL_BODY_TUNE, readonly [number, number]> = {
+  on: [0, 1],
+  turnDeg: [-180, 180],
+  tiltDeg: [-90, 90],
+  glow: [0, 50],
+  fill: [0, 1],
+  sharpen: [0, 1],
+  pictureMost: [256, 4096],
+};
+
+/** Counts every move of the dials: the drawing draws its picture again when it moves. */
+export const MODEL_BODY_STATE = { version: 0 };
+
+/** The dials set from the console's argument, each held to its range; words for anything held or refused. */
+export function tuneModelBodies(o: Record<string, unknown>): string[] {
+  const said: string[] = [];
+  if (!o || typeof o !== 'object') return [`deathStar takes { tune: { ${Object.keys(MODEL_BODY_TUNE).join(', ')} } }`];
+  const t = MODEL_BODY_TUNE as Record<string, number>;
+  for (const [k, v] of Object.entries(o)) {
+    if (!Object.prototype.hasOwnProperty.call(MODEL_BODY_RANGE, k)) {
+      said.push(`${k}: not a dial (${Object.keys(MODEL_BODY_TUNE).join(', ')})`);
+      continue;
+    }
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      said.push(`${k}: a number`);
+      continue;
+    }
+    const [lo, hi] = MODEL_BODY_RANGE[k as keyof typeof MODEL_BODY_TUNE];
+    const held = v < lo ? lo : v > hi ? hi : v;
+    if (held !== v) said.push(`${k}: held to ${held} (${lo} to ${hi})`);
+    t[k] = k === 'on' || k === 'sharpen' ? (held >= 0.5 ? 1 : 0) : held;
+  }
+  MODEL_BODY_STATE.version++;
+  return said;
+}
+
+/**
+ * The picture's side for a held body: the card's width on the screen at the loading screen's height and the camera's view
+ * (`tanHalf` the card's half width over its distance), the next power of two from 256, at most `most`.
+ */
+export function modelPicturePx(tanHalf: number, fovDeg: number, screenH: number, most: number): number {
+  const f = screenH / 2 / Math.tan((fovDeg * Math.PI) / 360);
+  const px = 2 * tanHalf * f;
+  let n = 256;
+  while (n < px && n < most) n *= 2;
+  return n < most ? n : most;
+}
+
+/**
+ * What the station covers on a screen at a held size (SWG's `size`) and what its outside map gives it, for the report: its
+ * angular radius, its width across in pixels at the screen's middle, the pixels it covers (its disc, held to the screen), and
+ * the outside map's texels a screen pixel where it faces the eye. The map wraps its longitude once round its width, so the
+ * half facing the eye spans half the map's texels across the station's width; near enough the camera to fill the screen, the
+ * screen shows only the patch of the sphere a ray from the eye meets, worked as the eye's height over the surface times the
+ * view's tangent.
+ */
+export function stationCover(size: number, fovDeg: number, screenW: number, screenH: number, mapPx: number): { radiusDeg: number; acrossPx: number; coveredPx: number; texelsPerPx: number } {
+  const tanR = MODEL_FILL * (size / CELESTIAL_AT);
+  const alpha = Math.atan(tanR);
+  const f = screenH / 2 / Math.tan((fovDeg * Math.PI) / 360);
+  const acrossPx = 2 * tanR * f;
+  const disc = Math.PI * (acrossPx / 2) * (acrossPx / 2);
+  const screen = screenW * screenH;
+  const coveredPx = disc < screen ? disc : screen;
+  // texels across the station's width (half the map's width, its facing half) over its pixels across; when the station
+  // overfills the view, the patch the screen's half height shows: the eye stands (D - 1) radii over the near surface, D the
+  // station's distance in its radii (1 / sin alpha), so the half height takes (D - 1) tan(fov / 2) radians of its longitude
+  let texelsPerPx = mapPx / 2 / acrossPx;
+  if (acrossPx > screenH) {
+    const D = 1 / Math.sin(alpha);
+    const patch = (D - 1) * Math.tan((fovDeg * Math.PI) / 360);
+    texelsPerPx = ((patch / (2 * Math.PI)) * mapPx) / (screenH / 2);
+  }
+  return { radiusDeg: (alpha * 180) / Math.PI, acrossPx, coveredPx, texelsPerPx };
+}
+
+// ---------------------------------------------------------------- the debug menu's sliders
+
+function dial(key: keyof typeof MODEL_BODY_TUNE, label: string, step: number, unit: string, note: string): NumberDial {
+  const [min, max] = MODEL_BODY_RANGE[key];
+  return {
+    kind: 'number',
+    key: `tune.${key}`,
+    label,
+    note,
+    min,
+    max,
+    step,
+    unit,
+    get: () => MODEL_BODY_TUNE[key],
+    set: (v: number) => tuneModelBodies({ [key]: v }),
+  };
+}
+
+const GROUPS: DialGroup[] = [
+  {
+    title: 'The Death Star',
+    note: "The owner's bought model where Endor's sky holds SWG's half-built station: its face, its own lights and its light from below.",
+    dials: [
+      dial('on', 'The model (1) or SWG\'s picture (0)', 1, '', 'The same place, size, roll and light either way: the switch to compare the two by.'),
+      dial('turnDeg', 'Turn about its pole', 0.5, '°', "0 is the face SWG's stage 1 shows: the dish up and left, the unbuilt half on the right limb."),
+      dial('tiltDeg', 'Pole toward the eye', 0.5, '°', 'Tips its north toward you (more of its top) or away.'),
+      dial('glow', 'Its own lights', 0.1, '×', "Its lamps against a white surface in full starlight: 6 reads as points on the night side."),
+      dial('fill', 'Light from the ground below', 0.01, '×', "The forest moon's daylight on its underside, a share of the star's, while the sun is up."),
+      dial('sharpen', 'Sharp cut when near', 1, '', 'Sharpens the cut lattice where its map is magnified (a large size); a far one is drawn by its mean cover either way.'),
+      dial('pictureMost', 'Largest picture', 256, 'px', 'Its picture is drawn at the card\'s size on the loading screen, at most this. Takes effect at the next loading screen.'),
+    ],
+  },
+];
+
+let SET: DialSet | null = null;
+
+/** The dials `__debug.deathStar` has, or null: what the debug menu asks as a helper is picked. */
+export function modelBodyDialsFor(helper: string): DialSet | null {
+  if (helper !== 'deathStar') return null;
+  if (!SET) SET = { helper: 'deathStar', groups: GROUPS, shipped: readDials(GROUPS) };
+  return SET;
+}

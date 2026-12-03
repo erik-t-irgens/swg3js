@@ -8254,6 +8254,14 @@ class App {
       skyBodies: (o?: Record<string, unknown>) =>
         skyBodiesConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, bodies: this.world.skyBodies, bake: GPU.webgpu && GPU.rt ? (forget: boolean) => GPU.rt!.skyBodies.bake(forget) : null }, o),
       /**
+       * The Death Star wave (`src/sky/bodies/modelBody.ts`): `deathStar()` says each held station the owner's bought model draws
+       * (its picture's size, its radius, its turn, the star in its axes, what it covers on the screen at SWG's size and at the
+       * viewer's largest) and its dials; `({ tune: { on, turnDeg, tiltDeg, glow, fill, sharpen } })` moves them (`on: 0` shows
+       * SWG's picture at the same numbers); `({ show: false })` takes it out for a cost's A/B; `({ picture: 0, gain })` answers
+       * its own picture as a PNG's address; `({ bench: 200 })` the main thread's milliseconds a redraw. WebGPU's under our sky.
+       */
+      deathStar: (o?: Record<string, unknown>) => (GPU.webgpu && GPU.rt ? GPU.rt.modelBodies.console(o) : Promise.resolve({ said: "the Death Star model is WebGPU's under our sky" })),
+      /**
        * Which star lights this space zone, and what stops its rays. No argument: the pick, every
        * star the zone has, and how far the zone file's own light points from the one chosen.
        * `suns({ rule: 'disc' })` lights it from the largest disc instead of the brightest glow and
@@ -12867,7 +12875,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
     });

@@ -437,6 +437,32 @@ export interface GpuLookBodies {
   presetFor(kind: string): import('../sky/look/bodiesFile.ts').BodyLook | null;
 }
 
+/**
+ * The Death Star wave: a sky's held bodies that name SWG's half-built station drawn by the owner's bought model
+ * (`src/sky/bodies/modelBody.ts`), one set a sky, made behind its loading screen.
+ */
+export interface GpuModelBodySet {
+  /** Once a game frame after the bodies' frame: each station's card placed off its held card, the held card stood down. */
+  frame(): void;
+  /** Before the scene's passes: each shown station drawn into its picture where it is due. */
+  draw(): void;
+  readonly count: number;
+  report(): Record<string, unknown>;
+  dispose(forget: (materials: Iterable<THREE.Material>) => void): void;
+}
+
+/** The Death Star model's runtime (the Death Star wave). */
+export interface GpuModelBodies {
+  /** A sky's held cards that name the half-built station made ready behind its screen (the model loaded, built and drawn once). */
+  make(cards: readonly import('../sky/bodies/bodyCard.ts').SkyBodyCard[], screen: { screenH: number; fovDeg: number; base: string }): Promise<GpuModelBodySet>;
+  /** The debug menu's `deathStar` sliders, or null for another helper. */
+  dials(helper: string): import('../ui/dials.ts').DialSet | null;
+  /** `__debug.deathStar(...)`. */
+  console(o?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** The screen the report reads its coverage by (written by the world at each set's making). */
+  readonly seen: { w: number; h: number; fovDeg: number };
+}
+
 /** The star's direction, the main light (colour times intensity) and the hemisphere's two colours (times its intensity). */
 export interface GpuSpaceRimIn {
   sunX: number;
@@ -480,6 +506,8 @@ export interface GpuRuntime {
   readonly spaceVolumes: GpuSpaceVolumes;
   /** Bodies wearing his looks drawn whole, in a ground sky and in space (pass 2, wave 5, maker L). */
   readonly lookBodies: GpuLookBodies;
+  /** The owner's bought Death Star model where a ground sky holds SWG's half-built station (the Death Star wave). */
+  readonly modelBodies: GpuModelBodies;
   /**
    * A look's rings for the galaxy map's opened system (pass 2, wave 5, maker M): the viewer's own ring profile (`shapes.js`'
    * `ringProfile`, a module of this side) as bytes the map's WebGL renderer lays as a picture of its own (1024 by 1, RGBA: the
