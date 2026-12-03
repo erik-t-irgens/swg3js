@@ -5,15 +5,18 @@
 // Its fair-weather top is its base plus its thickness times the column of the tallest of its types present at weather level 0
 // (`levelMixInto`'s rule, the one the march's bands read): a deck of fair cumulus with storm towers that grow only in storms
 // tops out at the cumulus's 1.5 km, not the towers' ten.
+// Step 2's part A: the layer's heights are cloud space, so the top over the ground is the clouds' one scale times its own
+// (`cloudScale.ts`): a deck at half scale stands half as high, and the ships' ceiling follows it.
 import { levelMixInto, type CloudLayer } from './cloudLayers.ts';
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 const mix = new Float64Array(3);
 
-/** The low deck's fair-weather top over the world's ground (metres), or NaN where no layer is on. */
+/** The low deck's fair-weather top over the world's ground (metres, at the clouds' scale now), or NaN where no layer is on. */
 export function fairDeckTopOf(layers: readonly CloudLayer[]): number {
   let low: CloudLayer | null = null;
   for (const l of layers) if (l.on && (low === null || l.base < low.base)) low = l;
   if (low === null) return Number.NaN;
   levelMixInto(low, 0, mix, 0);
-  return low.base + low.thickness * mix[2];
+  return CLOUD_SCALE[0] * (low.base + low.thickness * mix[2]);
 }

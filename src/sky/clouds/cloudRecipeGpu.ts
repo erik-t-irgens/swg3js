@@ -16,6 +16,8 @@ import { pcg3Node } from './cloudNoise.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPE_COUNT } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
+// Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
+import { CLOUD_SCALE } from './cloudScale.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -441,10 +443,14 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     d.w = FRAME[o + 13];
   }
   const T = RECIPE_TUNE;
+  // Step 2's part A: the door (`cloudScale.ts`): every tile and every metre of a column the clouds' one scale times his (the card
+  // reads a world place against them, so it reads his noise and his column where the cloud-space place stands); a reach over a tile
+  // (the curl's, the warp's) is a share and stays. The extinction's one over the scale is the march's sigma (`writeProfileDials`).
+  const sc = CLOUD_SCALE[0];
   const rt = U.rt;
-  rt.x = 1 / Math.max(T.shapeTile, 1);
-  rt.y = 1 / Math.max(T.detailTile, 1);
-  rt.z = 1 / Math.max(T.curlTile, 1);
+  rt.x = 1 / (Math.max(T.shapeTile, 1) * sc);
+  rt.y = 1 / (Math.max(T.detailTile, 1) * sc);
+  rt.z = 1 / (Math.max(T.curlTile, 1) * sc);
   rt.w = T.curlReach / Math.max(T.detailTile, 1);
   const re = U.re;
   re.x = T.erodeLow;
@@ -454,16 +460,16 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   const rh = U.rh;
   rh.x = T.heapsDraw;
   rh.y = T.towersRaise;
-  rh.z = T.flatBase;
-  rh.w = T.denseFrom;
+  rh.z = sc * T.flatBase;
+  rh.w = sc * T.denseFrom;
   const rk = U.rk;
   rk.x = T.anvil;
-  rk.y = T.anvilDepth;
+  rk.y = sc * T.anvilDepth;
   rk.z = T.wetThickens;
   rk.w = T.wetFirms;
   const rv = U.rv;
   rv.x = T.warp / Math.max(T.shapeTile, 1);
-  rv.y = 1 / Math.max(T.warpTile, 1);
+  rv.y = 1 / (Math.max(T.warpTile, 1) * sc);
   // The role swap: whether any layer drawn is high (ours' light form is called only then), from the feed's stack (s6.w, s1.w).
   const st = CLOUD_FEED.stack;
   let high = 0;

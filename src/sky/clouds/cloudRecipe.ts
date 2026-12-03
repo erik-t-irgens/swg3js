@@ -31,6 +31,8 @@
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, type CloudTypeId } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import { SHIPPED_CUTS } from './cloudRecipeTables.ts';
+// Step 2's part A: the clouds' one scale, folded into the frame's offsets (`recipeFrameInto`).
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -1407,21 +1409,25 @@ export function recipeAt(s: RecipeIn, d: RecipeNumbers, cutRow: Float64Array, ou
   return v * recipeRiseOf(o, col, d.denseFrom);
 }
 
-/** The dials as the whole cloud reads them (numbers); `towerGain` the map's (`CLOUD_MAP_TUNE.towerGain`, handed in: this module reads no map). */
+/**
+ * The dials as the whole cloud reads them (numbers); `towerGain` the map's (`CLOUD_MAP_TUNE.towerGain`, handed in: this module reads
+ * no map). Step 2's part A: the column's metres at the clouds' one scale, as the card's lanes hold them (`writeRecipeFrame`).
+ */
 export function recipeNumbers(towerGain: number, out?: RecipeNumbers): RecipeNumbers {
   const T = RECIPE_TUNE;
+  const sc = CLOUD_SCALE[0];
   const o = out ?? { erodeLow: 0, erodeHigh: 0, flatBase: 0, anvil: 0, anvilDepth: 0, wetFirms: 0, heapsDraw: 0, towersRaise: 0, baseFromMap: 0, towerGain: 0, denseFrom: 0 };
   o.erodeLow = T.erodeLow;
   o.erodeHigh = T.erodeHigh;
-  o.flatBase = T.flatBase;
+  o.flatBase = sc * T.flatBase;
   o.anvil = T.anvil;
-  o.anvilDepth = T.anvilDepth;
+  o.anvilDepth = sc * T.anvilDepth;
   o.wetFirms = T.wetFirms;
   o.heapsDraw = T.heapsDraw;
   o.towersRaise = T.towersRaise;
   o.baseFromMap = T.baseFromMap;
   o.towerGain = towerGain;
-  o.denseFrom = T.denseFrom;
+  o.denseFrom = sc * T.denseFrom;
   return o;
 }
 
@@ -1514,13 +1520,21 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
   const camX = cam.x;
   const camY = cam.y;
   const camZ = cam.z;
+  // Step 2's part A: the door (`cloudScale.ts`). Each tile in the world is the clouds' one scale times his (the drift the feed hands
+  // is the world's already, at the scale), and the vertical is read about the clouds' ground with the rise at the scale, so a world
+  // place at scale s reads his noise where the cloud-space place reads it at 1: (y - (1 - s) g - s rise t) over (s tile). At 1 every
+  // number is the one it was, to the bit.
+  const sc = CLOUD_SCALE[0];
+  const g0 = (1 - sc) * CLOUD_SCALE[1];
   // (Every clamp by `Math.max` and `Math.min`, no local begun at a whole number: either boxes a fraction written after it.)
-  const st = Math.max(T.shapeTile, 1);
-  const dt = Math.max(T.detailTile, 1);
-  const ct = Math.max(T.curlTile, 1);
-  const wt = Math.max(T.warpTile, 1);
-  const upS = camY - (T.rise + T.shapeRise) * feed.seconds;
-  const upD = camY - (T.rise + T.detailRise) * feed.seconds;
+  const stC = Math.max(T.shapeTile, 1);
+  const dtC = Math.max(T.detailTile, 1);
+  const st = stC * sc;
+  const dt = dtC * sc;
+  const ct = Math.max(T.curlTile, 1) * sc;
+  const wt = Math.max(T.warpTile, 1) * sc;
+  const upS = camY - g0 - sc * ((T.rise + T.shapeRise) * feed.seconds);
+  const upD = camY - g0 - sc * ((T.rise + T.detailRise) * feed.seconds);
   const sSlide = T.slide + T.shapeSlide;
   const dSlide = T.slide + T.detailSlide;
   const V = CLOUD_LAYER_VEC4 * 4;
@@ -1570,9 +1584,10 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
     const hx = (wk * wx) / Math.max(wl, 1e-9) + ((1 - wk) * dx) / Math.max(gl, 1e-9);
     const hz = (wk * wz) / Math.max(wl, 1e-9) + ((1 - wk) * dz) / Math.max(gl, 1e-9);
     const hk = T.anvilLean / Math.max(Math.sqrt(hx * hx + hz * hz), 1e-9);
-    out[o + 10] = (hx * hk) / st;
-    out[o + 11] = (hz * hk) / st;
-    out[o + 12] = (hx * hk) / dt;
-    out[o + 13] = (hz * hk) / dt;
+    // (Over his own tiles: a lean is a share of a tile, the same at every scale.)
+    out[o + 10] = (hx * hk) / stC;
+    out[o + 11] = (hz * hk) / stC;
+    out[o + 12] = (hx * hk) / dtC;
+    out[o + 13] = (hz * hk) / dtC;
   }
 }

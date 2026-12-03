@@ -398,6 +398,13 @@ export const MAP_CELL_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Step 2's part A: the note of "Cloud scale" (`cloudScale.ts`; the lab's first tab, `clouds({ tune: { scale } })`). Its start, 1,
+ * is every world's (the look the decks were set at); its value is proportion against SWG's small worlds, his eye's.
+ */
+export const SCALE_NOTE =
+  "Cloud scale: every cloud and its weather, never one piece. More is bigger clouds. At 1 the clouds as they were. At 0.5 a 10 km ceiling stands 5 km over the ground and every cloud is half as wide and tall, the same look in proportion to a small world; at 0.25 a fair cumulus deck sits a few hundred metres up with heaps a few hundred metres across. At 2 everything is twice as big and as high. Its patches of weather, rain under a cloud, the drift and the rise go with it; what can be seen (the march's reach), the air's haze, the ground, the sun and the ground wind stay as they are. Each world starts at its own (1 everywhere for now).";
+
+/**
  * How a recipe slider reaches the clouds' own setter (`cloudRun.ts`' `tuneClouds`, which also asks for the preparation behind the
  * loading screen): handed in by the run as it loads, so this file stays free of the run.
  */

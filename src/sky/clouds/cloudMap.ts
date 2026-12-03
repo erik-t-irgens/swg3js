@@ -40,6 +40,8 @@ import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type Pr
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 // The one model: the cut's rank among the heaps (the heap's and the sheet's ranked together).
 import { RECIPE_TUNE, rankBlendOf } from './cloudRecipe.ts';
+// Step 2's part A: the clouds' one scale, folded into the map's metre dials and its weather field's lattice.
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -923,6 +925,7 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
   const sheetScale = T.sheetScale;
   const aloftX = mf ? mf.aloftX : 0;
   const aloftZ = mf ? mf.aloftZ : 0;
+  const sc = CLOUD_SCALE[0];
   // Each layout lattice's spacing in the layer's cells (the weather's two in metres), into a kept array: read back as doubles,
   // whatever the dials hold (a whole number in one dial and a fraction in the next would make a local boxed).
   const LS = LAT_SCALE;
@@ -934,8 +937,10 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
   LS[LAT.rough] = T.heapCells * 0.5;
   LS[LAT.tower] = T.towerCells;
   LS[LAT.base] = T.groupCells * 1.3;
-  LS[LAT.weather0] = T.weatherScale;
-  LS[LAT.weather1] = T.weatherScale * 0.5;
+  // Step 2's part A: the weather field's lattice is cloud metres (the clouds' one scale times it, `cloudScale.ts`); the layers' own
+  // lattices are counted in their cells, which the stack already holds at the scale (`packStack`).
+  LS[LAT.weather0] = CLOUD_SCALE[0] * T.weatherScale;
+  LS[LAT.weather1] = CLOUD_SCALE[0] * T.weatherScale * 0.5;
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     for (let ring = 0; ring < 2; ring++) {
       const o = (l * 2 + ring) * RING_FLOATS;
@@ -950,6 +955,13 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
       const qz = camZ - drift[l * 4 + 1];
       const cx = Math.floor(qx / texel) * texel;
       const cz = Math.floor(qz / texel) * texel;
+      // Step 2's part A: a texel holds the field at its corner and the sampler shows it at its middle, half a texel on, and a
+      // texel is world metres (the map's reach is what can be seen), so at another scale that half texel is another share of a
+      // cloud. Each lattice's corner is taken on by half a texel times one less the scale, so the map shows the field where its
+      // cloud-space place does at 1 (nought at 1: the corners as they were). The ground's reads stay the world's.
+      const dl = 0.5 * texel * (1 - sc);
+      const lx = cx + dl;
+      const lz = cz + dl;
       const cell = stack[l * V + 16];
       const mixS = stack[l * V + 17];
       const sheet = cell * sheetScale;
@@ -960,7 +972,7 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
       // Each lattice's split of the centre corner (x and z over the sheet and the mix; r1, wave 1's cells, nought): the wrapped
       // integer and the fraction, written out here (a double handed to a helper the compiler leaves out is a number made a call).
       for (let s = 2; s < 6; s++) {
-        const u = ((s & 1) === 0 ? cx : cz) / (s < 4 ? sheet : mixS);
+        const u = ((s & 1) === 0 ? lx : lz) / (s < 4 ? sheet : mixS);
         const i = Math.floor(u);
         out[o + 4 + s * 2] = ((i % 65536) + 65536) % 65536;
         out[o + 5 + s * 2] = u - i;
@@ -985,14 +997,14 @@ export function planRings(stack: Float32Array, layers: number, cam: { readonly c
       out[up + 3] = -wz * wk * T.leeReach;
       // Pass 3, W2b part B: the layout's ten rotated lattices. The layer's at its corner (cx, cz), the weather field's at the
       // same place carried into the aloft drift's frame (the layer's drift added back, the one wind's taken off), all in doubles.
-      const ax = cx + drift[l * 4] - aloftX;
-      const az = cz + drift[l * 4 + 1] - aloftZ;
+      const ax = lx + drift[l * 4] - aloftX;
+      const az = lz + drift[l * 4 + 1] - aloftZ;
       for (let k = 0; k < LAT_COUNT; k++) {
         const r = LAYOUT_ROT[LAT_ROT[k]];
         const isW = k >= LAT.weather0;
         const L = isW ? LS[k] : cell * LS[k];
-        const px = isW ? ax : cx;
-        const pz = isW ? az : cz;
+        const px = isW ? ax : lx;
+        const pz = isW ? az : lz;
         const u = (px * r[0] - pz * r[1]) / L;
         const v = (px * r[1] + pz * r[0]) / L;
         const iu = Math.floor(u);
@@ -1213,8 +1225,10 @@ export function baseScaleKept(T: { readonly baseSpread: number; readonly baseTer
   const gUnder = gOn * Math.max(0, G.hRef - G.hMin);
   const gOver = gOn * Math.max(0, G.hMax - G.hRef);
   const share = T.baseTerrain ?? 0;
-  BASE_IO[2] = Math.max(0, T.baseSpread) + share * gUnder;
-  const s = T.baseSpread + share * Math.max(gUnder, gOver);
+  // Step 2's part A: the spread is cloud metres (the clouds' one scale times it, `cloudScale.ts`), the ground's reach the world's.
+  const spread = CLOUD_SCALE[0] * T.baseSpread;
+  BASE_IO[2] = Math.max(0, spread) + share * gUnder;
+  const s = spread + share * Math.max(gUnder, gOver);
   BASE_IO[1] = s > 1 ? s : 1;
 }
 export function baseEncOf(base: number, scale: number): number {
@@ -1891,7 +1905,8 @@ export function evalTexel(
   //    the ground, `overGround`, took the rest of that rise by its share; written for pass 5's fog and set by no world, it was
   //    removed in the shape rebuild's step 2, its slot s6.w free.)
   const Ub = LU[5];
-  const base = T.baseSpread * (T.baseGroup * (2 * Ub - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + T.baseTerrain * K[K_HREL];
+  // Step 2's part A: the spread is cloud metres, the ground's rise the world's (`cloudScale.ts`; `packMapTune`'s t7.x the same).
+  const base = CLOUD_SCALE[0] * T.baseSpread * (T.baseGroup * (2 * Ub - 1) - (1 - T.baseGroup) * (2 * U1 - 1)) + T.baseTerrain * K[K_HREL];
   // The continuous sheet for the stratiform weights, cut at the cascade's local cover over a band centred on the cut (wave
   // 1's `(1 − c)(1 + 2w) − w` lost about w of cover where the cover was small).
   K[K_CS] = 0;
@@ -1940,7 +1955,7 @@ export function evalTexel(
   // deck's sheet rain at its level, times how wet the level here is), before the cover, the heap's core and the column's depth take
   // their share: a storm cloud's types rain wherever the cut draws them, not only under ours' cores.
   K[K_WETP] = wl * Math.max(wetShare, T.rainEmbed * K[K_DECK]);
-  const dk = Math.min(1, Math.max(0, (top * (stack[s + 1] - stack[s])) / Math.max(T.rainDepth, 1)));
+  const dk = Math.min(1, Math.max(0, (top * (stack[s + 1] - stack[s])) / Math.max(CLOUD_SCALE[0] * T.rainDepth, 1)));
   const ckc = Math.min(1, Math.max(0, (core - T.rainCore) / Math.max(1 - T.rainCore, 1e-4)));
   const ck = ckc * ckc * (3 - 2 * ckc) * (1 + T.rainTower * tower);
   const rk = K[K_COV] * wl * dk;
@@ -1984,7 +1999,7 @@ export function evalTexel(
       const k = 1 - rt * rt * (3 - 2 * rt);
       if (!(k > 0)) continue;
       if (kind === REGION_DUST) {
-        if (stack[s] < frame.groundY + T.regionDustBelow) {
+        if (stack[s] < frame.groundY + CLOUD_SCALE[0] * T.regionDustBelow) {
           K[K_COV] = K[K_COV] * (1 - k * T.regionDustClear);
           K[K_WET] = K[K_WET] * (1 - k);
           K[K_WETP] = K[K_WETP] * (1 - k);
@@ -2242,7 +2257,7 @@ export function profileMapLookInto(T: CloudMapTune, out: ProfileMapLook<number>)
   out.gradePower = T.gradePower;
   out.smallScale = T.smallScale;
   out.sizePower = T.sizePower;
-  out.tallInv = 1 / Math.max(T.tallRef, 1);
+  out.tallInv = 1 / Math.max(CLOUD_SCALE[0] * T.tallRef, 1);
   out.tallLeast = T.tallLeast;
   out.tallMost = T.tallMost;
   out.cloudSpread = T.cloudSpread;
@@ -2316,7 +2331,11 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[5] = T.regionCover;
   out[6] = T.regionWet;
   out[7] = T.regionDustClear;
-  out[8] = T.regionDustBelow;
+  // Step 2's part A: the map's dials of a cloud's metres are the clouds' one scale times their own (`cloudScale.ts`; the twin's
+  // `evalTexel` and `profileMapLookInto` the same): the dust's low layers, the bases' spread, the rain's depth, the column's
+  // density reference. The places' edge and the ground's dials stay the world's.
+  const sc = CLOUD_SCALE[0];
+  out[8] = sc * T.regionDustBelow;
   out[9] = T.cellTurrets;
   out[10] = f.lifeI;
   out[11] = f.lifeF;
@@ -2338,7 +2357,7 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   const d = 1 + (1 - T.peakJitter) / 2;
   out[26] = 0.5 + 0.5 * Math.SQRT2 - T.peakFall * d * d;
   out[27] = f.baseScale;
-  out[28] = T.baseSpread;
+  out[28] = sc * T.baseSpread;
   out[29] = T.baseGroup;
   out[30] = T.restShare;
   out[31] = T.topLow;
@@ -2352,7 +2371,8 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[38] = T.wetFrom;
   out[39] = 1 / (T.wetFull - T.wetFrom > 0.01 ? T.wetFull - T.wetFrom : 0.01);
   out[40] = T.rainTower;
-  out[41] = 1 / (T.rainDepth > 1 ? T.rainDepth : 1);
+  const rd = sc * T.rainDepth;
+  out[41] = 1 / (rd > 1 ? rd : 1);
   // Part D: the crease, and the ground's grid (its last texel, the clamp) and dials.
   out[42] = T.heapCrease;
   out[43] = CLOUD_GROUND.n - 1;
@@ -2379,7 +2399,7 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[61] = T.gradePower;
   out[62] = T.smallScale;
   out[63] = T.sizePower;
-  out[64] = 1 / Math.max(T.tallRef, 1);
+  out[64] = 1 / Math.max(sc * T.tallRef, 1);
   out[65] = T.tallLeast;
   out[66] = T.tallMost;
   out[67] = T.cloudSpread;

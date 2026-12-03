@@ -247,7 +247,8 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   ok(/const sfWas = select\(tEnter\.greaterThan\(0\.5\), float\(1\), float\(0\)\)/.test(m) && /sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);/.test(m), "armed at a band's edge (a deck's flat base), never where the camera stands inside a band (flight mode's cost)");
   ok(/cs\.greaterThanEqual\(steps\.add\(sfSpent\)\)/.test(m) && /sfSpent\.addAssign\(int\(T6\.x\)\);/.test(m), "the steps it takes are added to the ray's own, so a ray reaches as far as before");
   ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(m), "the open game's step back it is adapted from is credited with its notice (MIT)");
-  ok(T.surfaceFlight === 0 && /CLOUD_FLIGHT\.on = flying;\n\s*\/\/[^\n]*\n\s*u\.t6\.z = flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach;/.test(m), "in flight mode the walk's reach is its own dial, off to start (flight over Mos Eisley went over High's 2.0 ms with it)");
+  // (Step 2's part A: the reach is a sampling length, the clouds' one scale times its own, `sc`.)
+  ok(T.surfaceFlight === 0 && /CLOUD_FLIGHT\.on = flying;\n(\s*\/\/[^\n]*\n|\s*const sc = CLOUD_SCALE\[0\];\n)*\s*u\.t6\.z = sc \* \(flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach\);/.test(m), "in flight mode the walk's reach is its own dial, off to start (flight over Mos Eisley went over High's 2.0 ms with it)");
   // (The shape proof: the height share is `dY`, read out of the density's packed y, the light's depth beside it.)
   ok(/const dY = fract\(d\.y\)\.toVar\('swgCloudHwP'\);/.test(m) && /octaveFallsOf\(LIGHT_NODE, look, tau, \[0, 0, 0, 0\], mix\(L13\.y, float\(1\), dY\)\)/.test(m) && /add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)/.test(m), "the march takes the octaves' ramp up the layer and the ground's bounce fading to its top");
   ok(/const gr = AIR\.frame\.ground;/.test(m), "the ground's albedo the bounce takes is the air record's in force");

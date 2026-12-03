@@ -44,6 +44,9 @@ const six = [
 ];
 // Made whole as the console makes them (`cleanLayer`), then handed to the run.
 run.setLayers(six.map((l) => cleanLayer(l, null)));
+// Step 2's part A: the clouds' one scale at a fraction (the drifts, the stack, the map's metre dials and the rain's reads all fold
+// it in): a whole scale could hide a number made where a fraction is written, as whole seconds once hid one.
+run.setScale(0.73);
 // Pass 3, W2b part D: a ground under the clouds (a converted world has one), so the frame's plan and the rain's read at the camera
 // run the ground's branch: a ridge and rolling hills round the camera's walk.
 {

@@ -16,6 +16,10 @@
 //
 // Every number of look below is a dial with its start and reason (feel is the owner's). No number, colour or shape of SWG's
 // clouds is in this file: the types and their profiles are real meteorology's, written from the method.
+//
+// Step 2's part A: a layer's heights, cells and patches are cloud space, the stack the world's: `packStack` takes them through
+// the clouds' one scale (`cloudScale.ts`) about the ground.
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 // ------------------------------------------------------------------------------------------------ the types
 
@@ -722,12 +726,16 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
   const lo = Math.floor(lv);
   const hi = lo + 1 < CLOUD_LEVELS ? lo + 1 : lo;
   const fr = lv - lo;
+  // Step 2's part A: the clouds' one scale (`cloudScale.ts`), folded in here for every reader of the stack: each layer's base and
+  // top over the ground, its band's top, its cells and its mix patches are the scale times the layer's own (a layer's numbers are
+  // cloud space; the stack is the world's). At 1 every slot is what it was, to the bit.
+  const sc = CLOUD_SCALE[0];
   for (let i = 0; i < n; i++) {
     const L = layers[i];
     const o = i * V;
-    const baseY = f.groundY + L.base;
+    const baseY = f.groundY + sc * L.base;
     out[o] = baseY;
-    out[o + 1] = baseY + L.thickness;
+    out[o + 1] = baseY + sc * L.thickness;
     out[o + 2] = L.density;
     out[o + 3] = L.edge;
     const k = L.types.length < CLOUD_MIX_MAX ? L.types.length : CLOUD_MIX_MAX;
@@ -774,14 +782,14 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
       levelMixInto(L, c, mixAt, 0);
       topShare = Math.max(topShare, mixAt[2]);
     }
-    f.bandTop[i] = baseY + L.thickness * topShare;
+    f.bandTop[i] = baseY + sc * L.thickness * topShare;
     const d = i * 4;
     out[o + 12] = f.drift[d];
     out[o + 13] = f.drift[d + 1];
     out[o + 14] = f.drift[d + 2];
     out[o + 15] = f.drift[d + 3];
-    out[o + 16] = L.cellSize;
-    out[o + 17] = L.mixScale;
+    out[o + 16] = sc * L.cellSize;
+    out[o + 17] = sc * L.mixScale;
     out[o + 18] = f.wet;
     out[o + 19] = L.seed & 0xffffff;
   }

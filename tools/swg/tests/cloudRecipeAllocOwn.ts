@@ -24,6 +24,7 @@ import { RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -57,6 +58,10 @@ const taa = new GpuTaaPass(r, target, { smoothing: 1 } as Any);
 const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 
+// Step 2's part A: the clouds' one scale at a fraction about a ground (the cut's writer folds it into every tile, metre and
+// offset): a whole scale could hide a number made where a fraction is written, as whole seconds once hid one.
+CLOUD_SCALE[0] = 0.73;
+CLOUD_SCALE[1] = 12.5;
 const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
 layers[2].types = ['stratocumulus', 'cumulus'];
 layers[2].shares = [0.5, 0.5];

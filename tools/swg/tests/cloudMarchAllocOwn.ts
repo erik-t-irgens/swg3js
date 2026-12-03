@@ -15,6 +15,7 @@ import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudsOn, stormFadeOf } fr
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 // (The density model was once switched both ways inside the windows; one model is drawn since the shape rebuild's step 2, its
 // dials, frames and curves written every frame.)
 
@@ -53,6 +54,10 @@ const taa = new GpuTaaPass(r, target, { smoothing: 1 } as Any);
 const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 
+// Step 2's part A: the clouds' one scale at a fraction about a ground (every writer of the pass folds it in): a whole scale could
+// hide a number made where a fraction is written, as whole seconds once hid one.
+CLOUD_SCALE[0] = 0.73;
+CLOUD_SCALE[1] = 12.5;
 // The feed as the map's maker writes it: a packed stack of three layers, their full drift moving every frame.
 const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
 layers[2].types = ['stratocumulus', 'cumulus'];

@@ -13,6 +13,8 @@ import { RING_FLOATS, TexelOut, evalTexel, type CloudMapFrame, type CloudMapTune
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '../../world/rainHere.ts';
 // The role swap's fixer: the rain asks whether the cut draws cloud over a place (his red over the place's own cut).
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './cloudRecipe.ts';
+// Step 2's part A: the clouds' one scale, the gate's read through the door as the march's.
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 /** The ring's bearings round the camera (eight, every 45 degrees from north): where rain coming is looked for. Not a dial: the ring's layout. */
 export const RAIN_RING_N = 8;
@@ -164,13 +166,17 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   const height = Math.max(share * (lt - base), 1);
   // The column's foot: where its flat base has opened (`flatBase`, never over a tenth of it) and a tenth of the way up, both under
   // every low type's curve start, so his threshold there is the cut itself.
-  const ramp = Math.max(Math.min(R.flatBase, 0.1 * height), 1e-3);
-  const tile = Math.max(R.shapeTile, 1);
+  // Step 2's part A: read through the door as the march reads it (`recipeFrameInto`, `writeRecipeFrame`): the flat base and the
+  // tile the clouds' one scale times his (the drift and the column are the world's already, at the scale), the vertical about the
+  // clouds' ground with the rise at the scale.
+  const sc = CLOUD_SCALE[0];
+  const ramp = Math.max(Math.min(sc * R.flatBase, 0.1 * height), 1e-3);
+  const tile = Math.max(R.shapeTile, 1) * sc;
   const slide = R.slide + R.shapeSlide;
   const d = st.drift;
   const dx = (d !== null ? d[l * 4] : stack[s + 12]) * slide;
   const dz = (d !== null ? d[l * 4 + 1] : stack[s + 13]) * slide;
-  const up = (R.rise + R.shapeRise) * st.tau;
+  const up = (1 - sc) * CLOUD_SCALE[1] + sc * ((R.rise + R.shapeRise) * st.tau);
   const u = (GATE[2] - dx) / tile;
   const w = (GATE[3] - dz) / tile;
   RED_IO[0] = u - Math.floor(u);
@@ -190,7 +196,7 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   lowAt();
   GATE[1] = Math.max(GATE[1], RED_IO[4]);
   const e = Math.min(1, GATE[1] / RAIN_CUT_EDGE);
-  GATE[4] = (1 - h) * Math.min(1, Math.max(0, height / Math.max(T.rainDepth, 1))) * e * e * (3 - 2 * e);
+  GATE[4] = (1 - h) * Math.min(1, Math.max(0, height / Math.max(sc * T.rainDepth, 1))) * e * e * (3 - 2 * e);
 }
 
 /**
@@ -296,7 +302,8 @@ function rainOnRing(stack: Float32Array, types: Float32Array, plan: Float64Array
     if (!rains(stack, types, frame, l)) continue;
     const o = l * 2 * RING_FLOATS;
     const texel = plan[o + 18];
-    st.fv = T.rainRing;
+    // Step 2's part A: the ring is a few minutes of drift away, and the drift is at the clouds' one scale.
+    st.fv = CLOUD_SCALE[0] * T.rainRing;
     const i = Math.floor((plan[o] + RING_X[k] * st.fv) / texel);
     const j = Math.floor((plan[o + 1] + RING_Z[k] * st.fv) / texel);
     layerStart();

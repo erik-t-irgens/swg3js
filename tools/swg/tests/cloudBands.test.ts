@@ -154,7 +154,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const look = profileLookNumbers();
   const shapeAt = (h: number, top: number): number => profileAt(SHAPE_NUM, { h, top, grade: 0.95, cloudScale: 1, layerDensity: 1, wispy: 0, wispyFine: 0, billowy: 0, billowyFine: 0, base: 1 }, P, look, newProfileAt()).sigma;
   ok(P.reach < 1 && shapeAt(-0.01, 0.4) === 0 && shapeAt(0.4 * P.reach + 1e-4, 0.4) === 0 && shapeAt(0.41, 0.4) === 0 && shapeAt(0.05, 0.4) > 0, 'the density is nought under a heap\'s own base and over its top (its column: the top times a reach under one), and not inside');
-  ok(/u\.t6\.z = flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach;\n\s*\/\/[^\n]*\n\s*u\.t10\.z = flying \? CLOUD_TUNE\.searchFlight : CLOUD_TUNE\.searchReach;/.test(m), "the frame writes the search's reach for flight mode beside the walk's");
+  // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`.)
+  ok(/u\.t6\.z = sc \* \(flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach\);\n\s*\/\/[^\n]*\n\s*u\.t10\.z = sc \* \(flying \? CLOUD_TUNE\.searchFlight : CLOUD_TUNE\.searchReach\);/.test(m), "the frame writes the search's reach for flight mode beside the walk's");
 }
 // ---------------------------------------------------------------- 4. the growth over the tops (the W2b fix 2), its dial
 {

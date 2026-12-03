@@ -99,8 +99,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   // The approach: an empty sample near a cloud's cut (the shape's margin, answered in y) steps back and walks that stretch again.
   ok(CLOUD_TUNE.cloudNearFrom === 0 && /const near = T15\.x\.greaterThan\(0\)\.and\(d\.y\.greaterThan\(T15\.x\.negate\(\)\)\)/.test(march) && /\}\)\.ElseIf\(near\.and\(T12\.z\.greaterThan\(0\)\)\.and\(sfOn\.lessThan\(0\.5\)\)\.and\(clReach\)\.and\(clApp\.lessThan\(ds0\)\)\.and\(t\.greaterThanEqual\(T15\.w\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\), \(\) => \{/.test(march) && /const back = max\(lastEmpty, t\.sub\(ds\)\);[\s\S]{0,300}?clFrom\.assign\(tm\);[\s\S]{0,200}?t\.assign\(back\.sub\(ds\)\);/.test(march), 'an empty long step near a cloud\'s cut (within `cloudNear` band widths) steps back to the last empty sample and walks the stretch again in approach steps, empties counting only past it, while the ray is under its bound');
   ok(/If\(near, \(\) => \{\n\s*clEmpty\.assign\(0\);\n\s*\}\)\.ElseIf\(tm\.greaterThanEqual\(clFrom\), \(\) => \{/.test(march), 'within the walk an empty sample near a cut never counts toward its end');
-  ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = flying \? CLOUD_TUNE\.cloudStepFlight : CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance on foot and within `cloudStepFlight` in flight mode (0 to start: off)');
-  ok(/u\.t12\.y = flying \? CLOUD_TUNE\.clearMostFlight : CLOUD_TUNE\.clearMost;/.test(march), 'the frame writes the stride over clear air for where the lens is: `clearMostFlight` in flight mode, `clearMost` on foot');
+  // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`; "everywhere" stays everywhere.)
+  ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = flying \? sc \* CLOUD_TUNE\.cloudStepFlight : CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance on foot and within `cloudStepFlight` in flight mode (0 to start: off)');
+  ok(/u\.t12\.y = sc \* \(flying \? CLOUD_TUNE\.clearMostFlight : CLOUD_TUNE\.clearMost\);/.test(march), 'the frame writes the stride over clear air for where the lens is: `clearMostFlight` in flight mode, `clearMost` on foot');
 }
 
 // ---------------------------------------------------------------- 2b. the density's margin (what the approach reads)
@@ -287,7 +288,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/vec4\(subPx, 0, 0, 1\)/.test(march) && /const k = float\(qi\.load\(at\)\.x\)/.test(res), "the march's pick says which pixel of its two by two it marched, which the resolve reads as it stands");
   writeReuseDials(CLOUD_RU);
   ok(near(CLOUD_RU.rd4.z, CLOUD_TUNE.jitterHoldFrom / 1000, 1e-12) && CLOUD_RU.rd4.w === CLOUD_TUNE.heldStale && CLOUD_RU.rd5.w === CLOUD_TUNE.heldStill && !('ff' in CLOUD_RU), "the resolve's vectors carry the hold's distance and the held keep, in kilometres, and the keep's motion");
-  ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,80}?ru\.w = adv > 0 && adv < 1 \? adv : 0;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
+  // (Step 2's part A: times the clouds' one scale, `sc`, since the trace's drift is the cloud space's wind.)
+  ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,600}?ru\.w = \(adv > 0 && adv < 1 \? adv : 0\) \* sc;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
   // (The one model, 3 December: his recipe's own march and its switch went; the one program draws every layer.)
   ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }

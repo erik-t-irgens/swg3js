@@ -127,7 +127,7 @@ export const LAB_OPTIONS: LabOption[] = [];
  * The dial set's groups the lab shows as its tabs (this type's curves are taken from two of them): what Defaults puts back and
  * what Copy line writes. The map's tune, the layers' own sliders and the ships' ceiling are the debug menu's alone.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The density', 'The type curves', 'His recipe', 'The look', 'The march'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The scale', 'The density', 'The type curves', 'His recipe', 'The look', 'The march'];
 
 /** Where a dial's start is read: the cut's from `RECIPE_START` (its code's own), every other from the set's shipped value. */
 function dialStart(set: DialSet, d: Dial): number | string | undefined {
@@ -493,11 +493,18 @@ export class CloudLab {
     return (CLOUD_TYPE_TUNE[type as CloudTypeId]?.cells ?? 0) >= 1;
   }
 
-  /** The layer as the run lays it now: its base and top (world heights) and its cells' size. */
-  private layerNow(): { base: number; top: number; cellSize: number } {
+  /**
+   * The layer as the run lays it now: its base and top (world heights), its cells' size and the clouds' one scale (step 2's part A:
+   * the report's base and top are the stack's, already at the scale; its cell size is the layer's own, so the world's is the scale
+   * times it, and the lab's framing lengths go through the same door).
+   */
+  private layerNow(): { base: number; top: number; cellSize: number; scale: number } {
+    let scale = 1;
     try {
-      const L = D().clouds()?.layers?.[0];
-      if (L && typeof L.base === 'number' && typeof L.top === 'number') return { base: L.base, top: L.top, cellSize: typeof L.cellSize === 'number' ? L.cellSize : 1600 };
+      const rep = D().clouds();
+      scale = typeof rep?.scale?.now === 'number' ? rep.scale.now : 1;
+      const L = rep?.layers?.[0];
+      if (L && typeof L.base === 'number' && typeof L.top === 'number') return { base: L.base, top: L.top, cellSize: scale * (typeof L.cellSize === 'number' ? L.cellSize : 1600), scale };
     } catch {
       // the report refused: the type's own numbers
     }
@@ -505,7 +512,7 @@ export class CloudLab {
     const g = this.host.heightAt(this.stage()[0], this.stage()[1]);
     const base = this.state.base >= 0 ? this.state.base : t.base;
     const thick = this.state.thickness >= 0 ? this.state.thickness : t.thickness;
-    return { base: g + base, top: g + base + thick, cellSize: 1600 };
+    return { base: g + scale * base, top: g + scale * (base + thick), cellSize: scale * 1600, scale };
   }
 
   /**
@@ -527,14 +534,17 @@ export class CloudLab {
       await frames(6);
       this.live();
       try {
-        const a = (await D().clouds({ cut: { at: cutGridOf(sx, sz, LAB_CUT_REACH, LAB_CUT_STEP), layer: 0 } })) as Any;
+        // (The grid's reach and step at the clouds' scale: a cloud of his is the scale times his size.)
+        const reach = LAB_CUT_REACH * L.scale;
+        const step = LAB_CUT_STEP * L.scale;
+        const a = (await D().clouds({ cut: { at: cutGridOf(sx, sz, reach, step), layer: 0 } })) as Any;
         this.live();
-        this.heaps = nearestCutClouds(a?.places ?? [], sx, sz, LAB_CUT_STEP);
+        this.heaps = nearestCutClouds(a?.places ?? [], sx, sz, step);
         // A clear region (some 72 km across at a cumulus) can hold the stage: then a coarser grid four times as far.
         if (!this.heaps.length) {
-          const b = (await D().clouds({ cut: { at: cutGridOf(sx, sz, 4 * LAB_CUT_REACH, 4 * LAB_CUT_STEP), layer: 0 } })) as Any;
+          const b = (await D().clouds({ cut: { at: cutGridOf(sx, sz, 4 * reach, 4 * step), layer: 0 } })) as Any;
           this.live();
-          this.heaps = nearestCutClouds(b?.places ?? [], sx, sz, 4 * LAB_CUT_STEP);
+          this.heaps = nearestCutClouds(b?.places ?? [], sx, sz, 4 * step);
         }
         this.cutFramed = true;
       } catch (e) {
@@ -567,7 +577,7 @@ export class CloudLab {
     }
     const h = this.heaps.length ? this.heaps[Math.min(this.state.heap, this.heaps.length - 1)] : null;
     this.subject = h
-      ? { x: h.x, z: h.z, base: L.base, top: L.top, width: this.cutFramed ? LAB_CUT_WIDTH : 0.6 * spacing }
+      ? { x: h.x, z: h.z, base: L.base, top: L.top, width: this.cutFramed ? LAB_CUT_WIDTH * L.scale : 0.6 * spacing }
       : { x: this.stage()[0], z: this.stage()[1], base: L.base, top: L.top, width: Math.max(4000, 2 * spacing) };
     this.renderPanel();
   }
@@ -1133,7 +1143,7 @@ export class CloudLab {
         dials,
       },
     });
-    for (const [id, gTitle, title] of [['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
+    for (const [id, gTitle, title] of [['scale', 'The scale', 'Scale'], ['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
       const g = by(gTitle);
       if (g) out.push({ id, title, group: g });
     }
@@ -1199,7 +1209,7 @@ export class CloudLab {
   }
 
   /**
-   * Defaults: every dial of every tab (`LAB_DIAL_GROUPS`: every type's curves, the density, his recipe, the look, the march) back to
+   * Defaults: every dial of every tab (`LAB_DIAL_GROUPS`: the scale, every type's curves, the density, his recipe, the look, the march) back to
    * its start through its own setter, the cut's from `RECIPE_START` and every other from the set's shipped value. The view, the sun
    * and the quality stay: best possible's own march dials keep standing while it does, and what leaving it gives back becomes their
    * starts. What is typed and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and

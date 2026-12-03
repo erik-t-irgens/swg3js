@@ -92,6 +92,9 @@ import { PALETTE_FALLBACK } from '../../core/palette.ts';
 // Pass 3, wave 2 (maker B): the ships' ceiling follows the low deck; the map refreshed in parts in each layer's wrapped frame.
 import { fairDeckTopOf } from './cloudCeiling.ts';
 import { SHIP_CEILING, SHIP_CEILING_RANGE, setDeckTop, tuneShipCeiling } from '../../vehicles/shipCeiling.ts';
+// Step 2's part A: the clouds' one scale (the world's start, the lab's dial, the drifts and the console's reads at it).
+import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts';
+import { SCALE_NOTE } from './cloudDials.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -145,6 +148,8 @@ export class CloudRun {
   fileNotes: string[] = [];
   /** The world's ground: the median of its heights (m), what every layer's base stands on. */
   groundY = 0;
+  /** Step 2's part A: the world's own clouds' scale (its climate's, `cloudScale.ts`); the scale now is `CLOUD_SCALE[0]`. */
+  worldScale = 1;
   /** Pass 3, W2b part D: the camera's place in the world this frame (the map's face reads the ground's grid about it). */
   camX = 0.5;
   camZ = 0.5;
@@ -230,6 +235,10 @@ export class CloudRun {
     const got = stackFromFile(this.file, [o.planetId, o.packId], this.start, this.fileNotes);
     this.fileFrom = got.from;
     this.groundY = Number.isFinite(o.groundY) ? o.groundY : 0;
+    // Step 2's part A: the world's clouds' scale (its climate's start, `cloudScale.ts`), taken about its ground.
+    this.worldScale = cloudScaleHeld(s.scale);
+    CLOUD_SCALE[0] = this.worldScale;
+    CLOUD_SCALE[1] = this.groundY;
     // The schedule's own seed (the weather's: FNV-1a of the pack id), unless handed one.
     this.seed = (o.seed ?? seedOf(o.packId)) | 0;
     this.weights = o.weights.slice();
@@ -272,6 +281,27 @@ export class CloudRun {
   touch(): void {
     this.version++;
     this.publish();
+  }
+
+  /**
+   * Step 2's part A: the clouds' one scale set live (the lab's "Cloud scale", `clouds({ tune: { scale } })`), held to its range.
+   * Numbers only: the stack is packed again at the next frame (its heights, cells and patches), the map laid again whole once, the
+   * march's history let go (its clouds are others now); no program is built and nothing is baked again (the noise is cloud space).
+   * The ships' ceiling follows the low deck's top. Answers the scale set.
+   */
+  setScale(v: number): number {
+    const s = cloudScaleHeld(v);
+    if (s !== CLOUD_SCALE[0]) {
+      CLOUD_SCALE[0] = s;
+      this.version++;
+      this.fullWant = true;
+      // (Between worlds nothing is drawn: the next arrival publishes and sets the ceiling, at the world's own scale.)
+      if (this.attached) {
+        this.publish();
+        setDeckTop(fairDeckTopOf(this.layers));
+      }
+    }
+    return s;
   }
 
   /** Whether the clouds are wanted (the switch, the march's CLOUD_DRAW.want): the frame packs nothing while they are not. */
@@ -515,6 +545,10 @@ export class CloudRun {
     const A = this.anchors;
     const fd = this.fullDrift;
     const sd = this.sf.drift;
+    // Step 2's part A: each layer's drift is the clouds' one scale times its cloud-space drift (`cloudScale.ts`), so the clouds move
+    // the same against their own size; its wind (m/s) stays the cloud space's, what the lean reads as the wind's strength (the
+    // march's history moves by it times the scale: `prepareReuse`'s `ru.w`).
+    const sc = CLOUD_SCALE[0];
     for (let i = 0; i < n; i++) {
       const a = i * ANCHOR_W;
       const ex = D.x - A[a + 2];
@@ -522,8 +556,8 @@ export class CloudRun {
       const c = Math.cos(A[a + 5]);
       const s = Math.sin(A[a + 5]);
       const m = A[a + 4];
-      const dx = A[a] + m * (ex * c + ez * s);
-      const dz = A[a + 1] + m * (ez * c - ex * s);
+      const dx = sc * (A[a] + m * (ex * c + ez * s));
+      const dz = sc * (A[a + 1] + m * (ez * c - ex * s));
       const vx = m * (D.vx * c + D.vz * s);
       const vz = m * (D.vz * c - D.vx * s);
       fd[i * 4] = dx;
@@ -621,8 +655,9 @@ export class CloudRun {
     }
     mf.level = lv;
     mf.worldSeed = this.seed & 0xffffff;
-    mf.aloftX = D.x;
-    mf.aloftZ = D.z;
+    // Step 2's part A: the weather field's frame drifts with the clouds, at the scale (as each layer's drift above).
+    mf.aloftX = sc * D.x;
+    mf.aloftZ = sc * D.z;
     // Pass 3, W2b part D: the camera, for the face's read of the ground's grid.
     this.camX = I.camX + 0;
     this.camZ = I.camZ + 0;
@@ -751,7 +786,7 @@ function groundReport(): Record<string, unknown> {
     underCamera: round1(here),
     // Each layer's base over the world's ground and over the ground here (its own, before a heap's spread: the share of the rise
     // here every base follows, `baseTerrain`, by the say here).
-    layersOverHere: r.layers.slice(0, CLOUD_LAYER_MAX).map((l) => ({ name: l.name, overWorld: round1(l.base), overHere: round1(r.groundY + l.base + CLOUD_MAP_TUNE.baseTerrain * (here - G.hRef) * edgeHere(G, r) - here) })),
+    layersOverHere: r.layers.slice(0, CLOUD_LAYER_MAX).map((l) => ({ name: l.name, overWorld: round1(CLOUD_SCALE[0] * l.base), overHere: round1(r.groundY + CLOUD_SCALE[0] * l.base + CLOUD_MAP_TUNE.baseTerrain * (here - G.hRef) * edgeHere(G, r) - here) })),
   };
 }
 
@@ -781,6 +816,15 @@ const round = (v: number, d: number): number => Number(v.toFixed(d));
 /** The tune's change (`tune: { map, types, mixSoft, march, look, profile, profileTypes, recipe }`): words for anything held or refused. */
 function tuneClouds(o: Record<string, unknown>): string[] {
   const words: string[] = [];
+  // Step 2's part A: the clouds' one scale (`{ scale: 0.5 }`), held to its range; numbers only, the map laid again once.
+  if (o.scale !== undefined) {
+    const n = Number(o.scale);
+    if (!Number.isFinite(n)) words.push(`scale: ${String(o.scale)} is not a number`);
+    else {
+      const got = CLOUD_RUN.setScale(n);
+      if (got !== n) words.push(`scale held to ${got} (its range ${CLOUD_SCALE_RANGE[0]} to ${CLOUD_SCALE_RANGE[1]})`);
+    }
+  }
   const map = o.map as Record<string, unknown> | undefined;
   if (map && typeof map === 'object') {
     for (const [k, v] of Object.entries(map)) {
@@ -854,6 +898,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     ready: CLOUD_DRAW.ready,
     waiting: CLOUD_DRAW.waiting || null,
     world: { planet: r.planetId || null, pack: r.packId || null, start: r.startKey ?? 'the temperate default', why: r.why, ground: round(r.groundY, 1), groundField: groundReport(), file: r.fileFrom ? `public/sky/clouds.json's ${r.fileFrom}` : r.file.refused ? `refused: ${r.file.refused}` : 'none for this world', fileNotes: [...r.file.notes, ...r.fileNotes] },
+    // Step 2's part A: the clouds' one scale now and the world's own (its climate's), about the ground.
+    scale: { now: CLOUD_SCALE[0], world: r.worldScale, about: round(CLOUD_SCALE[1], 1), note: 'every cloud and its weather taken about the ground and multiplied by it (the layers below are their own heights; the stack is at the scale)' },
     level: { now: round(r.level, 3), from: r.levelFrom === 2 ? `held at ${r.hold}` : r.levelFrom === 1 ? "the weather's own (held or forced on this machine)" : "the shared schedule's, in closed form" },
     layers: r.layers.map((l, i) => {
       const o = i * CLOUD_LAYER_VEC4 * 4;
@@ -1143,10 +1189,14 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
   const t = new TexelOut();
   const col = newRecipeColumn();
   const sheetBand = T.edgeMin + T.edgeSpan * snap.stack[s + 3];
-  const st = Math.max(R.shapeTile, 1);
+  // Step 2's part A: his noise read through the door as the march reads it (`recipeFrameInto`): the tile the clouds' one scale times
+  // his, the drift the stack's (already at the scale), the vertical taken about the ground and the rise at the scale.
+  const sc = CLOUD_SCALE[0];
+  const g = CLOUD_SCALE[1];
+  const st = Math.max(R.shapeTile, 1) * sc;
   const dx = r.fullDrift[layer * 4] * (R.slide + R.shapeSlide);
   const dz = r.fullDrift[layer * 4 + 1] * (R.slide + R.shapeSlide);
-  const up = (R.rise + R.shapeRise) * CLOUD_FEED.seconds;
+  const up = (1 - sc) * g + sc * ((R.rise + R.shapeRise) * CLOUD_FEED.seconds);
   const px: number[] = [];
   const out: Record<string, unknown>[] = [];
   for (const [x, z] of at) {
@@ -1221,7 +1271,8 @@ async function cellsNear(r: CloudRun, a: Record<string, unknown>): Promise<unkno
   // from the plan, the 3 × 3 squares about it), each point's jittered place carried back into the world's frame: what two
   // browsers compare. A candidate stands as a heap where the field passes its cut there.
   const L = r.layers[layer];
-  const cell = L?.cellSize ?? 1600;
+  // Step 2's part A: the heaps' lattice at the clouds' scale (the stack's cells, as the map lays them).
+  const cell = L ? snap.stack[layer * CLOUD_LAYER_VEC4 * 4 + 16] : 1600;
   const dx = dAt[0];
   const dz = dAt[1];
   const T = CLOUD_MAP_TUNE;
@@ -1231,9 +1282,11 @@ async function cellsNear(r: CloudRun, a: Record<string, unknown>): Promise<unkno
   const c = (layer * 2) * RING_FLOATS + (RING_LAT0 + LAT.peaks) * 4;
   const iu = snap.plan[c];
   const iv = snap.plan[c + 2];
-  // The near ring's corner in the layer's frame (the camera less its place past the corner), for the lattice's world frame.
-  const cx = I.camX - dx - snap.plan[layer * 2 * RING_FLOATS];
-  const cz = I.camZ - dz - snap.plan[layer * 2 * RING_FLOATS + 1];
+  // The near ring's corner in the layer's frame (the camera less its place past the corner), for the lattice's world frame; step
+  // 2's part A: taken on as `planRings` takes each lattice's corner on (half a near texel times one less the scale, nought at 1).
+  const dl = 0.5 * snap.plan[layer * 2 * RING_FLOATS + 18] * (1 - CLOUD_SCALE[0]);
+  const cx = I.camX - dx - snap.plan[layer * 2 * RING_FLOATS] + dl;
+  const cz = I.camZ - dz - snap.plan[layer * 2 * RING_FLOATS + 1] + dl;
   const u0 = (cx * rot[0] - cz * rot[1]) / Lh;
   const v0 = (cx * rot[1] + cz * rot[0]) / Lh;
   const cells: Record<string, unknown>[] = [];
@@ -1467,6 +1520,12 @@ export function cloudDialSet(): DialSet {
       ],
     });
     for (let i = 0; i < CLOUD_LAYER_MAX; i++) groups.push(layerGroup(i));
+    // Step 2's part A: the clouds' one scale, every cloud and its weather (the lab's first tab; `cloudScale.ts`).
+    groups.push({
+      title: 'The scale',
+      note: "One scale for every cloud and its weather, this world's (its climate's start, 1 everywhere). Numbers only: the map lays itself again once, nothing is built or baked.",
+      dials: [{ kind: 'number', key: 'tune.scale', label: 'Cloud scale', note: SCALE_NOTE, min: CLOUD_SCALE_RANGE[0], max: CLOUD_SCALE_RANGE[1], step: 0.01, unit: '×', get: () => CLOUD_SCALE[0], set: (v: number) => tuneClouds({ scale: v }) }],
+    });
     groups.push({
       title: "The map's tune",
       note: "How the map lays the sky (CLOUD_MAP_TUNE), for every world: the cascade's region, field and group, the heaps, their tops, creases, towers and bases, the weather field across the sky and the hold on each deck's mean, the sheets, the named places, where rain falls (rain*, wetFromRows: the world's own rows say which levels are wet; rainEmbed: a rain deck's rain through its fair heaps), the storm types' towers (towerStorm), and the ground's say (orog*, orogRoom, slopeReach, leeReach, hScale, slopeRef, baseTerrain, groundSmooth: off where a world has no ground).",

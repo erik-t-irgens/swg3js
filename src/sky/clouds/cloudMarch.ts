@@ -53,6 +53,9 @@ import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // draws every low layer, ours' profile every layer of high types alone, in one program.
 import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
+// Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
+// `prepareReuse`): nothing on the card reads it.
+import { CLOUD_SCALE } from './cloudScale.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -187,7 +190,7 @@ export interface CloudMarchUniforms {
   l8: THREE.Vector4;
   t4: THREE.Vector4;
   /**
-   * The look wave, round 2: (lean, anvil reach, warp, free), (rain belly, the sun's neutral share now, the ambient's share now,
+   * The look wave, round 2: (lean, anvil reach, warp, one over the clouds' scale: step 2's part A), (rain belly, the sun's neutral share now, the ambient's share now,
    * the moon's light), (free, free, free, the curl's own clock as an offset of its tile). The free lanes held the finer detail
    * near the lens and the detail's clock (removed with the detail volume in step 2).
    */
@@ -346,8 +349,12 @@ const PTYPES_F = new Float32Array(PROFILE_TYPE_FLOATS);
  */
 export function writeProfileDials(u: CloudMarchUniforms): void {
   const P = PROFILE_LOOK;
+  // Step 2's part A: the door (`cloudScale.ts`): the extinction per metre is one over the clouds' one scale (every density's, ours'
+  // and the cut's: the cut's extinction is its layer's density times this), so a cloud s times as big is as opaque; the composite's
+  // tile and the jitter's hold distance are metres, the scale times their own.
+  const sc = CLOUD_SCALE[0];
   const a = u.pl0;
-  a.x = P.sigma;
+  a.x = P.sigma / sc;
   a.y = P.baseStep;
   a.z = P.erosion;
   a.w = P.wispyBand;
@@ -371,9 +378,9 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
   e.y = P.coverLift;
   e.z = P.nearBand;
   e.w = P.todayGlow;
-  u.pl5.x = P.holdFrom;
+  u.pl5.x = sc * P.holdFrom;
   u.pl5.y = Math.pow(2, -P.stepMip);
-  u.pn.w = P.noiseTile > 1 ? P.noiseTile : 1;
+  u.pn.w = sc * (P.noiseTile > 1 ? P.noiseTile : 1);
   const nz = cloudNoiseNow();
   const pm = u.pm;
   if (nz) {
@@ -479,15 +486,21 @@ export const CLOUD_U: CloudMarchUniforms = newUniforms();
 export function writeDials(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
   const L = CLOUD_LOOK;
+  // Step 2's part A: the door (`cloudScale.ts`). Every length that says where the march samples a cloud (the steps, the distances at
+  // which the stepping rules change, the light's reach) and every metre of the look's (the curl's turn, the anvil's reach, the map
+  // read's warp) is the clouds' one scale times its own, so a cloud at any scale gets the samples it gets at 1 in its own space; the
+  // root-of-distance step's factor takes the scale's root. Not scaled: the reach (what can be seen), the scene's depth match, the
+  // held jitter's distance the resolve and the composite read (`t12.x`, the screen's), and every share and optical depth.
+  const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
   t0.x = T.steps;
-  t0.y = T.nearStep;
-  t0.z = T.nearReach;
+  t0.y = sc * T.nearStep;
+  t0.z = sc * T.nearReach;
   t0.w = T.grow;
   const t1 = u.t1;
-  t1.x = T.farStep;
+  t1.x = sc * T.farStep;
   t1.y = T.reach;
-  t1.z = T.lightReach;
+  t1.z = sc * T.lightReach;
   t1.w = T.minTransmittance;
   u.t2.x = T.clearGrow;
   u.t2.y = T.depthMatch;
@@ -499,9 +512,10 @@ export function writeDials(u: CloudMarchUniforms): void {
   // step that meets cloud has its edge searched wherever the search's reach is past.
   u.t11.y = T.growOverTops;
   u.t11.z = T.growSearch;
-  // (The free lanes of l1, l4, l5, l6, l7, l9, l12, l13, l14, t4, t5, t10, off, off2 and pl5 are written by nothing: the older
-  // density model's, the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2.)
-  u.l1.w = L.curl;
+  // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t4, t5, t10, off, off2 and pl5 are written by nothing: the older
+  // density model's, the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's
+  // was free until step 2's part A, the scale's.)
+  u.l1.w = sc * L.curl;
   const l2 = u.l2;
   l2.x = L.forward;
   l2.y = L.back;
@@ -530,12 +544,15 @@ export function writeDials(u: CloudMarchUniforms): void {
   l8.z = L.skyLeast;
   l8.w = L.skyBorrow;
   // The finisher: where the hashed jitter takes over from the interleaved noise, metres.
-  u.t4.w = T.jitterHashFrom;
+  u.t4.w = sc * T.jitterHashFrom;
   // The look wave, round 2 (the colour's shares now are `writeEvolve`'s, from the sun).
   const l9 = u.l9;
   l9.x = L.lean;
-  l9.y = L.anvilReach;
-  l9.z = L.warp;
+  l9.y = sc * L.anvilReach;
+  l9.z = sc * L.warp;
+  // Step 2's part A: one over the scale, for the two cloud heights the program holds as numbers (the rain belly's window, the
+  // anvil read's least reach): a column or a reach read in cloud space.
+  l9.w = 1 / sc;
   u.l11.x = L.rainBelly;
   u.l11.w = L.moonLight;
   u.l12.w = L.octaveGain;
@@ -545,17 +562,17 @@ export function writeDials(u: CloudMarchUniforms): void {
   l13.w = L.groundBounce;
   const t6 = u.t6;
   t6.x = T.surfaceSteps >= 1 ? Math.floor(T.surfaceSteps) : 0;
-  t6.y = T.surfaceStep > 1 ? T.surfaceStep : 1;
-  t6.z = T.surfaceReach;
+  t6.y = sc * (T.surfaceStep > 1 ? T.surfaceStep : 1);
+  t6.z = sc * T.surfaceReach;
   t6.w = T.surfaceDepth;
   // Pass 3, W2a: the least the ray lets through for the edge search and the skin walk to run, the lens's steps and the edge
   // search, the sun's glow and the jitter.
   u.l14.z = T.surfaceSeen;
   const t7 = u.t7;
-  t7.x = T.lensStep;
+  t7.x = sc * T.lensStep;
   t7.y = T.lensGrow;
   t7.z = Math.floor(Math.max(T.edgeSearch, 0));
-  t7.w = T.surfaceFrom;
+  t7.w = sc * T.surfaceFrom;
   const t8 = u.t8;
   t8.x = T.glowStep;
   // (the glow's cosine worked again only when its dial moves: no number worked in a frame that need not be)
@@ -569,15 +586,16 @@ export function writeDials(u: CloudMarchUniforms): void {
   // Pass 3, W2b: the edge search's reach (flight mode's own is written by the frame's `prepareReuse`, as the walk's is) and the
   // straddle: its whole depth, nought where it is off.
   const t10 = u.t10;
-  t10.z = T.searchReach;
+  t10.z = sc * T.searchReach;
   t10.w = T.straddle >= 0.5 ? (T.straddleDepth > 0.01 ? T.straddleDepth : 0.01) : 0;
   // The static wave: the held jitter's distance, the clear map's longest stride (on foot's here; the frame's `prepareReuse`
   // writes flight mode's own in flight), the fine steps in cloud.
   const t12 = u.t12;
   t12.x = T.jitterHoldFrom;
-  t12.y = T.clearMost;
-  t12.z = T.cloudStepK;
-  t12.w = T.cloudStepMin;
+  t12.y = sc * T.clearMost;
+  // (`cloudStepOf`: k times the root of the distance, so at scale s the cloud-space rule s k root(t / s) is k root(s) root(t).)
+  t12.z = T.cloudStepK * Math.sqrt(sc);
+  t12.w = sc * T.cloudStepMin;
   const t13 = u.t13;
   t13.x = T.cloudStepEmpty;
   t13.y = T.cloudStepTau;
@@ -590,7 +608,7 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t14.w = T.heldBlur >= 1 ? (T.heldBlur <= 2 ? T.heldBlur : 2) : 1;
   u.t15.x = T.cloudNear;
   u.t15.y = T.cloudApproach >= 1 ? T.cloudApproach : 1;
-  u.t15.w = T.cloudNearFrom;
+  u.t15.w = sc * T.cloudNearFrom;
   // (t15.z, the fine walk's reach, is the frame's `prepareReuse`'s: flight mode's own in flight.)
   u.t16.x = T.cloudApproachMost;
   u.t16.y = T.cloudApproachEase;
@@ -721,14 +739,18 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
   const camX = cam.x;
   const camZ = cam.z;
   const V = CLOUD_LAYER_VEC4 * 4;
+  // Step 2's part A: the stack's cells are at the clouds' one scale (`packStack`); the tile is chosen from the cloud-space cell, as
+  // it always was, and stood in the world at the scale, so a layer reads its noise where its cloud-space place does (the drift
+  // handed in is the world's already).
+  const sc = CLOUD_SCALE[0];
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const on = i < count;
     // The shape noise's tile follows the layer's cell size (the look's tile is a cumulus's of 1,600 m), held to a power of two
     // so the drift's wrap never jumps it: small-celled types (altocumulus, cirrocumulus) take billows to their own scale.
-    const cell = on ? stack[i * V + 16] : 1600;
+    const cell = on ? stack[i * V + 16] / sc : 1600;
     const raw = CLOUD_LOOK.shapeTile * (cell > 1 ? cell : 1) / 1600;
     const p2 = Math.round(Math.log2(raw > 256 ? raw : 256));
-    const st = 2 ** (p2 < 14 ? p2 : 14);
+    const st = sc * 2 ** (p2 < 14 ? p2 : 14);
     const s0 = on ? streaks[i * 2] : 1;
     const s = s0 > 0.05 ? s0 : 0.05;
     const a = on ? streaks[i * 2 + 1] : 0;
@@ -775,7 +797,7 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
     // rings up a tower: its offset is the turn of the camera's place less the drift; the vertical measured from each layer's own
     // base needs none), at the composite's own tile.
     const R = DETAIL_TURN;
-    const pt = PROFILE_LOOK.noiseTile > 1 ? PROFILE_LOOK.noiseTile : 1;
+    const pt = sc * (PROFILE_LOOK.noiseTile > 1 ? PROFILE_LOOK.noiseTile : 1);
     const pa = along / pt;
     const pc = across / pt;
     const q0 = R[0] * pa + R[2] * pc + sz;
@@ -955,7 +977,8 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
         // The shape proof: where the map was read (the anvil's upwind place where that read wins), so the third slice is read
         // at the same place (else an anvil has cover and no grade, and draws nothing past its tower).
         const mq = vec3(mp).toVar(`swgCloud${tag}Mq`);
-        If(aw.mul(R.l9.y).greaterThan(50), () => {
+        // (Step 2's part A: the reach over the clouds' scale, `l9.w`, so the read is skipped below the same 50 cloud-space metres.)
+        If(aw.mul(R.l9.y).mul(R.l9.w).greaterThan(50), () => {
           const at2 = mp.sub(vec3(wd.x, 0, wd.y).mul(R.l9.y.mul(aw)));
           const m2 = vec4(face.sample(li, at2)).toVar(`swgCloud${tag}M2`);
           If(m2.x.greaterThan(m.x), () => {
@@ -1055,7 +1078,8 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
             const colM = max(m.w.mul(reach), 0.02).mul(span);
             const above = max(b0.add(colM).sub(y), 0);
             // The look wave, round 2: darker rain bellies (`rainBelly`): optical depth added in the lowest third of a tall column.
-            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(b0).div(colM))));
+            // Step 2's part A: its window is a cloud's height, so the column is read in cloud space (over the scale, `l9.w`).
+            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM.mul(R.l9.w))).mul(float(1).sub(smoothstep(0, 0.35, y.sub(b0).div(colM))));
             upTau.addAssign(grade.mul(q2.x).mul(s0.z).mul(g3.y).mul(P.pl0.x).mul(R.l8.y).mul(above).add(belly.mul(grade)).mul(fadeK));
           }
           If(pd.greaterThan(most), () => {
@@ -1331,7 +1355,8 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, at: CutAt, sum: CutSu
       // them), since a column's depth over a point is mostly its clouds' cores.
       const colM = max(place.ge.mul(col.height), 1);
       const above = max(col.base.add(colM).sub(y), 0);
-      const belly = R.l11.x.mul(smoothstep(2500, 8000, colM)).mul(float(1).sub(smoothstep(0, 0.35, y.sub(col.base).div(colM))));
+      // (Step 2's part A: the window is a cloud's height, the column read in cloud space, over the scale `l9.w`.)
+      const belly = R.l11.x.mul(smoothstep(2500, 8000, colM.mul(R.l9.w))).mul(float(1).sub(smoothstep(0, 0.35, y.sub(col.base).div(colM))));
       const extCol = v.ext.mul(Q.re.z).mul(recipeCoreOf(SHAPE_NODE, float(1), place.density, Q.rk.z, place.wet));
       sum.upTau.addAssign(cv.fill.mul(extCol).mul(R.l8.y).mul(above).add(belly.mul(cv.fill)).mul(v.fadeK));
     }
@@ -2685,15 +2710,18 @@ export class GpuCloudPass implements FxPass {
     const flying = flightStepKept(fs, CLOUD_FLIGHT.ship, F.stack, F.count);
     if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
     CLOUD_FLIGHT.on = flying;
+    // Step 2's part A: each of these is a sampling length, the clouds' one scale times its own (`writeDials`' rule; "everywhere",
+    // `CLOUD_FINE_ALL`, stays everywhere).
+    const sc = CLOUD_SCALE[0];
     // The fine surface step's reach: its own in flight mode, where every ray is marched each frame (`surfaceFlight`).
-    u.t6.z = flying ? CLOUD_TUNE.surfaceFlight : CLOUD_TUNE.surfaceReach;
+    u.t6.z = sc * (flying ? CLOUD_TUNE.surfaceFlight : CLOUD_TUNE.surfaceReach);
     // Pass 3, W2b: and the edge search's (`searchFlight`), for the same reason.
-    u.t10.z = flying ? CLOUD_TUNE.searchFlight : CLOUD_TUNE.searchReach;
+    u.t10.z = sc * (flying ? CLOUD_TUNE.searchFlight : CLOUD_TUNE.searchReach);
     // The static wave: and the fine walk's (`cloudStepFlight` in flight; on foot the march's whole reach).
-    u.t15.z = flying ? CLOUD_TUNE.cloudStepFlight : CLOUD_FINE_ALL;
+    u.t15.z = flying ? sc * CLOUD_TUNE.cloudStepFlight : CLOUD_FINE_ALL;
     // And the longest stride over clear map: short on foot, where the jitter is held and a long stride would step over a small
     // heap at the same pixels every frame; flight mode's own, where every ray is marched each frame and the budget is tight.
-    u.t12.y = flying ? CLOUD_TUNE.clearMostFlight : CLOUD_TUNE.clearMost;
+    u.t12.y = sc * (flying ? CLOUD_TUNE.clearMostFlight : CLOUD_TUNE.clearMost);
     const whole = flying || CLOUD_TUNE.reuse < 0.5;
     this.wholeNow = whole;
     const missed = ctx.frame !== this.lastFrame + 1;
@@ -2727,7 +2755,10 @@ export class GpuCloudPass implements FxPass {
     // second (a larger jump is no frame's).
     const adv = F.seconds - this.secs[0];
     this.secs[0] = F.seconds;
-    ru.w = adv > 0 && adv < 1 ? adv : 0;
+    // Step 2's part A: the trace's drift is each layer's cloud-space wind (the stack's s3.zw, which the lean reads as the wind's
+    // strength); the clouds move in the world at the scale times it, so the history moves by the advance times the scale (the one
+    // number the resolve and the motion multiply that drift by).
+    ru.w = (adv > 0 && adv < 1 ? adv : 0) * sc;
     // Last frame's camera against this one's: the move worked in doubles (nothing measured from the world's middle reaches the
     // card), last frame's turn and tangents; at a reset, this frame's own (the history is not read).
     const pc = this.pc;

@@ -59,8 +59,15 @@ interface Deck {
   mixScale?: number;
 }
 
-/** One world's three decks and its one line of why. */
+/** One world's three decks, its one line of why and its clouds' scale. */
 interface WorldStart {
+  /**
+   * Step 2's part A (2 December): the world's clouds' scale (`cloudScale.ts`), every cloud and its weather taken about the ground
+   * and multiplied by it (0.5 a 10 km ceiling at 5 km, every cloud half as wide and tall, the same look), its proportion against
+   * SWG's small worlds judged by his eye. Every world starts at 1, the look the decks were set at; the lab's "Cloud scale" moves it
+   * live and the line he copies keeps it.
+   */
+  scale: number;
   why: string;
   low: Deck;
   middle: Deck;
@@ -88,6 +95,7 @@ const high = (types: CloudTypeId[], cover: Levels, base: number, more: Partial<D
 export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   // Dry: high thin cirrus thickening to a veil as the dust rises, rare fair cumulus on a high base, a middle deck it hardly shows.
   tatooine: {
+    scale: 1,
     why: 'Desert world (lore: dune seas, water drawn from the dry air; every stormier level of its rows blows dust): a dry high base near 3 km with rare fair cumulus, bare at the dust levels; a middle deck it hardly shows; high thin cirrus giving way to a cirrostratus veil as the dust rises.',
     low: { types: ['cumulus'], cover: [0.05, 0, 0.01, 0, 0], base: 3000, diurnal: 0.08 },
     middle: mid(['altocumulus'], [0.01, 0.01, 0, 0, 0], 5000),
@@ -95,6 +103,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Mild and green: fair cumulus building through the afternoon, the rain deck coming in at the stormier levels; middle and high cloud.
   naboo: {
+    scale: 1,
     why: 'Mild green world of plains, swamps and lakes (lore); rain at its stormier levels: a low deck near 1.1 km of fair cumulus building through the afternoon, giving way to nimbostratus as the rain comes; altocumulus thickening to altostratus; cirrus.',
     low: { types: ['cumulus', 'nimbostratus'], shares: [[1, 1, 0.7, 0.3, 0.1], [0, 0, 0.3, 0.7, 0.9]], cover: [0.16, 0.28, 0.41, 0.75, 0.95], base: 1100, diurnal: 0.2 },
     middle: mid(['altocumulus', 'altostratus'], [0, 0.13, 0.29, 0.5, 0.5], 3800, { shares: [[1, 0.8, 0.6, 0.3, 0.2], [0, 0.2, 0.4, 0.7, 0.8]] }),
@@ -102,6 +111,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // An old Core world's coast: stratocumulus and cumulus off the sea, nimbostratus for the rain, a middle sheet, cirrus.
   corellia: {
+    scale: 1,
     why: 'Temperate coastal Core world (lore: Coronet on the coast); rain at its stormier levels: a low deck near 0.9 km part stratocumulus, part cumulus off the sea, nimbostratus as the rain comes; altostratus; cirrus (its spiral sheets are no real sky and are left out).',
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.55, 0.55, 0.5, 0.3, 0.1], [0.45, 0.45, 0.3, 0.1, 0], [0, 0, 0.2, 0.6, 0.9]], cover: [0.18, 0.33, 0.5, 0.81, 0.95], base: 900, diurnal: 0.1 },
     middle: mid(['altostratus'], [0, 0, 0.28, 0.5, 0.45], 3800),
@@ -109,6 +119,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Corellia's sister: rain at every level past the first, so a grey temperate sky.
   talus: {
+    scale: 1,
     why: 'Temperate world of the Corellian system (lore); its rows rain from the first level up: a low deck near 0.9 km of stratocumulus most days with cumulus in it, nimbostratus soon after; altostratus; a high cirrostratus veil.',
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.7, 0.6, 0.4, 0.2, 0.1], [0.3, 0.2, 0.1, 0, 0], [0, 0.2, 0.5, 0.8, 0.9]], cover: [0.23, 0.47, 0.67, 0.87, 0.95], base: 900 },
     middle: mid(['altostratus'], [0, 0.1, 0.28, 0.45, 0.45], 3500),
@@ -116,6 +127,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Rolling grassland: fair cumulus over the plains by day, plains storms rising from them when it rains, altocumulus, cirrus.
   dantooine: {
+    scale: 1,
     why: 'Grassland and plains world (lore: savannas, steppes); rain from its first level: a low deck near 1.3 km of fair cumulus building by day over the plains, cumulonimbus rising from it as a plains storm when it rains; altocumulus; cirrus.',
     low: { types: ['cumulus', 'cumulonimbus'], shares: [[1, 0.9, 0.75, 0.6, 0.5], [0, 0.1, 0.25, 0.4, 0.5]], cover: [0.12, 0.24, 0.28, 0.32, 0.35], base: 1300, thickness: TOWER_TOP - 1300, diurnal: 0.25 },
     middle: mid(['altocumulus'], [0.03, 0.1, 0.18, 0.17, 0.14], 4000),
@@ -123,6 +135,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Barren, dusty, volcanic: a dry high base that hardly shows, a sparse middle sky thickening to haze with the dust, cirrus.
   lok: {
+    scale: 1,
     why: 'Barren dusty world of hardened desert, plateaus and volcanoes (lore); its stormier levels blow dust: a dry low deck near 3 km it hardly shows; sparse high-based altocumulus thickening into an altostratus haze over the volcanoes as the dust rises; cirrus.',
     low: { types: ['cumulus'], cover: [0.02, 0.01, 0, 0, 0], base: 3000 },
     middle: mid(['altocumulus', 'altostratus'], [0.05, 0.05, 0.13, 0.4, 0.5], 4200, { shares: [[1, 0.8, 0.5, 0.3, 0.1], [0, 0.2, 0.5, 0.7, 0.9]], density: 0.8 }),
@@ -130,6 +143,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // The forest moon: fair cumulus over the canopy, a low grey deck thickening into the rain deck as it rains, cirrus.
   endor: {
+    scale: 1,
     why: 'Forest moon of towering forest, savanna and mountains (lore); rain at its stormier levels: a low deck near 1 km of cumulus over the canopy by day, stratocumulus thickening into nimbostratus as it rains; a little altocumulus; cirrus.',
     low: { types: ['cumulus', 'stratocumulus', 'nimbostratus'], shares: [[0.8, 0.6, 0.4, 0.15, 0.05], [0.2, 0.4, 0.4, 0.35, 0.15], [0, 0, 0.2, 0.5, 0.8]], cover: [0.17, 0.31, 0.44, 0.76, 0.9], base: 1000, diurnal: 0.2 },
     middle: mid(['altocumulus'], [0, 0.06, 0.13, 0.18, 0.14], 3800),
@@ -137,6 +151,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Hot jungle: cumulus building hard through the afternoon into towers and storms, the storms' cirrus and its veil.
   yavin4: {
+    scale: 1,
     why: 'Hot jungle moon of marsh and fast rivers (lore); rain at its stormier levels: a low deck near 0.9 km of cumulus building hard through the afternoon, towering cumulus in it, cumulonimbus rising to 10 km as a tropical storm; a little altocumulus; high cirrus off the anvils thickening to a veil.',
     low: { types: ['cumulus', 'towering', 'cumulonimbus'], shares: [[0.8, 0.6, 0.4, 0.25, 0.15], [0.2, 0.35, 0.35, 0.3, 0.25], [0, 0.05, 0.25, 0.45, 0.6]], cover: [0.16, 0.28, 0.32, 0.4, 0.43], base: 900, thickness: TOWER_TOP - 900, diurnal: 0.3 },
     middle: mid(['altocumulus'], [0.01, 0.04, 0.06, 0.09, 0.09], 4000),
@@ -144,6 +159,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Twisted forest, swamp and mountain, fog in every row, storms in its sheets: low stratus, dark heaps, storm towers, a lid.
   dathomir: {
+    scale: 1,
     why: 'World of twisted forest, swamp and mountain (lore); its rows hang fog at every level and rain from the first, its sheets show storm: a wet low deck near 0.4 km of stratus for the fog and dark stratocumulus, cumulonimbus rising from it as it rains; an altostratus lid; high cloud it hardly shows.',
     low: { types: ['stratus', 'stratocumulus', 'cumulonimbus'], shares: [[0.4, 0.35, 0.3, 0.25, 0.2], [0.6, 0.5, 0.45, 0.35, 0.3], [0, 0.15, 0.25, 0.4, 0.5]], cover: [0.31, 0.42, 0.51, 0.66, 0.7], base: 400, thickness: TOWER_TOP - 400, density: 1.2 },
     middle: mid(['altostratus'], [0, 0.14, 0.35, 0.56, 0.63], 4000),
@@ -151,6 +167,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Wetter and swampier than Naboo: a low base, broken stratocumulus and cumulus, the rain deck more often.
   rori: {
+    scale: 1,
     why: "Naboo's moon, wetter and swampier than Naboo with rain more often (lore); rain at its stormier levels: a low deck near 0.8 km part stratocumulus, part cumulus, giving way to nimbostratus sooner than Naboo's; altostratus; a little cirrus.",
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.6, 0.5, 0.35, 0.15, 0.05], [0.4, 0.4, 0.25, 0.1, 0], [0, 0.1, 0.4, 0.75, 0.95]], cover: [0.23, 0.38, 0.58, 0.85, 0.95], base: 800, diurnal: 0.15 },
     middle: mid(['altostratus'], [0, 0.15, 0.35, 0.5, 0.5], 3500),
@@ -158,6 +175,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Immense forest, ocean and swamp: humid heaps and towers building by day, the rain deck, cirrus.
   kashyyyk: {
+    scale: 1,
     why: 'Wookiee world of immense forest, ocean and swamp (lore); rain at its stormier levels: a low deck near 0.9 km of humid cumulus building by day with towering cumulus among it, nimbostratus as the rain comes; a little altocumulus; cirrus.',
     low: { types: ['cumulus', 'towering', 'nimbostratus'], shares: [[0.8, 0.7, 0.45, 0.2, 0.1], [0.2, 0.3, 0.3, 0.2, 0.1], [0, 0, 0.25, 0.6, 0.8]], cover: [0.16, 0.28, 0.4, 0.75, 0.9], base: 900, diurnal: 0.25 },
     middle: mid(['altocumulus'], [0.01, 0.01, 0.1, 0.14, 0.1], 4000),
@@ -165,6 +183,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // Volcanic: storm towers over the flows rising from heaps of their own heat, an ash-grey middle lid, a high veil.
   mustafar: {
+    scale: 1,
     why: 'Volcanic world (lore: kneaded by two gas giants into fire); its rows are smoke, ash and lightning: a low deck near 1.2 km of heaps over the flows with cumulonimbus rising from them as fire storms; an altostratus lid of ash; a high cirrostratus veil.',
     low: { types: ['cumulus', 'cumulonimbus'], shares: [[0.6, 0.5, 0.4, 0.4, 0.4], [0.4, 0.5, 0.6, 0.6, 0.6]], cover: [0.05, 0.09, 0.17, 0.16, 0.16], base: 1200, thickness: TOWER_TOP - 1200, density: 1.4 },
     middle: mid(['altostratus'], [0.42, 0.63, 0.85, 0.84, 0.84], 3000, { density: 1.3 }),
@@ -172,6 +191,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // A farming world of meadows: fair weather heaps over the fields, the rain deck at the stormier levels, altocumulus, cirrus.
   taanab: {
+    scale: 1,
     why: 'Farming world of reddish-brown meadows and fields (lore); rain at its stormier levels: a low deck near 1.2 km of fair cumulus over the fields by day, giving way to nimbostratus as the rain comes; altocumulus; cirrus.',
     low: { types: ['cumulus', 'nimbostratus'], shares: [[1, 1, 0.7, 0.3, 0.1], [0, 0, 0.3, 0.7, 0.9]], cover: [0.12, 0.24, 0.36, 0.75, 0.9], base: 1200, diurnal: 0.2 },
     middle: mid(['altocumulus'], [0.03, 0.09, 0.22, 0.22, 0.18], 3800),
@@ -179,6 +199,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
   },
   // An ice world: a low grey stratus giving way to nimbostratus as the snow comes, altostratus, a thin high veil.
   hoth: {
+    scale: 1,
     why: 'Ice world (lore: a frozen sixth planet whose ice its moons crack): a low deck near 0.4 km of grey stratus most days, giving way to nimbostratus for the snow; altostratus; a thin cirrostratus veil.',
     low: { types: ['stratus', 'nimbostratus'], shares: [[1, 0.8, 0.5, 0.25, 0.1], [0, 0.2, 0.5, 0.75, 0.9]], cover: [0.2, 0.49, 0.63, 0.83, 0.99], base: 400 },
     middle: mid(['altostratus'], [0.04, 0.21, 0.42, 0.56, 0.56], 3200),
@@ -188,6 +209,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
 
 /** The decks for a world none of the above names: an ordinary temperate sky. */
 const DEFAULT_START: WorldStart = {
+  scale: 1,
   why: 'A world with no lore of its own here: a temperate sky, a low deck near 1.1 km of fair cumulus giving way to nimbostratus at the stormier levels, altocumulus and cirrus.',
   low: { types: ['cumulus', 'nimbostratus'], shares: [[1, 1, 0.7, 0.3, 0.1], [0, 0, 0.3, 0.7, 0.9]], cover: [0.12, 0.24, 0.36, 0.75, 0.9], base: 1100, diurnal: 0.15 },
   middle: mid(['altocumulus'], [0.03, 0.09, 0.22, 0.22, 0.18], 3800),
@@ -243,10 +265,10 @@ function keyOf(planetId: string | null | undefined, packId?: string | null, borr
  * pack's (a copy of a world, a sub-pack), then the world whose ground rules or sky it borrows (a world of his own: Granyon's
  * ground is Lok's, Rainier borrows Dantooine's sky), else the temperate default. Fresh records each call.
  */
-export function cloudStartFor(planetId: string | null | undefined, packId?: string | null, borrowId?: string | null): { key: string | null; why: string; layers: CloudLayer[] } {
+export function cloudStartFor(planetId: string | null | undefined, packId?: string | null, borrowId?: string | null): { key: string | null; why: string; layers: CloudLayer[]; scale: number } {
   const key = keyOf(planetId, packId, borrowId);
   const start = key ? CLOUD_CLIMATES[key] : DEFAULT_START;
-  return { key, why: start.why, layers: copyStack(CLOUD_DECKS.map((d) => layerOf(start[d], DECK_NAMES[d]))) };
+  return { key, why: start.why, layers: copyStack(CLOUD_DECKS.map((d) => layerOf(start[d], DECK_NAMES[d]))), scale: start.scale };
 }
 
 /**
