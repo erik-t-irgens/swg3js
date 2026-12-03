@@ -1216,6 +1216,12 @@ export class TexelOut {
    * own and this (`cutTexelInto`, the rain's gate), as the card's rings write it into the third slice's cover.
    */
   stormLeast = 0.5;
+  /**
+   * Step 3's part 4: in a storm layer, the storm's wetness at the texel's place (k times its rain phase, the storm slice's life page there,
+   * `stormLeastKept`; nought in every other layer): the cut's wetness takes the larger of its own and this (`slicesInto`, the rain's
+   * `addTexel`), as the card's rings write it into the third slice's wetness, and what it adds falls as showers.
+   */
+  stormWet = 0.5;
 }
 
 /**
@@ -1430,6 +1436,7 @@ const GW = new Float64Array(3);
  */
 export function texelLeastInto(stack: Float32Array, plan: Float64Array, layer: number, ring: number, tx: number, tz: number, out: TexelOut): void {
   out.stormLeast = 0;
+  out.stormWet = 0;
   if (!(stack[layer * CLOUD_LAYER_VEC4 * 4 + 27] < -0.5)) return;
   const o = (layer * 2 + ring) * RING_FLOATS;
   const tex = plan[o + 18];
@@ -1438,6 +1445,8 @@ export function texelLeastInto(stack: Float32Array, plan: Float64Array, layer: n
   READ_IN[2] = (tz + 0.5) * tex - plan[o + 1];
   stormLeastKept(plan);
   out.stormLeast = LEAST_OUT[0];
+  // Part 4: and the storm's wetness there (k times its rain phase), the larger of which and its own the cut's wetness takes.
+  out.stormWet = LEAST_OUT[1];
 }
 
 /** The storm types (towering cumulus and cumulonimbus: the march's `STORM_TYPES`), by index into the types' table. Not dials. */
@@ -1480,7 +1489,9 @@ export function evalTexel(
   // The one model: whether ours draws this layer (its third slice the profile's) or the cut does (s6.w, `packStack`'s).
   out.high = stack[s + 27];
   // Step 3's part 3: a storm core's least allowance nought here (the texel stays call-free); `texelLeastInto` writes a storm layer's after.
+  // Part 4: and its wetness so.
   out.stormLeast = 0;
+  out.stormWet = 0;
   const count = stack[s + 7];
   if (!(count > 0)) {
     emptyTexel(out);
@@ -2148,7 +2159,8 @@ function slicesInto(t: TexelOut, scale: number, out: Float64Array, at: number): 
   } else {
     out[at + 8] = t.localCover;
     out[at + 9] = t.rankMix;
-    out[at + 10] = t.wetPlace;
+    // (Step 3's part 4: the larger of the place's wetness and a storm's there, as the card's rings write it; nought outside a storm layer.)
+    out[at + 10] = Math.max(t.wetPlace, t.stormWet);
     out[at + 11] = t.towerCut;
   }
 }

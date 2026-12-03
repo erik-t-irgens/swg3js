@@ -77,6 +77,12 @@ export const STORM_TUNE = {
   fill: 0.5,
   /** Part 3: Storm takes hold (a share of the life): how slowly a new storm's core takes over its place; 0.04, 5 minutes at 130 (the growing stage is about 15 minutes [S2]; its first third, an estimate). */
   hold: 0.04,
+  /**
+   * Part 4: Rain comes in (a share of the life): how slowly the rain under a storm comes on from the moment its top meets the ceiling (a
+   * failed storm's from the end of its growing-and-mature part); 0.04, 5 minutes at 130 (rain begins at maturity [S2]; how fast is an
+   * estimate).
+   */
+  rainIn: 0.04,
 };
 
 export type StormDial = keyof typeof STORM_TUNE;
@@ -100,6 +106,7 @@ export const STORM_RANGE: Readonly<Record<StormDial, readonly [number, number]>>
   upwind: [0, 0.5],
   fill: [0, 1],
   hold: [0, 0.15],
+  rainIn: [0, 0.25],
 };
 
 /** The life every storm speed is given at (minutes): a speed is multiplied by this over the lifetime (his answer 2). */

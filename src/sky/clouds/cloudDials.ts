@@ -604,6 +604,7 @@ export const STORM_NOTES: Record<StormDial | 'ceiling', string> = {
   upwind: "How far the anvil reaches against the wind, a share of its downwind length (times the storm's strength). 0, none upwind; 0.5, half as far upwind as down.",
   fill: "How much of a storm's core the noise may fill: in a storm's core the cut allows at least this much (times how far in the core you are). 0, a storm in a thin field is a few separate towers; 1, one solid tower. The tower's shape is the same noise either way: the fill only lets more of its middle be cloud.",
   hold: "How slowly a new storm's core takes over its place, a share of the life (its minutes at the lifetime now after the number). 0, the storm's core stands at once at birth; 0.15, it comes in over a sixth of the life. Before it holds, the place draws as it did (towering cumulus where the deck lays cumulonimbus).",
+  rainIn: "How slowly the rain under a storm comes on once its top meets the ceiling, a share of the life (its minutes at the lifetime now after the number). 0, the storm rains hard the moment it is mature; 0.25, its rain builds over a quarter of the life. It falls away as the storm rains out either way, and under a storm that never reaches the ceiling it starts as that storm begins to rain out.",
 };
 
 /** The Storms tab's labels (the keys stay the console's: `clouds({ tune: { storms: { most: 20 } } })`), and units. */
@@ -623,10 +624,11 @@ const STORM_LABELS: Record<StormDial | 'ceiling', string> = {
   upwind: 'Anvil upwind (share)',
   fill: 'Storm core fill',
   hold: 'Storm takes hold (share of the life)',
+  rainIn: 'Rain comes in (share of the life)',
 };
 const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s' };
 /** The dials in the tab's order: the parts read now (parts 1 to 3); the later parts add their own after them. */
-export const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainOut', 'linger', 'spread', 'stream', 'upwind'];
+export const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind'];
 const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut', 'linger']);
 
 /**
@@ -677,8 +679,9 @@ export function stormDialGroup(): DialGroup {
         get: () => STORM_TUNE[k],
         set: (v: number) => CLOUDS_TUNE_HOOK.tune({ storms: { [k]: v } }),
         ...(STORM_PARTS.has(k) ? { text: (v: number) => `${Math.round(stormPartMinutes(v))} min at ${Math.round(STORM_TUNE.life)}` } : {}),
-        // Part 3: "Storm takes hold" a share of the life itself (not a weighed part): its minutes at the lifetime now.
-        ...(k === 'hold' ? { text: (v: number) => `${Math.round(v * STORM_TUNE.life * 10) / 10} min at ${Math.round(STORM_TUNE.life)}` } : {}),
+        // Part 3: "Storm takes hold" a share of the life itself (not a weighed part): its minutes at the lifetime now; part 4's "Rain comes
+        // in" so too.
+        ...(k === 'hold' || k === 'rainIn' ? { text: (v: number) => `${Math.round(v * STORM_TUNE.life * 10) / 10} min at ${Math.round(STORM_TUNE.life)}` } : {}),
       };
     }),
   ];

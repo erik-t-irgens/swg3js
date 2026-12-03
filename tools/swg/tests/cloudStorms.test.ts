@@ -103,8 +103,9 @@ function runNumbers(T: Any): [string, number][] {
   numbersOf({ rate: rain.rate, shower: rain.shower, steady: rain.steady, drizzle: rain.drizzle, coming: rain.coming }, 'rain', out);
   return out;
 }
-// (Part 3's `stormLeast`, a storm layer's least allowance, is new: nought outside a storm layer, written by `texelLeastInto` after.)
-const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast').map((k) => [k, t[k]] as [string, number]);
+// (Part 3's `stormLeast`, a storm layer's least allowance, and part 4's `stormWet`, its wetness, are new: nought outside a storm layer,
+// written by `texelLeastInto` after.)
+const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
 const setIn = (I: Any, tau: number, cam: number[]): void => {
   I.tau = tau;
   I.dayTime = 0.55;

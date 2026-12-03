@@ -100,7 +100,7 @@ import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
 import { CB_TYPE, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, standInTypesInto, stormLayersAliveInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
-import { READ_IN, READ_OUT, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
+import { READ_IN, READ_LIFE, READ_OUT, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
@@ -1532,14 +1532,16 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   try {
     // Step 3's part 3: each storm layer's slice read back and held to its twin, each channel within its half float's step (the card
     // works in 32-bit floats and stores 16; the twin in doubles), plus a ten-thousandth of a whole for the card's own rounding.
+    // Part 4: and each storm layer's life page so (k times Growing, Dying and the rain phase, and k: every lane premultiplied, as kd is).
+    for (const life of [false, true])
     for (let l = 0; l < r.count; l++) {
       if (!(sliceSnap[l * 8 + 6] > 0.5)) continue;
-      const card = await map.readBackStorm(r.renderer, l);
+      const card = await map.readBackStorm(r.renderer, l, life);
       const keepT = STORM_TABLE.slice();
       const keepU = STORM_SLICE_U.slice();
       STORM_TABLE.set(tableSnap);
       STORM_SLICE_U.set(sliceSnap);
-      const twin = stormSliceTwin(snap.plan, l);
+      const twin = stormSliceTwin(snap.plan, l, life);
       STORM_TABLE.set(keepT);
       STORM_SLICE_U.set(keepU);
       let worstSteps = 0;
@@ -1564,7 +1566,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
       }
       const ok = over === 0;
       allOk &&= ok;
-      out.push({ layer: l, name: r.layers[l]?.name, slice: 'storms (shape, age, k, k times the top under the layer\'s)', ok, worstInSteps: Number(worstSteps.toFixed(3)), over, texelsWithCore: cored, kMost: Number(kMost.toFixed(4)), ...(odd.length ? { past: odd } : {}) });
+      out.push({ layer: l, name: r.layers[l]?.name, slice: life ? 'storms life (k times Growing, Dying and the rain phase, and k)' : 'storms (shape, age, k, k times the top under the layer\'s)', ok, worstInSteps: Number(worstSteps.toFixed(3)), over, texelsWithCore: cored, kMost: Number(kMost.toFixed(4)), ...(odd.length ? { past: odd } : {}) });
     }
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
@@ -1709,7 +1711,8 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const y = col.base + 0.2 * col.height;
     recipeShapeAtInto(snap.stack, r.fullDrift, CLOUD_FEED.seconds, layer, x, y, z, uvw);
     shapeTexelOf(NOISE_KIT_NUM, uvw[0], uvw[1], uvw[2], R.dilate, px);
-    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height), ...(snap.stack[s + 27] < -0.5 ? { stormK: round(k, 3), stormAge: round(READ_OUT[1], 3) } : {}) });
+    // (Part 4: the storm's life there, each strength as the card applies it, times k: its Growing, Dying and rain, and the wetness the cut reads.)
+    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height), ...(snap.stack[s + 27] < -0.5 ? { stormK: round(k, 3), stormAge: round(READ_OUT[1], 3), stormGrowingK: round(READ_LIFE[0], 3), stormDyingK: round(READ_LIFE[1], 3), stormRainK: round(READ_LIFE[2], 3), wet: round(Math.max(t.wetPlace, t.stormWet), 3) } : {}) });
   }
   return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
 }

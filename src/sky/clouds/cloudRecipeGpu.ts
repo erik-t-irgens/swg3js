@@ -21,7 +21,7 @@ import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 import { CLOUD_TYPE_TUNE } from './cloudLayers.ts';
 // Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
-import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
+import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -394,6 +394,9 @@ export interface RecipeUniforms {
    *   cb[0] = its curve and value (from, to, his type value, 1);
    *   cb[1] = (how cellular, its density, "Storm core fill", 0);
    *   cb[2] = its own Carving, Wispy edges and Thickness less the shared ones (`tp`'s form), cb[3] Raining's change of them (`tr`'s).
+   * Part 4 (the storm's life), appended after them:
+   *   cb[4] = Growing's change of those three in cumulonimbus's sheet, cb[5] Dying's (nought where the strengths are the lab's preview, as
+   *           Raining's: the preview lays them on the sheet itself), each by the storm's own strengths times k from the slice's life page.
    */
   cb: THREE.Vector4[];
   rt: THREE.Vector4;
@@ -423,9 +426,10 @@ export const RQ_AT = {
   lx: RQ_LZ + 2 * CLOUD_LAYER_MAX,
   tp: RQ_LZ + 3 * CLOUD_LAYER_MAX,
   tr: RQ_LZ + 3 * CLOUD_LAYER_MAX + CLOUD_TYPE_COUNT,
-  // Step 3's part 3: the storm block, appended after the sheets', so every vector before keeps its place (`RecipeUniforms`' cb).
+  // Step 3's part 3: the storm block, appended after the sheets', so every vector before keeps its place (`RecipeUniforms`' cb); part 4's
+  // two after part 3's four.
   cb: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT,
-  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT + 4,
+  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT + 6,
 } as const;
 
 function newRecipeUniforms(): RecipeUniforms {
@@ -451,7 +455,7 @@ function newRecipeUniforms(): RecipeUniforms {
     lx: rq.slice(RQ_AT.lx, RQ_AT.lx + CLOUD_LAYER_MAX),
     tp: rq.slice(RQ_AT.tp, RQ_AT.tp + CLOUD_TYPE_COUNT),
     tr: rq.slice(RQ_AT.tr, RQ_AT.tr + CLOUD_TYPE_COUNT),
-    cb: rq.slice(RQ_AT.cb, RQ_AT.cb + 4),
+    cb: rq.slice(RQ_AT.cb, RQ_AT.cb + 6),
   };
 }
 
@@ -587,6 +591,27 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   b3.y = cr.y;
   b3.z = cr.z;
   b3.w = 0;
+  // Part 4: Growing's and Dying's changes of cumulonimbus's sheet, the storm's own life by place (times `live`, as Raining's: in the lab's
+  // preview the situations' strengths lay their changes on the sheet itself, `SHEET_VALUE`, and the place adds nothing).
+  const gs = (SHEET_OF_TYPE[CB_TYPE] * SITUATION_COUNT + SIT_GROWING) * SHEET_KEY_COUNT;
+  const ds = (SHEET_OF_TYPE[CB_TYPE] * SITUATION_COUNT + SIT_DYING) * SHEET_KEY_COUNT;
+  const b4 = U.cb[4];
+  const b5 = U.cb[5];
+  // (Each by a plain branch: a choice between a whole nought and a fraction makes the fraction a number.)
+  b4.x = 0;
+  b4.y = 0;
+  b4.z = 0;
+  b4.w = 0;
+  b5.x = 0;
+  b5.y = 0;
+  b5.z = 0;
+  b5.w = 0;
+  if (SHEETS.changeSet[gs + SK.erodeLow] === 1) b4.x = SHEETS.change[gs + SK.erodeLow] * live;
+  if (SHEETS.changeSet[gs + SK.erodeHigh] === 1) b4.y = SHEETS.change[gs + SK.erodeHigh] * live;
+  if (SHEETS.changeSet[gs + SK.density] === 1) b4.z = SHEETS.change[gs + SK.density] * live;
+  if (SHEETS.changeSet[ds + SK.erodeLow] === 1) b5.x = SHEETS.change[ds + SK.erodeLow] * live;
+  if (SHEETS.changeSet[ds + SK.erodeHigh] === 1) b5.y = SHEETS.change[ds + SK.erodeHigh] * live;
+  if (SHEETS.changeSet[ds + SK.density] === 1) b5.z = SHEETS.change[ds + SK.density] * live;
   if (STORM_TUNE.on > 0.5) {
     const tp = U.tp[TOWERING_TYPE];
     const tr = U.tr[TOWERING_TYPE];
@@ -613,8 +638,9 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
       const r = U.tr[sk[b + j] | 0];
       if (p.x !== 0 || p.y !== 0 || p.z !== 0 || r.x !== 0 || r.y !== 0 || r.z !== 0) c.z = 1;
       // Step 3's part 3: a layer holding cumulonimbus blends toward its own sheet in a storm's core (the storm block's), so its own
-      // counts too.
+      // counts too; part 4: and its Growing's and Dying's changes.
       if ((sk[b + j] | 0) === CB_TYPE && (b2.x !== 0 || b2.y !== 0 || b2.z !== 0 || b3.x !== 0 || b3.y !== 0 || b3.z !== 0)) c.z = 1;
+      if ((sk[b + j] | 0) === CB_TYPE && (b4.x !== 0 || b4.y !== 0 || b4.z !== 0 || b5.x !== 0 || b5.y !== 0 || b5.z !== 0)) c.z = 1;
     }
   }
   const rv = U.rv;

@@ -137,8 +137,9 @@ function runNumbers(T: Any): [string, number][] {
   return out;
 }
 /** Every number a texel of the twin answers (its fields, in their order). */
-// (Step 3's part 3's `stormLeast`, a storm layer's least allowance, is new: nought outside a storm layer, written by `texelLeastInto` after.)
-const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast').map((k) => [k, t[k]] as [string, number]);
+// (Step 3's part 3's `stormLeast`, a storm layer's least allowance, and part 4's `stormWet`, its wetness, are new: nought outside a storm
+// layer, written by `texelLeastInto` after.)
+const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
 const set = (I: Any, tau: number, cam: number[]): void => {
   I.tau = tau;
   I.dayTime = 0.55;

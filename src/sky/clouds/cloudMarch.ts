@@ -51,7 +51,7 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
@@ -1321,10 +1321,15 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
       place.ge.assign(aGe);
       place.typeV.assign(aT);
       place.density.assign(aD);
+      // Step 3's part 4: with the storm's own Growing and Dying (each times k, the slice's life page: a second tap of the same picture,
+      // only here, where a storm's core stands and a sheet of its own does) laid on cumulonimbus's sheet by `stormSheetOf`, the rain gate's
+      // rule: own (1 - k) + max(cb k + Growing's change times kGrow + Dying's times kDying, 0). Its Raining reads the place's wetness, which
+      // the map's rings already lay as the larger of its own and k times the storm's rain phase.
       If(rlF.z.greaterThan(0.75), () => {
+        const lv = vec4(face.stormLifeAt(li, mp)).toVar(`swgCloud${t}Lv`);
         const sR = clamp(g3.z.sub(rq(int(RQ_AT.tp)).w).mul(rq(int(RQ_AT.tr)).w), 0, 1);
-        const cbS = max(vec3(Q.re.x, Q.re.y, Q.re.z).add(rq(int(RQ_AT.cb + 2)).xyz).add(rq(int(RQ_AT.cb + 3)).xyz.mul(sR)), vec3(0, 0, 0));
-        sheet.assign(sheet.mul(float(1).sub(sv.z)).add(cbS.mul(sv.z)));
+        const cbS = vec3(Q.re.x, Q.re.y, Q.re.z).add(rq(int(RQ_AT.cb + 2)).xyz).add(rq(int(RQ_AT.cb + 3)).xyz.mul(sR));
+        sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));
       });
     });
   });

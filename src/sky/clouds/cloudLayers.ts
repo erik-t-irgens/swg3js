@@ -1023,6 +1023,12 @@ export interface CloudMapFace {
    */
   stormAt(layer: Tsl, rel: Tsl): Tsl;
   /**
+   * Step 3's part 4: the storm slice's life page at a place relative to the camera (`cloudStormSlice.ts`): vec4(k times Growing, k times
+   * Dying, k times the rain phase, k) of the storm that gives it, one bilinear tap of the same picture's life page of the layer, read only
+   * where a storm's core stands (`stormAt`'s k over nought) and a sheet of the layer's own is laid.
+   */
+  stormLifeAt(layer: Tsl, rel: Tsl): Tsl;
+  /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
    * cut of the layer's.

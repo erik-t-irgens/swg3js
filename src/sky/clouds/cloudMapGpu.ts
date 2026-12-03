@@ -40,7 +40,7 @@ import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 // Step 3's part 3: the storm slice (the table it is worked from, its numbers and its per-slot rule, the twin's).
 import { STORM_CELLS_MOST, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
-import { STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, stormSlotOf, type StormSlot } from './cloudStormSlice.ts';
+import { STORM_LIFE_PAGE0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, stormLifeOf, stormSlotOf, type StormLife, type StormSlot } from './cloudStormSlice.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -176,7 +176,8 @@ export class CloudMapGpu {
   readonly far3: StorageArrayTexture;
   /**
    * Step 3's part 3: the storm slice (`cloudStormSlice.ts`), a 16-bit float array picture on the far ring's texels, two pages a layer
-   * (8 B a texel, 6 MiB at six layers), written by its own compute from the storm table (`stormNode`, `stormPartNode`) and read by the
+   * and part 4's life page of each after them (8 B a texel, 9 MiB at six layers), written by its own compute from the storm table
+   * (`stormNode`, `stormPartNode`) and read by the
    * march's face (`stormAt`); the table itself a storage buffer of the CPU's `STORM_TABLE` (only this compute reads it), its window's
    * rows written each frame, and its numbers (`STORM_SLICE_U`) the slice's own uniform vectors.
    */
@@ -238,7 +239,7 @@ export class CloudMapGpu {
     this.far = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far');
     this.near3 = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near3');
     this.far3 = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far3');
-    // Step 3's part 3: the storm slice (half floats, two pages a layer) and the table's buffer (vec4s: two a slot).
+    // Step 3's part 3: the storm slice (half floats, two pages a layer, part 4's life pages after them) and the table's buffer (vec4s: two a slot).
     this.storm = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.storm', STORM_SLICE_PAGES, THREE.HalfFloatType);
     for (let i = 0; i < STORM_SLICE_VEC4; i++) this.stormV.push(new THREE.Vector4());
     this.stormTable = new StorageBufferAttribute(STORM_TABLE, 4);
@@ -361,6 +362,7 @@ export class CloudMapGpu {
         const j = parts > 1 ? jp.mul(int(parts)).add(int(extra.w).mod(int(parts))) : jp;
         const g0 = sU.element(int(2 * CLOUD_LAYER_MAX));
         const g1 = sU.element(int(2 * CLOUD_LAYER_MAX + 1));
+        const g2 = sU.element(int(2 * CLOUD_LAYER_MAX + 2));
         Loop({ start: int(0), end: layersN, type: 'int', condition: '<', name: 'sl' }, ({ sl }: Any) => {
           const a = sU.element(sl.mul(2));
           const b = sU.element(sl.mul(2).add(1));
@@ -381,6 +383,9 @@ export class CloudMapGpu {
             const hiz = int(min(floor(v.add(g0.x)), a.w));
             const best = float(-1e30).toVar('swgStormBest');
             const out = vec4(0, 0, 0, 0).toVar('swgStormOut');
+            // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the rain
+            // phase, and k (each storm's own life by its own ceiling share, the table's [4]: `stormLifeOf`, the twin's rule).
+            const life = vec4(0, 0, 0, 0).toVar('swgStormLife');
             const page = sl.mul(NS * NS);
             Loop({ start: loz, end: hiz, type: 'int', condition: '<=', name: 'scz' }, ({ scz }: Any) => {
               const sz = int(b.y).add(scz).add(NS).mod(NS);
@@ -398,6 +403,10 @@ export class CloudMapGpu {
                       best.assign(score);
                       out.assign(vec4(0, e0.z, k, s.kd));
                     });
+                    If(k.greaterThan(0), () => {
+                      const lf = stormLifeOf(MAP_NODE, e0.z, e1.x, g0.w, g1.x, g2.x, {} as StormLife<Any>);
+                      life.assign(max(life, vec4(k.mul(lf.grow), k.mul(lf.dying), k.mul(lf.rain), k)));
+                    });
                   });
                 });
               });
@@ -405,6 +414,9 @@ export class CloudMapGpu {
             const st = storageTexture(stormT, ivec2(i, j), out).depth(sl.mul(2));
             st.toWriteOnly();
             st.toStack();
+            const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));
+            sl2.toWriteOnly();
+            sl2.toStack();
           });
         });
       })().compute((NF * NF) / parts, [64]);
@@ -558,6 +570,13 @@ export class CloudMapGpu {
         const l = int(layer);
         const o = off.element(l);
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2)).level(0);
+      },
+      // Step 3's part 4: the layer's life page by the same rule (k times Growing, Dying and the rain phase, and k): the same picture, so no
+      // binding more; read by the march only where a storm's core stands and the layer holds a sheet of its own.
+      stormLifeAt: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const o = off.element(l);
+        return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_LIFE_PAGE0)).level(0);
       },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
@@ -1035,12 +1054,15 @@ export class CloudMapGpu {
       // Step 3's part 3: in a storm layer (s6.w the storm mark, minus one) the cut's cover the larger of its own and a storm core's least
       // allowance ("Storm core fill" times the storm slice's core weight at the place the sampler shows the texel at, one tap of the slice
       // this frame's storm compute wrote first), an empty texel's too: the twin's `evalTexel` and `cutTexelInto` (`stormLeastKept`).
+      // Part 4: the tap reads the layer's life page (its w the core weight, page one's very number), and the place's wetness is the larger
+      // of its own and k times the storm's rain phase (its z), so every reader of the wetness (the view samples, each light step, Raining's
+      // strength, the cloud over a point) takes the storm's rain where it reads it already: the twin's `slicesInto` and the rain's `addTexel`.
       If(s6.w.lessThan(-0.5), () => {
         const sx = tx.add(0.5).mul(r4.z).sub(r0.x);
         const sz = tz.add(0.5).mul(r4.z).sub(r0.y);
         const so = off.element(l);
-        const sk = stormS.sample(vec2(sx, sz).add(so.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2)).level(0);
-        out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.z)), out3.y, out3.z, out3.w));
+        const sk = stormS.sample(vec2(sx, sz).add(so.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_LIFE_PAGE0)).level(0);
+        out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.w)), out3.y, max(out3.z, sk.z), out3.w));
       });
       return [out, out2, out3];
     };
@@ -1260,9 +1282,11 @@ export class CloudMapGpu {
    * Step 3's part 3: one layer's storm slice page read back (its first page, half floats decoded), asynchronously (never in a frame): the
    * check's read against the twin. Four numbers a texel, the storage's own order (wrapped as the far ring is).
    */
-  async readBackStorm(renderer: Any, layer: number): Promise<Float32Array> {
+  async readBackStorm(renderer: Any, layer: number, life = false): Promise<Float32Array> {
     const N = CLOUD_MAP_RINGS.far.size;
-    const raw = await Promise.race([renderer.backend.copyTextureToBuffer(this.storm, 0, 0, N, N, layer * 2), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
+    // (Part 4: `life` true reads the layer's life page.)
+    const page = life ? STORM_LIFE_PAGE0 + layer : layer * 2;
+    const raw = await Promise.race([renderer.backend.copyTextureToBuffer(this.storm, 0, 0, N, N, page), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     const h = new Uint16Array(raw.buffer, raw.byteOffset, N * N * 4);
     const out = new Float32Array(N * N * 4);
     for (let i = 0; i < out.length; i++) out[i] = THREE.DataUtils.fromHalfFloat(h[i]);

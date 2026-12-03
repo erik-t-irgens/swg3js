@@ -86,8 +86,8 @@ const setIn = (I: Any, tau: number, cam: number[]): void => {
   I.camZ = cam[2];
   I.wFollow = 1;
 };
-// (`stormLeast`, a storm layer's least allowance, is part 3's own: nought outside a storm layer.)
-const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast').map((k) => [k, t[k]] as [string, number]);
+// (`stormLeast`, a storm layer's least allowance, is part 3's own, and `stormWet`, its wetness, part 4's: nought outside a storm layer.)
+const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
 const differing = (a: [string, number][], b: [string, number][]): string[] => {
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
@@ -251,7 +251,7 @@ const standInByHand = (types: Float32Array): Float32Array => {
             O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
             // (The reach is towering's thickness over the deck's tallest, which no one packed row of the base's gives: it is held below.
             // The profile's grade and scale are worked from it, and a low layer's slice never stores them.)
-            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || (tN.high < 0.5 && (nm === 'grade' || nm === 'scale'));
+            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || nm === 'stormWet' || (tN.high < 0.5 && (nm === 'grade' || nm === 'scale'));
             const a = texelNumbers(tN).filter(([nm]) => !skip(nm));
             const b = texelNumbers(tO).filter(([nm]) => !skip(nm));
             texBad.push(...differing(a, b).map((d) => `stack ${si} level ${level} layer ${l} ring ${ring}: ${d}`));
@@ -522,16 +522,18 @@ const standInByHand = (types: Float32Array): Float32Array => {
   const body = march.slice(march.indexOf('function cutPlaceNodes('), march.indexOf('function cutReadKit('));
   ok(/If\(hi\.lessThan\(-0\.5\), \(\) => \{\s*const sv = vec4\(face\.stormAt\(li, mp\)\)\.toVar\(`swgCloud\$\{t\}Sv`\);\s*If\(sv\.z\.greaterThan\(0\), \(\) => \{/.test(body) && (body.match(/face\.stormAt\(/g) ?? []).length === 1, 'the march reads the storm slice once a view sample, only in a storm layer (its s6.w the storm mark), at the same place as the pair, and moves the place only where k is over nought');
   ok(body.includes('const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z };') && body.includes('const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);') && body.includes('pairAt, {} as RecipePlace<Any>);'), "the slice's core weight and premultiplied top, and the storm block, move the place through the composition the twins and the tests run (`recipeStormAdjustOf`), the place itself the build before's wiring");
-  ok(body.includes('sheet.assign(sheet.mul(float(1).sub(sv.z)).add(cbS.mul(sv.z)));') && body.includes('const reach = q2.w.sub(q2.z).div('), "the place's own Carving, Wispy edges and Thickness blend toward cumulonimbus's own by k (a (1 - k) + b k), and a type's own column is its thickness less p2.z");
+  // (Part 4: the blend is `stormSheetOf`'s, part 3's a (1 - k) + max(b, 0) k to the bit with no life change: `cloudStormLife.test.ts`.)
+  ok(body.includes('sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));') && body.includes('const reach = q2.w.sub(q2.z).div('), "the place's own Carving, Wispy edges and Thickness blend toward cumulonimbus's own by k (a (1 - k) + b k), and a type's own column is its thickness less p2.z");
   ok(march.includes("const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);") && march.includes('pairAtL, { x: null, W: null, wet: null });'), "the lit sample reads the slice with its place and hands it to its light steps, whose code is the build before's (their own covers are the map's, a storm core's allowance in them: nothing read or worked more in a light step)");
   const gpuText = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(gpuText.includes('out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.z)), out3.y, out3.z, out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
+  // (Part 4: the rings' one tap reads the life page, whose w is page one's k, and lay its rain in the wetness too.)
+  ok(gpuText.includes('out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.w)), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   ok(!/stormAt|STORM/.test(light), 'the light function itself reads no slice');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('const s = stormSlotOf(MAP_NODE, e0.x.sub(px), e0.y.sub(pz), e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");
   ok(gpu.includes('this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode]);'), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
-  ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 2 * CLOUD_LAYER_MAX, 'the slice is a 16-bit float array picture on the far ring, two pages a layer');
+  ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 3 * CLOUD_LAYER_MAX && SL.STORM_LIFE_PAGE0 === 2 * CLOUD_LAYER_MAX, "the slice is a 16-bit float array picture on the far ring, two pages a layer (part 4's life pages after them all)");
   const st = src('src/sky/clouds/cloudStorm.ts');
   ok(st.includes('for (let k = 0; k < 10; k++) types[c + k] = types[t + k];') && st.includes('types[c + 10] = types[c + 11] - types[t + 11];'), "the stand-in: cumulonimbus's packed row towering's, its thickness kept, its free lane what that stands over towering's");
 }

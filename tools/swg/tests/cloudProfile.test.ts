@@ -495,7 +495,8 @@ const sizeOf = (x: TexelOut): number => {
       const x = at(0, i - N / 2 + d, j - N / 2 - d, 1);
       c[0] += 0.5 * x.localCover;
       c[1] += 0.5 * x.rankMix;
-      c[2] += 0.5 * x.wetPlace;
+      // (Step 3's part 4: the larger of the place's wetness and a storm's there, as the slice is written; nought outside a storm layer.)
+      c[2] += 0.5 * Math.max(x.wetPlace, x.stormWet);
       c[3] += 0.5 * x.towerCut;
     }
     const p = (j * N + i) * 4;

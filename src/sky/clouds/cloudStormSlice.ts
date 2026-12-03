@@ -12,6 +12,17 @@
 //      ceiling): premultiplied, so the sampler's blend of two texels is the blend of their columns, and nought where k is.
 // The brief named the overshoot's lift for the fourth lane; the card cannot work a storm's top from its age alone (a storm's rise is its
 // strength's), so the top rides there now and part 5 raises the lid within it.
+// Part 4 (the storm's life on the card): a third page a layer, the LIFE page (`STORM_LIFE_PAGE0 + l`, appended after the two above so
+// they keep their places), per texel, each premultiplied by its storm's k as the fourth lane above is (so the sampler's blend of two
+// texels is the blend of their storms' own), and each the largest over the storms whose core reaches the texel (where two cores meet,
+// the storm that gives the texel changes, and its own strengths would jump there; the largest of each moves smoothly):
+//   x  k times Growing (one at birth, falling to nought as the storm's top meets the ceiling: linear, as the top climbs);
+//   y  k times Dying (nought through maturity, rising through raining out by the core's own fade's ease, one while lingering);
+//   z  k times the rain phase (nought while growing, rising over "Rain comes in" from the ceiling moment, falling over raining out);
+//   w  k itself (page one's z, the same number), so the map's rings read the core's allowance and its rain in one tap of this page.
+// Growing and the rain both start at the moment the storm's top meets its ceiling, which is each storm's own (its strength sets its
+// rise): the card cannot know it from the age alone, so the slice's compute, which reads the storm's table, works the three strengths
+// (`stormLifeOf`) for each storm whose core reaches the texel, and the card and the rain's twins read them here.
 //
 // Written by the map's compute over the far ring's parts (`cloudMapGpu.ts`, whole where the ring is written whole) and by its twin here
 // over numbers, line for line (as `evalTexel`); both only in a storm layer (part 1's flag, `STORM_LAYERS`), so a fair sky pays nothing.
@@ -27,8 +38,12 @@ import type { ShapeOps } from './cloudShape.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE } from './cloudStorm.ts';
 import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
 
-/** The slice's pages: two a layer (page 2l the storm's numbers above, 2l + 1 part 6's). */
-export const STORM_SLICE_PAGES = 2 * CLOUD_LAYER_MAX;
+/**
+ * The slice's pages: two a layer (page 2l the storm's numbers above, 2l + 1 part 6's), then part 4's life page of each layer after them
+ * all (`STORM_LIFE_PAGE0 + l`), so the first two keep their places.
+ */
+export const STORM_LIFE_PAGE0 = 2 * CLOUD_LAYER_MAX;
+export const STORM_SLICE_PAGES = 3 * CLOUD_LAYER_MAX;
 /** The far ring's size and texel (the slice is laid on its texels, wrapped as it is). */
 export const STORM_SLICE_SIZE = CLOUD_MAP_RINGS.far.size;
 export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.size;
@@ -42,12 +57,14 @@ export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.
  *   g0   = (the reach in cells (the longest egg over the cell's side, held to `STORM_REACH_CELLS`), one over the spot's radius (half
  *           "Storm width" at the scale), one over "Storm takes hold" (a share of the life), the growing-and-mature part's share);
  *   g1   = (one over the raining-out part's share, the reach in metres (part 5's fade), the reach the fade starts at (its last tenth of the
- *           held reach), 0).
+ *           held reach), "Storm core fill");
+ *   g2   = part 4's: (one over "Rain comes in" (a share of the life), 0, 0, 0).
  */
-export const STORM_SLICE_VEC4 = 2 * CLOUD_LAYER_MAX + 2;
+export const STORM_SLICE_VEC4 = 2 * CLOUD_LAYER_MAX + 3;
 export const STORM_SLICE_U = new Float64Array(STORM_SLICE_VEC4 * 4);
 const G0 = 2 * CLOUD_LAYER_MAX * 4;
 const G1 = G0 + 4;
+const G2 = G1 + 4;
 
 /** Each layer's storm-layer flag last frame (the run asks the whole slice written where it moved: a page new to a layer is stale). */
 export const STORM_SLICE_WAS = new Float64Array(CLOUD_LAYER_MAX);
@@ -81,6 +98,11 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
   U[G1 + 2] = 0.9 * rho * side;
   // "Storm core fill": the least the map's cut cover takes in a storm's core, times k (`stormLeastKept`, the rings' compute's).
   U[G1 + 3] = T.fill;
+  // Part 4: one over "Rain comes in" (the rain phase's ease from the ceiling moment, `stormLifeOf`).
+  U[G2] = 1 / Math.max(1e-6, T.rainIn);
+  U[G2 + 1] = 0;
+  U[G2 + 2] = 0;
+  U[G2 + 3] = 0;
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const a = l * 8;
     const io = l * STORM_IN_FLOATS;
@@ -178,14 +200,75 @@ export function stormSlotNumOf(dx: number, dz: number, age: number, top: number,
   return { k: SLOT_OUT[0], kd: SLOT_OUT[1], r: SLOT_OUT[2] };
 }
 
+/** A storm's three life strengths at its age (`stormLifeOf`'s answer): Growing, Dying and the rain phase, each 0 to 1. */
+export interface StormLife<N> {
+  grow: N;
+  dying: N;
+  rain: N;
+}
+
+/**
+ * Part 4 (the storm's life on the card and in the twins; the brief's part 4): a storm's three strengths at its age `age` (a share of its
+ * life), over the shape's operations (the slice's compute calls it with nodes for the storm that gives each texel; `stormLifeNum` is its
+ * twin written in line, and the node tests hold the two together), from `ceil` the share of its life at which its top meets the ceiling
+ * (the table's; 2 where it never does, a failed storm), `g` the growing-and-mature part's share, `invR` one over the raining-out part's,
+ * `invRain` one over "Rain comes in":
+ *   - Growing: one at birth, falling to nought as the top meets the ceiling, linear as the top climbs (a failed storm's at the end of its
+ *     growing-and-mature part, where its climb ends);
+ *   - Dying: nought through maturity, rising through raining out by the core's own fade's ease (the core weight k is one less it there),
+ *     one while lingering;
+ *   - the rain phase: nought while growing, rising over "Rain comes in" from the ceiling moment (a failed storm's from the end of its
+ *     growing-and-mature part), falling over raining out as Dying rises, nought while lingering.
+ * Into `out`.
+ */
+export function stormLifeOf<N>(o: ShapeOps<N>, age: N, ceil: N, g: N, invR: N, invRain: N, out: StormLife<N>): StormLife<N> {
+  const one = o.k(1);
+  const end = o.min(ceil, g);
+  out.grow = o.clamp01(o.sub(one, o.div(age, o.max(end, o.k(1e-6)))));
+  out.dying = o.smoothstep(o.k(0), one, o.mul(o.sub(age, g), invR));
+  out.rain = o.mul(o.smoothstep(o.k(0), one, o.mul(o.sub(age, end), invRain)), o.sub(one, out.dying));
+  return out;
+}
+
+/** `stormLifeOf` over numbers written in line (the twin's frame path), from `LIFE_IN` (age, ceil, g, invR, invRain) into `LIFE_OUT`. */
+const LIFE_IN = new Float64Array(5);
+const LIFE_OUT = new Float64Array(3);
+function stormLifeNum(): void {
+  const age = LIFE_IN[0];
+  const g = LIFE_IN[2];
+  const end = Math.min(LIFE_IN[1], g);
+  let gr = 1 - age / Math.max(end, 1e-6);
+  gr = gr < 0 ? 0 : gr > 1 ? 1 : gr;
+  let td = (age - g) * LIFE_IN[3];
+  td = td < 0 ? 0 : td > 1 ? 1 : td;
+  const dy = td * td * (3 - 2 * td);
+  let tr = (age - end) * LIFE_IN[4];
+  tr = tr < 0 ? 0 : tr > 1 ? 1 : tr;
+  LIFE_OUT[0] = gr;
+  LIFE_OUT[1] = dy;
+  LIFE_OUT[2] = tr * tr * (3 - 2 * tr) * (1 - dy);
+}
+/** The tests' handle on the twin's in-line life (`stormLifeOf`'s inputs in its order): allocates its answer. */
+export function stormLifeNumOf(age: number, ceil: number, g: number, invR: number, invRain: number): StormLife<number> {
+  LIFE_IN[0] = age;
+  LIFE_IN[1] = ceil;
+  LIFE_IN[2] = g;
+  LIFE_IN[3] = invR;
+  LIFE_IN[4] = invRain;
+  stormLifeNum();
+  return { grow: LIFE_OUT[0], dying: LIFE_OUT[1], rain: LIFE_OUT[2] };
+}
+
 /**
  * The slice's twin at one texel: layer `TEXEL_IN[0]`, the texel's middle `TEXEL_IN[1]`, `TEXEL_IN[2]` (metres from the camera), into
  * `TEXEL_OUT` (shape, age, k, kd), line for line with the map's compute (`cloudMapGpu.ts`' storm graph): the cells about the texel
  * within the reach, held to the window, each cell's two slots, the storm whose core weight here is largest (where none is over nought the
- * nearest: its score less one and its distance over the spot's radius). Fields read; allocates nothing.
+ * nearest: its score less one and its distance over the spot's radius). Part 4: and its life page into `TEXEL_LIFE` (the largest over
+ * the storms whose core reaches it of k times Growing, Dying and the rain phase, and k). Fields read; allocates nothing.
  */
 export const TEXEL_IN = new Float64Array(3);
 export const TEXEL_OUT = new Float64Array(4);
+export const TEXEL_LIFE = new Float64Array(4);
 export function stormTexelKept(): void {
   const U = STORM_SLICE_U;
   const l = TEXEL_IN[0] | 0;
@@ -196,6 +279,10 @@ export function stormTexelKept(): void {
   TEXEL_OUT[1] = 0;
   TEXEL_OUT[2] = 0;
   TEXEL_OUT[3] = 0;
+  TEXEL_LIFE[0] = 0;
+  TEXEL_LIFE[1] = 0;
+  TEXEL_LIFE[2] = 0;
+  TEXEL_LIFE[3] = 0;
   if (!(U[a + 6] > 0.5)) return;
   const N = STORM_CELLS_MOST;
   const rho = U[G0];
@@ -235,6 +322,22 @@ export function stormTexelKept(): void {
           TEXEL_OUT[2] = SLOT_OUT[0];
           TEXEL_OUT[3] = SLOT_OUT[1];
         }
+        // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the
+        // rain phase, and k (each storm's own life by its own ceiling share: the map's compute's, line for line). The largest of each,
+        // never the giving storm's alone: where two storms' cores meet the winner changes, and its strengths would jump there.
+        if (SLOT_OUT[0] > 0) {
+          const k = SLOT_OUT[0];
+          LIFE_IN[0] = age;
+          LIFE_IN[1] = STORM_TABLE[g + 4];
+          LIFE_IN[2] = U[G0 + 3];
+          LIFE_IN[3] = U[G1];
+          LIFE_IN[4] = U[G2];
+          stormLifeNum();
+          TEXEL_LIFE[0] = Math.max(TEXEL_LIFE[0], k * LIFE_OUT[0]);
+          TEXEL_LIFE[1] = Math.max(TEXEL_LIFE[1], k * LIFE_OUT[1]);
+          TEXEL_LIFE[2] = Math.max(TEXEL_LIFE[2], k * LIFE_OUT[2]);
+          TEXEL_LIFE[3] = Math.max(TEXEL_LIFE[3], k);
+        }
       }
     }
   }
@@ -243,11 +346,13 @@ export function stormTexelKept(): void {
 /**
  * The slice read as the march's one bilinear tap reads it, at a place `READ_IN[1]`, `READ_IN[2]` metres from the camera in layer
  * `READ_IN[0]`, with the frame's ring plan `plan` (the far ring's: the texels' middles about the place, each the twin's, weighed as the
- * sampler weighs them), into `READ_OUT` (shape, age, k, kd). The rain's gate and the console's read it so; nought in a layer that is no
- * storm layer. Fields read; allocates nothing.
+ * sampler weighs them), into `READ_OUT` (shape, age, k, kd), and part 4's life page so into `READ_LIFE` (k times Growing, Dying and the
+ * rain phase, and k). The rain's gate and the console's read it so; nought in a layer that is no storm layer. Fields read; allocates
+ * nothing.
  */
 export const READ_IN = new Float64Array(3);
 export const READ_OUT = new Float64Array(4);
+export const READ_LIFE = new Float64Array(4);
 const READ_W = new Float64Array(3);
 export function stormReadKept(plan: Float64Array): void {
   const l = READ_IN[0] | 0;
@@ -255,6 +360,10 @@ export function stormReadKept(plan: Float64Array): void {
   READ_OUT[1] = 0;
   READ_OUT[2] = 0;
   READ_OUT[3] = 0;
+  READ_LIFE[0] = 0;
+  READ_LIFE[1] = 0;
+  READ_LIFE[2] = 0;
+  READ_LIFE[3] = 0;
   if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
   const o = (l * 2 + 1) * RING_FLOATS;
   const tex = STORM_SLICE_TEXEL;
@@ -290,6 +399,10 @@ function readAdd(): void {
   READ_OUT[1] += TEXEL_OUT[1] * w;
   READ_OUT[2] += TEXEL_OUT[2] * w;
   READ_OUT[3] += TEXEL_OUT[3] * w;
+  READ_LIFE[0] += TEXEL_LIFE[0] * w;
+  READ_LIFE[1] += TEXEL_LIFE[1] * w;
+  READ_LIFE[2] += TEXEL_LIFE[2] * w;
+  READ_LIFE[3] += TEXEL_LIFE[3] * w;
 }
 
 /**
@@ -297,22 +410,29 @@ function readAdd(): void {
  * "Storm core fill" times the slice's core weight there as the card's tap reads it (`stormReadKept`), nought in a layer that is no storm
  * layer. The map's rings take the larger of their cut cover and this, the card's (`cloudMapGpu.ts`' texel graph) and the twin's
  * (`cloudMap.ts`' `evalTexel`) alike, so the view samples, every light step and the player's rain read a storm core's allowance in the
- * cover they read already: the storm's core costs a light step nothing. Fields read; allocates nothing.
+ * cover they read already: the storm's core costs a light step nothing. Part 4: and the storm's wetness there into `LEAST_OUT[1]`, k
+ * times its rain phase (the life page's z), which the rings write as the place's wetness where it is the larger (so the view samples,
+ * every light step, Raining's strength and the player's rain read it in the wetness they read already). Both read off the life page, as
+ * the card's rings read them in one tap (its w is page one's k, the same number). Fields read; allocates nothing.
  */
-export const LEAST_OUT = new Float64Array(1);
+export const LEAST_OUT = new Float64Array(2);
 export function stormLeastKept(plan: Float64Array): void {
   LEAST_OUT[0] = 0;
+  LEAST_OUT[1] = 0;
   const l = READ_IN[0] | 0;
   if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
   stormReadKept(plan);
-  LEAST_OUT[0] = STORM_SLICE_U[G1 + 3] * READ_OUT[2];
+  LEAST_OUT[0] = STORM_SLICE_U[G1 + 3] * READ_LIFE[3];
+  LEAST_OUT[1] = READ_LIFE[2];
 }
 
 /**
  * The slice's twin over one layer's whole page, as the card keeps it wrapped in the layer's frame (texel (i, j) of storage, its canonical
- * place the far ring's `relOfStore`), four numbers a texel: the tests' and the check's (off the frame's path; allocates its answer).
+ * place the far ring's `relOfStore`), four numbers a texel: the tests' and the check's (off the frame's path; allocates its answer). Part
+ * 4: `life` true answers the layer's life page instead.
  */
-export function stormSliceTwin(plan: Float64Array, layer: number): Float64Array {
+export function stormSliceTwin(plan: Float64Array, layer: number, life = false): Float64Array {
+  const src = life ? TEXEL_LIFE : TEXEL_OUT;
   const N = STORM_SLICE_SIZE;
   const out = new Float64Array(N * N * 4);
   const o = (layer * 2 + 1) * RING_FLOATS;
@@ -327,10 +447,10 @@ export function stormSliceTwin(plan: Float64Array, layer: number): Float64Array 
       TEXEL_IN[2] = (tz + 0.5) * STORM_SLICE_TEXEL - plan[o + 1];
       stormTexelKept();
       const at = (j * N + i) * 4;
-      out[at] = TEXEL_OUT[0];
-      out[at + 1] = TEXEL_OUT[1];
-      out[at + 2] = TEXEL_OUT[2];
-      out[at + 3] = TEXEL_OUT[3];
+      out[at] = src[0];
+      out[at + 1] = src[1];
+      out[at + 2] = src[2];
+      out[at + 3] = src[3];
     }
   }
   return out;

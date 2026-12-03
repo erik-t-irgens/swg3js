@@ -1290,6 +1290,21 @@ export function coreMixOf<N>(o: ShapeOps<N>, a: N, b: N, k: N): N {
 }
 
 /**
+ * Step 3's part 4 (the storm's life; the brief's part 4): a place's own Carving, Wispy edges or Thickness in a storm's core, one rule for
+ * the card (`cutPlaceNodes`' storm branch, over a vector of the three) and the rain gate's twin (`cloudRain.ts`' `cutGate`, Carving, in
+ * line): the place's own `own` toward cumulonimbus's own sheet `cb` (its base and Raining's change by the place's wetness, as the card's
+ * sheet block works every type's) by the core weight k, with Growing's and Dying's changes of cumulonimbus's sheet (`grow`, `dying`) by
+ * the storm's own strengths, each already times k (`kGrow`, `kDying`: the storm slice's life page, premultiplied); never under nought:
+ *   own (1 - k) + max(cb k + grow kGrow + dying kDying, 0).
+ * So the life touches the body alone and only in a storm's core (Growing and Dying are a storm's: the other types' Growing and Dying have
+ * no age in play, as before, and show in the lab's preview), and with no life change it is part 3's blend to the bit
+ * (own (1 - k) + max(cb, 0) k: a product with k over nought keeps its sign, and nought added is exact).
+ */
+export function stormSheetOf<N>(o: ShapeOps<N>, own: N, cb: N, k: N, grow: N, kGrow: N, dying: N, kDying: N): N {
+  return o.add(o.mul(own, o.sub(o.k(1), k)), o.max(o.add(o.add(o.mul(cb, k), o.mul(grow, kGrow)), o.mul(dying, kDying)), o.k(0)));
+}
+
+/**
  * The place WIRED as the march wires it (`cloudMarch.ts`' `cutPlaceNodes` calls this over its nodes), from the vectors it reads, by
  * lane: the layer's stack vector `s0` (base, top, density, edge), the map's third slice for a low layer `g3` (the local cover, the
  * rank, the wetness, the tower's soft spot: `cloudMap.ts`' `slicesInto` and the card's store), the types' curve blended by the map's

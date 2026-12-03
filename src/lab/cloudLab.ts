@@ -1544,7 +1544,7 @@ export class CloudLab {
       if (live) {
         // Step 2's part B fix: the air's three also as the sizes, the swirl and the lean read them (the weather averaged over sizeEase).
         const slow = i >= 3 && i < SIT_AFTER_RAIN ? `; sizes and lean ${SHEET_STRENGTH.liveSlow[i].toFixed(2)}` : i === SIT_AFTER_RAIN ? '; never a size or the lean' : '';
-        box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${slow}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? ' (no age until step 3)' : ''}`));
+        box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${slow}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? " (each place its storm's own, by the storm's age and its core: cumulonimbus's sheet)" : ''}`));
         continue;
       }
       const knob = this.knobs.get(`lab.strength.${SITUATIONS[i]}`)!;

@@ -17,9 +17,9 @@ import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './c
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's twin, read at the gate's place as the card's tap reads it.
-import { READ_IN, READ_OUT, stormReadKept } from './cloudStormSlice.ts';
+import { READ_IN, READ_LIFE, READ_OUT, stormReadKept } from './cloudStormSlice.ts';
 // Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
-import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
+import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
 /** The ring's bearings round the camera (eight, every 45 degrees from north): where rain coming is looked for. Not a dial: the ring's layout. */
 export const RAIN_RING_N = 8;
@@ -114,8 +114,11 @@ function addTexel(stack: Float32Array, types: Float32Array, plan: Float64Array, 
   CUT_IN[1] += OUT.base * w;
   CUT_IN[2] += OUT.reach * w;
   CUT_IN[3] += Math.min(1, Math.max(0, OUT.towerSoft)) * w;
-  CUT_IN[4] += OUT.wetPlace * w;
-  CUT_IN[5] += OUT.wetPlace * OUT.cutShower * w;
+  // Step 3's part 4: the place's wetness the larger of its own and a storm's there (k times its rain phase: nought outside a storm layer),
+  // as the card's rings write the third slice's, what the storm adds falling as showers (a storm rains from its cores).
+  const wp = Math.max(OUT.wetPlace, OUT.stormWet);
+  CUT_IN[4] += wp * w;
+  CUT_IN[5] += (OUT.wetPlace * OUT.cutShower + (wp - OUT.wetPlace)) * w;
   CUT_IN[6] += OUT.wetPlace * OUT.cutDrizzle * w;
   // Step 2's part B: the mix as the card's sampler reads it (decoded once after, as the card decodes its filtered texel).
   CUT_IN[7] += OUT.mix * w;
@@ -169,6 +172,9 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   // (`stormReadKept`): the core weight k and k times how far the storm's top stands under the layer's; nought elsewhere.
   STORM_K[0] = 0;
   STORM_K[1] = 0;
+  // Step 3's part 4: and k times the storm's Growing and Dying there (its life page), which its Carving takes by `stormSheetOf`'s rule.
+  STORM_K[3] = 0;
+  STORM_K[4] = 0;
   const storm = stack[s + 27] < -0.5;
   if (storm && st.plan !== null) {
     READ_IN[0] = l;
@@ -177,6 +183,8 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
     stormReadKept(st.plan);
     STORM_K[0] = READ_OUT[2];
     STORM_K[1] = READ_OUT[3];
+    STORM_K[3] = READ_LIFE[0];
+    STORM_K[4] = READ_LIFE[1];
   }
   const kS = STORM_K[0];
   // The calibrated cut for the place's local cover (`recipeCutOf`, the row read a pair at a time; in a storm's core the map's cover is
@@ -256,10 +264,19 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   const dP = da + (V[tb + SK.erodeLow] - R.erodeLow - da) * MIX3[1] + (V[tc + SK.erodeLow] - R.erodeLow - da) * MIX3[2];
   const sR = Math.min(1, Math.max(0, (CUT_IN[4] - SHEET_TUNE.rainFrom) / Math.max(SHEET_TUNE.rainFull - SHEET_TUNE.rainFrom, 1e-3))) * SHEET_STRENGTH.live[0];
   const dR = RCH[0] + (RCH[1] - RCH[0]) * MIX3[1] + (RCH[2] - RCH[0]) * MIX3[2];
-  // ...and in a storm's core toward cumulonimbus's own Carving by k, a (1 - k) + b k (the card's sheet blend; k nought elsewhere).
+  // ...and in a storm's core toward cumulonimbus's own Carving by k, with its Growing's and Dying's changes by the storm's own strengths
+  // times k (part 4), never under nought: `stormSheetOf`'s rule, the card's sheet blend, in line (k nought elsewhere, and with no life
+  // change part 3's a (1 - k) + max(b, 0) k to the bit).
   const tcb = SHEET_OF_TYPE[CB_TYPE] * K;
-  const eLc = Math.max(R.erodeLow + (V[tcb + SK.erodeLow] - R.erodeLow) + RCH_CB[0] * sR, 0);
-  const eL = Math.max(R.erodeLow + dP + dR * sR, 0) * (1 - kS) + eLc * kS;
+  SHEET_IO[0] = Math.max(R.erodeLow + dP + dR * sR, 0);
+  SHEET_IO[1] = R.erodeLow + (V[tcb + SK.erodeLow] - R.erodeLow) + RCH_CB[0] * sR;
+  SHEET_IO[2] = kS;
+  SHEET_IO[3] = RCH_CB[1];
+  SHEET_IO[4] = STORM_K[3];
+  SHEET_IO[5] = RCH_CB[2];
+  SHEET_IO[6] = STORM_K[4];
+  stormSheetKept();
+  const eL = SHEET_IO[7];
   const eLow = eL * Math.min(1, Math.max(0, c5)) * (1 - L[lo + 11] * Math.min(1, Math.max(0, CUT_IN[4])));
   const v1 = (base + ramp - up) / tile;
   RED_IO[1] = v1 - Math.floor(v1);
@@ -294,9 +311,35 @@ function lowAt(): void {
 const LOW = new Float64Array(2);
 /** Step 3's part 1: the place's cumulonimbus weight in the rain's gate (a kept slot). */
 const CBW = new Float64Array(1);
-/** Step 3's part 3: the storm slice's k and kd at the gate's place, and the column (kept slots); Raining's Carving change of cumulonimbus's own sheet. */
-const STORM_K = new Float64Array(3);
-const RCH_CB = new Float64Array(1);
+/**
+ * Step 3's part 3: the storm slice's k and kd at the gate's place, and the column (kept slots); part 4: [3] k times Growing, [4] k times
+ * Dying there (the life page). Raining's Carving change of cumulonimbus's own sheet, and part 4's Growing's and Dying's (times `live`, as
+ * the card's storm block holds them: the lab's preview lays them on the sheet itself).
+ */
+const STORM_K = new Float64Array(5);
+const RCH_CB = new Float64Array(3);
+/**
+ * Step 3's part 4: `cloudRecipe.ts`' `stormSheetOf` over numbers written in line (the gate's frame path: no number crosses a call), from
+ * `SHEET_IO` (the place's own, cumulonimbus's own, k, Growing's change, k times Growing, Dying's change, k times Dying) into `SHEET_IO[7]`:
+ * own (1 - k) + max(cb k + Growing's change kGrow + Dying's change kDying, 0). The tests hold it to the composition (`stormSheetNumOf`).
+ */
+const SHEET_IO = new Float64Array(8);
+function stormSheetKept(): void {
+  const k = SHEET_IO[2];
+  SHEET_IO[7] = SHEET_IO[0] * (1 - k) + Math.max(SHEET_IO[1] * k + SHEET_IO[3] * SHEET_IO[4] + SHEET_IO[5] * SHEET_IO[6], 0);
+}
+/** The tests' handle on the gate's in-line storm sheet (`stormSheetOf`'s inputs in its order, numbers): allocates nothing, answers it. */
+export function stormSheetNumOf(own: number, cb: number, k: number, grow: number, kGrow: number, dying: number, kDying: number): number {
+  SHEET_IO[0] = own;
+  SHEET_IO[1] = cb;
+  SHEET_IO[2] = k;
+  SHEET_IO[3] = grow;
+  SHEET_IO[4] = kGrow;
+  SHEET_IO[5] = dying;
+  SHEET_IO[6] = kDying;
+  stormSheetKept();
+  return SHEET_IO[7];
+}
 /** Step 3's part 3: the type whose sheet a slot reads: cumulonimbus's the stand-in's (towering's) with Storms on, every other its own. */
 function standInOf(t: number): number {
   return STORM_TUNE.on > 0.5 && t === CB_TYPE ? TOWERING_TYPE : t;
@@ -316,15 +359,22 @@ function rainChangeInto(stack: Float32Array, s: number): void {
   const ib = SHEET_OF_TYPE[standInOf(stack[s + 5] | 0)] * SS + R0;
   const ic = SHEET_OF_TYPE[standInOf(stack[s + 6] | 0)] * SS + R0;
   const icb = SHEET_OF_TYPE[CB_TYPE] * SS + R0;
+  // Step 3's part 4: Growing's and Dying's Carving changes of cumulonimbus's sheet (the rows after Raining's).
+  const igb = icb + (SIT_GROWING - SIT_RAINING) * SHEET_KEY_COUNT;
+  const idb = icb + (SIT_DYING - SIT_RAINING) * SHEET_KEY_COUNT;
   // (Each by a plain branch: a choice between a whole nought and a fraction makes the fraction a number.)
   RCH[0] = 0;
   RCH[1] = 0;
   RCH[2] = 0;
   RCH_CB[0] = 0;
+  RCH_CB[1] = 0;
+  RCH_CB[2] = 0;
   if (SHEETS.changeSet[ia] === 1) RCH[0] = SHEETS.change[ia];
   if (SHEETS.changeSet[ib] === 1) RCH[1] = SHEETS.change[ib];
   if (SHEETS.changeSet[ic] === 1) RCH[2] = SHEETS.change[ic];
   if (SHEETS.changeSet[icb] === 1) RCH_CB[0] = SHEETS.change[icb];
+  if (SHEETS.changeSet[igb] === 1) RCH_CB[1] = SHEETS.change[igb] * SHEET_STRENGTH.live[0];
+  if (SHEETS.changeSet[idb] === 1) RCH_CB[2] = SHEETS.change[idb] * SHEET_STRENGTH.live[0];
   const t = Math.min(1, Math.max(0, CUT_IN[7]));
   MIX3[0] = 0;
   MIX3[2] = 0;

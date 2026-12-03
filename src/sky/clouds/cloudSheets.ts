@@ -897,8 +897,8 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     windy: "Torn ragged pieces leaning downwind, rows along the wind. Try Lean with the wind, Wispy edges more, Cloud size smaller (rows: Stretch along the layer's axis, set in the Base; no situation may change it).",
     afterRain: 'Behind a cold front: very crisp bright heaps with sharp outlines. Try Wispy edges less, Carving more.',
     raining: 'Not in the tab for cumulus (a raining heap is a storm cloud\'s row).',
-    growing: 'A fresh thermal pushing up: a hard, bright, sharply outlined top. Try Wispy edges less (no age is given until step 3: preview only).',
-    dying: 'The thermal gone, dry air eats the edges: soft, fibrous, see-through, holes. Try Wispy edges more, Thickness less (preview only until step 3).',
+    growing: 'A fresh thermal pushing up: a hard, bright, sharply outlined top. Try Wispy edges less (preview only: in play only a storm has an age, and a storm is cumulonimbus).',
+    dying: 'The thermal gone, dry air eats the edges: soft, fibrous, see-through, holes. Try Wispy edges more, Thickness less (preview only: in play only a storm has an age).',
   },
   towering: {
     base: 'A building tower: two to three times taller than wide, stacked turrets, hard bright sides, a dark flat base. Today\'s look.',
@@ -910,8 +910,8 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     windy: 'Wind stronger aloft tilts the tower: crisp upwind side, ragged downwind side, a sheared top. Try Lean with the wind, Wispy edges more.',
     afterRain: 'Not in the tab for towering cumulus.',
     raining: 'Not in the tab for towering cumulus.',
-    growing: 'Turrets still rising fast: narrow, hard-edged, bulging, bright sunlit sides. Try Wispy edges less, Carving more (preview only until step 3).',
-    dying: 'The tower collapses into flattened lumps, its top softening and fibrous. Try Wispy edges more, Thickness less (preview only until step 3).',
+    growing: 'Turrets still rising fast: narrow, hard-edged, bulging, bright sunlit sides. Try Wispy edges less, Carving more (preview only: in play only a storm has an age, and a storm is cumulonimbus).',
+    dying: 'The tower collapses into flattened lumps, its top softening and fibrous. Try Wispy edges more, Thickness less (preview only: in play only a storm has an age).',
   },
   cumulonimbus: {
     base: 'Mature, with anvil: a huge tower, dark flat base, the anvil flat and smooth on top with fibrous edges. Today\'s look.',
@@ -923,8 +923,8 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     windy: 'A long anvil streaming one way, a leaning tower, a crisp upwind face. Try Anvil reach downwind more, Lean with the wind.',
     afterRain: 'Not in the tab for cumulonimbus.',
     raining: 'Rain from the core: a dark heavy core, a lowered ragged base. Try Thickness more (Wet thickens already darkens a raining core).',
-    growing: 'Still rising, its top still water: a rounded hard cauliflower top, no anvil yet. Try Wispy edges less, Carving more (preview only until step 3).',
-    dying: 'The updraft fails: a soft, ragged, shrinking body. Try Wispy edges more, Thickness less (preview only until step 3).',
+    growing: "Still rising, its top still water: a rounded hard cauliflower top, no anvil yet. Try Wispy edges less, Carving more (in play each storm's own: strongest at birth, gone as its top meets the ceiling, times its core; in the lab tick Live to see it on a storm).",
+    dying: "The updraft fails: a soft, ragged, shrinking body. Try Wispy edges more, Thickness less (in play each storm's own: rising as it rains out, times its core, which fades over the same time, so at most about a fifth of the change shows; in the lab tick Live to see it on a storm).",
   },
   stratocumulus: {
     base: 'A lumpy deck: grey lumps with darker centres and brighter edges, flattish tops. Today\'s look.',
