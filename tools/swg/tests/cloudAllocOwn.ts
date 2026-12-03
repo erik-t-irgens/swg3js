@@ -7,7 +7,7 @@
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
-import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
+import { CLOUD_IN, CLOUD_RUN, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -72,6 +72,11 @@ const map = new CloudMapGpu();
 run.map = map;
 run.renderer = { compute(_list: unknown): void {} };
 const st = new Float64Array(2);
+// Step 3's part 2: the storm table's frame runs in every one (its layers holding cumulonimbus at a moving clock, epochs turning, the
+// window walked and moving with the camera), with one storm stood by hand in the towers layer (its forced slot's path) and a level held
+// and let go between the windows below.
+run.frame();
+cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3 } });
 
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {

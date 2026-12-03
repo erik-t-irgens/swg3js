@@ -2223,6 +2223,68 @@ export function profileTexelInto(t: TexelOut, T: CloudMapTune): void {
 }
 
 /**
+ * Step 3's part 2 (the storms' potential, `cloudStormTable.ts`): the world-fixed weather field's level offset at a place in the field's
+ * own frame (world metres less the one wind aloft's drift at the scale: the frame `planRings` lays the field's two lattices in), read
+ * with the wetness of the level it is read for, as `evalTexel` reads it (its item 1: the two octaves on their rotated lattices, the
+ * world's seed's salts, ranked to uniform through `LUT_TWO`, narrowed by `wetNarrow` on a wet day and its downward half taken in by one
+ * less the wetness), from the place itself rather than a ring's corner (the same field: `cloudStorms.test.ts` holds the two together).
+ * In: `FIELD_IN` (x, z, the wetness, the world's seed); out: `FIELD_AT[0]`, levels. Fields read, no number across a call; allocates nothing.
+ */
+export const FIELD_IN = new Float64Array(4);
+export const FIELD_AT = new Float64Array(1);
+const FIELD_VN = new Float64Array(2);
+const FIELD_CR = new Float64Array(4);
+export function weatherFieldKept(T: CloudMapTune): void {
+  FIELD_AT[0] = 0;
+  if (!(T.weatherAmp > 0)) return;
+  const px = FIELD_IN[0];
+  const pz = FIELD_IN[1];
+  const wet = FIELD_IN[2];
+  const seed = FIELD_IN[3];
+  for (let q = 0; q < 2; q++) {
+    const k = JOB_LAT[q];
+    const r = LAYOUT_ROT[LAT_ROT[k]];
+    const L = CLOUD_SCALE[0] * T.weatherScale * (q === 0 ? 1 : 0.5);
+    const u = (px * r[0] - pz * r[1]) / L;
+    const v = (px * r[1] + pz * r[0]) / L;
+    const fu = Math.floor(u);
+    const fv = Math.floor(v);
+    const ix = (((fu % 65536) + 65536) % 65536) & 0xffff;
+    const iz = (((fv % 65536) + 65536) % 65536) & 0xffff;
+    // `valueNoise` at the world seed's salt (`saltOf`), written in line as `evalTexel` writes it (a hash or a fraction handed to or
+    // back from a call the compiler leaves out is a number made, and the storm table asks this on its frame's path).
+    const sv = (((seed & 0xffffff) * 16 + LAYOUT_SALT0 + JOB_N[q]) >>> 0) | 0;
+    const ss = (Math.imul(sv, 747796405) + 2891336453) >>> 0;
+    const sw = Math.imul(((ss >>> ((ss >>> 28) + 4)) ^ ss) | 0, 277803737) >>> 0;
+    const salt = ((sw >>> 22) ^ sw) >>> 0;
+    const ix1 = (ix + 1) & 0xffff;
+    const iz1 = (iz + 1) & 0xffff;
+    for (let cn = 0; cn < 4; cn++) {
+      const cx = (cn & 1) === 0 ? ix : ix1;
+      const cz = (cn & 2) === 0 ? iz : iz1;
+      const hs = (Math.imul(((((cx & 0xffff) | ((cz & 0xffff) << 16)) >>> 0) ^ salt) | 0, 747796405) + 2891336453) >>> 0;
+      const hw = Math.imul(((hs >>> ((hs >>> 28) + 4)) ^ hs) | 0, 277803737) >>> 0;
+      FIELD_CR[cn] = (((hw >>> 22) ^ hw) >>> 8) / 16777216;
+    }
+    const fx = u - fu;
+    const fz = v - fv;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sz = fz * fz * (3 - 2 * fz);
+    const ab = FIELD_CR[0] + (FIELD_CR[1] - FIELD_CR[0]) * sx;
+    const cd = FIELD_CR[2] + (FIELD_CR[3] - FIELD_CR[2]) * sx;
+    FIELD_VN[q] = ab + (cd - ab) * sz;
+  }
+  const x = (FIELD_VN[0] + 0.5 * FIELD_VN[1]) / 1.5;
+  const lb2 = LUT_TWO * LUT_FLOATS;
+  const t = Math.min(LUT_N, Math.max(0, ((x - MAP_LUTS[lb2]) / (MAP_LUTS[lb2 + 1] - MAP_LUTS[lb2])) * LUT_N));
+  const i = Math.min(LUT_N - 1, Math.floor(t));
+  const c0 = MAP_LUTS[lb2 + 2 + i];
+  const un = c0 + (MAP_LUTS[lb2 + 3 + i] - c0) * (t - i);
+  FIELD_AT[0] = T.weatherAmp * (1 - T.wetNarrow * wet) * (2 * un - 1);
+  if (FIELD_AT[0] < 0) FIELD_AT[0] *= 1 - wet;
+}
+
+/**
  * The one model: what the cut on our map reads in a low layer's third slice, at a texel `evalTexel` has just written (`t`), by
  * `cutPlaceOf` over numbers (the card's graph calls it over nodes): the local cover (the living group's say by "Groups gather the
  * cover", `RECIPE_TUNE.groupsGather`, which the card reads from the map's tune, t17.z), the rank and the towers' soft spot.
@@ -2714,6 +2776,38 @@ export class CloudDrift {
     const sp = this.speeds[lo] + fl * (this.speeds[hi] - this.speeds[lo]);
     this.wx = Math.sin(h) * sp;
     this.wz = Math.cos(h) * sp;
+  }
+
+  /**
+   * Step 3's part 2 (a storm's anvil axis, frozen at the moment its top meets the ceiling): the heading's walk at `askT`, the same walk
+   * `wind` reads (its knots by the schedule's seed, eased between them), as its unit vector into `askSx` (east, the heading's sine) and
+   * `askCz` (its cosine), with knots of its own so the frame's are never touched. Fields read and written; allocates nothing.
+   */
+  askT = 0.5;
+  askSx = 0.5;
+  askCz = 0.5;
+  private askKnot = Number.NaN;
+  private askKa = 0.5;
+  private askKb = 0.5;
+  headingAsked(): void {
+    const u = this.askT / this.period;
+    const i = Math.floor(u);
+    if (i !== this.askKnot) {
+      this.askKnot = i;
+      RQ[0] = this.sched.seed;
+      RQ[1] = i;
+      RQ[2] = 11;
+      rand3Q();
+      this.askKa = RR[0];
+      RQ[1] = i + 1;
+      rand3Q();
+      this.askKb = RR[0];
+    }
+    const f = u - i;
+    const s = f * f * (3 - 2 * f);
+    const h = (this.askKa + (this.askKb - this.askKa) * s) * Math.PI * 4;
+    this.askSx = Math.sin(h);
+    this.askCz = Math.cos(h);
   }
 
   /** The integral of the wind over [a0, a1] (within one step `pk`) into `sx`, `sz`. */

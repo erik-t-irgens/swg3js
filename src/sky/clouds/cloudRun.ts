@@ -98,7 +98,10 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, stormLayersAliveInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+// Step 3 (storms), part 2: the storm table.
+import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -643,6 +646,13 @@ export class CloudRun {
       sd[i * 4 + 1] = wz;
       sd[i * 4 + 2] = vx;
       sd[i * 4 + 3] = vz;
+      // Step 3's part 2: the storm table's frame for the layer (its full drift, its turn and its drift factor's sign: its anvils' axes).
+      const io = i * STORM_IN_FLOATS;
+      STORM_IN[io + 1] = dx;
+      STORM_IN[io + 2] = dz;
+      STORM_IN[io + 3] = c;
+      STORM_IN[io + 4] = s;
+      STORM_IN[io + 5] = m;
     }
     // The stack at this level and hour.
     const sf = this.sf;
@@ -671,6 +681,11 @@ export class CloudRun {
       packCovers(this.layers, this.coversF);
       // Step 3's part 1: each layer's own top as packed (a storm layer's slot holds its storm's top while it is one).
       deckTopsKept(this.stackF, this.count);
+      // Step 3's part 2: each layer's storm rows (its cumulonimbus share by level, the potential's; whether it has a table at all).
+      for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+        if (i < this.count && i < this.layers.length) stormLayerRowsInto(this.layers[i], i);
+        else STORM_IN[i * STORM_IN_FLOATS] = 0;
+      }
     }
     // Step 3's part 1: every layer's own top back before the frame's packing reads it (`stormLayersInto` raises a storm layer's again).
     deckTopsBack(this.stackF, this.count);
@@ -700,6 +715,22 @@ export class CloudRun {
     // Step 3's part 1: the storm layers now (Storms on, cumulonimbus at a level the field spans), each one's rise to the world's
     // ceiling and its storm's top (`cloudStorm.ts`), and its band walked to that top (the bands below, the march's reach and gates).
     stormLayersInto(this.stackF, this.count, sf);
+    // Step 3's part 2: the storm table (where each storm of each storm layer stands, born from the schedule's level at its birth step
+    // or the level held here, its age, stage and anvil), then a layer with a storm of its table still alive stays a storm layer, so a
+    // lingering anvil never vanishes as the level falls.
+    const SF = STORM_FRAME_IN;
+    SF.tau = tau;
+    SF.camX = I.camX + 0;
+    SF.camZ = I.camZ + 0;
+    SF.groundY = sf.groundY;
+    SF.levelFrom = this.levelFrom;
+    SF.levelNow = lv;
+    SF.worldSeed = this.seed & 0xffffff;
+    SF.version = this.version;
+    stormLayersFrameInto(this.stackF, this.count);
+    LIST_REACH[0] = CLOUD_TUNE.stormReach;
+    stormTableStep(this.drift.sched, this.drift);
+    stormLayersAliveInto(this.stackF, this.count, sf, STORM_ALIVE);
     const SL = STORM_LAYERS;
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {
@@ -1185,6 +1216,43 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   return words;
 }
 
+/**
+ * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Storm here and Storm
+ * age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
+ * named, born, of strength one and held at the age (a share of its life, 0.35 a mature storm), its anvil's axis the layer's wind now;
+ * its place kept in the layer's frame, so it drifts with its clouds. Local, never shared; `null` lets it go, and so do a reset and the
+ * lab's close. Words for anything refused.
+ */
+function standStorm(r: CloudRun, spec: unknown): string[] {
+  if (spec === null || spec === false) {
+    STORM_STAND[0] = 0;
+    return ['the storm stood by hand let go'];
+  }
+  if (!spec || typeof spec !== 'object') return ['storm: give { at: "here" | [x, z], age } (age a share of its life, 0 born, 1 gone), or null'];
+  const o = spec as { at?: unknown; age?: unknown; layer?: unknown };
+  let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : -1;
+  if (layer < 0) for (let i = 0; i < r.count && layer < 0; i++) if (STORM_IN[i * STORM_IN_FLOATS] > 0.5) layer = i;
+  if (layer < 0 || layer >= r.count || !(STORM_IN[layer * STORM_IN_FLOATS] > 0.5)) return ['storm: no layer holding cumulonimbus to stand it in (a storm is a deck\'s cumulonimbus: lay one, or a world whose storms these are)'];
+  const at = o.at === undefined || o.at === 'here' ? [CLOUD_IN.camX, CLOUD_IN.camZ] : Array.isArray(o.at) && o.at.length >= 2 ? [Number(o.at[0]), Number(o.at[1])] : null;
+  if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return [`storm: at ${JSON.stringify(o.at)} is no place ('here', or [x, z] world metres)`];
+  const age = Math.min(0.999, Math.max(0, Number.isFinite(Number(o.age)) ? Number(o.age) : 0.35));
+  // The layer's wind now, turned by its turn (the axis, frozen as it is stood).
+  const io = layer * STORM_IN_FLOATS;
+  const D = r.drift;
+  const sp = Math.hypot(D.vx, D.vz) || 1;
+  const m = STORM_IN[io + 5] < 0 ? -1 : 1;
+  const ax = (m * (D.vx * STORM_IN[io + 3] + D.vz * STORM_IN[io + 4])) / sp;
+  const az = (m * (D.vz * STORM_IN[io + 3] - D.vx * STORM_IN[io + 4])) / sp;
+  STORM_STAND[0] = 1;
+  STORM_STAND[1] = layer;
+  STORM_STAND[2] = at[0] - r.fullDrift[layer * 4];
+  STORM_STAND[3] = at[1] - r.fullDrift[layer * 4 + 1];
+  STORM_STAND[4] = age;
+  STORM_STAND[5] = ax;
+  STORM_STAND[6] = az;
+  return [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${age.toFixed(2)} of its life`];
+}
+
 /** The report (`__debug.clouds()`): the switch, the world, the stack, the level, the drift, the map and the march, and the line that keeps the stack. */
 export function cloudsReport(r: CloudRun): Record<string, unknown> {
   const D = r.drift;
@@ -1219,6 +1287,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       ceilingKm: round(STORM_WORLD[0] / 1000, 2),
       worldCeilingKm: round(r.worldCeiling / 1000, 2),
       layers: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 ? [{ i, name: l.name, topM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 3] - r.groundY, 0), riseM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 2], 0) }] : [])),
+      // Step 3's part 2: the storm table (its windows, its bytes, the storms in reach, which level they read).
+      table: stormTableReport(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
     },
     layers: r.layers.map((l, i) => {
@@ -1308,7 +1378,13 @@ export function cloudsDebug(o: unknown): unknown {
     setCloudsOn(a.on);
     if (a.on) r.ensureMap();
   }
-  if (a.reset === true) said.push(...r.setLayers(stackFromFile(r.file, [r.planetId, r.packId], r.start, r.fileNotes).layers));
+  if (a.reset === true) {
+    said.push(...r.setLayers(stackFromFile(r.file, [r.planetId, r.packId], r.start, r.fileNotes).layers));
+    // Step 3's part 2: a storm stood by hand goes with a reset.
+    STORM_STAND[0] = 0;
+  }
+  // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer } }`), or let go (`{ storm: null }`).
+  if ('storm' in a) said.push(...standStorm(r, a.storm));
   if (Array.isArray(a.layers)) {
     const words: string[] = [];
     const list = (a.layers as unknown[]).map((l) => cleanLayer((l ?? {}) as Record<string, unknown>, r.start.find((s) => s.name === (l as { name?: string } | null)?.name) ?? null, words));
@@ -1334,7 +1410,7 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.ship && typeof a.ship === 'object') said.push(...tuneShipCeiling(a.ship as { above?: number; least?: number }));
   if ('view' in a) said.push(setView(r, a.view as string | null, a));
   // The report after a change is the change's: the stack packed now (its heights, covers and bands), not the last frame's.
-  if (r.attached && (a.layers || a.layer || a.set || a.reset || a.tune || 'level' in a || 'keep' in a)) r.frame();
+  if (r.attached && (a.layers || a.layer || a.set || a.reset || a.tune || 'level' in a || 'keep' in a || 'storm' in a)) r.frame();
   const rep = cloudsReport(r);
   // Pass 3, wave 2 (maker B): the ships' ceiling now, from the low deck he set, and the map's parts.
   const ship = { ceilingM: Math.round(SHIP_CEILING.now), deckTopM: Number.isFinite(SHIP_CEILING.deckTop) ? Math.round(SHIP_CEILING.deckTop) : null, above: SHIP_CEILING.above, least: SHIP_CEILING.least };

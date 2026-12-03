@@ -552,4 +552,320 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   ok(/const lt = stack\[s \+ 1\] - STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\];/.test(rain) && /const height = Math\.max\(Math\.max\(share \* \(lt - base\), 1\) \+ CBW\[0\] \* STORM_LAYERS\[l \* STORM_LAYER_FLOATS \+ 2\], 1\);/.test(rain), "the rain's gate takes the storm's column on the deck's own top (its place's cumulonimbus weight times the layer's rise, `recipeStormColumnOf`'s rule)");
 }
 
+// ==================================================================================================== Part 2: the storm table
+const TB = await load(NEW, 'sky/clouds/cloudStormTable.ts');
+const MPN = N.MP;
+/** A world attached at a moment, its own start, the level following the schedule (or held), a frame. */
+const standWorld = (w: string, tau: number, cam: number[], level: number | null = null): Any => {
+  const r = N.RUN.CLOUD_RUN;
+  N.SC.CLOUD_SCALE[0] = 1;
+  setIn(N.RUN.CLOUD_IN, tau, cam);
+  r.attach({ planetId: w, packId: w, weights: N.WS.climateFor(w, 5), groundY: GY, renderer: null });
+  if (level !== null) {
+    r.holdLevel(level);
+    r.holdNow();
+  }
+  r.frame();
+  return r;
+};
+/** The live window's slots of every layer's page as bytes (what the map's compute reads), and how many storms live there. */
+const windowBytes = (): { bytes: Uint8Array; storms: number } => {
+  const S = TB.STORM_STATE;
+  const N0 = TB.STORM_CELLS_MOST;
+  const out: number[] = [];
+  let storms = 0;
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+    if (!(S.midX[l] === S.midX[l])) continue;
+    const h = S.half[l];
+    for (let dz = -h; dz <= h; dz++) {
+      for (let dx = -h; dx <= h; dx++) {
+        const sx = (((S.midX[l] + dx) % N0) + N0) % N0;
+        const sz = (((S.midZ[l] + dz) % N0) + N0) % N0;
+        for (let s = 0; s < TB.STORM_SLOTS; s++) {
+          const g = ((l * N0 * N0 + sz * N0 + sx) * TB.STORM_SLOTS + s) * TB.STORM_SLOT_FLOATS;
+          for (let k = 0; k < TB.STORM_SLOT_FLOATS; k++) out.push(TB.STORM_TABLE[g + k]);
+          if (TB.STORM_TABLE[g + 2] >= 0) storms++;
+        }
+      }
+    }
+  }
+  return { bytes: new Uint8Array(new Float32Array(out).buffer), storms };
+};
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// ---------------------------------------------------------------------------------------------- 7. the table's layout and window
+{
+  const bytes = TB.STORM_TABLE_BYTES;
+  ok(TB.STORM_CELLS_MOST === 2 * TB.STORM_HALF_MOST + 1 && TB.STORM_HALF_MOST === Math.ceil(128000 / (0.25 * Math.sqrt(2e10 / 50))) + 6 && bytes === CLOUD_LAYER_MAX * TB.STORM_CELLS_MOST ** 2 * 2 * 8 * 4, `the table is made once at its most, for the far ring's window plus the read's reach at the dials' ends (Cloud scale 0.25, Storms at most 50: ${TB.STORM_CELLS_MOST} by ${TB.STORM_CELLS_MOST} cells, two slots each, eight 32-bit floats a slot, a page a layer: ${bytes.toLocaleString('en')} bytes)`);
+  standWorld('dantooine', 1_796_000_000.5, [500.5, 2, -700.25], 3);
+  const S = TB.STORM_STATE;
+  const w = 2 * S.half[0] + 1;
+  ok(S.side[0] === Math.sqrt(2e10 / 12.5) && w === 2 * (Math.ceil(128000 / S.side[0]) + S.reachCells) + 1, `at the starts a storm layer's window is ${w} by ${w} cells of ${(S.side[0] / 1000).toFixed(0)} km (the far ring's 128 km and the longest egg's ${(S.reachM / 1000).toFixed(1)} km, ${S.reachCells} cells, either side), ${w * w * 2} slots`);
+  N.RUN.CLOUD_RUN.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 8. the same table everywhere, whenever one joined
+{
+  // Two fresh processes at one seed and moment, byte for byte.
+  const script = `
+    const { register } = await import('node:module');
+    const { pathToFileURL } = await import('node:url');
+    register(${JSON.stringify(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href)}, ${JSON.stringify(import.meta.url)}, { data: { roots: [${JSON.stringify(NEW)}], packageBase: ${JSON.stringify(join(REPO, 'package.json'))} } });
+    const RUN = await import(${JSON.stringify(pathToFileURL(join(NEW, 'sky/clouds/cloudRun.ts')).href)});
+    const WS = await import(${JSON.stringify(pathToFileURL(join(NEW, 'world/weatherSchedule.ts')).href)});
+    const TB = await import(${JSON.stringify(pathToFileURL(join(NEW, 'sky/clouds/cloudStormTable.ts')).href)});
+    const { createHash } = await import('node:crypto');
+    const I = RUN.CLOUD_IN; I.tau = 1796003210.25; I.dayTime = 0.55; I.camX = 1500.5; I.camZ = -2500.25; I.wFollow = 1;
+    RUN.CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: WS.climateFor('naboo', 5), groundY: 12.5, renderer: null });
+    RUN.CLOUD_RUN.frame();
+    process.stdout.write(createHash('sha256').update(new Uint8Array(TB.STORM_TABLE.buffer)).digest('hex') + ' ' + TB.STORM_LIST_N[0]);`;
+  const { execFileSync } = await import('node:child_process');
+  const once = (): string => execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }).trim();
+  const a = once();
+  const b = once();
+  ok(a === b && a.length > 64, `the table at one seed and moment is the same in two fresh processes, byte for byte (sha-256 ${a.slice(0, 16)}…, ${a.split(' ')[1]} storms listed)`);
+  // A browser that joined ten minutes before, walked here frame by frame, has the same window as one asked the moment fresh.
+  const tau = 1_796_003_210.25;
+  const cam = [1500.5, 2, -2500.25];
+  standWorld('naboo', tau - 600, cam);
+  const r = N.RUN.CLOUD_RUN;
+  for (let k = 1; k <= 600 * 10; k++) {
+    N.RUN.CLOUD_IN.tau = tau - 600 + k / 10;
+    r.frame();
+  }
+  const walked = windowBytes();
+  r.detach();
+  // A fresh table: every page and record let go, the world attached at the moment.
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) TB.stormPageClear(l);
+  TB.STORM_STATE.midX.fill(Number.NaN);
+  TB.STORM_STATE.key.fill(Number.NaN);
+  standWorld('naboo', tau, cam);
+  const fresh = windowBytes();
+  ok(fresh.storms > 0 && sameBytes(walked.bytes, fresh.bytes), `a browser that joined ten minutes earlier and walked here at ten frames a second holds the very window one asked the moment fresh does, byte for byte (${fresh.storms} storms in Naboo's storm deck's window at level ${r.level.toFixed(2)})`);
+  N.RUN.CLOUD_RUN.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 9. ages and stages by the dials, a failed storm
+{
+  const T = ST.STORM_TUNE;
+  const keep = { ...T };
+  const top0 = 5450;
+  const ceil = 13000;
+  const stages = (): string => [0.01, 0.2, 0.3, 0.5, 0.6, 0.9].map((a) => TB.stormLifeAt(a, 1, top0, ceil).stage).join('');
+  const at130 = stages();
+  const life130 = TB.stormLifeAt(0.5, 1, top0, ceil);
+  T.life = 20;
+  const at20 = stages();
+  const life20 = TB.stormLifeAt(0.5, 1, top0, ceil);
+  T.life = 200;
+  const life200 = TB.stormLifeAt(0.5, 1, top0, ceil);
+  T.life = 130;
+  ok(at130 === at20 && Math.abs(life20.climbMin * 6.5 - life130.climbMin) < 1e-9 && Math.abs(life20.halfWidth - life130.halfWidth) < 1e-6 && Math.abs(life200.downwind - life130.downwind) < 1e-6 && Math.abs(life20.ceilShare - life130.ceilShare) < 1e-12, `at any lifetime a storm passes through the same stages at the same shares of its life (${at130}: 1 growing, 2 mature, 3 raining out, 4 lingering), climbs in the life's share (${life130.climbMin.toFixed(1)} minutes at 130, ${life20.climbMin.toFixed(2)} at 20) and spreads the same anvil (${(life130.halfWidth / 1000).toFixed(1)} km across, ${(life130.downwind / 1000).toFixed(1)} km downwind at half its life)`);
+  // The parts at their ends.
+  T.grow = 1;
+  T.rainOut = 0;
+  T.linger = 0;
+  const allGrow = [0.1, 0.5, 0.99].map((a) => TB.stormLifeAt(a, 1, top0, ceil).stage).join('');
+  T.grow = 0.05;
+  T.rainOut = 1;
+  T.linger = 1;
+  const short = TB.stormLifeAt(0.02, 1, top0, ceil);
+  ok(allGrow === '122' && short.failed && short.stage === 1, `the parts are weights normalised to one: growing and mature alone, a storm never rains out (${allGrow}); at its least (0.05 of 2.05) a storm cannot climb 7.5 km before its part ends and fails (it rains out from where its top stands, never mature, no anvil)`);
+  Object.assign(T, keep);
+  // A failed storm: too slow a rise at the life's end of its growing part.
+  T.rise = 1;
+  const slow = [0.1, 0.4, 0.5, 0.9].map((a) => TB.stormLifeAt(a, 1, top0, ceil));
+  Object.assign(T, keep);
+  ok(slow[0].failed && slow.map((x) => x.stage).join('') === '1334' && slow.every((x) => x.halfWidth === 0) && slow[1].top < ceil, `a storm whose climb is not done by the end of its growing-and-mature part never meets its ceiling, spreads no anvil and rains out from where its top stands (Tower rise 1 m/s: its top at ${Math.round(slow[1].top)} m of ${ceil})`);
+  T.rise = 20;
+  const fast = TB.stormLifeAt(0.05, 1.3, top0, ceil);
+  Object.assign(T, keep);
+  ok(!fast.failed && fast.stage === 2 && fast.climbMin < 6, `at its most (20 m/s) a strong storm meets its ceiling in ${fast.climbMin.toFixed(1)} minutes`);
+}
+
+// ---------------------------------------------------------------------------------------------- 10. nothing pops a frame apart
+{
+  const tau = 1_796_010_000.5;
+  const r = standWorld('dantooine', tau, [100.5, 2, 200.5]);
+  const seen = new Map<string, number>();
+  const key = (o: number): string => `${Math.round(TB.STORM_LIST[o + 1] + r.camX)},${Math.round(TB.STORM_LIST[o + 2] + r.camZ)}`;
+  let popped = 0;
+  let born = 0;
+  let gone = 0;
+  let frames = 0;
+  const reach = TB.LIST_REACH[0] * 0.9;
+  for (let k = 0; k < 3000; k++) {
+    N.RUN.CLOUD_IN.tau = tau + k / 60;
+    r.frame();
+    frames++;
+    const now = new Map<string, number>();
+    for (let i = 0; i < TB.STORM_LIST_N[0]; i++) {
+      const o = i * TB.STORM_LIST_FLOATS;
+      if (Math.hypot(TB.STORM_LIST[o + 1], TB.STORM_LIST[o + 2]) > reach) continue;
+      now.set(`${TB.STORM_LIST[o]}:${Math.round(TB.STORM_LIST[o + 1] * 10)},${Math.round(TB.STORM_LIST[o + 2] * 10)}`, TB.STORM_LIST[o + 3]);
+    }
+    void key;
+    if (k > 0) {
+      // A storm here and not a frame ago must be one just born; one a frame ago and not here, one past its lingering. (Matched by age:
+      // a storm's place moves with the drift, so it is matched to last frame's by its age a sixtieth of a second on.)
+      const ages = [...seen.values()];
+      for (const a of now.values()) if (!ages.some((b) => Math.abs(a - b) < 1e-3)) (a < 0.001 ? born++ : popped++);
+      const nows = [...now.values()];
+      for (const b of ages) if (!nows.some((a) => Math.abs(a - b) < 1e-3)) (b > 0.999 ? gone++ : popped++);
+    }
+    seen.clear();
+    for (const [k2, v] of now) seen.set(k2, v);
+  }
+  ok(popped === 0, `while the level follows the schedule no storm comes or goes between two moments a frame apart but at its birth or past its lingering (${frames} frames at 60 a second: ${born} born, ${gone} gone, ${popped} else)`);
+  r.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 11. the level it reads
+{
+  const tau = 1_796_020_000.5;
+  const r = standWorld('naboo', tau, [100.5, 2, 200.5]);
+  const sched = TB.stormTableReport().reads as string;
+  const nFollow = TB.STORM_LIST_N[0];
+  r.holdLevel(4);
+  r.holdNow();
+  r.frame();
+  const held = TB.stormTableReport().reads as string;
+  const nHeld = TB.STORM_LIST_N[0];
+  const rec = TB.stormSlotRecord(3, TB.STORM_STATE.midX[3], TB.STORM_STATE.midZ[3], 0);
+  r.holdLevel(null);
+  for (let k = 0; k < 400; k++) {
+    N.RUN.CLOUD_IN.tau = tau + 1 + k;
+    r.frame();
+  }
+  const back = TB.stormTableReport().reads as string;
+  ok(/schedule/.test(sched) && /held or forced/.test(held) && /schedule/.test(back) && Math.abs(rec.level - 4) < 1.3 + 1e-9 && nHeld > nFollow, `while the level follows the schedule each storm reads the schedule's level at its birth step; held on this machine every slot reads the frame's level as it stands (Naboo held at 4: ${nHeld} storms listed against ${nFollow}, a slot's level ${rec.level.toFixed(2)}: 4 and the field), and let go, the schedule's again; clouds() says which`);
+  r.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 12. the potential does not move as the level now wets
+{
+  const tau = 1_796_030_000.5;
+  const r = standWorld('dantooine', tau, [100.5, 2, 200.5]);
+  const S = TB.STORM_STATE;
+  const recs = (): number[] => {
+    const out: number[] = [];
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const s of [0, 1]) out.push(TB.stormSlotRecord(0, S.midX[0] + dx, S.midZ[0] + dz, s).potential);
+    return out;
+  };
+  const before = recs();
+  // The weather's own level forced on this machine away and back (a wet level now), then the schedule's again: every slot is worked
+  // afresh at each turn and reads the schedule's level at its own birth step, never the level now.
+  N.RUN.CLOUD_IN.wFollow = 0;
+  N.RUN.CLOUD_IN.wLevel = 4;
+  r.frame();
+  N.RUN.CLOUD_IN.wFollow = 1;
+  const keepAmp = MPN.CLOUD_MAP_TUNE.wetNarrow;
+  r.frame();
+  const after = recs();
+  ok(before.length === 50 && before.every((v, i) => Object.is(v, after[i])), `the potential at the birth step does not move as the level now wets: 50 slots worked again after the level was forced to 4 on this machine and let go hold their potentials to the bit (the field read with the wetness of each birth step's level)`);
+  void keepAmp;
+  r.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 13. scale s at p is scale 1 at p/s
+{
+  const tau = 1_796_040_000.5;
+  const r = N.RUN.CLOUD_RUN;
+  const snap = (s: number): { x: number; z: number; age: number }[] => {
+    setIn(N.RUN.CLOUD_IN, tau, [1000.5 * s, 2, -800.5 * s]);
+    r.attach({ planetId: 'yavin4', packId: 'yavin4', weights: N.WS.climateFor('yavin4', 5), groundY: GY, renderer: null });
+    r.setScale(s);
+    r.frame();
+    const out: { x: number; z: number; age: number }[] = [];
+    for (let i = 0; i < TB.STORM_LIST_N[0]; i++) {
+      const o = i * TB.STORM_LIST_FLOATS;
+      out.push({ x: TB.STORM_LIST[o + 1] / s, z: TB.STORM_LIST[o + 2] / s, age: TB.STORM_LIST[o + 3] });
+    }
+    r.setScale(1);
+    r.detach();
+    return out.sort((a, b) => a.age - b.age);
+  };
+  const one = snap(1);
+  const half = snap(0.5);
+  // At 0.5 the list's reach (80 km, the world's) holds the storms within 160 km of scale 1's: compare those within 80 km of both.
+  const near = (l: { x: number; z: number; age: number }[]): { x: number; z: number; age: number }[] => l.filter((v) => Math.hypot(v.x, v.z) < 75000);
+  const a1 = near(one);
+  const a5 = near(half);
+  let worst = 0;
+  let matched = 0;
+  for (const v of a1) {
+    const m = a5.find((u) => Math.abs(u.age - v.age) < 1e-6);
+    if (!m) continue;
+    matched++;
+    worst = Math.max(worst, Math.hypot(m.x - v.x, m.z - v.z));
+  }
+  ok(a1.length > 0 && matched === a1.length && worst < 0.5, `the table at scale 0.5 at a place is scale 1's at the place over the scale, the same storms at the same ages (${matched} storms within 75 km, their places within ${worst.toFixed(3)} m in cloud space)`);
+}
+
+// ---------------------------------------------------------------------------------------------- 14. the field and the heading the table reads are the game's
+{
+  const r = standWorld('naboo', 1_796_050_000.5, [100.5, 2, 200.5], 2);
+  const t = new MPN.TexelOut();
+  let worst = 0;
+  const RF = MPN.RING_FLOATS;
+  for (let k = 0; k < 200; k++) {
+    const tx = ((k * 37) % 120) - 60;
+    const tz = ((k * 53) % 120) - 60;
+    MPN.evalTexel(r.stackF, r.typesF, r.planF, r.mf, MPN.CLOUD_MAP_TUNE, 0, 1, tx, tz, t);
+    if (!(r.stackF[7] > 0)) continue;
+    // The texel's world place (its corner as the plan keeps it, at the texel's middle as the sampler shows it) in the field's frame.
+    const o = RF;
+    const texel = r.planF[o + 18];
+    const px = r.camX - r.planF[o] + (tx + 0.5) * texel - r.fullDrift[0] + r.fullDrift[0] - r.mf.aloftX;
+    const pz = r.camZ - r.planF[o + 1] + (tz + 0.5) * texel - r.fullDrift[1] + r.fullDrift[1] - r.mf.aloftZ;
+    MPN.FIELD_IN[0] = px - 0.5 * texel;
+    MPN.FIELD_IN[1] = pz - 0.5 * texel;
+    MPN.FIELD_IN[2] = r.stackF[18];
+    MPN.FIELD_IN[3] = r.mf.worldSeed;
+    MPN.weatherFieldKept(MPN.CLOUD_MAP_TUNE);
+    worst = Math.max(worst, Math.abs(MPN.FIELD_AT[0] - (t.level - r.mf.level)));
+  }
+  ok(worst < 1e-6, `the weather field the potential reads is the map's own at the same place (200 far-ring texels, worst ${worst.toExponential(1)} of a level)`);
+  const D = r.drift;
+  let wh = 0;
+  for (let k = 0; k < 50; k++) {
+    D.askT = 1_796_050_000.5 + k * 977.3;
+    D.headingAsked();
+    D.tau = D.askT;
+    D.at();
+    const n = Math.hypot(D.vx, D.vz);
+    wh = Math.max(wh, Math.hypot(D.askSx - D.vx / n, D.askCz - D.vz / n));
+  }
+  ok(wh < 1e-12, `the anvil's axis is the heading's own walk at the ceiling moment (50 moments, the drift's wind's direction within ${wh.toExponential(1)})`);
+  r.detach();
+}
+
+// ---------------------------------------------------------------------------------------------- 15. standing one storm
+{
+  const r = standWorld('naboo', 1_796_060_000.5, [3000.5, 2, -4000.5], 3);
+  const said = N.RUN.cloudsDebug({ storm: { at: 'here', age: 0.35 } }) as Any;
+  r.frame();
+  const near = (): Any => {
+    let best: Any = null;
+    for (let i = 0; i < TB.STORM_LIST_N[0]; i++) {
+      const o = i * TB.STORM_LIST_FLOATS;
+      const d = Math.hypot(TB.STORM_LIST[o + 1], TB.STORM_LIST[o + 2]);
+      if (!best || d < best.d) best = { d, age: TB.STORM_LIST[o + 3], stage: TB.STORM_LIST[o + 4], layer: TB.STORM_LIST[o] };
+    }
+    return best;
+  };
+  const a = near();
+  N.RUN.CLOUD_IN.tau += 600;
+  r.frame();
+  const b = near();
+  N.RUN.cloudsDebug({ storm: null });
+  r.frame();
+  const c = near();
+  ok(a && a.d < 50 && Math.abs(a.age - 0.35) < 1e-6 && a.stage === 2 && b && Math.abs(b.age - 0.35) < 1e-6 && b.d > 1000 && (!c || c.d > 10 || Math.abs(c.age - 0.35) > 1e-3) && said.storms?.table?.stood, `clouds({ storm: { at: 'here', age: 0.35 } }) stands one storm where the camera stands, held mature at 0.35 (it drifts with its layer: ${(b?.d / 1000).toFixed(1)} km off ten minutes on), and clouds({ storm: null }) lets it go`);
+  N.RUN.cloudsDebug({ storm: { at: [3000.5, -4000.5], age: 0.6 } });
+  N.RUN.cloudsDebug({ reset: true });
+  ok(TB.STORM_STAND[0] === 0, 'a reset lets a stood storm go');
+  r.detach();
+}
+
 console.log(`\ncloudStorms: ${checks} checks passed`);

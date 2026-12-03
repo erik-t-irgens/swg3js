@@ -199,6 +199,27 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
 }
 
 /**
+ * Step 3's part 2: a layer with a storm of its table still alive in its window (`alive`, by layer: the table's count this frame) is a
+ * storm layer too, though the level the field spans now holds no cumulonimbus, so a lingering anvil never vanishes as the level falls:
+ * its flag, rise and top as `stormLayersInto` sets them. With Storms off the table holds none. Allocates nothing.
+ */
+export function stormLayersAliveInto(stack: Float32Array, count: number, f: { readonly groundY: number }, alive: Float64Array): void {
+  const V = CLOUD_LAYER_VEC4 * 4;
+  const S = STORM_LAYERS;
+  const ceil = f.groundY + CLOUD_SCALE[0] * STORM_WORLD[0];
+  for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
+    const so = i * STORM_LAYER_FLOATS;
+    if (S[so] > 0.5 || !(alive[i] > 0) || STORM_TUNE.on < 0.5) continue;
+    stormTopKept(DECK_TOP[i], ceil);
+    S[so] = 1;
+    S[so + 2] = TOP_IO[1];
+    S[so + 3] = TOP_IO[0];
+    stack[i * V + 1] = TOP_IO[0];
+    STORM_COUNT[0] += 1;
+  }
+}
+
+/**
  * Each packed layer's own top, world y (the stack's s0.y as `packStack` wrote it): a storm layer's slot holds its storm's top in its
  * place while it is one (`stormLayersInto`), and the deck's is this. The run writes it whenever the stack is packed (`deckTopsKept`).
  */

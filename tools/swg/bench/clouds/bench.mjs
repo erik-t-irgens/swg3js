@@ -168,7 +168,13 @@ const COSTS_FAIR = [
   { id: 'naboo fair ground', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, camera: { face: 'away', up: 12, fov: 60, raise: 2 } },
   { id: 'naboo fair flight', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } },
 ];
-const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : COSTS_STANDARD;
+// Pass 3's step 3, part 2: one storm stood by the stand's `storm` key (a build before it ignores the key, so the base's same views stand
+// no storm): 40 km off on the horizon from the ground, and overhead, mature, in the Towers stack (cumulus and cumulonimbus, `--costs stood`).
+const COSTS_STOOD = [
+  { id: 'storm 40 km', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 40000], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 2 } },
+  { id: 'storm overhead', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 0], age: 0.35 }, camera: { face: 'away', up: 45, fov: 60, raise: 2 } },
+];
+const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'stood' ? COSTS_STOOD : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : COSTS_STANDARD;
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };

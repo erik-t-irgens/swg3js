@@ -315,6 +315,18 @@
     await frames(4);
     const cam = v.camera ?? {};
     const H = await B.hold();
+    // Pass 3's step 3, part 2: a storm stood where the view asks (`storm: { at: [dx, dz] metres from the stage, or 'here', age }`, a
+    // share of its life), on a build whose console knows storms (its report's `storms.table`); the build before step 3 has none, so a
+    // base taken out of git ignores the key and both builds take this same stand. (After the hold: the stage's place is its.)
+    let knowsStorms = false;
+    try { knowsStorms = !!D.clouds().storms?.table; } catch { knowsStorms = false; }
+    if (knowsStorms) {
+      if (v.storm) {
+        const at = Array.isArray(v.storm.at) ? [B.home.x + v.storm.at[0], B.home.z + v.storm.at[1]] : [B.home.x, B.home.z];
+        const r = D.clouds({ storm: { at, age: typeof v.storm.age === 'number' ? v.storm.age : 0.35 } });
+        out.storm = { at: at.map(r4), age: v.storm.age ?? 0.35, said: r?.said ?? [] };
+      } else D.clouds({ storm: null });
+    }
     const d = await dirOf(cam);
     face(H, d, cam.fov ?? 60);
     if (typeof cam.y === 'number') H.y = cam.y;
@@ -346,7 +358,13 @@
     out.errors = D.gpu().gpuErrors?.count ?? null;
     return out;
   };
-  B.unstand = async () => { B.unhour(); await B.unhold(); return 'unstood'; };
+  B.unstand = async () => {
+    B.unhour();
+    await B.unhold();
+    // Pass 3's step 3, part 2: a storm stood by a view let go (a build whose console knows storms).
+    try { if (D.clouds().storms?.table?.stood) D.clouds({ storm: null }); } catch { /* a build before step 3 */ }
+    return 'unstood';
+  };
 
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
   // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`).

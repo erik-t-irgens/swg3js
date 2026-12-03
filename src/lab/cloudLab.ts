@@ -40,6 +40,8 @@ import {
   setSituationPreview,
   type SheetType,
 } from '../sky/clouds/cloudSheets.ts';
+// Step 3's part 2: the storm stood here (its age held, `clouds({ storm })`).
+import { STORM_STAND } from '../sky/clouds/cloudStormTable.ts';
 import { CLOUD_TYPE_WORDS } from '../sky/clouds/cloudLayers.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
 import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
@@ -517,6 +519,9 @@ export class CloudLab {
     const d = D();
     if (this.bestBack) d.clouds({ tune: { march: this.bestBack } });
     this.bestBack = null;
+    // Step 3's part 2: a storm stood here (Storm here) is the lab's own: let go as it closes, never carried by Keep this sky.
+    if (this.stormStood) d.clouds({ storm: null });
+    this.stormStood = false;
     CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
@@ -1575,6 +1580,37 @@ export class CloudLab {
     if (g.group.note) box.appendChild(el('div', 'clab-note', g.group.note));
     if (g.id === 'The march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
     for (const d of g.group.dials) box.appendChild(this.dialRow(d));
+    if (g.id === 'Storms') this.drawStormHere(box);
+  }
+
+  /** Step 3's part 2: a storm stood by hand in the lab (`clouds({ storm })`): the lab's own, let go as the lab closes. */
+  private stormStood = false;
+  private stormAge = 0.35;
+  private drawStormHere(box: HTMLElement): void {
+    box.appendChild(el('h3', '', 'In the lab alone'));
+    box.appendChild(el('div', 'clab-note', "Storm here stands one storm where you stand, in the first layer holding cumulonimbus, held at Storm age (a share of its life: 0 just born, about 0.15 still growing at the starts, 0.35 mature, 0.6 raining out, 0.85 lingering). It drifts with its clouds, it is the lab's own (let go as you leave, never kept with the sky), and Let it go lets it go now."));
+    const row = el('div', 'clab-row');
+    const here = el('button', 'clab-b', this.stormStood ? 'Storm here again' : 'Storm here');
+    here.title = 'stand one storm where you stand, held at the age below';
+    here.onclick = () => {
+      const r = D().clouds({ storm: { at: 'here', age: this.stormAge } }) as { said?: string[] };
+      this.stormStood = !(r.said ?? []).some((s) => /^storm: /.test(s));
+      this.say((r.said ?? []).join('; ') || 'a storm stood here');
+      this.renderDials();
+    };
+    row.appendChild(here);
+    const go = el('button', 'clab-b', 'Let it go');
+    go.title = 'the storm stood here let go';
+    go.onclick = () => {
+      D().clouds({ storm: null });
+      this.stormStood = false;
+      this.say('the storm stood here let go');
+      this.renderDials();
+    };
+    row.appendChild(go);
+    box.appendChild(row);
+    const knob = this.knobs.get('lab.storm.age')!;
+    box.appendChild(this.slider('Storm age', 'how far through its life the storm stood here is held: 0 just born (its top low), 0.35 mature (its top at the ceiling), 0.6 raining out, 0.85 lingering (its anvil alone, after part 5); a share of the life, so it means the same at any Storm lifetime', 0, 0.999, 0.001, () => knob.get(), (v) => knob.set(v), { key: 'lab.storm.age' }));
   }
 
   private dialRow(d: Dial): HTMLElement {
@@ -1768,6 +1804,12 @@ export class CloudLab {
     for (let i = 0; i < SITUATIONS.length; i++) {
       k(`lab.strength.${SITUATIONS[i]}`, () => SHEET_STRENGTH.preview[i], (v) => setSituationPreview({ [SITUATIONS[i]]: v }, false, true), () => 0);
     }
+    // Step 3's part 2: the age the storm stood here is held at (moving it moves a storm stood already).
+    k('lab.storm.age', () => this.stormAge, (v) => {
+      this.stormAge = v;
+      // The stood storm keeps its place and takes the age at its next frame (the table reads the age it is held at each frame).
+      if (this.stormStood) STORM_STAND[4] = Math.min(0.999, Math.max(0, v));
+    }, () => 0.35);
   }
 
   /** The march's dials best possible holds while it stands (their keys), none on the game's drawing. */
