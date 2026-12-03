@@ -9,6 +9,8 @@ import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_TYPES } from './cloudLayers.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
+// Step 2's part B: the situations' strength dials.
+import { SHEET_TUNE, SHEET_TUNE_RANGE, type SheetTuneKey } from './cloudSheets.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -378,7 +380,7 @@ export function recipeDialGroups(): DialGroup[] {
   return [
     {
       title: 'His recipe',
-      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
+      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from, each type's curve), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). Step 2's part B: the dials each low type's sheet holds (the sizes, Carving, Wispy edges, Thickness, Flat base, Dense from, the curves, the wetness pair, Updraft, the anvil's three) are here the SHARED START every sheet reads until his sheet moves them for that type (the lab's Type sheets tab; clouds({ tune: { sheets } })). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
       dials,
     },
   ];
@@ -403,6 +405,43 @@ export const MAP_CELL_LABELS: Readonly<Record<string, string>> = {
  */
 export const SCALE_NOTE =
   "Cloud scale: every cloud and its weather, never one piece. More is bigger clouds. At 1 the clouds as they were. At 0.5 a 10 km ceiling stands 5 km over the ground and every cloud is half as wide and tall, the same look in proportion to a small world; at 0.25 a fair cumulus deck sits a few hundred metres up with heaps a few hundred metres across. At 2 everything is twice as big and as high. Its patches of weather, rain under a cloud, the drift and the rise go with it; what can be seen (the march's reach), the air's haze, the ground, the sun and the ground wind stay as they are. Each world starts at its own (1 everywhere for now).";
+
+/**
+ * Step 2's part B: what each of the situations' strength dials does (`cloudSheets.ts`' `SHEET_TUNE`; its start and reason are in the
+ * dial's own comment there). The sheets themselves (each low type's base and its ten situations) are the lab's Type sheets tab and the
+ * console's `clouds({ tune: { sheets } })`, too many to be sliders here.
+ */
+export const SITUATION_NOTES_TUNE: Record<SheetTuneKey, string> = {
+  morningAt: 'Morning: the hour of the world\'s day its bell is whole at (9; noon is the base alone)',
+  morningWidth: 'Morning: hours either side of its middle by which it has gone (3: from 6 to noon)',
+  afternoonAt: 'Afternoon: the hour its bell is whole at (15, peak heating)',
+  afternoonWidth: 'Afternoon: hours either side by which it has gone (3: noon to 6 pm)',
+  eveningAt: 'Evening: the hour its bell is whole at (19, as heating stops)',
+  eveningWidth: 'Evening: hours either side by which it has gone (2.5)',
+  moistPerLevel: "Humid and Dry: how much each weather level over the fair one moistens the air beside the world's character (-1 a desert to 1 a jungle, its climate's): more, wetter weather turns Humid sooner",
+  moistAt: "Humid and Dry: the weather level a world's character is read at (1, its fair level)",
+  windFloor: 'Windy: m/s of the wind aloft under which it is nought (8)',
+  windFull: 'Windy: m/s at which it is whole (16)',
+  afterSpan: "After rain: seconds of the shared clock since the schedule's rain ended over which it fades out (1,800: a quarter of the game's day)",
+  rainFrom: "Raining: the place's wetness under which it is nought (0.1)",
+  rainFull: "Raining: the place's wetness at which it is whole (0.6)",
+  sizeEase: 'Minutes of the game\'s day a size, a lean or a stretch takes to follow a situation (30: no cloud ever visibly swells; 0 at once)',
+};
+
+/** The situations' strength dials for the debug menu and the lab (`clouds({ tune: { situations: { ... } } })`). */
+export function situationDialGroups(): DialGroup[] {
+  const dials: NumberDial[] = (Object.keys(SHEET_TUNE) as SheetTuneKey[]).map((k) => {
+    const [min, max] = SHEET_TUNE_RANGE[k];
+    return { kind: 'number', key: `tune.situations.${k}`, label: k, note: `SHEET_TUNE.${k}: ${SITUATION_NOTES_TUNE[k]}`, min, max, step: stepOf(min, max), unit: k.endsWith('At') || k.endsWith('Width') ? 'h' : k.startsWith('wind') ? 'm/s' : k === 'afterSpan' ? 's' : k === 'sizeEase' ? 'min' : '', get: () => SHEET_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ situations: { [k]: v } }) };
+  });
+  return [
+    {
+      title: 'The situations',
+      note: "How strongly each of the ten situations applies now (step 2's part B): the time of day's bells over the world's own day, the air's moisture by the world's character and the weather level, the wind aloft, the time since the rain ended, a place's wetness, and how slowly a size follows. Each low type's own changes for each situation are the lab's Type sheets tab (or clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } })).",
+      dials,
+    },
+  ];
+}
 
 /**
  * How a recipe slider reaches the clouds' own setter (`cloudRun.ts`' `tuneClouds`, which also asks for the preparation behind the

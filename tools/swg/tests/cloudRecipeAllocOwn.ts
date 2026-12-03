@@ -12,6 +12,7 @@
 // a fraction the harness worked and wrote from its own cold branch would be boxed by the interpreter (the harness's bytes, not
 // the frame's). Not a test itself: `cloudRecipeAlloc.test.ts` runs it in twelve processes (`node --expose-gc
 // --allow-natives-syntax`).
+import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import * as THREE from 'three';
@@ -61,6 +62,9 @@ const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 // Step 2's part A: the clouds' one scale at a fraction about a ground (the cut's writer folds it into every tile, metre and
 // offset): a whole scale could hide a number made where a fraction is written, as whole seconds once hid one.
 CLOUD_SCALE[0] = 0.73;
+// Step 2's part B: sheets moved (situations' changes on cumulus and stratocumulus: a size, a lean, a stretch, Raining's, the air's),
+// so the frame's blend, the layers' ease and the rain's per-place Carving run their moved branches with the strengths live.
+tuneSheets({ cumulus: { base: { erodeLow: 0.33 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, stretch: 0.4 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } } });
 CLOUD_SCALE[1] = 12.5;
 const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
 layers[2].types = ['stratocumulus', 'cumulus'];

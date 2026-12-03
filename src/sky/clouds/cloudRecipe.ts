@@ -33,6 +33,8 @@ import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import { SHIPPED_CUTS } from './cloudRecipeTables.ts';
 // Step 2's part A: the clouds' one scale, folded into the frame's offsets (`recipeFrameInto`).
 import { CLOUD_SCALE } from './cloudScale.ts';
+// Step 2's part B: each low type's sheet by situation, blended per layer for the frame's offsets (`recipeFrameInto`).
+import { LAYER_FLOATS, SHEET_IN, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_STORM, SHEET_VALUE, SK, stepSheets } from './cloudSheets.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
 
@@ -1483,6 +1485,44 @@ export function recipeCurvesInto(out: Float64Array): void {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ the shape's read at a place
+
+/**
+ * Where layer `l` reads the shape volume for a world place (`x`, `y`, `z`), as the card does (the frame's offsets plus the sample's
+ * own part: step 2's part B's per-layer tiles, the drift and the rise over the layer's base tile, the lean by the height over the
+ * layer's base, the stretch along the layer's axis), each a fraction of the tile, into `out` (u, v, w). The sheets' per-layer numbers
+ * as the last step left them (`stepSheets`). The console's and the tests' (the rain's gate writes the same in line on its frame path).
+ */
+export function recipeShapeAtInto(stack: Float32Array, drift: Float64Array | null, seconds: number, l: number, x: number, y: number, z: number, out: Float64Array): void {
+  const T = RECIPE_TUNE;
+  const L = SHEET_LAYER;
+  const lo = l * LAYER_FLOATS;
+  const V = CLOUD_LAYER_VEC4 * 4;
+  const sc = CLOUD_SCALE[0];
+  const g0 = (1 - sc) * CLOUD_SCALE[1];
+  const stC = Math.max(L[lo], 1);
+  const st = stC * sc;
+  const rS = stC / Math.max(L[lo + 4], 1);
+  const slide = T.slide + T.shapeSlide;
+  const dx = (drift !== null ? drift[l * 4] : stack[l * V + 12]) * slide;
+  const dz = (drift !== null ? drift[l * 4 + 1] : stack[l * V + 13]) * slide;
+  const f = L[lo + 13];
+  const f0 = L[lo + 18];
+  const ax = L[lo + 14];
+  const az = L[lo + 15];
+  const lean = L[lo + 12] * (y - stack[l * V]);
+  const xl = x - L[lo + 16] * lean;
+  const zl = z - L[lo + 17] * lean;
+  const pp = ax * xl + az * zl;
+  const pd = ax * dx + az * dz;
+  const u = (xl - ax * f * pp - (dx - ax * f0 * pd) * rS) / st;
+  const v = (y - g0 - sc * ((L[lo + 7] + T.shapeRise) * seconds) * rS) / st;
+  const w = (zl - az * f * pp - (dz - az * f0 * pd) * rS) / st;
+  out[0] = u - Math.floor(u);
+  out[1] = v - Math.floor(v);
+  out[2] = w - Math.floor(w);
+}
+
 // ------------------------------------------------------------------------------------------------ the frame's numbers
 
 /** What the frame's writer reads of the march's feed (`CLOUD_FEED` is one). */
@@ -1491,6 +1531,8 @@ export interface RecipeFeed {
   count: number;
   drift: Float64Array | null;
   seconds: number;
+  /** Step 2's part B: the layers' records (each layer's sheets are blended by its mix); absent, every layer reads the shared start. */
+  layers?: readonly import('./cloudSheets.ts').SheetLayer[];
 }
 
 /**
@@ -1517,6 +1559,9 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
   const stack = feed.stack;
   if (stack === null) return;
   const T = RECIPE_TUNE;
+  // Step 2's part B: each layer's sheets blended (`cloudSheets.ts`: the types' values by the situations' strengths now, each layer's
+  // tiles, rise, stretch and lean), so a reader with no run (the tests) reads the shared start, today's numbers.
+  stepSheets(feed);
   const camX = cam.x;
   const camY = cam.y;
   const camZ = cam.z;
@@ -1526,31 +1571,52 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
   // number is the one it was, to the bit.
   const sc = CLOUD_SCALE[0];
   const g0 = (1 - sc) * CLOUD_SCALE[1];
-  // (Every clamp by `Math.max` and `Math.min`, no local begun at a whole number: either boxes a fraction written after it.)
-  const stC = Math.max(T.shapeTile, 1);
-  const dtC = Math.max(T.detailTile, 1);
-  const st = stC * sc;
-  const dt = dtC * sc;
-  const ct = Math.max(T.curlTile, 1) * sc;
   const wt = Math.max(T.warpTile, 1) * sc;
-  const upS = camY - g0 - sc * ((T.rise + T.shapeRise) * feed.seconds);
-  const upD = camY - g0 - sc * ((T.rise + T.detailRise) * feed.seconds);
   const sSlide = T.slide + T.shapeSlide;
   const dSlide = T.slide + T.detailSlide;
   const V = CLOUD_LAYER_VEC4 * 4;
   const drift = feed.drift;
+  const L = SHEET_LAYER;
+  // The anvil's reach downwind: cumulonimbus's sheet's (only a type past towering carries an anvil).
+  const anvilLean = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.anvilLean];
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    // Step 2's part B: the layer's own tiles now (its sheets', eased; cloud space) and at its base sheets (the reference): the drift
+    // and the rise are read over the reference tile times the ratio (a share exactly one while the size stands at its base), so a size
+    // a situation changes over time scales the read about the world's middle and never sweeps it under the drift, which is some
+    // 10^8 m (the ratio's side effect: a changed size rides the wind by the ratio, a tenth smaller a tenth slower). The stretch
+    // likewise: the camera's place turned onto the layer's axis and its along-axis taken in by f now, the drift by f at the base.
+    // (Every clamp by `Math.max` and `Math.min`, no local begun at a whole number: either boxes a fraction written after it.)
+    const lo = i * LAYER_FLOATS;
+    const stC = Math.max(L[lo], 1);
+    const dtC = Math.max(L[lo + 1], 1);
+    const ctC = Math.max(L[lo + 2], 1);
+    const st = stC * sc;
+    const dt = dtC * sc;
+    const ct = ctC * sc;
+    const rS = stC / Math.max(L[lo + 4], 1);
+    const rD = dtC / Math.max(L[lo + 5], 1);
+    const rC = ctC / Math.max(L[lo + 6], 1);
+    const upS = camY - g0 - sc * ((L[lo + 7] + T.shapeRise) * feed.seconds) * rS;
+    const upD = camY - g0 - sc * ((L[lo + 7] + T.detailRise) * feed.seconds) * rD;
+    const f = L[lo + 13];
+    const f0 = L[lo + 18];
+    const ax = L[lo + 14];
+    const az = L[lo + 15];
     // The full drift where the map's maker hands it (every slot, read or not); the contract's wrapped one otherwise.
     const dx = drift !== null ? drift[i * 4] : stack[i * V + 12];
     const dz = drift !== null ? drift[i * 4 + 1] : stack[i * V + 13];
-    const nx = camX - T.slide * dx;
-    const nz = camZ - T.slide * dz;
-    const sx = camX - sSlide * dx;
-    const sz = camZ - sSlide * dz;
-    const ex = camX - dSlide * dx;
-    const ez = camZ - dSlide * dz;
-    const cx = nx - T.curlSlide * dx;
-    const cz = nz - T.curlSlide * dz;
+    const pc = ax * camX + az * camZ;
+    const mx = camX - ax * f * pc;
+    const mz = camZ - az * f * pc;
+    const sdx = sSlide * dx;
+    const sdz = sSlide * dz;
+    const pd = ax * sdx + az * sdz;
+    const sx = mx - (sdx - ax * f0 * pd) * rS;
+    const sz = mz - (sdz - az * f0 * pd) * rS;
+    const ex = camX - dSlide * dx * rD;
+    const ez = camZ - dSlide * dz * rD;
+    const cx = camX - T.slide * dx * rC - T.curlSlide * dx * rC;
+    const cz = camZ - T.slide * dz * rC - T.curlSlide * dz * rC;
     const o = i * RECIPE_LAYER_FLOATS;
     const a0 = sx / st;
     const a1 = upS / st;
@@ -1583,11 +1649,15 @@ export function recipeFrameInto(feed: RecipeFeed, cam: { readonly x: number; rea
     const wk = Math.min(1, wl * 2);
     const hx = (wk * wx) / Math.max(wl, 1e-9) + ((1 - wk) * dx) / Math.max(gl, 1e-9);
     const hz = (wk * wz) / Math.max(wl, 1e-9) + ((1 - wk) * dz) / Math.max(gl, 1e-9);
-    const hk = T.anvilLean / Math.max(Math.sqrt(hx * hx + hz * hz), 1e-9);
-    // (Over his own tiles: a lean is a share of a tile, the same at every scale.)
-    out[o + 10] = (hx * hk) / stC;
-    out[o + 11] = (hz * hk) / stC;
-    out[o + 12] = (hx * hk) / dtC;
-    out[o + 13] = (hz * hk) / dtC;
+    const hk = anvilLean / Math.max(Math.sqrt(hx * hx + hz * hz), 1e-9);
+    // (Over his own tiles: a lean is a share of a tile, the same at every scale. Step 2's part B: the layer's own tiles, and in the
+    // shape's read the stretch's along-axis taken in as the read is, nought at no stretch.)
+    const lx = hx * hk;
+    const lz = hz * hk;
+    const lp = ax * lx + az * lz;
+    out[o + 10] = (lx - ax * f * lp) / stC;
+    out[o + 11] = (lz - az * f * lp) / stC;
+    out[o + 12] = lx / dtC;
+    out[o + 13] = lz / dtC;
   }
 }

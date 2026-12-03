@@ -15,6 +15,8 @@ import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '.
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './cloudRecipe.ts';
 // Step 2's part A: the clouds' one scale, the gate's read through the door as the march's.
 import { CLOUD_SCALE } from './cloudScale.ts';
+// Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
+import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
 /** The ring's bearings round the camera (eight, every 45 degrees from north): where rain coming is looked for. Not a dial: the ring's layout. */
 export const RAIN_RING_N = 8;
@@ -70,7 +72,7 @@ const LSUM = new Float64Array(4);
  * (`cutPlaceOf`'s), the map's base over the layer's (metres), the types' reach, the towers' soft spot, the place's wetness (the
  * whole rate it would rain under a whole cloud, `wetPlace`) and of it the showers and the drizzle (`cutShower`, `cutDrizzle`).
  */
-const CUT_IN = new Float64Array(7);
+const CUT_IN = new Float64Array(8);
 /** The calibrated cut's row at the dilation `CUT_ROW_AT[0]` (worked again only when the dilation moves). */
 const CUT_ROW = new Float64Array(RECIPE_CUT_N);
 const CUT_ROW_AT = new Float64Array([-1.5]);
@@ -107,6 +109,8 @@ function addTexel(stack: Float32Array, types: Float32Array, plan: Float64Array, 
   CUT_IN[4] += OUT.wetPlace * w;
   CUT_IN[5] += OUT.wetPlace * OUT.cutShower * w;
   CUT_IN[6] += OUT.wetPlace * OUT.cutDrizzle * w;
+  // Step 2's part B: the mix as the card's sampler reads it (decoded once after, as the card decodes its filtered texel).
+  CUT_IN[7] += OUT.mix * w;
 }
 
 /** A layer's sums and its cut's place started afresh. */
@@ -122,6 +126,7 @@ function layerStart(): void {
   CUT_IN[4] = 0;
   CUT_IN[5] = 0;
   CUT_IN[6] = 0;
+  CUT_IN[7] = 0;
 }
 
 /**
@@ -170,21 +175,49 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   // tile the clouds' one scale times his (the drift and the column are the world's already, at the scale), the vertical about the
   // clouds' ground with the rise at the scale.
   const sc = CLOUD_SCALE[0];
-  const ramp = Math.max(Math.min(sc * R.flatBase, 0.1 * height), 1e-3);
-  const tile = Math.max(R.shapeTile, 1) * sc;
+  // Step 2's part B: the layer's own sheets' numbers (`cloudSheets.ts`' `SHEET_LAYER`, as the card's `lz`, `lw`, `lx` and the frame's
+  // offsets read them: its tile now over its base tile, its rise, flat base and wet firms, its lean and stretch).
+  const L = SHEET_LAYER;
+  const lo = l * LAYER_FLOATS;
+  const ramp = Math.max(Math.min(sc * L[lo + 8], 0.1 * height), 1e-3);
+  const tileC = Math.max(L[lo], 1);
+  const tile = tileC * sc;
+  const rS = tileC / Math.max(L[lo + 4], 1);
   const slide = R.slide + R.shapeSlide;
   const d = st.drift;
   const dx = (d !== null ? d[l * 4] : stack[s + 12]) * slide;
   const dz = (d !== null ? d[l * 4 + 1] : stack[s + 13]) * slide;
-  const up = (1 - sc) * CLOUD_SCALE[1] + sc * ((R.rise + R.shapeRise) * st.tau);
-  const u = (GATE[2] - dx) / tile;
-  const w = (GATE[3] - dz) / tile;
+  const up = (1 - sc) * CLOUD_SCALE[1] + sc * ((L[lo + 7] + R.shapeRise) * st.tau) * rS;
+  // The read leaned by the height over the layer's base at the column's foot, and its along-axis taken in by the stretch, as the card's.
+  const f = L[lo + 13];
+  const f0 = L[lo + 18];
+  const ax = L[lo + 14];
+  const az = L[lo + 15];
+  const lean = L[lo + 12] * (base + ramp - lb);
+  const xl = GATE[2] - L[lo + 16] * lean;
+  const zl = GATE[3] - L[lo + 17] * lean;
+  const pp = ax * xl + az * zl;
+  const pd = ax * dx + az * dz;
+  const u = (xl - ax * f * pp - (dx - ax * f0 * pd) * rS) / tile;
+  const w = (zl - az * f * pp - (dz - az * f0 * pd) * rS) / tile;
   RED_IO[0] = u - Math.floor(u);
   RED_IO[2] = w - Math.floor(w);
   RED_IO[3] = R.dilate;
-  // His low erosions' strength at the place (`recipeCutFrameOf`'s eLow: his coverage the cut stands for, firmer by the wetness).
+  // His low erosions' strength at the place (`recipeCutFrameOf`'s eLow: his coverage the cut stands for, firmer by the wetness), the
+  // place's own Carving as the card works it (`cutPlaceNodes`: each type's own by the place's weights, Raining's by its wetness).
   const c5 = (cut + 0.3) / 1.2 / 0.2;
-  const eLow = R.erodeLow * Math.min(1, Math.max(0, c5)) * (1 - R.wetFirms * Math.min(1, Math.max(0, CUT_IN[4])));
+  rainChangeInto(stack, s);
+  const V = SHEET_VALUE;
+  const K = SHEET_KEY_COUNT;
+  const ta = SHEET_OF_TYPE[stack[s + 4] | 0] * K;
+  const tb = SHEET_OF_TYPE[stack[s + 5] | 0] * K;
+  const tc = SHEET_OF_TYPE[stack[s + 6] | 0] * K;
+  const da = V[ta + SK.erodeLow] - R.erodeLow;
+  const dP = da + (V[tb + SK.erodeLow] - R.erodeLow - da) * MIX3[1] + (V[tc + SK.erodeLow] - R.erodeLow - da) * MIX3[2];
+  const sR = Math.min(1, Math.max(0, (CUT_IN[4] - SHEET_TUNE.rainFrom) / Math.max(SHEET_TUNE.rainFull - SHEET_TUNE.rainFrom, 1e-3))) * SHEET_STRENGTH.live[0];
+  const dR = RCH[0] + (RCH[1] - RCH[0]) * MIX3[1] + (RCH[2] - RCH[0]) * MIX3[2];
+  const eL = Math.max(R.erodeLow + dP + dR * sR, 0);
+  const eLow = eL * Math.min(1, Math.max(0, c5)) * (1 - L[lo + 11] * Math.min(1, Math.max(0, CUT_IN[4])));
   const v1 = (base + ramp - up) / tile;
   RED_IO[1] = v1 - Math.floor(v1);
   LOW[0] = cut;
@@ -216,6 +249,34 @@ function lowAt(): void {
   RED_IO[4] = Math.min(1, Math.max(0, (l2 - la) / Math.max(1 - la, 1e-4)));
 }
 const LOW = new Float64Array(2);
+/** The mix's three weights at the read (decoded once from the filtered mix, as the card's), and Raining's Carving change by type. */
+const MIX3 = new Float64Array(3);
+const RCH = new Float64Array(3);
+
+/**
+ * Raining's change of Carving for the stack's three types of layer `l` (nought where Raining does not hold it), into `RCH`, and the
+ * filtered mix decoded into `MIX3` (`mixDecodeInto`'s rule written in line: no number crosses a call).
+ */
+function rainChangeInto(stack: Float32Array, s: number): void {
+  const R0 = SIT_RAINING * SHEET_KEY_COUNT + SK.erodeLow;
+  const SS = SITUATION_COUNT * SHEET_KEY_COUNT;
+  const ia = SHEET_OF_TYPE[stack[s + 4] | 0] * SS + R0;
+  const ib = SHEET_OF_TYPE[stack[s + 5] | 0] * SS + R0;
+  const ic = SHEET_OF_TYPE[stack[s + 6] | 0] * SS + R0;
+  // (Each by a plain branch: a choice between a whole nought and a fraction makes the fraction a number.)
+  RCH[0] = 0;
+  RCH[1] = 0;
+  RCH[2] = 0;
+  if (SHEETS.changeSet[ia] === 1) RCH[0] = SHEETS.change[ia];
+  if (SHEETS.changeSet[ib] === 1) RCH[1] = SHEETS.change[ib];
+  if (SHEETS.changeSet[ic] === 1) RCH[2] = SHEETS.change[ic];
+  const t = Math.min(1, Math.max(0, CUT_IN[7]));
+  MIX3[0] = 0;
+  MIX3[2] = 0;
+  if (t <= 0.5) MIX3[0] = 1 - 2 * t;
+  else MIX3[2] = 2 * t - 1;
+  MIX3[1] = 1 - MIX3[0] - MIX3[2];
+}
 
 /** The layer's rain into `SUM`: the map's by its share (`GATE[0]`), the cut's own by its factor (`GATE[4]`), steady the rest of its rate. */
 function layerAdd(): void {

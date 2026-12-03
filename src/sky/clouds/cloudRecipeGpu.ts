@@ -18,6 +18,8 @@ import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
 // Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
 import { CLOUD_SCALE } from './cloudScale.ts';
+// Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
+import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -367,6 +369,21 @@ export interface RecipeUniforms {
   ro2: THREE.Vector4[];
   rl: THREE.Vector4[];
   rd: THREE.Vector4[];
+  /**
+   * Step 2's part B (each low type's sheet by situation, `cloudSheets.ts`), after the cut's row in the one array:
+   *   lz[layer] = the layer's tiles now (one over the shape's, the billows', the swirl's, each at the scale; the swirl's reach over
+   *               the billows' tile): what `rt` holds for every layer, now each layer's own (equal to it at the base sheets);
+   *   lw[layer] = (flatBase at the scale, denseFrom at the scale, wetThickens, wetFirms): the layer's, by its mix now;
+   *   lx[layer] = (the lean's x and z, metres downwind a metre up; the stretch's axis times the root of its share, x and z);
+   *   tp[type]  = the type's own Carving, Wispy edges and Thickness now less the shared ones (`re`'s), and Raining's floor;
+   *   tr[type]  = Raining's change of those three, and one over Raining's span (nought where the strengths are the lab's preview).
+   * At the base sheets every difference is nought and every per-layer number the shared one's, so the card reads today's numbers.
+   */
+  lz: THREE.Vector4[];
+  lw: THREE.Vector4[];
+  lx: THREE.Vector4[];
+  tp: THREE.Vector4[];
+  tr: THREE.Vector4[];
   rt: THREE.Vector4;
   re: THREE.Vector4;
   rh: THREE.Vector4;
@@ -378,7 +395,24 @@ export interface RecipeUniforms {
 }
 
 /** Where each of the cut's arrays stands in its one array on the card (`rq`): a layer's four (ro, ro2, rl, rd) at `layer × 4 +`. */
-export const RQ_AT = { layer: 4, ro: 0, ro2: 1, rl: 2, rd: 3, types: CLOUD_LAYER_MAX * 4, cut: CLOUD_LAYER_MAX * 4 + CLOUD_TYPE_COUNT, size: CLOUD_LAYER_MAX * 4 + CLOUD_TYPE_COUNT + RECIPE_CUT_N } as const;
+const RQ_CUT = CLOUD_LAYER_MAX * 4 + CLOUD_TYPE_COUNT;
+const RQ_LZ = RQ_CUT + RECIPE_CUT_N;
+export const RQ_AT = {
+  layer: 4,
+  ro: 0,
+  ro2: 1,
+  rl: 2,
+  rd: 3,
+  types: CLOUD_LAYER_MAX * 4,
+  cut: RQ_CUT,
+  // Step 2's part B: appended after the cut's row, so every vector before keeps its place (`RecipeUniforms`' lz, lw, lx, tp, tr).
+  lz: RQ_LZ,
+  lw: RQ_LZ + CLOUD_LAYER_MAX,
+  lx: RQ_LZ + 2 * CLOUD_LAYER_MAX,
+  tp: RQ_LZ + 3 * CLOUD_LAYER_MAX,
+  tr: RQ_LZ + 3 * CLOUD_LAYER_MAX + CLOUD_TYPE_COUNT,
+  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT,
+} as const;
 
 function newRecipeUniforms(): RecipeUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
@@ -398,6 +432,11 @@ function newRecipeUniforms(): RecipeUniforms {
     rm: v(),
     rc: rq.slice(RQ_AT.types, RQ_AT.types + CLOUD_TYPE_COUNT),
     rcut: rq.slice(RQ_AT.cut, RQ_AT.cut + RECIPE_CUT_N),
+    lz: rq.slice(RQ_AT.lz, RQ_AT.lz + CLOUD_LAYER_MAX),
+    lw: rq.slice(RQ_AT.lw, RQ_AT.lw + CLOUD_LAYER_MAX),
+    lx: rq.slice(RQ_AT.lx, RQ_AT.lx + CLOUD_LAYER_MAX),
+    tp: rq.slice(RQ_AT.tp, RQ_AT.tp + CLOUD_TYPE_COUNT),
+    tr: rq.slice(RQ_AT.tr, RQ_AT.tr + CLOUD_TYPE_COUNT),
   };
 }
 
@@ -463,10 +502,69 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   rh.z = sc * T.flatBase;
   rh.w = sc * T.denseFrom;
   const rk = U.rk;
-  rk.x = T.anvil;
-  rk.y = sc * T.anvilDepth;
+  // Step 2's part B: the anvil's spread and depth are cumulonimbus's sheet's (the only type past towering), the shared start at its base.
+  rk.x = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.anvil];
+  rk.y = sc * SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.anvilDepth];
   rk.z = T.wetThickens;
   rk.w = T.wetFirms;
+  // Step 2's part B: each layer's own numbers (`cloudSheets.ts`' `SHEET_LAYER`, blended by `recipeFrameInto`'s step above): its tiles,
+  // its flat base, dense from and wetness dials, its lean and stretch; each type's own place dials less the shared, and Raining's.
+  const L = SHEET_LAYER;
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const lo = i * LAYER_FLOATS;
+    const z = U.lz[i];
+    z.x = 1 / (Math.max(L[lo], 1) * sc);
+    z.y = 1 / (Math.max(L[lo + 1], 1) * sc);
+    z.z = 1 / (Math.max(L[lo + 2], 1) * sc);
+    z.w = L[lo + 3] / Math.max(L[lo + 1], 1);
+    const w = U.lw[i];
+    w.x = sc * L[lo + 8];
+    w.y = sc * L[lo + 9];
+    w.z = L[lo + 10];
+    w.w = L[lo + 11];
+    const x = U.lx[i];
+    x.x = L[lo + 12] * L[lo + 16];
+    x.y = L[lo + 12] * L[lo + 17];
+    const rf = Math.sqrt(Math.max(L[lo + 13], 0));
+    x.z = L[lo + 14] * rf;
+    x.w = L[lo + 15] * rf;
+  }
+  const ST = SHEET_TUNE;
+  const live = SHEET_STRENGTH.live[0];
+  const rainK = live / Math.max(ST.rainFull - ST.rainFrom, 1e-3);
+  for (let c = 0; c < CLOUD_TYPE_COUNT; c++) {
+    const t = SHEET_OF_TYPE[c] * SHEET_KEY_COUNT;
+    const p = U.tp[c];
+    p.x = SHEET_VALUE[t + SK.erodeLow] - T.erodeLow;
+    p.y = SHEET_VALUE[t + SK.erodeHigh] - T.erodeHigh;
+    p.z = SHEET_VALUE[t + SK.density] - T.density;
+    p.w = ST.rainFrom;
+    const r = U.tr[c];
+    const rs = (SHEET_OF_TYPE[c] * SITUATION_COUNT + SIT_RAINING) * SHEET_KEY_COUNT;
+    // (Each by a plain branch: a choice between a whole nought and a fraction makes the fraction a number.)
+    r.x = 0;
+    r.y = 0;
+    r.z = 0;
+    if (SHEETS.changeSet[rs + SK.erodeLow] === 1) r.x = SHEETS.change[rs + SK.erodeLow];
+    if (SHEETS.changeSet[rs + SK.erodeHigh] === 1) r.y = SHEETS.change[rs + SK.erodeHigh];
+    if (SHEETS.changeSet[rs + SK.density] === 1) r.z = SHEETS.change[rs + SK.density];
+    r.w = rainK;
+  }
+  // The flag the card's place reads before it blends the place's own Carving, Wispy edges and Thickness (`rl.z`): 1 where one of
+  // the layer's types holds a sheet of its own (its own less the shared, or Raining's change, anything but nought), else 0.5, the
+  // lane's value before, so the base sheets write today's numbers and the card blends nothing.
+  const sk = CLOUD_FEED.stack;
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const c = U.rl[i];
+    c.z = 0.5;
+    if (sk === null || i >= CLOUD_FEED.count) continue;
+    const b = i * CLOUD_LAYER_VEC4 * 4;
+    for (let j = 4; j < 7; j++) {
+      const p = U.tp[sk[b + j] | 0];
+      const r = U.tr[sk[b + j] | 0];
+      if (p.x !== 0 || p.y !== 0 || p.z !== 0 || r.x !== 0 || r.y !== 0 || r.z !== 0) c.z = 1;
+    }
+  }
   const rv = U.rv;
   rv.x = T.warp / Math.max(T.shapeTile, 1);
   rv.y = 1 / (Math.max(T.warpTile, 1) * sc);
@@ -488,8 +586,10 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   recipeCurvesInto(CURVES);
   for (let t = 0; t < CLOUD_TYPE_COUNT; t++) {
     const v = U.rc[t];
-    v.x = CURVES[t * 3];
-    v.y = CURVES[t * 3 + 1];
+    // Step 2's part B: each type's curve its sheet's now (its own base and the situations' changes; the shared curve at its base).
+    const s = SHEET_OF_TYPE[t] * SHEET_KEY_COUNT;
+    v.x = SHEET_VALUE[s + SK.from];
+    v.y = SHEET_VALUE[s + SK.to];
     v.z = CURVES[t * 3 + 2];
   }
   if (CUT_AT[0] !== T.dilate) {

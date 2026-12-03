@@ -222,7 +222,27 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         const orr: [string, number][] = [];
         numbersOf(RG.RECIPE_U, 'r', nr);
         numbersOf(O_RG.RECIPE_U, 'r', orr);
-        cutBad.push(...differing(nr, orr).map((d) => `stack ${si} level ${level} camera ${ci}: ${d}`));
+        // Step 2's part B appended its lanes after the cut's row (`RQ_AT`'s lz, lw, lx, tp, tr): every lane 87642ea had is held by its
+        // name, and each new one to what it stands for at the base sheets (each layer's tiles `rt`'s, its flat base, dense from and wet
+        // dials `rh.zw` and `rk.zw`, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart from the shared ones, no
+        // Raining change).
+        const om = new Map(orr);
+        const byName = nr.filter(([k]) => om.has(k));
+        cutBad.push(...differing(byName, orr).map((d) => `stack ${si} level ${level} camera ${ci}: ${d}`));
+        const U = RG.RECIPE_U;
+        const newBad: string[] = [];
+        for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+          const z = U.lz[i];
+          const w = U.lw[i];
+          const x = U.lx[i];
+          if (!(Object.is(z.x, U.rt.x) && Object.is(z.y, U.rt.y) && Object.is(z.z, U.rt.z) && Object.is(z.w, U.rt.w))) newBad.push(`lz[${i}]`);
+          if (!(Object.is(w.x, U.rh.z) && Object.is(w.y, U.rh.w) && Object.is(w.z, U.rk.z) && Object.is(w.w, U.rk.w))) newBad.push(`lw[${i}]`);
+          if (!(x.x === 0 && x.y === 0 && x.z === 0 && x.w === 0)) newBad.push(`lx[${i}]`);
+        }
+        for (let t = 0; t < U.tp.length; t++) {
+          if (!(U.tp[t].x === 0 && U.tp[t].y === 0 && U.tp[t].z === 0 && U.tr[t].x === 0 && U.tr[t].y === 0 && U.tr[t].z === 0)) newBad.push(`tp/tr[${t}]`);
+        }
+        cutBad.push(...newBad.map((d) => `stack ${si} level ${level} camera ${ci}: part B's ${d} not its base`));
       }
     }
   }
@@ -499,8 +519,10 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           if (/^r\.(rq|ro|ro2|rl)\b/.test(k2)) continue;
           const vb = f1.rq.get(k2) as number;
           let want = vb;
-          if (['r.rt.x', 'r.rt.y', 'r.rt.z', 'r.rv.y'].includes(k2)) want = vb / s;
-          else if (['r.rh.z', 'r.rh.w', 'r.rk.y'].includes(k2)) want = s * vb;
+          // (Step 2's part B: each layer's tiles `lz` fold as `rt`, its flat base and dense from `lw.xy` as `rh.zw`; its wet dials,
+          // lean and stretch, and each type's own Carving, Wispy edges, Thickness and Raining's change are shares, as they are.)
+          if (['r.rt.x', 'r.rt.y', 'r.rt.z', 'r.rv.y'].includes(k2) || /^r\.lz\[\d+\]\.[xyz]$/.test(k2)) want = vb / s;
+          else if (['r.rh.z', 'r.rh.w', 'r.rk.y'].includes(k2) || /^r\.lw\[\d+\]\.[xy]$/.test(k2)) want = s * vb;
           if (!(Math.abs(va - want) <= 1e-9 * Math.max(1, Math.abs(want)))) laneBad.push(`${k2} ${va} / ${want}`);
         }
         // Every layer's band, top and reach band through the door; the reach itself the world's.
@@ -597,7 +619,9 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   const bellies = march.match(/smoothstep\(2500, 8000, colM\.mul\(R\.l9\.w\)\)/g) ?? [];
   ok(bellies.length === 2 && /If\(aw\.mul\(R\.l9\.y\)\.mul\(R\.l9\.w\)\.greaterThan\(50\), \(\) => \{/.test(march) && !/smoothstep\(2500, 8000, colM\)/.test(march) && /l9\.w = 1 \/ sc;/.test(march), "the program's three cloud heights (both rain bellies' 2.5 to 8 km window, ours' anvil read's 50 m) take the column and the reach over the scale, through l9.w, which the dials write as one over it");
   // The graph's lines the invariance restates above, held as they stand.
-  ok(march.includes('Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const duv = p.mul(Q.rt.y).add(ro2.xyz)') && march.includes('const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y))') && march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const da = along.add(cu.x.mul(bend)).div(tile);'), "the reads restated above are the graph's own lines (his four, ours' shape, warp and composite frames)");
+  // (Step 2's part B: the shape's read is the place leaned and stretched, `pS`, which at the base sheets' nought lean and stretch is the place itself;
+  // the layer's `rt` is its own tiles, `lz`, each `rt`'s at the base sheets: what the restatement above reads.)
+  ok(march.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const duv = p.mul(Q.rt.y).add(ro2.xyz)') && march.includes('const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y))') && march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const da = along.add(cu.x.mul(bend)).div(tile);'), "the reads restated above are the graph's own lines (his four, ours' shape, warp and composite frames)");
   // Later builds are born scaled.
   ok(/born scaled/.test(src('docs/lessons/volumetrics.md')), "the lessons say later builds (ceilings, anvils, fronts, cirrus, the ships-below rule) are born scaled");
 }

@@ -9,11 +9,11 @@
 import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, MAP_CELL_LABELS, marchDialGroups, profileDialGroups, recipeDialGroups } from './cloudDials.ts';
+import { CLOUDS_TUNE_HOOK, MAP_CELL_LABELS, marchDialGroups, profileDialGroups, recipeDialGroups, situationDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
-import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
+import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
 import { TexelOut, evalTexel, profileTexelInto } from './cloudMap.ts';
 import { tuneLook } from './cloudShape.ts';
@@ -95,6 +95,9 @@ import { SHIP_CEILING, SHIP_CEILING_RANGE, setDeckTop, tuneShipCeiling } from '.
 // Step 2's part A: the clouds' one scale (the world's start, the lab's dial, the drifts and the console's reads at it).
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts';
 import { SCALE_NOTE } from './cloudDials.ts';
+// Step 2's part B: each low type's sheet by situation (the frame's step, the console's sheets and situations, the report).
+import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, snapSheets, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
+import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -239,6 +242,10 @@ export class CloudRun {
     this.worldScale = cloudScaleHeld(s.scale);
     CLOUD_SCALE[0] = this.worldScale;
     CLOUD_SCALE[1] = this.groundY;
+    // Step 2's part B: the world's air for Humid and Dry, the last rain walked afresh, and the eased sizes snapped (a world just come to).
+    this.worldMoist = s.moist + 0;
+    this.rainEnd[1] = Number.NaN;
+    snapSheets();
     // The schedule's own seed (the weather's: FNV-1a of the pack id), unless handed one.
     this.seed = (o.seed ?? seedOf(o.packId)) | 0;
     this.weights = o.weights.slice();
@@ -295,6 +302,7 @@ export class CloudRun {
       CLOUD_SCALE[0] = s;
       this.version++;
       this.fullWant = true;
+      snapSheets();
       // (Between worlds nothing is drawn: the next arrival publishes and sets the ceiling, at the world's own scale.)
       if (this.attached) {
         this.publish();
@@ -682,6 +690,19 @@ export class CloudRun {
     rs.camX = this.camX;
     rs.camZ = this.camZ;
     rs.drift = fd;
+    // Step 2's part B: each low type's sheet by situation (`cloudSheets.ts`): the strengths' inputs written field by field, then the
+    // types' values and each layer's numbers, before the rain asks where the cut draws cloud (it reads them) and the march writes them.
+    const SI = SHEET_IN;
+    SI.tau = tau;
+    SI.hour = 24 * I.dayTime;
+    SI.level = lv;
+    SI.moist = this.worldMoist + 0;
+    SI.wind = Math.sqrt(D.vx * D.vx + D.vz * D.vz);
+    this.rainSheetStep();
+    const sfd = this.sheetFeed;
+    sfd.count = this.count;
+    sfd.layers = this.layers;
+    stepSheets(sfd);
     stepRain(this.stackF, this.typesF, this.planF, mf, T, this.count, rs);
     CLOUD_FEED.count = this.count;
     // The look wave, round 2: the shared clock for the detail's and the curl's own clocks (`writeEvolve`). Its finisher: the
@@ -689,6 +710,74 @@ export class CloudRun {
     // detail by a part of its tile every 18.2 hours.
     CLOUD_FEED.seconds = tau;
     this.frames++;
+  }
+
+  /** Step 2's part B: the sheets' feed (the stack, the drift and the layers by reference; the count written each frame). */
+  readonly sheetFeed: SheetFeed = { stack: this.stackF, count: 0, drift: this.fullDrift, layers: [] };
+  /** The world's air (its climate's character, `cloudClimate.ts`' `moist`): what Humid and Dry read at its fair level. */
+  worldMoist = 0.5;
+  /** The schedule's last rain's end (shared seconds; -1 none within reach), the step it was walked at and the rows' wet levels then. */
+  private readonly rainEnd = new Float64Array([-1, Number.NaN, -1]);
+
+  /**
+   * The situation After rain's inputs, into `SHEET_IN` (fields read and written: no number crosses a call):
+   *   - `wetNow`, how wet the level now is: the clouds' wet ramp (`sf.wet`) or the weather's rows raining at it (eased between whole
+   *     levels), the larger;
+   *   - `sinceRain`, seconds since the schedule's rain last ended: the schedule's steps walked back from now while they reach
+   *     `afterSpan`, the latest whose level rains (the rows say it falls, or the clouds' wet ramp stands past its middle) ending at its
+   *     step's end; 0 while the step now rains, -1 where none did within reach. Walked again only when the step changes (every 300 s);
+   *     a pure function of the world and the shared clock, so every player has the same.
+   */
+  private rainSheetStep(): void {
+    const RR = RAIN_ROWS;
+    const SI = SHEET_IN;
+    const c = Math.min(4, Math.max(0, this.level));
+    const lo0 = Math.floor(c);
+    const hi0 = lo0 < 4 ? lo0 + 1 : lo0;
+    const ra = RR.on > 0 && RR.fall[lo0] > ROWS_FALL_LEAST ? 1 : 0;
+    const rb = RR.on > 0 && RR.fall[hi0] > ROWS_FALL_LEAST ? 1 : 0;
+    SI.wetNow = Math.max(this.sf.wet, ra + (rb - ra) * (c - lo0));
+    const tau = SI.tau;
+    const step = Math.floor(tau / STEP_SECONDS);
+    const rowsKey = RR.on > 0 ? RR.fall[0] + 2 * RR.fall[1] + 4 * RR.fall[2] + 8 * RR.fall[3] + 16 * RR.fall[4] : -1;
+    const E = this.rainEnd;
+    const T = CLOUD_MAP_TUNE;
+    const mid = 0.5 * (T.wetFrom + T.wetFull);
+    // The step now read every frame (kept hot: code run only now and then runs unoptimised and makes every number it works out), the
+    // end carried on from the last step; the whole walk back only where the record cannot carry on (an arrival, a clock moved by more
+    // than a step, the rows changed), which gives the same answer as walking every frame.
+    // (The run's own schedule, `CloudSchedule`: the same levels as the weather's `levelAtStep`, read through its kept memo with no
+    // number made; the step now is in the memo already, `at` walked it this frame.)
+    const S = this.drift.sched;
+    S.askStep = step;
+    S.levelAsked();
+    const lvNow = S.asked;
+    const rainsNow = lvNow >= mid || (RR.on > 0 && RR.fall[Math.min(4, Math.max(0, Math.round(lvNow)))] > ROWS_FALL_LEAST);
+    const carry = E[2] === rowsKey && (E[1] === step || E[1] === step - 1);
+    if (carry) {
+      if (rainsNow) E[0] = Number.POSITIVE_INFINITY;
+      else if (E[0] === Number.POSITIVE_INFINITY) E[0] = step * STEP_SECONDS;
+      E[1] = step;
+    } else {
+      E[1] = step;
+      E[2] = rowsKey;
+      E[0] = -1;
+      const reach = Math.min(64, Math.ceil(SHEET_TUNE.afterSpan / STEP_SECONDS) + 1);
+      for (let k = 0; k <= reach; k++) {
+        S.askStep = step - k;
+        S.levelAsked();
+        const lv = S.asked;
+        const rains = lv >= mid || (RR.on > 0 && RR.fall[Math.min(4, Math.max(0, Math.round(lv)))] > ROWS_FALL_LEAST);
+        if (rains) {
+          E[0] = k === 0 ? Number.POSITIVE_INFINITY : (step - k + 1) * STEP_SECONDS;
+          break;
+        }
+      }
+    }
+    // (By plain branches: a choice between a whole number and a fraction makes the fraction a number.)
+    if (E[0] === Number.POSITIVE_INFINITY) SI.sinceRain = 0;
+    else if (E[0] < 0) SI.sinceRain = -1;
+    else SI.sinceRain = tau - E[0];
   }
 
   /** The map rewritten on the card for this frame (the march's `CLOUD_FACE.frame`, before it marches). */
@@ -877,6 +966,16 @@ function tuneClouds(o: Record<string, unknown>): string[] {
       else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
     }
   }
+  // Step 2's part B: each low type's sheet (`{ sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } }`, a
+  // situation's numbers its changes, null clears one; `replaceSheets: true` first puts every sheet back, as a pasted line wants), the
+  // strengths' dials (`{ situations: { eveningAt: 18.5 } }`) and the lab's preview (`{ preview: { evening: 1 }, live: false }`).
+  if (o.sheets && typeof o.sheets === 'object') words.push(...tuneSheets(o.sheets as Record<string, unknown>, o.replaceSheets === true));
+  if (o.situations && typeof o.situations === 'object') words.push(...tuneSituations(o.situations as Record<string, unknown>));
+  // The strengths from the game (`{ live: true }`, as in play) or a preview of them (`{ preview: { evening: 1 }, live: false }`).
+  if (o.live !== undefined || (o.preview && typeof o.preview === 'object')) {
+    setSituationPreview((o.preview && typeof o.preview === 'object' ? o.preview : {}) as Record<string, number>, o.live !== false);
+    words.push(`the situations' strengths ${o.live !== false ? "are the game's own" : 'previewed'}`);
+  }
   // The cut's dials (`{ recipe: { heapsDraw: 0.5 } }`): each reaches the next frame; a moved dilation bakes his noise again behind
   // the loading screen.
   if (o.recipe && typeof o.recipe === 'object') {
@@ -900,6 +999,16 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     world: { planet: r.planetId || null, pack: r.packId || null, start: r.startKey ?? 'the temperate default', why: r.why, ground: round(r.groundY, 1), groundField: groundReport(), file: r.fileFrom ? `public/sky/clouds.json's ${r.fileFrom}` : r.file.refused ? `refused: ${r.file.refused}` : 'none for this world', fileNotes: [...r.file.notes, ...r.fileNotes] },
     // Step 2's part A: the clouds' one scale now and the world's own (its climate's), about the ground.
     scale: { now: CLOUD_SCALE[0], world: r.worldScale, about: round(CLOUD_SCALE[1], 1), note: 'every cloud and its weather taken about the ground and multiplied by it (the layers below are their own heights; the stack is at the scale)' },
+    // Step 2's part B: each low type's sheet by situation: the strengths now (the game's, and the lab's preview where it stands), the
+    // inputs, and what the sheets hold off their starts.
+    sheets: {
+      live: SHEET_STRENGTH.live[0] > 0.5,
+      strengths: Object.fromEntries(SITUATIONS.map((s, i) => [s, round(SHEET_STRENGTH.now[i], 3)])),
+      game: Object.fromEntries(SITUATIONS.map((s, i) => [s, round(SHEET_STRENGTH.liveNow[i], 3)])),
+      inputs: { hour: round(SHEET_IN.hour, 2), level: round(SHEET_IN.level, 3), moist: r.worldMoist, windAloft: round(SHEET_IN.wind, 2), sinceRain: Math.round(SHEET_IN.sinceRain), wetNow: round(SHEET_IN.wetNow, 3) },
+      moved: sheetsMoved(),
+      note: 'clouds({ tune: { sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } } }); the strengths\' dials: clouds({ tune: { situations: { eveningAt: 18.5 } } }); README, "Each type\'s sheet"',
+    },
     level: { now: round(r.level, 3), from: r.levelFrom === 2 ? `held at ${r.hold}` : r.levelFrom === 1 ? "the weather's own (held or forced on this machine)" : "the shared schedule's, in closed form" },
     layers: r.layers.map((l, i) => {
       const o = i * CLOUD_LAYER_VEC4 * 4;
@@ -1191,12 +1300,8 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
   const sheetBand = T.edgeMin + T.edgeSpan * snap.stack[s + 3];
   // Step 2's part A: his noise read through the door as the march reads it (`recipeFrameInto`): the tile the clouds' one scale times
   // his, the drift the stack's (already at the scale), the vertical taken about the ground and the rise at the scale.
-  const sc = CLOUD_SCALE[0];
-  const g = CLOUD_SCALE[1];
-  const st = Math.max(R.shapeTile, 1) * sc;
-  const dx = r.fullDrift[layer * 4] * (R.slide + R.shapeSlide);
-  const dz = r.fullDrift[layer * 4 + 1] * (R.slide + R.shapeSlide);
-  const up = (1 - sc) * g + sc * ((R.rise + R.shapeRise) * CLOUD_FEED.seconds);
+  // Step 2's part B: and the layer's own sheets (its tile now over its base tile, its rise, lean and stretch: `recipeShapeAtInto`).
+  const uvw = new Float64Array(3);
   const px: number[] = [];
   const out: Record<string, unknown>[] = [];
   for (const [x, z] of at) {
@@ -1208,10 +1313,8 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const W = recipeCutOf(SHAPE_NUM, x0, Math.floor, (i) => [row[i], row[i + 1]] as const);
     recipeColumnOf(SHAPE_NUM, lb, lt, Math.min(lb + t.base, lt - 1), t.reach, t.towerCut, R.baseFromMap, R.towersRaise, T.towerGain, col);
     const y = col.base + 0.2 * col.height;
-    const u = (x - dx) / st;
-    const v = (y - up) / st;
-    const w = (z - dz) / st;
-    shapeTexelOf(NOISE_KIT_NUM, u - Math.floor(u), v - Math.floor(v), w - Math.floor(w), R.dilate, px);
+    recipeShapeAtInto(snap.stack, r.fullDrift, CLOUD_FEED.seconds, layer, x, y, z, uvw);
+    shapeTexelOf(NOISE_KIT_NUM, uvw[0], uvw[1], uvw[2], R.dilate, px);
     out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height) });
   }
   return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
@@ -1541,6 +1644,8 @@ export function cloudDialSet(): DialSet {
     groups.push(...profileDialGroups());
     // The cut's dials (RECIPE_TUNE), in the menu's order (`RECIPE_DIAL_ORDER`).
     groups.push(...recipeDialGroups());
+    // Step 2's part B: the situations' strength dials (each type's sheets are the lab's Type sheets tab and the console's).
+    groups.push(...situationDialGroups());
     // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
     groups.push({
       title: "Ships' ceiling",

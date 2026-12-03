@@ -19,6 +19,36 @@ import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 // The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
 import { dialNumber, dialUnit, movedLine, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
+// Step 2's part B: each low type's sheet by situation (pure: the lab sets them through their own setters and previews strengths).
+import {
+  PLACE_KEYS,
+  SHEET_ANVIL_KEYS,
+  SHEET_KEYS,
+  SHEET_KEY_WORDS,
+  SHEET_STRENGTH,
+  SHEET_TYPES,
+  SITUATIONS,
+  SITUATION_NOTES,
+  SITUATION_REFUSED,
+  SITUATION_WORDS,
+  SIT_RAINING,
+  baseOf,
+  changeHeld,
+  changeOf,
+  clearSheet,
+  clearSheetBase,
+  clearSheetChange,
+  clearSheets,
+  setSheetBase,
+  setSheetChange,
+  setSituationPreview,
+  sheetRangeOf,
+  sheetsMoved,
+  SHEETS,
+  type SheetKey,
+  type SheetType,
+} from '../sky/clouds/cloudSheets.ts';
+import { CLOUD_TYPE_WORDS } from '../sky/clouds/cloudLayers.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
 import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
 import { EDITOR_TUNE } from '../editor/editorTune.ts';
@@ -127,7 +157,12 @@ export const LAB_OPTIONS: LabOption[] = [];
  * The dial set's groups the lab shows as its tabs (this type's curves are taken from two of them): what Defaults puts back and
  * what Copy line writes. The map's tune, the layers' own sliders and the ships' ceiling are the debug menu's alone.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The scale', 'The density', 'The type curves', 'His recipe', 'The look', 'The march'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The scale', 'The situations', 'The density', 'The type curves', 'His recipe', 'The look', 'The march'];
+
+/** Step 2's part B: whether every sheet stands at its start (Defaults' count). */
+function sheetsAtStartNow(): boolean {
+  return Object.keys(sheetsMoved()).length === 0;
+}
 
 /** Where a dial's start is read: the cut's from `RECIPE_START` (its code's own), every other from the set's shipped value. */
 function dialStart(set: DialSet, d: Dial): number | string | undefined {
@@ -212,6 +247,9 @@ export class CloudLab {
   private lastFrame = 0;
   private frameMs = 16.7;
   private dialGroup = 'type';
+  /** Step 2's part B: the Type sheets tab's sheet and situation (Base or one of the ten). */
+  private sheetPick: SheetType = 'cumulus';
+  private situationPick = 'base';
   /**
    * The sliders' number fields: what is typed and not yet applied, by the slider's key (kept across every redraw of the panel, so a
    * step finishing while he types never takes it), the key of the field he is typing in, and the field each key has now.
@@ -288,6 +326,11 @@ export class CloudLab {
     }
     this.before = { god: d0.god()?.on === true, lowDeg: SKY_HOURS.lowDeg, cloudsOn, at: this.host.playerAt(), planet: this.host.planetId(), eyeHeld };
     this.open = true;
+    // Step 2's part B: the lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
+    // was), the Type sheets tab on the laid type's sheet where it has one.
+    setSituationPreview({}, false);
+    this.situationPick = 'base';
+    if ((SHEET_TYPES as readonly string[]).includes(this.state.type)) this.sheetPick = this.state.type as SheetType;
     this.lastFrame = 0;
     this.build();
     window.addEventListener('keydown', this.keys, true);
@@ -349,6 +392,8 @@ export class CloudLab {
     CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
+    // Step 2's part B: the game's own strengths again (the sheets he moved stay, as every dial does).
+    setSituationPreview({}, true);
     const b = this.before;
     this.before = null;
     if (b) SKY_HOURS.lowDeg = b.lowDeg;
@@ -1143,11 +1188,113 @@ export class CloudLab {
         dials,
       },
     });
-    for (const [id, gTitle, title] of [['scale', 'The scale', 'Scale'], ['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
+    // Step 2's part B: each low type's sheet by situation (drawn by `drawSheets`, its dials the sheets' own setters).
+    out.push({ id: 'sheets', title: 'Type sheets', group: { title: 'Type sheets', note: "Each low type's own sliders: its Base (fair air, midday, a mature cloud, calm) and the ten situations, each holding only the dials you move as a change from the base, added by how strongly each applies now.", dials: [] } });
+    for (const [id, gTitle, title] of [['scale', 'The scale', 'Scale'], ['situations', 'The situations', 'Situations'], ['profile', 'The density', 'The density (alto, cirro)'], ['recipe', 'His recipe', 'His recipe'], ['look', 'The look', 'The look'], ['march', 'The march', 'The march']] as const) {
       const g = by(gTitle);
       if (g) out.push({ id, title, group: g });
     }
     return out;
+  }
+
+  /**
+   * Step 2's part B, the Type sheets tab: the sheet (one of the six low types; the laid type's to start), the situation (Base or one
+   * of the ten: picking one puts it at full and every other at nought, unless Live), its note (what real clouds do and the sliders
+   * to try, from his tab), every dial of the sheet as a slider showing the RESULT (base plus the situation's change) and storing the
+   * change, a "moved" mark where the situation (or the base) holds it and a clear beside it, the sheet's own Defaults, and a strength
+   * slider for each situation to preview blends, or with Live the game's own strengths as numbers.
+   */
+  private drawSheets(box: HTMLElement): void {
+    const t = SHEET_TYPES.indexOf(this.sheetPick);
+    const live = SHEET_STRENGTH.live[0] > 0.5;
+    box.appendChild(el('div', 'clab-note', "Sheet: the low type whose own sliders these are (Towers' mix holds three). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and stores the change from the base."));
+    box.appendChild(this.buttons(SHEET_TYPES.map((x) => ({ id: x, label: CLOUD_TYPE_WORDS[x], note: `${CLOUD_TYPE_WORDS[x]}'s own sheet` })), this.sheetPick, (v) => {
+      this.sheetPick = v as SheetType;
+      this.renderDials();
+    }));
+    box.appendChild(this.buttons([{ id: 'base', label: 'Base', note: 'fair air, midday, a mature cloud, calm' }, ...SITUATIONS.map((s, i) => ({ id: s, label: `${SITUATION_WORDS[s]}${this.situationMoved(t, i) ? ' •' : ''}`, note: SITUATION_NOTES[this.sheetPick][s] ?? '' }))], this.situationPick, (v) => {
+      this.situationPick = v;
+      if (!(SHEET_STRENGTH.live[0] > 0.5)) setSituationPreview(v === 'base' ? {} : { [v]: 1 }, false);
+      this.say(v === 'base' ? `${CLOUD_TYPE_WORDS[this.sheetPick]}: its base` : `${SITUATION_WORDS[v as keyof typeof SITUATION_WORDS]}${live ? ' (Live: the game\'s own strengths stand)' : ' at full, every other at nought'}`);
+      this.renderDials();
+    }));
+    const s = this.situationPick === 'base' ? -1 : SITUATIONS.indexOf(this.situationPick as (typeof SITUATIONS)[number]);
+    box.appendChild(el('div', 'clab-note', SITUATION_NOTES[this.sheetPick][s < 0 ? 'base' : SITUATIONS[s]] ?? ''));
+    for (let k = 0; k < SHEET_KEYS.length; k++) {
+      const key = SHEET_KEYS[k];
+      if (SHEET_ANVIL_KEYS.has(key) && this.sheetPick !== 'cumulonimbus') continue;
+      if (s >= SIT_RAINING && !PLACE_KEYS.includes(key)) continue;
+      if (s >= 0 && SITUATION_REFUSED[key]) {
+        box.appendChild(el('div', 'clab-note', `${SHEET_KEY_WORDS[key]}: the base's alone (${SITUATION_REFUSED[key]})`));
+        continue;
+      }
+      box.appendChild(this.sheetRow(t, s, k, key));
+    }
+    const row = el('div', 'clab-row');
+    const def = el('button', 'clab-b', `Defaults of ${CLOUD_TYPE_WORDS[this.sheetPick]}`);
+    def.title = "this sheet's base back to the shared start (His recipe's) and every one of its situations empty";
+    def.onclick = () => {
+      clearSheet(t);
+      this.say(`${CLOUD_TYPE_WORDS[this.sheetPick]}'s sheet back to its start`);
+      this.renderDials();
+    };
+    row.appendChild(def);
+    box.appendChild(row);
+    // The strengths: a slider each to preview blends, or with Live the game's own (read-only numbers).
+    box.appendChild(el('h3', '', 'Strengths now'));
+    const lv = el('label', 'clab-check');
+    const lvBox = el('input');
+    lvBox.type = 'checkbox';
+    lvBox.checked = live;
+    lvBox.onchange = () => {
+      setSituationPreview(this.situationPick === 'base' || lvBox.checked ? {} : { [this.situationPick]: 1 }, lvBox.checked);
+      this.say(lvBox.checked ? "Live: the strengths are the game's own (the hour, the air, the wind, the rain), Raining each place's own" : 'the strengths are the sliders below');
+      this.renderDials();
+    };
+    lv.append(lvBox, document.createTextNode(" Live: the game's own strengths (the hour, the air, the wind aloft, the rain; Raining each place's own wetness), shown as numbers"));
+    box.appendChild(lv);
+    for (let i = 0; i < SITUATIONS.length; i++) {
+      const name = SITUATION_WORDS[SITUATIONS[i]];
+      if (live) {
+        box.appendChild(el('div', 'clab-note', `${name}: ${(SHEET_STRENGTH.liveNow[i]).toFixed(2)}${i === SIT_RAINING ? ' (each place its own)' : i > SIT_RAINING ? ' (no age until step 3)' : ''}`));
+        continue;
+      }
+      box.appendChild(this.slider(`${name} strength`, `how strongly ${name} applies in this preview (0 none, 1 whole)`, 0, 1, 0.01, () => SHEET_STRENGTH.preview[i], (v) => {
+        setSituationPreview({ [SITUATIONS[i]]: v }, false, true);
+      }, { key: `lab.strength.${SITUATIONS[i]}` }));
+    }
+  }
+
+  /** Whether a situation of a sheet holds any dial (its button's mark). */
+  private situationMoved(t: number, s: number): boolean {
+    for (let k = 0; k < SHEET_KEYS.length; k++) if (changeHeld(t, s, k)) return true;
+    return false;
+  }
+
+  /** One sheet dial's row: its slider showing the result (base plus the situation's change), a "moved" mark and its clear. */
+  private sheetRow(t: number, s: number, k: number, key: SheetKey): HTMLElement {
+    const [lo, hi] = sheetRangeOf(key);
+    const span = hi - lo;
+    const step = span > 10000 ? 100 : span > 100 ? 1 : span > 10 ? 0.5 : span > 1 ? 0.01 : 0.001;
+    const metres = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean'].includes(key);
+    const held = s < 0 ? SHEETS.ownSet[t * SHEET_KEYS.length + k] === 1 : changeHeld(t, s, k);
+    const note = s < 0 ? `${SHEET_KEY_WORDS[key]}, ${CLOUD_TYPE_WORDS[SHEET_TYPES[t]]}'s base (the shared start, His recipe's, until moved here)` : `${SHEET_KEY_WORDS[key]} at ${SITUATION_WORDS[SITUATIONS[s]]} whole: the slider shows the result; what is kept is its change from the base (${changeOf(t, s, k) >= 0 ? '+' : ''}${changeOf(t, s, k)})`;
+    const r = this.slider(`${held ? '• ' : ''}${SHEET_KEY_WORDS[key]}`, note, lo, hi, step, () => (s < 0 ? baseOf(t, k) : Math.min(hi, Math.max(lo, baseOf(t, k) + changeOf(t, s, k)))), (v) => {
+      const w = s < 0 ? setSheetBase(t, k, v) : setSheetChange(t, s, k, v - baseOf(t, k));
+      if (w.length) this.say(w.join('; '));
+      this.renderDials();
+    }, { key: `sheet.${SHEET_TYPES[t]}.${s < 0 ? 'base' : SITUATIONS[s]}.${key}`, unit: metres ? 'm' : key === 'rise' ? 'm/s' : '' });
+    if (held) {
+      const c = el('button', 'clab-x', 'clear');
+      c.title = s < 0 ? 'back to the shared start' : 'this situation changes it no more';
+      c.onclick = () => {
+        if (s < 0) clearSheetBase(t, k);
+        else clearSheetChange(t, s, k);
+        this.renderDials();
+      };
+      r.appendChild(c);
+    }
+    return r;
   }
 
   private renderDials(): void {
@@ -1171,6 +1318,10 @@ export class CloudLab {
     }));
     const g = groups.find((x) => x.id === this.dialGroup) ?? groups[0];
     if (!g) return;
+    if (g.id === 'sheets') {
+      this.drawSheets(box);
+      return;
+    }
     if (g.id === 'march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
     for (const d of g.group.dials) box.appendChild(this.dialRow(d));
   }
@@ -1205,7 +1356,10 @@ export class CloudLab {
     if (!set) return '';
     const skip = this.bestKeys();
     const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: set.groups.filter((g) => LAB_DIAL_GROUPS.includes(g.title)).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
-    return movedLine(only);
+    // Step 2's part B: and every sheet's moved values, compact, standing alone (each sheet put back to its start first).
+    const moved = sheetsMoved();
+    const sheets = Object.keys(moved).length ? `__debug.clouds({ tune: { sheets: ${JSON.stringify(moved)}, replaceSheets: true } })` : '';
+    return [movedLine(only), sheets].filter((x) => x).join('\n');
   }
 
   /**
@@ -1242,6 +1396,11 @@ export class CloudLab {
         else if (d.kind === 'choice' && typeof start === 'string') words.push(...d.set(start));
       }
     }
+    // Step 2's part B: every sheet back to its start and the preview at Base (the situations' dials are a tab of their own, above).
+    if (!sheetsAtStartNow()) moved++;
+    clearSheets();
+    setSituationPreview({}, SHEET_STRENGTH.live[0] > 0.5);
+    this.situationPick = 'base';
     this.drafts.clear();
     this.typing = null;
     const baked = RECIPE_TUNE.dilate !== dilate ? `; ${await recipeDrawn()}` : '';

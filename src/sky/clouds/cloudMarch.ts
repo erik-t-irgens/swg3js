@@ -1126,6 +1126,33 @@ interface RecipeReads {
   rk: Any;
   rv: Any;
   rm: Any;
+  /** Step 2's part B: the layer's lean and stretch (`RECIPE_U.lx`), set where a layer's lanes are made (`sheetLanesOf`). */
+  lx?: Any;
+}
+
+/**
+ * Step 2's part B (each low type's sheet by situation, `cloudSheets.ts`): the cut's lanes for one layer and one place, as the wirings
+ * read them, from the shared ones: Carving, Wispy edges and Thickness the place's own (`sheet`, worked in `cutPlaceNodes` by the
+ * place's type weights), the flat base, dense from and the wetness dials the layer's (`lw`), the tiles the layer's (`lz` in `rt`'s
+ * place) and its lean and stretch (`lx`). At the base sheets every lane is the shared one's number, so the wirings read today's.
+ */
+function sheetLanesOf(Q: RecipeReads, t: string, li: Any, sheet: Any): RecipeReads {
+  const v = layerSheetVecs(Q, t, li);
+  return sheetLanesWith(Q, sheet, v.lz, v.lw, v.lx);
+}
+
+/** A layer's three sheet vectors (`lz`, `lw`, `lx`), read once (the lit sample reads them for all its light steps). */
+function layerSheetVecs(Q: RecipeReads, t: string, li: Any): { lz: Any; lw: Any; lx: Any } {
+  const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
+  const lw = rq(int(li).add(RQ_AT.lw)).toVar(`swgCloud${t}Lw`);
+  const lz = rq(int(li).add(RQ_AT.lz)).toVar(`swgCloud${t}Lz`);
+  const lx = rq(int(li).add(RQ_AT.lx)).toVar(`swgCloud${t}Lx`);
+  return { lz, lw, lx };
+}
+
+/** The lanes from a place's sheet and its layer's three vectors already read (`sheetLanesOf`'s, the light steps'). */
+function sheetLanesWith(Q: RecipeReads, sheet: Any, lz: Any, lw: Any, lx: Any): RecipeReads {
+  return { ...Q, re: vec4(sheet.x, sheet.y, sheet.z, Q.re.w), rh: vec4(Q.rh.x, Q.rh.y, lw.x, lw.y), rk: vec4(Q.rk.x, Q.rk.y, lw.z, lw.w), rt: lz, lx };
 }
 
 /** Where the cut's vectors start in the march's `rch` array: after the layers' reaches. */
@@ -1185,7 +1212,7 @@ interface CutSums {
  *      cut. `t` names the place's variables (the density's own, or the march's at a lit sample). `cells` (how cellular the types
  *      are) goes back with the place for the light steps' own covers (`recipeCoverWiredOf`).
  */
-function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any } {
+function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any } {
   const face = R.face;
   const mp = cutReadAt(R, cutReadKit(R, t, li), t, p, y, s0);
   const m = vec4(0, 0, 0, 1).toVar(`swgCloud${t}M`);
@@ -1217,7 +1244,22 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
     return x;
   };
   const place = recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, Q, rims, (v: Any) => floor(v), pairAt, {} as RecipePlace<Any>);
-  return { place, cur, cells: q1.x };
+  // Step 2's part B: the place's own Carving, Wispy edges and Thickness: each type's own less the shared (`tp`) blended by the place's
+  // weights (the first type's plus each other's difference by its weight, so types that agree give their number to the bit), and
+  // Raining's change (`tr`) by the place's own wetness (`g3.z`, the rain's: from `tp.w` over one over `tr.w`, nought where the lab
+  // previews), added to the shared, never under nought. Base sheets: the shared to the bit.
+  // Worked only where one of the layer's types holds a sheet of its own (`rl.z` over 0.75, the writer's flag; 0.5 otherwise, as it
+  // always stood), so a layer whose types all read the shared start reads nothing more.
+  const sheet = vec3(Q.re.x, Q.re.y, Q.re.z).toVar(`swgCloud${t}Sheet`);
+  If(rq(int(li).mul(RQ_AT.layer).add(RQ_AT.rl)).z.greaterThan(0.75), () => {
+    const tpA = rq(ta.add(RQ_AT.tp)).toVar(`swgCloud${t}TpA`);
+    const trA = rq(ta.add(RQ_AT.tr)).toVar(`swgCloud${t}TrA`);
+    const dP = tpA.add(rq(tb.add(RQ_AT.tp)).sub(tpA).mul(w.y)).add(rq(tc.add(RQ_AT.tp)).sub(tpA).mul(w.z));
+    const dR = trA.add(rq(tb.add(RQ_AT.tr)).sub(trA).mul(w.y)).add(rq(tc.add(RQ_AT.tr)).sub(trA).mul(w.z));
+    const sR = clamp(g3.z.sub(tpA.w).mul(trA.w), 0, 1);
+    sheet.assign(max(vec3(Q.re.x, Q.re.y, Q.re.z).add(dP.xyz).add(dR.xyz.mul(sR)), vec3(0, 0, 0)));
+  });
+  return { place, cur, cells: q1.x, sheet };
 }
 
 /** What a layer's map read needs before its place: the wind's direction and strength, the warp's offset and the layer's streak (`cutReadAt`). */
@@ -1275,7 +1317,7 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
  * weight (the types' density and the wetness by the cloud's depth inside, `recipeCoreOf`), times our sigma, the layer's own density
  * and the reach's fade. Built inside the caller's branch.
  */
-function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any }): { pd: Any; l3: Any; lo: RecipeLow<Any>; ext: Any; fadeK: Any } {
+function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any }): { pd: Any; l3: Any; lo: RecipeLow<Any>; ext: Any; fadeK: Any } {
   const P = R.prof;
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const eL = float(f.fr.eLow).toVar(`swgCloud${t}EL`);
@@ -1292,9 +1334,16 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     const wq2 = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy)).level(0)).xy.mul(2).sub(1);
     sOff.assign(vec3(wq2.x, 0, wq2.y).mul(Q.rv.x));
   });
+  // Step 2's part B: Lean with the wind and Stretch along the wind (the layer's, `lx`): the shape's read moved upwind by the lean
+  // times the height over the layer's base (so the cloud's upper part stands downwind), then its along-axis taken in by the stretch
+  // (b the layer's axis times the root of the stretch's share: p - b (b . p), the main thread's offsets taken in alike). Each at
+  // nought, the place itself to the bit.
+  const lx = Q.lx;
+  const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));
+  const pS = pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))).toVar(`swgCloud${t}PS`);
   // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`), moved by our warp and
   // leaned downwind by our anvil (both nought at their starts and at a cumulus).
-  const sh = vec4(Q.shape.sample(p.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK))).level(0)).toVar(`swgCloud${t}Sh`);
+  const sh = vec4(Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK))).level(0)).toVar(`swgCloud${t}Sh`);
   const lo = recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, f.thr, eL, {} as RecipeLow<Any>);
   const l3 = float(lo.l3).toVar(`swgCloud${t}L3`);
   const val = float(l3).toVar(`swgCloud${t}Val`);
@@ -1328,11 +1377,14 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
  *   4. The full form's: the margin (his red's cut before its clamp), the light's depth (his low cloud), and the cloud above for the
  *      sky's light (the allowance counted as cloud up the type's column, our rain belly in a tall column's lowest third).
  */
-function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, at: CutAt, sum: CutSums): void {
+function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutSums): void {
   const P = R.prof;
   const { li, p, y, far, s0, s1, rc } = at;
   const t = `${tag}C`;
-  const { place } = cutPlaceNodes(R, Q, t, li, p, y, s0, s1);
+  const { place, sheet } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1);
+  // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
+  // flat base, dense from, wetness dials, lean and stretch).
+  const Q = sheetLanesOf(Q0, t, li, sheet);
   const f = cutFrameNodes(Q, t, y, place);
   const ac = float(max(f.fr.altCov, f.fr.anvilW)).toVar(`swgCloud${t}Ac`);
   // What the march counts as cloud here, from the cut (`recipeCoverOf`): the cover met is 1 less the threshold (nought over and
@@ -1340,7 +1392,7 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, at: CutAt, sum: CutSu
   const cv = recipeCoverOf(SHAPE_NODE, f.thr, place.x, {} as RecipeCover<Any>);
   sum.cov.assign(max(sum.cov, cv.met));
   If(f.thr.lessThan(0.9999), () => {
-    const v = cutValueNodes(R, Q, t, true, li, p, null, far, s0, rc, place, f);
+    const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f);
     const col = f.col;
     sum.sigma.addAssign(v.pd);
     sum.hw.addAssign(v.pd.mul(col.alt));
@@ -1373,19 +1425,22 @@ function cutLayerOf(R: Reads, Q: RecipeReads, tag: string, at: CutAt, sum: CutSu
  * not change: no map read at all, the shape volume (and the detail where `det` says the view ray still lets enough through) and the
  * place's own column, frame and core. Nought outside the layer's band and reach.
  */
-function cutLightFn(R: Reads, Q: RecipeReads): Any {
+function cutLightFn(R: Reads, Q0: RecipeReads): Any {
   const face = R.face;
   return Fn((args: Any[]) => {
-    const [p, y, det, li, pa, pb] = [...args];
+    const [p, y, det, li, pa, pb, ps, lz, lw, lx] = [...args];
     const out = float(0).toVar('swgCloudLCOut');
     const s0 = vec4(face.slot(li, 0)).toVar('swgCloudLCS0');
     const rc = vec4(R.rch.element(li)).toVar('swgCloudLCRc');
     const far = length(p).toVar('swgCloudLCFar');
     If(y.greaterThan(s0.x.sub(R.t11.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
       const place = placeOfVecs(pa, pb);
+      // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps`), the layer's own lanes (its three
+      // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`).
+      const Q = sheetLanesWith(Q0, ps, lz, lw, lx);
       const f = cutFrameNodes(Q, 'LC', y, place);
       If(f.thr.lessThan(0.9999), () => {
-        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, det, far, s0, rc, place, f).pd);
+        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f).pd);
       });
     });
     return out;
@@ -1399,6 +1454,10 @@ function cutLightFn(R: Reads, Q: RecipeReads): Any {
       { name: 'li', type: 'int' },
       { name: 'pa', type: 'vec4' },
       { name: 'pb', type: 'vec4' },
+      { name: 'ps', type: 'vec4' },
+      { name: 'lz', type: 'vec4' },
+      { name: 'lw', type: 'vec4' },
+      { name: 'lx', type: 'vec4' },
     ],
   });
 }
@@ -2051,6 +2110,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
               const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
+              // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest.
+              const ps = vec4(pc.sheet, 0).toVar('swgCloudPCS');
+              const lsv = layerSheetVecs(Q, 'PCL', lc);
               // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
               // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
               // the lit sample's (`recipeCoverWiredOf`).
@@ -2073,7 +2135,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
                   return x;
                 };
                 const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
-                const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb)).mul(len);
+                const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);
                 tau.addAssign(e);
                 if (k < DEPTH_STEPS) tauN.addAssign(e);
               });
