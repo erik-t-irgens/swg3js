@@ -31,7 +31,9 @@ const ok = (cond: boolean, what: string) => {
   for (const w of [...worlds, 'nowhere']) {
     const s = cloudStartFor(w, w);
     // The owner's late word of 24 November: every world starts from 2.1's three decks, one layer each, named for its deck.
-    ok(s.layers.map((l) => l.name).join() === 'Low deck,Middle deck,High deck', `${w}: the Low, Middle and High decks, one layer each`);
+    // Step 3's part 1: and a world where SWG's rows thunder over a low deck holding no cumulonimbus, its storm deck after them.
+    const stormDeck = !!CLOUD_CLIMATES[w]?.thunder && !CLOUD_CLIMATES[w].low.types.includes('cumulonimbus');
+    ok(s.layers.map((l) => l.name).join() === `Low deck,Middle deck,High deck${stormDeck ? ',Storm deck' : ''}`, `${w}: the Low, Middle and High decks, one layer each${stormDeck ? ', and its storm deck' : ''}`);
     const [lo, mi, hi] = s.layers;
     ok(lo.base >= 300 && lo.base <= 3000 && mi.base >= 3000 && mi.base <= 6000 && hi.base >= 7000 && hi.base <= 10000, `${w}: the decks at 2.1's heights (low ${lo.base} m, middle ${mi.base}, high ${hi.base})`);
     ok(lo.base + lo.thickness <= 10000 + 1, `${w}: the low deck's storm towers top out by 10 km over the ground`);
@@ -154,7 +156,8 @@ const ok = (cond: boolean, what: string) => {
 
 {
   const host: StackHost & { calls: number } = {
-    layers: copyStack(cloudStartFor('naboo', 'naboo').layers),
+    // Its three decks (step 3's part 1 lays a storm deck after them; these edits count from a stack of three).
+    layers: copyStack(cloudStartFor('naboo', 'naboo').layers.slice(0, 3)),
     calls: 0,
     setLayers(list: readonly CloudLayer[]) {
       this.layers = copyStack(list);

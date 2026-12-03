@@ -386,7 +386,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const pins = [
     'face.cutPair(li, mp, [m, g3]);',
     'heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)',
-    'recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, Q, rims, (v: Any) => floor(v), pairAt,',
+    'recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, kit.o2W.y, Q, rims, (v: Any) => floor(v), pairAt,',
     'const pr = rq(int(i).add(RQ_AT.cut));\n    return [pr.x, pr.y] as const;',
     'If(h.greaterThan(0), () => {\n      x.assign(heaps());',
     'return { base: pa.x, height: pa.y, x: pa.z, W: pa.z, wet: pa.w, gs: pb.x, ge: pb.y, typeV: pb.z, density: pb.w };',
@@ -423,7 +423,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     'If(Q.rv.z.greaterThan(0.5), () => {',
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
-  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const mp = cutReadAt\(R, cutReadKit\(R, t, li\), t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
+  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const kit = cutReadKit\(R, t, li\);\s*const mp = cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance
@@ -731,7 +731,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
           const wet = q(t.wetPlace);
           const tower = q(t.towerCut);
           if (wet > 0) wets++;
-          recipePlaceWiredOf(SHAPE_NUM, (_name, v) => v, s0, g3, cur, hb, reach, t.cells, dens, U, rimsNum, Math.floor, pairAt, placeW);
+          recipePlaceWiredOf(SHAPE_NUM, (_name, v) => v, s0, g3, cur, hb, reach, t.cells, dens, 0, U, rimsNum, Math.floor, pairAt, placeW);
           const x = d.heapsDraw > 0 ? recipeAllowanceOf(SHAPE_NUM, cover1, q(t.rankMix), recipeBandOf(SHAPE_NUM, cover1, t.cells, T.heapEdge, sheetBand), d.heapsDraw) : cover1;
           const W = cutAt(x, row);
           recipeColumnOf(SHAPE_NUM, run.stackF[0], run.stackF[1], hb, reach, tower, d.baseFromMap, d.towersRaise, d.towerGain, col);

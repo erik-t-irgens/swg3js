@@ -9,6 +9,8 @@
 //        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
 //        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
+//        [--costs standard|storms|fair|both]   (with --time: which cost views; the standard five, or step 3's stormy worlds at level 3,
+//                     or Naboo's fair level 0 beside its storm deck, or the standard and the stormy)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
 //        [--base-from <an earlier run's folder>]   (with --base: the base's stills, strips and passes lent by an earlier run of
 //                     the same base commit, clock, size, captures, exposure rule, bench code and view, its pictures copied in;
@@ -147,11 +149,26 @@ function selectViews(list) {
 const VIEWS = A.views ? selectViews(A.views) : TIME_FRAMES ? [] : selectViews('V');
 
 // The cost views (W2a's: the street, the open view at dusk, flight inside six layers at three held moments).
-const COSTS = [
+const COSTS_STANDARD = [
   { id: 'street', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'start', level: 2, hour: 'noon', lowDeg: 3, camera: { look: [1.2, -0.42] } },
   { id: 'open dusk', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'dusk', lowDeg: 3, camera: { face: 'sun', up: 6.88, fov: 60, raise: 60 } },
   ...[1795988000, 1795988600, 1795990000].map((t) => ({ id: `flight ${t}`, world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'noon', lowDeg: 3, ship: true, clock: t, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } })),
 ];
+// Pass 3's step 3 (storms): stormy cost views (`--costs storms`, or `both` after the standard ones): each world's own start at a
+// level SWG thunders at, reached at once, from the ground looking up into the sky and in flight at 3 km. Kashyyyk's low deck holds
+// three types (its storms a deck of their own since step 3), Dantooine's lays cumulonimbus in its own deck, Naboo has a free slot.
+const COSTS_STORMS = [
+  ...['kashyyyk', 'dantooine', 'naboo'].flatMap((w) => [
+    { id: `${w} storm ground`, world: w, at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, camera: { face: 'away', up: 12, fov: 60, raise: 2 } },
+    { id: `${w} storm flight`, world: w, at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } },
+  ]),
+];
+// Pass 3's step 3: a world's fair level beside a storm deck that lays nothing there (Naboo at level 0), `--costs fair`.
+const COSTS_FAIR = [
+  { id: 'naboo fair ground', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, camera: { face: 'away', up: 12, fov: 60, raise: 2 } },
+  { id: 'naboo fair flight', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } },
+];
+const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : COSTS_STANDARD;
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };

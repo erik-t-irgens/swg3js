@@ -620,7 +620,7 @@ const ok = (what: string) => {
   };
   const labDials = set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title)).flatMap((x) => x.dials);
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'The density (alto, cirro)', 'His recipe', 'The look', 'The march'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the density, his recipe, the look, the march");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The march'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the density, his recipe, the look, the march");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {

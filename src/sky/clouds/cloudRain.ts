@@ -15,6 +15,7 @@ import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '.
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './cloudRecipe.ts';
 // Step 2's part A: the clouds' one scale, the gate's read through the door as the march's.
 import { CLOUD_SCALE } from './cloudScale.ts';
+import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
 // Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
@@ -164,11 +165,21 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   const cut = ca + (CUT_ROW[ci + 1] - ca) * (ct - ci);
   // The place's column (`recipeColumnOf`): on the map's base by "Bases from the map", its types' reach raised by a tower's spot.
   const lb = stack[s];
-  const lt = stack[s + 1];
+  // Step 3's part 1: the deck's own top (a storm layer's slot holds its storm's top: less its rise, exactly; nought elsewhere).
+  const lt = stack[s + 1] - STORM_LAYERS[l * STORM_LAYER_FLOATS + 2];
   const hb = Math.min(lb + CUT_IN[1], lt - 1);
   const base = lb + (hb - lb) * Math.min(1, Math.max(0, R.baseFromMap));
   const share = Math.min(CUT_IN[2] * (1 + Math.min(1, Math.max(0, R.towersRaise)) * T.towerGain * CUT_IN[3]), 1);
-  const height = Math.max(share * (lt - base), 1);
+  // Step 3's part 1: a cumulonimbus weight's column reaches the world's ceiling (`recipeStormColumnOf`'s rule, the card's): the place's
+  // cumulonimbus weight (the filtered mix decoded, `rainChangeInto`, by which of the layer's slots holds it) times the layer's rise
+  // (`STORM_LAYERS`: nought outside a storm layer and with Storms off), never under a metre.
+  rainChangeInto(stack, s);
+  // (Summed in a kept slot: a local a branch carries from a whole nought is a number made.)
+  CBW[0] = 0;
+  if (stack[s + 4] === CB_TYPE) CBW[0] += MIX3[0];
+  if (stack[s + 5] === CB_TYPE) CBW[0] += MIX3[1];
+  if (stack[s + 6] === CB_TYPE) CBW[0] += MIX3[2];
+  const height = Math.max(Math.max(share * (lt - base), 1) + CBW[0] * STORM_LAYERS[l * STORM_LAYER_FLOATS + 2], 1);
   // The column's foot: where its flat base has opened (`flatBase`, never over a tenth of it) and a tenth of the way up, both under
   // every low type's curve start, so his threshold there is the cut itself.
   // Step 2's part A: read through the door as the march reads it (`recipeFrameInto`, `writeRecipeFrame`): the flat base and the
@@ -206,7 +217,7 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   // His low erosions' strength at the place (`recipeCutFrameOf`'s eLow: his coverage the cut stands for, firmer by the wetness), the
   // place's own Carving as the card works it (`cutPlaceNodes`: each type's own by the place's weights, Raining's by its wetness).
   const c5 = (cut + 0.3) / 1.2 / 0.2;
-  rainChangeInto(stack, s);
+  // (The mix decoded and Raining's changes by type already, `rainChangeInto` above, for the storm's column.)
   const V = SHEET_VALUE;
   const K = SHEET_KEY_COUNT;
   const ta = SHEET_OF_TYPE[stack[s + 4] | 0] * K;
@@ -249,6 +260,8 @@ function lowAt(): void {
   RED_IO[4] = Math.min(1, Math.max(0, (l2 - la) / Math.max(1 - la, 1e-4)));
 }
 const LOW = new Float64Array(2);
+/** Step 3's part 1: the place's cumulonimbus weight in the rain's gate (a kept slot). */
+const CBW = new Float64Array(1);
 /** The mix's three weights at the read (decoded once from the filtered mix, as the card's), and Raining's Carving change by type. */
 const MIX3 = new Float64Array(3);
 const RCH = new Float64Array(3);

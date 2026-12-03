@@ -56,6 +56,7 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
+import { STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -692,6 +693,9 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
         }
       }
     }
+    // Step 3's part 1: a storm layer (`cloudStorm.ts`' `STORM_LAYERS`, the run's this frame) reaches the storm reach; its top in the stack
+    // is the storm's already (the ceiling here), so every walk and gate of it by its top takes that.
+    if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
     const reach = storm ? T.stormReach : T.reach;
     r.x = reach;
     r.y = reach * (1 - T.fade) - 1;
@@ -779,6 +783,9 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
     off.y = v1 - Math.floor(v1);
     const o2 = u.off2[i];
     o2.x = sy;
+    // Step 3's part 1: the layer's storm rise (`STORM_LAYERS`' [2]: the ceiling less the deck's top in a storm layer with Storms on,
+    // nought otherwise) in the lane this vector left unwritten, so the cut's place reads it with the warp's offset it reads already.
+    o2.y = STORM_LAYERS[i * STORM_LAYER_FLOATS + 2];
     o2.z = c;
     o2.w = sn;
     const sk = u.streak[i];
@@ -1230,7 +1237,8 @@ interface CutSums {
  */
 function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any } {
   const face = R.face;
-  const mp = cutReadAt(R, cutReadKit(R, t, li), t, p, y, s0);
+  const kit = cutReadKit(R, t, li);
+  const mp = cutReadAt(R, kit, t, p, y, s0);
   const m = vec4(0, 0, 0, 1).toVar(`swgCloud${t}M`);
   const g3 = vec4(0, 0, 0, 0).toVar(`swgCloud${t}G3`);
   face.cutPair(li, mp, [m, g3]);
@@ -1259,7 +1267,9 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
     });
     return x;
   };
-  const place = recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, Q, rims, (v: Any) => floor(v), pairAt, {} as RecipePlace<Any>);
+  // Step 3's part 1: the layer's storm rise (`cloudStorm.ts`' `STORM_LAYERS`, written into the warp's offset vector's free lane by
+  // `writeOffsets`, read here with it: no read more), by the place's cumulonimbus weight (`cur.w`) in the column.
+  const place = recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, kit.o2W.y, Q, rims, (v: Any) => floor(v), pairAt, {} as RecipePlace<Any>);
   // Step 2's part B: the place's own Carving, Wispy edges and Thickness: each type's own less the shared (`tp`) blended by the place's
   // weights (the first type's plus each other's difference by its weight, so types that agree give their number to the bit), and
   // Raining's change (`tr`) by the place's own wetness (`g3.z`, the rain's: from `tp.w` over one over `tr.w`, nought where the lab

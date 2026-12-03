@@ -97,6 +97,9 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 // Step 2's part B: each low type's sheet by situation (the frame's step, the console's sheets and situations, the report).
 import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
+// Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
+import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { recipeStormColumnOf } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -161,6 +164,8 @@ export class CloudRun {
   groundY = 0;
   /** Step 2's part A: the world's own clouds' scale (its climate's, `cloudScale.ts`); the scale now is `CLOUD_SCALE[0]`. */
   worldScale = 1;
+  /** Step 3's part 1: the world's own storm ceiling (its climate's, metres over the ground, cloud space); the ceiling now is `STORM_WORLD[0]`. */
+  worldCeiling = 11000;
   /** Pass 3, W2b part D: the camera's place in the world this frame (the map's face reads the ground's grid about it). */
   camX = 0.5;
   camZ = 0.5;
@@ -261,6 +266,11 @@ export class CloudRun {
     // Step 2's part B: the world's air for Humid and Dry, and the last rain walked afresh (its fix: the slow level's steps go with the
     // schedule, `makeSpeeds`).
     this.worldMoist = s.moist + 0;
+    // Step 3's part 1: the world's storm ceiling (its climate's, metres over the ground in cloud space; a world of his own its borrowed
+    // world's), what a storm layer's cumulonimbus column reaches and its storm's top stands at with Storms on.
+    this.worldCeiling = s.ceiling;
+    STORM_WORLD[0] = s.ceiling;
+    STORM_WORLD[1] = s.ceiling;
     this.rainEnd[1] = Number.NaN;
     // The schedule's own seed (the weather's: FNV-1a of the pack id), unless handed one.
     this.seed = (o.seed ?? seedOf(o.packId)) | 0;
@@ -659,7 +669,11 @@ export class CloudRun {
       this.packedVersion = this.version;
       this.count = packStack(this.layers, sf, this.stackF);
       packCovers(this.layers, this.coversF);
+      // Step 3's part 1: each layer's own top as packed (a storm layer's slot holds its storm's top while it is one).
+      deckTopsKept(this.stackF, this.count);
     }
+    // Step 3's part 1: every layer's own top back before the frame's packing reads it (`stormLayersInto` raises a storm layer's again).
+    deckTopsBack(this.stackF, this.count);
     packStackFrame(this.count, this.coversF, sf, this.stackF);
     packTypes(this.typesF);
     // Pass 3, W2b part C: each heap stands on its own base (the map's first slice's b, `baseSpread` either way about the
@@ -683,6 +697,15 @@ export class CloudRun {
     const RR = RAIN_ROWS;
     const rw = this.mf.rowsWet;
     for (let k = 0; k < 5; k++) rw[k] = RR.on > 0 && RR.fall[k] > ROWS_FALL_LEAST ? T.wetFromRows : 0;
+    // Step 3's part 1: the storm layers now (Storms on, cumulonimbus at a level the field spans), each one's rise to the world's
+    // ceiling and its storm's top (`cloudStorm.ts`), and its band walked to that top (the bands below, the march's reach and gates).
+    stormLayersInto(this.stackF, this.count, sf);
+    const SL = STORM_LAYERS;
+    const tops = sf.bandTop;
+    for (let i = 0; i < this.count; i++) {
+      const so = i * STORM_LAYER_FLOATS;
+      if (SL[so] > 0.5 && SL[so + 3] > tops[i]) tops[i] = SL[so + 3];
+    }
     this.bands = packBands(this.stackF, this.count, this.bandsF, sf.bandTop);
     const fr = this.frameF;
     fr[0] = this.count;
@@ -1128,6 +1151,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
     CLOUD_RUN.touch();
   }
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
+  // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
+  if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
   // The shape proof: the density's dials (`{ profile: { sharpen: 0.4 } }`), and each type's curves (`{ profileTypes: { cumulus:
@@ -1187,6 +1212,15 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       note: 'clouds({ tune: { sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } } }); the strengths\' dials: clouds({ tune: { situations: { eveningAt: 18.5 } } }); README, "Each type\'s sheet"',
     },
     level: { now: round(r.level, 3), from: r.levelFrom === 2 ? `held at ${r.hold}` : r.levelFrom === 1 ? "the weather's own (held or forced on this machine)" : "the shared schedule's, in closed form" },
+    // Step 3 (storms): the switch, this world's ceiling and its climate's, and the storm layers now (cumulonimbus at a level the
+    // weather field spans: each one's column reaches the ceiling, its band and gates its storm's top).
+    storms: {
+      on: STORM_TUNE.on > 0.5,
+      ceilingKm: round(STORM_WORLD[0] / 1000, 2),
+      worldCeilingKm: round(r.worldCeiling / 1000, 2),
+      layers: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 ? [{ i, name: l.name, topM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 3] - r.groundY, 0), riseM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 2], 0) }] : [])),
+      note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
+    },
     layers: r.layers.map((l, i) => {
       const o = i * CLOUD_LAYER_VEC4 * 4;
       // Its types' shares at the level now (a deck whose rain type grows with the weather says so).
@@ -1472,7 +1506,8 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
   const V = CLOUD_LAYER_VEC4 * 4;
   const s = layer * V;
   const lb = snap.stack[s];
-  const lt = snap.stack[s + 1];
+  // Step 3's part 1: the deck's own top (a storm layer's slot holds its storm's top: less its rise, exactly).
+  const lt = snap.stack[s + 1] - STORM_LAYERS[layer * STORM_LAYER_FLOATS + 2];
   const o = layer * 2 * RING_FLOATS;
   const texel = snap.plan[o + 18];
   const row = new Float64Array(RECIPE_CUT_N);
@@ -1485,6 +1520,7 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
   // Step 2's part B: and the layer's own sheets (its tile now over its base tile, its rise, lean and stretch: `recipeShapeAtInto`).
   const uvw = new Float64Array(3);
   const px: number[] = [];
+  const cutMix = new Float64Array(3);
   const out: Record<string, unknown>[] = [];
   for (const [x, z] of at) {
     const tx = (x - I.camX + snap.plan[o]) / texel - 0.5;
@@ -1494,6 +1530,11 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const x0 = R.heapsDraw > 0 ? recipeAllowanceOf(SHAPE_NUM, t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, sheetBand), R.heapsDraw) : t.localCover;
     const W = recipeCutOf(SHAPE_NUM, x0, Math.floor, (i) => [row[i], row[i + 1]] as const);
     recipeColumnOf(SHAPE_NUM, lb, lt, Math.min(lb + t.base, lt - 1), t.reach, t.towerCut, R.baseFromMap, R.towersRaise, T.towerGain, col);
+    // Step 3's part 1: a cumulonimbus weight's column to the world's ceiling (the card's `recipeStormColumnOf`), its weight from the mix.
+    mixDecodeInto(t.mix, cutMix);
+    let cbW = 0;
+    for (let k = 0; k < 3; k++) if (snap.stack[s + 4 + k] === CB_TYPE) cbW += cutMix[k];
+    col.height = recipeStormColumnOf(SHAPE_NUM, col.height, cbW, STORM_LAYERS[layer * STORM_LAYER_FLOATS + 2]);
     const y = col.base + 0.2 * col.height;
     recipeShapeAtInto(snap.stack, r.fullDrift, CLOUD_FEED.seconds, layer, x, y, z, uvw);
     shapeTexelOf(NOISE_KIT_NUM, uvw[0], uvw[1], uvw[2], R.dilate, px);

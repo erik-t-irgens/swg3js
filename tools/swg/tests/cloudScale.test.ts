@@ -57,6 +57,8 @@ const RUN = await load(NEW, 'sky/clouds/cloudRun.ts');
 const RH = await load(NEW, 'world/rainHere.ts');
 const WS = await load(NEW, 'world/weatherSchedule.ts');
 const CE = await load(NEW, 'sky/clouds/cloudCeiling.ts');
+// Step 3 (storms): the switch, off for the sections held to the base (Storms off is the build before to the bit).
+const ST = await load(NEW, 'sky/clouds/cloudStorm.ts');
 // The base's.
 const O_LY = await load(OLD, 'sky/clouds/cloudLayers.ts');
 const O_MA = await load(OLD, 'sky/clouds/cloudMarch.ts');
@@ -169,6 +171,9 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   r.attach({ planetId: 'naboo', packId: 'naboo', weights: WS.climateFor('naboo', 5), groundY: 12.5, renderer: null });
   or.attach({ planetId: 'naboo', packId: 'naboo', weights: WS.climateFor('naboo', 5), groundY: 12.5, renderer: null });
   ok(CLOUD_SCALE[0] === 1 && CLOUD_SCALE[1] === 12.5 && r.worldScale === 1, "a world's arrival sets the scale to its climate's (Naboo's 1) about its ground (12.5 m)");
+  // Step 3: held to the base with Storms off (with them on a storm layer's band walks to the world's ceiling by design: cloudStorms.test.ts).
+  ST.STORM_TUNE.on = 0;
+  let stormLanes = true;
   let frames = 0;
   const runBad: string[] = [];
   const marchBad: string[] = [];
@@ -215,6 +220,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         const at = nu.findIndex(([k]) => k === 'u.l9.w');
         if (!(at >= 0 && nu[at][1] === 1)) l9w = false;
         if (at >= 0) nu[at] = ou[at];
+        // Step 3: the lane each layer's warp offset left unwritten (0.5) is the layer's storm rise, nought with Storms off.
+        for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+          const k = nu.findIndex(([n]) => n === `u.off2[${i}].y`);
+          if (k < 0 || nu[k][1] !== 0) stormLanes = false;
+          if (k >= 0) nu[k] = ou[k];
+        }
         marchBad.push(...differing(nu, ou).map((d) => `stack ${si} level ${level} camera ${ci}: ${d}`));
         RG.writeRecipeFrame(camV);
         O_RG.writeRecipeFrame(camV);
@@ -226,6 +237,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         // name, and each new one to what it stands for at the base sheets (each layer's tiles `rt`'s, its flat base, dense from and wet
         // dials `rh.zw` and `rk.zw`, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart from the shared ones, no
         // Raining change).
+        // Step 3: each type's curve vector's last lane, unwritten (0.5) before, marks the storm type (1 cumulonimbus, nought every other).
+        for (let ti = 0; ti < RG.RECIPE_U.rc.length; ti++) {
+          if (RG.RECIPE_U.rc[ti].w !== (CLOUD_TYPES[ti] === 'cumulonimbus' ? 1 : 0)) stormLanes = false;
+          const rcAt = RG.RQ_AT.types + ti;
+          for (let k = 0; k < nr.length; k++) if (nr[k][0] === `r.rc[${ti}].w` || nr[k][0] === `r.rq[${rcAt}].w`) nr[k] = [nr[k][0], 0.5];
+        }
         const om = new Map(orr);
         const byName = nr.filter(([k]) => om.has(k));
         cutBad.push(...differing(byName, orr).map((d) => `stack ${si} level ${level} camera ${ci}: ${d}`));
@@ -250,6 +267,8 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   ok(runBad.length === 0, `at scale 1 the run's whole frame is 87642ea's to the bit: the stack, the types, the bands and their tops, the plan, the map's tune and frame, every drift, the base channel's scale and the bands' reach under, the rain at the camera and coming (${frames} frames over two stacks, three levels and three cameras, ${nRun} numbers each; differing: ${runBad.slice(0, 4).join('; ') || 'none'})`);
   ok(marchBad.length === 0 && l9w, `at scale 1 every uniform of the march (the dials, the profile's, the clocks, the reaches and bands, every layer's noise frames) is 87642ea's to the bit, and the one lane the base left unwritten, l9.w, is one over the scale, 1 (differing: ${marchBad.slice(0, 4).join('; ') || 'none'})`);
   ok(cutBad.length === 0, `at scale 1 every uniform of the cut (each layer's offsets and lean, the tiles, the dials, the map's bands, the types' curves, the cut's row) is 87642ea's to the bit (differing: ${cutBad.slice(0, 4).join('; ') || 'none'})`);
+  ok(stormLanes, "the two lanes step 3 took (each layer's storm rise, nought with Storms off; each type's storm mark) hold what they stand for");
+  ST.STORM_TUNE.on = 1;
   r.detach();
   or.detach();
 }
@@ -401,7 +420,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
               const place = newRecipePlace();
               const pairAt = (i: number): readonly [number, number] => [f.rcut[i].x, f.rcut[i].y];
               const rims = (h: number, heaps: () => number, plain: number): number => (h > 0 ? heaps() : plain);
-              recipePlaceWiredOf(SHAPE_NUM, (_n: string, v: number) => v, s0, g3, cur, hb, t.reach, t.cells, 1.6, f.U, rims, Math.floor, pairAt, place);
+              recipePlaceWiredOf(SHAPE_NUM, (_n: string, v: number) => v, s0, g3, cur, hb, t.reach, t.cells, 1.6, 0, f.U, rims, Math.floor, pairAt, place);
               const w = newRecipeWired();
               recipeCutWiredOf(SHAPE_NUM, (_n: string, v: number) => v, y, place, f.U, w);
               const dens = recipeDensityWiredOf(SHAPE_NUM, 0.63, 0.41, w.col, place, f.U);

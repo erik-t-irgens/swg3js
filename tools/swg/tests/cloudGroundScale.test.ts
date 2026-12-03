@@ -60,6 +60,8 @@ const tree = async (base: string): Promise<Any> => ({
   WS: await load(base, 'world/weatherSchedule.ts'),
 });
 const N = await tree(NEW);
+// Step 3 (storms): the tree's switch, off for the section held to the base (Storms off is the build before to the bit).
+const NST = await load(NEW, 'sky/clouds/cloudStorm.ts');
 const O = await tree(OLD);
 
 /** A small seeded random (the checks' inputs, the same every run). */
@@ -155,6 +157,8 @@ const set = (I: Any, tau: number, cam: number[]): void => {
     // Each tree's ground laid by its own `setGround`, smoothed at the dial's start (the run's own smoothing at 1).
     layGround(T, 1, T.MP.CLOUD_MAP_TUNE.groundSmooth);
   }
+  NST.STORM_TUNE.on = 0;
+  let stormLanes = true;
   ok(N.GR.CLOUD_GROUND.on === 1 && O.GR.CLOUD_GROUND.on === 1 && N.SC.CLOUD_SCALE[0] === 1 && N.SC.CLOUD_SCALE[1] === GY, 'both trees stand a world at scale 1 about its ground, a test terrain laid under each');
   const cams: number[][] = [
     [1200.5, 650.25, -3400.5],
@@ -207,6 +211,22 @@ const set = (I: Any, tau: number, cam: number[]): void => {
           numbersOf(T.RG.RECIPE_U, 'r', b);
           rq.push(b);
         }
+        // Step 3: two lanes left unwritten (0.5) before: each layer's storm rise (nought with Storms off) and each type's storm mark.
+        for (const lane of [u[0], rq[0]]) {
+          for (let k = 0; k < lane.length; k++) {
+            const nm = lane[k][0];
+            if (/^u\.off2\[\d+\]\.y$/.test(nm)) {
+              if (lane[k][1] !== 0) stormLanes = false;
+              lane[k] = [nm, 0.5];
+            }
+            const mk = /^r\.(?:rc\[(\d+)\]|rq\[(\d+)\])\.w$/.exec(nm);
+            if (!mk) continue;
+            const ti = mk[1] !== undefined ? Number(mk[1]) : Number(mk[2]) - N.RG.RQ_AT.types;
+            if (!(ti >= 0 && ti < N.LY.CLOUD_TYPES.length)) continue;
+            if (lane[k][1] !== (N.LY.CLOUD_TYPES[ti] === 'cumulonimbus' ? 1 : 0)) stormLanes = false;
+            lane[k] = [nm, 0.5];
+          }
+        }
         marchBad.push(...differing(u[0], u[1]).map((d) => `${where}: ${d}`));
         cutBad.push(...differing(rq[0], rq[1]).map((d) => `${where}: ${d}`));
         // The twin's every channel at texels about the camera, both rings, each tree's own `evalTexel` over its own frame.
@@ -240,6 +260,8 @@ const set = (I: Any, tau: number, cam: number[]): void => {
   ok(marchBad.length === 0, `at scale 1 with a ground laid every uniform of the march is ${BASE}'s to the bit (differing: ${marchBad.slice(0, 4).join('; ') || 'none'})`);
   ok(cutBad.length === 0, `at scale 1 with a ground laid every uniform of the cut is ${BASE}'s to the bit (differing: ${cutBad.slice(0, 4).join('; ') || 'none'})`);
   ok(texels > 1000 && texBad.length === 0, `at scale 1 with a ground laid every channel of the twin's texels (the ground's say on the cover, the towers and the bases among them) is ${BASE}'s to the bit, both rings (${texels} texels; differing: ${texBad.slice(0, 4).join('; ') || 'none'})`);
+  ok(stormLanes, "the two lanes step 3 took (each layer's storm rise, nought with Storms off; each type's storm mark) hold what they stand for");
+  NST.STORM_TUNE.on = 1;
   for (const T of both) T.RUN.CLOUD_RUN.detach();
 }
 

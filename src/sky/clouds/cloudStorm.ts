@@ -1,0 +1,233 @@
+// Storms (pass 3's shape rebuild, step 3: storm life and the anvil; the brief is `A:\swg3js\port\pass3-design\shape-rebuild\
+// storm-life.md`, the owner's answers of 2 December bind it). A storm is today's cumulonimbus, drawn by the same noise and the same
+// cut, only born, grown and dying as a storm: the deck's cumulonimbus share is how many are born.
+//
+// Part 1 (this file's first half): each world's storm ceiling (its climate's, `cloudClimate.ts`), the Storms switch, and the numbers a
+// storm layer hands the march: a layer holding cumulonimbus at any whole level the weather field spans now is a STORM LAYER; with
+// Storms on its cumulonimbus weight's column reaches the ceiling (the column's rise, `rise`, from the deck's top to the ceiling) and
+// whatever walks or gates the layer by its top takes the storm's top (`top`, the ceiling here; part 5 raises it by the overshoot).
+// Off, every number is step 2's to the bit: no ceiling, today's anvil at the deck's top.
+//
+// The dials of the Storms tab that the parts read are here (`STORM_TUNE`), with their starts and reasons; lengths and speeds go
+// through the clouds' one scale where they are handed over (`cloudScale.ts`), lives never.
+//
+// Pure: no three, no DOM.
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES } from './cloudLayers.ts';
+import { CLOUD_SCALE } from './cloudScale.ts';
+
+/** Cumulonimbus's index in `CLOUD_TYPES` (the storm type). */
+export const CB_TYPE = CLOUD_TYPES.indexOf('cumulonimbus');
+
+/**
+ * The Storms tab's dials (feel is the owner's: each start has its reason here and its note in `cloudDials.ts`; the brief's "The new
+ * dials"). Every slider reads more = more of its label. The lifetime rule (his answer 2): "Storm lifetime (min)" is the one length of a
+ * storm's life; the three parts (growing and mature, raining out, lingering) are weights normalised to one, the "comes in" times are
+ * shares of the life, and every storm speed is given at a 130-minute life and multiplied by 130 over the lifetime, so a storm passes
+ * through the same stages in the same proportions at any lifetime, its heights and reaches the same.
+ */
+export const STORM_TUNE = {
+  /** Storms: 1 on, 0 off. On to start: the anchor and his side by side (off is step 2's sky exactly, today's towers and anvil). */
+  on: 1,
+  /** Storms at most (per 10,000 km²): every storm alive at once, lingering anvils included; 12.5 puts two in a 40 km cell (anvils of 25 to 50 km at maturity stay apart [S1]). */
+  most: 12.5,
+  /** Storms differ: a storm's strength is one plus or minus this (its rise, overshoot and upwind reach); 0.3 (updrafts differ; only strong ones overshoot and push upwind [S6][S10]). */
+  differ: 0.3,
+  /** Storm width (km): how wide a storm's rising column is; 10 (a tower about 8 km wide at 100 km, study 4; supercells to 16 km [S3]). */
+  width: 10,
+  /** Storm lifetime (min): birth to the anvil gone; 130 (his answer 2: a cell lives 30 to 60 minutes and its anvil 1 to 3 hours more [S2][S3][S8]). */
+  life: 130,
+  /** Growing and mature (a part of the life, weighed with the other two): 0.385, 50 minutes at 130 (a cell lives 30 to 60 minutes [S2][S3]). */
+  grow: 0.385,
+  /** Tower rise (m/s at a 130-minute life): how fast the top climbs; 6 (tops rise a few m/s [S1]; 16 to 24 minutes to the ceilings at the starts). */
+  rise: 6,
+  /** Raining out (a part of the life): 0.154, 20 minutes at 130 (light rain lingers [S2]; no opened source times it: an estimate). */
+  rainOut: 0.154,
+  /** Lingering (a part of the life): 0.462, 60 minutes at 130 (anvils last 1 to 3 hours [S8]). */
+  linger: 0.462,
+  /** Anvil spread speed (m/s at a 130-minute life): how fast the anvil widens; 5 (edge speeds 3 to 10 m/s [S1]). */
+  spread: 5,
+  /** Anvil streams downwind (m/s at a 130-minute life): how fast it stretches downwind; 6 (low, so a calm day's is near round [S8][S10]). */
+  stream: 6,
+  /** Anvil upwind (share): how far it reaches against the wind, times the storm's strength; 0.15 (Argolis's overhang about a tenth, an estimate; strong updrafts push upwind [S10]). */
+  upwind: 0.15,
+};
+
+export type StormDial = keyof typeof STORM_TUNE;
+
+/** Every dial's start, kept as the module loads (the lab's Defaults, a reset). */
+export const STORM_START: Readonly<typeof STORM_TUNE> = Object.freeze({ ...STORM_TUNE });
+
+/** The dials' ranges (the console's clamps, the sliders'). */
+export const STORM_RANGE: Readonly<Record<StormDial, readonly [number, number]>> = {
+  on: [0, 1],
+  most: [0, 50],
+  differ: [0, 1],
+  width: [2, 30],
+  life: [10, 200],
+  grow: [0.05, 1],
+  rise: [1, 20],
+  rainOut: [0, 1],
+  linger: [0, 1],
+  spread: [0, 20],
+  stream: [0, 30],
+  upwind: [0, 0.5],
+};
+
+/** The life every storm speed is given at (minutes): a speed is multiplied by this over the lifetime (his answer 2). */
+export const STORM_SPEED_LIFE = 130;
+
+/** A world's storm ceiling's range (km over the ground, cloud space): the tropopause 9 to 16.6 km [S4], room either side. */
+export const STORM_CEILING_RANGE: readonly [number, number] = [6, 20];
+
+/**
+ * The world's storm ceiling now, metres over the clouds' ground in cloud space (the run's: its climate's start, `cloudStartFor`, at an
+ * arrival; the Storms tab's "Storm ceiling (km)" moves it for this world). A kept record the frame reads.
+ */
+export const STORM_WORLD = new Float64Array([11000, 11000]);
+// [1]: the world's own (its climate's, the run's at an arrival), what a reset of the dial puts back.
+
+/** A part of a storm's life in minutes at the lifetime now (its weight over the three parts' sum): the notes' and the report's. */
+export function stormPartMinutes(part: number): number {
+  const T = STORM_TUNE;
+  const sum = T.grow + T.rainOut + T.linger;
+  return sum > 0 ? (T.life * part) / sum : 0;
+}
+
+/** The tune's change (`clouds({ tune: { storms: { ... } } })`): each held to its range; words for anything held or refused. */
+export function tuneStorms(o: Record<string, unknown>): string[] {
+  const words: string[] = [];
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'ceiling') {
+      const n = Number(v);
+      if (!Number.isFinite(n)) {
+        words.push(`storms.ceiling: ${String(v)} is not a number (km over the ground)`);
+        continue;
+      }
+      const km = Math.min(STORM_CEILING_RANGE[1], Math.max(STORM_CEILING_RANGE[0], n));
+      if (km !== n) words.push(`storms.ceiling held to ${km} km (its range ${STORM_CEILING_RANGE[0]} to ${STORM_CEILING_RANGE[1]})`);
+      STORM_WORLD[0] = km * 1000;
+      continue;
+    }
+    if (!(k in STORM_TUNE)) {
+      words.push(`storms: "${k}" is not one of ${[...Object.keys(STORM_TUNE), 'ceiling'].join(', ')}`);
+      continue;
+    }
+    const key = k as StormDial;
+    const n = typeof v === 'boolean' ? (v ? 1 : 0) : v === 'on' ? 1 : v === 'off' ? 0 : Number(v);
+    if (!Number.isFinite(n)) {
+      words.push(`storms.${k}: ${String(v)} is not a number`);
+      continue;
+    }
+    const [lo, hi] = STORM_RANGE[key];
+    const held = key === 'on' ? (n > 0.5 ? 1 : 0) : Math.min(hi, Math.max(lo, n));
+    if (key !== 'on' && held !== n) words.push(`storms.${k} held to ${held} (its range ${lo} to ${hi})`);
+    STORM_TUNE[key] = held;
+  }
+  return words;
+}
+
+// ------------------------------------------------------------------------------------------------ part 1: the storm layers
+
+/**
+ * What each layer hands the march and the twins (`STORM_LAYER_FLOATS` numbers a layer, `stormLayersInto`'s, the frame's):
+ *   [0] 1 where the layer is a storm layer now (Storms on, drawn, cumulonimbus at a whole level the weather field spans now), else 0;
+ *   [1] the ceiling, world y (the clouds' ground plus the scale times the world's ceiling);
+ *   [2] the column's rise: the storm's top less the deck's own top (world metres, a 32-bit float the card subtracts back exactly) for a
+ *       storm layer, nought otherwise, so a cumulonimbus weight's column reaches the ceiling (its weight times this added to its column)
+ *       and every other column is the base's;
+ *   [3] the storm's top, world y: the ceiling for a storm layer (held in the stack's top lane in the deck's place while it is one: every
+ *       gate and walk of the layer by its top takes it as it stands), the layer's own top otherwise.
+ */
+export const STORM_LAYER_FLOATS = 4;
+export const STORM_LAYERS = new Float64Array(CLOUD_LAYER_MAX * STORM_LAYER_FLOATS);
+/** [0] how many storm layers now (the frame's). */
+export const STORM_COUNT = new Float64Array(1);
+
+/**
+ * Whether the packed layer at `o` (an offset into the stack) holds cumulonimbus at any whole level the weather field spans now (s9.zw,
+ * its cuts by level s7 to s9: `writeReachInto`'s own walk, cumulonimbus alone), into `CB_HELD[0]` (1 or 0). Allocates nothing.
+ */
+export const CB_HELD = new Float64Array(1);
+export function cbHeldAt(stack: Float32Array, o: number): void {
+  CB_HELD[0] = 0;
+  const kLo = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.floor(stack[o + 38])));
+  const kHi = Math.min(CLOUD_LEVELS - 1, Math.max(0, Math.ceil(stack[o + 39])));
+  for (let lv = kLo; lv <= kHi; lv++) {
+    const c0 = stack[o + 28 + lv];
+    const c1 = stack[o + 33 + lv];
+    if (stack[o + 4] === CB_TYPE && c0 > 1e-3) CB_HELD[0] = 1;
+    if (stack[o + 5] === CB_TYPE && c1 - c0 > 1e-3) CB_HELD[0] = 1;
+    if (stack[o + 6] === CB_TYPE && 1 - c1 > 1e-3) CB_HELD[0] = 1;
+  }
+}
+
+/**
+ * Each layer's storm numbers for this frame from the packed stack (`count` slots), the clouds' ground `groundY` (world y), the world's
+ * ceiling (`STORM_WORLD`), the clouds' scale and the switch, into `STORM_LAYERS` and `STORM_COUNT`. With Storms off every layer's rise
+ * is nought and its top its own. A layer is laid (drawn) and holds cumulonimbus at a level the field spans now, or it is no storm
+ * layer: then nothing of it differs from the base. Allocates nothing.
+ */
+export function stormLayersInto(stack: Float32Array, count: number, f: { readonly groundY: number }): void {
+  const V = CLOUD_LAYER_VEC4 * 4;
+  const S = STORM_LAYERS;
+  const off = STORM_TUNE.on < 0.5;
+  // The ground read off the frame's record (a double handed to a call the compiler leaves out is a number made).
+  const ceil = f.groundY + CLOUD_SCALE[0] * STORM_WORLD[0];
+  STORM_COUNT[0] = 0;
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const so = i * STORM_LAYER_FLOATS;
+    const o = i * V;
+    S[so] = 0;
+    S[so + 1] = ceil;
+    S[so + 2] = 0;
+    // (Plain branches into the kept slots: a choice between a whole nought and a fraction makes the fraction a number.)
+    S[so + 3] = 0;
+    if (!(i < count)) continue;
+    // Every layer's own top back in the stack first (the packing's, `DECK_TOP`), then a storm layer's raised to its storm's.
+    stack[o + 1] = DECK_TOP[i];
+    S[so + 3] = stack[o + 1];
+    if (off || !(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
+    cbHeldAt(stack, o);
+    if (CB_HELD[0] < 0.5) continue;
+    stormTopKept(DECK_TOP[i], ceil);
+    S[so] = 1;
+    S[so + 2] = TOP_IO[1];
+    S[so + 3] = TOP_IO[0];
+    stack[o + 1] = TOP_IO[0];
+    STORM_COUNT[0] += 1;
+  }
+}
+
+/**
+ * Each packed layer's own top, world y (the stack's s0.y as `packStack` wrote it): a storm layer's slot holds its storm's top in its
+ * place while it is one (`stormLayersInto`), and the deck's is this. The run writes it whenever the stack is packed (`deckTopsKept`).
+ */
+export const DECK_TOP = new Float64Array(CLOUD_LAYER_MAX);
+/** The packed stack's own tops into `DECK_TOP` (the run's, right after `packStack`). */
+export function deckTopsKept(stack: Float32Array, count: number): void {
+  const V = CLOUD_LAYER_VEC4 * 4;
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) DECK_TOP[i] = i < count ? stack[i * V + 1] : 0;
+}
+/** Every packed layer's own top back in the stack (the run's, before the frame's packing reads it for the bands' tops). */
+export function deckTopsBack(stack: Float32Array, count: number): void {
+  const V = CLOUD_LAYER_VEC4 * 4;
+  for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) stack[i * V + 1] = DECK_TOP[i];
+}
+
+/**
+ * A storm layer's top (world y, a float the stack holds as it is) and its rise, the top less the deck's own top, into `TOP_IO` [top,
+ * rise]: the ceiling (under the deck's top too: a storm stops at it, and the gates take it), and the difference kept a 32-bit float the card subtracts from the top back to the
+ * deck's top to the bit (the exact difference of two floats within twice each other, Sterbenz's; where the ceiling stands further off,
+ * the top is moved by the float's own step until the difference is one). In: the deck's top (a float, the stack's) and the ceiling.
+ */
+export const TOP_IO = new Float64Array(2);
+export function stormTopKept(deck: number, ceil: number): void {
+  let top = Math.fround(ceil);
+  let rise = top - deck;
+  for (let k = 0; k < 8 && Math.fround(rise) !== rise; k++) {
+    top = Math.fround(deck + Math.fround(rise));
+    rise = top - deck;
+  }
+  TOP_IO[0] = top;
+  TOP_IO[1] = rise;
+}

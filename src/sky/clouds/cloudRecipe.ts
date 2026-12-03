@@ -1003,6 +1003,16 @@ export function recipeColumnOf<N>(o: ShapeOps<N>, layerBase: N, layerTop: N, hea
 }
 
 /**
+ * Step 3's part 1 (storms): a place's column with the storm's rise, one rule for the card and the twins: its height (`recipeColumnOf`'s)
+ * plus the place's cumulonimbus weight `cbW` times the layer's rise `rise` (the world's ceiling less the deck's top, `cloudStorm.ts`'
+ * `STORM_LAYERS`: nought with Storms off or in a layer that is no storm layer now), never under a metre. So pure cumulonimbus stands from
+ * its base to the ceiling, and at a weight or a rise of nought the height is its own to the bit (its own is a metre or more already).
+ */
+export function recipeStormColumnOf<N>(o: ShapeOps<N>, height: N, cbW: N, rise: N): N {
+  return o.max(o.add(height, o.mul(cbW, rise)), o.k(1));
+}
+
+/**
  * How near a place's column reaches the layer's top (the role swap's fixer): 1 where its top stands at the layer's top, nought an
  * anvil's depth (`anvilDepth` metres) under it or lower, smoothed between. An anvil spreads where the updraft meets the ceiling (the
  * layer's top stands for the tropopause until step 2): at "Towers raise" nought the mix's blend over a storm patch's edge sets every
@@ -1266,19 +1276,29 @@ export function recipePlaceWiredOf<N>(
   reach: N,
   cells: N,
   typeDensity: N,
+  rise: N,
   U: RecipeLanes<N>,
   rims: (h: N, heaps: () => N, plain: N) => N,
   floorOf: (v: N) => N,
   pairAt: (i: N) => readonly [N, N],
   out: RecipePlace<N>,
 ): RecipePlace<N> {
-  const col = recipeColumnOf(o, s0.x, s0.y, heapBase, reach, g3.w, U.rm.w, U.rh.y, U.rv.w, PLACE_COL as unknown as RecipeColumn<N>);
+  // Step 3's part 1: in a storm layer the stack's top is the storm's (the world's ceiling: every gate and walk of the layer takes it as
+  // it stands), and the deck's own top, every column's measure, is that less the layer's rise (`cloudStorm.ts`' `STORM_LAYERS`, exact:
+  // the writer keeps the difference a float the card subtracts back to the bit); in every other layer the rise is nought and the top
+  // the deck's own to the bit.
+  const col = recipeColumnOf(o, s0.x, o.sub(s0.y, rise), heapBase, reach, g3.w, U.rm.w, U.rh.y, U.rv.w, PLACE_COL as unknown as RecipeColumn<N>);
+  // A cumulonimbus weight's column reaches the ceiling (`recipeStormColumnOf`: the place's cumulonimbus weight, `cur.w` (each type's
+  // curve vector's last lane is 1 for cumulonimbus and nought for every other, so the blend by the map's weights is the weight of the
+  // slot that holds it), times the rise; both nought outside a storm layer and with Storms off).
+  col.height = recipeStormColumnOf(o, col.height, cur.w, rise);
   out.base = keep('Base', col.base);
   out.height = keep('Height', col.height);
   recipeCoverWiredOf(o, keep, s0, g3, cells, U, rims, floorOf, pairAt, out);
   out.gs = cur.x;
   out.ge = cur.y;
-  // The anvil only where the column reaches the layer's top (`recipeCeilingOf`, the role swap's fixer).
+  // The anvil only where the column reaches the layer's top (`recipeCeilingOf`, the role swap's fixer): the stack's top, the world's
+  // ceiling in a storm layer (today's anvil spreads there until part 5 replaces it).
   out.typeV = keep('TypeV', recipeAnvilTypeOf(o, cur.z, recipeCeilingOf(o, col, s0.y, U.rk.y)));
   out.density = typeDensity;
   return out;

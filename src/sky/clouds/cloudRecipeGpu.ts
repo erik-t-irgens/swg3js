@@ -18,6 +18,7 @@ import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
 // Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
 import { CLOUD_SCALE } from './cloudScale.ts';
+import { CB_TYPE } from './cloudStorm.ts';
 // Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
@@ -601,6 +602,11 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     v.x = SHEET_VALUE[s + SK.from];
     v.y = SHEET_VALUE[s + SK.to];
     v.z = CURVES[t * 3 + 2];
+    // Step 3's part 1: the last lane marks the storm type (1 cumulonimbus, nought every other; the lane stood unwritten and unread),
+    // so the place's blend of these vectors by the map's weights hands the cut the place's cumulonimbus weight in its w, read by
+    // nothing but the storm's column (`recipePlaceWiredOf`). (By a plain branch: a choice between a whole nought and one.)
+    v.w = 0;
+    if (t === CB_TYPE) v.w = 1;
   }
   if (CUT_AT[0] !== T.dilate) {
     CUT_AT[0] = T.dilate;

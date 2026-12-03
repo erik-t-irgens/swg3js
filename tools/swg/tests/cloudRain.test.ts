@@ -56,6 +56,7 @@ import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 import { RAIN_RING_N, RainPlace, RainState, rainAtCamera, stepRain } from '../../../src/sky/clouds/cloudRain.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_ROWS, RAIN_SHOWERS, RAIN_STEADY, forgetRainHere } from '../../../src/world/rainHere.ts';
 import { heapBaseOf, heapShareOf } from '../../../src/sky/clouds/cloudMarch.ts';
+import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
@@ -308,6 +309,9 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   ok(st.raining === 1 && st.most < 0.2 && st.minUnder > 0.02 && st.kinds[RAIN_DRIZZLE] === N, `a whole stratus deck at level 3 drizzles everywhere under it, lightly (${st.minUnder.toFixed(3)} to ${st.most.toFixed(3)}: its wet 0.15, a 500 m sheet a third of \`rainDepth\`)`);
   stand([deck(['stratus'], 1, { base: 300, thickness: 500 })], 1);
   ok(survey().most === 0, 'the same deck at level 1, under `wetFrom`, rains nothing: a grey day, not a wet one');
+  // Step 3: the map's own rain rule by a deck's own thickness, held with Storms off (with them on a cumulonimbus deck stands to the
+  // world's ceiling whatever its own thickness, a storm, and the rain at the player is the cut's own column's).
+  STORM_TUNE.on = 0;
   stand([deck(['cumulonimbus'], 0.5)], 3);
   const cb = survey();
   // A shower falls from the core: under a heap's rim (cover there, core under `rainCore`), nothing.
@@ -324,6 +328,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   stand([deck(['cumulonimbus'], 0.5, { thickness: 500 })], 3);
   const thin = survey();
   ok(thin.most < cb.most * 0.5, `a shallow column rains less (\`rainDepth\`): the same deck 500 m thick rains at most ${thin.most.toFixed(2)} against ${cb.most.toFixed(2)}`);
+  STORM_TUNE.on = 1;
   // The level the weather field gives the place: at the schedule's 1.2 the field's rises rain where the level alone would not.
   T.weatherAmp = keep.amp;
   stand([deck(['nimbostratus'], 0.9)], 1.2);

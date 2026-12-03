@@ -27,6 +27,7 @@ import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
 import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
 import { KEPT_ARGS_MOST, isKeptPin, keptPinOf, keptSkyArgs, pinKeptSky } from '../../../src/sky/clouds/cloudKeep.ts';
+import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
@@ -109,6 +110,9 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     ...Object.keys(SHEET_TUNE).map((k) => `tune.situations.${k}`),
     ...Object.keys(CLOUD_MAP_TUNE).map((k) => `tune.map.${k}`),
     'tune.scale',
+    // Step 3 (storms): the Storms tab, the switch and this world's ceiling among it.
+    ...Object.keys(STORM_TUNE).map((k) => `tune.storms.${k}`),
+    'tune.storms.ceiling',
     // The fixer's of 3 December: each type's own row and the mix's soft borders, which the game reads (packed for the card, read by the
     // map, the mixes and a new layer) and no slider reached.
     ...CLOUD_TYPES.flatMap((t) => Object.keys(CLOUD_TYPE_TUNE[t]).map((k) => `tune.types.${t}.${k}`)),

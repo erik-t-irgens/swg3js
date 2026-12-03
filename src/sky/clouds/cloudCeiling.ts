@@ -15,7 +15,11 @@ const mix = new Float64Array(3);
 /** The low deck's fair-weather top over the world's ground (metres, at the clouds' scale now), or NaN where no layer is on. */
 export function fairDeckTopOf(layers: readonly CloudLayer[]): number {
   let low: CloudLayer | null = null;
-  for (const l of layers) if (l.on && (low === null || l.base < low.base)) low = l;
+  // Step 3's part 1: a layer of cumulonimbus alone (a world's storm deck, `cloudClimate.ts`' `thunderDecks`) is no fair-weather deck,
+  // so it never stands for the low deck (were he to raise the low deck over it, the ships' ceiling would leap to its 10 km tower);
+  // every world's start answers as before (its low deck is the first of its lowest). A stack of storm layers alone still has one.
+  for (const l of layers) if (l.on && !(l.types.length === 1 && l.types[0] === 'cumulonimbus') && (low === null || l.base < low.base)) low = l;
+  if (low === null) for (const l of layers) if (l.on && (low === null || l.base < low.base)) low = l;
   if (low === null) return Number.NaN;
   levelMixInto(low, 0, mix, 0);
   return CLOUD_SCALE[0] * (low.base + low.thickness * mix[2]);

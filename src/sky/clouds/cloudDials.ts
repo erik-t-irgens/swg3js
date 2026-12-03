@@ -40,6 +40,8 @@ import {
   type SheetTuneKey,
 } from './cloudSheets.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
+// Step 3: the Storms tab's dials.
+import { STORM_CEILING_RANGE, STORM_RANGE, STORM_TUNE, STORM_WORLD, stormPartMinutes, type StormDial } from './cloudStorm.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -580,6 +582,107 @@ export function scaleDialGroup(): DialGroup {
   };
 }
 
+/**
+ * Step 3 (storm life and the anvil; the brief's "The new dials"): what each of the Storms tab's dials does, what he sees at each end
+ * (each start and its reason are in `cloudStorm.ts`' `STORM_TUNE`). Lives are the shared clock's minutes (the game's day is about 129
+ * of them) and never go through the scale; lengths and speeds do. Every speed is given at a 130-minute life and multiplied by 130 over
+ * the lifetime, so a storm passes through the same stages, as tall and as wide, at any lifetime (his answer 2).
+ */
+export const STORM_NOTES: Record<StormDial | 'ceiling', string> = {
+  on: "Storms: on, the deck's cumulonimbus share is born, grows and dies as storms, their columns reaching the world's ceiling; off, step 2's sky exactly (today's towers, today's anvil at the deck's top), your side by side. Numbers only: moving it builds nothing.",
+  ceiling: "This world's storm ceiling, km over the ground (its climate's: Yavin 4 14, Kashyyyk and Rori 13, Dantooine, Tatooine and Mustafar 12, the temperate worlds 11, Hoth 8; the real tropopause stands 9 to 16.6 km). More, taller storms and their anvils higher; less, squatter storms. A world of your own takes its borrowed world's.",
+  most: 'Every storm alive at once, lingering anvils included, per 10,000 km². 0, none at all; 12.5, two in each 40 km square at most; 50, one every 14 km. How many of those places hold a storm is the deck\'s cumulonimbus share at the weather (the potential): this is the most there can be.',
+  differ: 'How much storms differ: each is one plus or minus this strong (its rise, how high it overshoots, how far its anvil reaches upwind). 0, every storm alike; 1, some twice as strong, some hardly any.',
+  width: "How wide a storm's rising column is, km. Less, a narrow tower; more, a broad storm core (supercells to 16 km).",
+  life: 'One storm\'s whole life, birth to its anvil gone, minutes of the shared clock. Every stage and every speed scales with it: at 20 a storm grows as tall and spreads as wide an anvil as at 130, six and a half times faster.',
+  grow: 'Growing and mature, a part of the life weighed with the other two (its minutes at the lifetime now after the number). More, a longer life as a tower; a storm still climbing when it ends never meets the ceiling and spreads no anvil (it rains out from where its top stands).',
+  rise: 'How fast a storm\'s top climbs, m/s at a 130-minute life. More, it meets the ceiling sooner; too slow and it rains out before it gets there (16 to 24 minutes to the ceilings at the starts).',
+  rainOut: 'Raining out, a part of the life (its minutes after the number): the body rains and falls apart under its anvil. 0, it goes straight to lingering.',
+  linger: 'Lingering, a part of the life (its minutes after the number): the anvil drifting on after the body has gone. 0, the storm is gone as it rains out.',
+  spread: 'How fast the anvil widens once the top meets the ceiling, m/s at a 130-minute life. 0, an anvil no wider than the storm; more, a broad anvil sooner.',
+  stream: 'How fast the anvil stretches downwind, m/s at a 130-minute life. 0, a round anvil (a calm day\'s); more, a long plume downwind.',
+  upwind: "How far the anvil reaches against the wind, a share of its downwind length (times the storm's strength). 0, none upwind; 0.5, half as far upwind as down.",
+};
+
+/** The Storms tab's labels (the keys stay the console's: `clouds({ tune: { storms: { most: 20 } } })`), and units. */
+const STORM_LABELS: Record<StormDial | 'ceiling', string> = {
+  on: 'Storms',
+  ceiling: 'Storm ceiling (km)',
+  most: 'Storms at most (per 10,000 km²)',
+  differ: 'Storms differ',
+  width: 'Storm width (km)',
+  life: 'Storm lifetime (min)',
+  grow: 'Growing and mature (part)',
+  rise: 'Tower rise (m/s at a 130-minute life)',
+  rainOut: 'Raining out (part)',
+  linger: 'Lingering (part)',
+  spread: 'Anvil spread speed (m/s at a 130-minute life)',
+  stream: 'Anvil streams downwind (m/s at a 130-minute life)',
+  upwind: 'Anvil upwind (share)',
+};
+const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s' };
+/** The dials in the tab's order: the parts read now (parts 1 and 2); the later parts add their own after them. */
+export const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'life', 'grow', 'rise', 'rainOut', 'linger', 'spread', 'stream', 'upwind'];
+const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut', 'linger']);
+
+/**
+ * Step 3: the Storms tab (the lab's and the debug menu's, one group): the switch, this world's ceiling and the storms' life. The lab adds
+ * its own two beside them, Storm here and Storm age (`clouds({ storm })`: one storm stood at a place and held at an age, the lab's own).
+ */
+export function stormDialGroup(): DialGroup {
+  const dials: Dial[] = [
+    {
+      kind: 'choice',
+      key: 'tune.storms.on',
+      label: STORM_LABELS.on,
+      note: STORM_NOTES.on,
+      choices: ['on', 'off'],
+      get: () => (STORM_TUNE.on > 0.5 ? 'on' : 'off'),
+      set: (v: string) => CLOUDS_TUNE_HOOK.tune({ storms: { on: v === 'on' ? 1 : 0 } }),
+    },
+    {
+      kind: 'number',
+      key: 'tune.storms.ceiling',
+      label: STORM_LABELS.ceiling,
+      note: STORM_NOTES.ceiling,
+      min: STORM_CEILING_RANGE[0],
+      max: STORM_CEILING_RANGE[1],
+      step: 0.1,
+      unit: 'km',
+      get: () => STORM_WORLD[0] / 1000,
+      set: (v: number) => CLOUDS_TUNE_HOOK.tune({ storms: { ceiling: v } }),
+      // This world's own: moved from the world's climate's (never another world's, after a travel), and back to it.
+      hold: {
+        value: () => STORM_WORLD[0] / 1000,
+        put: (v: number) => CLOUDS_TUNE_HOOK.tune({ storms: { ceiling: v } }),
+        moved: () => STORM_WORLD[0] !== STORM_WORLD[1],
+        clear: () => CLOUDS_TUNE_HOOK.tune({ storms: { ceiling: STORM_WORLD[1] / 1000 } }),
+      },
+    },
+    ...STORM_DIAL_ORDER.map((k): NumberDial => {
+      const [min, max] = STORM_RANGE[k];
+      return {
+        kind: 'number',
+        key: `tune.storms.${k}`,
+        label: STORM_LABELS[k],
+        note: STORM_NOTES[k],
+        min,
+        max,
+        step: k === 'life' ? 1 : k === 'most' ? 0.5 : stepOf(min, max),
+        unit: STORM_UNITS[k] ?? '',
+        get: () => STORM_TUNE[k],
+        set: (v: number) => CLOUDS_TUNE_HOOK.tune({ storms: { [k]: v } }),
+        ...(STORM_PARTS.has(k) ? { text: (v: number) => `${Math.round(stormPartMinutes(v))} min at ${Math.round(STORM_TUNE.life)}` } : {}),
+      };
+    }),
+  ];
+  return {
+    title: 'Storms',
+    note: "A storm is the deck's cumulonimbus born, grown and dying on its own clock: every player sees the same storm at the same age. The lifetime is the one length of a life; the parts are weights normalised to one, and every speed is given at a 130-minute life. Numbers only: nothing is built.",
+    dials,
+  };
+}
+
 /** The group the debug menu adds after the shared list: what the game reads and the lab does not show (`cloudRun.ts`). */
 export const CLOUD_ADVANCED = 'Advanced';
 
@@ -590,7 +693,7 @@ export const CLOUD_ADVANCED = 'Advanced';
  * a page by the run (`cloudDialSet`), which reads what each shipped.
  */
 export function cloudDialGroups(): DialGroup[] {
-  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), ...profileDialGroups(), ...recipeDialGroups(), ...marchDialGroups().reverse()];
+  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), ...marchDialGroups().reverse()];
 }
 
 /**
