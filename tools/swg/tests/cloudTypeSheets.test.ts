@@ -84,6 +84,9 @@ const stepAt = (hour: number, tau: number): void => {
     if (!(Object.is(U.rc[c].x, RECIPE_START[a]) && Object.is(U.rc[c].y, RECIPE_START[b]))) lbad++;
   }
   ok(lbad === 0 && U.rk.x === RECIPE_START.anvil && U.rk.y === RECIPE_START.anvilDepth, `at the base sheets every lane the card reads of them is today's: each layer's tiles rt's, its flat base, dense from and wet dials rh's and rk's, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart, no Raining change, every curve the cut's, the anvil cumulonimbus's = the shared (${lbad} differ)`);
+  // The quiet re-timing: so the layers' lanes flag stands at 0.5 for every layer (the card reads none of the three vectors and works
+  // no lean or stretch: what it reads in their place is the shared lanes just held equal to them).
+  ok(U.rl.every((c) => c.w === 0.5), `at the base sheets every layer's lanes flag (rl.w) is 0.5, so the card reads none of its three vectors (${U.rl.map((c) => c.w).join(', ')})`);
   reset();
 }
 
@@ -294,8 +297,13 @@ const stepAt = (hour: number, tau: number): void => {
   S.setSituationPreview({ windy: 1 }, false);
   const marchText = readFileSync(new URL('../../../src/sky/clouds/cloudMarch.ts', import.meta.url), 'utf8');
   const mL = /const pL = ([^;]+);/.exec(marchText);
-  const mS = /const pS = ([^;]+)\.toVar\(`swgCloud\$\{t\}PS`\);/.exec(marchText);
-  ok(!!mL && !!mS && marchText.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz)') && /rt: lz, lx \}/.test(marchText), "the card's lean (`pL`) and stretch (`pS`) lines are found in its text, its shape read takes `pS` at `rt.x`, and the layer's lanes put its own `lz` in `rt`");
+  // The quiet re-timing: the stretch is assigned to `pS` (the place as it stands) only where the layer leans or stretches.
+  const mS = /pS\.assign\(([^;]+)\);/.exec(marchText);
+  ok(!!mL && !!mS && marchText.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz)') && /rt: lz, lx, own \}/.test(marchText), "the card's lean (`pL`) and stretch (`pS`) lines are found in its text, its shape read takes `pS` at `rt.x`, and the layer's lanes put its own `lz` in `rt`");
+  // The quiet re-timing: the lean and the stretch are worked only where the writer's flag says the layer leans or stretches (over
+  // 1.5), the place handed on as it stands elsewhere; and the layer's three vectors are read out of the cut's array only where the
+  // flag says it holds lanes of its own (over 0.75), each else the shared number the writer wrote in its place.
+  ok(/const pS = vec3\(p\)\.toVar\(`swgCloud\$\{t\}PS`\);\s*If\(Q\.own\.greaterThan\(1\.5\), \(\) => \{\s*const pL = /.test(marchText) && /const lw = vec4\(Q\.rh\.z, Q\.rh\.w, Q\.rk\.z, Q\.rk\.w\)\.toVar\(`swgCloud\$\{t\}Lw`\);\s*const lz = vec4\(Q\.rt\)\.toVar\(`swgCloud\$\{t\}Lz`\);\s*const lx = vec4\(0, 0, 0, 0\)\.toVar\(`swgCloud\$\{t\}Lx`\);\s*If\(own\.greaterThan\(0\.75\), \(\) => \{\s*lw\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lw\)\)\);\s*lz\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lz\)\)\);\s*lx\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lx\)\)\);/.test(marchText) && marchText.includes('return { place, cur, cells: q1.x, sheet, own: rlF.w };'), "the card leans and stretches only under its layer's flag over 1.5 (the place as it stands elsewhere), and reads the layer's three vectors only under the flag over 0.75 (`rl.w`, the vector the place's sheet flag is read from), each else the shared lanes (`rt`, `rh.zw`, `rk.zw`, no lean)");
   // Stand-in nodes: a scalar and a vector with the shading language's add, sub and mul (a vector times a scalar broadcasts).
   type Num = { v: number; add(b: unknown): Num; sub(b: unknown): Num; mul(b: unknown): Num };
   type Vec = { x: Num; y: Num; z: Num; add(b: unknown): Vec; sub(b: unknown): Vec; mul(b: unknown): Vec };
@@ -360,6 +368,16 @@ const stepAt = (hour: number, tau: number): void => {
   }
   ok(worst < 1e-6, `with a lean, a stretch and a size off its base, the card's read (the frame's offsets plus the sample's own leaned and stretched part) is the world point's own at either camera (worst ${worst.toExponential(2)} of a tile)`);
   ok(RECIPE_U.lx[0].x !== 0 && RECIPE_U.lx[0].z !== 0 && L[13] > 0 && Object.is(L[13], L[18]), "the windy layer leans, and its stretch (a base's alone) is the drift's reference to the bit, so its clouds ride the wind");
+  // The quiet re-timing: the writer's lanes flag says so (2: lanes of its own, leaning and stretching); a size moved with no lean or
+  // stretch is 1 (its lanes read, no lean or stretch worked).
+  const flagLean = RECIPE_U.rl[0].w;
+  S.setSheetChange(cu, wi, S.SK.lean, 0);
+  S.setSheetBase(cu, S.SK.stretch, 0);
+  // (The writer steps the sheets through the march's feed, pointed at this layer above.)
+  writeRecipeFrame({ x: 100.5, y: 2000.25, z: -50.75 });
+  const flagSize = RECIPE_U.rl[0].w;
+  const lxNone = RECIPE_U.lx[0].x === 0 && RECIPE_U.lx[0].y === 0 && RECIPE_U.lx[0].z === 0 && RECIPE_U.lx[0].w === 0;
+  ok(flagLean === 2 && flagSize === 1 && lxNone && RECIPE_U.lz[0].x !== RECIPE_U.rt.x, `the layers' lanes flag (rl.w): 2 for the leaning, stretching windy layer, 1 for it with only its size moved (its own tile, no lean or stretch) (${flagLean}, ${flagSize})`);
   // The card's own lines answer for what they read: a lean of nought and a stretch of nought leave the place to the bit.
   const p0 = vec3(123.25, -45.5, 678.75);
   const zero = { x: num(0), y: num(0), z: num(0), w: num(0) };

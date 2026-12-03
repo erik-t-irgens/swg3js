@@ -1128,6 +1128,11 @@ interface RecipeReads {
   rm: Any;
   /** Step 2's part B: the layer's lean and stretch (`RECIPE_U.lx`), set where a layer's lanes are made (`sheetLanesOf`). */
   lx?: Any;
+  /**
+   * The quiet re-timing: the layer's lanes flag (`RECIPE_U.rl`'s w, the writer's): over 0.75 where the layer holds lanes of its own,
+   * over 1.5 where it also leans or stretches; 0.5 at the base sheets, where its lanes are the shared numbers and nothing is read.
+   */
+  own?: Any;
 }
 
 /**
@@ -1136,23 +1141,34 @@ interface RecipeReads {
  * place's type weights), the flat base, dense from and the wetness dials the layer's (`lw`), the tiles the layer's (`lz` in `rt`'s
  * place) and its lean and stretch (`lx`). At the base sheets every lane is the shared one's number, so the wirings read today's.
  */
-function sheetLanesOf(Q: RecipeReads, t: string, li: Any, sheet: Any): RecipeReads {
-  const v = layerSheetVecs(Q, t, li);
-  return sheetLanesWith(Q, sheet, v.lz, v.lw, v.lx);
+function sheetLanesOf(Q: RecipeReads, t: string, li: Any, sheet: Any, own: Any): RecipeReads {
+  const v = layerSheetVecs(Q, t, li, own);
+  return sheetLanesWith(Q, sheet, v.lz, v.lw, v.lx, own);
 }
 
-/** A layer's three sheet vectors (`lz`, `lw`, `lx`), read once (the lit sample reads them for all its light steps). */
-function layerSheetVecs(Q: RecipeReads, t: string, li: Any): { lz: Any; lw: Any; lx: Any } {
+/**
+ * A layer's three sheet vectors (`lz`, `lw`, `lx`). The quiet re-timing: read out of the cut's array only where the layer holds
+ * lanes of its own (`own` over 0.75, the writer's flag in `rl.w`); elsewhere (every layer at the base sheets) they are the shared
+ * numbers the writer wrote in their place, to the bit (`rt`; `rh.zw` and `rk.zw`; no lean and no stretch), so nothing is read. The
+ * three were read at every view sample and at every lit sample (and carried through its light steps), which cost the card some
+ * hundredths of a millisecond with every sheet at its base.
+ */
+function layerSheetVecs(Q: RecipeReads, t: string, li: Any, own: Any): { lz: Any; lw: Any; lx: Any } {
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
-  const lw = rq(int(li).add(RQ_AT.lw)).toVar(`swgCloud${t}Lw`);
-  const lz = rq(int(li).add(RQ_AT.lz)).toVar(`swgCloud${t}Lz`);
-  const lx = rq(int(li).add(RQ_AT.lx)).toVar(`swgCloud${t}Lx`);
+  const lw = vec4(Q.rh.z, Q.rh.w, Q.rk.z, Q.rk.w).toVar(`swgCloud${t}Lw`);
+  const lz = vec4(Q.rt).toVar(`swgCloud${t}Lz`);
+  const lx = vec4(0, 0, 0, 0).toVar(`swgCloud${t}Lx`);
+  If(own.greaterThan(0.75), () => {
+    lw.assign(rq(int(li).add(RQ_AT.lw)));
+    lz.assign(rq(int(li).add(RQ_AT.lz)));
+    lx.assign(rq(int(li).add(RQ_AT.lx)));
+  });
   return { lz, lw, lx };
 }
 
-/** The lanes from a place's sheet and its layer's three vectors already read (`sheetLanesOf`'s, the light steps'). */
-function sheetLanesWith(Q: RecipeReads, sheet: Any, lz: Any, lw: Any, lx: Any): RecipeReads {
-  return { ...Q, re: vec4(sheet.x, sheet.y, sheet.z, Q.re.w), rh: vec4(Q.rh.x, Q.rh.y, lw.x, lw.y), rk: vec4(Q.rk.x, Q.rk.y, lw.z, lw.w), rt: lz, lx };
+/** The lanes from a place's sheet and its layer's three vectors already read (`sheetLanesOf`'s, the light steps'), and its flag. */
+function sheetLanesWith(Q: RecipeReads, sheet: Any, lz: Any, lw: Any, lx: Any, own: Any): RecipeReads {
+  return { ...Q, re: vec4(sheet.x, sheet.y, sheet.z, Q.re.w), rh: vec4(Q.rh.x, Q.rh.y, lw.x, lw.y), rk: vec4(Q.rk.x, Q.rk.y, lw.z, lw.w), rt: lz, lx, own };
 }
 
 /** Where the cut's vectors start in the march's `rch` array: after the layers' reaches. */
@@ -1212,7 +1228,7 @@ interface CutSums {
  *      cut. `t` names the place's variables (the density's own, or the march's at a lit sample). `cells` (how cellular the types
  *      are) goes back with the place for the light steps' own covers (`recipeCoverWiredOf`).
  */
-function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any } {
+function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any } {
   const face = R.face;
   const mp = cutReadAt(R, cutReadKit(R, t, li), t, p, y, s0);
   const m = vec4(0, 0, 0, 1).toVar(`swgCloud${t}M`);
@@ -1249,9 +1265,11 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   // Raining's change (`tr`) by the place's own wetness (`g3.z`, the rain's: from `tp.w` over one over `tr.w`, nought where the lab
   // previews), added to the shared, never under nought. Base sheets: the shared to the bit.
   // Worked only where one of the layer's types holds a sheet of its own (`rl.z` over 0.75, the writer's flag; 0.5 otherwise, as it
-  // always stood), so a layer whose types all read the shared start reads nothing more.
+  // always stood), so a layer whose types all read the shared start reads nothing more. The same vector's w is the layer's lanes flag
+  // (`own`, the quiet re-timing: `layerSheetVecs`), handed back with the place.
+  const rlF = rq(int(li).mul(RQ_AT.layer).add(RQ_AT.rl)).toVar(`swgCloud${t}RlF`);
   const sheet = vec3(Q.re.x, Q.re.y, Q.re.z).toVar(`swgCloud${t}Sheet`);
-  If(rq(int(li).mul(RQ_AT.layer).add(RQ_AT.rl)).z.greaterThan(0.75), () => {
+  If(rlF.z.greaterThan(0.75), () => {
     const tpA = rq(ta.add(RQ_AT.tp)).toVar(`swgCloud${t}TpA`);
     const trA = rq(ta.add(RQ_AT.tr)).toVar(`swgCloud${t}TrA`);
     const dP = tpA.add(rq(tb.add(RQ_AT.tp)).sub(tpA).mul(w.y)).add(rq(tc.add(RQ_AT.tp)).sub(tpA).mul(w.z));
@@ -1259,7 +1277,7 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
     const sR = clamp(g3.z.sub(tpA.w).mul(trA.w), 0, 1);
     sheet.assign(max(vec3(Q.re.x, Q.re.y, Q.re.z).add(dP.xyz).add(dR.xyz.mul(sR)), vec3(0, 0, 0)));
   });
-  return { place, cur, cells: q1.x, sheet };
+  return { place, cur, cells: q1.x, sheet, own: rlF.w };
 }
 
 /** What a layer's map read needs before its place: the wind's direction and strength, the warp's offset and the layer's streak (`cutReadAt`). */
@@ -1337,10 +1355,14 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
   // Step 2's part B: Lean with the wind and Stretch along the wind (the layer's, `lx`): the shape's read moved upwind by the lean
   // times the height over the layer's base (so the cloud's upper part stands downwind), then its along-axis taken in by the stretch
   // (b the layer's axis times the root of the stretch's share: p - b (b . p), the main thread's offsets taken in alike). Each at
-  // nought, the place itself to the bit.
+  // nought, the place itself to the bit. The quiet re-timing: worked only where the layer leans or stretches (its lanes flag over 1.5,
+  // the writer's), so every layer at the base sheets reads the place as it stands.
   const lx = Q.lx;
-  const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));
-  const pS = pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))).toVar(`swgCloud${t}PS`);
+  const pS = vec3(p).toVar(`swgCloud${t}PS`);
+  If(Q.own.greaterThan(1.5), () => {
+    const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));
+    pS.assign(pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))));
+  });
   // The shape volume at the point's world place (isotropic, read at world height: its own offset, `ro.xyz`), moved by our warp and
   // leaned downwind by our anvil (both nought at their starts and at a cumulus).
   const sh = vec4(Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK))).level(0)).toVar(`swgCloud${t}Sh`);
@@ -1381,10 +1403,10 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const P = R.prof;
   const { li, p, y, far, s0, s1, rc } = at;
   const t = `${tag}C`;
-  const { place, sheet } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1);
+  const { place, sheet, own } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1);
   // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
-  // flat base, dense from, wetness dials, lean and stretch).
-  const Q = sheetLanesOf(Q0, t, li, sheet);
+  // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
+  const Q = sheetLanesOf(Q0, t, li, sheet, own);
   const f = cutFrameNodes(Q, t, y, place);
   const ac = float(max(f.fr.altCov, f.fr.anvilW)).toVar(`swgCloud${t}Ac`);
   // What the march counts as cloud here, from the cut (`recipeCoverOf`): the cover met is 1 less the threshold (nought over and
@@ -1435,9 +1457,10 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
     const far = length(p).toVar('swgCloudLCFar');
     If(y.greaterThan(s0.x.sub(R.t11.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
       const place = placeOfVecs(pa, pb);
-      // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps`), the layer's own lanes (its three
-      // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`).
-      const Q = sheetLanesWith(Q0, ps, lz, lw, lx);
+      // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
+      // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
+      // `ps.w` (the lean and the stretch worked only where it says so).
+      const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
       const f = cutFrameNodes(Q, 'LC', y, place);
       If(f.thr.lessThan(0.9999), () => {
         out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f).pd);
@@ -2110,9 +2133,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
               const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
-              // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest.
-              const ps = vec4(pc.sheet, 0).toVar('swgCloudPCS');
-              const lsv = layerSheetVecs(Q, 'PCL', lc);
+              // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
+              // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
+              const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
+              const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
               // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
               // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
               // the lit sample's (`recipeCoverWiredOf`).

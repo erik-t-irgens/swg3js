@@ -348,7 +348,9 @@ export function recipeNoiseNow(): RecipeNoise | null {
  * uniform's `value` is a number made each write), every field begun as a fraction:
  *   ro[layer]  = (the shape's offsets x, up, z; the curl's x), each a share of its own tile;
  *   ro2[layer] = (the detail's offsets x, up, z; the curl's z);
- *   rl[layer]  = ours: (the warp's offsets x, z, shares of the warp's tile; 0, 0);
+ *   rl[layer]  = ours: (the warp's offsets x, z, shares of the warp's tile; step 2's part B: 1 where one of the layer's types holds a
+ *                place sheet of its own, else 0.5; the quiet re-timing: the layer's lanes flag, 0.5 where its `lz`, `lw` and `lx` are
+ *                the shared numbers (the card reads none of them), 1 where it holds lanes of its own, 2 where it also leans or stretches);
  *   rd[layer]  = ours: the anvil's lean at the top along the layer's downwind (x, z over the shape tile; x, z over the detail tile);
  *   rt = (one over the shape tile, one over the detail tile, one over the curl tile, the curl's reach over the detail tile);
  *   re = (erodeLow, erodeHigh, density, the transmittance over which the light reads the detail: 1 - shadeDetail);
@@ -528,6 +530,14 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     const rf = Math.sqrt(Math.max(L[lo + 13], 0));
     x.z = L[lo + 14] * rf;
     x.w = L[lo + 15] * rf;
+    // The quiet re-timing: the layer's lanes flag (`rl.w`), so the card reads the layer's three vectors and leans and stretches its
+    // shape's read only where they differ from what it reads in their place: 0.5 where they are the shared numbers to the bit (every
+    // layer at the base sheets: nothing read, as the build before the sheets), 1 where the layer's tiles, flat base, dense from or
+    // wetness dials are its own, 2 where it also leans or stretches. (By plain branches into the kept slot: the lesson on a choice.)
+    const c = U.rl[i];
+    c.w = 0.5;
+    if (z.x !== rt.x || z.y !== rt.y || z.z !== rt.z || z.w !== rt.w || w.x !== rh.z || w.y !== rh.w || w.z !== rk.z || w.w !== rk.w) c.w = 1;
+    if (x.x !== 0 || x.y !== 0 || x.z !== 0 || x.w !== 0) c.w = 2;
   }
   const ST = SHEET_TUNE;
   const live = SHEET_STRENGTH.live[0];
