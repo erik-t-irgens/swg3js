@@ -19,47 +19,28 @@
 //                     the base is booted only to be timed (--time), since costs are fair only within one run)
 //        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without\n//                     --time, at every still, with the rain at the camera where the build reads it)
 //   node tools/swg/bench/clouds/bench.mjs --remeasure --out <a finished run's folder>
-import { spawn, execFileSync } from 'node:child_process';
+// (The machine's own bench, every tier and way at the cost views on any machine with no agent, is `here.mjs`, `npm run bench:here`.)
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
-import { setPriority, constants, freemem, hostname } from 'node:os';
+import { setPriority, constants, hostname } from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { decodePng } from '../../png.mjs';
-import { frameChange, maskOf, settleStep } from './measure.mjs';
 import { takeLock } from './gpuLock.mjs';
 import { writePage, evaluateTargets } from './page.mjs';
 import { measuresFor } from './measureJob.mjs';
 import { baseFromMismatch, benchHashOf, takeBaseViews } from './baseFrom.mjs';
+import { costsFor } from './costViews.mjs';
+import { Children, boot as bootGame, closeChrome as closeChromeNow, parseArgs, settlePixels as settleBy, sleep, startChrome as startChromeAt, startVite as startViteAt } from './driver.mjs';
+import { FORBIDDEN_PORT, freeMemory, tarExe } from './platform.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
 const P = (p) => p.replace(/\\/g, '/');
 const J = JSON.stringify;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
-/** A promise, or an error in words when it takes longer than `ms` (its timer cleared either way). */
-function capped(p, ms, msg) {
-  let timer;
-  return Promise.race([p, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(timer));
-}
 
 // ---- the command line (`--name value` or `--name=value`)
-function parseArgs(a) {
-  const o = { _: [] };
-  for (let i = 0; i < a.length; i++) {
-    const k = a[i];
-    if (!k.startsWith('--')) { o._.push(k); continue; }
-    const eq = k.indexOf('=');
-    if (eq > 2) { o[k.slice(2, eq)] = k.slice(eq + 1); continue; }
-    const name = k.slice(2);
-    const next = a[i + 1];
-    if (next === undefined || next.startsWith('--')) o[name] = true;
-    else { o[name] = next; i++; }
-  }
-  return o;
-}
 const A = parseArgs(process.argv.slice(2));
 if (A.help || !A.out || (!A.ports && !A.remeasure)) {
   const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
@@ -95,8 +76,7 @@ if (!A.remeasure && (portsList.length < 2 || portsList.some((p) => !Number.isInt
 const CHROME_PORT = portsList[portsList.length - 1];
 const VITE_PORTS = portsList.slice(0, -1);
 // Ports that belong to the owner or to other sessions: never bound, never driven.
-const FORBIDDEN = (p) => p === 5173 || p === 5194 || p === 5195 || p === 8787 || (p >= 5180 && p <= 5187) || p === 5190 || p === 5191 || (p >= 9970 && p <= 9981);
-for (const p of portsList) if (FORBIDDEN(p)) fail(`port ${p} is not the bench's to take (the owner's and other sessions' ports are refused)`);
+for (const p of portsList) if (FORBIDDEN_PORT(p)) fail(`port ${p} is not the bench's to take (the owner's and other sessions' ports are refused)`);
 const MEM_FLOOR = Number(A['mem-floor'] ?? 6);
 const [SETTLE_MEAN, SETTLE_OVER2] = String(A.settle ?? '0.3,0.5').split(',').map(Number);
 const SETTLE_CAP = Number(A['settle-cap'] ?? 15) * 1000;
@@ -150,94 +130,22 @@ function selectViews(list) {
 }
 const VIEWS = A.views ? selectViews(A.views) : TIME_FRAMES ? [] : selectViews('V');
 
-// The cost views (W2a's: the street, the open view at dusk, flight inside six layers at three held moments).
-const COSTS_STANDARD = [
-  { id: 'street', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'start', level: 2, hour: 'noon', lowDeg: 3, camera: { look: [1.2, -0.42] } },
-  { id: 'open dusk', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'dusk', lowDeg: 3, camera: { face: 'sun', up: 6.88, fov: 60, raise: 60 } },
-  ...[1795988000, 1795988600, 1795990000].map((t) => ({ id: `flight ${t}`, world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'noon', lowDeg: 3, ship: true, clock: t, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } })),
-];
-// Pass 3's step 3 (storms): stormy cost views (`--costs storms`, or `both` after the standard ones): each world's own start at a
-// level SWG thunders at, reached at once, from the ground looking up into the sky and in flight at 3 km. Kashyyyk's low deck holds
-// three types (its storms a deck of their own since step 3), Dantooine's lays cumulonimbus in its own deck, Naboo has a free slot.
-const COSTS_STORMS = [
-  ...['kashyyyk', 'dantooine', 'naboo'].flatMap((w) => [
-    { id: `${w} storm ground`, world: w, at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, camera: { face: 'away', up: 12, fov: 60, raise: 2 } },
-    { id: `${w} storm flight`, world: w, at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } },
-  ]),
-];
-// Pass 3's step 3: a world's fair level beside a storm deck that lays nothing there (Naboo at level 0), `--costs fair`.
-const COSTS_FAIR = [
-  { id: 'naboo fair ground', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, camera: { face: 'away', up: 12, fov: 60, raise: 2 } },
-  { id: 'naboo fair flight', world: 'naboo', at: null, stack: 'start', level: 0, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } },
-];
-// Pass 3's step 3, part 2: one storm stood by the stand's `storm` key (a build before it ignores the key, so the base's same views stand
-// no storm): 40 km off on the horizon from the ground, and overhead, mature, in the Towers stack (cumulus and cumulonimbus, `--costs stood`).
-const COSTS_STOOD = [
-  { id: 'storm 40 km', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 40000], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 2 } },
-  { id: 'storm overhead', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 0], age: 0.35 }, camera: { face: 'away', up: 45, fov: 60, raise: 2 } },
-];
-// The empty-air jump (3 December): far storms, one stood by the stand's `storm` key 45 and 65 km ahead (the view faces away from the sun,
-// north at the bench's clock on both worlds), mature, from 4 km over Kashyyyk at level 3 (inside its low deck's band, where the march's
-// 64 and 128 steps ended before them) and from 120 m over Dantooine's arrival at level 3 (`--costs far`); `--costs jump` the standard
-// five, the stormy worlds and these; `--costs reach` the far storms alone (timed at another storm reach by a snapshot's own start).
-const COSTS_FAR = [
-  ...[45000, 65000].flatMap((d) => [
-    { id: `kashyyyk storm ${d / 1000} km from 4 km`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 4, fov: 60, raise: 4000 } },
-    { id: `dantooine storm ${d / 1000} km ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 8, fov: 60, raise: 120 } },
-  ]),
-];
-// The flight flip (4 December): the same far storms from a ship, in flight mode (from 4 km inside Kashyyyk's deck, from 6 km inside
-// Dantooine's), where a build since the flip takes its flight way (the skip, to start) and on foot its raised budget; `--costs flip` the
-// standard five, the stormy worlds, the far storms on foot and these.
-const COSTS_FAR_FLIGHT = [
-  ...[45000, 65000].flatMap((d) => [
-    { id: `kashyyyk storm ${d / 1000} km from 4 km in flight`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, mode: 'flight', storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 4, fov: 60, raise: 4000 } },
-    { id: `dantooine storm ${d / 1000} km from 6 km in flight`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, mode: 'flight', storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 6000 } },
-  ]),
-];
-const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'stood' ? COSTS_STOOD : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : A.costs === 'far' || A.costs === 'reach' ? COSTS_FAR : A.costs === 'jump' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR] : A.costs === 'flip' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT] : COSTS_STANDARD;
+// The cost views `--time` stands (`costViews.mjs`, shared with the machine's own bench): `--costs` names the set.
+const COSTS = costsFor(A.costs);
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };
 if (existsSync(PHOTOS)) PHOTO_CFG = { ...PHOTO_CFG, ...JSON.parse(readFileSync(PHOTOS, 'utf8')) };
 else log(`no local photos config at ${PHOTOS}: the page shows no photos`);
 
-// ---- children: every process the bench starts is stopped when it ends
-const children = [];
-function stopAll() {
-  for (const c of children.splice(0)) {
-    try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); else c.kill('SIGTERM'); } catch { /* gone */ }
-  }
-}
+// ---- children: every process the bench starts is stopped when it ends (each by its platform's way, `platform.mjs`)
+const children = new Children();
+const stopAll = () => children.stopAll();
 process.on('exit', stopAll);
 process.on('SIGINT', () => { log('interrupted'); stopAll(); process.exit(130); });
 
-function portBusy(port) {
-  return new Promise((res) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    s.once('connect', () => { s.destroy(); res(true); });
-    s.once('error', () => res(false));
-  });
-}
-async function waitHttp(url, capMs) {
-  const t0 = now();
-  while (now() - t0 < capMs) {
-    try { const r = await fetch(url); if (r.ok) return now() - t0; } catch { /* not yet */ }
-    await sleep(300);
-  }
-  throw new Error(`${url} did not answer in ${capMs / 1000} s`);
-}
-
-/** Free memory in GB: Windows' free virtual memory (the commit left, which two game tabs once ran out of), else free RAM. */
-function freeGb() {
-  if (process.platform === 'win32') {
-    try {
-      const kb = Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory'], { encoding: 'utf8' }).trim());
-      if (kb > 0) return kb / 1048576;
-    } catch { /* fall through */ }
-  }
-  return freemem() / 1073741824;
-}
+/** Free memory in GB, read the way this machine means it (`platform.mjs`' `freeMemory`: Windows' commit left, macOS' vm_stat). */
+const freeGb = () => freeMemory().gb;
 async function memoryGate(why) {
   const t0 = now();
   let gb = freeGb();
@@ -261,205 +169,16 @@ function prepareBase(commit) {
     mkdirSync(dir, { recursive: true });
     const tar = path.join(CACHE, `base-${sha.slice(0, 10)}.tar`);
     git('archive', '--format=tar', '-o', tar, sha, 'src', 'index.html', 'package.json');
-    // Windows' own tar: Git's reads `A:` as a host (the testing lessons).
-    const tarExe = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'tar';
-    execFileSync(tarExe, ['-xf', tar, '-C', dir]);
+    execFileSync(tarExe(), ['-xf', tar, '-C', dir]);
     rmSync(tar, { force: true });
   }
   return { sha, dir };
 }
-function writeViteConfig(name, root, port) {
-  const file = path.join(CACHE, `vite-${name}.config.mjs`);
-  const copy = P(root) !== P(TREE);
-  const fromTree = `
-// A copy's bare imports and every relative import that leaves it resolve from the tree (read only).
-const fromTree = {
-  name: 'from-tree',
-  enforce: 'pre',
-  async resolveId(source, importer, opts) {
-    if (!importer || source.startsWith('\\0') || source.startsWith('virtual:')) return null;
-    const imp = importer.replace(/\\\\/g, '/').split('?')[0];
-    if (!imp.startsWith(COPY)) return null;
-    if (/^[a-zA-Z@]/.test(source) && !/^[a-zA-Z]:/.test(source)) return this.resolve(source, TREE + '/index.html', { ...opts, skipSelf: true });
-    if (source.startsWith('.')) {
-      const abs = path.resolve(path.dirname(imp), source.split('?')[0]).replace(/\\\\/g, '/');
-      if (!abs.startsWith(COPY + '/src') && !fs.existsSync(abs)) return this.resolve(TREE + abs.slice(COPY.length), TREE + '/index.html', { ...opts, skipSelf: true });
-    }
-    return null;
-  },
-};
-`;
-  const text = `// Written by the cloud bench (tools/swg/bench/clouds/bench.mjs) for one run; never committed.
-import fs from 'node:fs';
-import path from 'node:path';
-import base from ${J(P(path.join(TREE, 'vite.config.ts')))};
-const TREE = ${J(P(TREE))};
-const COPY = ${J(P(root))};
-${copy ? fromTree : ''}
-export default {
-  ...base,
-  root: COPY,
-  publicDir: TREE + '/public',
-  cacheDir: ${J(P(path.join(CACHE, `vite-${name}`)))},
-  clearScreen: false,
-  plugins: [${copy ? 'fromTree, ' : ''}...(base.plugins ?? [])],
-  server: { ...(base.server ?? {}), host: '127.0.0.1', port: ${port}, strictPort: true, hmr: false, fs: { strict: false }, watch: { ignored: ['**/assets-private/**', '**/imports-private/**', '**/node_modules/**', '**/public/**', '**/story-private/**', '**/.git/**'] } },
-};
-`;
-  writeFileSync(file, text);
-  return file;
-}
-async function startVite(name, root, port) {
-  if (await portBusy(port)) throw new Error(`port ${port} is already taken: refusing to start a Vite there`);
-  const cfg = writeViteConfig(name, root, port);
-  const out = path.join(OUT, `vite-${name}.log`);
-  const child = spawn(process.execPath, [path.join(TREE, 'node_modules', 'vite', 'bin', 'vite.js'), '--config', cfg], { cwd: TREE, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none' } });
-  children.push(child);
-  try { setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed */ }
-  child.stdout.on('data', (d) => appendFileSync(out, d));
-  child.stderr.on('data', (d) => appendFileSync(out, d));
-  const ms = await waitHttp(`http://127.0.0.1:${port}/`, 180000);
-  log(`vite ${name} on ${port} (process ${child.pid}) answered in ${(ms / 1000).toFixed(1)} s`);
-  return { child, port, url: `http://127.0.0.1:${port}/`, readyMs: ms };
-}
-
-// ---- Chrome, visible, one tab, through the DevTools protocol
-class Cdp {
-  constructor(ws) {
-    this.ws = ws; this.id = 0; this.pending = new Map(); this.sid = null; this.logs = [];
-    ws.onmessage = (ev) => {
-      const m = JSON.parse(ev.data);
-      if (m.id && this.pending.has(m.id)) { const p = this.pending.get(m.id); this.pending.delete(m.id); if (m.error) p.reject(new Error(`${m.error.message} ${m.error.data ?? ''}`)); else p.resolve(m.result); return; }
-      if (m.method === 'Runtime.consoleAPICalled') this.note(`[${m.params.type}] ${m.params.args.map((a) => (a.value !== undefined ? String(a.value) : a.description ?? a.type)).join(' ').slice(0, 600)}`);
-      else if (m.method === 'Runtime.exceptionThrown') this.note(`[exception] ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`.slice(0, 800));
-      else if (m.method === 'Log.entryAdded') this.note(`[log:${m.params.entry.level}] ${m.params.entry.text.slice(0, 600)}`);
-      // A leave prompt (the game asks before its page is left) would hold the navigation and every evaluation behind it: accept it.
-      else if (m.method === 'Page.javascriptDialogOpening') { this.note(`[dialog ${m.params.type}] ${String(m.params.message).slice(0, 200)}: accepted`); this.send('Page.handleJavaScriptDialog', { accept: true }, m.sessionId ?? this.sid).catch(() => {}); }
-    };
-  }
-  note(s) { this.logs.push(`${new Date().toISOString().slice(11, 19)} ${s}`); if (this.logs.length > 4000) this.logs.splice(0, 1000); }
-  send(method, params = {}, sid = this.sid) {
-    return new Promise((resolve, reject) => {
-      const n = ++this.id;
-      this.pending.set(n, { resolve, reject });
-      this.ws.send(J({ id: n, method, params, ...(sid ? { sessionId: sid } : {}) }));
-    });
-  }
-  async ev(expr, capMs = 900000) {
-    let timer;
-    const cap = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`evaluate took over ${capMs / 1000} s: ${expr.slice(0, 80)}`)), capMs); });
-    try {
-      const r = await Promise.race([this.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true }), cap]);
-      if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`.slice(0, 1500));
-      return r.result?.value;
-    } finally { clearTimeout(timer); }
-  }
-  async png(file, scale = 1) {
-    // Encoded for speed (still lossless): a full frame took some 0.3 s, five of them a still's every capture.
-    const params = scale === 1 ? { format: 'png', optimizeForSpeed: true } : { format: 'png', optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale } };
-    const r = await this.send('Page.captureScreenshot', params);
-    const buf = Buffer.from(r.data, 'base64');
-    if (file) writeFileSync(file, buf);
-    return buf;
-  }
-  async jpeg(file) {
-    const r = await this.send('Page.captureScreenshot', { format: 'jpeg', quality: 90 });
-    writeFileSync(file, Buffer.from(r.data, 'base64'));
-  }
-  async small() {
-    const p = decodePng(await this.png(null, 0.25));
-    return { w: p.width, h: p.height, d: p.rgba };
-  }
-}
-
-async function startChrome() {
-  if (await portBusy(CHROME_PORT)) throw new Error(`a browser already listens on ${CHROME_PORT}: refusing to drive it`);
-  const exe = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  const profile = path.join(CACHE, `profile-${CHROME_PORT}`);
-  mkdirSync(profile, { recursive: true });
-  const flags = [`--remote-debugging-port=${CHROME_PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=40,40', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--disable-dawn-features=timestamp_quantization', 'about:blank'];
-  const child = spawn(exe, flags, { stdio: 'ignore' });
-  children.push(child);
-  let version = null;
-  for (let i = 0; i < 150 && !version; i++) { try { version = await (await fetch(`http://127.0.0.1:${CHROME_PORT}/json/version`)).json(); } catch { await sleep(200); } }
-  if (!version) throw new Error(`no Chrome answered on ${CHROME_PORT}`);
-  // The listener on the port must be this Chrome (the testing lessons: a driver once evaluated in another session's tab).
-  const ws = new WebSocket(version.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  const cdp = new Cdp(ws);
-  const info = await cdp.send('SystemInfo.getProcessInfo', {}, null).catch(() => null);
-  const t = await cdp.send('Target.getTargets', {}, null);
-  const page = t.targetInfos.find((x) => x.type === 'page');
-  const att = await cdp.send('Target.attachToTarget', { targetId: page.targetId, flatten: true }, null);
-  cdp.sid = att.sessionId;
-  for (const m of ['Page.enable', 'Runtime.enable', 'Log.enable']) await cdp.send(m);
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: EARLY });
-  await cdp.send('Page.bringToFront');
-  log(`chrome on ${CHROME_PORT} (process ${child.pid}, ${version.Browser}${info ? '' : ''}), profile ${profile}`);
-  return { cdp, child, profile };
-}
-
-// Before the game boots: the pointer lock never answered, Vite's sockets stood in for, one character seeded at Mos Eisley
-// (W2a's driver's early script), every document.
-const EARLY = `(() => {
-  try { performance.setResourceTimingBufferSize(200000); } catch {}
-  Element.prototype.requestPointerLock = function () { return new Promise(() => {}); };
-  const Real = window.WebSocket;
-  const Stand = function (url, protocols) {
-    const p = Array.isArray(protocols) ? protocols : [protocols];
-    if (p.includes('vite-hmr') || p.includes('vite-ping')) return { readyState: 0, send() {}, close() {}, addEventListener() {}, removeEventListener() {} };
-    return protocols === undefined ? new Real(url) : new Real(url, protocols);
-  };
-  Stand.prototype = Real.prototype;
-  Object.assign(Stand, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
-  window.WebSocket = Stand;
-  try {
-    const t = 1763500000000;
-    localStorage.setItem('swg.characters', JSON.stringify([{ id: 'bench-clouds', name: 'Bench', species: 'human_male', class: 'jedi', appearance: { morphs: {}, values: {}, height: 1 }, outfit: [], planet: 'tatooine', pos: [-4795.79, 5.1, -1371.7], heading: 6.458, created: t, played: t }]));
-  } catch {}
-})();`;
-
-const STAND_JS = readFileSync(path.join(HERE, 'stand.js'), 'utf8');
-
+// The driver's Vite, Chrome and boot (`driver.mjs`, shared with the machine's own bench), at this run's folders, ports and size.
+const startVite = (name, root, port) => startViteAt({ name, root, port, tree: TREE, cache: CACHE, out: OUT, log, children });
+const startChrome = () => startChromeAt({ port: CHROME_PORT, profile: path.join(CACHE, `profile-${CHROME_PORT}`), size: [W, H], dpr: 1, log, children });
 /** A build loaded in the tab: navigated, played, the stand code in, High, the clouds on. */
-async function boot(cdp, url, name) {
-  const t0 = now();
-  await capped(cdp.send('Page.navigate', { url }), 60000, `${name}: the navigation to ${url} did not answer in a minute`);
-  let clicked = false;
-  for (;;) {
-    if (now() - t0 > 600000) throw new Error(`${name}: the game did not arrive in 10 min`);
-    let st = null;
-    try {
-      st = await cdp.ev(`(() => { const s = document.querySelector('#start'); const p = document.querySelector('.cs-go .cs-play[data-act="play"]'); return { start: !!s && !s.classList.contains('hidden'), play: !!p && !!s && !s.classList.contains('hidden') && !s.classList.contains('is-busy'), loading: !!document.querySelector('#loading.on'), debug: typeof window.__debug === 'object' && typeof window.__debug.clouds === 'function', hidden: document.hidden }; })()`, 10000);
-    } catch { /* the page is between documents */ }
-    if (st && st.play && !clicked) { await cdp.ev(`document.querySelector('.cs-go .cs-play[data-act="play"]').click(), 'clicked'`); clicked = true; }
-    if (st && clicked && !st.start && !st.loading && st.debug) { if (st.hidden) log(`${name}: WARNING the tab says it is hidden`); break; }
-    await sleep(250);
-  }
-  const arrived = now() - t0;
-  await cdp.ev(STAND_JS);
-  // Quality High, set as a player sets it (the Graphics page's Quality slider, its input and change events: `cw.tier`).
-  const tier = await cdp.ev(`(async () => {
-    const nav = document.querySelector('.menu-nav button[data-page="graphics"]');
-    if (!nav) return { error: 'no menu nav' };
-    nav.click(); document.querySelector('.gfx-tabs button[data-gfx-tab="picture"]')?.click();
-    const el = document.querySelector('input[data-tier]');
-    if (!el) { document.querySelector('.menu-nav button[data-page="main"]')?.click(); return { error: 'no tier slider' }; }
-    const before = el.parentElement.querySelector('.value')?.textContent ?? el.value;
-    if (el.value === '2') { document.querySelector('.menu-nav button[data-page="main"]')?.click(); return { before, after: before, changed: false }; }
-    el.value = '2'; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change'));
-    document.querySelector('.menu-nav button[data-page="main"]')?.click();
-    const t0 = performance.now(); let up = false;
-    while (performance.now() - t0 < 300000) { const n = document.querySelector('.fx-notice')?.textContent ?? ''; if (n) up = true; if (!n && (up || performance.now() - t0 > 1500)) break; await new Promise((r) => setTimeout(r, 50)); }
-    return { before, after: document.querySelector('input[data-tier]')?.parentElement?.querySelector('.value')?.textContent ?? null, changed: true, curtainMs: Math.round(performance.now() - t0) };
-  })()`);
-  const on = await cdp.ev(`(async () => { __debug.god(true); __debug.weather(0); return __bench.clouds(true, 240000); })()`);
-  const st = await cdp.ev('__bench.state()');
-  log(`${name}: arrived in ${(arrived / 1000).toFixed(1)} s on ${st.planet}, quality ${J(tier)}, clouds on in ${on.ms} ms`);
-  return { arrivedMs: arrived, tier, cloudsMs: on.ms, bootMs: now() - t0 };
-}
+const boot = (cdp, url, name) => bootGame(cdp, url, name, { log, tier: 'high' });
 
 // ---- settling by measurement
 /** The eye let settle at its fastest ease until it stands on its target, then held there (its metered mean clamped). */
@@ -479,34 +198,8 @@ async function settleEye(cdp) {
   const held = await cdp.ev('__bench.eyeHold()');
   return { ms: now() - t0, capped: ok < 2, mean: held.mean, exposure: held.exposure, stops: held.eased, hook: held.hook };
 }
-/**
- * Small captures (a quarter size) about 150 ms apart, over the cloud's pixels (the twin's mask, else the frame), until the
- * picture stands, by `measure.mjs`'s `settleStep`: two captures running whose change against the capture three back is no
- * more than 1.3 times the change against the last (a converging history or a drift reads larger the longer the gap; a
- * stationary flicker does not), and whose change is either under the thresholds (`--settle`, mean |ΔL*| and the share over
- * 2 L*) or at its floor, the clouds' own jitter, which a held history leaves at some 0.3 to 2 L* a pixel (the median of the
- * last three changes at least 0.85 of the three before); never before the fifth capture. Capped at `--settle-cap`.
- */
-async function settlePixels(cdp, offSmall = null) {
-  const t0 = now();
-  const back = [await cdp.small()];
-  const state = {};
-  let last = null;
-  while (now() - t0 < SETTLE_CAP) {
-    await sleep(150);
-    const cur = await cdp.small();
-    const mask0 = offSmall ? maskOf(cur, offSmall, 8) : null;
-    const mask = mask0 && mask0.reduce((a, v) => a + v, 0) > 50 ? mask0 : null;
-    last = frameChange(back[back.length - 1], cur, mask);
-    const far = back.length >= 3 ? frameChange(back[back.length - 3], cur, mask) : null;
-    settleStep(state, last, far, { mean: SETTLE_MEAN, over2: SETTLE_OVER2 });
-    back.push(cur);
-    if (back.length > 4) back.shift();
-    if (state.done) break;
-  }
-  const ratio = state.ratio ?? null;
-  return { ms: now() - t0, captures: state.n ?? 0, capped: !state.done, why: state.done ? state.why : null, meanAbs: last ? +last.meanAbs.toFixed(3) : null, over2: last ? +last.over2.toFixed(3) : null, ratio: ratio === null ? null : +ratio.toFixed(3) };
-}
+/** A picture let settle by measurement (`driver.mjs`' `settlePixels`, the README's "Settling by measurement"), at `--settle` and `--settle-cap`. */
+const settlePixels = (cdp, offSmall = null) => settleBy(cdp, offSmall, { mean: SETTLE_MEAN, over2: SETTLE_OVER2, capMs: SETTLE_CAP });
 
 // ---- measuring, in a worker
 const worker = new Worker(path.join(HERE, 'measureJob.mjs'));
@@ -826,20 +519,16 @@ async function main() {
   // at once, so each build opens Chrome afresh on the same profile (its caches warm) after the memory floor is read.
   const closeChrome = async () => {
     if (!chromeNow) return letChromeLockGo();
-    const { cdp: c, child } = chromeNow;
+    const c = chromeNow;
     chromeNow = null;
-    const gone = new Promise((r) => child.once('exit', r));
-    try { await capped(c.send('Browser.close', {}, null), 10000, 'Browser.close'); } catch { /* gone */ }
-    try { await capped(gone, 15000, 'chrome exit'); } catch { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* gone */ } }
-    children.splice(children.indexOf(child), 1);
-    await sleep(1500);
+    await closeChromeNow(c, children);
     await letChromeLockGo();
   };
   try {
     for (let i = 0; i < running.length; i++) {
       const b = running[i];
       if (!vites[b.name]) {
-        if (i > 0 && VITE_PORTS.length === 1) { const prev = vites[running[i - 1].name]; try { execFileSync('taskkill', ['/PID', String(prev.child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} children.splice(children.indexOf(prev.child), 1); await sleep(500); }
+        if (i > 0 && VITE_PORTS.length === 1) { const prev = vites[running[i - 1].name]; children.stop(prev.child); await sleep(500); }
         await startFor(b, i);
       }
       chromeLockNow = await takeLock(CHROME_LOCK, { owner: `cloud bench ${A.owner ?? hostname()} (${b.name})`, ttlMs: 3 * 3600000, waitMs: 6 * 3600000, pollMs: 5000, log: (s) => log(s.replace(/^gpu lock/, 'chrome lock')) });

@@ -14,7 +14,8 @@
 //
 // Options: --jobs N (how many at once; the default is half the logical processors less two, at least 2), --list
 // (print the suites and their groups and stop), --group test:fx (only the suites under one script), --keep-logs
-// (write every suite's output, not only the failures').
+// (write every suite's output, not only the failures'), --skip a,b (leave out the suites so named, or whose command holds
+// one of them: the machine's own bench passes a suite a machine cannot run, and says so).
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { cpus, setPriority, constants, tmpdir } from 'node:os';
@@ -60,7 +61,11 @@ function lockOf(cmd) {
   portCache.set(file, key);
   return key;
 }
-const suites = leaves.map((l, i) => ({ ...l, i, key: lockOf(l.cmd), name: (/(\S+)\.test\.(?:ts|mjs)/.exec(l.cmd)?.[1].split('/').pop() ?? l.cmd) + (/\.test\.(?:ts|mjs)\s+(\S.*)$/.exec(l.cmd)?.[1] ? ` ${/\.test\.(?:ts|mjs)\s+(\S.*)$/.exec(l.cmd)[1]}` : '') }));
+const named = leaves.map((l, i) => ({ ...l, i, key: lockOf(l.cmd), name: (/(\S+)\.test\.(?:ts|mjs)/.exec(l.cmd)?.[1].split('/').pop() ?? l.cmd) + (/\.test\.(?:ts|mjs)\s+(\S.*)$/.exec(l.cmd)?.[1] ? ` ${/\.test\.(?:ts|mjs)\s+(\S.*)$/.exec(l.cmd)[1]}` : '') }));
+const skipWords = (opt('--skip') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const skipped = named.filter((s) => skipWords.some((w) => s.name === w || s.cmd.includes(w)));
+const suites = named.filter((s) => !skipped.includes(s));
+if (skipWords.length) console.log(`skipped (${skipped.length}): ${skipped.map((s) => s.name).join(', ') || 'none matched'}`);
 
 if (has('--list')) {
   for (const s of suites) console.log(`${s.group.padEnd(16)} ${s.key ? `[${s.key}] ` : ''}${s.cmd}`);
