@@ -26,7 +26,7 @@ import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.t
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
 import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
-import { KEPT_ARGS_MOST, isKeptPin, keptPinOf, keptSkyArgs, pinKeptSky } from '../../../src/sky/clouds/cloudKeep.ts';
+import { KEPT_ARGS_MOST, KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
@@ -218,6 +218,17 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const long = pinKeptSky(pins, `{ keep: ${'x'.repeat(KEPT_ARGS_MOST)} }`);
   ok(long.list === pins || JSON.stringify(long.list) === JSON.stringify(pins), 'a kept sky longer than a pin keeps is refused, in words');
   ok(/not pinned/.test(long.words), long.words);
+  // His answer of 3 December ("yes, Reset all should unpin it too"): the clouds' Reset all takes the pin off in the same history step.
+  ok(keptPinState(pins).on && keptPinState(pins).v === args && !keptPinState([other, god]).on, 'the pin as the history keeps it: its arguments while pinned, nothing when not');
+  const ra = unpinOnResetAll(pins, 'clouds');
+  ok(keptPinOf(ra.list) === null && ra.list.length === pins.length - 1 && ra.list.includes(other) && ra.list.includes(god), "the clouds' Reset all takes the kept sky's pin off, and no other pin");
+  ok(ra.change?.key === KEPT_PIN_KEY && ra.change.from.on && ra.change.from.v === args && !ra.change.to.on, 'and answers its step for the history');
+  const raOther = unpinOnResetAll(pins, 'race');
+  ok(raOther.change === null && keptPinOf(raOther.list)?.args === args, "another helper's Reset all leaves it pinned");
+  ok(unpinOnResetAll(ra.list, 'clouds').change === null, 'with none pinned there is no step for it');
+  const undone = putKeptPinState(ra.list, ra.change!.from);
+  ok(keptPinOf(undone.list)?.args === args && keptPinOf(undone.list)?.atStart === true, `Ctrl+Z pins it again, ticked to run at start (${undone.words})`);
+  ok(keptPinOf(putKeptPinState(undone.list, ra.change!.to).list) === null, 'and Ctrl+Y takes it off again');
   // A reload: the store written and read back, the kept sky ticked among the calls run at start.
   const back = readStore(writeStore({ history: [], pinned: pins, last: null }));
   const atStart = startCalls(back.pinned);

@@ -39,7 +39,7 @@ import { allDials, dialMoved, dialNumber, dialState, dialText, dialUnit, firstPa
 // The lab-and-menu build of 3 December: every slider's undo (its own ↶, and Ctrl+Z and Ctrl+Y over all of them), as the planet viewer's.
 import { DIAL_HISTORY_TUNE, DialHistory, type HistoryState } from './dialHistory.ts';
 // A sky kept from the cloud lab is a pin of this menu's own store: one at a time, the lab's Pin and the list here the same thing.
-import { keptPinOf, pinKeptSky } from '../sky/clouds/cloudKeep.ts';
+import { KEPT_PIN_KEY, keptPinOf, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../sky/clouds/cloudKeep.ts';
 import { DEBUG_MENU_TUNE, OTHER_GROUP, bestMatch, callText, captureConsole, describeValue, evaluateArgs, filterGroups, groupHelpers, isThenable, keepsColumns, pushHistory, readStore, sameCall, setAtStart, startCalls, togglePin, toJsonText, writeStore, type CallRecord, type ConsoleLike, type ConsoleLine, type DebugStore, type HelperEntry, type ViewNode } from './debugModel.ts';
 import { docKey, docsByHelper, firstArgs, inlineMarkdown, parseDebugTable, type DebugDoc, type DebugRow } from './debugReadme.ts';
 import { keyLabel } from './hud.ts';
@@ -464,7 +464,7 @@ export class DebugMenu {
     this.dialLine.spellcheck = false;
     this.dialLine.title = 'the console line that sets every dial moved again';
     this.dialResetAll = el('button', 'dbg-dresetall', 'Reset all');
-    this.dialResetAll.title = 'every dial back where the game shipped it';
+    this.dialResetAll.title = "every dial back where the game shipped it (the clouds': a kept sky's pin taken off too)";
     this.dialCopy = el('button', 'dbg-dcopy', 'Copy');
     this.dialCopy.title = 'the console line, on the clipboard';
     this.dialPin = el('button', 'dbg-dpin', 'Pin at start');
@@ -932,15 +932,27 @@ export class DebugMenu {
   /** A step's settings put back as `to` or `from` had them, every row drawn again, what the helpers said said. */
   private putStep(changes: readonly { key: string; from: HistoryState; to: HistoryState }[], forward: boolean, what: string): void {
     const words: string[] = [];
+    let pinWords = '';
     const list = forward ? changes : [...changes].reverse();
     for (const c of list) {
+      // A Reset all of the clouds' sliders took the kept sky's pin off in the same step (`cloudKeep.ts`): put the pin as the step had it.
+      if (c.key === KEPT_PIN_KEY) {
+        const r = putKeptPinState(this.store.pinned, forward ? c.to : c.from);
+        this.store.pinned = r.list;
+        saveStore(this.store);
+        this.drawSaved();
+        this.drawPin();
+        pinWords = r.words;
+        continue;
+      }
       const d = this.dialByKey(c.key);
       if (d) words.push(...putDialState(d, forward ? c.to : c.from));
     }
     this.refreshDials();
-    const first = changes[0] ? this.dialByKey(changes[0].key) : null;
-    const named = changes.length === 1 && first ? `${first.label}: ${dialText(first)}` : `${changes.length} sliders`;
-    this.status(`${what} ${named}${words.length ? ` (${words.join('; ')})` : ''}`, words.length ? 'warn' : 'ok');
+    const dialChanges = changes.filter((c) => c.key !== KEPT_PIN_KEY);
+    const first = dialChanges[0] ? this.dialByKey(dialChanges[0].key) : null;
+    const named = dialChanges.length === 1 && first ? `${first.label}: ${dialText(first)}` : `${dialChanges.length} sliders`;
+    this.status(`${what} ${named}${words.length ? ` (${words.join('; ')})` : ''}${pinWords ? `; ${pinWords}` : ''}`, words.length ? 'warn' : 'ok');
   }
 
   /** Ctrl+Z (or the bar's Undo), Ctrl+Y (or Redo): the last step of these sliders taken back or done again. */
@@ -1077,7 +1089,8 @@ export class DebugMenu {
     this.dialCount.textContent = moved ? `${moved} moved` : 'as shipped';
     this.dialLine.value = set ? movedLine(set) : '';
     this.dialLine.placeholder = 'move a slider: the line that sets it again is written here';
-    this.dialResetAll.disabled = !moved;
+    // The clouds' Reset all also takes a kept sky's pin off, so it stands ready while one is pinned, even with nothing moved.
+    this.dialResetAll.disabled = !moved && !(set?.helper === 'clouds' && this.keptSkyPin() !== null);
     this.dialCopy.disabled = !moved;
     this.dialPin.disabled = !moved;
     this.dialUndo.disabled = !this.history()?.canBack();
@@ -1098,9 +1111,19 @@ export class DebugMenu {
       words.push(...resetDial(set, d));
       changes.push({ key: d.key, from, to: dialState(set, d) });
     }
+    // The clouds' Reset all takes a kept sky's pin off too, in the same step (his answer of 3 December), so a reload no longer lays it.
+    const pin = unpinOnResetAll(this.store.pinned, set.helper);
+    if (pin.change) {
+      this.store.pinned = pin.list;
+      saveStore(this.store);
+      this.drawSaved();
+      this.drawPin();
+      changes.push(pin.change);
+    }
     this.history()?.changedTogether(changes, performance.now());
     this.refreshDials();
-    this.status(words.length ? `back as shipped: ${words.join('; ')}` : 'every dial back where the game shipped it', words.length ? 'warn' : 'ok');
+    const unpinned = pin.change ? '; the kept sky is no longer pinned (Ctrl+Z pins it again)' : '';
+    this.status(words.length ? `back as shipped: ${words.join('; ')}${unpinned}` : `every dial back where the game shipped it${unpinned}`, words.length ? 'warn' : 'ok');
   }
 
   private async copyDials(): Promise<void> {

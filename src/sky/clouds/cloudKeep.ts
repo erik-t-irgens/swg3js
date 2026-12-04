@@ -8,9 +8,11 @@
 // its clock stopped, the level held, the day stopped on the hour), its sun (the hour and the dusk sun's height), the camera, god mode,
 // the eye's hold, best possible's march dials or the flight ask, nor the situations' preview: in play the level follows the world's
 // weather and the strengths are the game's own. It is laid as the world's stack until a travel, the world's start put back, or the
-// debug menu's Reset all, which gives the world's sky back; pinned, it is laid again once the first world is up after a reload.
+// debug menu's Reset all, which gives the world's sky back and takes its pin off (one step: Ctrl+Z pins it again); pinned, it is laid
+// again once the first world is up after a reload.
 
 import { sameCall, setAtStart, type CallRecord } from '../../ui/debugModel.ts';
+import type { HistoryChange, HistoryState } from '../../ui/dialHistory.ts';
 
 /** What a kept sky is: the lab's layers (in `__debug.clouds({ layers })`'s form) and its dials (in `clouds({ tune })`'s). */
 export interface KeptSky {
@@ -58,4 +60,33 @@ export function pinKeptSky(pinned: readonly CallRecord[], args: string | null): 
   const rec: CallRecord = { helper: 'clouds', on: 'debug', args: text };
   const list = setAtStart([...rest.filter((p) => !sameCall(p, rec)), rec], rec, true);
   return { list, words: had ? 'the kept sky pinned in place of the one pinned before: it is laid again once the first world is up after a reload' : 'the kept sky pinned: it is laid again once the first world is up after a reload' };
+}
+
+// ---- Reset all unpins it (his answer of 3 December: "yes, Reset all should unpin it too")
+
+/**
+ * The key the debug menu's slider history keeps the kept sky's pin under. No dial has it: a Reset all of the clouds' sliders takes the
+ * pin off in the same step as the sliders, so one Ctrl+Z pins it again beside them, and Ctrl+Y takes it off again.
+ */
+export const KEPT_PIN_KEY = 'keptSkyPin';
+
+/** The pin as the history keeps it: its arguments while a kept sky is pinned (on), nothing when none is. */
+export function keptPinState(pinned: readonly CallRecord[]): HistoryState {
+  const p = keptPinOf(pinned);
+  return p ? { v: p.args, on: true } : { v: '', on: false };
+}
+
+/**
+ * A Reset all of `helper`'s sliders: the clouds helper's takes the kept sky's pin off too, and answers the history's change for it;
+ * any other helper's, or one with no kept sky pinned, leaves the pins as they are (change null).
+ */
+export function unpinOnResetAll(pinned: readonly CallRecord[], helper: string): { list: CallRecord[]; change: HistoryChange | null } {
+  const from = keptPinState(pinned);
+  if (helper !== 'clouds' || !from.on) return { list: pinned.slice(), change: null };
+  return { list: pinKeptSky(pinned, null).list, change: { key: KEPT_PIN_KEY, from, to: { v: '', on: false } } };
+}
+
+/** A step of the history put back on the pin: pinned again (ticked to run at start) when its state is on, taken off when not. */
+export function putKeptPinState(pinned: readonly CallRecord[], s: HistoryState): { list: CallRecord[]; words: string } {
+  return pinKeptSky(pinned, s.on ? String(s.v) : null);
 }

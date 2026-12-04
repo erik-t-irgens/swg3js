@@ -357,6 +357,8 @@ win.__debug = {
   tuned: () => ({ ...tunedTable }),
   paged: () => ({ ...pagedTable }),
   marked: () => ({ ...markTable }),
+  // A stand-in for the clouds' sliders: its Reset all takes a kept sky's pin off too.
+  clouds: () => ({ ...cloudTable }),
 };
 
 const { DebugMenu } = await import('../../../src/ui/debugMenu.ts');
@@ -436,6 +438,17 @@ const markedGroups = [
 ];
 const markedSet = { helper: 'marked', groups: markedGroups, shipped: readDials(markedGroups) };
 
+/** His answer of 3 December: a stand-in for the clouds' own sliders, whose Reset all takes a kept sky's pin off in the same step. */
+const cloudTable = { a: 1 };
+const cloudGroups = [
+  {
+    title: 'clouds',
+    note: "a stand-in for the clouds' sliders",
+    dials: [{ kind: 'number' as const, key: 'tune.a', label: 'A cloud number', note: 'a made-up number of the clouds', min: 0, max: 10, step: 1, unit: '', get: () => cloudTable.a, set: (v: number) => ((cloudTable.a = v), []) }],
+  },
+];
+const cloudSet = { helper: 'clouds', groups: cloudGroups, shipped: readDials(cloudGroups) };
+
 const asked = { freed: 0, handedBack: 0, held: [] as number[] };
 const parent = new FakeNode('div');
 doc.body.append(parent);
@@ -447,7 +460,7 @@ const menu = new DebugMenu(parent as unknown as HTMLElement, {
     else asked.handedBack++;
   },
   holdKeys: (ms) => void asked.held.push(ms),
-  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : helper === 'marked' ? (markedSet as never) : null),
+  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : helper === 'marked' ? (markedSet as never) : helper === 'clouds' ? (cloudSet as never) : null),
 });
 const root = menu.root as unknown as FakeNode;
 const panel = root.querySelector('.dbg-panel')!;
@@ -785,6 +798,31 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   ok(markTable.stack === 'lab: cumulus at 0.15', 'and Ctrl+Z the kept one');
   markTable.a = 1;
   markTable.stack = 'world';
+  // His answer of 3 December ("yes, Reset all should unpin it too"): the clouds' Reset all takes a kept sky's pin off in the same step,
+  // so one Ctrl+Z puts the sliders and the pin back together; another helper's Reset all leaves the pin.
+  const keptArgs = '{ keep: { layers: [{ name: "lab" }], tune: {} } }';
+  menu.pinKeptSky(keptArgs);
+  ra.value = '4';
+  fire(ra, 'input');
+  pass(400);
+  click(q('dbg-dresetall'));
+  ok(markTable.a === 1 && menu.keptSkyPin() === keptArgs, "another helper's Reset all leaves the kept sky pinned");
+  await menu.drive({ pick: 'clouds', mode: 'sliders' });
+  ok(!(q('dbg-dresetall') as FakeNode).disabled && q('dbg-dcount').textContent === 'as shipped', "with a kept sky pinned the clouds' Reset all stands ready, nothing moved");
+  const rc = q('dbg-range');
+  rc.value = '6';
+  fire(rc, 'input');
+  pass(400);
+  click(q('dbg-dresetall'));
+  ok(cloudTable.a === 1 && menu.keptSkyPin() === null && !pinnedLines().some((t) => t.startsWith('clouds({ keep:')) && /no longer pinned/.test(status()), `the clouds' Reset all puts the slider back and takes the pin off (${status()})`);
+  ok(!(menu.report() as { atStart: string[] }).atStart.some((c) => c.startsWith('clouds({ keep:')), 'so a reload no longer lays it');
+  await menu.drive({ undo: true });
+  ok(cloudTable.a === 6 && menu.keptSkyPin() === keptArgs && (menu.report() as { atStart: string[] }).atStart.some((c) => c.startsWith('clouds({ keep:')), `one Ctrl+Z puts the slider and the pin back, ticked to run at start (${status()})`);
+  await menu.drive({ redo: true });
+  ok(cloudTable.a === 1 && menu.keptSkyPin() === null, 'and Ctrl+Y takes both away again');
+  await menu.drive({ undo: true });
+  cloudTable.a = 1;
+  menu.pinKeptSky(null);
 }
 
 // --- shutting it -------------------------------------------------------------------------------------------
