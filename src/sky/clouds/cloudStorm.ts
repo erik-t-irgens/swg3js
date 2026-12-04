@@ -73,10 +73,11 @@ export const STORM_TUNE = {
   upwind: 0.15,
   /**
    * Part 3: Storm core fill: the least the cut allows in a storm's core (its allowance the larger of the place's own and this times the
-   * core weight k); 0.5 (his answer 5: the tower keeps today's cumulus shape, drawn by the same noise and cut; the fill only lets more of
-   * the middle be cloud; the study's 0.7 was Horizon 2015's 70% rule).
+   * core weight k); 1 (his word of 4 December after standing a storm in the lab: "Definitely need the storm core fill to be 1", one solid
+   * tower; his answer 5 of 2 December had started it at 0.5, where a storm in a thin field read as a few separate towers of puffs and the
+   * rain under it was hit or miss; the tower keeps today's cumulus shape, drawn by the same noise and cut).
    */
-  fill: 0.5,
+  fill: 1,
   /** Part 3: Storm takes hold (a share of the life): how slowly a new storm's core takes over its place; 0.04, 5 minutes at 130 (the growing stage is about 15 minutes [S2]; its first third, an estimate). */
   hold: 0.04,
   /**

@@ -418,6 +418,9 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
     setIn(T.RUN.CLOUD_IN, 1_796_400_000.5, [1200.5, 800, -3400.5]);
     T.RUN.CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: N.WS.climateFor('naboo', 5), groundY: GY, renderer: null });
     T.ST.STORM_TUNE.on = 0;
+    // The comparison is of the code, at one dial: "Storm core fill" started at 0.5 in the base and at 1 since his word of 4 December,
+    // so both builds are handed the tree's start (the card's cut reads it in a lane of its own, Storms on or off).
+    T.ST.STORM_TUNE.fill = N.ST.STORM_START.fill;
   }
   compare('Storms off', decks);
   for (const T of both) {
