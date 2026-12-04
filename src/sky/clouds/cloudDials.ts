@@ -10,7 +10,7 @@
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
-import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from './cloudTune.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
@@ -147,8 +147,11 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   // The static wave, part 3: the noise's mips.
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
-  // The empty-air jump (3 December).
-  jump: 'a ray crosses air the map proves empty in every layer with no step spent, so far tops are reached (1 on; 0 the march as before it)',
+  // The flight flip (4 December): the empty-air jump and the raised budget by flight mode.
+  footWay: "how the march spends its rays out of flight mode: today's budget (the march as before the jump), the skip (empty air crossed with no step spent) or the raised budget (more steps, no skip); flips the frame flight mode changes",
+  flightWay: "the same in flight mode (a ship's camera inside a band): today's budget, the skip, or the raised budget; the skip is the cheaper in flight but draws less of a thick deck than the raised budget, or none of it",
+  raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
+  raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -969,10 +972,15 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   clearMostFlight: 'Longest stride in flight',
   noiseMip: "Noise's level against the pixel",
   lightMip: "Light march noise's level",
-  jump: 'Skip empty air',
+  footWay: 'Rays on foot',
+  flightWay: 'Rays in flight',
+  raisedSteps: 'Raised budget looking up',
+  raisedStepsHorizon: 'Raised budget along the horizon',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px' };
+/** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
+const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -1020,9 +1028,13 @@ const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', curl: 'm'
 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
-  const march: NumberDial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k) => {
+  const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k): Dial => {
+    // The flight flip's ways (4 December): a row of three buttons each, on foot and in flight, the console's words their values.
+    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
-    return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step: stepOf(min, max), unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
+    // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.
+    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' ? 1 : stepOf(min, max);
+    return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
   });
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {
     const [min, max] = CLOUD_LOOK_RANGE[k];

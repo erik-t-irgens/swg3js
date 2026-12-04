@@ -11,8 +11,9 @@
 //      random rays walked as the march walks them (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), every point every jump
 //      crosses, sampled every 25 m with the reads' own weights and a random warp, holds no cloud and no cover met: the cut's threshold one
 //      through the game's own place wiring (`recipePlaceWiredOf` with a storm's core, `recipeCutWiredOf`), ours' column clear;
-//   4. off is the build before's: with the switch off, the slots not yet valid or the warp past the borders, every uniform `writeDials`
-//      writes is d448e4a's to the bit (the jump's lane its 0.5); on and valid, only the jump's lane moves;
+//   4. off is the build before's: with today's budget, the slots not yet valid or the warp past the borders, every uniform `writeDials` and
+//      the flight flip's `writeWayInto` write is d448e4a's to the bit (the jump's lane its 0.5); the skip with its slots valid moves the
+//      jump's lane alone;
 //   5. the card's wiring as text where only the card holds it: the march tests the air once a step, outside the fine walks, past the lens,
 //      before the step's rule, under its lane; the walk and the landing call the shared functions; the map's computes gather, reset and
 //      bound with them, and are warmed with the map's.
@@ -776,29 +777,44 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   };
   const T = TU.CLOUD_TUNE;
   const L = SH.CLOUD_LOOK;
-  T.jump = 0;
+  // (The jump's switch became the flight flip's ways on 4 December: the lane is written by `writeWayInto` by the way flight mode takes,
+  // here the way on foot, the frame's `writeDials` writing it no more. `cloudFlightFlip.test.ts` holds the flip itself.)
+  const keep = [T.footWay, T.flightWay];
+  T.footWay = 0;
   OM.writeDials(OM.CLOUD_U);
+  OM.writeReachInto(OM.CLOUD_U, null, 0);
   MA.writeDials(MA.CLOUD_U);
+  MA.writeReachInto(MA.CLOUD_U, null, 0);
+  MA.writeWayInto(MA.CLOUD_U, false);
   const base = numbersOf(OM.CLOUD_U);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `with the switch off every uniform writeDials writes is ${BASE}'s to the bit (${base.length} numbers, the jump's lane its 0.5)`);
-  T.jump = 1;
+  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `with today's budget every uniform writeDials and the way write is ${BASE}'s to the bit (${base.length} numbers, the jump's lane its 0.5)`);
+  T.footWay = 1;
   J.JUMP_STATE.valid = false;
   MA.writeDials(MA.CLOUD_U);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `on, before the map's slots hold its rings, every uniform is ${BASE}'s to the bit (the march does not jump)`);
+  MA.writeReachInto(MA.CLOUD_U, null, 0);
+  MA.writeWayInto(MA.CLOUD_U, false);
+  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `the skip, before the map's slots hold its rings, every uniform is ${BASE}'s to the bit (the march does not jump)`);
   J.JUMP_STATE.valid = true;
   MA.writeDials(MA.CLOUD_U);
+  MA.writeReachInto(MA.CLOUD_U, null, 0);
+  MA.writeWayInto(MA.CLOUD_U, false);
   const on = numbersOf(MA.CLOUD_U);
-  ok(MA.CLOUD_U.t10.x === 2 && same(base, on) === 1, 'on and valid, the jump\'s lane is 2 and nothing else moves');
+  ok(MA.CLOUD_U.t10.x === 2 && same(base, on) === 1, 'the skip with its slots valid, the jump\'s lane is 2 and nothing else moves');
   const OS = await load(OLD, 'sky/clouds/cloudShape.ts');
   const w0 = L.warp;
   L.warp = J.JUMP_WARP_MOST + 1;
   OS.CLOUD_LOOK.warp = L.warp;
   MA.writeDials(MA.CLOUD_U);
+  MA.writeReachInto(MA.CLOUD_U, null, 0);
+  MA.writeWayInto(MA.CLOUD_U, false);
   OM.writeDials(OM.CLOUD_U);
+  OM.writeReachInto(OM.CLOUD_U, null, 0);
   ok(MA.CLOUD_U.t10.x === 0.5 && same(numbersOf(OM.CLOUD_U), numbersOf(MA.CLOUD_U)) === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane the build before's)`);
   L.warp = w0;
   OS.CLOUD_LOOK.warp = w0;
   J.JUMP_STATE.valid = false;
+  T.footWay = keep[0];
+  T.flightWay = keep[1];
 }
 
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
@@ -813,7 +829,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const walk = m.slice(m.indexOf('const jumpWalkFn = Fn('), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit");
-  ok(/t10\.x = T\.jump >= 0\.5 && JUMP_STATE\.valid && sc \* L\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m), "the jump's lane is on only with the switch, the map's slots valid and the warp within the borders");
+  ok(/u\.t10\.x = way > 0\.5 && way < 1\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m), "the jump's lane is on only where the way is the skip, the map's slots valid and the warp within the borders");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A

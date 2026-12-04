@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, traceSizeAt, traceSizeOf } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 // Pass 3, W2b part D: the map's tower factor, whether a heap layer's towers reach as far as a storm's.
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, pcg3Node, type CloudNoise } from './cloudNoise.ts';
@@ -602,10 +602,7 @@ export function writeDials(u: CloudMarchUniforms): void {
   // Pass 3, W2b: the edge search's reach (flight mode's own is written by the frame's `prepareReuse`, as the walk's is) and the
   // straddle: its whole depth, nought where it is off.
   const t10 = u.t10;
-  // The empty-air jump (3 December): on (2) where the switch is, the map's slots hold its rings as they stand (`JUMP_STATE.valid`, the
-  // map's dispatch) and the map read's warp stays within the borders (`JUMP_WARP_MOST`); else the lane's own 0.5, the build before's
-  // (nothing wrote this lane), so with the switch off every uniform is the build before's to the bit.
-  t10.x = T.jump >= 0.5 && JUMP_STATE.valid && sc * L.warp <= JUMP_WARP_MOST ? 2 : 0.5;
+  // (t10.x, the empty-air jump's lane, and the steps the budget writes are the frame's `writeWayInto`'s: they flip with flight mode.)
   t10.z = sc * T.searchReach;
   t10.w = T.straddle >= 0.5 ? (T.straddleDepth > 0.01 ? T.straddleDepth : 0.01) : 0;
   // The static wave: the held jitter's distance, the clear map's longest stride (on foot's here; the frame's `prepareReuse`
@@ -730,6 +727,35 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     if (drawn && reach > most) most = reach;
   }
   u.t1.y = most > 0 ? most : T.reach;
+}
+
+/**
+ * The flight flip (4 December, his answer: "skip on when in flight, more steps on ground. Flip it when you fly or get out?"): the march's
+ * budget and whether it skips empty air, by the clouds' own flight mode (`flying`, `CLOUD_FLIGHT.on` as the frame's `prepareReuse` has
+ * just decided it), so the two flip on the very frame flight mode changes, together with everything else flight mode moves that frame
+ * (the trace marched whole at flight's size, flight's short history, the fine walk's, the surface step's, the edge search's and the
+ * longest stride's own reaches). The way is `footWay` or `flightWay` (`MARCH_WAYS`): today's budget (the tier's `steps` and
+ * `stepsHorizon`, no skip: the build before the jump to the bit), the skip (today's budget, the jump's lane on where the map's slots hold
+ * its rings and the read's warp stays within the borders, as the jump's switch had it) or the raised budget (`raisedSteps` and
+ * `raisedStepsHorizon`, no skip: the build before the jump with its budget raised, to the bit). The steps go in both lanes that carry
+ * them (`t0.x` as `writeDials` writes it, `st` as `writeReachInto` does), written by plain branches; the jump's lane where it is off is
+ * the 0.5 nothing else writes, so the frame draws the program without the jump (`GpuCloudPass.render`). Allocates nothing.
+ */
+export function writeWayInto(u: CloudMarchUniforms, flying: boolean): void {
+  const T = CLOUD_TUNE;
+  const way = flying ? T.flightWay : T.footWay;
+  const t0 = u.t0;
+  const st = u.st;
+  if (way > 1.5) {
+    t0.x = T.raisedSteps;
+    st.x = T.raisedSteps;
+    st.y = T.raisedStepsHorizon;
+  } else {
+    t0.x = T.steps;
+    st.x = T.steps;
+    st.y = T.stepsHorizon;
+  }
+  u.t10.x = way > 0.5 && way < 1.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
 /**
@@ -3010,6 +3036,8 @@ export class GpuCloudPass implements FxPass {
     const flying = flightStepKept(fs, CLOUD_FLIGHT.ship, F.stack, F.count);
     if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
     CLOUD_FLIGHT.on = flying;
+    // The flight flip (4 December): the budget and the skip by flight mode, on this very frame.
+    writeWayInto(u, flying);
     // Step 2's part A: each of these is a sampling length, the clouds' one scale times its own (`writeDials`' rule; "everywhere",
     // `CLOUD_FINE_ALL`, stays everywhere).
     const sc = CLOUD_SCALE[0];
@@ -3125,7 +3153,7 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
     r.setRenderTarget(into);
-    // The empty-air jump: its program only while its lane is on (the switch, the map's slots valid, the warp within the borders).
+    // The empty-air jump: its program only while its lane is on (the way the skip, the map's slots valid, the warp within the borders).
     const jumping = u.t10.x > 1.5;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     r.render((jumping ? this.marchG : this.marchOff).mesh, FX_CAMERA);
@@ -3323,9 +3351,11 @@ export function cloudMarchReport(): Record<string, unknown> {
     profileTypes: Object.fromEntries(Object.entries(PROFILE_TYPE_TUNE).map(([k, v]) => [k, { ...v }])),
     // The cut's dials (`clouds({ tune: { recipe: { heapsDraw: 0.5 } } })`).
     recipe: { ...RECIPE_TUNE },
-    // The empty-air jump: its switch, whether the map's slots hold its rings as they stand, whether the march jumps this frame (its
-    // lane: off where the warp passes the borders), and the map's dispatches that gathered and were whole.
-    jump: { on: CLOUD_TUNE.jump >= 0.5, valid: JUMP_STATE.valid, marching: CLOUD_U.t10.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
+    // The empty-air jump: whether the map gathers its bound now (a way could take the skip), whether the map's slots hold its rings as
+    // they stand, whether the march jumps this frame (its lane: off where the warp passes the borders), and the map's dispatches that
+    // gathered and were whole. The flight flip (4 December): each way and the one the march takes now, and the steps it marches.
+    jump: { gathers: jumpGathers(), valid: JUMP_STATE.valid, marching: CLOUD_U.t10.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
+    way: { onFoot: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, inFlight: MARCH_WAYS[CLOUD_TUNE.flightWay] ?? null, now: MARCH_WAYS[CLOUD_FLIGHT.on ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay] ?? null, flight: CLOUD_FLIGHT.on, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
   };
 }
 

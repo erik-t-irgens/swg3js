@@ -63,7 +63,7 @@ import {
   type JumpOps,
   type JumpTexel,
 } from './cloudJump.ts';
-import { CLOUD_FEED, CLOUD_TUNE } from './cloudTune.ts';
+import { CLOUD_FEED, CLOUD_TUNE, jumpGathers } from './cloudTune.ts';
 import { CLOUD_LOOK } from './cloudShape.ts';
 import { RECIPE_TUNE } from './cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
@@ -1477,9 +1477,11 @@ export class CloudMapGpu {
     const timing = this.timing;
     const part = this.timePart;
     if (timing) this.timer ??= new GPUTimer(renderer);
-    // The empty-air jump (`CLOUD_TUNE.jump`): its computes beside the rings (the slots' reset, the rings and the slice gathering, the
-    // bound), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its rows.
-    const jump = CLOUD_TUNE.jump >= 0.5;
+    // The empty-air jump: its computes beside the rings (the slots' reset, the rings and the slice gathering, the bound) wherever a way
+    // could take the skip now (`jumpGathers`: the flight flip of 4 December, so on foot with no ship the map's computes are the build
+    // before the jump's), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its
+    // rows.
+    const jump = jumpGathers();
     const full = fullAsked || (jump && !this.jumpWas);
     this.jumpWas = jump;
     // The parts' turn into the uniform (a small whole number, never boxed) before the dispatch reads it.

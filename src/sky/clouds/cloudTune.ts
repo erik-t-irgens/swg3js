@@ -569,17 +569,33 @@ export const CLOUD_TUNE = {
    */
   lightMip: -8,
   /**
-   * The empty-air jump (the brief "Rays skip empty air", 3 December, `cloudJump.ts`): 1, on. Where a small picture the map keeps beside
-   * it (each layer's cells of its rings' stored texels, the lowest and highest height its shape can stand at there) proves the air ahead
-   * empty in every layer, a ray crosses it with no density read and no step spent, landing on the step its own walk would have reached,
-   * so a far tower's top is reached where the budget of steps ran out before it (from 4 km over Kashyyyk at level 3, a storm 45 and 65
-   * km off stood whole at 256 steps and was cut to its foot at High's 64 and 128). On to start, the brief's start, because it moves no
-   * sample a ray takes in cloud: every sample it skips stands where the shape is nought. What it costs is the owner's to weigh (the check
-   * of 4 December, both orders): on this card an empty sample costs little, so on costs every view (+0.06 to +0.89 ms) and more than
-   * raising the budget to 256 steps would everywhere but in flight, where it is cheaper than that but draws part of its picture or none
-   * (`docs/STATUS.md`). 0: off, the march exactly as before it (the anchor).
+   * The flight flip (4 December, his answer to the empty-air jump's numbers: "skip on when in flight, more steps on ground. Flip it when
+   * you fly or get out?"): how the march spends its rays while the clouds' own flight mode is off (`CLOUD_FLIGHT.on`: on foot, a ship
+   * under every band, the lab's ground views), one of three (`MARCH_WAYS`): 0 today's budget (`steps`, `stepsHorizon`, the march exactly
+   * as before the jump), 1 the skip (today's budget, crossing the air the map proves empty with no step spent: the empty-air jump of
+   * 3 December, `cloudJump.ts`), 2 the raised budget (`raisedSteps`, `raisedStepsHorizon`, with no skip). 2 to start, his "more steps on
+   * ground": the jump's check (4 December, both orders, against the build before it) found the raised budget the cheaper of the two on
+   * the ground for the same picture everywhere (the street +0.01 ms against the skip's +0.11, the open view at dusk +0.48 against +0.76,
+   * Kashyyyk's storms 45 and 65 km off from 4 km +0.23 and +0.26 against +0.89 and +0.84, both drawing them to their tops), and with no
+   * skip the march draws the build before the jump's own program. Either flips at the very frame flight mode changes (`writeWayInto`).
    */
-  jump: 1,
+  footWay: 2,
+  /**
+   * The same in flight mode (a ship flown or boarded, the camera inside a drawn band): 1, the skip, to start (his answer of 4 December).
+   * The three are here so he can compare them in play; the check found the skip the cheaper in flight (+0.30 to +0.43 ms against the
+   * raised budget's +1.06 to +1.18) but drawing only part of what the raised budget draws, or none of it: flying at 3 km over Dantooine
+   * the budget leaves 37% of the frame undrawn and the skip recovers none, every cell there holding cover. Which stays is his to decide,
+   * once he and a Mac bench have compared.
+   */
+  flightWay: 1,
+  /**
+   * The raised budget's steps for a ray looking straight up: 256, the jump's build's own measured option (from 4 km over Kashyyyk at
+   * level 3 a storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at
+   * High's 64 and 128). Read only where a way is the raised budget; the march's loop is built to `CLOUD_STEPS_MOST`, so it builds nothing.
+   */
+  raisedSteps: 256,
+  /** And along the horizon, where rays are longest: 256, the same measured option. */
+  raisedStepsHorizon: 256,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -673,8 +689,35 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   clearMostFlight: [50, 20_000],
   noiseMip: [-8, 4],
   lightMip: [-8, 4],
-  jump: [0, 1],
+  footWay: [0, 2],
+  flightWay: [0, 2],
+  raisedSteps: [8, 256],
+  raisedStepsHorizon: [8, 256],
 };
+
+/**
+ * The flight flip's ways by number (`footWay`, `flightWay`): what the march does while flight mode is off and on. The console takes the
+ * number or the words; the menu's and the lab's buttons show the words.
+ */
+export const MARCH_WAYS = ["today's budget", 'the skip', 'the raised budget'] as const;
+/** The way that skips empty air (`MARCH_WAYS`' index). */
+export const WAY_SKIP = 1;
+/** The way that raises the budget. */
+export const WAY_RAISED = 2;
+const WAY_KEYS: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+
+/**
+ * Whether the map gathers what the empty-air jump reads (its slots and its bound, `cloudMapGpu.ts`' `compute`): wherever a way could take
+ * the skip now, so the march finds the bound ready the frame its flight mode flips. On foot that is "the skip" chosen for foot; in flight
+ * mode for flight, which needs a ship flown or boarded (`CLOUD_FLIGHT.ship`, the lab's "game, in a ship" too), so with no ship nothing is
+ * gathered and the map's computes are the build before the jump's. A ship boarded is long before its camera stands in a band: the first
+ * dispatch that gathers writes the rings whole and the slots are valid from the next frame.
+ */
+export function jumpGathers(): boolean {
+  const T = CLOUD_TUNE;
+  if (T.footWay > 0.5 && T.footWay < 1.5) return true;
+  return T.flightWay > 0.5 && T.flightWay < 1.5 && CLOUD_FLIGHT.ship;
+}
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
@@ -848,6 +891,16 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
   for (const [k, v] of Object.entries(o)) {
     if (!(k in CLOUD_TUNE)) {
       said.push(`${k} is not a march dial (${Object.keys(CLOUD_TUNE).join(', ')})`);
+      continue;
+    }
+    // The flight flip's ways: a whole number of `MARCH_WAYS`, or its words (the menu's line writes the words).
+    if (WAY_KEYS.has(k)) {
+      const at = typeof v === 'string' ? (MARCH_WAYS as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : -1;
+      if (at < 0 || at >= MARCH_WAYS.length) {
+        said.push(`${k} wants one of ${MARCH_WAYS.map((w, i) => `${i} or '${w}'`).join(', ')}`);
+        continue;
+      }
+      (CLOUD_TUNE as Record<string, number>)[k] = at;
       continue;
     }
     if (typeof v !== 'number' || !Number.isFinite(v)) {
