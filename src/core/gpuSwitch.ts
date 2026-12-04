@@ -627,6 +627,9 @@ export interface GpuRuntime {
   clouds: {
     run: import('../sky/clouds/cloudRun.ts').CloudRun;
     input: import('../sky/clouds/cloudRun.ts').CloudInput;
+    /** The clouds' own clock (4 December, its speed): the world writes [0] and [1], then `clockStep` writes the input's `tau`. */
+    clock: Float64Array;
+    clockStep(): void;
     debug(o: unknown): unknown;
     dials(helper: string): import('../ui/dials.ts').DialSet | null;
     groundMedianOf(heightAt: (x: number, z: number) => number | null | undefined): number;

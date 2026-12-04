@@ -147,11 +147,12 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   // The static wave, part 3: the noise's mips.
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
-  // The flight flip (4 December): the empty-air jump and the raised budget by flight mode.
+  // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
   footWay: "how the march spends its rays out of flight mode: today's budget (the march as before the jump), the skip (empty air crossed with no step spent) or the raised budget (more steps, no skip); flips the frame flight mode changes",
   flightWay: "the same in flight mode (a ship's camera inside a band): today's budget, the skip, or the raised budget; the skip is the cheaper in flight but draws less of a thick deck than the raised budget, or none of it",
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
+  clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -976,9 +977,10 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   flightWay: 'Rays in flight',
   raisedSteps: 'Raised budget looking up',
   raisedStepsHorizon: 'Raised budget along the horizon',
+  clockSpeed: 'Cloud clock speed',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
-const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px' };
+const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×' };
 /** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
 

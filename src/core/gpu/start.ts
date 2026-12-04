@@ -83,7 +83,7 @@ import { ModelBodies, SCREEN_SEEN, modelBodiesConsole, modelBodyDialsFor } from 
 // Pass 2, wave 5 (maker M): the viewer's ring profile handed to the galaxy map's opened system as bytes (`src/ui/galaxySystemView.ts`).
 import { ringProfile, ringScatter } from '../../sky/look/shapes.js';
 // Pass 3, wave 1 (maker M): the clouds' model, the map's dispatch, `__debug.clouds` and its dials (`src/sky/clouds/cloudRun.ts`).
-import { CLOUD_IN, CLOUD_RUN, cloudDialsFor, cloudsDebug, groundMedianOf, regionsOfPlaces } from '../../sky/clouds/cloudRun.ts';
+import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, cloudsDebug, groundMedianOf, regionsOfPlaces } from '../../sky/clouds/cloudRun.ts';
 // The sky and light fix round (maker L): the lights the player carries, their nodes registered with three as this module
 // loads, before any material is built (`carriedLights.ts`).
 import { CARRIED_LIGHTS } from './carriedLights.ts';
@@ -572,7 +572,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     // Pass 3, wave 1 (maker M): the clouds' model and the map's dispatch (`src/sky/clouds/cloudRun.ts`), on the game's renderer.
     clouds: (() => {
       CLOUD_RUN.renderer = renderer;
-      return { run: CLOUD_RUN, input: CLOUD_IN, debug: cloudsDebug, dials: cloudDialsFor, groundMedianOf: (h: (x: number, z: number) => number | null | undefined) => groundMedianOf(h), regionsOf: regionsOfPlaces };
+      return { run: CLOUD_RUN, input: CLOUD_IN, clock: CLOUD_CLOCK, clockStep: cloudClockStep, debug: cloudsDebug, dials: cloudDialsFor, groundMedianOf: (h: (x: number, z: number) => number | null | undefined) => groundMedianOf(h), regionsOf: regionsOfPlaces };
     })(),
     endFrame(loading: boolean, traveling = false) {
       loadingNow = loading;

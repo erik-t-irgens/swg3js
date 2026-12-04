@@ -7,7 +7,8 @@
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
-import { CLOUD_IN, CLOUD_RUN, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
+import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
+import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -24,6 +25,10 @@ const tick = () => new Promise((r) => setImmediate(r));
 
 const I = CLOUD_IN;
 I.tau = 1_796_000_000.5;
+// The clouds' clock (4 December): the clock they read and real time, as the world writes them, the clouds' own worked from them.
+const K = CLOUD_CLOCK;
+K[0] = I.tau;
+K[1] = I.tau + 12.25;
 I.dayTime = 0.3;
 I.camX = 120.5;
 I.camZ = -340.5;
@@ -83,7 +88,9 @@ cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3 } });
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {
   st[0] += 1;
-  I.tau += 1;
+  K[0] += 1;
+  K[1] += 1;
+  cloudClockStep();
   I.dayTime = (I.dayTime + 0.00013) % 1;
   I.camX += 1.7;
   I.camZ -= 0.9;
@@ -127,5 +134,11 @@ const best = await measure(20_000);
 run.holdLevel(3);
 const held = await measure(5_000);
 run.holdLevel(null);
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, heldMade: held.made, heldScavenges: held.scavenges, steps: run.drift.steps, level: Number(run.level.toFixed(3)), count: run.count }));
+// The clouds' clock run faster (4 December's "Cloud clock speed", at a fraction): the drift's and the storms' steps turning many times
+// a window, the clock worked from real time each frame.
+CLOUD_TUNE.clockSpeed = 23.5;
+const fast = await measure(5_000);
+const fastTau = I.tau - K[0];
+CLOUD_TUNE.clockSpeed = 1;
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, heldMade: held.made, heldScavenges: held.scavenges, fastMade: fast.made, fastScavenges: fast.scavenges, fastAhead: Math.round(fastTau), steps: run.drift.steps, level: Number(run.level.toFixed(3)), count: run.count }));
 process.exit(0);

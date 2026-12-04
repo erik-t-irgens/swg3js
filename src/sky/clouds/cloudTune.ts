@@ -596,6 +596,14 @@ export const CLOUD_TUNE = {
   raisedSteps: 256,
   /** And along the horizon, where rays are longest: 256, the same measured option. */
   raisedStepsHorizon: 256,
+  /**
+   * The clouds' own clock run faster than real time (4 December, his go: "the cloud clock speed slider"), so he can watch the clouds
+   * drift, the weather change and storms be born, grow, rain and die in play: 1, real time, the shared clock itself to the bit. Past 1
+   * the clouds' clock runs this many times real time from where it stood when the speed left 1 (`cloudClockStep`); back at 1 it is the
+   * shared moment again at once. This machine's alone: what the clouds draw is worked on each machine from the clock, and nothing of it
+   * is sent to another player. The day's fast-forward key (T) runs the day's hour alone, never the clouds' clock.
+   */
+  clockSpeed: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -693,6 +701,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   flightWay: [0, 2],
   raisedSteps: [8, 256],
   raisedStepsHorizon: [8, 256],
+  clockSpeed: [1, 60],
 };
 
 /**

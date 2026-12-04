@@ -129,6 +129,37 @@ export class CloudInput {
 }
 export const CLOUD_IN = new CloudInput();
 
+/**
+ * The clouds' own clock (4 December, "Cloud clock speed", `CLOUD_TUNE.clockSpeed`), worked where the clouds read the shared clock: the
+ * world writes the clock the clouds read ([0], the weather's, `Weather.windClock`) and the shared clock's own reading, real time ([1],
+ * `Weather.wallClock`), then `cloudClockStep` writes `CLOUD_IN.tau`. Kept besides: the speed in use ([2]), where the clouds' clock stood
+ * when it last took a speed ([3]) and the real time it took it at ([4]). Typed, so the frame's numbers are held in place.
+ */
+export const CLOUD_CLOCK = new Float64Array([0.5, 0.5, 1, 0.5, 0.5]);
+
+/**
+ * `CLOUD_IN.tau` from `CLOUD_CLOCK`: at a speed of 1 the clock the clouds read, to the bit (today's); past 1, from where the clouds' clock
+ * stood when the speed was taken, the speed times the real time since (a move of the slider takes the new speed from where the clock
+ * stands, so nothing jumps; the lab's held weather clock is real time's still, so the clouds run in the lab too). Back at 1 the clouds
+ * stand at the shared moment again at once. This machine's alone: nothing of the clouds is sent to another player. Allocates nothing.
+ */
+export function cloudClockStep(): void {
+  const K = CLOUD_CLOCK;
+  const s = CLOUD_TUNE.clockSpeed;
+  if (!(s > 1)) {
+    K[2] = 1;
+    CLOUD_IN.tau = K[0];
+    return;
+  }
+  if (K[2] !== s) {
+    if (K[2] > 1) K[3] = K[3] + K[2] * (K[1] - K[4]);
+    else K[3] = K[0];
+    K[4] = K[1];
+    K[2] = s;
+  }
+  CLOUD_IN.tau = K[3] + s * (K[1] - K[4]);
+}
+
 /** A place that forces its weather, in the world's frame (x, z, radius, kind): the run's regions (`setRegions`). */
 export interface CloudRegion {
   x: number;

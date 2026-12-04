@@ -4192,7 +4192,11 @@ export class World {
       hRef: ground,
     });
     if (token !== this.loadToken) return;
-    cl.input.tau = this.weather.windClock > 1e6 ? this.weather.windClock : sharedClock.walkSeconds();
+    // The clouds' clock (its speed of 4 December, `cloudClockStep`): the clock they read and real time, then the clouds' own.
+    const wall = sharedClock.walkSeconds();
+    cl.clock[0] = this.weather.windClock > 1e6 ? this.weather.windClock : wall;
+    cl.clock[1] = this.weather.wallClock > 1e6 ? this.weather.wallClock : wall;
+    cl.clockStep();
     // A world of his own takes the decks of the world whose ground rules it borrows, else whose sky (the fixer's: Granyon's
     // ground is Lok's, Rainier's sky Dantooine's); a world of the game's is found by its own id or pack first.
     const borrowId = this.planet.ground?.pack ?? this.planet.borrowSky ?? null;
@@ -4208,7 +4212,12 @@ export class World {
       const I = cl.input;
       const e = camera.matrixWorld.elements;
       const ws = this.weather.state;
-      I.tau = this.weather.windClock;
+      // The clouds' clock: the weather's (the shared clock, or the console's move of it) and real time, then the clouds' own at its
+      // speed (4 December, "Cloud clock speed": 1 is the weather's clock to the bit).
+      const K = cl.clock;
+      K[0] = this.weather.windClock;
+      K[1] = this.weather.wallClock;
+      cl.clockStep();
       I.dayTime = this.day.time;
       // Step 2's part B fix: the world's own day's length, which the sizes' span is counted in (game minutes): `DayCycle.lengthNow`'s
       // rule written out by plain branches (a number handed back from a call, or a choice between a whole number and a fraction, is a

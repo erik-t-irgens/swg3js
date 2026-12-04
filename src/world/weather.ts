@@ -487,6 +487,11 @@ export class Weather {
   private windVeer = 0;
   /** The shared seconds this frame's wind was worked out at (the clouds' decks' gusts read them: the seventh wave's second half). */
   windClock = 0.5;
+  /**
+   * The shared clock's own reading this frame, real time, whatever the console did to the weather's clock (the clouds' clock speed of
+   * 4 December runs the clouds from it, `cloudClockStep`): the one reading `windClock` is worked from, kept so no frame asks it twice.
+   */
+  wallClock = 0.5;
   private rain = 0;
   private snow = 0;
   private dust = 0;
@@ -1031,8 +1036,10 @@ export class Weather {
     this.dateTimer -= dt;
     this.refreshDate();
 
-    // The level.
-    const clock = this.clockSeconds();
+    // The level. (`clockSeconds`' own rule, its one reading of the shared clock kept for the clouds' clock speed.)
+    const wall = sharedClock.walkSeconds();
+    this.wallClock = wall;
+    const clock = consoleClock(wall, this.clockBase, this.realBase, this.timeScale, this.offsetSeconds);
     this.windClock = clock;
     this.scheduleTimer -= dt;
     if (this.scheduleTimer <= 0 || snap) {
