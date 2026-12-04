@@ -77,6 +77,12 @@ const ALLOW: { file: string; has: string; why: string }[] = [
   { file: 'src/core/gpu/patchBones.ts', has: 'queue.writeBuffer(buffer, at * 4, mirror, at, count)', why: "the bone pool's matrices are body space (root inverse times bone world times inverse bind, in doubles): no place measured from the world's middle reaches the card" },
   // Pass 1, wave 5's fixer: the far rings' last-frame copies (`ringPrevious`, and the ground's frame beside them).
   { file: 'src/core/gpu/gpuGround.ts', has: 'previousUniform(src as { value: Any })', why: "the far rings' last-frame copies of the vectors their vertex already places by, from before pass 1 (the eye and the square written as world places by horizonField.ts, the ground's frame by terrainTextures.ts): the ring is still placed so, and the motion is the difference of two vertices worked by the same arithmetic over this frame's and last frame's copies, read within 0.003 px 8 and 14.9 km out (wave 5's prover); the ring placed from its anchor is the later precision work's" },
+  // Pass 3's step 3, part 3 (found by step 3's check's fixer: the scan had flagged them since part 3): the storm table's window rows, its
+  // two ranges where the window wraps. What it sends is camera-relative, the rule itself: each storm's core x and z from the camera,
+  // worked in doubles before the float (`cloudStormTable.ts`' `writeSlot`: its cell's place plus the layer's full drift less the camera),
+  // and besides only ages, strengths, shares of a life, a unit axis and a top's height over the ground.
+  { file: 'src/sky/clouds/cloudMapGpu.ts', has: 'queue.writeBuffer(buf, (page + s0 * row) * 4, STORM_TABLE, page + s0 * row, first * row)', why: "the storm table's slots are camera-relative (each storm's core x and z from the camera, worked in doubles before the float, `writeSlot`), the rest ages, strengths, shares of a life, a unit axis and a top's height: no place measured from the world's middle reaches the card" },
+  { file: 'src/sky/clouds/cloudMapGpu.ts', has: 'queue.writeBuffer(buf, page * 4, STORM_TABLE, page, (rows - first) * row)', why: "the storm table's wrapped second range, the same camera-relative slots as its first (each storm's core from the camera in doubles before the float, `writeSlot`): no place measured from the world's middle reaches the card" },
 ];
 
 // ---------------------------------------------------------------- reading the code

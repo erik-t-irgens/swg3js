@@ -336,11 +336,19 @@ export const STORM_DECK_NAME = 'Storm deck';
  * Step 3's part 1, SWG's thunder: a world's low deck and, where its storms need one, its storm deck, so storms are born where and when
  * SWG thunders (`WorldStart.thunder`). At each thundering level the share of the low deck's sky laid as cumulonimbus is at least the
  * thunder's: a deck that lays cumulonimbus already keeps its own where it is the larger (Dantooine, Yavin 4, Dathomir and Mustafar at
- * every thundering level), and what is still asked is laid by the storm deck, a second low layer of cumulonimbus alone at the low
- * deck's base, its cover at each level the low deck's times what is asked there (nought at every other level), its share by level what
- * is asked (what part 2 reads as its storms' potential: a layer of one type has no mix for a share to divide). The low deck itself is
- * left as it stands at every level, its rows, its covers and so its rain: steady rain and drizzle still fall from the flat decks between
- * the storms, and towering cumulus still showers.
+ * every thundering level), and what is still asked is borne by the storm deck, a second low layer of cumulonimbus alone at the low
+ * deck's base, its share by level what is asked (what part 2 reads as its storms' potential: a layer of one type has no mix for a share
+ * to divide). The low deck itself is left as it stands at every level, its rows, its covers and so its rain: steady rain and drizzle
+ * still fall from the flat decks between the storms, and towering cumulus still showers.
+ *
+ * The storm deck lays no cloud of its own: its cover is nought at every level, so it is drawn only by its storms, and only while one of
+ * them stands near enough to be seen (`cloudStorm.ts`' storm layers, `stormLayersInto`; a storm deck idle is no slot the march walks).
+ * Step 3's check found the first form's cover (the low deck's times what is asked) reached fair days: the weather field lifts places a
+ * level and more above the level now, so at Naboo's level 0 the deck laid a few thousandths of cloud where the field passed level 1, and
+ * its band to its 10 km top merged the decks' bands, so the march spent its steps in the gap and the high deck's far clouds were lost.
+ * With Storms off it is never drawn; a sky where none of its storms can be seen is the build before's, and between the storms of a
+ * stormy level these worlds' skies are their own decks' as before. Raising its covers by hand lays it as any deck of cumulonimbus is laid
+ * (towering cumulus between its storms, part 3's stand-in).
  *
  * Why nothing is taken from the low deck, and why a second layer rather than a fourth type in it (the brief's three-type limit, measured
  * in step 3's part 1 report): a deck's noise is read in a frame its streak divides (`streakInto`, its types' stretch weighed by their
@@ -349,7 +357,7 @@ export const STORM_DECK_NAME = 'Storm deck';
  * moves the mean the field holds the deck to (`meanShiftInto`) at the levels the field reaches from it, levels 0 and 1 among them; and
  * a deck that took cumulonimbus in would stand as thick as cumulonimbus's column, so the towers "Towers raise" holds under its top would
  * stand taller on a fair day (Naboo's fair cumulus towers 3.0 km to 3.75, Kashyyyk's towering 4.5 km to 9). A storm deck beside it moves
- * none of that: every fair level of every world is the build before's to the bit. Fresh records.
+ * none of that. Fresh records.
  */
 export function thunderDecks(start: WorldStart, low: CloudLayer): CloudLayer[] {
   const th = start.thunder;
@@ -377,9 +385,11 @@ export function thunderDecks(start: WorldStart, low: CloudLayer): CloudLayer[] {
       types: ['cumulonimbus'],
       // Its share by level is what the thunder asks: its storms' potential (a layer of one type has no mix for it to divide).
       shares: [ask],
-      cover: ask.map((a, k) => (a > 0 ? low.cover[k] * a : 0)),
+      // No cloud of its own at any level: its storms alone draw it (above; the check of step 3).
+      cover: ask.map(() => 0),
       base: low.base,
-      // As the decks that lay cumulonimbus today: its tower to TOWER_TOP with Storms off (the ceiling with them on).
+      // As the decks that lay cumulonimbus today: its tower to TOWER_TOP (a storm's climb starts at the stand-in's top, towering's share
+      // of this: `cloudStormTable.ts`' `stormLayersFrameInto`).
       thickness: TOWER_TOP - low.base,
       density: low.density,
       cellSize: CLOUD_TYPE_TUNE.cumulonimbus.cellSize,

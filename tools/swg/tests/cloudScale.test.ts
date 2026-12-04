@@ -339,6 +339,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
       rcut: RG.RECIPE_U.rcut.map((v: THREE.Vector4) => v.clone()),
       rain: { rate: RH.RAIN_HERE.rate, shower: RH.RAIN_HERE.shower, steady: RH.RAIN_HERE.steady, drizzle: RH.RAIN_HERE.drizzle, coming: RH.RAIN_HERE.coming },
       ceiling: CE.fairDeckTopOf(r.layers),
+      // The check of step 3: each layer's storm layer flag, its rise, its own band top and its band walked to its storms near (the storm
+      // reach is the world's, so which storms are near is the world's distance, not the cloud space's: held to their own rule below).
+      storm: Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS]),
+      rise: Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 2]),
+      bandIn: ST.STORM_BAND_IN.slice(),
+      band: ST.STORM_BAND.slice(),
     };
   };
   /**
@@ -376,6 +382,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   let rainN = 0;
   let ceilingBad = 0;
   let bandsBad = 0;
+  let stormyFrames = 0;
   let stepWorst = 0;
   for (const s of [0.5, 2]) {
     for (const [si, stack] of STACKS.entries()) {
@@ -544,22 +551,43 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           else if (['r.rh.z', 'r.rh.w', 'r.rk.y'].includes(k2) || /^r\.lw\[\d+\]\.[xy]$/.test(k2)) want = s * vb;
           if (!(Math.abs(va - want) <= 1e-9 * Math.max(1, Math.abs(want)))) laneBad.push(`${k2} ${va} / ${want}`);
         }
-        // Every layer's band, top and reach band through the door; the reach itself the world's.
+        // Every layer's band, top and reach band through the door; the reach itself the world's. The check of step 3: a storm layer is one
+        // while a storm of its own stands within the storm reach (the world's) and its ease, and its band is walked toward its storms near
+        // by how far inside that reach each stands: the world's distance, so at scale s other storms are near than at scale 1 in cloud
+        // space. A storm layer's band top and reach vector's top are held to that rule at each scale (between its own band top and its
+        // storm's top, the band its storms near raised), its own band top, deck top and base through the door; the bands merged from them
+        // too where no layer is a storm layer at either scale.
+        let stormy = false;
         for (let i = 0; i < fs.count; i++) {
-          for (const [a, b] of [[fs.stack[i * V], f1.stack[i * V]], [fs.stack[i * V + 1], f1.stack[i * V + 1]], [fs.bandTop[i], f1.bandTop[i]], [fs.u.get(`u.rch[${i}].z`), f1.u.get(`u.rch[${i}].z`)], [fs.u.get(`u.rch[${i}].w`), f1.u.get(`u.rch[${i}].w`)]]) {
+          const anyStorm = fs.storm[i] > 0.5 || f1.storm[i] > 0.5;
+          if (anyStorm) stormy = true;
+          // The deck's own top (a storm layer's slot holds its storm's: less its rise) and its own band top before its storms raise it.
+          const own = (f: Any): [number, number] => [f.stack[i * V + 1] - f.rise[i], f.storm[i] > 0.5 ? f.bandIn[i] : f.bandTop[i]];
+          const [ts, bs] = own(fs);
+          const [t1, b1] = own(f1);
+          const pairs: [number, number][] = [[fs.stack[i * V], f1.stack[i * V]], [ts, t1], [bs, b1], [fs.u.get(`u.rch[${i}].z`), f1.u.get(`u.rch[${i}].z`)]];
+          if (!anyStorm) pairs.push([fs.bandTop[i], f1.bandTop[i]], [fs.u.get(`u.rch[${i}].w`), f1.u.get(`u.rch[${i}].w`)]);
+          for (const [a, b] of pairs) {
             worldOfCloudInto(0, b, 0, s, G, w3);
             if (!(Math.abs(a - w3[1]) <= 1e-3)) bandsBad++;
+          }
+          for (const f of [fs, f1]) {
+            if (!(f.storm[i] > 0.5)) continue;
+            const band = f.band[i];
+            if (!(Object.is(f.bandTop[i], band) && band >= f.bandIn[i] && band <= f.stack[i * V + 1] + 0.01 && Object.is(f.u.get(`u.rch[${i}].w`), Math.max(ST.STORM_ONLY[i] > 0.5 ? f.stack[i * V] : f.stack[i * V + 1] - f.rise[i], band)))) bandsBad++;
           }
           if (fs.u.get(`u.rch[${i}].x`) !== f1.u.get(`u.rch[${i}].x`)) bandsBad++;
           if (!(Math.abs(fs.stack[i * V + 16] - s * f1.stack[i * V + 16]) <= 1e-3 && Math.abs(fs.stack[i * V + 17] - s * f1.stack[i * V + 17]) <= 1e-2)) bandsBad++;
         }
-        for (let b = 0; b < fs.nBands; b++) {
-          for (const k2 of [0, 1]) {
-            worldOfCloudInto(0, f1.bands[b * 4 + k2], 0, s, G, w3);
-            if (!(Math.abs(fs.bands[b * 4 + k2] - w3[1]) <= 1e-2)) bandsBad++;
+        if (!stormy) {
+          for (let b = 0; b < fs.nBands; b++) {
+            for (const k2 of [0, 1]) {
+              worldOfCloudInto(0, f1.bands[b * 4 + k2], 0, s, G, w3);
+              if (!(Math.abs(fs.bands[b * 4 + k2] - w3[1]) <= 1e-2)) bandsBad++;
+            }
           }
-        }
-        if (fs.nBands !== f1.nBands) bandsBad++;
+          if (fs.nBands !== f1.nBands) bandsBad++;
+        } else stormyFrames++;
         // The step rules the march runs on its lanes (`cloudStepOf`, `clearStrideOf`): at a world distance at scale s, the scale times
         // scale 1's at the cloud-space distance.
         for (let k = 0; k < 200; k++) {
@@ -591,7 +619,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   ok(worstRead < 1e-9, `a world point's reads of his noise (the shape, the detail, the curl, our warp's curl) at scale s land where its cloud-space point's do at scale 1, on the circle of each tile (worst ${worstRead.toExponential(1)} of a tile)`);
   ok(worstOurs < 1e-9, `ours' noise frames (the shape volume along and across each layer's streak and up its tallness, our warp's read of the map, the composite's turned frame and clock) at scale s land where scale 1's do in cloud space (worst ${worstOurs.toExponential(1)} of a tile)`);
   ok(laneBad.length === 0, `every lane of the march and the cut at scale s is scale 1's folded by the door alone: the step and light lengths, the walk's and the search's reaches, the strides, the jitter's distances, the curl, the anvil's reach, the warp, the composite's tile, his tiles, flat base, dense from and anvil depth the scale times their own, the root-of-distance factor the scale's root, the extinction and l9.w one over it, the reach, the shares and the screen's lanes as they are (${laneBad.slice(0, 4).join('; ') || 'none off'})`);
-  ok(bandsBad === 0, "every layer's base, top, band top, the march's reach bands and merged bands through the door, cells and patches the scale times their own, the reach itself the world's");
+  ok(bandsBad === 0, `every layer's base, top, band top, the march's reach bands and merged bands through the door, cells and patches the scale times their own, the reach itself the world's; a storm layer's band walked to its storms near by their world distance at each scale (the check of step 3: ${stormyFrames} frames with a storm layer at either scale, their merged bands held to that rule alone)`);
   ok(stepWorst < 1e-12, `the march's step rules on those lanes (\`cloudStepOf\`'s root of the distance, \`clearStrideOf\`'s stride) at a world distance are the scale times scale 1's at the cloud-space distance (worst ${stepWorst.toExponential(1)})`);
   ok(ceilingBad === 0, "the ships' ceiling (the low deck's fair-weather top) is the scale times its own");
   ok(rainWorst < 0.05, `the rain at the camera and coming, read off the map's four world-sized texels about the camera, stays within ${rainWorst.toFixed(4)} of scale 1's at the cloud-space camera (mean ${(rainMean / rainN).toFixed(4)} over ${rainN} reads: the field is the same, the texels' places are not)`);

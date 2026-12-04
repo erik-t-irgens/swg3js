@@ -30,7 +30,7 @@
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_MAP_RINGS, CLOUD_TYPE_TUNE, levelMixInto, type CloudLayer } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE, FIELD_AT, FIELD_IN, weatherFieldKept } from './cloudMap.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
-import { CB_TYPE, DECK_TOP, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
+import { CB_TYPE, DECK_TOP, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 /** The read's reach in cells either side (part 3's slice: an egg longer than this fades over its last tenth): 6, 13 by 13 cells. */
@@ -188,6 +188,8 @@ const W_RISE = 11;
 const W_CSHARE = 12;
 const W_LEVEL = 13;
 const W_FRESH = 14;
+/** The check of step 3: the storm reach and a storm's spot's radius (world metres), within which a storm raises its layer's band whole. */
+const W_NEAR = 15;
 /** A slot's cell handed to the walk's helpers (a kept record: no number crosses a call). */
 const SLOT_IO = new Float64Array(2);
 /** The hashes' words (the map's PCG on 32-bit words in place, pcgU: no hash crosses a call). */
@@ -219,6 +221,9 @@ export function stormLayerRowsInto(L: CloudLayer, i: number): void {
   const o = i * STORM_IN_FLOATS;
   const cb = L.types.indexOf('cumulonimbus');
   STORM_IN[o] = cb >= 0 && L.on ? 1 : 0;
+  // The check of step 3: a storm deck (cumulonimbus alone, no cloud of its own at any level, no swing by the hour) is drawn by its storms
+  // alone (`cloudStorm.ts`' `STORM_ONLY`).
+  STORM_ONLY[i] = L.types.length === 1 && cb === 0 && L.cover.every((c) => !(c > 0)) && L.diurnal === 0 ? 1 : 0;
   let thMax = 1;
   for (const t of L.types) thMax = Math.max(thMax, CLOUD_TYPE_TUNE[t].thickness);
   // The stand-in's column share (towering's thickness over the deck's tallest), held to one; the frame makes it world y (stormLayersFrameInto).
@@ -288,6 +293,9 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   S.worked = 0;
   STORM_LIST_N[0] = 0;
   STORM_ALIVE.fill(0);
+  // The check of step 3: each layer's storms near and its band's top from its own (the run's `STORM_BAND_IN`), raised by `writeSlot`.
+  STORM_NEAR.fill(0);
+  STORM_BAND.set(STORM_BAND_IN);
   lifeParts();
   // A change in anything the presences are worked from re-works every slot in the window (a moved dial's cost, never a steady frame's).
   let fresh = 0;
@@ -321,6 +329,8 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   if (T.most > 0) W[W_SIDE] = sc * Math.sqrt(2e10 / T.most);
   const side = W[W_SIDE];
   W[W_CEILY] = F.groundY + sc * STORM_WORLD[0];
+  // The check of step 3: within the storm reach and a storm's spot's radius (half "Storm width", the slice's), a storm near is whole.
+  W[W_NEAR] = LIST_REACH[0] + 500 * T.width * sc;
   reachNow();
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const io = l * STORM_IN_FLOATS;
@@ -598,6 +608,17 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   STORM_TABLE[g + 6] = STORM_CPU[c + C_AZ];
   STORM_TABLE[g + 7] = EGG[1];
   STORM_ALIVE[l] += 1;
+  // The check of step 3: a storm that can be drawn (short of the end of its raining out, so its core weight is over nought somewhere)
+  // near enough to be seen makes its layer a storm layer (`STORM_NEAR`), and raises the layer's band toward its top by how far inside it
+  // stands: whole within the storm reach and its spot's radius, by less over the ease past them (`STORM_BAND`, `cloudStorm.ts`).
+  if (W[W_AGE] < W[W_G] + W[W_R]) {
+    const w = Math.min(1, Math.max(0, (W[W_NEAR] + STORM_BAND_EASE - Math.sqrt(x * x + z * z)) / STORM_BAND_EASE));
+    if (w > 0) {
+      STORM_NEAR[l] += 1;
+      const b = STORM_BAND_IN[l] + w * (EGG[1] - STORM_BAND_IN[l]);
+      if (b > STORM_BAND[l]) STORM_BAND[l] = b;
+    }
+  }
   // The list: every living storm within the storm reach of the camera (the list's most holds them all at the dials' ends).
   const n = STORM_LIST_N[0];
   if (x * x + z * z > LIST_REACH[0] * LIST_REACH[0] || n >= STORM_LIST_MOST) return;

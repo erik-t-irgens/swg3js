@@ -4,7 +4,10 @@
 //   1. Storms off: every layer is the build before's to the bit;
 //   2. Storms on, with no cumulonimbus at any level the weather field spans now and no storm alive in the window (His sky, Single clouds,
 //      a world whose decks hold none, a world's storm deck at a level long after its last stormy one): every layer is the build before's
-//      to the bit.
+//      to the bit;
+//   3. the check of step 3: the six worlds whose storms are a storm deck of their own, each build's own start, following the shared
+//      schedule over two days: with Storms off at every moment, and with Storms on at every moment none of the deck's storms is near, the
+//      sky is the build before's to the bit, the storm deck an idle slot past its layers (its own numbers named and left out).
 // "Every layer" is the run's frame (the stack, the bands and their tops, the plan, the map's tune, the drifts), every uniform of the
 // march and of the cut, every channel of the twin's texels in both rings (the third slice's cover and wetness as the map writes them), and
 // the rain at the camera. What step 3 added and reads nowhere in such a sky is named and left out: the two lanes part 1 took (each
@@ -186,13 +189,54 @@ const rnd = (): number => {
   return seed / 4294967296;
 };
 
-/** A sky: a world, its stack (null its own start), the cut's dials a preset sets, the levels. */
+/**
+ * A sky: a world, its stack (null: the tree's own start handed to both builds; `own`: each build its own start, the climates as they
+ * stand), the cut's dials a preset sets, the levels.
+ */
 interface Sky {
   name: string;
   world: string;
   stack: Record<string, unknown>[] | null;
   recipe: Record<string, number>;
   levels: number[];
+  own?: boolean;
+}
+
+/**
+ * The check of step 3: a storm deck (cumulonimbus alone, no cloud of its own) is a slot past the build before's layers on six worlds.
+ * Idle (none of its storms near) it is drawn nowhere and walked by no loop of the march; whether a number's name addresses a layer slot
+ * at or past `bc` (the base's layer count): those numbers are the idle storm deck's own, named and left out, each held idle besides.
+ */
+const LM = CLOUD_LAYER_MAX;
+const V = CLOUD_LAYER_VEC4 * 4;
+function pastLayers(nm: string, bc: number): boolean {
+  if (nm === 'run.count' || nm === 'feed.count') return true;
+  let m = /^run\.(stack|covers|plan|drift|bandTop)\[(\d+)\]$/.exec(nm);
+  if (m) {
+    const per = ({ stack: V, covers: N.LY.COVER_FLOATS, plan: 2 * N.MP.RING_FLOATS, drift: 4, bandTop: 1 } as Record<string, number>)[m[1]];
+    return Math.floor(Number(m[2]) / per) >= bc;
+  }
+  m = /^r\.rq\[(\d+)\]/.exec(nm);
+  if (m) {
+    const A = N.RG.RQ_AT;
+    const i = Number(m[1]);
+    return (i < A.types && Math.floor(i / A.layer) >= bc) || [A.lz, A.lw, A.lx].some((b: number) => i >= b + bc && i < b + LM);
+  }
+  m = /^(u|r)\.(\w+)\[(\d+)\]/.exec(nm);
+  if (m) {
+    const rec = m[1] === 'u' ? N.MA.CLOUD_U : N.RG.RECIPE_U;
+    const arr = rec[m[2]];
+    return Array.isArray(arr) && arr.length === LM && Number(m[3]) >= bc;
+  }
+  return false;
+}
+/** The names of a `differing` list's entries (each "name a / b"). */
+const nameOf = (d: string): string => d.slice(0, d.indexOf(' '));
+/** Whether the tree's layers past the base's are idle storm decks this frame (the check of step 3). */
+function idlePast(bc: number): boolean {
+  const rn = N.RUN.CLOUD_RUN;
+  for (let l = bc; l < rn.count; l++) if (!(ST.STORM_ONLY[l] === 1 && rn.stackF[l * V + 7] === 0 && ST.STORM_LAYERS[l * ST.STORM_LAYER_FLOATS] === 0)) return false;
+  return rn.frameF[0] === bc && N.TU.CLOUD_FEED.count === rn.count;
 }
 const presetSky = (id: string, world: string): Sky => {
   const p = N.LM.LAB_RECIPE_PRESETS.find((x: Any) => x.id === id);
@@ -208,8 +252,11 @@ const SKIES: Sky[] = [
   // deck lays cover from level 2, eased a fifth of the way at 1.2, so the field keeps it a storm layer even at level 0: part 1's record.)
   { name: 'a storm deck at level 0, its last stormy level 3', world: 'naboo', stack: [{ name: 'fair', types: ['cumulus'], cover: [0.3, 0.35, 0.45, 0.55, 0.6], base: 900, thickness: 1600 }, { name: 'Storm deck', types: ['cumulonimbus'], shares: [[0, 0, 0, 0.1, 0.2]], cover: [0, 0, 0, 0.08, 0.19], base: 900, thickness: 9200 }], recipe: {}, levels: [0] },
 ];
-/** Storms off only: Towers (a storm deck's cumulonimbus share at every level), and Naboo's and Dantooine's own decks at a stormy level. */
-const OFF_SKIES: Sky[] = [presetSky('towers', 'tatooine'), { name: "Naboo's own decks", world: 'naboo', stack: null, recipe: {}, levels: [2.5, 3.8] }, { name: "Dantooine's own decks", world: 'dantooine', stack: null, recipe: {}, levels: [3] }];
+/**
+ * Storms off only: Towers (a storm deck's cumulonimbus share at every level), and Naboo's and Dantooine's own decks at a stormy level,
+ * each build's own (the check of step 3: Naboo's storm deck, past the base's three, idle with Storms off, so Naboo's sky is the base's).
+ */
+const OFF_SKIES: Sky[] = [presetSky('towers', 'tatooine'), { name: "Naboo's own decks", world: 'naboo', stack: null, recipe: {}, levels: [0, 1, 2.5, 3.8], own: true }, { name: "Corellia's own decks", world: 'corellia', stack: null, recipe: {}, levels: [1.5, 3], own: true }, { name: "Dantooine's own decks", world: 'dantooine', stack: null, recipe: {}, levels: [3], own: true }];
 
 function anchor(label: string, on: boolean, skies: Sky[]): void {
   const both = [N, O];
@@ -220,6 +267,7 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
   let layers = 0;
   let good = true;
   let stormy = 0;
+  let idle = 0;
   const streaks = [new Float64Array(CLOUD_LAYER_MAX * 2), new Float64Array(CLOUD_LAYER_MAX * 2)];
   for (const sky of skies) {
     const keep = both.map((T) => ({ ...T.RC.RECIPE_TUNE }));
@@ -229,10 +277,10 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
       T.RUN.CLOUD_RUN.attach({ planetId: sky.world, packId: sky.world, weights: N.WS.climateFor(sky.world, 5), groundY: GY, renderer: null });
       Object.assign(T.RC.RECIPE_TUNE, sky.recipe);
     }
-    // A world's own start is the tree's (part 1 gave the worlds that thunder a storm deck, a climate change the switch does not undo): both
-    // builds are handed the very same stack, so what is held is the code.
-    const stack = sky.stack ?? N.RUN.CLOUD_RUN.layers.map((l: Any) => JSON.parse(JSON.stringify(l)));
-    for (const T of both) T.RUN.CLOUD_RUN.setLayers(stack.map((l: Any) => T.LY.cleanLayer(l as never, null)));
+    // A world's own start handed to both builds as the tree's, so what is held is the code; or (`own`, the check of step 3) each build's
+    // own start, the climates as they stand: a world SWG thunders on has its storm deck past the base's three, idle (held below).
+    const stack = sky.stack ?? (sky.own ? null : N.RUN.CLOUD_RUN.layers.map((l: Any) => JSON.parse(JSON.stringify(l))));
+    if (stack) for (const T of both) T.RUN.CLOUD_RUN.setLayers(stack.map((l: Any) => T.LY.cleanLayer(l as never, null)));
     for (const level of sky.levels) {
       for (const T of both) {
         T.RUN.CLOUD_RUN.holdLevel(level);
@@ -248,14 +296,22 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
         const where = `${sky.name} level ${level} camera ${ci}`;
         // No storm layer and no storm alive in any window (with Storms on: the sky this section holds).
         if (ST.STORM_COUNT[0] > 0 || Array.from(TB.STORM_ALIVE as Float64Array).some((a) => a > 0)) stormy++;
-        bad.push(...differing(runNumbers(N, on), runNumbers(O, on)).map((d) => `${where}: ${d}`));
-        const t = takeStep3(writersOf(N, cam, streaks[0]), writersOf(O, cam, streaks[1]), on);
-        if (!t.good) good = false;
-        bad.push(...differing(t.u, t.ou).map((d) => `${where}: ${d}`));
-        bad.push(...differing(t.r, t.or).map((d) => `${where}: ${d}`));
         const rn = N.RUN.CLOUD_RUN;
         const ro = O.RUN.CLOUD_RUN;
-        for (let l = 0; l < rn.count; l++) {
+        // The base's layers; the tree's past them idle storm decks (named and left out).
+        const bc = ro.count;
+        if (rn.count > bc) {
+          idle++;
+          if (!idlePast(bc)) bad.push(`${where}: the tree's layers past the base's are no idle storm decks`);
+        } else if (rn.count !== bc) bad.push(`${where}: ${rn.count} layers where the base has ${bc}`);
+        // (A slot past both counts is read by nothing, and holds what an earlier sky of that build left there.)
+        const keepD = (d: string): boolean => !pastLayers(nameOf(d), bc);
+        bad.push(...differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD).map((d) => `${where}: ${d}`));
+        const t = takeStep3(writersOf(N, cam, streaks[0]), writersOf(O, cam, streaks[1]), on);
+        if (!t.good) good = false;
+        bad.push(...differing(t.u, t.ou).filter(keepD).map((d) => `${where}: ${d}`));
+        bad.push(...differing(t.r, t.or).filter(keepD).map((d) => `${where}: ${d}`));
+        for (let l = 0; l < bc; l++) {
           layers++;
           for (const ring of [0, 1]) {
             for (let k = 0; k < 12; k++) {
@@ -282,7 +338,7 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
       T.RUN.CLOUD_RUN.detach();
     }
   }
-  console.log(`info ${label}: ${frames} frames, ${layers} layer frames, ${texels} texels over ${skies.map((s) => s.name).join('; ')}`);
+  console.log(`info ${label}: ${frames} frames, ${layers} layer frames, ${texels} texels over ${skies.map((s) => s.name).join('; ')}; ${idle} frames with an idle storm deck past the base's layers`);
   ok(good, `${label}: what step 3 added and such a sky reads nowhere stands for what it stands for (each layer's storm rise nought, each type's storm mark)${WHY.length ? `: ${WHY.slice(0, 4).join('; ')}` : ''}`);
   if (on) ok(stormy === 0, `${label}: no storm layer and no storm alive in any window in these skies (${frames} frames)`);
   ok(frames > 10 && texels > 500 && bad.length === 0, `${label}: every layer is ${BASE}'s to the bit: the run's frame, every uniform of the march and of the cut, every channel of the twin's texels in both rings and the third slice's cover and wetness, and the rain at the camera (${frames} frames, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
@@ -290,6 +346,92 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
 
 anchor('Storms off', false, [...SKIES, ...OFF_SKIES]);
 anchor('Storms on, no cumulonimbus at any level the field spans and no storm alive', true, SKIES);
+ST.STORM_TUNE.on = 1;
+
+/**
+ * The check of step 3: the six worlds whose storms are a storm deck of their own (Naboo, Corellia, Talus, Rori, Endor, Kashyyyk), each
+ * build's own start, following the shared schedule over two days, a moment every 30 minutes: with Storms off every moment, and with
+ * Storms on every moment where none of the storm deck's storms stands near (no storm layer), the sky is the base's to the bit (the run's
+ * frame, every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third
+ * slice's, and the rain at the camera), the storm deck idle past the base's three and its own numbers named and left out. The moments
+ * with a storm near differ by design: they are counted by the level the schedule stands at.
+ */
+const STORM_DECK_WORLDS = ['naboo', 'corellia', 'talus', 'rori', 'endor', 'kashyyyk'];
+function ownWorlds(on: boolean): void {
+  const both = [N, O];
+  ST.STORM_TUNE.on = on ? 1 : 0;
+  const bad: string[] = [];
+  let frames = 0;
+  let compared = 0;
+  let texels = 0;
+  let good = true;
+  const rows: string[] = [];
+  const cam = [1200.5, 2, -3400.5];
+  const streaks = [new Float64Array(CLOUD_LAYER_MAX * 2), new Float64Array(CLOUD_LAYER_MAX * 2)];
+  for (const w of STORM_DECK_WORLDS) {
+    for (const T of both) {
+      T.SC.CLOUD_SCALE[0] = 1;
+      setIn(T.RUN.CLOUD_IN, 1_796_500_000.5, cam);
+      T.RUN.CLOUD_RUN.attach({ planetId: w, packId: w, weights: N.WS.climateFor(w, 5), groundY: GY, renderer: null });
+    }
+    const byLevel = new Map<string, { m: number; near: number }>();
+    for (let j = 0; j < 96; j++) {
+      for (const T of both) {
+        setIn(T.RUN.CLOUD_IN, 1_796_500_000.5 + j * 1800, cam);
+        T.RUN.CLOUD_RUN.rain.readAt = -1e12;
+        T.RUN.CLOUD_RUN.frame();
+      }
+      frames++;
+      const rn = N.RUN.CLOUD_RUN;
+      const ro = O.RUN.CLOUD_RUN;
+      const lv = rn.level;
+      const band = lv < 1 ? 'under 1' : lv < 2 ? '1 to 2' : '2 and over';
+      const e = byLevel.get(band) ?? { m: 0, near: 0 };
+      e.m++;
+      byLevel.set(band, e);
+      if (ST.STORM_COUNT[0] > 0) {
+        e.near++;
+        continue;
+      }
+      compared++;
+      const where = `${w} moment ${j} level ${lv.toFixed(2)}`;
+      const bc = ro.count;
+      if (!(rn.count === bc + 1 && idlePast(bc))) bad.push(`${where}: its storm deck is no idle slot past the base's ${bc} layers`);
+      const keepD = (d: string): boolean => !pastLayers(nameOf(d), bc);
+      bad.push(...differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD).map((d) => `${where}: ${d}`));
+      const t = takeStep3(writersOf(N, cam, streaks[0]), writersOf(O, cam, streaks[1]), on);
+      if (!t.good) good = false;
+      bad.push(...differing(t.u, t.ou).filter(keepD).map((d) => `${where}: ${d}`));
+      bad.push(...differing(t.r, t.or).filter(keepD).map((d) => `${where}: ${d}`));
+      for (let l = 0; l < bc; l++) {
+        for (const ring of [0, 1]) {
+          for (let k = 0; k < 4; k++) {
+            const tx = (rnd() - 0.5) * 60;
+            const tz = (rnd() - 0.5) * 60;
+            const tN = new N.MP.TexelOut();
+            const tO = new O.MP.TexelOut();
+            N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
+            N.MP.texelLeastInto(rn.stackF, rn.planF, l, ring, tx, tz, tN);
+            N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+            O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
+            O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
+            bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${where} layer ${l} ring ${ring}: ${d}`));
+            if (!(Object.is(tN.stormLeast, 0) && Object.is(tN.stormWet, 0) && Object.is(Math.max(tN.wetPlace, tN.stormWet), tO.wetPlace))) bad.push(`${where} layer ${l} ring ${ring}: the third slice`);
+            texels++;
+          }
+        }
+      }
+    }
+    rows.push(`${w} ${[...byLevel.entries()].sort().map(([k, e]) => `${k} ${e.m}${on ? ` (a storm near at ${e.near})` : ''}`).join(', ')}`);
+    for (const T of both) T.RUN.CLOUD_RUN.detach();
+  }
+  const label = on ? 'Storms on, a storm deck\'s world with none of its storms near' : "Storms off, a storm deck's world";
+  console.log(`info ${label}: ${frames} moments, ${compared} compared, ${texels} texels; ${rows.join('; ')}`);
+  ok(good, `${label}: what step 3 added and such a sky reads nowhere stands for what it stands for${WHY.length ? `: ${WHY.slice(0, 4).join('; ')}` : ''}`);
+  ok(compared > (on ? 200 : 500) && bad.length === 0, `${label} (each build's own start, following the schedule over two days every 30 minutes): the sky is ${BASE}'s to the bit at every moment compared, the run's frame (the march's layer count among it), every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third slice's, and the rain at the camera, the storm deck idle past the base's layers (${compared} of ${frames} moments, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
+}
+ownWorlds(false);
+ownWorlds(true);
 ST.STORM_TUNE.on = 1;
 
 console.log(`\n${checks} checks passed`);

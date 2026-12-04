@@ -837,6 +837,63 @@ const ok = (what: string) => {
   }
 }
 
+// ---- 4g. the check of step 3: the Storms tab's minutes follow Storm lifetime at once, and a storm stood from the console goes as the lab
+// closes (Keep this sky too)
+{
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = PAGE;
+  const asked: unknown[] = [];
+  g.window = { __debug: { clouds: (o?: unknown) => (o === undefined ? { ready: true, march: { pass: { drewLast: true, recipe: { ready: true, curtain: false } } } } : (asked.push(o), { said: ['ok'] })), teleport: () => 'ok', sky: () => 'ok', weather: () => 'ok', exposure: () => Promise.resolve({ held: null }), god: () => ({ on: false }) }, addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = (f: (t: number) => void) => setImmediate(() => f(0));
+  g.cancelAnimationFrame = () => {};
+  const { STORM_TUNE, STORM_START } = await import('../../../src/sky/clouds/cloudStorm.ts');
+  const { STORM_STAND } = await import('../../../src/sky/clouds/cloudStormTable.ts');
+  const set = cloudDialSet();
+  const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => set, heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'naboo', inWorld: () => true });
+  const L = lab as unknown as Record<string, Any>;
+  L.open = true;
+  L.before = { god: false, lowDeg: 3, cloudsOn: true, at: [10, 20, 30], planet: 'naboo', eyeHeld: false };
+  const box = PAGE.body.appendChild(new FakeEl('div'));
+  L.dialsBox = box;
+  L.dialGroup = 'Storms';
+  L.renderDials();
+  try {
+    // The words after each part's number (the minutes at the lifetime now), read off the drawn rows.
+    const unitOf = (k: string): string => ((L.fields.get(k) as FakeEl).parent!.children.find((c) => c.classList.contains('clab-val'))?.textContent ?? '');
+    const parts = ['tune.storms.grow', 'tune.storms.rainOut', 'tune.storms.linger', 'tune.storms.hold', 'tune.storms.rainIn'];
+    const before = parts.map(unitOf);
+    assert.ok(before.every((u) => / at 130$/.test(u)), `each part shows its minutes at the lifetime's 130 (${before.join(' | ')})`);
+    // Storm lifetime moved to 20 by its slider (let go): every part's minutes are at 20 at once, with no redraw of the tab.
+    const life = (L.fields.get('tune.storms.life') as FakeEl).parent!.children.find((c) => c.type === 'range')!;
+    life.value = '20';
+    life.oninput?.();
+    life.onchange!();
+    const after = parts.map(unitOf);
+    assert.ok(STORM_TUNE.life === 20 && after.every((u) => / at 20$/.test(u)) && after[0] === `${Math.round((20 * STORM_TUNE.grow) / (STORM_TUNE.grow + STORM_TUNE.rainOut + STORM_TUNE.linger))} min at 20`, `every part's minutes follow Storm lifetime when it is set (${after.join(' | ')})`);
+    // One part moved: the others' minutes (their weights normalised over the three) follow it too.
+    const grow = (L.fields.get('tune.storms.grow') as FakeEl).parent!.children.find((c) => c.type === 'range')!;
+    grow.value = '0.8';
+    grow.onchange!();
+    const lingerNow = unitOf('tune.storms.linger');
+    assert.equal(lingerNow, `${Math.round((20 * STORM_TUNE.linger) / (STORM_TUNE.grow + STORM_TUNE.rainOut + STORM_TUNE.linger))} min at 20`, `moving one part moves the others' minutes (${lingerNow})`);
+    // A storm stood from the console while the lab is open (not by Storm here): Keep this sky lets it go as the lab closes.
+    STORM_STAND[0] = 1;
+    asked.length = 0;
+    L.closeLab(true);
+    assert.ok(asked.some((o) => JSON.stringify(o) === '{"storm":null}'), `a storm stood from the console goes as the lab closes, Keep this sky too (${asked.map((o) => JSON.stringify(o)).slice(0, 6).join(' ')})`);
+    ok('storms tab minutes, a console storm at the close');
+  } finally {
+    Object.assign(STORM_TUNE, STORM_START);
+    STORM_STAND[0] = 0;
+    PAGE.activeElement = null;
+    PAGE.body.children = [];
+    delete g.window;
+    delete g.document;
+    delete g.requestAnimationFrame;
+    delete g.cancelAnimationFrame;
+  }
+}
+
 // ---- 5. the kept state
 {
   assert.deepEqual(readLabState(null), LAB_DEFAULTS, 'nothing kept: the defaults');

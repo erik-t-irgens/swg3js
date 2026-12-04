@@ -98,7 +98,7 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, standInTypesInto, stormLayersAliveInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, MARCH_COUNT, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_IN, READ_LIFE, READ_OUT, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
@@ -688,7 +688,10 @@ export class CloudRun {
       // Step 3's part 2: each layer's storm rows (its cumulonimbus share by level, the potential's; whether it has a table at all).
       for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
         if (i < this.count && i < this.layers.length) stormLayerRowsInto(this.layers[i], i);
-        else STORM_IN[i * STORM_IN_FLOATS] = 0;
+        else {
+          STORM_IN[i * STORM_IN_FLOATS] = 0;
+          STORM_ONLY[i] = 0;
+        }
       }
     }
     // Step 3's part 1: every layer's own top back before the frame's packing reads it (`stormLayersInto` raises a storm layer's again).
@@ -718,12 +721,10 @@ export class CloudRun {
     const RR = RAIN_ROWS;
     const rw = this.mf.rowsWet;
     for (let k = 0; k < 5; k++) rw[k] = RR.on > 0 && RR.fall[k] > ROWS_FALL_LEAST ? T.wetFromRows : 0;
-    // Step 3's part 1: the storm layers now (Storms on, cumulonimbus at a level the field spans), each one's rise to the world's
-    // ceiling and its storm's top (`cloudStorm.ts`), and its band walked to that top (the bands below, the march's reach and gates).
-    stormLayersInto(this.stackF, this.count, sf);
-    // Step 3's part 2: the storm table (where each storm of each storm layer stands, born from the schedule's level at its birth step
-    // or the level held here, its age, stage and anvil), then a layer with a storm of its table still alive stays a storm layer, so a
-    // lingering anvil never vanishes as the level falls.
+    // Step 3's part 2: the storm table (where each storm of each layer holding cumulonimbus stands, born from the schedule's level at its
+    // birth step or the level held here, its age, stage and anvil), then the storm layers now (part 1's cumulonimbus at a level the field
+    // spans, part 2's storm alive in the window; a storm deck's, since the check of step 3, a storm of its own near: `cloudStorm.ts`'
+    // `stormLayersInto`), each one's storm's top, and its band walked to its storms near.
     const SF = STORM_FRAME_IN;
     SF.tau = tau;
     SF.camX = I.camX + 0;
@@ -734,23 +735,36 @@ export class CloudRun {
     SF.worldSeed = this.seed & 0xffffff;
     SF.version = this.version;
     stormLayersFrameInto(this.stackF, this.count);
+    // The check of step 3: each layer's band's top as packed, where the storms near raise it from (a storm deck's its base: it lays no
+    // cloud of its own). Written by plain writes into the kept record (a choice between two numbers read off the arrays is a number made).
+    const V = CLOUD_LAYER_VEC4 * 4;
+    for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+      STORM_BAND_IN[i] = 0;
+      if (!(i < this.count)) continue;
+      STORM_BAND_IN[i] = sf.bandTop[i];
+      if (STORM_ONLY[i] > 0.5) STORM_BAND_IN[i] = this.stackF[i * V];
+    }
     LIST_REACH[0] = CLOUD_TUNE.stormReach;
     stormTableStep(this.drift.sched, this.drift);
-    stormLayersAliveInto(this.stackF, this.count, sf, STORM_ALIVE);
+    stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
     stormSliceFrameInto(this.stackF, this.count);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
+    // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how far inside the reach it stands, from
+    // the layer's own band top, a storm deck's from its base), never to the ceiling at once: a storm far off neither merges the decks'
+    // bands nor moves the march's walk over them as it comes into sight.
     const SL = STORM_LAYERS;
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {
-      const so = i * STORM_LAYER_FLOATS;
-      if (SL[so] > 0.5 && SL[so + 3] > tops[i]) tops[i] = SL[so + 3];
+      if (SL[i * STORM_LAYER_FLOATS] > 0.5) tops[i] = STORM_BAND[i];
     }
     this.bands = packBands(this.stackF, this.count, this.bandsF, sf.bandTop);
     const fr = this.frameF;
-    fr[0] = this.count;
+    // The march's layer count: the stack's but a storm deck idle at its end (the check of step 3: `marchCountKept`).
+    marchCountKept(this.stackF, this.count);
+    fr[0] = MARCH_COUNT[0];
     fr[1] = this.bands;
     fr[2] = lv;
     fr[3] = sec;
@@ -1318,7 +1332,11 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       on: STORM_TUNE.on > 0.5,
       ceilingKm: round(STORM_WORLD[0] / 1000, 2),
       worldCeilingKm: round(r.worldCeiling / 1000, 2),
-      layers: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 ? [{ i, name: l.name, topM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 3] - r.groundY, 0), riseM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 2], 0) }] : [])),
+      // (The check of step 3: `near`, how many of its storms that can be drawn stand near, which a storm deck needs to be a storm layer;
+      // its band walked to `bandM`.)
+      layers: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 ? [{ i, name: l.name, topM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 3] - r.groundY, 0), riseM: round(STORM_LAYERS[i * STORM_LAYER_FLOATS + 2], 0), near: STORM_NEAR[i], bandM: round(STORM_BAND[i] - r.groundY, 0) }] : [])),
+      // A storm deck (cumulonimbus alone, no cloud of its own) is drawn only while one of its storms is near: idle, it is drawn nowhere.
+      stormDecks: r.layers.slice(0, r.count).flatMap((l, i) => (STORM_ONLY[i] > 0.5 ? [{ i, name: l.name, drawn: STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5 }] : [])),
       // Step 3's part 2: the storm table (its windows, its bytes, the storms in reach, which level they read).
       table: stormTableReport(),
       // Step 3's part 3: the storm slice (what each texel reads, the stand-in, the dispatches that wrote it).

@@ -56,7 +56,7 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
+import { DECK_TOP, STORM_BAND, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY } from './cloudStorm.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -694,13 +694,20 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
       }
     }
     // Step 3's part 1: a storm layer (`cloudStorm.ts`' `STORM_LAYERS`, the run's this frame) reaches the storm reach; its top in the stack
-    // is the storm's already (the ceiling here), so every walk and gate of it by its top takes that.
+    // is the storm's already (the ceiling here), so every gate of it by its top takes that.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
     const reach = storm ? T.stormReach : T.reach;
     r.x = reach;
     r.y = reach * (1 - T.fade) - 1;
     r.z = drawn ? stack[o] : 1e9;
     r.w = drawn ? stack[o + 1] : -1e9;
+    // The check of step 3: a storm layer stands in the bands as far up as its band is walked (its own top, a storm deck's base, raised to
+    // its storms near: `STORM_BAND`), never to its storm's top at once, so a storm far off lends no deck over it the storm reach.
+    if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) {
+      r.w = DECK_TOP[i];
+      if (STORM_ONLY[i] > 0.5) r.w = stack[o];
+      if (STORM_BAND[i] > r.w) r.w = STORM_BAND[i];
+    }
     if (drawn && reach > most) most = reach;
   }
   u.t1.y = most > 0 ? most : T.reach;

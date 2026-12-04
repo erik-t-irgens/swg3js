@@ -4,15 +4,17 @@
 //   1. each world's storm ceiling is its climate's (the brief's starts), and a world of his own takes its borrowed world's;
 //   2. SWG's thunder: a table of the levels SWG's own weather rows thunder at (light, heavy, the big lightning storm), held to each
 //      world's converted rows wherever this machine has them (`assets-private/<world>/sky.json`, read where present and skipped where
-//      not, never copied); every thundering level lays cumulonimbus at least the brief's share of the low deck's sky, no world without
+//      not, never copied); every thundering level bears storms at least the brief's share of the low deck's sky, no world without
 //      thunder gained any, and every deck the build before laid is its own to the bit at every level (the storms are a deck of their
-//      own: nothing a fair level reads moves);
+//      own, laying no cloud of its own since step 3's check: `cloudStormAnchor.test.ts` holds those worlds' skies with none near);
 //   3. Storms off: the run's whole frame, every uniform of the march and of the cut, every channel of the twin's texels and the rain
 //      are the build before's to the bit (its own modules out of git), but for the two lanes step 3 took, each named;
 //   4. Storms on: every layer that holds no cumulonimbus, and every place whose cumulonimbus weight is nought, is the build before's to
-//      the bit (lanes and columns), the ships' ceiling too; a storm layer's band, reach and top stand at the world's ceiling;
+//      the bit (lanes and columns), the ships' ceiling too; a storm layer's top and reach stand at the world's ceiling, its band walked
+//      to its storms near (the check of step 3);
 //   5. pure cumulonimbus stands from its base to the ceiling on every world, at scales 1 and 0.5, through the card's own wiring (the
-//      rain's gate takes the same rule, pinned); the storm layer flag follows the weather field's span; the switch is numbers only.
+//      rain's gate takes the same rule, pinned); a storm deck is a storm layer only while a storm of its own is near, its band raised by
+//      how far inside the reach it stands (the check of step 3); the switch is numbers only.
 //
 // Run: node tools/swg/tests/cloudStorms.test.ts
 import assert from 'node:assert/strict';
@@ -255,18 +257,24 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     const layers = N.CL.cloudStartFor(w, w).layers as Any[];
     const low = layers[0];
     for (let k = 0; k < CLOUD_LEVELS; k++) {
-      // Cumulonimbus laid at the level: its share of each layer's mix (a layer of it alone, its own share by level) times its cover.
-      let cbArea = 0;
-      for (const L of layers) cbArea += shareOf(L, k) * L.cover[k] * (L.types.includes('cumulonimbus') ? 1 : 0);
-      const want = lv[k] ? ASK[lv[k]] * low.cover[k] : 0;
-      if (lv[k] && cbArea < want - 1e-12) short.push(`${w} level ${k}: ${cbArea.toFixed(4)} < ${want.toFixed(4)}`);
+      // The share of the low deck's sky its storms are born at, the level's potential: the low deck's own cumulonimbus share of its mix
+      // (its storms', laid as its stand-in between them), and a storm deck's own share by level (the check of step 3: a storm deck lays
+      // no cloud of its own, its storms alone draw it, so its share is its storms' and no cover).
+      let cbShare = 0;
+      for (const L of layers) {
+        if (!L.types.includes('cumulonimbus')) continue;
+        if (L.types.length === 1 && L.cover.every((c: number) => !(c > 0))) cbShare += L.levelShares ? L.levelShares[0][k] : 1;
+        else if (L === low) cbShare += shareOf(L, k);
+      }
+      const want = lv[k] ? ASK[lv[k]] : 0;
+      if (lv[k] && cbShare < want - 1e-12) short.push(`${w} level ${k}: ${cbShare.toFixed(4)} < ${want.toFixed(4)}`);
     }
     const before = O.CL.cloudStartFor(w, w).layers as Any[];
     const heldCb = before.some((L) => L.types.includes('cumulonimbus'));
     if (!Object.keys(lv).length && layers.some((L) => L.types.includes('cumulonimbus') && L.cover.some((c: number) => c > 0))) gained.push(w);
     if (!Object.keys(lv).length && heldCb) gained.push(`${w} (held it before)`);
   }
-  ok(short.length === 0, `every level SWG thunders at lays cumulonimbus at least 0.05 (light), 0.1 (heavy) or 0.2 (the lightning storm) of the low deck's sky (${short.join('; ') || 'all'})`);
+  ok(short.length === 0, `every level SWG thunders at bears storms at least 0.05 (light), 0.1 (heavy) or 0.2 (the lightning storm) of the low deck's sky, its cumulonimbus share and its storm deck's (${short.join('; ') || 'all'})`);
   ok(gained.length === 0, `no world SWG never thunders on (Tatooine, Lok, Taanab, Hoth) lays any (${gained.join(', ') || 'none'})`);
   // Every deck the build before laid is its own to the bit at every level (its rows, covers and plain shares: the storms are a deck of
   // their own), the storm deck lays nothing at a level that does not thunder, and only the worlds whose low deck held no cumulonimbus
@@ -280,15 +288,16 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     const extra = now.slice(was.length);
     for (const L of extra) {
       const lv = THUNDER[w] ?? {};
-      const fair = L.cover.some((c: number, k: number) => c > 0 && !lv[k]);
-      stormDecks.push(`${w}${fair ? ' (lays cloud at a fair level!)' : ''}`);
+      const laid = L.cover.some((c: number) => c > 0);
+      const fair = (L.levelShares?.[0] ?? []).some((s: number, k: number) => s > 0 && !lv[k]);
+      stormDecks.push(`${w}${laid ? ' (lays cloud of its own!)' : ''}${fair ? ' (bears storms at a fair level!)' : ''}`);
       if (!(L.name === N.CL.STORM_DECK_NAME && L.types.join() === 'cumulonimbus' && L.base === now[0].base && L.diurnal === 0)) moved.push(`${w}: an extra layer that is no storm deck`);
     }
   }
   ok(moved.length === 0, `every deck the build before laid is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
-  ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk', `a storm deck of cumulonimbus alone at the low deck's base, with cover only where SWG thunders, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
+  ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk', `a storm deck of cumulonimbus alone at the low deck's base, laying no cloud of its own and bearing storms only at the levels SWG thunders at, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
   const nab = N.CL.cloudStartFor('naboo', 'naboo').layers[3];
-  ok(JSON.stringify(nab.levelShares) === JSON.stringify([[0, 0, 0.05, 0.1, 0.2]]) && Math.abs(nab.cover[3] - 0.75 * 0.1) < 1e-12 && nab.cover[0] === 0 && nab.cover[1] === 0, "Naboo's storm deck: its share by level the thunder's (its storms' potential), its cover the low deck's times it (0.075 at level 3), nought at the fair levels");
+  ok(JSON.stringify(nab.levelShares) === JSON.stringify([[0, 0, 0.05, 0.1, 0.2]]) && nab.cover.every((c: number) => c === 0), "Naboo's storm deck: its share by level the thunder's (its storms' potential), its cover nought at every level (the check of step 3: its storms alone draw it)");
   // The ships' ceiling follows the low deck's fair top, never the storm deck's tower (raised over it or not).
   const tops = (T: Any, w: string): number => T.CE.fairDeckTopOf(T.CL.cloudStartFor(w, w).layers);
   const shipBad = (N.CL.climateWorlds() as string[]).filter((w) => !Object.is(tops(N, w), tops(O, w)));
@@ -387,6 +396,7 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   let stormLayers = 0;
   let plainLayers = 0;
   let topsOk = true;
+  let bandsRaised = 0;
   let lanes = true;
   const streaks = [new Float64Array(CLOUD_LAYER_MAX * 2), new Float64Array(CLOUD_LAYER_MAX * 2)];
   for (const [si, stack] of STACKS.entries()) {
@@ -422,7 +432,11 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];
             const rise = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 2];
             const deckTop = ro.stackF[i * V + 1];
-            if (!(Object.is(top, Math.fround(Math.max(ceilY, deckTop))) && Object.is(rn.stackF[i * V + 1], top) && Object.is(Math.fround(top - rise), deckTop) && Object.is(top - rise, deckTop) && Object.is(rn.sf.bandTop[i], Math.max(ro.sf.bandTop[i], top)) && Object.is(N.MA.CLOUD_U.rch[i].w, top) && N.MA.CLOUD_U.rch[i].x === N.TU.CLOUD_TUNE.stormReach)) topsOk = false;
+            // (The check of step 3: its band walked to its storms near, `STORM_BAND`: from its own band top toward each one's top, never
+            // past its storm's top; its reach vector's top its band's, or its own top where that stands higher.)
+            const band = ST.STORM_BAND[i];
+            if (!(Object.is(top, Math.fround(Math.max(ceilY, deckTop))) && Object.is(rn.stackF[i * V + 1], top) && Object.is(Math.fround(top - rise), deckTop) && Object.is(top - rise, deckTop) && Object.is(rn.sf.bandTop[i], band) && band >= ro.sf.bandTop[i] && band <= top + 0.01 && Object.is(N.MA.CLOUD_U.rch[i].w, Math.max(deckTop, band)) && N.MA.CLOUD_U.rch[i].x === N.TU.CLOUD_TUNE.stormReach)) topsOk = false;
+            if (band > ro.sf.bandTop[i] + 1) bandsRaised++;
             continue;
           }
           plainLayers++;
@@ -432,8 +446,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
       }
     }
   }
-  ok(stormLayers > 0 && plainLayers > 0 && bad.length === 0, `Storms on: every layer that is no storm layer (no cumulonimbus at a level the field spans, or not drawn) hands the march, the cut and the bands the build before's numbers to the bit, and every layer's stack slot is its own (${plainLayers} plain layer frames, ${stormLayers} storm layer frames; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
-  ok(topsOk, "Storms on: a storm layer's top is the world's ceiling (the higher of it and the layer's own), held in its stack slot's top (the deck's own top its less its rise, to the bit in 32-bit floats and in doubles), its band walked to it, its reach the storm reach, its reach vector's top the storm's");
+  ok(stormLayers > 0 && plainLayers > 0 && bad.length === 0, `Storms on: every layer that is no storm layer (no cumulonimbus at a level the field spans and no storm alive in its window, or not drawn) hands the march, the cut and the bands the build before's numbers to the bit, and every layer's stack slot is its own (${plainLayers} plain layer frames, ${stormLayers} storm layer frames; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
+  ok(topsOk && bandsRaised > 0, `Storms on: a storm layer's top is the world's ceiling (the higher of it and the layer's own), held in its stack slot's top (the deck's own top its less its rise, to the bit in 32-bit floats and in doubles), its band walked from its own band top toward its storms near and never past that top (the check of step 3: ${bandsRaised} storm layer frames raised), its reach the storm reach, its reach vector's top its band's or its own`);
   ok(lanes, "Storms on: each layer's storm rise lane is its rise (the ceiling less the layer's top in a storm layer, nought in every other)");
   // The columns: through the card's own wiring, every place whose cumulonimbus weight is nought is the build before's to the bit, in a
   // storm layer too; a cumulonimbus weight's rises by its share of the way to the ceiling.
@@ -534,24 +548,50 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     return Array.from({ length: r.count }, (_, i) => ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS]);
   };
   ST.STORM_TUNE.on = 1;
-  // With the weather field still (its amplitude nought) a fair level reaches no thundering level.
+  // The check of step 3: a layer is a storm layer while a storm of its own that can be drawn stands near (its core within the storm reach,
+  // its spot's radius and the band's ease), and no longer because the level the field spans holds cumulonimbus. Naboo's storm deck: with
+  // the weather field still (its amplitude nought) and every storm let go, level 1 bears none, so it is no storm layer, drawn nowhere
+  // (count nought) and left out of the march's count; held at level 4 (its lightning storm's, a share of 0.2) its storms stand near.
   const amp = N.MP.CLOUD_MAP_TUNE.weatherAmp;
   N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
   const still1 = flagAt(1);
+  const idle1 = r.stackF[3 * V + 7] === 0 && r.frameF[0] === 3 && ST.STORM_ONLY[3] === 1 && ST.STORM_NEAR[3] === 0;
   N.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
-  const at3 = flagAt(3);
+  const at4 = flagAt(4);
+  const near4 = ST.STORM_NEAR[3];
+  const drawn4 = r.stackF[3 * V + 7] === 1 && r.frameF[0] === 4;
   ST.STORM_TUNE.on = 0;
-  const off3 = flagAt(3);
+  const off4 = flagAt(4);
+  const idleOff = r.stackF[3 * V + 7] === 0 && r.frameF[0] === 3;
   ST.STORM_TUNE.on = 1;
-  ok(r.count === 4 && still1.every((f) => f === 0) && at3.join() === '0,0,0,1' && off3.every((f) => f === 0), `on Naboo the storm deck is a storm layer at level 3 (flags ${at3.join(', ')}), at level 1 with the weather field still none is (it reaches no thundering level), and with Storms off none ever is`);
-  // At level 0 the field already reaches level 1.2, where the storm deck's cover is eased a fifth of the way to level 2's (as every
-  // cover is between whole levels): so it is laid, a storm layer, where the field lifts a fair day's place over level 1.
-  const at0 = flagAt(0);
-  ok(at0[3] === (amp > 1 ? 1 : 0), `at level 0 the weather field reaches level ${amp.toFixed(1)}: the storm deck is laid where it lifts a place over level 1 (${at0[3]})`);
-  // At level 1 the weather field reaches level 2.2, so the storm deck is laid and a storm layer where the field raises the level.
-  const at1 = flagAt(1);
-  const reach = N.MP.CLOUD_MAP_TUNE.weatherAmp;
-  ok(at1[3] === (1 + reach >= 1.5 ? 1 : 0), `at level 1 the weather field reaches level ${(1 + reach).toFixed(1)}, so the storm deck is laid where it raises the level, and is a storm layer (${at1[3]})`);
+  ok(r.count === 4 && still1.every((f) => f === 0) && idle1 && at4.join() === '0,0,0,1' && near4 > 0 && drawn4 && off4.every((f) => f === 0) && idleOff, `on Naboo the storm deck is a storm layer only while a storm of its own stands near: none at level 1 with the field still (drawn nowhere, the march's count 3), at level 4 ${near4} near (flags ${at4.join(', ')}, drawn, the march's count 4), and with Storms off never (drawn nowhere, the march's count 3)`);
+  // A storm stood by hand where the level bears none: a storm layer while it is near and can be drawn, its band raised whole within the
+  // storm reach and its spot's radius, by less over the ease past them, and none past the ease or once it has rained out.
+  N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
+  const T = ST.STORM_TUNE;
+  const reachM = N.TU.CLOUD_TUNE.stormReach + 500 * T.width;
+  const TB6 = await load(NEW, 'sky/clouds/cloudStormTable.ts');
+  const standAt = (dist: number, age: number): { flag: number; band: number; top: number; base: number } => {
+    N.RUN.cloudsDebug({ storm: { at: [N.RUN.CLOUD_IN.camX + dist, N.RUN.CLOUD_IN.camZ], age, layer: 3 } });
+    r.holdLevel(1);
+    r.holdNow();
+    r.frame();
+    const base = ST.STORM_BAND_IN[3];
+    // The stood storm's top from its slot's record (slot 0 of the cell holding it, in the layer's frame).
+    const side = TB6.STORM_STATE.side[3];
+    const rec = TB6.stormSlotRecord(3, Math.floor(TB6.STORM_STAND[2] / side), Math.floor(TB6.STORM_STAND[3] / side), 0);
+    return { flag: ST.STORM_LAYERS[3 * ST.STORM_LAYER_FLOATS], band: ST.STORM_BAND[3], top: rec.forced === 1 ? rec.top : Number.NaN, base };
+  };
+  const mature = 0.3;
+  const atHere = standAt(0, mature);
+  const atEdge = standAt(reachM - 1000, mature);
+  const atEase = standAt(reachM + ST.STORM_BAND_EASE / 2, mature);
+  const atPast = standAt(reachM + ST.STORM_BAND_EASE + 2000, mature);
+  const atGone = standAt(0, 0.6);
+  N.RUN.cloudsDebug({ storm: null });
+  N.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
+  const half = atEase.base + 0.5 * (atEase.top - atEase.base);
+  ok(atHere.flag === 1 && Math.abs(atHere.band - atHere.top) < 1e-6 && atEdge.flag === 1 && Math.abs(atEdge.band - atEdge.top) < 1e-6 && atEase.flag === 1 && Math.abs(atEase.band - half) < 1 && atPast.flag === 0 && atGone.flag === 0, `a storm stood by hand on the storm deck: a storm layer with its band to the storm's top at the camera and ${((reachM - 1000) / 1000).toFixed(0)} km off (the reach and its spot's radius), half-way at ${((reachM + ST.STORM_BAND_EASE / 2) / 1000).toFixed(0)} km (${Math.round(atEase.band - atEase.base)} m over its base of ${Math.round(atEase.top - atEase.base)}), and no storm layer ${((reachM + ST.STORM_BAND_EASE + 2000) / 1000).toFixed(0)} km off or once it has rained out (age 0.6)`);
   r.detach();
   // The switch is numbers only: read by the CPU's writers, never by a graph (moving it builds nothing).
   const march = src('src/sky/clouds/cloudMarch.ts');

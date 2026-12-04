@@ -3,10 +3,12 @@
 // cut, only born, grown and dying as a storm: the deck's cumulonimbus share is how many are born.
 //
 // Part 1 (this file's first half): each world's storm ceiling (its climate's, `cloudClimate.ts`), the Storms switch, and the numbers a
-// storm layer hands the march: a layer holding cumulonimbus at any whole level the weather field spans now is a STORM LAYER; with
-// Storms on its cumulonimbus weight's column reaches the ceiling (the column's rise, `rise`, from the deck's top to the ceiling) and
-// whatever walks or gates the layer by its top takes the storm's top (`top`, the ceiling here; part 5 raises it by the overshoot).
-// Off, every number is step 2's to the bit: no ceiling, today's anvil at the deck's top.
+// storm layer hands the march: a STORM LAYER (a layer holding cumulonimbus at any whole level the weather field spans now, or with a
+// storm of its table alive in its window; since the check of step 3, a storm deck, which lays no cloud of its own, only while one of its
+// storms is near enough to be seen: `STORM_NEAR`) has its storm's top in its stack slot, and whatever gates the layer by its top takes
+// it (`top`, the ceiling here; part 5 raises it by the overshoot), the march walking its band to the storms near (`STORM_BAND`, the
+// check of step 3; part 1 walked it to the ceiling). Off, every number is step 2's to the bit: no ceiling, today's anvil at the deck's
+// top, a storm deck drawn nowhere.
 //
 // The dials of the Storms tab that the parts read are here (`STORM_TUNE`), with their starts and reasons; lengths and speeds go
 // through the clouds' one scale where they are handed over (`cloudScale.ts`), lives never.
@@ -166,7 +168,8 @@ export function tuneStorms(o: Record<string, unknown>): string[] {
 
 /**
  * What each layer hands the march and the twins (`STORM_LAYER_FLOATS` numbers a layer, `stormLayersInto`'s, the frame's):
- *   [0] 1 where the layer is a storm layer now (Storms on, drawn, cumulonimbus at a whole level the weather field spans now), else 0;
+ *   [0] 1 where the layer is a storm layer now (Storms on, and its cumulonimbus at a level the field spans or a storm of its table alive
+ *       in its window; a storm deck's, a storm of its own near: `stormLayersInto`), else 0;
  *   [1] the ceiling, world y (the clouds' ground plus the scale times the world's ceiling);
  *   [2] the column's rise: the storm's top less the deck's own top (world metres, a 32-bit float the card subtracts back exactly) for a
  *       storm layer, nought otherwise, so a cumulonimbus weight's column reaches the ceiling (its weight times this added to its column)
@@ -178,6 +181,41 @@ export const STORM_LAYER_FLOATS = 4;
 export const STORM_LAYERS = new Float64Array(CLOUD_LAYER_MAX * STORM_LAYER_FLOATS);
 /** [0] how many storm layers now (the frame's). */
 export const STORM_COUNT = new Float64Array(1);
+
+/**
+ * The check of step 3 (the storm layer by its storms): each layer's say from its storm table this frame (`cloudStormTable.ts`' `writeSlot`
+ * writes them; nought where a layer has no table, or with Storms off):
+ *   - `STORM_NEAR[l]`: how many of its storms that can be drawn (born, and short of the end of their raining out, so their core weight k
+ *     is over nought somewhere) stand with their core within the march's storm reach and their spot's radius, or within the ease past them
+ *     (`STORM_BAND_EASE`). A storm deck (`STORM_ONLY`) is a storm layer while any does (`stormLayersInto`), and drawn nowhere else: it lays
+ *     no cloud of its own, so nothing of it is seen but its storms. A layer laying cloud of its own keeps part 1's and part 2's rule (a
+ *     storm layer while the level the field spans holds its cumulonimbus, or a storm of its table lives in its window), since every texel
+ *     of a storm layer reads its storm's top for its span and its rain's depth (`evalTexel`'s `span`, the rain's `dk`): moved as storms
+ *     came and went, its whole look would move with them.
+ *   - `STORM_BAND[l]`: a storm layer's band's top (world y), from `STORM_BAND_IN[l]` (the run's: the layer's own band top as packed, a
+ *     storm deck's its base) raised toward each such storm's top by how far inside it stands (one within the reach and its spot's radius,
+ *     falling to nought over the ease past them), so the band grows as a storm climbs or comes near, and the march's walk over the other
+ *     decks neither spends its steps on an empty column to the ceiling nor jumps as a storm far off is born or comes into sight: since
+ *     part 3 nothing of a storm layer rises past its own band but a storm's core.
+ * Kept records, the frame's; allocates nothing.
+ */
+export const STORM_NEAR = new Float64Array(CLOUD_LAYER_MAX);
+export const STORM_BAND = new Float64Array(CLOUD_LAYER_MAX);
+export const STORM_BAND_IN = new Float64Array(CLOUD_LAYER_MAX);
+/**
+ * How far past the storm reach and a storm's spot a storm still raises its layer's band, by less the farther it stands (world metres):
+ * 20 km, so a storm drawing near at a ship's speed raises the walk over the other decks over a minute and more, never at once. Not a look:
+ * nothing past the reach is drawn, and the band reaches every drawn storm's top whole.
+ */
+export const STORM_BAND_EASE = 20_000;
+/**
+ * Each layer that is a STORM DECK (the check of step 3): cumulonimbus alone laying no cloud of its own at any level and no swing by the
+ * hour (`cloudClimate.ts`' `thunderDecks`: its covers nought, its share by level its storms' potential), 1, else 0; written when the
+ * stack is packed (`cloudStormTable.ts`' `stormLayerRowsInto`). Idle (no storm of its near) it is drawn nowhere and walked by no loop of
+ * the march (`stormLayersInto` keeps its count nought, whatever a place forcing its weather would lay; the run leaves it out of the
+ * march's count where it ends the stack), so a sky with none of its storms in sight is the build before's.
+ */
+export const STORM_ONLY = new Float64Array(CLOUD_LAYER_MAX);
 
 /**
  * Whether the packed layer at `o` (an offset into the stack) holds cumulonimbus at any whole level the weather field spans now (s9.zw,
@@ -199,11 +237,15 @@ export function cbHeldAt(stack: Float32Array, o: number): void {
 
 /**
  * Each layer's storm numbers for this frame from the packed stack (`count` slots), the clouds' ground `groundY` (world y), the world's
- * ceiling (`STORM_WORLD`), the clouds' scale and the switch, into `STORM_LAYERS` and `STORM_COUNT`. With Storms off every layer's rise
- * is nought and its top its own. A layer is laid (drawn) and holds cumulonimbus at a level the field spans now, or it is no storm
- * layer: then nothing of it differs from the base. Allocates nothing.
+ * ceiling (`STORM_WORLD`), the clouds' scale, the switch and the storm table's say (after the table's step: `STORM_NEAR`, and `alive`, by
+ * layer, its storms living in its window), into `STORM_LAYERS` and `STORM_COUNT`. With Storms off every layer's rise is nought and its
+ * top its own. A STORM LAYER is (the check of step 3) a storm deck of density over nought with a storm of its own near, or a layer laying
+ * cloud of its own that is drawn, of density over nought and holds cumulonimbus at a whole level the weather field spans now (part 1), or
+ * with a storm of its table alive in its window (part 2: a lingering anvil never vanishes as the level falls); its count is its types'
+ * though the level lays it nowhere, so its storms are drawn. Every other is no storm layer, and then nothing of it differs from the base;
+ * a storm deck that is none is drawn nowhere (its count nought). Allocates nothing.
  */
-export function stormLayersInto(stack: Float32Array, count: number, f: { readonly groundY: number }): void {
+export function stormLayersInto(stack: Float32Array, count: number, f: { readonly groundY: number }, alive: Float64Array): void {
   const V = CLOUD_LAYER_VEC4 * 4;
   const S = STORM_LAYERS;
   const off = STORM_TUNE.on < 0.5;
@@ -224,53 +266,56 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     stack[o + 1] = DECK_TOP[i];
     if (stack[o + 27] < -0.5) stack[o + 27] = 0;
     S[so + 3] = stack[o + 1];
-    if (off || !(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
-    cbHeldAt(stack, o);
-    if (CB_HELD[0] < 0.5) continue;
+    let storm = false;
+    if (!off) {
+      if (STORM_ONLY[i] > 0.5) storm = STORM_NEAR[i] > 0 && stack[o + 2] > 0;
+      else {
+        if (stack[o + 7] > 0 && stack[o + 2] > 0) {
+          cbHeldAt(stack, o);
+          storm = CB_HELD[0] > 0.5;
+        }
+        if (alive[i] > 0) storm = true;
+      }
+    }
+    if (!storm) {
+      // A storm deck with none of its storms near: drawn nowhere (whatever a place forcing its weather would lay of its nought).
+      if (STORM_ONLY[i] > 0.5) stack[o + 7] = 0;
+      continue;
+    }
     stormTopKept(DECK_TOP[i], ceil);
     S[so] = 1;
     S[so + 2] = TOP_IO[1];
     S[so + 3] = TOP_IO[0];
     stack[o + 1] = TOP_IO[0];
     stack[o + 27] = STORM_MARK;
+    // Part 3 (part 2's note): a layer the level now lays nowhere (a storm deck always) is packed with count 0, which the map and the march
+    // skip; while a storm of its table is near it is drawn (its storms' cores need no cover of the deck's), so its count is its types'
+    // again (each slot a type index, a repeat where the layer holds fewer: `packStack`'s), by arithmetic.
+    if (!(stack[o + 7] > 0)) stack[o + 7] = 1 + Math.min(1, Math.abs(stack[o + 5] - stack[o + 4])) + Math.min(1, Math.abs(stack[o + 6] - stack[o + 5]));
     STORM_COUNT[0] += 1;
   }
+}
+
+/**
+ * The march's layer count (the frame's `frame[0]`, what the march's loops walk): the stack's, less a storm deck idle at its end (one or
+ * more, count nought: `STORM_ONLY`), so a storm deck's world with none of its storms near walks the build before's loops. Into
+ * `MARCH_COUNT[0]`; allocates nothing.
+ */
+export const MARCH_COUNT = new Float64Array(1);
+export function marchCountKept(stack: Float32Array, count: number): void {
+  const V = CLOUD_LAYER_VEC4 * 4;
+  let n = count < CLOUD_LAYER_MAX ? count : CLOUD_LAYER_MAX;
+  while (n > 0 && STORM_ONLY[n - 1] > 0.5 && !(stack[(n - 1) * V + 7] > 0)) n--;
+  MARCH_COUNT[0] = n;
 }
 
 /**
  * Part 3: a storm layer's mark in its stack slot's s6.w (the lane that says ours draws a high layer at one, the cut a low layer at
  * nought): minus one, so every reader that asks `> 0.5` (high) or `< 0.5` (low) reads a storm layer as the low layer it is, and the
  * march, the map's compute and the twins read the storm layer flag in a lane they already read (no read more). Written by
- * `stormLayersInto` and `stormLayersAliveInto`, taken back to nought at each frame's start.
+ * `stormLayersInto`, taken back to nought at each frame's start.
  */
 export const STORM_MARK = -1;
-
-/**
- * Step 3's part 2: a layer with a storm of its table still alive in its window (`alive`, by layer: the table's count this frame) is a
- * storm layer too, though the level the field spans now holds no cumulonimbus, so a lingering anvil never vanishes as the level falls:
- * its flag, rise and top as `stormLayersInto` sets them. With Storms off the table holds none. Allocates nothing.
- */
-export function stormLayersAliveInto(stack: Float32Array, count: number, f: { readonly groundY: number }, alive: Float64Array): void {
-  const V = CLOUD_LAYER_VEC4 * 4;
-  const S = STORM_LAYERS;
-  const ceil = f.groundY + CLOUD_SCALE[0] * STORM_WORLD[0];
-  for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
-    const so = i * STORM_LAYER_FLOATS;
-    if (S[so] > 0.5 || !(alive[i] > 0) || STORM_TUNE.on < 0.5) continue;
-    const o = i * V;
-    stormTopKept(DECK_TOP[i], ceil);
-    S[so] = 1;
-    S[so + 2] = TOP_IO[1];
-    S[so + 3] = TOP_IO[0];
-    stack[o + 1] = TOP_IO[0];
-    stack[o + 27] = STORM_MARK;
-    // Part 3 (part 2's note): a layer the level now lays nowhere is packed with count 0, which the map and the march skip; while a storm
-    // of its table lives it is drawn (its storms' cores need no cover of the deck's), so its count is its types' again (each slot a
-    // type index, a repeat where the layer holds fewer: `packStack`'s), by arithmetic.
-    if (!(stack[o + 7] > 0)) stack[o + 7] = 1 + Math.min(1, Math.abs(stack[o + 5] - stack[o + 4])) + Math.min(1, Math.abs(stack[o + 6] - stack[o + 5]));
-    STORM_COUNT[0] += 1;
-  }
-}
 
 /**
  * Each packed layer's own top, world y (the stack's s0.y as `packStack` wrote it): a storm layer's slot holds its storm's top in its

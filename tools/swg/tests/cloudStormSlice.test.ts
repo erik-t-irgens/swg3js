@@ -220,9 +220,24 @@ const standInByHand = (types: Float32Array): Float32Array => {
   const reachBad: string[] = [];
   let texels = 0;
   let stormLayers = 0;
-  for (const [si, stack] of stacks.entries()) {
-    for (const T of both) T.RUN.CLOUD_RUN.setLayers(stack.map((l) => T.LY.cleanLayer(l as never, null)));
-    for (const level of [2.5, 3.8]) {
+  // The check of step 3: and a storm layer whose one storm stands far from the texels read (one stood 95 km off, in the band's ease past
+  // the storm reach, at a level that bears none, the weather field still: its band raised a part of the way) is the stand-in at every
+  // texel its storm's spot misses, its top and mark aside.
+  let farLayers = 0;
+  const amp = [N.MP.CLOUD_MAP_TUNE.weatherAmp, O.MP.CLOUD_MAP_TUNE.weatherAmp];
+  const cases: { si: number; stack: Record<string, unknown>[]; level: number; far: boolean }[] = [];
+  for (const [si, stack] of stacks.entries()) for (const level of [2.5, 3.8]) cases.push({ si, stack, level, far: false });
+  cases.push({ si: 0, stack: stacks[0], level: 0.5, far: true }, { si: 0, stack: stacks[0], level: 1, far: true });
+  let lastStack: Record<string, unknown>[] | null = null;
+  for (const { si, stack, level, far } of cases) {
+    if (stack !== lastStack) for (const T of both) T.RUN.CLOUD_RUN.setLayers(stack.map((l) => T.LY.cleanLayer(l as never, null)));
+    lastStack = stack;
+    {
+      for (const [i, T] of both.entries()) {
+        T.ST.STORM_TUNE.most = far ? T.ST.STORM_START.most : 0;
+        T.MP.CLOUD_MAP_TUNE.weatherAmp = far ? 0 : amp[i];
+      }
+      if (far) N.RUN.cloudsDebug({ storm: { at: [N.RUN.CLOUD_IN.camX + 95_000, N.RUN.CLOUD_IN.camZ], age: 0.3, layer: 0 } });
       for (const T of both) {
         T.RUN.CLOUD_RUN.holdLevel(level);
         T.RUN.CLOUD_RUN.holdNow();
@@ -235,7 +250,10 @@ const standInByHand = (types: Float32Array): Float32Array => {
       const tn = rn.typesF;
       if (!(tn.every((v: number, k: number) => Object.is(v, k === CB * TV + 10 ? tn[CB * TV + 11] - tn[TW * TV + 11] : typesO[k])))) reachBad.push(`stack ${si} level ${level}: the types' layout`);
       for (let l = 0; l < rn.count; l++) {
-        if (N.ST.STORM_LAYERS[l * 4] > 0.5) stormLayers++;
+        if (N.ST.STORM_LAYERS[l * 4] > 0.5) {
+          if (far) farLayers++;
+          else stormLayers++;
+        }
         // The base handed the same stack as its packing wrote it (the storm mark, minus one in a storm layer's s6.w, is part 3's own).
         const stackO = rn.stackF.slice();
         if (stackO[l * V + 27] < -0.5) stackO[l * V + 27] = 0;
@@ -273,9 +291,11 @@ const standInByHand = (types: Float32Array): Float32Array => {
           }
         }
       }
+      if (far) N.RUN.cloudsDebug({ storm: null });
     }
   }
-  ok(texels > 500 && stormLayers > 0 && texBad.length === 0, `Storms on with no storm in reach: every channel of the twin's texels in both rings (cover, mix, base, top, rain, core, tower, the cut's cover, rank, wetness and towers' spot, the profile's) is ${BASE}'s own \`evalTexel\` handed its packed stack with cumulonimbus's packed numbers towering's, to the bit (${texels} texels, ${stormLayers} storm layer frames; differing: ${texBad.slice(0, 3).join('; ') || 'none'})`);
+  for (const [i, T] of both.entries()) T.MP.CLOUD_MAP_TUNE.weatherAmp = amp[i];
+  ok(texels > 500 && stormLayers > 0 && farLayers > 0 && texBad.length === 0, `Storms on with no storm in reach: every channel of the twin's texels in both rings (cover, mix, base, top, rain, core, tower, the cut's cover, rank, wetness and towers' spot, the profile's) is ${BASE}'s own \`evalTexel\` handed its packed stack with cumulonimbus's packed numbers towering's, to the bit, with no storm born (${stormLayers} storm layer frames) and with one storm stood 95 km off, its band raised a part of the way (${farLayers} storm layer frames) (${texels} texels; differing: ${texBad.slice(0, 3).join('; ') || 'none'})`);
   ok(reachBad.length === 0, `and the types' layout is the base's with the stand-in (towering's numbers, cumulonimbus's thickness kept the deck's tallest, its free lane what that stands over towering's), the reach towering's thickness over the deck's tallest (${reachBad.slice(0, 3).join('; ') || 'all'})`);
   // The cut's numbers: the tree's place through the card's own wiring with no storm (k nought) and the base's handed the stand-in's.
   const UN = N.RG.RECIPE_U;

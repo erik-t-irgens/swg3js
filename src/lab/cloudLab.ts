@@ -307,6 +307,11 @@ export class CloudLab {
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Each slider's ↶ drawn now, by its key (enabled as the history stands). */
   private readonly backs = new Map<string, HTMLButtonElement>();
+  /**
+   * Each slider's words after its number drawn now, by key, written again from what stands (the check of step 3: a storm part's minutes
+   * follow Storm lifetime and the other parts, so every row's are written again whenever any slider is set, not only its own).
+   */
+  private readonly units = new Map<string, () => void>();
   /** The lab's own sliders that are no dials, by key (their undo and their reset reach them whether drawn or not). */
   private readonly knobs = new Map<string, LabKnob>();
   /** The leave row's Pin: a sky kept is pinned to come back after a reload (the debug menu's own store). */
@@ -519,8 +524,9 @@ export class CloudLab {
     const d = D();
     if (this.bestBack) d.clouds({ tune: { march: this.bestBack } });
     this.bestBack = null;
-    // Step 3's part 2: a storm stood here (Storm here) is the lab's own: let go as it closes, never carried by Keep this sky.
-    if (this.stormStood) d.clouds({ storm: null });
+    // Step 3's part 2: a storm stood here (Storm here) is the lab's own: let go as it closes, never carried by Keep this sky. The check of
+    // step 3: and one stood from the console while the lab was open too (`clouds({ storm })`: cleared as the lab closes, the brief's rule).
+    if (this.stormStood || STORM_STAND[0] > 0.5) d.clouds({ storm: null });
     this.stormStood = false;
     CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
@@ -1994,6 +2000,9 @@ export class CloudLab {
     if (draft !== undefined) field.classList.add('clab-typed');
     const unit = el('span', 'clab-val', unitOf(get()));
     this.fields.set(key, field);
+    this.units.set(key, () => {
+      if (unit.isConnected) unit.textContent = unitOf(get());
+    });
     // The lab-and-menu build: its ↶ (this slider back through its own earlier values) and its ↺ (back to its start; a situation's
     // change cleared), as the planet viewer has them; every change it makes a step of the panel's history.
     const back = el('button', 'clab-x clab-back', '↶');
@@ -2023,6 +2032,8 @@ export class CloudLab {
       set(v);
       this.recorded(key, from);
       reset.disabled = this.atStartKey(key);
+      // Every other row's words written again from what stands now (a storm part's minutes at the lifetime now).
+      for (const [k, write] of this.units) if (k !== key) write();
     };
     // The slider and the field show what stands now, and nothing is waiting to be set.
     const show = () => {
