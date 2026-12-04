@@ -42,6 +42,7 @@
     const held = R.CLOUD_IN.tau;
     if (Math.abs(held - T) > 1e-3) { D.weather({ skip: (T - held) / 60 }); await frames(6); }
     const a = R.CLOUD_IN.tau; await frames(10); const b = R.CLOUD_IN.tau;
+    B.pinned = T;
     return { at: T, off: r4(a - T), still: a === b };
   };
   B.tau = async () => (await imp('/src/sky/clouds/cloudRun.ts')).CLOUD_IN.tau;
@@ -294,6 +295,15 @@
     if (v.ship && !flown()) { await B.unhold(); out.board = await B.board(v.shipId ?? 'xwing'); }
     if (!v.ship && flown()) { await B.unhold(); out.leave = await B.leave(); }
     if (v.ship) D.clouds({ ship: { above: 12000 } });
+    // The empty-air jump's check (4 December): a `levelNow` view reaches its level with no pin of its own (below), so a stand handed one
+    // straight (not through the bench's `runView`, which pins after each travel) drew whatever moment the weather's clock had walked to,
+    // and two sessions hours apart drew two skies. Its clock is pinned here first when the view gives one and the clock stands elsewhere
+    // (`B.pin` keeps what it pinned; the shared second read besides, should anything have walked it since), and a `levelNow` view with no
+    // clock says so.
+    if (v.levelNow === true) {
+      if (typeof v.clock === 'number') { if (B.pinned !== v.clock || Math.abs((await B.tau()) - v.clock) > 1e-3) out.pin = await B.pin(v.clock); }
+      else out.clock = 'unpinned: the view gives no clock';
+    }
     out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true);
     // The W2b fixer (part C's checker, item 5): the view's level reached. `clouds({ level })` eases a hold over the shared clock,
     // and the bench holds the clock, so a view drew whatever level the run held when its hold began (every W2a/W2b view stood at

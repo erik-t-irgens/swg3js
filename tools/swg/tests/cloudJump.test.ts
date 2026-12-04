@@ -697,6 +697,62 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(!found && jumps > 300, `every point every jump crosses holds no cloud and no cover met (${rays} rays over six worlds of low, high, storm and storm-deck layers, ${AIMED[0]} of them aimed through a storm's core between its deck's top and the storm's, ${jumps} jumps crossing ${(crossed / 1000).toFixed(0)} km, ${points} points every 25 m, each read warped at random; ${IN_BAND[0]} layer-points inside a layer's band and reach, where the cells' bound proved them; ${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 }
 
+{
+  // The cross-fade (the check of 4 December; `jumpBoundOf`'s note): from 28.8 to 32 km the face blends the two rings' channels before the
+  // column is worked out, and the march takes the union of the two cells' BOUNDS. Over two cells of independent fields (what a term on one
+  // ring alone would make), the bound of the union of their CHANNELS holds every blend of a texel of one with a texel of the other, while
+  // the union of their bounds misses some (a cell with no cover handing its mix to the blend; one cell's high bases with the other's tall
+  // types): so the march's rule holds the blend only while both rings are one field, which part 5 pins.
+  const R = rngOf(4204);
+  const names = ['cover', 'mixLo', 'mixHi', 'baseLo', 'baseHi', 'top', 'stormD', 'stormK'] as const;
+  const tx = { cover: 0, mixLo: 0, mixHi: 0, baseLo: 0, baseHi: 0, top: 0 };
+  const fresh = (): Any => ({ cover: 0, mixLo: 3.4e38, mixHi: 0, baseLo: 3.4e38, baseHi: 0, top: 0, stormD: 3.4e38, stormK: 0 });
+  const take = (C: Any, t: Any): void => {
+    for (const n of names.slice(0, 6)) C[n] = J.JUMP_MIN_CH[names.indexOf(n)] ? Math.min(C[n], t[n]) : Math.max(C[n], t[n]);
+  };
+  const texel = (empty: boolean): number[] => (empty ? [0, R() < 0.5 ? 0 : R(), R(), R()] : [R(), R(), R(), R()]);
+  let pairs = 0;
+  let missBounds = 0;
+  let missChannels = 0;
+  const b1 = { lo: 0, hi: 0 };
+  const b2 = { lo: 0, hi: 0 };
+  const bb = { lo: 0, hi: 0 };
+  const bu = { lo: 0, hi: 0 };
+  for (let k = 0; k < 4000; k++) {
+    const LI = { s0x: 600 + R() * 1500, s0y: 6000 + R() * 6000, count: 1, high: 0, rise: 0, cbMark: 0, rA: 0.1 + R() * 0.9, rB: 0.1 + R() * 0.9, rC: 0.1 + R() * 0.9, anv: 0, open: 0 };
+    const G = { bfm: R(), towersRaise: R(), towerGain: R() * 3, scale: 100 + R() * 500, overTops: 1, anvilReach: 0 };
+    const cells = [0, 1].map(() => {
+      const empty = R() < 0.3;
+      const ts = Array.from({ length: 4 }, () => texel(empty));
+      const C = fresh();
+      for (const t of ts) take(C, J.jumpTexelOf(O, 0, 0, t[1], t[2], 0, t[0], t[3], tx));
+      return { ts, C };
+    });
+    J.jumpBoundOf(O, cells[0].C, LI, G, b1);
+    J.jumpBoundOf(O, cells[1].C, LI, G, b2);
+    const U = fresh();
+    take(U, cells[0].C);
+    take(U, cells[1].C);
+    J.jumpBoundOf(O, U, LI, G, bu);
+    const lo = Math.min(b1.lo, b2.lo);
+    const hi = Math.max(b1.hi, b2.hi);
+    for (let q = 0; q < 8; q++) {
+      const a = cells[0].ts[q % 4];
+      const b = cells[1].ts[(q * 3) % 4];
+      const w = R();
+      const m = a.map((v, i) => v + (b[i] - v) * w);
+      if (!(m[0] > 0)) continue;
+      const C = fresh();
+      take(C, J.jumpTexelOf(O, 0, 0, m[1], m[2], 0, m[0], m[3], tx));
+      J.jumpBoundOf(O, C, LI, G, bb);
+      pairs++;
+      if (bb.lo < lo - 1e-6 || bb.hi > hi + 1e-6) missBounds++;
+      if (bb.lo < bu.lo - 1e-6 || bb.hi > bu.hi + 1e-6) missChannels++;
+    }
+  }
+  ok(missChannels === 0 && missBounds > 0, `over ${pairs} blends of a texel of one cell with one of another (independent fields, a third of the cells with no cover), the bound of the union of the cells' channels holds every blend's column, and the union of their bounds misses ${missBounds} (the cure, should the rings ever be two fields)`);
+}
+
 // ------------------------------------------------------------------------------------------------ 4. off is the build before's
 {
   const OM = await load(OLD, 'sky/clouds/cloudMarch.ts');
@@ -759,6 +815,11 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit");
   ok(/t10\.x = T\.jump >= 0\.5 && JUMP_STATE\.valid && sc \* L\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m), "the jump's lane is on only with the switch, the map's slots valid and the warp within the borders");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
+  // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
+  // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A
+  // term on one ring alone (here, or in the twin's `evalTexel`) must move the bound to the union of both cells' channels first.
+  ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && /m\.assign\(mix\(readN\(l, rel\), tap1\(farT\), k\)\);/.test(g) && /g\.assign\(mix\(readN\(l, rel, near3T\), tap1\(far3T\), k\)\);/.test(g), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
+  ok(/lo\.assign\(min\(lo, b\.x\)\);/.test(m) && /hi\.assign\(max\(hi, b\.y\)\);/.test(m), "the march takes the union of the cells' bounds where both rings are read (this test's walk, part 3)");
   ok(/const jt = jumpTexelOf\(JUMP_MAP, high, v\.x, v\.y, v\.z, v\.w, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
   ok(/gather\(sl, 1, i, j, \[null, null, null, null, null, null, select\(cored, jumpStormOf\(JUMP_MAP, out\.z, out\.w\), float\(3\.4e38\)\), select\(cored, out\.z, float\(0\)\)\]\)/.test(g), "the storm slice's compute gathers each core it writes by this test's rule (a texel with no core gathering nothing)");
   // The workgroup's gathering: each thread's texel in the workgroup's memory, then a thread for each cell the row reaches and each channel

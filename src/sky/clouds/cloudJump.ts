@@ -280,6 +280,17 @@ export interface JumpGlobal<N> {
  * far under it the storms stand), never past the layer's top. A high layer (ours' profile, `densityFn`): from its heap's base to its
  * top share (at least 0.02) of the rest of the layer, the types' reach never over one; but the whole air where its anvil may read the
  * map again upwind, or where the air over its tops counts toward the cover met (`growOverTops` under one).
+ *
+ * The cross-fade (the check of 4 December): from 28.8 to 32 km the face blends the near ring's channels with the far's before the
+ * column is worked out, and the march takes the union of the two cells' bounds there (`jumpZoneOf` reads both). That holds the blend
+ * only because both rings are written from one field by one texel function (`cloudMapGpu.ts`' `texelN`, the twin's `evalTexel`), so a
+ * place's near and far reads are the same cloud at two resolutions (the check of 4 December found no case by rays nor in the card's
+ * read-backs). Written from two fields (a term on one ring alone) it opens two ways: a cell
+ * with no cover still hands its mix, base and top to the blend (the check's case: a near cell with no cover at mix 0.05 beside a far one
+ * at cover 0.6 and mix 0.95 blends at 30 km to mix 0.335 and a column to 5,305 m, where the bounds were nothing and 998 to 2,002 m),
+ * and one cell's high bases with the other's tall types make a column past both cells' own (the column grows with the base and the
+ * types' share together). The cure then is the bound of the union of both cells' CHANNELS, not of their bounds: `cloudJump.test.ts`
+ * pins the one texel function and the channels' blend.
  */
 export function jumpBoundOf<N>(o: JumpOps<N>, C: JumpChannels<N>, L: JumpLayerIn<N>, G: JumpGlobal<N>, out: { lo: N; hi: N }): { lo: N; hi: N } {
   const one = o.k(1);

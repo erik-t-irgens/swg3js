@@ -573,8 +573,11 @@ export const CLOUD_TUNE = {
    * it (each layer's cells of its rings' stored texels, the lowest and highest height its shape can stand at there) proves the air ahead
    * empty in every layer, a ray crosses it with no density read and no step spent, landing on the step its own walk would have reached,
    * so a far tower's top is reached where the budget of steps ran out before it (from 4 km over Kashyyyk at level 3, a storm 45 and 65
-   * km off stood whole at 256 steps and was cut to its foot at High's 64 and 128). On to start because it moves no sample a ray takes
-   * in cloud: every sample it skips stands where the shape is nought. 0: off, the march exactly as before it (the anchor).
+   * km off stood whole at 256 steps and was cut to its foot at High's 64 and 128). On to start, the brief's start, because it moves no
+   * sample a ray takes in cloud: every sample it skips stands where the shape is nought. What it costs is the owner's to weigh (the check
+   * of 4 December, both orders): on this card an empty sample costs little, so on costs every view (+0.06 to +0.89 ms) and more than
+   * raising the budget to 256 steps would everywhere but in flight, where it is cheaper than that but draws part of its picture or none
+   * (`docs/STATUS.md`). 0: off, the march exactly as before it (the anchor).
    */
   jump: 1,
 };
