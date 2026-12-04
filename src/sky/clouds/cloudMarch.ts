@@ -34,7 +34,7 @@ import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, traceSizeAt, traceSizeOf } from './cloudTune.ts';
@@ -57,6 +57,8 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { DECK_TOP, STORM_BAND, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY } from './cloudStorm.ts';
+// The empty-air jump (3 December): the walk across empty air, its cells and its landing.
+import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -85,7 +87,7 @@ function blueNoiseTexture(): THREE.DataTexture {
 const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0 };
+export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0 };
 
 /** What his noise's bakes behind a curtain have done (a moved dilation): how many curtains, and the last one's time (ms, -1 before one). */
 export const RECIPE_STATS = { curtains: 0, prepareMs: -1 };
@@ -105,6 +107,19 @@ export const SHAPE_NODE: ShapeOps<Any> = {
   clamp01: (a) => clamp(a, 0, 1),
   smoothstep: (e0, e1, x) => smoothstep(e0, e1, x),
   mix: (a, b, t) => mix(a, b, t),
+};
+
+/** The empty-air jump's operations over nodes (`cloudJump.ts`' `JumpOps`: the shape's and a floor, a ceiling, logs and a choice). */
+export const JUMP_NODE: JumpOps<Any> = {
+  ...SHAPE_NODE,
+  floor: (a) => floor(a),
+  ceil: (a) => ceil(a),
+  abs: (a) => abs(a),
+  log2: (a) => log2(a),
+  exp2: (a) => exp2(a),
+  pick: (c, a, b) => select(float(c).greaterThan(0.5), b, a),
+  gt: (a, b) => select(float(a).greaterThan(b), float(1), float(0)),
+  keep: (a) => float(a).toVar(),
 };
 
 /** The light's operations over nodes. */
@@ -587,6 +602,10 @@ export function writeDials(u: CloudMarchUniforms): void {
   // Pass 3, W2b: the edge search's reach (flight mode's own is written by the frame's `prepareReuse`, as the walk's is) and the
   // straddle: its whole depth, nought where it is off.
   const t10 = u.t10;
+  // The empty-air jump (3 December): on (2) where the switch is, the map's slots hold its rings as they stand (`JUMP_STATE.valid`, the
+  // map's dispatch) and the map read's warp stays within the borders (`JUMP_WARP_MOST`); else the lane's own 0.5, the build before's
+  // (nothing wrote this lane), so with the switch off every uniform is the build before's to the bit.
+  t10.x = T.jump >= 0.5 && JUMP_STATE.valid && sc * L.warp <= JUMP_WARP_MOST ? 2 : 0.5;
   t10.z = sc * T.searchReach;
   t10.w = T.straddle >= 0.5 ? (T.straddleDepth > 0.01 ? T.straddleDepth : 0.01) : 0;
   // The static wave: the held jitter's distance, the clear map's longest stride (on foot's here; the frame's `prepareReuse`
@@ -1615,8 +1634,12 @@ const INV_PI = 1 / Math.PI;
  * high types alone by ours' profile and every other by the cut on our map (`cutLayerOf`). The role swap: the light march takes the
  * cut apart (`cutLightFn`), each low layer's column, types and base read at the lit sample and handed to its light steps, each
  * step reading its own cover and wetness (the role swap's fixer), ours' light form called only where the stack holds a high layer.
+ * The empty-air jump (3 December): built twice, with the jump written in (`jump`) and without it, the program the build before drew
+ * to the byte; the pass draws the first only while the jump's lane says so. Carried untaken, the jump's code alone cost the march
+ * on the card (the open view at dusk some 0.26 ms, the far storm from 4 km 0.4 to 0.47, one run), so with the switch off the frame
+ * is the build before's in cost as well as in picture.
  */
-export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
+export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true): ChainGraph {
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
@@ -1700,6 +1723,90 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
   const T6 = g(u.t6);
   const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
   const face = s.face;
+  // The empty-air jump (3 December, `cloudJump.ts`), a function of the program the march calls only where its switch's lane says so
+  // (T10.x over 1.5). The walk across empty air: from `t0`, never past `tLim`, cell after cell of each layer's grid along the ray's
+  // read place (leaned as every map read is), each layer proving its stretch empty from its cell's bound (`jumpFreeOf`, `jumpZoneOf`,
+  // `jumpCellOf`, `jumpLayerOf`), at most `JUMP_CELLS_MOST` cells: vec4(how far the air is proven empty, where a test that failed could
+  // next pass, 0, 0).
+  const jumpWalkFn = Fn((args: Any[]) => {
+    const [t0, tLim, dirJ, dyJ] = [...args];
+    const camYJ = P0.z;
+    const tA = float(t0).toVar('swgJumpTA');
+    const block = float(t0).toVar('swgJumpBlock');
+    const done = float(0).toVar('swgJumpDone');
+    Loop({ start: int(0), end: int(JUMP_CELLS_MOST), type: 'int', condition: '<', name: 'jk' }, () => {
+      If(done.greaterThan(0.5), () => {
+        Break();
+      });
+      const e = float(JUMP_BIG).toVar('swgJumpE');
+      const blk = float(tA).toVar('swgJumpBlk');
+      Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'jl' }, ({ jl }: Any) => {
+        const s0 = vec4(face.slot(jl, 0)).toVar('swgJumpS0');
+        const on = select(float(vec4(face.slot(jl, 1)).w).greaterThan(0.5), float(1), float(0)).toVar('swgJumpOn');
+        const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');
+        const bandLo = s0.x.sub(T11.x).toVar('swgJumpBandLo');
+        If(float(jumpFreeOf(JUMP_NODE, tA, camYJ, dyJ, bandLo, s0.y, reach, on)).lessThan(0.5), () => {
+          // The read's place unwarped (the density's lean: downwind by the height over the layer's base), and how it moves a metre on.
+          const wv = vec4(face.slot(jl, 3)).zw;
+          const wl = length(wv);
+          const wd = wv.div(max(wl, 1e-3)).toVar('swgJumpWd');
+          const lk = L9.x.mul(min(wl.mul(0.1), 2)).toVar('swgJumpLk');
+          const yA = camYJ.add(dyJ.mul(tA));
+          const lean = lk.mul(yA.sub(s0.x));
+          const mx = dirJ.x.mul(tA).sub(wd.x.mul(lean)).toVar('swgJumpMx');
+          const mz = dirJ.z.mul(tA).sub(wd.y.mul(lean)).toVar('swgJumpMz');
+          const vx = dirJ.x.sub(wd.x.mul(lk).mul(dyJ)).toVar('swgJumpVx');
+          const vz = dirJ.z.sub(wd.y.mul(lk).mul(dyJ)).toVar('swgJumpVz');
+          const ro = vec4(face.ringOff(jl)).toVar('swgJumpRo');
+          const stormL = select(float(vec4(face.slot(jl, 6)).w).lessThan(-0.5), float(1), float(0));
+          const zone = jumpZoneOf(JUMP_NODE, max(abs(mx), abs(mz)), stormL, { near: null, far: null } as Any);
+          const lo = float(JUMP_BIG).toVar('swgJumpLo');
+          const hi = float(-JUMP_BIG).toVar('swgJumpHi');
+          const tX = float(JUMP_BIG).toVar('swgJumpTX');
+          const ring = (nearRing: boolean): void => {
+            const G = nearRing ? JUMP_GRID.near : JUMP_GRID.far;
+            const k = G.size / (nearRing ? CLOUD_MAP_RINGS.near.span : CLOUD_MAP_RINGS.far.span);
+            const cx = mx.add(nearRing ? ro.x : ro.z).mul(k).add(G.size / 2 - 0.5);
+            const cz = mz.add(nearRing ? ro.y : ro.w).mul(k).add(G.size / 2 - 0.5);
+            const c = jumpCellOf(JUMP_NODE, cx, cz, vx.mul(k), vz.mul(k), G.cell, G.cells, { idx: null, exit: null } as Any);
+            const b = vec4(face.jumpBound(jl, int(c.idx).add(nearRing ? JUMP_FAR_CELLS : 0)));
+            lo.assign(min(lo, b.x));
+            hi.assign(max(hi, b.y));
+            tX.assign(min(tX, tA.add(c.exit)));
+          };
+          If(float(zone.near).greaterThan(0.5), () => ring(true));
+          If(float(zone.far).greaterThan(0.5), () => ring(false));
+          const r = jumpLayerOf(JUMP_NODE, tA, tX, camYJ, dyJ, lo, hi, bandLo, s0.y, reach, on, { e: null, block: null } as Any);
+          const re = float(r.e).toVar('swgJumpRe');
+          e.assign(min(e, re));
+          If(re.lessThanEqual(tA), () => {
+            blk.assign(max(blk, r.block));
+          });
+        });
+      });
+      e.assign(min(e, tLim));
+      If(e.lessThanEqual(tA.add(0.5)), () => {
+        block.assign(blk);
+        done.assign(1);
+      }).Else(() => {
+        tA.assign(e);
+        block.assign(e);
+        If(tA.greaterThanEqual(tLim), () => {
+          done.assign(1);
+        });
+      });
+    });
+    return vec4(tA, block, 0, 0);
+  }).setLayout({
+    name: 'swgCloudJumpWalk',
+    type: 'vec4',
+    inputs: [
+      { name: 't0', type: 'float' },
+      { name: 'tLim', type: 'float' },
+      { name: 'dirJ', type: 'vec3' },
+      { name: 'dyJ', type: 'float' },
+    ],
+  });
   const out = Fn(() => {
     // Pass 3, wave 2 (maker T): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter
     // target is a two by two of the trace and marches one of its four (`subPixelOf`'s rule: the frame's order, a checkerboard
@@ -1899,6 +2006,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
     const clSpentN = float(0).toVar('swgCloudClSpentN');
     // ...and the last empty sample's margin within the walk (widths of the cut's band, under nought), which eases the approach step.
     const clMarg = float(0).toVar('swgCloudClMarg');
+    // The empty-air jump: the distance from which the next test of the air ahead may pass (a test that fails says where).
+    // (Only in the program with the jump written in: the other is the build before's to the byte.)
+    const jumpAt = jump ? float(0).toVar('swgCloudJumpAt') : null;
     If(tEnter.lessThan(tExit), () => {
       Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs }: Any) => {
         If(cs.greaterThanEqual(steps.add(sfSpent)).or(t.greaterThanEqual(tExit)).or(T.lessThan(T1.w)), () => {
@@ -1935,6 +2045,35 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources): ChainGraph {
           sfOn.assign(0);
           // The static wave, part 2: a gap between bands ends the fine walk (the next band's cloud is met by its own entry).
           clOn.assign(0);
+        });
+        // The empty-air jump (3 December, `cloudJump.ts`; in the program with it written in alone): outside the fine walks, where the map's
+        // bound proves the air ahead empty in every layer, the ray lands on the last step of its own grid before the proven end with no
+        // density read and no step spent: the steps it skips held empty samples, so it leaves the walk as they would (the last empty
+        // sample's place, armed, the growth multiplied once a step). A test that fails says where the next may pass. Only on every
+        // `JUMP_EVERY`-th step of the loop, the same step for every ray: a test that one lane of a workgroup takes costs every lane its
+        // time, and an empty sample costs the card little (`cloudJump.ts`' note).
+        if (jump) If(T10.x.greaterThan(1.5).and(sfOn.lessThan(0.5)).and(clOn.lessThan(0.5)).and(t.greaterThanEqual(jumpAt)).and(cs.mod(int(JUMP_EVERY)).equal(int(0))), () => {
+          const jr = vec4(jumpWalkFn(t, min(bandEnd, tExit).sub(1), dir, dy)).toVar('swgCloudJr');
+          jumpAt.assign(jr.y);
+          // The landing: the walk's own steps over the proven air taken dry (no density read, none of the budget), each by the walk's own
+          // rule over clear air (`stepOfT`, `clearStrideOf` at the growth now, the growth multiplied each empty sample), up to the last
+          // step whose whole stretch the proven air holds; so the ray stands on the very step its walk would have reached.
+          const dryPrev = float(t).toVar('swgCloudDryPrev');
+          const dryN = float(0).toVar('swgCloudDryN');
+          Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'jd' }, () => {
+            const dds = float(clearStrideOf(SHAPE_NODE, stepOfT(t), grow, T12.y)).toVar('swgCloudDryDs');
+            If(t.add(dds).greaterThan(jr.x), () => {
+              Break();
+            });
+            dryPrev.assign(t);
+            t.addAssign(dds);
+            grow.assign(min(grow.mul(T2.x), T2.w));
+            dryN.addAssign(1);
+          });
+          If(dryN.greaterThan(0.5), () => {
+            sfLast.assign(dryPrev.add(t.sub(dryPrev).mul(jitAt(dryPrev)).mul(jitIn)));
+            sfWas.assign(1);
+          });
         });
         // The step: fine over the first kilometre, its distance's share past it, grown over clear map. The colour wave: the fine
         // surface step's own length while its steps last. Pass 3, W2a: the lens's metre steps and the sun's glow's shorter ones
@@ -2532,6 +2671,11 @@ export class GpuCloudPass implements FxPass {
   private hasPrev = false;
   private readonly wsize = new Int32Array(2);
   private marchG: ChainGraph | null = null;
+  /**
+   * The empty-air jump: the march without the jump written in (the build before's program to the byte), drawn wherever the jump's lane
+   * is off (`CLOUD_U.t10.x`); `marchG` carries it. Both built and compiled together (no switch builds anything in play).
+   */
+  private marchOff: ChainGraph | null = null;
   private compG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
@@ -2582,7 +2726,7 @@ export class GpuCloudPass implements FxPass {
 
   /** Whether the graphs are made (a warm-up item there to hand). */
   get built(): boolean {
-    return this.marchG !== null && this.compG !== null && this.resolveG !== null && this.motionG !== null;
+    return this.marchG !== null && this.marchOff !== null && this.compG !== null && this.resolveG !== null && this.motionG !== null;
   }
 
   /**
@@ -2599,6 +2743,8 @@ export class GpuCloudPass implements FxPass {
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
+    // The empty-air jump: the same march without it (the build before's program), drawn while the jump is off.
+    this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false);
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: entering flight mode builds nothing).
@@ -2611,6 +2757,8 @@ export class GpuCloudPass implements FxPass {
       for (const [into, g] of [
         [this.quarter, this.marchG],
         [this.whole, this.marchG],
+        [this.quarter, this.marchOff],
+        [this.whole, this.marchOff],
         [this.hist[0], this.resolveG],
         [WARM_BUFFER, this.motionG],
         [WARM_BUFFER, this.compG],
@@ -2959,7 +3107,7 @@ export class GpuCloudPass implements FxPass {
   }
 
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
-    if (output === null || !this.marchG || !this.compG || !this.resolveG || !this.motionG) return false;
+    if (output === null || !this.marchG || !this.marchOff || !this.compG || !this.resolveG || !this.motionG) return false;
     const r = ctx.renderer as Any;
     const u = CLOUD_U;
     const R = CLOUD_RU;
@@ -2977,7 +3125,10 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
     r.setRenderTarget(into);
-    r.render(this.marchG.mesh, FX_CAMERA);
+    // The empty-air jump: its program only while its lane is on (the switch, the map's slots valid, the warp within the borders).
+    const jumping = u.t10.x > 1.5;
+    if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
+    r.render((jumping ? this.marchG : this.marchOff).mesh, FX_CAMERA);
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole && !CLOUD_FLIGHT.on) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -3101,6 +3252,9 @@ export class GpuCloudPass implements FxPass {
     const out: FxWarmItem[] = [];
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.quarter });
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.whole });
+    // The empty-air jump: the march without it as well (the switch moved in play builds nothing).
+    if (this.marchOff) out.push({ material: this.marchOff.material, object: this.marchOff.mesh, where: 'target', into: this.quarter });
+    if (this.marchOff) out.push({ material: this.marchOff.material, object: this.marchOff.mesh, where: 'target', into: this.whole });
     if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
@@ -3140,6 +3294,7 @@ export class GpuCloudPass implements FxPass {
 
   dispose(): void {
     this.marchG?.material.dispose();
+    this.marchOff?.material.dispose();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
@@ -3168,6 +3323,9 @@ export function cloudMarchReport(): Record<string, unknown> {
     profileTypes: Object.fromEntries(Object.entries(PROFILE_TYPE_TUNE).map(([k, v]) => [k, { ...v }])),
     // The cut's dials (`clouds({ tune: { recipe: { heapsDraw: 0.5 } } })`).
     recipe: { ...RECIPE_TUNE },
+    // The empty-air jump: its switch, whether the map's slots hold its rings as they stand, whether the march jumps this frame (its
+    // lane: off where the warp passes the borders), and the map's dispatches that gathered and were whole.
+    jump: { on: CLOUD_TUNE.jump >= 0.5, valid: JUMP_STATE.valid, marching: CLOUD_U.t10.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
   };
 }
 

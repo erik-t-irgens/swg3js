@@ -9,8 +9,9 @@
 //        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
 //        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
-//        [--costs standard|storms|fair|both]   (with --time: which cost views; the standard five, or step 3's stormy worlds at level 3,
-//                     or Naboo's fair level 0 beside its storm deck, or the standard and the stormy)
+//        [--costs standard|storms|fair|both|far|jump|reach]   (with --time: which cost views; the standard five, or step 3's stormy worlds
+//                     at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's far
+//                     storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`))
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
 //        [--base-from <an earlier run's folder>]   (with --base: the base's stills, strips and passes lent by an earlier run of
 //                     the same base commit, clock, size, captures, exposure rule, bench code and view, its pictures copied in;
@@ -174,7 +175,17 @@ const COSTS_STOOD = [
   { id: 'storm 40 km', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 40000], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 2 } },
   { id: 'storm overhead', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 0], age: 0.35 }, camera: { face: 'away', up: 45, fov: 60, raise: 2 } },
 ];
-const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'stood' ? COSTS_STOOD : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : COSTS_STANDARD;
+// The empty-air jump (3 December): far storms, one stood by the stand's `storm` key 45 and 65 km ahead (the view faces away from the sun,
+// north at the bench's clock on both worlds), mature, from 4 km over Kashyyyk at level 3 (inside its low deck's band, where the march's
+// 64 and 128 steps ended before them) and from 120 m over Dantooine's arrival at level 3 (`--costs far`); `--costs jump` the standard
+// five, the stormy worlds and these; `--costs reach` the far storms alone (timed at another storm reach by a snapshot's own start).
+const COSTS_FAR = [
+  ...[45000, 65000].flatMap((d) => [
+    { id: `kashyyyk storm ${d / 1000} km from 4 km`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 4, fov: 60, raise: 4000 } },
+    { id: `dantooine storm ${d / 1000} km ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 8, fov: 60, raise: 120 } },
+  ]),
+];
+const COSTS = A.costs === 'storms' ? COSTS_STORMS : A.costs === 'fair' ? COSTS_FAIR : A.costs === 'stood' ? COSTS_STOOD : A.costs === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS] : A.costs === 'far' || A.costs === 'reach' ? COSTS_FAR : A.costs === 'jump' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR] : COSTS_STANDARD;
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };

@@ -1044,4 +1044,8 @@ export interface CloudMapFace {
   /** The frame's vec4 (layers, bands, level, seconds) and band i's vec4 (loY, hiY, 0, 0). */
   readonly frame: Tsl;
   band(i: Tsl): Tsl;
+  /** The empty-air jump (`cloudJump.ts`): a layer's offsets into its wrapped rings, vec4 (the near ring's x and z, the far's). */
+  ringOff(layer: Tsl): Tsl;
+  /** The empty-air jump: a layer's bound at a cell of its grid (vec4: the lowest and highest height it can draw at there, 0, 0). */
+  jumpBound(layer: Tsl, cell: Tsl): Tsl;
 }

@@ -1070,7 +1070,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
+  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
   M.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   let compiles = 0;
@@ -1103,12 +1103,14 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   setCloudsOn(true);
   const built0 = M.CLOUD_MARCH_STATS.built;
   const items = pass.materials();
-  ok(items.length === 5 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed one march against both its targets, the resolve, the motion and the composite (no second program), his noise made with the graphs and its bake begun there");
+  // (The empty-air jump, 3 December: the march with the jump written in and without it, each against both targets.)
+  ok(items.length === 7 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model) against both its targets, the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
   await frames(2);
   await frames(40);
   const marches = drawn.filter((m) => m.material?.name === 'fx.gpu.clouds.march');
   ok(pass.drewLast && marches.length > 0 && marches.every((m) => m === marches[0]) && G.recipeNoiseNow()!.baked && pass.recipeReady(), 'the pass draws once his noise is whole beside ours, and every march drawn is the one program');
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 2, `the pass builds its two graphs once (the one march and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts both, as before)`);
+  // (The empty-air jump, 3 December: the march with the jump written in and without it, each counted.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 3, `the pass builds its graphs once (the march with the empty-air jump and without, and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');
@@ -1162,7 +1164,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(march.includes("const dens = densityFn(R, Q, 'full');") && march.includes("const densL = densityFn(R, Q, 'light');") && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), 'one density in both its forms, the cut\'s reads always made');
   ok(march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws a high layer by ours' body (behind the stack's flag) and every other by the cut, one uniform branch a layer");
   ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
-  ok(/r\.setRenderTarget\(into\);\s*r\.render\(this\.marchG\.mesh, FX_CAMERA\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
+  ok(/r\.setRenderTarget\(into\);[\s\S]{0,260}?r\.render\(\(jumping \? this\.marchG : this\.marchOff\)\.mesh, FX_CAMERA\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.
   const rec = src('sky/clouds/cloudRecipe.ts');
   ok(!/fadeFrom|fadeSpan|farReach|weatherSquare|stormCover/.test(rec + march) && !('on' in RECIPE_TUNE) && !('coverage' in RECIPE_TUNE) && !('storm' in RECIPE_TUNE), "the camera terms (his distance fade and far bottoms' extra), his weather map, the switch, the global storm and the coverage, type and wetness dials are gone from the maths and the dials");

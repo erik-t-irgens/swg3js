@@ -552,7 +552,8 @@ const standInByHand = (types: Float32Array): Float32Array => {
   ok(!/stormAt|STORM/.test(light), 'the light function itself reads no slice');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('const s = stormSlotOf(MAP_NODE, e0.x.sub(px), e0.y.sub(pz), e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");
-  ok(gpu.includes('this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode]);'), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
+  // (The empty-air jump's variants of the six, its resets and its bound after them, 3 December.)
+ok(/this\.nearPartNode, this\.farPartNode, this\.stormNode, this\.stormPartNode(, \.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ)?\]\);/.test(gpu), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
   ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 3 * CLOUD_LAYER_MAX && SL.STORM_LIFE_PAGE0 === 2 * CLOUD_LAYER_MAX, "the slice is a 16-bit float array picture on the far ring, two pages a layer (part 4's life pages after them all)");
   const st = src('src/sky/clouds/cloudStorm.ts');
   ok(st.includes('for (let k = 0; k < 10; k++) types[c + k] = types[t + k];') && st.includes('types[c + 10] = types[c + 11] - types[t + 11];'), "the stand-in: cumulonimbus's packed row towering's, its thickness kept, its free lane what that stands over towering's");

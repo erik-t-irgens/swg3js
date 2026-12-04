@@ -296,7 +296,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
   const items = pass.materials();
   // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
-  ok(items.length === 5 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 2 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 1 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the one march against both its targets, the resolve against a history and the motion and composite against a chain buffer");
+  // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets.)
+ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without) against both its targets, the resolve against a history and the motion and composite against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);

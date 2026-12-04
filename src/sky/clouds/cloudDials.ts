@@ -147,6 +147,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   // The static wave, part 3: the noise's mips.
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
+  // The empty-air jump (3 December).
+  jump: 'a ray crosses air the map proves empty in every layer with no step spent, so far tops are reached (1 on; 0 the march as before it)',
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -967,6 +969,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   clearMostFlight: 'Longest stride in flight',
   noiseMip: "Noise's level against the pixel",
   lightMip: "Light march noise's level",
+  jump: 'Skip empty air',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px' };

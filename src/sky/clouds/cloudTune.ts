@@ -568,6 +568,15 @@ export const CLOUD_TUNE = {
    * alike, for 0.03 ms at the open view at dusk. The owner's to try in motion.
    */
   lightMip: -8,
+  /**
+   * The empty-air jump (the brief "Rays skip empty air", 3 December, `cloudJump.ts`): 1, on. Where a small picture the map keeps beside
+   * it (each layer's cells of its rings' stored texels, the lowest and highest height its shape can stand at there) proves the air ahead
+   * empty in every layer, a ray crosses it with no density read and no step spent, landing on the step its own walk would have reached,
+   * so a far tower's top is reached where the budget of steps ran out before it (from 4 km over Kashyyyk at level 3, a storm 45 and 65
+   * km off stood whole at 256 steps and was cut to its foot at High's 64 and 128). On to start because it moves no sample a ray takes
+   * in cloud: every sample it skips stands where the shape is nought. 0: off, the march exactly as before it (the anchor).
+   */
+  jump: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -605,7 +614,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   flightNear: [0, 3000],
   flightClimb: [0, 400],
   flightHold: [0, 10],
-  stormReach: [2000, 120_000],
+  // (The empty-air jump's far-clouds measure, 3 December: to 150 km, where past the far ring's 128 km along an axis nothing is laid.)
+  stormReach: [2000, 150_000],
   towerReach: [0, 1],
   fade: [0, 0.9],
   jitterHashFrom: [0, 120_000],
@@ -660,6 +670,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   clearMostFlight: [50, 20_000],
   noiseMip: [-8, 4],
   lightMip: [-8, 4],
+  jump: [0, 1],
 };
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
