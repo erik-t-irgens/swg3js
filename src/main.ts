@@ -433,7 +433,9 @@ import { remoteRopes } from './net/remoteRopes.ts';
 import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope.ts';
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
 import { DEFAULT_SETTINGS, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOT_LINES, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
-import { TIER_KEYS, TIER_LABELS, isNewPlayer, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
+import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
+import { LOST_LOWER } from './ui/deviceLost.ts';
+import { DYN_IN } from './sky/clouds/cloudDyn.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
 import { isSkyHour, skyHourTime, sunSineAt, SKY_HOURS } from './sky/skyHours.ts';
 import { DISC_TUNE, skyDialsFor, tuneSky } from './sky/skyDials.ts';
@@ -1932,7 +1934,7 @@ class App {
   /** The way between a planet and its space, offered on E: up near the top of the sky, down anywhere in space. */
   private spaceGate: 'up' | 'down' | null = null;
   // On WebGPU a new player starts on the quality tiers' High (pass 1, wave 6: the owner's answer to the design's question 3): in a
-  // browser with no settings saved and no character (`isNewPlayer`), each of its settings at the game's default takes High's for this
+  // browser with no settings saved (`isNewPlayer`; step 6b: characters made or none), each of its settings at the game's default takes High's for this
   // screen and is saved (`startOnTier`; only the render scale differs, on a screen of more than 1.5 device pixels a point); a player
   // already here keeps every setting as saved (wave 6's fixer). The WebGL branch is the line it had.
   private readonly settings: Settings = GPU.webgpu ? startOnTier(loadSettings(), DEFAULT_SETTINGS, screenScale(), isNewPlayer(settingsSaved(), loadCharacters().length), saveSettings) : loadSettings();
@@ -13328,6 +13330,8 @@ class App {
     if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);
     // Pass 3, wave 2 (maker T): the clouds' steps start at the tier the settings stand nearest (2.6: Ultra's, else High's).
     if (GPU.webgpu) setCloudTier(tierNearest(this.settings, screenScale()));
+    // Step 6b: a lost device's way back at the tier under this one, kept whenever the tier moves.
+    if (GPU.webgpu) this.keepLostLower();
     // The volumetrics master's word beside its knob: "from the next arrival", or greyed with the hatch.
     this.menu.knobState = (key) => this.volKnobState(key);
     // Escape: in the world it opens the menu (the browser drops the pointer lock on it, which is
@@ -25139,6 +25143,8 @@ class App {
       // Pass 3, wave 2 (maker T): the clouds' flight mode asks whether a ship is flown or boarded (a pod or a speeder never is).
       // The cloud lab's "game, in a ship" asks for it with no ship flown (`CLOUD_FLIGHT.asked`, the lab's alone).
       CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;
+      // Step 6b: a journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).
+      DYN_IN.held = this.traveling || this.loadingScreen.opaque;
       f.space = !!this.world.planet?.space;
       f.fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       f.daylight = this.world.day.daylight;
@@ -25439,6 +25445,24 @@ class App {
     if (!moved.length && !clouds) return;
     if (moved.length) saveSettings(this.settings);
     this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved)).catch((err) => console.warn('quality tier', err));
+    this.keepLostLower();
+  }
+
+  /**
+   * Step 6b (his Mac's Ultra, where the device was lost): the lost-device screen's second way back (`LOST_LOWER`, `deviceLost.ts`), the
+   * tier under the one the settings stand nearest, saved there before the reload; none at Low.
+   */
+  private keepLostLower(): void {
+    const dpr = screenScale();
+    const at = TIER_NAMES.indexOf(tierNearest(this.settings, dpr));
+    const lower = at > 0 ? TIER_NAMES[at - 1] : null;
+    LOST_LOWER.label = lower ? TIER_LABELS[lower] : null;
+    LOST_LOWER.save = lower
+      ? () => {
+          Object.assign(this.settings, tierValues(lower, dpr));
+          saveSettings(this.settings);
+        }
+      : null;
   }
 
   /**
@@ -36824,6 +36848,9 @@ class App {
       const rawDt = this.timer.getDelta();
       const dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
+      // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
+      DYN_IN.interval = rawDt * 1000;
+      DYN_IN.main = stats.frameMs;
       const input = this.input;
       const player = this.player;
       // The world editor goes with its world (a travel, the select screen): off, the body stood by whatever moves it. A
@@ -37627,6 +37654,8 @@ class App {
         console.info(`shaders: ${made.made} built during play${churn} (${stats.frameMs.toFixed(0)} ms frame, ${made.live} programs in all, first "${made.first}")${over} — __debug.shaders() for the rest`);
       }
       this.lastPrograms = made.live;
+      // Step 6b: a frame that built a program, or no frame of play, is a hitch of its own: the clouds giving way under load skip it.
+      DYN_IN.built = made.made > 0 || phase !== 'play';
       stats.rawDt = rawDt;
       stats.grounded = player.grounded;
       stats.vel = [player.vel.x, player.vel.y, player.vel.z];

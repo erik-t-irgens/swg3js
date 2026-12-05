@@ -10,7 +10,8 @@ import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, cloudBandsProbe, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
+import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
 import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
@@ -1242,6 +1243,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
   if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
+  // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
+  if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
   // The shape proof: the density's dials (`{ profile: { sharpen: 0.4 } }`), and each type's curves (`{ profileTypes: { cumulus:
   // { topFrom: 0.4 } } }`).
@@ -1431,6 +1434,8 @@ export function cloudsDebug(o: unknown): unknown {
   const a = o as Record<string, unknown>;
   const said: string[] = [];
   if (a.check) return checkMap(r, a.check);
+  // Step 6b: the march in `n` bands held to the march in one, texel for texel, on the next frame (`{ bands: 4 }`).
+  if (a.bands !== undefined) return cloudBandsProbe(Number(a.bands));
   // The map's card time by three's timer spans (`{ time: { frames } }`), at the stack drawn now.
   if (a.time) {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;

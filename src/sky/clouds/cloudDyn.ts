@@ -1,0 +1,297 @@
+// Step 6b: the clouds give way under load (the research verdict's dynamic resolution, its first lever only; his answer of 4 December:
+// "I'd like clouds to disappear more or get worse rather than everything"). The controller watches the whole frame against its target
+// (60 a second, a dial) and, while the frame stands over it and the main thread is not what holds it back, lowers the march's step
+// budget on foot (the raised budget, `raisedSteps` and `raisedStepsHorizon`, toward the quality tier's own row, `steps` and
+// `stepsHorizon`, never under it); after a long calm it raises it again; at a run of frames at twice the target it drops to the tier's
+// row at once (the panic). It moves two uniforms and nothing else: nothing is built, reallocated, reset or moved, and the march's loop is
+// built to `CLOUD_STEPS_MOST` already. Nothing else in the game is made worse.
+//
+// What it reads, once a frame (`dynStep`, the march's `prepareReuse`): the frame's interval and the main thread's time for the frame
+// before (`DYN_IN`, written by the app), and, where the card's clock can be trusted, the clouds' own card time (the map's computes and the
+// clouds' passes, one span of three's GPUTimer round them, `GpuCloudPass.render`), which answers frames late (`dynCard`). Each is the
+// median of the last `DYN_WINDOW`. With no timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it
+// acts on the frame's interval alone, and only while the main thread holds well under it.
+//
+// Pure and allocation-free (kept records; the tests run it in node). Off, the march's numbers are the build before's to the bit.
+
+/** How many frames each median is taken over: about sixteen (the verdict's). */
+export const DYN_WINDOW = 16;
+/** Frames past a change before the next decision: the window, so the medians hold only frames after it, and the card's late answers. */
+export const DYN_SETTLE = DYN_WINDOW + 4;
+
+/**
+ * The controller's dials (the debugging shelf's "The clouds give way"), each with its start and its reason. The look under load is his
+ * (answer 2); these numbers only say how soon and how far.
+ */
+export const DYN_TUNE = {
+  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the march's numbers the build before's to the bit). */
+  on: 1,
+  /** The frame the game aims at, frames a second: 60 (his answer 2's start, a slider). */
+  fps: 60,
+  /**
+   * How far over the target's interval the frame's median stands before the clouds give way, a share: 0.1, so a frame at the target that
+   * wavers by the display's own pacing moves nothing (a 60 Hz screen's frames read 16.7 ms give or take a millisecond).
+   */
+  over: 0.1,
+  /**
+   * The main thread's share of the frame's interval past which the frame is the main thread's to hold back, and the clouds do not give
+   * way (fewer steps cost the main thread nothing): 0.75, "well under it" (the brief) with room for the browser's own work.
+   */
+  mainShare: 0.75,
+  /** With the card's clock: the least of the frame the clouds' card time must take for them to give way, ms: 0.5 (less gives nothing back). */
+  cardLeast: 0.5,
+  /** A lowering's step, a share of the span from the raised budget down to the tier's row: 0.25 (four steps from the top to the floor). */
+  down: 0.25,
+  /** A raise's step, the same share: 0.125, half a lowering's (slow to come back, so a raise seldom brings the load straight back). */
+  up: 0.125,
+  /** Seconds the frame holds within its target before a raise: 4 (a long calm, the verdict's). */
+  calm: 4,
+  /** A raise a lowering follows within its own calm doubles the next calm, up to this many seconds: 64 (a screen at its edge stops trying). */
+  calmMost: 64,
+  /**
+   * Frames in a row at twice the target's interval that drop the budget to the tier's row at once: 3, the brief's "two or three" at its
+   * longer end, since a frame's work outside the game's own step (a collection, a task between frames) reads as a long frame with the
+   * main thread free, and on the PC's bench two such in a row once dropped the clouds for half a minute.
+   */
+  panic: 3,
+};
+export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
+  on: [0, 1],
+  fps: [20, 240],
+  over: [0, 1],
+  mainShare: [0.1, 1],
+  cardLeast: [0, 20],
+  down: [0.01, 1],
+  up: [0.01, 1],
+  calm: [0.25, 60],
+  calmMost: [1, 600],
+  panic: [1, 10],
+};
+
+/**
+ * What the app writes each frame (`main.ts`): the frame's interval and the main thread's time for the frame before, ms; held (a journey,
+ * a loading screen); built (the frame before built a shader program, or was no frame of play: a hitch of its own, never load).
+ */
+export const DYN_IN = { interval: 16.5, main: 0.5, held: false, built: false };
+
+/** Whether the card's clock can be trusted here (`start.ts`: timestamps granted, and not Apple's coarse ones). */
+export const DYN_CLOCK = { trusted: false };
+
+/** The controller's record (kept; the report's and the tests'). Every field that holds a fraction starts as one. */
+export class DynState {
+  /** How far the budget stands lowered: nought the raised budget (the build before's), one the tier's row. */
+  level = 0.5;
+  /** The medians' rings (the last `DYN_WINDOW` frames) and how many each holds. */
+  readonly iv = new Float64Array(DYN_WINDOW);
+  readonly mn = new Float64Array(DYN_WINDOW);
+  readonly cd = new Float64Array(DYN_WINDOW);
+  ivN = 0;
+  cdN = 0;
+  ivAt = 0;
+  cdAt = 0;
+  /** The medians at the last decision, ms (the report's). */
+  ivMed = 0.5;
+  mnMed = 0.5;
+  cdMed = 0.5;
+  /** Frames still to pass before the next decision. */
+  hold = 0;
+  /**
+   * Frames still to pass unsampled after a held one (a journey, a cut of the camera, a program built, flight): the frames straight after
+   * such a moment are its own hitches, not the load, and neither the medians nor the panic take them.
+   */
+  quiet = 0;
+  /** Frames in a row at twice the target. */
+  panicRun = 0;
+  /** Seconds within the target since the last change, the calm needed now (doubled by a raise a lowering soon followed), and since the last raise. */
+  calmFor = 0.5;
+  calmNeed = 0.5;
+  sinceRaise = 0.5;
+  /** The steps the march takes on foot now (`writeWayInto`'s), straight up and along the horizon. */
+  steps = 0.5;
+  horizon = 0.5;
+  /** Counts for the console: lowerings, raises, panics, and what held the last decision back. */
+  lowered = 0;
+  raised = 0;
+  panics = 0;
+  why = 0;
+  constructor() {
+    dynReset(this);
+  }
+}
+
+/** The last decision's reason, by `DynState.why`. */
+export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, flight, or another way on foot)', 'off'] as const;
+
+/** Back to the raised budget and empty rings (a new state, or the switch turned on). Allocates nothing. */
+export function dynReset(s: DynState): void {
+  s.level = 0;
+  s.ivN = 0;
+  s.cdN = 0;
+  s.ivAt = 0;
+  s.cdAt = 0;
+  s.hold = 0;
+  s.quiet = 0;
+  s.panicRun = 0;
+  s.calmFor = 0;
+  s.calmNeed = DYN_TUNE.calm;
+  s.sinceRaise = 0;
+}
+
+/** The controller's state (one a page). */
+export const DYN_STATE = new DynState();
+
+const SORT = new Float64Array(DYN_WINDOW);
+/** The median of the first `n` of a ring (copied and sorted in a kept scratch). Allocates nothing. */
+function medianOf(a: Float64Array, n: number): number {
+  for (let i = 0; i < n; i++) {
+    const v = a[i];
+    let j = i - 1;
+    while (j >= 0 && SORT[j] > v) {
+      SORT[j + 1] = SORT[j];
+      j--;
+    }
+    SORT[j + 1] = v;
+  }
+  const h = n >> 1;
+  return n % 2 === 1 ? SORT[h] : 0.5 * (SORT[h - 1] + SORT[h]);
+}
+
+/** A card time answered (ms; a frame's clouds, frames late). Allocates nothing. */
+export function dynCard(s: DynState, ms: number): void {
+  if (!(ms >= 0)) return;
+  s.cd[s.cdAt] = ms;
+  s.cdAt = s.cdAt + 1 < DYN_WINDOW ? s.cdAt + 1 : 0;
+  if (s.cdN < DYN_WINDOW) s.cdN++;
+}
+
+/**
+ * The steps between the raised budget `hi` and the tier's row `lo` at `level` (whole; nought gives `hi` to the bit, one `lo`), never
+ * under the row nor over the raised budget (a raised budget set under the row by hand is taken as it stands). Allocates nothing.
+ */
+export function dynStepsOf(hi: number, lo: number, level: number): number {
+  if (!(level > 0) || !(lo < hi)) return hi;
+  if (!(level < 1)) return lo;
+  const v = Math.round(hi + (lo - hi) * level);
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the lever reaches the march now (on foot, the
+ * way the raised budget), `hi`/`hiH` the raised budget and `lo`/`loH` the tier's row (the march's dials as they stand), then the steps into
+ * `s.steps` and `s.horizon`. Allocates nothing.
+ */
+export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, lo: number, loH: number): void {
+  const T = DYN_TUNE;
+  const I = DYN_IN;
+  if (!(T.on > 0.5)) {
+    if (s.level !== 0 || s.ivN !== 0) dynReset(s);
+    s.why = 9;
+  } else if (I.held || I.built || !acting || !(I.interval > 0)) {
+    // Nothing sampled: a journey's frames, a program built, a cut of the camera, flight's (the lever is the budget on foot) or another
+    // way on foot say nothing of this one; nor do the frames straight after (`quiet`).
+    s.panicRun = 0;
+    s.quiet = DYN_SETTLE;
+    s.why = 8;
+  } else if (s.quiet > 0) {
+    s.quiet--;
+    s.panicRun = 0;
+    s.why = 8;
+  } else {
+    const iv = I.interval;
+    const target = 1000 / (T.fps > 1 ? T.fps : 1);
+    s.iv[s.ivAt] = iv;
+    s.mn[s.ivAt] = I.main;
+    s.ivAt = s.ivAt + 1 < DYN_WINDOW ? s.ivAt + 1 : 0;
+    if (s.ivN < DYN_WINDOW) s.ivN++;
+    const free = I.main < T.mainShare * iv;
+    s.sinceRaise += iv * 0.001;
+    // The panic: a run of frames at twice the target, the main thread not their cause: the tier's row at once.
+    if (iv > 2 * target && free) s.panicRun++;
+    else s.panicRun = 0;
+    if (s.panicRun >= T.panic && s.level < 1) {
+      s.level = 1;
+      s.panics++;
+      s.why = 4;
+      s.hold = DYN_SETTLE;
+      s.calmFor = 0;
+      s.panicRun = 0;
+      if (s.sinceRaise < s.calmNeed) s.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;
+    } else if (s.hold > 0) s.hold--;
+    else if (s.ivN >= DYN_WINDOW) {
+      s.ivMed = medianOf(s.iv, s.ivN);
+      s.mnMed = medianOf(s.mn, s.ivN);
+      const timed = DYN_CLOCK.trusted && s.cdN > 0;
+      s.cdMed = timed ? medianOf(s.cd, s.cdN) : 0;
+      const over = s.ivMed > target * (1 + T.over);
+      if (over) {
+        s.calmFor = 0;
+        if (!(s.mnMed < T.mainShare * s.ivMed)) s.why = 5;
+        else if (timed && s.cdMed < T.cardLeast) s.why = 6;
+        else if (!(s.level < 1)) s.why = 7;
+        else {
+          const v = s.level + T.down;
+          s.level = v < 1 ? v : 1;
+          s.lowered++;
+          s.why = 2;
+          s.hold = DYN_SETTLE;
+          // A lowering soon after a raise: the next calm is longer (the screen stands at its edge).
+          if (s.sinceRaise < s.calmNeed) s.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;
+        }
+      } else {
+        s.calmFor += iv * 0.001;
+        s.why = 1;
+        // A raise held through a whole calm: the calm back to its dial.
+        if (s.sinceRaise > s.calmNeed && s.calmNeed > T.calm) s.calmNeed = T.calm;
+        if (s.calmFor >= s.calmNeed && s.level > 0) {
+          const v = s.level - T.up;
+          s.level = v > 0 ? v : 0;
+          s.raised++;
+          s.why = 3;
+          s.hold = DYN_SETTLE;
+          s.calmFor = 0;
+          s.sinceRaise = 0;
+        }
+      }
+    }
+  }
+  s.steps = dynStepsOf(hi, lo, s.level);
+  s.horizon = dynStepsOf(hiH, loH, s.level);
+}
+
+/** The controller in words and numbers, for `__debug.clouds()`. */
+export function dynReport(): Record<string, unknown> {
+  const s = DYN_STATE;
+  return {
+    on: DYN_TUNE.on > 0.5,
+    clock: DYN_CLOCK.trusted ? "the card's (the clouds' own time beside the frame's)" : "none trusted here: the frame's interval alone, while the main thread holds well under it",
+    level: Number(s.level.toFixed(3)),
+    steps: [s.steps, s.horizon],
+    targetMs: Number((1000 / DYN_TUNE.fps).toFixed(2)),
+    medians: { intervalMs: Number(s.ivMed.toFixed(2)), mainMs: Number(s.mnMed.toFixed(2)), cloudsCardMs: DYN_CLOCK.trusted ? Number(s.cdMed.toFixed(2)) : null },
+    last: DYN_WHY[s.why] ?? null,
+    calmNeedS: Number(s.calmNeed.toFixed(2)),
+    lowered: s.lowered,
+    raised: s.raised,
+    panics: s.panics,
+    tune: { ...DYN_TUNE },
+  };
+}
+
+/** The console's and the shelf's setter: each number held to its range (`on` to 0 or 1). Answers what it set, in words. */
+export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): string[] {
+  const said: string[] = [];
+  for (const k of Object.keys(o) as (keyof typeof DYN_TUNE)[]) {
+    if (!(k in DYN_TUNE)) {
+      said.push(`give way: no dial ${String(k)}`);
+      continue;
+    }
+    const v = Number(o[k]);
+    if (!Number.isFinite(v)) continue;
+    const [lo, hi] = DYN_TUNE_RANGE[k];
+    let x = v < lo ? lo : v > hi ? hi : v;
+    if (k === 'on' || k === 'panic') x = Math.round(x);
+    DYN_TUNE[k] = x;
+    said.push(`give way: ${k} ${x}`);
+  }
+  return said;
+}

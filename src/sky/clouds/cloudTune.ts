@@ -612,6 +612,15 @@ export const CLOUD_TUNE = {
    * read), built behind the tier's curtain when it moves and drawn once it has landed, the program before drawn until then.
    */
   lightCone: 6,
+  /**
+   * Step 6b (his Mac at Ultra, 4 December: Metal's watchdog ended a frame's work that ran too long, "Impacting Interactivity", and the
+   * device was lost with it): the march drawn in this many bands of rows, each its own submission to the card (`GpuCloudPass.render`,
+   * each band scissored, the target cleared once), so no single submission holds the whole march; 1, the march in one, as it was. The
+   * picture is the same to the bit at any count (each pixel's ray is its own). The quality tiers' (`CLOUD_TIER_STEPS`): 4 at Ultra, the
+   * one tier the Mac lost the device at, where the PC's march was 2.3 to 3.9 ms of a 2 device-pixel frame; 1 elsewhere, since every band
+   * past the first costs a pass's own setting up.
+   */
+  marchBands: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -711,6 +720,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   raisedStepsHorizon: [8, 256],
   clockSpeed: [1, 60],
   lightCone: [3, 6],
+  marchBands: [1, 8],
 };
 
 /** Step 6: every cone read (the build before's program). */
@@ -769,11 +779,11 @@ export function jumpGathers(): boolean {
 export const CLOUD_STEPS_MOST = 256;
 
 /** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
-export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone'] as const;
+export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands'] as const;
 export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
 
 /** High's row: every dial at its start (today's march, to the bit). */
-const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6 };
+const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1 };
 
 /**
  * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
@@ -784,10 +794,10 @@ const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, t
  * Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
  */
 export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
-  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3 },
-  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4 },
+  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1 },
+  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1 },
   high: TIER_HIGH,
-  ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1 },
+  ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1, marchBands: 4 },
 };
 
 /** The tier the steps were last set for (the report's word). */

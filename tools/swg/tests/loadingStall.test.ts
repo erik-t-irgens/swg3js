@@ -192,6 +192,21 @@ const { lostWords, showDeviceLost } = await import('../../../src/ui/deviceLost.t
   ok(showDeviceLost({ reason: 'again' }, doc as Any, () => reloads++) === (root as Any) && doc.body.children.length === 1, 'a second loss changes nothing: one overlay a page');
   const start = read('src/core/gpu/start.ts');
   ok(/renderer\.onDeviceLost = \(info: Any\) => \{\r?\n\s+onLost\?\.\(info\);\r?\n\s+showDeviceLost\(info\);\r?\n\s+\};/.test(start), "three's loss reaches the screen after three's own word");
+  ok(!box.children[4], 'with no lower tier named, the Reload button is the one way back');
+  // Step 6b: where a lower tier stands (`LOST_LOWER`, kept by the app), a second button saves the settings at it, then reloads.
+  const doc2 = { createElement: (t: string) => new El(t), body: new El('body'), pointerLockElement: null, exitPointerLock() {} };
+  let saved = 0;
+  let reloads2 = 0;
+  console.error = () => {};
+  const root2 = showDeviceLost({ reason: 'unknown', message: 'gone' }, doc2 as Any, () => reloads2++, { label: 'High', save: () => saved++ }) as unknown as El;
+  console.error = errWas;
+  const box2 = root2.children[0];
+  const low = box2?.children[4];
+  ok(!!low && low.textContent === 'Reload at High' && box2.children[3].focused && /Reload at High asks less of it/.test(box2.children[2].textContent), 'a lower tier named, a second button "Reload at High" stands beside the focused Reload, and the words say why');
+  low.click();
+  ok(saved === 1 && reloads2 === 1, 'and it saves the settings at that tier before it reloads');
+  const main = read('src/main.ts');
+  ok(/const lower = at > 0 \? TIER_NAMES\[at - 1\] : null;/.test(main) && (main.match(/this\.keepLostLower\(\);/g) ?? []).length === 2, "the app keeps the tier under the settings' own at the start and at every tier move");
 }
 
 console.warn = warnWas;

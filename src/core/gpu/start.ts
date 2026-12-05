@@ -47,6 +47,7 @@ import { registerPerfSwitch } from '../perf.ts';
 import { installLedger, landingReport, ledgerFrame } from './pipeLedger.ts';
 import { keyCensus } from './keyCensus.ts';
 import { passTimer } from './gpuTimer.ts';
+import { DYN_CLOCK } from '../../sky/clouds/cloudDyn.ts';
 import { MORPH_BAKE, morphBakeReport, setMorphBake } from './morphBake.ts';
 import { GPU_KEYS } from './gpuKeys.ts';
 import { bodyStandIns, bodyStandInsReport } from './bodyStandIns.ts';
@@ -271,6 +272,9 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   let worldScene: THREE.Scene | null = null;
   installLedger(renderer, { queued: () => warm.pendingItems(), inFlight: () => warm.inFlightNow(), queuedNames: (out) => warm.queuedNames(out) }, { native: () => !(WARM_PATCH.on && WARM_PATCH.applied), world: () => worldScene });
   const timer = passTimer(renderer, adapter.vendor);
+  // Step 6b: the clouds giving way under load read their own card time only where the card's clock is granted and not Apple's coarse one
+  // (on his Mac the clouds' time fell in another pass's); elsewhere they act on the frame's interval alone (`cloudDyn.ts`).
+  DYN_CLOCK.trusted = timer.able && timer.coarse === null;
   // Reflections (step 4): the black stand-in made here, at start, behind the first loading screen, with the dome's generator.
   const environment = makeGpuEnvironment(renderer);
   // The effects chain (step 6): the ported passes, put on the WebGL path's own runner by its constructor and its install.

@@ -65,9 +65,23 @@ export const COSTS_IDEAS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ..
 const PROBE_IDS = new Set(['open dusk', 'kashyyyk storm ground', 'kashyyyk storm 45 km from 4 km']);
 export const COSTS_PROBE = COSTS_SPLIT.filter((c) => PROBE_IDS.has(c.id));
 
+// Step 6b (the research verdict's bench item): a storm stood 20 and 70 km ahead (inside and near the edge of the 80 km storm reach), from
+// the ground on Dantooine and from 4 km over Kashyyyk as the far storms above, each with its twin in the same place and moment looking
+// down at the ground (the clouds' map, rain and storm table at work, the march's rays over the ground alone), so a view's cost splits
+// into what the sky's pixels cost and what the clouds cost wherever one stands (`--costs storms2`).
+const TWIN_DOWN = { face: 'away', up: -35, fov: 60 };
+export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
+  { id: `dantooine storm ${d / 1000} km ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 8, fov: 60, raise: 120 } },
+  { id: `dantooine storm ${d / 1000} km ground, its twin at the ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { ...TWIN_DOWN, raise: 120 } },
+  { id: `kashyyyk storm ${d / 1000} km from 4 km`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 4, fov: 60, raise: 4000 } },
+  { id: `kashyyyk storm ${d / 1000} km from 4 km, its twin at the ground`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { ...TWIN_DOWN, raise: 4000 } },
+]);
+
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
-  return name === 'split' ? COSTS_SPLIT
+  return name === 'storms2' ? COSTS_STORM_TWINS
+    : name === 'step6b' ? [...COSTS_STANDARD, ...COSTS_STORM_TWINS]
+    : name === 'split' ? COSTS_SPLIT
     : name === 'probe' ? COSTS_PROBE
     : name === 'ideas' ? COSTS_IDEAS
     : name === 'storms' ? COSTS_STORMS

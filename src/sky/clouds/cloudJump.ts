@@ -130,6 +130,42 @@ export const JUMP_ZONE = 9100;
  * counts for the console.
  */
 export const JUMP_STATE = { valid: false, dispatches: 0, wholes: 0 };
+/**
+ * Step 6b (his research's "spread a whole rewrite over frames", at boarding): 1, the first dispatches that gather (a ship boarded or
+ * flown) write the rings in their parts as every frame does, a whole turn of the parts (`CLOUD_MAP_PARTS.far` dispatches, every row of
+ * both rings and the storm slice gathered), and the march jumps only from the last of them on, so no frame does more than the parts'
+ * own work; 0, the first that gathers writes the rings whole, the build before's. Not a dial: a switch the tests hold the build before by.
+ */
+export const JUMP_SPREAD = new Float64Array([1]);
+
+/** The map's own record of its gathering across dispatches (`CloudMapGpu.compute`, `jumpGatherBefore` and `jumpGatherAfter`). */
+export interface JumpGather {
+  /** Whether the last dispatch gathered. */
+  was: boolean;
+  /** Step 6b: the parts' dispatches still to gather before every slot holds its rows (a small whole number; nought: they do). */
+  left: number;
+}
+
+/**
+ * Before a dispatch: whether it writes the rings whole. The first dispatch that gathers after one that did not (a ship boarded or flown)
+ * starts the count of a whole turn of the parts (`parts`, `CLOUD_MAP_PARTS.far`) where `JUMP_SPREAD` is on and writes nothing whole of
+ * its own; with it off, it writes the rings whole (the build before's). Allocates nothing.
+ */
+export function jumpGatherBefore(g: JumpGather, jump: boolean, fullAsked: boolean, parts: number): boolean {
+  const first = jump && !g.was;
+  if (first) g.left = JUMP_SPREAD[0] > 0.5 ? parts : 0;
+  g.was = jump;
+  return fullAsked || (first && g.left === 0);
+}
+
+/**
+ * After the dispatch: whether the march may jump from it on (`JUMP_STATE.valid`): gathering, and either the rings written whole or the
+ * last of the turn of parts since the first that gathered. Allocates nothing.
+ */
+export function jumpGatherAfter(g: JumpGather, jump: boolean, full: boolean): boolean {
+  if (jump) g.left = full ? 0 : g.left > 0 ? g.left - 1 : 0;
+  return jump && g.left === 0;
+}
 
 // ------------------------------------------------------------------------------------------------ the gathering
 

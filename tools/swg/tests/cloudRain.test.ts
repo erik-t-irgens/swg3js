@@ -4,8 +4,11 @@
 //
 // Run: node tools/swg/tests/cloudRain.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   CLOUD_MAP_TUNE,
   CLOUD_MAP_TUNE_RANGE,
@@ -53,7 +56,7 @@ import {
 import { BAND_UNDER, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_TYPE_VEC4, cleanLayer, mixCodeOf, mixWeights, packBands } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_GROUND, clearGround, groundAtGrid, groundEdgeOf, groundSmoothAtGrid, setGround } from '../../../src/sky/clouds/cloudGround.ts';
 import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
-import { RAIN_RING_N, RainPlace, RainState, rainAtCamera, stepRain } from '../../../src/sky/clouds/cloudRain.ts';
+import { RAIN_RING_N, RAIN_SPREAD, RainPlace, RainState, rainAtCamera, stepRain } from '../../../src/sky/clouds/cloudRain.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_ROWS, RAIN_SHOWERS, RAIN_STEADY, forgetRainHere } from '../../../src/world/rainHere.ts';
 import { heapBaseOf, heapShareOf } from '../../../src/sky/clouds/cloudMarch.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
@@ -61,6 +64,7 @@ import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
 
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
   assert.ok(cond, what);
@@ -426,6 +430,103 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   rainAtCamera(run.stackF, run.typesF, run.planF, run.mf, T, run.count, new RainState(), place);
   ok(place.rate === here, 'the read is a function of the world, the shared clock and the place alone');
   ok(RAIN_NONE === 0, 'none is nought');
+}
+
+// ---------------------------------------------------------------------------------------------- 3c. the reads spread (step 6b)
+// The build before (d8b3fe4's `cloudRain.ts`, out of git, its imports pointed at today's modules, which it shares every other line with)
+// against today's over the same frames: with `RAIN_SPREAD` 0 everything it writes to the bit at every frame; with it on, everything of the
+// camera's read (the rate, its kinds, the target, the eased share and the factor) to the bit at every frame, and the ring's most, read a
+// bearing a frame over the eight frames after the camera's read, the build before's own most from the same map and moment.
+{
+  const RAIN_SRC = 'src/sky/clouds/cloudRain.ts';
+  const oldText = execFileSync('git', ['-C', root, 'show', `d8b3fe4:${RAIN_SRC}`], { encoding: 'utf8' }).replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${pathToFileURL(resolve(root, 'src/sky/clouds', p)).href}'`);
+  const tmp = mkdtempSync(join(tmpdir(), 'swg3js-rain-'));
+  process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+  writeFileSync(join(tmp, 'cloudRain.ts'), oldText);
+  const OLDR = await import(pathToFileURL(join(tmp, 'cloudRain.ts')).href);
+  const tau0 = I.tau;
+  const cam0 = [I.camX, I.camZ];
+  stand([deck(['cumulus', 'towering', 'cumulonimbus'], 0.55, { shares: [1, 1, 1], base: 900 }), deck(['nimbostratus'], 0.5, { base: 600 })], 3.1);
+  const FIELDS = ['rate', 'shower', 'steady', 'drizzle', 'kind', 'coming', 'comingKind', 'target', 'share', 'factor', 'reads', 'stamp'] as const;
+  const CAMERA = FIELDS.filter((f) => f !== 'coming' && f !== 'comingKind');
+  type Frame = { dtau: number; move: boolean };
+  type Way = { step: (s: Any) => void; S: Any; spread: number; here: Record<string, number>; out: number[][]; after?: (s: Any) => void };
+  // The ways run side by side over one run of frames (each frame's clock step, and whether the map moves under it: the camera on and
+  // `run.frame`), each its own state and its own copy of RAIN_HERE put back before its step, the rows of RAIN_HERE after each.
+  const runAll = (ways: Way[], frames: Frame[]): void => {
+    forgetRainHere();
+    for (const w of ways) w.here = Object.fromEntries(FIELDS.map((k) => [k, (RAIN_HERE as Any)[k]]));
+    for (const f of frames) {
+      I.tau += f.dtau;
+      if (f.move) {
+        I.camX += 137.25;
+        I.camZ -= 91.5;
+        run.frame();
+      }
+      for (const w of ways) {
+        for (const k of FIELDS) (RAIN_HERE as Any)[k] = w.here[k];
+        RAIN_SPREAD[0] = w.spread;
+        w.S.tau = I.tau;
+        w.step(w.S);
+        w.after?.(w.S);
+        for (const k of FIELDS) w.here[k] = (RAIN_HERE as Any)[k];
+        w.out.push(FIELDS.map((k) => w.here[k]));
+      }
+    }
+    RAIN_SPREAD[0] = 1;
+  };
+  const oldStep = (S: Any): void => OLDR.stepRain(run.stackF, run.typesF, run.planF, run.mf, T, run.count, S);
+  const newStep = (S: Any): void => stepRain(run.stackF, run.typesF, run.planF, run.mf, T, run.count, S);
+  const way = (step: (s: Any) => void, S: Any, spread: number, after?: (s: Any) => void): Way => ({ step, S, spread, here: {}, out: [], after });
+  // Part A: the map moving every frame at sixty a second, a clock that leaps on (over five seconds) and one gone back on the way.
+  const moving: Frame[] = [];
+  for (let k = 0; k < 90; k++) moving.push({ dtau: k === 40 ? 9 : k === 62 ? -2 : 1 / 60, move: true });
+  const A = [way(oldStep, new OLDR.RainState(), 1), way(newStep, new RainState(), 0), way(newStep, new RainState(), 1)];
+  runAll(A, moving);
+  const [before, off, on] = A.map((w) => w.out);
+  const same = (a: number[][], b: number[][], keys: readonly string[]): string => {
+    for (let f = 0; f < a.length; f++) for (const k of keys) {
+      const i = FIELDS.indexOf(k as never);
+      if (!Object.is(a[f][i], b[f][i])) return `frame ${f} ${k}: ${a[f][i]} against ${b[f][i]}`;
+    }
+    return '';
+  };
+  const reads = before[before.length - 1][FIELDS.indexOf('reads')];
+  const offWhy = same(before, off, FIELDS);
+  ok(offWhy === '' && reads >= 6, `spread off, every field of the rain's read is the build before's to the bit at each of 90 moving frames (${reads} reads, a leap and a clock gone back among them)${offWhy ? `: ${offWhy}` : ''}`);
+  const camWhy = same(before, on, CAMERA);
+  ok(camWhy === '', `spread on, the camera's read, the target, the eased share and the factor are the build before's to the bit at every frame${camWhy ? `: ${camWhy}` : ''}`);
+  // Part B: the map and the clock held still for the frames of a round (a read every 0.3 s of the clock, the map moved only then), so
+  // each round's eight bearings stand at the read's own map and moment: the most they publish at its end is the build before's most.
+  const still: Frame[] = [];
+  for (let r = 0; r < 6; r++) {
+    still.push({ dtau: 0.3, move: true });
+    for (let k = 0; k < 10; k++) still.push({ dtau: 0, move: false });
+  }
+  const ks: number[] = [];
+  const B = [way(oldStep, new OLDR.RainState(), 1), way(newStep, new RainState(), 1, (S: Any) => ks.push(S.ringK))];
+  runAll(B, still);
+  const [bS, nS] = B.map((w) => w.out);
+  const iC = FIELDS.indexOf('coming');
+  const iK = FIELDS.indexOf('comingKind');
+  let why = '';
+  let rained = 0;
+  for (let r = 0; r < 6 && !why; r++) {
+    const f = r * 11;
+    if (bS[f][iC] > 0) rained++;
+    // The first round is an arrival's (the ring whole at once in both); after it, the round's end is the eighth frame after the read.
+    const end = r === 0 ? f : f + 8;
+    if (!(Object.is(nS[end][iC], bS[f][iC]) && Object.is(nS[end][iK], bS[f][iK]))) why = `round ${r}: ${nS[end][iC]} against ${bS[f][iC]}`;
+    if (r > 0 && !why) {
+      for (let k = 1; k <= 7; k++) if (ks[f + k] !== k) why = `round ${r}: bearing ${ks[f + k]} after frame ${k}`;
+      if (!Object.is(nS[f + 7][iC], bS[f - 11][iC])) why = `round ${r}: the round before's most not held until the end`;
+    }
+  }
+  ok(why === '' && rained >= 3, `spread on, a round of the ring is read one bearing a frame after the camera's read, the round before's most held until its eighth, and its most is the build before's from the same map and moment (${rained} of 6 rounds with rain coming)${why ? `: ${why}` : ''}`);
+  // The sections after this one start from the clock and the camera it found.
+  I.tau = tau0;
+  I.camX = cam0[0];
+  I.camZ = cam0[1];
 }
 
 // ---------------------------------------------------------------------------------------------- 3b. rain under the cut's cloud

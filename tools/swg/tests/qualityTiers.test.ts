@@ -148,7 +148,7 @@ const settingsAt = (tier: (typeof TIER_NAMES)[number], dpr: number, base: S = DE
 
 {
   const { isNewPlayer } = Q;
-  ok(isNewPlayer(false, 0) && !isNewPlayer(true, 0) && !isNewPlayer(false, 1) && !isNewPlayer(true, 3), 'a new player is one with no settings saved and no character, and nobody else (wave 6\'s fixer)');
+  ok(isNewPlayer(false, 0) && !isNewPlayer(true, 0) && isNewPlayer(false, 1) && !isNewPlayer(true, 3), 'a fresh profile is one with no settings saved, characters or none (step 6b, his Retina answer), and nobody else');
   for (const dpr of SCREENS) {
     // The defaults as that screen's browser makes them: the render scale the screen's own up to 2.
     const defaults = { ...structuredClone(DEFAULT_SETTINGS), renderScale: Math.min(dpr, 2) } as S;
@@ -188,6 +188,14 @@ const settingsAt = (tier: (typeof TIER_NAMES)[number], dpr: number, base: S = DE
     ok(s2.renderScale === 1.5 && settingsSaved() === true && JSON.parse(store.getItem('swg.settings') ?? '{}').renderScale === 1.5, `a new player at two device pixels a point is started on 1.5 and it is saved (${store.getItem('swg.settings')})`);
     const again = startOnTier(loadSettings(), defaults2, 2, isNewPlayer(settingsSaved(), 1), saveSettings);
     ok(again.renderScale === 1.5 && tierOf(again, 2) === 'high', `read again once a character is made, the player is not new and still on High (${again.renderScale})`);
+    // Step 6b: a profile that made a character but saved no setting (his Mac, the bench's) is a fresh one: High's 1.5, not the screen's 2.
+    store.removeItem('swg.settings');
+    const made = startOnTier({ ...structuredClone(defaults2) } as S, defaults2, 2, isNewPlayer(settingsSaved(), 2), saveSettings);
+    ok(made.renderScale === 1.5 && settingsSaved() === true, `a profile with characters and no settings saved takes High's render scale at two device pixels a point (${made.renderScale}), and saves it`);
+    // ...and one that saved any setting keeps what it holds, the render scale at the screen's default included.
+    store.setItem('swg.settings', JSON.stringify({ mobileCap: 90 }));
+    const chose = startOnTier({ ...loadSettings(), renderScale: 2 } as S, defaults2, 2, isNewPlayer(settingsSaved(), 2), saveSettings);
+    ok(chose.renderScale === 2 && chose.mobileCap === 90, `a profile that saved a setting keeps what it holds (render scale ${chose.renderScale})`);
     if (keep === null) store.removeItem('swg.settings');
     else store.setItem('swg.settings', keep);
   }

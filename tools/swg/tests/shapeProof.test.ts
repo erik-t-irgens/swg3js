@@ -91,7 +91,8 @@ const rnd = (): number => {
   ok(/out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.quarter \}\);/.test(march) && /out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.whole \}\);/.test(march), 'and handed to the warm-up against both behind the loading screen (no frame waits on a program)');
   // (The one model, 3 December: his recipe's own program and its switch went; the one march draws every layer, ours' profile a
   // high layer and the cut every other. `cloudRecipe.test.ts`.)
-  ok(/r\.render\(\(jumping \? this\.marchG : this\.marchOff\)\.mesh, FX_CAMERA\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model, with the empty-air jump only while its lane is on); a change of layers resets the history');
+  // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`.)
+  ok(/const march = \(jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,300}?this\.marchInBands\(r, into, march, bandsOf\(CLOUD_TUNE\.marchBands\)\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model, with the empty-air jump only while its lane is on); a change of layers resets the history');
   // (The graph reads his noise for the cut, from its sources; the density chooses by layer.)
   // (The empty-air jump, 3 December: the march's one switch is whether the jump is written in, `jump`; no density model is chosen.)
 // (Step 6, the clouds cost less: and the light reads the program is built with, `reads`, all six by default.)

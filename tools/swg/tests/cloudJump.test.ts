@@ -844,7 +844,33 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(/const b = jumpBoundOf\(JUMP_MAP, C, L, Gl,/.test(g) && /open: lv\.z/.test(g) && /jumpCurveOpen\(rc\[ta\]\.x, rc\[ta\]\.y\)/.test(g), "the bound is this test's `jumpBoundOf` over the frame's numbers");
   ok(/this\.bothPartsJ = \[this\.jumpResetPartNode, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g) && /this\.withStormPartsJ = \[this\.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g), 'a dispatch with the jump on resets its slots first, gathers with the slice and the rings, then bounds');
   ok(/\.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ\]\);/.test(g), "the jump's computes are warmed with the map's (none built in play)");
-  ok(/const full = fullAsked \|\| \(jump && !this\.jumpWas\);/.test(g) && /JUMP_STATE\.valid = jump;/.test(g), 'the first dispatch that gathers writes the rings whole, and only then does the march jump');
+  ok(/const full = jumpGatherBefore\(this\.gather, jump, fullAsked, CLOUD_MAP_PARTS\.far\);/.test(g) && /JUMP_STATE\.valid = jumpGatherAfter\(this\.gather, jump, full\);/.test(g), "the map's dispatch keeps its gathering by `jumpGatherBefore` and `jumpGatherAfter`, run below");
+  // Step 6b: the gathering at boarding, the game's own two functions over a run of dispatches: with the spread off the first that gathers
+  // writes the rings whole and the march jumps from it (the build before's); with it on (the start) none is written whole for it, and the
+  // march jumps only from the last of a whole turn of the parts (every slot reset and gathered once), and again after the jump went off.
+  const run = (spread: number, jumps: boolean[]): string => {
+    J.JUMP_SPREAD[0] = spread;
+    const gs = { was: false, left: 0 };
+    let s = '';
+    for (const jmp of jumps) {
+      const full = J.jumpGatherBefore(gs, jmp, false, 8);
+      const valid = J.jumpGatherAfter(gs, jmp, full);
+      s += (full ? 'W' : jmp ? 'p' : '.') + (valid ? '+' : ' ');
+    }
+    return s;
+  };
+  const seq = [false, false, ...Array(10).fill(true), false, ...Array(9).fill(true)];
+  const off = run(0, seq);
+  const on = run(1, seq);
+  J.JUMP_SPREAD[0] = 1;
+  ok(off === '. . W+p+p+p+p+p+p+p+p+p+. W+p+p+p+p+p+p+p+p+', `spread off: the first dispatch that gathers writes the rings whole and the march jumps from it (${off})`);
+  ok(on === '. . p p p p p p p p+p+p+. p p p p p p p p+p+', `spread on: no dispatch writes them whole for it and the march jumps from the eighth part on, after each boarding (${on})`);
+  // A whole write asked by the map itself (a snap) ends the count at once, as it writes every slot.
+  const gs = { was: false, left: 0 };
+  J.jumpGatherBefore(gs, true, false, 8);
+  J.jumpGatherAfter(gs, true, false);
+  const fw = J.jumpGatherBefore(gs, true, true, 8);
+  ok(fw && J.jumpGatherAfter(gs, true, fw), 'a whole write the map asks for itself ends the count: the march jumps from it');
 }
 
 console.log(`\ncloudJump: ${checks} checks passed`);

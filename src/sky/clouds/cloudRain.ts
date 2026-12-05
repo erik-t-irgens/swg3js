@@ -64,7 +64,22 @@ export class RainState {
   drift: Float64Array | null = null;
   /** Step 3's part 3: the frame's ring plan (the storm slice's twin reads the far ring's texels by it); written by each read. */
   plan: Float64Array | null = null;
+  /**
+   * Step 6b (the rain reads spread): the ring's next bearing to read, one a frame after the camera's read (`RAIN_RING_N`: no round
+   * under way), and the round's most rain so far and its kind, published into `RAIN_HERE.coming` when its eighth bearing is read.
+   */
+  ringK = RAIN_RING_N;
+  ringMost = 0.5;
+  ringKind = 0;
 }
+
+/**
+ * Step 6b (his research's "spread the rain reads"): 1, the ring's eight reads spread one a frame over the frames after the camera's
+ * read (the camera's own read, which the share eases toward, as it was), so no frame reads nine places; 0, all nine in the one frame,
+ * the build before's. A jump (an arrival, a clock gone back or more than five seconds on, where the share snaps) reads the ring whole
+ * at once either way. Not a dial: a switch the tests hold the build before by.
+ */
+export const RAIN_SPREAD = new Float64Array([1]);
 
 const OUT = new TexelOut();
 /** The sums over the layers, kept (rate, shower, steady, drizzle), and the weight the next texel is added by. */
@@ -490,14 +505,19 @@ const HERE = new RainPlace();
 const RING = new RainPlace();
 
 /**
- * One frame of the rain's read (the clouds' run's, after the plan): the twin read at the camera and the ring when `rainEvery`
- * has passed on the shared clock (`st.tau`, written by the caller; a clock gone back reads at once), the share eased toward
+ * One frame of the rain's read (the clouds' run's, after the plan): the twin read at the camera when `rainEvery` has passed on the
+ * shared clock (`st.tau`, written by the caller; a clock gone back reads at once) and the ring's eight bearings one a frame after it
+ * (step 6b, `RAIN_SPREAD`; whole in that frame across a jump), the share eased toward
  * what the cloud over the camera rains over `rainFade` (snapped at an arrival), and the weather's factor written with the
  * second it holds for (`RAIN_HERE`). Allocates nothing.
  */
 export function stepRain(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, st: RainState): void {
   const R = RAIN_HERE;
   const tau = st.tau;
+  // The ease's own jump (below), worked first: across one the ring is read whole at once, as an arrival's.
+  const dt = tau - st.lastTau;
+  const jump = st.snap > 0.5 || !(dt >= 0) || dt > 5;
+  let started = false;
   if (!(tau >= st.readAt && tau < st.readAt + T.rainEvery)) {
     st.readAt = tau;
     rainAtCamera(stack, types, plan, frame, T, count, st, HERE);
@@ -506,25 +526,46 @@ export function stepRain(stack: Float32Array, types: Float32Array, plan: Float64
     R.steady = HERE.steady;
     R.drizzle = HERE.drizzle;
     R.kind = HERE.kind;
-    let most = 0;
-    let mk = RAIN_NONE;
-    for (let k = 0; k < RAIN_RING_N; k++) {
-      rainOnRing(stack, types, plan, frame, T, count, k, st, RING);
-      if (RING.rate > most) {
-        most = RING.rate;
-        mk = RING.kind;
+    if (jump || !(RAIN_SPREAD[0] > 0.5)) {
+      let most = 0;
+      let mk = RAIN_NONE;
+      for (let k = 0; k < RAIN_RING_N; k++) {
+        rainOnRing(stack, types, plan, frame, T, count, k, st, RING);
+        if (RING.rate > most) {
+          most = RING.rate;
+          mk = RING.kind;
+        }
       }
+      R.coming = most;
+      R.comingKind = mk;
+      st.ringK = RAIN_RING_N;
+    } else if (!(st.ringK < RAIN_RING_N)) {
+      // Step 6b: a round of the ring begun, its first bearing read next frame (a round under way runs on to its end).
+      st.ringK = 0;
+      st.ringMost = 0;
+      st.ringKind = RAIN_NONE;
+      started = true;
     }
-    R.coming = most;
-    R.comingKind = mk;
     const full = T.rainFull > 0.01 ? T.rainFull : 0.01;
     const want = HERE.rate / full;
     R.target = want > 1 ? 1 : want;
     R.reads++;
   }
+  // Step 6b: one bearing of a round under way a frame (the frame's own plan and place), its most published at its eighth.
+  if (!started && st.ringK < RAIN_RING_N) {
+    rainOnRing(stack, types, plan, frame, T, count, st.ringK, st, RING);
+    if (RING.rate > st.ringMost) {
+      st.ringMost = RING.rate;
+      st.ringKind = RING.kind;
+    }
+    st.ringK++;
+    if (!(st.ringK < RAIN_RING_N)) {
+      R.coming = st.ringMost;
+      R.comingKind = st.ringKind;
+    }
+  }
   // The ease: a shower arrives and leaves over `rainFade` seconds of the shared clock (nought: at once), never across a jump.
-  const dt = tau - st.lastTau;
-  if (st.snap > 0.5 || !(dt >= 0) || dt > 5) {
+  if (jump) {
     R.share = R.target;
     st.snap = 0;
   } else if (T.rainFade > 0.001) R.share += (R.target - R.share) * (1 - Math.exp(-dt / T.rainFade));

@@ -137,12 +137,14 @@ export function tierNearest(s: Pick<Settings, TierKey>, dpr: number): TierName {
 }
 
 /**
- * Whether this browser holds no player yet: no settings saved and no character made (wave 6's fixer). Saved settings hold only
- * what differs from the defaults, so a player who left the render scale at its default reads like a new one by the settings
- * alone (and one who moved everything back to its default has no settings saved at all); a character tells them apart.
+ * Whether this browser's settings are a fresh profile's: none saved. Wave 6's fixer asked for no character made as well, so a
+ * player at two device pixels a point who had made a character and never moved a setting kept the screen's 2; step 6b (his answer of
+ * 4 December to the Retina question, "sure") takes the tier's render scale for every profile with no settings saved, characters or
+ * none (his Mac, and the bench's profile, which makes a character before the world). A profile that saved a setting keeps every one as
+ * it was read, the render scale at its default included: what a player chose stands. `characters` is kept for the call's shape.
  */
-export function isNewPlayer(settingsSaved: boolean, characters: number): boolean {
-  return !settingsSaved && characters === 0;
+export function isNewPlayer(settingsSaved: boolean, _characters: number): boolean {
+  return !settingsSaved;
 }
 
 /**

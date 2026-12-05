@@ -38,6 +38,12 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
+import { DYN_CLOCK, DYN_STATE, DYN_TUNE, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
+import * as WEBGPU from 'three/webgpu';
+import { timerMs } from '../../core/gpu/gpuTimer.ts';
+
+/** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
+const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
 // Pass 3, W2b part D: the map's tower factor, whether a heap layer's towers reach as far as a storm's.
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, pcg3Node, type CloudNoise } from './cloudNoise.ts';
@@ -87,7 +93,14 @@ function blueNoiseTexture(): THREE.DataTexture {
 const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0 };
+export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
+
+/** Step 6b: the march's bands for a `marchBands` of `v`: whole, 1 to 8 (1 for anything not a number). */
+export function bandsOf(v: number): number {
+  if (!(v === v)) return 1;
+  const n = Math.round(v);
+  return n < 1 ? 1 : n > 8 ? 8 : n;
+}
 
 /** What his noise's bakes behind a curtain have done (a moved dilation): how many curtains, and the last one's time (ms, -1 before one). */
 export const RECIPE_STATS = { curtains: 0, prepareMs: -1 };
@@ -747,9 +760,12 @@ export function writeWayInto(u: CloudMarchUniforms, flying: boolean): void {
   const t0 = u.t0;
   const st = u.st;
   if (way > 1.5) {
-    t0.x = T.raisedSteps;
-    st.x = T.raisedSteps;
-    st.y = T.raisedStepsHorizon;
+    // Step 6b: on foot, the raised budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was).
+    const lv = flying ? 0 : DYN_STATE.level;
+    const s = dynStepsOf(T.raisedSteps, T.steps, lv);
+    t0.x = s;
+    st.x = s;
+    st.y = dynStepsOf(T.raisedStepsHorizon, T.stepsHorizon, lv);
   } else {
     t0.x = T.steps;
     st.x = T.steps;
@@ -3133,6 +3149,10 @@ export class GpuCloudPass implements FxPass {
     const cut = ctx.cameraCut === true;
     if (cut) flightForget(fs);
     const flying = flightStepKept(fs, CLOUD_FLIGHT.ship, F.stack, F.count);
+    // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget on foot, which the
+    // flight flip's `writeWayInto` below writes.
+    const TT = CLOUD_TUNE;
+    dynStep(DYN_STATE, !flying && !cut && TT.footWay > 1.5, TT.raisedSteps, TT.raisedStepsHorizon, TT.steps, TT.stepsHorizon);
     if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
     CLOUD_FLIGHT.on = flying;
     // The flight flip (4 December): the budget and the skip by flight mode, on this very frame.
@@ -3233,6 +3253,84 @@ export class GpuCloudPass implements FxPass {
     writeReuseDials(R);
   }
 
+  /**
+   * Step 6b (his Mac at Ultra, where Metal's watchdog ended a frame's work and the device with it): the march drawn into `into` in
+   * `bands` bands of rows, each its own render and so its own submission to the card, so no single submission holds the whole march.
+   * Each band is scissored to its rows (the bounds even, so no 2 by 2 quad straddles two), the target cleared as the one render clears it
+   * by the first alone (a clear is the whole target's, whatever the scissor), the others drawing over what stands. Every pixel's ray is
+   * its own, so the picture is the one render's to the bit (the probe below holds it on the card). One band: the one render, as it was.
+   * Allocates nothing.
+   */
+  private marchInBands(r: Any, into: Any, mesh: Any, bands: number): void {
+    if (bands <= 1) {
+      r.render(mesh, FX_CAMERA);
+      return;
+    }
+    const auto = r.autoClear;
+    const w = into.width;
+    const h = into.height;
+    into.scissorTest = true;
+    for (let b = 0; b < bands; b++) {
+      const y0 = b === 0 ? 0 : Math.floor((h * b) / bands / 2) * 2;
+      const y1 = b + 1 === bands ? h : Math.floor((h * (b + 1)) / bands / 2) * 2;
+      into.scissor.set(0, y0, w, y1 - y0);
+      if (b === 1) r.autoClear = false;
+      r.render(mesh, FX_CAMERA);
+    }
+    r.autoClear = auto;
+    into.scissorTest = false;
+    into.scissor.set(0, 0, w, h);
+    CLOUD_MARCH_STATS.bandFrames++;
+  }
+
+  /**
+   * Step 6b's probe (`__debug.clouds.bands(n)`, asked by `probeBandsNext`): on the next frame the march drawn whole in one render and
+   * each texel of both its targets read back, then in `n` bands and read back again, the frame going on with the second; answers
+   * whether every texel is the same to the bit. Debugging's alone: its readbacks are made only when asked.
+   */
+  private probe: { bands: number; done: (out: Record<string, unknown>) => void } | null = null;
+  /** Step 6b: the clouds' card time's timer (made at its first use), whether its span is open, and its answer's two kept handlers. */
+  private cardTimer: Any = null;
+  private cardOn = false;
+  private readonly cardAnswer = (a: number | { delta: number } | null): void => dynCard(DYN_STATE, timerMs(a));
+  private readonly cardLost = (): void => {};
+  probeBandsNext(bands: number): Promise<Record<string, unknown>> {
+    return new Promise((done) => {
+      this.probe = { bands: bandsOf(bands), done };
+    });
+  }
+  private probeBands(r: Any, into: Any, mesh: Any): void {
+    const p = this.probe!;
+    this.probe = null;
+    const w = into.width;
+    const h = into.height;
+    const n = into.textures.length;
+    const read = (): Promise<ArrayBufferView>[] => {
+      const out: Promise<ArrayBufferView>[] = [];
+      for (let i = 0; i < n; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, w, h, i));
+      return out;
+    };
+    this.marchInBands(r, into, mesh, 1);
+    const one = read();
+    this.marchInBands(r, into, mesh, p.bands);
+    const many = read();
+    void Promise.all([Promise.all(one), Promise.all(many)]).then(
+      ([a, b]) => {
+        let differ = 0;
+        let texels = 0;
+        for (let i = 0; i < n; i++) {
+          const x = new Uint8Array(a[i].buffer, a[i].byteOffset, a[i].byteLength);
+          const y = new Uint8Array(b[i].buffer, b[i].byteOffset, b[i].byteLength);
+          texels += x.length;
+          if (x.length !== y.length) differ += Math.max(x.length, y.length);
+          else for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) differ++;
+        }
+        p.done({ bands: p.bands, size: [w, h], targets: n, bytes: texels, bytesDiffering: differ, same: differ === 0 });
+      },
+      (err) => p.done({ bands: p.bands, error: String(err) }),
+    );
+  }
+
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
     // Step 6: the march's pair at the tier's light reads, swapped in once a pair built for them has landed.
     if (this.readsNext !== null || this.landed) this.followReads();
@@ -3246,6 +3344,18 @@ export class GpuCloudPass implements FxPass {
     }
     const whole = this.wholeNow;
     this.sizeTrace(whole);
+    // Step 6b: the clouds' own card time for the controller (`cloudDyn.ts`), where the card's clock is trusted and it is on: one span of
+    // three's GPUTimer from the map's computes to the clouds' last pass (three's answer is a promise a frame: the one thing made).
+    if (this.cardOn) {
+      // (A span a frame that never reached its end left open: closed first, its answer still the clouds' alone.)
+      this.cardOn = false;
+      this.cardTimer.end().then(this.cardAnswer, this.cardLost);
+    }
+    if (DYN_TUNE.on > 0.5 && DYN_CLOCK.trusted) {
+      this.cardTimer ??= new GPU_TIMER(r);
+      this.cardTimer.begin();
+      this.cardOn = true;
+    }
     // The map rewritten for this camera first (the map's maker's frame), then the march, then the resolve, the composite and
     // the clouds' motion.
     CLOUD_FACE.frame?.(ctx.camera);
@@ -3257,7 +3367,10 @@ export class GpuCloudPass implements FxPass {
     // The empty-air jump: its program only while its lane is on (the way the skip, the map's slots valid, the warp within the borders).
     const jumping = u.t10.x > 1.5;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
-    r.render((jumping ? this.marchG : this.marchOff).mesh, FX_CAMERA);
+    const march = (jumping ? this.marchG : this.marchOff).mesh;
+    // Step 6b: the march in its bands (`marchBands`), each its own submission; the probe's check of them first where asked.
+    if (this.probe !== null) this.probeBands(r, into, march);
+    else this.marchInBands(r, into, march, bandsOf(CLOUD_TUNE.marchBands));
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole && !CLOUD_FLIGHT.on) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -3311,6 +3424,11 @@ export class GpuCloudPass implements FxPass {
       TAA_MOTION_IN.value = this.motionRT.texture;
       TAA_MOTION_IN.frame = ctx.frame;
       CLOUD_REUSE_STATS.motionDrawn++;
+    }
+    // Step 6b: the clouds' card time's span closed (begun before the map's computes), its answer to the controller frames late.
+    if (this.cardOn) {
+      this.cardOn = false;
+      this.cardTimer.end().then(this.cardAnswer, this.cardLost);
     }
     this.drewLast = true;
     this.whyNot = null;
@@ -3404,6 +3522,8 @@ export class GpuCloudPass implements FxPass {
         whole: [this.whole.width, this.whole.height],
         flight: { on: CLOUD_FLIGHT.on, ship: CLOUD_FLIGHT.ship, climb: +this.flight.vy.toFixed(1) },
         tier: CLOUD_TIER.name,
+        // Step 6b: the march's bands a frame (each its own submission).
+        bands: bandsOf(CLOUD_TUNE.marchBands),
         reach: +CLOUD_U.t1.y.toFixed(0),
         ...CLOUD_REUSE_STATS,
       },
@@ -3441,6 +3561,16 @@ export class GpuCloudPass implements FxPass {
 
 const NO_NEEDS: readonly FxProductId[] = [];
 
+/**
+ * Step 6b's check of the march's bands (`__debug.clouds({ bands: n })`): the next frame's march drawn in one render and in `n` bands,
+ * both read back, every texel compared to the bit. Answers once the frame has drawn (an answer in words where no march draws).
+ */
+export function cloudBandsProbe(n: number): Promise<Record<string, unknown>> | Record<string, unknown> {
+  const p = cloudPassNow();
+  if (!p || !CLOUD_DRAW.want) return { bands: "no march draws now: turn the clouds on ({ on: true }) with Effects on" };
+  return p.probeBandsNext(n);
+}
+
 /** The march's numbers for `__debug.clouds()` (the switch, the trace, the dials, what drew), whichever chain is live. */
 export function cloudMarchReport(): Record<string, unknown> {
   const p = cloudPassNow();
@@ -3458,6 +3588,8 @@ export function cloudMarchReport(): Record<string, unknown> {
     // they stand, whether the march jumps this frame (its lane: off where the warp passes the borders), and the map's dispatches that
     // gathered and were whole. The flight flip (4 December): each way and the one the march takes now, and the steps it marches.
     jump: { gathers: jumpGathers(), valid: JUMP_STATE.valid, marching: CLOUD_U.t10.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
+    // Step 6b: the clouds giving way under load (`cloudDyn.ts`): where the controller stands, its medians and its last word.
+    give: dynReport(),
     way: { onFoot: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, inFlight: MARCH_WAYS[CLOUD_TUNE.flightWay] ?? null, now: MARCH_WAYS[CLOUD_FLIGHT.on ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay] ?? null, flight: CLOUD_FLIGHT.on, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
   };
 }

@@ -283,7 +283,9 @@ export async function boot(cdp, url, name, { log, tier = 'high', extra = '' } = 
     while (performance.now() - t0 < 300000) { const n = document.querySelector('.fx-notice')?.textContent ?? ''; if (n) up = true; if (!n && (up || performance.now() - t0 > 1500)) break; await new Promise((r) => setTimeout(r, 50)); }
     return { before, after: document.querySelector('input[data-tier]')?.parentElement?.querySelector('.value')?.textContent ?? null, changed: true, curtainMs: Math.round(performance.now() - t0) };
   })()`);
-  const on = await cdp.ev(`(async () => { __debug.god(true); __debug.weather(0); return __bench.clouds(true, 240000); })()`);
+  // Step 6b: the clouds giving way under load held off, so every reading times the budgets as set (a hitch of the bench's own, a stand or
+  // a settle, once lowered them for half a minute); `here.mjs` times them giving way in a reading of its own. A build before them ignores it.
+  const on = await cdp.ev(`(async () => { __debug.god(true); __debug.weather(0); __debug.clouds({ tune: { give: { on: 0 } } }); return __bench.clouds(true, 240000); })()`);
   const st = await cdp.ev('__bench.state()');
   log(`${name}: arrived in ${(arrived / 1000).toFixed(1)} s on ${st.planet}, quality ${J(tierSaid)}, clouds on in ${on.ms} ms`);
   return { arrivedMs: arrived, tier: tierSaid, cloudsMs: on.ms, bootMs: now() - t0 };

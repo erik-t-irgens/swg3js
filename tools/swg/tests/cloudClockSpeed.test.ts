@@ -97,8 +97,8 @@ const T = CLOUD_TUNE;
   const march = groups.find((g) => g.title === 'The march')!;
   const keys = march.dials.map((d) => d.key);
   const at = keys.indexOf('tune.march.clockSpeed');
-  // (Step 6's light reads stand after it, the shelf's last.)
-  ok(at === keys.length - 2 && keys[at - 1] === 'tune.march.raisedStepsHorizon' && keys[at + 1] === 'tune.march.lightCone', "the clock's speed stands after the flight flip's dials, before step 6's light reads");
+  // (Step 6's light reads stand after it, then step 6b's march bands, the shelf's last.)
+  ok(at === keys.length - 3 && keys[at - 1] === 'tune.march.raisedStepsHorizon' && keys[at + 1] === 'tune.march.lightCone' && keys[at + 2] === 'tune.march.marchBands', "the clock's speed stands after the flight flip's dials, before step 6's light reads and step 6b's march bands");
   const speed = march.dials[at] as Any;
   ok(speed.kind === 'number' && speed.label === 'Cloud clock speed' && speed.min === 1 && speed.max === 60 && speed.get() === 1 && speed.unit === '×', 'Cloud clock speed runs 1 to 60 from 1 (real time)');
   const set = { helper: 'clouds', groups, shipped: readDials(groups) };

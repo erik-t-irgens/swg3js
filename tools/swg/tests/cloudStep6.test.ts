@@ -99,10 +99,11 @@ const START = { ...T };
   ok(bad === '', `High's row is every tier dial's start, today's march (${keys.length} dials)${bad ? `: ${bad}` : ''}`);
   let ub = '';
   for (const k of keys) {
-    const want = k === 'steps' ? 96 : k === 'stepsHorizon' ? 192 : k === 'lightExtra' ? 1 : R.high[k];
+    const want = k === 'steps' ? 96 : k === 'stepsHorizon' ? 192 : k === 'lightExtra' ? 1 : k === 'marchBands' ? 4 : R.high[k];
     if (R.ultra[k] !== want) ub ||= k;
   }
-  ok(ub === '', `Ultra's row is High's but its 96 and 192 steps and its eighth light step${ub ? `: ${ub}` : ''}`);
+  ok(ub === '', `Ultra's row is High's but its 96 and 192 steps, its eighth light step and (step 6b) its march in four bands${ub ? `: ${ub}` : ''}`);
+  ok(R.low.marchBands === 1 && R.medium.marchBands === 1 && R.high.marchBands === 1, 'step 6b: every tier but Ultra marches in one band, as before');
   for (const tier of ['medium', 'low']) {
     const r = R[tier];
     ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && r.flightTrace < R.high.flightTrace && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace on foot and in flight, the raised budget, the reach and the storms', and the light's reads`);

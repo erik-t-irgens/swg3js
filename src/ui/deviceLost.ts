@@ -8,8 +8,8 @@
 //
 // Colours only from the palette's names (`src/style.css`), nothing of the client's interface.
 
-/** The overlay, made at the first loss: one a page. */
-let shown: HTMLElement | null = null;
+/** The overlay, made at the first loss: one a page (by its document, so the test's own stands apart). */
+const shownIn = new WeakMap<Document, HTMLElement>();
 
 /** What the browser said, as the screen shows it: three's record of the loss (`message`, `reason`). */
 export interface LostInfo {
@@ -18,24 +18,36 @@ export interface LostInfo {
   api?: unknown;
 }
 
-/** The words for a loss: what went, why the browser said, and the way back. Pure, for the test. */
-export function lostWords(info: LostInfo | null | undefined): { title: string; why: string; next: string } {
+/**
+ * Step 6b (his Mac at Ultra, 4 December: Metal's watchdog ended a frame's work that ran too long, "Impacting Interactivity", and the
+ * device went with it): the way back at the quality tier under the one in force, kept by the app whenever the tier is set (`main.ts`):
+ * the tier's word ("High") and the work that saves the settings at it. Null where none stands lower (Low).
+ */
+export const LOST_LOWER: { label: string | null; save: (() => void) | null } = { label: null, save: null };
+
+/** The words for a loss: what went, why the browser said, and the way back (and the lower tier's, where one is named). Pure, for the test. */
+export function lostWords(info: LostInfo | null | undefined, lower: string | null = null): { title: string; why: string; next: string } {
   const reason = typeof info?.reason === 'string' && info.reason ? info.reason : 'unknown';
   const message = typeof info?.message === 'string' && info.message ? info.message.slice(0, 300) : 'no message';
   return {
     title: 'The graphics device was lost',
     why: `The browser took the game's graphics device away (reason: ${reason}; ${message}). Nothing more can be drawn on it.`,
-    next: 'Reload the page to start the graphics again.',
+    next: lower
+      ? `Reload the page to start the graphics again. If it went while you played, the card may have been given more in one frame than the system allows: Reload at ${lower} asks less of it.`
+      : 'Reload the page to start the graphics again.',
   };
 }
 
 /**
- * The loss on the screen, over everything, with a Reload button (focused, so Enter reloads). Said once in the console too.
- * Shown once a page: a second loss changes nothing. Never in a frame: three calls it when the device's `lost` promise settles.
+ * The loss on the screen, over everything, with a Reload button (focused, so Enter reloads) and, where a lower tier stands
+ * (`LOST_LOWER`), a second that saves the settings at it and reloads. Said once in the console too. Shown once a page: a second loss
+ * changes nothing. Never in a frame: three calls it when the device's `lost` promise settles.
  */
-export function showDeviceLost(info: LostInfo | null | undefined, doc: Document = document, reload: () => void = () => location.reload()): HTMLElement {
-  if (shown) return shown;
-  const w = lostWords(info);
+export function showDeviceLost(info: LostInfo | null | undefined, doc: Document = document, reload: () => void = () => location.reload(), lower: typeof LOST_LOWER = LOST_LOWER): HTMLElement {
+  const was = shownIn.get(doc);
+  if (was) return was;
+  const label = lower.save ? lower.label : null;
+  const w = lostWords(info, label);
   console.error(`graphics: ${w.title.toLowerCase()} -- ${w.why}`);
   const root = doc.createElement('div');
   root.className = 'device-lost';
@@ -60,6 +72,22 @@ export function showDeviceLost(info: LostInfo | null | undefined, doc: Document 
   btn.style.cssText = 'font:inherit;padding:8px 22px;background:var(--plate);color:var(--accent);border:1px solid var(--accent);border-radius:4px;cursor:pointer;';
   btn.addEventListener('click', () => reload());
   box.append(h, p1, p2, btn);
+  if (label) {
+    const low = doc.createElement('button');
+    low.type = 'button';
+    low.textContent = `Reload at ${label}`;
+    low.className = 'device-lost-lower';
+    low.style.cssText = 'font:inherit;padding:8px 22px;margin-left:12px;background:var(--plate);color:var(--ink);border:1px solid var(--edge);border-radius:4px;cursor:pointer;';
+    low.addEventListener('click', () => {
+      try {
+        lower.save?.();
+      } catch (err) {
+        console.warn('graphics: the lower tier could not be saved', err);
+      }
+      reload();
+    });
+    box.append(low);
+  }
   root.append(box);
   // Keys stop here: the game's own keys would act on a world that no longer draws.
   root.addEventListener('keydown', (e) => e.stopPropagation());
@@ -70,6 +98,6 @@ export function showDeviceLost(info: LostInfo | null | undefined, doc: Document 
   }
   doc.body.append(root);
   btn.focus();
-  shown = root;
+  shownIn.set(doc, root);
   return root;
 }

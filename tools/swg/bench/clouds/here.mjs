@@ -12,8 +12,9 @@
 //     --out <folder>          the results' folder (default <home>/swg3js-bench/<date>-<time>-<machine>)
 //     --tiers low,medium,high,ultra       which tiers, in the order timed (default high,medium,low,ultra)
 //     --ways-tier high        the tier the rays' three ways are timed at (default high; "none" for no ways)
-//     --views standard,storms,far,flight  groups or view ids (default all four groups: 19 views)
-//     --quick                 one of each near twin (one flight moment of three, the 45 km storms alone): 13 views, a sixth less time
+//     --views standard,storms,far,flight,twins  groups or view ids (default all five groups: 27 views; twins: the storms 20 and
+//                             70 km off from the ground and from 4 km, each beside its twin looking at the ground in the same place)
+//     --quick                 one of each near twin (one flight moment of three, the 45 km and 20 km storms alone): 17 views
 //     --frames 60             frames a reading (GPU timing and frame times; the map half that)
 //     --size 1584x805         the page's size in CSS pixels;   --dpr native|<n>   device pixels a CSS pixel (default native: the screen's own)
 //     --no-tests              skip `npm run test:par`;   --skip-tests a,b   suites it skips;   --test-jobs <n>   suites at once
@@ -24,12 +25,12 @@
 //     --settle-cap 8          seconds a view's picture may take to settle before it is timed
 //     --keep-profile          keep Chrome's profile (its shader caches) for the next run
 import { spawn, execFileSync } from 'node:child_process';
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, homedir, hostname, release, arch, tmpdir, totalmem, setPriority, constants } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeLock } from './gpuLock.mjs';
-import { COSTS_FAR, COSTS_FAR_FLIGHT, COSTS_STANDARD, COSTS_STORMS } from './costViews.mjs';
+import { COSTS_FAR, COSTS_FAR_FLIGHT, COSTS_STANDARD, COSTS_STORMS, COSTS_STORM_TWINS } from './costViews.mjs';
 import { Children, boot, closeChrome, parseArgs, settlePixels, sleep, startChrome, startVite, TIERS } from './driver.mjs';
 import { FORBIDDEN_PORT, defaultOutDir, freeMemory, pickPort } from './platform.mjs';
 import { pageOf, summarize, readingOf, TIER_LABEL, WAY_NAMES } from './hereReport.mjs';
@@ -50,12 +51,13 @@ function fail(msg) { console.error(`bench:here: ${msg}`); process.exit(2); }
 // ---- what is asked
 const VIEWS_DOC = JSON.parse(readFileSync(path.join(HERE, 'views.json'), 'utf8'));
 const CLOCK = Number(A.clock ?? VIEWS_DOC.clock ?? 1795988000);
-const GROUPS = { standard: COSTS_STANDARD, storms: COSTS_STORMS, far: COSTS_FAR, flight: COSTS_FAR_FLIGHT };
-const ALL = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT];
+// Step 6b: `twins`, the storms 20 and 70 km off, each beside its twin looking at the ground in the same place.
+const GROUPS = { standard: COSTS_STANDARD, storms: COSTS_STORMS, far: COSTS_FAR, flight: COSTS_FAR_FLIGHT, twins: COSTS_STORM_TWINS };
+const ALL = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT, ...COSTS_STORM_TWINS];
 // `--quick`: the near twins left out (the flight inside six layers at two more moments; the far storms at 65 km beside 45).
-const QUICK_LEAVES = new Set(['flight 1795988600', 'flight 1795990000', 'kashyyyk storm 65 km from 4 km', 'dantooine storm 65 km ground', 'kashyyyk storm 65 km from 4 km in flight', 'dantooine storm 65 km from 6 km in flight']);
+const QUICK_LEAVES = new Set(['flight 1795988600', 'flight 1795990000', 'kashyyyk storm 65 km from 4 km', 'dantooine storm 65 km ground', 'kashyyyk storm 65 km from 4 km in flight', 'dantooine storm 65 km from 6 km in flight', ...COSTS_STORM_TWINS.filter((v) => v.id.includes(' 70 km ')).map((v) => v.id)]);
 function pickViews() {
-  const want = String(A.views ?? 'standard,storms,far,flight').split(',').map((s) => s.trim()).filter(Boolean);
+  const want = String(A.views ?? 'standard,storms,far,flight,twins').split(',').map((s) => s.trim()).filter(Boolean);
   const out = [];
   for (const w of want) {
     const hit = GROUPS[w] ?? ALL.filter((v) => v.id === w);
@@ -115,7 +117,11 @@ const EXTRA = `(() => {
   const frames = (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
   const q = (a, p) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null);
   // What the page and its card are: the adapter, the device pixels a CSS pixel, the canvas, the clouds' tier, the timer's caveat.
-  B.machine = () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, way: D.clouds().march?.way ?? null, ua: navigator.userAgent }; };
+  // Step 6b: and the card's limits (the research verdict's bench item): the adapter's, asked afresh (what this card could grant), every one.
+  B.limits = async () => { try { const a = await navigator.gpu?.requestAdapter(); if (!a) return null; const o = {}; for (const k in a.limits) { const v = a.limits[k]; if (typeof v === 'number') o[k] = v; } return o; } catch { return null; } };
+  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, way: D.clouds().march?.way ?? null, ua: navigator.userAgent, limits: await B.limits() }; };
+  // Step 6b: a lost device (Metal's watchdog on his Mac at Ultra): the game's own screen for it (\`deviceLost.ts\`) stands on the page.
+  B.lost = () => { const e = document.querySelector('.device-lost'); return e ? (e.textContent || 'lost').slice(0, 400) : null; };
   // The ways the march spends its rays, by number, as the game holds them now (\`cloudTune.ts\`' CLOUD_TUNE), and one set.
   B.waysNow = async () => { const T = (await import('/src/sky/clouds/cloudTune.ts')).CLOUD_TUNE; return { foot: T.footWay, flight: T.flightWay }; };
   B.setWay = async (key, k) => { D.clouds({ tune: { march: { [key]: k } } }); await frames(30); return D.clouds().march?.way ?? null; };
@@ -152,6 +158,8 @@ const EXTRA = `(() => {
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
       coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,
       on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null, flight: r.flight?.on ?? null, way: way.now ?? null, steps: way.steps ?? null,
+      // Step 6b: where the clouds' giving way under load stood at the reading's end (its level, the steps on foot, its last word).
+      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, steps: c.march.give.steps, last: c.march.give.last } : null,
       errors: (D.gpu().gpuErrors?.count ?? 0) - e0,
     };
   };
@@ -213,6 +221,14 @@ async function timeView(cdp, v, tier, st) {
       rec.ways[k] = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
     }
     await cdp.ev(`__bench.setWay(${J(key)}, ${start})`);
+    // Step 6b: on foot, the clouds giving way under load (held off for every other reading, `driver.mjs`' boot): on, given 150 frames to
+    // find their level (four lowerings take some 80), timed, and off again; its level and steps in the reading.
+    if (rec.mode === 'foot') {
+      await cdp.ev('__debug.clouds({ tune: { give: { on: 1 } } })');
+      await cdp.ev('__bench.frames(150)');
+      rec.give = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
+      await cdp.ev('__debug.clouds({ tune: { give: { on: 0 } } })');
+    }
   }
   // The clouds off at the same moment: what the rest of the frame costs here.
   await cdp.ev('__bench.clouds(false)');
@@ -222,7 +238,8 @@ async function timeView(cdp, v, tier, st) {
   const on = readingOf(rec.on);
   const off = readingOf(rec.off);
   const ways = rec.ways ? ` | ${WAY_NAMES.map((n, k) => `${n} ${fmt(readingOf(rec.ways[k])?.cloudsAll)}`).join(', ')}` : '';
-  log(`${tier}: ${v.id} (${rec.mode}) ${fmt(on.fps, 0)} fps, card ${fmt(on.gpu)} ms, clouds ${fmt(on.cloudsAll)} (${on.share === null ? '-' : Math.round(on.share * 100)}%)${ways} | off: card ${fmt(off.card)}, ${fmt(off.fps, 0)} fps${(on.errors || off.errors) ? ' | SPOILED: GPU errors while timing' : ''}`);
+  const give = rec.give ? ` | giving way: ${fmt(readingOf(rec.give)?.fps, 0)} fps at steps ${J(rec.give.give?.steps ?? null)}` : '';
+  log(`${tier}: ${v.id} (${rec.mode}) ${fmt(on.fps, 0)} fps, card ${fmt(on.gpu)} ms, clouds ${fmt(on.cloudsAll)} (${on.share === null ? '-' : Math.round(on.share * 100)}%)${ways}${give} | off: card ${fmt(off.card)}, ${fmt(off.fps, 0)} fps${(on.errors || off.errors) ? ' | SPOILED: GPU errors while timing' : ''}`);
   return rec;
 }
 
@@ -245,6 +262,10 @@ async function runTier(tier, vite, chromePort, first) {
       const g = await cdp.ev('(async () => { const g = await __debug.gpu({ perf: { frames: 8, noCount: true, gpu: true, gpuFrames: 8 } }); return { coarse: g.gpu?.coarse ?? null, why: g.gpu?.why ?? null }; })()', 120000);
       results.run.page = { ...page, coarse: g.coarse, timerWhy: g.why };
       log(`page: ${J(page.adapter)} at ${page.dpr} device px a CSS px, canvas ${J(page.canvas)}${g.coarse ? `; the GPU timer is coarse here: ${g.coarse}` : ''}${g.why ? `; ${g.why}` : ''}`);
+      // Step 6b: the card's limits, the ones the clouds lean on first, every one in results.json.
+      const L = page.limits ?? {};
+      const LIM = ['maxTextureDimension2D', 'maxTextureDimension3D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxUniformBuffersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxColorAttachments', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup'];
+      log(`limits: ${page.limits ? LIM.filter((k) => k in L).map((k) => `${k} ${L[k]}`).join(', ') : 'none read (no adapter answered)'}`);
     }
     const st = { pinned: null, ways: await cdp.ev('__bench.waysNow()') };
     sess.waysAtStart = st.ways;
@@ -263,6 +284,15 @@ async function runTier(tier, vite, chromePort, first) {
           try { await cdp.ev(`(async () => { __debug.clouds({ on: true }); const w = ${J(st.ways)}; __debug.clouds({ tune: { march: { footWay: w.foot, flightWay: w.flight } } }); return 1; })()`, 30000); } catch { /* gone */ }
         }
         try { await gpuLock.renew(30 * 60000); await chromeLock.renew(3 * 3600000); } catch { /* the next view renews */ }
+        // Step 6b: a lost device ends the tier (every view after it would time an empty page), said and kept in the results.
+        const lost = await cdp.ev('__bench.lost()').catch(() => null);
+        if (lost) {
+          sess.lost = { after: v.id, words: lost };
+          (out.lost ??= {})[tier] = lost;
+          log(`${tier}: THE GRAPHICS DEVICE WAS LOST during or after ${v.id}; the rest of ${TIER_LABEL[tier]} is not timed (the page said: ${lost.slice(0, 200)})`);
+          save();
+          break;
+        }
         save();
       }
       await cdp.ev('__bench.unstand()', 30000).catch(() => null);
@@ -277,6 +307,29 @@ async function runTier(tier, vite, chromePort, first) {
     await chromeLock.release().catch(() => {});
     locksHeld = locksHeld.filter((l) => l !== chromeLock);
   }
+}
+
+/**
+ * Step 6b: the runner's kept logs (each failing suite's output, under load and alone; `runAll.mjs` names its folder on its first line,
+ * "logs in <folder>") copied into `<out>/test-logs/`. Answers the folder (relative to the results) and how many, or null with none.
+ */
+function copyTestLogs(all) {
+  const from = /logs in (.+)$/m.exec(all)?.[1]?.trim();
+  if (!from || !existsSync(from)) return null;
+  const to = path.join(OUT, 'test-logs');
+  let n = 0;
+  try {
+    for (const f of readdirSync(from)) {
+      if (!f.endsWith('.log')) continue;
+      mkdirSync(to, { recursive: true });
+      copyFileSync(path.join(from, f), path.join(to, f));
+      n++;
+    }
+  } catch (e) {
+    log(`tests: the suites' logs could not all be copied from ${from}: ${e.message}`);
+  }
+  if (n) log(`tests: ${n} suite log${n === 1 ? '' : 's'} copied into test-logs (from ${from})`);
+  return n ? { folder: 'test-logs', count: n, from } : null;
 }
 
 // ---- the tests, after the timing (`npm run test:par`'s own runner, its output kept beside the results)
@@ -311,7 +364,10 @@ function runTests() {
       const suites = Number(/^test:par: (\d+) suites/m.exec(all)?.[1] ?? NaN);
       const failed = /^FAILED \(\d+\): (.*)$/m.exec(all)?.[1]?.split(', ') ?? [];
       const flaky = /^failed under load, passed alone \(\d+\): (.*)$/m.exec(all)?.[1]?.split(', ') ?? [];
-      results.tests = { ran: true, exit: code, passed: code === 0, suites: Number.isFinite(suites) ? suites : null, ms: now() - t0, failed, flaky, skipped: TEST_SKIPS, log: 'test-par.log', tail: lines.filter((l) => l.trim()).slice(-12) };
+      // Step 6b (his Mac's 65 failures, whose own logs stayed in its temp folder): every log the runner kept, each failing suite's
+      // own output, copied into the results' folder beside test-par.log.
+      const kept = copyTestLogs(all);
+      results.tests = { ran: true, exit: code, passed: code === 0, suites: Number.isFinite(suites) ? suites : null, ms: now() - t0, failed, flaky, skipped: TEST_SKIPS, log: 'test-par.log', logs: kept, tail: lines.filter((l) => l.trim()).slice(-12) };
       log(`tests: ${code === 0 ? 'all passed' : `FAILED (exit ${code})`} in ${((now() - t0) / 60000).toFixed(1)} min`);
       resolve();
     });

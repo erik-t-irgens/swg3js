@@ -53,6 +53,9 @@ import {
   JUMP_MIN_CH,
   JUMP_MIN_START,
   JUMP_STATE,
+  type JumpGather,
+  jumpGatherAfter,
+  jumpGatherBefore,
   jumpBoundOf,
   jumpCurveOpen,
   jumpStormOf,
@@ -262,8 +265,8 @@ export class CloudMapGpu {
   private readonly bothPartsJ: Any[];
   private readonly withStormJ: Any[];
   private readonly withStormPartsJ: Any[];
-  /** Whether the last dispatch gathered (a dispatch after one that did not writes the rings whole first). */
-  private jumpWas = false;
+  /** Whether the last dispatch gathered, and (step 6b) the parts still to gather at boarding (`jumpGatherBefore`, `jumpGatherAfter`). */
+  private readonly gather: JumpGather = { was: false, left: 0 };
   /** The uniforms' own vectors, written in place from the run's typed arrays. */
   private readonly stackV: THREE.Vector4[] = [];
   private readonly typesV: THREE.Vector4[] = [];
@@ -1482,8 +1485,8 @@ export class CloudMapGpu {
     // before the jump's), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its
     // rows.
     const jump = jumpGathers();
-    const full = fullAsked || (jump && !this.jumpWas);
-    this.jumpWas = jump;
+    // Step 6b: at boarding the rings gathered in their parts over a whole turn of them (`JUMP_SPREAD`), the march jumping from its end.
+    const full = jumpGatherBefore(this.gather, jump, fullAsked, CLOUD_MAP_PARTS.far);
     // The parts' turn into the uniform (a small whole number, never boxed) before the dispatch reads it.
     this.extraV.w = this.turn;
     // Step 3's part 3: where a storm layer stands, the storm slice beside the rings (its table's window uploaded first); a fair sky
@@ -1524,8 +1527,9 @@ export class CloudMapGpu {
       this.turn = this.turn + 1 < CLOUD_MAP_PARTS.far ? this.turn + 1 : 0;
     }
     this.dispatches++;
-    // The march jumps only once the slots hold the rings as they stand (from this dispatch on, with the switch on).
-    JUMP_STATE.valid = jump;
+    // The march jumps only once the slots hold the rings as they stand (from this dispatch on, with the switch on): after a whole write,
+    // or (step 6b) the last of a whole turn of parts gathered since the first that gathered.
+    JUMP_STATE.valid = jumpGatherAfter(this.gather, jump, full);
     if (jump) {
       JUMP_STATE.dispatches++;
       if (full) JUMP_STATE.wholes++;

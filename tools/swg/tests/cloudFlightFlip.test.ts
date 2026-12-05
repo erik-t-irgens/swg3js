@@ -142,7 +142,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   F.ship = false;
   ok(gat === '', `the map gathers the jump's bound exactly where a way could take the skip now: on foot by the foot's way, in flight's by a ship flown or boarded${gat ? `: not at ${gat}` : ''}`);
   const g = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(/const jump = jumpGathers\(\);\s*const full = fullAsked \|\| \(jump && !this\.jumpWas\);/.test(g) && /JUMP_STATE\.valid = jump;/.test(g), "the map's dispatch gathers by that rule, the first that gathers writing the rings whole, and only then does the march jump");
+  ok(/const jump = jumpGathers\(\);[\s\S]{0,300}const full = jumpGatherBefore\(this\.gather, jump, fullAsked, CLOUD_MAP_PARTS\.far\);/.test(g) && /JUMP_STATE\.valid = jumpGatherAfter\(this\.gather, jump, full\);/.test(g), "the map's dispatch gathers by that rule, and the march jumps only once the slots hold the rings (`cloudJump.test.ts` runs the two)");
   ok(/if \(T\.footWay > 0\.5 && T\.footWay < 1\.5\) return true;\s*return T\.flightWay > 0\.5 && T\.flightWay < 1\.5 && CLOUD_FLIGHT\.ship;/.test(src('src/sky/clouds/cloudTune.ts')), 'and the rule reads the ways and the ship alone');
   Object.assign(T, START);
   J.JUMP_STATE.valid = false;

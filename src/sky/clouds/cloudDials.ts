@@ -11,6 +11,7 @@
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
+import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
 import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
@@ -155,6 +156,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
   // Step 6 (the clouds cost less): the light's reads; the quality tier sets them (High's and Ultra's are every read).
   lightCone: "how many of the light march's six cone reads each lit sample takes, 3 to 6 (fewer is cheaper and its light coarser: the cone read in fewer, longer steps; the quality tier sets it; each count is a program of its own, drawn once it has been built a moment later)",
+  // Step 6b (the Mac lost its device at Ultra): the march's submissions.
+  marchBands: "the march drawn in this many bands of rows, each its own submission to the card, so no one submission holds the whole march (a system's watchdog ends work that runs too long and the device goes with it); the picture is the same to the bit at any count; the quality tier sets it (4 at Ultra, else 1)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -981,6 +984,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   raisedStepsHorizon: 'Raised budget along the horizon',
   clockSpeed: 'Cloud clock speed',
   lightCone: 'Light reads a lit sample',
+  marchBands: 'March bands a frame',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×' };
@@ -1031,6 +1035,34 @@ const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
 };
 const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', curl: 'm', anvilReach: 'm', warp: 'm', evolve: 'm/s', neutralFrom: '°', neutralTo: '°' };
 
+/** Step 6b: the controller's switch's two words, and its dials in words, their reasons and their units. */
+const GIVE_SWITCH = ['off', 'on'] as const;
+const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
+  on: 'Clouds give way under load',
+  fps: 'Frame aimed at',
+  over: 'Over the frame before giving way',
+  mainShare: "Main thread's share that holds them",
+  cardLeast: "Least clouds' card time",
+  down: 'A lowering',
+  up: 'A raise',
+  calm: 'Calm before a raise',
+  calmMost: 'Longest calm',
+  panic: 'Frames at twice the frame for a panic',
+};
+const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
+  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the on-foot step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
+  fps: 'the frame the game aims at, frames a second (60 to start: his answer); only the clouds give way to keep it',
+  over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing)',
+  mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds keep their steps (0.75)',
+  cardLeast: 'where the card\'s clock is trusted, the clouds give way only while they take at least this much of the card (0.5 ms)',
+  down: 'each lowering, a share of the way from the raised budget to the tier\'s row (0.25: four steps)',
+  up: 'each raise, the same share (0.125: slow to come back)',
+  calm: 'seconds within the aim before a raise (4)',
+  calmMost: 'a raise that a lowering soon follows doubles the next calm, up to this (64 s)',
+  panic: 'this many frames in a row at twice the aim drop the steps to the tier\'s row at once (3)',
+};
+const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's' };
+
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
   const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k): Dial => {
@@ -1038,15 +1070,23 @@ export function marchDialGroups(): DialGroup[] {
     if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.
-    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' ? 1 : stepOf(min, max);
+    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' || k === 'marchBands' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
   });
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {
     const [min, max] = CLOUD_LOOK_RANGE[k];
     return { kind: 'number', key: `tune.look.${k}`, label: LOOK_LABELS[k], note: LOOK_NOTES[k], min, max, step: stepOf(min, max), unit: LOOK_UNITS[k] ?? '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
   });
+  // Step 6b: the clouds give way under load (`cloudDyn.ts`): its switch as two buttons, its numbers as sliders.
+  const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
+    if (k === 'on') return { kind: 'choice', key: 'tune.give.on', label: GIVE_LABELS.on, note: GIVE_NOTES.on, choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE.on > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ on: v === GIVE_SWITCH[1] ? 1 : 0 }) };
+    const [min, max] = DYN_TUNE_RANGE[k];
+    const step = k === 'panic' ? 1 : k === 'fps' ? 1 : stepOf(min, max);
+    return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
+  });
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach. Every world's.", dials: march },
+    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the on-foot step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the shape noise's frame, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
   ];
 }
