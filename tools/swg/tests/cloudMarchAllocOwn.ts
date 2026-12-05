@@ -12,7 +12,7 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -164,5 +164,17 @@ for (let i = 0; i < 80; i++) {
 }
 const drew = pass.drewLast;
 const on = await measure(20_000);
-console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, jumpFrames: CLOUD_MARCH_STATS.jumpFrames, drawn: CLOUD_MARCH_STATS.drawn }));
+// Step 6 (the clouds cost less): Low's row (a smaller trace, fewer steps, a shorter reach, three light reads: the pass's pair for them
+// built once its first is in), then High's back: the frame's writers make nothing at either.
+setCloudTier('low');
+// The pair for Low's three light reads built (started from its timer, outside the frame) and its stand-in compiles answered, then
+// swapped in, as the first build is above. (Built inside the frame's own calls it left the frame making 48 bytes ever after.)
+for (let i = 0; i < 400 && (pass as unknown as { reads: number }).reads !== 3; i++) {
+  frame();
+  await new Promise((done) => setTimeout(done, 1));
+}
+const lowReads = (pass as unknown as { reads: number }).reads;
+const low = await measure(20_000);
+setCloudTier('high');
+console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, jumpFrames: CLOUD_MARCH_STATS.jumpFrames, drawn: CLOUD_MARCH_STATS.drawn }));
 process.exit(0);

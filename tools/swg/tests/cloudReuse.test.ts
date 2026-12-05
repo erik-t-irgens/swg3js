@@ -177,7 +177,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   setCloudTier('ultra');
   ok(CLOUD_TUNE.steps === 96 && CLOUD_TUNE.stepsHorizon === 192 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TIER.name === 'ultra', 'Ultra: 96 steps looking up, 192 along the horizon, eight light steps (the design\'s 2.6)');
   setCloudTier('medium');
-  ok(CLOUD_TUNE.steps === 64 && CLOUD_TUNE.stepsHorizon === 128 && CLOUD_TUNE.lightExtra === 0, 'Medium marches as High until the flat tiers come');
+  // Step 6 (the clouds cost less): Medium and Low take their own numbers (`cloudStep6.test.ts` holds every row).
+  ok(CLOUD_TUNE.steps < 64 && CLOUD_TUNE.stepsHorizon < 128 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
   setCloudTier('nonsense');
   ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.steps === 64, 'an unknown tier takes High');
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];

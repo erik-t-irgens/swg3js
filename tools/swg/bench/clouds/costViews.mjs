@@ -48,9 +48,29 @@ export const COSTS_FAR_FLIGHT = [
   ]),
 ];
 
+// Step 6 (the clouds cost less, 4 December): the cost split's views (`--costs split`): the standing views (the street, the open view at
+// dusk), flight inside six layers at two moments, the stormy worlds from the ground and in flight at 3 km (inside Kashyyyk's deck and
+// Dantooine's), and Kashyyyk's storm 45 km off from 4 km on foot.
+const SPLIT_IDS = new Set(['street', 'open dusk', 'flight 1795988000', 'flight 1795990000', 'kashyyyk storm ground', 'kashyyyk storm flight', 'dantooine storm ground', 'dantooine storm flight', 'naboo storm flight', 'kashyyyk storm 45 km from 4 km']);
+export const COSTS_SPLIT = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR].filter((c) => SPLIT_IDS.has(c.id));
+
+// Step 6: his "fewer clouds" and "only what you can see" (`--costs ideas`): the street, the open view at dusk, flight inside six layers,
+// Kashyyyk's storm from the ground, in flight and 45 km off from 4 km, and Naboo's fair day from the ground and in flight (a sky
+// mostly clear).
+const IDEAS_IDS = new Set(['street', 'open dusk', 'flight 1795988000', 'kashyyyk storm ground', 'kashyyyk storm flight', 'kashyyyk storm 45 km from 4 km', 'naboo fair ground', 'naboo fair flight']);
+export const COSTS_IDEAS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAIR].filter((c) => IDEAS_IDS.has(c.id));
+
+// Step 6: the probe (`--costs probe`), three views where the march's own cost shows most: the open view at dusk, Kashyyyk's storm from
+// the ground and from 4 km at 45 km.
+const PROBE_IDS = new Set(['open dusk', 'kashyyyk storm ground', 'kashyyyk storm 45 km from 4 km']);
+export const COSTS_PROBE = COSTS_SPLIT.filter((c) => PROBE_IDS.has(c.id));
+
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
-  return name === 'storms' ? COSTS_STORMS
+  return name === 'split' ? COSTS_SPLIT
+    : name === 'probe' ? COSTS_PROBE
+    : name === 'ideas' ? COSTS_IDEAS
+    : name === 'storms' ? COSTS_STORMS
     : name === 'fair' ? COSTS_FAIR
       : name === 'stood' ? COSTS_STOOD
         : name === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS]

@@ -464,7 +464,7 @@ import { LOOKS_WORN } from './sky/look/lookPictures.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
-import { CLOUD_FLIGHT, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { CLOUD_FLIGHT, CLOUD_READS, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
@@ -25462,6 +25462,11 @@ class App {
     if (this.inWorld && !this.traveling) {
       this.notice.set(`${words}: preparing shaders`);
       await this.world.compileAllAsync((done, total) => this.notice.set(`${words}: shaders for ${done} of ${total} objects${machineAside(compilerVerdict())}`), { target: this.postfx ? this.postfx.compileTarget : null, keepQueue: true });
+      // Step 6 (the clouds cost less): the clouds' march at the tier's light reads, a program of its own a count, landed behind the curtain.
+      if (CLOUD_READS.ready) {
+        this.notice.set(`${words}: preparing the clouds`);
+        await CLOUD_READS.ready();
+      }
     }
     // Down as the Effects switch takes its own down: the volumetrics' warm keeps its words where it is still going.
     this.notice.set(this.volWarming || this.wispWarming.size > 0 ? VOL_WARM_NOTICE : null);

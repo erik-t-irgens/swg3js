@@ -9,11 +9,15 @@
 //        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
 //        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
-//        [--costs standard|storms|fair|both|far|jump|reach|flip]   (with --time: which cost views; the standard five, or step 3's stormy
+//        [--dial-sets <file>]   (with --time: a JSON object of named dial sets; at each cost view on the tree every set is timed in
+//                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split)
+//        [--costs standard|storms|fair|both|far|jump|reach|flip|split]   (with --time: which cost views (`split`, step 6's ten); the standard five, or step 3's stormy
 //                     worlds at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's
 //                     far storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms
 //                     again from a ship in flight mode (`flip`, the flight flip of 4 December))
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
+//        [--tier-base high] [--tier-tree high]   (the quality tier each side is set to once it arrives, as a player sets it; High by
+//                     default: step 6's Medium and Low beside High, one commit on both sides)
 //        [--base-from <an earlier run's folder>]   (with --base: the base's stills, strips and passes lent by an earlier run of
 //                     the same base commit, clock, size, captures, exposure rule, bench code and view, its pictures copied in;
 //                     the base is booted only to be timed (--time), since costs are fair only within one run)
@@ -90,6 +94,8 @@ const LOCK = path.resolve(A.lock ?? process.env.SWG3JS_GPU_LOCK ?? 'A:/swg3js/po
 const CHROME_LOCK = path.resolve(A['chrome-lock'] ?? process.env.SWG3JS_CHROME_LOCK ?? 'A:/swg3js/port/scratch/chrome.lock');
 const TIME_FRAMES = A.time === undefined ? 0 : A.time === true ? 120 : Number(A.time);
 const DIALS = A.dials ? readDials(A.dials, fail) : null;
+// Step 6: `--dial-sets <file>`, a JSON object of named dial sets ({ "name": { "march": { ... } }, ... }), each timed at every cost view.
+const DIAL_SETS = A['dial-sets'] ? readDials(A['dial-sets'].startsWith('@') ? A['dial-sets'] : `@${A['dial-sets']}`, fail) : null;
 // Captures of each settled still (and strip frame) measured, each measure their median: 5 by default, 1 to 9. The fur's own
 // flicker moves the wave's specks at V2's right mid heap from 0 to 14.5 per 1,000 boundary px from one capture to the next
 // (20 captures over four runs, median 5.8, a third of them under the line of 4): a single capture read either side of the line.
@@ -177,8 +183,12 @@ function prepareBase(commit) {
 // The driver's Vite, Chrome and boot (`driver.mjs`, shared with the machine's own bench), at this run's folders, ports and size.
 const startVite = (name, root, port) => startViteAt({ name, root, port, tree: TREE, cache: CACHE, out: OUT, log, children });
 const startChrome = () => startChromeAt({ port: CHROME_PORT, profile: path.join(CACHE, `profile-${CHROME_PORT}`), size: [W, H], dpr: 1, log, children });
-/** A build loaded in the tab: navigated, played, the stand code in, High, the clouds on. */
-const boot = (cdp, url, name) => bootGame(cdp, url, name, { log, tier: 'high' });
+/**
+ * A build loaded in the tab: navigated, played, the stand code in, High (or the side's own tier: `--tier-base`, `--tier-tree`, step 6's
+ * tiers beside High), the clouds on.
+ */
+const TIER_OF = { base: String(A['tier-base'] ?? 'high').toLowerCase(), tree: String(A['tier-tree'] ?? 'high').toLowerCase() };
+const boot = (cdp, url, name) => bootGame(cdp, url, name, { log, tier: TIER_OF[name] ?? 'high' });
 
 // ---- settling by measurement
 /** The eye let settle at its fastest ease until it stands on its target, then held there (its metered mean clamped). */
@@ -451,9 +461,37 @@ async function runCosts(cdp, build, built) {
         await cdp.ev('__bench.undials()');
         await settlePixels(cdp);
       }
+      // Step 6 (the clouds cost less): `--dial-sets <file>` with --time: on the tree, each named set of dials timed at this view in turn
+      // and again in the turned order (A B C ... C B A, two readings each pass, settled after each move), then the view as it stands
+      // again, so every set is read at one moment both ways round against the view's own readings before and after it.
+      let sets;
+      let rowsEnd;
+      if (DIAL_SETS && build === 'tree') {
+        sets = {};
+        const names = Object.keys(DIAL_SETS);
+        for (const pass of [names, [...names].reverse()]) {
+          for (const nm of pass) {
+            // A set may move the weather level too (`level`, or `levelBy` from the view's own), reached at once and put back after.
+            const { level, levelBy, ...tune } = DIAL_SETS[nm];
+            const own = typeof c.level === 'number' ? c.level : 2;
+            const lv = typeof level === 'number' ? level : typeof levelBy === 'number' ? Math.max(0, own + levelBy) : null;
+            if (lv !== null) await cdp.ev(`(() => { __debug.clouds({ level: ${lv}, now: true }); return 'level'; })()`);
+            await cdp.ev(`__bench.dials(${J(tune)})`);
+            await settlePixels(cdp);
+            const into = ((sets[nm] ??= { rowsA: [], rowsB: [] })[pass === names ? 'rowsA' : 'rowsB']);
+            for (let i = 0; i < 2; i++) into.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
+            await cdp.ev('__bench.undials()');
+            if (lv !== null) await cdp.ev(`(() => { __debug.clouds({ level: ${own}, now: true }); return 'level'; })()`);
+          }
+        }
+        await settlePixels(cdp);
+        rowsEnd = [];
+        for (let i = 0; i < 2; i++) rowsEnd.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
+        log(`${build}: sets at ${c.id}: ${names.map((nm) => `${nm} ${[...sets[nm].rowsA, ...sets[nm].rowsB].map((r) => r.whole).join('/')}`).join('; ')}; again ${rowsEnd.map((r) => r.whole).join('/')}`);
+      }
       // `--check`: the map held to its twin at this view (both slices where the build has two).
       const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
-      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}) };
+      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}) };
       log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}`);
       await lock.renew(30 * 60000);
     }

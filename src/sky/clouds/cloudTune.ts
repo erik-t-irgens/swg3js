@@ -604,6 +604,14 @@ export const CLOUD_TUNE = {
    * is sent to another player. The day's fast-forward key (T) runs the day's hour alone, never the clouds' clock.
    */
   clockSpeed: 1,
+  /**
+   * Step 6 (the clouds cost less, 4 December, his "frames are pretty rough on my mac"): the light march's cone reads at each lit sample,
+   * 3 to 6: 6, every one, today's (Nubis's six and the far one). Fewer, the cone's own span is read in fewer, longer steps (`lightPicksOf`)
+   * and the far step is as it was. The quality tiers' "light reads" (`CLOUD_TIER_STEPS`).
+   * Each count is a program of its own (`lightReadsOf`; a count chosen in the program cost High a seventh of the clouds with all six
+   * read), built behind the tier's curtain when it moves and drawn once it has landed, the program before drawn until then.
+   */
+  lightCone: 6,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -702,7 +710,36 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   raisedSteps: [8, 256],
   raisedStepsHorizon: [8, 256],
   clockSpeed: [1, 60],
+  lightCone: [3, 6],
 };
+
+/** Step 6: every cone read (the build before's program). */
+export const LIGHT_READS_ALL = 6;
+
+/**
+ * Step 6: which of the cone's six steps' ends a program with fewer reads ends its steps at (`LIGHT_STEPS.ends`' indices), so the fewer,
+ * longer steps cover the cone's own span to the sixth's end and the far step is the one before: always the third's end (the rims' and the
+ * glow's depth is kept over the first three, `DEPTH_STEPS`) and the sixth's. Six, every one.
+ */
+const LIGHT_PICKS: readonly (readonly number[])[] = [[2, 4, 5], [1, 2, 4, 5], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]];
+
+/** ...for a count of reads (held to 3..6 by `lightReadsOf`). */
+export function lightPicksOf(reads: number): readonly number[] {
+  return LIGHT_PICKS[lightReadsOf(reads) - 3];
+}
+
+/**
+ * Step 6: the march's programs at the light reads the dials now ask for, built and landed (`GpuCloudPass.readsReady`, handed in by the
+ * march's module): what the quality tier's curtain waits out after its own compiles. Null with no clouds' pass.
+ */
+export const CLOUD_READS: { ready: (() => Promise<void>) | null } = { ready: null };
+
+/** Step 6: the cone reads a program is built with for a `lightCone` of `v`: whole, 3 to 6 (6 for anything not a number). */
+export function lightReadsOf(v: number): number {
+  if (!(v === v)) return LIGHT_READS_ALL;
+  const n = Math.round(v);
+  return n < 3 ? 3 : n > LIGHT_READS_ALL ? LIGHT_READS_ALL : n;
+}
 
 /**
  * The flight flip's ways by number (`footWay`, `flightWay`): what the march does while flight mode is off and on. The console takes the
@@ -731,28 +768,36 @@ export function jumpGathers(): boolean {
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
 
+/** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
+export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone'] as const;
+export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
+
+/** High's row: every dial at its start (today's march, to the bit). */
+const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6 };
+
 /**
- * The tiers' steps (the design's 2.6, "within Volumetric"): Ultra 96 steps (192 toward the horizon) and eight light steps, High
- * 64 (128) and six plus the far one. Medium and Low march as High until wave 5's flat tiers take them. Written into
- * `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
+ * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
+ * 96 steps (192 toward the horizon) and eight light steps, High 64 (128) and six plus the far one, both as before. Medium and Low, which
+ * marched as High until step 6 (so a Mac at Medium paid High's clouds), now take their own numbers: a smaller trace (fewer rays, on foot
+ * and in flight), fewer steps (the raised budget on foot too), a shorter reach (the far fade sooner, storms included) and fewer light
+ * reads (the cone's, a program each: `lightReadsOf`). Their pictures are his to judge beside High's (`A:\swg3js\port\scratch\step6\`).
+ * Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
  */
-export const CLOUD_TIER_STEPS = {
-  low: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
-  medium: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
-  high: { steps: 64, stepsHorizon: 128, lightExtra: 0 },
-  ultra: { steps: 96, stepsHorizon: 192, lightExtra: 1 },
+export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
+  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3 },
+  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4 },
+  high: TIER_HIGH,
+  ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1 },
 };
 
 /** The tier the steps were last set for (the report's word). */
 export const CLOUD_TIER = { name: 'high' as string };
 
-/** The quality tier's steps into the march's dials (`App.applyQualityTier` and the boot): answers the tier taken. */
+/** The quality tier's march into the march's dials (`App.applyQualityTier` and the boot): answers the tier taken. */
 export function setCloudTier(name: string): string {
-  const row = (CLOUD_TIER_STEPS as Record<string, { steps: number; stepsHorizon: number; lightExtra: number }>)[name] ?? CLOUD_TIER_STEPS.high;
+  const row = (CLOUD_TIER_STEPS as Record<string, CloudTierRow>)[name] ?? CLOUD_TIER_STEPS.high;
   CLOUD_TIER.name = name in CLOUD_TIER_STEPS ? name : 'high';
-  CLOUD_TUNE.steps = row.steps;
-  CLOUD_TUNE.stepsHorizon = row.stepsHorizon;
-  CLOUD_TUNE.lightExtra = row.lightExtra;
+  for (const k of CLOUD_TIER_KEYS) CLOUD_TUNE[k] = row[k];
   return CLOUD_TIER.name;
 }
 

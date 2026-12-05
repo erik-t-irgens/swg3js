@@ -153,6 +153,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
+  // Step 6 (the clouds cost less): the light's reads; the quality tier sets them (High's and Ultra's are every read).
+  lightCone: "how many of the light march's six cone reads each lit sample takes, 3 to 6 (fewer is cheaper and its light coarser: the cone read in fewer, longer steps; the quality tier sets it; each count is a program of its own, drawn once it has been built a moment later)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -978,6 +980,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   raisedSteps: 'Raised budget looking up',
   raisedStepsHorizon: 'Raised budget along the horizon',
   clockSpeed: 'Cloud clock speed',
+  lightCone: 'Light reads a lit sample',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×' };
@@ -1035,7 +1038,7 @@ export function marchDialGroups(): DialGroup[] {
     if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.
-    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' ? 1 : stepOf(min, max);
+    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
   });
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {

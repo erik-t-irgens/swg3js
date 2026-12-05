@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_TIER, CLOUD_TUNE, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, traceSizeAt, traceSizeOf } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 // Pass 3, W2b part D: the map's tower factor, whether a heap layer's towers reach as far as a storm's.
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, pcg3Node, type CloudNoise } from './cloudNoise.ts';
@@ -1665,7 +1665,7 @@ const INV_PI = 1 / Math.PI;
  * on the card (the open view at dusk some 0.26 ms, the far storm from 4 km 0.4 to 0.47, one run), so with the switch off the frame
  * is the build before's in cost as well as in picture.
  */
-export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true): ChainGraph {
+export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL): ChainGraph {
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
@@ -2313,11 +2313,32 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true):
           // through (his rule; ours' layers read nothing of it).
           const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');
           const cone = LIGHT_STEPS.ends.length - 1;
+          // Step 6 (the clouds cost less): the cone reads this program's lit samples take (`reads`, the tier's "light reads", fixed when
+          // the program is built: a count a lit sample chose at run time, a branch round each step, cost the light code's whole price
+          // with every read still taken, the lessons' "code a program carries but never runs still costs"). With all six it is the build
+          // before's program to the byte; with fewer the cone's own span is read coarser (`lightPicksOf`: fewer, longer steps ending at
+          // some of the six's ends, always at the third's, where the rims' depth is kept, and the sixth's), the far step as it was and
+          // Ultra's eighth not written. (The far step run from the last of the first few ends instead, one read through most of the
+          // reach, drew Low's cores dark grey.)
+          const whole = reads >= cone;
           const xOn = ST.z.greaterThan(0.5);
           // Each light step's place and length: the cone's six, Ultra's eighth (`ST.z`, in the cone past the sixth, the far one
           // then shorter) and the far step on the light's own axis from the cone's end to the reach.
           const lightSteps = (each: (lp: Any, len: Any, k: number) => void): void => {
             let prevEnd = 0;
+            if (!whole) {
+              for (const k of lightPicksOf(reads)) {
+                const e = LIGHT_STEPS.ends[k];
+                const mid = (prevEnd + e) * 0.5;
+                const len = e - prevEnd;
+                prevEnd = e;
+                const kv = LIGHT_STEPS.kernel[k];
+                const dist = T1.z.mul(mid);
+                each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
+              }
+              each(p.add(Ldir.mul(T1.z.mul((prevEnd + 1) * 0.5))), T1.z.mul(1 - prevEnd), cone + 1);
+              return;
+            }
             for (let k = 0; k < cone; k++) {
               const e = LIGHT_STEPS.ends[k];
               const mid = (prevEnd + e) * 0.5;
@@ -2623,6 +2644,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE: GpuCloudPass[] = [];
+// Step 6: the tier's curtain waits out the march's programs at its light reads (`CLOUD_READS`).
+CLOUD_READS.ready = () => cloudPassNow()?.readsReady() ?? Promise.resolve();
 export function cloudPassNow(): GpuCloudPass | null {
   return LIVE.length > 0 ? LIVE[LIVE.length - 1] : null;
 }
@@ -2702,6 +2725,13 @@ export class GpuCloudPass implements FxPass {
    * is off (`CLOUD_U.t10.x`); `marchG` carries it. Both built and compiled together (no switch builds anything in play).
    */
   private marchOff: ChainGraph | null = null;
+  /**
+   * Step 6 (the clouds cost less): the cone reads `marchG` and `marchOff` are built with (`lightReadsOf(CLOUD_TUNE.lightCone)`, the
+   * tier's light reads), and the pair for another count while it compiles off the frame (`followReads`), the pair before drawn until
+   * it has landed.
+   */
+  private reads = LIGHT_READS_ALL;
+  private readsNext: { reads: number; on: ChainGraph; off: ChainGraph; landed: boolean; done: Promise<void> } | null = null;
   private compG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
@@ -2768,9 +2798,11 @@ export class GpuCloudPass implements FxPass {
     this.rn = recipeNoise(r);
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
+    // Step 6: the tier's light reads (every one at High and Ultra: the build before's programs to the byte).
+    this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
+    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, this.reads);
     // The empty-air jump: the same march without it (the build before's program), drawn while the jump is off.
-    this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false);
+    this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, this.reads);
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: entering flight mode builds nothing).
@@ -2800,6 +2832,73 @@ export class GpuCloudPass implements FxPass {
       this.landed = true;
       CLOUD_MARCH_STATS.landed++;
     });
+  }
+
+  /**
+   * Step 6: the march's pair kept at the light reads the dials ask for (`lightReadsOf(CLOUD_TUNE.lightCone)`, the tier's), each frame
+   * before the march draws: a pair for another count is built and compiled off the frame (`compileAsync` against both targets, as `build`
+   * does, started from a timer: `startReads`), the pair before drawn until it has landed, then swapped in and the one before disposed.
+   * The tier's curtain waits the work out (`readsReady`). Allocates nothing while nothing moves.
+   */
+  private followReads(): void {
+    const next = this.readsNext;
+    if (next && next.landed) {
+      this.marchG?.material.dispose();
+      this.marchOff?.material.dispose();
+      this.marchG = next.on;
+      this.marchOff = next.off;
+      this.reads = next.reads;
+      this.readsNext = null;
+    }
+    // A pair to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
+    // hot functions recompiled to make numbers (48 bytes a frame in the allocation suite's stand-in, ever after).
+    if (this.readsNext || this.readsQueued || !this.landed || lightReadsOf(CLOUD_TUNE.lightCone) === this.reads) return;
+    this.readsQueued = true;
+    setTimeout(this.startReadsLater, 0);
+  }
+
+  /** Step 6: whether a pair's start is queued (`followReads`), and the one callback that starts it (made once, nothing a frame). */
+  private readsQueued = false;
+  private readonly startReadsLater = (): void => {
+    this.readsQueued = false;
+    this.startReads();
+  };
+
+  /** Step 6: the pair for the light reads the dials ask for, built and compiled off the frame; answers its landing, or null. */
+  private startReads(): Promise<void> | null {
+    if (this.readsNext) return this.readsNext.done;
+    const want = lightReadsOf(CLOUD_TUNE.lightCone);
+    if (!this.landed || want === this.reads || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    const r = this.renderer;
+    const reversed = r.reversedDepthBuffer === true;
+    const depth = this.sceneTarget.depthTexture as THREE.Texture;
+    const on = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, want);
+    const off = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, want);
+    const jobs: Promise<unknown>[] = [];
+    const prev = r.getRenderTarget();
+    try {
+      for (const [into, g] of [[this.quarter, on], [this.whole, on], [this.quarter, off], [this.whole, off]] as const) {
+        r.setRenderTarget(into);
+        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
+      }
+    } finally {
+      r.setRenderTarget(prev);
+    }
+    CLOUD_MARCH_STATS.compiles++;
+    const made = { reads: want, on, off, landed: false, done: Promise.resolve() };
+    made.done = Promise.all(jobs).then(() => {
+      made.landed = true;
+    });
+    this.readsNext = made;
+    return made.done;
+  }
+
+  /**
+   * Step 6: the march's programs at the light reads the dials ask for, built and landed (the tier's curtain waits it out; a frame
+   * then swaps them in); at once where they stand already or the clouds are not built.
+   */
+  readsReady(): Promise<void> {
+    return this.startReads() ?? Promise.resolve();
   }
 
   /**
@@ -3135,6 +3234,8 @@ export class GpuCloudPass implements FxPass {
   }
 
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
+    // Step 6: the march's pair at the tier's light reads, swapped in once a pair built for them has landed.
+    if (this.readsNext !== null || this.landed) this.followReads();
     if (output === null || !this.marchG || !this.marchOff || !this.compG || !this.resolveG || !this.motionG) return false;
     const r = ctx.renderer as Any;
     const u = CLOUD_U;
@@ -3323,6 +3424,8 @@ export class GpuCloudPass implements FxPass {
   dispose(): void {
     this.marchG?.material.dispose();
     this.marchOff?.material.dispose();
+    this.readsNext?.on.material.dispose();
+    this.readsNext?.off.material.dispose();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
