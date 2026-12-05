@@ -464,7 +464,7 @@ import { LOOKS_WORN } from './sky/look/lookPictures.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
-import { CLOUD_FLIGHT, CLOUD_READS, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { CLOUD_FLIGHT, CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
@@ -25424,8 +25424,11 @@ class App {
    */
   private applyQualityTier(tier: TierName): void {
     if (!GPU.webgpu) return;
-    // Pass 3, wave 2 (maker T): the clouds' march takes the tier's steps (the design's 2.6).
-    setCloudTier(tier);
+    // Pass 3, wave 2 (maker T): the clouds' march takes the tier's steps (the design's 2.6). Step 6's fixes: only when the clouds'
+    // tier is another, so march dials moved by hand outlive a slider move that leaves the clouds where they stand (Custom to the
+    // tier the clouds already took), and a move of the clouds alone still goes behind the curtain, which lands their light reads.
+    const clouds = CLOUD_TIER.name !== tier;
+    if (clouds) setCloudTier(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {
@@ -25433,8 +25436,8 @@ class App {
       (this.settings as unknown as Record<string, unknown>)[k] = values[k];
       moved.push(k);
     }
-    if (!moved.length) return;
-    saveSettings(this.settings);
+    if (!moved.length && !clouds) return;
+    if (moved.length) saveSettings(this.settings);
     this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved)).catch((err) => console.warn('quality tier', err));
   }
 

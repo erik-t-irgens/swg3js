@@ -318,7 +318,8 @@ interface MenuLike {
   ok(main.includes('if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);'), "main.ts: the menu's tier goes to the game on WebGPU alone");
   const apply = main.indexOf('private applyQualityTier(tier: TierName): void {');
   ok(apply > 0 && main[apply + 1] === 'if (!GPU.webgpu) return;', 'main.ts: applyQualityTier does nothing on WebGL');
-  const body = main.slice(apply, apply + 16).join('\n');
+  // The method's own lines, to the curtain's (step 6's fixes gave it a longer comment and the clouds' own move).
+  const body = main.slice(apply, main.findIndex((x, i) => i > apply && x.startsWith('private async tierCurtain('))).join('\n');
   ok(/tierValues\(tier, screenScale\(\)\)/.test(body) && /saveSettings\(this\.settings\);/.test(body) && /this\.tierQueue = this\.tierQueue\.then\(\(\) => this\.tierCurtain\(TIER_LABELS\[tier\], moved\)\)/.test(body), 'main.ts: the tier written for this screen, saved, and queued behind its curtain');
   const cur = main.indexOf('private async tierCurtain(label: string, moved: readonly (keyof Settings)[]): Promise<void> {');
   const c = main.slice(cur, cur + 30);

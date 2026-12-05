@@ -7,7 +7,8 @@
 //      the count is the program's, never a lane a lit sample reads;
 //   2. the pass: it builds its pair at the tier's count, follows a moved count each frame off the frame (compiled with `compileAsync`
 //      against both targets, the pair before drawn until the new one has landed, then swapped in and the old disposed), and the tier's
-//      curtain waits the new pair out (`CLOUD_READS`);
+//      curtain waits the new pair out (`CLOUD_READS`), and a tier move writes the clouds' row only when their tier is another, behind
+//      the curtain even when no other setting moved;
 //   3. the tiers: High's row is every dial's start (today's march), Ultra's High's but its steps and eighth light step, and Medium and
 //      Low cut the steps, the trace, the raised budget, the reach and the light's reads; `setCloudTier` writes each;
 //   4. the dial: on the march's shelf in whole reads, the console's setter holding it to 3..6.
@@ -82,6 +83,11 @@ const START = { ...T };
   const main = src('src/main.ts');
   const curtain = main.slice(main.indexOf('  private async tierCurtain('), main.indexOf('  private queueEffects(): void'));
   ok(/await this\.world\.compileAllAsync\([\s\S]*?if \(CLOUD_READS\.ready\) \{[\s\S]*?await CLOUD_READS\.ready\(\);/.test(curtain), "the quality tier's curtain waits out the clouds' programs at the tier's light reads after its own compiles");
+  // Step 6's fixes: the clouds' row is written only when the clouds' tier is another (march dials moved by hand outlive a slider move
+  // from Custom to the tier the clouds already stand at), and a move that changes the clouds alone still goes behind the curtain.
+  const apply = main.slice(main.indexOf('  private applyQualityTier('), main.indexOf('  private async tierCurtain('));
+  ok(/const clouds = CLOUD_TIER\.name !== tier;\n {4}if \(clouds\) setCloudTier\(tier\);/.test(apply) && (apply.match(/setCloudTier\(/g) ?? []).length === 1, "a tier move writes the clouds' row only when the clouds' tier is another, so dials moved by hand outlive a move that leaves the clouds' tier where it stands");
+  ok(/if \(!moved\.length && !clouds\) return;\n {4}if \(moved\.length\) saveSettings\(this\.settings\);\n {4}this\.tierQueue = this\.tierQueue\.then\(\(\) => this\.tierCurtain\(TIER_LABELS\[tier\], moved\)\)/.test(apply), "a tier move that changes the clouds alone still goes behind the curtain, which lands their light reads before it lifts");
 }
 
 // ------------------------------------------------------------------------------------------------ 3. the tiers
