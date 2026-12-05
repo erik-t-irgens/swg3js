@@ -3,16 +3,21 @@
 //   1. off, and on at nought, the march's steps are the raised budget to the bit (the build before's: `cloudFlightFlip.test.ts` holds
 //      `writeWayInto` to it out of git);
 //   2. under load with the main thread free, it lowers a step at a time toward the tier's row and never under it, and says "at the floor";
-//      with the main thread holding the frame it does nothing; held (a journey, flight, another way on foot) it samples nothing;
+//      with the main thread holding the frame it does nothing; held (a journey, flight, another way on foot) it samples nothing, and its
+//      windows are emptied, so the first decision after the quiet holds no frame from before it (step 6b's check);
 //   3. after a long calm it raises a step at a time, back to the raised budget to the bit; a lowering soon after a raise doubles the calm;
-//   4. the panic: two frames in a row at twice the target drop to the tier's row at once;
-//   5. with the card's clock, the clouds give way only while they take at least `cardLeast` of the card;
-//   6. the frame makes nothing: the controller and the march's way over 60,000 frames of a load that comes and goes, in twelve fresh
-//      processes (two waves of six), each the least of three clean windows, under 0.05 bytes a frame with no collection in its window.
+//   4. the panic: three frames in a row at twice the target drop to the tier's row at once;
+//   5. with the card's clock, the clouds give way only while they take at least `cardLeast` of the card; the clouds' card is timed one
+//      frame in `cardEvery`, and never held, in flight, off or with no clock trusted (step 6b's check: three's timer on every frame made
+//      2.8 KB of records a frame); the march begins its span on that word alone (its text);
+//   6. the frame makes nothing: the controller and the march's way over 240,000 frames of a load that comes and goes, in twelve fresh
+//      processes (two waves of six), each the least of three clean windows, under 0.05 bytes a frame with no collection in its window
+//      (the heap's read itself makes about 2.3 KB, `testing.md`: over 60,000 frames that was 0.04, and twice it once in eight runs).
 //
 // Run: node tools/swg/tests/cloudDyn.test.ts
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
@@ -63,7 +68,7 @@ if (process.argv[2] === 'alloc') {
       k++;
     }
   };
-  const N = 60_000;
+  const N = 240_000;
   frames(20_000);
   let best = { made: Infinity, scavenges: Infinity };
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -138,6 +143,20 @@ const ok = (cond: boolean, what: string) => {
   const flying = new DynState();
   for (let i = 0; i < 400; i++) frame(flying, 25, 4, false);
   ok(held.ivN === 0 && held.level === 0 && flying.ivN === 0 && flying.level === 0, 'held (a journey, a loading screen) or not acting (flight, another way on foot), nothing is sampled and nothing moves');
+  // Step 6b's check: a load that ended as a journey began (a window of heavy frames, then 1,000 held, then only light ones) moves
+  // nothing after it; before the windows were emptied at a held frame, the first decision after the quiet lowered on the frames before.
+  const st = new DynState();
+  for (let i = 0; i < 400; i++) frame(st, 30, 5);
+  for (let i = 0; i < 20_000 && st.level > 0; i++) frame(st, 8, 5);
+  const l0 = st.lowered;
+  for (let i = 0; i < DYN_WINDOW; i++) frame(st, 30, 5);
+  const full = st.ivN;
+  DYN_IN.held = true;
+  for (let i = 0; i < 1000; i++) frame(st, 8, 5);
+  DYN_IN.held = false;
+  const emptied = st.ivN === 0 && st.cdN === 0;
+  for (let i = 0; i < 200; i++) frame(st, 8, 5);
+  ok(st.level === 0 && full === DYN_WINDOW && emptied && st.lowered === l0 && st.why === 1, `a held stretch empties the windows (${full} frames to none), so after its quiet only light frames are read and nothing is lowered (${st.lowered - l0} lowerings; "${['', 'within the target'][st.why] ?? st.why}")`);
 }
 
 // ------------------------------------------------------------------------------------------------ 3. the calm
@@ -208,6 +227,39 @@ const ok = (cond: boolean, what: string) => {
     frame(c, 25, 4);
   }
   ok(c.lowered === 4 && c.cdMed === 6, 'clouds taking 6 ms of it do');
+  // Step 6b's check: the card's time taken one frame in `cardEvery` (three's timer on every frame made 2.8 KB of records a frame on
+  // Dantooine's storm view from the ground), and none while held, in flight, off, or with no clock trusted.
+  const t = new DynState();
+  const at: number[] = [];
+  for (let i = 0; i < 800; i++) {
+    frame(t, 12, 4);
+    if (t.timeCard) at.push(i);
+  }
+  const even = at.every((v, i) => i === 0 || v - at[i - 1] === DYN_TUNE.cardEvery);
+  ok(DYN_TUNE.cardEvery === 8 && at.length === 800 / 8 && even, `on foot with the clock trusted the clouds' card is timed one frame in ${DYN_TUNE.cardEvery} (${at.length} of 800, evenly)`);
+  const none = (what: () => void, undo: () => void, acting = true): number => {
+    const q = new DynState();
+    what();
+    let n = 0;
+    for (let i = 0; i < 400; i++) {
+      frame(q, 12, 4, acting);
+      if (q.timeCard) n++;
+    }
+    undo();
+    return n;
+  };
+  const heldN = none(() => (DYN_IN.held = true), () => (DYN_IN.held = false));
+  const flyN = none(() => {}, () => {}, false);
+  const offN = none(() => (DYN_TUNE.on = 0), () => (DYN_TUNE.on = 1));
+  const blindN = none(() => (DYN_CLOCK.trusted = false), () => (DYN_CLOCK.trusted = true));
+  ok(heldN === 0 && flyN === 0 && offN === 0 && blindN === 0, `never while held (${heldN}), in flight (${flyN}), off (${offN}) or with no clock trusted (${blindN})`);
+  DYN_TUNE.cardEvery = 1;
+  const every = none(() => {}, () => {});
+  DYN_TUNE.cardEvery = START.cardEvery;
+  ok(every === 400, `at 1, every frame (${every} of 400)`);
+  const march = readFileSync(fileURLToPath(new URL('../../../src/sky/clouds/cloudMarch.ts', import.meta.url)), 'utf8');
+  const begins = march.match(/this\.cardTimer\.begin\(\)/g) ?? [];
+  ok(begins.length === 1 && /\n\s+if \(DYN_STATE\.timeCard\) \{\r?\n\s+this\.cardTimer \?\?= new GPU_TIMER\(r\);\r?\n\s+this\.cardTimer\.begin\(\);/.test(march), "the march begins the clouds' span only on the controller's word for the frame (`DYN_STATE.timeCard`), and nowhere else");
   DYN_CLOCK.trusted = false;
 }
 
@@ -274,7 +326,7 @@ const ok = (cond: boolean, what: string) => {
   const worst = Math.max(...all.map((a) => Math.max(0, a.made) / a.frames));
   const dirty = all.filter((a) => a.scavenges > 0).length;
   const moved = all.every((a) => a.lowered > 0 && a.raised > 0 && a.panics > 0);
-  ok(worst < 0.05 && dirty === 0 && moved, `the controller and the march's way make nothing a frame: twelve fresh processes, worst ${worst.toFixed(4)} bytes a frame over 60,000 frames of a load that came and went (lowerings, raises and panics in every one), no collection in any window${dirty ? `: ${dirty} windows with one` : ''}${moved ? '' : `: ${JSON.stringify(all[0])}`}`);
+  ok(worst < 0.05 && dirty === 0 && moved, `the controller and the march's way make nothing a frame: twelve fresh processes, worst ${worst.toFixed(4)} bytes a frame over ${all[0].frames.toLocaleString('en')} frames of a load that came and went (lowerings, raises and panics in every one), no collection in any window${dirty ? `: ${dirty} windows with one` : ''}${moved ? '' : `: ${JSON.stringify(all[0])}`}`);
 }
 
 Object.assign(DYN_TUNE, START);

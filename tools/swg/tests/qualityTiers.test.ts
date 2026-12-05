@@ -8,8 +8,10 @@
 //   3. `tierOf`: each tier's settings read as that tier on every screen, any one of them moved reads Custom, the share counts
 //      only for the upscaled tiers, and no two tiers stand alike on any screen
 //   4. a new player starts on High (`startOnTier`): the game's defaults read High on every screen once started, saved where that
-//      moved anything, and a setting a player moved is kept; a player who is not new (`isNewPlayer`: settings saved or a
-//      character made) keeps every setting, the render scale at its default among them (wave 6's fixer)
+//      moved anything, and a setting a player moved is kept; a profile that is not fresh (`isNewPlayer`: settings saved, now or once)
+//      keeps every setting, the render scale at its default among them (wave 6's fixer), and a Retina player who chose the screen's
+//      own 2, which saves nothing, keeps it at the next load (step 6b's check); the lost device's lower tier never raises a setting
+//      (`lowerTierInto`)
 //   5. the menu itself, built in a stand-in page: the slider is Picture's first row, its thumb and its words follow the
 //      settings (Custom with the thumb at the nearest tier), a tier let go of is handed to the game whole (or, with no game,
 //      written through the page's own setter in the table's order), a click under Custom takes the tier under the thumb, the
@@ -188,16 +190,72 @@ const settingsAt = (tier: (typeof TIER_NAMES)[number], dpr: number, base: S = DE
     ok(s2.renderScale === 1.5 && settingsSaved() === true && JSON.parse(store.getItem('swg.settings') ?? '{}').renderScale === 1.5, `a new player at two device pixels a point is started on 1.5 and it is saved (${store.getItem('swg.settings')})`);
     const again = startOnTier(loadSettings(), defaults2, 2, isNewPlayer(settingsSaved(), 1), saveSettings);
     ok(again.renderScale === 1.5 && tierOf(again, 2) === 'high', `read again once a character is made, the player is not new and still on High (${again.renderScale})`);
-    // Step 6b: a profile that made a character but saved no setting (his Mac, the bench's) is a fresh one: High's 1.5, not the screen's 2.
+    // Step 6b: a profile that made a character but never saved a setting (his Mac, the bench's) is a fresh one: High's 1.5, not the screen's 2.
+    const keepOnce = store.getItem('swg.settingsSavedOnce');
     store.removeItem('swg.settings');
+    store.removeItem('swg.settingsSavedOnce');
+    ok(settingsSaved() === false, 'with neither the settings nor the mark of a save, the profile is a fresh one');
     const made = startOnTier({ ...structuredClone(defaults2) } as S, defaults2, 2, isNewPlayer(settingsSaved(), 2), saveSettings);
-    ok(made.renderScale === 1.5 && settingsSaved() === true, `a profile with characters and no settings saved takes High's render scale at two device pixels a point (${made.renderScale}), and saves it`);
+    ok(made.renderScale === 1.5 && settingsSaved() === true, `a profile with characters and no settings ever saved takes High's render scale at two device pixels a point (${made.renderScale}), and saves it`);
     // ...and one that saved any setting keeps what it holds, the render scale at the screen's default included.
     store.setItem('swg.settings', JSON.stringify({ mobileCap: 90 }));
     const chose = startOnTier({ ...loadSettings(), renderScale: 2 } as S, defaults2, 2, isNewPlayer(settingsSaved(), 2), saveSettings);
     ok(chose.renderScale === 2 && chose.mobileCap === 90, `a profile that saved a setting keeps what it holds (render scale ${chose.renderScale})`);
+    // Step 6b's check, the game's own start line (`main.ts`: `startOnTier(loadSettings(), DEFAULT_SETTINGS, screenScale(),
+    // isNewPlayer(settingsSaved(), characters), saveSettings)`) on a Retina screen, its settings module loaded afresh at two device
+    // pixels a point so its defaults are that browser's: a fresh profile started on 1.5; the player moves the render scale to the
+    // screen's own 2, which is its default, so the save leaves no settings; at the next load the mark of that save says the profile is
+    // not fresh and the 2 stands (before the mark, every load put 1.5 back).
+    const win = (globalThis as unknown as { window: { devicePixelRatio: number } }).window;
+    const dprWas = win.devicePixelRatio;
+    win.devicePixelRatio = 2;
+    const R = (await import('../../../src/core/settings.ts?retina')) as typeof import('../../../src/core/settings.ts');
+    win.devicePixelRatio = dprWas;
+    const startLine = (characters: number) => startOnTier(R.loadSettings(), R.DEFAULT_SETTINGS, 2, isNewPlayer(R.settingsSaved(), characters), R.saveSettings);
+    store.removeItem('swg.settings');
+    store.removeItem('swg.settingsSavedOnce');
+    const first = startLine(0);
+    const startSaved = store.getItem('swg.settings');
+    first.renderScale = 2;
+    R.saveSettings(first);
+    const afterChoice = store.getItem('swg.settings');
+    const next = startLine(1);
+    ok(R.DEFAULT_SETTINGS.renderScale === 2 && JSON.parse(startSaved ?? '{}').renderScale === 1.5 && afterChoice === null && store.getItem('swg.settingsSavedOnce') !== null && next.renderScale === 2 && store.getItem('swg.settings') === null, `a Retina player who chose the screen's own 2 keeps it at the next load (started ${startSaved}, after the choice ${afterChoice}, read again ${next.renderScale})`);
+    const third = startLine(0);
+    ok(third.renderScale === 2, `and at every load after, characters or none (${third.renderScale})`);
     if (keep === null) store.removeItem('swg.settings');
     else store.setItem('swg.settings', keep);
+    if (keepOnce === null) store.removeItem('swg.settingsSavedOnce');
+    else store.setItem('swg.settingsSavedOnce', keepOnce);
+  }
+  // Step 6b's check: the lost device's "Reload at <the tier under it>" writes the lower tier only where it asks less than what stands.
+  {
+    const { lowerTierInto, tierCostOf } = Q;
+    for (const dpr of SCREENS) {
+      for (let t = 1; t < TIER_NAMES.length; t++) {
+        const s = settingsAt(TIER_NAMES[t], dpr);
+        lowerTierInto(s, TIER_NAMES[t - 1], dpr);
+        ok(tierOf(s, dpr) === TIER_NAMES[t - 1], `at ${dpr} device pixels a point, ${TIER_LABELS[TIER_NAMES[t]]}'s own row lowered is ${TIER_LABELS[TIER_NAMES[t - 1]]}'s whole`);
+      }
+    }
+    // Every tier's column asks no less, tier by tier up (the order `lowerTierInto` compares by).
+    for (const k of TIER_KEYS) {
+      for (const dpr of [1, 2]) {
+        const costs = TIER_NAMES.map((t) => (k in tierValues(t, dpr) ? tierCostOf(k, (tierValues(t, dpr) as Record<string, unknown>)[k]) : null)).filter((c): c is number => c !== null);
+        ok(costs.every((c) => Number.isFinite(c) || c === Infinity) && costs.every((c, i) => i === 0 || c >= costs[i - 1]), `${k} asks no less from tier to tier up at ${dpr} (${costs.join(', ')})`);
+      }
+    }
+    // Custom nearest Ultra with the render scale lowered to 1, the occlusion off, the smoothing Upscaled and the trees at 256 m: lowered
+    // to High, none of those is raised, and what Ultra had dearer than High (the shadows, the people, the grass) comes down.
+    const ultra = settingsAt('ultra', 2);
+    Object.assign(ultra, { renderScale: 1, ssao: false, smoothing: 2, floraTreeReach: 256 });
+    const at = tierNearest(ultra, 2);
+    const moved = lowerTierInto(ultra, 'high', 2);
+    ok(at === 'ultra' && ultra.renderScale === 1 && ultra.ssao === false && ultra.smoothing === 2 && ultra.floraTreeReach === 256 && ultra.shadowMapSize === 2048 && ultra.shadowDistance === 320 && ultra.mobileCap === 40 && ultra.grassReach === 1 && !moved.includes('renderScale'), `lowered from Custom nearest Ultra to High, the render scale the player lowered stays at 1, the occlusion off, the smoothing Upscaled and the trees at 256 m; the shadows, the people and the grass come down to High's (${moved.join(', ')})`);
+    // And Full smoothing with the trees as far as the ground, lowered to Medium: Upscaled and 320 m (both ask less).
+    const high = settingsAt('high', 1);
+    lowerTierInto(high, 'medium', 1);
+    ok(high.smoothing === 2 && high.floraTreeReach === 320 && high.smoothingShare === 0.7, 'from High to Medium, Full smoothing becomes Upscaled at 0.7 and the trees as far as the ground 320 m');
   }
 }
 

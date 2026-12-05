@@ -21,9 +21,16 @@ export interface LostInfo {
 /**
  * Step 6b (his Mac at Ultra, 4 December: Metal's watchdog ended a frame's work that ran too long, "Impacting Interactivity", and the
  * device went with it): the way back at the quality tier under the one in force, kept by the app whenever the tier is set (`main.ts`):
- * the tier's word ("High") and the work that saves the settings at it. Null where none stands lower (Low).
+ * the tier's word ("High") and the work that saves the settings at it. Null where none stands lower (Low). `refresh`, where the app gives
+ * one, works both out again from the settings as they stand at the loss itself (step 6b's check: kept only at the start and at a tier
+ * move, a setting moved on its own since left them stale).
  */
-export const LOST_LOWER: { label: string | null; save: (() => void) | null } = { label: null, save: null };
+export interface LostLower {
+  label: string | null;
+  save: (() => void) | null;
+  refresh?: (() => void) | null;
+}
+export const LOST_LOWER: LostLower = { label: null, save: null, refresh: null };
 
 /** The words for a loss: what went, why the browser said, and the way back (and the lower tier's, where one is named). Pure, for the test. */
 export function lostWords(info: LostInfo | null | undefined, lower: string | null = null): { title: string; why: string; next: string } {
@@ -43,9 +50,14 @@ export function lostWords(info: LostInfo | null | undefined, lower: string | nul
  * (`LOST_LOWER`), a second that saves the settings at it and reloads. Said once in the console too. Shown once a page: a second loss
  * changes nothing. Never in a frame: three calls it when the device's `lost` promise settles.
  */
-export function showDeviceLost(info: LostInfo | null | undefined, doc: Document = document, reload: () => void = () => location.reload(), lower: typeof LOST_LOWER = LOST_LOWER): HTMLElement {
+export function showDeviceLost(info: LostInfo | null | undefined, doc: Document = document, reload: () => void = () => location.reload(), lower: LostLower = LOST_LOWER): HTMLElement {
   const was = shownIn.get(doc);
   if (was) return was;
+  try {
+    lower.refresh?.();
+  } catch (err) {
+    console.warn('graphics: the lower tier could not be worked out', err);
+  }
   const label = lower.save ? lower.label : null;
   const w = lostWords(info, label);
   console.error(`graphics: ${w.title.toLowerCase()} -- ${w.why}`);

@@ -87,7 +87,8 @@ const store = new Map<string, string>();
   ok(loaded.volumetrics === false, 'and the master is off in it');
   store.clear();
   (n.saveSettings as (s: unknown) => void)(newDefaults);
-  ok(store.size === 0, 'saving the new defaults writes nothing at all');
+  // Step 6b's fixes: a save also leaves the mark that one was made (`swg.settingsSavedOnce`), never a settings file at the defaults.
+  ok(!store.has('swg.settings') && [...store.keys()].every((k) => k === 'swg.settingsSavedOnce'), `saving the new defaults writes no settings at all, only the mark that a save was made (${[...store.keys()].join(', ') || 'nothing'})`);
   (n.saveSettings as (s: unknown) => void)({ ...newDefaults, fov: 81 });
   const saved = JSON.parse(store.get('swg.settings') ?? '{}') as Record<string, unknown>;
   ok(Object.keys(saved).length === 1 && saved.fov === 81, 'and a changed file holds only what changed: no new key is written while it is at its default');

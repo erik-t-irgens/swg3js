@@ -1049,6 +1049,7 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   calmMost: 'Longest calm',
   panic: 'Frames at twice the frame for a panic',
   bandFrom: 'March in bands from a frame of',
+  cardEvery: "Clouds' card time taken every",
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   on: 'on: while the frame stands over its aim and the main thread is not what holds it, the on-foot step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
@@ -1062,8 +1063,9 @@ const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   calmMost: 'a raise that a lowering soon follows doubles the next calm, up to this (64 s)',
   panic: 'this many frames in a row at twice the aim drop the steps to the tier\'s row at once (3)',
   bandFrom: 'the march is drawn in its tier\'s bands (Ultra\'s 4, each its own submission, the same picture) only while the frame runs past this with the main thread free (25 ms; nought always): each band costs about half a millisecond, and only a long march risks the watchdog that lost his Mac its device',
+  cardEvery: 'where the card\'s clock is trusted, the clouds\' card time is taken one frame in this many (8): the card\'s timer makes its records on every frame it times (2.8 KB a frame timed every frame, 0.44 KB at 8), and the card time only says whether the clouds take enough of the card to give way at all',
 };
-const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms' };
+const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', cardEvery: 'frames' };
 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
@@ -1083,7 +1085,7 @@ export function marchDialGroups(): DialGroup[] {
   const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
     if (k === 'on') return { kind: 'choice', key: 'tune.give.on', label: GIVE_LABELS.on, note: GIVE_NOTES.on, choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE.on > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ on: v === GIVE_SWITCH[1] ? 1 : 0 }) };
     const [min, max] = DYN_TUNE_RANGE[k];
-    const step = k === 'panic' || k === 'fps' || k === 'bandFrom' ? 1 : stepOf(min, max);
+    const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
   });
   return [

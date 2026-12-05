@@ -732,12 +732,21 @@ export function loadSettings(): Settings {
 }
 
 /**
- * Whether this browser has any settings saved (the GPU port's pass 1, wave 6's fixer: with no character either, a new player, whom
- * the quality tiers start on High on WebGPU, `isNewPlayer`). False where storage cannot be read. WebGPU's alone calls it.
+ * Step 6b's check: the mark that settings were saved in this browser once, written with every save and never taken away. The settings
+ * themselves hold only what differs from the defaults and are removed when every one stands at its default again, so without the mark a
+ * player on a Retina screen who chose the render scale's default (the screen's own 2) left nothing saved, was read as a fresh profile at
+ * the next load and put back on High's 1.5 (`isNewPlayer`, `startOnTier`).
+ */
+const SAVED_ONCE = 'swg.settingsSavedOnce';
+
+/**
+ * Whether this browser has saved settings (the GPU port's pass 1, wave 6's fixer; step 6b: a profile with none is fresh, whom the quality
+ * tiers start on High on WebGPU, `isNewPlayer`): settings saved now, or saved once and since all put back to their defaults
+ * (`SAVED_ONCE`). False where storage cannot be read. WebGPU's alone calls it.
  */
 export function settingsSaved(): boolean {
   try {
-    return localStorage.getItem(KEY) !== null;
+    return localStorage.getItem(KEY) !== null || localStorage.getItem(SAVED_ONCE) !== null;
   } catch {
     return false;
   }
@@ -755,6 +764,8 @@ export function saveSettings(s: Settings): void {
     volStampQuality(changed);
     if (Object.keys(changed).length) localStorage.setItem(KEY, JSON.stringify(changed));
     else localStorage.removeItem(KEY);
+    // Step 6b's check: a save is a choice, kept even where it put every setting back to its default (`settingsSaved`).
+    if (localStorage.getItem(SAVED_ONCE) === null) localStorage.setItem(SAVED_ONCE, '1');
   } catch {
     /* no storage: the settings last the session */
   }

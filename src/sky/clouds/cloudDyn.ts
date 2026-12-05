@@ -8,9 +8,10 @@
 //
 // What it reads, once a frame (`dynStep`, the march's `prepareReuse`): the frame's interval and the main thread's time for the frame
 // before (`DYN_IN`, written by the app), and, where the card's clock can be trusted, the clouds' own card time (the map's computes and the
-// clouds' passes, one span of three's GPUTimer round them, `GpuCloudPass.render`), which answers frames late (`dynCard`). Each is the
-// median of the last `DYN_WINDOW`. With no timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it
-// acts on the frame's interval alone, and only while the main thread holds well under it.
+// clouds' passes, one span of three's GPUTimer round them, `GpuCloudPass.render`), taken one frame in `cardEvery` (`timeCard`) and
+// answering frames late (`dynCard`). Each is the median of the last `DYN_WINDOW` it holds, the windows emptied at a held frame. With no
+// timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it acts on the frame's interval alone, and
+// only while the main thread holds well under it.
 //
 // Pure and allocation-free (kept records; the tests run it in node). Off, the march's numbers are the build before's to the bit.
 
@@ -62,6 +63,17 @@ export const DYN_TUNE = {
    * bands are the one render's picture to the byte.
    */
   bandFrom: 25,
+  /**
+   * The clouds' card time is taken one frame in this many: 8. Not a look: on a frame it times, three's timer writes timestamps on every
+   * pass the span holds and reads them back, making its records as it goes (the timer's, an array a pass, a map, the readback and its
+   * promises): timed every frame, 2.8 KB a frame on Dantooine's storm view from the ground on the PC, where one in eight makes 0.44 KB
+   * (step 6b's fixes, three's functions under the heap's sampling). Its main-thread time read +0.5 to 0.7 ms in the check's readings of
+   * 600 frames, and +0.00 to +0.09 ms against an off-against-off floor of 0.05 switched every 80 frames over 4,800 a way (the fixes'),
+   * so it is small. The card time is only the controller's gate (do the clouds take enough of the card for fewer steps to give
+   * anything back), which moves with the view and not by the frame: at 8 its median of 16 answers spans about two seconds at 60 a
+   * second, half the calm. 1 times every frame.
+   */
+  cardEvery: 8,
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
@@ -75,6 +87,7 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   calmMost: [1, 600],
   panic: [1, 10],
   bandFrom: [0, 200],
+  cardEvery: [1, 120],
 };
 
 /**
@@ -152,6 +165,9 @@ export class DynState {
   raised = 0;
   panics = 0;
   why = 0;
+  /** Frames since the clouds' card time was last asked for, and whether this frame's is (`cardEvery`; the march's span reads it). */
+  cardTick = 0;
+  timeCard = false;
   constructor() {
     dynReset(this);
   }
@@ -173,6 +189,18 @@ export function dynReset(s: DynState): void {
   s.calmFor = 0;
   s.calmNeed = DYN_TUNE.calm;
   s.sinceRaise = 0;
+  s.cardTick = 0;
+  s.timeCard = false;
+}
+
+/**
+ * The card time's turn (a frame the controller samples or waits out its quiet): this frame's clouds timed one frame in `cardEvery`,
+ * and only where the card's clock is trusted. Allocates nothing.
+ */
+function cardTurn(s: DynState): void {
+  const n = DYN_TUNE.cardEvery >= 1 ? DYN_TUNE.cardEvery : 1;
+  s.cardTick = s.cardTick + 1 < n ? s.cardTick + 1 : 0;
+  s.timeCard = DYN_CLOCK.trusted && s.cardTick === 0;
 }
 
 /** The controller's state (one a page). */
@@ -224,17 +252,26 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
   if (!(T.on > 0.5)) {
     if (s.level !== 0 || s.ivN !== 0) dynReset(s);
     s.why = 9;
+    s.timeCard = false;
   } else if (I.held || I.built || !acting || !(I.interval > 0)) {
     // Nothing sampled: a journey's frames, a program built, a cut of the camera, flight's (the lever is the budget on foot) or another
-    // way on foot say nothing of this one; nor do the frames straight after (`quiet`).
+    // way on foot say nothing of this one; nor do the frames straight after (`quiet`). The windows are emptied (step 6b's check: the
+    // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile.
     s.panicRun = 0;
     s.quiet = DYN_SETTLE;
+    s.ivN = 0;
+    s.ivAt = 0;
+    s.cdN = 0;
+    s.cdAt = 0;
     s.why = 8;
+    s.timeCard = false;
   } else if (s.quiet > 0) {
     s.quiet--;
     s.panicRun = 0;
     s.why = 8;
+    cardTurn(s);
   } else {
+    cardTurn(s);
     const iv = I.interval;
     const target = 1000 / (T.fps > 1 ? T.fps : 1);
     s.iv[s.ivAt] = iv;
@@ -306,6 +343,8 @@ export function dynReport(): Record<string, unknown> {
     steps: [s.steps, s.horizon],
     targetMs: Number((1000 / DYN_TUNE.fps).toFixed(2)),
     medians: { intervalMs: Number(s.ivMed.toFixed(2)), mainMs: Number(s.mnMed.toFixed(2)), cloudsCardMs: DYN_CLOCK.trusted ? Number(s.cdMed.toFixed(2)) : null },
+    // The card's answers its window holds now (one frame in `cardEvery` is timed).
+    cardAnswers: s.cdN,
     last: DYN_WHY[s.why] ?? null,
     calmNeedS: Number(s.calmNeed.toFixed(2)),
     lowered: s.lowered,
@@ -328,7 +367,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'panic') x = Math.round(x);
+    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }

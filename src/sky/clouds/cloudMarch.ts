@@ -38,7 +38,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
-import { DYN_CLOCK, DYN_STATE, DYN_TUNE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
+import { DYN_STATE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 
@@ -3344,14 +3344,17 @@ export class GpuCloudPass implements FxPass {
     }
     const whole = this.wholeNow;
     this.sizeTrace(whole);
-    // Step 6b: the clouds' own card time for the controller (`cloudDyn.ts`), where the card's clock is trusted and it is on: one span of
-    // three's GPUTimer from the map's computes to the clouds' last pass (three's answer is a promise a frame: the one thing made).
+    // Step 6b: the clouds' own card time for the controller (`cloudDyn.ts`): one span of three's GPUTimer from the map's computes to the
+    // clouds' last pass, on the frames the controller asks for it (`timeCard`: one in `cardEvery`, on foot, sampling, where the card's
+    // clock is trusted and it is on). Three gives every pass the span holds its timestamp writes and reads them back, making its records
+    // on a frame it times (the timer's, an array a pass, a map, the readback and its promises: 2.8 KB a frame timed every frame, step 6b's
+    // check and fixes), so it times one frame in eight and none in flight, held, or with the controller off.
     if (this.cardOn) {
       // (A span a frame that never reached its end left open: closed first, its answer still the clouds' alone.)
       this.cardOn = false;
       this.cardTimer.end().then(this.cardAnswer, this.cardLost);
     }
-    if (DYN_TUNE.on > 0.5 && DYN_CLOCK.trusted) {
+    if (DYN_STATE.timeCard) {
       this.cardTimer ??= new GPU_TIMER(r);
       this.cardTimer.begin();
       this.cardOn = true;

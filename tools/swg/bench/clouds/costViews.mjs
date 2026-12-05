@@ -67,8 +67,11 @@ export const COSTS_PROBE = COSTS_SPLIT.filter((c) => PROBE_IDS.has(c.id));
 
 // Step 6b (the research verdict's bench item): a storm stood 20 and 70 km ahead (inside and near the edge of the 80 km storm reach), from
 // the ground on Dantooine and from 4 km over Kashyyyk as the far storms above, each with its twin in the same place and moment looking
-// down at the ground (the clouds' map, rain and storm table at work, the march's rays over the ground alone), so a view's cost splits
-// into what the sky's pixels cost and what the clouds cost wherever one stands (`--costs storms2`).
+// down at the ground, 35 degrees under the horizon (`--costs storms2`). From Dantooine's ground the twin's rays meet the ground at once,
+// so it times the clouds' map, rain and storm table at work with almost no march (0.21 ms against the storm views' 2.2 to 2.3 on the PC),
+// and the view's cost splits into the sky's pixels and what the clouds cost wherever one stands. From 4 km over Kashyyyk it does not
+// split so: the rays looking down pass through the cloud deck under the camera before the ground (the twins 2.9 to 3.1 ms against the
+// storm views' 3.8 to 4.0, step 6b's check), so those twins time the deck below, not the ground alone.
 const TWIN_DOWN = { face: 'away', up: -35, fov: 60 };
 export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
   { id: `dantooine storm ${d / 1000} km ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 8, fov: 60, raise: 120 } },

@@ -205,8 +205,19 @@ const { lostWords, showDeviceLost } = await import('../../../src/ui/deviceLost.t
   ok(!!low && low.textContent === 'Reload at High' && box2.children[3].focused && /Reload at High asks less of it/.test(box2.children[2].textContent), 'a lower tier named, a second button "Reload at High" stands beside the focused Reload, and the words say why');
   low.click();
   ok(saved === 1 && reloads2 === 1, 'and it saves the settings at that tier before it reloads');
+  // Step 6b's check: the lower tier worked out again at the loss itself (`refresh`), so a setting moved on its own since counts.
+  const doc3 = { createElement: (t: string) => new El(t), body: new El('body'), pointerLockElement: null, exitPointerLock() {} };
+  const late = { label: 'Ultra' as string | null, save: null as (() => void) | null, refresh: null as (() => void) | null };
+  late.refresh = () => {
+    late.label = 'Medium';
+    late.save = () => {};
+  };
+  console.error = () => {};
+  const root3 = showDeviceLost({ reason: 'unknown' }, doc3 as Any, () => {}, late) as unknown as El;
+  console.error = errWas;
+  ok(root3.children[0]?.children[4]?.textContent === 'Reload at Medium', 'the lower tier is worked out at the loss itself (refresh), not as it stood when last kept');
   const main = read('src/main.ts');
-  ok(/const lower = at > 0 \? TIER_NAMES\[at - 1\] : null;/.test(main) && (main.match(/this\.keepLostLower\(\);/g) ?? []).length === 2, "the app keeps the tier under the settings' own at the start and at every tier move");
+  ok(/const lower = at > 0 \? TIER_NAMES\[at - 1\] : null;/.test(main) && /LOST_LOWER\.refresh = \(\) => this\.keepLostLower\(\);\r?\n\s+this\.keepLostLower\(\);/.test(main) && /lowerTierInto\(this\.settings, lower, dpr\);\r?\n\s+saveSettings\(this\.settings\);/.test(main), "the app gives the loss its tier under the settings' own, worked out at the loss, and saves only what asks less (`lowerTierInto`)");
 }
 
 console.warn = warnWas;

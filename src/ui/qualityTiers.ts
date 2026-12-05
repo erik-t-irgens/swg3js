@@ -141,7 +141,9 @@ export function tierNearest(s: Pick<Settings, TierKey>, dpr: number): TierName {
  * player at two device pixels a point who had made a character and never moved a setting kept the screen's 2; step 6b (his answer of
  * 4 December to the Retina question, "sure") takes the tier's render scale for every profile with no settings saved, characters or
  * none (his Mac, and the bench's profile, which makes a character before the world). A profile that saved a setting keeps every one as
- * it was read, the render scale at its default included: what a player chose stands. `characters` is kept for the call's shape.
+ * it was read, the render scale at its default included: what a player chose stands. "Saved" counts a save that put every setting back
+ * to its default (step 6b's check: `settings.ts`' mark, so a Retina player who chose the screen's own 2 keeps it; before the mark such a
+ * player, settings and all removed, was started on 1.5 again at every load). `characters` is kept for the call's shape.
  */
 export function isNewPlayer(settingsSaved: boolean, _characters: number): boolean {
   return !settingsSaved;
@@ -167,6 +169,37 @@ export function startOnTier<S extends Pick<Settings, TierKey>>(s: S, defaults: P
   }
   if (moved && save !== null) save(s);
   return s;
+}
+
+/**
+ * How much a value of one of the tiers' settings asks of the machine, to compare two values of the same setting (more asks more): the
+ * value itself, but a switch (on asks more), the edge smoothing (Upscaled, 2, the least, then off, 0, then Full, 1) and the trees'
+ * reach (0, as far as the ground goes, the most). NaN for a value it cannot place. Pure.
+ */
+export function tierCostOf(k: TierKey, v: unknown): number {
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'number' || !(v === v)) return NaN;
+  if (k === 'smoothing') return v === 2 ? 0 : v === 0 ? 1 : v === 1 ? 2 : NaN;
+  if (k === 'floraTreeReach') return v > 0 ? v : Infinity;
+  return v;
+}
+
+/**
+ * Step 6b's lost device, "Reload at <the tier under it>" (`deviceLost.ts`, `App.keepLostLower`): the tier `lower`'s settings for this
+ * screen written into `s` wherever they ask less of the machine than what stands, and nowhere what stands already asks less (step 6b's
+ * check: a render scale the player had lowered under High's would have been raised by High's whole row). From a tier's own row it writes
+ * the lower tier's whole. Answers the keys it moved. Pure.
+ */
+export function lowerTierInto(s: Pick<Settings, TierKey>, lower: TierName, dpr: number): TierKey[] {
+  const want = tierValues(lower, dpr) as Record<string, unknown>;
+  const moved: TierKey[] = [];
+  for (const k of TIER_KEYS) {
+    if (!(k in want) || same(s[k], want[k])) continue;
+    if (tierCostOf(k, s[k]) < tierCostOf(k, want[k])) continue;
+    (s as unknown as Record<string, unknown>)[k] = want[k];
+    moved.push(k);
+  }
+  return moved;
 }
 
 /**

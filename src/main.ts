@@ -433,7 +433,7 @@ import { remoteRopes } from './net/remoteRopes.ts';
 import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope.ts';
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
 import { DEFAULT_SETTINGS, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOT_LINES, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
-import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
+import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
 import { DYN_IN } from './sky/clouds/cloudDyn.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
@@ -13330,8 +13330,11 @@ class App {
     if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);
     // Pass 3, wave 2 (maker T): the clouds' steps start at the tier the settings stand nearest (2.6: Ultra's, else High's).
     if (GPU.webgpu) setCloudTier(tierNearest(this.settings, screenScale()));
-    // Step 6b: a lost device's way back at the tier under this one, kept whenever the tier moves.
-    if (GPU.webgpu) this.keepLostLower();
+    // Step 6b: a lost device's way back at the tier under this one, worked out again at the loss itself (`LOST_LOWER.refresh`).
+    if (GPU.webgpu) {
+      LOST_LOWER.refresh = () => this.keepLostLower();
+      this.keepLostLower();
+    }
     // The volumetrics master's word beside its knob: "from the next arrival", or greyed with the hatch.
     this.menu.knobState = (key) => this.volKnobState(key);
     // Escape: in the world it opens the menu (the browser drops the pointer lock on it, which is
@@ -25445,12 +25448,13 @@ class App {
     if (!moved.length && !clouds) return;
     if (moved.length) saveSettings(this.settings);
     this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved)).catch((err) => console.warn('quality tier', err));
-    this.keepLostLower();
   }
 
   /**
    * Step 6b (his Mac's Ultra, where the device was lost): the lost-device screen's second way back (`LOST_LOWER`, `deviceLost.ts`), the
-   * tier under the one the settings stand nearest, saved there before the reload; none at Low.
+   * tier under the one the settings stand nearest, saved there before the reload; none at Low. Worked out at the loss itself
+   * (`LOST_LOWER.refresh`, step 6b's check: a setting moved on its own since the start left it stale), and the tier written only where it
+   * asks less than what stands (`lowerTierInto`: a render scale the player lowered is never raised by it).
    */
   private keepLostLower(): void {
     const dpr = screenScale();
@@ -25459,7 +25463,7 @@ class App {
     LOST_LOWER.label = lower ? TIER_LABELS[lower] : null;
     LOST_LOWER.save = lower
       ? () => {
-          Object.assign(this.settings, tierValues(lower, dpr));
+          lowerTierInto(this.settings, lower, dpr);
           saveSettings(this.settings);
         }
       : null;
