@@ -747,6 +747,12 @@ else {
     // sky" proof): its name in the toggle's type, its line of words and its line; no program's text.
     ["  describe(toggle?: 'dome' | 'skybox' | 'stars' | 'dust' | 'sprites' | 'clouds'): Record<string, unknown> {", "  describe(toggle?: 'dome' | 'skybox' | 'stars' | 'dust' | 'sprites'): Record<string, unknown> {"],
     [slice("    // Pass 2, wave 4 (maker A): SWG's cloud sheets, so the air's sky can be seen alone", "    if (toggle === 'skybox'"), ''],
+    // The planet viewer's fix of 5 December: a space zone's stars, their quads and the field, drawn at infinity on WebGPU under
+    // our sky (`markSkyBehind`), so the planets drawn after them cover them: its import and its two marks with their words; no
+    // program's text.
+    ["import { markSkyBehind } from '../sky/air/airHazeMath.ts';\n", ''],
+    [slice("        // (the planet viewer's fix of 5 Dec) drawn at infinity", '        const width = (2 * c.size'), ''],
+    [slice("      // (the planet viewer's fix of 5 Dec) in space, drawn at infinity", '      this.stars = new THREE.Points(g, mat);'), ''],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
   const unOurs = OURS.reduce((s, [p, q]) => s.replace(p, () => q), nowSk);
