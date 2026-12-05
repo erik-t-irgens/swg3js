@@ -328,7 +328,7 @@ class ModelBody {
     eyeL: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
     downL: new THREE.Vector4(0.5, -0.5, 0.5, 0.5),
     glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
-    sizes: new THREE.Vector4(2048.5, 1024.5, 1.5, 0.5),
+    sizes: new THREE.Vector4(1024.5, 1024.5, 1.5, 0.5),
   };
   /** The card's numbers: its half width's tangent, its presence (the storms' fade), its light, the hold's most. */
   readonly cardV = new THREE.Vector4(0.1, 1, 1, 1);
@@ -379,7 +379,7 @@ class ModelBody {
     this.cam.matrixAutoUpdate = false;
     this.cam.matrixWorldAutoUpdate = false;
     this.cardV.x = this.tanC;
-    this.U.sizes.x = (parts.maps.outside.color.image as { width?: number } | undefined)?.width ?? 2048;
+    this.U.sizes.x = (parts.maps.outside.color.image as { width?: number } | undefined)?.width ?? 1024;
     this.U.sizes.y = (parts.maps.inside.color.image as { width?: number } | undefined)?.width ?? 1024;
     // the model: the inside first (opaque), then the shell's far half, then its near half
     const inside = new THREE.Mesh(parts.inside, modelMaterial('inside', parts.maps.inside, parts.metal.inside, parts.cover, this.U));

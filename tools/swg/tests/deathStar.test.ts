@@ -136,7 +136,7 @@ let shippedDish: number[] | null = null;
     const b = readFileSync(`${PACK}${im.uri}`);
     largest = Math.max(largest, b.readUInt32BE(16), b.readUInt32BE(20));
   }
-  ok(largest <= 2048, `no picture past 2048 (the bought maps are 8192 and 4096): the largest ${largest}`);
+  ok(largest <= 1024, `no picture past 1024, the owner's choice (the bought maps are 8192 and 4096): the largest ${largest}`);
   const x = json.scenes[0].extras;
   shippedDish = x.dish;
   ok(Array.isArray(x.dish) && Array.isArray(x.unbuilt) && existsSync(`${PACK}${x.cover}`), "its scene carries the dish's and the unbuilt side's middles and names the cover picture beside it");

@@ -2,7 +2,7 @@
 // The Death Star importer's command line:
 //
 //   npm run deathstar -- import "<the bought folder>" [--out public/models/death-star-2] [--textures=<folder of the maps>]
-//                                                    [--outside=2048] [--inside=1024] [--quiet]
+//                                                    [--outside=1024] [--inside=1024] [--quiet]
 //
 // Reads the bought folder (never writes there) and writes the game-ready model the game ships. See README.md.
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 if (command !== 'import' || rest.length !== 1) {
-  console.log('usage: npm run deathstar -- import "<the bought folder>" [--out public/models/death-star-2] [--textures=<folder>] [--outside=2048] [--inside=1024] [--quiet]');
+  console.log('usage: npm run deathstar -- import "<the bought folder>" [--out public/models/death-star-2] [--textures=<folder>] [--outside=1024] [--inside=1024] [--quiet]');
   process.exit(command ? 1 : 0);
 }
 

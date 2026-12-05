@@ -9,7 +9,7 @@ npm run deathstar -- import "<the folder of the bought files>"
 ```
 
 Options: `--out <folder>` writes somewhere else (the tests and the proofs use it), `--textures=<folder>` names a folder of the
-twelve maps already read out of `Textures.rar`, `--outside=<px>` and `--inside=<px>` the maps' sizes (2048 and 1024 to start;
+twelve maps already read out of `Textures.rar`, `--outside=<px>` and `--inside=<px>` the maps' sizes (1024 both to start, the owner's choice;
 a power of two that divides the source's 8192 and 4096), `--quiet` prints the report alone.
 
 It reads `DS2+OBJ.obj` and the maps (from `Textures/` beside it, or `Textures.rar` read into a folder of the system's temp

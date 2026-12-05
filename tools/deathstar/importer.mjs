@@ -16,13 +16,14 @@ import { readPng, writePng } from './png.mjs';
 export const SOURCE = { obj: 'DS2+OBJ.obj', rar: 'Textures.rar', textures: 'Textures' };
 
 /**
- * The maps' sizes, a number with its reason (the texture size is the owner's call). The outside starts at 2048 and the inside at
- * 1024 (the brief's starts): at SWG's own placement the station is about 290 pixels across on a 1080-line screen at the game's
- * 60 degree view (380 on 1440 lines), and the half of its shell that faces the eye spans half the outside map's width, so 2048
- * gives some three map texels a screen pixel there and 1024 about one and a half; the inside shows only through the cut. Moved
- * with `--outside=<px>` and `--inside=<px>` (a power of two that divides the source's 8192 and 4096).
+ * The maps' sizes, a number with its reason (the texture size is the owner's call). Both start at 1024, the owner's choice of 4
+ * December ("1024 for the death star is fine"; the wave's first start was 2048 for the outside): at SWG's own placement the
+ * station is about 290 pixels across on a 1080-line screen at the game's 60 degree view (380 on 1440 lines), and the half of
+ * its shell that faces the eye spans half the outside map's width, so 1024 gives some one and three quarter map texels a screen
+ * pixel there (1.3 on 1440 lines); the inside shows only through the cut. Moved with `--outside=<px>` and `--inside=<px>` (a
+ * power of two that divides the source's 8192 and 4096).
  */
-export const SIZES = { outside: 2048, inside: 1024 };
+export const SIZES = { outside: 1024, inside: 1024 };
 
 /** The shell's cover by direction from the middle, a latitude-longitude picture (the inside's shadow reads it). */
 export const COVER = { width: 512, height: 256 };

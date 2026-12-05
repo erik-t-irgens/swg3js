@@ -8,7 +8,7 @@ which lets the buyer use the model "multiple times in your projects, with no lim
 designer keeps the rights to the model. The listing says the mesh is a complete sphere and the holes are made by opacity.
 
 What this folder holds is the game-ready form the project made from it (`npm run deathstar -- import`, `tools/deathstar/`):
-one GLB of its two meshes (the outside and the inside, at radius 1), its maps shrunk to 2048 (outside) and
+one GLB of its two meshes (the outside and the inside, at radius 1), its maps shrunk to 1024 (outside) and
 1024 (inside), its normal maps in glTF's convention, and a 512 by 256 picture of the shell's
 cover by direction for the inside's shadow. The bought files themselves (the FBX, the OBJ, the C4D, the 8K maps, the zip and
 the rar) are never committed, copied into the repository or published.

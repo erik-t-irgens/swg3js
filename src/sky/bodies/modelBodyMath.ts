@@ -95,7 +95,7 @@ export const MODEL_BODY_TUNE = {
   fill: 0.08,
   /**
    * The cut's edge sharpened by its own screen derivative where the map is magnified (1) or left soft (0). 1 to start: at a
-   * size the owner gives that brings the station near, the 2048 map's edges would blur; at SWG's size the map is minified and
+   * size the owner gives that brings the station near, the 1024 map's edges would blur; at SWG's size the map is minified and
    * the lattice is drawn by its mean cover, which this leaves alone.
    */
   sharpen: 1,
