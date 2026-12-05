@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
-import { DYN_CLOCK, DYN_IN, DYN_SETTLE, DYN_STATE, DYN_TUNE, DYN_WINDOW, DynState, dynCard, dynReset, dynStep, dynStepsOf } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_BANDS, DYN_CLOCK, DYN_IN, DYN_SETTLE, DYN_STATE, DYN_TUNE, DYN_WINDOW, DynState, dynBands, dynCard, dynReset, dynStep, dynStepsOf } from '../../../src/sky/clouds/cloudDyn.ts';
 import { CLOUD_U, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_TIER_STEPS, CLOUD_TUNE, setCloudTier } from '../../../src/sky/clouds/cloudTune.ts';
 
@@ -58,6 +58,8 @@ if (process.argv[2] === 'alloc') {
       dynCard(s, IV[at] * 0.25);
       dynStep(s, true, T.raisedSteps, T.raisedStepsHorizon, T.steps, T.stepsHorizon);
       writeWayInto(CLOUD_U, (k & 1023) === 5);
+      // Step 6b: the bands' guard, its marks crossed both ways by the same load.
+      dynBands(4);
       k++;
     }
   };
@@ -207,6 +209,44 @@ const ok = (cond: boolean, what: string) => {
   }
   ok(c.lowered === 4 && c.cdMed === 6, 'clouds taking 6 ms of it do');
   DYN_CLOCK.trusted = false;
+}
+
+// ------------------------------------------------------------------------------------------------ 5b. the bands' guard (the watchdog's)
+{
+  const B = DYN_BANDS;
+  const band = (iv: number, mn: number, n: number, max = 4): number => {
+    let last = 0;
+    for (let i = 0; i < n; i++) {
+      DYN_IN.interval = iv;
+      DYN_IN.main = mn;
+      last = dynBands(max);
+    }
+    return last;
+  };
+  B.iv = 16.5;
+  B.mn = 0.5;
+  B.on = false;
+  DYN_IN.held = false;
+  DYN_IN.built = false;
+  ok(DYN_TUNE.bandFrom === 25 && band(8, 5, 600) === 1 && !B.on, `at 125 frames a second (8 ms) the march is drawn whole: each band past the first costs the slowest rays' wait again (from ${DYN_TUNE.bandFrom} ms)`);
+  ok(band(52, 6, 12) === 4 && B.on, "at the Mac's Ultra (52 ms a frame, the main thread free) its tier's four bands within a dozen frames");
+  ok(band(52, 6, 1, 1) === 1, 'a tier of one band draws one whatever the frame');
+  ok(band(21, 6, 200) === 4, 'once on, it holds above three quarters of the mark (hysteresis: no flapping at its edge)');
+  ok(band(15, 6, 400) === 1 && !B.on, 'and lets go under it, slowly');
+  ok(band(52, 48, 200) === 1, 'a frame the main thread holds (48 ms of 52) is no long march: one band');
+  B.on = false;
+  band(8, 5, 400);
+  DYN_IN.built = true;
+  ok(band(400, 5, 30) === 1, 'frames that built a program, however long, move nothing');
+  DYN_IN.built = false;
+  DYN_IN.held = true;
+  ok(band(400, 5, 30) === 1, 'nor do a journey\'s');
+  DYN_IN.held = false;
+  const was = DYN_TUNE.bandFrom;
+  DYN_TUNE.bandFrom = 0;
+  ok(band(8, 5, 1) === 4, 'with the mark at nought, always its bands');
+  DYN_TUNE.bandFrom = was;
+  band(8, 5, 600);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the frame makes nothing

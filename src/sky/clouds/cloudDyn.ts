@@ -54,6 +54,14 @@ export const DYN_TUNE = {
    * main thread free, and on the PC's bench two such in a row once dropped the clouds for half a minute.
    */
   panic: 3,
+  /**
+   * The march's bands (`marchBands`, Ultra's 4) are drawn only while the frame runs past this many milliseconds with the main thread free,
+   * ms: 25. Under 40 frames a second no one submission of the march comes near a watchdog's limit (his Mac lost its device at Ultra at
+   * 19 a second), and each band past the first costs a frame about half a millisecond on the PC at Ultra (its slowest rays waited for
+   * once a band: 3.1 ms of march whole, 4.2 in two, 5.0 in four, 7.4 in eight in open dusk). Nought draws them always. Not a look: the
+   * bands are the one render's picture to the byte.
+   */
+  bandFrom: 25,
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
@@ -66,7 +74,37 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   calm: [0.25, 60],
   calmMost: [1, 600],
   panic: [1, 10],
+  bandFrom: [0, 200],
 };
+
+/**
+ * The bands' guard (`dynBands`, the march's frame): the frame's interval and the main thread's time, each smoothed (quick to rise, a
+ * quarter a frame; slow to fall, a fiftieth), the frames a hitch of the game's own makes left out; whether the march is drawn in bands
+ * now, and how many frames were. Kept; the report's and the tests'. Every field that holds a fraction starts as one.
+ */
+export const DYN_BANDS = { iv: 16.5, mn: 0.5, on: false, frames: 0 };
+
+/**
+ * One frame of the bands' guard: the march's bands now, `max` (the tier's `marchBands`) while the frame runs past `bandFrom` with the
+ * main thread under `mainShare` of it, else one; off again under three quarters of `bandFrom` or with the main thread holding the frame.
+ * Independent of the switch: the guard is the watchdog's, not the look's. Allocates nothing.
+ */
+export function dynBands(max: number): number {
+  const B = DYN_BANDS;
+  const I = DYN_IN;
+  const T = DYN_TUNE;
+  if (!I.held && !I.built && I.interval > 0) {
+    B.iv += (I.interval - B.iv) * (I.interval > B.iv ? 0.25 : 0.02);
+    B.mn += (I.main - B.mn) * (I.main > B.mn ? 0.25 : 0.02);
+  }
+  const free = B.mn < T.mainShare * B.iv;
+  if (!(T.bandFrom > 0)) B.on = true;
+  else if (B.on) B.on = free && B.iv > 0.75 * T.bandFrom;
+  else B.on = free && B.iv > T.bandFrom;
+  if (!(max > 1) || !B.on) return 1;
+  B.frames++;
+  return max;
+}
 
 /**
  * What the app writes each frame (`main.ts`): the frame's interval and the main thread's time for the frame before, ms; held (a journey,
@@ -273,6 +311,7 @@ export function dynReport(): Record<string, unknown> {
     lowered: s.lowered,
     raised: s.raised,
     panics: s.panics,
+    bands: { now: DYN_BANDS.on, frameMs: Number(DYN_BANDS.iv.toFixed(2)), mainMs: Number(DYN_BANDS.mn.toFixed(2)), framesBanded: DYN_BANDS.frames, fromMs: DYN_TUNE.bandFrom },
     tune: { ...DYN_TUNE },
   };
 }

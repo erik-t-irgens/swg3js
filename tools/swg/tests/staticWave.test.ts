@@ -292,7 +292,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,600}?ru\.w = \(adv > 0 && adv < 1 \? adv : 0\) \* sc;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
   // (The one model, 3 December: his recipe's own march and its switch went; the one program draws every layer.)
   // (Step 6b: drawn in its bands, `marchInBands`, one render of the mesh with one band.)
-  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,260}?const march = \(jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,300}?this\.marchInBands\(r, into, march, bandsOf\(CLOUD_TUNE\.marchBands\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,260}?const march = \(jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,300}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {

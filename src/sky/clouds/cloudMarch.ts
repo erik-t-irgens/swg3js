@@ -38,7 +38,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
-import { DYN_CLOCK, DYN_STATE, DYN_TUNE, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
+import { DYN_CLOCK, DYN_STATE, DYN_TUNE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 
@@ -3368,9 +3368,10 @@ export class GpuCloudPass implements FxPass {
     const jumping = u.t10.x > 1.5;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const march = (jumping ? this.marchG : this.marchOff).mesh;
-    // Step 6b: the march in its bands (`marchBands`), each its own submission; the probe's check of them first where asked.
+    // Step 6b: the march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
+    // the slowest rays' wait again); the probe's check of them first where asked.
     if (this.probe !== null) this.probeBands(r, into, march);
-    else this.marchInBands(r, into, march, bandsOf(CLOUD_TUNE.marchBands));
+    else this.marchInBands(r, into, march, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole && !CLOUD_FLIGHT.on) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -3522,8 +3523,9 @@ export class GpuCloudPass implements FxPass {
         whole: [this.whole.width, this.whole.height],
         flight: { on: CLOUD_FLIGHT.on, ship: CLOUD_FLIGHT.ship, climb: +this.flight.vy.toFixed(1) },
         tier: CLOUD_TIER.name,
-        // Step 6b: the march's bands a frame (each its own submission).
+        // Step 6b: the march's bands a frame (each its own submission) at this tier, drawn only while the frame runs long (`give.bands`).
         bands: bandsOf(CLOUD_TUNE.marchBands),
+        bandFrames: CLOUD_MARCH_STATS.bandFrames,
         reach: +CLOUD_U.t1.y.toFixed(0),
         ...CLOUD_REUSE_STATS,
       },
