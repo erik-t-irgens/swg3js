@@ -63,6 +63,8 @@ export interface HeldCardInfo {
   /** Its light (1 as converted) and its roll about the line to it, radians. */
   readonly light: number;
   readonly rollRad: number;
+  /** (The Death Star in Endor's eclipses) Its distance from the world's middle, km (0 none), which sets the model's light alone. */
+  readonly distanceKm: number;
   /** Where it hangs (unit, the sky's frame) and the card's turn there, roll included. */
   readonly dir: THREE.Vector3;
   readonly quaternion: THREE.Quaternion;

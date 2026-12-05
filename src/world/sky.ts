@@ -1101,7 +1101,7 @@ export class SwgSky {
       body.quaternion.copy(quaternion);
       body.visible = false;
       this.group.add(body);
-      this.cards.push({ disc: body, glow: null, file: p.picture, map, air: { kind: 'airless' }, slot: 'celestial', held: { name: p.name, picture: p.picture, light: p.light, rollRad: THREE.MathUtils.degToRad(p.rollDeg), dir, quaternion } });
+      this.cards.push({ disc: body, glow: null, file: p.picture, map, air: { kind: 'airless' }, slot: 'celestial', held: { name: p.name, picture: p.picture, light: p.light, rollRad: THREE.MathUtils.degToRad(p.rollDeg), distanceKm: p.distanceKm, dir, quaternion } });
       hung++;
     }
     return hung;

@@ -120,6 +120,36 @@ export const MODEL_BODY_RANGE: Record<keyof typeof MODEL_BODY_TUNE, readonly [nu
 /** Counts every move of the dials: the drawing draws its picture again when it moves. */
 export const MODEL_BODY_STATE = { version: 0 };
 
+/**
+ * (The Death Star in Endor's eclipses) How far the station's share of the star's light (`skyShade.ts`' `heldLight`, a channel at
+ * a time) moves before its picture is drawn again: a fiftieth of itself (`share` 0.02: steps of about 2% in a light's brightness
+ * are about the least the eye tells apart, so a fade drawn in them reads smooth), and never less than `least` 0.0005 of the
+ * star's whole light (below a fortieth of its light the steps go even, so the last of a fade into a giant's shadow takes some
+ * fifty more draws, and the station held at its brightest is then some three levels of an eight-bit screen from black). Through
+ * a giant's fade the share falls from 1 to its ring's ten-thousandth in about 236 such steps, against the picture drawn about
+ * once a second as the star moves, so its fade is smooth and the picture is never drawn every frame for long. Not a feel.
+ */
+export const MODEL_LIGHT_STEP = { share: 0.02, least: 0.0005 };
+
+/**
+ * Whether the station's light `now` (r, g, b) has moved a step (`MODEL_LIGHT_STEP`) from what its picture was last drawn with
+ * (`last[at]`, `last[at + 1]`, `last[at + 2]`): any channel by more than a fiftieth of what it was, or than `least`, whichever
+ * is the more. Read off kept fields, so nothing is made.
+ */
+export function lightMoved(last: Float64Array, at: number, now: { readonly x: number; readonly y: number; readonly z: number }): boolean {
+  const k = MODEL_LIGHT_STEP.share;
+  const least = MODEL_LIGHT_STEP.least;
+  const r = last[at];
+  const g = last[at + 1];
+  const b = last[at + 2];
+  const dr = now.x - r;
+  const dg = now.y - g;
+  const db = now.z - b;
+  if ((dr < 0 ? -dr : dr) > (k * r > least ? k * r : least)) return true;
+  if ((dg < 0 ? -dg : dg) > (k * g > least ? k * g : least)) return true;
+  return (db < 0 ? -db : db) > (k * b > least ? k * b : least);
+}
+
 /** The dials set from the console's argument, each held to its range; words for anything held or refused. */
 export function tuneModelBodies(o: Record<string, unknown>): string[] {
   const said: string[] = [];

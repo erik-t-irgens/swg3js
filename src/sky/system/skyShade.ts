@@ -88,6 +88,15 @@ export const SHADE_CASTERS = 4;
 const BAND_HEIGHTS = 6;
 /** The card's tables' record (`gpu`): seven vectors of four (`airTables.ts` reads them as they stand). */
 export const SHADE_GPU_FLOATS = 28;
+/**
+ * (The Death Star in Endor's eclipses) Where each number of a held body's registers (`SkyShade.held`) stands: written by its
+ * drawer, its way in the sky's frame (`dir`, three) and its distance from the world's middle in km (`km`); written back by
+ * `heldLight`, its place in the system's space in AU (`place`, three), its way there (`sys`, three), the share of the star's
+ * light reaching it (`share`, r, g, b), the star's angular radius from it (`sunRad`), how many casters it took (`n`) and the
+ * distance it stood at in km (`usedKm`: the one asked, held to at least the world's radius).
+ */
+export const HELD_AT = { dir: 0, km: 3, place: 4, sys: 7, share: 10, sunRad: 13, n: 14, usedKm: 15 } as const;
+export const HELD_FLOATS = 16;
 /** How far the card's march may look from the play area for a shadow's edge, km (a horizon ray's run through the air). */
 const MARCH_REACH_KM = 1500;
 /** The sunflower points the visible air is sampled at (equal areas), and the golden angle. */
@@ -372,6 +381,18 @@ export class SkyShade {
   private readonly bestV = new Float64Array(SHADE_CASTERS);
   /** A sun's numbers for the air share (the shadow plane's basis, the offset, the radii, the band, the air's light). */
   private readonly sh = new Float64Array(24);
+  /**
+   * (The Death Star in Endor's eclipses) A held body's registers (`HELD_AT`'s layout): its way in the sky and its distance,
+   * written by its drawer before `heldLight`; its place, its way in the system's space, the share of the star's light reaching
+   * it and the console's numbers, written back. Kept, so no number crosses the call.
+   */
+  readonly held = new Float64Array(HELD_FLOATS);
+  /** The casters the held body took last (item index, -2 the world), for the console. */
+  readonly heldWho = new Int16Array(SHADE_CASTERS);
+  /** The state the last frame worked from (the motion's own record, the same object every frame), or null before the first. */
+  private stNow: ShadeState | null = null;
+  /** The world's radius in AU again, kept in a typed register for heldLight (read off the field, node's compiler boxed it a frame). */
+  private readonly worldRad = new Float64Array(1);
 
   constructor(motion: ShadeMotion, model: ShadeModel & Record<string, unknown>, planet: string) {
     const m = motion.m;
@@ -406,6 +427,7 @@ export class SkyShade {
     this.worldRec = wrec;
     bandAirOf(wrec, this.worldAir, 0);
     this.worldRadius = wrec[AF.bottom] / AU_KM;
+    this.worldRad[0] = this.worldRadius;
     this.scaleKm = wrec[AF.rayH] > 0 ? wrec[AF.rayH] : 8;
     const c = casterOf(planet);
     const s2 = secondOf(planet);
@@ -467,6 +489,7 @@ export class SkyShade {
    */
   frame(mo: ShadeMotion, st: ShadeState, tune: { readonly eclipse: number }): void {
     this.frames++;
+    this.stNow = st;
     if (SHADE_TUNE.innerShare !== this.bandsAt) this.rebands();
     const e = tune.eclipse;
     const a = mo.casterJ;
@@ -994,6 +1017,244 @@ export class SkyShade {
     }
     const s = SHADE_TUNE.shadows;
     for (let ch = 0; ch < 3; ch++) out[ch] = 1 - s * (1 - out[ch]);
+  }
+
+  /**
+   * (The Death Star in Endor's eclipses, `A:\swg3js\port\DEATHSTAR-ECLIPSE.md`) The share of the star's light reaching a held
+   * body from where it really stands, by D's own rule for a body there (`bodies`, then `lightAt` at its middle), after the
+   * frame. Its way in the sky (`held`'s `dir`) is carried into the system's space by the turn's transpose (the turn's rows are
+   * the sky's axes there, so its transpose undoes it), and its place is where the line from the eye along that way meets its
+   * distance from the world's middle (`km`, held to at least the world's radius): the eye stands at the world's middle plus its
+   * up times its radius, so the place seen from where you stand is the held way to the bit of the arithmetic, where the world's
+   * middle along the same way would put a station at 17,500 km some 7 degrees from where it is drawn. From there: the star's
+   * disc as D sizes it, and the four casters standing deepest between it and the star (every drawn body, and the world at its
+   * true radius, its air record's: the station stands at true scale, so never `worldScale`), each a disc of its radius with its
+   * air's band, its reddening and its ring, worked at a point, a body's middle; then the shadows' strength as `lightAt` takes it
+   * and the motion's `eclipse` dial as the ground's light takes it (1 and 1 to start, so the share is `lightAt`'s own for a body
+   * there). Into `held`'s `share` (r, g, b), with its place, its way in the system, the star's radius from it, the casters taken
+   * (`heldWho`) and the distance used. 1, 1, 1 before the first frame or at a distance of nought. Allocates nothing.
+   */
+  heldLight(tune: { readonly eclipse: number }): void {
+    const h = this.held;
+    h[10] = 1;
+    h[11] = 1;
+    h[12] = 1;
+    h[14] = 0;
+    const st = this.stNow;
+    if (st === null || !(h[3] > 0)) return;
+    const p = st.pos;
+    const R = st.R;
+    const w3 = 3 * this.worldI;
+    const s3 = 3 * this.sunI;
+    // its way in the system's space: the sky's turn undone
+    const dx = h[0];
+    const dy = h[1];
+    const dz = h[2];
+    const ux = R[0] * dx + R[3] * dy + R[6] * dz;
+    const uy = R[1] * dx + R[4] * dy + R[7] * dz;
+    const uz = R[2] * dx + R[5] * dy + R[8] * dz;
+    h[7] = ux;
+    h[8] = uy;
+    h[9] = uz;
+    // its place: from the eye (the world's middle and its up, the turn's second row, times its radius) along that way, to where
+    // it stands its distance from the middle: |Rw z + t u| = D, so t = -b + sqrt(b^2 - Rw^2 + D^2) with b = Rw (z . u)
+    const Rw = this.worldRad[0];
+    const want = h[3] / AU_KM;
+    const D = Math.max(want, Rw);
+    const zx = R[3];
+    const zy = R[4];
+    const zz = R[5];
+    const b = Rw * (zx * ux + zy * uy + zz * uz);
+    const q = b * b - Rw * Rw + D * D;
+    const t = -b + Math.sqrt(q > 0 ? q : 0);
+    const px = p[w3] + zx * Rw + ux * t;
+    const py = p[w3 + 1] + zy * Rw + uy * t;
+    const pz = p[w3 + 2] + zz * Rw + uz * t;
+    h[4] = px;
+    h[5] = py;
+    h[6] = pz;
+    h[15] = D * AU_KM;
+    // the star from there, its disc as D sizes it
+    let sx = p[s3] - px;
+    let sy = p[s3 + 1] - py;
+    let sz = p[s3 + 2] - pz;
+    const sd = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    if (!(sd > 1e-12)) return;
+    sx /= sd;
+    sy /= sd;
+    sz /= sd;
+    const rsj = Math.atan((this.sunMean * Math.tan(this.discA * DISC_TUNE.size)) / sd);
+    h[13] = rsj;
+    // D draws no shadow at all with its strength at nought (`bodies`): the whole light
+    if (!(SHADE_TUNE.shadows > 0)) return;
+    const band = SHADE_TUNE.band;
+    const bestK = this.bestK;
+    const bestV = this.bestV;
+    let n = 0;
+    for (let c = 0; c < SHADE_CASTERS; c++) {
+      bestK[c] = -1;
+      bestV[c] = 0;
+    }
+    // every drawn body and the world (-2), each a candidate where it stands toward the star and its shadow reaches the point
+    for (let k = -1; k < this.m; k++) {
+      let kx: number;
+      let ky: number;
+      let kz: number;
+      let Rk: number;
+      let thickK: number;
+      if (k < 0) {
+        kx = p[w3];
+        ky = p[w3 + 1];
+        kz = p[w3 + 2];
+        Rk = Rw;
+        thickK = this.worldAir[0] > 0 ? this.worldAir[1] * band : 0;
+      } else {
+        if (!this.eligible[k]) continue;
+        const k3 = 3 * this.bodyOf[k];
+        kx = p[k3];
+        ky = p[k3 + 1];
+        kz = p[k3 + 2];
+        Rk = this.radius[k];
+        thickK = this.air[8 * k] > 0 ? this.air[8 * k + 1] * band : 0;
+      }
+      const vx = kx - px;
+      const vy = ky - py;
+      const vz = kz - pz;
+      const ud = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      if (!(ud > 1e-12) || ud >= sd) continue;
+      const cd = (vx * sx + vy * sy + vz * sz) / ud;
+      if (!(cd > 0)) continue;
+      const dlt = Math.acos(cd > 1 ? 1 : cd);
+      // a point has no radius of its own (D's `self` is nought), so the caster is admitted exactly where its outer disc's share
+      // starts, the share's own arcsine: D's arctangent, with a body's own radius on top, admits everything the share reaches,
+      // and without it the world's shadow would end a degree and more early at 17,500 km (21.3 against 20.0), a step to light
+      const o1 = (Rk * (1 + thickK)) / ud;
+      const outer = Math.asin(o1 < 1 ? o1 : 1);
+      const margin = dlt - (rsj + outer);
+      if (!(margin < 0)) continue;
+      let at = n < SHADE_CASTERS ? n : -1;
+      if (at < 0) {
+        let worst = 0;
+        for (let c = 1; c < SHADE_CASTERS; c++) if (bestV[c] > bestV[worst]) worst = c;
+        if (margin < bestV[worst]) at = worst;
+      } else n++;
+      if (at < 0) continue;
+      bestK[at] = k < 0 ? -2 : k;
+      bestV[at] = margin;
+    }
+    h[14] = n;
+    // `lightAt`'s arithmetic at the point (a body's middle): each caster's three discs over the star's, by the smooth share
+    const ring = SHADE_TUNE.ring;
+    const inner = SHADE_TUNE.innerShare;
+    let lr = 1;
+    let lg = 1;
+    let lb = 1;
+    for (let c = 0; c < n; c++) {
+      const k = bestK[c];
+      this.heldWho[c] = k;
+      let kx: number;
+      let ky: number;
+      let kz: number;
+      let Rk: number;
+      let A: Float64Array;
+      let a0: number;
+      if (k === -2) {
+        kx = p[w3];
+        ky = p[w3 + 1];
+        kz = p[w3 + 2];
+        Rk = Rw;
+        A = this.worldAir;
+        a0 = 0;
+      } else {
+        const k3 = 3 * this.bodyOf[k];
+        kx = p[k3];
+        ky = p[k3 + 1];
+        kz = p[k3 + 2];
+        Rk = this.radius[k];
+        A = this.air;
+        a0 = 8 * k;
+      }
+      const vx = kx - px;
+      const vy = ky - py;
+      const vz = kz - pz;
+      const ud = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      const cd = (vx * sx + vy * sy + vz * sz) / ud;
+      const thick = A[a0] > 0 ? A[a0 + 1] * band : 0;
+      const r0 = Rk / ud;
+      const rm = (Rk * (1 + thick * inner)) / ud;
+      const r1 = (Rk * (1 + thick)) / ud;
+      REG[0] = rsj;
+      REG[2] = Math.acos(cd < -1 ? -1 : cd > 1 ? 1 : cd);
+      REG[1] = Math.asin(r0 < 1 ? r0 : 1);
+      smoothShareReg();
+      const s0 = REG[3];
+      REG[1] = Math.asin(rm < 1 ? rm : 1);
+      smoothShareReg();
+      const sm = REG[3];
+      REG[1] = Math.asin(r1 < 1 ? r1 : 1);
+      smoothShareReg();
+      const s1 = REG[3];
+      lr *= 1 - s1 + (s1 - sm) * A[a0 + 5] + (sm - s0) * A[a0 + 2] + ring * s0 * A[a0 + 2];
+      lg *= 1 - s1 + (s1 - sm) * A[a0 + 6] + (sm - s0) * A[a0 + 3] + ring * s0 * A[a0 + 3];
+      lb *= 1 - s1 + (s1 - sm) * A[a0 + 7] + (sm - s0) * A[a0 + 4] + ring * s0 * A[a0 + 4];
+    }
+    // the shadows' strength (`lightAt`'s), then the eclipse dial (the ground's): 1 - e (1 - (1 - s (1 - l)))
+    const s = SHADE_TUNE.shadows;
+    const e = tune.eclipse;
+    h[10] = 1 - e * (s * (1 - lr));
+    h[11] = 1 - e * (s * (1 - lg));
+    h[12] = 1 - e * (s * (1 - lb));
+  }
+
+  /**
+   * The held body's place as seen from the eye, a way in the sky's frame into `out` (x, y, z): the line from the eye to the place
+   * `heldLight` last stood it at, turned into the sky. The held way itself, to the arithmetic's last bits (the console's check
+   * and the tests'). Not a frame's.
+   */
+  heldSeen(out: Float64Array): void {
+    const st = this.stNow;
+    const h = this.held;
+    if (st === null) {
+      out[0] = h[0];
+      out[1] = h[1];
+      out[2] = h[2];
+      return;
+    }
+    const p = st.pos;
+    const R = st.R;
+    const w3 = 3 * this.worldI;
+    const Rw = this.worldRad[0];
+    let vx = h[4] - (p[w3] + R[3] * Rw);
+    let vy = h[5] - (p[w3 + 1] + R[4] * Rw);
+    let vz = h[6] - (p[w3 + 2] + R[5] * Rw);
+    const l = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    if (!(l > 0)) {
+      out[0] = h[0];
+      out[1] = h[1];
+      out[2] = h[2];
+      return;
+    }
+    vx /= l;
+    vy /= l;
+    vz /= l;
+    out[0] = R[0] * vx + R[1] * vy + R[2] * vz;
+    out[1] = R[3] * vx + R[4] * vy + R[5] * vz;
+    out[2] = R[6] * vx + R[7] * vy + R[8] * vz;
+  }
+
+  /** What the console says of the held body last worked: its distance, its place's distance from the eye, its share, its casters. */
+  heldReport(mo: { items: readonly { name: string }[] }): Record<string, unknown> {
+    const h = this.held;
+    const who: string[] = [];
+    for (let c = 0; c < h[14]; c++) who.push(this.heldWho[c] === -2 ? `${this.planet} (the world)` : (mo.items[this.heldWho[c]]?.name ?? String(this.heldWho[c])));
+    return {
+      distanceKm: Math.round(h[3]),
+      usedKm: Math.round(h[15]),
+      worldRadiusKm: Math.round(this.worldRadius * AU_KM),
+      share: [h[10], h[11], h[12]].map((v) => Number(v.toPrecision(4))),
+      sunRadDeg: Number(((h[13] * 180) / Math.PI).toPrecision(4)),
+      casters: who,
+    };
   }
 
   /** What the console says: the suns' light, the dominant occluders, each shadowed body's casters. */

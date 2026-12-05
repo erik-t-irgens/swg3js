@@ -24,6 +24,7 @@ interface Answer {
   scavenges: number;
   bodies: number;
   drawn: number[];
+  shadeLeast: number;
 }
 const run = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -54,6 +55,7 @@ const all: Answer[] = [];
 while (all.length < PROCESSES) all.push(...(await Promise.all(Array.from({ length: Math.min(AT_ONCE, PROCESSES - all.length) }, () => run()))));
 ok(all.every((a) => a.bodies === 1), 'each child made the station over its stand-in model (its stand-in renderer drawing nothing)');
 ok(all.every((a) => a.drawn.every((n) => n > 100_000)), 'its picture drawn again through the windows as the star moved in its axes and the dials moved');
+ok(all.every((a) => a.shadeLeast < 0.01), `(the Death Star in Endor's eclipses) Endor's system applied and its clock moving, the station's frame worked its share of the star's light through the giant's eclipses (least ${Math.max(...all.map((a) => a.shadeLeast)).toExponential(1)} at the most of the twelve)`);
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const per = Math.max(0, a.made) / a.frames;

@@ -297,7 +297,14 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   };
   const c = B.cleanBodiesFile(raw);
   const h = c.file.held;
-  ok(h.endor?.deathstar && JSON.stringify(h.endor.deathstar) === JSON.stringify({ picture: 'moon_deathstar2', yawDeg: 150, pitchDeg: 90, size: 0.8, rollDeg: 12, light: 1.5 }), 'a held body kept as numbers and one known picture, its pitch held to 90, a word of his dropped');
+  ok(h.endor?.deathstar && JSON.stringify(h.endor.deathstar) === JSON.stringify({ picture: 'moon_deathstar2', yawDeg: 150, pitchDeg: 90, size: 0.8, rollDeg: 12, light: 1.5, distanceKm: 17500 }), 'a held body kept as numbers and one known picture, its pitch held to 90, a word of his dropped, and (written before the Death Star in Endor\'s eclipses) its distance the start, Endor\'s synchronous height');
+  {
+    // (the Death Star in Endor's eclipses) the distance kept as a number and held to its range; a word in its place takes the start
+    const d = B.cleanBodiesFile({ version: 1, held: { endor: { a: { picture: 'moon_deathstar1', yawDeg: 140, pitchDeg: 30, size: 0.6, distanceKm: 40000.5 }, far: { picture: 'moon_deathstar1', distanceKm: 250000 }, under: { picture: 'moon_deathstar1', distanceKm: -3 }, none: { picture: 'moon_deathstar1', distanceKm: 0 }, word: { picture: 'moon_deathstar1', distanceKm: 'near' } } } });
+    const e = d.file.held.endor;
+    ok(e.a.distanceKm === 40000.5 && e.far.distanceKm === 100000 && e.under.distanceKm === 0 && e.none.distanceKm === 0 && e.word.distanceKm === 17500 && d.dropped === 1, `a held body's distance kept (40000.5), held to 0 and 100,000 km, nought kept as nought (its light as before), a word in its place the start and counted (${d.dropped} dropped)`);
+    ok(B.HELD_DEATH_STAR.distanceKm === 17500 && B.HELD_RANGE.distanceKm[0] === 0 && B.HELD_RANGE.distanceKm[1] === 100000, "the start is Endor's synchronous height (17,500 km) and the range 0 to 100,000 km");
+  }
   ok(h.endor?.cruiser && h.endor.cruiser.picture === 'cels_moncal_cruiser' && h.endor.cruiser.yawDeg === 140 && h.endor.cruiser.size === 0.6, "a picture named with its extension is SWG's name; a number not a number takes SWG's placement's");
   ok(!h.endor?.bad && !h['Bad World'] && !h.tatooine && c.dropped >= 4, `a picture not of the sky pack, a world or a body of no plain id, are dropped (${c.dropped} dropped)`);
   ok(JSON.stringify(B.cleanBodiesFile({ version: 1 }).file.held) === '{}', 'a file without the key holds none (an older viewer\'s file reads as before)');

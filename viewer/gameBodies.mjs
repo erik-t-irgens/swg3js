@@ -193,14 +193,16 @@ export function gameBodiesFile(data, opts = {}) {
  */
 export const HELD_PICTURES = ['moon_deathstar1', 'moon_deathstar2', 'moon_deathstar3', 'moon_deathstar', 'cels_moncal_cruiser', 'cels_star_destroyer'];
 
-/** Each number's range (the game's reader holds them so too). */
-export const HELD_RANGE = { yawDeg: [-360, 360], pitchDeg: [-90, 90], size: [0.01, 20], rollDeg: [-360, 360], light: [0, 8] };
+/** Each number's range (the game's reader holds them so too; the distance 0, none, to 100,000 km). */
+export const HELD_RANGE = { yawDeg: [-360, 360], pitchDeg: [-90, 90], size: [0.01, 20], rollDeg: [-360, 360], light: [0, 8], distanceKm: [0, 100000] };
 
 /**
  * SWG's own placement of Endor's Death Star (its environment's `GSCL` chunks): yaw 140, pitch 30, size 0.6, stage 1 (the
- * half-built sphere), unrolled, as converted. A held body's number left out takes it.
+ * half-built sphere), unrolled, as converted; and (the Death Star in Endor's eclipses) 17,500 km from the world's middle,
+ * Endor's synchronous height by the lore's numbers (the game's `HELD_DISTANCE_KM`, its reason there), which sets its light
+ * through the eclipses alone. A held body's number left out takes it.
  */
-export const HELD_START = { picture: 'moon_deathstar1', yawDeg: 140, pitchDeg: 30, size: 0.6, rollDeg: 0, light: 1 };
+export const HELD_START = { picture: 'moon_deathstar1', yawDeg: 140, pitchDeg: 30, size: 0.6, rollDeg: 0, light: 1, distanceKm: 17500 };
 
 /** One held body as the game's file carries it (numbers and its picture), or null where its picture is not one of the list. */
 export function heldBody(b) {

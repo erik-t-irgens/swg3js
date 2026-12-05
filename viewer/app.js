@@ -3108,14 +3108,14 @@ function editHeld(zone, fn, panel = true) {
   heldChanged(panel || first);
 }
 
-/** The panel's box: each held body's picture, yaw, pitch, size, roll and light; add one, take one away, back to SWG's. */
+/** The panel's box: each held body's picture, yaw, pitch, size, roll, light and distance; add one, take one away, back to SWG's. */
 function heldBox(zone) {
   const box = el('div', { class: 'held' });
   box.append(el('h3', { text: 'Held still in this sky' }));
   const list = heldOfZone(zone);
   const his = !!state.held[zone];
   box.append(el('p', { class: 'note', text: list.length
-    ? `${his ? 'Yours' : 'SWG\'s own, as its environment hangs it'}: ${list.length === 1 ? 'a body' : list.length + ' bodies'} that stand still in this sky, drawn from SWG's picture in the sky pack (a grey disc until the sky is converted with it). Yaw, pitch and size are SWG's celestial numbers; light scales its brightness. "Save to game" sends them as the game's held bodies; a sky you leave as SWG's keeps SWG's.`
+    ? `${his ? 'Yours' : 'SWG\'s own, as its environment hangs it'}: ${list.length === 1 ? 'a body' : list.length + ' bodies'} that stand still in this sky, drawn from SWG's picture in the sky pack (a grey disc until the sky is converted with it). Yaw, pitch and size are SWG's celestial numbers; light scales its brightness; distance is how far it stands from the world's middle, which sets its light through the eclipses in the game. "Save to game" sends them as the game's held bodies; a sky you leave as SWG's keeps SWG's.`
     : 'Nothing stands still in this sky. Add one of SWG\'s sky sprites below (the Death Star\'s stages, the Mon Calamari cruiser, a Star Destroyer); "Save to game" sends it.' }));
   for (const h of list) {
     const row = el('div', { class: 'held-body' });
@@ -3133,6 +3133,7 @@ function heldBox(zone) {
       ['size', 'Size', 0.01, 20, 0.01, '', 'SWG\'s celestial size: its square fills 2 atan(size / 3) of the sky'],
       ['rollDeg', 'Roll', -360, 360, 0.5, '°', 'Its turn about the line of sight'],
       ['light', 'Light', 0, 8, 0.01, '×', 'Its brightness against the picture as converted (1)'],
+      ['distanceKm', 'Distance (km)', 0, 100000, 50, '', 'How far it stands from the world\'s middle, which sets only its light in the game: under an applied system the Death Star model shares the eclipses the land sees (the giant\'s) and passes through the world\'s own shadow by night, from where it really is. 17,500 is Endor\'s synchronous height; 0 leaves its light as before. Its drawn size stays Size.'],
     ]) {
       row.append(settingRow({
         label, value: h[key], swgValue: start[key], savedValue: undefined, min, max, step, unit, title, changed: his && h[key] !== start[key],

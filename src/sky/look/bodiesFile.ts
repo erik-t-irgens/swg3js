@@ -45,6 +45,7 @@
 import { fetchPublic } from '../../world/packFiles.ts';
 import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, airDialsOf, setAirFileFields, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
 import { SMOKE_DIAL_NAMES } from './airProfile.js';
+import { HELD_DISTANCE_KM } from '../bodies/heldBodies.ts';
 
 /** The version this reader knows (the viewer's `GAME_BODIES_VERSION`). */
 export const BODIES_VERSION = 1;
@@ -69,7 +70,8 @@ export interface BodyLook {
  * A body held still in a ground world's sky (pass 2, wave 4b; the brief's `held` key): the Death Star over Endor, any of SWG's
  * sky sprites he places. `picture` a sky pack picture's SWG name with no extension; `yawDeg`, `pitchDeg` and `size` SWG's
  * celestial numbers as the converter writes them; `rollDeg` its turn on the card; `light` its brightness's scale (1 as
- * converted). Numbers and one plain word, nothing else.
+ * converted); (the Death Star in Endor's eclipses) `distanceKm` its distance from the world's middle, which sets its light
+ * through the eclipses alone (0 none; a file of before it reads `HELD_DISTANCE_KM`). Numbers and one plain word, nothing else.
  */
 export interface HeldBody {
   picture: string;
@@ -78,13 +80,17 @@ export interface HeldBody {
   size: number;
   rollDeg: number;
   light: number;
+  distanceKm: number;
 }
 
 /** The pictures a held body may name (a sky pack's, by SWG's names): the Death Star's four stages and SWG's two ship sprites. */
 export const HELD_PICTURES = ['moon_deathstar1', 'moon_deathstar2', 'moon_deathstar3', 'moon_deathstar', 'cels_moncal_cruiser', 'cels_star_destroyer'] as const;
 
-/** Each number's range (a held body's numbers are held to them; SWG's celestial size is the square's, 0 to 20). */
-export const HELD_RANGE = { yawDeg: [-360, 360], pitchDeg: [-90, 90], size: [0.01, 20], rollDeg: [-360, 360], light: [0, 8] } as const;
+/**
+ * Each number's range (a held body's numbers are held to them; SWG's celestial size is the square's, 0 to 20; the distance 0,
+ * none, to 100,000 km, some forty times Endor's own radius and still well inside its giant's reach).
+ */
+export const HELD_RANGE = { yawDeg: [-360, 360], pitchDeg: [-90, 90], size: [0.01, 20], rollDeg: [-360, 360], light: [0, 8], distanceKm: [0, 100000] } as const;
 
 /**
  * A space place as his Save to game sets it (pass 2, wave 5, maker L; deferred from 4b): its direction's yaw and pitch and its
@@ -171,15 +177,16 @@ export function cleanHeld(raw: unknown, start: HeldBody, count: { dropped: numbe
     }
     return v < lo ? lo : v > hi ? hi : v;
   };
-  return { picture: pic, yawDeg: num('yawDeg'), pitchDeg: num('pitchDeg'), size: num('size'), rollDeg: num('rollDeg'), light: num('light') };
+  return { picture: pic, yawDeg: num('yawDeg'), pitchDeg: num('pitchDeg'), size: num('size'), rollDeg: num('rollDeg'), light: num('light'), distanceKm: num('distanceKm') };
 }
 
 /**
  * SWG's own placement of Endor's Death Star (its environment's `GSCL` chunks, the sweep's reading): yaw 140°, pitch 30°, size
- * 0.6, at stage 1, the half-built sphere (`moon_deathstar1`, about 1 ABY: the owner's answer), unrolled, as converted. What a
- * held body the file names takes for a number it leaves out; the converter's own numbers stand where the sky pack has them.
+ * 0.6, at stage 1, the half-built sphere (`moon_deathstar1`, about 1 ABY: the owner's answer), unrolled, as converted, and (the
+ * Death Star in Endor's eclipses) at Endor's synchronous height (`HELD_DISTANCE_KM`, its reason there). What a held body the
+ * file names takes for a number it leaves out; the converter's own numbers stand where the sky pack has them.
  */
-export const HELD_DEATH_STAR: HeldBody = { picture: 'moon_deathstar1', yawDeg: 140, pitchDeg: 30, size: 0.6, rollDeg: 0, light: 1 };
+export const HELD_DEATH_STAR: HeldBody = { picture: 'moon_deathstar1', yawDeg: 140, pitchDeg: 30, size: 0.6, rollDeg: 0, light: 1, distanceKm: HELD_DISTANCE_KM };
 
 /** A ground world's held bodies by the file (its own ids to each body), or null where the file names none for it. */
 export function heldBodiesOf(world: string): Record<string, HeldBody> | null {

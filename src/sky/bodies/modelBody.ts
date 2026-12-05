@@ -23,7 +23,11 @@
 // frame worked from the screen's derivatives, its roughness under a GGX highlight); the inside, and the shell's inner face
 // seen through the cut, take the star only where the line from them toward it leaves the shell through its cut (the shell's
 // cover by direction, the importer's `shell-cover.png`), which is as far as one draw goes toward the shell's shadow. Its own
-// lamps (`glow`) and the forest moon's light from below (`fill`) are dials.
+// lamps (`glow`) and the forest moon's light from below (`fill`) are dials. (The Death Star in Endor's eclipses, the brief
+// `A:\swg3js\port\DEATHSTAR-ECLIPSE.md`) Under an applied system a held body with a distance (`distanceKm`, the held card's)
+// stands where it really is, and the star's light on it is the share every eclipse leaves it there (`skyShade.ts`' `heldLight`:
+// the giant, the other moons and the world itself, by D's own rule, reddened through a caster's air), the light from below falls
+// with the world's own daylight, and the lamps keep theirs; with no distance or no applied system its light is today's.
 //
 // **The lattice at a distance**: an alpha-tested lattice thins out in its mipmaps (a thin strut averaged with the holes round
 // it falls under the test). Here the cut is blended by the opacity's own mipmapped mean, which is exactly the share of each
@@ -32,8 +36,8 @@
 //
 // **Built behind the loading screen**: the model loaded, its programs compiled against its own picture (`compileAsync` with
 // that target set), drawn once, and its card hung in the sky's group before the sky is built. **A frame allocates nothing**:
-// kept records and fields; the picture is drawn again only when the star moves in the model's frame, a dial moves, or the
-// light from below or the star's colour changes.
+// kept records and fields; the picture is drawn again only when the star moves in the model's frame, a dial moves, the light
+// from below or the star's colour changes, or the eclipses' share moves a step (`MODEL_LIGHT_STEP`).
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial, RenderTarget } from 'three/webgpu';
 import * as TSL from 'three/tsl';
@@ -47,7 +51,9 @@ import { BODY_TUNE } from './bodyTier.ts';
 import { LOOK_BODY_TUNE } from './lookBodyMath.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
-import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, modelBodyDialsFor, modelForPicture, modelPicturePx, modelRiseTan, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
+import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, lightMoved, modelBodyDialsFor, modelForPicture, modelPicturePx, modelRiseTan, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
+// (the Death Star in Endor's eclipses) the applied system's motion, whose shade works the station's share of the star's light
+import { MOTION_TUNE, SKY_MOTION } from '../system/skyMotion.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -152,6 +158,11 @@ interface ModelUniforms {
   glow: THREE.Vector4;
   /** The outside map's and the inside map's sizes, the sharpen switch. */
   sizes: THREE.Vector4;
+  /**
+   * (The Death Star in Endor's eclipses) The share of the star's light reaching it, r, g, b (`skyShade.ts`' `heldLight`: every
+   * eclipse from where it really stands, reddened through a caster's air); 1, 1, 1 with no distance or no applied system. w unused.
+   */
+  shade: THREE.Vector4;
 }
 
 /**
@@ -186,6 +197,7 @@ function modelMaterial(kind: 'front' | 'back' | 'inside', maps: SurfaceMaps, met
   const downL = uniform(U.downL);
   const glowU = uniform(U.glow);
   const sizes = uniform(U.sizes);
+  const shadeU = uniform(U.shade);
   const shaded = kind !== 'front';
   const PI = Math.PI;
   m.colorNode = Fn(() => {
@@ -246,7 +258,9 @@ function modelMaterial(kind: 'front' | 'back' | 'inside', maps: SurfaceMaps, met
     };
     const sunThrough = shaded ? through(L) : float(1);
     const downThrough = shaded ? through(downL.xyz) : float(1);
-    const lit = diffuse.add(spec).mul(nl).mul(sunThrough);
+    // (the Death Star in Endor's eclipses) the star's light through every eclipse from where it stands, reddened through a
+    // caster's air; the lamps and the light from below are their own
+    const lit = diffuse.add(spec).mul(nl).mul(sunThrough).mul(shadeU.xyz);
     const below = diffuse.mul(downL.w).mul(max(dot(n, downL.xyz).mul(0.5).add(0.5), 0)).mul(downThrough);
     const rgb = lit.add(below).add(lamp.mul(glowU.xyz)).toVar('dsRgb');
     if (kind === 'inside') {
@@ -329,6 +343,7 @@ class ModelBody {
     downL: new THREE.Vector4(0.5, -0.5, 0.5, 0.5),
     glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
     sizes: new THREE.Vector4(1024.5, 1024.5, 1.5, 0.5),
+    shade: new THREE.Vector4(1, 1, 1, 0.5),
   };
   /** The card's numbers: its half width's tangent, its presence (the storms' fade), its light, the hold's most. */
   readonly cardV = new THREE.Vector4(0.1, 1, 1, 1);
@@ -348,8 +363,13 @@ class ModelBody {
   readonly rise: number;
   /** The model's turn in the card's frame, columns (written by `pose`). */
   private readonly M = new Float64Array(9);
-  /** What the picture was last drawn with (the star in the model's axes, the light below, the lamps, the dials' count). */
-  private readonly last = new Float64Array(8);
+  /** What the picture was last drawn with (the star in the model's axes, the light below, the lamps, the eclipses' share). */
+  private readonly last = new Float64Array(9);
+  /**
+   * (The Death Star in Endor's eclipses) Its distance from the world's middle, km (the held card's, from the viewer's Save to
+   * game or the start; `deathStar({ distanceKm })` moves it until the next loading screen): 0 leaves its light as before.
+   */
+  distanceKm = 0.5;
   private lastVersion = -1;
   up = false;
   due = true;
@@ -372,6 +392,8 @@ class ModelBody {
     // the picture's frustum a little past the station's limb (its rim stands to 1.005 of its radius)
     this.tanC = Math.tan(this.alpha) * 1.03;
     this.startTurn = startTurnOf(parts.dish);
+    const dk = card.held?.distanceKm;
+    this.distanceKm = typeof dk === 'number' && dk > 0 ? dk : 0;
     this.cam.fov = (2 * Math.atan(this.tanC) * 180) / Math.PI;
     this.cam.near = Math.max(0.01, this.D - 1.06);
     this.cam.far = this.D + 1.06;
@@ -568,7 +590,31 @@ class ModelBody {
     U.downL.z = -M[7];
     // the forest moon's daylight from below while the sun is up over its ground (eased over the sun's height round the horizon)
     const lift = s.y / 0.25 + 0.5;
-    U.downL.w = MODEL_BODY_TUNE.fill * (lift < 0 ? 0 : lift > 1 ? 1 : lift);
+    const raised = lift < 0 ? 0 : lift > 1 ? 1 : lift;
+    // (the Death Star in Endor's eclipses) where its world's system is applied and it has a distance: the star's light through
+    // every eclipse from where it really stands (`heldLight`, its registers written first, so no number crosses the call), and
+    // the ground's light from below falls with the world's own daylight (the motion's `daylight`, the air's share the eclipses
+    // leave the land: night-dark under the giant); else the whole of the star's light and today's light from below, to the bit
+    const mo = SKY_MOTION.now;
+    const sh = mo !== null ? mo.shade : null;
+    const held = this.card.held;
+    if (mo !== null && sh !== null && held !== undefined && this.distanceKm > 0) {
+      const io = sh.held;
+      io[0] = held.dir.x;
+      io[1] = held.dir.y;
+      io[2] = held.dir.z;
+      io[3] = this.distanceKm;
+      sh.heldLight(MOTION_TUNE);
+      U.shade.x = io[10];
+      U.shade.y = io[11];
+      U.shade.z = io[12];
+      U.downL.w = MODEL_BODY_TUNE.fill * raised * mo.daylight;
+    } else {
+      U.shade.x = 1;
+      U.shade.y = 1;
+      U.shade.z = 1;
+      U.downL.w = MODEL_BODY_TUNE.fill * raised;
+    }
     // the lamps over the star's colour, so the card's star light leaves them their own colour at the star's brightness
     const top = AIR.frame.bodyTop;
     const lum = LUMA[0] * top.r + LUMA[1] * top.g + LUMA[2] * top.b;
@@ -581,7 +627,8 @@ class ModelBody {
     if (top.b > 1e-6) U.glow.z = gl / top.b;
     else U.glow.z = MODEL_BODY_TUNE.glow;
     U.sizes.z = MODEL_BODY_TUNE.sharpen;
-    // drawn again when the star moves in the model's axes, a dial moves, or the light below or the lamps' colour change
+    // drawn again when the star moves in the model's axes, a dial moves, the light below or the lamps' colour change, or (the
+    // Death Star in Endor's eclipses) the eclipses' share moves a step (`lightMoved`, `MODEL_LIGHT_STEP`)
     const L = this.last;
     const dx = U.sunL.x - L[0];
     const dy = U.sunL.y - L[1];
@@ -590,7 +637,8 @@ class ModelBody {
     const moved = dx * dx + dy * dy + dz * dz > sm * sm;
     const fillMoved = Math.abs(U.downL.w - L[3]) > 0.002;
     const glowMoved = Math.abs(U.glow.x - L[4]) > L[4] * 0.01 + 1e-6 || Math.abs(U.glow.z - L[5]) > L[5] * 0.01 + 1e-6;
-    if (moved || fillMoved || glowMoved || MODEL_BODY_STATE.version !== this.lastVersion) this.due = true;
+    const shadeMoved = lightMoved(L, 6, U.shade);
+    if (moved || fillMoved || glowMoved || shadeMoved || MODEL_BODY_STATE.version !== this.lastVersion) this.due = true;
   }
 
   /** What `pose` compares against next, taken as it is drawn. */
@@ -603,6 +651,9 @@ class ModelBody {
     L[3] = U.downL.w;
     L[4] = U.glow.x;
     L[5] = U.glow.z;
+    L[6] = U.shade.x;
+    L[7] = U.shade.y;
+    L[8] = U.shade.z;
     this.lastVersion = MODEL_BODY_STATE.version;
     this.due = false;
   }
@@ -765,6 +816,14 @@ export class ModelBodies {
     return this.bodies.length;
   }
 
+  /** (The Death Star in Endor's eclipses) Every station stood `km` from the world's middle (the console's), its picture due. */
+  standAt(km: number): void {
+    for (const b of this.bodies) {
+      b.distanceKm = km;
+      b.due = true;
+    }
+  }
+
   report(): Record<string, unknown> {
     const fov = SCREEN_SEEN.fovDeg;
     return {
@@ -780,6 +839,13 @@ export class ModelBodies {
           radiusDeg: Number(((b.alpha * 180) / Math.PI).toFixed(3)),
           turnDeg: Number((((b.startTurn * 180) / Math.PI) + MODEL_BODY_TUNE.turnDeg).toFixed(2)),
           sunInModel: [b.U.sunL.x, b.U.sunL.y, b.U.sunL.z].map((v) => Number(v.toFixed(3))),
+          // (the Death Star in Endor's eclipses) its distance, the share of the star's light reaching it and the light from below
+          eclipse: {
+            distanceKm: b.distanceKm,
+            share: [b.U.shade.x, b.U.shade.y, b.U.shade.z].map((v) => Number(v.toPrecision(4))),
+            fromBelow: Number(b.U.downL.w.toPrecision(4)),
+            ...(b.distanceKm > 0 && SKY_MOTION.now?.shade ? { where: SKY_MOTION.now.shade.heldReport(SKY_MOTION.now) } : { where: b.distanceKm > 0 ? 'no applied system here: the whole of the star\'s light, as before' : 'no distance: the whole of the star\'s light, as before' }),
+          },
           // what it covers on this screen and the next ones at SWG's size and the viewer's largest (`stationCover`)
           cover: {
             here: stationCover(size, fov, SCREEN_SEEN.w, SCREEN_SEEN.h, b.U.sizes.x),
@@ -861,10 +927,17 @@ function pngOf(data: Float32Array, w: number, h: number, gain: number): string {
  * `__debug.deathStar()` says each station the model draws (its picture's size, its radius, its turn, the star in its axes, what
  * it covers on the screen at SWG's size and at the viewer's largest) and the dials; `({ tune: { on, turnDeg, tiltDeg, glow,
  * fill, sharpen } })` moves them; `({ show: false })` takes the model out for a cost's A/B; `({ picture: i, gain })` answers a
- * station's own picture as a PNG's address (its light per unit of the star's, times `gain`).
+ * station's own picture as a PNG's address (its light per unit of the star's, times `gain`); (the Death Star in Endor's
+ * eclipses) `({ distanceKm })` stands every station that far from the world's middle until the next loading screen (0 its light
+ * as before; the Save to game's number is the viewer's "Distance (km)"), held to the file's range.
  */
-async function modelBodiesHook(o?: { tune?: Record<string, unknown>; show?: boolean; picture?: number; gain?: number; bench?: number }): Promise<Record<string, unknown>> {
+async function modelBodiesHook(o?: { tune?: Record<string, unknown>; show?: boolean; picture?: number; gain?: number; bench?: number; distanceKm?: number }): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
+  if (o && typeof o.distanceKm === 'number' && Number.isFinite(o.distanceKm)) {
+    const v = o.distanceKm < 0 ? 0 : o.distanceKm > 100000 ? 100000 : o.distanceKm;
+    if (v !== o.distanceKm) out.said = [`distanceKm: held to ${v} (0 to 100000)`];
+    for (const s of CURRENT) s.standAt(v);
+  }
   if (o && typeof o.bench === 'number' && o.bench > 0) {
     const set = [...CURRENT][0];
     const ms = set ? set.bench(Math.min(1000, Math.floor(o.bench))) : null;

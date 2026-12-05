@@ -8,7 +8,8 @@
 //
 // **What the owner saved** is the viewer's Save to game, `public/sky/bodies.json`'s `held` key (maker A's reader keeps it
 // numbers and words; this reads it again the same way): `held[world][name] = { picture, yawDeg, pitchDeg, size, rollDeg,
-// light }`, `picture` a sky picture's SWG name with no extension, the angles and size SWG's celestial numbers. A world the file
+// light, distanceKm }`, `picture` a sky picture's SWG name with no extension, the angles and size SWG's celestial numbers, the
+// distance from the world's middle in km (the Death Star in Endor's eclipses: its light alone). A world the file
 // names holds exactly what the file lists for it; a world it does not name keeps what SWG's environment says.
 //
 // Where the picture comes from: the world's own pack where its sky carries it (Endor's three stages), else the shared sky
@@ -27,6 +28,12 @@ export interface HeldPlan {
   readonly rollDeg: number;
   /** Its brightness over the converted picture's (1 as converted). */
   readonly light: number;
+  /**
+   * (The Death Star in Endor's eclipses) Its distance from the world's middle, km: where it really is, which sets only its light
+   * (the star's share through every eclipse from there, `skyShade.ts`' `heldLight`), never its drawn size. 0 none: its light
+   * as before. `HELD_DISTANCE_KM` where neither SWG nor the file names one.
+   */
+  readonly distanceKm: number;
   /** Whose numbers: SWG's environment, or the owner's saved file. */
   readonly from: 'swg' | 'file';
   /** The SWG stage it shows, where SWG's list names one (1 to 3; 0 none). */
@@ -53,7 +60,16 @@ export interface SkyHeldEntry {
 export const HELD_STAGE = 1;
 
 /** The ranges a saved held body's numbers are held to (the Save to game reader's own, `bodiesFile.ts`' `HELD_RANGE`). */
-export const HELD_RANGE = { size: [0.01, 20], pitchDeg: [-90, 90], light: [0, 8] } as const;
+export const HELD_RANGE = { size: [0.01, 20], pitchDeg: [-90, 90], light: [0, 8], distanceKm: [0, 100000] } as const;
+
+/**
+ * (The Death Star in Endor's eclipses) A held body's distance from its world's middle where nothing names one, km: 17,500,
+ * Endor's synchronous height by the lore's numbers (a radius of about 2,450 km and a surface gravity of about 0.85 g, so
+ * GM = g R^2 = 5.0e13 m^3/s^2, and an 18-hour day: r = (GM T^2 / 4 pi^2)^(1/3) = 17,460 km from its middle), where a station
+ * held still in its sky would really stand. It sets only the station's light (the eclipses it shares with the land); its
+ * drawn size stays the held `size`. The owner's to move (the viewer's "Distance (km)"); 0 leaves its light as before.
+ */
+export const HELD_DISTANCE_KM = 17500;
 
 /** A picture's or a body's name: a short plain word. */
 const NAME = /^[a-z0-9_]{1,48}$/;
@@ -84,7 +100,7 @@ export function swgHeldOf(list: readonly SkyHeldEntry[] | null | undefined, stag
     const size = num(e.size);
     if (!NAME.test(picture) || yaw === null || pitch === null || size === null || !(size > 0)) continue;
     if (num(e.stage) !== stage) continue;
-    out.push({ name: heldNameOf(picture), picture, yawDeg: wrapDeg(yaw), pitchDeg: clampTo(pitch, HELD_RANGE.pitchDeg), size: clampTo(size, HELD_RANGE.size), rollDeg: 0, light: 1, from: 'swg', stage });
+    out.push({ name: heldNameOf(picture), picture, yawDeg: wrapDeg(yaw), pitchDeg: clampTo(pitch, HELD_RANGE.pitchDeg), size: clampTo(size, HELD_RANGE.size), rollDeg: 0, light: 1, distanceKm: HELD_DISTANCE_KM, from: 'swg', stage });
   }
   return out;
 }
@@ -108,8 +124,10 @@ export function fileHeldOf(held: unknown, world: string): HeldPlan[] | null {
     if (!NAME.test(picture) || yaw === null || pitch === null || size === null || !(size > 0)) continue;
     const roll = num(o.rollDeg) ?? 0;
     const light = num(o.light) ?? 1;
+    // (the Death Star in Endor's eclipses) a file of before it names no distance: the start
+    const distance = num(o.distanceKm) ?? HELD_DISTANCE_KM;
     const stage = /\d$/.test(picture) ? Number(picture.slice(-1)) : 0;
-    out.push({ name, picture, yawDeg: wrapDeg(yaw), pitchDeg: clampTo(pitch, HELD_RANGE.pitchDeg), size: clampTo(size, HELD_RANGE.size), rollDeg: wrapDeg(roll), light: clampTo(light, HELD_RANGE.light), from: 'file', stage });
+    out.push({ name, picture, yawDeg: wrapDeg(yaw), pitchDeg: clampTo(pitch, HELD_RANGE.pitchDeg), size: clampTo(size, HELD_RANGE.size), rollDeg: wrapDeg(roll), light: clampTo(light, HELD_RANGE.light), distanceKm: clampTo(distance, HELD_RANGE.distanceKm), from: 'file', stage });
   }
   return out;
 }
