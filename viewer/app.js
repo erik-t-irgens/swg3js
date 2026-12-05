@@ -53,6 +53,7 @@ import { STORM_DIALS, MOTION_DIALS } from '../src/sky/look/weather.js';
 // (the GPU port's pass 2, wave 4) "draw as the game does" with the game's own air, in place of the old gamelook.js; a picture
 // marked to ship with the game (pictures.js), Save to game's own writer's rules (its server's), and the game's planet names
 import { GameLook, stageSource, viewerWorldOf } from '../src/sky/look/gameAir.ts';
+import { frameNotes, gameFov } from '../src/sky/look/gameFrame.ts';
 import { shippable } from '../src/sky/look/pictures.js';
 import { Thunder } from '../src/sky/look/thunder.js';
 import { VOLUME_KINDS, VOLUME_DIALS } from '../src/sky/look/partdials.js';
@@ -978,7 +979,7 @@ function updatePlaceBar() {
     if (follows) { $('day').value = state.day; $('dayOut').textContent = String(state.day); }
     // the first round's day slider for a one-world sky; the real date and "now" under a star system
     updateClockBar(ground ? place.zone : null);
-    if (ground) renderSkyRule(place.zone);
+    if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }
     $('timeOut').textContent = clockText(state.hours);
     if (+$('time').value !== state.hours) $('time').value = state.hours;
     $('play').textContent = state.playing ? 'Pause' : 'Play';
@@ -2965,7 +2966,14 @@ function renderPlacePanel() {
     }));
   };
   num('size', 'Size', 0.1, 120, 0.1, '°', 'The angle it fills in the sky, across');
-  if (p.space) {
+  // (the viewer's fix of 5 December) under its world's system the body's direction is the system's, here and in the game, and
+  // its size the System tab's where that names one for this world: the dials that then move nothing say so, or stand down
+  const held = p.space ? null : systemHolds(p);
+  if (held && held.size !== null) panel.append(el('p', { class: 'note', text: `Under ${held.name} its size from ${worldName(p.zone)} is the System tab's (${fmtNum(held.size)}°), in this view and in the game: the Size above counts only where that is cleared.` }));
+  const heldWords = held && `Its direction is ${held.name}'s, in this view${held.applied ? ' and in the game' : ''}: move it in the System tab (Orbit size, Orbit tilt, Starts at, or drag it round its orbit in the System view).`;
+  if (held && held.applied) {
+    panel.append(el('p', { class: 'note', text: `${heldWords} Its own yaw and pitch are SWG's rule's, kept for when ${worldName(p.zone)} follows SWG's sky again.` }));
+  } else if (p.space) {
     num('yaw', 'Direction: yaw', -180, 180, 0.1, '°', 'Round the zone: 0 ahead, 90 to the right');
     num('pitch', 'Direction: pitch', -89, 89, 0.1, '°', 'Up or down from the zone\'s level');
     num('distance', 'Distance', 10, Math.max(3000, Math.ceil((p.swg.distance || 600) * 3)), 1, '', 'How far out: decides which body is in front (the angle above stays its own)');
@@ -2979,6 +2987,7 @@ function renderPlacePanel() {
     num('pitch', 'Position: pitch', -90, 180, 0.5, '°', 'Up from the horizon; past 90 it goes on over the top');
     if (p.cycle > 0) panel.append(el('p', { class: 'note', text: (p.pdir ?? 1) !== 0 ? `It circles the sky once every ${(p.cycle / 3600).toFixed(2)} hours of the client's day (SWG's cycle), starting from this pitch.` : 'SWG gives it a cycle but no direction to turn in, so it stays put.' }));
   }
+  if (held && !held.applied) panel.append(el('p', { class: 'note', text: `${heldWords} The direction above is SWG's rule's, which the game draws until you apply the system.` }));
   num('tilt', 'Tilt', -90, 90, 0.5, '°', 'A sphere\'s axis leans; a dome or picture turns in view. SWG\'s pictures do not lean: 0');
   num('spin', 'Spin', -20, 20, 0.1, '°/s', 'How fast it turns. SWG\'s sky pictures and zone planets do not turn: 0');
   num('brightness', 'Brightness', 0, 3, 0.01, '', 'This body\'s own brightness. SWG draws its pictures as they are: 1');
@@ -4177,6 +4186,35 @@ function skyWords(c) {
   }
   return bits.join(' · ');
 }
+/**
+ * (the viewer's fix of 5 December) The Place tab's line from the ground: each way this picture is not what the game draws on
+ * this world now (Draw as the game does off, the system previewed or not applied, a field of view other than the game's, the
+ * clock moved off now), or that it is (`gameFrame.ts`). Under a frame of the game's held, the frame is the game's.
+ */
+function renderGameFrame(world) {
+  const box = $('gameFrame');
+  if (!box) return;
+  box.textContent = '';
+  const id = systemIdOf(world);
+  const sys = id && !state.starSystems[id]?.system?.future ? starOf(id) : null;
+  const r = skyRule(world);
+  const M = gameLook?.on && gameLook.match && viewerWorldOf(gameLook.match.planet) === world ? gameLook.match : null;
+  const game = gameFov(gameLook?.match);
+  const notes = frameNotes({
+    gameLook: !!state.viewer.gameLook,
+    system: sys ? { name: sys.name, applied: starApplied(id), preview: r.rule === 'system' && !!r.preview } : null,
+    fov: placeView.view.fov,
+    game,
+    // (the hour of a world under SWG's rule is the page's own slider, which no clock of the game's moves)
+    live: !!state.live || !clockModel(),
+    held: M ? M.name : null,
+    world: worldName(world),
+  });
+  for (const n of notes) {
+    box.append(el('span', { class: n.key === 'same' || n.key === 'held' ? 'asgame' : 'notgame', text: n.text }));
+    if (n.key === 'fov') box.append(el('button', { type: 'button', class: 'small', title: 'Back to the field of view the game draws', onclick: () => { placeView.view.fov = game; updatePlaceBar(); } }, `The game's ${Math.round(game * 10) / 10}°`));
+  }
+}
 function refreshSkyNowLine() {
   const p = state.mode === 'place' ? state.placesById.get(state.placeId) : null;
   const c = p && !p.space ? skyNow(p.zone) : null;
@@ -4184,6 +4222,22 @@ function refreshSkyNowLine() {
     const n = $(id);
     if (n) n.textContent = c ? `${clockText(state.hours)}${c.v2 ? ` of ${worldName(p.zone)}'s day, ${clockWords()}` : `, day ${state.day}`}: ${skyWords(c)}` : '';
   }
+}
+/**
+ * (the viewer's fix of 5 December) A ground place whose direction its world's system holds (applied or previewed): the
+ * system's name, whether it is applied, and the size the System tab gives it from this world (null where none: the place's
+ * own Size then counts, `compileSystem`'s `sizeHere`). Null where the system does not name it.
+ */
+function systemHolds(p) {
+  const r = skyRule(p.zone);
+  if (r.rule !== 'system') return null;
+  const c = starModel(r.id, p.zone);
+  const j = c?.model.itemOf.get(p.id);
+  if (j === undefined) return null;
+  const it = c.model.items[j];
+  const body = c.sys.bodies[it.body];
+  const own = body && body.kind !== 'group' && body.kind !== 'pair' ? body.sizes?.[c.world] : undefined;
+  return { name: c.sys.name, applied: !r.preview, size: typeof own === 'number' && Number.isFinite(own) ? own : null };
 }
 /** The place page's words about a place under its world's system. */
 function systemWords(p, where) {

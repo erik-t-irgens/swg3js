@@ -184,5 +184,35 @@ if (mg) {
   ok(/const lum = st \? 0\.2126 \* tr\.x \* st\.x \+ 0\.7152 \* tr\.y \* st\.y \+ 0\.0722 \* tr\.z \* st\.z : 0\.2126 \* tr\.x \+ 0\.7152 \* tr\.y \+ 0\.0722 \* tr\.z;\n\s+const white = L\.power \* lum \* \(b\.built\.LU\.gain\.value \|\| 0\) \* G\.U\.exposure\.value;/.test(PV2), "and is held by the game's rule: the white through the air in the star's light, times the eye, against `seenMost`");
 }
 
+// ---------------------------------------------------------------- 6. the frame from the ground is the game's (the viewer's fix of 5 December)
+// His "all off" from the ground, taken apart on one frame of the game's on Endor, Yavin 4 and Naboo: the viewer's bodies stood
+// where the game's did to 0.006 degrees, their sizes and phases the same, and live both read the wall's clock; choosing a body
+// widened the view to 81 and 110 degrees where the game draws 60, so a body looked up to 2.5 times smaller.
+{
+  const F = await import('../../../src/sky/look/gameFrame.ts');
+  const SET = read('src/core/settings.ts');
+  ok(new RegExp(`\\n\\s+fov: ${F.GAME_FRAME.fov},\\n`).test(SET), "the game's field of view the viewer holds is the game's settings' start");
+  ok(F.gameFov(null) === F.GAME_FRAME.fov && F.gameFov({ camera: { fov: 75 } }) === 75 && F.gameFov({ camera: { fov: 'x' } }) === F.GAME_FRAME.fov, 'a frame handed over brings its own field of view; none, the start');
+  // the old framing, kept where the game's look is off: Endor's giant (36.87 across, 29.6 up) at 81 degrees, Yavin Prime (74.4) at 110
+  const endorOwn = F.groundAim(29.61, 36.87, true, null);
+  const yavinOwn = F.groundAim(37.94, 74.4, true, null);
+  ok(Math.abs(endorOwn.fov - 81.114) < 0.01 && yavinOwn.fov === 110, `the viewer's own framing widens to fit (${endorOwn.fov.toFixed(2)}, ${yavinOwn.fov})`);
+  const yavinGame = F.groundAim(37.94, 74.4, true, 60);
+  ok(yavinGame.fov === 60 && yavinGame.pitch > 37.94 && yavinGame.pitch <= 89, `drawn as the game does the field stays the game's and the camera only turns (pitch ${yavinGame.pitch.toFixed(1)})`);
+  ok(F.groundAim(-20, 10, false, 60).pitch === 12 && F.groundAim(-20, 10, false, 60).fov === 60, 'a body under the horizon is looked for at 12 up, the field kept');
+  ok(Math.abs(F.looksTimes(110, 60) - 0.4043) < 0.001 && Math.abs(F.looksTimes(60, 60) - 1) < 1e-12, 'at 110 degrees a body looks 2.47 times smaller across the picture than at 60');
+  const base = { gameLook: true, system: { name: 'the Endor system', applied: true, preview: false }, fov: 60, game: 60, live: true, held: null, world: 'Endor' };
+  const keys = (s: object) => F.frameNotes({ ...base, ...s }).map((n: { key: string }) => n.key).join(',');
+  ok(keys({}) === 'same', 'as the game draws it, the line says so and nothing else');
+  ok(keys({ gameLook: false }) === 'gameLook' && keys({ system: { name: 's', applied: false, preview: true } }) === 'preview' && keys({ system: { name: 's', applied: false, preview: false } }) === 'unapplied', 'Draw as the game does off, and a system previewed or not applied, are said');
+  ok(keys({ fov: 110 }) === 'fov' && F.frameNotes({ ...base, fov: 110 })[0].text.includes('2.5 times smaller') && keys({ fov: 60.4 }) === 'same', 'a field of view other than the game\'s is said with how much smaller the bodies look (a slider\'s half step is not)');
+  ok(keys({ live: false }) === 'clock' && keys({ held: 'tatooine-noon', fov: 110, live: false }) === 'held', 'the clock moved off now is said; a frame of the game\'s held is the game\'s whole');
+  // the page and the place view use them
+  ok(/const held = this\.gameLook\?\.on \? gameFov\(this\.gameLook\.match\) : null;\n\s+const a = groundAim\(pitch, e\.size, at\.shown, held\);/.test(PV), "the place view's aim from the ground holds the game's field drawn as the game does");
+  ok(APP.includes("if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }") && APP.includes('const notes = frameNotes({') && read('viewer/index.html').includes('id="gameFrame"'), "the Place tab's line is drawn with the place bar");
+  ok(APP.includes('const held = p.space ? null : systemHolds(p);') && APP.includes("if (held && held.applied) {\n    panel.append(el('p', { class: 'note', text: `${heldWords} Its own yaw and pitch are SWG's rule's"), "under an applied system the place's direction dials, which move nothing in the game, stand down for the System tab's words");
+  ok(/const own = body && body\.kind !== 'group' && body\.kind !== 'pair' \? body\.sizes\?\.\[c\.world\] : undefined;/.test(APP) && read('src/sky/system/system.js').includes("const sizeHere = (own, place, kind) => own.sizes?.[world] ?? (place ? sizeOf(place) : null) ?? own.size ?? DEFAULT_SIZE2[kind] ?? 8;"), "the size the System tab gives from a world wins over the place's, as the system's own rule has it");
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

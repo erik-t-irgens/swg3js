@@ -13,6 +13,7 @@ import { placeDirection, placeLight, skyDirection, dayAt, yawPitchOf, bodyFrame 
 import { Storms, STORM_SLOTS, stormDial } from './weather.js';
 // (the GPU port's pass 2, wave 4) "draw as the game does" with the game's own air, in place of the old gamelook.js
 import { GAME, spaceSource, stageSource, gamePlanetOf } from './gameAir.ts';
+import { gameFov, groundAim } from './gameFrame.ts';
 import { DAY_NIGHT_SPLIT as DAY_SPLIT } from '../system/places.js';
 import { volumeOccluders } from './volume.js';
 // (looks run 2) the air in front of every body seen from the ground: one function, to be replaced by the game's real air
@@ -578,12 +579,13 @@ export class PlaceView {
     } else {
       // Keep both the body and the horizon on the screen: the view spans from 14 degrees under the
       // horizon (the bar covers the stage's foot) to 4 over the body's top, widened as far as 110.
-      const half = (e.size || 1) / 2;
-      const top = pitch + half + 4;
-      this.view.fov = Math.max(60, Math.min(110, Math.max(e.size * 2.2, top + 14)));
+      // (the viewer's fix of 5 December) Drawn as the game does, the field stays the game's (`gameFrame.ts`): a field
+      // widened to fit a large body made it look up to two and a half times smaller than the game draws it.
+      const held = this.gameLook?.on ? gameFov(this.gameLook.match) : null;
+      const a = groundAim(pitch, e.size, at.shown, held);
+      this.view.fov = a.fov;
       this.view.yaw = yaw;
-      if (!at.shown || pitch < -2) this.view.pitch = 12;
-      else this.view.pitch = Math.max(0, Math.min(89, Math.max((top - 14) / 2, top - this.view.fov / 2)));
+      this.view.pitch = a.pitch;
     }
     this.onView?.();
   }
