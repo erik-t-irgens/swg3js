@@ -12,13 +12,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { rankStarGroups, type StarSpriteLike } from '../../../src/core/fx/flareMath.ts';
+import { intoLayer, layerKindOf, markSkyBehind } from '../../../src/sky/air/airHazeMath.ts';
 import {
   COMPANION_DEGREES,
+  SPACE_BODY_ORDER,
   SPACE_SKY_TUNE,
   degreesApart,
   environmentBodies,
   pickSuns,
   skyDistanceFor,
+  spaceBodyOrders,
   spaceBodyStandIn,
   standInViewDepth,
   starGroups,
@@ -242,7 +245,39 @@ const lights = [{ yaw: -135, pitch: -45 }, { yaw: -18, pitch: 3 }];
   ok(SPACE_SKY_TUNE.skyShare === before.skyShare && SPACE_SKY_TUNE.standInDistance === before.standInDistance && SPACE_SKY_TUNE.companionDegrees === before.companionDegrees, 'and all of them go back where they were');
 }
 
-// --- 5. the owner's converted zones, when present ---
+// --- 6. which body covers which (the planet viewer's fix of 5 Dec) ---
+
+{
+  // A gas giant far off, its moon near, a small moon between, and two at one distance.
+  const orders = spaceBodyOrders([2944, 707, 723, 700, 700, 0]);
+  ok(orders[0] < orders[2] && orders[2] < orders[1] && orders[1] < orders[3], 'the bodies are drawn farthest first, so a nearer one covers a farther one wherever they overlap');
+  ok(orders[3] < orders[4], 'two at one distance keep the order of the rows they came in');
+  ok(orders[5] === Math.max(...orders), 'a body with no distance at all counts as the nearest');
+  const all = spaceBodyOrders(Array.from({ length: 200 }, (_, i) => 10 + i));
+  const lo = Math.min(...all);
+  const hi = Math.max(...all) + SPACE_BODY_ORDER.airAfter;
+  ok(lo > -5 && hi < -3.5 && SPACE_BODY_ORDER.airAfter < SPACE_BODY_ORDER.step, "every order, a body's air shells' after it included, stays after the stars' quads (-5) and before the nebulae, and a body's air comes before the next nearer body");
+  ok(new Set(spaceBodyOrders([5, 4, 3, 2, 1])).size === 5 && spaceBodyOrders([]).length === 0, 'each body its own order (one order for all let three sort them by their depth in the view, which turns over as the camera turns)');
+  // How each space draw goes into the see-through layer (`airHazeMath.ts`, the haze pass's own rule): the stars, a star's quad,
+  // a look's card and the air's shells all go into the colour, where a body drawn after them covers them; none into the layer,
+  // which is added over every body after the scene.
+  const stars = markSkyBehind({ blending: THREE.AdditiveBlending, transparent: false });
+  const quad = markSkyBehind({ blending: THREE.CustomBlending, transparent: false, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  const card = markSkyBehind({ blending: THREE.CustomBlending, transparent: false, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  ok(!intoLayer(layerKindOf(stars)) && !intoLayer(layerKindOf(quad)) && !intoLayer(layerKindOf(card)), 'a draw marked at infinity goes into the colour, never the layer');
+  ok(intoLayer(layerKindOf({ blending: THREE.AdditiveBlending, transparent: false })), 'and an added draw not marked goes into the layer, which is how the stars shone through every dark side');
+  const sky = readFileSync(new URL('../../../src/world/sky.ts', import.meta.url), 'utf8');
+  const rims = readFileSync(new URL('../../../src/space/spaceRims.ts', import.meta.url), 'utf8');
+  const look = readFileSync(new URL('../../../src/sky/bodies/lookBody.ts', import.meta.url), 'utf8');
+  const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
+  ok(/mat\.userData\.unlit = true;[\s\S]{0,400}markSkyBehind\(mat\);/.test(sky) && sky.includes('if (space) markSkyBehind(mat);'), "a zone's star quads and its field of stars are marked at infinity");
+  ok(/m\.transparent = false;\s*markSkyBehind\(m\);/.test(rims) && rims.includes('shell.renderOrder = body.mesh.renderOrder + SPACE_BODY_ORDER.airAfter;'), "the air's shells are drawn in the solid list just after their own planet, marked at infinity");
+  ok(/const m = premultipliedCard\('gpu: space planet \(look\)'\);[\s\S]{0,700}m\.transparent = false;/.test(look), "a look's card in space is drawn in the solid list, ordered with the spheres");
+  ok(/const orders = spaceBodyOrders\(hungAt\.map\(\(h\) => h\.distance\)\);\s*for \(let i = 0; i < hungAt\.length; i\+\+\) hungAt\[i\]\.mesh\.renderOrder = orders\[i\];/.test(world) && world.indexOf('hungAt[i].mesh.renderOrder = orders[i]') < world.indexOf('const planned = spaceLookPlans('), "the world ranks its hung bodies before the looks' plans and the shells read their orders");
+  ok(world.includes('hungAt.push({ mesh, distance: moved?.distance ?? Math.sqrt(p.direction[0] ** 2 + p.direction[1] ** 2 + p.direction[2] ** 2) });'), "a body's distance is the one he set in the space body viewer, else its file's, as the viewer draws it");
+}
+
+// --- 7. the owner's converted zones, when present ---
 
 const packs = new URL('../../../assets-private/', import.meta.url);
 const zones = existsSync(packs) ? readdirSync(packs).filter((d) => d.startsWith('space_') && existsSync(new URL(`${d}/sky.json`, packs))) : [];

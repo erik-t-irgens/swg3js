@@ -161,6 +161,27 @@ export function spaceBodyStandIn(radius: number, distance: number): { distance: 
 }
 
 /**
+ * A zone's sky bodies' draw order (the planet viewer's fix of 5 Dec). Every body hangs at the same reach (2600 m) and writes
+ * no depth, so which of two overlapping bodies is drawn last is the one seen: under one order for all, three sorted them by
+ * their depth in the view, which turns over as the camera turns, and a farther gas giant's dark side was laid over a nearer
+ * moon's lit edge at one pitch and under it at the next. So each body is ranked by its true distance (the zone's file's, or
+ * the one he set in the space body viewer), the farthest first: `first` the farthest body's order and `step` between each
+ * rank, all of them between the stars' quads (-5) and the nebulae's sheets (-2). A body's air shells come `airAfter` behind
+ * its own order, before the next nearer body. Equal distances keep the file's rows' order. Not dials: an order, not a look.
+ */
+export const SPACE_BODY_ORDER = { first: -4.4, step: 0.01, airAfter: 0.005, most: 80 } as const;
+
+/** Each distance's draw order (`SPACE_BODY_ORDER`): the farthest first, ties in the order given. Made once at a zone's screen. */
+export function spaceBodyOrders(distances: readonly number[]): number[] {
+  const at = distances.map((d, i) => ({ d: Number.isFinite(d) && d > 0 ? d : 0, i }));
+  at.sort((a, b) => b.d - a.d || a.i - b.i);
+  const out = new Array<number>(distances.length);
+  const O = SPACE_BODY_ORDER;
+  for (let k = 0; k < at.length; k++) out[at[k].i] = O.first + O.step * Math.min(k, O.most);
+  return out;
+}
+
+/**
  * The depth a point of the stand-in writes: the depth buffer holds distance along the camera's own
  * forward axis, not distance from the camera, so a point of the cap `angle` off that axis is
  * nearer in depth by its cosine. Everything the frame's depth is read against -- the rays' sky

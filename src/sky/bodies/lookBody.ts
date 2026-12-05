@@ -623,6 +623,11 @@ function skyCardMaterial(b: { cardV: THREE.Vector4; dirV: THREE.Vector3; rightV:
 /** The card's graph in space: the picture lit by the zone's star at the main light's strength over pi (the Lambert sphere's light). */
 function spaceCardMaterial(b: { lightV: THREE.Vector3; cardV: THREE.Vector4 }, picture: THREE.Texture): THREE.Material {
   const m = premultipliedCard('gpu: space planet (look)');
+  // (the planet viewer's fix of 5 Dec) in the solid list, blended all the same by its own factors (three turns blending off
+  // only for Normal on a material that is not transparent), so it is ordered by distance with the zone's spheres and air shells
+  // (`SPACE_BODY_ORDER`): in the see-through list three sorted every card by its depth in the view, which turned over as the
+  // camera turned, and a card always came after every sphere whatever stood nearer.
+  m.transparent = false;
   const light = uniform(b.lightV);
   const c = uniform(b.cardV);
   m.colorNode = Fn(() => {

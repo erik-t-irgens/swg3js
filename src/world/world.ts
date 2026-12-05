@@ -208,7 +208,7 @@ import { ShipContacts } from '../space/contacts';
 import { joinsTheFight } from '../space/shipCombat.ts';
 import { NpcShipManager } from '../space/npcShips';
 import { ZONE_TIER } from '../space/roster';
-import { SPACE_SKY_TUNE, spaceBodyStandIn, standingBodyMaxDepth, standingBodyPlace, type StandingBodyPlace } from '../space/suns';
+import { SPACE_SKY_TUNE, spaceBodyOrders, spaceBodyStandIn, standingBodyMaxDepth, standingBodyPlace, type StandingBodyPlace } from '../space/suns';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { ACTOR_LAYER, INTERIOR_LAYER, markActor, type PortalRenderer } from './portalRender';
 import { cullOn, markNarrowRoot } from './portalVis.ts';
@@ -3673,6 +3673,8 @@ export class World {
     const standing: { mesh: THREE.Mesh; stand: THREE.Mesh; at: THREE.Vector3; radius: number; material: THREE.ShaderMaterial }[] = [];
     /** Pass 2, wave 4b (maker C): on WebGPU each planet handed to its air below and to the volumes, with its row and distance in the zone's file. */
     const rimBodies: { mesh: THREE.Mesh; radius: number; index: number; distance: number }[] = [];
+    /** The bodies hung on the sky, each with its true distance, ranked into their draw order once all are hung. */
+    const hungAt: { mesh: THREE.Mesh; distance: number }[] = [];
     // Pass 2, wave 5 (maker L): the owner's Save to game read first on WebGPU, for a space place he moved or sized (`spacePlaceOf`).
     if (GPU.webgpu && !(await this.awaitBodiesRead(token))) return;
     const placeIds = GPU.webgpu ? spacePlaceIds(this.packId, data.planets.map((q) => q.appearance)) : null;
@@ -3736,6 +3738,9 @@ export class World {
       // depth. It is a cap of a sphere centred where this group is, which is the camera: every
       // point of it is the same distance off in every direction, and it covers exactly the body's
       // own angle and nothing else on the screen.
+      // Its true distance (his, set in the space body viewer, else the length of its direction in the zone's file), which ranks
+      // its draw order among the zone's bodies below (`spaceBodyOrders`).
+      hungAt.push({ mesh, distance: moved?.distance ?? Math.sqrt(p.direction[0] ** 2 + p.direction[1] ** 2 + p.direction[2] ** 2) });
       const stand = spaceBodyStandIn(radius, SPACE_BODY_DISTANCE);
       standAt = stand.distance;
       const rings = Math.max(4, Math.round(STAND_IN_SEGMENTS / 4));
@@ -3751,6 +3756,11 @@ export class World {
       const sin = Math.min(1, radius / SPACE_BODY_DISTANCE);
       discs.push({ dir: dir.clone(), cos: Math.sqrt(1 - sin * sin) });
     }
+    // The planet viewer's fix (5 Dec): the bodies hung on the sky drawn farthest first, so a nearer one covers a farther one
+    // wherever they overlap, whichever way the camera looks (one order for all let three's view-depth sort turn them over). The
+    // looks' cards and the air's shells made below take their body's order.
+    const orders = spaceBodyOrders(hungAt.map((h) => h.distance));
+    for (let i = 0; i < hungAt.length; i++) hungAt[i].mesh.renderOrder = orders[i];
     // Pass 2, wave 4b (maker C): on WebGPU each planet with air gains it round it (`src/space/spaceRims.ts`), its two shells
     // hung beside it in this group before the group is built below; the owner's Save to game read first (a look's own air).
     // Its shells leave the group before the group is freed (the shells' geometry and graphs are the session's).

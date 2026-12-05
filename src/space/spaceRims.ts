@@ -42,6 +42,8 @@ import { bodyLookOf } from '../sky/look/bodiesFile.ts';
 import { LOOK_BAKE_TUNE, layLatLong, lookOfPlace } from '../sky/look/lookPictures.ts';
 import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { GPU } from '../core/gpuSwitch.ts';
+import { markSkyBehind } from '../sky/air/airHazeMath.ts';
+import { SPACE_BODY_ORDER } from './suns.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -232,7 +234,13 @@ function rimGraph(form: 'painted' | 'scattered'): THREE.Material {
   const m = new MeshBasicNodeMaterial();
   m.name = `gpu: space rim (${form})`;
   m.fog = false;
-  m.transparent = true;
+  // (the planet viewer's fix of 5 Dec) in the solid list, blended all the same by its own factors (three turns blending off
+  // only for Normal on a material that is not transparent), so it is ordered with the bodies by distance (`SPACE_BODY_ORDER`):
+  // the see-through list is drawn after every solid, and a farther planet's shell came over a nearer look's card. Marked as
+  // drawn at infinity, its light goes into the colour where a nearer body drawn after it covers it, never into the
+  // see-through layer, which is added over every body (`airHazeMath.ts`).
+  m.transparent = false;
+  markSkyBehind(m);
   m.depthWrite = false;
   m.blending = THREE.CustomBlending;
   m.blendEquation = THREE.AddEquation;
@@ -487,8 +495,9 @@ export class SpaceRims {
       for (const form of ['painted', 'scattered'] as const) {
         const shell = new THREE.Mesh(shellGeometry(), graphOf(form));
         shell.name = `space rim (${form})`;
-        // In the see-through list, after every solid (a ship in front hides it by depth), before the nebulae's sheets.
-        shell.renderOrder = -3.5;
+        // Just after its own planet and before the next nearer one (`SPACE_BODY_ORDER`, the planet viewer's fix of 5 Dec), so a
+        // nearer body covers it as it covers the body; drawn in the solid list (a ship in front still hides it by depth).
+        shell.renderOrder = body.mesh.renderOrder + SPACE_BODY_ORDER.airAfter;
         shell.frustumCulled = false;
         shell.userData.swgSpaceRim = state;
         shell.userData.unlit = true;

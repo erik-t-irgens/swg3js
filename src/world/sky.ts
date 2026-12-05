@@ -12,6 +12,7 @@ import { makeSkyBody, turnSkyBody, type SkyBody } from './skyBodies.ts';
 import { skyOurs } from '../sky/skyMode.ts';
 // Pass 2, wave 4a (maker B): under our sky on WebGPU the moons and planets are cards of our own (`src/sky/bodies/`).
 import { bodyCardMaterial, type SkyBodyCard } from '../sky/bodies/bodyCard.ts';
+import { markSkyBehind } from '../sky/air/airHazeMath.ts';
 import { bodyOfPicture } from '../sky/bodies/bodyAir.ts';
 import type { HeldPlan, SkyHeldEntry } from '../sky/bodies/heldBodies.ts';
 import { nearOrder, type SkyMotion } from '../sky/system/skyMotion.ts';
@@ -793,6 +794,10 @@ export class SwgSky {
           : new THREE.MeshBasicMaterial({ map: tex, transparent: false, depthWrite: false, fog: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
         // A star is unlit: kept out of the shadow cascades, whose defines are part of a program's key.
         mat.userData.unlit = true;
+        // (the planet viewer's fix of 5 Dec) drawn at infinity (`markSkyBehind`): on WebGPU under our sky a blended draw not so
+        // marked sends its light into the see-through layer, which is added over every body after the scene, so a star shone
+        // through a planet's card; marked, its light goes into the colour, which the planets drawn after it cover.
+        markSkyBehind(mat);
         const width = (2 * c.size * SKY_RADIUS) / CELESTIAL_DISTANCE;
         const quad: StarQuad = new THREE.Mesh(new THREE.PlaneGeometry(width, width), mat);
         // Where it hangs and how it stands, both from src/space/suns.ts, so the star, the light it
@@ -879,6 +884,10 @@ export class SwgSky {
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       // In space the field is drawn in the opaque list (additive all the same), before the planets, which cover it.
       const mat = new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: !space, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+      // (the planet viewer's fix of 5 Dec) in space, drawn at infinity (`markSkyBehind`): on WebGPU under our sky an added draw
+      // not so marked sends its light into the see-through layer, which is added over every body after the scene, so the field
+      // shone through every planet's dark side; marked, its light goes into the colour, which the planets drawn after it cover.
+      if (space) markSkyBehind(mat);
       this.stars = new THREE.Points(g, mat);
       this.stars.renderOrder = -6;
       this.stars.frustumCulled = false;
