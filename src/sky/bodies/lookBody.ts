@@ -638,6 +638,40 @@ function spaceCardMaterial(b: { lightV: THREE.Vector3; cardV: THREE.Vector4 }, p
   return markMotion(m, 'sky');
 }
 
+/**
+ * (The planet viewer's fix, its second part, 5 Dec) A look's added layers (three's `AdditiveBlending`: a Scattered air's shell, a
+ * painted rim or halo, a belt's dust) add their light to the body's picture and leave its alpha as it stands, as they leave
+ * whatever is behind them in the viewer, which draws a look straight onto its own sky. Three's additive blend on WebGPU adds the
+ * source's alpha into the target too (one and one), and each of those graphs writes an alpha of one, so the Scattered air's shell
+ * marked its whole reach as covered: past the limb its light is almost nought, and the card laid a black ring of nearly full
+ * alpha round the planet out to its air's top (Naboo's to 1.4 radii, Tatooine's to 1.15), over the stars, a farther moon beside
+ * it, and on the ground the sky put back in its place. The same colour factors as three's own (the source times its alpha, plus
+ * what stands), the alpha's nought and one; `seeKindOf` reads them as the same added draw. Every material under `root` once, at
+ * a set's making behind its screen, before its programs are compiled. Answers how many it changed. The viewer's own looks keep
+ * three's blend: it draws no picture.
+ */
+export function addedCoverNothing(root: THREE.Object3D): number {
+  let n = 0;
+  root.traverse((o) => {
+    const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!mat) return;
+    const list = Array.isArray(mat) ? mat : [mat];
+    for (const m of list) {
+      if (m.blending !== THREE.AdditiveBlending) continue;
+      m.blending = THREE.CustomBlending;
+      m.blendEquation = THREE.AddEquation;
+      m.blendSrc = m.premultipliedAlpha ? THREE.OneFactor : THREE.SrcAlphaFactor;
+      m.blendDst = THREE.OneFactor;
+      m.blendEquationAlpha = THREE.AddEquation;
+      m.blendSrcAlpha = THREE.ZeroFactor;
+      m.blendDstAlpha = THREE.OneFactor;
+      m.needsUpdate = true;
+      n++;
+    }
+  });
+  return n;
+}
+
 /** A card blended premultiplied over what is behind it (one and one less its alpha), no depth written, no fog. */
 function premultipliedCard(name: string): Any {
   const m = new MeshBasicNodeMaterial();
@@ -731,6 +765,8 @@ export class LookBodies {
         console.warn(`sky: the look ${plan.id} at ${plan.place} could not be built (${(err as Error).message}); SWG's picture there`);
         continue;
       }
+      // its added layers add light to its picture and cover nothing (`addedCoverNothing`), before its programs are compiled
+      addedCoverNothing(built.root);
       const size = lookBodyPictureSize(screenShareOf(plan.halfRad, Math.max(1, Number(built.radius) || 1), plan.fovDeg), LOOK_BODY_IN.screenH, plan.where, tier);
       const target = new RenderTarget(size, size, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: true, samples: LOOK_BODY_TUNE.samples, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       target.texture.name = `look body ${plan.id}`;

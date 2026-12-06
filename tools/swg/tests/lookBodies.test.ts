@@ -425,5 +425,58 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   ok(/b\.card\.renderOrder = p\.card && !p\.byMotion \? p\.card\.disc\.renderOrder : motion && motion\.dist && p\.item !== undefined && p\.item >= 0 \? p\.order \+ nearOrder\(motion\.dist\[p\.item\]\) : p\.order;/.test(lbt) && read('src/world/sky.ts').includes('const order = j >= 0 ? -5 + nearOrder(m.dist[j]) : -5;') && read('src/sky/bodies/skyBody.ts').includes('twin.renderOrder = disc.renderOrder;'), "a body's card, its look's and its twin take that order");
 }
 
+// ---------------------------------------------------------------- 9. a look's added layers cover nothing in its picture
+// (The planet viewer's fix, its second part: the checker of 5 December found a black ring round Naboo and Tatooine from space,
+// past the limb to their air's top, which hid the stars and a farther moon beside Naboo. Three's additive blend on WebGPU adds the
+// source's alpha too, and the Scattered air's shell writes one; its light past the limb is almost nought, so the card laid black at
+// nearly full alpha there. In the game a body's picture read back gave Naboo's alpha 1.000 from its limb to 1.45 radii.)
+{
+  const { WebGPUBackend } = await import('three/webgpu');
+  const { seeKindOf } = await import('../../../src/sky/air/airHazeMath.ts');
+  // three's own blend factors for a material (`WebGPUPipelineUtils._getBlending`, what its pipeline is made with)
+  const pu = (new WebGPUBackend({}) as Any).pipelineUtils;
+  const factors = (m: THREE.Material) => JSON.stringify(pu._getBlending(m));
+  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: async () => new Uint8Array(4), getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
+  const sky = new THREE.Group();
+  const LK = await import('../../../src/sky/look/looks.js');
+  const plans: Any[] = ['w3-naboo', 'w-geonosis', 'yavin-prime'].map((id, i) => ({ place: `t:${id}`, id, look: LK.makeLook(G.presetLook(id) as Any), record: null, where: 'sky', card: null, item: i, group: sky, order: -5, halfRad: 0.1, fovDeg: 60 }));
+  const set = await LB.LookBodies.make(stand, plans, 2);
+  const bodies = (set as Any).bodies as Any[];
+  ok(bodies.length === 3, 'three looks made by the game\'s own set (Naboo\'s with its Scattered air, the ringed and belted world, the giant)');
+  let added = 0;
+  let still = 0;
+  let wrong = 0;
+  let shells = 0;
+  // the colour factors three's additive blend gives a material that is not premultiplied, and the alpha's nought and one
+  const addRef = factors(new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true }));
+  const want = JSON.parse(addRef);
+  want.alpha = { srcFactor: 'zero', dstFactor: 'one', operation: 'add' };
+  for (const b of bodies) {
+    const shell = b.built.air?.shell?.material ?? null;
+    b.built.root.traverse((o: Any) => {
+      for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) {
+        if (m.blending === THREE.AdditiveBlending) still++;
+        if (m.blending !== THREE.CustomBlending || m.blendDst !== THREE.OneFactor || m.blendDstAlpha !== THREE.OneFactor) continue;
+        added++;
+        if (m === shell) shells++;
+        if (factors(m) !== JSON.stringify(want) || seeKindOf(m) !== 'add') wrong++;
+      }
+    });
+  }
+  ok(still === 0 && added >= 3 && shells >= 1 && wrong === 0, `every added layer of the game's looks (${added}, the Scattered air's shell among them) blends its colour as three's additive does and keeps the picture's alpha (nought and one), read through three's own pipeline factors, and stays an added draw to the haze's rule`);
+  // the viewer's own looks keep three's blend: it draws them straight onto its sky, where an alpha decides nothing
+  const viewer = await B.buildLook(LK.makeLook(G.presetLook('w3-naboo') as Any), { place: true });
+  let viewerAdded = 0;
+  viewer.root.traverse((o: Any) => {
+    if (o.material && !Array.isArray(o.material) && o.material.blending === THREE.AdditiveBlending) viewerAdded++;
+  });
+  ok(viewerAdded >= 1 && viewer.air?.shell?.material?.blending === THREE.AdditiveBlending, `the viewer's own drawing of the same look keeps three's additive blend (${viewerAdded} layers)`);
+  B.disposeLook(viewer);
+  // what three's own additive blend did to the picture's alpha, which the card reads as cover
+  ok(JSON.parse(addRef).alpha.srcFactor === 'one' && JSON.parse(addRef).alpha.dstFactor === 'one', "three's additive blend adds the source's alpha (one and one): a shell writing one covered its whole reach");
+  ok(/addedCoverNothing\(built\.root\);[\s\S]{0,400}?const size = lookBodyPictureSize\(/.test(read('src/sky/bodies/lookBody.ts')) && read('src/sky/bodies/lookBody.ts').indexOf('addedCoverNothing(built.root);') < read('src/sky/bodies/lookBody.ts').indexOf('await s.compile(b);'), 'the set changes them as each look is built, before its programs are compiled behind the screen');
+  set.dispose(() => {});
+}
+
 console.log(`\nlookBodies: ${checks} checks passed`);
 process.exit(0);

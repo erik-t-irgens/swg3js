@@ -771,6 +771,15 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     ok(bo.includes('onMade: ((meshes: THREE.Object3D[]) => void) | null = null;') && bo.includes('const madeHere = this.onMade !== null && !this.materials.has(color);') && bo.includes('if (madeHere) this.onMade!([mesh]);') && bo.includes('const made = this.onMade ? [] as THREE.Object3D[] : null;') && bo.includes('if (made && made.length) this.onMade!(made);') && bo.filter((x) => x.includes('onMade') && !/^(\/\/|\*|\/\*\*)/.test(x)).length === 5, "bolts.ts: the made hook begins unset and is told the warm-up's bolts and a colour's first shot only where set");
     // And the rest of a shot is 8980954's: with the hook unset (WebGL) `madeHere` is false and the warm-up collects nothing.
     ok(bo.includes('const [coreMat, glowMat] = this.materialsFor(color);') && bo.includes('this.scene.add(mesh);') && bo.includes('markActor(mesh);'), "bolts.ts: a shot's materials and its hanging are 8980954's lines");
+    // The planet viewer's fix, its checker's mend: the effects' own made hook, as the bolts', set on WebGPU alone right after
+    // the pool's pair (two lines of words between), begins unset and is called only where set: by a ring, tracer or burst made
+    // after its pool ran dry, and the warm-up's three at once.
+    const mn = lines('src/main.ts');
+    const fxHook = mn.flatMap((x, i) => (x === 'if (GPU.webgpu) this.effects.onMade = (meshes) => void this.world.gpuMadeNow(meshes);' ? [i] : []));
+    ok(fxHook.length === 1 && mn[fxHook[0] - 3] === 'else this.effects = new Effects(this.scene);' && mn.filter((x) => x.includes('effects.onMade')).length === 1, "main.ts: the effects' made hook is set once, on WebGPU alone, right after the pool is made");
+    const ef = lines('src/combat/effects.ts');
+    const told = ef.filter((x) => x.includes('this.onMade') && !/^(\/\/|\*|\/\*\*)/.test(x));
+    ok(ef.includes('onMade: ((meshes: THREE.Object3D[]) => void) | null = null;') && told.length === 4 && told.slice(0, 3).every((x) => x.startsWith('if (made && this.onMade !== null && !this.warming) this.onMade([')) && told[3].startsWith('if (this.onMade !== null) this.onMade(['), "effects.ts: the made hook begins unset and is told a pool's new mesh and the warm-up's three only where set");
     ok(w.filter((x) => x.includes('this.envHeld')).length === 3 && w.indexOf('if (this.envHeld) return;') > w.indexOf('private refreshEnvironmentGpu(dt: number): void {'), "world.ts: the held capture is read in WebGPU's refresh alone");
   }
   // Pass 1, wave 5: the motion output (`src/core/gpu/motion.ts`, `patchMotion.ts`), reached through the runtime alone. The

@@ -207,6 +207,15 @@ if (mg) {
   ok(keys({ gameLook: false }) === 'gameLook' && keys({ system: { name: 's', applied: false, preview: true } }) === 'preview' && keys({ system: { name: 's', applied: false, preview: false } }) === 'unapplied', 'Draw as the game does off, and a system previewed or not applied, are said');
   ok(keys({ fov: 110 }) === 'fov' && F.frameNotes({ ...base, fov: 110 })[0].text.includes('2.5 times smaller') && keys({ fov: 60.4 }) === 'same', 'a field of view other than the game\'s is said with how much smaller the bodies look (a slider\'s half step is not)');
   ok(keys({ live: false }) === 'clock' && keys({ held: 'tatooine-noon', fov: 110, live: false }) === 'held', 'the clock moved off now is said; a frame of the game\'s held is the game\'s whole');
+  // (the checker's mends) under SWG's sky the hour is the page's own slider whether it moved or not, and never said to be the
+  // game's; the field is the game's start unless a frame of the game's brought his own setting
+  const own = F.frameNotes({ ...base, system: null, ownHour: true, world: 'Tatooine' });
+  ok(own.length === 1 && own[0].key === 'clock' && own[0].text.includes("this page's own slider") && keys({ system: null, ownHour: true, live: false }) === 'clock' && keys({ held: 'tatooine-noon', ownHour: true }) === 'held', "under SWG's sky the line says the hour is the page's own (one clause, moved or not) and never that it is the game's; a frame held is the game's");
+  const startSame = F.frameNotes({ ...base, gameKnown: false })[0];
+  const startFov = F.frameNotes({ ...base, gameKnown: false, fov: 110 })[0];
+  ok(startSame.key === 'same' && startSame.text.includes("the game's start") && startFov.text.includes("the game's start") && !F.frameNotes(base)[0].text.includes("the game's start") && F.fovHandedOver({ camera: { fov: 75 } }) && !F.fovHandedOver(null) && !F.fovHandedOver({ camera: { fov: 'x' } }), "with no frame handed over the game's field is said to be its start, which his setting may have moved");
+  ok(APP.includes('    live: !!state.live,\n') && APP.includes('    ownHour: !clockModel(),\n') && APP.includes('    gameKnown: fovHandedOver(gameLook?.match),\n') && !APP.includes('live: !!state.live || !clockModel()'), "the page hands the line its own hour under SWG's sky and whether the field came with a frame");
+  ok(APP.includes("in this view${held.applied ? ' and in the game' : ' (the game draws SWG\\'s rule\\'s until you apply it)'}") && !APP.includes('°), in this view and in the game:'), "the size note says \"and in the game\" only where the system is applied");
   // the page and the place view use them
   ok(/const held = this\.gameLook\?\.on \? gameFov\(this\.gameLook\.match\) : null;\n\s+const a = groundAim\(pitch, e\.size, at\.shown, held\);/.test(PV), "the place view's aim from the ground holds the game's field drawn as the game does");
   ok(APP.includes("if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }") && APP.includes('const notes = frameNotes({') && read('viewer/index.html').includes('id="gameFrame"'), "the Place tab's line is drawn with the place bar");

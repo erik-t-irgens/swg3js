@@ -2698,6 +2698,9 @@ class App {
     // The sky and light fix round (maker L): on WebGPU the pool's lights carry the eye's flag (`gpu/carriedLights.ts`).
     if (GPU.webgpu) this.effects = new Effects(this.scene, () => GPU.rt!.carried.point());
     else this.effects = new Effects(this.scene);
+    // (the planet viewer's fix, its checker's mend) a ring, tracer or burst made in play, and the warm-up's three, built there
+    // and then on WebGPU (`Effects.onMade`), as the bolts' are, so none is built by its first draw
+    if (GPU.webgpu) this.effects.onMade = (meshes) => void this.world.gpuMadeNow(meshes);
     // The ships' muzzle and hit flashes borrow the pool from here on, without waiting for the weapons rack (which sets it again).
     this.world.npcDeps.effects = this.effects;
     // What a fighter's blade finds when it sweeps: the lookup the bolts are given, with the player's

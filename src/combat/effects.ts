@@ -76,6 +76,18 @@ export class Effects {
   private readonly scene: THREE.Scene;
 
   /**
+   * (The planet viewer's fix, its checker's mend of 5 December) Told every ring, tracer and burst made after its pool ran dry,
+   * and the warm-up's three: the world adopts and builds them there and then on WebGPU (`World.gpuMadeNow`), as the bolts'
+   * `onMade`. A mesh made in play was drawn on its first frame before the quarter-second scan adopted its new material, which on
+   * WebGPU keys it apart from the adopted ones (the portal renderer's stencil is in three's key there), so its pipeline was
+   * built by that draw: nought to four a run over one route in space, by how many hits came at once; and the warm-up's three
+   * stand only half a second, so nothing else lists them before they go. Unset on WebGL.
+   */
+  onMade: ((meshes: THREE.Object3D[]) => void) | null = null;
+  /** The warm-up tells its three at once (`warmUp`), so the makers do not tell them one by one meanwhile. */
+  private warming = false;
+
+  /**
    * `makeLight` is the pool's light (the sky and light fix round: on WebGPU a point light whose node carries the eye's flag,
    * `GPU.rt.carried.point`); without it a plain `PointLight`, as ever.
    */
@@ -111,9 +123,11 @@ export class Effects {
 
   ring(pos: THREE.Vector3, color: number, maxScale: number, life: number): void {
     let mesh = this.ringPool.pop();
+    let made = false;
     if (!mesh) {
       mesh = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       markActor(mesh);
+      made = true;
     }
     mesh.material.color.set(color);
     mesh.material.opacity = 0.8;
@@ -121,16 +135,19 @@ export class Effects {
     mesh.position.copy(pos).y += 0.08;
     this.scene.add(mesh);
     this.rings.push({ mesh, age: 0, life, maxScale });
+    if (made && this.onMade !== null && !this.warming) this.onMade([mesh]);
   }
 
   tracer(a: THREE.Vector3, b: THREE.Vector3, color: number, life = 0.07): void {
     let line = this.tracerPool.pop();
+    let made = false;
     if (!line) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
       line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1, toneMapped: false }));
       line.frustumCulled = false;
       markActor(line);
+      made = true;
     }
     const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute;
     pos.setXYZ(0, a.x, a.y, a.z);
@@ -140,6 +157,7 @@ export class Effects {
     line.material.opacity = 1;
     this.scene.add(line);
     this.tracers.push({ line, age: 0, life });
+    if (made && this.onMade !== null && !this.warming) this.onMade([line]);
   }
 
   /**
@@ -270,9 +288,11 @@ export class Effects {
 
   burst(pos: THREE.Vector3, color: number, size: number, life: number): void {
     let mesh = this.burstPool.pop();
+    let made = false;
     if (!mesh) {
       mesh = new THREE.Mesh(this.burstGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       markActor(mesh);
+      made = true;
     }
     mesh.material.color.set(color);
     mesh.material.opacity = 0.9;
@@ -280,6 +300,7 @@ export class Effects {
     mesh.position.copy(pos);
     this.scene.add(mesh);
     this.bursts.push({ mesh, age: 0, life, size });
+    if (made && this.onMade !== null && !this.warming) this.onMade([mesh]);
   }
 
   /**
@@ -297,9 +318,16 @@ export class Effects {
    */
   warmUp(): void {
     const at = new THREE.Vector3(0, -900, 0);
-    this.ring(at, 0xffa050, 1, 0.5);
-    this.tracer(at, at.clone().setY(-899), 0xff6a3a, 0.5);
-    this.burst(at, 0xffc080, 1, 0.5);
+    this.warming = true;
+    try {
+      this.ring(at, 0xffa050, 1, 0.5);
+      this.tracer(at, at.clone().setY(-899), 0xff6a3a, 0.5);
+      this.burst(at, 0xffc080, 1, 0.5);
+    } finally {
+      this.warming = false;
+    }
+    // (the checker's mend) the three told at once on WebGPU: they stand half a second, so nothing else lists them before they go
+    if (this.onMade !== null) this.onMade([this.rings[this.rings.length - 1].mesh, this.tracers[this.tracers.length - 1].line, this.bursts[this.bursts.length - 1].mesh]);
   }
 
   update(dt: number): void {

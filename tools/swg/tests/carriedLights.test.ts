@@ -338,6 +338,50 @@ const SABER = 0x66c8ff;
   ok(/glow: this\.glowSet(?:, smoke: \{ \.\.\.this\.smokeSet \})?(?:, rayleighFloor: this\.floorSet, starWhite: this\.whiteSet)? \};/.test(run) && run.includes('setHazeGlow(this.base, dials.glow);') && run.includes('|| dials.glow !== this.glowSet;'), "the run sets the world's glow at its start, hands it to the fit's worker and asks again when it moves");
 }
 
+// ---------------------------------------------------------------- 6b. what the pools make in play is told
+// (The planet viewer's fix, its checker's mend) the game's own `Effects`: the warm-up's ring, tracer and burst told at once and
+// never one by one; a pool's kept mesh taken again told nothing; a new one made when its pool ran dry told alone; with the hook
+// unset (WebGL) the same calls make the same scene and tell nobody.
+{
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const at = new THREE.Vector3(3, 4, 5);
+  const drive = (e: FX): void => {
+    e.warmUp();
+    e.update(1);
+    e.ring(at, 0xffa050, 2, 1);
+    e.tracer(at, at.clone().setY(9), 0xff6a3a, 1);
+    e.burst(at, 0xffc080, 1, 1);
+    e.ring(at, 0xffa050, 2, 1);
+    e.tracer(at, at.clone().setY(9), 0xff6a3a, 1);
+    e.burst(at, 0xffc080, 1, 1);
+  };
+  const told: THREE.Object3D[][] = [];
+  const scene = new THREE.Scene();
+  const e = new Effects(scene);
+  e.onMade = (m) => told.push(m);
+  e.warmUp();
+  const x = e as Any;
+  ok(told.length === 1 && told[0].length === 3 && told[0][0] === x.rings[0].mesh && told[0][1] === x.tracers[0].line && told[0][2] === x.bursts[0].mesh, "the warm-up's ring, tracer and burst are told at once, and none one by one");
+  e.update(1);
+  ok(x.ringPool.length === 1 && x.tracerPool.length === 1 && x.burstPool.length === 1, "the warm-up's three are back in their pools after their half second");
+  e.ring(at, 0xffa050, 2, 1);
+  e.tracer(at, at.clone().setY(9), 0xff6a3a, 1);
+  e.burst(at, 0xffc080, 1, 1);
+  ok(told.length === 1, "a pool's kept mesh taken again is told nothing (it was built when it was made)");
+  e.ring(at, 0xffa050, 2, 1);
+  e.tracer(at, at.clone().setY(9), 0xff6a3a, 1);
+  e.burst(at, 0xffc080, 1, 1);
+  ok(told.length === 4 && told.slice(1).every((m) => m.length === 1) && told[1][0] === x.rings[1].mesh && told[2][0] === x.tracers[1].line && told[3][0] === x.bursts[1].mesh, 'a ring, tracer and burst made when their pools ran dry are each told alone, as made');
+  const plain = new THREE.Scene();
+  const p = new Effects(plain);
+  drive(p);
+  const tree = new THREE.Scene();
+  const q = new Effects(tree);
+  q.onMade = () => {};
+  drive(q);
+  ok(p.onMade === null && plain.children.length === tree.children.length && plain.children.every((c, i) => c.type === tree.children[i].type), 'with the hook unset (WebGL) the same calls hang the same things and tell nobody');
+}
+
 // ---------------------------------------------------------------- 7. the frame makes nothing
 {
   interface Answer {

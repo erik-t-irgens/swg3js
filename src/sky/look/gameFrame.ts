@@ -15,10 +15,15 @@ export const GAME_FRAME = {
   near: 0.5,
 } as const;
 
+/** Whether a frame handed over brings the game's own field of view (his setting, which the viewer cannot read otherwise). */
+export function fovHandedOver(match: { camera?: { fov?: unknown } } | null | undefined): boolean {
+  const f = match?.camera?.fov;
+  return typeof f === 'number' && Number.isFinite(f) && f > 1 && f < 179;
+}
+
 /** The field of view of the game: the frame handed over, else the game's start. */
 export function gameFov(match: { camera?: { fov?: unknown } } | null | undefined): number {
-  const f = match?.camera?.fov;
-  return typeof f === 'number' && Number.isFinite(f) && f > 1 && f < 179 ? f : GAME_FRAME.fov;
+  return fovHandedOver(match) ? (match!.camera!.fov as number) : GAME_FRAME.fov;
 }
 
 /** How many times larger across the picture a body looks at the field `fov` than at the game's `game` (under 1: smaller). */
@@ -51,6 +56,13 @@ export interface FrameState {
   game: number;
   /** The page's clock follows the wall (the game's sky is always now). */
   live: boolean;
+  /**
+   * (The checker's mend, 5 Dec) The hour is the page's own slider, which no clock of the game's moves: a world under SWG's sky
+   * (or a first-round sky of one world), whose game hour turns on the game's own day, which the page cannot read. Absent: false.
+   */
+  ownHour?: boolean;
+  /** (The checker's mend) The game's field of view came with a frame handed over, else it is the game's start. Absent: true. */
+  gameKnown?: boolean;
   /** A frame of the game's held on this world: its name (its camera, hour and field are the game's), else null. */
   held: string | null;
   world: string;
@@ -79,12 +91,16 @@ export function frameNotes(s: FrameState): FrameNote[] {
   if (!s.gameLook) out.push({ key: 'gameLook', text: 'Draw as the game does is off: the sizes, the light and the air here are the viewer\'s own, not the game\'s.' });
   if (s.system && s.system.preview) out.push({ key: 'preview', text: `Previewing ${s.system.name}: the game draws SWG's sky over ${s.world} until you apply it.` });
   else if (s.system && !s.system.applied) out.push({ key: 'unapplied', text: `${s.system.name} is not applied: the game and this view draw SWG's sky over ${s.world}, not the system's.` });
+  // (the checker's mend) with no frame handed over the game's field is its start, which his own setting may have moved
+  const start = s.gameKnown === false ? "the game's start; a frame of the game's handed over brings your own setting" : '';
   if (Math.abs(s.fov - s.game) > GAME_FRAME.near) {
     const k = looksTimes(s.fov, s.game);
     const how = k < 1 ? `${fmt(1 / k)} times smaller` : `${fmt(k)} times larger`;
-    out.push({ key: 'fov', text: `Field of view ${fmt(s.fov)}°: the game draws ${fmt(s.game)}°, so every body looks ${how} across the picture than in the game.` });
+    out.push({ key: 'fov', text: `Field of view ${fmt(s.fov)}°: the game draws ${fmt(s.game)}°${start ? ` (${start})` : ''}, so every body looks ${how} across the picture than in the game.` });
   }
-  if (!s.live) out.push({ key: 'clock', text: 'The hour or the date is moved off now: the game draws the sky of now (Now puts it back).' });
-  if (!out.length) out.push({ key: 'same', text: `As the game draws it now: the same bodies, hour and field of view (${fmt(s.game)}°).` });
+  // (the checker's mend) under SWG's sky the hour is the slider's own whether it moved or not: never said to be the game's
+  if (s.ownHour) out.push({ key: 'clock', text: `The hour here is this page's own slider: the game turns ${s.world}'s sky by its own day, which the viewer cannot read (a frame of the game's handed over brings its hour).` });
+  else if (!s.live) out.push({ key: 'clock', text: 'The hour or the date is moved off now: the game draws the sky of now (Now puts it back).' });
+  if (!out.length) out.push({ key: 'same', text: `As the game draws it now: the same bodies, hour and field of view (${fmt(s.game)}°${start ? `, ${start}` : ''}).` });
   return out;
 }

@@ -53,7 +53,7 @@ import { STORM_DIALS, MOTION_DIALS } from '../src/sky/look/weather.js';
 // (the GPU port's pass 2, wave 4) "draw as the game does" with the game's own air, in place of the old gamelook.js; a picture
 // marked to ship with the game (pictures.js), Save to game's own writer's rules (its server's), and the game's planet names
 import { GameLook, stageSource, viewerWorldOf } from '../src/sky/look/gameAir.ts';
-import { frameNotes, gameFov } from '../src/sky/look/gameFrame.ts';
+import { fovHandedOver, frameNotes, gameFov } from '../src/sky/look/gameFrame.ts';
 import { shippable } from '../src/sky/look/pictures.js';
 import { Thunder } from '../src/sky/look/thunder.js';
 import { VOLUME_KINDS, VOLUME_DIALS } from '../src/sky/look/partdials.js';
@@ -2969,7 +2969,8 @@ function renderPlacePanel() {
   // (the viewer's fix of 5 December) under its world's system the body's direction is the system's, here and in the game, and
   // its size the System tab's where that names one for this world: the dials that then move nothing say so, or stand down
   const held = p.space ? null : systemHolds(p);
-  if (held && held.size !== null) panel.append(el('p', { class: 'note', text: `Under ${held.name} its size from ${worldName(p.zone)} is the System tab's (${fmtNum(held.size)}°), in this view and in the game: the Size above counts only where that is cleared.` }));
+  // (the checker's mend) "and in the game" only where the system is applied: previewed, the game still draws SWG's rule's
+  if (held && held.size !== null) panel.append(el('p', { class: 'note', text: `Under ${held.name} its size from ${worldName(p.zone)} is the System tab's (${fmtNum(held.size)}°), in this view${held.applied ? ' and in the game' : ' (the game draws SWG\'s rule\'s until you apply it)'}: the Size above counts only where that is cleared.` }));
   const heldWords = held && `Its direction is ${held.name}'s, in this view${held.applied ? ' and in the game' : ''}: move it in the System tab (Orbit size, Orbit tilt, Starts at, or drag it round its orbit in the System view).`;
   if (held && held.applied) {
     panel.append(el('p', { class: 'note', text: `${heldWords} Its own yaw and pitch are SWG's rule's, kept for when ${worldName(p.zone)} follows SWG's sky again.` }));
@@ -4205,8 +4206,12 @@ function renderGameFrame(world) {
     system: sys ? { name: sys.name, applied: starApplied(id), preview: r.rule === 'system' && !!r.preview } : null,
     fov: placeView.view.fov,
     game,
-    // (the hour of a world under SWG's rule is the page's own slider, which no clock of the game's moves)
-    live: !!state.live || !clockModel(),
+    live: !!state.live,
+    // (the checker's mend) the hour of a world under SWG's rule is the page's own slider, which no clock of the game's moves:
+    // said so, never the game's (it was taken as live there, so a moved slider still read "as the game draws it now")
+    ownHour: !clockModel(),
+    // (the checker's mend) the game's field is its start unless a frame of the game's brought his own setting
+    gameKnown: fovHandedOver(gameLook?.match),
     held: M ? M.name : null,
     world: worldName(world),
   });
