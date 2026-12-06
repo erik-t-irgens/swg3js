@@ -298,7 +298,7 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
 
 // A stand-in scene target with its see-through layer, and the air's tables as the graphs' makers read them at their build.
 const depth = new THREE.DepthTexture(64, 36, THREE.FloatType);
-const target = new THREE.RenderTarget(64, 36, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, count: 3 });
+const target = new THREE.RenderTarget(64, 36, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, count: 4 });
 target.texture.name = 'fx.scene';
 markMotionTarget(target);
 markSeeTarget(target);
@@ -308,10 +308,14 @@ AIR.tables = { nodes: {}, ready: true } as Any;
   // 1. A full-screen pass writes its target outright: the composite is opaque, never blended, and writes its alpha as one.
   // Pass 3, wave 2 (maker T): the composite reads the trace by `{ value }` (the resolved history, or flight mode's whole trace).
   const trace = new THREE.RenderTarget(8, 8, { type: THREE.HalfFloatType, count: 2 });
-  const g = compositeGraph(CLOUD_U, { input: { value: null }, trace: { light: { value: trace.textures[0] }, dist: { value: trace.textures[1] } }, depth, see: target.textures[2], reversed: true });
+  const g = compositeGraph(CLOUD_U, { input: { value: null }, trace: { light: { value: trace.textures[0] }, dist: { value: trace.textures[1] } }, depth, see: target.textures[2], world: target.textures[3], reversed: true });
   ok(g.material.blending === THREE.NoBlending && g.material.transparent === false, "1. the composite is opaque and never blended (an alpha read as coverage drew nothing where the scene's alpha was nought)");
   const march = src('sky/clouds/cloudMarch.ts');
   ok(/return vec4\(clamp\(select\(bad, c\.rgb, outC\), vec3\(0\), vec3\(CHAIN_NUMBERS\.sanitize\.stored\)\), 1\);/.test(march), '1. and its every pixel is written with an alpha of one');
+  // Row 16e: the composite reads the layer's world share (the water) and takes it down to what gets through the cloud.
+  ok(g.textures === 6 && g.parts.textures.world.value === target.textures[3] && g.parts.textures.see.value === target.textures[2], "row 16e: the composite reads six pictures, the layer's world share among them");
+  ok(march.includes('const outC = solid.mul(Tc).add(cloud).add(sv.rgb).sub(wv.mul(float(1).sub(Tc))).toVar(\'swgCloudCOut\');') && march.includes("const wv = vec3(vec4(world.load(px)).rgb).toVar('swgCloudCW');"), "row 16e: the composite's sum is `cloudLayIn`'s, the share taken down to what gets through, read as none where not a number");
+  ok(march.includes('world: this.seeWorld ?? WORLD_NONE') && march.includes('this.seeWorld = seeWorldTextureOf(sceneTarget.texture);'), "row 16e: the pass hands the scene target's world share in, a picture of nought where the target has none");
   // 2. A sky pixel is the sky, never a surface at the far plane.
   ok(rayEndM(0, 0.05, 9000, true, 1, 50_000) === 50_000 && rayEndM(1, 0.05, 9000, false, 1, 50_000) === 50_000, '2. a depth texel that holds the clear runs the ray to the reach (50 km), never the far plane (9 km)');
   ok(near(rayEndM(0.05 / 30, 0.05, 9000, true, 1, 50_000), 30, 0.5) && rayEndM(0.5, 0.05, 9000, false, 1.2, 50_000) < 0.2, '2. a solid stops the ray at its own distance');

@@ -11,7 +11,7 @@
 //        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
 //        [--dial-sets <file>]   (with --time: a JSON object of named dial sets; at each cost view on the tree every set is timed in
 //                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split)
-//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b]   (with --time: which cost views (`split`, step 6's ten;
+//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's fair day; `split`, step 6's ten;
 //                     `storms2`, step 6b's storms at 20 and 70 km each beside its ground twin; `step6b`, the standard five and those); the standard five, or step 3's stormy
 //                     worlds at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's
 //                     far storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms

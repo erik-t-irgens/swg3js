@@ -10,6 +10,7 @@ import { packNamesImmunity, setLavaImmunity } from './lavaImmunity';
 import { lavaImmuneTemplates } from './lavaHarmMath';
 import { sortByDraw, WaterVisibility, type WaterDrawKey, type WaterVisibilityState } from './waterVisibility';
 import { GPU } from '../core/gpuSwitch.ts';
+import { markSeeWorld } from '../sky/air/airHazeMath.ts';
 
 /**
  * Every water surface in the world, with the look its terrain shader asks for and the environment
@@ -262,7 +263,9 @@ export class WaterBodies {
    * the weather's.
    */
   add(mesh: THREE.Mesh, waves: boolean, look: WaterLook, role: WaterRole, wind?: { value: THREE.Vector2 }): WaterBody {
-    const lit = createWaterMaterial(look, waves, wind ? { wind } : {});
+    // Row 16e: the water is the world's own see-through surface, so a cloud in front of it covers it (`SEE_WORLD`); the mask
+    // twins are never drawn into the scene's target and carry no mark.
+    const lit = markSeeWorld(createWaterMaterial(look, waves, wind ? { wind } : {}));
     mesh.material = lit;
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
     const bounds = new THREE.Box3().copy(mesh.geometry.boundingBox!);
@@ -291,7 +294,7 @@ export class WaterBodies {
     let n = 0;
     for (const b of this.list) {
       if (b.air) continue;
-      const air = createWaterAirMaterial(b.lit);
+      const air = markSeeWorld(createWaterAirMaterial(b.lit));
       const masks = [createWaterMaskMaterial(air, THREE.BackSide), createWaterMaskMaterial(air, THREE.FrontSide)] as const;
       b.air = air;
       b.airMasks = masks;

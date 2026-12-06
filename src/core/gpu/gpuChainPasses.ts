@@ -422,7 +422,7 @@ export const CHAIN_BINDS = {
   colorGrade: '1 texture (the chain buffer) and its sampler',
   taa: "each resolve 5 textures (this frame's picture, the history's colour and its distance, the scene's depth, the motion buffer), the history's two with a sampler (read at level 0), the others loaded; then the colour copied into the chain buffer",
   output: "1 texture (the chain buffer) and its sampler, drawn straight onto the canvas under the inline output (the start); with it left out, three's own output pass 1 more (its frame-buffer target)",
-  clouds: "under our sky alone, while its switch is on (pass 3, wave 1): the march 8 and the map's (the scene's depth loaded, the shape and detail volumes and the curl picture at level 0, the air's transmittance, multiple scattering and sky view at level 0, and the map's rings), into its two-output trace; the composite 5 and the haze's (the picture sampled, the trace's two loaded, the scene's depth and the see-through layer loaded, the haze volume and the sky view)",
+  clouds: "under our sky alone, while its switch is on (pass 3, wave 1): the march 8 and the map's (the scene's depth loaded, the shape and detail volumes and the curl picture at level 0, the air's transmittance, multiple scattering and sky view at level 0, and the map's rings), into its two-output trace; the composite 6 and the haze's (the picture sampled, the trace's two loaded, the scene's depth, the see-through layer and since row 16e its world share loaded, the haze volume and the sky view)",
   lensFlare: "under our sky alone (pass 2, wave 3): the occlusion 7 (the scene's depth loaded, last frame's visibility loaded, the four cloud sheets sampled at their mip, and since pass 3, wave 1 the clouds' trace sampled at level 0, read in their place on a frame the march drew), the elements 1 (the visibility, loaded in the vertex stage), the composite 2 (the chain buffer and the flare's half-size target)",
 };
 
@@ -441,8 +441,10 @@ export function chainRuntime(renderer: Any): GpuChain {
       const motion = motionWanted();
       // Pass 2, wave 1: under our sky a third half-float output, the see-through layer the haze pass composites (`airSee.ts`),
       // riding the motion's multi-output node: 8 bytes a pixel more. SWG's sky, or the motion off, makes the target of before.
+      // Row 16e: and a fourth beside it, the layer's world share the clouds' composite reads (the water's light, `airSee.ts`):
+      // 8 bytes a pixel more again.
       const see = motion && skyOurs();
-      const t = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, ...(motion ? { count: see ? 3 : 2 } : {}) });
+      const t = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, ...(motion ? { count: see ? 4 : 2 } : {}) });
       if (motion) markMotionTarget(t);
       if (see) markSeeTarget(t);
       // Pass 2, wave 2's fixer: what the scene is stored into pre-exposed (`src/sky/exposure/preExpose.ts`'s gate).

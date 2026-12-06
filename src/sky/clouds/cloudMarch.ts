@@ -32,7 +32,7 @@ import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { withTargetDepth } from '../../core/gpu/warmDepth.ts';
 import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
-import { seeTextureOf } from '../air/airSee.ts';
+import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
@@ -2565,8 +2565,20 @@ export interface CompositeSources {
   trace: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null } };
   depth: THREE.Texture;
   see: THREE.Texture;
+  /** Row 16e: the layer's world share (`airSee.ts`; a black stand-in where the target has none, so the sum is wave 1's). */
+  world: THREE.Texture;
   reversed: boolean;
 }
+
+/** Row 16e: the world share's stand-in for a scene target made without one (a test's of three outputs): nought, read as none. */
+const WORLD_NONE = (() => {
+  const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  t.name = 'fx.gpu.clouds.worldNone';
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+})();
 
 function halfFallback(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -2578,7 +2590,8 @@ function halfFallback(): THREE.DataTexture {
 /**
  * The composite: each pixel's trace from its four nearest texels by the bilinear weights times how near each texel's ray end
  * is to the pixel's own distance (where none is near, the nearest in distance whole), the cloud hazed at its mean distance by
- * the haze pass's rule, laid over the picture with the see-through layer back over it. Opaque, writing its alpha as one (a
+ * the haze pass's rule, laid over the picture with the see-through layer back over it and (row 16e) the layer's world share, the
+ * water, taken back down to what gets through the cloud. Opaque, writing its alpha as one (a
  * full-screen pass writes its target outright: the September march's first bug was an alpha read as coverage), and keeping
  * the picture wherever anything is not a number.
  */
@@ -2605,6 +2618,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
   const td = liveTexture(s.trace.dist, halfFallback());
   const depth = texture(s.depth);
   const see = texture(s.see);
+  const world = texture(s.world);
   // The march's view, read once a render (a small whole number written, never boxed).
   const VIEW = int(uniform(0).setGroup(renderGroup).onRenderUpdate(() => CLOUD_DRAW.view));
   m.fragmentNode = Fn(() => {
@@ -2615,6 +2629,11 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     const sv = vec4(see.load(px)).toVar('swgCloudCS');
     If(notFinite(sv.x).or(notFinite(sv.y)).or(notFinite(sv.z)).or(notFinite(sv.w)), () => {
       sv.assign(vec4(0, 0, 0, 1));
+    });
+    // Row 16e: the layer's world share (the water's light in it), read as none wherever anything is not a number.
+    const wv = vec3(vec4(world.load(px)).rgb).toVar('swgCloudCW');
+    If(notFinite(wv.x).or(notFinite(wv.y)).or(notFinite(wv.z)), () => {
+      wv.assign(vec3(0));
     });
     const dz = float(depth.load(px).x).toVar('swgCloudCD');
     const ndc = ndcOf(st).toVar('swgCloudCNdc');
@@ -2641,9 +2660,11 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     // The look wave, round 3: that air eased from none to the whole by `airFront` (T2.z; 1 as the air makes it).
     const cloud = tr.rgb.mul(mix(vec3(1), a.t, T2.z)).add(a.l.mul(storedOf()).mul(float(1).sub(Tc)).mul(T2.z));
     // The solid as the haze pass left it, less the see-through layer it laid back, times what gets through the cloud; then the
-    // cloud; then the layer over it.
+    // cloud; then the layer over it. Row 16e (`airHazeMath.ts`' `cloudLayIn`, the same sums in the same order): then the
+    // layer's world share (the water) taken back down to what gets through, as the solid's is, so a cloud in front covers the
+    // water as it covers the ground and the sky; nothing where no cloud is in front (`Tc` one) or no water is drawn.
     const solid = max(c.rgb.sub(sv.rgb), vec3(0));
-    const outC = solid.mul(Tc).add(cloud).add(sv.rgb).toVar('swgCloudCOut');
+    const outC = solid.mul(Tc).add(cloud).add(sv.rgb).sub(wv.mul(float(1).sub(Tc))).toVar('swgCloudCOut');
     // The console's views (`setMarchView`), in the stored picture's units so the eye shows them grey: the mean distance, what gets through.
     If(VIEW.equal(1), () => {
       outC.assign(vec3(clamp(meanD.div(T1.y), 0, 1)).mul(storedOf()));
@@ -2653,7 +2674,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     const bad = notFinite(outC.x).or(notFinite(outC.y)).or(notFinite(outC.z));
     return vec4(clamp(select(bad, c.rgb, outC), vec3(0), vec3(CHAIN_NUMBERS.sanitize.stored)), 1);
   })();
-  return graph(m, 5, { uniforms: { p0: P0, p1: P1, turn: TURN, ct: CT, t1: T1, t2: T2, t12: T12, t14: T14 }, textures: { input, traceLight: tl, traceDist: td, depth, see } });
+  return graph(m, 6, { uniforms: { p0: P0, p1: P1, turn: TURN, ct: CT, t1: T1, t2: T2, t12: T12, t14: T14 }, textures: { input, traceLight: tl, traceDist: td, depth, see, world } });
 }
 
 // ---------------------------------------------------------------- the pass
@@ -2705,6 +2726,8 @@ export class GpuCloudPass implements FxPass {
   private readonly renderer: Any;
   private readonly sceneTarget: THREE.RenderTarget;
   private readonly see: THREE.Texture | null;
+  /** Row 16e: the layer's world share beside it (null on a target made with three outputs: the stand-in is read). */
+  private readonly seeWorld: THREE.Texture | null;
   private readonly input = { value: null as THREE.Texture | null };
   /**
    * Pass 3, wave 2 (maker T): the march draws into `quarter` under the fill-in (a quarter of the trace's pixels, three outputs:
@@ -2772,6 +2795,7 @@ export class GpuCloudPass implements FxPass {
     this.renderer = renderer;
     this.sceneTarget = sceneTarget;
     this.see = seeTextureOf(sceneTarget.texture);
+    this.seeWorld = seeWorldTextureOf(sceneTarget.texture);
     this.sceneMotion = motionTextureOf(sceneTarget.texture);
     const target = (name: string, count: number, filter: THREE.MagnificationTextureFilter): THREE.RenderTarget => {
       const t = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0, count });
@@ -2819,7 +2843,7 @@ export class GpuCloudPass implements FxPass {
     this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, this.reads);
     // The empty-air jump: the same march without it (the build before's program), drawn while the jump is off.
     this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, this.reads);
-    this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, reversed });
+    this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: entering flight mode builds nothing).
     const mn: MarchNodes = this.marchNodes();

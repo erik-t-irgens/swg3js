@@ -89,6 +89,9 @@ export function costsFor(name) {
     : name === 'ideas' ? COSTS_IDEAS
     : name === 'storms' ? COSTS_STORMS
     : name === 'fair' ? COSTS_FAIR
+    // Row 16e (the water under a cloud, a fourth output on every scene draw): the standard five and Naboo's fair day from the
+    // ground and in flight over its sea (`--costs water`).
+    : name === 'water' ? [...COSTS_STANDARD, ...COSTS_FAIR]
       : name === 'stood' ? COSTS_STOOD
         : name === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS]
           : name === 'far' || name === 'reach' ? COSTS_FAR

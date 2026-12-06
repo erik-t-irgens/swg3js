@@ -40,7 +40,7 @@ import { BlendMode, Node } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { isStill } from './stillMark.ts';
 import { unjitteredProjection } from './taa/taaJitter.ts';
-import { SEE_NAME, seeBlendOf, seeOutputs } from '../../sky/air/airSee.ts';
+import { SEE_NAME, SEE_WORLD_NAME, seeBlendOf, seeOutputs } from '../../sky/air/airSee.ts';
 import type { SeeKind } from '../../sky/air/airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -553,10 +553,12 @@ export function motionMrt(): Any {
   if (MRT_NODE) return MRT_NODE;
   // Pass 2, wave 1: our sky's see-through layer rides this node (`airSee.ts`): the colour target's own entry and the layer's,
   // each inert into a target that carries no layer (SWG's sky, the motion off), where the colour is drawn exactly as before.
+  // Row 16e: the layer's world share beside it (`airSee.ts`), cleared and blended as the layer is.
   const node = mrt({ motion: new MotionNode(), ...seeOutputs(SCENE_COLOUR_NAME) }) as Any;
   node.setClearColor('motion', 0x000000, 0);
   node.setClearColor(SEE_NAME, 0x000000, 1);
-  node.getBlendMode = (name: string): Any => (name === 'motion' ? (PIPELINE_NOW.seeThrough ? KEEP_BEHIND : OVERWRITE) : name === SEE_NAME ? seeBlendOf(PIPELINE_NOW.see) : AS_MATERIAL);
+  node.setClearColor(SEE_WORLD_NAME, 0x000000, 1);
+  node.getBlendMode = (name: string): Any => (name === 'motion' ? (PIPELINE_NOW.seeThrough ? KEEP_BEHIND : OVERWRITE) : name === SEE_NAME || name === SEE_WORLD_NAME ? seeBlendOf(PIPELINE_NOW.see) : AS_MATERIAL);
   MRT_NODE = node;
   return node;
 }
