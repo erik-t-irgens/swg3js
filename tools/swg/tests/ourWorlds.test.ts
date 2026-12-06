@@ -255,7 +255,8 @@ const game = PLANETS.filter((p) => !p.ours);
     [main, '  private editWorld(): string {\n    return this.editKey();', 'the editor writes by the edit key'],
     [main, 'm.pack = editKeyOf(planet, this.zone);', "the story's world is the edit key"],
     [main, 'rt.world = () => this.editKey();', "the story's runtime too"],
-    [main, 'const [physics, worlds] = await Promise.all([Physics.create(), readWithin(readOurWorlds(), 4000)]);', 'the boot waits for the worlds file a few seconds at most'],
+    // (row 23d: and for Save to game's bodies file beside it, which carries the owner's own zones and pairings)
+    [main, 'const [physics, worlds, bodies] = await Promise.all([Physics.create(), readWithin(readOurWorlds(), 4000), readWithin(readBodiesFile().catch(() => null), 4000)]);', 'the boot waits for the worlds file a few seconds at most'],
     [main, 'mergeOurWorlds(worlds.value);', 'the boot merges the worlds file'],
     [main, '  if (worlds.late) {', 'and a read that answered after the wait'],
     [main, '    void worlds.late.then((rows) => {\n      if (rows?.length) app.landLateWorlds(rows);', 'is landed when it comes'],

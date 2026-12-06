@@ -906,7 +906,8 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     // the WebGPU branch's alone, still before the line 8a7de51 had; and the read itself is asked under the same guard.
     // Pass 2, wave 4b (maker C): the galaxy map's bakes (two lines of words and one guarded line) follow them, still before it.
     ok(w[fit + 1].startsWith('// Pass 2, wave 4 (maker A)') && w[fit + 2] === 'if (GPU.webgpu && !(await this.awaitBodiesRead(token))) return null;' && w[fit + 3].startsWith('// Pass 2, wave 4b (maker C)') && w[fit + 4].startsWith('//') && w[fit + 5] === 'if (GPU.webgpu && !(await bakeMapLooks(() => token !== this.loadToken))) return null;' && w[fit + 6] === "if (planet.id === 'gallery' && layout) {", "world.ts: the arrival's waits on the fit and on the Save to game's read, and the map's bakes, are the WebGPU branch's alone, before the line 8a7de51 had");
-    once('if (GPU.webgpu) this.bodiesRead = readBodiesFile().catch(() => null);');
+    // (row 23d: the read lays the owner's own zones and pairings as it lands, still under the same guard)
+    once('if (GPU.webgpu) this.bodiesRead = readBodiesFile().then((f) => (layAddedZones(f), f)).catch(() => null);');
     once('if (GPU.webgpu && this.skyAir) this.skyAir = this.skyAir.dispose();');
     const fog = once('if (GPU.webgpu && this.skyAir) fog.density = L.fogDensity * this.userFog;');
     ok(w[fog + 1] === 'else fog.density = L.fogDensity * this.fogScale * this.userFog;', "world.ts: the fog object's density under the air is the WebGPU branch's, WebGL's the line 8a7de51 had");
