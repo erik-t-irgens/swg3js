@@ -801,7 +801,10 @@ export function setSpaceGrounds(grounds: Readonly<Record<string, string>> | null
   return true;
 }
 
-/** The list of zones changed under the pairings (an added zone laid or taken away): what is kept over them is made again. */
+/**
+ * The planet list changed under the pairings (a zone of his laid or taken away, a world of his merged: `mergeOurWorlds`): what
+ * is kept over them (`planetsBelow`'s lists) is made again, even where the list's length came out the same.
+ */
 export function spaceZonesChanged(): void {
   groundsVersion++;
 }
@@ -822,6 +825,11 @@ export function hisSpaceZoneId(worldId: string): string | null {
   return GROUNDS.get(worldId) || null;
 }
 
+/** Whether the owner paired a world with no zone at all (his "none" in the Space of list): no orbit, whatever SWG's was. */
+export function pairedWithNone(worldId: string): boolean {
+  return GROUNDS.get(worldId) === '';
+}
+
 /** The zone a world's pairing names (his first, else SWG's), or null; the zone itself need not be in the list. */
 export function spaceZoneIdOf(worldId: string): string | null {
   const his = GROUNDS.get(worldId);
@@ -838,7 +846,7 @@ export function spaceZoneOf(planet: PlanetDef): PlanetDef | null {
   return null;
 }
 
-/** Every world below a zone, kept until the pairings or the list change (the ship menu asks each frame it is open). */
+/** Every world below a zone, kept until the pairings or the list change (the ship menu asks at each of its reads). */
 const below = { version: -1, count: -1, of: new Map<string, PlanetDef[]>() };
 
 /**
@@ -852,17 +860,27 @@ export function planetsBelow(zone: PlanetDef): readonly PlanetDef[] {
     below.version = groundsVersion;
     below.count = PLANETS.length;
   }
-  let list = below.of.get(zone.id);
-  if (!list) {
-    list = [];
-    for (const p of PLANETS) if (!p.space && spaceZoneIdOf(p.id) === zone.id) list.push(p);
-    const own = list.findIndex((p) => p.id === zone.space);
-    if (own > 0) list.unshift(list.splice(own, 1)[0]);
-    below.of.set(zone.id, list);
-  }
-  return list;
+  return below.of.get(zone.id) ?? belowMade(zone);
 }
 const NONE: readonly PlanetDef[] = [];
+
+/**
+ * `planetsBelow`'s list made once (a zone's worlds, its own planet first) and kept. Its own function, with plain loops and no
+ * closure: a closure over `zone` in `planetsBelow` itself (the `findIndex` this once was) made every call, cached or not, open
+ * a context for it, 40 bytes a call in a frame the optimiser did not clear (every SWG zone's, the fix pass's probe).
+ */
+function belowMade(zone: PlanetDef): PlanetDef[] {
+  const list: PlanetDef[] = [];
+  for (let i = 0; i < PLANETS.length; i++) {
+    const p = PLANETS[i];
+    if (!p.space && spaceZoneIdOf(p.id) === zone.id) {
+      if (p.id === zone.space) list.unshift(p);
+      else list.push(p);
+    }
+  }
+  below.of.set(zone.id, list);
+  return list;
+}
 
 /** The planet a space zone is the space of (the first of `planetsBelow`), or null (a ground planet, or a system with nothing below). */
 export function planetBelow(zone: PlanetDef): PlanetDef | null {

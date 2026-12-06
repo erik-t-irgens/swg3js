@@ -13,8 +13,13 @@
 //   4. the landing among several worlds: the body nearest the nose, else the zone's own planet first;
 //   5. the maps: the Mustafar system's zone is his once paired, its stars Mustafar's system's, its jump his zone's launch point,
 //      its "no orbit" words gone; SWG's systems as before;
-//   6. the wiring, pinned as text: the world builds a zone of his behind its screen from a pack made in memory, lays the file
-//      at every screen and at boot, and the ship menu, Land and Eject ask the heading's choice.
+//   6. the check's mends: a pairing across systems never moves a zone the galaxy names into another system (its stars); a zone
+//      of his over worlds of two systems takes the system of the world whose body it hangs; a world paired with no zone has no
+//      orbit on the maps or a ticket; Mustafar's tickets fly through his zone once paired; the ship menu's landing list reaches
+//      every world below (Talus from Corellia's zone); what planetsBelow keeps is made again when his worlds are merged;
+//   7. the wiring, pinned as text: the world builds a zone of his behind its screen from a pack made in memory, lays the file
+//      at every screen and at boot (a late boot answer laid when it comes), the ship menu, Land and Eject ask the heading's
+//      choice and the menu's rows, and the tunnel counts WebGPU's pipelines.
 //
 // Run: node tools/swg/tests/addedZones.test.ts
 import assert from 'node:assert/strict';
@@ -25,10 +30,11 @@ import { gameBodiesFile, addedZonesForGame, groundsForGame } from '../../../view
 import { cleanBodiesFile, SKY_BODIES, spacePlaceOf, addedZoneOf } from '../../../src/sky/look/bodiesFile.ts';
 import { PLANETS, planetBelow, planetsBelow, setSpaceGrounds, spaceZoneOf, swgSpaceZoneId, zoneHangsWorld } from '../../../src/data/planets.ts';
 import { ADDED_ZONES, ADDED_ZONE_TUNE, addedSkyData, addedSpacePack, addedZoneName, bodyNameOf, layAddedZones } from '../../../src/data/addedZones.ts';
-import { planetsVersion } from '../../../src/data/ourWorlds.ts';
+import { mergeOurWorlds, planetsVersion } from '../../../src/data/ourWorlds.ts';
 import { isMadeSpacePack, loadSpacePack, destinationsOf, HyperspaceCatalogue } from '../../../src/space/spaceData.ts';
-import { bodyNamesWorld, landingWorld } from '../../../src/space/landingChoice.ts';
-import { destinationFor, noOrbitOf, routeFactsOf, systemOf, systemZoneOf } from '../../../src/data/galaxy.ts';
+import { bodyNamesWorld, landingRows, landingWorld } from '../../../src/space/landingChoice.ts';
+import { GALAXY_SYSTEMS, destinationFor, idsOf, noOrbitOf, routeFactsOf, systemOf, systemZoneOf, zoneFor } from '../../../src/data/galaxy.ts';
+import { skipOffer, spaceLegOf } from '../../../src/world/rideRoute.ts';
 import { zoneSkyOf } from '../../../src/sky/night/spaceStars.ts';
 
 let checks = 0;
@@ -186,7 +192,72 @@ const design = {
   ok(ADDED_ZONES.unsaved.includes('space_testzone'), 'and said so');
 }
 
-// ---------------------------------------------------------------- 6. the wiring
+// ---------------------------------------------------------------- 6. the fix pass (the check of row 23d)
+{
+  // a. a pairing across systems moves where a ship launches, never the system a zone the galaxy names draws the stars of
+  layAddedZones(null);
+  setSpaceGrounds({ talus: 'space_naboo', tatooine: 'space_kashyyyk' });
+  ok(systemOf('space_naboo')!.id === 'naboo' && systemOf('space_kashyyyk')!.id === 'kashyyyk' && systemOf('talus')!.id === 'corellian' && systemOf('tatooine')!.id === 'tatoo', "Talus paired with Naboo's zone and Tatooine with Kashyyyk's: every zone and world stays its own system's (the first match had made Naboo's zone Corellian)");
+  ok(zoneSkyOf('space_naboo').system === 'naboo' && zoneSkyOf('space_kashyyyk').system === 'kashyyyk', "so each zone draws its own system's stars (23c's one lookup)");
+  ok(spaceZoneOf(planet('talus'))!.id === 'space_naboo' && zoneFor(systemOf('tatooine')!, planet('tatooine')) === 'space_kashyyyk', 'while the way up goes where he paired it');
+  const claims = new Map<string, number>();
+  for (const s of GALAXY_SYSTEMS) for (const id of idsOf(s)) claims.set(id, (claims.get(id) ?? 0) + 1);
+  ok([...claims.values()].every((n) => n === 1), 'and no id is claimed by two systems');
+
+  // b. a zone of his paired with worlds of two systems: the system of the world whose body it hangs
+  const two = cleanBodiesFile(JSON.parse(JSON.stringify(gameBodiesFile({ looks: {}, uses: {}, addedZones: design, grounds: { talus: 'space_testzone', mustafar: 'space_testzone' } }, { at: 'now' })))).file!;
+  layAddedZones(two);
+  ok(planetsBelow(planet('space_testzone')).map((p) => p.id).join() === 'talus,mustafar' && systemOf('space_testzone')!.id === 'mustafar' && zoneSkyOf('space_testzone').system === 'mustafar', "his zone over Talus and Mustafar, hanging Mustafar's body: the Mustafar system's, though Talus comes first in the list");
+  const bare = cleanBodiesFile(JSON.parse(JSON.stringify(gameBodiesFile({ looks: {}, uses: {}, addedZones: { space_testzone: { ...design.space_testzone, bodies: {} } }, grounds: { talus: 'space_testzone', mustafar: 'space_testzone' } }, { at: 'now' })))).file!;
+  layAddedZones(bare);
+  ok(systemOf('space_testzone')!.id === 'corellian', 'hanging no world of them: the system of the first world below');
+
+  // c. a world he paired with no zone has no orbit anywhere: no jump to its system's zone, no flight on a shuttle's ticket
+  layAddedZones(null);
+  setSpaceGrounds(null);
+  const tat = systemOf('tatooine')!;
+  const pack = addedSpacePack('space_testzone', design.space_testzone as never);
+  const cat = new HyperspaceCatalogue([{ id: 'space_tatooine', name: 'Tatooine orbit', title: 'Tatooine orbit', pack, destinations: destinationsOf(pack, 'Tatooine') }]);
+  const before = destinationFor(tat, planet('tatooine'), cat);
+  setSpaceGrounds({ tatooine: '' });
+  const words = noOrbitOf(tat.worlds[0], planet('tatooine'));
+  ok(before !== null && destinationFor(tat, planet('tatooine'), cat) === null && zoneFor(tat, planet('tatooine')) === null, "Tatooine paired with no zone: the galaxy map's jump to its system's zone goes, as its way up did");
+  ok(!!words && words.includes('no space zone') && routeFactsOf().noOrbit('tatooine') === words && routeFactsOf().orbitOf('tatooine') === null, 'and the panel and the shuttle say why in his words');
+  ok(skipOffer('tatooine', 'naboo', routeFactsOf(), true).locked && spaceLegOf('tatooine', 'naboo', routeFactsOf()).kind === 'none', "a ticket from it skips space, locked");
+  setSpaceGrounds(null);
+  ok(destinationFor(tat, planet('tatooine'), cat) !== null && zoneFor(tat, planet('tatooine')) === 'space_tatooine', "SWG's again without it");
+
+  // d. Mustafar's shuttle tickets: a locked ground skip with no zone, a flight through his zone once it is paired (the check's
+  // live ride: Bestine to Mensix through space_tatooine and his zone, landing on Mustafar)
+  ok(skipOffer('tatooine', 'mustafar', routeFactsOf(), true).locked && spaceLegOf('tatooine', 'mustafar', routeFactsOf()).kind === 'none', "with no zone of his: Tatooine to Mustafar skips space, locked, as before");
+  const paired = cleanBodiesFile(JSON.parse(JSON.stringify(gameBodiesFile({ looks: {}, uses: {}, addedZones: design, grounds: { mustafar: 'space_testzone' } }, { at: 'now' })))).file!;
+  layAddedZones(paired);
+  const offer = skipOffer('tatooine', 'mustafar', routeFactsOf(), true);
+  ok(spaceLegOf('tatooine', 'mustafar', routeFactsOf()).kind === 'jump' && !offer.locked && !offer.checked && routeFactsOf().orbitOf('mustafar') === 'space_testzone', 'with Mustafar paired with his zone: a jump through it, the skip free and unticked');
+
+  // e. the ship menu's landing list: every world a zone is the space of can be landed on from it
+  const zc = planet('space_corellia');
+  const rowsC = landingRows('corellia', planetsBelow(zc), (w) => zoneHangsWorld(zc, w), (w) => (w === 'corellia' ? 4 : w === 'talus' ? 3 : 0));
+  ok(rowsC.length === 7 && rowsC.slice(0, 4).every((r, i) => r.world === 'corellia' && r.at === i) && rowsC.slice(4).every((r, i) => r.world === 'talus' && r.at === i), "Corellia's zone: Corellia's places, then Talus's (no body of it hangs there, so the nose never picks it)");
+  ok(landingRows('corellia', planetsBelow(zc), (w) => zoneHangsWorld(zc, w), (w) => (w === 'talus' ? 3 : 0)).map((r) => `${r.world}${r.at}`).join() === 'corellia-1,talus0,talus1,talus2', "with no places of Corellia's own: its own arrival first, where Land went before");
+  ok(landingRows('mustafar', [{ id: 'mustafar' }, { id: 'monument' }], () => true, () => 0).length === 0 && landingRows('tatooine', [{ id: 'tatooine' }], () => true, () => 4).map((r) => r.at).join() === '0,1,2,3', 'every world below with a body (the nose decides) or one world: the list as before');
+  ok(landingRows('mustafar', [{ id: 'mustafar' }, { id: 'monument' }], (w) => w === 'mustafar', () => 0).map((r) => `${r.world}${r.at}`).join() === 'mustafar-1,monument-1', 'a world of his with no body in his zone: its own arrival on the list');
+  ok(landingRows(null, [{ id: 'x' }], () => false, () => 2).length === 0, 'nothing below: no list');
+
+  // f. what planetsBelow keeps is made again when his worlds are merged, even at the same count
+  layAddedZones(null);
+  setSpaceGrounds({ ours_fix_world: 'space_corellia' });
+  const row = { id: 'ours_fix_world', kind: 'new', name: 'Fix world', size: 4096, start: { kind: 'flat', height: 0 } } as never;
+  mergeOurWorlds([row]);
+  const first = planetsBelow(zc).find((p) => p.id === 'ours_fix_world');
+  mergeOurWorlds([row]);
+  const second = planetsBelow(zc).find((p) => p.id === 'ours_fix_world');
+  ok(!!first && !!second && first !== second && second === planet('ours_fix_world'), "a world of his merged again at the same count: the zone's list holds the new one");
+  mergeOurWorlds([]);
+  setSpaceGrounds(null);
+}
+
+// ---------------------------------------------------------------- 7. the wiring
 {
   const W = read('src/world/world.ts');
   ok(/if \(planet\.addedZone\) \{\s*await this\.loadAddedZone\(planet, spawn, token\);/.test(W), "a zone of his loads in the world's no-pack branch, behind its screen");
@@ -195,8 +266,19 @@ const design = {
   ok(W.includes("console.info(`space: ${planet.id} has no design saved yet"), 'a zone with no design says so on the console');
   const M = read('src/main.ts');
   ok(M.includes('layAddedZones(bodies.value ?? SKY_BODIES.file);'), 'and at boot, before the first menu');
-  ok(/private async landShip\(at\?: number\): Promise<void> \{\s*const ship = this\.pilotedShip\(\);\s*const below = this\.landingTarget\(\);/.test(M) && /private async eject\(\): Promise<void> \{\s*const p = this\.player;\s*const below = this\.landingTarget\(\);/.test(M), 'Land and Eject go where the heading chooses');
+  ok(/private async landShip\(at\?: number\): Promise<void> \{\s*const ship = this\.pilotedShip\(\);\s*const target = this\.landingTarget\(\);/.test(M) && /private async eject\(\): Promise<void> \{\s*const p = this\.player;\s*const below = this\.landingTarget\(\);/.test(M), 'Land and Eject go where the heading chooses');
   ok(M.includes("planetName: inSpace ? (this.landingTarget()?.name ?? null) : null,"), 'and the ship menu names it');
+  // (the fix pass) Land takes a row of the menu's list, which carries the places of a world the zone hangs no body of
+  ok(M.includes('const row = at !== undefined ? this.landingRowsNow()[at] : undefined;') && M.includes('const place = row && row.at >= 0 ? landingsOf(this.world.spaceData, below.id)[row.at] : undefined;') && M.includes('...this.landingList(inSpace),'), "Land goes to the menu's row, a place of Talus's from Corellia's zone among them");
+  ok(/return landingRows\(this\.landingTarget\(\)\?\.id \?\? null, planetsBelow\(zone\), \(w\) => zoneHangsWorld\(zone, w\), \(w\) => landingsOf\(pack, w\)\.length, this\.landingRowsKept\);/.test(M), "the rows the game's own: the world under the nose, then each world below that the zone hangs no body of");
+  const S = read('src/ui/shipMenu.ts');
+  ok(S.includes('const landOn = (this.landingNames ? s.landingWorlds?.[Number(this.landing.value)] : undefined) ?? s.planetName;'), "and the Land button names the picked row's world");
+  // (the fix pass) the jump's and the cruise's watch over their closed tunnel count WebGPU's pipelines, not WebGL's empty list
+  ok((M.match(/programs: \(\) => this\.madeProgramCount\(\),/g) ?? []).length === 2 && M.includes('return GPU.rt ? GPU.rt.pipelinesMade() : (this.renderer.info.programs?.length ?? 0);'), "the tunnel's program count reads the pipeline ledger on WebGPU");
+  ok(/pipelinesMade\(\): number \{\s*return LEDGER\.made;/.test(read('src/core/gpu/start.ts')), "which is every pipeline three has made, never down");
+  // (the fix pass) a boot read of Save to game's file that answers late is laid when it comes, unless a screen has read since
+  ok(M.includes('if (f && SKY_BODIES.reads === asked) layAddedZones(f);'), 'a late answer at boot laid, never over a newer read');
+  ok(/  version\+\+;\s*\/\/ \(Row 23d's fix\)[^\n]*\n\s*spaceZonesChanged\(\);\s*return OUR_WORLDS;/.test(read('src/data/ourWorlds.ts')), "merging his worlds moves what planetsBelow keeps");
   const A = read('src/world/assetPack.ts');
   ok(A.includes('if (!p && this.inMemory) return Promise.resolve(null);'), 'a pack made in memory asks the server for nothing');
 }

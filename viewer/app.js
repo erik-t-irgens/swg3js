@@ -3718,7 +3718,13 @@ async function saveToGame() {
     // (row 23d) and the zones of his it carries, and the worlds each is the space of
     const zs = Array.isArray(res.zones) ? res.zones : [];
     const zoneWordsSaved = zs.length ? `, ${zs.length} zone${zs.length > 1 ? 's' : ''} of yours (${zs.map((z) => { const ws = spaceWorlds().filter((w) => spaceOfWorld(w.id) === z).map((w) => w.name); return `${z}: the space of ${ws.join(', ') || 'no world'}`; }).join('; ')})` : '';
-    setStatus(`Saved to the game: ${res.looks} looks, ${res.uses} places, ${res.systems} applied system${res.systems === 1 ? '' : 's'}, the air of ${res.air} world${res.air === 1 ? '' : 's'}${res.pictures.length ? `, ${res.pictures.length} photo${res.pictures.length > 1 ? 's' : ''}` : ''}${zoneWordsSaved} -> ${res.file}. The game reads it at its next loading screen; commit it as you do your maps.`);
+    // (row 23d's fix) every pairing of his the file carries, an SWG world's with an SWG zone too (Monument with Kessel's)
+    const gs = Object.entries(res.grounds && typeof res.grounds === 'object' ? res.grounds : {});
+    const nameOf = (id) => spaceWorlds().find((w) => w.id === id)?.name || id;
+    const groundWords = gs.length ? `, your pairing${gs.length > 1 ? 's' : ''} ${gs.map(([w, z]) => `${nameOf(w)} -> ${z || 'no zone'}`).join(', ')}` : '';
+    // the pairings and the zone's design live in your choices file only once Save keeps them there
+    const keep = state.dirty ? ' Press Save too, or your choices file forgets these pairings and changes when the page is closed.' : '';
+    setStatus(`Saved to the game: ${res.looks} looks, ${res.uses} places, ${res.systems} applied system${res.systems === 1 ? '' : 's'}, the air of ${res.air} world${res.air === 1 ? '' : 's'}${res.pictures.length ? `, ${res.pictures.length} photo${res.pictures.length > 1 ? 's' : ''}` : ''}${zoneWordsSaved}${groundWords} -> ${res.file}. The game reads it at its next loading screen; commit it as you do your maps.${keep}`);
     statusTimer = setTimeout(() => setStatus(''), 9000);
     return res;
   } catch (e) {

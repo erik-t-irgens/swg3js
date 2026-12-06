@@ -85,10 +85,10 @@ import { legacyCount as legacyStencilCount, PORTAL_REF } from './world/stencilRe
 import { SCAN_TUNE } from './world/sceneAdds.ts';
 import { FIGHT_ACTIONS, Input, type Action } from './core/input';
 import { Group as ColliderGroup, PHYSICS_RECOVERY, Physics, groups as colliderGroups, isEngineFault } from './core/physics';
-import { PLANETS, packIdOf, planetBelow, planetById, planetsBelow, spaceZoneOf, type PlanetDef } from './data/planets';
+import { PLANETS, packIdOf, planetBelow, planetById, planetsBelow, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './data/planets';
 import { OUR_WORLDS, editKeyOf, layWorldWeather, mergeOurWorlds, planetsVersion, readWithin, standsLife, waysPackOf } from './data/ourWorlds.ts';
 import { ADDED_ZONES, ADDED_ZONE_TUNE, layAddedZones, tuneAddedZones } from './data/addedZones.ts';
-import { landingWorld } from './space/landingChoice.ts';
+import { landingRows, landingWorld, type LandingRow } from './space/landingChoice.ts';
 import { readWorldsFile, type WorldRow } from './world/editFiles/worldsFile.ts';
 import { bodiesOf } from './world/skyParts.ts';
 import type { SkyData } from './world/sky';
@@ -3079,7 +3079,7 @@ class App {
       prepareTunnel: () => {
         void this.world.prepareExtras([this.jumpTunnel.mesh]).catch((err) => console.warn('hyperspace: the tunnel could not be prepared', err));
       },
-      programs: () => this.renderer.info.programs?.length ?? 0,
+      programs: () => this.madeProgramCount(),
       tunnel: {
         attach: (hull) => {
           const back = jumpChaseBack(hull.radius);
@@ -3126,7 +3126,7 @@ class App {
       effects: () => this.world.hyperspaceEffects(),
       placeEffect: (file, local, frame) => this.world.placeZoneEffect(file, local, frame),
       removeEffect: (h) => this.world.removeZoneEffect(h),
-      programs: () => this.renderer.info.programs?.length ?? 0,
+      programs: () => this.madeProgramCount(),
     });
     // The ship menu's own row, which the menu asks for by this shape.
     this.cruiseControl = this.ultraCruise;
@@ -16554,6 +16554,15 @@ class App {
     return { said, compiledOnSwap: made, frames, inWorld: this.inWorld, ...(await this.hairReport()) };
   }
 
+  /**
+   * Every program (WebGL) or pipeline (WebGPU, the ledger's `pipelinesMade`) made this session: what the jump and the cruise
+   * count the ones made under their closed tunnel by. `info.programs` is WebGL's alone and reads nought on WebGPU, so a watch
+   * over it proved nothing there (the check of row 23d). Allocates nothing.
+   */
+  private madeProgramCount(): number {
+    return GPU.rt ? GPU.rt.pipelinesMade() : (this.renderer.info.programs?.length ?? 0);
+  }
+
   /** Every program three holds now: the baseline `programsMadeFor` counts against. */
   private programsNow(): Set<unknown> {
     return new Set<unknown>(this.renderer.info.programs ?? []);
@@ -21049,11 +21058,15 @@ class App {
    */
   private async landShip(at?: number): Promise<void> {
     const ship = this.pilotedShip();
-    const below = this.landingTarget();
-    if (!ship || ship.destroyed || !below || this.traveling) return;
+    const target = this.landingTarget();
+    if (!ship || ship.destroyed || !target || this.traveling) return;
     if (this.refuseWhileDocked()) return;
     this.closePanels();
-    const place = at !== undefined ? landingsOf(this.world.spaceData, below.id)[at] : undefined;
+    // (Row 23d's fix) `at` is a row of the menu's landing list (`landingRowsNow`): a place of the world under the nose, or of a
+    // world the zone hangs no body of (Talus from Corellia's zone), or that world's own arrival (-1).
+    const row = at !== undefined ? this.landingRowsNow()[at] : undefined;
+    const below = row ? (PLANETS.find((p) => p.id === row.world) ?? target) : target;
+    const place = row && row.at >= 0 ? landingsOf(this.world.spaceData, below.id)[row.at] : undefined;
     const centre = place ? await this.poisFileOf(packIdOf(below)).then((f) => f.center, () => null) : null;
     const arrival = place && centre ? { pos: new THREE.Vector3(...landingInGame(place, centre)), quaternion: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI) } : undefined;
     if (place && !arrival) this.messages.system(`${below.name}'s places are not here, so the ship comes down over its own arrival`);
@@ -21063,8 +21076,8 @@ class App {
   /**
    * Row 23d: the world a landing (or a way off) from this zone goes to: its one world, or, where it is the space of several
    * (SWG's Corellia and Talus, or a zone of the owner's paired with several worlds), the one whose body hangs nearest the nose
-   * of the ship being flown or sat in (`landingWorld`); null in a system with nothing below. Nothing allocated: the ship menu
-   * asks it each frame it is open.
+   * of the ship being flown or sat in (`landingWorld`); null in a system with nothing below. Nothing allocated (`planetsBelow`
+   * included, since the fix pass): the ship menu asks it at each of its reads, twice a second while it is open.
    */
   private landingTarget(): PlanetDef | null {
     const worlds = planetsBelow(this.world.planet);
@@ -21076,6 +21089,19 @@ class App {
     return landingWorld(worlds, this.world.spaceBodyDirs, nose);
   }
   private readonly landingNose = new THREE.Vector3();
+
+  /**
+   * (Row 23d's fix) The ship menu's landing list here (`landingRows`): the places of the world under the nose, then those of each
+   * world this zone is the space of and hangs no body of (Talus and Rori, reached from Corellia's and Naboo's zones as SWG's
+   * stations landed them), so a way up from such a world has a way back down. Kept rows, made again at each ask (the menu's
+   * half-second read and a press of Land).
+   */
+  private landingRowsNow(): readonly LandingRow[] {
+    const zone = this.world.planet;
+    const pack = this.world.spaceData;
+    return landingRows(this.landingTarget()?.id ?? null, planetsBelow(zone), (w) => zoneHangsWorld(zone, w), (w) => landingsOf(pack, w).length, this.landingRowsKept);
+  }
+  private readonly landingRowsKept: LandingRow[] = [];
   /** The planet list's version the System Map's catalogue was built over (`catalogue`). */
   private catalogueVersion = -1;
 
@@ -33416,6 +33442,26 @@ class App {
     this.freeMouse(true);
   }
 
+  /**
+   * (Row 23d's fix) The ship menu's landing list in words, row for row with `landingRowsNow`: each place by its name, a place of
+   * another world than the one under the nose with that world's name after it, a world's own arrival as "<world>: its own
+   * arrival"; and the world each row lands on, which the Land button names. Empty on a world.
+   */
+  private landingList(inSpace: boolean): { landings: string[]; landingWorlds: string[] } {
+    if (!inSpace) return { landings: [], landingWorlds: [] };
+    const rows = this.landingRowsNow();
+    const target = rows[0]?.world ?? null;
+    const landings: string[] = [];
+    const landingWorlds: string[] = [];
+    for (const r of rows) {
+      const name = PLANETS.find((p) => p.id === r.world)?.name ?? r.world;
+      const place = r.at >= 0 ? landingsOf(this.world.spaceData, r.world)[r.at]?.name ?? `place ${r.at + 1}` : null;
+      landings.push(place === null ? `${name}: its own arrival` : r.world === target ? place : `${place} (${name})`);
+      landingWorlds.push(name);
+    }
+    return { landings, landingWorlds };
+  }
+
   /** The ship the player is in and their standing with it, for the ship menu; null on foot or on a ground vehicle. */
   private shipStatus(): ShipStatus | null {
     const p = this.player;
@@ -33441,8 +33487,9 @@ class App {
       // A system that is no planet's orbit (Kessel, Ord Mantell, Deep Space) has no planet below and is named for itself.
       // (Row 23d) of a zone of several worlds, the one its landing goes to now (nearest the ship's nose), so the row names it.
       planetName: inSpace ? (this.landingTarget()?.name ?? null) : null,
-      // Where a station lands a ship on the planet below (the emulator's own list, named by the world's places).
-      landings: inSpace ? landingsOf(this.world.spaceData, this.landingTarget()?.id ?? '').map((l) => l.name) : [],
+      // Where a station lands a ship on the planet below (the emulator's own list, named by the world's places); (row 23d's fix)
+      // then the places of each world below that the zone hangs no body of, named with their world ("Dearic Starport (Talus)").
+      ...this.landingList(inSpace),
       zoneName: inSpace ? (this.world.spaceData?.title && this.world.spaceData.title !== this.world.planet.id ? this.world.spaceData.title : this.world.planet.name) : null,
       jump: {
         // A ship at a dock or on a lane cannot jump: it is not the pilot's to fly until it is clear.
@@ -37853,6 +37900,15 @@ async function boot(): Promise<void> {
     console.warn('worlds: the worlds file had not answered at boot; its worlds are landed when it does');
     void worlds.late.then((rows) => {
       if (rows?.length) app.landLateWorlds(rows);
+    });
+  }
+  // (Row 23d's fix) Save to game's file answering after the boot's wait is laid when it comes, unless a loading screen has asked
+  // for it since (that screen lays its own, newer read), so a slow first answer never leaves the first menu without his zones.
+  if (bodies.late) {
+    const asked = SKY_BODIES.reads;
+    console.warn('space: the planet viewer\'s Save to game had not answered at boot; your zones and pairings are laid when it does');
+    void bodies.late.then((f) => {
+      if (f && SKY_BODIES.reads === asked) layAddedZones(f);
     });
   }
   app.run();

@@ -12,7 +12,7 @@
 //
 // Pure: imports the planet list and the worlds file's reader. Node runs it with type stripping for the tests.
 
-import { PLANETS, packIdOf, type PlanetDef } from './planets.ts';
+import { PLANETS, packIdOf, spaceZonesChanged, type PlanetDef } from './planets.ts';
 import { isWorldId, type WorldRow } from '../world/editFiles/worldsFile.ts';
 
 /**
@@ -256,6 +256,8 @@ export function mergeOurWorlds(rows: readonly WorldRow[], planets: PlanetDef[] =
     }
   }
   version++;
+  // (Row 23d's fix) and what is kept over the pairings with it: a world of his replaced by another of the same count is new.
+  spaceZonesChanged();
   return OUR_WORLDS;
 }
 

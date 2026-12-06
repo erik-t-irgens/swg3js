@@ -116,7 +116,10 @@ export interface HyperspaceHost {
   keepCrew(): void;
   /** The tunnel's program made ready before the jump (a key lookup unless something marked it for a rebuild). */
   prepareTunnel(): void;
-  /** How many programs the renderer has (for the count made while the tunnel was closed), or 0. */
+  /**
+   * How many programs (WebGL) or pipelines (WebGPU) have been made this session, never down: the count made while the tunnel
+   * was closed is this one's rise over it (row 23d's fix: WebGPU's had read WebGL's empty list, nought always).
+   */
   programs(): number;
   closePanels(): void;
   tunnel: TunnelPort;

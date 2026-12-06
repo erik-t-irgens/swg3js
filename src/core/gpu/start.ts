@@ -44,7 +44,7 @@ import { gpuFramePerf } from './framePerf.ts';
 import { DRAW_COST, drawCostReport, drawSwitchesNow, isDrawSwitch, readDrawSwitches, registerDrawPerfSwitches, setDrawSwitch } from './drawCost.ts';
 import { installShadowCull } from './shadowCull.ts';
 import { registerPerfSwitch } from '../perf.ts';
-import { installLedger, landingReport, ledgerFrame } from './pipeLedger.ts';
+import { installLedger, landingReport, LEDGER, ledgerFrame } from './pipeLedger.ts';
 import { keyCensus } from './keyCensus.ts';
 import { passTimer } from './gpuTimer.ts';
 import { DYN_CLOCK } from '../../sky/clouds/cloudDyn.ts';
@@ -550,6 +550,9 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     frameStats(): GpuFrameStats {
       return { calls: frame.draws, triangles: frame.triangles, pipelines: pipelinesNow() };
+    },
+    pipelinesMade(): number {
+      return LEDGER.made;
     },
     frameDraws(): number {
       return renderer.info.render.drawCalls - frame.lastDraws;

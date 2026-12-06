@@ -578,6 +578,11 @@ export interface GpuRuntime {
   /** One frame's counters for `__debug.gpu()` and `perf()` (draws, triangles, pipelines). */
   frameStats(): GpuFrameStats;
   /**
+   * Every pipeline three has made this session (the ledger's count, `pipeLedger.ts`; never down, as `info.programs` is WebGL's
+   * alone): what a watch over a stretch of frames (the jump's tunnel) counts the pipelines made in it by. Allocates nothing.
+   */
+  pipelinesMade(): number;
+  /**
    * The draws made since the last frame's end, read as the frame's passes end: what WebGL's `info.render.calls` counts
    * there (three's WebGPU `calls` counts render calls, and is never put back, since three keys its uploads on it).
    */

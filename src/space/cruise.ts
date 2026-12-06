@@ -202,7 +202,7 @@ export interface CruiseHost {
   removeEffect(handle: EffectHandle): void;
   /** A line for the player; the host decides where it shows. */
   note?(text: string): void;
-  /** How many shader programs the renderer holds, for the report: it must not change during a run. */
+  /** How many shader programs (WebGL) or pipelines (WebGPU) have been made this session, for the report: it must not rise during a run. */
   programs?(): number;
 }
 

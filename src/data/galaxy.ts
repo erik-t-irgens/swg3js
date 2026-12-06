@@ -14,7 +14,7 @@
 //
 // Pure: no three, no DOM. The node test imports it.
 
-import { PLANETS, hisSpaceZoneId, planetBelow, spaceZoneIdOf, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './planets.ts';
+import { PLANETS, hisSpaceZoneId, pairedWithNone, planetBelow, planetsBelow, spaceZoneIdOf, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './planets.ts';
 import type { Destination, HyperspaceCatalogue, SpacePack } from '../space/spaceData.ts';
 import type { RouteFacts } from '../world/rideRoute.ts';
 
@@ -143,17 +143,40 @@ export function systemPlace(sys: GalaxySystemDef): { x: number; y: number; z: nu
 }
 
 /**
- * Every PLANETS id a system covers: its worlds, the zone flown in it, and (row 23d) every zone one of its worlds is paired with
- * (the owner's pairings, `spaceZoneIdOf`: Mustafar's zone of his own is the Mustafar system's, so it draws that system's stars).
+ * Every PLANETS id a system covers: its worlds, the zone flown in it, and (row 23d) every zone the galaxy names nowhere (one of
+ * the owner's own) that is the space of its worlds (`pairedSystemOf`: Mustafar's zone of his is the Mustafar system's, so it
+ * draws that system's stars). A zone the galaxy names stays its own system's whatever world is paired with it.
  */
 export function idsOf(sys: GalaxySystemDef): string[] {
   const out = sys.worlds.map((w) => w.planet);
   if (sys.zone && !out.includes(sys.zone)) out.push(sys.zone);
-  for (const w of sys.worlds) {
-    const z = spaceZoneIdOf(w.planet);
-    if (z && !out.includes(z)) out.push(z);
-  }
+  for (const p of PLANETS) if (p.space && !out.includes(p.id) && !namedSystemOf(p.id) && pairedSystemOf(p) === sys) out.push(p.id);
   return out;
+}
+
+/** The system the galaxy itself names a world or zone in (a system's `worlds` or its `zone`), or null. */
+function namedSystemOf(planetId: string): GalaxySystemDef | null {
+  for (const s of GALAXY_SYSTEMS) {
+    if (s.zone === planetId) return s;
+    for (const w of s.worlds) if (w.planet === planetId) return s;
+  }
+  return null;
+}
+
+/**
+ * (Row 23d) The system of a zone the galaxy names nowhere (one of the owner's own), from the worlds it is the space of: the first
+ * of them whose body it hangs (`zoneHangsWorld`: Mustafar's for his zone that hangs Mustafar), else the first of them in a system
+ * at all (`planetsBelow`'s order), else null (a zone paired with no world of any system).
+ */
+function pairedSystemOf(zone: PlanetDef): GalaxySystemDef | null {
+  let first: GalaxySystemDef | null = null;
+  for (const w of planetsBelow(zone)) {
+    const s = namedSystemOf(w.id);
+    if (!s) continue;
+    if (zoneHangsWorld(zone, w.id)) return s;
+    if (!first) first = s;
+  }
+  return first;
 }
 
 /**
@@ -174,13 +197,23 @@ export function systemZoneOf(sys: GalaxySystemDef): string | null {
  * (his pairing), nothing, and the panel offers the jump.
  */
 export function noOrbitOf(def: GalaxyWorldDef, planet: PlanetDef | null): string | null {
+  // (Row 23d's fix) a world he paired with no zone has none, whatever SWG's was, and the panel offers no jump to its system's.
+  if (planet && !planet.space && pairedWithNone(planet.id)) return `You paired ${planet.name} with no space zone in the planet viewer: it is reached by travelling there.`;
   if (!def.noOrbit) return null;
   return planet && !planet.space && spaceZoneOf(planet) ? null : def.noOrbit;
 }
 
-/** The system a planet or space zone belongs to, or null (the gallery, and anything new). */
+/**
+ * The system a planet or space zone belongs to, or null (the gallery, and anything new). A world or zone the galaxy names is its
+ * own system's always: a pairing of his across systems (Talus with Naboo's zone) moves where a ship launches, never which
+ * system's stars a zone draws (the check of row 23d: Naboo's zone took the Corellian system's when the first match won). A zone
+ * of his own takes the system of the worlds it is the space of (`pairedSystemOf`).
+ */
 export function systemOf(planetId: string): GalaxySystemDef | null {
-  return GALAXY_SYSTEMS.find((s) => idsOf(s).includes(planetId)) ?? null;
+  const named = namedSystemOf(planetId);
+  if (named) return named;
+  const zone = PLANETS.find((p) => p.id === planetId && !!p.space);
+  return zone ? pairedSystemOf(zone) : null;
 }
 
 /** A system's worlds that this build of the game actually has, with their PLANETS entries. */
@@ -219,7 +252,9 @@ function namesWorld(d: Destination, planet: PlanetDef): boolean {
  * own arrival uses. Null when there is nowhere to jump to: no zone, no pack, or nothing in it.
  */
 export function destinationFor(sys: GalaxySystemDef, world: PlanetDef, catalogue: HyperspaceCatalogue): Destination | null {
-  // (Row 23d) the zone the world is reached through: the owner's pairing of it first, else the system's (SWG's as before).
+  // (Row 23d) the zone the world is reached through: the owner's pairing of it first, else the system's (SWG's as before); a
+  // world he paired with no zone has none to jump to.
+  if (!world.space && pairedWithNone(world.id)) return null;
   const his = world.space ? null : hisSpaceZoneId(world.id);
   const zone = his && PLANETS.some((p) => p.id === his && p.space) ? his : systemZoneOf(sys);
   if (!zone) return null;
@@ -248,6 +283,7 @@ export function destinationFor(sys: GalaxySystemDef, world: PlanetDef, catalogue
 /** The space zone a world is reached through, when the game has one (Talus and Rori share their neighbour's). */
 export function zoneFor(sys: GalaxySystemDef, world: PlanetDef): string | null {
   if (world.space) return world.id;
+  if (pairedWithNone(world.id)) return null;
   return spaceZoneOf(world)?.id ?? systemZoneOf(sys);
 }
 

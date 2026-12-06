@@ -4,13 +4,47 @@
 // of; a world with no body in the zone (Talus, Rori, a world of his with no body named for it) is landed on only where none of
 // the zone's worlds has one, as the first of them. How to choose is the owner's to change later.
 //
-// Pure: plain numbers, nothing allocated (the ship menu asks it each frame it is open), node runs it as it stands.
+// The nose chooses among the worlds the zone hangs a body of; the menu's landing list (`landingRows`) adds the places of every
+// world the nose can never pick, so no world a zone is the space of is a way up with no way back (the fix pass: Talus and Rori).
+//
+// Pure: plain numbers, node runs it as it stands. `landingWorld` allocates nothing; `landingRows` makes the menu's rows (it is
+// asked twice a second while the menu is open, beside the rest of the menu's status).
 
 /** A direction: the body's, from the zone's middle, and the ship's nose, both unit and in the game's frame. */
 export interface LandingDir {
   x: number;
   y: number;
   z: number;
+}
+
+/** One row of the ship menu's landing list: the world it lands on, and its place's index in that world's list (-1: its own arrival). */
+export interface LandingRow {
+  world: string;
+  at: number;
+}
+
+/**
+ * The ship menu's landing list (the fix pass of row 23d): the places of the world a landing goes to now (`target`, as the list
+ * always was), then every other world the zone is the space of that the nose can never pick because the zone hangs no body of
+ * it (`hangs` false: SWG's Talus in Corellia's zone and Rori in Naboo's, a world of his with no body named for it), its places,
+ * or with none its own arrival. So each world a zone is the space of can be landed on from it, as SWG's stations landed ships
+ * on Talus and Rori, where the nose alone made the way up from them one way. With such a world and no places of the target's
+ * own, the target's own arrival comes first, so the list's first row is where Land went before. `out` is filled and returned.
+ */
+export function landingRows(target: string | null, worlds: readonly { id: string }[], hangs: (world: string) => boolean, placesOf: (world: string) => number, out: LandingRow[] = []): LandingRow[] {
+  out.length = 0;
+  if (!target) return out;
+  const own = placesOf(target);
+  for (let i = 0; i < own; i++) out.push({ world: target, at: i });
+  for (let k = 0; k < worlds.length; k++) {
+    const w = worlds[k].id;
+    if (w === target || hangs(w)) continue;
+    if (!out.length) out.push({ world: target, at: -1 });
+    const n = placesOf(w);
+    if (!n) out.push({ world: w, at: -1 });
+    for (let i = 0; i < n; i++) out.push({ world: w, at: i });
+  }
+  return out;
 }
 
 /** Whether a body's name is a world's own: its id (`mustafar`, a body of his zone), or SWG's planet of it (`planet_corellia`). */

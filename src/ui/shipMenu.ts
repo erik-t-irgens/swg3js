@@ -27,6 +27,11 @@ export interface ShipStatus {
    * world's own arrival.
    */
   landings?: readonly string[];
+  /**
+   * (Row 23d's fix) The world each row of `landings` lands on, by name: in a zone that is the space of a world it hangs no body
+   * of (Talus in Corellia's zone, Rori in Naboo's), the list carries that world's places too, and Land names the chosen row's.
+   */
+  landingWorlds?: readonly string[];
   /** The system's own name, in space ("Kessel System", "Deep Space"): what the status line says where there is no planet below. */
   zoneName?: string | null;
   /**
@@ -141,6 +146,10 @@ export class ShipMenu {
     this.rows.space.button.addEventListener('click', () => this.source.goToSpace());
     this.landing = this.root.querySelector<HTMLSelectElement>('.ship-landing')!;
     this.rows.land.button.addEventListener('click', () => this.source.land(this.landingNames ? Number(this.landing.value) : undefined));
+    // (Row 23d's fix) a row of another world picked: the Land button names that world at once.
+    this.landing.addEventListener('change', () => {
+      if (this.open) this.update();
+    });
     this.rows.eject.button.addEventListener('click', () => this.source.eject());
     // A press cancels a countdown, which changes the row at once rather than at the next half-second read.
     this.rows.hyperspace.button.addEventListener('click', () => {
@@ -230,8 +239,10 @@ export class ShipMenu {
       s.spaceName ? `Go to space: ${s.spaceName}` : 'Go to space',
       s.inSpace ? 'already in space' : !s.spaceName ? 'this world has no orbit to go to' : (pilotOnly ?? (s.altitude !== null && s.altitude >= s.gateHeight && s.flying ? null : `climb above ${s.gateHeight} m over the ground first`)),
     );
-    set('land', s.planetName ? `Land on ${s.planetName}` : 'Land', !s.inSpace ? 'only from space; on a planet the ship lands where it is flown' : (pilotOnly ?? (s.planetName ? null : 'no planet below')));
     this.showLandings(s.inSpace ? (s.landings ?? []) : []);
+    // (Row 23d's fix) the world of the row picked, where the list carries more than one world's places.
+    const landOn = (this.landingNames ? s.landingWorlds?.[Number(this.landing.value)] : undefined) ?? s.planetName;
+    set('land', landOn ? `Land on ${landOn}` : 'Land', !s.inSpace ? 'only from space; on a planet the ship lands where it is flown' : (pilotOnly ?? (s.planetName ? null : 'no planet below')));
     set(
       'eject',
       s.planetName ? (s.role === 'pilot' ? `Eject to ${s.planetName}, leaving the ship` : `Eject to ${s.planetName}`) : 'Eject',
