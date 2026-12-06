@@ -90,6 +90,8 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, clouds
 import { CARRIED_LIGHTS } from './carriedLights.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
+// Row 24a, item 1: the limits asked of the adapter.
+import { GPU_LIMITS, keepGrantedLimits, limitsToAsk } from './gpuLimits.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -101,6 +103,8 @@ export interface AdapterInfo {
   device: string;
   fallback: boolean;
   features: string[];
+  /** Row 24a, item 1: the adapter's limits as it offers them (every numeric field of its `limits`). */
+  limits: Record<string, number>;
 }
 
 /**
@@ -133,10 +137,16 @@ const POWER = readPowerPreference();
 async function askAdapter(): Promise<AdapterInfo | null> {
   const gpu = (navigator as Any).gpu;
   if (!gpu) return null;
-  const a = await gpu.requestAdapter({ powerPreference: POWER });
+  // Row 24a, item 1: asked as three asks its own (the same power preference and feature level), so the limits read are that adapter's.
+  const a = await gpu.requestAdapter({ powerPreference: POWER, featureLevel: 'compatibility' });
   if (!a) return null;
   const i = a.info ?? {};
-  return { vendor: String(i.vendor ?? ''), architecture: String(i.architecture ?? ''), description: String(i.description ?? ''), device: String(i.device ?? ''), fallback: !!(a.isFallbackAdapter ?? i.isFallbackAdapter), features: [...a.features].map(String).sort() };
+  const limits: Record<string, number> = {};
+  for (const k in a.limits) {
+    const v = (a.limits as Any)[k];
+    if (typeof v === 'number') limits[k] = v;
+  }
+  return { vendor: String(i.vendor ?? ''), architecture: String(i.architecture ?? ''), description: String(i.description ?? ''), device: String(i.device ?? ''), fallback: !!(a.isFallbackAdapter ?? i.isFallbackAdapter), features: [...a.features].map(String).sort(), limits };
 }
 
 /** The WebGL-shaped fields the game reads of a renderer, given to the WebGPU one (this module runs on WebGPU alone). */
@@ -182,10 +192,15 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   // effects chain's last draw, which goes onto the same canvas: `localStorage['swg.gpu.canvasMsaa'] = '0'` and a reload makes it
   // with one sample, for that measure alone (the Effects-off picture is then stepped).
   const canvasMsaa = readCanvasMsaa();
-  const renderer: Any = new WebGPURenderer({ canvas, antialias: canvasMsaa, powerPreference: POWER, stencil: true, reversedDepthBuffer: opts.reversedDepth } as Any);
+  // Row 24a, item 1: the sampled textures and storage buffers a stage asked up to what the adapter offers (`gpuLimits.ts`), never
+  // past it; a device held to WebGPU's defaults keeps them, and whatever needs more stands off there (`GPU_LIMITS`).
+  const requiredLimits = limitsToAsk(adapter.limits);
+  const renderer: Any = new WebGPURenderer({ canvas, antialias: canvasMsaa, powerPreference: POWER, stencil: true, reversedDepthBuffer: opts.reversedDepth, requiredLimits } as Any);
   await renderer.init();
   if (renderer.backend?.isWebGPUBackend !== true) throw new Error('three fell back to its WebGL2 backend');
   const device = renderer.backend.device;
+  keepGrantedLimits(device);
+  GPU_LIMITS.asked = Object.keys(requiredLimits).length > 0;
   const granted: string[] = device ? [...device.features].map(String).sort() : [];
   shim(renderer);
   /** The canvas's drawing buffer size into `out`: the scene's size while no effects chain stands (pass 1, wave 6's fixer). Made once. */
@@ -603,6 +618,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
         three: THREE.REVISION,
         adapter: { vendor: adapter.vendor, architecture: adapter.architecture, description: adapter.description, device: adapter.device, fallbackAdapter: adapter.fallback, asked: POWER, switch: "?gpu=low on the address asks for the low-power adapter (pass 1, wave 6: the quality tiers' card budgets measured on a processor's own graphics); the browser may answer with the strong one either way" },
         features: { asked: 'every feature the adapter offers (three asks for all of them)', offered: adapter.features, granted },
+        // Row 24a, item 1: the limits asked of the adapter (`gpuLimits.ts`) and what the device holds of them.
+        limits: { asked: requiredLimits, granted: { ...GPU_LIMITS }, offered: { maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage, maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage, maxUniformBuffersPerShaderStage: adapter.limits.maxUniformBuffersPerShaderStage, maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage, maxTextureDimension3D: adapter.limits.maxTextureDimension3D, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } },
         reversedDepth: renderer.reversedDepthBuffer === true,
         frame: { draws: frame.draws, triangles: frame.triangles, drawsSteppedOver: frame.skipped },
         pipelines: { held: pipelinesNow(), madeInPlay: frame.madeInPlay },

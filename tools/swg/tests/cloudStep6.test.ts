@@ -51,9 +51,11 @@ const START = { ...T };
   // not taken. Taken out, the slice is the build before's to the letter.
   const asWhole = slice(now)
     .replace(/ {10}\/\/ Step 6 \(the clouds cost less\)[\s\S]*?const whole = reads >= cone;\n/, '')
+    // (Row 24a's item 2: the ceiling's block, taken only in its own debugging program, does nothing in the game's.)
+    .replace(/ {12}\/\/ Row 24a's item 2, the ceiling:[\s\S]*?\n {12}if \(v\.ceiling\) \{\n[\s\S]*?\n {12}\}\n/, '')
     .replace(/ {12}if \(!whole\) \{\n[\s\S]*?\n {12}\}\n/, '');
   ok(slice(was).length > 1000 && asWhole === slice(was), "with all six cone reads the light steps are the build before's source to the letter (step 6's lines do nothing there)");
-  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL\): ChainGraph/.test(now), "the count is the program's (marchGraph's `reads`, all six by default), never a lane a lit sample reads");
+  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN\): ChainGraph/.test(now), "the count is the program's (marchGraph's `reads`, all six by default), never a lane a lit sample reads");
   ok(/if \(!whole\) \{\n {14}for \(const k of lightPicksOf\(reads\)\) \{[\s\S]*?\n {14}\}\n {14}each\(p\.add\(Ldir\.mul\(T1\.z\.mul\(\(prevEnd \+ 1\) \* 0\.5\)\)\), T1\.z\.mul\(1 - prevEnd\), cone \+ 1\);\n {14}return;\n {12}\}/.test(now), "with fewer, the picked steps then the far step from the sixth's end to the reach, and Ultra's eighth is not written");
   const ends = [0.02, 0.05, 0.1, 0.17, 0.26, 0.38];
   let pb = '';
@@ -71,7 +73,7 @@ const START = { ...T };
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const build = now.slice(now.indexOf('  private build(): void {'), now.indexOf('  private followReads()'));
-  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, true, this\.reads\);/.test(build) && /recipe: this\.rn \}, false, this\.reads\);/.test(build), "the pass builds both its programs (with the jump and without) at the tier's light reads");
+  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, true, this\.reads, mv\);/.test(build) && /recipe: this\.rn \}, false, this\.reads, mv\);/.test(build), "the pass builds both its programs (with the jump and without) at the tier's light reads (row 24a: and the variant, the game's unless the ceiling is asked)");
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.marchOff = next\.off;[\s\S]*?this\.reads = next\.reads;/.test(follow), 'a pair built for another count is swapped in only once it has landed, the pair before disposed');
   const perFrame = follow.slice(0, follow.indexOf('  private readsQueued'));

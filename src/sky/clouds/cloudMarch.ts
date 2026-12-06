@@ -41,6 +41,8 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CL
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
+import { StorageBufferAttribute } from 'three/webgpu';
+import { MARCH_ARRAYS, writeMarchArrays, type MarchArraySources } from './cloudArrays.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -90,7 +92,7 @@ function blueNoiseTexture(): THREE.DataTexture {
   return t;
 }
 
-const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -507,6 +509,34 @@ export const SURFACE_INNER_MOST = 8;
 
 /** The session's one set (every chain's pass reads the same objects). */
 export const CLOUD_U: CloudMarchUniforms = newUniforms();
+
+/**
+ * Row 24a, item 1: the march's per-frame arrays in one read-only storage buffer (`cloudArrays.ts`), its mirror filled once a frame
+ * from `CLOUD_U`'s and `RECIPE_U`'s vectors just before the march is drawn (`GpuCloudPass.render`), then written into three's buffer
+ * on the card (or, before three has made it, uploaded by its version at the first draw). Made once a session, the first time a
+ * march graph is built; the sources are the very vectors the writers fill.
+ */
+export const MARCH_ARRAYS_F = new Float32Array(MARCH_ARRAYS.size * 4);
+let marchArraysAttr: StorageBufferAttribute | null = null;
+const MARCH_ARRAY_SOURCES: MarchArraySources = { off: CLOUD_U.off, off2: CLOUD_U.off2, streak: CLOUD_U.streak, rch: CLOUD_U.rch, rq: RECIPE_U.rq, poff: CLOUD_U.poff, ptypes: CLOUD_U.ptypes };
+function marchArraysAttribute(): StorageBufferAttribute {
+  if (marchArraysAttr) return marchArraysAttr;
+  writeMarchArrays(MARCH_ARRAYS_F, MARCH_ARRAY_SOURCES);
+  marchArraysAttr = new StorageBufferAttribute(MARCH_ARRAYS_F, 4);
+  marchArraysAttr.name = 'clouds.march arrays';
+  return marchArraysAttr;
+}
+
+/** The frame's arrays copied in and sent to the card (three's own buffer once made; its version before). Allocates nothing. */
+export function sendMarchArrays(renderer: Any): void {
+  writeMarchArrays(MARCH_ARRAYS_F, MARCH_ARRAY_SOURCES);
+  const attr = marchArraysAttr;
+  if (!attr) return;
+  const backend = renderer?.backend;
+  const buf = backend && backend.get ? backend.get(attr).buffer : undefined;
+  if (buf) backend.device.queue.writeBuffer(buf, 0, MARCH_ARRAYS_F);
+  else attr.needsUpdate = true;
+}
 
 /**
  * The look's and the march's dials into their vectors (a frame's, in place), field by field: a vector's `set` hands its
@@ -1705,6 +1735,24 @@ export const LIGHT_EXTRA = { end: 0.52, kernel: [-0.55, 0.7, -0.45] as const };
  * and the glow's): the first three, to a tenth of its reach (180 m at 1,800). Not a look number: which steps are read.
  */
 export const DEPTH_STEPS = 3;
+/**
+ * Row 24a: what else a march program is built with beside the jump and the light reads. `arrays`: the per-frame arrays read from
+ * the one storage buffer (the game's), or as the six uniform arrays they were (the build before's program, built only for the
+ * debugging probe that holds the two to the byte on the card). `ceiling` (row 24a's item 2, debugging's alone): the light march ends at
+ * the third cone step's end (180 m of 1,800), the steps past it, Ultra's eighth and the far step not written, and a layer met only
+ * within that span: the most the light bake could save (it keeps those steps live and reads the rest from its grid in one read), its
+ * light wrong past 180 m. Drawn only while `__debug.clouds({ ceiling: true })` asks, built off the frame as a tier's light reads are.
+ */
+export interface MarchVariant {
+  readonly arrays: 'storage' | 'uniform';
+  readonly ceiling: boolean;
+}
+export const MARCH_PLAIN: MarchVariant = { arrays: 'storage', ceiling: false };
+/** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
+export const MARCH_CEILING: MarchVariant = { arrays: 'storage', ceiling: true };
+/** Row 24a's item 2: whether the ceiling's program is asked for (debugging's switch, `__debug.clouds({ ceiling })`; off). */
+export const MARCH_ASK = { ceiling: false };
+
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
 
@@ -1720,7 +1768,7 @@ const INV_PI = 1 / Math.PI;
  * on the card (the open view at dusk some 0.26 ms, the far storm from 4 km 0.4 to 0.47, one run), so with the switch off the frame
  * is the build before's in cost as well as in picture.
  */
-export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL): ChainGraph {
+export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN): ChainGraph {
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
@@ -1745,14 +1793,20 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const LIGHT = g(u.light);
   // Pass 3, wave 2 (maker B, the night): the floor's sky radiance and the drama now.
   const NIGHT = g(u.night);
-  const OFF = uniformArray(u.off, 'vec4').setGroup(renderGroup);
-  const OFF2 = uniformArray(u.off2, 'vec4').setGroup(renderGroup);
-  const STREAK = uniformArray(u.streak, 'vec4').setGroup(renderGroup);
+  // Row 24a, item 1: the per-frame arrays are views of one read-only storage buffer (`cloudArrays.ts`, filled once a frame from the
+  // same vectors): each uniform array was a binding of its own, and the march stood at the card's twelve uniform buffers. A view
+  // reads its array's base plus the index it read before. (`arrays: 'uniform'` builds them as they were, for the probe alone.)
+  const A = MARCH_ARRAYS;
+  const ARR = v.arrays === 'uniform' ? null : storage(marchArraysAttribute(), 'vec4', A.size).toReadOnly().setGroup(renderGroup);
+  const view = (base: number, vs: THREE.Vector4[]): Any => (ARR === null ? uniformArray(vs, 'vec4').setGroup(renderGroup) : { element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
+  const OFF = view(A.off, u.off);
+  const OFF2 = view(A.off2, u.off2);
+  const STREAK = view(A.streak, u.streak);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
   const ST = g(u.st);
   // The one model: the cut's own vectors (`RECIPE_U.rq`) ride after the layers' reaches in this one array (read by reference, so
   // each keeps its own writer): every uniform array is a binding, and ours' body beside the cut bound thirteen of the card's twelve.
-  const RCH = uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup);
+  const RCH = ARR === null ? uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup) : view(A.rch, u.rch);
   const RU = g(CLOUD_RU.ru);
   const QS = g(CLOUD_RU.qs);
   const depth = texture(s.depth);
@@ -1787,7 +1841,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   // The density's reads (the shape proof's: the composite, its frames and clock, the types' curves, the look's dials).
   const PL4 = g(u.pl4);
   const PL5 = g(u.pl5);
-  const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: uniformArray(u.poff, 'vec4').setGroup(renderGroup), ptypes: uniformArray(u.ptypes, 'vec4').setGroup(renderGroup) };
+  const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: view(A.poff, u.poff), ptypes: view(A.ptypes, u.ptypes) };
   const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof };
   // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
@@ -2381,6 +2435,21 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // then shorter) and the far step on the light's own axis from the cone's end to the reach.
           const lightSteps = (each: (lp: Any, len: Any, k: number) => void): void => {
             let prevEnd = 0;
+            // Row 24a's item 2, the ceiling: the program's own picks to the third's end alone (High's three, Medium's two, Low's one),
+            // nothing past them.
+            if (v.ceiling) {
+              for (const k of whole ? [0, 1, 2] : lightPicksOf(reads)) {
+                if (k >= DEPTH_STEPS) continue;
+                const e = LIGHT_STEPS.ends[k];
+                const mid = (prevEnd + e) * 0.5;
+                const len = e - prevEnd;
+                prevEnd = e;
+                const kv = LIGHT_STEPS.kernel[k];
+                const dist = T1.z.mul(mid);
+                each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
+              }
+              return;
+            }
             if (!whole) {
               for (const k of lightPicksOf(reads)) {
                 const e = LIGHT_STEPS.ends[k];
@@ -2433,7 +2502,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             // (Step 3's part 3: the lane kept, minus one a storm layer, for the place's storm read.)
             const hiP = float(vec4(face.slot(lc, 6)).w).toVar('swgCloudPCHi');
             const lowL = hiP.lessThan(0.5);
-            const meets = y.add(T1.z).greaterThan(s0.x.sub(T11.x)).and(y.sub(T1.z).lessThan(s0.y));
+            // (Row 24a's ceiling: a layer met within the span its light steps reach.)
+            const spanL = v.ceiling ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
+            const meets = y.add(spanL).greaterThan(s0.x.sub(T11.x)).and(y.sub(spanL).lessThan(s0.y));
             If(s1.w.greaterThan(0.5).and(lowL).and(meets).and(length(p).lessThan(rcP.x)), () => {
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
               const pl = pc.place;
@@ -2811,7 +2882,9 @@ export class GpuCloudPass implements FxPass {
    * it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  private readsNext: { reads: number; on: ChainGraph; off: ChainGraph; landed: boolean; done: Promise<void> } | null = null;
+  private readsNext: { reads: number; ceil: boolean; on: ChainGraph; off: ChainGraph; landed: boolean; done: Promise<void> } | null = null;
+  /** Row 24a's item 2: whether the pair drawn is the ceiling's (debugging's, `MARCH_ASK`). */
+  private ceil = false;
   private compG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
@@ -2881,9 +2954,11 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     // Step 6: the tier's light reads (every one at High and Ultra: the build before's programs to the byte).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
-    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, this.reads);
+    this.ceil = MARCH_ASK.ceiling;
+    const mv = this.ceil ? MARCH_CEILING : MARCH_PLAIN;
+    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, this.reads, mv);
     // The empty-air jump: the same march without it (the build before's program), drawn while the jump is off.
-    this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, this.reads);
+    this.marchOff = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, this.reads, mv);
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: entering flight mode builds nothing).
@@ -2929,11 +3004,12 @@ export class GpuCloudPass implements FxPass {
       this.marchG = next.on;
       this.marchOff = next.off;
       this.reads = next.reads;
+      this.ceil = next.ceil;
       this.readsNext = null;
     }
     // A pair to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
     // hot functions recompiled to make numbers (48 bytes a frame in the allocation suite's stand-in, ever after).
-    if (this.readsNext || this.readsQueued || !this.landed || lightReadsOf(CLOUD_TUNE.lightCone) === this.reads) return;
+    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && MARCH_ASK.ceiling === this.ceil)) return;
     this.readsQueued = true;
     setTimeout(this.startReadsLater, 0);
   }
@@ -2949,12 +3025,14 @@ export class GpuCloudPass implements FxPass {
   private startReads(): Promise<void> | null {
     if (this.readsNext) return this.readsNext.done;
     const want = lightReadsOf(CLOUD_TUNE.lightCone);
-    if (!this.landed || want === this.reads || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    const wantCeil = MARCH_ASK.ceiling;
+    if (!this.landed || (want === this.reads && wantCeil === this.ceil) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    const on = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, want);
-    const off = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, want);
+    const mv = wantCeil ? MARCH_CEILING : MARCH_PLAIN;
+    const on = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, true, want, mv);
+    const off = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, false, want, mv);
     const jobs: Promise<unknown>[] = [];
     const prev = r.getRenderTarget();
     try {
@@ -2966,7 +3044,7 @@ export class GpuCloudPass implements FxPass {
       r.setRenderTarget(prev);
     }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, on, off, landed: false, done: Promise.resolve() };
+    const made = { reads: want, ceil: wantCeil, on, off, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
     });
@@ -3364,6 +3442,96 @@ export class GpuCloudPass implements FxPass {
       this.probe = { bands: bandsOf(bands), done };
     });
   }
+
+  /**
+   * Row 24a's program probe (`__debug.clouds({ programs: { a, b } })`, debugging's alone): two march programs, each a jump, a count of
+   * light reads and a variant (`MarchVariant`), built and compiled off the frame against both targets when asked (the only programs
+   * it builds, never in a frame the player did not ask for), then on the next frame each drawn into both the quarter and the whole
+   * trace at that frame's numbers and read back, every byte compared; the frame then draws its own program over them as ever.
+   */
+  private pprobe: { a: ChainGraph; b: ChainGraph; ready: boolean; keep: boolean; done: (out: Record<string, unknown>) => void; spec: unknown } | null = null;
+  probeProgramsNext(a: MarchProgramSpec, b: MarchProgramSpec, keep = false): Promise<Record<string, unknown>> {
+    if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return Promise.resolve({ programs: 'the march has not landed' });
+    const r = this.renderer;
+    const reversed = r.reversedDepthBuffer === true;
+    const depth = this.sceneTarget.depthTexture as THREE.Texture;
+    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! }, p.jump, p.reads, p.variant);
+    const ga = make(a);
+    const gb = make(b);
+    const jobs: Promise<unknown>[] = [];
+    const prev = r.getRenderTarget();
+    try {
+      for (const [into, g] of [[this.quarter, ga], [this.whole, ga], [this.quarter, gb], [this.whole, gb]] as const) {
+        r.setRenderTarget(into);
+        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
+      }
+    } finally {
+      r.setRenderTarget(prev);
+    }
+    return new Promise((done) => {
+      const p = { a: ga, b: gb, ready: false, keep, done, spec: { a, b } };
+      this.pprobe = p;
+      void Promise.all(jobs).then(() => {
+        p.ready = true;
+      });
+    });
+  }
+  private probePrograms(r: Any, frameInto: Any): void {
+    const p = this.pprobe!;
+    this.pprobe = null;
+    const reads: Promise<ArrayBufferView>[][] = [];
+    const sizes: number[][] = [];
+    const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
+    for (const into of targets) {
+      for (const g of [p.a, p.b]) {
+        r.setRenderTarget(into);
+        r.render(g.mesh, FX_CAMERA);
+        const out: Promise<ArrayBufferView>[] = [];
+        for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
+        reads.push(out);
+      }
+      sizes.push([into.width, into.height]);
+    }
+    r.setRenderTarget(frameInto);
+    void Promise.all(reads.map((x) => Promise.all(x))).then(
+      (got) => {
+        const per: Record<string, unknown>[] = [];
+        let all = 0;
+        for (let t = 0; t < 2; t++) {
+          const A = got[t * 2];
+          const B = got[t * 2 + 1];
+          let differ = 0;
+          let bytes = 0;
+          let worst = 0;
+          for (let i = 0; i < A.length; i++) {
+            const x = new Uint8Array(A[i].buffer, A[i].byteOffset, A[i].byteLength);
+            const y = new Uint8Array(B[i].buffer, B[i].byteOffset, B[i].byteLength);
+            bytes += x.length;
+            if (x.length !== y.length) differ += Math.max(x.length, y.length);
+            else for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) differ++;
+            // The largest difference of the light's alpha (what gets through), read as half floats.
+            if (i === 0 && x.length === y.length) {
+              const hx = new Uint16Array(A[i].buffer, A[i].byteOffset, A[i].byteLength >> 1);
+              const hy = new Uint16Array(B[i].buffer, B[i].byteOffset, B[i].byteLength >> 1);
+              for (let k = 3; k < hx.length; k += 4) {
+                const d = Math.abs(THREE.DataUtils.fromHalfFloat(hx[k]) - THREE.DataUtils.fromHalfFloat(hy[k]));
+                if (d > worst) worst = d;
+              }
+            }
+          }
+          all += differ;
+          per.push({ target: t === 0 ? 'the frame\'s' : 'the other', size: sizes[t], bytes, bytesDiffering: differ, worstThrough: worst });
+        }
+        // (Kept where asked, so their programs can be read off the renderer's cache afterwards: `keep: true`.)
+        if (!p.keep) {
+          p.a.material.dispose();
+          p.b.material.dispose();
+        }
+        p.done({ programs: p.spec, targets: per, same: all === 0 });
+      },
+      (err) => p.done({ programs: p.spec, error: String(err) }),
+    );
+  }
   private probeBands(r: Any, into: Any, mesh: Any): void {
     const p = this.probe!;
     this.probe = null;
@@ -3431,11 +3599,15 @@ export class GpuCloudPass implements FxPass {
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
+    // Row 24a, item 1: the frame's arrays into the march's one storage buffer, where three read the uniform arrays: at the draw.
+    sendMarchArrays(r);
     r.setRenderTarget(into);
     // The empty-air jump: its program only while its lane is on (the way the skip, the map's slots valid, the warp within the borders).
     const jumping = u.t10.x > 1.5;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const march = (jumping ? this.marchG : this.marchOff).mesh;
+    // Row 24a: the program probe's two programs drawn and read back first, where asked and built (debugging's alone).
+    if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
     // Step 6b: the march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
     // the slowest rays' wait again); the probe's check of them first where asked.
     if (this.probe !== null) this.probeBands(r, into, march);
@@ -3639,6 +3811,31 @@ export function cloudBandsProbe(n: number): Promise<Record<string, unknown>> | R
   const p = cloudPassNow();
   if (!p || !CLOUD_DRAW.want) return { bands: "no march draws now: turn the clouds on ({ on: true }) with Effects on" };
   return p.probeBandsNext(n);
+}
+
+/** Row 24a's program probe: a march program as the probe names it (a jump, a count of light reads, a variant). */
+export interface MarchProgramSpec {
+  jump: boolean;
+  reads: number;
+  variant: MarchVariant;
+}
+
+/**
+ * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
+ * into both targets and read back, every byte compared. Each side names `jump` (true), `reads` (the tier's) and the variant's fields
+ * (`arrays`, 'storage' the game's, 'uniform' the build before's). Debugging's alone: it builds the two it is asked for.
+ */
+export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
+  const p = cloudPassNow();
+  if (!p || !CLOUD_DRAW.want) return { programs: "no march draws now: turn the clouds on ({ on: true }) with Effects on" };
+  const spec = (x: unknown): MarchProgramSpec => {
+    const s = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+    const v = { ...MARCH_PLAIN, ...s } as Record<string, unknown>;
+    delete v.jump;
+    delete v.reads;
+    return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant: v as unknown as MarchVariant };
+  };
+  return p.probeProgramsNext(spec(o.a), spec(o.b), o.keep === true);
 }
 
 /** The march's numbers for `__debug.clouds()` (the switch, the trace, the dials, what drew), whichever chain is live. */

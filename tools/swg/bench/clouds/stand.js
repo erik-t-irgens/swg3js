@@ -389,8 +389,23 @@
       back[g] = {};
       for (const k of Object.keys(keys)) if (o && k in o) back[g][k] = o[k];
     }
+    // Row 24a: a set may ask the clouds' debugging switches too (`clouds`: `{ ceiling: true }`, item 2's program), put back after; the
+    // stand waits for the programs such a switch or a moved light read builds to land (`CLOUD_READS.ready`), then a few frames.
+    const asks = tune && tune.clouds ? tune.clouds : null;
+    if (asks) {
+      back.clouds = {};
+      if ('ceiling' in asks) back.clouds.ceiling = false;
+      tune = { ...tune };
+      delete tune.clouds;
+    }
     B.dialsBack = back;
     const r = D.clouds({ tune });
+    if (asks) await D.clouds(asks);
+    if (asks || (tune && tune.march && 'lightCone' in tune.march)) {
+      const T = await imp('/src/sky/clouds/cloudTune.ts');
+      if (T.CLOUD_READS && T.CLOUD_READS.ready) await T.CLOUD_READS.ready();
+      await frames(10);
+    }
     // His recipe's dials moved (before the one model: switched on, its noise baked and its program built behind the loading screen;
     // since it, a moved dilation baking his noise again there): the stand waits until it is whole and drawn (or two minutes), then
     // for the screen to go and a few frames. The same words read both builds' reports (`march.pass.recipe.ready`).
@@ -408,7 +423,20 @@
     }
     return { said: r?.said ?? [], back, recipe };
   };
-  B.undials = async () => { if (B.dialsBack) { D.clouds({ tune: B.dialsBack }); B.dialsBack = null; } return 'undials'; };
+  B.undials = async () => {
+    if (B.dialsBack) {
+      const { clouds: asks, ...tune } = B.dialsBack;
+      D.clouds({ tune });
+      if (asks) await D.clouds(asks);
+      if (asks || (tune.march && 'lightCone' in tune.march)) {
+        const T = await imp('/src/sky/clouds/cloudTune.ts');
+        if (T.CLOUD_READS && T.CLOUD_READS.ready) await T.CLOUD_READS.ready();
+        await frames(10);
+      }
+      B.dialsBack = null;
+    }
+    return 'undials';
+  };
 
   // ---- a pass (`ghost.js`): the held camera moved at `speed` m/s along its heading (or turned at `turn` degrees a second),
   // frame by frame, from the view's stood pose; at each of `at` (seconds of motion) the page's frames are kept back so the

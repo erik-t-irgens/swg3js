@@ -6,11 +6,11 @@
 // WebGPU only: reached through the runtime (`GPU.rt.clouds`, made in `start.ts`); nothing here is imported by the WebGL path.
 // The frame's path (`CloudRun.frame`, `dispatch`) allocates nothing: the world writes `CLOUD_IN`'s fields, the run writes
 // its kept typed arrays and the march's feed in place.
-import { CLOUD_DRAW, CLOUD_FEED, setCloudsOn, tuneMarch } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, cloudBandsProbe, cloudMarchReport, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
@@ -1448,6 +1448,14 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.check) return checkMap(r, a.check);
   // Step 6b: the march in `n` bands held to the march in one, texel for texel, on the next frame (`{ bands: 4 }`).
   if (a.bands !== undefined) return cloudBandsProbe(Number(a.bands));
+  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { arrays: 'uniform' }, b: {} } }`).
+  if (a.programs !== undefined) return cloudProgramsProbe((a.programs ?? {}) as Record<string, unknown>);
+  // Row 24a's item 2: the ceiling's march (`{ ceiling: true }`, debugging's alone): the light march to the third cone step's end and
+  // no further, built off the frame and drawn once it lands (the most the light bake could save; its light wrong past 180 m).
+  if (a.ceiling !== undefined) {
+    MARCH_ASK.ceiling = a.ceiling === true || a.ceiling === 1 || a.ceiling === 'on';
+    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => ({ ceiling: MARCH_ASK.ceiling })) : { ceiling: MARCH_ASK.ceiling };
+  }
   // The map's card time by three's timer spans (`{ time: { frames } }`), at the stack drawn now.
   if (a.time) {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;
