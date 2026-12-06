@@ -2,15 +2,23 @@
 // see-through, so its light went into the see-through layer, and the clouds' composite laid that layer back over the cloud
 // undimmed: a lake or the sea under a full overcast showed at full light. The water's light now goes besides into the layer's
 // world share, which the composite takes back down to what gets through the cloud (`airHazeMath.ts`' `worldShareIn` and
-// `cloudLayIn`, which the composite's sum is, held as text in `cloudMarch.test.ts`):
-//   1. where no cloud stands in front (its transmittance one), or no water is drawn, every pixel is wave 1's to the bit, in
-//      doubles and in the card's single floats;
+// `cloudLayIn`). The composite's sum is run from its own lines (`cloudMarch.ts`' `const solid = …` and `const outC = …`, over
+// `tslRun.ts`' stand-in of TSL's vectors), today's out of the file and wave 1's out of git at the row's base:
+//   1. the composite's lines, run in doubles, are `cloudLayIn`'s to the bit (so 2 to 4, run on `cloudLayIn`, hold for them);
+//      where no cloud stands in front (its transmittance one), or no water is drawn, every pixel is wave 1's lines' to the bit,
+//      in doubles and in the card's single floats (or, where git cannot answer, its trace's hash recorded from them);
 //   2. for the same cloud in front, the water's remaining share of its light is the sky's and the ground's (wave 1 left it whole);
 //   3. a bolt, a glow or a model's own glass (no mark) lies over the cloud as before, to the bit;
 //   4. a whole pixel through the haze pass and the composite: the water over the sea bed, a glow over it, a cloud in front.
 //
 // Run: node tools/swg/tests/cloudThrough.test.ts
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cloudLayIn, hazePixelIn, layerStackIn, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
+import { TslV, tslLines, tslMakers, tslRun } from './tslRun.ts';
 
 let checks = 0;
 function ok(cond: unknown, msg: string): void {
@@ -30,55 +38,110 @@ const rnd = (): number => {
 /** A light as the scene holds it: mostly small, now and then a highlight thousands of times brighter. */
 const light = (): number => (rnd() < 0.1 ? rnd() * 4000 : rnd() * rnd() * 3);
 
-/** Wave 1's composite of one pixel (the base's sum, `solid · Tc + cloud + s`), in doubles. */
-function baseIn(c: number[], s: number[], tc: number, cloud: number[], out: number[]): void {
-  for (let i = 0; i < 3; i++) out[i] = Math.max(c[i] - s[i], 0) * tc + cloud[i] + s[i];
+type Sum = (c: number[], s: number[], w: number[], tc: number, cloud: number[], out: number[]) => void;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+/** The commit the row was cut from: the composite's sum as wave 1 left it, before the world share. */
+const ROW_BASE = 'f41018c233b2aa389bc9ec1db4db1cc0fe47904b';
+/**
+ * The hash of wave 1's lines' trace over section 1's pixels (`traceHash` below), recorded from them out of git at `ROW_BASE`:
+ * where git cannot hand the base over (a release, a shallow clone), today's lines are held to it instead.
+ */
+const BASE_TRACE = '80fadf32b021';
+/**
+ * The composite's sum of one pixel run from its own lines in a copy of `cloudMarch.ts`' text (`c` the haze pass's picture, `s`
+ * the layer, `w` its world share, `tc` what gets through the cloud, `cloud` the cloud's light): in doubles, or each operation
+ * rounded to a single float as the card rounds it. Wave 1's lines read no `wv` and so take the share as nothing.
+ */
+function compositeOf(src: string, single: boolean): Sum {
+  const at = src.indexOf('export function compositeGraph(');
+  if (at < 0) throw new Error('no compositeGraph in the source');
+  const body = `${tslLines(src.slice(at, src.indexOf('\n}\n', at)), ['const solid = ', 'const outC = '])}\nreturn outC;`;
+  const T = tslMakers(single);
+  return (c, s, w, tc, cloud, out) => {
+    const r = tslRun(body, { max: T.max, vec3: T.vec3, vec4: T.vec4, float: T.float, c: T.vec4(c[0], c[1], c[2], 1), sv: T.vec4(s[0], s[1], s[2], 1), Tc: T.float(tc), cloud: T.vec3(cloud[0], cloud[1], cloud[2]), wv: T.vec3(w[0], w[1], w[2]) });
+    if (!(r instanceof TslV) || r.n.length !== 3) throw new Error('the composite\'s sum is not a vec3');
+    for (let i = 0; i < 3; i++) out[i] = r.n[i];
+  };
 }
-const f = Math.fround;
-/** Wave 1's sum in single floats, each step rounded as the card rounds it. */
-function baseF(c: number[], s: number[], tc: number, cloud: number[], out: number[]): void {
-  for (let i = 0; i < 3; i++) out[i] = f(f(f(f(Math.max(f(f(c[i]) - f(s[i])), 0)) * f(tc)) + f(cloud[i])) + f(s[i]));
+const todaySrc = readFileSync(join(root, 'src/sky/clouds/cloudMarch.ts'), 'utf8');
+let baseSrc: string | null = null;
+try {
+  baseSrc = execFileSync('git', ['show', `${ROW_BASE}:src/sky/clouds/cloudMarch.ts`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });
+} catch {
+  baseSrc = null;
 }
-/** This row's sum in single floats, the same steps and then the share taken down (`… .sub(wv.mul(float(1).sub(Tc)))`). */
-function nowF(c: number[], s: number[], w: number[], tc: number, cloud: number[], out: number[]): void {
-  for (let i = 0; i < 3; i++) {
-    const x = f(f(f(f(Math.max(f(f(c[i]) - f(s[i])), 0)) * f(tc)) + f(cloud[i])) + f(s[i]));
-    out[i] = f(x - f(f(w[i]) * f(1 - f(tc))));
-  }
-}
+const nowD = compositeOf(todaySrc, false);
+const nowF = compositeOf(todaySrc, true);
+const NONE = [0, 0, 0];
+/**
+ * Wave 1's sum in doubles: its own lines out of git, or where git cannot answer today's with no water drawn, which section 1
+ * holds to the trace recorded from wave 1's lines.
+ */
+const baseIn: Sum = baseSrc ? compositeOf(baseSrc, false) : (c, s, _w, tc, cloud, out) => nowD(c, s, NONE, tc, cloud, out);
+const baseF: Sum | null = baseSrc ? compositeOf(baseSrc, true) : null;
 
 // ---------------------------------------------------------------- 1. no cloud in front, or no water: wave 1's to the bit
 {
   const a = [0, 0, 0];
   const b = [0, 0, 0];
+  let differRef = 0;
   let differ = 0;
   let differF = 0;
   let differDry = 0;
   const N = 200_000;
+  // What the bit claims rest on, as the lines leave it (today's; where git answers, each checked against wave 1's): with water
+  // and the cloud's transmittance one, in doubles and singles; with no water under any cloud, likewise.
+  const trace = new Float64Array(N * 12);
+  const keep = (n: number, k: number, v: number[]): void => {
+    for (let i = 0; i < 3; i++) trace[n * 12 + k * 3 + i] = v[i];
+  };
   for (let n = 0; n < N; n++) {
     const c = [light(), light(), light()];
     const s = [light(), light(), light()];
     const w = [s[0] * rnd(), s[1] * rnd(), s[2] * rnd()];
     const cloud = [rnd() < 0.5 ? 0 : light(), light(), light()];
-    // Where the cloud lets everything through.
-    baseIn(c, s, 1, cloud, a);
-    cloudLayIn(c, s, w, 1, cloud, b);
-    for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differ++;
-    baseF(c, s, 1, cloud, a);
-    nowF(c, s, w, 1, cloud, b);
-    for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differF++;
-    // Where no water is drawn, whatever the cloud.
     const tc = rnd();
-    baseIn(c, s, tc, cloud, a);
-    cloudLayIn(c, s, [0, 0, 0], tc, cloud, b);
-    for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differDry++;
-    baseF(c, s, tc, cloud, a);
-    nowF(c, s, [0, 0, 0], tc, cloud, b);
-    for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differDry++;
+    // The composite's own lines against the reference the later sections run, under any cloud, with the water.
+    nowD(c, s, w, tc, cloud, a);
+    cloudLayIn(c, s, w, tc, cloud, b);
+    for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differRef++;
+    // Where the cloud lets everything through.
+    nowD(c, s, w, 1, cloud, a);
+    keep(n, 0, a);
+    if (baseSrc) {
+      baseIn(c, s, w, 1, cloud, b);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differ++;
+    }
+    nowF(c, s, w, 1, cloud, a);
+    keep(n, 1, a);
+    if (baseF) {
+      baseF(c, s, w, 1, cloud, b);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differF++;
+    }
+    // Where no water is drawn, whatever the cloud.
+    nowD(c, s, NONE, tc, cloud, a);
+    keep(n, 2, a);
+    if (baseSrc) {
+      baseIn(c, s, NONE, tc, cloud, b);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differDry++;
+    }
+    nowF(c, s, NONE, tc, cloud, a);
+    keep(n, 3, a);
+    if (baseF) {
+      baseF(c, s, NONE, tc, cloud, b);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differDry++;
+    }
   }
-  ok(differ === 0, `1. where the cloud's transmittance is one, ${N.toLocaleString('en')} pixels with water in the layer are wave 1's to the bit in doubles (${differ} channels differ)`);
-  ok(differF === 0, `1. and in single floats, each step rounded as the card rounds it (${differF} channels differ)`);
-  ok(differDry === 0, `1. where no water is drawn (its share nought), every pixel under any cloud is wave 1's to the bit, doubles and single floats (${differDry} differ)`);
+  const traceHash = createHash('sha1').update(new Uint8Array(trace.buffer)).digest('hex').slice(0, 12);
+  ok(differRef === 0, `1. the composite's own lines, run in doubles, are \`cloudLayIn\`'s to the bit over ${N.toLocaleString('en')} pixels with water under any cloud (${differRef} channels differ), so the sections below hold for them`);
+  if (baseSrc) {
+    ok(differ === 0, `1. where the cloud's transmittance is one, ${N.toLocaleString('en')} pixels with water in the layer are wave 1's lines' (out of git at the row's base) to the bit in doubles (${differ} channels differ)`);
+    ok(differF === 0, `1. and in single floats, each operation of both rounded as the card rounds it (${differF} channels differ)`);
+    ok(differDry === 0, `1. where no water is drawn (its share nought), every pixel under any cloud is wave 1's lines' to the bit, doubles and single floats (${differDry} differ)`);
+    ok(traceHash === BASE_TRACE, `1. and the trace those claims rest on is the one recorded from wave 1's lines (${traceHash}), for where git cannot answer`);
+  } else {
+    ok(traceHash === BASE_TRACE, `1. (git cannot hand over the row's base) the trace of today's lines where the cloud lets everything through or no water is drawn, doubles and single floats, is the one recorded from wave 1's lines (${traceHash})`);
+  }
 }
 
 // ---------------------------------------------------------------- 2. the same cloud in front: the water's share is the sky's
@@ -101,7 +164,7 @@ function nowF(c: number[], s: number[], w: number[], tc: number, cloud: number[]
     const c = [bed[0] * (1 - wa) + water[0], bed[1] * (1 - wa) + water[1], bed[2] * (1 - wa) + water[2]];
     cloudLayIn(c, water, water, tc, cloud, b);
     const bBase = [0, 0, 0];
-    baseIn(c, water, tc, cloud, bBase);
+    baseIn(c, water, water, tc, cloud, bBase);
     for (let i = 0; i < 3; i++) {
       const skyShare = (a[i] - cloud[i]) / x[i];
       const waterShare = (b[i] - cloud[i]) / (c[i] || 1);
@@ -137,7 +200,7 @@ function nowF(c: number[], s: number[], w: number[], tc: number, cloud: number[]
     for (let i = 0; i < 3; i++) if (Math.abs(b[i] - a[i] - glow[i]) > 1e-9 * Math.max(1, b[i])) differ++;
     // And with no water at all, the glow over the ground is wave 1's to the bit.
     const cg = [bed[0] + glow[0], bed[1] + glow[1], bed[2] + glow[2]];
-    baseIn(cg, glow, tc, cloud, a);
+    baseIn(cg, glow, NONE, tc, cloud, a);
     cloudLayIn(cg, glow, [0, 0, 0], tc, cloud, b);
     for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differ++;
   }
@@ -179,7 +242,7 @@ function nowF(c: number[], s: number[], w: number[], tc: number, cloud: number[]
       const want = behind * tc + cloud[i] + glow[i];
       worst = Math.max(worst, Math.abs(out[i] - want) / Math.max(1, Math.abs(want)));
       const b = [0, 0, 0];
-      baseIn(hz, s, 1, [0, 0, 0], b);
+      baseIn(hz, s, w, 1, [0, 0, 0], b);
       base1 = Math.max(base1, Math.abs(one[i] - b[i]));
     }
   }

@@ -1,0 +1,135 @@
+// A graph maker's own TSL lines, run as script (row 16e's fixes, 5 December), as `glslRun.ts` runs a GLSL function's body:
+// node builds no graph to run, so the few lines a test holds the card's arithmetic to are taken out of the game's source word
+// for word and run over a stand-in of TSL's vectors, in doubles or with every operation rounded to a single float as the card
+// rounds it (`Math.fround`). A hand-written copy of a sum beside a text pin of it can drift from the line it stands for with
+// every suite green (row 16e's check found the composite's float checks so); the line itself, run, cannot.
+//
+// What runs: `.mul`, `.add`, `.sub`, `.div`, `.max`, `.min` (a scalar broadcast over a vector), the swizzles `.x` `.y` `.z` `.w`
+// `.rgb` `.a`, `.toVar()` (itself), and the makers `float`, `vec3`, `vec4`, `max` and `min`; every other name the lines use is the
+// test's to hand in (an unknown one throws when it runs). The card may fuse a multiply and an add, which rounds once where this
+// rounds twice, so a claim to the bit holds on the card only where it holds either way (a term that is exactly nought).
+//
+// Plain type stripping.
+
+/** A vector (or a scalar, one component) of the stand-in, its numbers in `n`. */
+export class TslV {
+  readonly n: number[];
+  readonly single: boolean;
+  constructor(n: number[], single: boolean) {
+    this.n = single ? n.map(Math.fround) : n;
+    this.single = single;
+  }
+  op(o: TslV | number, f: (a: number, b: number) => number): TslV {
+    const b = typeof o === 'number' ? [o] : o.n;
+    const a = this.n;
+    const size = a.length === 1 ? b.length : a.length;
+    if (a.length !== 1 && b.length !== 1 && a.length !== b.length) throw new Error(`tslRun: a ${a.length}-vector with a ${b.length}-vector`);
+    const out: number[] = [];
+    for (let i = 0; i < size; i++) {
+      const r = f(a[a.length === 1 ? 0 : i], b[b.length === 1 ? 0 : i]);
+      out.push(this.single ? Math.fround(r) : r);
+    }
+    return new TslV(out, this.single);
+  }
+  mul(o: TslV | number): TslV {
+    return this.op(o, (a, b) => a * b);
+  }
+  add(o: TslV | number): TslV {
+    return this.op(o, (a, b) => a + b);
+  }
+  sub(o: TslV | number): TslV {
+    return this.op(o, (a, b) => a - b);
+  }
+  div(o: TslV | number): TslV {
+    return this.op(o, (a, b) => a / b);
+  }
+  max(o: TslV | number): TslV {
+    return this.op(o, Math.max);
+  }
+  min(o: TslV | number): TslV {
+    return this.op(o, Math.min);
+  }
+  pick(at: number[]): TslV {
+    for (const i of at) if (i >= this.n.length) throw new Error(`tslRun: component ${i} of a ${this.n.length}-vector`);
+    return new TslV(at.map((i) => this.n[i]), this.single);
+  }
+  get x(): TslV {
+    return this.pick([0]);
+  }
+  get y(): TslV {
+    return this.pick([1]);
+  }
+  get z(): TslV {
+    return this.pick([2]);
+  }
+  get w(): TslV {
+    return this.pick([3]);
+  }
+  get a(): TslV {
+    return this.pick([3]);
+  }
+  get rgb(): TslV {
+    return this.pick([0, 1, 2]);
+  }
+  get xyz(): TslV {
+    return this.pick([0, 1, 2]);
+  }
+  toVar(): TslV {
+    return this;
+  }
+}
+
+/** The makers the lines call, in doubles or single floats: a maker of one number broadcasts it, else its parts are its size. */
+export function tslMakers(single: boolean): {
+  float: (...a: (TslV | number)[]) => TslV;
+  vec3: (...a: (TslV | number)[]) => TslV;
+  vec4: (...a: (TslV | number)[]) => TslV;
+  max: (a: TslV | number, b: TslV | number) => TslV;
+  min: (a: TslV | number, b: TslV | number) => TslV;
+} {
+  const lift = (a: TslV | number): TslV => (typeof a === 'number' ? new TslV([a], single) : a);
+  const sized =
+    (size: number) =>
+    (...args: (TslV | number)[]): TslV => {
+      const n: number[] = [];
+      for (const a of args) n.push(...lift(a).n);
+      if (n.length === 1) return new TslV(new Array<number>(size).fill(n[0]), single);
+      if (n.length !== size) throw new Error(`tslRun: a ${size}-vector made of ${n.length} numbers`);
+      return new TslV(n, single);
+    };
+  return { float: sized(1), vec3: sized(3), vec4: sized(4), max: (a, b) => lift(a).max(b), min: (a, b) => lift(a).min(b) };
+}
+
+/** The whole lines of `src` holding each of `starts` (each found exactly once, or it throws), in order. */
+export function tslLines(src: string, starts: string[]): string {
+  const out: string[] = [];
+  for (const s of starts) {
+    const at = src.indexOf(s);
+    if (at < 0 || src.indexOf(s, at + 1) >= 0) throw new Error(`tslRun: ${at < 0 ? 'no' : 'more than one'} line holding ${JSON.stringify(s)}`);
+    const from = src.lastIndexOf('\n', at) + 1;
+    const to = src.indexOf('\n', at);
+    out.push(src.slice(from, to < 0 ? src.length : to).trim());
+  }
+  return out.join('\n');
+}
+
+/** The body of a class's method out of `src`, between its own braces (the class found by `class <name>`, the method after it). */
+export function tslMethodBody(src: string, className: string, method: string): string {
+  const cls = src.indexOf(`class ${className} `);
+  if (cls < 0) throw new Error(`tslRun: no class ${className}`);
+  const head = src.indexOf(`${method}(`, cls);
+  if (head < 0) throw new Error(`tslRun: no ${method} in ${className}`);
+  const open = src.indexOf('{', head);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(open + 1, i);
+  }
+  throw new Error(`tslRun: ${className}.${method} has no closing brace`);
+}
+
+/** Script text run with `env`'s names bound (a body that returns answers what it returns; lines end with `return <name>;`). */
+export function tslRun(body: string, env: Record<string, unknown>): unknown {
+  const names = Object.keys(env);
+  return new Function(...names, body)(...names.map((k) => env[k]));
+}

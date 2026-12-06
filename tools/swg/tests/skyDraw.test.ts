@@ -11,7 +11,8 @@
 //  7. the haze's arithmetic (`airHazeMath.ts`): the see-through layer and the pass equal every layer drawn the old way and hazed
 //     at its own distance, for every blend that goes into the layer; the kinds read off three's own materials; the distances
 //     against three's own camera; the reach's extension;
-//  8. the layer's blends (`airSee.ts`) worked as the GPU blends them give the rule's stack, and the motion node hands them out;
+//  8. the layer's blends (`airSee.ts`) worked as the GPU blends them, each draw's output its node's own lines run, give the
+//     rule's stack, and the motion node hands them out;
 //  9. the graphs build over the pass's own records and a stand-in of the air's tables, and their text reads no world place and
 //     takes no sample inside a branch;
 // 10. the haze pass over a stand-in renderer: what it writes, what it draws, and that it lays the layer back whatever.
@@ -34,6 +35,7 @@ import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.t
 import { GpuHazePass, hazeGraph, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
 import { airSkyMaterial } from '../../../src/sky/air/airSky.ts';
 import { PIPELINE_NOW, markMotionTarget, motionMrt } from '../../../src/core/gpu/motion.ts';
+import { TslV, tslMakers, tslMethodBody, tslRun } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -347,23 +349,54 @@ const DEG = Math.PI / 180;
     return seed / 4294967296;
   };
   const into: SeeKind[] = ['over', 'overPremultiplied', 'add', 'addPremultiplied', 'keep'];
+  // Row 16e's fixes: each draw's output into the layer and into its world share is the nodes' own `setup` lines out of
+  // `airSee.ts` (`SeeLayerNode`, `SeeWorldNode`), run over `tslRun.ts`' stand-in of TSL's vectors with the game's own kind rules
+  // and a material of each kind three keys a draw on, marked as the world's or not: node builds no graph to run, and a copy
+  // of their sums here could drift from them with every suite green.
+  const seeSrc = text('src/sky/air/airSee.ts');
+  const T = tslMakers(false);
+  const seeStats = { built: { solid: 0, over: 0, overPremultiplied: 0, add: 0, addPremultiplied: 0, keep: 0 }, world: 0 };
+  const nodeOut = (cls: string): ((m: THREE.Material, output: number[], sign: number) => number[]) => {
+    const body = tslMethodBody(seeSrc, cls, 'setup');
+    return (m, output, sign) => {
+      const r = tslRun(body, { builder: { material: m }, layerKindOf, intoLayer, isSeeWorld, timesAlpha, vec4: T.vec4, output: T.vec4(output[0], output[1], output[2], output[3]), roomSign: () => T.float(sign), SEE_STATS: seeStats });
+      if (!(r instanceof TslV) || r.n.length !== 4) throw new Error(`${cls}'s setup answers no vec4`);
+      return r.n;
+    };
+  };
+  const layerOut = nodeOut('SeeLayerNode');
+  const worldOut = nodeOut('SeeWorldNode');
+  const kindMat = (k: SeeKind, world: boolean): THREE.Material => {
+    const m = new THREE.MeshBasicMaterial({
+      transparent: k !== 'solid',
+      blending: k === 'solid' ? THREE.NoBlending : k === 'add' || k === 'addPremultiplied' ? THREE.AdditiveBlending : k === 'keep' ? THREE.MultiplyBlending : THREE.NormalBlending,
+      premultipliedAlpha: k === 'overPremultiplied' || k === 'addPremultiplied',
+    });
+    return world ? markSeeWorld(m) : m;
+  };
+  const MATS = new Map<string, THREE.Material>();
+  for (const k of ['solid', ...into] as SeeKind[]) for (const w of [false, true]) MATS.set(`${k}/${w}`, kindMat(k, w));
+  const matOf = (k: SeeKind, world: boolean): THREE.Material => MATS.get(`${k}/${world}`)!;
+  ok([...MATS].every(([key, m]) => layerKindOf(m) === key.split('/')[0] && isSeeWorld(m) === key.endsWith('/true')), "a material of each kind three keys a draw on reads as that kind, marked as the world's or not");
+  /** What a draw hands its outputs: its light and alpha, the light already times the alpha where three premultiplies it. */
+  const drawOutput = (m: THREE.Material, own: ArrayLike<number>, a: number): number[] => {
+    const p = m.premultipliedAlpha ? a : 1;
+    return [own[0] * p, own[1] * p, own[2] * p, a];
+  };
   for (let n = 0; n < 500; n++) {
     const layers = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => ({ kind: into[Math.floor(rnd() * 4)], rgb: [rnd() * 3, rnd() * 3, rnd() * 3], a: rnd(), t: 1, l: [0, 0, 0] }));
     const sign = rnd() > 0.5 ? 1 : -1;
     const ref = [0, 0, 0, sign];
     layerStackIn(layers, [0, 0, 0], ref);
-    // The layer as the GPU leaves it: the solid's write, then each kind's output through its blend. A straight kind's output is
-    // its colour times its alpha (`airSee.ts` multiplies it); a premultiplied one's colour three has already multiplied by it.
-    let dst = blend(SEE_BLENDS.solid, [0, 0, 0, sign], [0, 0, 0, 1]);
+    // The layer as the GPU leaves it: the solid's write, then each draw's output (`SeeLayerNode`'s own lines) through its kind's blend.
+    let dst = blend(SEE_BLENDS.solid, layerOut(matOf('solid', false), [0, 0, 0, 1], sign), [0, 0, 0, 1]);
     for (const ly of layers) {
-      const asItLeaves = timesAlpha(ly.kind) ? 1 : ly.a;
-      const k = (timesAlpha(ly.kind) ? ly.a : 1) * asItLeaves;
-      const out = intoLayer(ly.kind) ? [ly.rgb[0] * k, ly.rgb[1] * k, ly.rgb[2] * k, ly.a] : [0, 0, 0, 0];
-      dst = blend(SEE_BLENDS[ly.kind], out, dst);
+      const m = matOf(ly.kind, false);
+      dst = blend(SEE_BLENDS[layerKindOf(m)], layerOut(m, drawOutput(m, ly.rgb, ly.a), sign), dst);
     }
     for (let i = 0; i < 4; i++) worst = Math.max(worst, Math.abs(dst[i] - ref[i]));
   }
-  ok(worst < 1e-12, `500 stacks blended into the layer by its own blends give the rule's layer, its alpha's sign kept (worst ${worst.toExponential(1)})`);
+  ok(worst < 1e-12, `500 stacks, each draw's output the layer node's own lines, blended into the layer by its own blends give the rule's layer, its alpha's sign kept (worst ${worst.toExponential(1)})`);
   // Row 16e: the layer's world share, the same stacks with some draws the world's (the water): blended by the layer's own blends
   // with every other draw's light nought, it is the rule's share (`worldShareIn`), its alpha the layer's; and the layer less the
   // share is the layer the same stack leaves with the world's light nought (the blends are linear in the light), so the composite
@@ -376,21 +409,22 @@ const DEG = Math.PI / 180;
     const sign = rnd() > 0.5 ? 1 : -1;
     const ref = [0, 0, 0];
     worldShareIn(layers, ref);
-    const run = (lightOf: (ly: (typeof layers)[number]) => boolean): number[] => {
-      let dst = blend(SEE_BLENDS.solid, [0, 0, 0, sign], [0, 0, 0, 1]);
+    // Each draw's material marked as the world's where `marked` says, its output the node's own lines, through its kind's blend.
+    const run = (marked: (ly: (typeof layers)[number]) => boolean, node: typeof worldOut): number[] => {
+      let dst = blend(SEE_BLENDS.solid, node(matOf('solid', false), [0, 0, 0, 1], sign), [0, 0, 0, 1]);
       const own = [0, 0, 0];
       for (const ly of layers) {
         hazeOwnIn(ly.kind, ly.rgb, ly.t, ly.l, own);
-        const k = timesAlpha(ly.kind) ? ly.a : 1;
-        const m = lightOf(ly) ? k : 0;
-        const out = intoLayer(ly.kind) ? [own[0] * m * (timesAlpha(ly.kind) ? 1 : ly.a), own[1] * m * (timesAlpha(ly.kind) ? 1 : ly.a), own[2] * m * (timesAlpha(ly.kind) ? 1 : ly.a), ly.a] : [0, 0, 0, 0];
-        dst = blend(SEE_BLENDS[ly.kind], out, dst);
+        const m = matOf(ly.kind, marked(ly));
+        dst = blend(SEE_BLENDS[layerKindOf(m)], node(m, drawOutput(m, own, ly.a), sign), dst);
       }
       return dst;
     };
-    const share = run((ly) => ly.world);
-    const all = run(() => true);
-    const rest = run((ly) => !ly.world);
+    // The share (the world's draws marked), the layer itself, and the share were every other draw marked instead: the layer with
+    // the world's light nought.
+    const share = run((ly) => ly.world, worldOut);
+    const all = run((ly) => ly.world, layerOut);
+    const rest = run((ly) => !ly.world, worldOut);
     for (const ly of layers) if (ly.world && intoLayer(ly.kind)) worldDraws++;
     for (let i = 0; i < 3; i++) {
       worstW = Math.max(worstW, Math.abs(share[i] - ref[i]));
@@ -398,8 +432,9 @@ const DEG = Math.PI / 180;
     }
     worstW = Math.max(worstW, Math.abs(share[3] - all[3]));
   }
-  ok(worldDraws > 300 && worstW < 1e-12, `500 stacks with ${worldDraws} of the world's draws: the share the layer's blends leave is the rule's, its alpha the layer's (worst ${worstW.toExponential(1)})`);
+  ok(worldDraws > 300 && worstW < 1e-12, `500 stacks with ${worldDraws} of the world's draws, each output the world share node's own lines: the share the layer's blends leave is the rule's, its alpha the layer node's (worst ${worstW.toExponential(1)})`);
   ok(worstRest < 1e-12, `and the layer less the share is the layer of the same stack with the world's light nought (worst ${worstRest.toExponential(1)})`);
+  ok(seeStats.world > 0 && seeStats.built.solid > 0 && seeStats.built.over > 0 && seeStats.built.keep > 0,"the nodes' own lines ran down every branch they take (a solid, the world's light, a kind kept out)");
   {
     const plainMat = new THREE.MeshBasicMaterial({ transparent: true });
     const waterMat = markSeeWorld(new THREE.MeshBasicMaterial({ transparent: true }));
@@ -426,8 +461,8 @@ const DEG = Math.PI / 180;
   const see = text('src/sky/air/airSee.ts');
   ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, roomSign());") && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign, nought into the colour with the alpha");
   {
-    // Row 16e: the world share's output, held as text (node builds no graph to run): the layer's own lines, the light nought
-    // unless the material carries the world's mark.
+    // Row 16e: the world share's output, held as text besides being run above: the layer's own lines, the light nought unless
+    // the material carries the world's mark.
     const at = see.indexOf('class SeeWorldNode');
     const body = at < 0 ? '' : see.slice(at, see.indexOf('\n}\n', at));
     ok(
