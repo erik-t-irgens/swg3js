@@ -753,6 +753,9 @@ else {
     ["import { markSkyBehind } from '../sky/air/airHazeMath.ts';\n", ''],
     [slice("        // (the planet viewer's fix of 5 Dec) drawn at infinity", '        const width = (2 * c.size'), ''],
     [slice("      // (the planet viewer's fix of 5 Dec) in space, drawn at infinity", '      this.stars = new THREE.Points(g, mat);'), ''],
+    // Pass 3, row 23c: a space zone's own stars beside SWG's field (`spaceSkyOurs`: the field hidden while ours is drawn, the
+    // nebula picture's colour set from its dial) and its kept strength, with their words; no program's text.
+    [slice('  /** Pass 3, row 23c: the strength SWG', "  /**\n   * The procedural dome's suns for the lens flare"), ''],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
   const unOurs = OURS.reduce((s, [p, q]) => s.replace(p, () => q), nowSk);
