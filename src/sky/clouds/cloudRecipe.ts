@@ -1266,8 +1266,10 @@ export function recipeAnvilOf<N>(o: ShapeOps<N>, y: N, base: N, height: N, egg: 
   const depth = o.max(ra.y, one);
   const neck = o.sub(ra.x, depth);
   const h = o.div(o.sub(y, neck), depth);
-  const he = o.pow(o.max(o.sub(one, egg), o.k(1e-6)), o.div(one, ra.z));
-  const flare = o.smoothstep(he, o.add(he, ra.w), h);
+  // (The flare's power and its softness each held off nought, under both dials' least (0.3 and 0.01): with Storms off the storm block is
+  // nought, and 1 / 0 or a smoothstep over no width is NaN over numbers and undefined on the card, which a share of nought cannot cancel.)
+  const he = o.pow(o.max(o.sub(one, egg), o.k(1e-6)), o.div(one, o.max(ra.z, o.k(0.01))));
+  const flare = o.smoothstep(he, o.add(he, o.max(ra.w, o.k(1e-3))), h);
   const lidTop = o.max(ra.x, o.add(base, height));
   const lid = o.clamp01(o.div(o.sub(lidTop, y), o.max(rb.x, one)));
   const gate = o.clamp01(o.mul(egg, o.k(1e20)));

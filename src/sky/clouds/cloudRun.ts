@@ -1599,7 +1599,9 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
     // Step 3's part 3: each storm layer's slice read back and held to its twin, each channel within its half float's step (the card
     // works in 32-bit floats and stores 16; the twin in doubles), plus a ten-thousandth of a whole for the card's own rounding.
     // Part 4: and each storm layer's life page so (k times Growing, Dying and the rain phase, and k: every lane premultiplied, as kd is).
-    for (const life of [false, true])
+    // Part 5 and the second run's fixes: and page two (the base's depth, the anvil's underside and its stretch in km), whose every lane is
+    // a length, so each takes the card's 32-bit rounding by its size as page one's last lane does.
+    for (const life of [false, true, 'two'] as const)
     for (let l = 0; l < r.count; l++) {
       if (!(sliceSnap[l * 8 + 6] > 0.5)) continue;
       const card = await map.readBackStorm(r.renderer, l, life);
@@ -1619,20 +1621,22 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const tw = twin[i];
         const stepH = Math.max(Math.abs(tw), 6.1e-5) * 2 ** -10;
         const d = Math.abs(card[i] - tw);
-        const steps = d / (stepH + 1e-4 * ((i & 3) === 3 ? Math.max(1, Math.abs(tw)) : 1));
+        const steps = d / (stepH + 1e-4 * ((i & 3) === 3 || life === 'two' ? Math.max(1, Math.abs(tw)) : 1));
         if (steps > worstSteps) worstSteps = steps;
         if (steps > 1) {
           over++;
           if (odd.length < 6) odd.push([(i >> 2) % CLOUD_MAP_RINGS.far.size, Math.floor((i >> 2) / CLOUD_MAP_RINGS.far.size), i & 3, card[i], tw]);
         }
-        if ((i & 3) === 2 && tw > 0) {
+        // (Page one's and the life page's k; page two's texels any lane of which is set.)
+        if (life === 'two' ? (i & 3) === 0 && (tw !== 0 || twin[i + 1] !== 0 || twin[i + 2] !== 0 || twin[i + 3] !== 0) : (i & 3) === 2 && tw > 0) {
           cored++;
-          kMost = Math.max(kMost, tw);
+          if (life !== 'two') kMost = Math.max(kMost, tw);
         }
       }
       const ok = over === 0;
       allOk &&= ok;
-      out.push({ layer: l, name: r.layers[l]?.name, slice: life ? 'storms life (k times Growing, Dying and the rain phase, and k)' : 'storms (shape, age, k, k times the top under the layer\'s)', ok, worstInSteps: Number(worstSteps.toFixed(3)), over, texelsWithCore: cored, kMost: Number(kMost.toFixed(4)), ...(odd.length ? { past: odd } : {}) });
+      const slice = life === 'two' ? "storms page two (the base's depth under the layer's top, the anvil's underside, the stretch along its axis x and z in km)" : life ? 'storms life (k times Growing, Dying and the rain phase, and the least allowance)' : "storms (the anvil's egg, the base's weight kb, k, k times the top under the layer's)";
+      out.push({ layer: l, name: r.layers[l]?.name, slice, ok, worstInSteps: Number(worstSteps.toFixed(3)), over, ...(life === 'two' ? { texelsSet: cored } : { texelsWithCore: cored, kMost: Number(kMost.toFixed(4)) }), ...(odd.length ? { past: odd } : {}) });
     }
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;

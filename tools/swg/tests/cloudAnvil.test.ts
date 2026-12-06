@@ -31,6 +31,8 @@ import { RECIPE_U, RQ_AT, writeRecipeFrame } from '../../../src/sky/clouds/cloud
 import { SHEET_KEY_COUNT, SHEET_STORM, SHEET_VALUE, SK, setSheetBase, STORM_ANVIL_KEYS } from '../../../src/sky/clouds/cloudSheets.ts';
 import { cloudStartFor, heapsLaid, STORM_DECK_NAME } from '../../../src/sky/clouds/cloudClimate.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
+import { RainPlace, rainAtCamera } from '../../../src/sky/clouds/cloudRain.ts';
+import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -231,6 +233,54 @@ const parts = (): { g: number; r: number; s: number } => {
     }
   }
   ok(coverBad === 0, `more Cover is more cloud with an anvil in: the point's threshold, the lower of the tower's and the anvil's, never rises as the cover rises (${points} points)`);
+
+  // The second run's fixes: with Storms off the storm block is nought (cb[6] to cb[8]), and the cut handed those lanes, as the march hands
+  // them in every low layer, is the cut handed none, to the bit and never NaN (the flare's power and softness held off nought); with
+  // Storms on a place with no egg is so too (the anvil's share there nought, every number it moves the cut's own).
+  const keepOn = STORM_TUNE.on;
+  const sameCut = (lanesA: Any, eggs: number[]): { bad: number; nan: number; n: number } => {
+    let bad = 0;
+    let nan = 0;
+    let n = 0;
+    const lanes0 = { ...lanesA, ra: undefined, rb: undefined };
+    for (let k = 0; k < 300; k++) {
+      const place = newRecipePlace() as Any;
+      place.base = 400 + rnd() * 1500;
+      place.height = 300 + rnd() * 11000;
+      place.W = rnd();
+      place.gs = rnd() * 0.5;
+      place.ge = 0.5 + rnd() * 0.5;
+      place.typeV = rnd();
+      place.wet = rnd();
+      place.density = 1;
+      place.egg = eggs[k % eggs.length];
+      const y = place.base - 500 + rnd() * 16000;
+      const a = recipeCutWiredOf(SHAPE_NUM, (_n: string, v: number) => v, y, place, lanesA as never, { col: {}, frame: {}, anvil: {} } as Any);
+      const b = recipeCutWiredOf(SHAPE_NUM, (_n: string, v: number) => v, y, place, lanes0 as never, { col: {}, frame: {}, anvil: {} } as Any);
+      const fa = { ...a.frame, ...a.col };
+      const fb = { ...b.frame, ...b.col };
+      if (Object.keys(fb).some((q) => !Object.is(fa[q], fb[q]))) bad++;
+      if (Object.values({ ...fa, ...a.anvil }).some((v) => typeof v === 'number' && Number.isNaN(v))) nan++;
+      n++;
+    }
+    return { bad, nan, n };
+  };
+  STORM_TUNE.on = 0;
+  writeRecipeFrame(new THREE.Vector3(I.camX, I.camY, I.camZ));
+  const laneOf = (): Any => ({ ...Object.fromEntries(['rt', 're', 'rh', 'rk', 'rv', 'rm'].map((k) => [k, U[k]])), ra: { ...U.rq[RQ_AT.cb + 6] }, rb: { ...U.rq[RQ_AT.cb + 7] } });
+  const offLanes = laneOf();
+  const offRa = [offLanes.ra.x, offLanes.ra.y, offLanes.ra.z, offLanes.ra.w, offLanes.rb.x, offLanes.rb.y];
+  const anOff: Any = {};
+  let offNan = 0;
+  for (const y of [500, 3000, 9000, 20000]) {
+    recipeAnvilOf(SHAPE_NUM, y, 900, 4000, 0, offLanes.ra, offLanes.rb, anOff);
+    if (![anOff.A, anOff.h, anOff.lidTop, anOff.under].every(Number.isFinite) || anOff.A !== 0) offNan++;
+  }
+  const off = sameCut(offLanes, [0]);
+  STORM_TUNE.on = keepOn;
+  writeRecipeFrame(new THREE.Vector3(I.camX, I.camY, I.camZ));
+  const on = sameCut(laneOf(), [0, -0, -1e-9]);
+  ok(offRa.every((v) => v === 0) && offNan === 0 && off.bad === 0 && off.nan === 0 && on.bad === 0 && on.nan === 0, `with Storms off the storm block is nought and the anvil over it finite and nought at every height (no NaN from 1 / 0), the cut handed those lanes the cut handed none to the bit over ${off.n} points; with Storms on a place with no egg so too over ${on.n}`);
 }
 
 // ---------------------------------------------------------------------------------------------- 3. the skin
@@ -317,8 +367,23 @@ const parts = (): { g: number; r: number; s: number } => {
     if (READ_OUT[0] > 0) read++;
   }
   setIn(I.tau, [cam0[0], 2000, cam0[1]]);
-  const f16 = Math.abs(off[0] * rec.ax + off[1] * rec.az) * Math.pow(2, -11);
-  ok(read === 14 && worstM < 0.05, `one world point's stretched read is held still as the camera crosses the slice's texels (14 cameras, 0.37 and 0.29 of a texel a step): the stretch read is the storm's axis times the point's distance along it from the core, within ${worstM.toExponential(1)} m in the twin; the card keeps it in km at 16 bits, so its read moves by at most ${f16.toFixed(1)} m (${(f16 / (RECIPE_TUNE.detailTile * CLOUD_SCALE[0]) * 100).toFixed(2)}% of the detail's tile) where the far ring steps`);
+  ok(read === 14 && worstM < 0.05, `one world point's stretched read is held still as the camera crosses the slice's texels (14 cameras, 0.37 and 0.29 of a texel a step): the stretch read is the storm's axis times the point's distance along it from the core, within ${worstM.toExponential(1)} m in the twin`);
+  // The card keeps it in km at 16 bits (page two): a length's error there, at this check's 15 km and out to a lingering anvil's far end
+  // some 90 km downwind (the longest at the starts), against the detail's tile. Three's conversion drops the bits past the half float's
+  // (a whole step at worst); WGSL lets a store take either neighbour, so a whole step is the bound, half one where the card rounds.
+  const f16 = (km: number): number => {
+    let worst = 0;
+    for (let k = 0; k <= 4000; k++) {
+      const v = (km * k) / 4000;
+      worst = Math.max(worst, Math.abs(THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat(v)) - v) * 1000);
+    }
+    return worst;
+  };
+  const along = Math.abs(off[0] * rec.ax + off[1] * rec.az);
+  const tileM = RECIPE_TUNE.detailTile * CLOUD_SCALE[0];
+  const at15 = f16(along / 1000);
+  const at90 = f16(90);
+  ok(at15 <= 7.8125 && at90 <= 62.5 && 62.5 / tileM < 0.023, `stored in km at 16 bits, the stretch is off by under one half float's step: ${at15.toFixed(1)} m out to ${(along / 1000).toFixed(0)} km (the step 7.8 m from 8 to 16 km, ${((7.8125 / tileM) * 100).toFixed(2)}% of the detail's ${Math.round(tileM)} m tile) and ${at90.toFixed(1)} m out to 90 km, a lingering anvil's far end (the step 62.5 m from 64 to 128 km, ${((62.5 / tileM) * 100).toFixed(2)}%), half that where the card rounds to the nearest; the read moves by it as the storm drifts across a stored step`);
 }
 
 // ---------------------------------------------------------------------------------------------- 4. the broad base and the ring
@@ -385,6 +450,63 @@ const parts = (): { g: number; r: number; s: number } => {
   ok(coreRain > 0.99 && Math.abs(baseRain - T.ringRain * coreRain) < 0.02, `it pours under the core (its rain ${coreRain.toFixed(2)}) and falls lighter under the base and the ring, "Rain under the base and ring" ${T.ringRain} of it (${baseRain.toFixed(2)}), by the storm's age as part 4's`);
   // The player's rain reads the same wetness (the map's least wetness is the life page's z).
   ok(src('src/sky/clouds/cloudStormSlice.ts').includes('LEAST_OUT[1] = READ_LIFE[2];'), "the player's rain and the map's wetness read that rain (the life page's z)");
+  // The second run's fixes: the player's own rain (`rainAtCamera`, the game's) under a storm stood on a wet field, against the slice's rain
+  // at the camera. It falls where the cut draws cloud over the player (the role swap's rule: no rain from clear sky), so it pours under the
+  // core, where the core's fill makes the cover whole, and falls lighter under the broad base and the ring only where their cloud stands.
+  {
+    const keepLayers = r.layers.slice();
+    const cam = [I.camX, I.camZ];
+    r.setLayers([cleanLayer({ name: 'storm field', types: ['cumulus', 'cumulonimbus'], shares: [1, [0, 0, 0, 0.3, 0.5]], cover: [0.35, 0.35, 0.35, 0.35, 0.35], base: 1200, thickness: 9000 } as never, null)]);
+    r.holdLevel(0);
+    r.holdNow();
+    const core = [cam[0] - 2200.5, cam[1] + 4100.25];
+    const place = new RainPlace();
+    const rateAt = (off: number[], age: number): { rate: number; slice: number; k: number } => {
+      setIn(I.tau, [core[0] + off[0], 1500, core[1] + off[1]]);
+      cloudsDebug({ storm: { at: core, age } } as never);
+      r.frame();
+      rainAtCamera(r.stackF, r.typesF, r.planF, r.mf, CLOUD_MAP_TUNE, r.count, r.rain, place);
+      READ_IN[0] = 0;
+      READ_IN[1] = 0;
+      READ_IN[2] = 0;
+      stormReadKept(r.planF);
+      return { rate: place.rate, slice: READ_LIFE[2], k: READ_OUT[2] };
+    };
+    const scan = (r0: number, r1: number, n: number, age: number): { wet: number; fell: number; most: number; over: number; meanFell: number; meanSlice: number } => {
+      let s = 0x2468;
+      const rn = (): number => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      const o = { wet: 0, fell: 0, most: 0, over: 0, meanFell: 0, meanSlice: 0 };
+      for (let k = 0; k < n; k++) {
+        const a = rn() * 2 * Math.PI;
+        const d = r0 + (r1 - r0) * rn();
+        const v = rateAt([Math.cos(a) * d, Math.sin(a) * d], age);
+        if (v.rate > v.slice + 0.02) o.over++;
+        if (!(v.slice > 0.05)) continue;
+        o.wet++;
+        o.meanSlice += v.slice;
+        if (v.rate > 0) {
+          o.fell++;
+          o.meanFell += v.rate;
+        }
+        o.most = Math.max(o.most, v.rate);
+      }
+      o.meanSlice /= Math.max(o.wet, 1);
+      o.meanFell /= Math.max(o.fell, 1);
+      return o;
+    };
+    const cs = scan(0, 3000, 50, 0.3);
+    const bs = scan(5000, 12000, 120, 0.3);
+    const rs2 = scan(13000, 17000, 120, 0.3);
+    const open = rateAt([0, 40000], 0.3).rate;
+    const done = rateAt([0, 6000], g + rr + 0.02).rate;
+    console.log(`info the player's rain on a wet field at age 0.3: under the core ${JSON.stringify(cs)}; under the base ${JSON.stringify(bs)}; under the ring ${JSON.stringify(rs2)}; 40 km off ${open}; under the base once rained out ${done}`);
+    ok(cs.fell === cs.wet && cs.wet > 40 && cs.meanFell > 0.85 && bs.most <= T.ringRain + 0.02 && rs2.most <= T.ringRain + 0.02 && bs.fell > 0.25 * bs.wet && rs2.fell > 0 && bs.over + rs2.over + cs.over === 0 && open === 0 && done === 0, `the player's own rain (\`rainAtCamera\`): it pours under the core (every one of ${cs.wet} places within 3 km, ${cs.meanFell.toFixed(2)} on the mean), falls lighter under the broad base and the ring, never over "Rain under the base and ring" (${T.ringRain}) of it nor over the slice's rain where it stands, on the places where the cut draws cloud over the player (${bs.fell} of ${bs.wet} wet places under the base, ${rs2.fell} of ${rs2.wet} under the ring: their gaps stay dry), none 40 km off and none once the storm has rained out`);
+    r.setLayers(keepLayers);
+    setIn(I.tau, [cam[0], 2000, cam[1]]);
+  }
   cloudsDebug({ storm: null } as never);
   r.frame();
   // The heaps between storms: at nought the stack itself; more raises the storm deck's cover by the low deck's times its share over its most.
