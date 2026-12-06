@@ -12,6 +12,7 @@ import { readDials } from '../../ui/dials.ts';
 import { AIR_DIAL_WORLDS } from '../air/airDials.ts';
 import { seedOf } from './starCatalogue.ts';
 import { DITHER_RANGE, DITHER_TUNE, tuneDither } from './ditherTune.ts';
+import { spaceStarsGroup } from './spaceStars.ts';
 
 /**
  * The look:
@@ -201,6 +202,8 @@ function groups(): DialGroup[] {
         dial('tune', 'cityGlow', 'Town glow', 0.1, '×', "The towns' glow low over the horizon toward them, which hides the faint stars there: 1 makes the horizon inside Mos Eisley about one and a half moonlit skies, and a sixth of that from 2 km."),
       ],
     },
+    // Pass 3, row 23c: each system's own stars and Milky Way in its space zone (`spaceStars.ts`), set as `stars({ space })` sets them.
+    spaceStarsGroup(),
     {
       title: 'The flare under our sky',
       note: 'Follows the sun discs, and the moon at night, through the eye.',

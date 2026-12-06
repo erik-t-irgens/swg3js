@@ -1920,6 +1920,24 @@ export class SwgSky {
     return this.sunPick;
   }
 
+  /** Pass 3, row 23c: the strength SWG's nebula picture is drawn at now (its material's colour), 1 as it always was. */
+  private nebulaNow = 1;
+
+  /**
+   * Pass 3, row 23c (a space zone on WebGPU under our sky, once a frame after `update`): while the zone's own system's stars are
+   * drawn (`ours`: the night's group shown this frame, `src/sky/night/spaceStars.ts`), SWG's star field is not, and SWG's nebula
+   * picture is drawn at `nebula` (its material's colour, a uniform: nothing built); otherwise both stand exactly as `update` and
+   * the constructor left them, the nebula at 1. Writes only what moved.
+   */
+  spaceSkyOurs(ours: boolean, nebula: number): void {
+    if (!this.data.space) return;
+    if (ours && this.stars !== null) this.stars.visible = false;
+    const s = ours ? (nebula > 0 ? nebula : 0) : 1;
+    if (s === this.nebulaNow || !this.skybox) return;
+    this.nebulaNow = s;
+    for (const m of this.skybox.children) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setScalar(s);
+  }
+
   /**
    * The procedural dome's suns for the lens flare, when a world has no converted sky: the dome
    * shader draws the sun at `sunDir` and, with two suns, a second one turned 0.12 rad about Y with

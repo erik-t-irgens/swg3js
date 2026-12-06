@@ -7,7 +7,9 @@
 //     again at the next frame, the map's disc at its next build);
 //   - `await stars({ band: true })`: the band's picture read back (never in a frame) and held to the density's own sums along a
 //     few of its texels' directions, and where its brightest stretch lies against the map's middle;
-//   - `stars({ off: true })`: the night not drawn (the prover's A/B on one screen), `{ off: false }` puts it back.
+//   - `stars({ off: true })`: the night not drawn (the prover's A/B on one screen), `{ off: false }` puts it back;
+//   - `stars({ space: { ours, nebula, dazzle } })` (pass 3, row 23c): a space zone's stars, ours (1) or SWG's star field (0),
+//     SWG's nebula picture's strength under them, and how much a sunlit view hides them (`spaceStars.ts`).
 //
 // No three's WebGPU build here: the world's night is reached through its interface.
 import type { GpuNightSky } from '../../core/gpuSwitch.ts';
@@ -17,6 +19,7 @@ import { CITY_GLOW, FLARE_AIR, NIGHT_TUNE, STAR_COUNTS, nightDialSet, tiltOf, tu
 import { AIR_UNITS } from '../air/airApi.ts';
 import { nightPlaceOf } from './nightPlace.ts';
 import { DITHER_TUNE, ditherReport, tuneDither } from './ditherTune.ts';
+import { SPACE_STARS, tuneSpaceStars } from './spaceStars.ts';
 
 /** What the console's helper reads of the game. */
 export interface StarsHost {
@@ -76,6 +79,8 @@ export function starsConsole(host: StarsHost, o?: Record<string, unknown>): Reco
     if (typeof o.off === 'boolean' && host.night) host.night.off = o.off;
     // Pass 2, wave 4b (maker B): the screen's dither (`ditherTune.ts`), levels of 255 either way; 0 none.
     if (o.dither !== undefined) said.push(...tuneDither(o.dither));
+    // Pass 3, row 23c: the stars in a space zone (`spaceStars.ts`): ours or SWG's, the nebula's strength, how much a sunlit view hides them.
+    if (o.space !== undefined) said.push(...tuneSpaceStars(o.space));
   }
   const dials = {
     tune: { ...NIGHT_TUNE },
@@ -84,6 +89,7 @@ export function starsConsole(host: StarsHost, o?: Record<string, unknown>): Reco
     tilt: host.planet ? { [host.planet]: { ...tiltOf(host.planet) } } : {},
     shape: { ...MILKY_SHAPE },
     townGlow: { ...CITY_GLOW },
+    space: { ...SPACE_STARS },
     keep: movedLine(nightDialSet()) || 'nothing moved',
     dither: { ...ditherReport(), keep: DITHER_TUNE.amount === 1 ? 'at its start' : `__debug.stars({ dither: ${DITHER_TUNE.amount} })` },
   };
@@ -91,11 +97,11 @@ export function starsConsole(host: StarsHost, o?: Record<string, unknown>): Reco
     ? "WebGPU's: WebGL keeps SWG's star field"
     : !host.ours
       ? "under our sky alone (the Sky row): SWG's sky keeps SWG's star field"
-      : host.space
-        ? "a planet's: a space zone keeps its own skybox and stars"
-        : !host.night
-          ? 'no night made yet for this sky'
-          : null;
+      : !host.night
+        ? host.space
+          ? 'no night made yet for this zone'
+          : 'no night made yet for this sky'
+        : null;
   const base = { ...(said.length ? { said } : {}), ...(why ? { why } : {}), ...(host.night ? host.night.report() : {}), dials };
   if (o && typeof o === 'object' && o.band === true && host.night && host.planet) {
     const night = host.night;

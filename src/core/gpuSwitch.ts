@@ -285,8 +285,11 @@ export interface GpuNightSky {
 
 /** The night sky's runtime (pass 2, wave 3, maker A). */
 export interface GpuNight {
-  /** A sky's night, made once the air's tables exist: the world's id, the system's key and how its place on the map is worked. */
-  make(planet: string, key: string, placeOf: () => { x: number; y: number; z: number }): GpuNightSky;
+  /**
+   * A sky's night, made once the air's tables exist: the world's id, the system's key and how its place on the map is worked.
+   * Pass 3, row 23c: `space` a space zone's (no air's tables read, the space frame, the eye's adaptation to the view).
+   */
+  make(planet: string, key: string, placeOf: () => { x: number; y: number; z: number }, space?: boolean): GpuNightSky;
   /** The frame's camera place the night reads (`NIGHT_IN`: written into its fields, never handed across a call). */
   readonly nightIn: { camX: number; camZ: number };
 }

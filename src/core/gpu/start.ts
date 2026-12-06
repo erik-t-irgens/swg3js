@@ -375,7 +375,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // Pass 2, wave 3 (maker A): the night sky (`src/sky/night/nightGpu.ts`), one a sky, made once the air's tables exist.
     night: {
-      make: (planet: string, key: string, placeOf: () => { x: number; y: number; z: number }) => new NightSky(renderer, { planet, key, placeOf }),
+      make: (planet: string, key: string, placeOf: () => { x: number; y: number; z: number }, space?: boolean) => new NightSky(renderer, { planet, key, placeOf, space }),
       nightIn: NIGHT_IN,
     },
     // The sky and light fix round (maker L): the effects' pool light and the flashlight, drawn times the eye's compensation.

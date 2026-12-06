@@ -20,6 +20,10 @@
 //     the air's transmittance, and shown only as far as a dark-adapted eye would see it against the sky behind it (the air's
 //     sky view and the towns' glow there, Schaefer's limit), so none shows by day and few beside a town.
 //
+// Pass 3, row 23c: a space zone draws its system's night too (`NightMake.space`, `spaceStars.ts`): the same catalogue and bake,
+// the band and the cards with no air, in the space frame (the system's frame), lit as far as the eye's own adaptation to the view
+// lets them be seen, and drawn behind everything else of the zone.
+//
 // Nothing here is loaded on the WebGL path; the runtime hands it to the world (`GpuRuntime.night`).
 
 import * as THREE from 'three';
@@ -42,6 +46,8 @@ import { GALAXY_TUNE } from '../../data/galaxy.ts';
 import { tierIndexOf } from './nightTier.ts';
 import { liveSettings } from '../../core/settings.ts';
 import type { CityRow } from '../../story/cities.ts';
+// Pass 3, row 23c: a space zone's night (no air; the eye's own adaptation, `spaceStars.ts`)
+import { SPACE_STARS, SPACE_STARS_OUT } from './spaceStars.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -69,6 +75,14 @@ const BAND_SPHERE = 4800;
  * far plane (`bandClip`), so the depth test passes only where nothing solid was drawn.
  */
 export const BAND_ORDER = 900;
+
+/**
+ * Pass 3, row 23c: in a space zone the band is drawn before every body, its air's shells, every ship and station, after SWG's
+ * nebula picture (-9) and before the stars (-7), with no depth either way, so whatever is drawn after covers it: behind
+ * everything. A planet's look and its air's shells blend over what is under them, so the band after them (the ground's way, at
+ * `BAND_ORDER`) would lie over their limbs.
+ */
+export const SPACE_BAND_ORDER = -8;
 
 /**
  * A clip-space place on the far plane (pass 2, wave 4b): the sphere's vertex through three's own model-view and projection,
@@ -222,12 +236,14 @@ interface NightUniforms {
   towns: THREE.Vector4[];
   /** The towns' glow's colour (luminance one) and its height's start (radians). */
   glow: THREE.Vector4;
+  /** Pass 3, row 23c, a space zone's alone: (the eye's gain over the physical light, the faintest magnitude seen, -, -) (`spaceStars.ts`). */
+  eye: THREE.Vector4;
 }
 
 function nightUniforms(): NightUniforms {
   const towns: THREE.Vector4[] = [];
   for (let i = 0; i < CITY_MOST; i++) towns.push(new THREE.Vector4(0.5, 0.5, 0.5, 0.5));
-  return { frame: new THREE.Matrix3(), look: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), units: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), towns, glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
+  return { frame: new THREE.Matrix3(), look: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), units: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), towns, glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), eye: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
 }
 
 /** The towns' glow toward a world direction `d` (unit vec3 node), the scene's units (`cityGlow.ts`'s `glowToward`, written out a town at a time). */
@@ -365,6 +381,83 @@ function starsMaterial(tables: AirTables, u: NightUniforms): MeshBasicNodeMateri
   return m;
 }
 
+// ---------------------------------------------------------------- a space zone's night (pass 3, row 23c)
+
+/**
+ * The band in a space zone: the ground's band (the same bake, read at the pixel's direction turned by the frame, which in space is
+ * the space frame's own: `spaceStars.ts`) with no air (no transmittance, no overcast, no towns), times the eye's gain over the
+ * steady exposure (`spaceStars.ts`' `gain`). Drawn before everything else of the zone but SWG's nebula (`SPACE_BAND_ORDER`), no
+ * depth either way, on the far plane so nothing clips it.
+ */
+function spaceBandMaterial(band: THREE.Texture, u: NightUniforms, cool: THREE.Color, warm: THREE.Color, reversed = true): MeshBasicNodeMaterial {
+  NIGHT_STATS.graphBuilds++;
+  const m = nightMaterial('gpu: milky way (space)');
+  m.side = THREE.BackSide;
+  m.vertexNode = bandClip(reversed);
+  const F = uniform(u.frame).setGroup(renderGroup);
+  const U = uniform(u.units).setGroup(renderGroup);
+  const S = uniform(u.eye).setGroup(renderGroup);
+  const coolU = uniform(cool).setGroup(renderGroup);
+  const warmU = uniform(warm).setGroup(renderGroup);
+  const tex = texture(band);
+  m.colorNode = Fn(() => {
+    const d = normalize(positionLocal).toVar('swgSpaceBandDir');
+    const g = transpose(F).mul(d).toVar('swgSpaceBandG');
+    const bu = atan(g.z, g.x).div(Math.PI * 2).add(0.5);
+    const bv = float(0.5).sub(asin(clamp(g.y, -1, 1)).div(Math.PI));
+    const b = vec4(tex.sample(vec2(bu, bv))).toVar('swgSpaceBandPic');
+    // The density's sum times the band's units (`U.w`) into the scene's, times the owner's dial (`U.x`) and the eye's gain (`S.x`).
+    return vec4(mix(coolU, warmU, clamp(b.y, 0, 1)).mul(b.x.mul(U.w).mul(U.x).mul(S.x)), 1);
+  })();
+  return m;
+}
+
+/**
+ * The stars' cards in a space zone: the ground's cards (each placed and sized in the clip's own pixels about the star's direction
+ * turned by the frame, its light the star's spread over a Gaussian of the card's size) with no air: no twinkle, no
+ * transmittance, no sky behind it; its light times the eye's gain, and seen only to the faintest magnitude the eye adapted to the
+ * view sees (`spaceStars.ts`' `limit`, the night's `seeing` added).
+ */
+function spaceStarsMaterial(u: NightUniforms): MeshBasicNodeMaterial {
+  NIGHT_STATS.graphBuilds++;
+  const m = nightMaterial('gpu: stars (space)');
+  const F = uniform(u.frame).setGroup(renderGroup);
+  const L = uniform(u.look).setGroup(renderGroup);
+  const U = uniform(u.units).setGroup(renderGroup);
+  const S = uniform(u.eye).setGroup(renderGroup);
+  const aStar = attribute('aStar', 'vec4');
+  const aTint = attribute('aTint', 'vec4');
+  const aSize = attribute('aSize', 'float');
+  const w = F.mul(aStar.xyz);
+  const sigmaPx = aSize.div(2.3548);
+  const halfPx = max(sigmaPx.mul(NIGHT_FIXED.spread), 1.5);
+  // The star's light (the sun's 10^(−0.4 (m + 26.74)) of the scene's units), the owner's dial and the eye's gain.
+  const flux = U.z.mul(exp(aStar.w.add(26.74).mul(-0.4 * Math.LN10))).mul(L.x).mul(S.x);
+  m.vertexNode = Fn(() => {
+    const view = cameraViewMatrix.mul(vec4(w, 0)).xyz.toVar('swgSpaceStarView');
+    const clip = cameraProjectionMatrix.mul(vec4(view, 1)).toVar('swgSpaceStarClip');
+    const out = vec4(clip.xy.add(positionGeometry.xy.mul(halfPx).mul(2).div(screenSize).mul(clip.w)), clip.z, clip.w).toVar('swgSpaceStarOut');
+    If(view.z.greaterThan(-1e-3), () => {
+      out.assign(vec4(2, 2, 2, 1));
+    });
+    return out;
+  })();
+  const vLocal = varying(positionGeometry.xy.mul(halfPx.div(sigmaPx)), 'swgSpaceStarLocal');
+  const vLight = varying(aTint.xyz.mul(flux), 'swgSpaceStarLight');
+  const vMag = varying(aStar.w, 'swgSpaceStarMag');
+  const vSigma = varying(sigmaPx, 'swgSpaceStarSigma');
+  m.colorNode = Fn(() => {
+    const seen = smoothstep(-0.75, 0.75, S.y.sub(vMag));
+    const radPerPx = float(2).div(cameraProjectionMatrix.element(1).y.mul(screenSize.y));
+    const sigmaRad = vSigma.mul(radPerPx);
+    const peak = float(1).div(sigmaRad.mul(sigmaRad).mul(Math.PI * 2));
+    const r2 = vLocal.x.mul(vLocal.x).add(vLocal.y.mul(vLocal.y));
+    const shape = exp(r2.mul(-0.5));
+    return vec4(vLight.mul(peak).mul(shape).mul(seen), 1);
+  })();
+  return m;
+}
+
 /** The quad every card is drawn on, with the catalogue's three attributes as instance data, the tier's count drawn. */
 function starsGeometry(cat: StarCatalogue): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
@@ -411,6 +504,12 @@ export interface NightMake {
   /** The system's key (its stars' seed) and where it stands in the map's frame, worked again when the map's numbers move. */
   key: string;
   placeOf: () => { x: number; y: number; z: number };
+  /**
+   * Pass 3, row 23c: a space zone's night (`planet` the zone's id, `key` and `placeOf` its system's: `spaceStars.ts`' `zoneSkyOf`):
+   * no air's tables are read (there are none in space), its frame is the space frame's own (the identity: the system's frame is
+   * the space frame), and its look is the eye's adaptation to the view (`spaceStarsRun`, written before `frame`).
+   */
+  space?: boolean;
 }
 
 /** The frame's numbers the world writes before `frame` (a number handed across a call is a number made). */
@@ -421,6 +520,8 @@ export class NightSky {
   readonly group = new THREE.Group();
   readonly planet: string;
   readonly key: string;
+  /** Pass 3, row 23c: a space zone's night (no air, the space frame, the eye's adaptation to the view). */
+  readonly space: boolean;
   private readonly placeOf: () => { x: number; y: number; z: number };
   private place: { x: number; y: number; z: number };
   private readonly renderer: Any;
@@ -458,24 +559,30 @@ export class NightSky {
     this.key = make.key;
     this.placeOf = make.placeOf;
     this.place = make.placeOf();
+    this.space = make.space === true;
     const tables = AIR.tables;
-    if (!tables) throw new Error('the night sky needs the air\'s tables');
+    if (!tables && !this.space) throw new Error('the night sky needs the air\'s tables');
     this.target = new THREE.RenderTarget(BAND_SIZE.width, BAND_SIZE.height, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, stencilBuffer: false, samples: 0, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });
     this.target.texture.name = 'gpu: milky way';
     this.bake = bandGraph(this.bakeU);
-    this.band = new THREE.Mesh(new THREE.SphereGeometry(BAND_SPHERE, 48, 24), bandMaterial(tables, this.target.texture, this.u, kelvinColour(NIGHT_FIXED.cool), kelvinColour(NIGHT_FIXED.warm), renderer?.reversedDepthBuffer === true));
+    // Pass 3, row 23c: a space zone's band and cards are the ground's with no air (`spaceBandMaterial`, `spaceStarsMaterial`).
+    const reversed = renderer?.reversedDepthBuffer === true;
+    this.band = new THREE.Mesh(new THREE.SphereGeometry(BAND_SPHERE, 48, 24), this.space ? spaceBandMaterial(this.target.texture, this.u, kelvinColour(NIGHT_FIXED.cool), kelvinColour(NIGHT_FIXED.warm), reversed) : bandMaterial(tables!, this.target.texture, this.u, kelvinColour(NIGHT_FIXED.cool), kelvinColour(NIGHT_FIXED.warm), renderer?.reversedDepthBuffer === true));
     this.band.name = 'night: milky way';
     this.band.frustumCulled = false;
     this.band.renderOrder = BAND_ORDER;
+    if (this.space) this.band.renderOrder = SPACE_BAND_ORDER;
     this.cat = catalogueOf(this.key, this.place);
-    this.stars = new THREE.Mesh(starsGeometry(this.cat), starsMaterial(tables, this.u));
+    this.stars = new THREE.Mesh(starsGeometry(this.cat), this.space ? spaceStarsMaterial(this.u) : starsMaterial(tables!, this.u));
     this.stars.name = 'night: stars';
     this.stars.frustumCulled = false;
     this.stars.renderOrder = -7;
     this.group.add(this.band, this.stars);
+    // Pass 3, row 23c: the system's frame is the space frame, so a zone's turn is none (the identity, kept for the life of the sky).
+    if (this.space) this.u.frame.identity();
     // (the sky round's maker P, J) the applied system's drawn belts, a band of the night's own (`beltBand.ts`), made only where
     // the system draws one, so a world with none builds nothing new
-    const mo = SKY_MOTION.now;
+    const mo = this.space ? null : SKY_MOTION.now;
     this.belts = mo && mo.beltKit.count > 0 ? new BeltBand(mo.beltKit, bandClip(renderer?.reversedDepthBuffer === true)) : null;
     if (this.belts) this.group.add(this.belts.mesh);
     this.group.name = 'night sky';
@@ -590,6 +697,11 @@ export class NightSky {
   frame(): void {
     if (this.disposed) return;
     this.frames++;
+    // Pass 3, row 23c: a space zone's night has no air and no day (`spaceFrame`).
+    if (this.space) {
+      this.spaceFrame();
+      return;
+    }
     const f = AIR.frame;
     const day = !(f.level < NIGHT_FIXED.hideAbove);
     this.group.visible = !day && this.baked && !this.off;
@@ -638,6 +750,39 @@ export class NightSky {
     if (g.instanceCount !== this.tierCount) g.instanceCount = this.tierCount;
   }
 
+  /**
+   * Pass 3, row 23c: a space zone's frame, after the eye's (`spaceStarsRun`, which the world runs first): drawn while the zone's
+   * own stars are asked for (`SPACE_STARS.ours`) and the band is baked; the frame stays the space frame (the identity written at
+   * the making); the look's numbers, the eye's gain and its limit written into the kept vectors' own fields; the tier's count.
+   * Allocates nothing (but on the frame a dial or the map's numbers moved).
+   */
+  private spaceFrame(): void {
+    this.group.visible = this.baked && !this.off && SPACE_STARS.ours >= 0.5;
+    if (this.dialSeen !== NIGHT_STATE.version) this.readDials();
+    if (this.baked && this.bakeReady && this.sigMoved()) this.rebake();
+    const T = NIGHT_TUNE;
+    const look = this.u.look;
+    look.x = T.stars;
+    look.y = T.seeing;
+    look.z = 0;
+    look.w = 0;
+    const units = this.u.units;
+    units.x = T.milkyWay;
+    units.y = SUN_LUX / AIR_UNITS.scene;
+    units.z = AIR_UNITS.scene;
+    units.w = this.unit;
+    const O = SPACE_STARS_OUT;
+    const eye = this.u.eye;
+    eye.x = O.gain;
+    eye.y = O.limit + T.seeing;
+    if (this.frames % NIGHT_FIXED.tierEvery === 1) {
+      this.tierAt = tierIndexOf(liveSettings());
+      this.tierCount = countOfTier(this.tierAt);
+    }
+    const g = this.stars.geometry;
+    if (g.instanceCount !== this.tierCount) g.instanceCount = this.tierCount;
+  }
+
   /** What `__debug.stars()` says of this sky. */
   report(): Record<string, unknown> {
     const n3 = (v: number): number => Number(v.toPrecision(3));
@@ -648,11 +793,15 @@ export class NightSky {
       towns.push({ toward: [n3(o[i * 4]), n3(o[i * 4 + 1])], horizonLight: n3(o[i * 4 + 2]), halfWidthDeg: n3((o[i * 4 + 3] * 180) / Math.PI) });
     }
     const t = tiltOf(this.planet);
+    // Pass 3, row 23c: a space zone's own words (no day, the switch, the eye)
+    const O = SPACE_STARS_OUT;
+    const spaceWhy = SPACE_STARS.ours < 0.5 ? "SWG's star field by the switch (stars({ space: { ours: 1 } }) puts ours back)" : null;
     return {
       system: this.key,
       place: [n3(this.place.x), n3(this.place.y), n3(this.place.z)],
+      ...(this.space ? { space: { zone: this.planet, frame: "the space frame's own: the system's frame is the space frame (a world's ground sky is it turned by the world's spin and tilt)", eye: { stops: n3(O.stops), target: n3(O.target), gain: n3(O.gain), meteredLog2: n3(O.mean), adaptedCd: n3(O.cd), faintestSeen: n3(O.limit + NIGHT_TUNE.seeing), sunVeil: n3(O.veil), sunInView: n3(O.sunIn) }, dials: { ...SPACE_STARS } } } : {}),
       drawn: this.group.visible,
-      why: this.group.visible ? null : this.off ? "off by the prover's switch (stars({ off: false }) puts it back)" : !this.baked ? 'the band is not baked yet' : `day: the light on a level surface (${n3(AIR.frame.level)}) is over ${NIGHT_FIXED.hideAbove}, where no star is seen`,
+      why: this.group.visible ? null : this.off ? "off by the prover's switch (stars({ off: false }) puts it back)" : !this.baked ? 'the band is not baked yet' : this.space ? spaceWhy : `day: the light on a level surface (${n3(AIR.frame.level)}) is over ${NIGHT_FIXED.hideAbove}, where no star is seen`,
       stars: {
         tier: this.tierAt === -9 ? 'not read yet (it is read on the night\'s frames)' : (['low', 'medium', 'high', 'ultra'][this.tierAt] ?? "custom (High's count)"),
         drawn: this.stars.geometry.instanceCount,
@@ -663,12 +812,14 @@ export class NightSky {
       },
       band: { baked: this.baked, size: [BAND_SIZE.width, BAND_SIZE.height], memoryMB: (BAND_SIZE.width * BAND_SIZE.height * 4) / (1024 * 1024), unit: this.unit, steps: BAND_RAY.steps },
       turn: {
+        // (pass 3, row 23c) the whole turn, column by column (a direction of the galaxy's frame `g` stands at `frame · g`)
+        frame: Array.from(f, (x) => Number(x.toFixed(5))),
         galacticNorth: [n3(f[3]), n3(f[4]), n3(f[5])],
         tiltDeg: t.tiltDeg,
         nodeDeg: t.nodeDeg,
         // (the fixer of pass 2, wave 6) which axis the stars turn about, and where that pole stands (+Y up, +Z north)
-        about: SKY_MOTION.now ? `the world's own axis (its applied system ${SKY_MOTION.now.id})` : "SWG's pole, read off the sun",
-        pole: SKY_MOTION.now ? [n3(SKY_MOTION.now.celestial[6]), n3(SKY_MOTION.now.celestial[7]), n3(SKY_MOTION.now.celestial[8])] : [0, n3(Math.sin((22.5 * Math.PI) / 180)), n3(Math.cos((22.5 * Math.PI) / 180))],
+        about: this.space ? 'none: a space zone stands in the space frame itself' : SKY_MOTION.now ? `the world's own axis (its applied system ${SKY_MOTION.now.id})` : "SWG's pole, read off the sun",
+        pole: this.space ? null : SKY_MOTION.now ? [n3(SKY_MOTION.now.celestial[6]), n3(SKY_MOTION.now.celestial[7]), n3(SKY_MOTION.now.celestial[8])] : [0, n3(Math.sin((22.5 * Math.PI) / 180)), n3(Math.cos((22.5 * Math.PI) / 180))],
       },
       towns: { count: this.cities.townCount, nearest: towns },
       // (the sky round's maker P, J)
@@ -717,4 +868,4 @@ export class NightSky {
 }
 
 /** Kept for a reference by the node test: every graph's builders, without a renderer. */
-export const NIGHT_GRAPHS = { bandGraph, bakeUniforms, bandMaterial, starsMaterial, nightUniforms, townsGlow };
+export const NIGHT_GRAPHS = { bandGraph, bakeUniforms, bandMaterial, starsMaterial, nightUniforms, townsGlow, spaceBandMaterial, spaceStarsMaterial };

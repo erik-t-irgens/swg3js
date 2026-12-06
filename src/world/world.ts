@@ -9,7 +9,9 @@ import type { GpuSpaceRimSet, GpuSpaceVolumeSet } from '../core/gpuSwitch.ts';
 import { bakeMapLooks } from '../ui/galaxyLooks.ts';
 // Pass 2, wave 1, what draws from the air (maker B): the Sky row read at load, and the air's frame record (pure; no WebGPU build).
 import { skyOurs } from '../sky/skyMode.ts';
-import { AIR } from '../sky/air/airApi.ts';
+import { AIR, AIR_UNITS } from '../sky/air/airApi.ts';
+// Pass 3, row 23c: each system's own stars and Milky Way in its space zone (pure: the zone's system, the eye in space, the dials)
+import { SPACE_STARS, SPACE_STARS_IN, setSpaceDiscs, spaceStarsRun, zoneSkyOf } from '../sky/night/spaceStars.ts';
 // Pass 2, wave 3 (maker A): where a world's night is seen from, and its flare's sources from the air (pure; no WebGPU build).
 import { nightPlaceOf } from '../sky/night/nightPlace.ts';
 import { AIR_FLARE_IN, airFlareDiscs, airFlareLights, openFlareSeen, type AirFlareDiscs } from '../sky/night/flareSources.ts';
@@ -3643,6 +3645,8 @@ export class World {
 
   private async loadSpaceBodies(pack: AssetPack): Promise<void> {
     const token = this.loadToken;
+    // Pass 3, row 23c: the last zone's bodies forgotten by the eye in space until this zone's hang (a zone may hang none).
+    setSpaceDiscs([]);
     // This zone's NPC ship manager, captured before the wait: a zone left meanwhile is not given anchors.
     const mgr = this.npcShips;
     // The whole pack, fetched once per zone and shared with the System Map's catalogue (the same promise).
@@ -3819,6 +3823,8 @@ export class World {
     // Pass 2, wave 2 (maker B): on WebGPU the reflections' capture draws the planets too, its copies of them built as they hang.
     if (GPU.webgpu) this.gpuCaptureMore();
     console.info(`space: ${discs.length} planets and moons in the sky, each writing its depth ${Math.round(standAt)} m out`);
+    // Pass 3, row 23c: and the eye in space meters the view by them (`spaceStars.ts`: each lit body's share of what is seen).
+    setSpaceDiscs(discs);
   }
 
   /**
@@ -4025,6 +4031,9 @@ export class World {
     // On WebGPU the sky and its reflection capture are built as it is hung, before a frame meets them (`gpuSkyReady`). Pass 2,
     // wave 1: under our sky over a planet that waits for the air's tables below, since the dome is drawn from them (`airSky.ts`).
     const airSky = GPU.webgpu && skyOurs() && !sky.data.space;
+    // Pass 3, row 23c: a space zone's own system's stars and Milky Way hung in its sky's group before the sky is built just below,
+    // its band baked as soon as its bake's pipeline lands (waited for below, after the weather, behind the screen).
+    const spaceNight = GPU.webgpu && skyOurs() && sky.data.space ? this.hangSpaceNight(sky, token) : null;
     if (GPU.webgpu && !airSky) this.gpuSkyReady(sky);
     this.sky.visible = false;
     this.day.swg = true;
@@ -4072,6 +4081,10 @@ export class World {
     // Pass 3, wave 1 (maker M): the clouds' model for this world behind the screen (its stack from its start and the clouds
     // file, its ground, the shared level and drift summed), and the map's computes compiled when the clouds are on.
     if (GPU.webgpu && skyOurs() && !sky.data.space) await this.loadClouds(token);
+    if (token !== this.loadToken) return;
+    // Pass 3, row 23c: a space zone's band baked before the screen goes (SWG's star field stands until it is), so its stars
+    // never change under the player's eye on arrival.
+    if (spaceNight) await spaceNight;
     if (token !== this.loadToken) return;
     // Pass 2, wave 1 (maker B): the air's tables made, the scene's fog nodes become the haze's the first time (once a session,
     // behind this screen and before its sweep: three keys every render object on them), and our sky is built as it is hung.
@@ -4286,6 +4299,65 @@ export class World {
     // unbuilt, and a draw in play builds nothing (it was stepped over all night)
     const belts = (night as unknown as { belts?: { mesh: THREE.Object3D } | null }).belts;
     if (GPU.webgpu && belts) this.gpuMadeNow([belts.mesh]);
+  }
+
+  /**
+   * Pass 3, row 23c: a space zone's own system's stars and Milky Way (`src/sky/night/spaceStars.ts`): the zone's system looked up
+   * (`zoneSkyOf`, the one lookup), its night made with no air and hung in the sky's group (and marked for the actors' passes as
+   * the group was) before the sky is built, so the build takes it with SWG's own star field, both shown then (the frame chooses
+   * between them after); its band's bake compiled and drawn as soon as it lands (the answer, which the arrival waits for behind
+   * its screen, and its time said on the console), the night shown only once baked.
+   */
+  private async hangSpaceNight(sky: SwgSky, token: number): Promise<void> {
+    this.dropNight();
+    const t0 = performance.now();
+    const at = zoneSkyOf(this.planet.id);
+    const night = GPU.rt!.night.make(this.planet.id, at.key, at.placeOf, true);
+    this.skyNight = night;
+    sky.group.add(night.group);
+    markActor(night.group);
+    await night.warm();
+    if (token !== this.loadToken || this.skyNight !== night) return;
+    night.drawBake();
+    console.info(`night: ${this.planet.id} stands under ${at.system ?? at.key}'s stars (${at.world ?? 'its place on the map'}), baked in ${(performance.now() - t0).toFixed(0)} ms`);
+  }
+
+  /**
+   * Pass 3, row 23c: once a game frame in a space zone with its own night, after its sky's frame: the eye's adaptation to the view
+   * (`spaceStarsRun`: the camera's axes and view, the zone's sun and its light written into the kept record's fields first), the
+   * night's frame, and SWG's star field and nebula picture set beside it (`SwgSky.spaceSkyOurs`).
+   */
+  private spaceNightFrame(dt: number): void {
+    const night = this.skyNight;
+    const sky = this.swgSky;
+    if (!night || !sky) return;
+    const I = SPACE_STARS_IN;
+    const cam = this.camera;
+    if (cam) {
+      const e = cam.matrixWorld.elements;
+      I.rx = e[0];
+      I.ry = e[1];
+      I.rz = e[2];
+      I.ux = e[4];
+      I.uy = e[5];
+      I.uz = e[6];
+      I.fx = -e[8];
+      I.fy = -e[9];
+      I.fz = -e[10];
+      I.tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
+      I.tanX = I.tanY * cam.aspect;
+    }
+    const s = sky.spaceLightDir;
+    if (s) {
+      I.sx = s.x;
+      I.sy = s.y;
+      I.sz = s.z;
+    }
+    I.sun = AIR_UNITS.scene;
+    I.dt = dt;
+    spaceStarsRun();
+    night.frame();
+    sky.spaceSkyOurs(night.group.visible, SPACE_STARS.nebula);
   }
 
   /**
@@ -12404,6 +12476,8 @@ export class World {
         }
         this.applySwgLighting(L, playerPos);
       } else this.applySwgLighting(this.swgSky.update(this.day, camPos, dt), playerPos);
+      // Pass 3, row 23c: a space zone's own stars and Milky Way after its sky's frame (no air: the eye's adaptation to the view).
+      if (this.skyNight !== null && this.skyAir === null && this.planet.space) this.spaceNightFrame(dt);
       this.refreshEnvironment(dt);
     } else this.applyLighting();
     perf.end(SEC.sky);
