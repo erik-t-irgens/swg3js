@@ -86,6 +86,30 @@ export const STORM_TUNE = {
    * estimate).
    */
   rainIn: 0.04,
+  /** Part 5: Anvil grows in (a share of the life): how slowly the anvil (and the overshoot's dome) comes in from the moment the top meets the ceiling; 0.04, 5 minutes at 130, the brief's (as "Rain comes in"). */
+  anvilIn: 0.04,
+  /** Part 5: Anvil fades as it lingers: how much of the anvil is gone by the end of the life (eased over lingering); 1, the brief's (an anvil gone at its storm's end, none left to pop off when the slot's next storm is born). */
+  anvilFade: 1,
+  /**
+   * His notes of 4 December: Base width: the broad, flat-bottomed base under the neck, times "Storm width"; 2.5, his "closer to the anvil's
+   * breadth than the neck's" (a 25 km base under a 10 km column, the anvil some 25 to 50 km at maturity). 1, no wider than the column.
+   */
+  baseWidth: 2.5,
+  /** His notes of 4 December: Base height: how far up the storm the broad base stands, a share of the storm's height over its base; 0.3, a thick base well under the neck (the neck stands at the ceiling less "Anvil depth"). */
+  baseHeight: 0.3,
+  /** His notes of 4 December: Cumulus round a storm: how many towering cumulus stand in a ring round each storm, born and dying with it; 6, a ring a few km apart at the starts (an estimate: his "posse"). 0, none. */
+  ring: 6,
+  /** His notes of 4 December: Ring distance: how far out the ring stands from the storm's core, times "Storm width"; 1.5, just past the broad base's edge at the starts (an estimate). */
+  ringOut: 1.5,
+  /** His notes of 4 December: Rain under the base and ring: how hard it rains under the broad base and the ring, a share of the core's; 0.4, his "lighter" (an estimate). */
+  ringRain: 0.4,
+  /**
+   * His notes of 5 December: Heaps between storms: tall heaps of cumulus laid by the storm deck in the open sky between its storms, a share of
+   * the low deck's cover weighed by the thunder at each level (at 1 the most thundering level lays the low deck's own cover; drawn as
+   * towering cumulus, part 3's stand-in; `cloudClimate.ts`' `heapsLaid`); 0, today's open sky, the start being today's (his to judge from
+   * the pictures).
+   */
+  heaps: 0,
 };
 
 export type StormDial = keyof typeof STORM_TUNE;
@@ -110,6 +134,14 @@ export const STORM_RANGE: Readonly<Record<StormDial, readonly [number, number]>>
   fill: [0, 1],
   hold: [0, 0.15],
   rainIn: [0, 0.25],
+  anvilIn: [0, 0.25],
+  anvilFade: [0, 1],
+  baseWidth: [1, 4],
+  baseHeight: [0.05, 0.6],
+  ring: [0, 12],
+  ringOut: [0.5, 4],
+  ringRain: [0, 1],
+  heaps: [0, 1],
 };
 
 /** The life every storm speed is given at (minutes): a speed is multiplied by this over the lifetime (his answer 2). */
@@ -124,6 +156,16 @@ export const STORM_CEILING_RANGE: readonly [number, number] = [6, 20];
  */
 export const STORM_WORLD = new Float64Array([11000, 11000]);
 // [1]: the world's own (its climate's, the run's at an arrival), what a reset of the dial puts back.
+
+/**
+ * Part 5: cumulonimbus's sheet's overshoot now (`cloudSheets.ts`' "Overshoot (m)" and "Overshoot width (km)", cloud space, the sheet's
+ * value with its situations), [0] metres and [1] km: the run writes them each frame before the table's step (this module reads no sheet).
+ * A storm layer's top is the ceiling plus the scale times [0] times one plus "Storms differ" (the strongest storm's dome), so the dome is
+ * under the storm's top in every gate. A kept record.
+ */
+export const STORM_ANVIL = new Float64Array([800, 4]);
+/** Part 6: the storm slice's page two keeps the stretch in km (a lingering anvil's far end, some 90 km at the starts, lies past the 16-bit float's 65,504 m). */
+export const STORM_STRETCH_KM = 0.001;
 
 /** A part of a storm's life in minutes at the lifetime now (its weight over the three parts' sum): the notes' and the report's. */
 export function stormPartMinutes(part: number): number {
@@ -252,6 +294,8 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
   const off = STORM_TUNE.on < 0.5;
   // The ground read off the frame's record (a double handed to a call the compiler leaves out is a number made).
   const ceil = f.groundY + CLOUD_SCALE[0] * STORM_WORLD[0];
+  // Part 5: the storm's top in every gate the ceiling plus the strongest dome (the overshoot times one plus "Storms differ").
+  const over = CLOUD_SCALE[0] * STORM_ANVIL[0] * (1 + STORM_TUNE.differ);
   STORM_COUNT[0] = 0;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const so = i * STORM_LAYER_FLOATS;
@@ -283,7 +327,7 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
       if (STORM_ONLY[i] > 0.5) stack[o + 7] = 0;
       continue;
     }
-    stormTopKept(DECK_TOP[i], ceil);
+    stormTopKept(DECK_TOP[i], ceil + over);
     S[so] = 1;
     S[so + 2] = TOP_IO[1];
     S[so + 3] = TOP_IO[0];

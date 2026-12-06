@@ -428,7 +428,9 @@ function ownWorlds(on: boolean): void {
   const label = on ? 'Storms on, a storm deck\'s world with none of its storms near' : "Storms off, a storm deck's world";
   console.log(`info ${label}: ${frames} moments, ${compared} compared, ${texels} texels; ${rows.join('; ')}`);
   ok(good, `${label}: what step 3 added and such a sky reads nowhere stands for what it stands for${WHY.length ? `: ${WHY.slice(0, 4).join('; ')}` : ''}`);
-  ok(compared > (on ? 200 : 500) && bad.length === 0, `${label} (each build's own start, following the schedule over two days every 30 minutes): the sky is ${BASE}'s to the bit at every moment compared, the run's frame (the march's layer count among it), every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third slice's, and the rain at the camera, the storm deck idle past the base's layers (${compared} of ${frames} moments, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
+  // (Step 3's part 5: a mature storm's anvil reaching toward the camera, and lingering after the storm rains out, keeps the storm deck a
+  // storm layer at more moments than part 4's cores did, so fewer are compared: 159 of 576 at part 5's starts, from over 200.)
+  ok(compared > (on ? 120 : 500) && bad.length === 0, `${label} (each build's own start, following the schedule over two days every 30 minutes): the sky is ${BASE}'s to the bit at every moment compared, the run's frame (the march's layer count among it), every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third slice's, and the rain at the camera, the storm deck idle past the base's layers (${compared} of ${frames} moments, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
 }
 ownWorlds(false);
 ownWorlds(true);

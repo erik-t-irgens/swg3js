@@ -24,6 +24,23 @@
 // rise): the card cannot know it from the age alone, so the slice's compute, which reads the storm's table, works the three strengths
 // (`stormLifeOf`) for each storm whose core reaches the texel, and the card and the rain's twins read them here.
 //
+// Part 5 (the anvil) and part 6 (its skin), with his notes of 4 December (the broad base, the ring of cumulus, the rain under them), make
+// the pages (where the code and the brief differ the code's word stands, and the report says so):
+//   page one (2l):     x the anvil's egg (the largest over the storms that have met their ceiling: 1 - the distance in the storm's egg, its
+//                        presence grown in over "Anvil grows in" and faded over lingering by "Anvil fades as it lingers"), y the broad
+//                        base's weight kb (the largest: the march reads page two only where it or the egg is over nought), z k, w kd with the overshoot's dome
+//                        (k times how far under the layer's storm top the core's top stands, the dome raising it over the ceiling: so the
+//                        core's own column carries the dome and the anvil's lid is the larger of the ceiling and the column's top). The age
+//                        is no longer stored (nothing on the card read it); the twin keeps it for the console (`TEXEL_AGE`).
+//   page two (2l + 1): x kb (a soft spot of "Base width" times the storm's radius, living as the core lives) times how far under the
+//                        layer's storm top the base's top stands (a share "Base height" of the storm's height over the layer's base), y the
+//                        body under a lingering anvil (the largest of egg times Dying: part 6's softening), zw part 6's stretch: the winning anvil's axis times the texel's distance along it from the
+//                        core (metres), times the margin of the winning egg over the next (so the stretch fades where two eggs meet):
+//                        linear inside one storm, so the sampler's blend is exact there.
+//   the life page:     x, y, z as part 4 made them, z now also the ring's and the base's lighter rain ("Rain under the base and ring"
+//                        times the rain phase times their weight), w the least allowance itself: "Storm core fill" times the largest of
+//                        k, kb and the ring's weight (part 4 kept k there and the rings multiplied by the fill; the fill is applied here
+//                        now, so the ring of cumulus and the base are laid by the same one tap).
 // Written by the map's compute over the far ring's parts (`cloudMapGpu.ts`, whole where the ring is written whole) and by its twin here
 // over numbers, line for line (as `evalTexel`); both only in a storm layer (part 1's flag, `STORM_LAYERS`), so a fair sky pays nothing.
 // Each texel reads the slots of the cells within the longest egg the dials allow, in every direction (each storm keeps its own axis):
@@ -35,7 +52,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS } from './cloudLayer
 import { RING_FLOATS } from './cloudMap.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import type { ShapeOps } from './cloudShape.ts';
-import { STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE } from './cloudStorm.ts';
+import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_SPEED_LIFE, STORM_STRETCH_KM, STORM_TUNE } from './cloudStorm.ts';
 import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
 
 /**
@@ -58,13 +75,35 @@ export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.
  *           "Storm width" at the scale), one over "Storm takes hold" (a share of the life), the growing-and-mature part's share);
  *   g1   = (one over the raining-out part's share, the reach in metres (part 5's fade), the reach the fade starts at (its last tenth of the
  *           held reach), "Storm core fill");
- *   g2   = part 4's: (one over "Rain comes in" (a share of the life), 0, 0, 0).
+ *   g2   = part 4's: (one over "Rain comes in" (a share of the life); part 5's: the egg's half-width at the ceiling moment (half "Storm
+ *           width"), the spread and the streaming in metres per share of the life since it (each speed times 7,800 s, its 130 minutes, at
+ *           the scale: a storm's egg is the same at any lifetime));
+ *   g3   = part 5's: ("Anvil upwind", one over "Anvil grows in", "Anvil fades as it lingers", the share of the life lingering starts at);
+ *   g4   = (one over the lingering part's share, the overshoot at the scale (m), one over the dome's radius (half "Overshoot width"), one
+ *           over the broad base's radius ("Base width" times half "Storm width"));
+ *   g5   = his notes of 4 December: ("Base height", "Cumulus round a storm" (a whole number), the ring's distance from the core (m), one
+ *           over a feeder's radius);
+ *   g6   = ("Rain under the base and ring", the cosine and sine of a turn between two feeders, 0);
+ *   c[l] = (the layer's base, world y, 0, 0, 0): the base's top is worked from it.
  */
-export const STORM_SLICE_VEC4 = 2 * CLOUD_LAYER_MAX + 3;
+export const STORM_SLICE_VEC4 = 3 * CLOUD_LAYER_MAX + 7;
 export const STORM_SLICE_U = new Float64Array(STORM_SLICE_VEC4 * 4);
 const G0 = 2 * CLOUD_LAYER_MAX * 4;
 const G1 = G0 + 4;
 const G2 = G1 + 4;
+const G3 = G2 + 4;
+const G4 = G3 + 4;
+const G5 = G4 + 4;
+const G6 = G5 + 4;
+/** Where each layer's c[l] stands (its vec4's index): after the globals. */
+export const STORM_SLICE_C0 = 2 * CLOUD_LAYER_MAX + 7;
+const C0 = STORM_SLICE_C0 * 4;
+/** A feeder's radius, a share of the storm's spot's radius (half "Storm width"): 0.35, a towering cumulus some 3.5 km across at the starts. Not a dial: the ring's count and distance are. */
+export const STORM_FEEDER_SHARE = 0.35;
+/** The margin of the winning egg over the next at which the stretch is whole (part 6: it fades to nought where two eggs meet). */
+export const STORM_STRETCH_MARGIN = 0.1;
+/** The stretch is kept in km on page two (cloudStorm.ts' STORM_STRETCH_KM, the march's read too). */
+export { STORM_STRETCH_KM };
 
 /** Each layer's storm-layer flag last frame (the run asks the whole slice written where it moved: a page new to a layer is stale). */
 export const STORM_SLICE_WAS = new Float64Array(CLOUD_LAYER_MAX);
@@ -100,9 +139,37 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
   U[G1 + 3] = T.fill;
   // Part 4: one over "Rain comes in" (the rain phase's ease from the ceiling moment, `stormLifeOf`).
   U[G2] = 1 / Math.max(1e-6, T.rainIn);
-  U[G2 + 1] = 0;
-  U[G2 + 2] = 0;
-  U[G2 + 3] = 0;
+  // Part 5: the egg (`cloudStormTable.ts`' `eggInto`, in shares of the life: a speed times 130/life times the life's seconds is the speed
+  // times 7,800 s whatever the life), its presence, the overshoot's dome.
+  const sc = CLOUD_SCALE[0];
+  const rs = 500 * T.width * sc;
+  U[G2 + 1] = rs;
+  U[G2 + 2] = sc * T.spread * 60 * STORM_SPEED_LIFE;
+  U[G2 + 3] = sc * T.stream * 60 * STORM_SPEED_LIFE;
+  U[G3] = T.upwind;
+  U[G3 + 1] = 1 / Math.max(1e-6, T.anvilIn);
+  U[G3 + 2] = T.anvilFade;
+  U[G3 + 3] = (T.grow + T.rainOut) / s;
+  U[G4] = 1 / Math.max(1e-6, T.linger / s);
+  U[G4 + 1] = sc * STORM_ANVIL[0];
+  U[G4 + 2] = 1 / Math.max(1, 500 * STORM_ANVIL[1] * sc);
+  U[G4 + 3] = 1 / Math.max(1, rs * T.baseWidth);
+  // His notes of 4 December: the broad base's height, the ring of cumulus (count, distance, a feeder's radius), its rain, a turn between feeders.
+  U[G5] = T.baseHeight;
+  U[G5 + 1] = Math.round(T.ring);
+  U[G5 + 2] = 2 * rs * T.ringOut;
+  U[G5 + 3] = 1 / Math.max(1, STORM_FEEDER_SHARE * rs);
+  U[G6] = T.ringRain;
+  const turn = U[G5 + 1] > 0 ? (2 * Math.PI) / U[G5 + 1] : 0;
+  U[G6 + 1] = Math.cos(turn);
+  U[G6 + 2] = Math.sin(turn);
+  U[G6 + 3] = 0;
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+    U[C0 + l * 4] = l < count ? stack[l * V] : 0;
+    U[C0 + l * 4 + 1] = 0;
+    U[C0 + l * 4 + 2] = 0;
+    U[C0 + l * 4 + 3] = 0;
+  }
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const a = l * 8;
     const io = l * STORM_IN_FLOATS;
@@ -140,6 +207,8 @@ export interface StormSlot<N> {
   k: N;
   kd: N;
   r: N;
+  /** Part 5's broad base and ring: the core's life alone (eased in over "Storm takes hold", out over raining out), the spot left out. */
+  life?: N;
 }
 
 /**
@@ -156,16 +225,148 @@ export function stormSlotOf<N>(o: ShapeOps<N>, dx: N, dz: N, age: N, top: N, top
   const spot = o.smoothstep(o.k(0), one, o.mul(o.k(2), o.sub(one, r)));
   const kin = o.smoothstep(o.k(0), one, o.mul(age, invHold));
   const kout = o.sub(one, o.smoothstep(o.k(0), one, o.mul(o.sub(age, g), invR)));
-  const k = o.mul(spot, o.mul(kin, kout));
+  const life = o.mul(kin, kout);
+  const k = o.mul(spot, life);
   out.k = k;
   out.kd = o.mul(k, o.max(o.sub(topL, top), o.k(0)));
   out.r = r;
+  out.life = life;
   return out;
+}
+
+/** What the anvil's part of one slot at a texel is (`stormAnvilOf`'s answer). */
+export interface StormAnvil<N> {
+  /** The egg: 1 less the distance in the storm's egg (across over its half-width, along over its downwind or upwind length), clamped, times its presence. */
+  egg: N;
+  /** The overshoot's dome over the core here (metres over the storm's top, the core's column carries it). */
+  lift: N;
+  /** Part 6: the egg times Dying (one while lingering): how far a body under the anvil softens. */
+  under: N;
+  /** Part 6: the storm's axis times the texel's distance along it from the core (metres): the stretch's vector before its margin. */
+  sx: N;
+  sz: N;
+}
+/** The anvil's numbers of the frame (`STORM_SLICE_U`'s g2 to g4), by name. */
+export interface StormAnvilC<N> {
+  r0: N;
+  spread: N;
+  stream: N;
+  upwind: N;
+  invIn: N;
+  fade: N;
+  lingerFrom: N;
+  invLinger: N;
+  over: N;
+  invDome: N;
+}
+
+/**
+ * Part 5 (the anvil, study 6.2) and part 6's two: one storm's anvil at a texel, over the shape's operations (the card's compute with nodes,
+ * `stormAnvilNum` its twin in line; the node tests hold the two together). `dx`, `dz` the core less the texel (metres), `age` its share of
+ * its life, `cs` the share at which its top meets the ceiling (2 a failed storm: no anvil), `strength`, `ax`, `az` its axis (frozen at the
+ * ceiling moment, the table's), `g`, `invR` as `stormSlotOf`'s. The egg from the ceiling moment: across, half "Storm width" plus the spread
+ * times the time since; downwind that plus the streaming; upwind "Anvil upwind" times the strength times the downwind length; its value one
+ * less the scaled distance, times its presence (grown in over "Anvil grows in", faded over lingering by "Anvil fades as it lingers"). The
+ * dome: the overshoot times the strength times a half-sphere of half "Overshoot width" about the core, grown in with the anvil and gone as
+ * the core rains out. Into `out`.
+ */
+export function stormAnvilOf<N>(o: ShapeOps<N>, dx: N, dz: N, age: N, cs: N, strength: N, ax: N, az: N, g: N, invR: N, c: StormAnvilC<N>, out: StormAnvil<N>): StormAnvil<N> {
+  const one = o.k(1);
+  const zero = o.k(0);
+  const ta = o.sub(age, cs);
+  const tp = o.max(ta, zero);
+  const pin = o.smoothstep(zero, one, o.mul(ta, c.invIn));
+  const lin = o.smoothstep(zero, one, o.mul(o.sub(age, c.lingerFrom), c.invLinger));
+  const pres = o.mul(pin, o.sub(one, o.mul(c.fade, lin)));
+  const R = o.add(c.r0, o.mul(c.spread, tp));
+  const down = o.add(R, o.mul(c.stream, tp));
+  const up = o.max(o.mul(o.mul(c.upwind, strength), down), one);
+  // The texel from the core, along the axis (downwind positive) and across it.
+  const al = o.sub(o.mul(o.sub(zero, dx), ax), o.mul(dz, az));
+  const ac = o.add(o.mul(o.sub(zero, dz), ax), o.mul(dx, az));
+  const side = o.clamp01(o.mul(al, o.k(1e20)));
+  const len = o.add(up, o.mul(o.sub(down, up), side));
+  const qa = o.div(ac, R);
+  const qb = o.div(al, len);
+  const d = o.pow(o.add(o.mul(qa, qa), o.mul(qb, qb)), o.k(0.5));
+  out.egg = o.mul(o.clamp01(o.sub(one, d)), pres);
+  const qd = o.mul(o.pow(o.add(o.mul(dx, dx), o.mul(dz, dz)), o.k(0.5)), c.invDome);
+  const dome = o.pow(o.max(o.sub(one, o.mul(qd, qd)), zero), o.k(0.5));
+  const dying = o.smoothstep(zero, one, o.mul(o.sub(age, g), invR));
+  out.lift = o.mul(o.mul(o.mul(c.over, strength), dome), o.mul(pin, o.sub(one, dying)));
+  out.under = o.mul(out.egg, dying);
+  out.sx = o.mul(ax, al);
+  out.sz = o.mul(az, al);
+  return out;
+}
+
+/** `stormAnvilOf` over numbers written in line (the twin's frame path), from `ANV_IN` (dx, dz, age, cs, strength, ax, az, g, invR) and the frame's `STORM_SLICE_U`, into `ANV_OUT` (egg, lift, under, sx, sz). */
+const ANV_IN = new Float64Array(9);
+const ANV_OUT = new Float64Array(5);
+function stormAnvilNum(): void {
+  const U = STORM_SLICE_U;
+  const dx = ANV_IN[0];
+  const dz = ANV_IN[1];
+  const age = ANV_IN[2];
+  const strength = ANV_IN[4];
+  const ax = ANV_IN[5];
+  const az = ANV_IN[6];
+  const ta = age - ANV_IN[3];
+  const tp = ta > 0 ? ta : 0;
+  let t = ta * U[G3 + 1];
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const pin = t * t * (3 - 2 * t);
+  t = (age - U[G3 + 3]) * U[G4];
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const lin = t * t * (3 - 2 * t);
+  const pres = pin * (1 - U[G3 + 2] * lin);
+  const R = U[G2 + 1] + U[G2 + 2] * tp;
+  const down = R + U[G2 + 3] * tp;
+  const up = Math.max(U[G3] * strength * down, 1);
+  const al = -dx * ax - dz * az;
+  const ac = -dz * ax + dx * az;
+  let side = al * 1e20;
+  side = side < 0 ? 0 : side > 1 ? 1 : side;
+  const len = up + (down - up) * side;
+  const qa = ac / R;
+  const qb = al / len;
+  const d = Math.pow(qa * qa + qb * qb, 0.5);
+  let e = 1 - d;
+  e = e < 0 ? 0 : e > 1 ? 1 : e;
+  ANV_OUT[0] = e * pres;
+  const qd = Math.pow(dx * dx + dz * dz, 0.5) * U[G4 + 2];
+  const dome = Math.pow(Math.max(1 - qd * qd, 0), 0.5);
+  t = (age - ANV_IN[7]) * ANV_IN[8];
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const dying = t * t * (3 - 2 * t);
+  ANV_OUT[1] = U[G4 + 1] * strength * dome * (pin * (1 - dying));
+  ANV_OUT[2] = ANV_OUT[0] * dying;
+  ANV_OUT[3] = ax * al;
+  ANV_OUT[4] = az * al;
+}
+/** The tests' handle on the twin's in-line anvil (`stormAnvilOf`'s inputs in its order, the frame's numbers read): allocates its answer. */
+export function stormAnvilNumOf(dx: number, dz: number, age: number, cs: number, strength: number, ax: number, az: number, g: number, invR: number): StormAnvil<number> {
+  ANV_IN[0] = dx;
+  ANV_IN[1] = dz;
+  ANV_IN[2] = age;
+  ANV_IN[3] = cs;
+  ANV_IN[4] = strength;
+  ANV_IN[5] = ax;
+  ANV_IN[6] = az;
+  ANV_IN[7] = g;
+  ANV_IN[8] = invR;
+  stormAnvilNum();
+  return { egg: ANV_OUT[0], lift: ANV_OUT[1], under: ANV_OUT[2], sx: ANV_OUT[3], sz: ANV_OUT[4] };
+}
+/** The frame's anvil numbers by name, over numbers (the tests' form of what the card's compute reads from the uniform). */
+export function stormAnvilFrame(): StormAnvilC<number> {
+  const U = STORM_SLICE_U;
+  return { r0: U[G2 + 1], spread: U[G2 + 2], stream: U[G2 + 3], upwind: U[G3], invIn: U[G3 + 1], fade: U[G3 + 2], lingerFrom: U[G3 + 3], invLinger: U[G4], over: U[G4 + 1], invDome: U[G4 + 2] };
 }
 
 /** `stormSlotOf` over numbers written in line (the twin's frame path: a number handed to or back from a call is one made), into `SLOT_OUT`. */
 const SLOT_IN = new Float64Array(10);
-const SLOT_OUT = new Float64Array(3);
+const SLOT_OUT = new Float64Array(4);
 function stormSlotNum(): void {
   const dx = SLOT_IN[0];
   const dz = SLOT_IN[1];
@@ -180,10 +381,12 @@ function stormSlotNum(): void {
   let to = (age - SLOT_IN[7]) * SLOT_IN[8];
   to = to < 0 ? 0 : to > 1 ? 1 : to;
   const kout = 1 - to * to * (3 - 2 * to);
-  const k = spot * (kin * kout);
+  const life = kin * kout;
+  const k = spot * life;
   SLOT_OUT[0] = k;
   SLOT_OUT[1] = k * Math.max(SLOT_IN[4] - SLOT_IN[3], 0);
   SLOT_OUT[2] = r;
+  SLOT_OUT[3] = life;
 }
 /** The tests' handle on the twin's in-line slot (`stormSlotOf`'s inputs in its order): allocates its answer. */
 export function stormSlotNumOf(dx: number, dz: number, age: number, top: number, topL: number, invRs: number, invHold: number, g: number, invR: number): StormSlot<number> {
@@ -197,7 +400,7 @@ export function stormSlotNumOf(dx: number, dz: number, age: number, top: number,
   SLOT_IN[7] = g;
   SLOT_IN[8] = invR;
   stormSlotNum();
-  return { k: SLOT_OUT[0], kd: SLOT_OUT[1], r: SLOT_OUT[2] };
+  return { k: SLOT_OUT[0], kd: SLOT_OUT[1], r: SLOT_OUT[2], life: SLOT_OUT[3] };
 }
 
 /** A storm's three life strengths at its age (`stormLifeOf`'s answer): Growing, Dying and the rain phase, each 0 to 1. */
@@ -269,6 +472,11 @@ export function stormLifeNumOf(age: number, ceil: number, g: number, invR: numbe
 export const TEXEL_IN = new Float64Array(3);
 export const TEXEL_OUT = new Float64Array(4);
 export const TEXEL_LIFE = new Float64Array(4);
+/** Parts 5 and 6, his notes of 4 December: page two (kb, kbd, the stretch x, z); the giving storm's age (the console's: no page holds it). */
+export const TEXEL_TWO = new Float64Array(4);
+export const TEXEL_AGE = new Float64Array(1);
+/** The texel's runners-up (the anvil's best and next egg, its stretch; the base's best kb). */
+const TX = new Float64Array(6);
 export function stormTexelKept(): void {
   const U = STORM_SLICE_U;
   const l = TEXEL_IN[0] | 0;
@@ -283,6 +491,15 @@ export function stormTexelKept(): void {
   TEXEL_LIFE[1] = 0;
   TEXEL_LIFE[2] = 0;
   TEXEL_LIFE[3] = 0;
+  TEXEL_TWO[0] = 0;
+  TEXEL_TWO[1] = 0;
+  TEXEL_TWO[2] = 0;
+  TEXEL_TWO[3] = 0;
+  TEXEL_AGE[0] = 0;
+  TX[0] = 0;
+  TX[1] = 0;
+  TX[2] = 0;
+  TX[3] = 0;
   if (!(U[a + 6] > 0.5)) return;
   const N = STORM_CELLS_MOST;
   const rho = U[G0];
@@ -310,23 +527,96 @@ export function stormTexelKept(): void {
         const g = ((page + sz * N + sx) * STORM_SLOTS + s) * STORM_SLOT_FLOATS;
         const age = STORM_TABLE[g + 2];
         if (!(age >= 0)) continue;
-        SLOT_IN[0] = STORM_TABLE[g] - px;
-        SLOT_IN[1] = STORM_TABLE[g + 1] - pz;
+        const dx = STORM_TABLE[g] - px;
+        const dz = STORM_TABLE[g + 1] - pz;
+        const top = STORM_TABLE[g + 7];
+        const strength = STORM_TABLE[g + 3];
+        SLOT_IN[0] = dx;
+        SLOT_IN[1] = dz;
         SLOT_IN[2] = age;
-        SLOT_IN[3] = STORM_TABLE[g + 7];
+        SLOT_IN[3] = top;
         stormSlotNum();
-        const score = SLOT_OUT[0] > 0 ? SLOT_OUT[0] : -1 - SLOT_OUT[2];
+        // Part 5: the storm's anvil here, and its core's top raised by the overshoot's dome (kd taken again with the lift).
+        ANV_IN[0] = dx;
+        ANV_IN[1] = dz;
+        ANV_IN[2] = age;
+        ANV_IN[3] = STORM_TABLE[g + 4];
+        ANV_IN[4] = strength;
+        ANV_IN[5] = STORM_TABLE[g + 5];
+        ANV_IN[6] = STORM_TABLE[g + 6];
+        ANV_IN[7] = U[G0 + 3];
+        ANV_IN[8] = U[G1];
+        stormAnvilNum();
+        const k = SLOT_OUT[0];
+        const kd = k * Math.max(U[a + 7] - top - ANV_OUT[1], 0);
+        const score = k > 0 ? k : -1 - SLOT_OUT[2];
         if (score > best) {
           best = score;
-          TEXEL_OUT[1] = age;
-          TEXEL_OUT[2] = SLOT_OUT[0];
-          TEXEL_OUT[3] = SLOT_OUT[1];
+          TEXEL_AGE[0] = age;
+          TEXEL_OUT[2] = k;
+          TEXEL_OUT[3] = kd;
+        }
+        // The anvil's egg and the body under it, the largest of each; the stretch the best egg's, its margin over the next.
+        const egg = ANV_OUT[0];
+        if (egg > TX[0]) {
+          TX[1] = TX[0];
+          TX[0] = egg;
+          TX[2] = ANV_OUT[3];
+          TX[3] = ANV_OUT[4];
+        } else if (egg > TX[1]) TX[1] = egg;
+        TEXEL_TWO[1] = Math.max(TEXEL_TWO[1], ANV_OUT[2]);
+        // His notes of 4 December: the broad base (a soft spot of "Base width" times the storm's radius, living as the core lives, its top a
+        // share "Base height" of the storm's height over the layer's base), the largest kb giving page two's pair.
+        const dist = Math.pow(dx * dx + dz * dz, 0.5);
+        let tb = 2 * (1 - dist * U[G4 + 3]);
+        tb = tb < 0 ? 0 : tb > 1 ? 1 : tb;
+        const kb = tb * tb * (3 - 2 * tb) * SLOT_OUT[3];
+        if (kb > TEXEL_OUT[1]) {
+          const lb = U[C0 + l * 4];
+          TEXEL_OUT[1] = kb;
+          TEXEL_TWO[0] = kb * Math.max(U[a + 7] - (lb + U[G5] * (top - lb)), 0);
+        }
+        // The ring of cumulus: "Cumulus round a storm" feeders about the core at the ring's distance, the first upwind, each turned from
+        // the last by a whole turn over their count, each a little nearer or farther and to one side, coming in at its own time over the
+        // storm's growth and going as the storm rains out (its own soft spot, the core's rule; the map's compute's loop line for line).
+        let kr = 0;
+        const nF = U[G5 + 1];
+        if (nF > 0.5 && dist < 1.3 * U[G5 + 2] + 2 / U[G5 + 3]) {
+          let tf = (age - U[G0 + 3]) * U[G1];
+          tf = tf < 0 ? 0 : tf > 1 ? 1 : tf;
+          const kout = 1 - tf * tf * (3 - 2 * tf);
+          let seed = sx * 0.7548776662 + sz * 0.569840291 + s * 0.5 + strength * 0.137;
+          seed -= Math.floor(seed);
+          let ux = -STORM_TABLE[g + 5];
+          let uz = -STORM_TABLE[g + 6];
+          for (let j = 0; j < nF; j++) {
+            let h1 = seed + j * 0.618034;
+            h1 -= Math.floor(h1);
+            let h2 = seed * 1.7 + j * 0.414214;
+            h2 -= Math.floor(h2);
+            const dj = U[G5 + 2] * (0.85 + 0.3 * h1);
+            const sj = U[G5 + 2] * 0.3 * (h2 - 0.5);
+            const fx = STORM_TABLE[g] + ux * dj - uz * sj - px;
+            const fz = STORM_TABLE[g + 1] + uz * dj + ux * sj - pz;
+            let ti = (age - 0.5 * U[G0 + 3] * h2) * U[G0 + 2];
+            ti = ti < 0 ? 0 : ti > 1 ? 1 : ti;
+            const kin = ti * ti * (3 - 2 * ti);
+            const rf = Math.pow(fx * fx + fz * fz, 0.5) * (U[G5 + 3] / (0.7 + 0.6 * h1));
+            let tr = 2 * (1 - rf);
+            tr = tr < 0 ? 0 : tr > 1 ? 1 : tr;
+            const kj = tr * tr * (3 - 2 * tr) * (kin * kout);
+            if (kj > kr) kr = kj;
+            const nx = ux * U[G6 + 1] - uz * U[G6 + 2];
+            uz = ux * U[G6 + 2] + uz * U[G6 + 1];
+            ux = nx;
+          }
         }
         // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the
-        // rain phase, and k (each storm's own life by its own ceiling share: the map's compute's, line for line). The largest of each,
+        // rain phase (each storm's own life by its own ceiling share: the map's compute's, line for line), the ring's and the base's lighter
+        // rain beside it, and the least allowance ("Storm core fill" times the largest of k, kb and the ring's weight). The largest of each,
         // never the giving storm's alone: where two storms' cores meet the winner changes, and its strengths would jump there.
-        if (SLOT_OUT[0] > 0) {
-          const k = SLOT_OUT[0];
+        const kc = Math.max(k, Math.max(kb, kr));
+        if (kc > 0) {
           LIFE_IN[0] = age;
           LIFE_IN[1] = STORM_TABLE[g + 4];
           LIFE_IN[2] = U[G0 + 3];
@@ -335,12 +625,17 @@ export function stormTexelKept(): void {
           stormLifeNum();
           TEXEL_LIFE[0] = Math.max(TEXEL_LIFE[0], k * LIFE_OUT[0]);
           TEXEL_LIFE[1] = Math.max(TEXEL_LIFE[1], k * LIFE_OUT[1]);
-          TEXEL_LIFE[2] = Math.max(TEXEL_LIFE[2], k * LIFE_OUT[2]);
-          TEXEL_LIFE[3] = Math.max(TEXEL_LIFE[3], k);
+          TEXEL_LIFE[2] = Math.max(TEXEL_LIFE[2], Math.max(k * LIFE_OUT[2], U[G6] * LIFE_OUT[2] * Math.max(kb, kr)));
+          TEXEL_LIFE[3] = Math.max(TEXEL_LIFE[3], U[G1 + 3] * kc);
         }
       }
     }
   }
+  TEXEL_OUT[0] = TX[0];
+  let mw = (TX[0] - TX[1]) * (1 / STORM_STRETCH_MARGIN);
+  mw = mw < 0 ? 0 : mw > 1 ? 1 : mw;
+  TEXEL_TWO[2] = TX[2] * mw * STORM_STRETCH_KM;
+  TEXEL_TWO[3] = TX[3] * mw * STORM_STRETCH_KM;
 }
 
 /**
@@ -353,6 +648,9 @@ export function stormTexelKept(): void {
 export const READ_IN = new Float64Array(3);
 export const READ_OUT = new Float64Array(4);
 export const READ_LIFE = new Float64Array(4);
+/** Page two as read (kb, kbd, the stretch x, z), and the giving storms' age blended as the sampler would (the console's). */
+export const READ_TWO = new Float64Array(4);
+export const READ_AGE = new Float64Array(1);
 const READ_W = new Float64Array(3);
 export function stormReadKept(plan: Float64Array): void {
   const l = READ_IN[0] | 0;
@@ -364,6 +662,11 @@ export function stormReadKept(plan: Float64Array): void {
   READ_LIFE[1] = 0;
   READ_LIFE[2] = 0;
   READ_LIFE[3] = 0;
+  READ_TWO[0] = 0;
+  READ_TWO[1] = 0;
+  READ_TWO[2] = 0;
+  READ_TWO[3] = 0;
+  READ_AGE[0] = 0;
   if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
   const o = (l * 2 + 1) * RING_FLOATS;
   const tex = STORM_SLICE_TEXEL;
@@ -403,6 +706,11 @@ function readAdd(): void {
   READ_LIFE[1] += TEXEL_LIFE[1] * w;
   READ_LIFE[2] += TEXEL_LIFE[2] * w;
   READ_LIFE[3] += TEXEL_LIFE[3] * w;
+  READ_TWO[0] += TEXEL_TWO[0] * w;
+  READ_TWO[1] += TEXEL_TWO[1] * w;
+  READ_TWO[2] += TEXEL_TWO[2] * w;
+  READ_TWO[3] += TEXEL_TWO[3] * w;
+  READ_AGE[0] += TEXEL_AGE[0] * w;
 }
 
 /**
@@ -422,7 +730,8 @@ export function stormLeastKept(plan: Float64Array): void {
   const l = READ_IN[0] | 0;
   if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
   stormReadKept(plan);
-  LEAST_OUT[0] = STORM_SLICE_U[G1 + 3] * READ_LIFE[3];
+  // (Parts 5 and 6: the life page's w is the least allowance itself, the fill applied by the slice: the ring and the base in it too.)
+  LEAST_OUT[0] = READ_LIFE[3];
   LEAST_OUT[1] = READ_LIFE[2];
 }
 
@@ -431,8 +740,8 @@ export function stormLeastKept(plan: Float64Array): void {
  * place the far ring's `relOfStore`), four numbers a texel: the tests' and the check's (off the frame's path; allocates its answer). Part
  * 4: `life` true answers the layer's life page instead.
  */
-export function stormSliceTwin(plan: Float64Array, layer: number, life = false): Float64Array {
-  const src = life ? TEXEL_LIFE : TEXEL_OUT;
+export function stormSliceTwin(plan: Float64Array, layer: number, life: boolean | 'two' = false): Float64Array {
+  const src = life === 'two' ? TEXEL_TWO : life ? TEXEL_LIFE : TEXEL_OUT;
   const N = STORM_SLICE_SIZE;
   const out = new Float64Array(N * N * 4);
   const o = (layer * 2 + 1) * RING_FLOATS;

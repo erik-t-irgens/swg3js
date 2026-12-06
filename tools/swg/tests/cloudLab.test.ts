@@ -513,8 +513,10 @@ const ok = (what: string) => {
   L.dialGroup = 'His recipe';
   L.renderDials();
   // The cut's labels as the brief's section 6 writes them ("more = more of its label"), the erosions' keys beside their names.
+  // (Step 3's parts 5 and 6: today's anvil reads only with Storms off and says so, the storm anvil's own depth taking "Anvil depth (m)" on
+  // cumulonimbus's sheet, and the lean, now the storm anvil's too, is named for what it does.)
   const labels = byClass(box, 'clab-label').map((e) => e.textContent);
-  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Groups gather the cover', 'Towers raise', 'Bases from the map', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Anvil spread', 'Anvil depth (m)', 'Anvil reach downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
+  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Groups gather the cover', 'Towers raise', 'Bases from the map', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Storms off: anvil spread', 'Storms off: anvil depth (m)', 'Anvil lean downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
   for (const w of SECTION6) assert.ok(labels.includes(w), `the lab shows "${w}" (it shows: ${labels.join(' | ')})`);
   assert.ok(labels.indexOf('Carving (low erode)') < labels.indexOf('Wispy edges (high erode)'), 'Carving before Wispy edges, as the brief orders them');
   // Every slider of the tab has its field, and every field its slider.

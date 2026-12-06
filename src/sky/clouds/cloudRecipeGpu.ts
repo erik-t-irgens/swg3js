@@ -18,11 +18,11 @@ import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
 // Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { CB_TYPE, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
+import { CB_TYPE, STORM_LAYERS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 import { CLOUD_TYPE_TUNE } from './cloudLayers.ts';
 // Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
-import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
+import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, RECIPE_TYPE_VALUE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -397,6 +397,10 @@ export interface RecipeUniforms {
    * Part 4 (the storm's life), appended after them:
    *   cb[4] = Growing's change of those three in cumulonimbus's sheet, cb[5] Dying's (nought where the strengths are the lab's preview, as
    *           Raining's: the preview lays them on the sheet itself), each by the storm's own strengths times k from the slice's life page.
+   * Part 5 (the anvil) and part 6 (its skin), appended after them (cumulonimbus's sheet's anvil keys, cloudSheets.ts' STORM_ANVIL_KEYS):
+   *   cb[6] = (the ceiling, world y; "Anvil depth" at the scale; "Flare toward the top"; "Flare softness"): RecipeLanes.ra;
+   *   cb[7] = ("Soft lid" at the scale; the calibrated cut of "Anvil fill"; "Anvil carving"; "Anvil wispy edges"): RecipeLanes.rb;
+   *   cb[8] = (the stretch's share, 1 - 1 / "Anvil streaks"; "Anvil fill"; 0; 0).
    */
   cb: THREE.Vector4[];
   rt: THREE.Vector4;
@@ -429,7 +433,8 @@ export const RQ_AT = {
   // Step 3's part 3: the storm block, appended after the sheets', so every vector before keeps its place (`RecipeUniforms`' cb); part 4's
   // two after part 3's four.
   cb: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT,
-  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT + 6,
+  // Part 5's and part 6's three after part 4's (the anvil's: RecipeUniforms' cb[6] to cb[8]).
+  size: RQ_LZ + 3 * CLOUD_LAYER_MAX + 2 * CLOUD_TYPE_COUNT + 9,
 } as const;
 
 function newRecipeUniforms(): RecipeUniforms {
@@ -455,7 +460,7 @@ function newRecipeUniforms(): RecipeUniforms {
     lx: rq.slice(RQ_AT.lx, RQ_AT.lx + CLOUD_LAYER_MAX),
     tp: rq.slice(RQ_AT.tp, RQ_AT.tp + CLOUD_TYPE_COUNT),
     tr: rq.slice(RQ_AT.tr, RQ_AT.tr + CLOUD_TYPE_COUNT),
-    cb: rq.slice(RQ_AT.cb, RQ_AT.cb + 6),
+    cb: rq.slice(RQ_AT.cb, RQ_AT.cb + 9),
   };
 }
 
@@ -704,5 +709,36 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
       v.x = CUT_ROW[i];
       v.y = CUT_ROW[i < RECIPE_CUT_N - 1 ? i + 1 : i];
     }
+  }
+  // Step 3's part 5: with Storms on today's anvil is off (its type value held to towering's in a storm's core: no place passes it, so its
+  // spread and its lean are nought everywhere), and the storm's anvil reads cumulonimbus's sheet's own keys (cb[6] to cb[8]).
+  if (STORM_TUNE.on > 0.5 && b0.z > RECIPE_TYPE_VALUE.towering) b0.z = RECIPE_TYPE_VALUE.towering;
+  const sv = SHEET_STORM * SHEET_KEY_COUNT;
+  const b6 = U.cb[6];
+  b6.x = STORM_LAYERS[1];
+  b6.y = sc * SHEET_VALUE[sv + SK.stormAnvilDepth];
+  b6.z = SHEET_VALUE[sv + SK.anvilFlare];
+  b6.w = SHEET_VALUE[sv + SK.anvilFlareSoft];
+  const b7 = U.cb[7];
+  b7.x = sc * SHEET_VALUE[sv + SK.anvilLid];
+  // The calibrated cut of "Anvil fill" (`recipeCutOf` over the row, in line: no number across a call).
+  const fill = SHEET_VALUE[sv + SK.anvilFill];
+  const ft = (fill < 0 ? 0 : fill > 1 ? 1 : fill) * (RECIPE_CUT_N - 1);
+  const fi = Math.min(Math.floor(ft), RECIPE_CUT_N - 2);
+  b7.y = CUT_ROW[fi] + (CUT_ROW[fi + 1] - CUT_ROW[fi]) * (ft - fi);
+  b7.z = SHEET_VALUE[sv + SK.anvilErodeLow];
+  b7.w = SHEET_VALUE[sv + SK.anvilErodeHigh];
+  const b8 = U.cb[8];
+  b8.x = 1 - 1 / Math.max(SHEET_VALUE[sv + SK.anvilStreaks], 1);
+  b8.y = fill;
+  // Part 6: how far the detail's turn to billows is held off inside the anvil (its wispy channels kept), with the streaks: none at
+  // "Anvil streaks" 1 (no fibres: the tower's own detail), whole from 3 (its start) up.
+  b8.z = Math.min(1, 1.5 * b8.x);
+  b8.w = 0;
+  // (With Storms off no place holds an egg and nothing reads them: nought, the array the build before's after its end.)
+  if (!(STORM_TUNE.on > 0.5)) {
+    b6.set(0, 0, 0, 0);
+    b7.set(0, 0, 0, 0);
+    b8.set(0, 0, 0, 0);
   }
 }

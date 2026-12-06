@@ -391,14 +391,14 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     'const pr = rq(int(i).add(RQ_AT.cut));\n    return [pr.x, pr.y] as const;',
     'If(h.greaterThan(0), () => {\n      x.assign(heaps());',
     'return { base: pa.x, height: pa.y, x: pa.z, W: pa.z, wet: pa.w, gs: pb.x, ge: pb.y, typeV: pb.z, density: pb.w };',
-    'recipeCutWiredOf(SHAPE_NODE, keep, y, place, Q,',
+    'recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA,',
     'const thr = float(wired.frame.threshold)',
     'recipeCoverOf(SHAPE_NODE, f.thr, place.x,',
     'const eL = float(f.fr.eLow)',
     'const eH = float(f.fr.eHigh)',
     'recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, f.thr, eL,',
     'const l3 = float(lo.l3)',
-    'recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH)',
+    'recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, f.an.A.mul(cb8.z))',
     'float(recipeDensityWiredOf(SHAPE_NODE, val, l3, f.col, place, Q)).mul(ext).mul(fadeK)',
     'const ext = s0.z.mul(P.pl0.x)',
   ];
@@ -420,7 +420,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     // The quiet re-timing: the layer's lanes flag rides in its w, and the lit sample reads the layer's own lanes only where it holds them.
     "const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');",
     "const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);",
-    'const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);',
+    'const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);',
     'If(Q.rv.z.greaterThan(0.5), () => {',
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
@@ -1044,7 +1044,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const reads = body.split('\n').filter((l) => /Q\.(shape|detail|curl)\.sample\(/.test(l)).map((l) => l.trim());
   ok(reads.length === 4, `the cut reads four of his pictures, our warp's second read of the curl among them (${reads.length})`);
   // Step 2's part B: the shape's read is the place leaned and stretched (`pS`, the layer's `lx`; each the place itself at nought), over the layer's own tile (`rt` is its `lz` in the layer's lanes).
-  ok(body.includes('const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));') && body.includes('pS.assign(pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))));') && reads.some((l) => l.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))')) && /const duv = p\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\)\.sub\(vec3\(rd\.z, 0, rd\.w\)\.mul\(f\.leanK\)\);/.test(body) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz, then our warp's and our lean's bounded moves), the detail (rt.y, ro2.xyz), the curl (rt.z, its own x and z), our warp's curl (rv.y, rl.xy)");
+  ok(body.includes('const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));') && body.includes('pS.assign(pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))));') && reads.some((l) => l.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))')) && /const duv = p\.sub\(vec3\(skin\.x, 0, skin\.y\)\.mul\(stK\)\)\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\)\.sub\(vec3\(rd\.z, 0, rd\.w\)\.mul\(f\.leanK\)\);/.test(body) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz, then our warp's and our lean's bounded moves), the detail (rt.y, ro2.xyz; step 3's part 6: inside a storm anvil the place drawn in along the storm's axis first, a world-held distance from its core), the curl (rt.z, its own x and z), our warp's curl (rv.y, rl.xy)");
   ok(reads.every((l) => !/\.mul\((0\.\d+|\d+\.\d+)\)/.test(l)), 'no picture of his is read at a fraction of another frame');
   const named = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
@@ -1163,7 +1163,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const march = src('sky/clouds/cloudMarch.ts');
   ok(march.includes("const dens = densityFn(R, Q, 'full');") && march.includes("const densL = densityFn(R, Q, 'light');") && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), 'one density in both its forms, the cut\'s reads always made');
   ok(march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws a high layer by ours' body (behind the stack's flag) and every other by the cut, one uniform branch a layer");
-  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
+  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`.)
   ok(/r\.setRenderTarget\(into\);[\s\S]{0,260}?const march = \(jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,300}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.

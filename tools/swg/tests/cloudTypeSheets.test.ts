@@ -48,11 +48,13 @@ const stepAt = (hour: number, tau: number): void => {
   for (let t = 0; t < S.SHEET_TYPE_COUNT; t++) {
     for (let k = 0; k < S.SHEET_KEY_COUNT; k++) {
       const key = S.SHEET_KEYS[k];
-      const want = key === 'from' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][0]] : key === 'to' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][1]] : key === 'lean' || key === 'stretch' ? 0 : RECIPE_START[key as keyof typeof RECIPE_START];
+      // (Step 3's parts 5 and 6: the storm anvil's keys, which have no shared number, start at their own, `STORM_ANVIL_KEYS`.)
+      const anvil = (S.STORM_ANVIL_KEYS as Record<string, { start: number }>)[key];
+      const want = anvil ? anvil.start : key === 'from' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][0]] : key === 'to' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][1]] : key === 'lean' || key === 'stretch' ? 0 : RECIPE_START[key as keyof typeof RECIPE_START];
       if (!Object.is(S.baseOf(t, k), want)) bad++;
     }
   }
-  ok(bad === 0, `every sheet's base is today's value to the bit (the cut's start, each type's own curve, no lean or stretch; ${bad} differ)`);
+  ok(bad === 0, `every sheet's base is today's value to the bit (the cut's start, each type's own curve, no lean or stretch, the storm anvil's keys their own starts; ${bad} differ)`);
   // With strengths at every situation and every sheet empty, the values are the base to the bit.
   S.setSituationPreview(Object.fromEntries(S.SITUATIONS.map((s) => [s, 0.77])), false);
   stepAt(19.3, 1000.5);
@@ -306,7 +308,7 @@ const stepAt = (hour: number, tau: number): void => {
   // The quiet re-timing: the lean and the stretch are worked only where the writer's flag says the layer leans or stretches (over
   // 1.5), the place handed on as it stands elsewhere; and the layer's three vectors are read out of the cut's array only where the
   // flag says it holds lanes of its own (over 0.75), each else the shared number the writer wrote in its place.
-  ok(/const pS = vec3\(p\)\.toVar\(`swgCloud\$\{t\}PS`\);\s*If\(Q\.own\.greaterThan\(1\.5\), \(\) => \{\s*const pL = /.test(marchText) && /const lw = vec4\(Q\.rh\.z, Q\.rh\.w, Q\.rk\.z, Q\.rk\.w\)\.toVar\(`swgCloud\$\{t\}Lw`\);\s*const lz = vec4\(Q\.rt\)\.toVar\(`swgCloud\$\{t\}Lz`\);\s*const lx = vec4\(0, 0, 0, 0\)\.toVar\(`swgCloud\$\{t\}Lx`\);\s*If\(own\.greaterThan\(0\.75\), \(\) => \{\s*lw\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lw\)\)\);\s*lz\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lz\)\)\);\s*lx\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lx\)\)\);/.test(marchText) && marchText.includes('return { place, cur, cells: cellsV, sheet, own: rlF.w };'), "the card leans and stretches only under its layer's flag over 1.5 (the place as it stands elsewhere), and reads the layer's three vectors only under the flag over 0.75 (`rl.w`, the vector the place's sheet flag is read from), each else the shared lanes (`rt`, `rh.zw`, `rk.zw`, no lean)");
+  ok(/const pS = vec3\(p\)\.toVar\(`swgCloud\$\{t\}PS`\);\s*If\(Q\.own\.greaterThan\(1\.5\), \(\) => \{\s*const pL = /.test(marchText) && /const lw = vec4\(Q\.rh\.z, Q\.rh\.w, Q\.rk\.z, Q\.rk\.w\)\.toVar\(`swgCloud\$\{t\}Lw`\);\s*const lz = vec4\(Q\.rt\)\.toVar\(`swgCloud\$\{t\}Lz`\);\s*const lx = vec4\(0, 0, 0, 0\)\.toVar\(`swgCloud\$\{t\}Lx`\);\s*If\(own\.greaterThan\(0\.75\), \(\) => \{\s*lw\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lw\)\)\);\s*lz\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lz\)\)\);\s*lx\.assign\(rq\(int\(li\)\.add\(RQ_AT\.lx\)\)\);/.test(marchText) && marchText.includes('return { place, cur, cells: cellsV, sheet, own: rlF.w, skin: skinV };'), "the card leans and stretches only under its layer's flag over 1.5 (the place as it stands elsewhere), and reads the layer's three vectors only under the flag over 0.75 (`rl.w`, the vector the place's sheet flag is read from), each else the shared lanes (`rt`, `rh.zw`, `rk.zw`, no lean)");
   // Stand-in nodes: a scalar and a vector with the shading language's add, sub and mul (a vector times a scalar broadcasts).
   type Num = { v: number; add(b: unknown): Num; sub(b: unknown): Num; mul(b: unknown): Num };
   type Vec = { x: Num; y: Num; z: Num; add(b: unknown): Vec; sub(b: unknown): Vec; mul(b: unknown): Vec };

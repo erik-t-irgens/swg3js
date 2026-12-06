@@ -57,12 +57,12 @@ import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { DECK_TOP, STORM_BAND, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY } from './cloudStorm.ts';
+import { DECK_TOP, STORM_BAND, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
 // The empty-air jump (3 December): the walk across empty air, its cells and its landing.
 import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
@@ -1305,7 +1305,7 @@ interface CutSums {
  *      cut. `t` names the place's variables (the density's own, or the march's at a lit sample). `cells` (how cellular the types
  *      are) goes back with the place for the light steps' own covers (`recipeCoverWiredOf`).
  */
-function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any, hi: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any } {
+function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any, hi: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any; skin: Any } {
   const face = R.face;
   const kit = cutReadKit(R, t, li);
   const mp = cutReadAt(R, kit, t, p, y, s0);
@@ -1369,12 +1369,23 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   // their code is the build before's: a least handed to every light step cost the open view at dusk 0.46 ms on the bench. Every other
   // layer and place reads nothing more and runs the build before's numbers.
   const cellsV = float(q1.x).toVar(`swgCloud${t}Cells`);
+  // Step 3's part 5 and part 6: the anvil's egg at the place (page one's x) and its skin (page two's stretch, and the body's softening under
+  // a lingering anvil), nought in every other layer and place; the broad base's pair (page one's y, page two's x).
+  const eggV = float(0).toVar(`swgCloud${t}Egg`);
+  const skinV = vec4(0, 0, 0, 0).toVar(`swgCloud${t}Skin`);
   If(hi.lessThan(-0.5), () => {
     const sv = vec4(face.stormAt(li, mp)).toVar(`swgCloud${t}Sv`);
-    If(sv.z.greaterThan(0), () => {
+    eggV.assign(sv.x);
+    // Page two only where an egg or a broad base reaches the place (a third tap of the same picture).
+    const tw = vec4(0, 0, 0, 0).toVar(`swgCloud${t}Tw`);
+    If(sv.x.greaterThan(0).or(sv.y.greaterThan(0)), () => {
+      tw.assign(face.stormTwoAt(li, mp));
+      skinV.assign(vec4(tw.z.mul(1 / STORM_STRETCH_KM), tw.w.mul(1 / STORM_STRETCH_KM), tw.y, 0));
+    });
+    If(max(sv.z, sv.y).greaterThan(0), () => {
       const cbA = rq(int(RQ_AT.cb)).toVar(`swgCloud${t}CbA`);
       const cbB = rq(int(RQ_AT.cb + 1)).toVar(`swgCloud${t}CbB`);
-      const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z };
+      const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z, kb: sv.y, kbd: tw.x };
       const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);
       // (Each answer worked into a variable of its own before any of the place's is written: they read the place's own.)
       const v = (name: string, x: Any): Any => float(x).toVar(`swgCloud${t}S${name}`);
@@ -1400,8 +1411,14 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
         sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));
       });
     });
+    // Part 6: out of every core, under a lingering anvil the body softens by cumulonimbus's Dying change times the egg's Dying (page two's
+    // y), never under nought; read only where a sheet of the layer's own is laid (the writer's flag: Dying's change is one).
+    If(sv.z.lessThanEqual(0).and(skinV.z.greaterThan(0)).and(rlF.z.greaterThan(0.75)), () => {
+      sheet.assign(max(sheet.add(rq(int(RQ_AT.cb + 5)).xyz.mul(skinV.z)), vec3(0, 0, 0)));
+    });
   });
-  return { place, cur, cells: cellsV, sheet, own: rlF.w };
+  place.egg = eggV;
+  return { place, cur, cells: cellsV, sheet, own: rlF.w, skin: skinV };
 }
 
 /** What a layer's map read needs before its place: the wind's direction and strength, the warp's offset and the layer's streak (`cutReadAt`). */
@@ -1444,12 +1461,18 @@ function placeOfVecs(pa: Any, pb: Any): RecipePlace<Any> {
 }
 
 /** The cut at a point of a place's column before any noise is read (`recipeCutWiredOf`): its column, its frame, the threshold, the anvil's lean. */
-function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any>): { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any } {
+function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any>): { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> } {
   const keep = (name: string, v: Any): Any => float(v).toVar(`swgCloud${t}${name}`);
-  const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, place, Q, { col: {} as RecipeColumn<Any>, frame: {} as RecipeFrame<Any> } as RecipeWired<Any>);
+  // Step 3's part 5: the storm anvil's lanes (the cut's array's storm block, cb[6] and cb[7]), so `recipeCutWiredOf` lays the anvil by the
+  // place's egg (nought outside every egg and every storm layer: the cut to the bit).
+  const rqA = (k: number): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
+  const QA = { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };
+  const an = {} as RecipeAnvil<Any>;
+  const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA, { col: {} as RecipeColumn<Any>, frame: {} as RecipeFrame<Any>, anvil: an } as RecipeWired<Any>);
   const thr = float(wired.frame.threshold).toVar(`swgCloud${t}Thr`);
   const leanK = float(wired.frame.lean).toVar(`swgCloud${t}Lean`);
-  return { col: wired.col, fr: wired.frame, thr, leanK };
+  if (an.A === undefined) an.A = float(0);
+  return { col: wired.col, fr: wired.frame, thr, leanK, an };
 }
 
 /**
@@ -1459,7 +1482,7 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
  * weight (the types' density and the wetness by the cloud's depth inside, `recipeCoreOf`), times our sigma, the layer's own density
  * and the reach's fade. Built inside the caller's branch.
  */
-function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any }): { pd: Any; l3: Any; lo: RecipeLow<Any>; ext: Any; fadeK: Any } {
+function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> }, skin: Any): { pd: Any; l3: Any; lo: RecipeLow<Any>; ext: Any; fadeK: Any } {
   const P = R.prof;
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const eL = float(f.fr.eLow).toVar(`swgCloud${t}EL`);
@@ -1498,9 +1521,15 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     // The curl (2D, at the horizontal place, its own offset) moves the detail's read, less toward the column's top.
     const cq = vec4(Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w))).level(0)).xy.mul(2).sub(1);
     const bend = Q.rt.w.mul(float(1).sub(f.col.alt.mul(0.5)));
-    const duv = p.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(f.leanK));
+    // Step 3's part 6: inside the anvil the billows' read drawn out along the storm's axis about its core ("Anvil streaks": the place's
+    // along-axis distance from the core, page two's stretch, taken in by 1 - 1/streaks times the anvil's share), and his turn of the detail
+    // toward its inverse held off by that share with the streaks (the anvil keeps the wispy channels; none at streaks 1). At a share of
+    // nought, or streaks 1, his read and turn to the bit.
+    const cb8 = vec4(Q.rq.element(int(RQ_AT.cb + 8).add(RQ_BASE)));
+    const stK = f.an.A.mul(cb8.x);
+    const duv = p.sub(vec3(skin.x, 0, skin.y).mul(stK)).mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(f.leanK));
     const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${t}Dt`);
-    val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH));
+    val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, f.an.A.mul(cb8.z)));
   });
   // Faded out over the last of the layer's reach (ours, as the march's end is no line). Our extinction (the layer's density and
   // our sigma) times his rise, "Thickness" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
@@ -1527,7 +1556,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const P = R.prof;
   const { li, p, y, far, s0, s1, rc, hi } = at;
   const t = `${tag}C`;
-  const { place, sheet, own } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
+  const { place, sheet, own, skin } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
   // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
   // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
@@ -1538,7 +1567,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const cv = recipeCoverOf(SHAPE_NODE, f.thr, place.x, {} as RecipeCover<Any>);
   sum.cov.assign(max(sum.cov, cv.met));
   If(f.thr.lessThan(0.9999), () => {
-    const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f);
+    const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f, skin);
     const col = f.col;
     sum.sigma.addAssign(v.pd);
     sum.hw.addAssign(v.pd.mul(col.alt));
@@ -1557,6 +1586,13 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
       const belly = R.l11.x.mul(smoothstep(2500, 8000, colM.mul(R.l9.w))).mul(float(1).sub(smoothstep(0, 0.35, y.sub(col.base).div(colM))));
       const extCol = v.ext.mul(Q.re.z).mul(recipeCoreOf(SHAPE_NODE, float(1), place.density, Q.rk.z, place.wet));
       sum.upTau.addAssign(cv.fill.mul(extCol).mul(R.l8.y).mul(above).add(belly.mul(cv.fill)).mul(v.fadeK));
+      // Step 3's part 5: and the storm anvil's band over the point where its egg stands (from the flare's underside over the point, or the
+      // point, to the ceiling), counted at "Anvil fill" (the cut's storm block, cb[8].y): a storm's body and the cloud under an anvil take
+      // its shade. Nought outside every egg (to the bit).
+      const ra = vec4(Q.rq.element(int(RQ_AT.cb + 6).add(RQ_BASE)));
+      const aFill = vec4(Q.rq.element(int(RQ_AT.cb + 8).add(RQ_BASE))).y;
+      const aAbove = max(ra.x.sub(max(y, f.an.under)), 0).mul(clamp(place.egg.mul(1e20), 0, 1));
+      sum.upTau.addAssign(aFill.mul(extCol).mul(R.l8.y).mul(aAbove).mul(v.fadeK));
     }
     If(v.pd.greaterThan(sum.most), () => {
       sum.most.assign(v.pd);
@@ -1574,20 +1610,22 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
 function cutLightFn(R: Reads, Q0: RecipeReads): Any {
   const face = R.face;
   return Fn((args: Any[]) => {
-    const [p, y, det, li, pa, pb, ps, lz, lw, lx] = [...args];
+    const [p, y, det, li, pa, pb, ps, lz, lw, lx, pk] = [...args];
     const out = float(0).toVar('swgCloudLCOut');
     const s0 = vec4(face.slot(li, 0)).toVar('swgCloudLCS0');
     const rc = vec4(R.rch.element(li)).toVar('swgCloudLCRc');
     const far = length(p).toVar('swgCloudLCFar');
     If(y.greaterThan(s0.x.sub(R.t11.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
       const place = placeOfVecs(pa, pb);
+      // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place.
+      place.egg = pk.x;
       // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
       const f = cutFrameNodes(Q, 'LC', y, place);
       If(f.thr.lessThan(0.9999), () => {
-        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f).pd);
+        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f, pk.yz).pd);
       });
     });
     return out;
@@ -1605,6 +1643,7 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       { name: 'lz', type: 'vec4' },
       { name: 'lw', type: 'vec4' },
       { name: 'lx', type: 'vec4' },
+      { name: 'pk', type: 'vec4' },
     ],
   });
 }
@@ -2404,6 +2443,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
               // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
               const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
               const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
+              // Step 3's parts 5 and 6: the place's storm anvil egg and stretch, handed to its light steps with the rest.
+              const pk = vec4(pl.egg, pc.skin.x, pc.skin.y, 0).toVar('swgCloudPCK');
               // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
               // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
               // the lit sample's (`recipeCoverWiredOf`).
@@ -2427,7 +2468,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                 };
                 // (Step 3's part 3: in a storm's core the cover read here is already at least "Storm core fill" times its k, the map's.)
                 const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
-                const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx)).mul(len);
+                const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
                 tau.addAssign(e);
                 if (k < DEPTH_STEPS) tauN.addAssign(e);
               });

@@ -105,10 +105,12 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   N.SL.READ_IN[1] = 0;
   N.SL.READ_IN[2] = 0;
   N.SL.stormReadKept(r.planF);
-  const k = N.SL.READ_LIFE[3];
+  // (Step 3's parts 5 and 6: the life page's w is the allowance, "Storm core fill" times the largest of the core's, the broad base's and
+  // the ring's weights, so the core's k is page one's z; the age is the slice's own read, `READ_AGE`.)
+  const k = N.SL.READ_OUT[2];
   const side = N.TB.STORM_STATE.side[layer];
   const rec = N.TB.stormSlotRecord(layer, Math.floor((at[0] - r.fullDrift[layer * 4]) / side), Math.floor((at[1] - r.fullDrift[layer * 4 + 1]) / side), 0);
-  return { l, k, kPage1: N.SL.READ_OUT[2], age: N.SL.READ_OUT[1], grow: k > 0 ? N.SL.READ_LIFE[0] / k : 0, dying: k > 0 ? N.SL.READ_LIFE[1] / k : 0, rain: k > 0 ? N.SL.READ_LIFE[2] / k : 0, kRain: N.SL.READ_LIFE[2], rec, T };
+  return { l, k, w: N.SL.READ_LIFE[3], age: N.SL.READ_AGE[0], grow: k > 0 ? N.SL.READ_LIFE[0] / k : 0, dying: k > 0 ? N.SL.READ_LIFE[1] / k : 0, rain: k > 0 ? N.SL.READ_LIFE[2] / k : 0, kRain: N.SL.READ_LIFE[2], rec, T };
 };
 
 // ---------------------------------------------------------------------------------------------- 1. the compositions
@@ -180,8 +182,9 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   let prevD = -1;
   for (const s of life) {
     lines.push(`${s.age.toFixed(3)}: k ${s.k.toFixed(3)}, Growing ${s.grow.toFixed(3)}, Dying ${s.dying.toFixed(3)}, rain ${s.rain.toFixed(3)}`);
-    // The life page's k is page one's to the bit (one number written twice).
-    if (!Object.is(s.k, s.kPage1)) pageBad++;
+    // The life page's w, the allowance: never under "Storm core fill" times page one's k, never over the fill (parts 5 and 6: the base's and
+    // the ring's weights in it besides).
+    if (!(s.w >= T.fill * s.k - 1e-12 && s.w <= T.fill + 1e-12)) pageBad++;
     if (!(s.k > 0)) continue;
     // Growing: as the top climbs, (the ceiling less the top) over the climb, the table's own top (32-bit), nought from the ceiling moment.
     const want = s.age < cs ? (ceilY - s.rec.top) / (ceilY - top0) : 0;
@@ -200,7 +203,7 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   ok(growBad === 0, `Growing at a storm's core is one at birth and falls as its top climbs, (the ceiling less the table's own top) over the climb (within 2e-5), nought from the moment the top meets the ceiling (${(cs * T.life).toFixed(1)} min at 130)`);
   ok(dyingBad === 0, `Dying is nought through maturity and rises through raining out (${(rr * T.life).toFixed(0)} min from ${(g * T.life).toFixed(0)} min), by the core's own fade's ease`);
   ok(rainBad === 0, `the rain phase is nought while the storm grows, comes in over "Rain comes in" (${(rin * T.life).toFixed(1)} min: half at half of it, whole at its end) from the ceiling moment, and falls as it rains out (one less Dying)`);
-  ok(pageBad === 0, "the life page's k is page one's to the bit (the map's rings read the core's allowance from it)");
+  ok(pageBad === 0, "the life page's w is the allowance, never under \"Storm core fill\" times page one's k nor over the fill (the map's rings read the allowance from it: the core's, the broad base's and the ring's)");
   // Past raining out the core is gone (k nought), so the body's Dying and its rain go with it; the anvil lingers (part 5).
   ok(life[life.length - 2].k === 0 && life[life.length - 1].k === 0, 'past raining out the core weight is nought, so the body takes no strength and rains nothing (lingering is the anvil\'s, part 5)');
   // A failed storm: Tower rise 1 m/s, its top never meets the ceiling.
@@ -334,6 +337,7 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
 {
   const both = [N, O];
   const report: string[] = [];
+  const STORM_ON = [0];
   const rainOf = (T: Any): number[] => {
     const p = new T.RN.RainPlace();
     const r = T.RUN.CLOUD_RUN;
@@ -341,10 +345,13 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
     return [p.rate, p.shower, p.steady, p.drizzle, p.kind];
   };
   const compare = (label: string, stack: Any[]): void => {
+    STORM_ON[0] = N.ST.STORM_TUNE.on > 0.5 ? 1 : 0;
     const bad: string[] = [];
     let texels = 0;
     let rains = 0;
     let wetOk = 0;
+    let roomed = 0;
+    let scaleMost = 0;
     for (const [si, layers] of stack.entries()) {
       for (const T of both) T.RUN.CLOUD_RUN.setLayers(layers.map((l: Any) => T.LY.cleanLayer(l as never, null)));
       for (const level of [0.5, 2.5, 3.8]) {
@@ -357,7 +364,17 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
           }
           const rn = N.RUN.CLOUD_RUN;
           const ro = O.RUN.CLOUD_RUN;
-          for (let k = 0; k < rn.stackF.length; k++) if (!Object.is(rn.stackF[k], ro.stackF[k])) bad.push(`${si} ${level}: stack ${k}`);
+          // (Step 3's part 5, Storms on: a storm layer's top stands the overshoot's room over its ceiling, "Overshoot" times one plus "Storms
+          // differ", so the dome of a mature core has room under it; its span, and the profile's scale the twin works from the span, follow
+          // it. Every other number the base's to the bit; with Storms off, or "Overshoot" nought, the top too.)
+          const room = STORM_ON[0] > 0 ? N.SC.CLOUD_SCALE[0] * N.ST.STORM_ANVIL[0] * (1 + N.ST.STORM_TUNE.differ) : 0;
+          const stormL = (l: number): boolean => room > 0 && rn.stackF[l * V + 27] < -0.5;
+          for (let k = 0; k < rn.stackF.length; k++) {
+            if (k % V === 1 && stormL(Math.floor(k / V))) {
+              if (!(Math.abs(rn.stackF[k] - ro.stackF[k] - room) < 0.01)) bad.push(`${si} ${level}: stack ${k} ${rn.stackF[k]} / ${ro.stackF[k]} and the room ${room}`);
+              roomed++;
+            } else if (!Object.is(rn.stackF[k], ro.stackF[k])) bad.push(`${si} ${level}: stack ${k}`);
+          }
           for (let k = 0; k < rn.typesF.length; k++) if (!Object.is(rn.typesF[k], ro.typesF[k])) bad.push(`${si} ${level}: types ${k}`);
           for (let l = 0; l < rn.count; l++) {
             for (const ring of [0, 1]) {
@@ -372,7 +389,13 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
                 O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
                 O.MP.texelLeastInto(ro.stackF, ro.planF, l, ring, tx, tz, tO);
                 O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
-                bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
+                if (stormL(l)) {
+                  // (An empty texel, the layer laying nothing at the level, keeps no span at all.)
+                  if (!(Math.abs(tN.span - tO.span - room) < 0.01 || (tN.span === 0 && tO.span === 0))) bad.push(`${si} ${level} layer ${l} ring ${ring}: span ${tN.span} / ${tO.span} and the room ${room}`);
+                  const roomless = (t: Any): [string, number][] => texelNumbers(t).filter(([k]) => k !== 'span' && k !== 'scale');
+                  bad.push(...differing(roomless(tN), roomless(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
+                  scaleMost = Math.max(scaleMost, Math.abs(tN.scale - tO.scale) / Math.max(1e-9, Math.abs(tO.scale)));
+                } else bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
                 if (!Object.is(tN.stormLeast, tO.stormLeast)) bad.push(`${si} ${level} layer ${l}: stormLeast ${tN.stormLeast} / ${tO.stormLeast}`);
                 // The third slice's wetness as `slicesInto` writes it (the larger of its own and the storm's), the base's own.
                 if (Object.is(Math.max(tN.wetPlace, tN.stormWet), tO.wetPlace)) wetOk++;
@@ -395,13 +418,17 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
           const A = N.RG.RQ_AT;
           const LM = N.LY.CLOUD_LAYER_MAX;
           const unused = (i: number): boolean => (i < A.types && Math.floor(i / A.layer) >= rn.count) || ([A.lz, A.lw, A.lx].some((b: number) => i >= b + rn.count && i < b + LM));
-          for (let i = 0; i < uo.length; i++) for (const c of ['x', 'y', 'z', 'w'] as const) if (!unused(i) && !Object.is(un[i][c], uo[i][c])) bad.push(`${si} ${level}: rq[${i}].${c} ${un[i][c]} / ${uo[i][c]}`);
-          for (let i = uo.length; i < un.length; i++) for (const c of ['x', 'y', 'z', 'w'] as const) if (un[i][c] !== 0) bad.push(`${si} ${level}: rq[${i}].${c} ${un[i][c]} (new, not nought)`);
+          // (Step 3's part 5, Storms on: the storm block's type value held to towering's, today's anvil off in a storm's core, and the anvil's
+          // three vectors after the array's end, are read only under a storm's weight or its anvil's egg, section 7's text and the anvil's
+          // suite holding that: aside here. With Storms off every one of them the base's, the new ones nought.)
+          const anvilLane = (i: number, c: string): boolean => STORM_ON[0] > 0 && ((i === A.cb && c === 'z') || (i >= A.cb + 6 && i < A.cb + 9));
+          for (let i = 0; i < uo.length; i++) for (const c of ['x', 'y', 'z', 'w'] as const) if (!unused(i) && !anvilLane(i, c) && !Object.is(un[i][c], uo[i][c])) bad.push(`${si} ${level}: rq[${i}].${c} ${un[i][c]} / ${uo[i][c]}`);
+          for (let i = uo.length; i < un.length; i++) for (const c of ['x', 'y', 'z', 'w'] as const) if (!anvilLane(i, c) && un[i][c] !== 0) bad.push(`${si} ${level}: rq[${i}].${c} ${un[i][c]} (new, not nought)`);
         }
       }
     }
-    report.push(`${label}: ${texels} texels, ${rains} rain reads, ${wetOk} wetness lanes`);
-    ok(texels > 100 && bad.length === 0, `${label}: the run's stack and types, every channel of the twin's texels in both rings (a storm core's allowance among them), the third slice's wetness, every lane of the cut's one array the card reads (part 4's two life vectors, after its end, nought) and the rain at the camera are ${BASE}'s to the bit (${texels} texels, ${rains} reads; differing: ${bad.slice(0, 3).join('; ') || 'none'})`);
+    report.push(`${label}: ${texels} texels, ${rains} rain reads, ${wetOk} wetness lanes, ${roomed} storm tops with the overshoot's room (the profile's scale moved by at most ${(100 * scaleMost).toFixed(1)}%)`);
+    ok(texels > 100 && bad.length === 0, `${label}: the run's stack and types, every channel of the twin's texels in both rings (a storm core's allowance among them), the third slice's wetness, every lane of the cut's one array the card reads (part 4's two life vectors, after its end, nought) and the rain at the camera are ${BASE}'s to the bit, but for a storm layer's top, span and profile scale by the overshoot's room with Storms on (${texels} texels, ${rains} reads, ${roomed} tops roomed, the scale at most ${(100 * scaleMost).toFixed(1)}% off; differing: ${bad.slice(0, 3).join('; ') || 'none'})`);
   };
   const decks = [
     [
@@ -526,8 +553,10 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   ok(!/stormAt|stormLifeAt|STORM/.test(light), 'the light function itself reads no slice: the storm\'s wetness comes to every light step in the wetness the map lays');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(/If\(k\.greaterThan\(0\), \(\) => \{\s*const lf = stormLifeOf\(MAP_NODE, e0\.z, e1\.x, g0\.w, g1\.x, g2\.x, \{\} as StormLife<Any>\);\s*life\.assign\(max\(life, vec4\(k\.mul\(lf\.grow\), k\.mul\(lf\.dying\), k\.mul\(lf\.rain\), k\)\)\);/.test(gpu) && gpu.includes('const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));'), "the slice's compute works each storm's life by the twin's rule from its own ceiling share, where its core reaches the texel, and writes the largest of each, times k, and k, into the layer's life page");
-  ok(gpu.includes('out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.w)), out3.y, max(out3.z, sk.z), out3.w));') && gpu.includes('.depth(l.add(STORM_LIFE_PAGE0)).level(0);'), "the map's rings take the core's allowance and the storm's wetness from one tap of the life page (the larger of the cover's and the wetness's own)");
+  // (Step 3's parts 5 and 6 and his notes of 4 December: where the core, the broad base or the ring reaches the texel; the rain the core's
+  // or "Rain under the base and ring" times the base's or the ring's weight, the larger; w the allowance, "Storm core fill" times the largest weight.)
+  ok(/const kc = max\(k, max\(kb, kr\)\)\.toVar\('swgStormKc'\);\s*If\(kc\.greaterThan\(0\), \(\) => \{\s*const lf = stormLifeOf\(MAP_NODE, e0\.z, e1\.x, g0\.w, g1\.x, g2\.x, \{\} as StormLife<Any>\);\s*life\.assign\(max\(life, vec4\(k\.mul\(lf\.grow\), k\.mul\(lf\.dying\), max\(k\.mul\(lf\.rain\), g6\.x\.mul\(lf\.rain\)\.mul\(max\(kb, kr\)\)\), g1\.w\.mul\(kc\)\)\)\);/.test(gpu) && gpu.includes('const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));'), "the slice's compute works each storm's life by the twin's rule from its own ceiling share, where its core, its broad base or its ring reaches the texel, and writes the largest of each, times k (the rain the larger of the core's and the base's and ring's share), and the allowance, into the layer's life page");
+  ok(gpu.includes('out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));') && gpu.includes('.depth(l.add(STORM_LIFE_PAGE0)).level(0);'), "the map's rings take the storm's allowance and its wetness from one tap of the life page (the larger of the cover's and the wetness's own)");
   const mapText = src('src/sky/clouds/cloudMap.ts');
   ok(mapText.includes('out[at + 10] = Math.max(t.wetPlace, t.stormWet);') && mapText.includes('out.stormWet = LEAST_OUT[1];'), "the twin's third slice lays the larger of the place's wetness and the storm's, as the rings do");
   const rain = src('src/sky/clouds/cloudRain.ts');
@@ -536,7 +565,9 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   ok(rg.includes('if ((sk[b + j] | 0) === CB_TYPE && (b4.x !== 0 || b4.y !== 0 || b4.z !== 0 || b5.x !== 0 || b5.y !== 0 || b5.z !== 0)) c.z = 1;'), "a layer holding cumulonimbus runs the card's sheet block where its Growing or Dying holds a change");
   const sheets = src('src/sky/clouds/cloudSheets.ts');
   ok(/export function lifeStrengthsInto\(out: Float64Array\): void \{\s*out\[SIT_GROWING\] = 0;\s*out\[SIT_DYING\] = 0;\s*\}/.test(sheets), "the sky's own Growing and Dying stay nought (each place's is its storm's), so the lab's preview works as it did");
-  ok(N.SL.STORM_SLICE_VEC4 === 2 * N.LY.CLOUD_LAYER_MAX + 3 && N.RG.RQ_AT.size === O.RG.RQ_AT.size + 2, "the life's numbers ride in arrays already bound: one vector more in the slice compute's own, two appended to the cut's one array (no new uniform array)");
+  // (Step 3's part 5 and his notes of 4 December: four vectors more and each layer's base in the slice compute's own, three more appended
+  // to the cut's one array: still no new uniform array.)
+  ok(N.SL.STORM_SLICE_VEC4 === 3 * N.LY.CLOUD_LAYER_MAX + 7 && N.RG.RQ_AT.size === O.RG.RQ_AT.size + 5, "the life's and the anvil's numbers ride in arrays already bound: the slice compute's own (part 4's one vector more, part 5's four and each layer's base), five appended to the cut's one array (part 4's two, part 5's three; no new uniform array)");
 }
 
 console.log(`\n${checks} checks passed`);

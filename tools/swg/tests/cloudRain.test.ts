@@ -60,6 +60,7 @@ import { RAIN_RING_N, RAIN_SPREAD, RainPlace, RainState, rainAtCamera, stepRain 
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_ROWS, RAIN_SHOWERS, RAIN_STEADY, forgetRainHere } from '../../../src/world/rainHere.ts';
 import { heapBaseOf, heapShareOf } from '../../../src/sky/clouds/cloudMarch.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
+import { READ_IN, READ_LIFE, stormReadKept } from '../../../src/sky/clouds/cloudStormSlice.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
@@ -439,7 +440,17 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
 // bearing a frame over the eight frames after the camera's read, the build before's own most from the same map and moment.
 {
   const RAIN_SRC = 'src/sky/clouds/cloudRain.ts';
-  const oldText = execFileSync('git', ['-C', root, 'show', `d8b3fe4:${RAIN_SRC}`], { encoding: 'utf8' }).replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${pathToFileURL(resolve(root, 'src/sky/clouds', p)).href}'`);
+  const oldRaw = execFileSync('git', ['-C', root, 'show', `d8b3fe4:${RAIN_SRC}`], { encoding: 'utf8' }).replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${pathToFileURL(resolve(root, 'src/sky/clouds', p)).href}'`);
+  // (Step 3's notes of 4 December: the broad base's column, a line the gate gained after it and nothing to do with the spread, laid into the
+  // build before's text where it stands in today's, so the two differ by the spread alone. Each line found once, or the test says so.)
+  const BASE_AT = '  if (storm) STORM_K[2] = Math.max(own * (1 - kS) + (stack[s + 1] - base) * kS - STORM_K[1], 1);';
+  const SLICE_AT = "import { READ_IN, READ_LIFE, READ_OUT, stormReadKept } from '";
+  const baseLaid = oldRaw.split(BASE_AT).length === 2 && oldRaw.split(SLICE_AT).length === 2;
+  const oldText = oldRaw
+    .replace(SLICE_AT, "import { READ_IN, READ_LIFE, READ_OUT, READ_TWO, stormReadKept } from '")
+    .replace(BASE_AT, `${BASE_AT}\n  if (storm && READ_OUT[1] > 0) STORM_K[2] = Math.max(STORM_K[2], own * (1 - READ_OUT[1]) + (stack[s + 1] - base) * READ_OUT[1] - READ_TWO[0]);`);
+  const nowText = readFileSync(resolve(root, RAIN_SRC), 'utf8');
+  ok(baseLaid && /if \(storm && READ_OUT\[1\] > 0\) STORM_K\[2\] = Math\.max\(STORM_K\[2\], own \* \(1 - READ_OUT\[1\]\) \+ \(stack\[s \+ 1\] - base\) \* READ_OUT\[1\] - READ_TWO\[0\]\);/.test(nowText), "the build before's text takes the broad base's line where today's holds it (its storm column and its import found once each)");
   const tmp = mkdtempSync(join(tmpdir(), 'swg3js-rain-'));
   process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
   writeFileSync(join(tmp, 'cloudRain.ts'), oldText);
@@ -572,7 +583,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   const typeV = RECIPE_TYPE_VALUE.cumulonimbus;
   const x0 = I.camX;
   const z0 = I.camZ;
-  const counts = { places: 0, rainGated: 0, clearGated: 0, rainMap: 0, clearMap: 0, kinds: 0 };
+  const counts = { places: 0, rainGated: 0, clearGated: 0, rainMap: 0, clearMap: 0, kinds: 0, stormy: 0 };
   for (let j = 0; j < 24; j++) {
     for (let i = 0; i < 24; i++) {
       I.camX = x0 - 12_000 + i * 1000 + 0.25;
@@ -613,6 +624,16 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         most = Math.max(most, recipeAt(s, d, row, fr, lo));
       }
       const clear = !(most > 0.02);
+      // (Step 3's parts 5 and 6 and his notes of 4 December: a place under a storm's core, broad base or ring stands the storm's column,
+      // which this check's line does not draw: left out here, counted, the storms' own suites holding their columns.)
+      READ_IN[0] = 0;
+      READ_IN[1] = 0;
+      READ_IN[2] = 0;
+      stormReadKept(run.planF);
+      if (run.stackF[27] < -0.5 && READ_LIFE[3] > 0) {
+        counts.stormy++;
+        continue;
+      }
       counts.places++;
       if (gated > 0.02) counts.rainGated++;
       if (gated > 0.02 && clear) counts.clearGated++;
@@ -625,7 +646,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   I.camZ = z0;
   const shareG = counts.clearGated / Math.max(counts.rainGated, 1);
   const shareM = counts.clearMap / Math.max(counts.rainMap, 1);
-  ok(counts.rainMap > 50 && shareM > 0.05 && shareG <= 0.04 && shareG < shareM / 3 && counts.rainGated > 0.5 * counts.rainMap && counts.kinds < 1e-12, `under a wet cumulonimbus deck at "Heaps draw the edge" nought the player's rain falls from the cut's own clouds: of ${counts.rainGated} raining places of ${counts.places}, ${counts.clearGated} (${(shareG * 100).toFixed(1)}%) have no cloud anywhere in the column over them by the check's line (his density a fiftieth of a whole cloud's: what is left are thin rims, his eroded value over nought at the column's foot), where the map's rain from ours' heaps' cores rained on ${counts.rainMap}, ${counts.clearMap} of them clear columns (${(shareM * 100).toFixed(1)}%); the kinds sum to the rate (worst ${counts.kinds.toExponential(1)})`);
+  ok(counts.rainMap > 50 && shareM > 0.05 && shareG <= 0.04 && shareG < shareM / 3 && counts.rainGated > 0.5 * counts.rainMap && counts.kinds < 1e-12, `under a wet cumulonimbus deck at "Heaps draw the edge" nought the player's rain falls from the cut's own clouds: of ${counts.rainGated} raining places of ${counts.places} (${counts.stormy} under a storm's weight left out), ${counts.clearGated} (${(shareG * 100).toFixed(1)}%) have no cloud anywhere in the column over them by the check's line (his density a fiftieth of a whole cloud's: what is left are thin rims, his eroded value over nought at the column's foot), where the map's rain from ours' heaps' cores rained on ${counts.rainMap}, ${counts.clearMap} of them clear columns (${(shareM * 100).toFixed(1)}%); the kinds sum to the rate (worst ${counts.kinds.toExponential(1)})`);
 }
 
 // ---------------------------------------------------------------------------------------------- 4. each cloud at its own height

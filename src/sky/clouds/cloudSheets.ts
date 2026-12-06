@@ -69,6 +69,18 @@ export const SHEET_KEYS = [
   'anvil',
   'anvilDepth',
   'anvilLean',
+  // Step 3's part 5 (the anvil of a storm, Storms on) and part 6 (its skin): cumulonimbus's sheet alone, appended so every key before keeps
+  // its place in a sheet's row.
+  'anvilFill',
+  'stormAnvilDepth',
+  'anvilFlare',
+  'anvilFlareSoft',
+  'anvilLid',
+  'overshoot',
+  'overshootWidth',
+  'anvilErodeLow',
+  'anvilErodeHigh',
+  'anvilStreaks',
 ] as const;
 export type SheetKey = (typeof SHEET_KEYS)[number];
 export const SHEET_KEY_COUNT = SHEET_KEYS.length;
@@ -76,7 +88,53 @@ export const SHEET_KEY_COUNT = SHEET_KEYS.length;
 export const SK: Readonly<Record<SheetKey, number>> = Object.freeze(Object.fromEntries(SHEET_KEYS.map((k, i) => [k, i])) as Record<SheetKey, number>);
 
 /** The dials only cumulonimbus's sheet shows (no other low type carries an anvil). */
-export const SHEET_ANVIL_KEYS: ReadonlySet<SheetKey> = new Set<SheetKey>(['anvil', 'anvilDepth', 'anvilLean']);
+export const SHEET_ANVIL_KEYS: ReadonlySet<SheetKey> = new Set<SheetKey>([
+  'anvil',
+  'anvilDepth',
+  'anvilLean',
+  'anvilFill',
+  'stormAnvilDepth',
+  'anvilFlare',
+  'anvilFlareSoft',
+  'anvilLid',
+  'overshoot',
+  'overshootWidth',
+  'anvilErodeLow',
+  'anvilErodeHigh',
+  'anvilStreaks',
+]);
+
+/**
+ * Step 3's parts 5 and 6: the storm anvil's keys, cumulonimbus's sheet's alone (no shared start in His recipe: no other type has an anvil),
+ * each with its start, its reason and its range (feel is the owner's: these are starts). Read only with Storms on (`cloudRecipeGpu.ts`'
+ * storm block); with Storms off today's anvil reads "Storms off: anvil spread" and "Storms off: anvil depth (m)".
+ */
+export const STORM_ANVIL_KEYS = {
+  /** Anvil fill: the share of the shape's red the anvil lets through where it stands whole (its calibrated cut, `recipeCutOf`); 0.9, the brief's (study 6.3: a thick, nearly solid sheet). */
+  anvilFill: { start: 0.9, range: [0, 1] },
+  /** Anvil depth (m): how far under the ceiling the anvil's band starts (its neck); 4,000, the brief's (study 6.3: the deep anvils of his reference shots). */
+  stormAnvilDepth: { start: 4_000, range: [0, 9_000] },
+  /** Flare toward the top: how sharply the anvil widens toward the ceiling (the egg met at a height share h of the band where egg is over 1 - h^p); 2.5, the brief's (a narrow neck under a broad top). */
+  anvilFlare: { start: 2.5, range: [0.3, 6] },
+  /** Flare softness: the share of the band the flare's edge is eased over; 0.05, the brief's (a crisp underside). */
+  anvilFlareSoft: { start: 0.05, range: [0.01, 0.3] },
+  /** Soft lid (m): metres under the lid over which the anvil closes; 300, the brief's (the flat top of his reference shots). */
+  anvilLid: { start: 300, range: [0, 2_000] },
+  /** Overshoot (m): how high a mature core's top domes over the ceiling (times its strength); 800, the brief's. */
+  overshoot: { start: 800, range: [0, 3_000] },
+  /** Overshoot width (km): the dome's width over the core; 4, the brief's. */
+  overshootWidth: { start: 4, range: [0.5, 15] },
+  /** Anvil carving: the low erosions' strength inside the anvil, in place of the tower's; 0.1, the brief's (part 6: a smooth sheet). */
+  anvilErodeLow: { start: 0.1, range: [0, 2] },
+  /** Anvil wispy edges: the detail erosions' strength inside the anvil; 0.5, the brief's (part 6: fibrous edges). */
+  anvilErodeHigh: { start: 0.5, range: [0, 2] },
+  /** Anvil streaks: how many times longer the billows are drawn along the storm's axis inside the anvil; 3, the brief's (part 6). */
+  anvilStreaks: { start: 3, range: [1, 8] },
+} as const satisfies Record<string, { start: number; range: readonly [number, number] }>;
+type StormAnvilKey = keyof typeof STORM_ANVIL_KEYS;
+function isStormAnvilKey(k: string): k is StormAnvilKey {
+  return k in STORM_ANVIL_KEYS;
+}
 /**
  * The dials read per layer that follow the SLOW strengths (a read's scale or shape: a change scales the noise's read about the world's
  * middle, so it must come in slowly or the far clouds sweep sideways; `slowStrengthsInto`), blended by the layer's mean mix.
@@ -148,9 +206,19 @@ export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   rise: 'Updraft (m/s)',
   lean: 'Lean with the wind',
   stretch: "Stretch along the layer's axis",
-  anvil: 'Anvil spread',
-  anvilDepth: 'Anvil depth (m)',
-  anvilLean: 'Anvil reach downwind (m)',
+  anvil: 'Storms off: anvil spread',
+  anvilDepth: 'Storms off: anvil depth (m)',
+  anvilLean: 'Anvil lean downwind (m)',
+  anvilFill: 'Anvil fill',
+  stormAnvilDepth: 'Anvil depth (m)',
+  anvilFlare: 'Flare toward the top',
+  anvilFlareSoft: 'Flare softness',
+  anvilLid: 'Soft lid (m)',
+  overshoot: 'Overshoot (m)',
+  overshootWidth: 'Overshoot width (km)',
+  anvilErodeLow: 'Anvil carving',
+  anvilErodeHigh: 'Anvil wispy edges',
+  anvilStreaks: 'Anvil streaks',
 };
 
 /** What a sheet dial does beyond its label, where the label cannot say it (the lab adds it to the slider's note). */
@@ -162,13 +230,25 @@ export const SHEET_KEY_NOTES: Readonly<Partial<Record<SheetKey, string>>> = {
   lean: "metres downwind a metre up (0 upright, 1 at 45 degrees), along the layer's wind now; a situation's change comes in slowly, as a size's does",
   stretch:
     "rolls and streets: the noise drawn out along the layer's own fixed axis (its seed, turned by the layer's turn; 0 round as today, 1 three times as long), never along the wind's heading, which wanders and would sweep the whole field round. A type's base alone: no situation may change it (the clouds would race along the axis)",
+  anvil: 'read only with Storms off (the anvil before the storms); with Storms on each storm grows its own anvil from its own life',
+  anvilDepth: 'read only with Storms off; with Storms on the anvil hangs from the ceiling by Anvil depth',
+  anvilFill: "with Storms on: the share of the shape the anvil keeps where it stands whole (0 none, 1 solid); a point's threshold is the lower of the tower's and the anvil's",
+  stormAnvilDepth: "with Storms on: the anvil's band runs from this far under the storm's ceiling up to it (its neck)",
+  anvilFlare: 'with Storms on: 1 a straight cone from the neck to the lid, more the widening kept for the top (a narrow neck under a broad top)',
+  anvilFlareSoft: "with Storms on: the share of the band the flare's edge is eased over (more a softer underside)",
+  anvilLid: 'with Storms on: the anvil closes over this many metres under its lid (more a softer top)',
+  overshoot: "with Storms on: a mature core's dome over the ceiling, times its strength; the storm layer's top rises by it times one plus Storms differ",
+  overshootWidth: "with Storms on: the dome's width over the core",
+  anvilErodeLow: "with Storms on: the anvil's own Carving, mixed in by the anvil's presence (at the tower's own value the anvil carves as the tower)",
+  anvilErodeHigh: "with Storms on: the anvil's own Wispy edges, mixed in by the anvil's presence",
+  anvilStreaks: "with Storms on: the billows drawn out along the storm's axis inside the anvil (1 none, 3 three times as long), the wispy channels kept",
 };
 
 /** The cut's own key behind each sheet dial (the curve's is the type's own pair); null for the two new dials. */
 function recipeKeyOf(type: SheetType, k: SheetKey): RecipeDial | null {
   if (k === 'from') return `${type}From` as RecipeDial;
   if (k === 'to') return `${type}To` as RecipeDial;
-  if (k === 'lean' || k === 'stretch') return null;
+  if (k === 'lean' || k === 'stretch' || isStormAnvilKey(k)) return null;
   return k as RecipeDial;
 }
 
@@ -176,6 +256,7 @@ function recipeKeyOf(type: SheetType, k: SheetKey): RecipeDial | null {
 export function sheetRangeOf(k: SheetKey): readonly [number, number] {
   if (k === 'lean') return LEAN_RANGE;
   if (k === 'stretch') return [0, 1];
+  if (isStormAnvilKey(k)) return STORM_ANVIL_KEYS[k].range;
   if (k === 'from' || k === 'to') return [0, 1];
   return RECIPE_RANGE[k as RecipeDial];
 }
@@ -188,6 +269,12 @@ export const LEAN_RANGE: readonly [number, number] = [0, 1.5];
 /** Each (type, dial)'s cut key, worked once (no string is made on the frame's path); null for the two new dials. */
 const SHARED_KEY: (RecipeDial | null)[] = [];
 for (let t = 0; t < SHEET_TYPES.length; t++) for (let k = 0; k < SHEET_KEYS.length; k++) SHARED_KEY.push(recipeKeyOf(SHEET_TYPES[t], SHEET_KEYS[k]));
+/** Step 3's parts 5 and 6: each key's own start where it has no shared one (the storm anvil's), else nought (Lean, Stretch). */
+const OWN_START = new Float64Array(SHEET_KEYS.length);
+for (let k = 0; k < SHEET_KEYS.length; k++) {
+  const key = SHEET_KEYS[k];
+  if (isStormAnvilKey(key)) OWN_START[k] = STORM_ANVIL_KEYS[key].start;
+}
 /**
  * Each dial's range (the frame's clamps read these), filled at the first step: `cloudRecipe.ts` and this module import each other,
  * so nothing of its is read while the modules load (a module cycle through a constant is a TDZ in node: the lesson).
@@ -211,7 +298,7 @@ function rangesReady(): void {
  */
 export function sharedOf(t: number, k: number): number {
   const rk = SHARED_KEY[t * SHEET_KEYS.length + k];
-  return rk === null ? 0 : RECIPE_TUNE[rk];
+  return rk === null ? OWN_START[k] : RECIPE_TUNE[rk];
 }
 
 // ------------------------------------------------------------------------------------------------ the sheets' store
@@ -725,7 +812,8 @@ export function valuesStep(): void {
     for (let k = 0; k < SHEET_KEY_COUNT; k++) {
       const i2 = t * SHEET_KEY_COUNT + k;
       const rk = SHARED_KEY[i2];
-      SHEET_BASE[i2] = 0;
+      // (A key with no shared number starts at its own: the storm anvil's, step 3's parts 5 and 6; nought for Lean and Stretch.)
+      SHEET_BASE[i2] = OWN_START[k];
       if (ownSet[i2] === 1) SHEET_BASE[i2] = own[i2];
       else if (rk !== null) SHEET_BASE[i2] = RECIPE_TUNE[rk];
       // The changes summed only where a situation holds the dial (so an empty sheet is its base to the bit).

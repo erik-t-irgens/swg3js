@@ -17,7 +17,7 @@ import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './c
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's twin, read at the gate's place as the card's tap reads it.
-import { READ_IN, READ_LIFE, READ_OUT, stormReadKept } from './cloudStormSlice.ts';
+import { READ_IN, READ_LIFE, READ_OUT, READ_TWO, stormReadKept } from './cloudStormSlice.ts';
 // Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
@@ -230,6 +230,9 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   // (Into a kept slot by plain branches: a fraction written conditionally into a local makes it a number.)
   STORM_K[2] = Math.max(own + CBW[0] * STORM_LAYERS[l * STORM_LAYER_FLOATS + 2], 1);
   if (storm) STORM_K[2] = Math.max(own * (1 - kS) + (stack[s + 1] - base) * kS - STORM_K[1], 1);
+  // His notes of 4 December: the broad base's column beside the core's, the taller standing (`recipeStormAdjustOf`'s rule: page one's y
+  // its weight, page two's x its depth under the storm top).
+  if (storm && READ_OUT[1] > 0) STORM_K[2] = Math.max(STORM_K[2], own * (1 - READ_OUT[1]) + (stack[s + 1] - base) * READ_OUT[1] - READ_TWO[0]);
   const height = STORM_K[2];
   // The column's foot: where its flat base has opened (`flatBase`, never over a tenth of it) and a tenth of the way up, both under
   // every low type's curve start, so his threshold there is the cut itself.

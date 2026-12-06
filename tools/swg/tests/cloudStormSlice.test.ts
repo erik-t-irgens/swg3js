@@ -132,15 +132,21 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
     const kd = SL.READ_OUT[3];
     const rec = N.TB.stormSlotRecord(0, Math.floor((100.5 - r.fullDrift[0]) / N.TB.STORM_STATE.side[0]), Math.floor((-300.25 - r.fullDrift[1]) / N.TB.STORM_STATE.side[0]), 0);
     const d = r.stackF[1] - rec.top;
-    life.push(`${age.toFixed(3)}: k ${k.toFixed(3)}, top under the ceiling ${Math.round(d)} m`);
+    // (Step 3's part 5: the layer's storm top is the ceiling plus the overshoot's room, "Overshoot" times one plus "Storms differ"; the
+    // storm's own top meets the ceiling, its dome the slice's.)
+    const dc = N.ST.STORM_LAYERS[1] - rec.top;
+    life.push(`${age.toFixed(3)}: k ${k.toFixed(3)}, top under the layer's storm top ${Math.round(d)} m, under the ceiling ${Math.round(dc)} m, kd ${kd.toFixed(1)}`);
     // Born at nought; its core whole between taking hold and raining out, its top at the storm top at maturity; nought past raining out.
     if (age === 0 && k !== 0) lifeOk = false;
     if (age >= 0.1 && age <= 0.35 && !(k > 0.98)) lifeOk = false;
-    if (age === 0.35 && !(Math.abs(kd) < 0.5 && Math.abs(d) < 0.5)) lifeOk = false;
+    // (Part 5: the overshoot's room over the ceiling, and the dome the slice folds into kd: at maturity kd is that room less the dome
+    // over the core's middle, more than nought and never more than "Overshoot" times the storm's strength.)
+    const room = N.SC.CLOUD_SCALE[0] * N.ST.STORM_ANVIL[0] * (1 + T.differ);
+    if (age === 0.35 && !(Math.abs(dc) < 0.5 && Math.abs(r.stackF[1] - N.ST.STORM_LAYERS[1] - room) < 0.5 && kd > -0.5 && room - kd > 0 && room - kd <= N.SC.CLOUD_SCALE[0] * N.ST.STORM_ANVIL[0] * rec.strength + 0.5)) lifeOk = false;
     if (age > g + rr && k !== 0) lifeOk = false;
     if (l !== 0) lifeOk = false;
   }
-  ok(lifeOk, `a storm stood at the camera (Dantooine's low deck) reads, at its core: born at nought, whole (k one) from taking hold through maturity, its top at the layer's storm top when mature, nought past raining out (${life.join('; ')})`);
+  ok(lifeOk, `a storm stood at the camera (Dantooine's low deck) reads, at its core: born at nought, whole (k one) from taking hold through maturity, its top at its ceiling when mature (the layer's storm top the overshoot's room over it, the dome over its middle the slice's), nought past raining out (${life.join('; ')})`);
   // The allowance is the map's: in a storm layer every texel's cut cover is the larger of its own and "Storm core fill" times k at the
   // place the sampler shows it (both rings, an empty texel's too); in a layer that is no storm layer nothing is added.
   N.RUN.cloudsDebug({ storm: { at: [100.5, -300.25], age: 0.3 } });
@@ -165,14 +171,17 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         SL.READ_IN[2] = (tz + 0.5) * tex - r.planF[o + 1];
         SL.stormReadKept(r.planF);
         const storm = r.stackF[l * V + 27] < -0.5;
-        const want = storm ? T.fill * SL.READ_OUT[2] : 0;
+        // (Step 3's parts 5 and 6: the life page's w, "Storm core fill" times the largest of the core's k, the broad base's and the ring's,
+        // never under the core's own.)
+        const want = storm ? SL.READ_LIFE[3] : 0;
+        const coreOk = !storm || want >= T.fill * SL.READ_OUT[2] - 1e-9;
         if (want > 0.4) cored++;
-        if (Math.abs(leastHere - want) < 1e-12 && t.localCover >= want && (want === 0 || t.localCover === Math.max(t.localCover, want))) leastOk++;
+        if (coreOk && Math.abs(leastHere - want) < 1e-12 && t.localCover >= want && (want === 0 || t.localCover === Math.max(t.localCover, want))) leastOk++;
         else leastBad++;
       }
     }
   }
-  ok(leastBad === 0 && cored > 10, `the map's twin lays a storm core's allowance in the cut's cover: every texel of a storm layer the larger of its own and "Storm core fill" (${T.fill}) times the slice's k there, both rings, nothing added in a layer that is no storm layer (${leastOk} texels, ${cored} in a core)`);
+  ok(leastBad === 0 && cored > 10, `the map's twin lays a storm core's allowance in the cut's cover: every texel of a storm layer the larger of its own and "Storm core fill" (${T.fill}) times the slice's weight there (the core's k, the broad base's or the ring's, never under the core's), both rings, nothing added in a layer that is no storm layer (${leastOk} texels, ${cored} in a core)`);
   N.RUN.cloudsDebug({ storm: null });
   r.detach();
   // The reach and the slots a texel reads, at the starts and at the dials' ends.
@@ -540,18 +549,21 @@ const standInByHand = (types: Float32Array): Float32Array => {
 {
   const march = src('src/sky/clouds/cloudMarch.ts');
   const body = march.slice(march.indexOf('function cutPlaceNodes('), march.indexOf('function cutReadKit('));
-  ok(/If\(hi\.lessThan\(-0\.5\), \(\) => \{\s*const sv = vec4\(face\.stormAt\(li, mp\)\)\.toVar\(`swgCloud\$\{t\}Sv`\);\s*If\(sv\.z\.greaterThan\(0\), \(\) => \{/.test(body) && (body.match(/face\.stormAt\(/g) ?? []).length === 1, 'the march reads the storm slice once a view sample, only in a storm layer (its s6.w the storm mark), at the same place as the pair, and moves the place only where k is over nought');
-  ok(body.includes('const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z };') && body.includes('const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);') && body.includes('pairAt, {} as RecipePlace<Any>);'), "the slice's core weight and premultiplied top, and the storm block, move the place through the composition the twins and the tests run (`recipeStormAdjustOf`), the place itself the build before's wiring");
+  // (Step 3's parts 5 and 6: its page two besides, only where an anvil's egg or a broad base reaches the place; the place moved where the
+  // core's k or the base's kb is over nought.)
+  ok(/If\(hi\.lessThan\(-0\.5\), \(\) => \{\s*const sv = vec4\(face\.stormAt\(li, mp\)\)\.toVar\(`swgCloud\$\{t\}Sv`\);/.test(body) && /If\(sv\.x\.greaterThan\(0\)\.or\(sv\.y\.greaterThan\(0\)\), \(\) => \{\s*tw\.assign\(face\.stormTwoAt\(li, mp\)\);/.test(body) && /If\(max\(sv\.z, sv\.y\)\.greaterThan\(0\), \(\) => \{/.test(body) && (body.match(/face\.stormAt\(/g) ?? []).length === 1 && (body.match(/face\.stormTwoAt\(/g) ?? []).length === 1, 'the march reads the storm slice once a view sample, only in a storm layer (its s6.w the storm mark), at the same place as the pair, its second page only under an anvil or a broad base, and moves the place only where k or the base\'s weight is over nought');
+  ok(body.includes('const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z, kb: sv.y, kbd: tw.x };') && body.includes('const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);') && body.includes('pairAt, {} as RecipePlace<Any>);'), "the slice's core weight and premultiplied top (and the broad base's pair), and the storm block, move the place through the composition the twins and the tests run (`recipeStormAdjustOf`), the place itself the build before's wiring");
   // (Part 4: the blend is `stormSheetOf`'s, part 3's a (1 - k) + max(b, 0) k to the bit with no life change: `cloudStormLife.test.ts`.)
   ok(body.includes('sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));') && body.includes('const reach = q2.w.sub(q2.z).div('), "the place's own Carving, Wispy edges and Thickness blend toward cumulonimbus's own by k (a (1 - k) + b k), and a type's own column is its thickness less p2.z");
   ok(march.includes("const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);") && march.includes('pairAtL, { x: null, W: null, wet: null });'), "the lit sample reads the slice with its place and hands it to its light steps, whose code is the build before's (their own covers are the map's, a storm core's allowance in them: nothing read or worked more in a light step)");
   const gpuText = src('src/sky/clouds/cloudMapGpu.ts');
-  // (Part 4: the rings' one tap reads the life page, whose w is page one's k, and lay its rain in the wetness too.)
-  ok(gpuText.includes('out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.w)), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
+  // (Part 4: the rings' one tap reads the life page and lay its rain in the wetness too; parts 5 and 6: its w is the allowance itself,
+  // "Storm core fill" times the largest of the core's, the broad base's and the ring's weights, the slice's.)
+  ok(gpuText.includes('out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
   ok(!/stormAt|STORM/.test(light), 'the light function itself reads no slice');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(gpu.includes('const s = stormSlotOf(MAP_NODE, e0.x.sub(px), e0.y.sub(pz), e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");
+  ok(gpu.includes('const s = stormSlotOf(MAP_NODE, dx, dz, e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const dx = e0.x.sub(px)') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");
   // (The empty-air jump's variants of the six, its resets and its bound after them, 3 December.)
 ok(/this\.nearPartNode, this\.farPartNode, this\.stormNode, this\.stormPartNode(, \.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ)?\]\);/.test(gpu), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
   ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 3 * CLOUD_LAYER_MAX && SL.STORM_LIFE_PAGE0 === 2 * CLOUD_LAYER_MAX, "the slice is a 16-bit float array picture on the far ring, two pages a layer (part 4's life pages after them all)");

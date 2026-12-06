@@ -1172,9 +1172,12 @@ export function recipeLowOf<N>(o: ShapeOps<N>, r: N, g: N, b: N, a: N, threshold
  * 40% of the column, billowy above 60%), then the low cloud eroded in turn by red times `eHigh`, green times 0.8 `eHigh` and blue
  * times 0.6 `eHigh`.
  */
-export function recipeDetailOf<N>(o: ShapeOps<N>, low: N, dr: N, dg: N, db: N, alt: N, eHigh: N): N {
+export function recipeDetailOf<N>(o: ShapeOps<N>, low: N, dr: N, dg: N, db: N, alt: N, eHigh: N, hold?: N): N {
   const one = o.k(1);
-  const f = o.clamp01(o.mul(o.sub(alt, o.k(0.4)), o.k(5)));
+  // (Step 3's part 6: `hold` the storm anvil's share at the point, which holds the turn off, so an anvil keeps the wispy channels; at
+  // nought, or not handed, his turn to the bit.)
+  const f0 = o.clamp01(o.mul(o.sub(alt, o.k(0.4)), o.k(5)));
+  const f = hold === undefined ? f0 : o.mul(f0, o.sub(one, hold));
   const r = o.mix(dr, o.sub(one, dr), f);
   const g = o.mix(dg, o.sub(one, dg), f);
   const b = o.mix(db, o.sub(one, db), f);
@@ -1230,7 +1233,51 @@ export interface RecipeLanes<N> {
   readonly rk: Lanes<N>;
   readonly rm: Lanes<N>;
   readonly rv: Lanes<N>;
+  /**
+   * Step 3's part 5 (the storm anvil; `cloudRecipeGpu.ts`' storm block cb[6], cb[7]): ra (the ceiling, world y; "Anvil depth" at the
+   * scale; "Flare toward the top"; "Flare softness"), rb ("Soft lid" at the scale; the calibrated cut of "Anvil fill"; part 6's "Anvil
+   * carving" and "Anvil wispy edges"). Handed where the anvil may stand (the march's every low layer, the twins'); absent, no anvil.
+   */
+  readonly ra?: Lanes<N>;
+  readonly rb?: Lanes<N>;
 }
+
+/** What the anvil makes of a point (`recipeAnvilOf`'s answer). */
+export interface RecipeAnvil<N> {
+  /** The anvil's share at the point: its flare (the egg met by the height in the band) times its lid, nought outside every egg. */
+  A: N;
+  /** The point's height share of the anvil's band (neck nought, ceiling one), clamped. */
+  h: N;
+  /** The lid: the larger of the ceiling and the place's own column's top (a mature core's carries the overshoot's dome). */
+  lidTop: N;
+  /** Where the anvil's band starts over the point (the neck raised by the egg's flare: `neck + he depth`), for the cloud above. */
+  under: N;
+}
+
+/**
+ * Step 3's part 5 (the anvil's cut, study 6.3): at a point of world height `y` of a place (its base, its column's height, its egg), from
+ * the storm lanes `ra`, `rb`. The band from the neck (the ceiling less "Anvil depth") to the ceiling, the point's share `h` of it; the flare,
+ * the egg thresholded by height (the anvil stands where the egg is over 1 - h^p, "Flare toward the top" p), eased over "Flare softness" of
+ * the band; the lid closing over "Soft lid" metres under the larger of the ceiling and the place's own column's top (a mature core's
+ * column carries the overshoot's dome: the storm slice's kd); the share A their product, nought where the egg is (to the bit). Into `out`.
+ */
+export function recipeAnvilOf<N>(o: ShapeOps<N>, y: N, base: N, height: N, egg: N, ra: Lanes<N>, rb: Lanes<N>, out: RecipeAnvil<N>): RecipeAnvil<N> {
+  const one = o.k(1);
+  const depth = o.max(ra.y, one);
+  const neck = o.sub(ra.x, depth);
+  const h = o.div(o.sub(y, neck), depth);
+  const he = o.pow(o.max(o.sub(one, egg), o.k(1e-6)), o.div(one, ra.z));
+  const flare = o.smoothstep(he, o.add(he, ra.w), h);
+  const lidTop = o.max(ra.x, o.add(base, height));
+  const lid = o.clamp01(o.div(o.sub(lidTop, y), o.max(rb.x, one)));
+  const gate = o.clamp01(o.mul(egg, o.k(1e20)));
+  out.A = o.mul(o.mul(flare, lid), gate);
+  out.h = o.clamp01(h);
+  out.lidTop = lidTop;
+  out.under = o.add(neck, o.mul(he, depth));
+  return out;
+}
+const ANVIL_AT: RecipeAnvil<unknown> = { A: 0, h: 0, lidTop: 0, under: 0 };
 
 /**
  * What the cut reads at every point of a place's column, worked once where the place is read (the role swap: the map does only the
@@ -1254,6 +1301,11 @@ export interface RecipePlace<N> {
    * own by the core weight (the light steps' own covers read it). Written only where a storm is handed.
    */
   cells?: N;
+  /**
+   * Step 3's part 5: the storm anvil's egg at the place (the storm slice's page one x; nought in every layer that is no storm layer and
+   * outside every egg), which `recipeCutWiredOf` lays the anvil by where the cut's storm lanes (`RecipeLanes.ra`, `rb`) are handed.
+   */
+  egg?: N;
 }
 
 export function newRecipePlace(): RecipePlace<number> {
@@ -1279,6 +1331,12 @@ export interface StormCore<N> {
   gs: N;
   ge: N;
   typeV: N;
+  /**
+   * His notes of 4 December (the broad base): the base's weight kb and kb times how far under the layer's storm top its top stands (the
+   * storm slice's page one y and page two x; nought outside every base). Absent, no base: part 4's numbers to the bit.
+   */
+  kb?: N;
+  kbd?: N;
 }
 
 /**
@@ -1351,7 +1409,7 @@ export function recipePlaceWiredOf<N>(
   out.density = keep('Dens', typeDensity);
   // Step 3's part 3: over numbers (the twins' and the tests' form), a storm handed whose core weight is over nought moves the place as
   // the card's storm branch does (`recipeStormAdjustOf`, only where a storm layer's tap finds k over nought); at nought nothing moves.
-  if (storm && (storm.k as unknown as number) > 0) {
+  if (storm && ((storm.k as unknown as number) > 0 || ((storm.kb as unknown as number | undefined) ?? 0) > 0)) {
     const a = recipeStormAdjustOf(o, out, cur, cells, s0, U, storm, STORM_ADJ as unknown as StormAdjust<N>);
     out.height = a.height;
     out.gs = a.gs;
@@ -1388,10 +1446,20 @@ const STORM_ADJ: StormAdjust<unknown> = { height: 1, gs: 0, ge: 1, typeV: 0, den
  * gate). Into `out`.
  */
 export function recipeStormAdjustOf<N>(o: ShapeOps<N>, place: RecipePlace<N>, cur: Lanes<N>, cells: N, s0: Lanes<N>, U: RecipeLanes<N>, storm: StormCore<N>, out: StormAdjust<N>): StormAdjust<N> {
-  const k = storm.k;
+  const k0 = storm.k;
   const col = STORM_COL as unknown as RecipeColumn<N>;
   col.base = place.base;
-  col.height = o.max(o.sub(o.add(o.mul(place.height, o.sub(o.k(1), k)), o.mul(o.sub(s0.y, place.base), k)), storm.kd), o.k(1));
+  col.height = o.max(o.sub(o.add(o.mul(place.height, o.sub(o.k(1), k0)), o.mul(o.sub(s0.y, place.base), k0)), storm.kd), o.k(1));
+  // His notes of 4 December: the broad base, its column from the place's own toward the base's by kb (as the core's by k), the taller of the
+  // two standing; and the type numbers toward cumulonimbus's by the larger weight. Where kb is nought (or not handed) the base's column is
+  // nought and the weight k: part 4's numbers to the bit.
+  let k = k0;
+  if (storm.kb !== undefined && storm.kbd !== undefined) {
+    const kb = storm.kb;
+    const hb = o.sub(o.add(o.mul(place.height, o.sub(o.k(1), kb)), o.mul(o.sub(s0.y, place.base), kb)), storm.kbd);
+    col.height = o.max(col.height, o.mul(hb, o.clamp01(o.mul(kb, o.k(1e20)))));
+    k = o.max(k0, kb);
+  }
   out.height = col.height;
   out.gs = coreMixOf(o, cur.x, storm.gs, k);
   out.ge = coreMixOf(o, cur.y, storm.ge, k);
@@ -1433,10 +1501,12 @@ export function recipeCoverWiredOf<N>(
 export interface RecipeWired<N> {
   col: RecipeColumn<N>;
   frame: RecipeFrame<N>;
+  /** Step 3's part 5: the anvil at the point where the storm lanes were handed (`recipeAnvilOf`'s answer, written into this record). */
+  anvil?: RecipeAnvil<N>;
 }
 
 export function newRecipeWired(): RecipeWired<number> {
-  return { col: newRecipeColumn(), frame: newRecipeFrame() };
+  return { col: newRecipeColumn(), frame: newRecipeFrame(), anvil: { A: 0, h: 0, lidTop: 0, under: 0 } };
 }
 
 /**
@@ -1449,11 +1519,36 @@ export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) =
   const col = out.col;
   col.base = place.base;
   col.height = place.height;
+  // Step 3's part 5: where the storm lanes and an egg are handed, the anvil's share at the point (`recipeAnvilOf`), and inside its band the
+  // point measured against the storm's column (the place's base to the lid) blended with its own by that share, a (1 - A) + b A: at A
+  // nought the place's own column to the bit. Part 6: its own Carving and Wispy edges in place of the tower's by the same share.
+  let eL = U.re.x;
+  let eH = U.re.y;
+  let an: RecipeAnvil<N> | null = null;
+  if (U.ra && U.rb && place.egg !== undefined) {
+    an = recipeAnvilOf(o, y, place.base, place.height, place.egg, U.ra, U.rb, (out.anvil ?? (ANVIL_AT as unknown as RecipeAnvil<N>)) as RecipeAnvil<N>);
+    an.A = keep('AnvA', an.A);
+    col.height = keep('AnvH', coreMixOf(o, place.height, o.sub(an.lidTop, place.base), an.A));
+    // (a + (b - a) A, so a skin dial at the tower's own number is the tower's to the bit at any share.)
+    eL = o.add(eL, o.mul(o.sub(U.rb.z, eL), an.A));
+    eH = o.add(eH, o.mul(o.sub(U.rb.w, eH), an.A));
+  }
   recipeColumnAt(o, y, col);
   col.alt = keep('Alt', col.alt);
   col.below = keep('Below', col.below);
-  const look: RecipeLook<N> = { erodeLow: U.re.x, erodeHigh: U.re.y, flatBase: U.rh.z, anvil: U.rk.x, anvilDepth: U.rk.y, wetFirms: U.rk.w };
+  const look: RecipeLook<N> = { erodeLow: eL, erodeHigh: eH, flatBase: U.rh.z, anvil: U.rk.x, anvilDepth: U.rk.y, wetFirms: U.rk.w };
   recipeCutFrameOf(o, col, place.W, place.gs, place.ge, place.typeV, place.wet, look, out.frame);
+  if (an !== null && U.rb) {
+    // The anvil's threshold, mixed from one toward the calibrated cut of "Anvil fill" by its share, and the point's the lower of the
+    // tower's and the anvil's (more cover is still more cloud: the tower's falls with the cover, the anvil's stands); at A nought it is one,
+    // and the tower's (never over one) stands to the bit. The lean: the anvil's share times the band's height squared (today's lean is
+    // nought with Storms on: no type value passes towering's, `cloudRecipeGpu.ts`' storm block), the anvil's weight its share.
+    const f = out.frame;
+    const thrA = o.add(o.sub(o.k(1), an.A), o.mul(U.rb.y, an.A));
+    f.threshold = o.min(f.threshold, thrA);
+    f.lean = o.add(f.lean, o.mul(an.A, o.mul(an.h, an.h)));
+    f.anvilW = o.max(f.anvilW, an.A);
+  }
   return out;
 }
 

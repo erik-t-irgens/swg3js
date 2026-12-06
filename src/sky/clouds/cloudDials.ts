@@ -387,9 +387,9 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
   wetFirms:
     "Wet firms: both erosions times (1 - this times the place's wetness). 0: rain clouds as wispy as fair ones; 1, a fully wet cloud's edges uncarved. OURS, 0.3: a raining cloud holds more water and has firmer, less wispy edges, a little",
   anvil:
-    "Anvil spread (ours; his recipe has none): how far the cut falls near a column's top as its type passes towering (his type 0.75) toward cumulonimbus, a share of the room the cut leaves at the place (so a clear place stays clear and more cover is more anvil), and only where the column's top comes within the anvil's depth of the layer's top (the updraft meets the ceiling: the layer's top stands for the tropopause until step 2; a column a blend of types stops short of it spreads nothing, where it drew a smooth sheet with a hard rim). 0, no anvil (his narrowing top); 1, the top cut no harder than the place's own cut at the column's middle, a flat head as wide as the cloud under it. 0.9; nothing at all below towering (a cumulus stays his). Its spread wider than the base and the tropopause come later (step 2)",
-  anvilDepth: "Anvil depth (m): metres under a column's top from which the anvil's spread rises, and how near the layer's top a column must reach to spread one: small, a thin head on the tallest columns alone; large, a deep one on columns a little short of the top too. 1,050 m, 0.3 of his 3.5 km layer (the 0.7 share it started at)",
-  anvilLean: "Anvil reach downwind (m): metres the anvil's read leans downwind at a column's top at cumulonimbus (growing with the height's square, so the base stays put), only where an anvil stands (a column at the layer's top): 0, upright, a storm's top seen from above in round billows; more, sheared downwind, its billows drawn out into smears along the wind (at 2,000 m clearly so from above). 2,000",
+    "Storms off: anvil spread (ours; his recipe has none; read only with Storms off, the storm anvil of step 3 standing in its place with Storms on, cumulonimbus's sheet's Anvil keys): how far the cut falls near a column's top as its type passes towering (his type 0.75) toward cumulonimbus, a share of the room the cut leaves at the place (so a clear place stays clear and more cover is more anvil), and only where the column's top comes within the anvil's depth of the layer's top (the updraft meets the ceiling: the layer's top stands for the tropopause until step 2; a column a blend of types stops short of it spreads nothing, where it drew a smooth sheet with a hard rim). 0, no anvil (his narrowing top); 1, the top cut no harder than the place's own cut at the column's middle, a flat head as wide as the cloud under it. 0.9; nothing at all below towering (a cumulus stays his). Its spread wider than the base and the tropopause come later (step 2)",
+  anvilDepth: "Storms off: anvil depth (m) (read only with Storms off; the storm anvil's own is cumulonimbus's sheet's Anvil depth): metres under a column's top from which the anvil's spread rises, and how near the layer's top a column must reach to spread one: small, a thin head on the tallest columns alone; large, a deep one on columns a little short of the top too. 1,050 m, 0.3 of his 3.5 km layer (the 0.7 share it started at)",
+  anvilLean: "Anvil lean downwind (m): metres the anvil's read leans downwind at its top (with Storms on, the storm anvil's, by its share times its band's height squared; with Storms off today's, at a column's top at cumulonimbus, growing with the height's square, so the base stays put, only where an anvil stands, a column at the layer's top): 0, upright, a storm's top seen from above in round billows; more, sheared downwind, its billows drawn out into smears along the wind (at 2,000 m clearly so from above). 2,000",
   slide: "Drift with the wind: how the whole noise (shape and billows together) slides, a multiple of our wind's drift: 0, the noise held still while the map drifts (the clouds morph in place); 1, the clouds ride the wind. 1 (his slide is quadratic in his own wind number, a quirk not copied)",
   rise: 'Updraft (m/s): how fast the noise rises through the clouds (the height curve and the cut stay put, so the shapes seem to boil up): 0, still; more, faster. His 3.5',
   curlSlide: "Swirl drift: the swirl's own slide on top of the noise's, a multiple of our drift: 0, the swirls ride with the billows; more, they move through them. His 0",
@@ -440,9 +440,9 @@ export const RECIPE_LABELS: Record<RecipeDial, string> = {
   nimbostratusTo: 'Nimbostratus top at (share)',
   wetThickens: 'Wet thickens',
   wetFirms: 'Wet firms',
-  anvil: 'Anvil spread',
-  anvilDepth: 'Anvil depth (m)',
-  anvilLean: 'Anvil reach downwind (m)',
+  anvil: 'Storms off: anvil spread',
+  anvilDepth: 'Storms off: anvil depth (m)',
+  anvilLean: 'Anvil lean downwind (m)',
   slide: 'Drift with the wind',
   rise: 'Updraft (m/s)',
   curlSlide: 'Swirl drift',
@@ -523,7 +523,7 @@ export function sheetDialGroup(): DialGroup {
         if (s >= 0 && situationTakes(s, key)) continue;
         const [min, max] = sheetRangeOf(key);
         const more = SHEET_KEY_NOTES[key] ? ` (${SHEET_KEY_NOTES[key]})` : '';
-        const unit = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean'].includes(key) ? 'm' : key === 'rise' ? 'm/s' : '';
+        const unit = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean', 'stormAnvilDepth', 'anvilLid', 'overshoot'].includes(key) ? 'm' : key === 'rise' ? 'm/s' : key === 'overshootWidth' ? 'km' : '';
         const common = { kind: 'number' as const, key: `tune.sheets.${type}.${part}.${key}`, label: SHEET_KEY_WORDS[key], min, max, step: stepOf(min, max), unit, page: [type, part] as const };
         if (s < 0) {
           dials.push({
@@ -610,9 +610,17 @@ export const STORM_NOTES: Record<StormDial | 'ceiling', string> = {
   rise: 'How fast a storm\'s top climbs, m/s at a 130-minute life. More, it meets the ceiling sooner; too slow and it rains out before it gets there (16 to 24 minutes to the ceilings at the starts).',
   rainOut: 'Raining out, a part of the life (its minutes after the number): the body rains and falls apart under its anvil. 0, it goes straight to lingering.',
   linger: 'Lingering, a part of the life (its minutes after the number): the anvil drifting on after the body has gone. 0, the storm is gone as it rains out.',
-  spread: 'How fast the anvil widens once the top meets the ceiling, m/s at a 130-minute life. 0, an anvil no wider than the storm; more, a broad anvil sooner. Nothing draws the anvil yet (it comes with step 3\'s part 5): moved now, it changes only how far each place looks for storms that may reach it, and so what the storms cost, not what you see.',
-  stream: 'How fast the anvil stretches downwind, m/s at a 130-minute life. 0, a round anvil (a calm day\'s); more, a long plume downwind. Nothing draws the anvil yet (it comes with step 3\'s part 5): moved now, it changes only how far each place looks for storms that may reach it, and so what the storms cost, not what you see.',
-  upwind: "How far the anvil reaches against the wind, a share of its downwind length (times the storm's strength). 0, none upwind; 0.5, half as far upwind as down. Nothing draws the anvil yet (it comes with step 3's part 5): moved now, it changes only how far each place looks for storms that may reach it, and so what the storms cost, not what you see.",
+  spread: "How fast the anvil widens once the top meets the ceiling, m/s at a 130-minute life. 0, an anvil no wider than the storm; more, a broad anvil sooner. It also sets how far each place looks for storms that may reach it, and so what the storms cost.",
+  stream: "How fast the anvil stretches downwind, m/s at a 130-minute life. 0, a round anvil (a calm day's); more, a long plume downwind. It also sets how far each place looks for storms, and so what they cost.",
+  upwind: "How far the anvil reaches against the wind, a share of its downwind length (times the storm's strength). 0, none upwind; 0.5, half as far upwind as down.",
+  anvilIn: "How slowly the anvil (and the overshoot's dome over the core) comes in once the storm's top meets the ceiling, a share of the life (its minutes after the number). 0, at once; 0.25, over a quarter of the life.",
+  anvilFade: "How much of the anvil is gone by the end of the storm's life, eased over lingering. 0, the anvil stays whole to the end and goes at once with its storm; 1, it thins away as it lingers.",
+  baseWidth: "How wide the storm's broad, flat-bottomed base is under its neck, times the storm's width. 1, no wider than the rising column; more, a base reaching out toward the anvil's breadth (2.5: some 25 km under a 10 km storm).",
+  baseHeight: "How far up the storm its broad base stands, a share of the storm's height over its layer's base. Less, a thin shelf; more, a thick base that reaches toward the neck (the ceiling less the anvil's depth).",
+  ring: "How many towering cumulus stand in a ring round each storm, born as it grows and gone as it rains out (each its own time). 0, none: the storm alone in the open sky.",
+  ringOut: "How far out the ring of cumulus stands from the storm's core, times the storm's width. Less, crowding the storm's base; more, a wide ring in the open sky.",
+  ringRain: "How hard it rains under the broad base and the ring, a share of the core's own rain (it follows the storm's age as the core's does, and the player's rain with it). 0, dry; 1, as hard as under the core.",
+  heaps: "Tall heaps of cumulus in the open sky between the storms on the storm-deck worlds (Naboo, Corellia, Talus, Rori, Endor, Kashyyyk): a share of the low deck's own cover, weighed by how hard each level thunders, drawn as towering cumulus. 0, today's open sky; 1, the most thundering level's heaps as thick as its low deck, the other thundering levels in proportion, fair levels none. Moving it lays the stack again (nothing is built); it may make the storm-deck worlds cost more on stormy days.",
   fill: "How much of a storm's core the noise may fill: in a storm's core the cut allows at least this much (times how far in the core you are). 0, a storm in a thin field is a few separate towers; 1, one solid tower. The tower's shape is the same noise either way: the fill only lets more of its middle be cloud.",
   hold: "How slowly a new storm's core takes over its place, a share of the life (its minutes at the lifetime now after the number). 0, the storm's core stands at once at birth; 0.15, it comes in over a sixth of the life. Before it holds, the place draws as it did (towering cumulus where the deck lays cumulonimbus).",
   rainIn: "How slowly the rain under a storm comes on once its top meets the ceiling, a share of the life (its minutes at the lifetime now after the number). 0, the storm rains hard the moment it is mature; 0.25, its rain builds over a quarter of the life. It falls away as the storm rains out either way, and under a storm that never reaches the ceiling it starts as that storm begins to rain out.",
@@ -636,10 +644,18 @@ const STORM_LABELS: Record<StormDial | 'ceiling', string> = {
   fill: 'Storm core fill',
   hold: 'Storm takes hold (share of the life)',
   rainIn: 'Rain comes in (share of the life)',
+  anvilIn: 'Anvil grows in (share of the life)',
+  anvilFade: 'Anvil fades as it lingers',
+  baseWidth: 'Base width (× storm width)',
+  baseHeight: 'Base height (share)',
+  ring: 'Cumulus round a storm',
+  ringOut: 'Ring distance (× storm width)',
+  ringRain: 'Rain under the base and ring (share)',
+  heaps: 'Heaps between storms',
 };
-const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s' };
-/** The dials in the tab's order: the parts read now (parts 1 to 3); the later parts add their own after them. */
-export const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind'];
+const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×' };
+/** The dials in the tab's order: the life (parts 1 to 4), the anvil (part 5), the broad base and the ring (his notes of 4 December), the heaps between storms (5 December). */
+export const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps'];
 const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut', 'linger']);
 
 /**
@@ -685,20 +701,20 @@ export function stormDialGroup(): DialGroup {
         note: STORM_NOTES[k],
         min,
         max,
-        step: k === 'life' ? 1 : k === 'most' ? 0.5 : stepOf(min, max),
+        step: k === 'life' || k === 'ring' ? 1 : k === 'most' ? 0.5 : stepOf(min, max),
         unit: STORM_UNITS[k] ?? '',
         get: () => STORM_TUNE[k],
         set: (v: number) => CLOUDS_TUNE_HOOK.tune({ storms: { [k]: v } }),
         ...(STORM_PARTS.has(k) ? { text: (v: number) => `${Math.round(stormPartMinutes(v))} min at ${Math.round(STORM_TUNE.life)}` } : {}),
         // Part 3: "Storm takes hold" a share of the life itself (not a weighed part): its minutes at the lifetime now; part 4's "Rain comes
         // in" so too.
-        ...(k === 'hold' || k === 'rainIn' ? { text: (v: number) => `${Math.round(v * STORM_TUNE.life * 10) / 10} min at ${Math.round(STORM_TUNE.life)}` } : {}),
+        ...(k === 'hold' || k === 'rainIn' || k === 'anvilIn' ? { text: (v: number) => `${Math.round(v * STORM_TUNE.life * 10) / 10} min at ${Math.round(STORM_TUNE.life)}` } : {}),
       };
     }),
   ];
   return {
     title: 'Storms',
-    note: "A storm is the deck's cumulonimbus born, grown and dying on its own clock: every player sees the same storm at the same age. The lifetime is the one length of a life; the parts are weights normalised to one, and every speed is given at a 130-minute life. Numbers only: nothing is built.",
+    note: "A storm is the deck's cumulonimbus born, grown and dying on its own clock: every player sees the same storm at the same age. The lifetime is the one length of a life; the parts are weights normalised to one, and every speed is given at a 130-minute life. Its anvil spreads from the moment its top meets the ceiling and lingers after it rains out (its shape: cumulonimbus's sheet's Anvil rows in Type sheets); a broad base and a ring of towering cumulus stand round it, raining lighter than its core. Numbers only: nothing is built.",
     dials,
   };
 }

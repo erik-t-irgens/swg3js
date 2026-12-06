@@ -40,7 +40,7 @@ import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 // Step 3's part 3: the storm slice (the table it is worked from, its numbers and its per-slot rule, the twin's).
 import { STORM_CELLS_MOST, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
-import { STORM_LIFE_PAGE0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, stormLifeOf, stormSlotOf, type StormLife, type StormSlot } from './cloudStormSlice.ts';
+import { STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
 // The empty-air jump (3 December): the gathering picture the rings' computes keep beside the map, and the bound the march reads.
 import {
   JC,
@@ -75,7 +75,7 @@ import { RECIPE_U } from './cloudRecipeGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, atomicMax, atomicMin, ceil, clamp, exp2, float, floatBitsToUint, floor, instanceIndex, int, ivec2, localId, log2, max, min, mix, pow, renderGroup, select, smoothstep, sqrt, step, storage, storageTexture, texture, uint, uintBitsToFloat, uniform, uniformArray, vec2, vec3, vec4, workgroupArray, workgroupBarrier } = TSL as Any;
+const { Fn, If, Loop, abs, atomicMax, atomicMin, ceil, clamp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, localId, log2, max, min, mix, pow, renderGroup, select, smoothstep, sqrt, step, storage, storageTexture, texture, uint, uintBitsToFloat, uniform, uniformArray, vec2, vec3, vec4, workgroupArray, workgroupBarrier } = TSL as Any;
 
 /** The jump's operations over nodes for the map's computes (`cloudJump.ts`' `JumpOps`). */
 const JUMP_MAP: JumpOps<Any> = {
@@ -527,6 +527,12 @@ export class CloudMapGpu {
         const g0 = sU.element(int(2 * CLOUD_LAYER_MAX));
         const g1 = sU.element(int(2 * CLOUD_LAYER_MAX + 1));
         const g2 = sU.element(int(2 * CLOUD_LAYER_MAX + 2));
+        // Part 5 and his notes of 4 December: the anvil's, the base's and the ring's numbers (`STORM_SLICE_U`'s g3 to g6).
+        const g3 = sU.element(int(2 * CLOUD_LAYER_MAX + 3));
+        const g4 = sU.element(int(2 * CLOUD_LAYER_MAX + 4));
+        const g5 = sU.element(int(2 * CLOUD_LAYER_MAX + 5));
+        const g6 = sU.element(int(2 * CLOUD_LAYER_MAX + 6));
+        const anvC: StormAnvilC<Any> = { r0: g2.y, spread: g2.z, stream: g2.w, upwind: g3.x, invIn: g3.y, fade: g3.z, lingerFrom: g3.w, invLinger: g4.x, over: g4.y, invDome: g4.z };
         Loop({ start: int(0), end: layersN, type: 'int', condition: '<', name: 'sl' }, ({ sl }: Any) => {
           const a = sU.element(sl.mul(2));
           const b = sU.element(sl.mul(2).add(1));
@@ -548,8 +554,13 @@ export class CloudMapGpu {
             const best = float(-1e30).toVar('swgStormBest');
             const out = vec4(0, 0, 0, 0).toVar('swgStormOut');
             // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the rain
-            // phase, and k (each storm's own life by its own ceiling share, the table's [4]: `stormLifeOf`, the twin's rule).
+            // phase (each storm's own life by its own ceiling share, the table's [4]: `stormLifeOf`, the twin's rule); since part 5 the
+            // ring's and the base's lighter rain beside it, and its w the least allowance (the fill times the largest of k, kb, the ring's).
             const life = vec4(0, 0, 0, 0).toVar('swgStormLife');
+            // Part 5 and his notes of 4 December: page two (kb, kbd, the stretch), and the anvil's best and next egg with the best's stretch.
+            const two = vec4(0, 0, 0, 0).toVar('swgStormTwo');
+            const eg = vec4(0, 0, 0, 0).toVar('swgStormEgg');
+            const lb = sU.element(int(STORM_SLICE_C0).add(sl)).x;
             const page = sl.mul(NS * NS);
             Loop({ start: loz, end: hiz, type: 'int', condition: '<=', name: 'scz' }, ({ scz }: Any) => {
               const sz = int(b.y).add(scz).add(NS).mod(NS);
@@ -559,34 +570,89 @@ export class CloudMapGpu {
                   const e = page.add(sz.mul(NS)).add(sx).mul(STORM_SLOTS).add(sls).mul(STORM_SLOT_FLOATS / 4);
                   const e0 = table.element(e).toVar('swgStormE0');
                   If(e0.z.greaterThanEqual(0), () => {
-                    const e1 = table.element(e.add(1));
-                    const s = stormSlotOf(MAP_NODE, e0.x.sub(px), e0.y.sub(pz), e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);
+                    const e1 = table.element(e.add(1)).toVar('swgStormE1');
+                    const dx = e0.x.sub(px).toVar('swgStormDx');
+                    const dz = e0.y.sub(pz).toVar('swgStormDz');
+                    const s = stormSlotOf(MAP_NODE, dx, dz, e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);
+                    const an = stormAnvilOf(MAP_NODE, dx, dz, e0.z, e1.x, e0.w, e1.y, e1.z, g0.w, g1.x, anvC, {} as StormAnvil<Any>);
                     const k = float(s.k).toVar('swgStormK');
+                    const kd = k.mul(max(b.w.sub(e1.w).sub(an.lift), 0)).toVar('swgStormKd');
                     const score = select(k.greaterThan(0), k, float(-1).sub(s.r));
                     If(score.greaterThan(best), () => {
                       best.assign(score);
-                      out.assign(vec4(0, e0.z, k, s.kd));
+                      out.assign(vec4(out.x, out.y, k, kd));
                     });
-                    If(k.greaterThan(0), () => {
+                    const egg = float(an.egg).toVar('swgStormE');
+                    If(egg.greaterThan(eg.x), () => {
+                      eg.assign(vec4(egg, eg.x, an.sx, an.sz));
+                    }).ElseIf(egg.greaterThan(eg.y), () => {
+                      eg.y.assign(egg);
+                    });
+                    two.y.assign(max(two.y, an.under));
+                    // The broad base (the twin's rule in line): its weight in page one's y, its depth in page two's x.
+                    const dist = pow(dx.mul(dx).add(dz.mul(dz)), 0.5).toVar('swgStormDist');
+                    const kb = smoothstep(0, 1, float(2).mul(float(1).sub(dist.mul(g4.w)))).mul(s.life).toVar('swgStormKb');
+                    If(kb.greaterThan(out.y), () => {
+                      out.y.assign(kb);
+                      two.x.assign(kb.mul(max(b.w.sub(lb.add(g5.x.mul(e1.w.sub(lb)))), 0)));
+                    });
+                    // The ring of cumulus (the twin's loop: the first feeder upwind, each turned from the last).
+                    const kr = float(0).toVar('swgStormKr');
+                    If(g5.y.greaterThan(0.5).and(dist.lessThan(g5.z.mul(1.3).add(float(2).div(g5.w)))), () => {
+                      const kout = float(1).sub(smoothstep(0, 1, e0.z.sub(g0.w).mul(g1.x))).toVar('swgStormKout');
+                      const seed = fract(float(sx).mul(0.7548776662).add(float(sz).mul(0.569840291)).add(float(sls).mul(0.5)).add(e0.w.mul(0.137))).toVar('swgStormSeed');
+                      const u = vec2(e1.y.negate(), e1.z.negate()).toVar('swgStormU');
+                      Loop({ start: int(0), end: int(g5.y), type: 'int', condition: '<', name: 'sfj' }, ({ sfj }: Any) => {
+                        const jf = float(sfj);
+                        const h1 = fract(seed.add(jf.mul(0.618034))).toVar('swgStormH1');
+                        const h2 = fract(seed.mul(1.7).add(jf.mul(0.414214))).toVar('swgStormH2');
+                        const dj = g5.z.mul(float(0.85).add(h1.mul(0.3)));
+                        const sj = g5.z.mul(0.3).mul(h2.sub(0.5));
+                        const fx = e0.x.add(u.x.mul(dj)).sub(u.y.mul(sj)).sub(px);
+                        const fz = e0.y.add(u.y.mul(dj)).add(u.x.mul(sj)).sub(pz);
+                        const kin = smoothstep(0, 1, e0.z.sub(g0.w.mul(0.5).mul(h2)).mul(g0.z));
+                        const rf = pow(fx.mul(fx).add(fz.mul(fz)), 0.5).mul(g5.w.div(float(0.7).add(h1.mul(0.6))));
+                        const kj = smoothstep(0, 1, float(2).mul(float(1).sub(rf))).mul(kin.mul(kout));
+                        kr.assign(max(kr, kj));
+                        u.assign(vec2(u.x.mul(g6.y).sub(u.y.mul(g6.z)), u.x.mul(g6.z).add(u.y.mul(g6.y))));
+                      });
+                    });
+                    const kc = max(k, max(kb, kr)).toVar('swgStormKc');
+                    If(kc.greaterThan(0), () => {
                       const lf = stormLifeOf(MAP_NODE, e0.z, e1.x, g0.w, g1.x, g2.x, {} as StormLife<Any>);
-                      life.assign(max(life, vec4(k.mul(lf.grow), k.mul(lf.dying), k.mul(lf.rain), k)));
+                      life.assign(max(life, vec4(k.mul(lf.grow), k.mul(lf.dying), max(k.mul(lf.rain), g6.x.mul(lf.rain).mul(max(kb, kr))), g1.w.mul(kc))));
                     });
                   });
                 });
               });
             });
+            out.x.assign(eg.x);
+            const mw = clamp(eg.x.sub(eg.y).mul(1 / STORM_STRETCH_MARGIN), 0, 1);
+            // (In km: a lingering anvil's far end lies past the 16-bit float's 65,504.)
+            two.z.assign(eg.z.mul(mw).mul(STORM_STRETCH_KM));
+            two.w.assign(eg.w.mul(mw).mul(STORM_STRETCH_KM));
             const st = storageTexture(stormT, ivec2(i, j), out).depth(sl.mul(2));
             st.toWriteOnly();
             st.toStack();
+            const stTwo = storageTexture(stormT, ivec2(i, j), two).depth(sl.mul(2).add(1));
+            stTwo.toWriteOnly();
+            stTwo.toStack();
             const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));
             sl2.toWriteOnly();
             sl2.toStack();
             // The empty-air jump: where a storm's core reaches the texel, how far under the layer's storm top its storm stands at the
-            // least any half-float rounding allows (`jumpStormOf`), and its core weight, gathered into the far ring's cells.
+            // least any half-float rounding allows (`jumpStormOf`), and its core weight, gathered into the far ring's cells. Part 5: where
+            // an anvil's egg reaches the texel the whole storm top (its band stands under the lid, the lid under the top) and the egg as
+            // cover (an anvil over clear sky is cloud the map's cover does not hold); the broad base by its own pair as a core's.
             // (Every texel of the workgroup takes part, a texel with no core with nothing: the gathering's barriers stand in uniform flow.)
             if (jump) {
               const cored = out.z.greaterThan(0);
-              gather(sl, 1, i, j, [null, null, null, null, null, null, select(cored, jumpStormOf(JUMP_MAP, out.z, out.w), float(3.4e38)), select(cored, out.z, float(0))]);
+              const based = out.y.greaterThan(0);
+              const anv = out.x.greaterThan(0);
+              const dCore = select(cored, jumpStormOf(JUMP_MAP, out.z, out.w), float(3.4e38));
+              const dBase = select(based, jumpStormOf(JUMP_MAP, out.y, two.x), float(3.4e38));
+              const dAll = select(anv, float(0), min(dCore, dBase));
+              gather(sl, 1, i, j, [select(anv, out.x, float(0)), null, null, null, null, null, dAll, max(out.z, max(out.y, out.x))]);
             }
           });
         });
@@ -826,6 +892,12 @@ export class CloudMapGpu {
         const l = int(layer);
         const o = off.element(l);
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_LIFE_PAGE0)).level(0);
+      },
+      // Part 5: the layer's second page by the same rule (the broad base's pair, the anvil's stretch): the same picture, no binding more.
+      stormTwoAt: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const o = off.element(l);
+        return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2).add(1)).level(0);
       },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
@@ -1315,7 +1387,8 @@ export class CloudMapGpu {
         const sz = tz.add(0.5).mul(r4.z).sub(r0.y);
         const so = off.element(l);
         const sk = stormS.sample(vec2(sx, sz).add(so.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_LIFE_PAGE0)).level(0);
-        out3.assign(vec4(max(out3.x, stormU.element(int(2 * CLOUD_LAYER_MAX + 1)).w.mul(sk.w)), out3.y, max(out3.z, sk.z), out3.w));
+        // (Parts 5 and 6: the life page's w is the least allowance itself, the fill applied by the slice, the ring and the base in it.)
+        out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));
       });
       return [out, out2, out3];
     };
@@ -1593,10 +1666,10 @@ export class CloudMapGpu {
    * Step 3's part 3: one layer's storm slice page read back (its first page, half floats decoded), asynchronously (never in a frame): the
    * check's read against the twin. Four numbers a texel, the storage's own order (wrapped as the far ring is).
    */
-  async readBackStorm(renderer: Any, layer: number, life = false): Promise<Float32Array> {
+  async readBackStorm(renderer: Any, layer: number, life: boolean | 'two' = false): Promise<Float32Array> {
     const N = CLOUD_MAP_RINGS.far.size;
-    // (Part 4: `life` true reads the layer's life page.)
-    const page = life ? STORM_LIFE_PAGE0 + layer : layer * 2;
+    // (Part 4: `life` true reads the layer's life page; part 5, 'two' its second page.)
+    const page = life === 'two' ? layer * 2 + 1 : life ? STORM_LIFE_PAGE0 + layer : layer * 2;
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(this.storm, 0, 0, N, N, page), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     const h = new Uint16Array(raw.buffer, raw.byteOffset, N * N * 4);
     const out = new Float32Array(N * N * 4);

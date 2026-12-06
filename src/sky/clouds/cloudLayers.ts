@@ -1029,6 +1029,11 @@ export interface CloudMapFace {
    */
   stormLifeAt(layer: Tsl, rel: Tsl): Tsl;
   /**
+   * Step 3's part 5 and his notes of 4 December: the storm slice's second page at a place (vec4(the broad base's weight kb, kb times how
+   * far under the layer's storm top its top stands, part 6's stretch x and z in metres)), one tap of the same picture: no binding more.
+   */
+  stormTwoAt(layer: Tsl, rel: Tsl): Tsl;
+  /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
    * cut of the layer's.

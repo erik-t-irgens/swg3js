@@ -30,7 +30,7 @@
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_MAP_RINGS, CLOUD_TYPE_TUNE, levelMixInto, type CloudLayer } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE, FIELD_AT, FIELD_IN, weatherFieldKept } from './cloudMap.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
-import { CB_TYPE, DECK_TOP, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
+import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 /** The read's reach in cells either side (part 3's slice: an egg longer than this fades over its last tenth): 6, 13 by 13 cells. */
@@ -190,6 +190,14 @@ const W_LEVEL = 13;
 const W_FRESH = 14;
 /** The check of step 3: the storm reach and a storm's spot's radius (world metres), within which a storm raises its layer's band whole. */
 const W_NEAR = 15;
+/** Part 5: the top a storm near raises its layer's band toward (its top now, or the ceiling and its dome where its anvil stands). */
+const W_TOPB = 16;
+/** Part 5: an anvil storm's near test, worked in kept slots (its along and across distances, the egg's length that side, the boundary). */
+const W_AL = 17;
+const W_AC = 18;
+const W_LEN = 19;
+const W_Q = 20;
+const W_DIST = 21;
 /** A slot's cell handed to the walk's helpers (a kept record: no number crosses a call). */
 const SLOT_IO = new Float64Array(2);
 /** The hashes' words (the map's PCG on 32-bit words in place, pcgU: no hash crosses a call). */
@@ -611,11 +619,32 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   // The check of step 3: a storm that can be drawn (short of the end of its raining out, so its core weight is over nought somewhere)
   // near enough to be seen makes its layer a storm layer (`STORM_NEAR`), and raises the layer's band toward its top by how far inside it
   // stands: whole within the storm reach and its spot's radius, by less over the ease past them (`STORM_BAND`, `cloudStorm.ts`).
-  if (W[W_AGE] < W[W_G] + W[W_R]) {
-    const w = Math.min(1, Math.max(0, (W[W_NEAR] + STORM_BAND_EASE - Math.sqrt(x * x + z * z)) / STORM_BAND_EASE));
+  // Step 3's part 5: and a storm whose anvil stands (past its ceiling moment, a lingering one too) where the camera stands within its egg
+  // grown by the reach and the spot's radius (the egg's downwind length on its downwind side, its upwind length on the other, its
+  // half-width across: the boundary along the line from the storm to the camera, eased past as before), its band to the ceiling and the
+  // strongest dome over it (the anvil's lid), so an anvil reaching toward the camera keeps its layer a storm layer and is walked. With no
+  // anvil (an egg of nought) the boundary is the circle of the reach and the spot's radius: part 2's rule to the bit.
+  const anvil = EGG[3] > 0;
+  if (W[W_AGE] < W[W_G] + W[W_R] || anvil) {
+    W[W_DIST] = Math.sqrt(x * x + z * z);
+    W[W_Q] = W[W_NEAR];
+    if (anvil) {
+      W[W_AL] = -x * STORM_CPU[c + C_AX] - z * STORM_CPU[c + C_AZ];
+      W[W_AC] = -z * STORM_CPU[c + C_AX] + x * STORM_CPU[c + C_AZ];
+      W[W_LEN] = W[W_NEAR] + Math.max(EGG[4], 1);
+      if (W[W_AL] > 0) W[W_LEN] = W[W_NEAR] + EGG[3];
+      // (The boundary's distance from the storm along its line to the camera: the distance over the grown egg's norm there.)
+      W[W_AC] = W[W_AC] / (W[W_NEAR] + EGG[2]);
+      W[W_AL] = W[W_AL] / W[W_LEN];
+      W[W_Q] = Math.sqrt(W[W_AC] * W[W_AC] + W[W_AL] * W[W_AL]);
+      W[W_Q] = W[W_Q] > 1e-9 ? W[W_DIST] / W[W_Q] : W[W_NEAR] + EGG[3];
+    }
+    const w = Math.min(1, Math.max(0, (W[W_Q] + STORM_BAND_EASE - W[W_DIST]) / STORM_BAND_EASE));
     if (w > 0) {
       STORM_NEAR[l] += 1;
-      const b = STORM_BAND_IN[l] + w * (EGG[1] - STORM_BAND_IN[l]);
+      W[W_TOPB] = EGG[1];
+      if (anvil) W[W_TOPB] = W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * STORM_CPU[c + C_STRENGTH];
+      const b = STORM_BAND_IN[l] + w * (W[W_TOPB] - STORM_BAND_IN[l]);
       if (b > STORM_BAND[l]) STORM_BAND[l] = b;
     }
   }
@@ -664,6 +693,8 @@ export function stormSlotRecord(layer: number, cx: number, cz: number, slot: num
     relX: STORM_TABLE[g],
     relZ: STORM_TABLE[g + 1],
     top: STORM_TABLE[g + 7],
+    ax: STORM_TABLE[g + 5],
+    az: STORM_TABLE[g + 6],
   };
 }
 

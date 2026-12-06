@@ -404,6 +404,37 @@ export function thunderDecks(start: WorldStart, low: CloudLayer): CloudLayer[] {
   );
   return [low, storm];
 }
+/**
+ * His notes of 5 December ("Heaps between storms", `STORM_TUNE.heaps`): the stack with each storm deck's covers raised by `heaps` times
+ * the low deck's cover before it, weighed at each level by the thunder's ask there over its most (the deck's share by level over its
+ * largest), so the open sky between the storms holds tall heaps of cumulus (cumulonimbus's row drawn by towering's, part 3's stand-in): at
+ * one the most thundering level lays the low deck's own cover as heaps, the others in proportion to their thunder, and a level that asks
+ * for no storm none. (Its first form, the low deck's cover times the ask itself, laid at most a few hundredths: nothing to see at the
+ * dial's top.) At nought the stack itself (the very records: today's open sky). Fresh records for the decks it raises; the run's, where
+ * the stack is packed (never a frame's path).
+ */
+export function heapsLaid(layers: readonly CloudLayer[], heaps: number): readonly CloudLayer[] {
+  if (!(heaps > 0)) return layers;
+  return layers.map((L, i) => {
+    if (L.name !== STORM_DECK_NAME || i === 0) return L;
+    // Its low deck: the deck it was made beside, at its base (`thunderDecks`; the middle and high decks stand between them in a start
+    // stack), else the stack's first.
+    let low = layers[0];
+    for (let j = i - 1; j >= 0; j--) {
+      if (layers[j].name !== STORM_DECK_NAME && layers[j].base === L.base) {
+        low = layers[j];
+        break;
+      }
+    }
+    const shareAt = (k: number): number => Math.max(0, (L.levelShares ? L.levelShares[0][k] : L.shares[0]) ?? 0);
+    let most = 0;
+    for (let k = 0; k < L.cover.length; k++) most = Math.max(most, shareAt(k));
+    if (!(most > 0)) return L;
+    const cover = L.cover.map((c, k) => Math.min(1, c + heaps * (low.cover[k] ?? 0) * (shareAt(k) / most)));
+    return { ...L, cover };
+  });
+}
+
 /** The world's climate key: the planet's id first, then the pack's, then the world whose ground rules or sky it borrows. */
 function keyOf(planetId: string | null | undefined, packId?: string | null, borrowId?: string | null): string | null {
   return climateKey(planetId) ?? climateKey(packId) ?? climateKey(borrowId);

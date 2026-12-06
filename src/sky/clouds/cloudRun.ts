@@ -49,7 +49,7 @@ import {
   type CloudLayer,
   type CloudTypeId,
 } from './cloudLayers.ts';
-import { cloudDeckFor, cloudStartFor, type CloudDeckId } from './cloudClimate.ts';
+import { cloudDeckFor, cloudStartFor, heapsLaid, type CloudDeckId } from './cloudClimate.ts';
 import { emptyCloudsFile, readCloudsFile, stackFromFile, type CloudsFileRead } from './cloudsFile.ts';
 import { ADD_STARTS, editLayer, keepLine } from './cloudEdit.ts';
 import {
@@ -96,12 +96,12 @@ import { SHIP_CEILING, SHIP_CEILING_RANGE, setDeckTop, tuneShipCeiling } from '.
 // Step 2's part A: the clouds' one scale (the world's start, the lab's dial, the drifts and the console's reads at it).
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts';
 // Step 2's part B: each low type's sheet by situation (the frame's step, the console's sheets and situations, the report).
-import { SHEET_IN, SHEET_STRENGTH, SHEET_TUNE, SITUATIONS, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
+import { SHEET_IN, SHEET_KEY_COUNT, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SITUATIONS, SK, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, MARCH_COUNT, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
-import { READ_IN, READ_LIFE, READ_OUT, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
+import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
@@ -246,6 +246,8 @@ export class CloudRun {
   /** The stack's kept covers and swings, and the version its still parts were packed at. */
   readonly coversF = new Float64Array(CLOUD_LAYER_MAX * COVER_FLOATS);
   private packedVersion = -1;
+  /** His notes of 5 December: the Heaps between storms the stack was last laid at (STORM_TUNE.heaps). */
+  private heapsAt = 0;
   /** The map on the card, once asked (the switch on). */
   map: CloudMapGpu | null = null;
   private warming: Promise<void> | null = null;
@@ -711,15 +713,22 @@ export class CloudRun {
     if (sec < 0) sec += 65536;
     sf.seconds = sec;
     // The stack's still parts packed when it changed (its layers, a dial of the mix), its frame's own every frame.
+    // His notes of 5 December: "Heaps between storms" moved lays the stack again (a moved dial's cost, never a steady frame's).
+    if (this.heapsAt !== STORM_TUNE.heaps) {
+      this.heapsAt = STORM_TUNE.heaps;
+      this.version++;
+    }
     if (this.packedVersion !== this.version) {
       this.packedVersion = this.version;
-      this.count = packStack(this.layers, sf, this.stackF);
-      packCovers(this.layers, this.coversF);
+      // (The storm decks' covers raised by "Heaps between storms": the stack itself at nought.)
+      const laid = heapsLaid(this.layers, STORM_TUNE.heaps);
+      this.count = packStack(laid, sf, this.stackF);
+      packCovers(laid, this.coversF);
       // Step 3's part 1: each layer's own top as packed (a storm layer's slot holds its storm's top while it is one).
       deckTopsKept(this.stackF, this.count);
       // Step 3's part 2: each layer's storm rows (its cumulonimbus share by level, the potential's; whether it has a table at all).
       for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
-        if (i < this.count && i < this.layers.length) stormLayerRowsInto(this.layers[i], i);
+        if (i < this.count && i < laid.length) stormLayerRowsInto(laid[i], i);
         else {
           STORM_IN[i * STORM_IN_FLOATS] = 0;
           STORM_ONLY[i] = 0;
@@ -777,6 +786,9 @@ export class CloudRun {
       if (STORM_ONLY[i] > 0.5) STORM_BAND_IN[i] = this.stackF[i * V];
     }
     LIST_REACH[0] = CLOUD_TUNE.stormReach;
+    // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
+    STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
+    STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
     stormTableStep(this.drift.sched, this.drift);
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
@@ -1760,13 +1772,18 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     mixDecodeInto(t.mix, cutMix);
     let cbW = 0;
     for (let c = 0; c < 3; c++) if (snap.stack[s + 4 + c] === CB_TYPE) cbW += cutMix[c];
-    if (snap.stack[s + 27] < -0.5) col.height = Math.max(col.height * (1 - k) + (snap.stack[s + 1] - col.base) * k - kd, 1);
+    if (snap.stack[s + 27] < -0.5) {
+      // (His notes of 4 December: the broad base's column beside the core's, the taller standing: recipeStormAdjustOf's rule.)
+      const own = col.height;
+      col.height = Math.max(own * (1 - k) + (snap.stack[s + 1] - col.base) * k - kd, 1);
+      if (READ_OUT[1] > 0) col.height = Math.max(col.height, own * (1 - READ_OUT[1]) + (snap.stack[s + 1] - col.base) * READ_OUT[1] - READ_TWO[0]);
+    }
     else col.height = recipeStormColumnOf(SHAPE_NUM, col.height, cbW, STORM_LAYERS[layer * STORM_LAYER_FLOATS + 2]);
     const y = col.base + 0.2 * col.height;
     recipeShapeAtInto(snap.stack, r.fullDrift, CLOUD_FEED.seconds, layer, x, y, z, uvw);
     shapeTexelOf(NOISE_KIT_NUM, uvw[0], uvw[1], uvw[2], R.dilate, px);
     // (Part 4: the storm's life there, each strength as the card applies it, times k: its Growing, Dying and rain, and the wetness the cut reads.)
-    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height), ...(snap.stack[s + 27] < -0.5 ? { stormK: round(k, 3), stormAge: round(READ_OUT[1], 3), stormGrowingK: round(READ_LIFE[0], 3), stormDyingK: round(READ_LIFE[1], 3), stormRainK: round(READ_LIFE[2], 3), wet: round(Math.max(t.wetPlace, t.stormWet), 3) } : {}) });
+    out.push({ at: [x, z], score: round(px[0] - W, 4), red: round(px[0], 4), cut: round(W, 4), cover: round(t.localCover, 4), base: Math.round(col.base), height: Math.round(col.height), ...(snap.stack[s + 27] < -0.5 ? { stormK: round(k, 3), stormAge: round(READ_AGE[0], 3), anvilEgg: round(READ_OUT[0], 3), baseK: round(READ_OUT[1], 3), underK: round(READ_TWO[1], 3), stormGrowingK: round(READ_LIFE[0], 3), stormDyingK: round(READ_LIFE[1], 3), stormRainK: round(READ_LIFE[2], 3), wet: round(Math.max(t.wetPlace, t.stormWet), 3) } : {}) });
   }
   return { places: out, layer, note: 'score: his red less the cut at a fifth of the column (over nought, cloud stands there before the erosions)' };
 }

@@ -549,6 +549,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           // lean and stretch, and each type's own Carving, Wispy edges, Thickness and Raining's change are shares, as they are.)
           if (['r.rt.x', 'r.rt.y', 'r.rt.z', 'r.rv.y'].includes(k2) || /^r\.lz\[\d+\]\.[xyz]$/.test(k2)) want = vb / s;
           else if (['r.rh.z', 'r.rh.w', 'r.rk.y'].includes(k2) || /^r\.lw\[\d+\]\.[xy]$/.test(k2)) want = s * vb;
+          // (Step 3's parts 5 and 6, the storm block's anvil lanes: the ceiling `cb[6].x` a world height through the door, the anvil's
+          // depth and its soft lid `cb[6].y`, `cb[7].x` lengths, the flare, the cut, the skin and the streaks shares, as they are.)
+          else if (k2 === 'r.cb[6].x') {
+            worldOfCloudInto(0, vb, 0, s, G, w3);
+            want = w3[1];
+          } else if (['r.cb[6].y', 'r.cb[7].x'].includes(k2)) want = s * vb;
           if (!(Math.abs(va - want) <= 1e-9 * Math.max(1, Math.abs(want)))) laneBad.push(`${k2} ${va} / ${want}`);
         }
         // Every layer's band, top and reach band through the door; the reach itself the world's. The check of step 3: a storm layer is one
@@ -669,7 +675,9 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   // The graph's lines the invariance restates above, held as they stand.
   // (Step 2's part B: the shape's read is the place leaned and stretched, `pS`, which at the base sheets' nought lean and stretch is the place itself;
   // the layer's `rt` is its own tiles, `lz`, each `rt`'s at the base sheets: what the restatement above reads.)
-  ok(march.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const duv = p.mul(Q.rt.y).add(ro2.xyz)') && march.includes('const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y))') && march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const da = along.add(cu.x.mul(bend)).div(tile);'), "the reads restated above are the graph's own lines (his four, ours' shape, warp and composite frames)");
+  // (Step 3's part 6: the detail's read is the place less the anvil's streaks, page two's stretch times the anvil's share, nought outside
+  // every anvil, where the restatement above reads; the stretch is the storm's own lengths, born scaled.)
+  ok(march.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const duv = p.sub(vec3(skin.x, 0, skin.y).mul(stK)).mul(Q.rt.y).add(ro2.xyz)') && march.includes('const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y))') && march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const da = along.add(cu.x.mul(bend)).div(tile);'), "the reads restated above are the graph's own lines (his four, ours' shape, warp and composite frames)");
   // Later builds are born scaled.
   ok(/born scaled/.test(src('docs/lessons/volumetrics.md')), "the lessons say later builds (ceilings, anvils, fronts, cirrus, the ships-below rule) are born scaled");
 }
