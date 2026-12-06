@@ -486,6 +486,28 @@ export class AssetPack {
   }
 
   /**
+   * Row 23d: a pack the game made in memory, for a space zone of the owner's own (`src/data/addedZones.ts`): its few files in
+   * hand (each written as JSON, read back through `bytes` as a converted pack's are), its layout given, and nothing ever
+   * fetched for it: a file it does not hold is simply not there, as a converted pack's missing file is.
+   */
+  static made(manifest: PackManifest, baseUrl: string, files: Readonly<Record<string, unknown>>, layout: Layout | null): AssetPack {
+    const pack = new AssetPack(manifest, baseUrl);
+    pack.inMemory = true;
+    const enc = new TextEncoder();
+    for (const [name, value] of Object.entries(files)) {
+      const b = enc.encode(JSON.stringify(value));
+      pack.bytesCache.set(name, Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer));
+    }
+    pack.layout = layout;
+    pack.effectsLoad = Promise.resolve();
+    pack.interiorsLoad = Promise.resolve(null);
+    return pack;
+  }
+
+  /** Row 23d: a pack made in memory (`made`), which asks the server for nothing. */
+  inMemory = false;
+
+  /**
    * `base` is the site's own root (the build's base URL unless a test names one). The manifest is the pack's one probe
    * (`manifestText` in `packFiles.ts`): shared with whatever is waiting on whether the pack is there, never asked for a
    * world that declares no pack, and asked once a session for one whose pack is missing.
@@ -783,6 +805,7 @@ export class AssetPack {
   /** Raw bytes of a pack file (terrain templates, layer files); null when missing. */
   bytes(file: string): Promise<ArrayBuffer | null> {
     let p = this.bytesCache.get(file);
+    if (!p && this.inMemory) return Promise.resolve(null);
     if (!p) {
       p = fetch(this.baseUrl + file)
         .then(async (res) => {

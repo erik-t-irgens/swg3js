@@ -121,6 +121,13 @@ export interface PlanetDef {
    * the water's colour. Never on a world of the game's, so every one of them is what it was.
    */
   ours?: { kind: 'new' | 'copy'; of?: string; row: Readonly<Record<string, unknown>> };
+  /**
+   * (Row 23d) A space zone of the owner's own, made in the planet viewer and carried by its Save to game
+   * (`src/data/addedZones.ts`): no pack of its own, its bodies and sun from the bodies file. `bodies` the names of its bodies
+   * (each place's own name, `<zone>:<name>`), which say which of its worlds it hangs (`zoneHangsWorld`); `saved` false for a
+   * zone the file no longer (or never yet) designs, which loads to an empty sky with its stars.
+   */
+  addedZone?: { bodies: readonly string[]; saved: boolean };
   dem?: {
     /** Folder holding base16.raw and base.json. */
     url: string;
@@ -765,14 +772,111 @@ for (const s of SYSTEMS) {
   });
 }
 
-/** The space zone above a planet, when the game has one. */
-export function spaceZoneOf(planet: PlanetDef): PlanetDef | null {
-  return PLANETS.find((p) => p.space === planet.id) ?? null;
+// ---- Which zone is the space of which world (row 23d: the owner's own space zones) ----
+//
+// SWG's own pairings first: each orbit's zone is its planet's (`space` its id), and SWG launched two worlds into a neighbour's
+// zone, Talus into Corellia's and Rori into Naboo's (each zone's pack lists a launch point for it). Over them lie the owner's own
+// pairings, ticked in the planet viewer's "Space of" list and written by its Save to game (`public/sky/bodies.json`'s `grounds`,
+// laid at boot and at every loading screen by `src/data/addedZones.ts`): a world to the zone it is the ground of, or '' for none.
+// A world is the ground of one zone at a time; a zone may be the space of several worlds.
+
+/** SWG's second worlds in a neighbour's zone, by world (the packs' launch lists name them). */
+const SWG_SECOND_WORLDS: Readonly<Record<string, string>> = { talus: 'space_corellia', rori: 'space_naboo' };
+
+/** The owner's pairings, world to zone ('' for none); empty, SWG's alone. */
+const GROUNDS = new Map<string, string>();
+/** Moved every time the pairings change, so what is kept over them can tell. */
+let groundsVersion = 0;
+
+/**
+ * Lay the owner's pairings (`{ <world>: <zone> | '' }`, null for none): each world named is the ground of the zone named (or of
+ * none), every other world SWG's. True where anything changed.
+ */
+export function setSpaceGrounds(grounds: Readonly<Record<string, string>> | null): boolean {
+  const next = Object.entries(grounds ?? {}).filter(([w, z]) => typeof w === 'string' && typeof z === 'string');
+  if (next.length === GROUNDS.size && next.every(([w, z]) => GROUNDS.get(w) === z)) return false;
+  GROUNDS.clear();
+  for (const [w, z] of next) GROUNDS.set(w, z);
+  groundsVersion++;
+  return true;
 }
 
-/** The planet a space zone is the orbit of, or null (a ground planet, or a system with nothing below: Kessel, Ord Mantell, Deep Space). */
+/** The list of zones changed under the pairings (an added zone laid or taken away): what is kept over them is made again. */
+export function spaceZonesChanged(): void {
+  groundsVersion++;
+}
+
+/** The owner's pairings as laid (a copy), for the debug line and the tests. */
+export function spaceGroundsNow(): Record<string, string> {
+  return Object.fromEntries(GROUNDS);
+}
+
+/** SWG's own zone for a world, by id (the zone whose `space` is its id, else the neighbour's that launched it), or null. */
+export function swgSpaceZoneId(worldId: string): string | null {
+  for (const p of PLANETS) if (p.space === worldId && !p.addedZone) return p.id;
+  return SWG_SECOND_WORLDS[worldId] ?? null;
+}
+
+/** The zone the owner paired a world with (not SWG's, and not his "no zone"), or null. */
+export function hisSpaceZoneId(worldId: string): string | null {
+  return GROUNDS.get(worldId) || null;
+}
+
+/** The zone a world's pairing names (his first, else SWG's), or null; the zone itself need not be in the list. */
+export function spaceZoneIdOf(worldId: string): string | null {
+  const his = GROUNDS.get(worldId);
+  if (his !== undefined) return his || null;
+  return swgSpaceZoneId(worldId);
+}
+
+/** The space zone above a planet, when the game has one: the owner's pairing first, then SWG's. */
+export function spaceZoneOf(planet: PlanetDef): PlanetDef | null {
+  if (planet.space) return null;
+  const id = spaceZoneIdOf(planet.id);
+  if (!id) return null;
+  for (const p of PLANETS) if (p.id === id && p.space) return p;
+  return null;
+}
+
+/** Every world below a zone, kept until the pairings or the list change (the ship menu asks each frame it is open). */
+const below = { version: -1, count: -1, of: new Map<string, PlanetDef[]>() };
+
+/**
+ * Every ground world a space zone is the space of: the world it is the orbit of first (SWG's own), then the rest in the list's
+ * order; empty for a ground planet, and for a system with nothing below (Kessel, Ord Mantell, Deep Space).
+ */
+export function planetsBelow(zone: PlanetDef): readonly PlanetDef[] {
+  if (!zone.space) return NONE;
+  if (below.version !== groundsVersion || below.count !== PLANETS.length) {
+    below.of.clear();
+    below.version = groundsVersion;
+    below.count = PLANETS.length;
+  }
+  let list = below.of.get(zone.id);
+  if (!list) {
+    list = [];
+    for (const p of PLANETS) if (!p.space && spaceZoneIdOf(p.id) === zone.id) list.push(p);
+    const own = list.findIndex((p) => p.id === zone.space);
+    if (own > 0) list.unshift(list.splice(own, 1)[0]);
+    below.of.set(zone.id, list);
+  }
+  return list;
+}
+const NONE: readonly PlanetDef[] = [];
+
+/** The planet a space zone is the space of (the first of `planetsBelow`), or null (a ground planet, or a system with nothing below). */
 export function planetBelow(zone: PlanetDef): PlanetDef | null {
-  return PLANETS.find((p) => p.id === zone.space && !p.space) ?? null;
+  return planetsBelow(zone)[0] ?? null;
+}
+
+/**
+ * Whether a zone hangs a world's own body: SWG's orbit over its own planet (Talus and Rori, launched into a neighbour's zone,
+ * hang nowhere in it), or one of the owner's zones holding a body named for the world (`addedZones.ts`).
+ */
+export function zoneHangsWorld(zone: PlanetDef, worldId: string): boolean {
+  if (!zone.space) return false;
+  if (zone.addedZone) return zone.addedZone.bodies.includes(worldId);
+  return zone.space === worldId;
 }
 
 export function planetById(id: string): PlanetDef {

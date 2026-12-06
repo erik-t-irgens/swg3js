@@ -14,6 +14,9 @@
 //     world's record: its ground sky and its rim from orbit together, the design's 2.6).
 //   - `pictures`: each photo of his marked to ship and worn by a look here, by its file name under `pictures/`.
 //   - `credits`: a line naming him, from the page (`credit`).
+//   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the Place tab
+//     hangs them, which the game flies with no pack; `grounds`: his pairings of ground worlds and zones (the zone pages' "Space
+//     of" lists), only where they differ from SWG's.
 // A film or game still is never shipped, whatever its mark (`stillKind`), and a picture is shipped only from the pictures
 // he added from the page (`pictures` of his file), never one of the imported folder's own.
 //
@@ -179,6 +182,12 @@ export function gameBodiesFile(data, opts = {}) {
   // (pass 2, wave 6, maker K) and a ground sky's places he moved or sized on the Place tab: SWG's slots and celestials
   Object.assign(places, groundPlacesForGame(data.places));
   if (Object.keys(places).length) out.places = places;
+  // (row 23d) the space zones of his own, each flown in the game with no pack (`src/data/addedZones.ts`): its name, its sun and
+  // its bodies where the Place tab hangs them; and his pairings of ground worlds and zones; a file without any is as before
+  const zones = addedZonesForGame(data.addedZones);
+  if (Object.keys(zones).length) out.zones = zones;
+  const grounds = groundsForGame(data.grounds);
+  if (Object.keys(grounds).length) out.grounds = grounds;
   for (const name of [...used].sort()) out.pictures[gamePictureName(name)] = { kind: String(pictures[name]?.kind || 'other') };
   const credit = typeof data.credit === 'string' ? data.credit.trim().slice(0, 120) : '';
   const photos = Object.keys(out.pictures).length;
@@ -268,6 +277,46 @@ export function groundPlacesForGame(places) {
     const o = {};
     for (const k of turns ? ['yaw', 'pitch', 'size'] : ['size']) if (typeof e[k] === 'number' && Number.isFinite(e[k])) o[k] = e[k];
     if (Object.keys(o).length) out[id] = o;
+  }
+  return out;
+}
+
+/** A zone of his own's id (the viewer's Add your own places makes `space_<name>`). */
+const ADDED_ZONE = /^space_[a-z0-9_]{1,40}$/;
+/** A body of such a zone (`<zone>:<name>`, `#n` where it repeats), as the game's reader keeps it. */
+const ZONE_BODY = /^space_[a-z0-9_]{1,40}:[a-z0-9_]{1,60}(?:#\d{1,3})?$/;
+const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+/** A name as the game keeps it: plain words, no folder or markup marks, no file's name. */
+const plainName = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>\\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '');
+
+/**
+ * (row 23d) The space zones of his own as the game's file carries them, from the page's (`{ <zone>: { name, sun: { yaw, pitch,
+ * colour, brightness }, bodies: { <place>: { name, yaw, pitch, size, distance } } } }`, each body's numbers as the Place tab shows
+ * them): numbers, a colour and plain names only, a body's name never a file's.
+ */
+export function addedZonesForGame(zones) {
+  const out = {};
+  for (const [id, z] of Object.entries(isObj(zones) ? zones : {})) {
+    if (!ADDED_ZONE.test(id) || !isObj(z)) continue;
+    const s = isObj(z.sun) ? z.sun : {};
+    const sun = { yaw: num(s.yaw, 0), pitch: num(s.pitch, 0), colour: typeof s.colour === 'string' && /^#[0-9a-f]{6}$/i.test(s.colour) ? s.colour.toLowerCase() : '#ffffff', brightness: num(s.brightness, 1) };
+    const bodies = {};
+    for (const [place, b] of Object.entries(isObj(z.bodies) ? z.bodies : {})) {
+      if (!ZONE_BODY.test(place) || !place.startsWith(id + ':') || !isObj(b)) continue;
+      const name = plainName(b.name);
+      bodies[place] = { name: name && !/\.(png|jpe?g|fbx|dds|tga)$/i.test(name) ? name : place.slice(id.length + 1), yaw: num(b.yaw, 0), pitch: num(b.pitch, 0), size: num(b.size, 1), distance: num(b.distance, 1000) };
+    }
+    out[id] = { name: plainName(z.name), sun, bodies };
+  }
+  return out;
+}
+
+/** (row 23d) His pairings as the game's file carries them: `{ <world>: <space zone> | '' }`, the game's ids (`GAME_WORLD`). */
+export function groundsForGame(grounds) {
+  const out = {};
+  for (const [w, z] of Object.entries(isObj(grounds) ? grounds : {})) {
+    if (!/^[a-z0-9_]{1,40}$/.test(w) || w.startsWith('space_') || typeof z !== 'string' || (z !== '' && !ADDED_ZONE.test(z))) continue;
+    out[GAME_WORLD[w] ?? w] = z;
   }
   return out;
 }

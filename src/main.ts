@@ -85,8 +85,10 @@ import { legacyCount as legacyStencilCount, PORTAL_REF } from './world/stencilRe
 import { SCAN_TUNE } from './world/sceneAdds.ts';
 import { FIGHT_ACTIONS, Input, type Action } from './core/input';
 import { Group as ColliderGroup, PHYSICS_RECOVERY, Physics, groups as colliderGroups, isEngineFault } from './core/physics';
-import { PLANETS, packIdOf, planetBelow, planetById, spaceZoneOf, type PlanetDef } from './data/planets';
-import { OUR_WORLDS, editKeyOf, layWorldWeather, mergeOurWorlds, readWithin, standsLife, waysPackOf } from './data/ourWorlds.ts';
+import { PLANETS, packIdOf, planetBelow, planetById, planetsBelow, spaceZoneOf, type PlanetDef } from './data/planets';
+import { OUR_WORLDS, editKeyOf, layWorldWeather, mergeOurWorlds, planetsVersion, readWithin, standsLife, waysPackOf } from './data/ourWorlds.ts';
+import { ADDED_ZONES, ADDED_ZONE_TUNE, layAddedZones, tuneAddedZones } from './data/addedZones.ts';
+import { landingWorld } from './space/landingChoice.ts';
 import { readWorldsFile, type WorldRow } from './world/editFiles/worldsFile.ts';
 import { bodiesOf } from './world/skyParts.ts';
 import type { SkyData } from './world/sky';
@@ -454,7 +456,7 @@ import { starsDialsFor } from './sky/night/nightTune.ts';
 import { EYE_HOLD, holdEye, tuneEye } from './sky/exposure/eyeMath.ts';
 import { MATCH_HOLD, clockOf, forgetMatch, holdFrom, matchList, readMatches, saveMatch, type MatchStore, type SkyMatch } from './sky/skyMatch.ts';
 // Pass 2, wave 4 (maker A): what the last loading screen read of the space body viewer's Save to game (pure).
-import { bodiesReport } from './sky/look/bodiesFile.ts';
+import { bodiesReport, readBodiesFile, SKY_BODIES } from './sky/look/bodiesFile.ts';
 import { GROUND_PLACES_LAID } from './sky/look/groundPlaces.ts';
 import { motionConsole, motionHourTime, serverDayWord } from './sky/system/motionDials.ts';
 // (the sky round's maker L) the light between the bodies' dials (the debug menu's `sky` set) and `sky({ shade })`
@@ -5016,7 +5018,9 @@ class App {
        *
        * `__debug.terminal()` reports every one of them, which you are standing at, and where each
        * port's shuttle is in its round; `{ go: true }` puts you at the nearest terminal, which is
-       * how to try one without finding a starport first; `{ open: true }` opens the window as E
+       * how to try one without finding a starport first; `{ go: 'ship' }` puts you beside the nearest
+       * ship terminal within 3 km (the one whose Your ship side launches you to this world's zone);
+       * `{ open: true }` opens the window as E
        * does; `{ tune: { every, waits } }` moves the timetable, every number of which is ours, and
        * `{ rigs: { reach, solid, effects, near, late, shake, spaceEvery, spaceMove, seenFar, releaseNear } }`
        * the drawn shuttles' own. `shuttlesDrawn` is every shuttle standing on its rig: where it is in its
@@ -5024,8 +5028,19 @@ class App {
        * one's sounds are in, how many flames it has lit and how many are still dying away, and whether
        * its idle loop is playing.
        */
-      terminal: (opts: { go?: boolean; open?: boolean; tune?: Partial<typeof TRAVEL_TUNE>; rigs?: Partial<typeof SHUTTLE_RIG_TUNE> } = {}) => {
+      terminal: (opts: { go?: boolean | 'ship'; open?: boolean; tune?: Partial<typeof TRAVEL_TUNE>; rigs?: Partial<typeof SHUTTLE_RIG_TUNE> } = {}) => {
         if (opts.tune) Object.assign(TRAVEL_TUNE, opts.tune);
+        if (opts.go === 'ship') {
+          const at = this.player.worldPos;
+          const t = this.world.placedNear(SHIP_TERMINAL_TEMPLATES, { x: at.x, y: at.y, z: at.z }, 3000);
+          if (!t) return { error: 'no ship terminal within 3 km of here' };
+          // A metre and a half off it toward where you stood, on its own floor (the terminals stand inside starports).
+          const dx = at.x - t.x;
+          const dz = at.z - t.z;
+          const d = Math.sqrt(dx * dx + dz * dz) || 1;
+          this.player.reset(new THREE.Vector3(t.x + (dx / d) * 1.5, t.y + 0.3, t.z + (dz / d) * 1.5));
+          return { went: 'ship terminal', at: { x: Math.round(t.x), y: Math.round(t.y), z: Math.round(t.z) }, note: 'press E' };
+        }
         if (opts.rigs) {
           // Every number and switch of the drawn shuttles, each taken only as the kind it already is and
           // never below nought; a reach of nought would take every shuttle down by another name.
@@ -8192,6 +8207,25 @@ class App {
        * `sky({ match: null })` lets go; `sky({ matches: true })` lists them; `sky({ match: '<name>', save: true })` saves over
        * one; `sky({ match: '<name>', forget: true })` lets one go.
        */
+      /**
+       * Row 23d: the owner's own space zones (`src/data/addedZones.ts`): `addedZones()` says which zones the last screen laid (and
+       * which have no design saved), his pairings, the worlds each zone is the space of, which world a landing from here would go
+       * to, and the zone's dials (`ADDED_ZONE_TUNE`); `addedZones({ ambient: [r, g, b], dustCount, dustRadius, fill, clear })`
+       * moves the dials, laid at the next loading screen.
+       */
+      addedZones: (o?: Record<string, unknown>) => {
+        if (o && typeof o === 'object') tuneAddedZones(o as Parameters<typeof tuneAddedZones>[0]);
+        const zones = PLANETS.filter((p) => p.space);
+        return {
+          laid: ADDED_ZONES.laid,
+          unsaved: ADDED_ZONES.unsaved,
+          skipped: ADDED_ZONES.skipped,
+          grounds: ADDED_ZONES.grounds,
+          spaceOf: Object.fromEntries(zones.map((z) => [z.id, planetsBelow(z).map((w) => w.id)]).filter(([, w]) => (w as string[]).length)),
+          here: this.world.planet.space ? { zone: this.world.planet.id, landsOn: this.landingTarget()?.id ?? null, bodies: this.world.spaceBodyDirs.map((b) => ({ name: b.name, dir: b.dir.toArray().map((v) => Number(v.toFixed(3))) })) } : { world: this.world.planet.id, space: spaceZoneOf(this.world.planet)?.id ?? null },
+          tune: { ...ADDED_ZONE_TUNE },
+        };
+      },
       sky: (o?: string | Record<string, unknown>) =>
         o && typeof o === 'object' && ('match' in o || 'matches' in o)
           ? this.skyMatch(o)
@@ -8496,18 +8530,27 @@ class App {
         this.handleMount();
         return p.piloting ? `at the controls of the ${p.piloting.spec.id}` : 'could not take the controls';
       },
-      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('land', 1)` with the second landing place picked; `ship('open')` opens it. */
-      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' = 'status', at?: number) => {
+      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('land', 1)` with the second landing place picked; `ship('open')` opens it; `ship('lift')` puts the flown ship 50 m over the height where the way up opens (`ship('lift', 300)`: 300 m over the ground), to try the way up without the climb. */
+      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' | 'lift' = 'status', at?: number) => {
         if (action === 'open') {
           this.toggleShipMenu();
           return this.shipMenu.open ? 'open' : 'not in a ship';
+        }
+        if (action === 'lift') {
+          const v = this.pilotedShip();
+          if (!v || this.world.planet.space) return 'not flying a ship over a world';
+          const t = v.body.translation();
+          const over = at !== undefined && Number.isFinite(at) ? at : SPACE_GATE_HEIGHT + 50;
+          v.body.setTranslation({ x: t.x, y: this.world.terrain.heightAt(t.x, t.z) + over, z: t.z }, true);
         }
         if (action === 'space') void this.goToSpace();
         else if (action === 'land') void this.landShip(at);
         else if (action === 'eject') void this.eject();
         const s = this.shipStatus();
+        // (row 23d) where a landing from here goes: the zone's world under the nose, among the worlds it is the space of
+        const below = this.world.planet.space ? planetsBelow(this.world.planet).map((w) => w.id) : [];
         const p = this.player;
-        return { ...s, gate: this.spaceGate, aboard: !!p.aboard, piloting: !!p.piloting, mounted: !!p.mounted, local: p.aboard ? p.pos.toArray().map((n) => Number(n.toFixed(2))) : null, heading: Number(p.heading.toFixed(2)) };
+        return { ...s, gate: this.spaceGate, aboard: !!p.aboard, piloting: !!p.piloting, mounted: !!p.mounted, local: p.aboard ? p.pos.toArray().map((n) => Number(n.toFixed(2))) : null, heading: Number(p.heading.toFixed(2)), below, landsOn: this.world.planet.space ? (this.landingTarget()?.id ?? null) : null };
       },
       /** How a clip splits between the upper body and the legs (`split('BOTH_RUN2')`): the bones each half drives, the bone the split is at, and the weights of the actions playing now. */
       split: (clip: string) => this.player.rig?.splitInfo(clip) ?? 'no rig',
@@ -21006,7 +21049,7 @@ class App {
    */
   private async landShip(at?: number): Promise<void> {
     const ship = this.pilotedShip();
-    const below = planetBelow(this.world.planet);
+    const below = this.landingTarget();
     if (!ship || ship.destroyed || !below || this.traveling) return;
     if (this.refuseWhileDocked()) return;
     this.closePanels();
@@ -21017,10 +21060,29 @@ class App {
     await this.travel(below, undefined, { def: ship.def!, speed: 90, height: SPACE_ARRIVAL_HEIGHT, crew: this.crewRecord(), condition: this.conditionRecord(ship), ...(arrival ? { arrival } : {}) });
   }
 
+  /**
+   * Row 23d: the world a landing (or a way off) from this zone goes to: its one world, or, where it is the space of several
+   * (SWG's Corellia and Talus, or a zone of the owner's paired with several worlds), the one whose body hangs nearest the nose
+   * of the ship being flown or sat in (`landingWorld`); null in a system with nothing below. Nothing allocated: the ship menu
+   * asks it each frame it is open.
+   */
+  private landingTarget(): PlanetDef | null {
+    const worlds = planetsBelow(this.world.planet);
+    if (worlds.length <= 1) return worlds[0] ?? null;
+    const p = this.player;
+    const ship = p.mounted ?? p.piloting ?? p.aboard?.vehicle ?? null;
+    if (!ship) return worlds[0];
+    const nose = this.landingNose.set(0, 0, 1).applyQuaternion(ship.group.quaternion);
+    return landingWorld(worlds, this.world.spaceBodyDirs, nose);
+  }
+  private readonly landingNose = new THREE.Vector3();
+  /** The planet list's version the System Map's catalogue was built over (`catalogue`). */
+  private catalogueVersion = -1;
+
   /** The ship menu's way off: whoever is in a ship in space goes down to the planet on foot, the ship left behind. */
   private async eject(): Promise<void> {
     const p = this.player;
-    const below = planetBelow(this.world.planet);
+    const below = this.landingTarget();
     if (!below || this.traveling || !(p.mounted || p.aboard)) return;
     // Never out of a hull another player flies. The way out of theirs is E, which takes the body out
     // of that room's own little physics world and stands the figure beside the hull; a travel from in
@@ -21084,6 +21146,11 @@ class App {
    * so those zones are fetched again and a reconversion mid-session shows on the System Map without a reload.
    */
   private catalogue(): Promise<HyperspaceCatalogue> {
+    // Row 23d: a loading screen that laid a zone of the owner's own, or his pairings, anew makes the next ask build it again.
+    if (this.catalogueVersion !== planetsVersion()) {
+      this.catalogueVersion = planetsVersion();
+      this.hyperspaceCatalogue = null;
+    }
     if (!this.hyperspaceCatalogue) {
       const systems = PLANETS.filter((p) => p.space).map((p) => ({ id: p.id, name: p.name, below: planetBelow(p)?.name ?? null }));
       const loading = HyperspaceCatalogue.load(import.meta.env.BASE_URL, systems);
@@ -28576,7 +28643,8 @@ class App {
     return {
       hasShip: true,
       orbit: zone?.id ?? null,
-      orbitName: zone ? `${this.world.planet.name} orbit` : '',
+      // (Row 23d) the zone's own name: a zone of the owner's, or a neighbour's (Talus's is Corellia's), names itself.
+      orbitName: zone ? zone.name : '',
       canFly: !this.traveling && !this.dying && !flying,
       whyNot: flying ? 'you are already flying: the ship menu is the way up from here' : this.traveling ? 'not while you are travelling' : '',
     };
@@ -33371,9 +33439,10 @@ class App {
       gateHeight: SPACE_GATE_HEIGHT,
       spaceName: spaceZoneOf(this.world.planet)?.name ?? null,
       // A system that is no planet's orbit (Kessel, Ord Mantell, Deep Space) has no planet below and is named for itself.
-      planetName: inSpace ? (planetBelow(this.world.planet)?.name ?? null) : null,
+      // (Row 23d) of a zone of several worlds, the one its landing goes to now (nearest the ship's nose), so the row names it.
+      planetName: inSpace ? (this.landingTarget()?.name ?? null) : null,
       // Where a station lands a ship on the planet below (the emulator's own list, named by the world's places).
-      landings: inSpace ? landingsOf(this.world.spaceData, planetBelow(this.world.planet)?.id ?? '').map((l) => l.name) : [],
+      landings: inSpace ? landingsOf(this.world.spaceData, this.landingTarget()?.id ?? '').map((l) => l.name) : [],
       zoneName: inSpace ? (this.world.spaceData?.title && this.world.spaceData.title !== this.world.planet.id ? this.world.spaceData.title : this.world.planet.name) : null,
       jump: {
         // A ship at a dock or on a lane cannot jump: it is not the pilot's to fly until it is clear.
@@ -37760,7 +37829,9 @@ async function boot(): Promise<void> {
   readRendererSwitch();
   // The worlds file waits a few seconds at most; a read that answers after that is landed when it comes (`readWithin`), never
   // thrown away, or the session would stand no world of yours and the editor mint ids against an empty list.
-  const [physics, worlds] = await Promise.all([Physics.create(), readWithin(readOurWorlds(), 4000)]);
+  // Row 23d: the planet viewer's Save to game beside it, read as every loading screen reads it, so the owner's own space zones and
+  // his pairings of worlds and zones stand in the planet list from the first menu (laid again at every loading screen).
+  const [physics, worlds, bodies] = await Promise.all([Physics.create(), readWithin(readOurWorlds(), 4000), readWithin(readBodiesFile().catch(() => null), 4000)]);
   loadPhase('what', 'starting the renderer', performance.now());
   if (GPU.asked === 'webgpu') await startGpu();
   loadPhase('what', 'building the game and the character list', performance.now());
@@ -37769,6 +37840,12 @@ async function boot(): Promise<void> {
     mergeOurWorlds(worlds.value);
     if (OUR_WORLDS.refused.length) console.warn(`worlds: ${OUR_WORLDS.refused.map((s) => `${s.id}: ${s.why}`).join('; ')}`);
   }
+  // (his worlds first, so a zone named as one of them is "<name> orbit")
+  layAddedZones(bodies.value ?? SKY_BODIES.file);
+  if (ADDED_ZONES.laid.length || ADDED_ZONES.unsaved.length || Object.keys(ADDED_ZONES.grounds).length) {
+    console.info(`space: zones of yours ${[...ADDED_ZONES.laid, ...ADDED_ZONES.unsaved.map((z) => `${z} (no design saved)`)].join(', ') || 'none'}; your pairings ${Object.entries(ADDED_ZONES.grounds).map(([w, z]) => `${w} -> ${z || 'none'}`).join(', ') || 'none'}`);
+  }
+  if (ADDED_ZONES.skipped.length) console.warn(`space: zones not laid: ${ADDED_ZONES.skipped.map((s) => `${s.id} (${s.why})`).join('; ')}`);
   const app = new App(physics);
   // On WebGPU the console's helpers that reach under WebGL's renderer answer in words (the GPU port's step 3).
   if (GPU.webgpu) GPU.rt!.wrapConsole((window as unknown as { __debug: Record<string, unknown> }).__debug);

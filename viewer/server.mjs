@@ -386,8 +386,8 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
     await fsp.writeFile(tmp, text, 'utf8');
     await fsp.rename(tmp, P.game);
     const at = new Date().toISOString();
-    log(`[save to game] ${Object.keys(made.looks).length} generated looks, ${Object.keys(made.uses).length} places, ${Object.keys(made.systems).length} systems, ${Object.keys(made.air).length} air dial sets, ${copied.length} photos, ${text.length} bytes -> ${P.game} at ${at}`);
-    sendJSON(res, 200, { ok: true, bytes: text.length, at, file: P.game, looks: Object.keys(made.looks).length, uses: Object.keys(made.uses).length, systems: Object.keys(made.systems).length, air: Object.keys(made.air).length, pictures: copied, credits: made.credits });
+    log(`[save to game] ${Object.keys(made.looks).length} generated looks, ${Object.keys(made.uses).length} places, ${Object.keys(made.systems).length} systems, ${Object.keys(made.air).length} air dial sets, ${copied.length} photos, ${Object.keys(made.zones || {}).length} zones of his, ${Object.keys(made.grounds || {}).length} pairings, ${text.length} bytes -> ${P.game} at ${at}`);
+    sendJSON(res, 200, { ok: true, bytes: text.length, at, file: P.game, looks: Object.keys(made.looks).length, uses: Object.keys(made.uses).length, systems: Object.keys(made.systems).length, air: Object.keys(made.air).length, pictures: copied, credits: made.credits, zones: Object.keys(made.zones || {}), grounds: made.grounds || {} });
   }
 
   async function zoneSkyFile(zone) {

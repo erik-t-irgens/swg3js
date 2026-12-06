@@ -490,7 +490,8 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(/const worn = await wearSkyLooks\(this\.skyLookSky, cards, GPU\.rt!\.looks, lookPlaces\(lookPlans\)\);\s*const set = await GPU\.rt!\.skyBodies\.make\(worn\.cards\);/.test(lb) && /dropSkyLooks\(worn\);/.test(lb), 'the looks are worn inside the bodies\' load, before the bodies are made (but where a look draws the body whole), and let go if the sky went meanwhile');
   const db = w.slice(w.indexOf('private dropBodies(): void'), w.indexOf('private dropBodies(): void') + 800);
   ok(/dropSkyLooks\(this\.skyLooks\);/.test(db), 'and let go with the bodies');
-  ok(/if \(GPU\.webgpu\) this\.bodiesRead = readBodiesFile\(\)\.catch\(\(\) => null\);\s*(\/\/[^\n]*\n\s*)*if \(GPU\.webgpu && this\.bodiesRead\) void this\.bodiesRead\.then\(\(\) => warmZoneLooks\(this\.packId, GPU\.rt!\.looks\)\);/.test(w), "the zone's kits are asked for as soon as the screen's read lands, never awaited, on WebGPU alone");
+  // (row 23d: the read lays his own zones and pairings as it lands, `layAddedZones`)
+  ok(/if \(GPU\.webgpu\) this\.bodiesRead = readBodiesFile\(\)(\.then\(\(f\) => \(layAddedZones\(f\), f\)\))?\.catch\(\(\) => null\);\s*(\/\/[^\n]*\n\s*)*if \(GPU\.webgpu && this\.bodiesRead\) void this\.bodiesRead\.then\(\(\) => warmZoneLooks\(this\.packId, GPU\.rt!\.looks\)\);/.test(w), "the zone's kits are asked for as soon as the screen's read lands, never awaited, on WebGPU alone");
   const s = readFileSync(join(REPO, 'src', 'core', 'gpu', 'start.ts'), 'utf8');
   ok(/import \{ LookBaker \} from '\.\.\/\.\.\/sky\/look\/lookBake\.ts';/.test(s) && /looks: \(\(\) => \{\s*const baker = new LookBaker\(renderer\);/.test(s), 'the runtime makes one baker a session on the game\'s renderer');
   const bake = readFileSync(join(REPO, 'src', 'sky', 'look', 'lookBake.ts'), 'utf8');

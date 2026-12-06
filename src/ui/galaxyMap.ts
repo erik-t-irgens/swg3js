@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { PLANETS, packIdOf, planetBelow, type PlanetDef } from '../data/planets';
 import { editKeyOf, placesPackOf } from '../data/ourWorlds.ts';
-import { destinationFor, drawnSystems, GALAXY_TUNE, loadGalaxyFile, planetTextureOf, systemOf, systemRoutes, worldsOf, zoneFor, type GalaxySystemDef } from '../data/galaxy';
+import { destinationFor, drawnSystems, GALAXY_TUNE, loadGalaxyFile, noOrbitOf, planetTextureOf, systemOf, systemRoutes, worldsOf, zoneFor, type GalaxySystemDef } from '../data/galaxy';
 import { loadSpacePack, type Destination, type HyperspaceCatalogue } from '../space/spaceData';
 import { GALAXY_VIEW_TUNE, GalaxyView } from './galaxyView';
 import { mapShareX, mapShareY, type MapFrame } from './spaceMapLayers.ts';
@@ -865,7 +865,8 @@ export class GalaxyMap {
     square.textContent = `${where}${sure}${sys.note ? ` ${sys.note}` : ''}`;
     this.infoEl.append(h, square);
     for (const { def, planet } of worldsOf(sys)) {
-      this.infoEl.appendChild(this.worldBlock(sys, def.noOrbit ?? null, planet));
+      // (Row 23d) a world with no orbit of SWG's says so only while no zone of the owner's is its space.
+      this.infoEl.appendChild(this.worldBlock(sys, noOrbitOf(def, planet), planet));
     }
     this.refresh();
   }

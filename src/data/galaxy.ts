@@ -14,7 +14,7 @@
 //
 // Pure: no three, no DOM. The node test imports it.
 
-import { PLANETS, spaceZoneOf, type PlanetDef } from './planets.ts';
+import { PLANETS, hisSpaceZoneId, planetBelow, spaceZoneIdOf, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './planets.ts';
 import type { Destination, HyperspaceCatalogue, SpacePack } from '../space/spaceData.ts';
 import type { RouteFacts } from '../world/rideRoute.ts';
 
@@ -142,11 +142,40 @@ export function systemPlace(sys: GalaxySystemDef): { x: number; y: number; z: nu
   };
 }
 
-/** Every PLANETS id a system covers: its worlds, and the zone flown in it. */
+/**
+ * Every PLANETS id a system covers: its worlds, the zone flown in it, and (row 23d) every zone one of its worlds is paired with
+ * (the owner's pairings, `spaceZoneIdOf`: Mustafar's zone of his own is the Mustafar system's, so it draws that system's stars).
+ */
 export function idsOf(sys: GalaxySystemDef): string[] {
   const out = sys.worlds.map((w) => w.planet);
   if (sys.zone && !out.includes(sys.zone)) out.push(sys.zone);
+  for (const w of sys.worlds) {
+    const z = spaceZoneIdOf(w.planet);
+    if (z && !out.includes(z)) out.push(z);
+  }
   return out;
+}
+
+/**
+ * (Row 23d) The space zone flown in a system: its own (`zone`), else the first zone one of its worlds is paired with that this
+ * build has (a zone of the owner's own, the Mustafar system's once his Save to game pairs Mustafar with it); null for none.
+ */
+export function systemZoneOf(sys: GalaxySystemDef): string | null {
+  if (sys.zone) return sys.zone;
+  for (const w of sys.worlds) {
+    const z = spaceZoneIdOf(w.planet);
+    if (z && PLANETS.some((p) => p.id === z && p.space)) return z;
+  }
+  return null;
+}
+
+/**
+ * (Row 23d) What a world with no orbit says of itself (Mustafar's `noOrbit`), only while it has none: once a zone is its space
+ * (his pairing), nothing, and the panel offers the jump.
+ */
+export function noOrbitOf(def: GalaxyWorldDef, planet: PlanetDef | null): string | null {
+  if (!def.noOrbit) return null;
+  return planet && !planet.space && spaceZoneOf(planet) ? null : def.noOrbit;
 }
 
 /** The system a planet or space zone belongs to, or null (the gallery, and anything new). */
@@ -190,8 +219,11 @@ function namesWorld(d: Destination, planet: PlanetDef): boolean {
  * own arrival uses. Null when there is nowhere to jump to: no zone, no pack, or nothing in it.
  */
 export function destinationFor(sys: GalaxySystemDef, world: PlanetDef, catalogue: HyperspaceCatalogue): Destination | null {
-  if (!sys.zone) return null;
-  const entry = catalogue.systems.find((s) => s.id === sys.zone);
+  // (Row 23d) the zone the world is reached through: the owner's pairing of it first, else the system's (SWG's as before).
+  const his = world.space ? null : hisSpaceZoneId(world.id);
+  const zone = his && PLANETS.some((p) => p.id === his && p.space) ? his : systemZoneOf(sys);
+  if (!zone) return null;
+  const entry = catalogue.systems.find((s) => s.id === zone);
   if (!entry || !entry.destinations.length) return null;
   const list = entry.destinations;
   // The world the zone hangs over takes the zone's own arrival; a second world in the same system
@@ -200,7 +232,8 @@ export function destinationFor(sys: GalaxySystemDef, world: PlanetDef, catalogue
   // of a system's points after the neighbouring world (Corellia's fifth point carries Talus's name),
   // so taking the first destination of any kind that names the world lands kilometres off its
   // station. Only when no station names it does any other kind of place count.
-  const isZonesOwn = world.id === sys.zone || spaceZoneOf(world)?.id === sys.zone;
+  const own = PLANETS.find((p) => p.id === zone);
+  const isZonesOwn = world.id === zone || (!!own && planetBelow(own)?.id === world.id);
   if (!isZonesOwn) {
     const named = list.find((d) => d.kind === 'station' && namesWorld(d, world)) ?? list.find((d) => namesWorld(d, world));
     if (named) return named;
@@ -215,7 +248,7 @@ export function destinationFor(sys: GalaxySystemDef, world: PlanetDef, catalogue
 /** The space zone a world is reached through, when the game has one (Talus and Rori share their neighbour's). */
 export function zoneFor(sys: GalaxySystemDef, world: PlanetDef): string | null {
   if (world.space) return world.id;
-  return spaceZoneOf(world)?.id ?? sys.zone;
+  return spaceZoneOf(world)?.id ?? systemZoneOf(sys);
 }
 
 /**
@@ -237,10 +270,14 @@ export function routeFactsOf(): RouteFacts {
       const sys = systemOf(id);
       return planet && sys ? zoneFor(sys, planet) : null;
     },
-    noOrbit: (id) => systemOf(id)?.worlds.find((w) => w.planet === id)?.noOrbit ?? '',
+    noOrbit: (id) => {
+      const def = systemOf(id)?.worlds.find((w) => w.planet === id);
+      return def ? (noOrbitOf(def, PLANETS.find((p) => p.id === id) ?? null) ?? '') : '';
+    },
     hasDisc: (zone, id) => {
       const planet = PLANETS.find((p) => p.id === id);
-      return !!planet && !planet.space && spaceZoneOf(planet)?.id === zone;
+      const z = PLANETS.find((p) => p.id === zone);
+      return !!planet && !planet.space && !!z && spaceZoneOf(planet)?.id === zone && zoneHangsWorld(z, id);
     },
   };
 }

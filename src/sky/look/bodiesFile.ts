@@ -119,6 +119,75 @@ export interface BodiesFile {
   held: Record<string, Record<string, HeldBody>>;
   /** Pass 2, wave 5 (maker L): space places he moved or sized, by place (`<zone>:<appearance>`, `#n` where it repeats). */
   places: Record<string, SpacePlace>;
+  /** Row 23d: the space zones of his own (the viewer's Add your own places), each flown with no pack (`src/data/addedZones.ts`). */
+  zones: Record<string, AddedZoneDesign>;
+  /** Row 23d: his pairings, a ground world to the zone it is the ground of ('' for none), laid over SWG's (`setSpaceGrounds`). */
+  grounds: Record<string, string>;
+}
+
+/** Row 23d: one body of a zone of his, as the viewer's Place tab has it (its start with his edits over it) and its name. */
+export interface AddedZoneBody {
+  name: string;
+  yaw: number;
+  pitch: number;
+  size: number;
+  distance: number;
+}
+
+/**
+ * Row 23d: a space zone of his own: its name, its sun (yaw and pitch in the viewer's convention, `places.js`' `skyDirection`, the
+ * same as a zone's first light in its sky file; its colour, `#rrggbb` as the viewer shows it; its brightness, the viewer's linear
+ * scale), and its bodies by place id (`<zone>:<name>`, `#n` where it repeats).
+ */
+export interface AddedZoneDesign {
+  name: string;
+  sun: { yaw: number; pitch: number; colour: string; brightness: number };
+  bodies: Record<string, AddedZoneBody>;
+}
+
+/** A zone of his own's id (never one of SWG's: the viewer refuses adding a zone that is there, and `addedZones.ts` skips one). */
+export const ADDED_ZONE = /^space_[a-z0-9_]{1,40}$/;
+/** The most zones and bodies a file is read with: far more than a page makes, few enough that a hand-edited file stays cheap. */
+export const ADDED_ZONE_LIMITS = { zones: 32, bodies: 64 } as const;
+/** His zone sun's ranges (the viewer's Place tab offers a yaw of a turn either way, a pitch short of straight up or down, 0 to 3). */
+export const ADDED_SUN_RANGE = { yaw: [-720, 720], pitch: [-90, 90], brightness: [0, 8] } as const;
+
+/** One zone of his made safe, or null where nothing of it can be read. */
+function cleanAddedZone(id: string, raw: unknown, count: { dropped: number }): AddedZoneDesign | null {
+  if (!isObj(raw)) {
+    count.dropped++;
+    return null;
+  }
+  const held = (v: unknown, [lo, hi]: readonly [number, number], start: number): number => {
+    if (v === undefined) return start;
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      count.dropped++;
+      return start;
+    }
+    return v < lo ? lo : v > hi ? hi : v;
+  };
+  const s = isObj(raw.sun) ? raw.sun : {};
+  const colour = typeof s.colour === 'string' && COLOUR.test(s.colour) ? s.colour.toLowerCase() : '#ffffff';
+  const sun = { yaw: held(s.yaw, ADDED_SUN_RANGE.yaw, 0), pitch: held(s.pitch, ADDED_SUN_RANGE.pitch, 0), colour, brightness: held(s.brightness, ADDED_SUN_RANGE.brightness, 1) };
+  const bodies: Record<string, AddedZoneBody> = {};
+  let n = 0;
+  for (const [place, b] of Object.entries(isObj(raw.bodies) ? raw.bodies : {})) {
+    if (!SPACE_PLACE.test(place) || !place.startsWith(id + ':') || !isObj(b) || n >= ADDED_ZONE_LIMITS.bodies) {
+      count.dropped++;
+      continue;
+    }
+    const c = cleanSpacePlace(b, count) ?? {};
+    const name = typeof b.name === 'string' && NAME.test(b.name) && !/\.(png|jpe?g|fbx|dds|tga)$/i.test(b.name) ? b.name : place.slice(id.length + 1);
+    bodies[place] = { name, yaw: c.yaw ?? 0, pitch: c.pitch ?? 0, size: c.size ?? 1, distance: c.distance ?? 1000 };
+    n++;
+  }
+  const name = typeof raw.name === 'string' && NAME.test(raw.name) ? raw.name : '';
+  return { name, sun, bodies };
+}
+
+/** The design of a zone of his by this screen's file, or null (none saved: an empty sky with its stars). */
+export function addedZoneOf(zone: string): AddedZoneDesign | null {
+  return SKY_BODIES.file?.zones[zone] ?? null;
 }
 
 /** A space place's id as the viewer names it (`spaceAir.ts`' `spacePlaceIds`). */
@@ -148,9 +217,18 @@ export function cleanSpacePlace(raw: unknown, count: { dropped: number } = { dro
   return Object.keys(out).length ? out : null;
 }
 
-/** A space place as the file sets it (pass 2, wave 5), or null: the zone's own. */
+/**
+ * A space place as the file sets it (pass 2, wave 5), or null: the zone's own. (Row 23d) A body of a zone of his own is where its
+ * design hangs it, his moves over it.
+ */
 export function spacePlaceOf(id: string): SpacePlace | null {
-  return SKY_BODIES.file?.places[id] ?? null;
+  const f = SKY_BODIES.file;
+  if (!f) return null;
+  const moved = f.places[id] ?? null;
+  const colon = id.indexOf(':');
+  const body = colon > 0 ? f.zones[id.slice(0, colon)]?.bodies[id] : undefined;
+  if (!body) return moved;
+  return { yaw: body.yaw, pitch: body.pitch, size: body.size, distance: body.distance, ...(moved ?? {}) };
 }
 
 /**
@@ -349,6 +427,21 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     }
     if (c) places[id] = c;
   }
+  // Row 23d: the space zones of his own and his pairings (additive: a file without them adds no zone and pairs as SWG did).
+  const zones: Record<string, AddedZoneDesign> = {};
+  for (const [id, z] of Object.entries(isObj(raw.zones) ? raw.zones : {})) {
+    if (!ADDED_ZONE.test(id) || Object.keys(zones).length >= ADDED_ZONE_LIMITS.zones) {
+      count.dropped++;
+      continue;
+    }
+    const c = cleanAddedZone(id, z, count);
+    if (c) zones[id] = c;
+  }
+  const grounds: Record<string, string> = {};
+  for (const [world, zone] of Object.entries(isObj(raw.grounds) ? raw.grounds : {})) {
+    if (/^[a-z0-9_]{1,40}$/.test(world) && !world.startsWith('space_') && typeof zone === 'string' && (zone === '' || ADDED_ZONE.test(zone))) grounds[world] = zone;
+    else count.dropped++;
+  }
   const file: BodiesFile = {
     version,
     made: typeof raw.made === 'string' && raw.made.length <= 40 ? raw.made : '',
@@ -360,6 +453,8 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     pictures,
     held,
     places,
+    zones,
+    grounds,
   };
   return { file, why: '', dropped: count.dropped };
 }
@@ -436,6 +531,8 @@ export function bodiesReport(): Record<string, unknown> {
           pictures: Object.keys(f.pictures),
           held: Object.fromEntries(Object.entries(f.held).map(([w, b]) => [w, Object.keys(b)])),
           places: Object.keys(f.places),
+          zones: Object.fromEntries(Object.entries(f.zones).map(([z, d]) => [z, Object.keys(d.bodies)])),
+          grounds: { ...f.grounds },
           dropped: SKY_BODIES.dropped,
         }
       : null,

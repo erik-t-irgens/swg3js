@@ -25,8 +25,9 @@ import { dropSkyLooks, warmZoneLooks, wearSkyLooks, type SkyLooksWorn } from '..
 // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole (`src/sky/bodies/lookBody.ts` through the runtime), which ones
 // (`lookWorld.ts`), and his imported looks in development alone (`privateSky.ts`).
 import { SKY_CARD_REACH, lookPlaces, markLookDrawn, motionLookPlaces, placeSpaceBody, skyLookPlans, spaceBodyRadiusOf, spaceLookPlans } from '../sky/bodies/lookWorld.ts';
-import { spacePlaceOf } from '../sky/look/bodiesFile.ts';
-import { spacePlaceIds } from '../space/spaceAir.ts';
+import { addedZoneOf, BODIES_PATH, spacePlaceOf } from '../sky/look/bodiesFile.ts';
+import { appearanceName, spacePlaceIds } from '../space/spaceAir.ts';
+import { addedLayout, addedSkyData, layAddedZones } from '../data/addedZones.ts';
 import { tierIndexOf } from '../sky/night/nightTier.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (the storm fades retire where the march draws).
 import { cloudsMarching, stormFadeOf } from '../sky/clouds/cloudTune.ts';
@@ -34,7 +35,7 @@ import type { GpuLookBodySet } from '../core/gpuSwitch.ts';
 import { markEnd, markStart, ST_FLORA, ST_TERRAIN } from '../core/loadTimes.ts';
 import { PMREMGenerator185, type Pmrem185 } from '../core/pmrem185.ts';
 import * as THREE from 'three';
-import { packIdOf, type PlanetDef } from '../data/planets';
+import { packIdOf, planetsBelow, type PlanetDef } from '../data/planets';
 import { editKeyOfPack, standsLife, worldRowOfPlanet } from '../data/ourWorlds.ts';
 import type { Physics, RAPIER } from '../core/physics';
 import { CreatureManager } from './creatures';
@@ -2310,7 +2311,9 @@ export class World {
     // Pass 2, wave 4 (maker A): the space body viewer's Save to game (`src/sky/look/bodiesFile.ts`), asked again at every
     // loading screen while the pack loads, and waited on before the screen lifts (below), so a Save shows at the next one.
     // WebGPU's alone: what reads it (the bodies' looks, the air) draws there alone, and WebGL asks for nothing new.
-    if (GPU.webgpu) this.bodiesRead = readBodiesFile().catch(() => null);
+    // Row 23d: and the owner's own space zones and his pairings laid from it as soon as it is in (`layAddedZones`), so this
+    // screen's zone of his is drawn from the design just saved and every launch, landing and map after it reads his pairings.
+    if (GPU.webgpu) this.bodiesRead = readBodiesFile().then((f) => (layAddedZones(f), f)).catch(() => null);
     // Pass 2, wave 4b (maker A): once it is read, the bake kits of the looks this zone's places wear asked for ahead (never
     // awaited), so their pipelines land while the world loads and the bodies' bake behind this screen finds them made.
     if (GPU.webgpu && this.bodiesRead) void this.bodiesRead.then(() => warmZoneLooks(this.packId, GPU.rt!.looks));
@@ -2388,7 +2391,13 @@ export class World {
           }
         }
       }
-      this.packStatus = planet.borrowSky ? 'sky only' : 'no pack';
+      // Row 23d: a space zone of the owner's own (his planet viewer's design, `src/data/addedZones.ts`): its sky and bodies made
+      // from his Save to game behind this screen, with no pack and nothing asked under `assets-private/`.
+      if (planet.addedZone) {
+        await this.loadAddedZone(planet, spawn, token);
+        if (token !== this.loadToken) return null;
+      }
+      this.packStatus = planet.addedZone ? 'a zone of yours' : planet.borrowSky ? 'sky only' : 'no pack';
       this.packProgress = 1;
       return null;
     }
@@ -3643,10 +3652,36 @@ export class World {
    */
   private readonly spaceWorldBodies: { mesh: THREE.Mesh; stand: THREE.Mesh; at: THREE.Vector3; radius: number; material: THREE.ShaderMaterial }[] = [];
 
+  /**
+   * Row 23d: each body this zone hangs, by its name (its appearance's, `planet_corellia`, or a body of the owner's own zone,
+   * `mustafar`) and the direction it hangs in (the game's frame, unit): what a landing among a zone's several worlds chooses by.
+   */
+  spaceBodyDirs: readonly { name: string; dir: THREE.Vector3 }[] = [];
+
+  /**
+   * Row 23d: a space zone of the owner's own, behind its loading screen: this screen's Save to game read and laid first, then a
+   * pack made in memory (`AssetPack.made`: the sky file `addedSkyData` makes from his design, an empty layout) taken through the
+   * sky and the bodies exactly as a converted zone's is, so 23c's stars and band of its system are baked behind this screen and
+   * its bodies wear their looks. A zone the file does not design loads to its stars alone and says so once.
+   */
+  private async loadAddedZone(planet: PlanetDef, spawn: THREE.Vector3, token: number): Promise<void> {
+    if (this.bodiesRead) await this.bodiesRead;
+    if (token !== this.loadToken) return;
+    const design = addedZoneOf(planet.id);
+    if (!design) console.info(`space: ${planet.id} has no design saved yet (the planet viewer's Save to game writes it into ${BODIES_PATH}): its stars and nothing else`);
+    const pack = AssetPack.made({ planet: planet.id, categories: {} }, `${import.meta.env.BASE_URL}assets-private/${planet.id}/`, { 'sky.json': addedSkyData(planet.id, design) }, addedLayout(planet.id));
+    await this.loadSky(pack, spawn);
+    if (token !== this.loadToken) return;
+    await this.loadSpaceBodies(pack);
+    if (token !== this.loadToken) return;
+    console.info(`space: ${planet.name} (${planet.id}), a zone of yours: ${design ? Object.keys(design.bodies).length : 0} bodies, its sun at yaw ${design?.sun.yaw ?? 0}, pitch ${design?.sun.pitch ?? 0}, the space of ${planetsBelow(planet).map((p) => p.name).join(', ') || 'no world'}`);
+  }
+
   private async loadSpaceBodies(pack: AssetPack): Promise<void> {
     const token = this.loadToken;
     // Pass 3, row 23c: the last zone's bodies forgotten by the eye in space until this zone's hang (a zone may hang none).
     setSpaceDiscs([]);
+    this.spaceBodyDirs = [];
     // This zone's NPC ship manager, captured before the wait: a zone left meanwhile is not given anchors.
     const mgr = this.npcShips;
     // The whole pack, fetched once per zone and shared with the System Map's catalogue (the same promise).
@@ -3682,6 +3717,7 @@ export class World {
     // Pass 2, wave 5 (maker L): the owner's Save to game read first on WebGPU, for a space place he moved or sized (`spacePlaceOf`).
     if (GPU.webgpu && !(await this.awaitBodiesRead(token))) return;
     const placeIds = GPU.webgpu ? spacePlaceIds(this.packId, data.planets.map((q) => q.appearance)) : null;
+    const bodyDirs: { name: string; dir: THREE.Vector3 }[] = [];
     for (const p of data.planets) {
       // The direction is in the game's own coordinates, mirrored in X like everything converted.
       const dir = new THREE.Vector3(-p.direction[0], p.direction[1], p.direction[2]);
@@ -3690,6 +3726,8 @@ export class World {
       // Pass 2, wave 5 (maker L): where and how large he set it in the space body viewer (its yaw, pitch and size across).
       const moved = placeIds ? spacePlaceOf(placeIds[data.planets.indexOf(p)]) : null;
       if (moved) placeSpaceBody(moved, dir);
+      // Row 23d: where each body hangs, by its name, for the landing's choice among a zone's several worlds (`landingWorld`).
+      bodyDirs.push({ name: appearanceName(p.appearance).replace(/#\d+$/, ''), dir: dir.clone() });
       const tex = p.texture ? await loader.loadAsync(pack.url(p.texture)).catch(() => null) : null;
       // A travel or a jump while the pictures load: this zone's bodies must never land in the next one's sky.
       if (token !== this.loadToken) {
@@ -3805,6 +3843,7 @@ export class World {
       this.disposeSpaceBodies(this.spaceBodies);
     }
     this.spaceBodies = group;
+    this.spaceBodyDirs = bodyDirs;
     if (GPU.webgpu) {
       this.spaceRims = rims;
       this.spacePlanetsHung = rimBodies;

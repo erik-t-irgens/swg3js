@@ -37,7 +37,7 @@ import {
   placeDirection, placeLight, dayAt, clockText, directionWords, phaseOf, worldName as swgWorldName,
 } from '../src/sky/system/places.js';
 // (skies of his own worlds) the owner's own worlds as grounds: the game's built-in ones with no pack, and his worlds file's rows
-import { PLANETS } from '../src/data/planets.ts';
+import { PLANETS, swgSpaceZoneId } from '../src/data/planets.ts';
 import { ourWorldsOf } from './ourWorlds.mjs';
 import { PlaceView, PLACEHOLDER } from '../src/sky/look/placeview.js';
 // (the atmosphere brief's wave B) the day wash's starting numbers, for its sliders' starts and resets
@@ -64,7 +64,7 @@ import { placeholderLooks, placeholderFor, placeholderOfPlace } from '../src/sky
 // (the GPU port's pass 2, wave 4b) the bodies held still in a ground sky: the game's file's own rule for them
 import { heldBody, HELD_PICTURES, HELD_START } from './gameBodies.mjs';
 // (the GPU port's pass 2, wave 5) drawn as the game does, the very file Save to game would write, read by the game's own reader
-import { gameBodiesFile } from './gameBodies.mjs';
+import { gameBodiesFile, GAME_WORLD } from './gameBodies.mjs';
 import { cleanBodiesFile } from '../src/sky/look/bodiesFile.ts';
 // (looks run 2) a placeholder he never touched stays a default: not written on Save, and an unchanged copy in his file is read as untouched
 import { isUntouchedPlaceholder } from '../src/sky/look/placeholders.js';
@@ -135,6 +135,9 @@ const state = {
   // (the GPU port's pass 2, wave 4b) the bodies he holds still in a ground sky, by its zone and each body's own id
   // ({ endor: { deathstar: { picture, yawDeg, pitchDeg, size, rollDeg, light } } }): a zone not named keeps SWG's own
   held: {},
+  // (row 23d) his pairings of ground worlds and space zones, only where they differ from SWG's ({ <world>: <zone> | '' }, '' for
+  // a world he took off every zone): the zone pages' "Space of" lists, written by Save to game as the game's `grounds`
+  grounds: {},
 };
 // (wave 5: `volumes`, the space volumes' quality: auto by frame time, or a tier chosen)
 // (the atmosphere brief's wave A: `airQuality`, the air's march by quality; `airAll`, its form for every look at once
@@ -248,10 +251,10 @@ function snapshot() {
   // `at`: the look on show, to go back to when an undo takes away the one on show (a copy, say)
   // (the owner's own zones and places are in each step too: left out, an undo back to the saved step
   // called the page saved while a place added since was not, and undid its look or sun without it)
-  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), at: state.currentId };
+  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), grounds: JSON.stringify(state.grounds || {}), at: state.currentId };
 }
 function sameSnap(a, b) {
-  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.looks.size !== b.looks.size) return false;
+  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.grounds !== b.grounds || a.looks.size !== b.looks.size) return false;
   for (const [id, s] of a.looks) if (b.looks.get(id) !== s) return false;
   return true;
 }
@@ -369,6 +372,8 @@ async function applySnap(to) {
     if (from.held !== to.held) { state.held = cleanHeldChoices(JSON.parse(to.held || '{}')); heldChanged(); }
     // (skies of his own worlds) the air of his own worlds
     if (from.worldAir !== to.worldAir) { state.worldAir = cleanWorldAir(JSON.parse(to.worldAir || '{}')); systemsChanged = true; }
+    // (row 23d) his pairings of worlds and zones
+    if (from.grounds !== to.grounds) state.grounds = cleanGrounds(JSON.parse(to.grounds || '{}'));
     state.sysRev++;
     hist.cur = to;
     setDirty(to !== hist.savedCur);
@@ -678,6 +683,7 @@ async function loadSaved() {
   state.starSystems = {};
   state.held = {};
   state.worldAir = {};
+  state.grounds = {};
   state.viewer = cleanViewer(null);
   state.preview = null;
   state.savedAt = null;
@@ -715,6 +721,8 @@ async function loadSaved() {
       state.held = cleanHeldChoices(saved.held);
       // (skies of his own worlds) the air he gave his own worlds (a file without it gives none)
       state.worldAir = cleanWorldAir(saved.worldAir);
+      // (row 23d) his pairings of worlds and zones (a file without them pairs as SWG did)
+      state.grounds = cleanGrounds(saved.grounds);
       state.loadedVersion = version;
       state.savedAt = saved.savedAt || 'earlier';
       console.log(`[viewer] loaded space-bodies.json version ${version}: ${Object.keys(saved.looks || {}).length} looks, ${Object.keys(saved.uses || {}).length} uses, ${Object.keys(state.placeEdits).length} places changed, ${Object.keys(state.zoneEdits).length} zone suns changed, ${Object.keys(state.pictures).length} added pictures`);
@@ -738,7 +746,7 @@ async function loadSaved() {
 
 /** The places' choices as the file now has them: what a place setting's reset goes back to. */
 function noteSaved() {
-  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems }));
+  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems, grounds: state.grounds || {} }));
 }
 
 /** lore.js, read once at start: missing or broken, the page simply shows no lore. */
@@ -799,6 +807,9 @@ async function save() {
   // (skies of his own worlds) the air of his own worlds, only when one has any (a file without it is as it was)
   const worldAir = cleanWorldAir(state.worldAir);
   if (Object.keys(worldAir).length) out.worldAir = worldAir;
+  // (row 23d) his pairings of worlds and zones, only where any differ from SWG's (a file without them is as it was)
+  const grounds = cleanGrounds(state.grounds);
+  if (Object.keys(grounds).length) out.grounds = grounds;
   try {
     const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
     if (!r.ok) throw new Error(await r.text());
@@ -2404,7 +2415,7 @@ function addPlacesBox() {
   box.addEventListener('toggle', () => { state.openGroups ||= new Set(); if (box.open) state.openGroups.add('addPlaces'); else state.openGroups.delete('addPlaces'); });
   const nZ = Object.keys(state.added.zones).length, nP = state.added.places.length;
   box.append(el('summary', { text: `Add your own places${nZ || nP ? ` (${nP} added${nZ ? `, ${nZ} new zone${nZ > 1 ? 's' : ''}` : ''})` : ''}` }));
-  box.append(el('p', { class: 'note', text: 'A new space zone, or a body, belt or ring in any ground sky or zone (its look says which), each with a line of lore. Added places are saved in the file of choices; their size, place and light are on the Place tab like any other. Space zones are set pieces in the game: this is design data for later.' }));
+  box.append(el('p', { class: 'note', text: 'A new space zone, or a body, belt or ring in any ground sky or zone (its look says which), each with a line of lore. Added places are saved in the file of choices; their size, place and light are on the Place tab like any other. A space zone of yours is flown in the game once you press Save to game: its bodies where the Place tab hangs them, lit by its sun, under its system\'s stars, with no station or field. Tick the worlds it is the space of on its page (Place tab, "Space of").' }));
   const field = (label, input) => el('div', { class: 'ctl' }, el('span', { text: label }), input, el('span'), el('span'));
 
   box.append(el('h4', { text: 'A space zone' }));
@@ -3052,10 +3063,73 @@ function renderPlacePanel() {
       onSet: (v) => setZoneSunEdit(p.zone, 'colour', v), onReset: () => setZoneSunEdit(p.zone, 'colour', swg.colour),
     }));
     zrow('brightness', 'Sun: brightness', 0, 3, 0.01, '', 'How strongly it lights the zone\'s bodies');
+    // (row 23d) which ground worlds this zone is the space of
+    panel.append(spaceOfBox(p.zone));
   }
   // (the GPU port's pass 2, wave 4b) the bodies held still in this ground sky
   if (!p.space) panel.append(heldBox(p.zone));
   panel.scrollTop = scroll;
+}
+
+// ---- which ground worlds a space zone is the space of (row 23d) ----
+// SWG's pairings are the start (`swgSpaceZoneId`: each orbit's own planet, and Talus and Rori in their neighbour's zone); his
+// ticks lie over them in `state.grounds`, only where they differ. A world is the ground of one zone at a time, so ticking it on
+// one zone takes it off the zone it was on (the row says which); a zone may be the space of several. Save to game writes them
+// as the game's `grounds`, which the game reads at its next loading screen for launching, landing and both maps.
+
+/** His pairings as saved: `{ <world>: <space zone> | '' }`, a world's plain id and a zone's id, '' for no zone. */
+function cleanGrounds(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [w, z] of Object.entries(raw)) {
+    if (!/^[a-z0-9_]{1,40}$/.test(w) || w.startsWith('space_') || typeof z !== 'string') continue;
+    if (z !== '' && !/^space_[a-z0-9_]{1,40}$/.test(z)) continue;
+    out[w] = z;
+  }
+  return out;
+}
+/** The worlds a "Space of" list offers: SWG's (by the game's ids) and his own (the System tab's "Stand one of your worlds here"). */
+function spaceWorlds() {
+  const swg = MAIN_WORLDS.map((w) => ({ id: GAME_WORLD[w] ?? w, name: swgWorldName(w), his: false }));
+  const his = [...(state.ourWorlds?.values() || [])].filter((w) => !swg.some((s) => s.id === w.id)).map((w) => ({ id: w.id, name: w.name, his: true }));
+  return [...swg, ...his];
+}
+/** The zone a world is the ground of now: his pairing, else SWG's; '' for none. */
+const spaceOfWorld = (w) => (Object.prototype.hasOwnProperty.call(state.grounds, w) ? state.grounds[w] : swgSpaceZoneId(w) || '');
+/** A zone's name on the page: its title for one of his, else its id. */
+const zoneWords = (z) => (z ? state.added?.zones?.[z]?.title ? `${state.added.zones[z].title} (${z})` : z : 'no zone');
+/** Pair a world with a zone ('' for none), kept only where it differs from SWG's. */
+function setWorldSpace(world, zone) {
+  if (zone === (swgSpaceZoneId(world) || '')) delete state.grounds[world];
+  else state.grounds[world] = zone;
+  setDirty(true);
+  renderPlacePanel();
+}
+function spaceOfBox(zone) {
+  const box = el('div', { class: 'space-of' });
+  box.append(el('h3', { text: `Space of (${zone})` }));
+  box.append(el('p', { class: 'note', text: 'The ground worlds this zone is the space of: a ship flown up out of one comes out here, a landing from here goes down to one (the world whose body hangs nearest the ship\'s nose, where there are several), and its row on the hyperspace map and the galaxy map jump here. A world is the space of one zone at a time: ticking it here takes it off the zone it was on. "SWG\'s" puts a world back as SWG paired it. Save to game writes these; the game reads them at its next loading screen.' }));
+  const savedG = state.saved.grounds || {};
+  for (const w of spaceWorlds()) {
+    const now = spaceOfWorld(w.id);
+    const swg = swgSpaceZoneId(w.id) || '';
+    const on = now === zone;
+    const tick = el('input', { type: 'checkbox', 'aria-label': `${w.name} is the ground of ${zone}` });
+    tick.checked = on;
+    tick.addEventListener('change', () => {
+      const was = spaceOfWorld(w.id);
+      setWorldSpace(w.id, tick.checked ? zone : '');
+      if (tick.checked && was && was !== zone) setStatus(`${w.name} is now the space of ${zone}, no longer of ${zoneWords(was)}.`);
+      else if (tick.checked) setStatus(`${w.name} is now the space of ${zone}.`);
+      else setStatus(`${w.name} is the ground of no zone now: nothing flies up out of it.`);
+    });
+    const where = on ? (now === swg ? "SWG's pairing" : 'yours') : now ? `now the space of ${zoneWords(now)}${now === swg ? " (SWG's)" : ''}: ticking moves it here` : swg ? `no zone (SWG's is ${swg})` : 'no zone';
+    const changed = Object.prototype.hasOwnProperty.call(state.grounds, w.id);
+    const back = el('button', { type: 'button', class: 'small', disabled: !changed, title: swg ? `Back to SWG's: the space of ${swg}` : "Back to SWG's: no zone", onclick: () => { setWorldSpace(w.id, swg); setStatus(`${w.name}: SWG's pairing again (${swg || 'no zone'}).`); } }, "SWG's");
+    const unsaved = (Object.prototype.hasOwnProperty.call(savedG, w.id) ? savedG[w.id] : swg) !== now ? ' · not saved yet' : '';
+    box.append(el('div', { class: 'ctl space-of-row' + (on ? ' on' : '') }, el('label', {}, tick, el('span', { text: ` ${w.name}${w.his ? ' (yours)' : ''}` })), el('span', { class: 'what', text: where + unsaved }), back, el('span')));
+  }
+  return box;
 }
 
 // ---- the bodies held still in a ground sky (the GPU port's pass 2, wave 4b) ----
@@ -3603,7 +3677,21 @@ function gameSaveBody() {
     const lid = state.uses[p.id];
     if (lid && state.looks[lid]) uses[p.id] = lid;
   }
-  return { looks: state.looks, uses, starSystems: state.starSystems, systems: state.systems, pictures: cleanPictures(state.pictures), worlds: MAIN_WORLDS, twins, held: cleanHeldChoices(state.held), places: cleanPlaceEdits(state.placeEdits), worldAir: cleanWorldAir(state.worldAir) };
+  // (row 23d) each space zone of his with its bodies where the Place tab hangs them (each body's start with his edits over it,
+  // `effective`) and its sun as the Place tab shows it (SWG's start for an added zone, white and straight ahead, his edits over
+  // it), and his pairings of worlds and zones: the game builds each such zone from these with no pack (`addedZones.ts`)
+  const addedZones = {};
+  for (const [zone, z] of Object.entries(state.added?.zones || {})) {
+    const bodies = {};
+    for (const p of state.places) {
+      if (p.zone !== zone || !p.added || !p.space) continue;
+      const e = effective(p, state.placeEdits);
+      bodies[p.id] = { name: state.added.places.find((q) => q.id === p.id)?.what || p.id.slice(zone.length + 1), yaw: e.yaw, pitch: e.pitch, size: e.size, distance: e.distance };
+    }
+    const sun = zoneSun(zone);
+    addedZones[zone] = { name: z.title || '', sun: { yaw: sun.yaw, pitch: sun.pitch, colour: sun.colour, brightness: sun.brightness }, bodies };
+  }
+  return { looks: state.looks, uses, starSystems: state.starSystems, systems: state.systems, pictures: cleanPictures(state.pictures), worlds: MAIN_WORLDS, twins, held: cleanHeldChoices(state.held), places: cleanPlaceEdits(state.placeEdits), worldAir: cleanWorldAir(state.worldAir), addedZones, grounds: cleanGrounds(state.grounds) };
 }
 
 /**
@@ -3627,7 +3715,10 @@ async function saveToGame() {
     const r = await fetch('/save-game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(await r.text());
     const res = await r.json();
-    setStatus(`Saved to the game: ${res.looks} looks, ${res.uses} places, ${res.systems} applied system${res.systems === 1 ? '' : 's'}, the air of ${res.air} world${res.air === 1 ? '' : 's'}${res.pictures.length ? `, ${res.pictures.length} photo${res.pictures.length > 1 ? 's' : ''}` : ''} -> ${res.file}. The game reads it at its next loading screen; commit it as you do your maps.`);
+    // (row 23d) and the zones of his it carries, and the worlds each is the space of
+    const zs = Array.isArray(res.zones) ? res.zones : [];
+    const zoneWordsSaved = zs.length ? `, ${zs.length} zone${zs.length > 1 ? 's' : ''} of yours (${zs.map((z) => { const ws = spaceWorlds().filter((w) => spaceOfWorld(w.id) === z).map((w) => w.name); return `${z}: the space of ${ws.join(', ') || 'no world'}`; }).join('; ')})` : '';
+    setStatus(`Saved to the game: ${res.looks} looks, ${res.uses} places, ${res.systems} applied system${res.systems === 1 ? '' : 's'}, the air of ${res.air} world${res.air === 1 ? '' : 's'}${res.pictures.length ? `, ${res.pictures.length} photo${res.pictures.length > 1 ? 's' : ''}` : ''}${zoneWordsSaved} -> ${res.file}. The game reads it at its next loading screen; commit it as you do your maps.`);
     statusTimer = setTimeout(() => setStatus(''), 9000);
     return res;
   } catch (e) {

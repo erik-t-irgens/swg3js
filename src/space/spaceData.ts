@@ -396,6 +396,9 @@ const packs = new Map<string, Promise<SpacePack | null>>();
  * one fetch.
  */
 export function loadSpacePack(baseUrl: string, zone: string): Promise<SpacePack | null> {
+  // Row 23d: a zone of the owner's own is answered by the pack the game made for it from his design, and no file is asked.
+  const made = madePacks.get(zone);
+  if (made) return Promise.resolve(made);
   const key = `${baseUrl}|${zone}`;
   const had = packs.get(key);
   if (had) return had;
@@ -415,6 +418,20 @@ export function loadSpacePack(baseUrl: string, zone: string): Promise<SpacePack 
 /** Every zone's answer forgotten (`__debug.files({ forget: true })`): the next ask fetches again. */
 export function forgetSpacePacks(): void {
   packs.clear();
+}
+
+/**
+ * Row 23d: the packs the game made for the owner's own zones (`src/data/addedZones.ts`, from his Save to game's design), each
+ * answered by `loadSpacePack` before any file is asked; laid anew at boot and at every loading screen, the last set replaced.
+ */
+const madePacks = new Map<string, SpacePack>();
+export function setMadeSpacePacks(list: readonly SpacePack[]): void {
+  madePacks.clear();
+  for (const p of list) madePacks.set(p.zone, p);
+}
+/** Whether a zone's pack is one the game made (a zone of the owner's own). */
+export function isMadeSpacePack(zone: string): boolean {
+  return madePacks.has(zone);
 }
 
 export interface Destination {

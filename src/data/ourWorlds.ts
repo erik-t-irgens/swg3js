@@ -226,6 +226,10 @@ let version = 0;
 export function planetsVersion(): number {
   return version;
 }
+/** (Row 23d) Moved by `addedZones.ts` too, when the owner's own space zones laid into the list change. */
+export function bumpPlanetsVersion(): void {
+  version++;
+}
 
 /** What the last merge took and refused. */
 export const OUR_WORLDS = { merged: [] as string[], refused: [] as { id: string; why: string }[] };
