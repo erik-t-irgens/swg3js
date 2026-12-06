@@ -1,6 +1,7 @@
 // Each system's own stars and Milky Way in its space zone (pass 3, row 23c; the brief `A:\swg3js\port\SPACE-SKY.md`): the zone's
 // system and its place (`zoneSkyOf`, the one lookup), the one frame (a star seen from a world's ground, the world's turn undone,
-// stands where the zone draws it: Endor, Tatooine and Kessel within 0.1 degree, and the band's brightest stretch alike), the
+// stands where the zone draws it: Endor, Tatooine and Kessel within 0.1 degree, and the band's brightest stretch alike, run
+// through the cards' and the bands' own lines of `nightGpu.ts` by `tslRun.ts`), the
 // space night's own frame (the identity, no day, the switch), the eye in space (dark-adapted looking away from everything lit,
 // shut by the sun on the screen, the dazzle dial between), the dials on the `stars` sliders and the console, and the switch off
 // standing as today's zone (SWG's star field as its frame left it, the nebula at its own colour, our night not drawn).
@@ -12,6 +13,7 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { AIR, AIR_UNITS } from '../../../src/sky/air/airApi.ts';
 import { sceneUnits } from '../../../src/sky/air/airTwin.ts';
+import { TslV, tslLines, tslRun } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -58,6 +60,12 @@ const deg = (r: number) => (r * 180) / Math.PI;
 }
 
 // ---------------------------------------------------------------- 2. the one frame: the ground's stars, its turn undone, are the zone's
+// Run through the programs' own lines (`tslRun.ts`, out of `nightGpu.ts` word for word): each card's `F · aStar.xyz` (the ground's
+// and the zone's) and each band's read `transpose(F) · d`, with the frame each night writes and three's `mat3` as the card takes
+// it (column-major). What this holds: the ground and the zone build one catalogue (the same stars, the same magnitudes), the
+// ground's turn is a rotation its own band's read undoes (so a star and the band behind it stand together on the ground), and
+// the zone's frame is the space frame. Where the card puts a direction on the screen is the GPU's: the pictures' pairing of
+// Endor's ground at night with space_endor (the STATUS paragraph) holds that.
 const f = AIR.frame;
 f.level = 1e-6;
 const nightSun = (a: number) => {
@@ -66,8 +74,38 @@ const nightSun = (a: number) => {
   f.sunDir.y = Math.cos(a) * 0.9238795325112867;
   f.sunDir.z = -Math.cos(a) * 0.3826834323650898;
 };
-const v = new THREE.Vector3();
-const g3 = new THREE.Vector3();
+const NIGHT_SRC = readFileSync(new URL('../../../src/sky/night/nightGpu.ts', import.meta.url), 'utf8');
+/** A program maker's line out of `nightGpu.ts` (inside its own function, so the ground's and the zone's are told apart), returning `out`. */
+const lineOf = (fn: string, start: string, out: string): string => {
+  const at = NIGHT_SRC.indexOf(`\nfunction ${fn}(`);
+  if (at < 0) throw new Error(`nightGpu.ts has no function ${fn}`);
+  return `${tslLines(NIGHT_SRC.slice(at, NIGHT_SRC.indexOf('\n}\n', at)), [start])}\nreturn ${out};`;
+};
+const CARD = { ground: lineOf('starsMaterial', 'const w = F.mul(aStar.xyz)', 'w'), space: lineOf('spaceStarsMaterial', 'const w = F.mul(aStar.xyz)', 'w') };
+const BAND = { ground: lineOf('bandMaterial', 'const g = transpose(F).mul(d)', 'g'), space: lineOf('spaceBandMaterial', 'const g = transpose(F).mul(d)', 'g') };
+/** A `mat3` uniform as the program reads three's `Matrix3` (its elements column by column): `M · v`. */
+class TslM {
+  readonly e: number[];
+  constructor(e: ArrayLike<number>) {
+    this.e = Array.from(e);
+  }
+  mul(v: TslV): TslV {
+    const e = this.e;
+    const n = v.n;
+    return new TslV([0, 1, 2].map((i) => e[i] * n[0] + e[3 + i] * n[1] + e[6 + i] * n[2]), false);
+  }
+}
+const transposeM = (m: TslM) => new TslM([m.e[0], m.e[3], m.e[6], m.e[1], m.e[4], m.e[7], m.e[2], m.e[5], m.e[8]]);
+/** A card's own line: the direction it draws the catalogue's star `i` (or any direction given as a star) at, under frame `F`. */
+const card = (body: string, F: THREE.Matrix3, s: ArrayLike<number>, i = 0): THREE.Vector3 => {
+  const w = tslRun(body, { F: new TslM(F.elements), aStar: new TslV([s[i * 4], s[i * 4 + 1], s[i * 4 + 2], s[i * 4 + 3]], false) }) as TslV;
+  return new THREE.Vector3(w.n[0], w.n[1], w.n[2]);
+};
+/** A band's own read: the direction of the bake it reads at the pixel's direction `d`, under frame `F`. */
+const bandRead = (body: string, F: THREE.Matrix3, d: THREE.Vector3): THREE.Vector3 => {
+  const g = tslRun(body, { F: new TslM(F.elements), transpose: transposeM, d: new TslV([d.x, d.y, d.z], false) }) as TslV;
+  return new THREE.Vector3(g.n[0], g.n[1], g.n[2]);
+};
 const cases: [string, string, string | null][] = [
   ['Endor', 'space_endor', 'endor'],
   ['Tatooine', 'space_tatooine', 'tatooine'],
@@ -80,36 +118,48 @@ for (const [name, zone, world] of cases) {
   const ground = new NightSky(renderer, { planet: world ?? 'kessel_ground', key: groundAt.key, placeOf: groundAt.placeOf }) as Any;
   const space = new NightSky(renderer, { planet: zone, key: at.key, placeOf: at.placeOf, space: true }) as Any;
   let worst = 0;
+  let behind = 0;
   let turned = 0;
+  let rotation = 0;
   let checked = 0;
+  let identity = true;
   for (const hour of [2.2, 3.0, 3.9]) {
     nightSun(hour);
     ground.frame();
     space.frame();
     const Fg = ground.u.frame as THREE.Matrix3;
     const Fs = space.u.frame as THREE.Matrix3;
-    const FgT = Fg.clone().transpose();
+    // the ground's turn is a rotation (its transpose its inverse), which the band's read stands on
+    const e = Fg.elements;
+    for (let a = 0; a < 3; a++) {
+      for (let b = 0; b < 3; b++) {
+        const dot = e[a * 3] * e[b * 3] + e[a * 3 + 1] * e[b * 3 + 1] + e[a * 3 + 2] * e[b * 3 + 2];
+        rotation = Math.max(rotation, Math.abs(dot - (a === b ? 1 : 0)));
+      }
+    }
+    if (!(Fs.elements as number[]).every((x: number, i: number) => x === (i % 4 === 0 ? 1 : 0))) identity = false;
     const n = 300;
     for (let i = 0; i < n; i++) {
-      // the ground's card: the shader's `F · aStar.xyz` (three's `applyMatrix3` is the same column-major product)
-      g3.set(ground.cat.star[i * 4], ground.cat.star[i * 4 + 1], ground.cat.star[i * 4 + 2]).normalize();
-      v.copy(g3).applyMatrix3(Fg);
-      const seenFromGround = v.clone();
-      // the ground's turn undone (the band's `transpose(F) · d`)
-      v.applyMatrix3(FgT);
-      // the zone's own card for the same star of its own catalogue
-      const z = new THREE.Vector3(space.cat.star[i * 4], space.cat.star[i * 4 + 1], space.cat.star[i * 4 + 2]).normalize().applyMatrix3(Fs);
+      // the ground's card, its own line: where the ground draws the star
+      const seenFromGround = card(CARD.ground, Fg, ground.cat.star, i);
+      // the ground's turn undone by the ground's band's own read there: the bake's direction behind the star
+      const undone = bandRead(BAND.ground, Fg, seenFromGround);
+      // the zone's own card for the same star of its own catalogue, and the zone's band's read behind it
+      const z = card(CARD.space, Fs, space.cat.star, i);
+      const zBehind = bandRead(BAND.space, Fs, z);
       const mag = space.cat.star[i * 4 + 3];
       if (mag !== ground.cat.star[i * 4 + 3]) worst = Infinity;
-      worst = Math.max(worst, deg(v.angleTo(z)));
+      worst = Math.max(worst, deg(undone.angleTo(z)));
+      behind = Math.max(behind, deg(undone.angleTo(zBehind)));
       turned = Math.max(turned, deg(seenFromGround.angleTo(z)));
       checked++;
     }
   }
-  ok(worst < 0.1, `${name}: the ${300} brightest stars seen from the ground at three hours of the night, the world's turn undone, stand where ${zone} draws them, the worst ${worst.toExponential(2)} degrees off (under 0.1; the ground's turn moved them up to ${turned.toFixed(1)} degrees; ${checked} checked)`);
+  ok(rotation < 1e-9, `${name}: the ground's turn is a rotation at every hour (its transpose undoes it to ${rotation.toExponential(2)})`);
+  ok(worst < 0.1, `${name}: the ${300} brightest stars drawn by the ground's cards at three hours of the night, the turn undone by the ground's band's own read, stand where ${zone}'s cards draw them, the worst ${worst.toExponential(2)} degrees off (under 0.1; the ground's turn moved them up to ${turned.toFixed(1)} degrees; ${checked} checked, the same magnitudes)`);
+  ok(behind < 0.1, `${name}: behind each of them the zone's band reads the bake where the ground's band reads it behind the same star (the worst ${behind.toExponential(2)} degrees apart)`);
   ok(turned > 5, `${name}: the check is not empty: before the turn is undone the ground's stars stand away from the zone's (up to ${turned.toFixed(1)} degrees)`);
-  const id = space.u.frame.elements as number[];
-  ok(id.every((x: number, i: number) => x === (i % 4 === 0 ? 1 : 0)), `${name}: the zone's frame is the space frame itself (the identity), every frame`);
+  ok(identity, `${name}: the zone's frame is the space frame itself (the identity), every frame`);
   // The band: its brightest stretch from the system's place (the bake's own sum, `bandRay`), its picture read by the ground
   // at the turned direction (the shader's `transpose(F) · d`) and by the zone at its own, the same texel.
   const place = at.placeOf();
@@ -130,17 +180,23 @@ for (const [name, zone, world] of cases) {
       }
     }
   }
+  // Where the ground shows it: the cards' own line places the bake's direction on the ground's sky; the ground's band reads
+  // there, and the zone's band reads at that direction with the ground's turn undone (by the ground's band's own read).
   const Fg = ground.u.frame as THREE.Matrix3;
-  const onGround = bestDir.clone().applyMatrix3(Fg);
-  const read = onGround.clone().applyMatrix3(Fg.clone().transpose());
+  const asStar = [bestDir.x, bestDir.y, bestDir.z, 0];
+  const onGround = card(CARD.ground, Fg, asStar);
+  const read = bandRead(BAND.ground, Fg, onGround);
+  const zd = bandRead(BAND.space, space.u.frame as THREE.Matrix3, bandRead(BAND.ground, Fg, onGround));
+  const uvB = [0, 0];
   const uvG = [0, 0];
   const uvZ = [0, 0];
+  bandUvOf(bestDir.x, bestDir.y, bestDir.z, uvB);
   bandUvOf(read.x, read.y, read.z, uvG);
-  const zd = bestDir.clone().applyMatrix3(space.u.frame);
   bandUvOf(zd.x, zd.y, zd.z, uvZ);
-  const texels = Math.max(Math.abs(uvG[0] - uvZ[0]) * BAND_SIZE.width, Math.abs(uvG[1] - uvZ[1]) * BAND_SIZE.height);
+  const apart = (a: number[], b: number[]) => Math.max(Math.abs(a[0] - b[0]) * BAND_SIZE.width, Math.abs(a[1] - b[1]) * BAND_SIZE.height);
+  const texels = Math.max(apart(uvG, uvZ), apart(uvG, uvB));
   const toMiddle = new THREE.Vector3(-place.x, -place.y, -place.z).normalize();
-  ok(texels < 0.01, `${name}: the band's brightest stretch (${deg(bestDir.angleTo(toMiddle)).toFixed(1)} degrees from the map's middle) is read from the one texel by the ground, its turn undone, and by the zone (${texels.toExponential(2)} texels apart)`);
+  ok(texels < 0.01, `${name}: the band's brightest stretch (${deg(bestDir.angleTo(toMiddle)).toFixed(1)} degrees from the map's middle) is read from its own texel by the ground where its cards put that direction, and by the zone with the ground's turn undone (${texels.toExponential(2)} texels apart)`);
   ground.dispose();
   space.dispose();
 }

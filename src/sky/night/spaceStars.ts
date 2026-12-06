@@ -31,6 +31,7 @@ import { EK, EYE_FIXED, EYE_TUNE, kneeInto } from '../exposure/eyeMath.ts';
 import { EYE_IN, SPACE_EYE } from '../exposure/eyeRun.ts';
 import { SUN_LUX } from './galaxyDensity.ts';
 import { nightPlaceOf } from './nightPlace.ts';
+import { LIMIT_K } from './starCatalogue.ts';
 
 /**
  * The owner's dials (a start each, with its reason; his to move, on the `stars` sliders and `__debug.stars({ space })`):
@@ -271,16 +272,13 @@ export function spaceStarsRun(): void {
   O.sunIn = sunIn;
   // The stars and the band drawn the eye's stops over the steady exposure, and seen to the limit a dark-adapted eye has against
   // the light it is adapted to (the floor's own light taken off, so the dark of space is nought: Schaefer's 7.93; the night's
-  // `seeing` is added where the night writes its look).
+  // `seeing` is added where the night writes its look). The constant is the ground cards' own (`LIMIT_K`, `nightGpu.ts`' `limit`).
   O.gain = Math.pow(2, O.stops - K[6]);
   const lit = Math.pow(2, O.eased) - Math.pow(2, floor);
   O.cd = ((lit > 0 ? lit : 0) * SUN_LUX) / E;
-  O.limit = 7.93 - 5 * Math.log10(63.0 * Math.sqrt(O.cd) + 1);
+  O.limit = 7.93 - 5 * Math.log10(LIMIT_K * Math.sqrt(O.cd) + 1);
   O.frames++;
 }
-
-/** A count every move of a dial adds to (the sky reads its numbers again only when one moved). */
-export const SPACE_STARS_STATE = { version: 0 };
 
 /** Set the space dials from the console's argument (`{ ours, nebula, dazzle }`), each held to its range; words for anything held or refused. */
 export function tuneSpaceStars(o: unknown): string[] {
@@ -303,7 +301,6 @@ export function tuneSpaceStars(o: unknown): string[] {
     if (h !== n) said.push(`space.${k}: held to ${h}`);
     (SPACE_STARS as Record<string, number>)[k] = k === 'ours' ? (h >= 0.5 ? 1 : 0) : h;
   }
-  SPACE_STARS_STATE.version++;
   return said;
 }
 
