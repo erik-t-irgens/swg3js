@@ -395,7 +395,7 @@ interface MenuLike {
   ok(c.some((x) => x.includes('{ target: this.postfx ? this.postfx.compileTarget : null, keepQueue: true });')), "main.ts: the sweep is made for the target drawn now, the queue kept, as the Effects switch's");
   const start = readFileSync(join(REPO, 'src/core/gpu/start.ts'), 'utf8');
   ok(/setShare\(share: number\) \{\n\s*if \(Number\.isFinite\(share\)\) tuneTaa\(\{ share \}\);/.test(start.replace(/\r\n/g, '\n')), "start.ts: setShare goes through the dial's own setter");
-  ok(start.includes("return new URLSearchParams(location.search).get('gpu') === 'low' ? 'low-power' : 'high-performance';") && start.includes('requestAdapter({ powerPreference: POWER })') && start.includes('powerPreference: POWER, stencil: true'), "start.ts: ?gpu=low asks for the low-power adapter, for the adapter read and three's alike");
+  ok(start.includes("return new URLSearchParams(location.search).get('gpu') === 'low' ? 'low-power' : 'high-performance';") && start.includes("requestAdapter({ powerPreference: POWER, featureLevel: 'compatibility' })") && start.includes('powerPreference: POWER, stencil: true'), "start.ts: ?gpu=low asks for the low-power adapter, for the adapter read and three's alike");
   const menu = lines('src/ui/menu.ts');
   ok(menu.includes("for (const g of GRAPHICS) for (const k of g.knobs) if (!k.slider) this.setValue(k.key, DEFAULT_SETTINGS[k.key]);"), "menu.ts: the reset walks the table it draws, the slider aside");
   ok(menu.includes("const knob = all.find((k) => k.key === el.dataset.key && k.kind !== 'preset')!;"), "menu.ts: a row's control finds its own knob, never a preset on the same key");
