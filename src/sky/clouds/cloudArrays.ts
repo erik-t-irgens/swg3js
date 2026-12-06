@@ -1,18 +1,19 @@
-// Row 24a, item 1 (the light bake's brief, 5 December): the march's per-frame arrays in one read-only storage buffer.
+// Row 24a, item 1 (the light bake's brief, 5 December): the march's per-frame arrays in one uniform array.
 //
 // The march read six uniform arrays (each layer's noise frame `off`, `off2` and `streak`, each layer's reach `rch` with the cut's
-// own vectors `RECIPE_U.rq` after it, and the profile's `poff` and `ptypes`), and every uniform array is a binding of its own: with
-// the face's, the march stood at WebGPU's twelve uniform buffers a stage, the most this card offers, so nothing could be added to it.
-// They are now one storage buffer read only, laid out here (`MARCH_ARRAYS`), copied from the very vectors their writers fill (the
-// writers are untouched: every suite that reads `CLOUD_U` and `RECIPE_U` by name reads what it read) once a frame, just before the
-// march is drawn, the moment three read the uniform arrays at. A pure move: the march's views of the buffer read each vector at its
-// array's base plus the index it read before.
-import * as THREE from 'three';
+// own vectors `RECIPE_U.rq` after it, and the profile's `poff` and `ptypes`), and every uniform array is a uniform buffer of its own:
+// with the face's, the march stood at WebGPU's twelve uniform buffers a stage, the most this card offers, so nothing could be added
+// to it. They are now one uniform array of the very same vectors, laid out here (`MARCH_ARRAYS`): three copies each vector into the
+// one buffer as it copied each into its own, and the writers are untouched (every suite that reads `CLOUD_U` and `RECIPE_U` by name
+// reads what it read). A pure move: the march's views read each vector at its array's base plus the index it read before.
+// (The brief's storage buffer was built first and timed dearer, 0.04 to 0.16 ms at High's standard views both ways round against a
+// floor of 0.07 at most: a uniform array is read through the card's constant cache, a storage buffer is not.)
+import type * as THREE from 'three';
 import { CLOUD_LAYER_MAX } from './cloudLayers.ts';
 import { PROFILE_TYPE_FLOATS } from './cloudProfile.ts';
 import { RQ_AT } from './cloudRecipeGpu.ts';
 
-/** Where each array stands in the one buffer, in vec4s (the cut's `rq` after the layers' reaches, as `RCH` held it). */
+/** Where each array stands in the one array, in vec4s (the cut's `rq` after the layers' reaches, as `RCH` held it). */
 export const MARCH_ARRAYS = (() => {
   const L = CLOUD_LAYER_MAX;
   const off = 0;
@@ -25,7 +26,7 @@ export const MARCH_ARRAYS = (() => {
   return { off, off2, streak, rch, poff, ptypes, size } as const;
 })();
 
-/** The vectors a frame copies, as the march's uniforms and the cut's hold them. */
+/** The vectors the march reads, as the march's uniforms and the cut's hold them. */
 export interface MarchArraySources {
   off: readonly THREE.Vector4[];
   off2: readonly THREE.Vector4[];
@@ -36,30 +37,10 @@ export interface MarchArraySources {
   ptypes: readonly THREE.Vector4[];
 }
 
-/** One run of vectors into `f` from vec4 `at`, lane by lane (no call that hands a number back). */
-function copyRun(f: Float32Array, at: number, v: readonly THREE.Vector4[]): void {
-  let o = at * 4;
-  for (let i = 0; i < v.length; i++) {
-    const x = v[i];
-    f[o] = x.x;
-    f[o + 1] = x.y;
-    f[o + 2] = x.z;
-    f[o + 3] = x.w;
-    o += 4;
-  }
-}
-
 /**
- * The frame's arrays into the buffer's mirror, each at its place (`MARCH_ARRAYS`). Allocates nothing. Every lane is written each
- * frame, the writers' own values as three read them from a uniform array (a float32 of the field's double).
+ * The one array's vectors, each source's own objects at its place (`MARCH_ARRAYS`): not copies, so whatever a writer puts in a
+ * vector is what three sends. Made once, when the first march graph is built.
  */
-export function writeMarchArrays(f: Float32Array, s: MarchArraySources): void {
-  const A = MARCH_ARRAYS;
-  copyRun(f, A.off, s.off);
-  copyRun(f, A.off2, s.off2);
-  copyRun(f, A.streak, s.streak);
-  copyRun(f, A.rch, s.rch);
-  copyRun(f, A.rch + s.rch.length, s.rq);
-  copyRun(f, A.poff, s.poff);
-  copyRun(f, A.ptypes, s.ptypes);
+export function marchArrayVectors(s: MarchArraySources): THREE.Vector4[] {
+  return [...s.off, ...s.off2, ...s.streak, ...s.rch, ...s.rq, ...s.poff, ...s.ptypes];
 }

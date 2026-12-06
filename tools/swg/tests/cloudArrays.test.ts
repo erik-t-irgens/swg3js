@@ -1,20 +1,18 @@
-// Row 24a, item 1 (the light bake's brief, 5 December): the march's per-frame arrays in one read-only storage buffer, and the device's
-// limits asked of the adapter. Every check runs the game's own code, or reads its source where node builds no WGSL; the comparison
-// with the build before reads it out of git (fffded7). On the card the move is held by the program probe (`clouds({ programs })`):
-// the six uniform arrays' program is fffded7's WGSL to the byte and the storage buffer's draws both targets to the byte beside it.
+// Row 24a, item 1 (the light bake's brief, 5 December): the march's per-frame arrays in one uniform array, and the device's limits
+// asked of the adapter. Every check runs the game's own code, or reads its source where node builds no WGSL; the comparison with the
+// build before reads it out of git (fffded7). On the card the move is held by the program probe (`clouds({ programs })`): the six
+// uniform arrays' program is fffded7's WGSL to the byte and the one array's draws both targets to the byte beside it.
 //   1. the layout: each array at its own place, none overlapping, the cut's vectors after the layers' reaches as `RCH` held them;
-//   2. the frame's copy: every lane of every source vector at its place, as the float32 three wrote from a uniform array;
-//   3. the march reads the views: one read-only storage buffer in the render group, each reader's `.element(` calls the build
-//      before's, the uniform arrays built only for the probe's `arrays: 'uniform'`, and the copy made at the draw;
-//   4. the copy sent: into three's buffer once made (one `writeBuffer` of the mirror), else by the attribute's version;
-//   5. the limits: asked up to the adapter's, never past it nor under WebGPU's defaults, none asked of an adapter that names none.
+//   2. the one array's vectors: every source's own objects at their places (not copies), so three sends what the writers wrote;
+//   3. the march reads the views: one uniform array in the render group, each reader's `.element(` calls the build before's, the six
+//      arrays built only for the probe's `arrays: 'six'`, and nothing written for them in the frame;
+//   4. the limits: asked up to the adapter's, never past it nor under WebGPU's defaults, none asked of an adapter that names none.
 //
 // Run: node tools/swg/tests/cloudArrays.test.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as THREE from 'three';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -55,73 +53,39 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
       else used[i] = k;
     }
   });
-  ok(clash === '' && [...used].every((v) => v >= 0), `the six arrays fill the buffer's ${A.size} vectors, each at its own place, none overlapping${clash ? `: ${clash}` : ''}`);
-  ok(A.rch + L === A.rch + MA.CLOUD_U.rch.length && MA.RQ_BASE === L, "the cut's vectors stand after the layers' reaches, `RQ_BASE` on from the reach's base as `RCH` held them");
+  ok(clash === '' && [...used].every((v) => v >= 0), `the six arrays fill the one array's ${A.size} vectors, each at its own place, none overlapping${clash ? `: ${clash}` : ''}`);
+  ok(MA.CLOUD_U.rch.length === L && MA.RQ_BASE === L, "the cut's vectors stand after the layers' reaches, `RQ_BASE` on from the reach's base as `RCH` held them");
 }
 
-// ------------------------------------------------------------------------------------------------ 2. the frame's copy
+// ------------------------------------------------------------------------------------------------ 2. the one array's vectors
 {
   const A = AR.MARCH_ARRAYS;
-  let seed = 7;
-  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2e4 - 1e4 + 1 / 3;
-  const mk = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4(rnd(), rnd(), rnd(), rnd()));
-  const L = CLOUD_LAYER_MAX;
-  const s = { off: mk(L), off2: mk(L), streak: mk(L), rch: mk(L), rq: mk(RQ_AT.size), poff: mk(L), ptypes: mk(PROFILE_TYPE_FLOATS / 4) };
-  const f = new Float32Array(A.size * 4).fill(NaN);
-  AR.writeMarchArrays(f, s);
-  let bad = '';
-  const hold = (name: string, at: number, v: THREE.Vector4[]): void => {
-    v.forEach((x, i) => {
-      const o = (at + i) * 4;
-      if (!Object.is(f[o], Math.fround(x.x)) || !Object.is(f[o + 1], Math.fround(x.y)) || !Object.is(f[o + 2], Math.fround(x.z)) || !Object.is(f[o + 3], Math.fround(x.w))) bad ||= `${name}[${i}]`;
-    });
-  };
-  hold('off', A.off, s.off);
-  hold('off2', A.off2, s.off2);
-  hold('streak', A.streak, s.streak);
-  hold('rch', A.rch, s.rch);
-  hold('rq', A.rch + L, s.rq);
-  hold('poff', A.poff, s.poff);
-  hold('ptypes', A.ptypes, s.ptypes);
-  ok(bad === '' && f.every((x) => x === x), `every lane of every vector is copied to its place as the float32 three wrote from a uniform array, and no lane is left unwritten${bad ? `: ${bad}` : ''}`);
-  ok(MA.CLOUD_U.ptypes.length === PROFILE_TYPE_FLOATS / 4 && RECIPE_U.rq.length === RQ_AT.size, "the game's sources are the lengths the layout holds");
+  const U = MA.CLOUD_U;
+  const list = MA.marchArrayList0();
+  const at = (name: string, base: number, v: readonly unknown[]): string => (v.every((x, i) => list[base + i] === x) ? '' : name);
+  const bad = [at('off', A.off, U.off), at('off2', A.off2, U.off2), at('streak', A.streak, U.streak), at('rch', A.rch, U.rch), at('rq', A.rch + U.rch.length, RECIPE_U.rq), at('poff', A.poff, U.poff), at('ptypes', A.ptypes, U.ptypes)].filter(Boolean);
+  ok(list.length === A.size && bad.length === 0, `the one array holds every source's own vectors at their places, the very objects the writers fill (${A.size} of them)${bad.length ? `: ${bad.join(', ')}` : ''}`);
+  ok(MA.marchArrayList0() === list, 'listed once a session: every march graph reads the same list');
+  ok(U.ptypes.length === PROFILE_TYPE_FLOATS / 4 && RECIPE_U.rq.length === RQ_AT.size, "the game's sources are the lengths the layout holds");
 }
 
 // ------------------------------------------------------------------------------------------------ 3. the march reads the views
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
-  ok(/const ARR = v\.arrays === 'uniform' \? null : storage\(marchArraysAttribute\(\), 'vec4', A\.size\)\.toReadOnly\(\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one storage buffer, read only, in the shared render group');
-  ok(/const view = \(base: number, vs: THREE\.Vector4\[\]\): Any => \(ARR === null \? uniformArray\(vs, 'vec4'\)\.setGroup\(renderGroup\) : \{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before; with `arrays: 'uniform'` (the probe's alone) the uniform array as it was");
-  const decl = (s: string, re: RegExp): string => re.exec(s)?.[0] ?? '';
-  ok(decl(was, /const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/) !== '' && /const OFF = view\(A\.off, u\.off\);/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now) && /poff: view\(A\.poff, u\.poff\), ptypes: view\(A\.ptypes, u\.ptypes\)/.test(now), "the noise frames' and the profile's arrays are the buffer's views, each of the vectors the uniform array was made of");
+  ok(/const ARR = v\.arrays === 'six' \? null : uniformArray\(marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one uniform array, in the shared render group');
+  ok(/const view = \(base: number, vs: THREE\.Vector4\[\]\): Any => \(ARR === null \? uniformArray\(vs, 'vec4'\)\.setGroup\(renderGroup\) : \{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before; with `arrays: 'six'` (the probe's alone) the uniform array as it was");
+  ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && /const OFF = view\(A\.off, u\.off\);/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now) && /poff: view\(A\.poff, u\.poff\), ptypes: view\(A\.ptypes, u\.ptypes\)/.test(now), "the noise frames' and the profile's arrays are the one array's views, each of the vectors its own uniform array was made of");
   // Every read of the arrays is the build before's: the declarations aside, the march's text reads them by the same calls.
   const reads = (s: string): string[] => s.split('\n').filter((l) => /\b(R\.(off|off2|streak|rch)|P\.(poff|ptypes)|Q\.rq|RCH)\.element\(/.test(l)).map((l) => l.trim());
   const rn = reads(now);
   const rw = reads(was);
   ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
-  ok((now.match(/uniformArray\(/g) ?? []).length === 2 && (was.match(/uniformArray\(/g) ?? []).length === 6, "no uniform array is made but for the probe's variant (the build before made six)");
-  const render = now.slice(now.indexOf('  render(ctx: FxFrameContext'), now.indexOf('  private sizeTrace('));
-  ok(/sendMarchArrays\(r\);\s*r\.setRenderTarget\(into\);/.test(render) && render.indexOf('sendMarchArrays(r);') < render.indexOf('this.marchInBands(r, into, march,') && render.indexOf('CLOUD_FACE.frame?.(ctx.camera);') < render.indexOf('sendMarchArrays(r);'), "the frame's arrays are copied once a frame, after the map's frame and just before the march is drawn (where three read the uniform arrays)");
+  ok((now.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
+  ok(!/StorageBufferAttribute|writeBuffer|sendMarchArrays/.test(now), 'nothing is copied or sent for them in the frame: three sends the vectors as it sent the six');
 }
 
-// ------------------------------------------------------------------------------------------------ 4. the copy sent
-{
-  const writes: unknown[][] = [];
-  const buf = { name: 'gpu buffer' };
-  const made = { buffer: buf as unknown };
-  const r = { backend: { get: () => made, device: { queue: { writeBuffer: (...a: unknown[]) => writes.push(a) } } } };
-  // The attribute is made with the first graph; made here as a graph would, through the pass's own path (the module's maker).
-  const u = MA.CLOUD_U;
-  u.off[0].x = 0.125;
-  MA.sendMarchArrays(r);
-  ok(MA.MARCH_ARRAYS_F[AR.MARCH_ARRAYS.off * 4] === 0.125, "the mirror holds the frame's numbers once sent");
-  ok(writes.length === 0 || (writes.length === 1 && writes[0][0] === buf && writes[0][1] === 0 && writes[0][2] === MA.MARCH_ARRAYS_F), 'before a graph is made nothing is sent (no attribute), and once made one `writeBuffer` of the whole mirror into three\'s buffer');
-  const text = src('src/sky/clouds/cloudMarch.ts');
-  ok(/if \(buf\) backend\.device\.queue\.writeBuffer\(buf, 0, MARCH_ARRAYS_F\);\s*else attr\.needsUpdate = true;/.test(text), "into three's buffer once three has made it, else by the attribute's version (three's first upload)");
-}
-
-// ------------------------------------------------------------------------------------------------ 5. the limits
+// ------------------------------------------------------------------------------------------------ 4. the limits
 {
   const pc = { maxSampledTexturesPerShaderStage: 48, maxStorageBuffersPerShaderStage: 16, maxUniformBuffersPerShaderStage: 12 };
   const a = LIM.limitsToAsk(pc);

@@ -41,8 +41,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CL
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
-import { StorageBufferAttribute } from 'three/webgpu';
-import { MARCH_ARRAYS, writeMarchArrays, type MarchArraySources } from './cloudArrays.ts';
+import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -92,7 +91,7 @@ function blueNoiseTexture(): THREE.DataTexture {
   return t;
 }
 
-const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -511,31 +510,14 @@ export const SURFACE_INNER_MOST = 8;
 export const CLOUD_U: CloudMarchUniforms = newUniforms();
 
 /**
- * Row 24a, item 1: the march's per-frame arrays in one read-only storage buffer (`cloudArrays.ts`), its mirror filled once a frame
- * from `CLOUD_U`'s and `RECIPE_U`'s vectors just before the march is drawn (`GpuCloudPass.render`), then written into three's buffer
- * on the card (or, before three has made it, uploaded by its version at the first draw). Made once a session, the first time a
- * march graph is built; the sources are the very vectors the writers fill.
+ * Row 24a, item 1: the march's per-frame arrays as one uniform array (`cloudArrays.ts`), its vectors the very objects `CLOUD_U`'s and
+ * `RECIPE_U`'s writers fill, so three sends each frame what it sent from the six. Listed once a session, when the first march graph
+ * is built.
  */
-export const MARCH_ARRAYS_F = new Float32Array(MARCH_ARRAYS.size * 4);
-let marchArraysAttr: StorageBufferAttribute | null = null;
 const MARCH_ARRAY_SOURCES: MarchArraySources = { off: CLOUD_U.off, off2: CLOUD_U.off2, streak: CLOUD_U.streak, rch: CLOUD_U.rch, rq: RECIPE_U.rq, poff: CLOUD_U.poff, ptypes: CLOUD_U.ptypes };
-function marchArraysAttribute(): StorageBufferAttribute {
-  if (marchArraysAttr) return marchArraysAttr;
-  writeMarchArrays(MARCH_ARRAYS_F, MARCH_ARRAY_SOURCES);
-  marchArraysAttr = new StorageBufferAttribute(MARCH_ARRAYS_F, 4);
-  marchArraysAttr.name = 'clouds.march arrays';
-  return marchArraysAttr;
-}
-
-/** The frame's arrays copied in and sent to the card (three's own buffer once made; its version before). Allocates nothing. */
-export function sendMarchArrays(renderer: Any): void {
-  writeMarchArrays(MARCH_ARRAYS_F, MARCH_ARRAY_SOURCES);
-  const attr = marchArraysAttr;
-  if (!attr) return;
-  const backend = renderer?.backend;
-  const buf = backend && backend.get ? backend.get(attr).buffer : undefined;
-  if (buf) backend.device.queue.writeBuffer(buf, 0, MARCH_ARRAYS_F);
-  else attr.needsUpdate = true;
+let marchArrayList: THREE.Vector4[] | null = null;
+export function marchArrayList0(): THREE.Vector4[] {
+  return (marchArrayList ??= marchArrayVectors(MARCH_ARRAY_SOURCES));
 }
 
 /**
@@ -1737,19 +1719,19 @@ export const LIGHT_EXTRA = { end: 0.52, kernel: [-0.55, 0.7, -0.45] as const };
 export const DEPTH_STEPS = 3;
 /**
  * Row 24a: what else a march program is built with beside the jump and the light reads. `arrays`: the per-frame arrays read from
- * the one storage buffer (the game's), or as the six uniform arrays they were (the build before's program, built only for the
- * debugging probe that holds the two to the byte on the card). `ceiling` (row 24a's item 2, debugging's alone): the light march ends at
+ * one uniform array (the game's), or as the six uniform arrays they were (the build before's program, built only for the debugging
+ * probe that holds the two to the byte on the card). `ceiling` (row 24a's item 2, debugging's alone): the light march ends at
  * the third cone step's end (180 m of 1,800), the steps past it, Ultra's eighth and the far step not written, and a layer met only
  * within that span: the most the light bake could save (it keeps those steps live and reads the rest from its grid in one read), its
  * light wrong past 180 m. Drawn only while `__debug.clouds({ ceiling: true })` asks, built off the frame as a tier's light reads are.
  */
 export interface MarchVariant {
-  readonly arrays: 'storage' | 'uniform';
+  readonly arrays: 'one' | 'six';
   readonly ceiling: boolean;
 }
-export const MARCH_PLAIN: MarchVariant = { arrays: 'storage', ceiling: false };
+export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
-export const MARCH_CEILING: MarchVariant = { arrays: 'storage', ceiling: true };
+export const MARCH_CEILING: MarchVariant = { arrays: 'one', ceiling: true };
 /** Row 24a's item 2: whether the ceiling's program is asked for (debugging's switch, `__debug.clouds({ ceiling })`; off). */
 export const MARCH_ASK = { ceiling: false };
 
@@ -1793,11 +1775,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const LIGHT = g(u.light);
   // Pass 3, wave 2 (maker B, the night): the floor's sky radiance and the drama now.
   const NIGHT = g(u.night);
-  // Row 24a, item 1: the per-frame arrays are views of one read-only storage buffer (`cloudArrays.ts`, filled once a frame from the
-  // same vectors): each uniform array was a binding of its own, and the march stood at the card's twelve uniform buffers. A view
-  // reads its array's base plus the index it read before. (`arrays: 'uniform'` builds them as they were, for the probe alone.)
+  // Row 24a, item 1: the per-frame arrays are views of one uniform array (`cloudArrays.ts`, the same vectors): each uniform array was
+  // a uniform buffer of its own, and the march stood at the card's twelve. A view reads its array's base plus the index it read
+  // before. (`arrays: 'six'` builds them as they were, for the probe alone. A read-only storage buffer timed dearer: see there.)
   const A = MARCH_ARRAYS;
-  const ARR = v.arrays === 'uniform' ? null : storage(marchArraysAttribute(), 'vec4', A.size).toReadOnly().setGroup(renderGroup);
+  const ARR = v.arrays === 'six' ? null : uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number, vs: THREE.Vector4[]): Any => (ARR === null ? uniformArray(vs, 'vec4').setGroup(renderGroup) : { element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
   const OFF = view(A.off, u.off);
   const OFF2 = view(A.off2, u.off2);
@@ -3600,7 +3582,6 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
     // Row 24a, item 1: the frame's arrays into the march's one storage buffer, where three read the uniform arrays: at the draw.
-    sendMarchArrays(r);
     r.setRenderTarget(into);
     // The empty-air jump: its program only while its lane is on (the way the skip, the map's slots valid, the warp within the borders).
     const jumping = u.t10.x > 1.5;
@@ -3823,7 +3804,7 @@ export interface MarchProgramSpec {
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
  * into both targets and read back, every byte compared. Each side names `jump` (true), `reads` (the tier's) and the variant's fields
- * (`arrays`, 'storage' the game's, 'uniform' the build before's). Debugging's alone: it builds the two it is asked for.
+ * (`arrays`, 'one' the game's, 'six' the build before's; `ceiling`). Debugging's alone: it builds the two it is asked for.
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const p = cloudPassNow();
