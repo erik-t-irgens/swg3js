@@ -756,13 +756,22 @@ export function ringEdgeLevelN(e: Any, band: Any, morph: Any): Any {
   return k.add(f);
 }
 
+// A whole power of two, exact on every card. Apple's Metal answers exp2 of a negative whole number two units in the last
+// place short (exp2(-1) = 0.49999994 on his Mac, 6 December, through Dawn and ANGLE alike; WGSL and GLSL allow 3 + 2|x|),
+// and the 2 m and 4 m levels (-2 and -1) placed and snapped their vertices by it: a patch's far edge meant to land on the
+// grid's line landed a few millionths short, the snap's floor took it a whole cell back while the next patch's corner stood,
+// and the far ground opened along the grid's two axes, with ticks at -32, 0, 32 and 64 m where the 4 m level meets level
+// nought (`ringAxisSeam.test.ts`). Lifted four levels the exponent is never under nought (the finest level is -2), which
+// every card answers exactly, and a sixteenth is exact to multiply by.
+const ringPow2N = (k: Any): Any => exp2(k.add(4)).mul(0.0625);
+
 const ringSnapN = (v: Any, origin: Any, spacing: Any): Any => origin.add(floor(v.sub(origin).div(spacing)).mul(spacing));
 
 export function ringMorphN(v: Any, origin: Any, w: Any, node: Any): Any {
   const lw = max(w, node);
   const k = floor(lw);
   const f = lw.sub(k);
-  const s = exp2(k).mul(N.quad);
+  const s = ringPow2N(k).mul(N.quad);
   const a = ringSnapN(v, origin, s);
   const b = ringSnapN(v, origin, s.mul(2));
   return a.add(b.sub(a).mul(f));
@@ -889,7 +898,7 @@ export interface RingVertex {
  */
 export function ringVertexN(r: RingNodes, frame: Any, a: Any, p: Any): RingVertex {
   const gL = a.z;
-  const gQ = exp2(gL).mul(N.quad);
+  const gQ = ringPow2N(gL).mul(N.quad);
   const side = a.w;
   const P = float(N.patch);
   const skirt = side.greaterThan(0.5);
@@ -923,7 +932,7 @@ export function ringVertexN(r: RingNodes, frame: Any, a: Any, p: Any): RingVerte
     shape: hs.y,
     y: gH,
     uv: vec2(frame.z.mul(raw.x), raw.y).mul(0.25),
-    shapeN: () => ringShapeNormalN(r, raw, max(r.shapeAt.x, exp2(floor(max(gW, gL))).mul(N.quad)), ringNormalAtN(r, raw, gL), hs.y),
+    shapeN: () => ringShapeNormalN(r, raw, max(r.shapeAt.x, ringPow2N(floor(max(gW, gL))).mul(N.quad)), ringNormalAtN(r, raw, gL), hs.y),
   };
 }
 

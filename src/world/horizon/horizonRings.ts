@@ -195,6 +195,9 @@ float ringEdgeLevel( float e, float band, float morph ) {
 	float f = clamp( ( x - start - w * ( 1.0 - morph ) ) / ( w * morph ), 0.0, 1.0 );
 	return k + f;
 }
+float ringPow2( float k ) {
+	return exp2( k + 4.0 ) * 0.0625;
+}
 float ringSnap( float v, float origin, float spacing ) {
 	return origin + floor( ( v - origin ) / spacing ) * spacing;
 }
@@ -202,7 +205,7 @@ float ringMorph( float v, float origin, float w, float node ) {
 	float lw = max( w, node );
 	float k = floor( lw );
 	float f = lw - k;
-	float s = ${(64 / PATCH).toFixed(1)} * pow( 2.0, k );
+	float s = ${(64 / PATCH).toFixed(1)} * ringPow2( k );
 	float a = ringSnap( v, origin, s );
 	float b = ringSnap( v, origin, s * 2.0 );
 	return a + ( b - a ) * f;
@@ -380,7 +383,7 @@ vec3 gRingPos;
  */
 export const HORIZON_RING_VERTEX = /* glsl */ `
 	float gL = aRing.z;
-	float gQ = ${(64 / PATCH).toFixed(1)} * pow( 2.0, gL );
+	float gQ = ${(64 / PATCH).toFixed(1)} * ringPow2( gL );
 	float gSide = aRing.w;
 	float gI = position.x;
 	float gJ = position.z;
@@ -419,7 +422,7 @@ export const HORIZON_RING_VERTEX = /* glsl */ `
 	vRingShape = gShapeW;
 	vGroundY = gH;
 	vGroundUV = vec2( uGroundFrame.z * gRaw.x, gRaw.y ) * 0.25;
-	vec3 objectNormal = ringShapeNormal( gRaw, max( uHorizonShapeAt.x, ${(64 / PATCH).toFixed(1)} * exp2( floor( max( gW, gL ) ) ) ), ringNormalAt( gRaw, gL ), gShapeW );
+	vec3 objectNormal = ringShapeNormal( gRaw, max( uHorizonShapeAt.x, ${(64 / PATCH).toFixed(1)} * ringPow2( floor( max( gW, gL ) ) ) ), ringNormalAt( gRaw, gL ), gShapeW );
 	// The window's smooth lean to the fragment (wave 3b's review): the ring is flat shaded, so three hands it no vertex normal.
 	vRingShapeN = objectNormal;
 #ifdef USE_TANGENT
