@@ -1690,7 +1690,9 @@ function bakeAcross(nx: Any, nz: Any, b: Any): Any {
  * (by a cell), else the far grid's, nought past both (one filtered tap and a choice of channel, `bakePartOf`); with `long`, the far
  * grid's G added (item 5: from the reach to the top). Read in a bake program alone.
  */
-function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean): Any {
+function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean, only = 0): Any {
+  // (Row 24a's item 0, debugging's light probes 5 and 6: `only` 1 the near grid alone, 2 the far grid alone, -1 where it does not serve.)
+  if (only !== 0) return bakeReadOnlyNodes(T, B, p, y, only);
   const out = float(0).toVar('swgBakeR');
   const nx = p.x.sub(B.bk0.x).div(B.bk2.y).toVar('swgBakeNx');
   const nz = p.z.sub(B.bk0.y).div(B.bk2.y).toVar('swgBakeNz');
@@ -1715,6 +1717,29 @@ function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean): Any
     const t = vec4(T.sample(uvF).level(0)).toVar('swgBakeTf');
     out.assign(long ? t.z.add(t.w) : t.z);
   });
+  return out;
+}
+
+/** Row 24a's item 0 (debugging's): one grid's R alone at a lit sample, `only` 1 the near grid, 2 the far; -1 where that grid does not serve. */
+function bakeReadOnlyNodes(T: Any, B: BakeNodes, p: Any, y: Any, only: number): Any {
+  const out = float(-1).toVar('swgBakeOnly');
+  const F = BAKE_GRIDS.far.slices;
+  if (only === 1) {
+    const nx = p.x.sub(B.bk0.x).div(B.bk2.y);
+    const nz = p.z.sub(B.bk0.y).div(B.bk2.y);
+    If(max(abs(nx.add(0.5)), abs(nz.add(0.5))).lessThan(BAKE_WINDOW), () => {
+      const pn = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)), BAKE_GRIDS.near.slices, BAKE_R.nearStride, BAKE_R.nearParts, BAKE_R.depth, 0, { c: null, z: null } as Any);
+      const t = vec4(T.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar('swgBakeOnlyN');
+      out.assign(select(float(pn.c).lessThan(0.5), t.x, t.y));
+    });
+  } else {
+    const fx = p.x.sub(B.bk1.x).div(B.bk2.z);
+    const fz = p.z.sub(B.bk1.y).div(B.bk2.z);
+    If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
+      const pf = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_R.depth, 0, { c: null, z: null } as Any);
+      out.assign(vec4(T.sample(vec3(bakeAcross(fx, fz, B.bk1), pf.z)).level(0)).z);
+    });
+  }
   return out;
 }
 
@@ -2038,12 +2063,30 @@ export interface MarchVariant {
   readonly bake: number;
   /** Row 24a's item 5: with the bake, the long shadows (the far grid's G, from the reach to the top, added to its read). */
   readonly long: boolean;
+  /**
+   * Row 24a's item 0 (debugging's alone, `LIGHT_PROBES`): a bake program whose depth past its live steps (a tenth of the reach to the
+   * reach) is taken live instead of read from the grids, to tell apart why the bake's light differs from today's: 1 the bake's own sum
+   * (`bakeDensityFn`, `BAKE_READS` reads on the light's axis at the lit sample itself, no grid), 2 today's light steps' own density (a
+   * layer's place read at the lit sample, its detail by the view's light, ours' light form) over the same reads, 3 the same with the
+   * detail always read, 4 the truth (the bake's density in reads of 20 m), 5 the near grid's R where it serves and 1's sum elsewhere, 6
+   * the far grid's the same way. No sky's openness in any (item 6 apart). Absent or 0: none.
+   */
+  readonly probe?: number;
 }
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
 export const MARCH_CEILING: MarchVariant = { arrays: 'one', ceiling: true, bake: 0, long: false };
-/** Row 24a's item 2: whether the ceiling's program is asked for (debugging's switch, `__debug.clouds({ ceiling })`; off). */
-export const MARCH_ASK = { ceiling: false };
+/**
+ * Row 24a's item 2: whether the ceiling's program is asked for (debugging's switch, `__debug.clouds({ ceiling })`; off); item 0: the
+ * light probe asked (`MarchVariant.probe`, `__debug.clouds({ lightProbe })`; 0 none).
+ */
+export const MARCH_ASK = { ceiling: false, probe: 0 };
+/** Row 24a's item 0: the light probes by name (`MarchVariant.probe`'s numbers, 1 on). */
+export const LIGHT_PROBES = ['live', 'today', 'todayDetail', 'truth', 'nearGrid', 'farGrid'] as const;
+/** The truth probe's reads from a tenth of the reach to the reach (20 m each at the 1,800 m reach: stage 0's truth). */
+const PROBE_TRUTH_READS = 81;
+/** The light step number a probe's own reads are built under (past every cone step's, so none counts toward the rims' depth). */
+const PROBE_STEP = 90;
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -2144,6 +2187,25 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const dens = densityFn(R, Q, 'full');
   const densL = densityFn(R, Q, 'light');
   const cutL = cutLightFn(R, Q);
+  // Row 24a's item 0 (debugging's alone): the light probe, in a bake program only (`MarchVariant.probe`); today's programs and the bake's
+  // build none of it.
+  const probing = v.bake > 0 && (v.probe ?? 0) > 0;
+  const probeToday = probing && (v.probe === 2 || v.probe === 3);
+  const probeLive = probing && (v.probe === 1 || v.probe === 4);
+  const probeGrid = probing && (v.probe === 5 || v.probe === 6);
+  const cellP = probeLive || probeGrid ? bakeDensityFn(R, Q, densL, cutL) : null;
+  /** The bake's density summed live on the light's axis from a tenth of the reach to the reach, `count` reads, at the lit sample `p`. */
+  const probeFarNodes = (p: Any, fpLit: Any, count: number): Any => {
+    const sum = float(0).toVar('swgProbeSum');
+    const share = (1 - BAKE_FROM) / count;
+    const ds = T1.z.mul(share).toVar('swgProbeDs');
+    const Lp = normalize(LIGHT.xyz).toVar('swgProbeL');
+    Loop({ start: int(0), end: int(count), type: 'int', condition: '<', name: 'pq' }, ({ pq }: Any) => {
+      const q = p.add(Lp.mul(T1.z.mul(float(pq).add(0.5).mul(share).add(BAKE_FROM)))).toVar('swgProbeQ');
+      sum.addAssign(float(cellP(q, P0.z.add(q.y), max(fpLit, ds))).mul(ds));
+    });
+    return sum;
+  };
   // The profile's light terms read the look's dials as `profileAt` does (`ambientDepthOf`, `depthGlowOf`).
   const plookL = profileLookNodes(prof);
   const n = tables.nodes;
@@ -2742,6 +2804,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                 const dist = T1.z.mul(mid);
                 each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
               }
+              // Row 24a's item 0 (debugging's): today's own density over the bake's span in the bake's reads, on the light's axis.
+              if (probeToday) {
+                const share = (1 - BAKE_FROM) / BAKE_READS;
+                Loop({ start: int(0), end: int(BAKE_READS), type: 'int', condition: '<', name: 'pr' }, ({ pr }: Any) => {
+                  each(p.add(Ldir.mul(T1.z.mul(float(pr).add(0.5).mul(share).add(BAKE_FROM)))), T1.z.mul(share), PROBE_STEP);
+                });
+              }
               return;
             }
             // Row 24a's item 2, the ceiling: the program's own picks to the third's end alone (High's three, Medium's two, Low's one),
@@ -2812,7 +2881,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             const hiP = float(vec4(face.slot(lc, 6)).w).toVar('swgCloudPCHi');
             const lowL = hiP.lessThan(0.5);
             // (Row 24a's ceiling, and the bake's live steps: a layer met within the span its light steps reach.)
-            const spanL = v.ceiling || v.bake > 0 ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
+            const spanL = v.ceiling || (v.bake > 0 && !probeToday) ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
             const meets = y.add(spanL).greaterThan(s0.x.sub(T11.x)).and(y.sub(spanL).lessThan(s0.y));
             If(s1.w.greaterThan(0.5).and(lowL).and(meets).and(length(p).lessThan(rcP.x)), () => {
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
@@ -2848,7 +2917,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                 };
                 // (Step 3's part 3: in a storm's core the cover read here is already at least "Storm core fill" times its k, the map's.)
                 const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
-                const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
+                // (Row 24a's item 0: the probe's today with his detail always read, in its own reads alone.)
+                const detK = k === PROBE_STEP && v.probe === 3 ? float(1) : detL;
+                const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
                 tau.addAssign(e);
                 if (k < DEPTH_STEPS) tauN.addAssign(e);
               });
@@ -2856,7 +2927,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           });
           // Row 24a's item 3, the light bake: the depth past the live steps (a tenth of the reach to the reach) for every layer at once, one
           // read of the bake's grids at the lit sample (and with item 5's long shadows, the far grid's depth from the reach to the top).
-          if (v.bake > 0) tau.addAssign(bakeReadNodes(BKT, BK, p, y, v.long));
+          // (Row 24a's item 0: a probe takes that depth live instead, the bake's density at the lit sample's own axis, or today's above.)
+          if (v.bake > 0 && !probing) tau.addAssign(bakeReadNodes(BKT, BK, p, y, v.long));
+          if (probeLive) tau.addAssign(probeFarNodes(p, fpLit, v.probe === 4 ? PROBE_TRUTH_READS : BAKE_READS));
+          if (probeGrid) {
+            const rg = float(bakeReadNodes(BKT, BK, p, y, false, v.probe === 5 ? 1 : 2)).toVar('swgProbeGrid');
+            If(rg.lessThan(0), () => {
+              rg.assign(probeFarNodes(p, fpLit, BAKE_READS));
+            });
+            tau.addAssign(rg);
+          }
           // Each body's light at the sample's own height through the air, through the cloud by the light march's depth: the
           // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
           const hKm = max(y.mul(0.001), 0.001).toVar('swgCloudHKm');
@@ -2891,7 +2971,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // Row 24a's item 6, the sky's openness (with the bake): the cloud over the sample's own layer's top counted with its own column
           // (`d.z`), the far grid's O read over that top (`bakeOpenNodes`) so the sample's own column is never counted twice: with one
           // layer O is nought there, and the sky's light is the build before's to the bit. Times "Shade from decks above" (`openness`, `bk3.z`).
-          const sky = skyLightOf(LIGHT_NODE, v.bake > 0 ? d.z.add(BK.bk3.z.mul(bakeOpenNodes(BKT, BK, p, face, d.w))) : d.z, L8.x, L8.z);
+          const sky = skyLightOf(LIGHT_NODE, v.bake > 0 && !probing ? d.z.add(BK.bk3.z.mul(bakeOpenNodes(BKT, BK, p, face, d.w))) : d.z, L8.x, L8.z);
           const amb0 = ambUp.add(ambSun.mul(exp(tau.mul(L8.w).negate()))).mul(sky).mul(ambientShareOf(LIGHT_NODE, ms, msCamL, dY, L4.z)).mul(L4.y).mul(L11.z);
           // The shape proof (WIRING section 4): the ambient falls with the sample's depth into the profile (`ambientDepthOf`:
           // creases and a heart dark in shade, billow tops sky-lit), on top of the light's own terms.
@@ -3121,14 +3201,20 @@ export function bakeFits(): boolean {
  * asked was built but the bake's program drawn whenever its grids were whole).
  */
 export function bakeWantOf(): number {
-  if (!(CLOUD_TUNE.lightBake > 0.5) || !bakeFits() || MARCH_ASK.ceiling) return 0;
+  if (!bakeFits() || MARCH_ASK.ceiling) return 0;
+  // Row 24a's item 0: a light probe asked is drawn whatever the switch says (debugging's), High's three live steps before it.
+  if (MARCH_ASK.probe > 0) return BAKE_VARIANTS_PLAIN + MARCH_ASK.probe;
+  if (!(CLOUD_TUNE.lightBake > 0.5)) return 0;
   return liveStepsOf(CLOUD_TUNE.liveSteps) * 2 + (CLOUD_TUNE.longShadows > 0.5 ? 1 : 0);
 }
 
-/** The bake's programs' variants by that number (made once). */
-const BAKE_VARIANTS: readonly MarchVariant[] = Array.from({ length: 8 }, (_, k) => ({ arrays: 'one' as const, ceiling: false, bake: k >> 1, long: (k & 1) === 1 }));
+/** The bake's programs' variants by that number (made once): 2 to 7 the bake's, 9 on the light probes (item 0's, debugging's). */
+const BAKE_VARIANTS_PLAIN = 8;
+const BAKE_VARIANTS: readonly MarchVariant[] = Array.from({ length: BAKE_VARIANTS_PLAIN + LIGHT_PROBES.length + 1 }, (_, k) =>
+  k > BAKE_VARIANTS_PLAIN ? { arrays: 'one' as const, ceiling: false, bake: 3, long: false, probe: k - BAKE_VARIANTS_PLAIN } : { arrays: 'one' as const, ceiling: false, bake: k >> 1, long: (k & 1) === 1 },
+);
 export function bakeVariantOf(key: number): MarchVariant {
-  return key > 1 ? BAKE_VARIANTS[key] : MARCH_PLAIN;
+  return key > 1 && key !== BAKE_VARIANTS_PLAIN ? BAKE_VARIANTS[key] : MARCH_PLAIN;
 }
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
@@ -4228,8 +4314,10 @@ export class GpuCloudPass implements FxPass {
         asked: bakeWantOf(),
         fits: bakeFits(),
         program: this.bakeKey,
-        liveSteps: this.bakeKey >> 1,
-        long: (this.bakeKey & 1) === 1,
+        liveSteps: bakeVariantOf(this.bakeKey).bake,
+        long: (this.bakeKey & 1) === 1 && this.bakeKey < BAKE_VARIANTS_PLAIN,
+        // (Row 24a's item 0: the light probe drawn in the bake's place, debugging's alone.)
+        probe: this.bakeKey > BAKE_VARIANTS_PLAIN ? LIGHT_PROBES[this.bakeKey - BAKE_VARIANTS_PLAIN - 1] : null,
         computes: this.bakeC ? (this.bakeC.landed ? 'landed' : 'compiling') : 'not made',
         whole: this.bakeValid,
         drawing: this.bakeValid && this.bakeG !== null,

@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
@@ -1456,6 +1456,15 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.ceiling !== undefined) {
     MARCH_ASK.ceiling = a.ceiling === true || a.ceiling === 1 || a.ceiling === 'on';
     return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => ({ ceiling: MARCH_ASK.ceiling })) : { ceiling: MARCH_ASK.ceiling };
+  }
+  // Row 24a's item 0: the light probe (`{ lightProbe: 'live' | 'today' | 'todayDetail' | 'truth' | 'off' }`, debugging's alone): a bake
+  // program with High's three live steps whose depth past them is taken live, drawn in the bake's place once the grids are whole.
+  if (a.lightProbe !== undefined) {
+    const k = LIGHT_PROBES.indexOf(a.lightProbe as never);
+    if (k < 0 && a.lightProbe !== 'off' && a.lightProbe !== false) return { said: [`lightProbe: one of ${LIGHT_PROBES.join(', ')} or 'off'`] };
+    MARCH_ASK.probe = k + 1;
+    const say = { lightProbe: MARCH_ASK.probe > 0 ? LIGHT_PROBES[MARCH_ASK.probe - 1] : 'off' };
+    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => say) : say;
   }
   // The map's card time by three's timer spans (`{ time: { frames } }`), at the stack drawn now.
   if (a.time) {

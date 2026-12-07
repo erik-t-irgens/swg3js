@@ -233,6 +233,17 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(withCeil === 0 && MA.bakeWantOf() === 5, "the ceiling asked asks for no bake (its program the one drawn, no bake dispatch in its time); let go, the bake's again");
   TU.tuneMarch({ lightBake: 'off' });
   ok(MA.bakeWantOf() === 0 && MA.bakeVariantOf(0) === MA.MARCH_PLAIN, "off, today's program");
+  // Row 24a's item 0: the light probes (debugging's), drawn in the bake's place whatever the switch says, never with the ceiling asked.
+  const probeKeys = MA.LIGHT_PROBES.map((_: string, k: number) => {
+    MA.MARCH_ASK.probe = k + 1;
+    return MA.bakeWantOf();
+  });
+  MA.MARCH_ASK.ceiling = true;
+  const probeCeil = MA.bakeWantOf();
+  MA.MARCH_ASK.ceiling = false;
+  MA.MARCH_ASK.probe = 0;
+  ok(MA.LIGHT_PROBES.join() === 'live,today,todayDetail,truth,nearGrid,farGrid' && probeKeys.join() === '9,10,11,12,13,14' && probeKeys.every((k: number, i: number) => MA.bakeVariantOf(k).probe === i + 1 && MA.bakeVariantOf(k).bake === 3 && MA.bakeVariantOf(k).long === false) && probeCeil === 0 && MA.bakeWantOf() === 0, "a light probe asked is a bake program of High's three live steps with the switch off, none with the ceiling asked, and let go today's again");
+  ok([0, 2, 3, 4, 5, 6, 7].every((k) => !(MA.bakeVariantOf(k).probe ?? 0)) && MA.bakeVariantOf(8) === MA.MARCH_PLAIN, "no bake program and not today's carries a probe");
   const said = TU.tuneMarch({ lightBake: 'sometimes' });
   ok(said.length === 1 && T.lightBake === 0, 'a switch takes 0, 1, off or on, and says so otherwise');
   Object.assign(T, keep);
@@ -254,9 +265,10 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's picture and its frame only in a bake program");
-  ok(/if \(v\.bake > 0\) tau\.addAssign\(bakeReadNodes\(BKT, BK, p, y, v\.long\)\);/.test(now), 'a bake program adds one read of the bake for every layer at once, after its live steps (and the long shadows in that read)');
-  ok(/if \(v\.bake > 0\) \{\n {14}for \(const k of BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\) \{/.test(now) && /const spanL = v\.ceiling \|\| v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
-  ok(/v\.bake > 0 \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z/.test(now), "the sky's openness adds to the column above in a bake program alone");
+  ok(/if \(v\.bake > 0 && !probing\) tau\.addAssign\(bakeReadNodes\(BKT, BK, p, y, v\.long\)\);/.test(now), 'a bake program adds one read of the bake for every layer at once, after its live steps (and the long shadows in that read)');
+  ok(/if \(v\.bake > 0\) \{\n {14}for \(const k of BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\) \{/.test(now) && /const spanL = v\.ceiling \|\| \(v\.bake > 0 && !probeToday\) \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
+  ok(/const probing = v\.bake > 0 && \(v\.probe \?\? 0\) > 0;/.test(now) && /const cellP = probeLive \|\| probeGrid \? bakeDensityFn\(R, Q, densL, cutL\) : null;/.test(now) && /const detK = k === PROBE_STEP && v\.probe === 3 \? float\(1\) : detL;/.test(now), "item 0's light probes are built in a probe program alone: today's and the bake's programs build none of them (their WGSL the build before's)");
+  ok(/v\.bake > 0 && !probing \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z/.test(now), "the sky's openness adds to the column above in a bake program alone");
   const dens = now.slice(now.indexOf('function bakeDensityFn('), now.indexOf('export interface BakeSources'));
   ok(/densL\(p, y, fp\)/.test(dens) && /cutPlaceNodes\(R, Q, 'BK', bl, p, y, s0, s1, hiP\)/.test(dens) && /recipeCoverWiredOf\(SHAPE_NODE, keepL, s0, g3k, pc\.cells, Q, rimsL/.test(dens) && /cutL\(p, y, float\(1\), bl,/.test(dens), "a cell's density is the light steps' own code at the cell's own point: ours' light form, the cut's place, its own cover and his detail read (stage 0's correction)");
   const comp = now.slice(now.indexOf('export function bakeComputes('), now.indexOf("// ---------------------------------------------------------------- the march's graph"));
@@ -275,7 +287,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const toSlice = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(/g) ?? [];
   const toSliceUp = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(B\.bk2\.[yz]\.mul\(B\.bk3\.w\)\)/g) ?? [];
   const toHeight = heightsAll.match(/B\.bk2\.x\.add\(float\((m|slice)\)\.mul\([^)]*\)\)/g) ?? [];
-  ok(toSlice.length === 5 && toSliceUp.length === 5 &&toHeight.length === 2 && toHeight.every((t) => /cell\.mul\(B\.bk3\.w\)/.test(t)) && /int\(ceil\(max\(B\.bk2\.w\.sub\(yW\), 0\)\.div\(B\.bk2\.y\.mul\(B\.bk3\.w\)\)\)\)/.test(comp), `every height made a slice (${toSlice.length}) and every slice made a height (${toHeight.length}), and the openness's upward reads, take the slice's stretched height`);
+  // (Seven and seven: the march's read takes three, the one-grid read of item 0's light probes, debugging's, two more, the computes two.)
+  ok(toSlice.length === 7 && toSliceUp.length === 7 && toHeight.length === 2 && toHeight.every((t) => /cell\.mul\(B\.bk3\.w\)/.test(t)) && /int\(ceil\(max\(B\.bk2\.w\.sub\(yW\), 0\)\.div\(B\.bk2\.y\.mul\(B\.bk3\.w\)\)\)\)/.test(comp), `every height made a slice (${toSlice.length}) and every slice made a height (${toHeight.length}), and the openness's upward reads, take the slice's stretched height`);
   ok(/u\.bk3\.w = up;/.test(gpu) && /u\.bk2\.w = I\[5\] \+ BAKE_GRIDS\.far\.slices \* cellF \* up;/.test(gpu), "the frame's uniforms carry the stretch and the grids' top stands at the stretched height");
   // The row's check: the bench's whole never counted the bake's own dispatches (compute passes; the chain's timers see render passes).
   ok(/if \(this\.timing && n > 0\) this\.spans\.push\(this\.timer\.end\(\)\);/.test(gpu) && /async time\(frames: number\)/.test(gpu), "the bake's own dispatches are timed by three's timer a frame, on the console's asking alone");
