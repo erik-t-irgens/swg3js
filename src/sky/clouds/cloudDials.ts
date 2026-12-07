@@ -10,7 +10,7 @@
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
-import { CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
+import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
@@ -158,6 +158,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   lightCone: "how many of the light march's six cone reads each lit sample takes, 3 to 6 (fewer is cheaper and its light coarser: the cone read in fewer, longer steps; the quality tier sets it; each count is a program of its own, drawn once it has been built a moment later)",
   // Step 6b (the Mac lost its device at Ultra): the march's submissions.
   marchBands: "the march drawn in this many bands of rows, each its own submission to the card, so no one submission holds the whole march (a system's watchdog ends work that runs too long and the device goes with it); the picture is the same to the bit at any count; the quality tier sets it (4 at Ultra, else 1)",
+  // Row 24a (the light bake): its switch, its live steps and cadence, the long shadows and the sky's openness.
+  lightBake: "on: the light march's steps past 180 m read from two grids baked on the card a little at a time, one read for every layer at once (cheaper, and what lets the long shadows and the sky's openness be); off: today's light march; a program each, built a moment later, today's drawn until the grids are whole",
+  liveSteps: "with the light bake, the light steps each lit sample takes itself before its one read, 1 to 3 (the cone's first three, to 180 m: the rims and the glow); the quality tier sets it (High 3, Medium 2, Low 1); a program each",
+  bakePeriod: 'the light bake made whole again every this many seconds by the clock (a share of it each frame); longer is cheaper and its shadows lag the clouds more (2)',
+  longShadows: "on: past the light's reach the cloud on to the top shades too (an anvil darkens the deck below, high decks shade low ones, a low sun lays dark lanes); needs the light bake; a program of its own (off to start)",
+  longReach: 'how far toward the light the long shadows reach (nothing past 64 km is baked; 150 km, the top, to start)',
+  openness: "with the light bake, the cloud over a sample's own layer counted with its own column for the sky's light on it, times this (1 the depth as it is; 0 the sky light as before)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -1001,11 +1008,19 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   clockSpeed: 'Cloud clock speed',
   lightCone: 'Light reads a lit sample',
   marchBands: 'March bands a frame',
+  lightBake: 'Light bake',
+  liveSteps: 'Live light steps',
+  bakePeriod: 'Light bake whole every',
+  longShadows: 'Long cloud shadows',
+  longReach: "Long shadows' reach",
+  openness: 'Sky openness',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
-const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×' };
+const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', longReach: 'm' };
 /** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+/** Row 24a: the bake's two switches, off and on. */
+const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -1092,9 +1107,10 @@ export function marchDialGroups(): DialGroup[] {
   const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k): Dial => {
     // The flight flip's ways (4 December): a row of three buttons each, on foot and in flight, the console's words their values.
     if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
+    if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.
-    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' || k === 'marchBands' ? 1 : stepOf(min, max);
+    const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' || k === 'marchBands' || k === 'liveSteps' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
   });
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {

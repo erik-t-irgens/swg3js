@@ -1,0 +1,230 @@
+// Row 24a's items 3 to 6 (the light bake's brief, `A:\swg3js\port\pass3-design\shape-rebuild\light-bake.md`): the bake's pure part and
+// its wiring. Every check runs the game's own code, or reads its source where node builds no WGSL.
+//   1. the layout: each grid's every slice written by exactly one channel's texel (the seams' one shared slice twice, the same cell), and
+//      a filtered tap (`bakePartOf`) never weighs a texel no slice of its grid is written to; a stored cell's place in its window;
+//   2. the cadence (`bakeFrame`): the grids whole every period by the clock at 24, 60 and 165 frames a second, no row older than a period
+//      and a frame; valid after two whole sweeps; the edges a moved centre brings in handed over that frame; every reset the brief names;
+//   3. the floor, the live steps, the programs the dials ask for and the device's room; the dials on the shelf;
+//   4. the march's and the computes' wiring: today's program binds nothing new, a bake program reads the bake once after its live steps,
+//      the cell's density is the light steps' own code, the depth compute's kinds are the layout's.
+// Run: node tools/swg/tests/cloudBake.test.ts
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+let checks = 0;
+const ok = (cond: boolean, what: string) => {
+  assert.ok(cond, what);
+  checks++;
+  console.log(`ok   ${what}`);
+};
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const src = (p: string): string => readFileSync(root + p, 'utf8').replace(/\r\n/g, '\n');
+
+const B = await import('../../../src/sky/clouds/cloudBake.ts');
+const { JUMP_NUM } = await import('../../../src/sky/clouds/cloudJump.ts');
+const TU = await import('../../../src/sky/clouds/cloudTune.ts');
+const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
+const MA = await import('../../../src/sky/clouds/cloudMarch.ts');
+const DI = await import('../../../src/sky/clouds/cloudDials.ts');
+
+// ------------------------------------------------------------------------------------------------ 1. the layout
+{
+  const N = B.BAKE_GRIDS.near.slices;
+  const F = B.BAKE_GRIDS.far.slices;
+  ok(B.BAKE_HEIGHT === 13_000 && B.BAKE_GRIDS.near.cell * N === B.BAKE_HEIGHT && B.BAKE_GRIDS.far.cell * F === B.BAKE_HEIGHT, 'both grids stand 13 km (104 near slices of 125 m, 26 far of 500 m)');
+  const out = new Float64Array(2);
+  const nearD = new Array(N).fill(0);
+  const farD = new Array(F).fill(0);
+  for (let c = 0; c < 4; c++)
+    for (let k = 0; k < B.BAKE_D.depth; k++) {
+      B.bakeDTexelOf(c, k, out);
+      if (out[0] === 0) nearD[out[1]]++;
+      else if (out[0] === 1) farD[out[1]]++;
+    }
+  const seamsD = nearD.map((v, s) => (v === 2 ? s : -1)).filter((s) => s >= 0);
+  ok(nearD.every((v) => v >= 1 && v <= 2) && farD.every((v) => v === 1) && seamsD.join() === '35,70', `the densities' picture holds every near slice (the seams ${seamsD.join(' and ')} twice: a channel's last and the next one's first, so a tap never spans two) and every far slice once`);
+  const nR = new Array(N).fill(0);
+  const fR = new Array(F).fill(0);
+  const fO = new Array(F).fill(0);
+  const fG = new Array(F).fill(0);
+  for (let c = 0; c < 4; c++)
+    for (let k = 0; k < B.BAKE_R.depth; k++) {
+      B.bakeRTexelOf(c, k, out);
+      const a = [nR, fR, fO, fG][out[0]];
+      if (a) a[out[1]]++;
+    }
+  ok(nR.every((v) => v >= 1 && v <= 2) && nR.filter((v) => v === 2).length === 1 && fR.every((v) => v === 1) && fO.every((v) => v === 1) && fG.every((v) => v === 1), "the depths' picture holds every near R (one seam twice) and every far R, O and G once");
+  ok(Math.round((256 * 256 * (B.BAKE_D.depth + B.BAKE_R.depth) * 8) / 1e6) <= 47, "the two pictures are some 47 MB of half floats (the brief's 'about 45 MB', his 'fine')");
+  // A filtered tap: the two slices it weighs are both written slices of its grid in the channel it chose, and the place is the slice asked.
+  const part = { c: 0, z: 0 };
+  let bad = '';
+  const tapOk = (w: number, slices: number, stride: number, parts: number, depth: number, off: number, texel: (c: number, k: number, o: Float64Array) => void, kind: number) => {
+    B.bakePartOf(JUMP_NUM, w, slices, stride, parts, depth, off, part);
+    const local = part.z * depth - 0.5;
+    const k0 = Math.floor(local);
+    const fk = local - k0;
+    const wc = Math.min(Math.max(w, 0), slices - 1);
+    for (const [k, wt] of [[k0, 1 - fk], [k0 + 1, fk]] as const) {
+      if (wt <= 0) continue;
+      texel(part.c, k, out);
+      if (out[0] !== kind) bad ||= `w ${w}: channel ${part.c} depth ${k} holds kind ${out[0]}`;
+    }
+    texel(part.c, k0, out);
+    if (Math.abs(out[1] + fk - wc) > 1e-9) bad ||= `w ${w}: read slice ${out[1] + fk}, asked ${wc}`;
+  };
+  for (let w = -3; w <= N + 2; w += 0.0625) tapOk(w, N, B.BAKE_D.nearStride, B.BAKE_D.nearParts, B.BAKE_D.depth, 0, B.bakeDTexelOf, 0);
+  for (let w = -3; w <= F + 2; w += 0.03125) tapOk(w, F, F, 1, B.BAKE_D.depth, 0, (c, k, o) => (B.bakeDTexelOf(c + 3, k, o), (o[0] = o[0] === 1 ? 1 : -1)), 1);
+  for (let w = -3; w <= N + 2; w += 0.0625) tapOk(w, N, B.BAKE_R.nearStride, B.BAKE_R.nearParts, B.BAKE_R.depth, 0, B.bakeRTexelOf, B.BAKE_KIND.nearR);
+  for (let w = -3; w <= F + 2; w += 0.03125) tapOk(w, F, F, 1, B.BAKE_R.depth, 0, (c, k, o) => B.bakeRTexelOf(c + B.BAKE_R.farR, k, o), B.BAKE_KIND.farR);
+  for (let w = -3; w <= F + 2; w += 0.03125) tapOk(w, F, F, 1, B.BAKE_R.depth, B.BAKE_R.farOAt, (c, k, o) => B.bakeRTexelOf(c + B.BAKE_R.farO, k, o), B.BAKE_KIND.farO);
+  ok(bad === '', `every filtered tap of every grid's stretch weighs only its own grid's written slices, at the slice asked, clamped at the floor and the top${bad ? `: ${bad}` : ''}`);
+  let rb = '';
+  for (let cm = 0; cm < 256; cm += 17)
+    for (let n = -128; n <= 127; n++) {
+      const abs = cm + 256 * 7 + n;
+      const i = abs % 256;
+      if (B.bakeRelOf(i, cm) !== n) rb ||= `centre ${cm}, offset ${n}`;
+    }
+  ok(rb === '', `a stored cell's lattice offset from its window's centre is read back whole within -128 to 127 (the window the edges keep)${rb ? `: ${rb}` : ''}`);
+}
+
+// ------------------------------------------------------------------------------------------------ 2. the cadence
+const I = B.BAKE_IN;
+const O = B.BAKE_OUT;
+const L = B.BAKE_LINES;
+const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?: number; reach?: number; sc?: number; light?: [number, number, number]; period?: number } = {}) => {
+  I[0] = dt;
+  I[1] = x;
+  I[2] = z;
+  I[3] = o.reset ? 1 : 0;
+  I[4] = o.sc ?? 1;
+  I[5] = o.floor ?? 500;
+  I[6] = o.reach ?? 1800;
+  const l = o.light ?? [0.6, 0.64, 0.48];
+  I[7] = l[0];
+  I[8] = l[1];
+  I[9] = l[2];
+  I[10] = o.period ?? 2;
+  B.bakeFrame();
+};
+{
+  for (const fps of [24, 60, 165]) {
+    B.bakeReset();
+    const dt = 1 / fps + 0.0003;
+    const last = new Float64Array(256).fill(-1);
+    let worst = 0;
+    let validAt = -1;
+    let t = 0;
+    for (let f = 0; f < fps * 12; f++) {
+      frameAt(dt, 100.25, -50.5);
+      t += dt;
+      for (let q = 0; q < O[0]; q++) {
+        if (L[q * 2] !== 0) continue;
+        const r = L[q * 2 + 1];
+        if (last[r] >= 0 && t > 3) worst = Math.max(worst, t - last[r]);
+        last[r] = t;
+      }
+      if (validAt < 0 && O[1] > 0.5) validAt = t;
+    }
+    ok(worst <= 2 + 2 * dt && worst >= 2 - 2 * dt && validAt >= 4 - 2 * dt && validAt <= 4 + 2 * dt, `at ${fps} frames a second every row is baked again every ${worst.toFixed(3)} s (the period, 2 s, within a frame) and the grids are valid after two whole sweeps (${validAt.toFixed(3)} s)`);
+  }
+  // The edges: a centre moved a cell on hands over the rows and columns that came in, that frame, on top of the sweep's share.
+  B.bakeReset();
+  for (let f = 0; f < 300; f++) frameAt(1 / 60, 1000, 2000);
+  ok(O[1] > 0.5, 'standing still, valid');
+  const cell = 125;
+  frameAt(1 / 60, 1000 + cell * 3, 2000 - cell);
+  const got = new Set<string>();
+  for (let q = 0; q < O[0]; q++) got.add(`${L[q * 2]}:${L[q * 2 + 1]}`);
+  const ni = Math.floor((1000 + cell * 3) / cell);
+  const nj = Math.floor((2000 - cell) / cell);
+  const want: string[] = [];
+  for (let c = ni + 128 - 3; c <= ni + 127; c++) want.push(`1:${((c % 256) + 256) % 256}`);
+  want.push(`0:${(((nj - 128) % 256) + 256) % 256}`);
+  ok(O[1] > 0.5 && want.every((w) => got.has(w)), `a move of three near cells east and one south hands over the three columns and the row that came into the near window that frame (${want.join(', ')}), the grids still valid`);
+  const resets = (name: string, o: Parameters<typeof frameAt>[3], x = 1000 + cell * 3, z = 2000 - cell) => {
+    B.bakeReset();
+    for (let f = 0; f < 300; f++) frameAt(1 / 60, 1000 + cell * 3, 2000 - cell);
+    const was = O[1];
+    frameAt(1 / 60, x, z, o);
+    const now = O[1];
+    let back = -1;
+    // (A reset is the frame's alone; a moved reach, floor, scale or light stays where it moved.)
+    const after = { ...o, reset: false };
+    for (let f = 0; f < 600 && back < 0; f++) {
+      frameAt(1 / 60, x, z, after);
+      if (O[1] > 0.5) back = f;
+    }
+    return was > 0.5 && now < 0.5 && back > 200;
+  };
+  ok(resets('reset', { reset: true }), 'an arrival or a cut (the caller\'s reset) makes the grids invalid until two sweeps');
+  ok(resets('reach', { reach: 2400 }), 'the light\'s reach moved, the same');
+  ok(resets('floor', { floor: 1000 }), 'the floor moved (a layer laid lower or higher), the same');
+  ok(resets('scale', { sc: 1.25 }), 'the clouds\' scale moved, the same');
+  ok(resets('light', { light: [-0.6, 0.64, -0.48] }), 'the light handed over (the sun to the moon at dusk), the same');
+  ok(resets('jump', {}, 1000 + cell * 80, 2000), 'a jump of a quarter of the near grid in a frame, the same');
+  ok(!resets('slow light', { light: [0.6005, 0.6397, 0.4795] }), 'the sun\'s own slow move is no reset');
+  // The cadence carries every number in its kept arrays: nothing is handed to it, nothing handed back.
+  ok(/export function bakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBake.ts')) && /export function writeBakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBakeGpu.ts')) && /export function bakeFloorFrame\(stack: Float32Array \| Float64Array \| null, count: number\): void \{/.test(src('src/sky/clouds/cloudBake.ts')), 'the frame\'s three calls take no number and answer none (the frame\'s record, `BAKE_IN`)');
+}
+
+// ------------------------------------------------------------------------------------------------ 3. the floor, the programs, the dials
+{
+  const { newCloudLayer, newStackFrame, packStack, CLOUD_STACK_FLOATS } = await import('../../../src/sky/clouds/cloudLayers.ts');
+  const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus')];
+  const stack = new Float32Array(CLOUD_STACK_FLOATS);
+  const n = packStack(layers, newStackFrame(), stack);
+  const V = 40;
+  const lo = Math.min(stack[0], stack[V]) - 250;
+  const fl = B.bakeFloorOf(stack, n, 250, 1);
+  ok(fl === Math.floor(lo / 500) * 500 && fl <= lo && lo - fl < 500, `the floor is the lowest band's bottom (base less the base spread) down to the far cell's lattice (${fl} m under ${lo.toFixed(0)})`);
+  ok(Number.isNaN(B.bakeFloorOf(null, 0, 250, 1)) && B.bakeFloorOf(stack, n, 250, 2) % 1000 === 0, 'no stack, no floor; at scale 2 on the scaled far lattice');
+  ok(B.liveStepsOf(3) === 3 && B.liveStepsOf(0) === 1 && B.liveStepsOf(9) === 3 && B.liveStepsOf(1.6) === 2 && B.liveStepsOf(NaN) === 3, 'the live steps are whole, 1 to 3 (3 for anything not a number)');
+  ok(B.BAKE_PICKS[1].join() === '2' && B.BAKE_PICKS[2].join() === '1,2' && B.BAKE_PICKS[3].join() === '0,1,2' && TU.lightPicksOf(3).filter((k: number) => k < 3).join() === '2' && TU.lightPicksOf(4).filter((k: number) => k < 3).join() === '1,2', "the live steps end at the third's end (180 m): Low's one and Medium's two are the cone steps those tiers read today below it");
+  const T = TU.CLOUD_TUNE as Any;
+  const keep = { ...T };
+  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
+  ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws today's light march whatever the switch says");
+  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
+  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, 'with room, the bake on with three live steps and the long shadows off to start (his answers)');
+  TU.tuneMarch({ longShadows: 'on', liveSteps: 2 });
+  ok(MA.bakeWantOf() === 5 && MA.bakeVariantOf(5).bake === 2 && MA.bakeVariantOf(5).long === true && MA.bakeVariantOf(5).ceiling === false, 'two live steps and the long shadows are their own program');
+  TU.tuneMarch({ lightBake: 'off' });
+  ok(MA.bakeWantOf() === 0 && MA.bakeVariantOf(0) === MA.MARCH_PLAIN, "off, today's program");
+  const said = TU.tuneMarch({ lightBake: 'sometimes' });
+  ok(said.length === 1 && T.lightBake === 0, 'a switch takes 0, 1, off or on, and says so otherwise');
+  Object.assign(T, keep);
+  for (const t of ['low', 'medium', 'high', 'ultra']) TU.setCloudTier(t);
+  const R = TU.CLOUD_TIER_STEPS as Any;
+  ok(R.low.liveSteps === 1 && R.medium.liveSteps === 2 && R.high.liveSteps === 3 && R.ultra.liveSteps === 3, 'the tiers set the live steps: Low 1, Medium 2, High and Ultra 3');
+  TU.setCloudTier('high');
+  Object.assign(T, keep);
+  const march = DI.marchDialGroups().find((g: Any) => g.title === 'The march')!.dials as Any[];
+  const byKey = (k: string) => march.find((d) => d.key === `tune.march.${k}`);
+  const sw = byKey('lightBake');
+  const ls = byKey('liveSteps');
+  ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
+  ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
+}
+
+// ------------------------------------------------------------------------------------------------ 4. the wiring
+{
+  const now = src('src/sky/clouds/cloudMarch.ts');
+  ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's picture and its frame only in a bake program");
+  ok(/if \(v\.bake > 0\) tau\.addAssign\(bakeReadNodes\(BKT, BK, p, y, v\.long\)\);/.test(now), 'a bake program adds one read of the bake for every layer at once, after its live steps (and the long shadows in that read)');
+  ok(/if \(v\.bake > 0\) \{\n {14}for \(const k of BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\) \{/.test(now) && /const spanL = v\.ceiling \|\| v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
+  ok(/v\.bake > 0 \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z/.test(now), "the sky's openness adds to the column above in a bake program alone");
+  const dens = now.slice(now.indexOf('function bakeDensityFn('), now.indexOf('export interface BakeSources'));
+  ok(/densL\(p, y, fp\)/.test(dens) && /cutPlaceNodes\(R, Q, 'BK', bl, p, y, s0, s1, hiP\)/.test(dens) && /recipeCoverWiredOf\(SHAPE_NODE, keepL, s0, g3k, pc\.cells, Q, rimsL/.test(dens) && /cutL\(p, y, float\(1\), bl,/.test(dens), "a cell's density is the light steps' own code at the cell's own point: ours' light form, the cut's place, its own cover and his detail read (stage 0's correction)");
+  const comp = now.slice(now.indexOf('export function bakeComputes('), now.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  ok(/computeKernel\(\[64\]\)/.test(comp) && !/\.compute\(/.test(comp) && /storageTexture3D\(DP, ivec3\(t\.i, t\.j, t\.k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp) && /storageTexture3D\(RP, ivec3\(t\.i, t\.j, k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp), 'both computes are kernels dispatched by a kept size (no count, so nothing is made a dispatch), each texel written once with its four channels');
+  ok(/int\(BAKE_KIND\.nearR\)/.test(comp) && /int\(BAKE_R\.farOAt\)/.test(comp) && /reach\.mul\(BAKE_FROM\)/.test(comp) && /int\(BAKE_READS\)/.test(comp), "the depth compute's kinds and spans are the layout's own numbers");
+  const gpu = src('src/sky/clouds/cloudBakeGpu.ts');
+  ok(/if \(!this\.landed\) return false;/.test(gpu) && /renderer\.compute\(this\.dens, this\.dispatchD\);/.test(gpu) && /renderer\.compute\(this\.depth, this\.dispatchR\);/.test(gpu), 'dispatched only once landed (a compute drawn before it lands throws), each by its kept size');
+  const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
+  ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch, live steps or long shadows builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
+  ok(/const baking = this\.bakeValid && this\.bakeG !== null && this\.bakeOff !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
+}
+console.log(`\ncloudBake: ${checks} checks passed`);

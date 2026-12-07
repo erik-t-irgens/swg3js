@@ -376,6 +376,22 @@
     return 'unstood';
   };
 
+  // Row 24a: the march's dials that build a program (step 6's light reads; the light bake's switch, live steps and long shadows): a set
+  // that moves one waits for the programs to land (`CLOUD_READS.ready`), and where a bake is asked for, for its grids to be whole and its
+  // program drawn (a build with no bake reports none and waits for nothing more), then a few frames.
+  const PROGRAM_KEYS = ['lightCone', 'lightBake', 'liveSteps', 'longShadows'];
+  const movesProgram = (m) => !!m && PROGRAM_KEYS.some((k) => k in m);
+  const programsLanded = async () => {
+    const T = await imp('/src/sky/clouds/cloudTune.ts');
+    if (T.CLOUD_READS && T.CLOUD_READS.ready) await T.CLOUD_READS.ready();
+    const t0 = performance.now();
+    while (performance.now() - t0 < 30000) {
+      const b = D.clouds().march?.pass?.bake ?? null;
+      if (!b || b.asked === 0 || (b.program === b.asked && b.drawing)) break;
+      await frames(5);
+    }
+    await frames(10);
+  };
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
   // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`).
   B.dials = async (tune) => {
@@ -401,11 +417,7 @@
     B.dialsBack = back;
     const r = D.clouds({ tune });
     if (asks) await D.clouds(asks);
-    if (asks || (tune && tune.march && 'lightCone' in tune.march)) {
-      const T = await imp('/src/sky/clouds/cloudTune.ts');
-      if (T.CLOUD_READS && T.CLOUD_READS.ready) await T.CLOUD_READS.ready();
-      await frames(10);
-    }
+    if (asks || movesProgram(tune && tune.march)) await programsLanded();
     // His recipe's dials moved (before the one model: switched on, its noise baked and its program built behind the loading screen;
     // since it, a moved dilation baking his noise again there): the stand waits until it is whole and drawn (or two minutes), then
     // for the screen to go and a few frames. The same words read both builds' reports (`march.pass.recipe.ready`).
@@ -428,11 +440,7 @@
       const { clouds: asks, ...tune } = B.dialsBack;
       D.clouds({ tune });
       if (asks) await D.clouds(asks);
-      if (asks || (tune.march && 'lightCone' in tune.march)) {
-        const T = await imp('/src/sky/clouds/cloudTune.ts');
-        if (T.CLOUD_READS && T.CLOUD_READS.ready) await T.CLOUD_READS.ready();
-        await frames(10);
-      }
+      if (asks || movesProgram(tune.march)) await programsLanded();
       B.dialsBack = null;
     }
     return 'undials';

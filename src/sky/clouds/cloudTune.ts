@@ -621,6 +621,42 @@ export const CLOUD_TUNE = {
    * past the first costs a pass's own setting up.
    */
   marchBands: 1,
+  /**
+   * Row 24a's item 3 (the light bake, `cloudBake.ts`): 1, on, the light march's steps past the third (180 m of its 1.8 km reach) read
+   * from two grids baked on the card a little at a time, one read for every layer at once; 0, off, today's light march to the byte. On
+   * to start: the brief's plan, kept only while its pictures stand beside today's and it saves (the row's account in `docs/STATUS.md`);
+   * a card that cannot bind one more texture in the march keeps it off whatever this says. Each setting is a program of its own, built
+   * a moment later off the frame (today's drawn meanwhile, and until the grids are whole after an arrival or a jump).
+   */
+  lightBake: 1,
+  /**
+   * Row 24a's item 4: with the bake, the light steps each lit sample takes live before its one read, 1 to 3 (the cone's first three,
+   * to 180 m: the rims' and the glow's depth). 3 to start, High's (his answer: High three); the quality tier sets it (Medium 2, Low 1:
+   * the cone reads those tiers take today below the third's end). A program each.
+   */
+  liveSteps: 3,
+  /**
+   * Row 24a's item 3: the bake whole every this many seconds by the clock, a frame's share of it from the frame's own interval (so its
+   * staleness never follows the frame rate): 2 to start, the brief's (10 m/s of wind moves a cloud a sixth of a near cell in it).
+   */
+  bakePeriod: 2,
+  /**
+   * Row 24a's item 5: long cloud shadows, 1 on: past the light's reach the bake's far grid adds the cloud from there to the top (an anvil
+   * darkens the deck below, high decks shade low ones, a low sun lays dark lanes). 0 to start, his answer (behind a switch, off). A
+   * program of its own.
+   */
+  longShadows: 0,
+  /**
+   * Row 24a's item 5: the long shadows' reach toward the light, metres (the reach to here is the far grid's G; nothing past 64 km is
+   * baked). 150 km to start, "the top": a light 5 degrees up leaves the 13 km grid there.
+   */
+  longReach: 150_000,
+  /**
+   * Row 24a's item 6: the sky's openness, with the bake: the cloud over a sample's own layer's top counted with its own column for the
+   * sky's light on it, times this. 1 to start, the depth as it is (a deck under another deck takes less of the sky's light, as its own
+   * column above would); 0 the build before's sky light.
+   */
+  openness: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -721,7 +757,17 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   clockSpeed: [1, 60],
   lightCone: [3, 6],
   marchBands: [1, 8],
+  lightBake: [0, 1],
+  liveSteps: [1, 3],
+  bakePeriod: [0.5, 10],
+  longShadows: [0, 1],
+  longReach: [1800, 150_000],
+  openness: [0, 4],
 };
+
+/** Row 24a: the bake's two switches' words (`lightBake`, `longShadows`): the console takes the number or the word. */
+export const BAKE_SWITCH = ['off', 'on'] as const;
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;
@@ -779,11 +825,11 @@ export function jumpGathers(): boolean {
 export const CLOUD_STEPS_MOST = 256;
 
 /** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
-export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands'] as const;
+export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
 export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
 
-/** High's row: every dial at its start (today's march, to the bit). */
-const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1 };
+/** High's row: every dial at its start (today's march, to the bit; row 24a's bake its three live steps). */
+const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
 
 /**
  * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
@@ -794,8 +840,10 @@ const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, t
  * Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
  */
 export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
-  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1 },
-  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1 },
+  // (Row 24a's item 4: with the bake, Low takes one live light step and Medium two, the cone's steps each takes today below the third's
+  // end, `lightPicksOf`; their strips beside High's are his to judge on the bake's page.)
+  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
+  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
   high: TIER_HIGH,
   ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1, marchBands: 4 },
 };
@@ -962,6 +1010,16 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
       const at = typeof v === 'string' ? (MARCH_WAYS as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : -1;
       if (at < 0 || at >= MARCH_WAYS.length) {
         said.push(`${k} wants one of ${MARCH_WAYS.map((w, i) => `${i} or '${w}'`).join(', ')}`);
+        continue;
+      }
+      (CLOUD_TUNE as Record<string, number>)[k] = at;
+      continue;
+    }
+    // Row 24a: the bake's switches, 0 or 1, or their words.
+    if (SWITCH_KEYS.has(k)) {
+      const at = typeof v === 'string' ? (BAKE_SWITCH as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? (v > 0.5 ? 1 : 0) : -1;
+      if (at < 0) {
+        said.push(`${k} wants 0 or 'off', 1 or 'on'`);
         continue;
       }
       (CLOUD_TUNE as Record<string, number>)[k] = at;

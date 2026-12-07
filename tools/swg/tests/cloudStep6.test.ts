@@ -52,6 +52,8 @@ const START = { ...T };
   const asWhole = slice(now)
     .replace(/ {10}\/\/ Step 6 \(the clouds cost less\)[\s\S]*?const whole = reads >= cone;\n/, '')
     // (Row 24a's item 2: the ceiling's block, taken only in its own debugging program, does nothing in the game's.)
+    // (Row 24a's item 3: the bake's block, taken only in its own programs, does nothing in today's.)
+    .replace(/ {12}\/\/ Row 24a's item 3, the light bake: its live steps[^\n]*\n {12}if \(v\.bake > 0\) \{\n[\s\S]*?\n {12}\}\n/, '')
     .replace(/ {12}\/\/ Row 24a's item 2, the ceiling:[\s\S]*?\n {12}if \(v\.ceiling\) \{\n[\s\S]*?\n {12}\}\n/, '')
     .replace(/ {12}if \(!whole\) \{\n[\s\S]*?\n {12}\}\n/, '');
   ok(slice(was).length > 1000 && asWhole === slice(was), "with all six cone reads the light steps are the build before's source to the letter (step 6's lines do nothing there)");

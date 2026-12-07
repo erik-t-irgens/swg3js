@@ -1,0 +1,300 @@
+// Row 24a's item 3 (the brief `A:\swg3js\port\pass3-design\shape-rebuild\light-bake.md`, with stage 0's corrections): the clouds'
+// light bake, its pure part. The light march's last steps (the cone's fourth to sixth, Ultra's eighth and the far step: 180 m to
+// the light's 1.8 km reach) are read from two world-anchored grids baked on the card, so a lit sample takes its first one to three
+// steps live (the rims' and the glow's depth, `DEPTH_STEPS`) and then one read for every layer at once.
+//
+//   - **The grids**: near 256² cells of 125 m over the central 32 km, far 256² of 500 m over 128 km, both from the grid's floor (the
+//     lowest band's bottom, on the far cell's lattice) up 13 km (104 and 26 slices), wrapped as the map's rings are (a lattice cell
+//     kept at its index modulo 256), so only the rows and columns that come in are new. Cells are the clouds' one scale times these
+//     (`cloudScale.ts`: everything new is born scaled).
+//   - **Two computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer: the high layers by ours' light
+//     form, the low by the cut with its detail read at the cell's point, stage 0's correction: without it the far part is 1.5 to 2.1
+//     times too deep), then a march a cell toward the light through those densities (32 reads), keeping R, the depth from a tenth of
+//     the reach to the reach, in both grids, and in the far grid alone G, from the reach to the grid's top (or `longReach`), and O, the
+//     depth straight up from the cell to the top (the sky's openness).
+//   - **Two pictures**, half floats in four channels, each channel a stretch of one grid's slices so a read is one filtered tap and a
+//     choice of channel (`bakePartOf`): the densities `BAKE_D` (near in channels 0 to 2, 35 slices apart with one shared at each seam;
+//     far in 3), the depths `BAKE_R` (near R in 0 and 1, 52 apart; far R in 2's first 26 slices and O in its last 26 after a gap; far G
+//     in 3). About 47 MB on the card together.
+//   - **The cadence** (`bakeFrame`, stage 0's scheduler with two grids): whole every `bakePeriod` seconds by the clock, a frame's
+//     share of rows from the frame's own interval with the fraction carried (staleness never follows the frame rate), the rows and
+//     columns that came in handed over first, on top of the share. A valid flag as the jump's: an arrival, a jump, the reach or the
+//     scale moved, the floor moved or the light handed over clears it, and two whole sweeps after (a cell's march reads its
+//     neighbours' densities, so one sweep may read a neighbour from before) set it; until then the march draws today's programs.
+//
+// Every number lives in kept arrays (no number is handed to a frame's call, nothing is made). Nothing of three here.
+
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
+import type { JumpOps } from './cloudJump.ts';
+
+/** The grids' cells a side (both grids). */
+export const BAKE_N = 256;
+
+/**
+ * The two grids (metres at the clouds' scale 1; each length is the scale times these): a cell's size and how many slices it stands
+ * up from the floor (13 km of each). Not dials: where the bake's cells stand.
+ */
+export const BAKE_GRIDS = {
+  near: { cell: 125, slices: 104 },
+  far: { cell: 500, slices: 26 },
+} as const;
+
+/** The densities' picture: its depth, and the near grid's slices a channel apart (one shared at each seam, so a filtered tap never spans two). */
+export const BAKE_D = { depth: 36, nearStride: 35, nearParts: 3, farChannel: 3 } as const;
+/** The depths' picture: its depth, the near R's slices a channel apart, where the far O starts in channel 2. */
+export const BAKE_R = { depth: 53, nearStride: 52, nearParts: 2, farR: 2, farO: 2, farOAt: 27, farG: 3 } as const;
+/** The reads a cell's depth takes toward the light (R, and G for the long shadows). */
+export const BAKE_READS = 32;
+/** The lines (a row or a column of the grids, every slice) one dispatch of each compute takes. */
+export const BAKE_LINES_MOST = 8;
+/** Where a cell's R starts, a share of the light's reach: the third cone step's end, where the live steps stop. */
+export const BAKE_FROM = 0.1;
+/** The live light steps a bake program takes before its one read (`liveSteps` 1, 2, 3: Low's, Medium's and High's first part). */
+export const BAKE_PICKS: readonly (readonly number[])[] = [[], [2], [1, 2], [0, 1, 2]];
+/** Whole sweeps after the grid was made invalid before the march reads it (a cell's march reads its neighbours' densities). */
+export const BAKE_SWEEPS_VALID = 2;
+/** The grids' height (metres at scale 1): both stand this tall over their floor. */
+export const BAKE_HEIGHT = BAKE_GRIDS.far.cell * BAKE_GRIDS.far.slices;
+
+/** The live steps a `liveSteps` of `v` builds: whole, 1 to 3 (3 for anything not a number). */
+export function liveStepsOf(v: number): number {
+  if (!(v === v)) return 3;
+  const n = Math.round(v);
+  return n < 1 ? 1 : n > 3 ? 3 : n;
+}
+
+/**
+ * A stored texel's place in its grid's window: the lattice offset from the window's centre cell of the cell kept at index `i`, the
+ * centre kept at `cm` (both 0 to 255): ((i − cm + 384) mod 256) − 128, in −128 to 127. The window is the centre's −128 to +127.
+ */
+export function bakeRelOf(i: number, cm: number): number {
+  return ((i - cm + 3 * (BAKE_N / 2)) % BAKE_N) - BAKE_N / 2;
+}
+
+/**
+ * Where a continuous slice `w` (0 at the floor, one a cell) of a grid held in `parts` channels `stride` slices apart is read: the
+ * channel `c` and the picture's depth coordinate `z` (texel middles at whole slices), clamped to the grid's slices so a filtered tap
+ * never reaches past its stretch of the channel. `off` places the stretch within its channel (the far O's 27). Over nodes or numbers.
+ */
+export function bakePartOf<N>(o: JumpOps<N>, w: N, slices: number, stride: number, parts: number, depth: number, off: number, out: { c: N; z: N }): { c: N; z: N } {
+  const wc = o.max(o.min(w, o.k(slices - 1)), o.k(0));
+  const c = parts > 1 ? o.min(o.floor(o.div(wc, o.k(stride))), o.k(parts - 1)) : o.k(0);
+  const local = o.sub(wc, o.mul(c, o.k(stride)));
+  out.c = c;
+  out.z = o.div(o.add(local, o.k(off + 0.5)), o.k(depth));
+  return out;
+}
+
+/** Which grid, slice and quantity a depths texel's channel holds (the compute's rule, `bakeRTexelOf`'s numbers): -1 none. */
+export const BAKE_KIND = { none: -1, nearR: 0, farR: 1, farO: 2, farG: 3 } as const;
+/** A depths texel's channel `c` at depth `k`: its kind (`BAKE_KIND`) into out[0], its slice into out[1]. */
+export function bakeRTexelOf(c: number, k: number, out: Float64Array): void {
+  const N = BAKE_GRIDS.near.slices;
+  const F = BAKE_GRIDS.far.slices;
+  let kind: number = BAKE_KIND.none;
+  let slice = 0;
+  if (c < BAKE_R.nearParts) {
+    slice = c * BAKE_R.nearStride + k;
+    if (slice < N) kind = BAKE_KIND.nearR;
+  } else if (c === BAKE_R.farR && k < F) {
+    kind = BAKE_KIND.farR;
+    slice = k;
+  } else if (c === BAKE_R.farO && k >= BAKE_R.farOAt && k - BAKE_R.farOAt < F) {
+    kind = BAKE_KIND.farO;
+    slice = k - BAKE_R.farOAt;
+  } else if (c === BAKE_R.farG && k < F) {
+    kind = BAKE_KIND.farG;
+    slice = k;
+  }
+  out[0] = kind;
+  out[1] = slice;
+}
+/** A densities texel's channel `c` at depth `k`: 0 near, 1 far, -1 none into out[0]; its slice into out[1]. */
+export function bakeDTexelOf(c: number, k: number, out: Float64Array): void {
+  let kind = -1;
+  let slice = 0;
+  if (c < BAKE_D.nearParts) {
+    slice = c * BAKE_D.nearStride + k;
+    if (slice < BAKE_GRIDS.near.slices) kind = 0;
+  } else if (k < BAKE_GRIDS.far.slices) {
+    kind = 1;
+    slice = k;
+  }
+  out[0] = kind;
+  out[1] = slice;
+}
+
+// ------------------------------------------------------------------------------------------------ the cadence
+
+/**
+ * The scheduler's dials and state: [0] the period (s), [1] the sweep's carried fraction, [2] the sweep's next row, [3] rows swept since
+ * the grids were last made invalid, [4] valid, [5] the near centre's column, [6] its row, [7] the far centre's column, [8] its row,
+ * [9] a camera held, [10] the near cell (m), [11] the far cell (m), [12] the floor (world m), [13] the reach (m), [14..16] the light's
+ * way baked (x, y, z), [17] the scale.
+ */
+export const BAKE_STATE = new Float64Array(20);
+BAKE_STATE[0] = 2;
+/**
+ * The frame's numbers, written by the caller field by field (a number handed across a call is a number made): [0] dt (s), [1] the
+ * camera's x, [2] its z (world metres), [3] reset (1), [4] the scale, [5] the floor (world m, `bakeFloorFrame`'s), [6] the reach (m),
+ * [7..9] the light's way (x, y, z), [10] the period (s), [11] the long shadows' cap (m), [12] the map's base spread (m, `t11.x`),
+ * [13] the sky's openness's strength.
+ */
+export const BAKE_IN = new Float64Array(16);
+/**
+ * The frame's work: [0] lines handed over (`BAKE_LINES`), [1] valid (1), [2] sweeps finished since the start, [3] resets since the
+ * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset.
+ */
+export const BAKE_OUT = new Float64Array(8);
+/** The most lines one frame may hand over (a sweep at 4 frames a second and a grid's worth of edges are fewer). */
+export const BAKE_LINES_FRAME = 256;
+/** The frame's lines: (axis, index) pairs, axis 0 a row (every column of it), 1 a column; index the stored one (0 to 255). */
+export const BAKE_LINES = new Float64Array(2 * BAKE_LINES_FRAME);
+
+/** The light's way moved more than this cosine's angle in one frame: handed over (the sun to the moon at dusk), the grids made invalid. */
+const LIGHT_JUMP_COS = Math.cos((2 * Math.PI) / 180);
+
+function pushLine(axis: number, at: number, n: number): number {
+  if (n >= BAKE_LINES_FRAME) return n;
+  const w = at - Math.floor(at / BAKE_N) * BAKE_N;
+  BAKE_LINES[n * 2] = axis;
+  BAKE_LINES[n * 2 + 1] = w;
+  return n + 1;
+}
+
+/**
+ * The edges a grid's centre moving from (ci0, cj0) to (ci, cj) brings in, onto the lines from `n`: for a move of +d the rows (or
+ * columns) old + 128 .. new + 127, for −d new − 128 .. old − 129 (the window being the centre's −128 to +127). Answers the new count.
+ */
+function edgesInto(ci0: number, cj0: number, ci: number, cj: number, n: number): number {
+  const half = BAKE_N / 2;
+  const dj = cj - cj0;
+  const di = ci - ci0;
+  if (dj > 0) for (let r = cj0 + half; r <= cj + half - 1; r++) n = pushLine(0, r, n);
+  else if (dj < 0) for (let r = cj - half; r <= cj0 - half - 1; r++) n = pushLine(0, r, n);
+  if (di > 0) for (let c = ci0 + half; c <= ci + half - 1; c++) n = pushLine(1, c, n);
+  else if (di < 0) for (let c = ci - half; c <= ci0 - half - 1; c++) n = pushLine(1, c, n);
+  return n;
+}
+
+/**
+ * One frame of the cadence (no arguments, no calls but the built-in floor and the edges' own): reads `BAKE_IN`, writes `BAKE_LINES`
+ * and `BAKE_OUT`. A row of the sweep is a row of both grids at once (the near and the far cells kept at that stored row), and an edge
+ * of either grid is handed over whole, both grids' cells on it worked again (the compute writes a texel's four channels together).
+ */
+export function bakeFrame(): void {
+  const S = BAKE_STATE;
+  const I = BAKE_IN;
+  const O = BAKE_OUT;
+  const n = BAKE_N;
+  const sc = I[4] > 0 ? I[4] : 1;
+  const cellN = BAKE_GRIDS.near.cell * sc;
+  const cellF = BAKE_GRIDS.far.cell * sc;
+  const ni = Math.floor(I[1] / cellN);
+  const nj = Math.floor(I[2] / cellN);
+  const fi = Math.floor(I[1] / cellF);
+  const fj = Math.floor(I[2] / cellF);
+  let invalid = I[3] > 0.5 || S[9] < 0.5 || S[10] !== cellN || S[12] !== I[5] || S[13] !== I[6] || S[17] !== sc;
+  const lc = S[14] * I[7] + S[15] * I[8] + S[16] * I[9];
+  if (lc < LIGHT_JUMP_COS) invalid = true;
+  let lines = 0;
+  if (!invalid) {
+    const adi = ni > S[5] ? ni - S[5] : S[5] - ni;
+    const adj = nj > S[6] ? nj - S[6] : S[6] - nj;
+    // A move of a quarter of the near grid in one frame (a jump; a fighter's 900 m/s is a cell in seven frames) is no frame's edges.
+    if (adi * 4 >= n || adj * 4 >= n) invalid = true;
+    else {
+      lines = edgesInto(S[5], S[6], ni, nj, lines);
+      lines = edgesInto(S[7], S[8], fi, fj, lines);
+      if (lines >= BAKE_LINES_FRAME) invalid = true;
+    }
+  }
+  S[5] = ni;
+  S[6] = nj;
+  S[7] = fi;
+  S[8] = fj;
+  S[9] = 1;
+  S[10] = cellN;
+  S[11] = cellF;
+  S[12] = I[5];
+  S[13] = I[6];
+  S[14] = I[7];
+  S[15] = I[8];
+  S[16] = I[9];
+  S[17] = sc;
+  if (I[10] > 0) S[0] = I[10];
+  O[6] = 0;
+  if (invalid) {
+    O[6] = lines;
+    lines = 0;
+    S[1] = 0;
+    S[3] = 0;
+    S[4] = 0;
+    O[3] += 1;
+  } else O[4] += lines;
+  // The frame's share of rows, its fraction carried: the grids whole every period whatever the frame rate.
+  const share = (n * (I[0] > 0 ? I[0] : 0)) / S[0] + S[1];
+  let count = Math.floor(share);
+  S[1] = share - count;
+  if (count > n) {
+    count = n;
+    S[1] = 0;
+  }
+  if (count > BAKE_LINES_FRAME - lines) count = BAKE_LINES_FRAME - lines;
+  const start = S[2];
+  for (let r = 0; r < count; r++) lines = pushLine(0, start + r, lines);
+  let next = start + count;
+  if (next >= n) {
+    next -= n;
+    O[2] += 1;
+  }
+  S[2] = next;
+  S[3] += count;
+  if (S[3] >= n * BAKE_SWEEPS_VALID) {
+    S[3] = n * BAKE_SWEEPS_VALID;
+    S[4] = 1;
+  }
+  O[0] = lines;
+  O[1] = S[4];
+  O[5] = next / n;
+}
+
+/** Back to the start (an arrival's, a test's): no camera held, nothing swept, invalid. */
+export function bakeReset(): void {
+  BAKE_STATE[1] = 0;
+  BAKE_STATE[2] = 0;
+  BAKE_STATE[3] = 0;
+  BAKE_STATE[4] = 0;
+  BAKE_STATE[9] = 0;
+  BAKE_OUT.fill(0);
+}
+
+/**
+ * The grids' floor (world metres) into `BAKE_IN[5]`: the lowest drawn band's bottom (a layer's base less the map's base spread,
+ * `BAKE_IN[12]`), down to the far cell's lattice (at the scale `BAKE_IN[4]`), so the near and the far slices stand on one plane. NaN
+ * with no layer drawn. Reads the stack as packed (`CLOUD_FEED`). Only the stack and its whole count are handed in.
+ */
+export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count: number): void {
+  const I = BAKE_IN;
+  I[5] = Number.NaN;
+  if (!stack) return;
+  const V = CLOUD_LAYER_VEC4 * 4;
+  let lo = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
+    const o = i * V;
+    if (!(stack[o + 7] > 0.5)) continue;
+    const b = stack[o] - I[12];
+    if (b < lo) lo = b;
+  }
+  if (lo === Number.POSITIVE_INFINITY) return;
+  const cellF = BAKE_GRIDS.far.cell * (I[4] > 0 ? I[4] : 1);
+  I[5] = Math.floor(lo / cellF) * cellF;
+}
+
+/** The same as a number (the tests'): writes `BAKE_IN[4]`, `[12]` and `[5]`. */
+export function bakeFloorOf(stack: Float32Array | Float64Array | null, count: number, baseScale: number, sc: number): number {
+  BAKE_IN[4] = sc;
+  BAKE_IN[12] = baseScale;
+  bakeFloorFrame(stack, count);
+  return BAKE_IN[5];
+}

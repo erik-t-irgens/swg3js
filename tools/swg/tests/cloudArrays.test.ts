@@ -80,10 +80,16 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && /const OFF = view\(A\.off, u\.off\);/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now) && /poff: view\(A\.poff, u\.poff\), ptypes: view\(A\.ptypes, u\.ptypes\)/.test(now), "the noise frames' and the profile's arrays are the one array's views, each of the vectors its own uniform array was made of");
   // Every read of the arrays is the build before's: the declarations aside, the march's text reads them by the same calls.
   const reads = (s: string): string[] => s.split('\n').filter((l) => /\b(R\.(off|off2|streak|rch)|P\.(poff|ptypes)|Q\.rq|RCH)\.element\(/.test(l)).map((l) => l.trim());
-  const rn = reads(now);
+  // (Row 24a's item 3: the light bake's own section, new code read by its computes alone, set aside; `cloudBake.test.ts` holds it.)
+  const bakeAt = now.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake");
+  const bakeEnd = now.indexOf("// ---------------------------------------------------------------- the march's graph");
+  ok(bakeAt > 0 && bakeEnd > bakeAt, "the light bake's section stands before the march's graph");
+  const rn = reads(now.slice(0, bakeAt) + now.slice(bakeEnd));
   const rw = reads(was);
   ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
-  ok((now.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
+  // (Row 24a's item 3: the bake's computes read the one array and their lines' array, in their own section.)
+  const outsideBake = now.slice(0, bakeAt) + now.slice(bakeEnd);
+  ok((outsideBake.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
   ok(!/StorageBufferAttribute|writeBuffer|sendMarchArrays/.test(now), 'nothing is copied or sent for them in the frame: three sends the vectors as it sent the six');
   // The probe refuses what no program is built with, before anything is built: the graph reads any `arrays` but 'six' as 'one', so
   // an unchecked value (the storage buffer's 'uniform', gone) held the game's program to itself and answered the same.
