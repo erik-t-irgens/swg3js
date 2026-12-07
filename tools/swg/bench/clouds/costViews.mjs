@@ -82,6 +82,10 @@ export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
 
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
+  // Row 24a's item 7 (the calm twin and the storm light gate, `--costs gate`): every fair view (the standard five, Naboo's fair day),
+  // where the calm twin is drawn, and every storm view (the stormy worlds, the far storms, the stood ones), where the gated program
+  // is: Kashyyyk's storm-only deck over its low deck, where the gate skips most, and Dantooine's, its own low deck, where it skips nothing.
+  if (name === 'gate') return [...COSTS_STANDARD, ...COSTS_FAIR, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_STOOD];
   return name === 'storms2' ? COSTS_STORM_TWINS
     : name === 'step6b' ? [...COSTS_STANDARD, ...COSTS_STORM_TWINS]
     : name === 'split' ? COSTS_SPLIT
