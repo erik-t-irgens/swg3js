@@ -18,11 +18,13 @@ const median = (xs) => {
 
 /**
  * What one reading says, worked out: the card's whole frame (`card`, every render pass), the clouds' own (their passes in the
- * frame, frame by frame, and the map's compute beside them), the GPU's both together, and the clouds' share of that.
+ * frame, frame by frame, and the map's compute beside them, with the light bake's where it runs), the GPU's both together, and the
+ * clouds' share of that.
  */
 export function readingOf(r) {
   if (!r || typeof r !== 'object') return null;
-  const map = num(r.map) ?? 0;
+  // (Row 24a: the light bake's dispatches are compute passes as the map's are, which the card's frame of render passes never counts.)
+  const map = (num(r.map) ?? 0) + (num(r.bake) ?? 0);
   const card = num(r.card);
   const clouds = num(r.clouds);
   const gpu = card === null ? null : card + map;

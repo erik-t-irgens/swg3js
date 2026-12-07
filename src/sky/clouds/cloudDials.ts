@@ -164,7 +164,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   bakePeriod: 'the light bake made whole again every this many seconds by the clock (a share of it each frame); longer is cheaper and its shadows lag the clouds more (2)',
   longShadows: "on: past the light's reach the cloud on to the top shades too (an anvil darkens the deck below, high decks shade low ones, a low sun lays dark lanes); needs the light bake; a program of its own (off to start)",
   longReach: 'how far toward the light the long shadows reach (nothing past 64 km is baked; 150 km, the top, to start)',
-  openness: "with the light bake, the cloud over a sample's own layer counted with its own column for the sky's light on it, times this (1 the depth as it is; 0 the sky light as before)",
+  openness: "with the light bake, how much the cloud over a sample's own layer shades the sky's light on it, counted with its own column (the sky's openness): more is more shade; 0 the sky light as before, 1 the depth as it is (1 to start)",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -1013,7 +1013,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   bakePeriod: 'Light bake whole every',
   longShadows: 'Long cloud shadows',
   longReach: "Long shadows' reach",
-  openness: 'Sky openness',
+  openness: 'Shade from decks above',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', longReach: 'm' };

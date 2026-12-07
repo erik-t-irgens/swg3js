@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
@@ -1471,10 +1471,13 @@ export function cloudsDebug(o: unknown): unknown {
     // Pass 3, wave 2 (maker B): `full: true` times the whole map every frame, else the parts as they run.
     r.timeFull = (a.time as { full?: boolean }).full === true;
     const whole = r.timeFull;
-    return r.map.time(n).then((x) => {
+    // Row 24a: the light bake's own dispatches beside the map's (compute passes, which the chain's pass timers never see), timed over
+    // the same frames: what its share of rows costs a frame, which the clouds' whole adds as it adds the map (the bench's `cost`).
+    const bakeT = cloudPassNow()?.bakeTime(n) ?? null;
+    return Promise.all([r.map.time(n), bakeT]).then(([x, bk]) => {
       r.timeFull = false;
       if (r.map) r.map.timePart = 0;
-      return { map: x, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
+      return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
     });
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);

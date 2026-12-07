@@ -1699,10 +1699,11 @@ function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean): Any
   const inNear = max(abs(nx.add(0.5)), abs(nz.add(0.5))).lessThan(BAKE_WINDOW);
   const inFar = max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW);
   const F = BAKE_GRIDS.far.slices;
-  const pf = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.z), F, F, 1, BAKE_R.depth, 0, { c: null, z: null } as Any);
+  // (A slice's height is its cell's times the grids' upward stretch, `bk3.w`: 1 but where the stack's top stands over 13 km.)
+  const pf = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_R.depth, 0, { c: null, z: null } as Any);
   const uvF = vec3(bakeAcross(fx, fz, B.bk1), pf.z).toVar('swgBakeUvF');
   If(inNear, () => {
-    const pn = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.y), BAKE_GRIDS.near.slices, BAKE_R.nearStride, BAKE_R.nearParts, BAKE_R.depth, 0, { c: null, z: null } as Any);
+    const pn = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)), BAKE_GRIDS.near.slices, BAKE_R.nearStride, BAKE_R.nearParts, BAKE_R.depth, 0, { c: null, z: null } as Any);
     const t = vec4(T.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar('swgBakeTn');
     out.assign(select(float(pn.c).lessThan(0.5), t.x, t.y));
     if (long) {
@@ -1732,7 +1733,7 @@ function bakeOpenNodes(T: Any, B: BakeNodes, p: Any, face: CloudMapFace, dw: Any
   If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
     const top = vec4(face.slot(int(dw), 0)).y;
     const F = BAKE_GRIDS.far.slices;
-    const po = bakePartOf(JUMP_NODE, top.sub(B.bk2.x).div(B.bk2.z).add(BAKE_OPEN_OVER), F, F, 1, BAKE_R.depth, BAKE_R.farOAt, { c: null, z: null } as Any);
+    const po = bakePartOf(JUMP_NODE, top.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)).add(BAKE_OPEN_OVER), F, F, 1, BAKE_R.depth, BAKE_R.farOAt, { c: null, z: null } as Any);
     out.assign(vec4(T.sample(vec3(bakeAcross(fx, fz, B.bk1), po.z)).level(0)).z);
   });
   return out;
@@ -1869,7 +1870,8 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
         const lim = select(nearC, int(BAKE_GRIDS.near.slices), int(BAKE_GRIDS.far.slices));
         If(m.lessThan(lim), () => {
           const cell = select(nearC, B.bk2.y, B.bk2.z).toVar('swgBakeCell');
-          const yW = B.bk2.x.add(float(m).mul(cell)).toVar('swgBakeYw');
+          // (A slice's height: its cell's times the grids' upward stretch, `bk3.w`.)
+          const yW = B.bk2.x.add(float(m).mul(cell.mul(B.bk3.w))).toVar('swgBakeYw');
           const pp = vec3(select(nearC, pnx, pfx), yW.sub(P0.z), select(nearC, pnz, pfz)).toVar('swgBakePp');
           const dv = float(cellD(pp, yW, cell)).toVar('swgBakeDv');
           out.assign(out.add(onehot(bc, dv)));
@@ -1885,7 +1887,7 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
   const dRead = (q: Any): Any => {
     const v = float(0).toVar('swgBakeDr');
     const yq = P0.z.add(q.y).toVar('swgBakeYq');
-    const wN = yq.sub(B.bk2.x).div(B.bk2.y).toVar('swgBakeWn');
+    const wN = yq.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)).toVar('swgBakeWn');
     If(wN.greaterThanEqual(0).and(wN.lessThanEqual(BAKE_GRIDS.near.slices - 1)), () => {
       const nx = q.x.sub(B.bk0.x).div(B.bk2.y).toVar('swgBakeQnx');
       const nz = q.z.sub(B.bk0.y).div(B.bk2.y).toVar('swgBakeQnz');
@@ -1899,7 +1901,7 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
         const fz = q.z.sub(B.bk1.y).div(B.bk2.z).toVar('swgBakeQfz');
         If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
           const F = BAKE_GRIDS.far.slices;
-          const pf = bakePartOf(JUMP_NODE, yq.sub(B.bk2.x).div(B.bk2.z), F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any);
+          const pf = bakePartOf(JUMP_NODE, yq.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any);
           v.assign(vec4(DT.sample(vec3(bakeAcross(fx, fz, B.bk1), pf.z)).level(0)).w);
         });
       });
@@ -1934,15 +1936,15 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
           const isO = kind.equal(int(BAKE_KIND.farO));
           const isG = kind.equal(int(BAKE_KIND.farG));
           const cell = select(nearK, B.bk2.y, B.bk2.z).toVar('swgBakeRCell');
-          const yW = B.bk2.x.add(float(slice).mul(cell)).toVar('swgBakeRYw');
+          const yW = B.bk2.x.add(float(slice).mul(cell.mul(B.bk3.w))).toVar('swgBakeRYw');
           const pc = vec3(select(nearK, pnx, pfx), yW.sub(P0.z), select(nearK, pnz, pfz)).toVar('swgBakePc');
           // Where the light's line from the cell leaves the grids' top (the light under the horizon: never), capped by `longReach` (bk3.y).
           const tTop = select(Ld.y.greaterThan(1e-3), B.bk2.w.sub(yW).div(max(Ld.y, 1e-3)), float(1e9));
           const gEnd = max(min(tTop, B.bk3.y), reach);
           const from = select(isG, reach, select(isO, float(0), reach.mul(BAKE_FROM))).toVar('swgBakeFrom');
           const to = select(isG, gEnd, select(isO, max(B.bk2.w.sub(yW), 0), reach));
-          const count = select(isO, int(ceil(max(B.bk2.w.sub(yW), 0).div(B.bk2.y))), int(BAKE_READS)).toVar('swgBakeCount');
-          const ds = select(isO, B.bk2.y, to.sub(from).mul(1 / BAKE_READS)).toVar('swgBakeDs');
+          const count = select(isO, int(ceil(max(B.bk2.w.sub(yW), 0).div(B.bk2.y.mul(B.bk3.w)))), int(BAKE_READS)).toVar('swgBakeCount');
+          const ds = select(isO, B.bk2.y.mul(B.bk3.w), to.sub(from).mul(1 / BAKE_READS)).toVar('swgBakeDs');
           const dir = select(isO, vec3(0, 1, 0), Ld).toVar('swgBakeDir');
           const sum = float(0).toVar('swgBakeRSum');
           Loop({ start: int(0), end: count, type: 'int', condition: '<', name: 'br' }, ({ br }: Any) => {
@@ -2888,7 +2890,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // third by the light march's depth (`skyBorrow`), so a shaded side takes the zenith's and the far side's colour.
           // Row 24a's item 6, the sky's openness (with the bake): the cloud over the sample's own layer's top counted with its own column
           // (`d.z`), the far grid's O read over that top (`bakeOpenNodes`) so the sample's own column is never counted twice: with one
-          // layer O is nought there, and the sky's light is the build before's to the bit. Times "Sky openness" (`bk3.z`).
+          // layer O is nought there, and the sky's light is the build before's to the bit. Times "Shade from decks above" (`openness`, `bk3.z`).
           const sky = skyLightOf(LIGHT_NODE, v.bake > 0 ? d.z.add(BK.bk3.z.mul(bakeOpenNodes(BKT, BK, p, face, d.w))) : d.z, L8.x, L8.z);
           const amb0 = ambUp.add(ambSun.mul(exp(tau.mul(L8.w).negate()))).mul(sky).mul(ambientShareOf(LIGHT_NODE, ms, msCamL, dY, L4.z)).mul(L4.y).mul(L11.z);
           // The shape proof (WIRING section 4): the ambient falls with the sample's depth into the profile (`ambientDepthOf`:
@@ -3113,11 +3115,13 @@ export function bakeFits(): boolean {
 }
 
 /**
- * Row 24a: the bake program the dials ask for, as one number (nought none: the switch off or the device without room; else the live
- * steps, 1 to 3, times two, plus one with the long shadows).
+ * Row 24a: the bake program the dials ask for, as one number (nought none: the switch off, the device without room, or the ceiling
+ * asked; else the live steps, 1 to 3, times two, plus one with the long shadows). The ceiling (item 2's, debugging's) asks for no bake,
+ * so its program is the one drawn and no bake dispatch rides in its time (the check of row 24a's second run: with the bake on, the ceiling
+ * asked was built but the bake's program drawn whenever its grids were whole).
  */
 export function bakeWantOf(): number {
-  if (!(CLOUD_TUNE.lightBake > 0.5) || !bakeFits()) return 0;
+  if (!(CLOUD_TUNE.lightBake > 0.5) || !bakeFits() || MARCH_ASK.ceiling) return 0;
   return liveStepsOf(CLOUD_TUNE.liveSteps) * 2 + (CLOUD_TUNE.longShadows > 0.5 ? 1 : 0);
 }
 
@@ -3412,6 +3416,15 @@ export class GpuCloudPass implements FxPass {
     I[13] = T.openness;
     writeBakeFrame();
     return c.frame(this.renderer);
+  }
+
+  /**
+   * Row 24a's item 3: the bake's own card time over `frames` of its frames (`CloudBake.time`, the console's `clouds({ time })` beside the
+   * map's), or null where it does not run (the switch off, a device without room, its computes not landed).
+   */
+  bakeTime(frames: number): ReturnType<CloudBake['time']> | null {
+    const c = this.bakeC;
+    return c !== null && c.landed && this.bakeKey > 0 ? c.time(frames) : null;
   }
 
   /** Row 24a's item 3: a bake pair compiled against both targets, as every march program is (the caller sets the target back). */
@@ -4208,6 +4221,8 @@ export class GpuCloudPass implements FxPass {
         ...CLOUD_REUSE_STATS,
       },
       graphs: { march: this.marchG !== null, composite: this.compG !== null, resolve: this.resolveG !== null, motion: this.motionG !== null, landed: this.landed },
+      // Row 24a's item 2: whether the pair drawn is the ceiling's (debugging's; it asks for no bake while it is).
+      ceiling: this.ceil,
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
       bake: {
         asked: bakeWantOf(),
@@ -4219,6 +4234,9 @@ export class GpuCloudPass implements FxPass {
         whole: this.bakeValid,
         drawing: this.bakeValid && this.bakeG !== null,
         sweep: +BAKE_OUT[5].toFixed(3),
+        // (The grids' upward stretch: 1, or more where the stack's top stands over the grids' 13 km above their floor.)
+        stretch: BAKE_IN[14] > 1 ? +BAKE_IN[14].toFixed(4) : 1,
+        floor: BAKE_IN[5] === BAKE_IN[5] ? Math.round(BAKE_IN[5]) : null,
         ...BAKE_STATS,
       },
       noise: this.noise ? this.noise.report() : 'not made (the switch has not been on)',

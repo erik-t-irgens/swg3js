@@ -654,7 +654,8 @@ export const CLOUD_TUNE = {
   /**
    * Row 24a's item 6: the sky's openness, with the bake: the cloud over a sample's own layer's top counted with its own column for the
    * sky's light on it, times this. 1 to start, the depth as it is (a deck under another deck takes less of the sky's light, as its own
-   * column above would); 0 the build before's sky light.
+   * column above would); 0 the build before's sky light. On the shelf as "Shade from decks above" (more is more shade: the row's check
+   * read "Sky openness" as backwards, more of it less open); the key stays the console's.
    */
   openness: 1,
 };

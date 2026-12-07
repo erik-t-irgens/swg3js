@@ -181,6 +181,41 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fl = B.bakeFloorOf(stack, n, 250, 1);
   ok(fl === Math.floor(lo / 500) * 500 && fl <= lo && lo - fl < 500, `the floor is the lowest band's bottom (base less the base spread) down to the far cell's lattice (${fl} m under ${lo.toFixed(0)})`);
   ok(Number.isNaN(B.bakeFloorOf(null, 0, 250, 1)) && B.bakeFloorOf(stack, n, 250, 2) % 1000 === 0, 'no stack, no floor; at scale 2 on the scaled far lattice');
+  // The row's check: a top over the grids' 13 km (Yavin 4's 14 km storm ceiling with its dome) was clamped to the last slice. The grids
+  // now stand taller by the share the top needs on the far lattice, and stay as they were (1, every slice where it was) under it.
+  {
+    const s2 = new Float32Array(stack);
+    B.bakeFloorOf(s2, n, 250, 1);
+    const under = B.BAKE_IN[14];
+    const fl0 = B.BAKE_IN[5];
+    s2[1] = fl0 + 13_000;
+    B.bakeFloorOf(s2, n, 250, 1);
+    const at13 = B.BAKE_IN[14];
+    s2[1] = fl0 + 15_230;
+    B.bakeFloorOf(s2, n, 250, 1);
+    const over = B.BAKE_IN[14];
+    const top = fl0 + B.BAKE_GRIDS.far.slices * B.BAKE_GRIDS.far.cell * over;
+    s2[1] = fl0 + 15_260;
+    B.bakeFloorOf(s2, n, 250, 1);
+    const same = B.BAKE_IN[14];
+    s2[1] = fl0 + 15_230;
+    B.bakeFloorOf(s2, n, 250, 2);
+    const at2 = B.BAKE_IN[14];
+    ok(under === 1 && at13 === 1 && over === 31 / 26 && top >= fl0 + 15_230 && top - (fl0 + 15_230) < 500 && same === over && at2 === 1, `the grids' upward stretch: 1 under 13 km over the floor and at it, ${over.toFixed(4)} for a top 15.23 km up (31 far slices on the lattice, the top ${((top - fl0) / 1000).toFixed(1)} km), the same for a top moved within its slice, 1 at scale 2 (the grids scale with it)`);
+    // A moved stretch is a reset of its own; nought or 1 is none.
+    B.bakeReset();
+    B.BAKE_IN[14] = 0;
+    for (let f = 0; f < 300; f++) frameAt(1 / 60, 1000, 2000);
+    const was = O[1];
+    B.BAKE_IN[14] = 1;
+    frameAt(1 / 60, 1000, 2000);
+    const still = O[1];
+    B.BAKE_IN[14] = 31 / 26;
+    frameAt(1 / 60, 1000, 2000);
+    const moved = O[1];
+    B.BAKE_IN[14] = 0;
+    ok(was > 0.5 && still > 0.5 && moved < 0.5, 'a moved upward stretch makes the grids invalid until two sweeps (nought read as 1, no reset)');
+  }
   ok(B.liveStepsOf(3) === 3 && B.liveStepsOf(0) === 1 && B.liveStepsOf(9) === 3 && B.liveStepsOf(1.6) === 2 && B.liveStepsOf(NaN) === 3, 'the live steps are whole, 1 to 3 (3 for anything not a number)');
   ok(B.BAKE_PICKS[1].join() === '2' && B.BAKE_PICKS[2].join() === '1,2' && B.BAKE_PICKS[3].join() === '0,1,2' && TU.lightPicksOf(3).filter((k: number) => k < 3).join() === '2' && TU.lightPicksOf(4).filter((k: number) => k < 3).join() === '1,2', "the live steps end at the third's end (180 m): Low's one and Medium's two are the cone steps those tiers read today below it");
   const T = TU.CLOUD_TUNE as Any;
@@ -191,6 +226,11 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, 'with room, the bake on with three live steps and the long shadows off to start (his answers)');
   TU.tuneMarch({ longShadows: 'on', liveSteps: 2 });
   ok(MA.bakeWantOf() === 5 && MA.bakeVariantOf(5).bake === 2 && MA.bakeVariantOf(5).long === true && MA.bakeVariantOf(5).ceiling === false, 'two live steps and the long shadows are their own program');
+  // The row's check: with the bake on, item 2's ceiling asked was built but the bake's program drawn whenever its grids were whole.
+  MA.MARCH_ASK.ceiling = true;
+  const withCeil = MA.bakeWantOf();
+  MA.MARCH_ASK.ceiling = false;
+  ok(withCeil === 0 && MA.bakeWantOf() === 5, "the ceiling asked asks for no bake (its program the one drawn, no bake dispatch in its time); let go, the bake's again");
   TU.tuneMarch({ lightBake: 'off' });
   ok(MA.bakeWantOf() === 0 && MA.bakeVariantOf(0) === MA.MARCH_PLAIN, "off, today's program");
   const said = TU.tuneMarch({ lightBake: 'sometimes' });
@@ -207,6 +247,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const ls = byKey('liveSteps');
   ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
   ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
+  ok(byKey('openness').label === 'Shade from decks above' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Shade from decks above" (the check read "Sky openness" backwards: more of it, less open)');
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the wiring
@@ -226,5 +267,23 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch, live steps or long shadows builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
   ok(/const baking = this\.bakeValid && this\.bakeG !== null && this\.bakeOff !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
+  // The row's check: a slice's height is its cell's times the upward stretch (`bk3.w`) wherever a height is made a slice or a slice a
+  // height, in the computes and the march's reads alike, so one stretch moves every one of them together (at 1, each the build before's
+  // number to the bit, a product by one).
+  const reads = now.slice(now.indexOf('function bakeReadNodes('), now.indexOf('function bakeDensityFn('));
+  const heightsAll = reads + comp;
+  const toSlice = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(/g) ?? [];
+  const toSliceUp = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(B\.bk2\.[yz]\.mul\(B\.bk3\.w\)\)/g) ?? [];
+  const toHeight = heightsAll.match(/B\.bk2\.x\.add\(float\((m|slice)\)\.mul\([^)]*\)\)/g) ?? [];
+  ok(toSlice.length === 5 && toSliceUp.length === 5 &&toHeight.length === 2 && toHeight.every((t) => /cell\.mul\(B\.bk3\.w\)/.test(t)) && /int\(ceil\(max\(B\.bk2\.w\.sub\(yW\), 0\)\.div\(B\.bk2\.y\.mul\(B\.bk3\.w\)\)\)\)/.test(comp), `every height made a slice (${toSlice.length}) and every slice made a height (${toHeight.length}), and the openness's upward reads, take the slice's stretched height`);
+  ok(/u\.bk3\.w = up;/.test(gpu) && /u\.bk2\.w = I\[5\] \+ BAKE_GRIDS\.far\.slices \* cellF \* up;/.test(gpu), "the frame's uniforms carry the stretch and the grids' top stands at the stretched height");
+  // The row's check: the bench's whole never counted the bake's own dispatches (compute passes; the chain's timers see render passes).
+  ok(/if \(this\.timing && n > 0\) this\.spans\.push\(this\.timer\.end\(\)\);/.test(gpu) && /async time\(frames: number\)/.test(gpu), "the bake's own dispatches are timed by three's timer a frame, on the console's asking alone");
+  const run = src('src/sky/clouds/cloudRun.ts');
+  ok(/const bakeT = cloudPassNow\(\)\?\.bakeTime\(n\) \?\? null;/.test(run) && /return \{ map: x, bake: bk \?\?/.test(run), "`clouds({ time })` answers the bake's time beside the map's, over the same frames");
+  const stand = src('tools/swg/bench/clouds/stand.js');
+  ok(/whole: r4\(num\(parts\.march\) \+ num\(parts\.resolve\) \+ num\(parts\.motion\) \+ num\(parts\.composite\) \+ num\(map\) \+ num\(bake\)\)/.test(stand) && /bake = typeof m\?\.bake\?\.meanMs === 'number'/.test(stand), "the bench's clouds' whole adds the bake's own time (its mean a frame) as it adds the map's; a build without it adds nought");
+  const here = src('tools/swg/bench/clouds/hereReport.mjs');
+  ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\);/.test(here), "the Mac's bench counts it too, in the card's frame and the clouds' own");
 }
 console.log(`\ncloudBake: ${checks} checks passed`);
