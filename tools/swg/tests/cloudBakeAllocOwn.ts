@@ -43,7 +43,7 @@ AIR.frame.on = true;
 CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
 CLOUD_FACE.ready = () => true;
 GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
-// Off to start until he has compared its look; this harness is the bake's, so it switches it on.
+// On to start (his choice); this harness is the bake's, so it holds it on whatever the start.
 CLOUD_TUNE.lightBake = 1;
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);

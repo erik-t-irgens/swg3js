@@ -223,9 +223,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
   ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
-  const offToStart = T.lightBake === 0 && MA.bakeWantOf() === 0;
-  TU.tuneMarch({ lightBake: 'on' });
-  ok(offToStart && T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, "the bake off to start (its look moved past the floor over stacked decks: his to compare); switched on with room, three live steps and the long shadows off (his answers)");
+  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, "with room, the bake on with three live steps and the long shadows off to start (his choice of 7 December, having compared it with today's)");
   TU.tuneMarch({ longShadows: 'on', liveSteps: 2 });
   ok(MA.bakeWantOf() === 5 && MA.bakeVariantOf(5).bake === 2 && MA.bakeVariantOf(5).long === true && MA.bakeVariantOf(5).ceiling === false, 'two live steps and the long shadows are their own program');
   // The row's check: with the bake on, item 2's ceiling asked was built but the bake's program drawn whenever its grids were whole.
@@ -247,7 +245,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const byKey = (k: string) => march.find((d) => d.key === `tune.march.${k}`);
   const sw = byKey('lightBake');
   const ls = byKey('liveSteps');
-  ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'off' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
+  ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
   ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
   ok(byKey('openness').label === 'Shade from decks above' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Shade from decks above" (the check read "Sky openness" backwards: more of it, less open)');
 }
