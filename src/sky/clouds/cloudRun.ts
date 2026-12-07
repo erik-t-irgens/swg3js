@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk, stormGateReachKept } from './cloudMarch.ts';
 import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
@@ -101,7 +101,7 @@ import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
 import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
-import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
+import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_GATE, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
@@ -793,6 +793,8 @@ export class CloudRun {
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
+    // (Row 24a's item 7: the storm light gate's reach first, from the dials the march reads this frame.)
+    stormGateReachKept();
     stormSliceFrameInto(this.stackF, this.count);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
@@ -1466,6 +1468,17 @@ export function cloudsDebug(o: unknown): unknown {
     const say = { lightProbe: MARCH_ASK.probe > 0 ? LIGHT_PROBES[MARCH_ASK.probe - 1] : 'off' };
     return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => say) : say;
   }
+  // Row 24a's item 7 (debugging's): the storm light gate's two mutations, the proof's (`{ short: n }` its reach n far texels short, `{ anvil:
+  // false }` the anvil's term left out of the lane), `{}` both put back; the slice is written whole at the next frame.
+  if (a.gate !== undefined) {
+    const g = a.gate as Record<string, unknown> | null;
+    if (g === null || typeof g !== 'object' || Object.keys(g).some((k) => k !== 'short' && k !== 'anvil') || (g.short !== undefined && !(Number.isFinite(g.short) && Number(g.short) >= 0)) || (g.anvil !== undefined && typeof g.anvil !== 'boolean')) {
+      return { said: ["gate: { short: n } (the gate's reach n far texels short), { anvil: false } (the anvil left out of its lane), or {} (both put back)"] };
+    }
+    STORM_GATE[1] = g.short !== undefined ? Number(g.short) * STORM_SLICE_TEXEL : 0;
+    STORM_GATE[2] = g.anvil === false ? 0 : 1;
+    return { gate: { reach: Math.round(STORM_GATE[0]), short: STORM_GATE[1], anvil: STORM_GATE[2] === 1 } };
+  }
   // Row 24a's item 7: the calm twin drawn while no storm layer stands (`{ calm: true }`, as it starts), or the anvil's program held in every
   // sky (`{ calm: false }`, the bench's other half). Both are built with the pair: the switch builds nothing.
   if (a.calm !== undefined) {
@@ -1629,7 +1642,8 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
     // Part 4: and each storm layer's life page so (k times Growing, Dying and the rain phase, and k: every lane premultiplied, as kd is).
     // Part 5 and the second run's fixes: and page two (the base's depth, the anvil's underside and its stretch in km), whose every lane is
     // a length, so each takes the card's 32-bit rounding by its size as page one's last lane does.
-    for (const life of [false, true, 'two'] as const)
+    // (Row 24a's item 7: and the gate's page, the lane and the deck of its own's flag, each nought or one.)
+    for (const life of [false, true, 'two', 'gate'] as const)
     for (let l = 0; l < r.count; l++) {
       if (!(sliceSnap[l * 8 + 6] > 0.5)) continue;
       const card = await map.readBackStorm(r.renderer, l, life);
@@ -1656,15 +1670,15 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
           if (odd.length < 6) odd.push([(i >> 2) % CLOUD_MAP_RINGS.far.size, Math.floor((i >> 2) / CLOUD_MAP_RINGS.far.size), i & 3, card[i], tw]);
         }
         // (Page one's and the life page's k; page two's texels any lane of which is set.)
-        if (life === 'two' ? (i & 3) === 0 && (tw !== 0 || twin[i + 1] !== 0 || twin[i + 2] !== 0 || twin[i + 3] !== 0) : (i & 3) === 2 && tw > 0) {
+        if (life === 'gate' ? (i & 3) === 0 && tw > 0 : life === 'two' ? (i & 3) === 0 && (tw !== 0 || twin[i + 1] !== 0 || twin[i + 2] !== 0 || twin[i + 3] !== 0) : (i & 3) === 2 && tw > 0) {
           cored++;
-          if (life !== 'two') kMost = Math.max(kMost, tw);
+          if (life !== 'two' && life !== 'gate') kMost = Math.max(kMost, tw);
         }
       }
       const ok = over === 0;
       allOk &&= ok;
-      const slice = life === 'two' ? "storms page two (the base's depth under the layer's top, the anvil's underside, the stretch along its axis x and z in km)" : life ? 'storms life (k times Growing, Dying and the rain phase, and the least allowance)' : "storms (the anvil's egg, the base's weight kb, k, k times the top under the layer's)";
-      out.push({ layer: l, name: r.layers[l]?.name, slice, ok, worstInSteps: Number(worstSteps.toFixed(3)), over, ...(life === 'two' ? { texelsSet: cored } : { texelsWithCore: cored, kMost: Number(kMost.toFixed(4)) }), ...(odd.length ? { past: odd } : {}) });
+      const slice = life === 'gate' ? "storms gate (the lane: one where a storm's cloud stands within the gate's reach; one a deck of its own)" : life === 'two' ? "storms page two (the base's depth under the layer's top, the anvil's underside, the stretch along its axis x and z in km)" : life ? 'storms life (k times Growing, Dying and the rain phase, and the least allowance)' : "storms (the anvil's egg, the base's weight kb, k, k times the top under the layer's)";
+      out.push({ layer: l, name: r.layers[l]?.name, slice, ok, worstInSteps: Number(worstSteps.toFixed(3)), over, ...(life === 'two' || life === 'gate' ? { texelsSet: cored } : { texelsWithCore: cored, kMost: Number(kMost.toFixed(4)) }), ...(odd.length ? { past: odd } : {}) });
     }
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;

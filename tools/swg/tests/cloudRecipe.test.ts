@@ -407,11 +407,12 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // The role swap: the light steps take each low layer's column, types and base as the lit sample read them (two vectors handed
   // in); its fixer: each step reads its own cover and wetness (the third slice alone, by ours' lean and warp at the step), since the
   // calibrated cut is steep near a whole cover. The light function itself reads no map.
-  const graph = march.slice(march.indexOf('export function marchGraph('), march.indexOf('export function marchGraph(') + 60_000);
+  // (Row 24a's item 7: the storm light gate's lines before them, so a longer reach.)
+  const graph = march.slice(march.indexOf('export function marchGraph('), march.indexOf('export function marchGraph(') + 66_000);
   // (Row 24a's item 3: the light bake's section stands after it and reads the cut's cover for a cell, as the light steps do.)
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake"));
   const lightPins = [
-    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);",
+    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP, readG);",
     "const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');",
     "const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');",
     'const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);',
@@ -427,7 +428,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     'If(Q.rv.z.greaterThan(0.5), () => {',
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
-  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const kit = cutReadKit\(R, t, li\);\s*const mp = cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
+  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const kit = read !== undefined \? read\.kit : cutReadKit\(R, t, li\);\s*const mp = read !== undefined \? read\.mp : cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance

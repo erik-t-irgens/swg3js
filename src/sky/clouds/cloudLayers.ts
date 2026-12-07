@@ -1034,6 +1034,11 @@ export interface CloudMapFace {
    */
   stormTwoAt(layer: Tsl, rel: Tsl): Tsl;
   /**
+   * Row 24a's item 7: the storm light gate's page at a place (vec4(over nought where some storm's cloud stands within the gate's reach, one
+   * where the layer is a deck of its own, 0, 0)), one tap of the same picture: no binding more.
+   */
+  stormGateAt(layer: Tsl, rel: Tsl): Tsl;
+  /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
    * cut of the layer's.

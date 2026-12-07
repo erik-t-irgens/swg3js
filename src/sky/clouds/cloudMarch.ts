@@ -68,6 +68,7 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
+import { STORM_GATE, STORM_SLICE_TEXEL } from './cloudStormSlice.ts';
 // The empty-air jump (3 December): the walk across empty air, its cells and its landing.
 import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
@@ -525,6 +526,36 @@ export function marchArrayList0(): THREE.Vector4[] {
 }
 
 /**
+ * Row 24a's item 7, the storm light gate: the gate's reach into `STORM_GATE[0]` (metres), from the dials as the frame's march reads them:
+ * how far from a lit sample's own map place any light step's map read can stand, and every texel its cover can take a storm's allowance
+ * from. A step's place stands at most the light's reach times the farthest a step goes along the light and across it (the cone's end
+ * with its kernel's spread, Ultra's eighth, the far step's whole: never under the reach); its read is leaned by the lean times at most
+ * twice the height between them (the lean's held wind share) and warped by at most the warp's diagonal each way; the cover it takes is a
+ * bilinear tap of the third slice's far ring (a texel each way) over texels each holding a bilinear tap of the slice (a texel more); and
+ * the lane is read bilinear at the lit sample (its nearest corner within a texel's half diagonal), so a third texel. The cut reads no other
+ * part of the map at a step. Plain arithmetic into the kept array, called by the run before the slice's numbers (`stormSliceFrameInto`);
+ * allocates nothing.
+ */
+export function stormGateReachKept(): void {
+  const sc = CLOUD_SCALE[0];
+  const cone = CLOUD_LOOK.cone;
+  let kMost = 0;
+  for (let k = 0; k < LIGHT_STEPS.kernel.length; k++) {
+    const kv = LIGHT_STEPS.kernel[k];
+    const m = Math.sqrt(kv[0] * kv[0] + kv[1] * kv[1] + kv[2] * kv[2]);
+    if (m > kMost) kMost = m;
+  }
+  const kx = LIGHT_EXTRA.kernel;
+  const kxM = Math.sqrt(kx[0] * kx[0] + kx[1] * kx[1] + kx[2] * kx[2]);
+  let far = 1;
+  const coneEnd = LIGHT_STEPS.ends[LIGHT_STEPS.ends.length - 2] * (1 + kMost * cone);
+  if (coneEnd > far) far = coneEnd;
+  const extraEnd = LIGHT_EXTRA.end * (1 + kxM * cone);
+  if (extraEnd > far) far = extraEnd;
+  const span = sc * CLOUD_TUNE.lightReach * far;
+  STORM_GATE[0] = span * (1 + 2 * CLOUD_LOOK.lean) + 2 * Math.SQRT2 * sc * CLOUD_LOOK.warp + 3 * STORM_SLICE_TEXEL;
+}
+/**
  * The look's and the march's dials into their vectors (a frame's, in place), field by field: a vector's `set` hands its
  * numbers across a call the compiler may leave out, each a number made.
  */
@@ -956,6 +987,11 @@ interface Reads {
    * nought to the bit. Absent, the anvil's code is built.
    */
   anvil?: boolean;
+  /**
+   * Row 24a's item 7: the storm light gate written into the light steps (stormGateReachKept, the slice's gate page): true in the programs
+   * drawn while a storm layer stands (every program but the calm twin), unless the variant asks it away (MarchVariant.ungated).
+   */
+  gate?: boolean;
 }
 
 /** The shape proof: the profile look's dials as the card reads them (`CLOUD_U.pl0` to `pl4`), for `profileAt` and the light terms. */
@@ -1328,10 +1364,11 @@ interface CutSums {
  *      cut. `t` names the place's variables (the density's own, or the march's at a lit sample). `cells` (how cellular the types
  *      are) goes back with the place for the light steps' own covers (`recipeCoverWiredOf`).
  */
-function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any, hi: Any): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any; skin: Any } {
+function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: Any, s0: Any, s1: Any, hi: Any, read?: { kit: CutReadKit; mp: Any }): { place: RecipePlace<Any>; cur: Any; cells: Any; sheet: Any; own: Any; skin: Any } {
   const face = R.face;
-  const kit = cutReadKit(R, t, li);
-  const mp = cutReadAt(R, kit, t, p, y, s0);
+  // (Row 24a's item 7: the storm light gate hands the read it took its lane at, `cutReadAt`'s own for the same point.)
+  const kit = read !== undefined ? read.kit : cutReadKit(R, t, li);
+  const mp = read !== undefined ? read.mp : cutReadAt(R, kit, t, p, y, s0);
   const m = vec4(0, 0, 0, 1).toVar(`swgCloud${t}M`);
   const g3 = vec4(0, 0, 0, 0).toVar(`swgCloud${t}G3`);
   face.cutPair(li, mp, [m, g3]);
@@ -2094,6 +2131,11 @@ export interface MarchVariant {
    * anvil's code built, as every program before it.
    */
   readonly calm?: boolean;
+  /**
+   * Row 24a's item 7 (debugging's): the storm program without the storm light gate, the program it stands for, so the programs probe can
+   * read the two the same to the byte (clouds({ programs: { a: {}, b: { ungated: true } } })). Absent or false: the gate built.
+   */
+  readonly ungated?: boolean;
 }
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
@@ -2206,7 +2248,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const PL4 = g(u.pl4);
   const PL5 = g(u.pl5);
   const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: view(A.poff, u.poff), ptypes: view(A.ptypes, u.ptypes) };
-  const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true };
+  const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true, gate: v.calm !== true && v.ungated !== true };
   // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   const dens = densityFn(R, Q, 'full');
@@ -2909,45 +2951,69 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             const spanL = v.ceiling || (v.bake > 0 && !probeToday) ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
             const meets = y.add(spanL).greaterThan(s0.x.sub(T11.x)).and(y.sub(spanL).lessThan(s0.y));
             If(s1.w.greaterThan(0.5).and(lowL).and(meets).and(length(p).lessThan(rcP.x)), () => {
-              const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
-              const pl = pc.place;
-              const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
-              const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
-              // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
-              // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
-              const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
-              const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
-              // Step 3's parts 5 and 6: the place's storm anvil egg and stretch, handed to its light steps with the rest.
-              const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgCloudPCK');
-              // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
-              // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
-              // the lit sample's (`recipeCoverWiredOf`).
-              const kitL = cutReadKit(R, 'LK', lc);
-              const rqL = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
-              const pairAtL = (i: Any): readonly [Any, Any] => {
-                const pr = rqL(int(i).add(RQ_AT.cut));
-                return [pr.x, pr.y] as const;
-              };
-              lightSteps((lp0, len, k) => {
-                const lp = vec3(lp0).toVar(`swgCloudLc${k}`);
-                const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);
-                const g3k = vec4(face.cutCover(lc, cutReadAt(R, kitL, `LK${k}`, lp, ly, s0))).toVar(`swgCloudLK${k}G3`);
-                const keepL = (name: string, v: Any): Any => float(v).toVar(`swgCloudLK${k}${name}`);
-                const rimsL = (h: Any, heaps: () => Any, plain: Any): Any => {
-                  const x = float(plain).toVar(`swgCloudLK${k}Rim`);
-                  If(h.greaterThan(0), () => {
-                    x.assign(heaps());
+              // Row 24a's item 7, the storm light gate (only in a program drawn while a storm layer stands: the calm twin has none): in a
+              // storm layer, the gate's page at the lit sample's own map place (`cutReadAt`'s, handed on to the place, so no read is taken
+              // twice). Where it reads nought no storm's cloud stands within the reach of any of this layer's light steps' map reads
+              // (`stormGateReachKept`), so their cover is nought: a storm deck's steps are skipped, and a deck of its own is met by its own
+              // top (`RCH`'s w, its band's, never under it) instead of the storm's.
+              let readG: { kit: CutReadKit; mp: Any } | undefined;
+              let go: Any = null;
+              if (R.gate === true) {
+                const kitG = cutReadKit(R, 'PC', lc);
+                const mpG = cutReadAt(R, kitG, 'PC', p, y, s0);
+                readG = { kit: kitG, mp: mpG };
+                const gate = float(1).toVar('swgCloudPCGo');
+                If(hiP.lessThan(-0.5), () => {
+                  const gv = vec4(face.stormGateAt(lc, mpG)).toVar('swgCloudPCGv');
+                  If(gv.x.lessThanEqual(0), () => {
+                    gate.assign(select(gv.y.greaterThan(0.5).and(y.sub(spanL).lessThan(rcP.w)), float(1), float(0)));
                   });
-                  return x;
+                });
+                go = gate;
+              }
+              const layerLight = (): void => {
+                const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP, readG);
+                const pl = pc.place;
+                const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
+                const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
+                // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
+                // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
+                const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
+                const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
+                // Step 3's parts 5 and 6: the place's storm anvil egg and stretch, handed to its light steps with the rest.
+                const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgCloudPCK');
+                // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
+                // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
+                // the lit sample's (`recipeCoverWiredOf`).
+                const kitL = cutReadKit(R, 'LK', lc);
+                const rqL = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
+                const pairAtL = (i: Any): readonly [Any, Any] => {
+                  const pr = rqL(int(i).add(RQ_AT.cut));
+                  return [pr.x, pr.y] as const;
                 };
-                // (Step 3's part 3: in a storm's core the cover read here is already at least "Storm core fill" times its k, the map's.)
-                const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
-                // (Row 24a's item 0: the probe's today with his detail always read, in its own reads alone.)
-                const detK = k === PROBE_STEP && v.probe === 3 ? float(1) : detL;
-                const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
-                tau.addAssign(e);
-                if (k < DEPTH_STEPS) tauN.addAssign(e);
-              });
+                lightSteps((lp0, len, k) => {
+                  const lp = vec3(lp0).toVar(`swgCloudLc${k}`);
+                  const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);
+                  const g3k = vec4(face.cutCover(lc, cutReadAt(R, kitL, `LK${k}`, lp, ly, s0))).toVar(`swgCloudLK${k}G3`);
+                  const keepL = (name: string, v: Any): Any => float(v).toVar(`swgCloudLK${k}${name}`);
+                  const rimsL = (h: Any, heaps: () => Any, plain: Any): Any => {
+                    const x = float(plain).toVar(`swgCloudLK${k}Rim`);
+                    If(h.greaterThan(0), () => {
+                      x.assign(heaps());
+                    });
+                    return x;
+                  };
+                  // (Step 3's part 3: in a storm's core the cover read here is already at least "Storm core fill" times its k, the map's.)
+                  const cv = recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL, { x: null, W: null, wet: null });
+                  // (Row 24a's item 0: the probe's today with his detail always read, in its own reads alone.)
+                  const detK = k === PROBE_STEP && v.probe === 3 ? float(1) : detL;
+                  const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
+                  tau.addAssign(e);
+                  if (k < DEPTH_STEPS) tauN.addAssign(e);
+                });
+              };
+              if (go !== null) If(go.greaterThan(0.5), layerLight);
+              else layerLight();
             });
           });
           // Row 24a's item 3, the light bake: the depth past the live steps (a tenth of the reach to the reach) for every layer at once, one
@@ -4424,6 +4490,8 @@ export class GpuCloudPass implements FxPass {
       ceiling: this.ceil,
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null && this.calmOff !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
+      // (Item 7: the storm light gate, in every program but the calm twin: its reach in metres and the proof's two mutations.)
+      gate: { reach: Math.round(STORM_GATE[0]), short: STORM_GATE[1], anvil: STORM_GATE[2] === 1 },
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
       bake: {
         asked: bakeWantOf(),
@@ -4512,10 +4580,12 @@ export interface MarchProgramSpec {
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm, ungated }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm)`;
+    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'ungated') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm, ungated)`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
+    // (Row 24a's item 7: the storm program without the storm light gate, the program the gate stands for.)
+    if (s.ungated !== undefined && typeof s.ungated !== 'boolean') return `${side}.ungated: true (the storm program without the storm light gate) or false, not ${JSON.stringify(s.ungated)}`;
     if (s.arrays !== undefined && s.arrays !== 'one' && s.arrays !== 'six') return `${side}.arrays: 'one' (the game's one uniform array) or 'six' (the build before's six), not ${JSON.stringify(s.arrays)}`;
     if (s.ceiling !== undefined && typeof s.ceiling !== 'boolean') return `${side}.ceiling: true or false, not ${JSON.stringify(s.ceiling)}`;
     if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
@@ -4526,7 +4596,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (${GPU_LIMITS.maxSampledTexturesPerShaderStage} sampled textures a stage)`;
-    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true };
+    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true };
     return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
   };
   const a = spec(o.a, 'a');

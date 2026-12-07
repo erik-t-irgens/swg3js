@@ -411,6 +411,8 @@
     if (asks) {
       back.clouds = {};
       if ('ceiling' in asks) back.clouds.ceiling = false;
+      // (Item 7: the calm twin's switch, `{ calm: false }` the anvil's program in every sky, put back as it stood.)
+      if ('calm' in asks) back.clouds.calm = D.clouds().march?.pass?.calm?.asked !== false;
       tune = { ...tune };
       delete tune.clouds;
     }

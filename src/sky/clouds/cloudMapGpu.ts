@@ -40,7 +40,7 @@ import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 // Step 3's part 3: the storm slice (the table it is worked from, its numbers and its per-slot rule, the twin's).
 import { STORM_CELLS_MOST, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
-import { STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
+import { STORM_GATE_PAGE0, STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
 // The empty-air jump (3 December): the gathering picture the rings' computes keep beside the map, and the bound the march reads.
 import {
   JC,
@@ -551,6 +551,16 @@ export class CloudMapGpu {
             const hix = int(min(floor(u.add(g0.x)), a.w));
             const loz = int(max(floor(v.sub(g0.x)), a.w.negate()));
             const hiz = int(min(floor(v.add(g0.x)), a.w));
+            // Row 24a's item 7, the storm light gate (`cloudStormSlice.ts`' `STORM_GATE_PAGE0`, the twin's `TEXEL_GATE` line for line): the
+            // cells the pages read about every texel within the gate's reach, so the loop runs that much wider and the pages' own numbers are
+            // worked only within their own cells (a storm past them gives them nought: the pages stay to the bit).
+            const cG = sU.element(int(STORM_SLICE_C0).add(sl));
+            const rhoG = g0.x.add(cG.z.mul(a.z));
+            const loxG = int(max(floor(u.sub(rhoG)), a.w.negate()));
+            const hixG = int(min(floor(u.add(rhoG)), a.w));
+            const lozG = int(max(floor(v.sub(rhoG)), a.w.negate()));
+            const hizG = int(min(floor(v.add(rhoG)), a.w));
+            const lane = float(0).toVar('swgStormLane');
             const best = float(-1e30).toVar('swgStormBest');
             const out = vec4(0, 0, 0, 0).toVar('swgStormOut');
             // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the rain
@@ -626,6 +636,39 @@ export class CloudMapGpu {
                 });
               });
             });
+            // Item 7, the gate, in a loop of its own after the pages' (their code the build before's): over the cells the pages read about every
+            // texel within the gate's reach, one where a storm's round parts reach within the gate's reach of the texel (g6.w: their own reach
+            // plus it), or, once it has met its ceiling, its anvil's egg does: the egg's box (along its axis from its upwind to its downwind
+            // length, across its half-width) with each side moved out by the gate's reach.
+            Loop({ start: lozG, end: hizG, type: 'int', condition: '<=', name: 'sgz' }, ({ sgz }: Any) => {
+              const gz = int(b.y).add(sgz).add(NS).mod(NS);
+              Loop({ start: loxG, end: hixG, type: 'int', condition: '<=', name: 'sgx' }, ({ sgx }: Any) => {
+                const gx = int(b.x).add(sgx).add(NS).mod(NS);
+                Loop({ start: int(0), end: int(STORM_SLOTS), type: 'int', condition: '<', name: 'sgs' }, ({ sgs }: Any) => {
+                  const ge = page.add(gz.mul(NS)).add(gx).mul(STORM_SLOTS).add(sgs).mul(STORM_SLOT_FLOATS / 4);
+                  const f0 = table.element(ge).toVar('swgStormG0');
+                  If(f0.z.greaterThanEqual(0), () => {
+                    const f1 = table.element(ge.add(1)).toVar('swgStormG1');
+                    const gdx = f0.x.sub(px).toVar('swgStormGdx');
+                    const gdz = f0.y.sub(pz).toVar('swgStormGdz');
+                    If(pow(gdx.mul(gdx).add(gdz.mul(gdz)), 0.5).lessThan(g6.w), () => {
+                      lane.assign(1);
+                    });
+                    const gta = f0.z.sub(f1.x).toVar('swgStormGta');
+                    If(gta.greaterThan(0).and(cG.w.greaterThan(0.5)), () => {
+                      const gR = g2.y.add(g2.z.mul(gta)).toVar('swgStormGr');
+                      const gDown = gR.add(g2.w.mul(gta)).toVar('swgStormGd');
+                      const gUp = max(g3.x.mul(f0.w).mul(gDown), 1).toVar('swgStormGu');
+                      const gAl = gdx.negate().mul(f1.y).sub(gdz.mul(f1.z)).toVar('swgStormGal');
+                      const gAc = gdz.negate().mul(f1.y).add(gdx.mul(f1.z)).toVar('swgStormGac');
+                      If(gAl.greaterThan(gUp.negate().sub(cG.z)).and(gAl.lessThan(gDown.add(cG.z))).and(abs(gAc).lessThan(gR.add(cG.z))), () => {
+                        lane.assign(1);
+                      });
+                    });
+                  });
+                });
+              });
+            });
             out.x.assign(eg.x);
             const mw = clamp(eg.x.sub(eg.y).mul(1 / STORM_STRETCH_MARGIN), 0, 1);
             // (In km: a lingering anvil's far end lies past the 16-bit float's 65,504.)
@@ -640,6 +683,10 @@ export class CloudMapGpu {
             const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));
             sl2.toWriteOnly();
             sl2.toStack();
+            // Item 7: the gate's page (the lane, and one where the layer is a deck of its own).
+            const sg = storageTexture(stormT, ivec2(i, j), vec4(lane, cG.y, 0, 0)).depth(sl.add(STORM_GATE_PAGE0));
+            sg.toWriteOnly();
+            sg.toStack();
             // The empty-air jump: where a storm's core reaches the texel, how far under the layer's storm top its storm stands at the
             // least any half-float rounding allows (`jumpStormOf`), and its core weight, gathered into the far ring's cells. Part 5: where
             // an anvil's egg reaches the texel the whole storm top (its band stands under the lid, the lid under the top) and the egg as
@@ -898,6 +945,12 @@ export class CloudMapGpu {
         const l = int(layer);
         const o = off.element(l);
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2).add(1)).level(0);
+      },
+      // Row 24a's item 7: the gate's page by the same rule (the lane, the deck of its own's flag): the same picture, no binding more.
+      stormGateAt: (layer: Any, rel: Any): Any => {
+        const l = int(layer);
+        const o = off.element(l);
+        return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_GATE_PAGE0)).level(0);
       },
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
@@ -1666,10 +1719,11 @@ export class CloudMapGpu {
    * Step 3's part 3: one layer's storm slice page read back (its first page, half floats decoded), asynchronously (never in a frame): the
    * check's read against the twin. Four numbers a texel, the storage's own order (wrapped as the far ring is).
    */
-  async readBackStorm(renderer: Any, layer: number, life: boolean | 'two' = false): Promise<Float32Array> {
+  async readBackStorm(renderer: Any, layer: number, life: boolean | 'two' | 'gate' = false): Promise<Float32Array> {
     const N = CLOUD_MAP_RINGS.far.size;
     // (Part 4: `life` true reads the layer's life page; part 5, 'two' its second page.)
-    const page = life === 'two' ? layer * 2 + 1 : life ? STORM_LIFE_PAGE0 + layer : layer * 2;
+    // (Row 24a's item 7: 'gate' its gate page.)
+    const page = life === 'gate' ? STORM_GATE_PAGE0 + layer : life === 'two' ? layer * 2 + 1 : life ? STORM_LIFE_PAGE0 + layer : layer * 2;
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(this.storm, 0, 0, N, N, page), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     const h = new Uint16Array(raw.buffer, raw.byteOffset, N * N * 4);
     const out = new Float32Array(N * N * 4);

@@ -52,7 +52,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS } from './cloudLayer
 import { RING_FLOATS } from './cloudMap.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import type { ShapeOps } from './cloudShape.ts';
-import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_SPEED_LIFE, STORM_STRETCH_KM, STORM_TUNE } from './cloudStorm.ts';
+import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_SPEED_LIFE, STORM_STRETCH_KM, STORM_TUNE } from './cloudStorm.ts';
 import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
 
 /**
@@ -60,7 +60,23 @@ import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_REAC
  * all (`STORM_LIFE_PAGE0 + l`), so the first two keep their places.
  */
 export const STORM_LIFE_PAGE0 = 2 * CLOUD_LAYER_MAX;
-export const STORM_SLICE_PAGES = 3 * CLOUD_LAYER_MAX;
+/**
+ * Row 24a's item 7, the storm light gate: a fourth page a layer after the life pages (`STORM_GATE_PAGE0 + l`; the second is full since part 6),
+ * per texel x one where some storm's cloud (its core, broad base, ring of cumulus or anvil) stands within the gate's reach of the texel's
+ * middle, else nought, and y one where the layer is a deck of its own (nought a storm deck, `STORM_ONLY`), the same in every texel. The march
+ * reads it once a lit sample in a storm layer, at the sample's own map place: where it reads nought, no light step of that layer can meet
+ * the storm's cloud, so a storm deck's steps are skipped and a deck of its own is met by its own top (`cloudMarch.ts`' light steps).
+ */
+export const STORM_GATE_PAGE0 = 3 * CLOUD_LAYER_MAX;
+export const STORM_SLICE_PAGES = 4 * CLOUD_LAYER_MAX;
+/**
+ * The gate's numbers: [0] its reach (metres: how far a light step's map read can stand from the lit sample's, through the cover's filters,
+ * `stormGateReachKept`'s), [1] metres taken off it and [2] the anvil's term (1; nought leaves the anvil out): the proof's two mutations
+ * (`__debug.clouds({ gate })`), nought and one in play.
+ */
+export const STORM_GATE = new Float64Array([0, 0, 1]);
+/** The reach and the anvil's term the slice was last written with (a change writes it whole: every texel's lane at once). */
+const GATE_WAS = new Float64Array(2);
 /** The far ring's size and texel (the slice is laid on its texels, wrapped as it is). */
 export const STORM_SLICE_SIZE = CLOUD_MAP_RINGS.far.size;
 export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.size;
@@ -83,8 +99,10 @@ export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.
  *           over the broad base's radius ("Base width" times half "Storm width"));
  *   g5   = his notes of 4 December: ("Base height", "Cumulus round a storm" (a whole number), the ring's distance from the core (m), one
  *           over a feeder's radius);
- *   g6   = ("Rain under the base and ring", the cosine and sine of a turn between two feeders, 0);
- *   c[l] = (the layer's base, world y, 0, 0, 0): the base's top is worked from it.
+ *   g6   = ("Rain under the base and ring", the cosine and sine of a turn between two feeders, row 24a's item 7: the gate's reach of a storm's round
+ *           parts (its spot, broad base and ring) plus the gate's reach);
+ *   c[l] = (the layer's base, world y: the base's top is worked from it; item 7's: 1 a deck of its own (nought a storm deck), the gate's reach
+ *           (metres), the anvil's term in the gate (1)).
  */
 export const STORM_SLICE_VEC4 = 3 * CLOUD_LAYER_MAX + 7;
 export const STORM_SLICE_U = new Float64Array(STORM_SLICE_VEC4 * 4);
@@ -163,12 +181,23 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
   const turn = U[G5 + 1] > 0 ? (2 * Math.PI) / U[G5 + 1] : 0;
   U[G6 + 1] = Math.cos(turn);
   U[G6 + 2] = Math.sin(turn);
-  U[G6 + 3] = 0;
+  // Row 24a's item 7, the storm light gate: its reach (less debugging's mutation), and in g6.w the reach of a storm's round parts (the core's
+  // spot, the broad base, the ring of cumulus's outer bound, each nought past its own) plus it; a changed reach or anvil's term writes the
+  // slice whole, so no texel's lane is another frame's.
+  const gr = STORM_GATE[0] - STORM_GATE[1] > 0 ? STORM_GATE[0] - STORM_GATE[1] : 0;
+  let round = 1 / U[G0 + 1];
+  if (1 / U[G4 + 3] > round) round = 1 / U[G4 + 3];
+  if (U[G5 + 1] > 0.5 && 1.3 * U[G5 + 2] + 2 / U[G5 + 3] > round) round = 1.3 * U[G5 + 2] + 2 / U[G5 + 3];
+  U[G6 + 3] = round + gr;
+  if (gr !== GATE_WAS[0] || STORM_GATE[2] !== GATE_WAS[1]) STORM_SLICE_MOVED[0] = 1;
+  GATE_WAS[0] = gr;
+  GATE_WAS[1] = STORM_GATE[2];
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     U[C0 + l * 4] = l < count ? stack[l * V] : 0;
-    U[C0 + l * 4 + 1] = 0;
-    U[C0 + l * 4 + 2] = 0;
-    U[C0 + l * 4 + 3] = 0;
+    // (Item 7: the layer a deck of its own, the gate's reach, the anvil's term.)
+    U[C0 + l * 4 + 1] = l < count && !(STORM_ONLY[l] > 0.5) ? 1 : 0;
+    U[C0 + l * 4 + 2] = gr;
+    U[C0 + l * 4 + 3] = STORM_GATE[2];
   }
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const a = l * 8;
@@ -475,6 +504,8 @@ export const TEXEL_LIFE = new Float64Array(4);
 /** Parts 5 and 6, his notes of 4 December: page two (kb, kbd, the stretch x, z); the giving storm's age (the console's: no page holds it). */
 export const TEXEL_TWO = new Float64Array(4);
 export const TEXEL_AGE = new Float64Array(1);
+/** Row 24a's item 7: the gate's page (the lane, the deck of its own's flag, 0, 0). */
+export const TEXEL_GATE = new Float64Array(4);
 /** The texel's runners-up (the anvil's best and next egg, its stretch; the base's best kb). */
 const TX = new Float64Array(6);
 export function stormTexelKept(): void {
@@ -483,6 +514,8 @@ export function stormTexelKept(): void {
   const px = TEXEL_IN[1];
   const pz = TEXEL_IN[2];
   const a = l * 8;
+  TEXEL_GATE[0] = 0;
+  TEXEL_GATE[1] = 0;
   TEXEL_OUT[0] = 0;
   TEXEL_OUT[1] = 0;
   TEXEL_OUT[2] = 0;
@@ -510,6 +543,15 @@ export function stormTexelKept(): void {
   const hix = Math.min(Math.floor(u + rho), half);
   const loz = Math.max(Math.floor(v - rho), -half);
   const hiz = Math.min(Math.floor(v + rho), half);
+  // Row 24a's item 7: the gate's lane reads the cells the pages read about every texel within its reach, so the loop runs that much wider
+  // and the pages' own numbers are worked only within their own cells (a storm past them gives them nought; the pages stay to the bit).
+  const rm = U[C0 + l * 4 + 2];
+  const rhoG = rho + rm * U[a + 2];
+  const loxG = Math.max(Math.floor(u - rhoG), -half);
+  const hixG = Math.min(Math.floor(u + rhoG), half);
+  const lozG = Math.max(Math.floor(v - rhoG), -half);
+  const hizG = Math.min(Math.floor(v + rhoG), half);
+  TEXEL_GATE[1] = U[C0 + l * 4 + 1];
   const mxN = U[a + 4];
   const mzN = U[a + 5];
   SLOT_IN[4] = U[a + 7];
@@ -631,6 +673,33 @@ export function stormTexelKept(): void {
       }
     }
   }
+  // Item 7, the gate, in a loop of its own after the pages' (the card's compute line for line): over the cells the pages read about every
+  // texel within the gate's reach, one where the storm's round parts reach within the gate's reach of the texel (g6.w: their own reach
+  // plus it, each nought past its own whatever the storm's life), or, once it has met its ceiling, its anvil's egg does: the egg's box
+  // (along its axis from its upwind to its downwind length, across its half-width) with each side moved out by the gate's reach.
+  for (let cz = lozG; cz <= hizG; cz++) {
+    const sz = (mzN + cz + N) % N;
+    for (let cx = loxG; cx <= hixG; cx++) {
+      const sx = (mxN + cx + N) % N;
+      for (let s = 0; s < STORM_SLOTS; s++) {
+        const g = ((page + sz * N + sx) * STORM_SLOTS + s) * STORM_SLOT_FLOATS;
+        const age = STORM_TABLE[g + 2];
+        if (!(age >= 0)) continue;
+        const dx = STORM_TABLE[g] - px;
+        const dz = STORM_TABLE[g + 1] - pz;
+        if (Math.pow(dx * dx + dz * dz, 0.5) < U[G6 + 3]) TEXEL_GATE[0] = 1;
+        const gta = age - STORM_TABLE[g + 4];
+        if (gta > 0 && U[C0 + l * 4 + 3] > 0.5) {
+          const gR = U[G2 + 1] + U[G2 + 2] * gta;
+          const gDown = gR + U[G2 + 3] * gta;
+          const gUp = Math.max(U[G3] * STORM_TABLE[g + 3] * gDown, 1);
+          const gAl = -dx * STORM_TABLE[g + 5] - dz * STORM_TABLE[g + 6];
+          const gAc = -dz * STORM_TABLE[g + 5] + dx * STORM_TABLE[g + 6];
+          if (gAl > -gUp - rm && gAl < gDown + rm && Math.abs(gAc) < gR + rm) TEXEL_GATE[0] = 1;
+        }
+      }
+    }
+  }
   TEXEL_OUT[0] = TX[0];
   let mw = (TX[0] - TX[1]) * (1 / STORM_STRETCH_MARGIN);
   mw = mw < 0 ? 0 : mw > 1 ? 1 : mw;
@@ -740,8 +809,9 @@ export function stormLeastKept(plan: Float64Array): void {
  * place the far ring's `relOfStore`), four numbers a texel: the tests' and the check's (off the frame's path; allocates its answer). Part
  * 4: `life` true answers the layer's life page instead.
  */
-export function stormSliceTwin(plan: Float64Array, layer: number, life: boolean | 'two' = false): Float64Array {
-  const src = life === 'two' ? TEXEL_TWO : life ? TEXEL_LIFE : TEXEL_OUT;
+export function stormSliceTwin(plan: Float64Array, layer: number, life: boolean | 'two' | 'gate' = false): Float64Array {
+  // (Row 24a's item 7: 'gate' the gate's page.)
+  const src = life === 'gate' ? TEXEL_GATE : life === 'two' ? TEXEL_TWO : life ? TEXEL_LIFE : TEXEL_OUT;
   const N = STORM_SLICE_SIZE;
   const out = new Float64Array(N * N * 4);
   const o = (layer * 2 + 1) * RING_FLOATS;
