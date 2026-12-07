@@ -221,7 +221,8 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
   // (shipped flat) went in the shape rebuild's step 2: the march takes the full density at every step, every height plain.
   ok(!/densP|swgCloudProbe|T3\./.test(m) && !('probe' in CLOUD_TUNE) && !('detailNear' in CLOUD_TUNE) && !('curveRadius' in CLOUD_TUNE), 'no cheap pass, no detail fade and no curved decks are left in the march or its dials');
   ok(/const heightOf = \(q: Any\): Any => camY\.add\(q\.y\);/.test(m) && /const ta = band\.x\.sub\(camY\)\.div\(dy\);/.test(m), 'every sample and band through one plain height (the flat decks the curve shipped as)');
-  ok(/const sky = skyLightOf\(LIGHT_NODE, d\.z, L8\.x, L8\.z\);/.test(m) && /ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
+  // (Row 24a's item 6: a bake program adds the sky's openness to the column above; today's program reads `d.z` alone, as before.)
+  ok(/const sky = skyLightOf\(LIGHT_NODE, v\.bake > 0 \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z, L8\.x, L8\.z\);/.test(m) &&/ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
   ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(m) && /if \(k === DEPTH_STEPS - 1\) tauN\.assign\(tau\);/.test(m), "the rims and the glow read the light march's first steps' depth");
   ok(/const phS = phaseRay\(n\.sunDir, 'S'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m), 'the phases are worked once a ray and the octaves once a sample, for every body');
   ok(/const ld = this\.lightWay\(\);/.test(m), "the light march's way is the clouds' own (the sun while it lights them)");

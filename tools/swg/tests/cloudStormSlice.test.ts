@@ -560,7 +560,7 @@ const standInByHand = (types: Float32Array): Float32Array => {
   // (Part 4: the rings' one tap reads the life page and lay its rain in the wetness too; parts 5 and 6: its w is the allowance itself,
   // "Storm core fill" times the largest of the core's, the broad base's and the ring's weights, the slice's.)
   ok(gpuText.includes('out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
-  const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake"));
   ok(!/stormAt|STORM/.test(light), 'the light function itself reads no slice');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('const s = stormSlotOf(MAP_NODE, dx, dz, e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const dx = e0.x.sub(px)') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");

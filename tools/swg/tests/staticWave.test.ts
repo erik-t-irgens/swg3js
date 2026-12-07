@@ -291,8 +291,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   // (Step 2's part A: times the clouds' one scale, `sc`, since the trace's drift is the cloud space's wind.)
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,600}?ru\.w = \(adv > 0 && adv < 1 \? adv : 0\) \* sc;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
   // (The one model, 3 December: his recipe's own march and its switch went; the one program draws every layer.)
-  // (Step 6b: drawn in its bands, `marchInBands`, one render of the mesh with one band. Row 24a: the program probe's line between.)
-  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,260}?const march = \(jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  // (Step 6b: drawn in its bands, `marchInBands`, one render of the mesh with one band. Row 24a: the program probe's line between,
+  // and its item 3: the light bake's pair drawn in place of today's while its grids are whole, the one march either way.)
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,400}?const march = \(baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {

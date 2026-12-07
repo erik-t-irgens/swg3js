@@ -550,7 +550,7 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
   const body = march.slice(march.indexOf('function cutPlaceNodes('), march.indexOf('function cutReadKit('));
   ok(/If\(rlF\.z\.greaterThan\(0\.75\), \(\) => \{\s*const lv = vec4\(face\.stormLifeAt\(li, mp\)\)\.toVar\(`swgCloud\$\{t\}Lv`\);/.test(body) && (body.match(/face\.stormLifeAt\(/g) ?? []).length === 1, "the march reads the life page once, only where a storm's core stands (inside the storm branch) and the layer holds a sheet of its own");
   ok(body.includes('sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));'), "the place's sheet in a storm's core is `stormSheetOf` with the storm block's Growing and Dying vectors and the life page's k times Growing and Dying");
-  const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- the march's graph"));
+  const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake"));
   ok(!/stormAt|stormLifeAt|STORM/.test(light), 'the light function itself reads no slice: the storm\'s wetness comes to every light step in the wetness the map lays');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   // (Step 3's parts 5 and 6 and his notes of 4 December: where the core, the broad base or the ring reaches the texel; the rain the core's

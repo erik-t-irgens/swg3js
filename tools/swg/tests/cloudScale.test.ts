@@ -661,13 +661,14 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   const graphs = [march.slice(march.indexOf('function densityFn('), march.indexOf('// ---------------------------------------------------------------- the composite')), src('src/sky/clouds/cloudMapGpu.ts'), src('src/sky/clouds/cloudResolve.ts'), src('src/sky/clouds/cloudNoise.ts')];
   ok(graphs.every((t) => !/CLOUD_SCALE/.test(t)), "no graph of the card (the march's density, light and walk, the map's computes, the resolve, the noise's bakes) reads the scale: it reaches the card as numbers the CPU already sends");
   // (The flight flip of 4 December: `writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto'];
+  // (Row 24a's item 3: `bakeStep`, the light bake's frame record, whose grids are made invalid when the scale moves.)
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
     return fn ? fn[1] : '?';
   });
-  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its five writers alone (${reads.join(', ')})`);
+  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its six writers alone (${reads.join(', ')})`);
   // The program's three cloud heights held as numbers (the rain bellies' window, ours' anvil read's least reach) read in cloud space
   // through l9.w, the march's own vector (no binding added).
   const bellies = march.match(/smoothstep\(2500, 8000, colM\.mul\(R\.l9\.w\)\)/g) ?? [];
