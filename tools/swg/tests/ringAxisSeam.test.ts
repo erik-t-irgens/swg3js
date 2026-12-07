@@ -15,9 +15,11 @@ import { TslV, tslLines, tslMakers, tslRun } from './tslRun.ts';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 /** The build before the fix (pushed), whose rings opened on the Mac. */
 const BASE = '18ead12';
-const NOW = readFileSync(`${ROOT}src/core/gpu/gpuGround.ts`, 'utf8');
-const OLD = execFileSync('git', ['-C', ROOT, 'show', `${BASE}:src/core/gpu/gpuGround.ts`], { encoding: 'utf8' });
-const RINGS = readFileSync(`${ROOT}src/world/horizon/horizonRings.ts`, 'utf8');
+// Read with Windows line ends made plain: a checkout with core.autocrlf writes them, and the morph's body is found by its own lines.
+const lf = (s: string): string => s.replace(/\r\n/g, '\n');
+const NOW = lf(readFileSync(`${ROOT}src/core/gpu/gpuGround.ts`, 'utf8'));
+const OLD = lf(execFileSync('git', ['-C', ROOT, 'show', `${BASE}:src/core/gpu/gpuGround.ts`], { encoding: 'utf8' }));
+const RINGS = lf(readFileSync(`${ROOT}src/world/horizon/horizonRings.ts`, 'utf8'));
 
 let passed = 0;
 let failed = 0;
