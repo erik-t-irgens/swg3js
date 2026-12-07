@@ -3581,7 +3581,6 @@ export class GpuCloudPass implements FxPass {
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
     const into = whole ? this.whole : this.quarter;
-    // Row 24a, item 1: the frame's arrays into the march's one storage buffer, where three read the uniform arrays: at the draw.
     r.setRenderTarget(into);
     // The empty-air jump: its program only while its lane is on (the way the skip, the map's slots valid, the warp within the borders).
     const jumping = u.t10.x > 1.5;
@@ -3804,19 +3803,28 @@ export interface MarchProgramSpec {
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
  * into both targets and read back, every byte compared. Each side names `jump` (true), `reads` (the tier's) and the variant's fields
- * (`arrays`, 'one' the game's, 'six' the build before's; `ceiling`). Debugging's alone: it builds the two it is asked for.
+ * (`arrays`, 'one' the game's, 'six' the build before's; `ceiling`). Debugging's alone: it builds the two it is asked for. A field
+ * it does not know, or a value no program is built with, is refused in words before anything is built: the march's graph reads any
+ * `arrays` but 'six' as 'one', so an unchecked mistyped value would hold the game's program to itself and answer the same.
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
+  const spec = (x: unknown, side: string): MarchProgramSpec | string => {
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling }, or nothing for the game's`;
+    const s = (x ?? {}) as Record<string, unknown>;
+    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling') return `${side}.${k}: no such field (jump, reads, arrays, ceiling)`;
+    if (s.arrays !== undefined && s.arrays !== 'one' && s.arrays !== 'six') return `${side}.arrays: 'one' (the game's one uniform array) or 'six' (the build before's six), not ${JSON.stringify(s.arrays)}`;
+    if (s.ceiling !== undefined && typeof s.ceiling !== 'boolean') return `${side}.ceiling: true or false, not ${JSON.stringify(s.ceiling)}`;
+    if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
+    if (s.reads !== undefined && !Number.isFinite(s.reads)) return `${side}.reads: a number of light reads, not ${JSON.stringify(s.reads)}`;
+    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true };
+    return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
+  };
+  const a = spec(o.a, 'a');
+  const b = spec(o.b, 'b');
+  if (typeof a === 'string' || typeof b === 'string') return { programs: 'refused', why: [a, b].filter((w) => typeof w === 'string') };
   const p = cloudPassNow();
   if (!p || !CLOUD_DRAW.want) return { programs: "no march draws now: turn the clouds on ({ on: true }) with Effects on" };
-  const spec = (x: unknown): MarchProgramSpec => {
-    const s = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
-    const v = { ...MARCH_PLAIN, ...s } as Record<string, unknown>;
-    delete v.jump;
-    delete v.reads;
-    return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant: v as unknown as MarchVariant };
-  };
-  return p.probeProgramsNext(spec(o.a), spec(o.b), o.keep === true);
+  return p.probeProgramsNext(a, b, o.keep === true);
 }
 
 /** The march's numbers for `__debug.clouds()` (the switch, the trace, the dials, what drew), whichever chain is live. */

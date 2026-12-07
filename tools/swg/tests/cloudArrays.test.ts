@@ -5,8 +5,10 @@
 //   1. the layout: each array at its own place, none overlapping, the cut's vectors after the layers' reaches as `RCH` held them;
 //   2. the one array's vectors: every source's own objects at their places (not copies), so three sends what the writers wrote;
 //   3. the march reads the views: one uniform array in the render group, each reader's `.element(` calls the build before's, the six
-//      arrays built only for the probe's `arrays: 'six'`, and nothing written for them in the frame;
-//   4. the limits: asked up to the adapter's, never past it nor under WebGPU's defaults, none asked of an adapter that names none.
+//      arrays built only for the probe's `arrays: 'six'`, nothing written for them in the frame, and the probe refusing what no
+//      program is built with;
+//   4. the limits: asked up to the adapter's, never past it nor under WebGPU's defaults, none asked of an adapter that names none;
+//      and a compatibility-only machine stopped at the gate it stopped at before.
 //
 // Run: node tools/swg/tests/cloudArrays.test.ts
 import assert from 'node:assert/strict';
@@ -83,6 +85,15 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
   ok((now.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
   ok(!/StorageBufferAttribute|writeBuffer|sendMarchArrays/.test(now), 'nothing is copied or sent for them in the frame: three sends the vectors as it sent the six');
+  // The probe refuses what no program is built with, before anything is built: the graph reads any `arrays` but 'six' as 'one', so
+  // an unchecked value (the storage buffer's 'uniform', gone) held the game's program to itself and answered the same.
+  const refused = (o: Record<string, unknown>): boolean => {
+    const r = MA.cloudProgramsProbe(o) as Record<string, unknown>;
+    return r.programs === 'refused' && Array.isArray(r.why) && r.why.length > 0;
+  };
+  ok(refused({ a: { arrays: 'uniform' }, b: {} }) && refused({ a: {}, b: { arrays: 'storage' } }) && refused({ a: { array: 'six' }, b: {} }) && refused({ a: { ceiling: 'on' }, b: {} }) && refused({ a: { jump: 0 }, b: {} }) && refused({ a: { reads: 'High' }, b: {} }) && refused({ a: 'six', b: {} }), "the program probe refuses an `arrays` but 'one' or 'six', a field it does not know, and a switch or a count of the wrong kind");
+  const fine = (o: Record<string, unknown>): boolean => (MA.cloudProgramsProbe(o) as Record<string, unknown>).programs !== 'refused';
+  ok(fine({ a: { arrays: 'six' }, b: {} }) && fine({ a: { arrays: 'one', ceiling: true, jump: false, reads: 3 }, b: { arrays: 'six', jump: true } }) && fine({}), "and takes every field and value a program is built with (with no march drawing in node, it answers so)");
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the limits
@@ -100,6 +111,7 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   LIM.keepGrantedLimits({ limits: { maxSampledTexturesPerShaderStage: 16, maxStorageBuffersPerShaderStage: 8 } });
   const start = src('src/core/gpu/start.ts');
   ok(/requestAdapter\(\{ powerPreference: POWER, featureLevel: 'compatibility' \}\)/.test(start) && /const requiredLimits = limitsToAsk\(adapter\.limits\);/.test(start) && /reversedDepthBuffer: opts\.reversedDepth, requiredLimits \}/.test(start) && /keepGrantedLimits\(device\);/.test(start), "the game's adapter is asked as three asks its own, its limits asked of the device three makes, and the granted kept");
+  ok(/if \(!a\.features\.has\('core-features-and-limits'\) && !\(await gpu\.requestAdapter\(\{ powerPreference: POWER \}\)\)\) return null;/.test(start) && /if \(!adapter\) throw new Error\('no WebGPU adapter was given'\);/.test(start), "a compatibility-only machine still stops at the gate it stopped at before (no core adapter given), never going on with a compatibility device");
   const three = readFileSync(root + 'node_modules/three/src/renderers/webgpu/WebGPUBackend.js', 'utf8');
   ok(/featureLevel: 'compatibility'/.test(three) && /requiredLimits: parameters\.requiredLimits/.test(three), "three's backend asks its adapter at the compatibility level and hands the device request the limits it is given");
 }

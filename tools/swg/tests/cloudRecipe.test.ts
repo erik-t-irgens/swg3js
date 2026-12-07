@@ -1051,8 +1051,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(all === 5 && named.length === 5 && (body.match(/R\.curl\.sample\(/g) ?? []).length === 1, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}): his four and ours' curl warping the map's read (\`cutReadAt\`, once a place; the role swap took it away, its fixer put it back, since near a whole cover the calibrated cut is steep and the warp's few hundred metres moved His sky)`);
   ok(/If\(Q\.rv\.x\.greaterThan\(0\), \(\) => \{\s*const rl = rq\(lq\.add\(RQ_AT\.rl\)\);\s*const wq2 = vec4\(Q\.curl\.sample\(p\.xz\.mul\(Q\.rv\.y\)\.add\(rl\.xy\)\)\.level\(0\)\)/.test(body), "our warp's read of the curl stands inside its own switch (the warp over nought)");
   // The cut's six arrays are one binding on the card (the one march carries ours' body beside it, under WebGPU's twelve a stage).
-  // (Row 24a, item 1: the array is now a view of the march's one storage buffer, `RCH` at `MARCH_ARRAYS.rch` with the cut's vectors
-  // after the layers' reaches as before; the six uniform arrays are built only for the program probe, `arrays: 'uniform'`.)
+  // (Row 24a, item 1: the array is now a view of the march's one uniform array, `RCH` at `MARCH_ARRAYS.rch` with the cut's vectors
+  // after the layers' reaches as before; the six uniform arrays are built only for the program probe, `arrays: 'six'`.)
   ok((body.match(/uniformArray\(/g) ?? []).length === 0 && march.includes("const RCH = ARR === null ? uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup) : view(A.rch, u.rch);") && /const rq = \(k: Any\): Any => vec4\(Q\.rq\.element\(int\(k\)\.add\(RQ_BASE\)\)\);/.test(body) && !/uniformArray\(U\.(rq|ro|ro2|rl|rd|rc|rcut)\b/.test(march), "the cut's per-layer numbers, its types' curves and its cut's row ride after the layers' reaches in the march's own array (no binding of their own: ours' body beside the cut bound thirteen of the card's twelve uniform buffers)");
 }
 

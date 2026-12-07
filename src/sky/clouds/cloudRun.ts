@@ -1448,7 +1448,8 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.check) return checkMap(r, a.check);
   // Step 6b: the march in `n` bands held to the march in one, texel for texel, on the next frame (`{ bands: 4 }`).
   if (a.bands !== undefined) return cloudBandsProbe(Number(a.bands));
-  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { arrays: 'uniform' }, b: {} } }`).
+  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { arrays: 'six' }, b: {} } }`;
+  // `arrays` is 'one' or 'six', and any other field or value is refused before anything is built).
   if (a.programs !== undefined) return cloudProgramsProbe((a.programs ?? {}) as Record<string, unknown>);
   // Row 24a's item 2: the ceiling's march (`{ ceiling: true }`, debugging's alone): the light march to the third cone step's end and
   // no further, built off the frame and drawn once it lands (the most the light bake could save; its light wrong past 180 m).

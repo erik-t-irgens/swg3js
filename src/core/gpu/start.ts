@@ -140,6 +140,11 @@ async function askAdapter(): Promise<AdapterInfo | null> {
   // Row 24a, item 1: asked as three asks its own (the same power preference and feature level), so the limits read are that adapter's.
   const a = await gpu.requestAdapter({ powerPreference: POWER, featureLevel: 'compatibility' });
   if (!a) return null;
+  // The game's gate as it stood before (a core adapter, or none): an adapter that names `core-features-and-limits` can do more than
+  // the compatibility level, and one that does not is either compatibility-only or from a browser that never heard of the level. Asked
+  // again at the core level, a compatibility-only machine answers nothing and the game stops there as it did, never going on with
+  // the compatibility device three would make, which the march and the effects were never written for.
+  if (!a.features.has('core-features-and-limits') && !(await gpu.requestAdapter({ powerPreference: POWER }))) return null;
   const i = a.info ?? {};
   const limits: Record<string, number> = {};
   for (const k in a.limits) {
