@@ -51,6 +51,8 @@ import { GPU_LOOK } from './gpuLook.ts';
 import { GPU_LOOKS } from './looks.ts';
 import { drawsInline } from './inlineOutput.ts';
 import { skyOurs } from '../../sky/skyMode.ts';
+// Row 24a's item 8: where our clouds' shadow is drawn, the client's tile gives way.
+import { cloudSunGiveNode } from '../../sky/clouds/cloudSunGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -557,11 +559,12 @@ export function groundTilesNode(u: GroundTileUniforms, opts: { tri?: boolean; re
   m.setupLightingModel = function (this: Any) {
     return new GroundLightingModel(flat, back);
   };
-  // The clouds over the lit ground (`TILE_CLOUDS`), a switch of their own.
+  // The clouds over the lit ground (`TILE_CLOUDS`), a switch of their own; giving way wherever our clouds' own shadow is drawn
+  // (row 24a's item 8, `cloudSun.ts`: the sun's light already carries it, so the two never darken one place).
   const ownLighting = m.setupLighting;
   m.setupLighting = function (this: Any, builder: Any) {
     const lit = ownLighting.call(this, builder);
-    return select(on.and(g.cloud.x.greaterThan(0.5)), lit.mul(groundCloudShade(g, lit, vUV)), lit);
+    return select(on.and(g.cloud.x.greaterThan(0.5)).and(cloudSunGiveNode().lessThan(0.5)), lit.mul(groundCloudShade(g, lit, vUV)), lit);
   };
   // The program's own views (`TILE_VIEW`): the colour, the colour under the clouds, the bump's lean and gloss.
   const ownOutput = m.setupOutput;
@@ -1109,7 +1112,8 @@ export function ringNode(u: RingUniforms, ground: GroundTileUniforms, opts: { tr
   const ownLighting = m.setupLighting;
   m.setupLighting = function (this: Any, builder: Any) {
     const lit = ownLighting.call(this, builder);
-    return select(g.cloud.x.greaterThan(0.5), lit.mul(groundCloudShade(g, lit, v.uv)), lit);
+    // (Row 24a's item 8: giving way to our clouds' own shadow, as the near ground's does.)
+    return select(g.cloud.x.greaterThan(0.5).and(cloudSunGiveNode().lessThan(0.5)), lit.mul(groundCloudShade(g, lit, v.uv)), lit);
   };
   // After the fog: the fog's cheap path (`FRAGMENT_TOP`'s), the horizon fade (`FRAGMENT_FADE`) and the views (`FRAGMENT_VIEW`).
   const fogColour = uniform(new THREE.Color()).setGroup(renderGroup).onRenderUpdate((f: Any) => (f.scene?.fog?.color as THREE.Color | undefined) ?? FOG_NONE);

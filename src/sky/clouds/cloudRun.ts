@@ -11,6 +11,8 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
 import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk, stormGateReachKept } from './cloudMarch.ts';
+// Row 24a's item 8: the clouds' shadow's dials, report and check.
+import { CLOUD_SHADOW_TUNE, SUN_IN, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
 import { tuneDyn } from './cloudDyn.ts';
 // The cut on our map (the one model): its dials, and the bake behind the loading screen when its dilation moves. The role swap: the
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
@@ -1257,6 +1259,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
   if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
+  // Row 24a's item 8: the clouds' shadow (`{ shadow: { from: 'the map' } }`, `{ shadow: { strength: 1.5 } }`).
+  if (o.shadow && typeof o.shadow === 'object') words.push(...tuneShadow(o.shadow as Record<string, unknown>));
   // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
   if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
@@ -1424,6 +1428,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       ? { warmed: map.warmed, warmMs: round(map.warmMs, 0), dispatches: map.dispatches, rings: { near: `${CLOUD_MAP_RINGS.near.size}² over ±${CLOUD_MAP_RINGS.near.span / 2000} km`, far: `${CLOUD_MAP_RINGS.far.size}² over ±${CLOUD_MAP_RINGS.far.span / 2000} km` }, slices: CLOUD_LAYER_MAX, regions: r.mf.regionCount, mainThreadUs: round(r.cpuUs, 1) }
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
+    // Row 24a's item 8: the clouds' shadow (its source, what is drawn, the map's sweeps).
+    shadow: cloudSunReport(),
     // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
     rain: (() => {
       const R = RAIN_HERE;
@@ -1441,6 +1447,13 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
  * n | null }` held or followed; `{ reset: true }` the world's start (and the file's); `{ tune }`; `{ view }` an overlay of
  * the map; `{ picture }`, `{ check }`, `{ cells }` the proofs' reads (asynchronous).
  */
+/** Bytes as base64 (the shadow check's pictures; on asking). */
+function bytesToB64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 export function cloudsDebug(o: unknown): unknown {
   const r = CLOUD_RUN;
   if (o === undefined || o === null) return cloudsReport(r);
@@ -1486,6 +1499,31 @@ export function cloudsDebug(o: unknown): unknown {
     MARCH_ASK.calm = a.calm;
     return { calm: MARCH_ASK.calm };
   }
+  // Row 24a's item 8's check (debugging's): the clouds' shadow from A and B held to the truth on a level grid round the camera
+  // (`{ shadowCheck: { spacing, y, steps, foot, frames, pictures } }`): the numbers, and with `pictures` each source's what-gets-through
+  // as bytes (base64), `n`² a picture.
+  // (`{ shadowForce: true }` keeps the map marched whatever is drawn, so a run of checks finds both sources whole; `false` lets it go.)
+  if (a.shadowForce !== undefined) {
+    SUN_IN[13] = a.shadowForce === true ? 1 : 0;
+    return { shadowForce: SUN_IN[13] === 1 };
+  }
+  if (a.shadowCheck !== undefined) {
+    const sc = (typeof a.shadowCheck === 'object' && a.shadowCheck ? a.shadowCheck : {}) as Record<string, number | boolean>;
+    const pass = cloudPassNow();
+    if (!pass) return { shadowCheck: 'the clouds are not drawing' };
+    return pass.sunCheck(sc as never).then((c) => {
+      const v = c.values as Float32Array | undefined;
+      if (!v) return c;
+      const n = c.n as number;
+      const k = CLOUD_SHADOW_TUNE.strength;
+      const out: Record<string, unknown> = { ...c, values: undefined, stats: sunCheckStats(v, n, c.spacing as number, 1), strength: k };
+      if (sc.pictures === true) {
+        const b = sunCheckBytes(v, n, 1);
+        out.pictures = { truth: bytesToB64(b[0]), bake: bytesToB64(b[1]), map: bytesToB64(b[2]) };
+      }
+      return out;
+    });
+  }
   // The map's card time by three's timer spans (`{ time: { frames } }`), at the stack drawn now.
   if (a.time) {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;
@@ -1503,10 +1541,12 @@ export function cloudsDebug(o: unknown): unknown {
     // Row 24a: the light bake's own dispatches beside the map's (compute passes, which the chain's pass timers never see), timed over
     // the same frames: what its share of rows costs a frame, which the clouds' whole adds as it adds the map (the bench's `cost`).
     const bakeT = cloudPassNow()?.bakeTime(n) ?? null;
-    return Promise.all([r.map.time(n), bakeT]).then(([x, bk]) => {
+    // Row 24a's item 8: the clouds' shadow's map's dispatches likewise (nought on a frame it marches nothing).
+    const sunT = cloudPassNow()?.sunTime(n) ?? null;
+    return Promise.all([r.map.time(n), bakeT, sunT]).then(([x, bk, sm]) => {
       r.timeFull = false;
       if (r.map) r.map.timePart = 0;
-      return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
+      return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, shadowMap: sm ?? { none: 'the clouds are not drawing' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
     });
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);

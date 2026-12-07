@@ -21,6 +21,9 @@ import { AIR_FIELD_COUNT, F, copyRecord, newAirRecord, recordMoved, recordWords,
 // (the sky round, maker L, F) an eclipse's shadow at each sample of the air (`skyShade.ts`' card record, `gpu`)
 import { SKY_MOTION } from '../system/skyMotion.ts';
 import { SHADE_AIR } from '../system/skyShade.ts';
+// Row 24a's item 8: the clouds' shadow on the haze's single-scattered light.
+import { SUN_IN, SUN_U } from '../clouds/cloudSun.ts';
+import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -150,6 +153,11 @@ class Tables implements AirTables {
    * every reader divides it back out, so by day nothing moves by a bit.
    */
   private readonly uStore = new THREE.Vector2(AIR_STORE, 0);
+  /**
+   * Row 24a's item 8: the haze's camera in the clouds' shadow's frame (`cloudSun.ts`): its place less the clouds' camera (metres, a frame's
+   * move at most), and its world height.
+   */
+  private readonly uCloudCam = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   /** The frame camera's turn alone (no place: nothing measured from the world's middle reaches the card), and its projection's inverse. */
   private readonly camTurn = new THREE.Matrix4();
   private readonly projInv = new THREE.Matrix4();
@@ -341,6 +349,13 @@ class Tables implements AirTables {
     } else this.writeFrame();
     this.camTurn.compose(this.zero, camera.quaternion, this.one);
     this.projInv.copy(camera.projectionMatrixInverse);
+    // Row 24a's item 8: the camera against the clouds' shadow's own (the clouds' last frame's).
+    const cw = camera.matrixWorld.elements;
+    // (Both places in doubles: the clouds' camera is kept in SUN_IN, never handed to the card.)
+    this.uCloudCam.x = cw[12] - SUN_IN[0];
+    this.uCloudCam.y = cw[13] - SUN_IN[1];
+    this.uCloudCam.z = cw[14] - SUN_IN[2];
+    this.uCloudCam.w = cw[13];
     const prev = r.getRenderTarget();
     try {
       r.setRenderTarget(this.svTarget);
@@ -539,8 +554,8 @@ class Tables implements AirTables {
   }
 
   /** The uniform objects, for the graphs (built once). */
-  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4 } {
-    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop };
+  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; cloudCam: THREE.Vector4 } {
+    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, cloudCam: this.uCloudCam };
   }
 
   /** The targets' textures, for the graphs. */
@@ -696,10 +711,11 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
    * scattering. `sM` the haze's scattering by channel (pass 2, wave 4a: its colour times its scattering, a vec3); `sS` (pass 2,
    * wave 6) the smoke and ash's, added after the rest by its own phase (nought with none: a nought added, the sum the base's).
    */
-  const lightSource = (px: Any, rr: Any, d: Any, L: Any, Ltop: Any, sR: Any, sM: Any, sS: Any): Any => {
+  const lightSource = (px: Any, rr: Any, d: Any, L: Any, Ltop: Any, sR: Any, sM: Any, sS: Any, single: Any = null): Any => {
     const muL = px.dot(L).div(rr);
     const c = d.dot(L);
-    const tl = transmittanceTo(rr, muL);
+    // (Row 24a's item 8: `single`, the clouds' shadow, on the single-scattered light alone, the haze volume's; none, the sum as it was.)
+    const tl = single === null ? transmittanceTo(rr, muL) : transmittanceTo(rr, muL).mul(single);
     const ps = psiAt(rr, muL);
     return Ltop.mul(tl.mul(sR.mul(rayleighPhase(c)).add(sM.mul(miePhase(c)))).add(ps.mul(sR.add(sM)))).add(Ltop.mul(tl.mul(sS.mul(smokePhase(c))).add(ps.mul(sS))));
   };
@@ -905,6 +921,10 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
   const HY = AIR_SIZES.haze.height;
   const HZ = AIR_SIZES.haze.depth;
   const reachKm = HAZE_REACH_M / 1000;
+  // Row 24a's item 8: the haze's camera in the clouds' shadow's frame, the clouds' light way, and how near a body's way must be to it.
+  const cloudCam = live(U.cloudCam);
+  const cloudLight = live(SUN_U.cs1).xyz;
+  const CLOUD_LIGHT_SAME = 0.9995;
   const haze = Fn(() => {
     const idx = instanceIndex;
     const ix = idx.mod(HX);
@@ -936,7 +956,13 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         const dS = smokeAt(rr.sub(bottom)).toVar('airHDS');
         const sS = smokeS.mul(dS).toVar('airHSS');
         const sigma = extinction(m).add(smokeE.mul(dS)).toVar('airHSig');
-        const S = lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS).add(lightSource(p, rr, d, sun2Dir, sun2Air.mul(shade2(d.mul(tm))), sR, sM, sS)).add(lightSource(p, rr, d, moonDir, moonTop, sR, sM, sS)).add(sR.add(sM).add(sS).mul(glowAt(rr.sub(bottom))));
+        // Row 24a's item 8: the clouds' shadow at the sample (metres off the clouds' camera, its world height) on the single-scattered
+        // light of whichever body the clouds are lit by (the sun by day, the moon by night): air under a gap glows, under a deck it dims.
+        const hm = tm.mul(1000);
+        const cs = float(cloudSunNode(cloudCam.xyz.add(d.mul(hm)), cloudCam.w.add(d.y.mul(hm)))).toVar('airHCs');
+        const csSun = select(sunDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
+        const csMoon = select(moonDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
+        const S = lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS, csSun).add(lightSource(p, rr, d, sun2Dir, sun2Air.mul(shade2(d.mul(tm))), sR, sM, sS)).add(lightSource(p, rr, d, moonDir, moonTop, sR, sM, sS, csMoon)).add(sR.add(sM).add(sS).mul(glowAt(rr.sub(bottom))));
         L.addAssign(Tr.mul(S).mul(stepIntegral(sigma, dt)));
         Tr.mulAssign(exp(sigma.negate().mul(dt)));
         prev.assign(e1);

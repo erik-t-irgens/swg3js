@@ -189,7 +189,7 @@ export const LAB_OPTIONS: LabOption[] = [];
  * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
  * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The clouds give way', 'The march'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', "The clouds' shadow", 'The look', 'The clouds give way', 'The march'];
 
 /** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {

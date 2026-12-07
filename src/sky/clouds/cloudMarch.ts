@@ -46,6 +46,9 @@ import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloud
 import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_R, BAKE_READS, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
+// Row 24a's item 8: the clouds' shadow (its one source, its map, its frame).
+import { SUN_CLOUD_LEAST, SUN_IN, SUN_LIGHT_LEAST, SUN_MAP, SUN_OUT, SUN_TEX, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame } from './cloudSun.ts';
+import { SUN_PICTURES, cloudSunUniformNodes, sunBakeDepthNodes, sunMapDepthNodes } from './cloudSunGpu.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -1885,16 +1888,11 @@ export interface BakeSources {
 }
 
 /**
- * Row 24a's item 3: the bake's two computes (`cloudBakeGpu.ts`' `CloudBake` dispatches them), both over the frame's lines (`BAKE_U.lines`,
- * a row or a column of stored cells, every slice), an invocation a texel of the picture each writes, its four channels together:
- *   - **the densities**: each channel's cell (near slices in 0 to 2, far in 3: `BAKE_D`) by `bakeDensityFn` at its lattice point;
- *   - **the depths**: each channel's cell (`BAKE_R`: near R in 0 and 1, far R and O in 2, far G in 3) marched through the densities,
- *     R toward the light from a tenth of the reach to the reach in `BAKE_READS` reads, G from the reach to where the light's line
- *     leaves the top (or `longReach`), O straight up to the top a near cell a read; each read the near grid's densities where the
- *     point stands inside it by a cell, else the far grid's, nought past both and over the top.
- * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
+ * The light form's density for a compute (the bake's, the clouds' shadow's map's and its check's): the march's own reads and uniforms made
+ * as nodes of its own (a compute reads the very `CLOUD_U` vectors the march does) and `bakeDensityFn` over them; `g` the render group's
+ * uniform maker.
  */
-export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any } {
+function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) => Any; cellD: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
   const A = MARCH_ARRAYS;
   const ARR = uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
@@ -1906,7 +1904,186 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
   const RCH = view(A.rch);
   const R: Reads = { face: s.face, shape, curl, off: view(A.off), off2: view(A.off2), streak: view(A.streak), l1: g(u.l1), l5: g(u.l5), l6: g(u.l6), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t5: g(u.t5), t11: g(u.t11), t13: g(u.t13), prof };
   const Q = recipeReadsOf(s.recipe, g, RCH);
-  const cellD = bakeDensityFn(R, Q, densityFn(R, Q, 'light'), cutLightFn(R, Q));
+  return { g, cellD: bakeDensityFn(R, Q, densityFn(R, Q, 'light'), cutLightFn(R, Q)) };
+}
+
+/**
+ * Row 24a's item 8, B (`cloudSun.ts`): the clouds' shadow's map, one compute over the frame's rows (`SUN_U.cs4`: the first stored row and
+ * how many), an invocation a cell: the cell's line from the stack's lowest band bottom (`cs3.y`) toward the light (`cs1`) to where it
+ * leaves the stack's top (`cs3.z`, at most the map's reach `cs4.w`), marched in `SUN_MAP.steps` steps of the light form's density at the
+ * cell's footprint; written (the depth, where cloud starts along the line, where it ends, 0).
+ */
+export function sunMapCompute(u: CloudMarchUniforms, s: BakeSources): Any {
+  const { g, cellD } = lightFormOf(u, s);
+  const S = cloudSunUniformNodes();
+  const P0 = g(u.p0);
+  const n = SUN_MAP.n;
+  const half = n / 2;
+  const steps = SUN_MAP.steps;
+  return Fn(() => {
+    const idx = int(instanceIndex).toVar('swgSunIdx');
+    const line = idx.div(int(n)).toVar('swgSunLine');
+    const i = idx.sub(line.mul(int(n))).toVar('swgSunI');
+    If(float(line).lessThan(S.cs4.y), () => {
+      const j = int(S.cs4.x).add(line).mod(int(n)).toVar('swgSunJ');
+      const rx = float(i.sub(int(S.cs2.z)).add(int(3 * half)).mod(int(n)).sub(int(half)));
+      const rz = float(j.sub(int(S.cs2.w)).add(int(3 * half)).mod(int(n)).sub(int(half)));
+      const cell = S.cs3.x;
+      const lo = S.cs3.y;
+      const L = S.cs1.xyz;
+      const len = min(max(S.cs3.z.sub(lo), 0).div(max(L.y, SUN_LIGHT_LEAST)), S.cs4.w).toVar('swgSunLen');
+      const ds = len.mul(1 / steps).toVar('swgSunDs');
+      const x0 = S.cs2.x.add(rx.mul(cell)).toVar('swgSunX0');
+      const z0 = S.cs2.y.add(rz.mul(cell)).toVar('swgSunZ0');
+      const sum = float(0).toVar('swgSunSum');
+      const front = float(-1).toVar('swgSunFront');
+      const back = float(0).toVar('swgSunBack');
+      Loop({ start: int(0), end: int(steps), type: 'int', condition: '<', name: 'sk' }, ({ sk }: Any) => {
+        const t = float(sk).add(0.5).mul(ds).toVar('swgSunT');
+        const yq = lo.add(L.y.mul(t)).toVar('swgSunYq');
+        const d = float(cellD(vec3(x0.add(L.x.mul(t)), yq.sub(P0.z), z0.add(L.z.mul(t))), yq, cell)).toVar('swgSunD');
+        sum.addAssign(d.mul(ds));
+        If(d.greaterThan(SUN_CLOUD_LEAST), () => {
+          If(front.lessThan(0), () => {
+            front.assign(t.sub(ds.mul(0.5)));
+          });
+          back.assign(t.add(ds.mul(0.5)));
+        });
+      });
+      storageTexture3D(SUN_PICTURES.map, ivec3(i, j, int(0)), vec4(sum, max(front, 0), back, 0)).toWriteOnly().toStack();
+    });
+  })().computeKernel([64]);
+}
+
+/**
+ * Row 24a's item 8's check (debugging's alone, built at its first ask): a grid of `SUN_CHECK_N`² points round the clouds' camera on a level
+ * plane (`SUN_CHECK_U.ck0`: the spacing, the plane's world height, the truth's steps, its footprint), each written (the truth's depth: the
+ * light form's density marched from the point toward the light to the stack's top in that many steps; A's depth, read as a lit fragment
+ * reads it; B's; 0). The proofs' mean |ΔT|, edge widths and pictures are made from its read-back.
+ */
+export const SUN_CHECK_N = 256;
+export const SUN_CHECK_U = { ck0: new THREE.Vector4(62.5, 0.5, 256, 30) };
+let sunCheckPicture: WEBGPU.Storage3DTexture | null = null;
+export function sunCheckPictureOf(): WEBGPU.Storage3DTexture {
+  if (!sunCheckPicture) {
+    const t = new WEBGPU.Storage3DTexture(SUN_CHECK_N, SUN_CHECK_N, 1);
+    t.name = 'fx.gpu.clouds.shadow.check';
+    t.type = THREE.HalfFloatType;
+    t.format = THREE.RGBAFormat;
+    t.minFilter = THREE.NearestFilter;
+    t.magFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    sunCheckPicture = t;
+  }
+  return sunCheckPicture;
+}
+export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
+  const { g, cellD } = lightFormOf(u, s);
+  const S = cloudSunUniformNodes();
+  const P0 = g(u.p0);
+  const C = g(SUN_CHECK_U.ck0);
+  const n = SUN_CHECK_N;
+  const tA = texture3D(BAKE_PICTURES.depths);
+  const tB = texture3D(SUN_PICTURES.map);
+  const MOST = 1024;
+  return Fn(() => {
+    const idx = int(instanceIndex).toVar('swgSkIdx');
+    const j = idx.div(int(n)).toVar('swgSkJ');
+    const i = idx.sub(j.mul(int(n))).toVar('swgSkI');
+    const sp = C.x;
+    const y = C.y;
+    const p = vec3(float(i).sub((n - 1) / 2).mul(sp), y.sub(S.cs0.y), float(j).sub((n - 1) / 2).mul(sp)).toVar('swgSkP');
+    const L = S.cs1.xyz;
+    const truth = float(0).toVar('swgSkTruth');
+    If(L.y.greaterThan(SUN_LIGHT_LEAST), () => {
+      const len = min(max(S.cs3.z.sub(y), 0).div(L.y), S.cs4.w).toVar('swgSkLen');
+      const steps = min(C.z, MOST).toVar('swgSkSteps');
+      const ds = len.div(steps).toVar('swgSkDs');
+      Loop({ start: int(0), end: int(steps), type: 'int', condition: '<', name: 'tk' }, ({ tk }: Any) => {
+        const t = float(tk).add(0.5).mul(ds);
+        const q = p.add(L.mul(t)).toVar('swgSkQ');
+        const yq = P0.z.add(q.y);
+        truth.addAssign(float(cellD(q, yq, C.w)).mul(ds));
+      });
+    });
+    const a = float(sunBakeDepthNodes(tA, S, p, y)).toVar('swgSkA');
+    const b = float(sunMapDepthNodes(tB, S, p, y)).toVar('swgSkB');
+    storageTexture3D(sunCheckPictureOf(), ivec3(i, j, int(0)), vec4(truth, a, b, 0)).toWriteOnly().toStack();
+  })().computeKernel([64]);
+}
+
+/**
+ * Row 24a's item 8's check, `twin`: the card's own A and B (the check's columns, read through the very nodes a lit fragment reads) held to
+ * the call-free twin (`cloudSunNum`) at every point, over the pictures read back in the check's own turn and the frame's numbers kept
+ * there (written into the uniforms' objects for the twin's reads alone, in one turn, and put back). Answers the worst and mean |Δ depth|
+ * and the worst |ΔT| of each, beside the half floats' own step at the depths read. On asking only.
+ */
+async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept: THREE.Vector4[], bakeRaw: Any[], mapRaw: Any, halfOf: (raw: Any, count: number) => Float32Array): Promise<Record<string, unknown>> {
+  const per = BAKE_N * BAKE_N * 4;
+  const bake = bakeRaw.length === BAKE_R.depth ? new Float32Array(per * BAKE_R.depth) : null;
+  if (bake) for (let k = 0; k < BAKE_R.depth; k++) bake.set(halfOf(bakeRaw[k], per), k * per);
+  const map = mapRaw ? halfOf(mapRaw, SUN_MAP.n * SUN_MAP.n * 4) : null;
+  const live = [SUN_U.cs0, SUN_U.cs1, SUN_U.cs2, SUN_U.cs3, SUN_U.cs4, BAKE_U.bk0, BAKE_U.bk1, BAKE_U.bk2, BAKE_U.bk3];
+  const now = live.map((x) => x.clone());
+  const pictures = { bake: SUN_TWIN.bake, map: SUN_TWIN.map };
+  const n = SUN_CHECK_N;
+  const res: Record<string, Record<string, number> | string> = {};
+  try {
+    live.forEach((x, i) => x.copy(kept[i]));
+    SUN_TWIN.bake = bake;
+    SUN_TWIN.map = map;
+    const cy = SUN_U.cs0.y;
+    for (const [src, col, name] of [
+      [1, 1, 'bake'],
+      [2, 2, 'map'],
+    ] as const) {
+      if ((src === 1 && !bake) || (src === 2 && !map)) {
+        res[name] = 'its picture was not read back';
+        continue;
+      }
+      SUN_U.cs0.w = src;
+      let worst = 0;
+      let worstT = 0;
+      let sum = 0;
+      let biggest = 0;
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          SUN_TWIN_IN[0] = (i - (n - 1) / 2) * spacing;
+          SUN_TWIN_IN[1] = y - cy;
+          SUN_TWIN_IN[2] = (j - (n - 1) / 2) * spacing;
+          SUN_TWIN_IN[3] = y;
+          cloudSunNum();
+          const card = v[(j * n + i) * 4 + col];
+          const d = Math.abs(SUN_TWIN_OUT[1] - card);
+          sum += d;
+          if (d > worst) worst = d;
+          const dt = Math.abs(Math.exp(-SUN_TWIN_OUT[1]) - Math.exp(-card));
+          if (dt > worstT) worstT = dt;
+          if (card > biggest) biggest = card;
+        }
+      }
+      res[name] = { worstDepth: Number(worst.toPrecision(3)), meanDepth: Number((sum / (n * n)).toPrecision(3)), worstT: Number(worstT.toPrecision(3)), deepest: Number(biggest.toPrecision(4)), halfStepThere: Number((2 ** (Math.floor(Math.log2(Math.max(biggest, 6.1e-5))) - 10)).toPrecision(3)) };
+    }
+  } finally {
+    live.forEach((x, i) => x.copy(now[i]));
+    SUN_TWIN.bake = pictures.bake;
+    SUN_TWIN.map = pictures.map;
+  }
+  return res;
+}
+
+/**
+ * Row 24a's item 3: the bake's two computes (`cloudBakeGpu.ts`' `CloudBake` dispatches them), both over the frame's lines (`BAKE_U.lines`,
+ * a row or a column of stored cells, every slice), an invocation a texel of the picture each writes, its four channels together:
+ *   - **the densities**: each channel's cell (near slices in 0 to 2, far in 3: `BAKE_D`) by `bakeDensityFn` at its lattice point;
+ *   - **the depths**: each channel's cell (`BAKE_R`: near R in 0 and 1, far R and O in 2, far G in 3) marched through the densities,
+ *     R toward the light from a tenth of the reach to the reach in `BAKE_READS` reads, G from the reach to where the light's line
+ *     leaves the top (or `longReach`), O straight up to the top a near cell a read; each read the near grid's densities where the
+ *     point stands inside it by a cell, else the far grid's, nought past both and over the top.
+ * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
+ */
+export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any } {
+  const { g, cellD } = lightFormOf(u, s);
   const B = bakeUniformNodes(g);
   const LINES = uniformArray(BAKE_U.lines, 'vec4').setGroup(renderGroup);
   const P0 = g(u.p0);
@@ -3310,6 +3487,8 @@ export function bakeVariantOf(key: number): MarchVariant {
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE: GpuCloudPass[] = [];
+/** Row 24a's item 8: a frame the clouds' shadow's map dispatched nothing in, timed (made once). */
+const SUN_NONE: Promise<number> = Promise.resolve(0);
 // Step 6: the tier's curtain waits out the march's programs at its light reads (`CLOUD_READS`).
 CLOUD_READS.ready = () => cloudPassNow()?.readsReady() ?? Promise.resolve();
 export function cloudPassNow(): GpuCloudPass | null {
@@ -3424,6 +3603,16 @@ export class GpuCloudPass implements FxPass {
   private bakeC: CloudBake | null = null;
   private bakeValid = false;
   private bakeVersion = -1;
+  /**
+   * Row 24a's item 8: the clouds' shadow's map (B, `cloudSun.ts`), its compute made with the march's first graphs whatever the bake's
+   * dials (it is A's fallback) and compiled beside them, dispatched only once landed; its frame's workgroups written in place; and its
+   * check's compute, debugging's, made at its first ask.
+   */
+  private sunC: Any = null;
+  private sunLanded = false;
+  private sunCompiling: Promise<void> | null = null;
+  private readonly sunDispatch: [number, number, number] = [1, 1, 1];
+  private sunCheckC: Any = null;
   private compG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
@@ -3531,6 +3720,8 @@ export class GpuCloudPass implements FxPass {
       r.setRenderTarget(prev);
     }
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
+    // Row 24a's item 8: the clouds' shadow's map, whatever the bake's dials (none built in play).
+    jobs.push(this.sunMapReady());
     // Row 24a's item 7: each pair's calm twins (none beside the ceiling's), made from a timer, outside the frame's own calls (graphs made
     // inside them left the frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and
     // compiled against both targets; the march lands once they have too, so a storm coming or going builds nothing.
@@ -3660,6 +3851,123 @@ export class GpuCloudPass implements FxPass {
       this.bakeC = new CloudBake(c.dens, c.depth);
     }
     return this.bakeC.compile(this.renderer).catch(() => {});
+  }
+
+  /** Row 24a's item 8: the clouds' shadow's map compute made once (from the march's own functions) and compiled off the frame. */
+  private sunMapReady(): Promise<void> {
+    if (!this.sunC) this.sunC = sunMapCompute(CLOUD_U, { noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! });
+    this.sunCompiling ??= Promise.resolve(this.renderer.compileComputeAsync([this.sunC]))
+      .then(() => {
+        this.sunLanded = true;
+      })
+      .catch(() => {});
+    return this.sunCompiling;
+  }
+
+  /**
+   * Row 24a's item 8: the clouds' shadow's frame, after the bake's (`cloudSunFrame` picks the source drawn and the map's rows): the frame's
+   * numbers into its kept record field by field, its map's rows dispatched, and the picture the lit programs' one binding holds. Allocates
+   * nothing.
+   */
+  private sunStep(ctx: FxFrameContext): void {
+    const I = SUN_IN;
+    const F = CLOUD_FEED;
+    const u = CLOUD_U;
+    const cam = ctx.camera.position;
+    I[0] = cam.x;
+    I[1] = cam.y;
+    I[2] = cam.z;
+    I[3] = ctx.cameraCut === true ? 1 : 0;
+    I[4] = CLOUD_SCALE[0];
+    sunSpanFrame(F.stack, F.count, F.baseScale);
+    const lx = u.light.x;
+    const ly = u.light.y;
+    const lz = u.light.z;
+    const ll = Math.sqrt(lx * lx + ly * ly + lz * lz);
+    I[7] = ll > 0 ? lx / ll : 0;
+    I[8] = ll > 0 ? ly / ll : 0;
+    I[9] = ll > 0 ? lz / ll : 0;
+    I[10] = this.bakeValid ? 1 : 0;
+    I[11] = 1;
+    I[12] = this.sunLanded ? 1 : 0;
+    cloudSunFrame();
+    if (SUN_OUT[1] > 0) {
+      this.sunDispatch[0] = (SUN_OUT[1] * SUN_MAP.n) / 64;
+      if (this.sunTiming) {
+        this.sunTimer ??= new GPU_TIMER(this.renderer);
+        this.sunTimer.begin();
+      }
+      this.renderer.compute(this.sunC, this.sunDispatch);
+      if (this.sunTiming) this.sunSpans.push(this.sunTimer.end());
+    } else if (this.sunTiming) this.sunSpans.push(SUN_NONE);
+    const src = SUN_OUT[3];
+    SUN_TEX.value = src === 1 ? BAKE_PICTURES.depths : src === 2 ? SUN_PICTURES.map : null;
+  }
+
+  /** Row 24a's item 8: the map's own card time (its dispatches, as the bake's `time`), over `frames` frames; the console's `time`. */
+  private sunTiming = false;
+  private sunTimer: Any = null;
+  private sunSpans: Promise<number | { delta: number } | null>[] = [];
+  async sunTime(frames: number): Promise<Record<string, unknown>> {
+    if (!this.sunLanded) return { none: "the clouds' shadow's map has not landed" };
+    this.sunSpans = [];
+    this.sunTiming = true;
+    const t0 = performance.now();
+    while (this.sunSpans.length < frames && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 50));
+    this.sunTiming = false;
+    const got = await Promise.race([Promise.all(this.sunSpans), new Promise<null>((r) => setTimeout(() => r(null), 15000))]);
+    this.sunSpans = [];
+    if (!got) return { none: 'the timer did not answer in time' };
+    const ms = got.map((a) => timerMs(a)).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+    if (!ms.length) return { none: 'no span read' };
+    const at = (q: number): number => ms[Math.min(ms.length - 1, Math.floor(q * ms.length))];
+    const mean = ms.reduce((a, b) => a + b, 0) / ms.length;
+    return { frames, read: ms.length, marchedShare: Number((ms.filter((v) => v > 0).length / ms.length).toFixed(3)), medianMs: Number(at(0.5).toFixed(4)), p95Ms: Number(at(0.95).toFixed(4)), mostMs: Number(ms[ms.length - 1].toFixed(4)), meanMs: Number(mean.toFixed(4)) };
+  }
+
+  /**
+   * Row 24a's item 8's check (debugging's): the map marched beside whatever is drawn for `frames` frames (so both sources are whole), then
+   * the check's grid (`sunCheckCompute`, built and compiled at its first ask) dispatched at the plane's world height `y` (NaN: 2 m under
+   * the camera) and read back: (the truth's depth, A's, B's, 0) a point, `SUN_CHECK_N`² of them, with the frame's numbers it was made at.
+   */
+  async sunCheck(o: { spacing?: number; y?: number; steps?: number; foot?: number; frames?: number; twin?: boolean }): Promise<Record<string, unknown>> {
+    if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return { none: 'the clouds are not built' };
+    const r = this.renderer;
+    if (!this.sunCheckC) {
+      this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
+      await r.compileComputeAsync([this.sunCheckC]);
+    }
+    const forced = SUN_IN[13];
+    SUN_IN[13] = 1;
+    try {
+      const t0 = performance.now();
+      const want = Math.max(1, Math.round(o.frames ?? 40));
+      const f0 = CLOUD_MARCH_STATS.drawn;
+      while (CLOUD_MARCH_STATS.drawn - f0 < want && performance.now() - t0 < 30000) await new Promise((res) => setTimeout(res, 30));
+      const ck = SUN_CHECK_U.ck0;
+      ck.x = o.spacing ?? 62.5;
+      ck.y = Number.isFinite(o.y) ? (o.y as number) : SUN_IN[1] - 2;
+      ck.z = o.steps ?? 256;
+      ck.w = o.foot ?? 30;
+      r.compute(this.sunCheckC, [(SUN_CHECK_N * SUN_CHECK_N) / 64, 1, 1]);
+      // (With `twin`: the bake's depths and the map read back in the same turn, before any frame moves them, and the frame's numbers kept.)
+      const halfOf = (raw: Any, count: number): Float32Array => {
+        const h = new Uint16Array(raw.buffer, raw.byteOffset, count);
+        const out = new Float32Array(count);
+        for (let i = 0; i < count; i++) out[i] = THREE.DataUtils.fromHalfFloat(h[i]);
+        return out;
+      };
+      const kept = o.twin === true ? [SUN_U.cs0, SUN_U.cs1, SUN_U.cs2, SUN_U.cs3, SUN_U.cs4, BAKE_U.bk0, BAKE_U.bk1, BAKE_U.bk2, BAKE_U.bk3].map((x) => x.clone()) : null;
+      const checkRead = r.backend.copyTextureToBuffer(sunCheckPictureOf(), 0, 0, SUN_CHECK_N, SUN_CHECK_N, 0);
+      const bakeReads = kept && BAKE_PICTURES.depths ? Array.from({ length: BAKE_R.depth }, (_, k) => r.backend.copyTextureToBuffer(BAKE_PICTURES.depths, 0, 0, BAKE_N, BAKE_N, k)) : [];
+      const mapRead = kept && SUN_PICTURES.made ? r.backend.copyTextureToBuffer(SUN_PICTURES.map, 0, 0, SUN_MAP.n, SUN_MAP.n, 0) : null;
+      const v = halfOf(await checkRead, SUN_CHECK_N * SUN_CHECK_N * 4);
+      const out: Record<string, unknown> = { n: SUN_CHECK_N, spacing: ck.x, y: ck.y, steps: ck.z, foot: ck.w, camera: [SUN_IN[0], SUN_IN[1], SUN_IN[2]], light: [SUN_IN[7], SUN_IN[8], SUN_IN[9]], span: [SUN_IN[5], SUN_IN[6]], bakeWhole: SUN_IN[10] > 0.5, mapWhole: SUN_OUT[2] > 0.5, values: v };
+      if (kept) out.twin = await sunTwinAgainst(v, ck.x, ck.y, kept, await Promise.all(bakeReads), mapRead ? await mapRead : null, halfOf);
+      return out;
+    } finally {
+      SUN_IN[13] = forced;
+    }
   }
 
   /** Step 6: whether a pair's start is queued (`followReads`), and the one callback that starts it (made once, nothing a frame). */
@@ -4301,6 +4609,8 @@ export class GpuCloudPass implements FxPass {
     // Row 24a's item 3: the light bake's share of its grids this frame, after the map is rewritten for this camera (its densities read the
     // map), within the clouds' card time; its program drawn only while the grids are whole.
     this.bakeValid = this.bakeKey > 0 && this.bakeStep(ctx);
+    // Row 24a's item 8: the clouds' shadow's frame after the bake's (its source, its map's share of rows), within the clouds' card time.
+    this.sunStep(ctx);
     let readL: THREE.Texture;
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).

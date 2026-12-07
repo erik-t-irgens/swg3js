@@ -26,6 +26,9 @@ import { HeldCsmShadowNode, heldCsmApplies } from './heldCsm.ts';
 import { LOOKS_AT_LOAD } from './looks.ts';
 import { fillCascades, luminanceOf } from '../fx/lights.ts';
 import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
+// Row 24a's item 8: the sun lit through the clouds (its node registered as the module loads) and the clouds' shadow's own frame.
+import { CloudSunLight } from './cloudSunLight.ts';
+import { cloudSunHold } from '../../sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -33,7 +36,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SUN_BACK = 100;
 
 export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.PerspectiveCamera, opts: GpuSunOptions): GpuSun {
-  const light = new THREE.DirectionalLight(0xffffff, 0);
+  const light = new CloudSunLight(0xffffff, 0);
   light.name = 'gpu sun';
   // The one light the leaf cards take as the sun (`gpuCard.ts`): its direction and its cascades' shadow feed their sum.
   light.userData.swgSun = true;
@@ -72,6 +75,8 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
       if (notHeld === null) (node as HeldCsmShadowNode)._heldArm(now);
     },
     sync(cascades, cam, castShadow) {
+      // (Row 24a's item 8: a frame the clouds' pass wrote nothing in the frame before stands the clouds' shadow down.)
+      cloudSunHold();
       const lights = cascades.lights;
       const first = lights[0];
       if (first) {

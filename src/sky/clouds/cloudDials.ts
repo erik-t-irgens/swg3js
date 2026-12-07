@@ -11,6 +11,8 @@
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
 import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
+// Row 24a's item 8: the clouds' shadow's dials.
+import { CLOUD_SHADOW_FROM, CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
@@ -1124,9 +1126,17 @@ export function marchDialGroups(): DialGroup[] {
     const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'bandSafe' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
   });
+  // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`cloudSun.ts`): where it comes from, as three buttons, and how dark.
+  const shadow: Dial[] = [
+    { kind: 'choice', key: 'tune.shadow.from', label: 'Cloud shadow from', note: "where the shadow on the ground and on everything the sun lights comes from, for the prototype: the client's grey tile as before, the light bake's grids (they reach 64 km; the map stands in while they are not whole), or the design's own map (62.5 m cells over 32 km). Wherever ours is drawn the client's tile gives way (the bake)", choices: CLOUD_SHADOW_FROM, get: () => CLOUD_SHADOW_FROM[CLOUD_SHADOW_TUNE.from] ?? CLOUD_SHADOW_FROM[0], set: (v: string) => tuneShadow({ from: v }) },
+    { kind: 'number', key: 'tune.shadow.strength', label: 'Cloud shadow strength', note: "how dark the clouds' shadow is: the cloud's depth toward the sun times this; 1 the clouds' own depth, the one they light themselves by; more darker, nought none (1)", min: CLOUD_SHADOW_RANGE.strength[0], max: CLOUD_SHADOW_RANGE.strength[1], step: stepOf(CLOUD_SHADOW_RANGE.strength[0], CLOUD_SHADOW_RANGE.strength[1]), unit: '×', get: () => CLOUD_SHADOW_TUNE.strength, set: (v: number) => tuneShadow({ strength: v }) },
+  ];
+  // The march's group stays first (the console's and the suites' place for it); the shadow's last, so the one list (reversed) shows it
+  // before the look.
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach. Every world's.", dials: march },
     { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the on-foot step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the shape noise's frame, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
+    { title: "The clouds' shadow", note: "The clouds' shadow on the ground, the far rings, everything the sun lights and the haze's sunlit air (CLOUD_SHADOW_TUNE, `cloudSun.ts`; `__debug.clouds()`' shadow says which source is drawn).", dials: shadow },
   ];
 }
