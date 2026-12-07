@@ -623,12 +623,15 @@ export const CLOUD_TUNE = {
   marchBands: 1,
   /**
    * Row 24a's item 3 (the light bake, `cloudBake.ts`): 1, on, the light march's steps past the third (180 m of its 1.8 km reach) read
-   * from two grids baked on the card a little at a time, one read for every layer at once; 0, off, today's light march to the byte. On
-   * to start: the brief's plan, kept only while its pictures stand beside today's and it saves (the row's account in `docs/STATUS.md`);
-   * a card that cannot bind one more texture in the march keeps it off whatever this says. Each setting is a program of its own, built
-   * a moment later off the frame (today's drawn meanwhile, and until the grids are whole after an arrival or a jump).
+   * from two grids baked on the card a little at a time, one read for every layer at once; 0, off, today's light march to the byte. Off
+   * to start: the brief keeps the bake only while its pictures stand beside today's, and the row's check found them moved well past the
+   * floor wherever one deck stands over another or a storm deck is in view (the open dusk's six-layer stack 2.20 mean |dL*| against a
+   * floor of 0.31, its upper decks darker and smoother; the row's account in `docs/STATUS.md`), so today's look stays the game's until he
+   * has compared the two and chosen. A card that cannot bind one more texture in the march keeps it off whatever this says. Each setting
+   * is a program of its own, built a moment later off the frame (today's drawn meanwhile, and until the grids are whole after an arrival
+   * or a jump).
    */
-  lightBake: 1,
+  lightBake: 0,
   /**
    * Row 24a's item 4: with the bake, the light steps each lit sample takes live before its one read, 1 to 3 (the cone's first three,
    * to 180 m: the rims' and the glow's depth). 3 to start, High's (his answer: High three); the quality tier sets it (Medium 2, Low 1:
