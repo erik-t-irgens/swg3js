@@ -283,8 +283,65 @@ const ok = (cond: boolean, what: string) => {
   ok(DYN_TUNE.bandFrom === 25 && band(8, 5, 600) === 1 && !B.on, `at 125 frames a second (8 ms) the march is drawn whole: each band past the first costs the slowest rays' wait again (from ${DYN_TUNE.bandFrom} ms)`);
   ok(band(52, 6, 12) === 4 && B.on, "at the Mac's Ultra (52 ms a frame, the main thread free) its tier's four bands within a dozen frames");
   ok(band(52, 6, 1, 1) === 1, 'a tier of one band draws one whatever the frame');
-  ok(band(21, 6, 200) === 4, 'once on, it holds above three quarters of the mark (hysteresis: no flapping at its edge)');
+  ok(band(21, 6, 150) === 4, 'once on, it holds above three quarters of the mark (hysteresis: no flapping at its edge)');
   ok(band(15, 6, 400) === 1 && !B.on, 'and lets go under it, slowly');
+  // His Mac, 6 December: the bands' own cost held them on. A frame that reads its interval from the frame before's bands: whole it runs
+  // `u` ms, banded `u + c`.
+  const live = (u: number, c: number, seconds: number): { banded: number; whole: number; wholeAfterOn: number; worstWhole: number } => {
+    let drawn = dynBands(4);
+    let banded = 0;
+    let whole = 0;
+    let wholeAfterOn = 0;
+    let worstWhole = 0;
+    let seen = false;
+    for (let t = 0; t < seconds * 1000; ) {
+      const iv = drawn > 1 ? u + c : u;
+      t += iv;
+      DYN_IN.interval = iv;
+      DYN_IN.main = 6;
+      if (drawn > 1) {
+        banded++;
+        seen = true;
+      } else {
+        whole++;
+        if (seen) wholeAfterOn++;
+        if (iv > worstWhole) worstWhole = iv;
+      }
+      drawn = dynBands(4);
+    }
+    return { banded, whole, wholeAfterOn, worstWhole };
+  };
+  const hitch = (): void => {
+    band(8, 5, 600);
+    B.on = false;
+    band(40, 6, 12);
+  };
+  ok(DYN_TUNE.bandSafe === 45 && DYN_TUNE.bandRetry === 4, `a try of the march whole under a banded frame of ${DYN_TUNE.bandSafe} ms, after ${DYN_TUNE.bandRetry} s of bands`);
+  hitch();
+  const trap = live(20, 13, 30);
+  ok(B.on === false && B.freed >= 1 && trap.banded < 0.25 * (trap.banded + trap.whole), `the trap: whole 20 ms, banded 33 (his Mac), the bands let go after a try and stay gone (banded ${trap.banded} of ${trap.banded + trap.whole} frames over 30 s, tries ${B.tries}, freed ${B.freed})`);
+  const kept = { ...B };
+  const settled = live(20, 13, 30);
+  ok(settled.banded === 0 && B.tries === kept.tries, `and once gone they stay gone with the frame under the mark (${settled.banded} banded frames in 30 s more)`);
+  const triesBefore = B.tries;
+  hitch();
+  const slow = live(30, 13, 60);
+  ok(B.on && slow.banded > 0.9 * (slow.banded + slow.whole) && B.tries - triesBefore >= 2 && B.tries - triesBefore <= 5, `a march whole past the mark (30 ms, banded 43): the bands come back after each try, and the tries wait longer and longer (banded ${slow.banded} of ${slow.banded + slow.whole}, tries ${B.tries - triesBefore} in 60 s)`);
+  hitch();
+  const danger = live(50, 13, 60);
+  ok(danger.wholeAfterOn === 0, `a banded frame past ${DYN_TUNE.bandSafe} ms (whole 50, banded 63: the Mac's watchdog) is never tried whole (${danger.wholeAfterOn} whole frames after the bands came on)`);
+  hitch();
+  const near = live(40, 4, 60);
+  ok(near.worstWhole <= 45, `no try ever runs a whole frame past ${DYN_TUNE.bandSafe} ms (worst whole frame ${near.worstWhole} ms)`);
+  const safeWas = DYN_TUNE.bandSafe;
+  DYN_TUNE.bandSafe = 0;
+  hitch();
+  const never = live(20, 13, 30);
+  ok(never.wholeAfterOn === 0 && B.on, `with the try at nought the guard is the build before's: on for good (${never.banded} banded)`);
+  DYN_TUNE.bandSafe = safeWas;
+  band(8, 5, 600);
+  B.on = false;
+  B.trying = 0;
   ok(band(52, 48, 200) === 1, 'a frame the main thread holds (48 ms of 52) is no long march: one band');
   B.on = false;
   band(8, 5, 400);

@@ -64,6 +64,17 @@ export const DYN_TUNE = {
    */
   bandFrom: 25,
   /**
+   * The bands' own cost must never hold them on (his Mac, 6 December: a clear Tatooine day at Ultra stood at 30 frames a second with its
+   * four bands and at 50 without, so once a long moment had put them on, their own cost kept the frame past three quarters of the mark
+   * and they never let go). While they are on, the march is tried whole for a moment (`BAND_TRY` frames) whenever the banded frame runs
+   * under this, ms: 45. A whole march is never slower than the same march in bands, so a trial under it never runs a submission past it,
+   * and his Mac lost its device only at 52 ms (19 a second). The trial's own frames decide: under the mark, the bands go; past it, they
+   * come back and the next trial waits twice as long. Nought never tries.
+   */
+  bandSafe: 45,
+  /** Seconds of bands before the first trial (and the wait a passed trial starts again from): 4, the give's own calm; doubled by each failed trial, to sixteen times it. */
+  bandRetry: 4,
+  /**
    * The clouds' card time is taken one frame in this many: 8. Not a look: on a frame it times, three's timer writes timestamps on every
    * pass the span holds and reads them back, making its records as it goes (the timer's, an array a pass, a map, the readback and its
    * promises): timed every frame, 2.8 KB a frame on Dantooine's storm view from the ground on the PC, where one in eight makes 0.44 KB
@@ -87,33 +98,85 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   calmMost: [1, 600],
   panic: [1, 10],
   bandFrom: [0, 200],
+  bandSafe: [0, 200],
+  bandRetry: [0.5, 120],
   cardEvery: [1, 120],
 };
 
 /**
  * The bands' guard (`dynBands`, the march's frame): the frame's interval and the main thread's time, each smoothed (quick to rise, a
  * quarter a frame; slow to fall, a fiftieth), the frames a hitch of the game's own makes left out; whether the march is drawn in bands
- * now, and how many frames were. Kept; the report's and the tests'. Every field that holds a fraction starts as one.
+ * now, and how many frames were; the trials of the march whole (`bandSafe`): seconds banded since the last, the wait now, frames left
+ * of one under way, its sum and count, and how many were tried and how many let the bands go. Kept; the report's and the tests'. Every
+ * field that holds a fraction starts as one.
  */
-export const DYN_BANDS = { iv: 16.5, mn: 0.5, on: false, frames: 0 };
+export const DYN_BANDS = { iv: 16.5, mn: 0.5, on: false, frames: 0, since: 0.5, wait: 4.5, trying: 0, sum: 0.5, n: 0, tries: 0, freed: 0 };
+
+/** A trial of the march whole: this many frames, the first `BAND_TRY_SKIP` not read (the bands' last frames still draining). */
+export const BAND_TRY = 24;
+export const BAND_TRY_SKIP = 4;
 
 /**
  * One frame of the bands' guard: the march's bands now, `max` (the tier's `marchBands`) while the frame runs past `bandFrom` with the
  * main thread under `mainShare` of it, else one; off again under three quarters of `bandFrom` or with the main thread holding the frame.
+ * Since the bands' own cost can hold the frame past that (his Mac, 6 December), after `bandRetry` seconds of them the march is tried
+ * whole for `BAND_TRY` frames wherever the banded frame runs under `bandSafe`; the trial's own frames say whether the bands are needed.
  * Independent of the switch: the guard is the watchdog's, not the look's. Allocates nothing.
  */
 export function dynBands(max: number): number {
   const B = DYN_BANDS;
   const I = DYN_IN;
   const T = DYN_TUNE;
-  if (!I.held && !I.built && I.interval > 0) {
+  const read = !I.held && !I.built && I.interval > 0;
+  if (read) {
     B.iv += (I.interval - B.iv) * (I.interval > B.iv ? 0.25 : 0.02);
     B.mn += (I.main - B.mn) * (I.main > B.mn ? 0.25 : 0.02);
   }
   const free = B.mn < T.mainShare * B.iv;
-  if (!(T.bandFrom > 0)) B.on = true;
-  else if (B.on) B.on = free && B.iv > 0.75 * T.bandFrom;
-  else B.on = free && B.iv > T.bandFrom;
+  if (!(T.bandFrom > 0)) {
+    B.on = true;
+    B.trying = 0;
+  } else if (B.trying > 0) {
+    // A trial: the march whole, the frames' own intervals read raw (the smoothing falls too slowly to say within a trial).
+    if (read) {
+      if (B.trying <= BAND_TRY - BAND_TRY_SKIP) {
+        B.sum += I.interval;
+        B.n++;
+      }
+      B.trying--;
+    }
+    if (B.trying === 0) {
+      const whole = B.n > 0 ? B.sum / B.n : B.iv;
+      B.since = 0;
+      if (free && whole > T.bandFrom) {
+        // Needed after all: back on, and the next trial waits twice as long.
+        B.on = true;
+        B.wait = Math.min(B.wait * 2, 16 * T.bandRetry);
+      } else {
+        // The bands held themselves on: whole, the frame runs under the mark.
+        B.on = false;
+        B.iv = whole;
+        B.wait = T.bandRetry;
+        B.freed++;
+      }
+    }
+  } else if (B.on) {
+    if (read) B.since += I.interval * 0.001;
+    if (!(free && B.iv > 0.75 * T.bandFrom)) B.on = false;
+    else if (T.bandSafe > 0 && B.since >= B.wait && B.iv < T.bandSafe) {
+      B.on = false;
+      B.trying = BAND_TRY;
+      B.sum = 0;
+      B.n = 0;
+      B.tries++;
+    }
+  } else {
+    B.on = free && B.iv > T.bandFrom;
+    if (B.on) {
+      B.since = 0;
+      B.wait = T.bandRetry;
+    }
+  }
   if (!(max > 1) || !B.on) return 1;
   B.frames++;
   return max;
@@ -350,7 +413,7 @@ export function dynReport(): Record<string, unknown> {
     lowered: s.lowered,
     raised: s.raised,
     panics: s.panics,
-    bands: { now: DYN_BANDS.on, frameMs: Number(DYN_BANDS.iv.toFixed(2)), mainMs: Number(DYN_BANDS.mn.toFixed(2)), framesBanded: DYN_BANDS.frames, fromMs: DYN_TUNE.bandFrom },
+    bands: { now: DYN_BANDS.on, frameMs: Number(DYN_BANDS.iv.toFixed(2)), mainMs: Number(DYN_BANDS.mn.toFixed(2)), framesBanded: DYN_BANDS.frames, fromMs: DYN_TUNE.bandFrom, trying: DYN_BANDS.trying > 0, tries: DYN_BANDS.tries, triesThatLetGo: DYN_BANDS.freed, nextTryInS: DYN_BANDS.on ? Number(Math.max(0, DYN_BANDS.wait - DYN_BANDS.since).toFixed(1)) : null, triesBelowMs: DYN_TUNE.bandSafe },
     tune: { ...DYN_TUNE },
   };
 }
