@@ -27,7 +27,10 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { join, win32 } from 'node:path';
+const { basename } = win32;
 import { fileURLToPath } from 'node:url';
 import { differs } from './core3ref.mjs';
 import { CREW_HOSTS, NGE_ZONES, crewsOf, kindOf, rowIds, templateStem } from './ngepack.mjs';

@@ -16,7 +16,10 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { dirname, join, relative, resolve, win32 } from 'node:path';
+const { basename } = win32;
 
 const SKU = ['sku.0'];
 const SERVER = [...SKU, 'sys.server', 'compiled', 'game'];

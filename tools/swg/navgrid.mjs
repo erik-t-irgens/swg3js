@@ -70,7 +70,10 @@
 // (`soeRiverStamp`), so the two test worlds that have them are asked for again and no other world is.
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
-import { basename, join, dirname } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { join, dirname, win32 } from 'node:path';
+const { basename } = win32;
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { isFallingWaterShader, readSolidFile } from '../../src/world/walkThrough.ts';

@@ -4,7 +4,10 @@
 // and palettes; this writes those same inputs into the pack in a browser-friendly form (JSON
 // recipes and PNG images), and the game's port of the renderer (src/player/texrender.ts) runs
 // them again whenever a slider or a swatch moves.
-import { basename } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { win32 } from 'node:path';
+const { basename } = win32;
 import { encodePng } from './png.mjs';
 import { loadShader, parsePalette } from './texrender.mjs';
 

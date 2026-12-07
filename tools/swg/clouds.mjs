@@ -128,7 +128,7 @@ export function gatherLevels(blocks, tiles) {
     for (const which of ['cloudBottom', 'cloudTop']) {
       const layer = row[which];
       if (!layer?.file) continue;
-      const name = path.basename(layer.file);
+      const name = path.win32.basename(layer.file);
       const t = tiles[name];
       if (!t) continue;
       if (!e.tiles.includes(name)) e.tiles.push(name);
@@ -159,7 +159,7 @@ export function measureWorld(root, pack) {
     const file = path.join(dir, rel);
     if (!existsSync(file)) continue;
     const t = measureTile(readFileSync(file));
-    if (t) tiles[path.basename(rel)] = t;
+    if (t) tiles[path.win32.basename(rel)] = t;
   }
   // `pictures` after everything the file held before, so the fields of before stand in their places and the September
   // loader, which takes `format` 1 alone, reads the file as it always did.

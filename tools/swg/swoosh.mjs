@@ -31,7 +31,10 @@
 // what that effect looks like -- where reading the first unread float as the length would have left
 // the skill-up swirl eighty seconds long. The unread fields are written into the pack as they stand, in
 // file order, so a later reading needs no reconversion.
-import { basename } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { win32 } from 'node:path';
+const { basename } = win32;
 import { isForm, parseIff, readCString } from './iff.mjs';
 import { parseParticleTexture, particleTexture } from './particle.mjs';
 

@@ -17,7 +17,10 @@
 // in that block is the client's, marked so; what the game actually applies is its own, live, and
 // nowhere near here.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { join, win32 } from 'node:path';
+const { basename } = win32;
 import { parseDatatable } from './datatable.mjs';
 import { findAll, parseIff } from './iff.mjs';
 import { shaderTextures } from './sht.mjs';

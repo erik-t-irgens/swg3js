@@ -24,7 +24,12 @@
 // for particle curves); the sample type says whether the random band is picked once per particle
 // (initial) or every frame (continuous). Angles are turns (multiplied by 2 pi at runtime); the
 // emitter's spread is in degrees. Quad length and width are half extents.
-import { basename } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine. The archives name their folders with
+// a backslash (`texture\pt_sand_cloud.dds`), which node's own basename splits on only on Windows: on a Mac it kept the
+// folder and wrote `particles/texture\pt_sand_cloud.png`, a file the browser asks for as `particles/texture/pt_sand_cloud.png`
+// and never finds (his Mac, 6 December). On Windows these are node's own rules, so nothing converted there changes.
+import { win32 } from 'node:path';
+const { basename } = win32;
 import { childrenOf, isForm, parseIff, readCString } from './iff.mjs';
 
 class R {

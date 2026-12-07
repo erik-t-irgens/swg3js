@@ -7,7 +7,10 @@
 // The colour ramp is a 256 x 8 (or 10) 32-bit image indexed by time of day: rows are ambient
 // (alpha: celestial alpha), main light (alpha: scale), specular, fill, bounce, clear colour
 // (alpha: sun and moon alpha), fog (alpha: star alpha), shadow, then back and tangent light.
-import { basename, join } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { join, win32 } from 'node:path';
+const { basename } = win32;
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { decodeDds, decodeDdsCube, isDdsCube } from './dds.mjs';
 import { decodeTga } from './tga.mjs';

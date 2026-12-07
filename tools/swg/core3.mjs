@@ -49,7 +49,10 @@
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join, basename } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { join, win32 } from 'node:path';
+const { basename } = win32;
 import { findCalls, functionBodies, readLua, readStatements, LuaCall } from './lua.mjs';
 
 /** The shape and tier words a region file declares for itself, which it does in its own `regions.lua`. */

@@ -29,7 +29,10 @@
 // The `doors` command (`cli.mjs`) writes each pack's table as `doors.json` beside its manifest, in the
 // shape of `floors.json` and `objeffects.json`, and converts the door models once into a folder every
 // pack shares (`<out>/doors/`), as the travel rigs are shared. It converts no building.
-import { basename } from 'node:path';
+// basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
+// with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
+import { win32 } from 'node:path';
+const { basename } = win32;
 import { parseIff } from './iff.mjs';
 import { parseDatatable } from './datatable.mjs';
 import { parsePob } from './pob.mjs';
