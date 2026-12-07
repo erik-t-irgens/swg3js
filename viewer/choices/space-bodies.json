@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "savedAt": "2026-11-30T01:37:01.051Z",
+  "savedAt": "2026-12-07T14:08:05.314Z",
   "looks": {
     "naboo": {
       "name": "Naboo",
@@ -50237,17 +50237,19 @@
       },
       "air": {
         "mode": "scattered",
-        "visibilityKm": 1000,
+        "visibilityKm": 62,
         "hazeHeightKm": 3,
         "hazeG": 0.7,
         "hazeAlbedo": 0.6,
         "hazeColour": "#ffeed9",
         "groundAlbedo": 0.07,
-        "skyStrength": 0.2,
-        "skyColour": "#d53707",
-        "glowLux": 0,
+        "skyStrength": 1.62,
+        "skyColour": "#1e0b06",
+        "glowLux": 4.6,
         "smokeDepth": 0,
-        "glowKelvin": 1770
+        "glowKelvin": 1750,
+        "radiusKm": 6360,
+        "thicknessKm": 100
       }
     },
     "ph:mustafar-jestefad": {
@@ -50400,7 +50402,7 @@
           ],
           "flipV": false,
           "source": "alpha",
-          "spin": 1.85,
+          "spin": 1.15,
           "height": 1.002,
           "lit": true,
           "uv": "latlong",
@@ -50413,9 +50415,9 @@
           },
           "motion": {
             "on": true,
-            "drift": 60,
-            "churn": 1,
-            "swirl": 2
+            "drift": 17,
+            "churn": 0,
+            "swirl": 0
           }
         },
         "overlay": {
@@ -50549,8 +50551,8 @@
           "stormSize": 1,
           "stormColour": "#d8ccbc",
           "depthLayers": 8,
-          "depthSpread": 0.61,
-          "depthShade": 0.59,
+          "depthSpread": 0.39,
+          "depthShade": 0.19,
           "bandSoft": 0,
           "moreColours": 0,
           "c5": "#d9b48c",
@@ -50564,12 +50566,12 @@
           "cloudSpotScale": 0.46,
           "cloudStreaks": 1,
           "cloudStreakScale": 3,
-          "haze": 0.3,
+          "haze": 0.15,
           "limbDark": 0.5,
           "dusty": 0,
           "veil": 0,
           "veilColour": "#b8a66a",
-          "gradeStrength": 0.77,
+          "gradeStrength": 0.8,
           "gradeLightness": 1.442,
           "gradeContrast": 1,
           "gradeHue": 0,
@@ -50630,7 +50632,7 @@
           "mottleRim": 0,
           "mottleRimWidth": 0.4,
           "mottleRimColour": "#a8301c",
-          "fineSpecks": 1,
+          "fineSpecks": 0,
           "fineDark": 1,
           "fineSize": 0.5,
           "fineGrain": 1,
@@ -50639,9 +50641,9 @@
           "greatStormLat": 30,
           "greatStormLon": -30,
           "greatStormArms": 0.5,
-          "cloudSoft": 0.68,
+          "cloudSoft": 0.61,
           "cloudHaze": 0,
-          "softEdges": 0,
+          "softEdges": 0.35,
           "softWidth": 1,
           "gradeHold": 0,
           "gradePickHue": 220,
@@ -50653,9 +50655,9 @@
       },
       "air": {
         "mode": "scattered",
-        "radiusKm": 8580,
-        "thicknessKm": 1117,
-        "rayleighHeightKm": 20.9,
+        "radiusKm": 6340,
+        "thicknessKm": 1200,
+        "rayleighHeightKm": 27,
         "skyStrength": 0.32,
         "visibilityKm": 1000,
         "hazeHeightKm": 15,
@@ -50665,7 +50667,10 @@
         "groundAlbedo": 0.5,
         "limbDark": 1,
         "skyColour": "#e8c8b0",
-        "cloudRelief": 1
+        "cloudRelief": 0.18,
+        "smokeDepth": 0,
+        "cloudForward": 0,
+        "cloudShadow": 1
       }
     },
     "ph:mustafar-lefrani": {
@@ -59465,20 +59470,21 @@
       "size": 87.5
     },
     "space_mustafar:mustafar": {
+      "size": 21.8,
       "yaw": 52.9,
       "pitch": -19.9,
       "distance": 10
     },
     "space_mustafar:jestefad": {
-      "size": 106.1,
+      "size": 90.7,
       "yaw": 34.5,
       "pitch": -23,
       "tilt": 28
     },
     "space_mustafar:nur": {
-      "size": 2.8,
-      "yaw": 92.5,
-      "pitch": 8.6,
+      "size": 5.2,
+      "yaw": 26.8,
+      "pitch": 13.3,
       "distance": 10
     }
   },
@@ -59501,7 +59507,7 @@
     },
     "space_mustafar": {
       "sun": {
-        "yaw": -265.5,
+        "yaw": 107,
         "pitch": 42.5
       }
     }
@@ -62571,5 +62577,8 @@
     "thunder": false,
     "thunderVolume": 0.5,
     "volumes": "auto"
+  },
+  "grounds": {
+    "mustafar": "space_mustafar"
   }
 }
