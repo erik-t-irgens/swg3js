@@ -14,21 +14,30 @@
 //     density function, `cloudMarch.ts`' `sunMapCompute`) in `SUN_MAP.steps` steps to the stack's top, keeping the depth to the top
 //     and where cloud starts and ends along the line (the front and the back): a sixteenth of the rows a frame, so it is whole every
 //     sixteen frames. A point above `lo` takes the share of the depth between its own place on the line and the back, as if the cloud
-//     between front and back were even (a Beer shadow map's front and mean): weak between stacked decks. One filtered tap.
+//     between front and back were even (a Beer shadow map's front and mean): weak between stacked decks. One filtered tap. Past its
+//     window (faded over its last cells) the bake's grids take over where they are whole (`cs0.x`), so B's 16 km is not the
+//     shadow's reach.
 //   - **the client's grey tile** (`from` 0, "the client"): ours off; the ground's and the rings' own tile as before.
 //
-// Wherever ours is drawn (a source chosen and the clouds drawing) the client's tile gives way (`cloudSunGiveNode`: the ground and
-// the rings read it beside their tile's own switch), so the two never darken one place. With A chosen and the bake's grids not
-// whole (an arrival, a jump, the light handed over at dusk, the bake switched off) the map is marched and drawn in A's place until
-// they are (A's fallback is B, not nothing: the shadow stays the clouds' own, and B costs only while it is drawn); with neither
-// whole (the map's first sixteen frames) no cloud shadow is drawn and the tile still gives way, so the client's never flickers in.
+// Wherever ours is drawn (a source chosen and the clouds drawing) the client's tile gives way (`cloudSunGiveAtViewNode`: the ground
+// and the rings read it at each fragment beside their tile's own switch, the share of ours there), so the two never darken one place
+// and past ours' reach the tile comes back. With A chosen and the bake's grids not whole (an arrival, a jump, the light handed over
+// at dusk, the bake switched off) the map is marched and drawn in A's place until they are (A's fallback is B, not nothing: the
+// shadow stays the clouds' own, and B costs only while it is drawn); with neither whole (the map's first sixteen frames) no cloud
+// shadow is drawn and the tile still gives way, so the client's never flickers in.
 //
 // This half is pure (the dials, the frame, the twin, the check's numbers: the WebGL boot loads it through the dials); the card's half,
-// the readers' nodes and the map's picture, is `cloudSunGpu.ts`. Every lit program reads ours through one texture binding (`SunTexture`, its picture swapped each frame between the bake's depths
-// and the map, both 3D half-float pictures of four channels, so no program is built again when the source moves) and the uniforms
-// below, in the sun light's colour node (`src/core/gpu/cloudSunLight.ts`); the haze volume's compute reads it on its single-
+// the readers' nodes and the map's picture, is `cloudSunGpu.ts`. Every lit program binds both sources' pictures for good (the bake's
+// depths and the map, each made once a session and never made again) and reads the source from the uniforms below alone, in the sun
+// light's colour node (`src/core/gpu/cloudSunLight.ts`): a picture swapped under one binding reached only the render objects three
+// refreshed in full after the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute reads it on its single-
 // scattered sunlight alone (`airTables.ts`), so air under a gap glows. Pass 4 moves the colour node's call into its one sun-
 // visibility function (the darkest of the solid terms times this) and the cloud leaves the node in that change.
+//
+// The uniforms are camera-relative and the clouds' pass writes them after the scene is drawn, so the sun's own frame, before anything
+// is drawn, moves them onto this frame's camera (`cloudSunHold`, the camera in `SUN_CAM`): a lit fragment reads the map and the grids
+// where they are, whatever the speed or the frame rate, and a jump of an eighth of the map stands the source down for that frame (the
+// clouds' pass then cuts the map).
 //
 // Every number lives in kept arrays and vectors (no number is handed to a frame's call, nothing is made); the uniforms start as
 // fractions (`webgpu.md`).
@@ -118,9 +127,9 @@ export const SUN_CLOUD_LEAST = 1e-5;
 
 /**
  * The uniforms every reader takes (single vectors of the render group, written in place, begun as fractions):
- *   cs0 (unused; the camera's height, world metres; unused; the source drawn: 0 none, 1 the bake, 2 the map): every reader's point is
- *       the camera's offset to it (the anchor rule: no place from the world's middle is handed to the card), the camera's place
- *       kept in SUN_IN in doubles;
+ *   cs0 (the bake's grids whole and drawn, 0 or 1: the map's reach eases into them; the camera's height, world metres; unused; the
+ *       source drawn: 0 none, 1 the bake, 2 the map): every reader's point is the camera's offset to it (the anchor rule: no place
+ *       from the world's middle is handed to the card), the camera's place kept in SUN_IN in doubles;
  *   cs1 (the light's way, unit; the strength);
  *   cs2 (the map's centre cell's x and z less the camera's; its stored column and row);
  *   cs3 (the map's cell; the stack's lowest band bottom and its top, world metres; the client's tile gives way, 0 or 1);
@@ -251,8 +260,9 @@ export function cloudSunFrame(): void {
   else if (src === 2) O[6] += 1;
   else if (give > 0.5) O[7] += 1;
   else O[8] += 1;
-  // The uniforms: the camera's height (its place stays here, in doubles: the card is handed none), the source, the light and the
-  // strength, the map's frame.
+  // The uniforms: the bake's grids whole (the map's reach eases into them), the camera's height (its place stays here, in doubles:
+  // the card is handed none), the source, the light and the strength, the map's frame.
+  u.cs0.x = drawing && lightUp && I[10] > 0.5 ? 1 : 0;
   u.cs0.y = I[1];
   u.cs0.w = src;
   u.cs1.x = I[7];
@@ -273,19 +283,52 @@ export function cloudSunFrame(): void {
   u.cs4.w = SUN_MAP.reach * sc;
 }
 
+/** This frame's camera (world metres, written by the sun's frame field by field before `cloudSunHold`): [0] x, [1] y, [2] z. */
+export const SUN_CAM = new Float64Array(4);
+
 /**
- * The sun's own frame, before anything is drawn (`sun.ts`' `sync`): a frame on which the clouds' pass wrote nothing the frame before
- * (the clouds not drawn: space, under water, switched off) stands every reader down, no cloud shadow and the client's tile back.
+ * The sun's own frame, before anything is drawn (`sun.ts`' `sync`, this frame's camera in `SUN_CAM`): a frame on which the clouds' pass
+ * wrote nothing the frame before (the clouds not drawn: space, under water, switched off) stands every reader down, no cloud shadow
+ * and the client's tile back. Else the uniforms, written by the clouds' pass after the last frame's scene at that frame's camera, are
+ * moved onto this one (the map's centre less the camera, the bake's grids' centres, the camera's height; `SUN_IN`'s camera with them,
+ * the haze's reference), so a lit fragment finds the map and the grids where they stand whatever the speed or the frame rate; a move
+ * of an eighth of the map since stands the source down for the frame (the clouds' pass cuts the map after the scene). No calls.
  */
 export function cloudSunHold(): void {
   const S = SUN_STATE;
+  const u = SUN_U;
   // (The clouds' pass sets it to nought each frame it writes; the sun's frame finds it still 1 when the pass wrote nothing since.)
   if (S[0] > 0.5) {
-    SUN_U.cs0.w = 0;
-    SUN_U.cs3.w = 0;
+    u.cs0.w = 0;
+    u.cs3.w = 0;
     SUN_OUT[3] = 0;
     SUN_OUT[4] = 0;
     SUN_OUT[11] += 1;
+  } else {
+    const I = SUN_IN;
+    const C = SUN_CAM;
+    const dx = C[0] - I[0];
+    const dz = C[2] - I[2];
+    if (dx !== 0 || dz !== 0 || C[1] !== I[1]) {
+      u.cs0.y = C[1];
+      u.cs2.x -= dx;
+      u.cs2.y -= dz;
+      const B = SUN_TWIN_BAKE.u;
+      if (B) {
+        B.bk0.x -= dx;
+        B.bk0.y -= dz;
+        B.bk1.x -= dx;
+        B.bk1.y -= dz;
+      }
+      I[0] = C[0];
+      I[1] = C[1];
+      I[2] = C[2];
+      const far = (SUN_MAP.n / 8) * (S[6] > 0 ? S[6] : SUN_MAP.cell);
+      if (dx >= far || -dx >= far || dz >= far || -dz >= far) {
+        u.cs0.w = 0;
+        SUN_OUT[3] = 0;
+      }
+    }
   }
   S[0] = 1;
 }
@@ -298,13 +341,10 @@ export function cloudSunReset(): void {
   SUN_U.cs3.w = 0;
 }
 
-// ------------------------------------------------------------------------------------------------ the one texture binding
+// ------------------------------------------------------------------------------------------------ the pictures
 
-/** Whether the map's picture is made (cloudSunGpu.ts' SUN_PICTURES makes it at its first ask and says so here, for the report). */
+/** Whether the map's picture is made (cloudSunGpu.ts' SUN_PICTURES makes it with the readers' nodes and says so here, for the report). */
 export const SUN_MAP_MADE = { made: false };
-
-/** The picture the readers' one binding holds this frame (the bake's depths or the map), set by the clouds' pass (`cloudSunGpu.ts`' `SunTexture` reads it). */
-export const SUN_TEX: { value: THREE.Texture | null } = { value: null };
 
 // ------------------------------------------------------------------------------------------------ the call-free twin
 
@@ -388,61 +428,9 @@ export function cloudSunNum(): void {
   if (!(src > 0.5) || !(Ly > SUN_LIGHT_LEAST)) return;
   const ly = Ly > SUN_LIGHT_LEAST ? Ly : SUN_LIGHT_LEAST;
   let depth = 0;
-  if (src < 1.5) {
-    const a = SUN_TWIN.bake;
-    const B = SUN_TWIN_BAKE.u;
-    if (!a || !B) return;
-    O[2] = 1;
-    const b0 = B.bk0;
-    const b1 = B.bk1;
-    const b2 = B.bk2;
-    const b3 = B.bk3;
-    const fl = b2.x;
-    const up = (fl - P[3] > 0 ? fl - P[3] : 0) / ly;
-    const qx = P[0] + Lx * up;
-    const qz = P[2] + Lz * up;
-    const yq = P[3] > fl ? P[3] : fl;
-    const fx = (qx - b1.x) / b2.z;
-    const fz = (qz - b1.y) / b2.z;
-    const afx = fx + 0.5 < 0 ? -(fx + 0.5) : fx + 0.5;
-    const afz = fz + 0.5 < 0 ? -(fz + 0.5) : fz + 0.5;
-    const fMax = afx > afz ? afx : afz;
-    if (fMax < SUN_BAKE_WINDOW) {
-      const F = BAKE_GRIDS.far.slices;
-      let wF = (yq - fl) / (b2.z * b3.w);
-      wF = wF < 0 ? 0 : wF > F - 1 ? F - 1 : wF;
-      TAP_AT[0] = (fx + b1.z + 0.5) / BAKE_N;
-      TAP_AT[1] = (fz + b1.w + 0.5) / BAKE_N;
-      TAP_AT[2] = (wF + 0.5) / BAKE_R.depth;
-      tapInto(a, BAKE_N, BAKE_R.depth);
-      let r = TAP[2];
-      const g = TAP[3];
-      const nx = (qx - b0.x) / b2.y;
-      const nz = (qz - b0.y) / b2.y;
-      const anx = nx + 0.5 < 0 ? -(nx + 0.5) : nx + 0.5;
-      const anz = nz + 0.5 < 0 ? -(nz + 0.5) : nz + 0.5;
-      const nMax = anx > anz ? anx : anz;
-      if (nMax < SUN_BAKE_WINDOW) {
-        const N = BAKE_GRIDS.near.slices;
-        let wN = (yq - fl) / (b2.y * b3.w);
-        wN = wN < 0 ? 0 : wN > N - 1 ? N - 1 : wN;
-        let c = Math.floor(wN / BAKE_R.nearStride);
-        if (c > BAKE_R.nearParts - 1) c = BAKE_R.nearParts - 1;
-        const local = wN - c * BAKE_R.nearStride;
-        TAP_AT[0] = (nx + b0.z + 0.5) / BAKE_N;
-        TAP_AT[1] = (nz + b0.w + 0.5) / BAKE_N;
-        TAP_AT[2] = (local + 0.5) / BAKE_R.depth;
-        tapInto(a, BAKE_N, BAKE_R.depth);
-        const nr = c < 0.5 ? TAP[0] : TAP[1];
-        let t = (SUN_BAKE_WINDOW - nMax) / SUN_BAKE_SEAM;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-        r = r + (nr - r) * t;
-      }
-      let e = (SUN_BAKE_WINDOW - fMax) / SUN_BAKE_SEAM;
-      e = e < 0 ? 0 : e > 1 ? 1 : e;
-      depth = (r + g) * e;
-    }
-  } else {
+  // A's share: all of it where the bake is drawn; past the map's window, where it is whole, as the map fades out (the card's `sunDepthNodes`).
+  let wA = 1;
+  if (src > 1.5) {
     const m = SUN_TWIN.map;
     if (!m) return;
     O[2] = 2;
@@ -452,6 +440,8 @@ export function cloudSunNum(): void {
     const amx = mx + 0.5 < 0 ? -(mx + 0.5) : mx + 0.5;
     const amz = mz + 0.5 < 0 ? -(mz + 0.5) : mz + 0.5;
     const mMax = amx > amz ? amx : amz;
+    let e = (SUN_MAP_WINDOW - mMax) / u.cs4.z;
+    e = e < 0 ? 0 : e > 1 ? 1 : e;
     if (mMax < SUN_MAP_WINDOW) {
       TAP_AT[0] = (mx + u.cs2.z + 0.5) / SUN_MAP.n;
       TAP_AT[1] = (mz + u.cs2.w + 0.5) / SUN_MAP.n;
@@ -461,9 +451,66 @@ export function cloudSunNum(): void {
       const span = TAP[2] - TAP[1] > 1 ? TAP[2] - TAP[1] : 1;
       let share = (TAP[2] - sp) / span;
       share = share < 0 ? 0 : share > 1 ? 1 : share;
-      let e = (SUN_MAP_WINDOW - mMax) / u.cs4.z;
-      e = e < 0 ? 0 : e > 1 ? 1 : e;
       depth = TAP[0] * share * e;
+    }
+    wA = (1 - e) * u.cs0.x;
+  }
+  if (wA > 0) {
+    const a = SUN_TWIN.bake;
+    const B = SUN_TWIN_BAKE.u;
+    if (!a || !B) {
+      if (src < 1.5) return;
+    } else {
+      if (src < 1.5) O[2] = 1;
+      const b0 = B.bk0;
+      const b1 = B.bk1;
+      const b2 = B.bk2;
+      const b3 = B.bk3;
+      const fl = b2.x;
+      const up = (fl - P[3] > 0 ? fl - P[3] : 0) / ly;
+      const qx = P[0] + Lx * up;
+      const qz = P[2] + Lz * up;
+      const yq = P[3] > fl ? P[3] : fl;
+      const fx = (qx - b1.x) / b2.z;
+      const fz = (qz - b1.y) / b2.z;
+      const afx = fx + 0.5 < 0 ? -(fx + 0.5) : fx + 0.5;
+      const afz = fz + 0.5 < 0 ? -(fz + 0.5) : fz + 0.5;
+      const fMax = afx > afz ? afx : afz;
+      if (fMax < SUN_BAKE_WINDOW) {
+        const F = BAKE_GRIDS.far.slices;
+        let wF = (yq - fl) / (b2.z * b3.w);
+        wF = wF < 0 ? 0 : wF > F - 1 ? F - 1 : wF;
+        TAP_AT[0] = (fx + b1.z + 0.5) / BAKE_N;
+        TAP_AT[1] = (fz + b1.w + 0.5) / BAKE_N;
+        TAP_AT[2] = (wF + 0.5) / BAKE_R.depth;
+        tapInto(a, BAKE_N, BAKE_R.depth);
+        let r = TAP[2];
+        const g = TAP[3];
+        const nx = (qx - b0.x) / b2.y;
+        const nz = (qz - b0.y) / b2.y;
+        const anx = nx + 0.5 < 0 ? -(nx + 0.5) : nx + 0.5;
+        const anz = nz + 0.5 < 0 ? -(nz + 0.5) : nz + 0.5;
+        const nMax = anx > anz ? anx : anz;
+        if (nMax < SUN_BAKE_WINDOW) {
+          const N = BAKE_GRIDS.near.slices;
+          let wN = (yq - fl) / (b2.y * b3.w);
+          wN = wN < 0 ? 0 : wN > N - 1 ? N - 1 : wN;
+          let c = Math.floor(wN / BAKE_R.nearStride);
+          if (c > BAKE_R.nearParts - 1) c = BAKE_R.nearParts - 1;
+          const local = wN - c * BAKE_R.nearStride;
+          TAP_AT[0] = (nx + b0.z + 0.5) / BAKE_N;
+          TAP_AT[1] = (nz + b0.w + 0.5) / BAKE_N;
+          TAP_AT[2] = (local + 0.5) / BAKE_R.depth;
+          tapInto(a, BAKE_N, BAKE_R.depth);
+          const nr = c < 0.5 ? TAP[0] : TAP[1];
+          let t = (SUN_BAKE_WINDOW - nMax) / SUN_BAKE_SEAM;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          r = r + (nr - r) * t;
+        }
+        let e = (SUN_BAKE_WINDOW - fMax) / SUN_BAKE_SEAM;
+        e = e < 0 ? 0 : e > 1 ? 1 : e;
+        depth += (r + g) * e * wA;
+      }
     }
   }
   O[1] = depth;

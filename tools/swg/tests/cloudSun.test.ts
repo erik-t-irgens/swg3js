@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { BAKE_GRIDS, BAKE_N, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts';
 import { BAKE_U } from '../../../src/sky/clouds/cloudBakeGpu.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_SHADOW_FROM, CLOUD_SHADOW_TUNE, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_MAP, SUN_MAP_WINDOW, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReset, sunCheckStats, sunSpanFrame, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
+import { CLOUD_SHADOW_FROM, CLOUD_SHADOW_TUNE, SUN_CAM, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_MAP, SUN_MAP_WINDOW, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReset, sunCheckStats, sunSpanFrame, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
 import { marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 
 let checks = 0;
@@ -43,10 +43,24 @@ fromDial.set(CLOUD_SHADOW_FROM[2]);
 // the backend (the uniforms it read were the first program's struct members), and the plain texture node builds its place as two
 // numbers whatever it is handed (a 3D picture sampled at a vec2). Held here as the source's text.
 {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../src/sky/clouds/cloudSunGpu.ts'), 'utf8').replace(/\r\n/g, '\n');
-  const code = src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const here = dirname(fileURLToPath(import.meta.url));
+  const strip = (s: string) => s.replace(/\r\n/g, '\n').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const code = strip(readFileSync(join(here, '../../../src/sky/clouds/cloudSunGpu.ts'), 'utf8'));
+  const march = strip(readFileSync(join(here, '../../../src/sky/clouds/cloudMarch.ts'), 'utf8'));
+  const pure = strip(readFileSync(join(here, '../../../src/sky/clouds/cloudSun.ts'), 'utf8'));
   ok(!/\.setLayout\(/.test(code), "the one function is inline at each call, never a layout function (its body reads the clouds' uniforms)");
-  ok(/class SunTexture extends \(Texture3DNode as Any\)/.test(code) && !/\bTextureNode\b/.test(code), "the readers' picture is a 3D texture's node (its place built as three numbers)");
+  ok(!/\bTextureNode\b|\bTexture3DNode\b/.test(code) && (code.match(/texture3D\(/g) ?? []).length === 2, "the readers' pictures are 3D textures' nodes (their place built as three numbers), two of them");
+  // The independent check: a picture swapped under one binding reached only the render objects three refreshed in full after the swap
+  // (a third of the lit world drew a one-texel nought, the bundled meshes never took the bake), while every suite passed. Both sources'
+  // pictures are bound for good, each made once and never swapped, and the source is the uniform's alone.
+  ok(/texture3D\(BAKE_PICTURES\.depths\)/.test(code) && /texture3D\(SUN_PICTURES\.map\)/.test(code), "both sources' pictures are bound in every reader for good: the bake's depths and the map, each a picture made once a session");
+  ok(!/\.value\s*=(?!=)/.test(code) && !/updateType/.test(code) && !/SUN_TEX\b/.test(code + march + pure), 'no reader\'s picture is ever swapped: no node value written, no node updated a render, no picture handed over a frame');
+  ok(/dispose\(\)/.test(code) === false, "neither picture is ever let go (a picture made again is a binding three's still and bundled objects never refresh)");
+  // Three renames a name met twice in one program (with a warning, a program at a time): the ground's give-way and the check's two
+  // columns each carry names of their own beside the light's call.
+  ok(/sunBakeFadeNodes\(n, a\.p, a\.y, 'G'\)/.test(code) && /sunMapFadeNodes\(n, a\.p, a\.y, 'G'\)/.test(code), "the give-way's window sums carry names of their own ('G'), beside the light's call in the same ground program");
+  ok(/sunDepthNodes\(S\.texA, S\.texB, S, p, y, 1, 'KA'\)/.test(march) && /sunDepthNodes\(S\.texA, S\.texB, S, p, y, 2, 'KB'\)/.test(march), "the check's two columns read the very function the readers do, each with names of its own");
+  ok(!/toVar\('swgSun(?!Depth'|Give'|GA')/.test(code), "every name the depth's nodes take is tagged by its call (only the one function's and the give-way's own are fixed)");
 }
 
 // ---------------------------------------------------------------- the stack's span
@@ -68,6 +82,10 @@ ok(Number.isNaN(SUN_IN[5]) && Number.isNaN(SUN_IN[6]), 'no stack, no span');
 
 // ---------------------------------------------------------------- the frame: the source, the map's sweep, the give-way, the hold
 const frameIn = (o: { cut?: boolean; bake?: boolean; drawing?: boolean; landed?: boolean; x?: number; ly?: number }) => {
+  // (The sun's frame sees the camera the clouds' pass then writes: no move between them.)
+  SUN_CAM[0] = o.x ?? 100.25;
+  SUN_CAM[1] = 40.5;
+  SUN_CAM[2] = -300.75;
   SUN_IN[0] = o.x ?? 100.25;
   SUN_IN[1] = 40.5;
   SUN_IN[2] = -300.75;
@@ -111,11 +129,11 @@ ok(SUN_OUT[3] === 0 && SUN_OUT[2] === 0, 'a move of an eighth of the map in one 
 cloudSunReset();
 tuneShadow({ from: 'the bake' });
 frameIn({ bake: true });
-ok(SUN_OUT[3] === 1 && SUN_OUT[1] === 0 && SUN_U.cs0.w === 1, "the bake chosen and whole: drawn, the map marches nothing");
+ok(SUN_OUT[3] === 1 && SUN_OUT[1] === 0 && SUN_U.cs0.w === 1 && SUN_U.cs0.x === 1, "the bake chosen and whole: drawn, the map marches nothing; the grids said whole to every reader");
 for (let f = 0; f < SUN_MAP.n / SUN_MAP.rows - 1; f++) frameIn({ bake: false });
 ok(SUN_OUT[3] === 0 && SUN_OUT[1] === SUN_MAP.rows, "the bake not whole: the map marched in its place, nothing drawn until it is whole");
 frameIn({ bake: false });
-ok(SUN_OUT[3] === 2, "the map drawn in the bake's place once whole (A's fallback is B)");
+ok(SUN_OUT[3] === 2 && SUN_U.cs0.x === 0, "the map drawn in the bake's place once whole (A's fallback is B), the grids said not whole (nothing past the map)");
 frameIn({ bake: true });
 ok(SUN_OUT[3] === 1 && SUN_OUT[1] === 0, 'the bake back the frame it is whole again');
 frameIn({ bake: false, landed: false });
@@ -136,6 +154,63 @@ ok(SUN_U.cs0.w === 1, "the sun's frame after a frame the clouds wrote keeps them
 cloudSunHold();
 ok(SUN_U.cs0.w === 0 && SUN_U.cs3.w === 0 && SUN_OUT[11] >= 1, "the sun's frame after a frame they did not stands the shadow down and gives the tile back");
 SUN_STATE[0] = 0;
+// The move onto this frame's camera: the clouds' pass writes the uniforms after the scene, at that frame's camera; the sun's frame,
+// before the next scene, moves every camera-relative number by the camera's move since, so a lit fragment reads the map and the grids
+// where they stand whatever the speed or the frame rate (the independent check: about 15 m at 900 m/s and 60 frames a second).
+{
+  tuneShadow({ from: 'the map' });
+  for (let f = 0; f < SUN_MAP.n / SUN_MAP.rows; f++) frameIn({});
+  SUN_TWIN_BAKE.u = BAKE_U;
+  BAKE_U.bk0.set(-30.5, -60.25, 10, 20);
+  BAKE_U.bk1.set(-130.5, -260.25, 30, 40);
+  const was = { c2x: SUN_U.cs2.x, c2y: SUN_U.cs2.y, b0x: BAKE_U.bk0.x, b0y: BAKE_U.bk0.y, b1x: BAKE_U.bk1.x, b1y: BAKE_U.bk1.y };
+  // (The map's centre cell and the grids' are lattice places, the camera's offset to them what moves: a map cell held at world x is
+  // `cs2.x + camera`, the same before and after.)
+  const cellX = SUN_U.cs2.x + SUN_IN[0];
+  SUN_CAM[0] = SUN_IN[0] + 15.25;
+  SUN_CAM[1] = SUN_IN[1] + 3.5;
+  SUN_CAM[2] = SUN_IN[2] - 7.75;
+  cloudSunHold();
+  ok(near(SUN_U.cs2.x, was.c2x - 15.25) && near(SUN_U.cs2.y, was.c2y + 7.75) && near(SUN_U.cs2.x + SUN_CAM[0], cellX) && SUN_U.cs0.y === SUN_CAM[1], "the sun's frame moves the map's centre less the camera and the camera's height onto this frame's camera (the cell stays where it stands)");
+  ok(near(BAKE_U.bk0.x, was.b0x - 15.25) && near(BAKE_U.bk0.y, was.b0y + 7.75) && near(BAKE_U.bk1.x, was.b1x - 15.25) && near(BAKE_U.bk1.y, was.b1y + 7.75) && BAKE_U.bk0.z === 10 && BAKE_U.bk1.w === 40, "and the bake's grids' centres likewise, their stored cells unmoved");
+  ok(SUN_IN[0] === SUN_CAM[0] && SUN_IN[2] === SUN_CAM[2] && SUN_U.cs0.w === 2, "the clouds' camera (the haze's reference) moves with them, the map still drawn");
+  const c2 = SUN_U.cs2.x;
+  SUN_STATE[0] = 0;
+  cloudSunHold();
+  ok(SUN_U.cs2.x === c2, 'a second sun frame with the camera still moves nothing');
+  SUN_STATE[0] = 0;
+  // A move of an eighth of the map since the clouds wrote: the source stood down for the frame (the clouds' pass cuts it after the scene).
+  SUN_CAM[0] = SUN_IN[0] + (SUN_MAP.n / 8) * SUN_MAP.cell + 1;
+  cloudSunHold();
+  ok(SUN_U.cs0.w === 0 && SUN_U.cs3.w === 1, "a jump of an eighth of the map stands the source down for the frame, the tile still giving way");
+  SUN_STATE[0] = 0;
+  // Through the twin: a point's shadow is the same read before the move at its old offset and after it at its new.
+  for (let f = 0; f < SUN_MAP.n / SUN_MAP.rows; f++) frameIn({});
+  const m = new Float32Array(SUN_MAP.n * SUN_MAP.n * 4);
+  for (let i = 0; i < SUN_MAP.n * SUN_MAP.n; i++) {
+    m[i * 4] = ((i * 7919) % 97) / 40;
+    m[i * 4 + 1] = 0;
+    m[i * 4 + 2] = 600;
+  }
+  SUN_TWIN.map = m;
+  const read = (x: number, z: number) => {
+    SUN_TWIN_IN[0] = x;
+    SUN_TWIN_IN[1] = 0;
+    SUN_TWIN_IN[2] = z;
+    SUN_TWIN_IN[3] = 40.5;
+    cloudSunNum();
+    return SUN_TWIN_OUT[0];
+  };
+  const before = [read(1000.5, -2000.25), read(-3000.75, 500.5)];
+  SUN_CAM[0] = SUN_IN[0] + 15.25;
+  SUN_CAM[1] = SUN_IN[1];
+  SUN_CAM[2] = SUN_IN[2] - 7.75;
+  cloudSunHold();
+  SUN_STATE[0] = 0;
+  const after = [read(1000.5 - 15.25, -2000.25 + 7.75), read(-3000.75 - 15.25, 500.5 + 7.75)];
+  ok(near(before[0], after[0], 1e-9) && near(before[1], after[1], 1e-9) && before[0] !== before[1], `the same ground point reads the same shadow from the moved camera (${before[0].toFixed(4)}, ${before[1].toFixed(4)})`);
+  SUN_TWIN.map = null;
+}
 
 // ---------------------------------------------------------------- the twin over pictures of known depths
 // The bake's depths: the near R 0.5 in both its channels, the far R 0.3, the far G 0.2, everywhere.
@@ -190,7 +265,28 @@ ok(near(twin(0, 1300 + 350, 0), Math.exp(-1)), 'B half way between where the clo
 ok(twin(0, 1300 + 700, 0) === 1, 'B over where the cloud ends: nothing');
 ok(twin((SUN_MAP_WINDOW + 2) * SUN_MAP.cell, 40, 0) === 1, 'B past its window: nothing');
 const edge = (SUN_MAP_WINDOW - SUN_MAP.fade / 2 - 0.5) * SUN_MAP.cell;
-ok(near(twin(edge, 40, 0), Math.exp(-1)), 'B half way through its fade: half the depth');
+ok(near(twin(edge, 40, 0), Math.exp(-1)), 'B half way through its fade: half the depth (the bake\'s grids not whole: nothing past the map)');
+// Past the map's reach the bake's grids take over where they are whole (the check: from a hill a storm 40 km off drew nothing in the
+// map's 16 km, and the client's tile had given way, so the far ground lost its cloud shadow).
+SUN_U.cs0.x = 1;
+const past = (SUN_MAP_WINDOW + 2) * SUN_MAP.cell;
+ok(near(twin(past, 40, 0), Math.exp(-0.5)) && SUN_TWIN_OUT[2] === 2, "B past its window with the bake's grids whole: the bake's there (its far R and G, 0.3 + 0.2), B still the source said");
+const dB = (() => {
+  SUN_U.cs0.x = 0;
+  twin(edge, 40, 0);
+  return SUN_TWIN_OUT[1];
+})();
+const dA = (() => {
+  SUN_U.cs0.w = 1;
+  twin(edge, 40, 0);
+  SUN_U.cs0.w = 2;
+  return SUN_TWIN_OUT[1];
+})();
+SUN_U.cs0.x = 1;
+twin(edge, 40, 0);
+ok(near(SUN_TWIN_OUT[1], dB + 0.5 * dA, 1e-9) && dA > 0, `B half way through its fade with the grids whole: its own half and half the bake's (${dB.toFixed(3)} + ${(0.5 * dA).toFixed(3)})`);
+ok(near(twin(0, 40, 0), Math.exp(-2)), "inside the map's window the bake adds nothing");
+SUN_U.cs0.x = 0;
 
 // ---------------------------------------------------------------- the check's numbers
 // A truth with a sharp edge, A with the same edge over four cells, B the truth shifted by a cell: the widths and the errors as made.

@@ -503,7 +503,9 @@
   // with a build that sums sections frame by frame (`gpu({ perf: { sums } })`), the whole's p50 and p95 over those frames too.
   // (Row 24a's check: the bake's dispatches are compute passes, which the chain's pass timers never see, so until they were timed
   // here the whole left out its 0.06 to 0.07 ms a frame and every saving read that much high. Its mean a frame, every frame counted;
-  // a build without the bake answers none, nought added.)
+  // a build without the bake answers none, nought added.) The clouds' shadow's map likewise (row 24a's item 8, `shadowMap`: its own
+  // compute, its mean a frame, every frame counted, nought on a frame it marches nothing; a build without it answers none, nought added):
+  // the independent check found the whole left it out, so item 8's tables read low by it.
   B.cost = async (n = 120) => {
     const e0 = D.gpu().gpuErrors.count;
     const g = await D.gpu({ perf: { frames: n, gpu: true, gpuFrames: n, sums: { clouds: ['chain: clouds.'] } } });
@@ -511,10 +513,12 @@
     const v = (k) => r4(typeof s[k] === 'object' ? s[k]?.p50 ?? s[k]?.mean : s[k] ?? null);
     let map = null;
     let bake = null;
+    let shadowMap = null;
     try {
       const m = await D.clouds({ time: { frames: n } });
       map = r4(m?.map?.medianMs ?? m?.map?.p50 ?? (typeof m?.map === 'number' ? m.map : null));
       bake = typeof m?.bake?.meanMs === 'number' ? r4(m.bake.meanMs) : null;
+      shadowMap = typeof m?.shadowMap?.meanMs === 'number' ? r4(m.shadowMap.meanMs) : null;
     } catch {}
     // The map's whole bake (both rings every frame, `clouds({ time: { full: true } })`), beside the parts as they run: the
     // map's own cost before and after a change to its texel (pass 3, W2b part B). Not in `whole`.
@@ -525,10 +529,10 @@
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
     return {
-      whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map) + num(bake)),
-      wholeP95: sum ? r4(sum.p95 + num(map) + num(bake)) : null,
+      whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map) + num(bake) + num(shadowMap)),
+      wholeP95: sum ? r4(sum.p95 + num(map) + num(bake) + num(shadowMap)) : null,
       chainP50: sum ? sum.p50 : null, chainP95: sum ? sum.p95 : null, framesTimed: g.gpu?.renderMs?.n ?? null,
-      ...parts, map, bake, mapFull, card: g.gpu?.renderMs?.p50 ?? null, cardP95: g.gpu?.renderMs?.p95 ?? null,
+      ...parts, map, bake, shadowMap, mapFull, card: g.gpu?.renderMs?.p50 ?? null, cardP95: g.gpu?.renderMs?.p95 ?? null,
       mode: r.mode ?? null, flight: r.flight?.on ?? null, errors: D.gpu().gpuErrors.count - e0,
     };
   };

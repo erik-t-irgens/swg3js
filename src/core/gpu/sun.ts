@@ -28,7 +28,7 @@ import { fillCascades, luminanceOf } from '../fx/lights.ts';
 import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
 // Row 24a's item 8: the sun lit through the clouds (its node registered as the module loads) and the clouds' shadow's own frame.
 import { CloudSunLight } from './cloudSunLight.ts';
-import { cloudSunHold } from '../../sky/clouds/cloudSun.ts';
+import { SUN_CAM, cloudSunHold } from '../../sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -75,7 +75,11 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
       if (notHeld === null) (node as HeldCsmShadowNode)._heldArm(now);
     },
     sync(cascades, cam, castShadow) {
-      // (Row 24a's item 8: a frame the clouds' pass wrote nothing in the frame before stands the clouds' shadow down.)
+      // (Row 24a's item 8: a frame the clouds' pass wrote nothing in the frame before stands the clouds' shadow down; else its
+      // uniforms, written after the last frame's scene, are moved onto this frame's camera before anything is drawn.)
+      SUN_CAM[0] = cam.position.x;
+      SUN_CAM[1] = cam.position.y;
+      SUN_CAM[2] = cam.position.z;
       cloudSunHold();
       const lights = cascades.lights;
       const first = lights[0];

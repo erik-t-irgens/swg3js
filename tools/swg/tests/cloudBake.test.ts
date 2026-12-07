@@ -295,8 +295,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(/const bakeT = cloudPassNow\(\)\?\.bakeTime\(n\) \?\? null;/.test(run) && /return \{ map: x, bake: bk \?\?/.test(run), "`clouds({ time })` answers the bake's time beside the map's, over the same frames");
   const stand = src('tools/swg/bench/clouds/stand.js');
-  ok(/whole: r4\(num\(parts\.march\) \+ num\(parts\.resolve\) \+ num\(parts\.motion\) \+ num\(parts\.composite\) \+ num\(map\) \+ num\(bake\)\)/.test(stand) && /bake = typeof m\?\.bake\?\.meanMs === 'number'/.test(stand), "the bench's clouds' whole adds the bake's own time (its mean a frame) as it adds the map's; a build without it adds nought");
+  ok(/whole: r4\(num\(parts\.march\) \+ num\(parts\.resolve\) \+ num\(parts\.motion\) \+ num\(parts\.composite\) \+ num\(map\) \+ num\(bake\) \+ num\(shadowMap\)\)/.test(stand) && /bake = typeof m\?\.bake\?\.meanMs === 'number'/.test(stand) && /shadowMap = typeof m\?\.shadowMap\?\.meanMs === 'number'/.test(stand) && /wholeP95: sum \? r4\(sum\.p95 \+ num\(map\) \+ num\(bake\) \+ num\(shadowMap\)\)/.test(stand), "the bench's clouds' whole adds the bake's own time and the clouds' shadow's map's (each its mean a frame) as it adds the map's; a build without one adds nought");
   const here = src('tools/swg/bench/clouds/hereReport.mjs');
-  ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\);/.test(here), "the Mac's bench counts it too, in the card's frame and the clouds' own");
+  ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\) \+ \(num\(r\.shadowMap\) \?\? 0\);/.test(here) && /shadowMap = typeof m\?\.shadowMap\?\.meanMs === 'number'/.test(src('tools/swg/bench/clouds/here.mjs')), "the Mac's bench counts both too, in the card's frame and the clouds' own");
 }
 console.log(`\ncloudBake: ${checks} checks passed`);

@@ -141,9 +141,11 @@ const EXTRA = `(() => {
     for (let i = 1; i < stamps.length; i++) iv.push(stamps[i] - stamps[i - 1]);
     iv.sort((a, b) => a - b);
     let map = null;
-    // (Row 24a: the light bake's own dispatches beside the map's, compute passes the card's frame of render passes never counts.)
+    // (Row 24a: the light bake's own dispatches beside the map's, compute passes the card's frame of render passes never counts; and the
+    // clouds' shadow's map, item 8's, likewise.)
     let bake = null;
-    if (withMap) { try { const m = await D.clouds({ time: { frames: Math.max(8, n >> 1) } }); map = typeof m?.map?.medianMs === 'number' ? m.map.medianMs : null; bake = typeof m?.bake?.meanMs === 'number' ? m.bake.meanMs : null; } catch {} }
+    let shadowMap = null;
+    if (withMap) { try { const m = await D.clouds({ time: { frames: Math.max(8, n >> 1) } }); map = typeof m?.map?.medianMs === 'number' ? m.map.medianMs : null; bake = typeof m?.bake?.meanMs === 'number' ? m.bake.meanMs : null; shadowMap = typeof m?.shadowMap?.meanMs === 'number' ? m.shadowMap.meanMs : null; } catch {} }
     const gp = g.gpu ?? {};
     const s = gp.sections ?? {};
     const sum = gp.sums?.clouds ?? null;
@@ -157,7 +159,7 @@ const EXTRA = `(() => {
       card: gp.renderMs?.p50 ?? null, cardP95: gp.renderMs?.p95 ?? null, cardFrames: gp.renderMs?.n ?? 0,
       clouds: sum ? sum.p50 : own.length ? own.reduce((a, [, v]) => a + v, 0) : null, cloudsP95: sum?.p95 ?? null,
       parts: { march: s['chain: clouds.march'] ?? null, resolve: s['chain: clouds.resolve'] ?? null, motion: s['chain: clouds.motion'] ?? null, composite: s['chain: clouds.composite'] ?? null },
-      map, bake, sections: s,
+      map, bake, shadowMap, sections: s,
       interval: { p50, p95: q(iv, 0.95), n: iv.length }, fps: p50 > 0 ? Math.round(10000 / p50) / 10 : null,
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
       coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,

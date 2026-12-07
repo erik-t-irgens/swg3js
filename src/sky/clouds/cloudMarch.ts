@@ -47,8 +47,8 @@ import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAK
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (its one source, its map, its frame).
-import { SUN_CLOUD_LEAST, SUN_IN, SUN_LIGHT_LEAST, SUN_MAP, SUN_OUT, SUN_TEX, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame } from './cloudSun.ts';
-import { SUN_PICTURES, cloudSunUniformNodes, sunBakeDepthNodes, sunMapDepthNodes } from './cloudSunGpu.ts';
+import { SUN_CLOUD_LEAST, SUN_IN, SUN_LIGHT_LEAST, SUN_MAP, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame } from './cloudSun.ts';
+import { SUN_PICTURES, cloudSunUniformNodes, sunDepthNodes } from './cloudSunGpu.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -1958,8 +1958,9 @@ export function sunMapCompute(u: CloudMarchUniforms, s: BakeSources): Any {
 /**
  * Row 24a's item 8's check (debugging's alone, built at its first ask): a grid of `SUN_CHECK_N`² points round the clouds' camera on a level
  * plane (`SUN_CHECK_U.ck0`: the spacing, the plane's world height, the truth's steps, its footprint), each written (the truth's depth: the
- * light form's density marched from the point toward the light to the stack's top in that many steps; A's depth, read as a lit fragment
- * reads it; B's; 0). The proofs' mean |ΔT|, edge widths and pictures are made from its read-back.
+ * light form's density marched from the point toward the light to the stack's top in that many steps; A's depth and B's, each read as a
+ * lit fragment reads it with that source chosen, through the readers' own pictures and `sunDepthNodes` (B's past the map's reach the
+ * bake's where its grids are whole); 0). The proofs' mean |ΔT|, edge widths and pictures are made from its read-back.
  */
 export const SUN_CHECK_N = 256;
 export const SUN_CHECK_U = { ck0: new THREE.Vector4(62.5, 0.5, 256, 30) };
@@ -1983,8 +1984,6 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
   const P0 = g(u.p0);
   const C = g(SUN_CHECK_U.ck0);
   const n = SUN_CHECK_N;
-  const tA = texture3D(BAKE_PICTURES.depths);
-  const tB = texture3D(SUN_PICTURES.map);
   const MOST = 1024;
   return Fn(() => {
     const idx = int(instanceIndex).toVar('swgSkIdx');
@@ -2006,8 +2005,9 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
         truth.addAssign(float(cellD(q, yq, C.w)).mul(ds));
       });
     });
-    const a = float(sunBakeDepthNodes(tA, S, p, y)).toVar('swgSkA');
-    const b = float(sunMapDepthNodes(tB, S, p, y)).toVar('swgSkB');
+    // (Each column its own names: three renames a name met twice in a program, with a warning.)
+    const a = float(sunDepthNodes(S.texA, S.texB, S, p, y, 1, 'KA')).toVar('swgSkA');
+    const b = float(sunDepthNodes(S.texA, S.texB, S, p, y, 2, 'KB')).toVar('swgSkB');
     storageTexture3D(sunCheckPictureOf(), ivec3(i, j, int(0)), vec4(truth, a, b, 0)).toWriteOnly().toStack();
   })().computeKernel([64]);
 }
@@ -3866,8 +3866,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Row 24a's item 8: the clouds' shadow's frame, after the bake's (`cloudSunFrame` picks the source drawn and the map's rows): the frame's
-   * numbers into its kept record field by field, its map's rows dispatched, and the picture the lit programs' one binding holds. Allocates
-   * nothing.
+   * numbers into its kept record field by field and its map's rows dispatched (the lit programs bind both pictures for good and read the
+   * source from the uniforms alone). Allocates nothing.
    */
   private sunStep(ctx: FxFrameContext): void {
     const I = SUN_IN;
@@ -3900,8 +3900,6 @@ export class GpuCloudPass implements FxPass {
       this.renderer.compute(this.sunC, this.sunDispatch);
       if (this.sunTiming) this.sunSpans.push(this.sunTimer.end());
     } else if (this.sunTiming) this.sunSpans.push(SUN_NONE);
-    const src = SUN_OUT[3];
-    SUN_TEX.value = src === 1 ? BAKE_PICTURES.depths : src === 2 ? SUN_PICTURES.map : null;
   }
 
   /** Row 24a's item 8: the map's own card time (its dispatches, as the bake's `time`), over `frames` frames; the console's `time`. */

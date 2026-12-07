@@ -3,7 +3,7 @@
 // world's middle, the drift, the shared seconds a moving fraction, flight mode in and out, a cut now and then, the cut's dials) with the
 // clouds' shadow from the map (every frame its source chosen, its rows dispatched, its uniforms written, a cut now and then), the
 // first ten thousand of every fifty thousand frames from the bake (the map standing in after each cut), the sun's own frame before
-// each (`cloudSunHold`), the clouds left undrawn a frame now and then (the hold standing every reader down), and the call-free twin
+// each (`cloudSunHold`, the uniforms moved onto the frame's camera), the clouds left undrawn a frame now and then (the hold standing every reader down), and the call-free twin
 // asked at four points a frame over pictures of known depths (`cloudSunNum`). Each the least of three clean windows of 60,000 frames.
 // Not a test itself:
 // `cloudSunAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
@@ -24,7 +24,7 @@ import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 import { BAKE_N, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts';
-import { CLOUD_SHADOW_TUNE, SUN_MAP, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, cloudSunHold, cloudSunNum } from '../../../src/sky/clouds/cloudSun.ts';
+import { CLOUD_SHADOW_TUNE, SUN_CAM, SUN_MAP, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, cloudSunHold, cloudSunNum } from '../../../src/sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -132,6 +132,10 @@ function frame(): void {
     }
   }
   CLOUD_SHADOW_TUNE.from = st[0] % 50_000 < 10_000 ? 1 : 2;
+  // (The sun's frame moves the uniforms onto this frame's camera, which moved since the clouds wrote them.)
+  SUN_CAM[0] = camera.position.x;
+  SUN_CAM[1] = camera.position.y;
+  SUN_CAM[2] = camera.position.z;
   cloudSunHold();
   // (A frame in 700 the clouds draw nothing: the sun's next frame stands the shadow down.)
   if (st[0] % 700 !== 0 && pass.enabled(ctx)) {
@@ -139,7 +143,8 @@ function frame(): void {
     pass.render(ctx, input, output);
   }
   for (let q = 0; q < 4; q++) {
-    SUN_TWIN_IN[0] = camera.position.x * 0.001 + q * 3000.5;
+    // (The last point past the map's 16 km, where the bake's grids take over from it.)
+    SUN_TWIN_IN[0] = camera.position.x * 0.001 + q * 6000.5;
     SUN_TWIN_IN[1] = 0.5 - q;
     SUN_TWIN_IN[2] = q * 1500.25;
     SUN_TWIN_IN[3] = 40.5 + q * 600;
