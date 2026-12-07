@@ -398,7 +398,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     'const eH = float(f.fr.eHigh)',
     'recipeLowOf(SHAPE_NODE, sh.x, sh.y, sh.z, sh.w, f.thr, eL,',
     'const l3 = float(lo.l3)',
-    'recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, f.an.A.mul(cb8.z))',
+    'recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, anv ? f.an.A.mul(cb8.z) : undefined)',
     'float(recipeDensityWiredOf(SHAPE_NODE, val, l3, f.col, place, Q)).mul(ext).mul(fadeK)',
     'const ext = s0.z.mul(P.pl0.x)',
   ];
@@ -1047,7 +1047,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const reads = body.split('\n').filter((l) => /Q\.(shape|detail|curl)\.sample\(/.test(l)).map((l) => l.trim());
   ok(reads.length === 4, `the cut reads four of his pictures, our warp's second read of the curl among them (${reads.length})`);
   // Step 2's part B: the shape's read is the place leaned and stretched (`pS`, the layer's `lx`; each the place itself at nought), over the layer's own tile (`rt` is its `lz` in the layer's lanes).
-  ok(body.includes('const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));') && body.includes('pS.assign(pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))));') && reads.some((l) => l.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))')) && /const duv = p\.sub\(vec3\(skin\.x, 0, skin\.y\)\.mul\(stK\)\)\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\)\.sub\(vec3\(rd\.z, 0, rd\.w\)\.mul\(f\.leanK\)\);/.test(body) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz, then our warp's and our lean's bounded moves), the detail (rt.y, ro2.xyz; step 3's part 6: inside a storm anvil the place drawn in along the storm's axis first, a world-held distance from its core), the curl (rt.z, its own x and z), our warp's curl (rv.y, rl.xy)");
+  ok(body.includes('const pL = p.sub(vec3(lx.x, 0, lx.y).mul(y.sub(s0.x)));') && body.includes('pS.assign(pL.sub(vec3(lx.z, 0, lx.w).mul(pL.x.mul(lx.z).add(pL.z.mul(lx.w)))));') && reads.some((l) => l.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))')) && reads.some((l) => l.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))')) && /const pD = anv \? p\.sub\(vec3\(skin\.x, 0, skin\.y\)\.mul\(f\.an\.A\.mul\(cb8\.x\)\)\) : p;/.test(body) && /const duv = pD\.mul\(Q\.rt\.y\)\.add\(ro2\.xyz\)\.add\(vec3\(cq\.x, 0, cq\.y\)\.mul\(bend\)\)\.sub\(vec3\(rd\.z, 0, rd\.w\)\.mul\(f\.leanK\)\);/.test(body) && reads.some((l) => l.includes('Q.detail.sample(duv)')), "each read is the place over its own tile plus its own offset: the shape (rt.x, ro.xyz, then our warp's and our lean's bounded moves), the detail (rt.y, ro2.xyz; step 3's part 6: inside a storm anvil the place drawn in along the storm's axis first, a world-held distance from its core), the curl (rt.z, its own x and z), our warp's curl (rv.y, rl.xy)");
   ok(reads.every((l) => !/\.mul\((0\.\d+|\d+\.\d+)\)/.test(l)), 'no picture of his is read at a fraction of another frame');
   const named = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
@@ -1112,10 +1112,16 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(items.length === 7 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model) against both its targets, the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
   await frames(2);
   await frames(40);
+  // (Row 24a's item 7: the calm twins made from a timer, so frames with a timer's turn between them until it draws.)
+  for (let i = 0; i < 200 && !pass.drewLast; i++) {
+    await frames(1);
+    await new Promise((res) => setTimeout(res, 1));
+  }
   const marches = drawn.filter((m) => m.material?.name === 'fx.gpu.clouds.march');
   ok(pass.drewLast && marches.length > 0 && marches.every((m) => m === marches[0]) && G.recipeNoiseNow()!.baked && pass.recipeReady(), 'the pass draws once his noise is whole beside ours, and every march drawn is the one program');
   // (The empty-air jump, 3 December: the march with the jump written in and without it, each counted.)
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 3, `the pass builds its graphs once (the march with the empty-air jump and without, and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
+  // (Row 24a's item 7: and each march's calm twin, made from a timer outside the frame.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 5, `the pass builds its graphs once (the march with the empty-air jump and without, their calm twins, and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');
@@ -1171,7 +1177,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`. Row 24a's item 3: the light bake's pair is the same
   // march with its far light read from the bake, drawn in place of today's while its grids are whole: still one march a frame.)
-  ok(/r\.setRenderTarget\(into\);[\s\S]{0,400}?const march = \(baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
+  ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.
   const rec = src('sky/clouds/cloudRecipe.ts');
   ok(!/fadeFrom|fadeSpan|farReach|weatherSquare|stormCover/.test(rec + march) && !('on' in RECIPE_TUNE) && !('coverage' in RECIPE_TUNE) && !('storm' in RECIPE_TUNE), "the camera terms (his distance fade and far bottoms' extra), his weather map, the switch, the global storm and the coverage, type and wetness dials are gone from the maths and the dials");

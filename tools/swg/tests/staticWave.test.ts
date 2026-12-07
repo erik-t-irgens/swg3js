@@ -292,8 +292,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const adv = F\.seconds - this\.secs\[0\];[\s\S]{0,600}?ru\.w = \(adv > 0 && adv < 1 \? adv : 0\) \* sc;/.test(march), "the history is moved back by the drift over the shared clock's own advance this frame (a held clock moves none)");
   // (The one model, 3 December: his recipe's own march and its switch went; the one program draws every layer.)
   // (Step 6b: drawn in its bands, `marchInBands`, one render of the mesh with one band. Row 24a: the program probe's line between,
-  // and its item 3: the light bake's pair drawn in place of today's while its grids are whole, the one march either way.)
-  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,400}?const march = \(baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  // and its item 3: the light bake's pair drawn in place of today's while its grids are whole, the one march either way; item 7: each pair's
+  // calm twin while no storm layer stands.)
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {
@@ -344,7 +345,7 @@ const march = src('sky/clouds/cloudMarch.ts');
       pass.prepare(ctx);
       pass.render(ctx, input, output);
     }
-    await new Promise((res) => setImmediate(res));
+    await new Promise((res) => setTimeout(res, 1));
   }
   ok(pass.drewLast && near(CLOUD_U.t14.x, (2 * 0.6) / CLOUD_U.tr.y, 1e-12), `drawing, the frame writes the trace pixel's angle for the trace it marches (${CLOUD_U.t14.x.toFixed(5)} rad at ${CLOUD_U.tr.y} rows)`);
   setCloudsOn(false);

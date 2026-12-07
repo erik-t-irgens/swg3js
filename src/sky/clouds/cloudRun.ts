@@ -1466,6 +1466,13 @@ export function cloudsDebug(o: unknown): unknown {
     const say = { lightProbe: MARCH_ASK.probe > 0 ? LIGHT_PROBES[MARCH_ASK.probe - 1] : 'off' };
     return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => say) : say;
   }
+  // Row 24a's item 7: the calm twin drawn while no storm layer stands (`{ calm: true }`, as it starts), or the anvil's program held in every
+  // sky (`{ calm: false }`, the bench's other half). Both are built with the pair: the switch builds nothing.
+  if (a.calm !== undefined) {
+    if (a.calm !== true && a.calm !== false) return { said: ['calm: true (the calm twin while no storm layer stands) or false (the anvil\'s program in every sky)'] };
+    MARCH_ASK.calm = a.calm;
+    return { calm: MARCH_ASK.calm };
+  }
   // The map's card time by three's timer spans (`{ time: { frames } }`), at the stack drawn now.
   if (a.time) {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;

@@ -253,15 +253,17 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     if (pass.enabled(ctx)) {
       pass.prepare(ctx);
       pass.render(ctx, input, output);
-      program = drawn.includes(P.marchG?.mesh) ? 'jump' : drawn.includes(P.marchOff?.mesh) ? 'off' : 'none';
+      // (Row 24a's item 7: either program's calm twin, drawn while no storm layer stands, the jump's choice the same.)
+      program = drawn.includes(P.marchG?.mesh) || drawn.includes(P.calmG?.mesh) ? 'jump' : drawn.includes(P.marchOff?.mesh) || drawn.includes(P.calmOff?.mesh) ? 'off' : 'none';
     }
     return { flying: TU.CLOUD_FLIGHT.on, up: U.st.x, horizon: U.st.y, t0: U.t0.x, lane: U.t10.x, program };
   };
   // The build answered (its stand-in compiles), as the allocation suite waits for it.
   TU.CLOUD_FLIGHT.ship = true;
+  // (Row 24a's item 7: the calm twins made from a timer, so a timer's turn between frames.)
   for (let i = 0; i < 120 && !pass.drewLast; i++) {
     step(lo - 600);
-    await tick();
+    await new Promise((r) => setTimeout(r, 1));
   }
   ok(pass.drewLast === true, 'the stand-in pass comes to draw');
   // The map's slots valid from the dispatch after the ship was boarded (its gathering on: the start's flight way is the skip).

@@ -171,6 +171,12 @@ for (let i = 0; i < 80; i++) {
   frame();
   await tick();
 }
+// (Row 24a's item 7: the calm twins are made from a timer, outside the frame, and the march lands once they have compiled too: frames
+// on with a timer's turn between them until it draws.)
+for (let i = 0; i < 400 && !pass.drewLast; i++) {
+  frame();
+  await new Promise((done) => setTimeout(done, 1));
+}
 const ready = pass.recipeReady();
 const drawn0 = CLOUD_MARCH_STATS.drawn;
 const on = await measure(20_000);

@@ -67,7 +67,7 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
-import { DECK_TOP, STORM_BAND, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
+import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
 // The empty-air jump (3 December): the walk across empty air, its cells and its landing.
 import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
@@ -949,6 +949,13 @@ interface Reads {
    * `pl5`, `pn`, `pm`, `poff`, `ptypes`).
    */
   prof: { composite: Any; pl0: Any; pl1: Any; pl2: Any; pl3: Any; pl4: Any; pl5: Any; pn: Any; pm: Any; poff: Any; ptypes: Any };
+  /**
+   * Row 24a's item 7 (his decision of 6 December): false in the calm program (`MarchVariant.calm`), built without the storm anvil's code
+   * (step 3's parts 5 and 6: its share, column, lid, threshold and lean in the cut's frame, its stretch and hold of the detail, its band
+   * in the sky's column, the softening under it), drawn only while no storm layer stands, where every egg is nought and the anvil gives
+   * nought to the bit. Absent, the anvil's code is built.
+   */
+  anvil?: boolean;
 }
 
 /** The shape proof: the profile look's dials as the card reads them (`CLOUD_U.pl0` to `pl4`), for `profileAt` and the light terms. */
@@ -1429,11 +1436,14 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
     });
     // Part 6: out of every core, under a lingering anvil the body softens by cumulonimbus's Dying change times the egg's Dying (page two's
     // y), never under nought; read only where a sheet of the layer's own is laid (the writer's flag: Dying's change is one).
-    If(sv.z.lessThanEqual(0).and(skinV.z.greaterThan(0)).and(rlF.z.greaterThan(0.75)), () => {
-      sheet.assign(max(sheet.add(rq(int(RQ_AT.cb + 5)).xyz.mul(skinV.z)), vec3(0, 0, 0)));
-    });
+    if (R.anvil !== false) {
+      If(sv.z.lessThanEqual(0).and(skinV.z.greaterThan(0)).and(rlF.z.greaterThan(0.75)), () => {
+        sheet.assign(max(sheet.add(rq(int(RQ_AT.cb + 5)).xyz.mul(skinV.z)), vec3(0, 0, 0)));
+      });
+    }
   });
-  place.egg = eggV;
+  // (Row 24a's item 7: the calm program hands no egg, so the cut builds no anvil.)
+  if (R.anvil !== false) place.egg = eggV;
   return { place, cur, cells: cellsV, sheet, own: rlF.w, skin: skinV };
 }
 
@@ -1482,7 +1492,8 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
   // Step 3's part 5: the storm anvil's lanes (the cut's array's storm block, cb[6] and cb[7]), so `recipeCutWiredOf` lays the anvil by the
   // place's egg (nought outside every egg and every storm layer: the cut to the bit).
   const rqA = (k: number): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
-  const QA = { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };
+  // (Row 24a's item 7: a place handed no egg, the calm program's, takes no lanes, and the cut lays no anvil.)
+  const QA = place.egg === undefined ? Q : { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };
   const an = {} as RecipeAnvil<Any>;
   const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA, { col: {} as RecipeColumn<Any>, frame: {} as RecipeFrame<Any>, anvil: an } as RecipeWired<Any>);
   const thr = float(wired.frame.threshold).toVar(`swgCloud${t}Thr`);
@@ -1541,11 +1552,13 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     // along-axis distance from the core, page two's stretch, taken in by 1 - 1/streaks times the anvil's share), and his turn of the detail
     // toward its inverse held off by that share with the streaks (the anvil keeps the wispy channels; none at streaks 1). At a share of
     // nought, or streaks 1, his read and turn to the bit.
+    // (Row 24a's item 7: the calm program, no egg handed, reads his detail with neither: at a share of nought, the same to the bit.)
+    const anv = place.egg !== undefined;
     const cb8 = vec4(Q.rq.element(int(RQ_AT.cb + 8).add(RQ_BASE)));
-    const stK = f.an.A.mul(cb8.x);
-    const duv = p.sub(vec3(skin.x, 0, skin.y).mul(stK)).mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(f.leanK));
+    const pD = anv ? p.sub(vec3(skin.x, 0, skin.y).mul(f.an.A.mul(cb8.x))) : p;
+    const duv = pD.mul(Q.rt.y).add(ro2.xyz).add(vec3(cq.x, 0, cq.y).mul(bend)).sub(vec3(rd.z, 0, rd.w).mul(f.leanK));
     const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${t}Dt`);
-    val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, f.an.A.mul(cb8.z)));
+    val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, anv ? f.an.A.mul(cb8.z) : undefined));
   });
   // Faded out over the last of the layer's reach (ours, as the march's end is no line). Our extinction (the layer's density and
   // our sigma) times his rise, "Thickness" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
@@ -1605,10 +1618,12 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
       // Step 3's part 5: and the storm anvil's band over the point where its egg stands (from the flare's underside over the point, or the
       // point, to the ceiling), counted at "Anvil fill" (the cut's storm block, cb[8].y): a storm's body and the cloud under an anvil take
       // its shade. Nought outside every egg (to the bit).
-      const ra = vec4(Q.rq.element(int(RQ_AT.cb + 6).add(RQ_BASE)));
-      const aFill = vec4(Q.rq.element(int(RQ_AT.cb + 8).add(RQ_BASE))).y;
-      const aAbove = max(ra.x.sub(max(y, f.an.under)), 0).mul(clamp(place.egg.mul(1e20), 0, 1));
-      sum.upTau.addAssign(aFill.mul(extCol).mul(R.l8.y).mul(aAbove).mul(v.fadeK));
+      if (place.egg !== undefined) {
+        const ra = vec4(Q.rq.element(int(RQ_AT.cb + 6).add(RQ_BASE)));
+        const aFill = vec4(Q.rq.element(int(RQ_AT.cb + 8).add(RQ_BASE))).y;
+        const aAbove = max(ra.x.sub(max(y, f.an.under)), 0).mul(clamp(place.egg.mul(1e20), 0, 1));
+        sum.upTau.addAssign(aFill.mul(extCol).mul(R.l8.y).mul(aAbove).mul(v.fadeK));
+      }
     }
     If(v.pd.greaterThan(sum.most), () => {
       sum.most.assign(v.pd);
@@ -1633,8 +1648,9 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
     const far = length(p).toVar('swgCloudLCFar');
     If(y.greaterThan(s0.x.sub(R.t11.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
       const place = placeOfVecs(pa, pb);
-      // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place.
-      place.egg = pk.x;
+      // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place (none in
+      // row 24a's calm program).
+      if (R.anvil !== false) place.egg = pk.x;
       // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
@@ -1792,7 +1808,7 @@ function bakeDensityFn(R: Reads, Q: RecipeReads, densL: Any, cutL: Any): Any {
         const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgBakePB');
         const ps = vec4(pc.sheet, pc.own).toVar('swgBakePS');
         const lsv = layerSheetVecs(Q, 'BKL', bl, pc.own);
-        const pk = vec4(pl.egg, pc.skin.x, pc.skin.y, 0).toVar('swgBakePK');
+        const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgBakePK');
         const kitL = cutReadKit(R, 'BKK', bl);
         const rqL = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
         const pairAtL = (i: Any): readonly [Any, Any] => {
@@ -2072,15 +2088,24 @@ export interface MarchVariant {
    * the far grid's the same way. No sky's openness in any (item 6 apart). Absent or 0: none.
    */
   readonly probe?: number;
+  /**
+   * Row 24a's item 7 (his decision of 6 December): the calm program, built without the storm anvil's code (`Reads.anvil`), for the frames
+   * no storm layer stands in (`STORM_COUNT` nought), where every egg is nought and its code gives nought to the bit. Absent or false: the
+   * anvil's code built, as every program before it.
+   */
+  readonly calm?: boolean;
 }
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
 export const MARCH_CEILING: MarchVariant = { arrays: 'one', ceiling: true, bake: 0, long: false };
 /**
  * Row 24a's item 2: whether the ceiling's program is asked for (debugging's switch, `__debug.clouds({ ceiling })`; off); item 0: the
- * light probe asked (`MarchVariant.probe`, `__debug.clouds({ lightProbe })`; 0 none).
+ * light probe asked (`MarchVariant.probe`, `__debug.clouds({ lightProbe })`; 0 none); item 7: whether the calm program is drawn while no
+ * storm layer stands (`MarchVariant.calm`, `__debug.clouds({ calm })`; on: off holds the anvil's program in every sky, for the bench).
  */
-export const MARCH_ASK = { ceiling: false, probe: 0 };
+export const MARCH_ASK = { ceiling: false, probe: 0, calm: true };
+/** Row 24a's item 7: a variant's calm twin (its program without the storm anvil's code), and a pair's. */
+const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
 /** Row 24a's item 0: the light probes by name (`MarchVariant.probe`'s numbers, 1 on). */
 export const LIGHT_PROBES = ['live', 'today', 'todayDetail', 'truth', 'nearGrid', 'farGrid'] as const;
 /** The truth probe's reads from a tenth of the reach to the reach (20 m each at the 1,800 m reach: stage 0's truth). */
@@ -2181,7 +2206,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const PL4 = g(u.pl4);
   const PL5 = g(u.pl5);
   const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: view(A.poff, u.poff), ptypes: view(A.ptypes, u.ptypes) };
-  const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof };
+  const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true };
   // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   const dens = densityFn(R, Q, 'full');
@@ -2893,7 +2918,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
               const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
               const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
               // Step 3's parts 5 and 6: the place's storm anvil egg and stretch, handed to its light steps with the rest.
-              const pk = vec4(pl.egg, pc.skin.x, pc.skin.y, 0).toVar('swgCloudPCK');
+              const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgCloudPCK');
               // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
               // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
               // the lit sample's (`recipeCoverWiredOf`).
@@ -3308,7 +3333,18 @@ export class GpuCloudPass implements FxPass {
    * it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  private readsNext: { reads: number; ceil: boolean; bake: number; on: ChainGraph; off: ChainGraph; bon: ChainGraph | null; boff: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  private readsNext: { reads: number; ceil: boolean; bake: number; on: ChainGraph; off: ChainGraph; bon: ChainGraph | null; boff: ChainGraph | null; con: ChainGraph | null; coff: ChainGraph | null; bcon: ChainGraph | null; bcoff: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  /**
+   * Row 24a's item 7 (his decision of 6 December): each pair's calm twin (`MarchVariant.calm`, no storm anvil's code), built and compiled
+   * with it and drawn in its place while no storm layer stands (`STORM_COUNT` nought) and `MARCH_ASK.calm` holds; none beside the
+   * ceiling's (debugging's) pair.
+   */
+  private calmG: ChainGraph | null = null;
+  private calmOff: ChainGraph | null = null;
+  private bakeCalmG: ChainGraph | null = null;
+  private bakeCalmOff: ChainGraph | null = null;
+  /** Row 24a's item 7: whether the last frame drew a calm program (the console's). */
+  private calmLast = false;
   /** Row 24a's item 2: whether the pair drawn is the ceiling's (debugging's, `MARCH_ASK`). */
   private ceil = false;
   /**
@@ -3429,6 +3465,24 @@ export class GpuCloudPass implements FxPass {
       r.setRenderTarget(prev);
     }
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
+    // Row 24a's item 7: each pair's calm twins (none beside the ceiling's), made from a timer, outside the frame's own calls (graphs made
+    // inside them left the frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and
+    // compiled against both targets; the march lands once they have too, so a storm coming or going builds nothing.
+    if (!this.ceil) {
+      const key = this.bakeKey;
+      jobs.push(
+        new Promise<void>((done) => {
+          setTimeout(() => {
+            const twins = this.calmTwinsOf(this.reads, mv, key);
+            this.calmG = twins.on;
+            this.calmOff = twins.off;
+            this.bakeCalmG = twins.bon;
+            this.bakeCalmOff = twins.boff;
+            void Promise.all(twins.jobs).then(() => done());
+          }, 0);
+        }),
+      );
+    }
     CLOUD_MARCH_STATS.compiles++;
     this.building = Promise.all(jobs).then(() => {
       this.landed = true;
@@ -3457,6 +3511,15 @@ export class GpuCloudPass implements FxPass {
       this.bakeG = next.bon;
       this.bakeOff = next.boff;
       this.bakeKey = next.bake;
+      // (Row 24a's item 7: the calm twins swapped with their pairs, the same rule.)
+      if (next.con !== this.calmG) this.calmG?.material.dispose();
+      if (next.coff !== this.calmOff) this.calmOff?.material.dispose();
+      if (next.bcon !== this.bakeCalmG) this.bakeCalmG?.material.dispose();
+      if (next.bcoff !== this.bakeCalmOff) this.bakeCalmOff?.material.dispose();
+      this.calmG = next.con;
+      this.calmOff = next.coff;
+      this.bakeCalmG = next.bcon;
+      this.bakeCalmOff = next.bcoff;
       this.readsNext = null;
     }
     // A pair to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
@@ -3513,7 +3576,7 @@ export class GpuCloudPass implements FxPass {
     return c !== null && c.landed && this.bakeKey > 0 ? c.time(frames) : null;
   }
 
-  /** Row 24a's item 3: a bake pair compiled against both targets, as every march program is (the caller sets the target back). */
+  /** Row 24a's item 3: a bake pair (and item 7's calm pairs) compiled against both targets, as every march program is (the caller sets the target back). */
   private compileBakePair(on: ChainGraph, off: ChainGraph): Promise<unknown>[] {
     const r = this.renderer;
     const jobs: Promise<unknown>[] = [];
@@ -3578,13 +3641,52 @@ export class GpuCloudPass implements FxPass {
     } finally {
       r.setRenderTarget(prev);
     }
+    // Row 24a's item 7: the calm twins made again with either pair (none beside the ceiling's), here outside the frame already.
+    const twinsSame = plainSame && bakeSame && (wantCeil || this.calmG !== null);
+    let con: ChainGraph | null = twinsSame ? this.calmG : null;
+    let coff: ChainGraph | null = twinsSame ? this.calmOff : null;
+    let bcon: ChainGraph | null = twinsSame ? this.bakeCalmG : null;
+    let bcoff: ChainGraph | null = twinsSame ? this.bakeCalmOff : null;
+    if (!twinsSame && !wantCeil) {
+      const t = this.calmTwinsOf(want, mv, wantBake);
+      con = t.on;
+      coff = t.off;
+      bcon = t.bon;
+      bcoff = t.boff;
+      jobs.push(...t.jobs);
+    }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, ceil: wantCeil, bake: wantBake, on, off, bon, boff, landed: false, done: Promise.resolve() };
+    const made = { reads: want, ceil: wantCeil, bake: wantBake, on, off, bon, boff, con, coff, bcon, bcoff, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
     });
     this.readsNext = made;
     return made.done;
+  }
+
+  /**
+   * Row 24a's item 7: the calm twins (`MarchVariant.calm`) of today's pair at `reads` and variant `mv`, and of the bake's pair where `bake`
+   * names one, made and their compiles asked against both targets (the target put back). Called outside the frame alone (a timer).
+   */
+  private calmTwinsOf(reads: number, mv: MarchVariant, bake: number): { on: ChainGraph; off: ChainGraph; bon: ChainGraph | null; boff: ChainGraph | null; jobs: Promise<unknown>[] } {
+    const r = this.renderer;
+    const reversed = r.reversedDepthBuffer === true;
+    const depth = this.sceneTarget.depthTexture as THREE.Texture;
+    const s = { depth, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
+    const on = marchGraph(CLOUD_U, s, true, reads, calmOf(mv));
+    const off = marchGraph(CLOUD_U, s, false, reads, calmOf(mv));
+    const bs = { ...s, bake: BAKE_PICTURES.depths };
+    const bon = bake > 0 ? marchGraph(CLOUD_U, bs, true, reads, calmOf(bakeVariantOf(bake))) : null;
+    const boff = bake > 0 ? marchGraph(CLOUD_U, bs, false, reads, calmOf(bakeVariantOf(bake))) : null;
+    const prev = r.getRenderTarget();
+    const jobs: Promise<unknown>[] = [];
+    try {
+      jobs.push(...this.compileBakePair(on, off));
+      if (bon && boff) jobs.push(...this.compileBakePair(bon, boff));
+    } finally {
+      r.setRenderTarget(prev);
+    }
+    return { on, off, bon, boff, jobs };
   }
 
   /**
@@ -4142,7 +4244,13 @@ export class GpuCloudPass implements FxPass {
     const jumping = u.t10.x > 1.5;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const baking = this.bakeValid && this.bakeG !== null && this.bakeOff !== null;
-    const march = (baking ? (jumping ? this.bakeG! : this.bakeOff!) : jumping ? this.marchG : this.marchOff).mesh;
+    // Row 24a's item 7: the calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and
+    // compiled with its pair.
+    const calm = MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null && this.bakeCalmOff !== null : this.calmG !== null && this.calmOff !== null);
+    this.calmLast = calm;
+    const march = (
+      calm ? (baking ? (jumping ? this.bakeCalmG! : this.bakeCalmOff!) : jumping ? this.calmG! : this.calmOff!) : baking ? (jumping ? this.bakeG! : this.bakeOff!) : jumping ? this.marchG : this.marchOff
+    ).mesh;
     // Row 24a: the program probe's two programs drawn and read back first, where asked and built (debugging's alone).
     if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
     // Step 6b: the march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
@@ -4280,6 +4388,11 @@ export class GpuCloudPass implements FxPass {
     // The empty-air jump: the march without it as well (the switch moved in play builds nothing).
     if (this.marchOff) out.push({ material: this.marchOff.material, object: this.marchOff.mesh, where: 'target', into: this.quarter });
     if (this.marchOff) out.push({ material: this.marchOff.material, object: this.marchOff.mesh, where: 'target', into: this.whole });
+    // Row 24a's item 7: their calm twins (a storm coming or going builds nothing).
+    for (const g of [this.calmG, this.calmOff]) {
+      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.quarter });
+      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.whole });
+    }
     if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
@@ -4309,6 +4422,8 @@ export class GpuCloudPass implements FxPass {
       graphs: { march: this.marchG !== null, composite: this.compG !== null, resolve: this.resolveG !== null, motion: this.motionG !== null, landed: this.landed },
       // Row 24a's item 2: whether the pair drawn is the ceiling's (debugging's; it asks for no bake while it is).
       ceiling: this.ceil,
+      // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
+      calm: { built: this.calmG !== null && this.calmOff !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
       bake: {
         asked: bakeWantOf(),
@@ -4349,6 +4464,12 @@ export class GpuCloudPass implements FxPass {
     if (this.readsNext && this.readsNext.boff !== this.bakeOff) this.readsNext.boff?.material.dispose();
     this.bakeG?.material.dispose();
     this.bakeOff?.material.dispose();
+    // (Row 24a's item 7: the calm twins and any waiting.)
+    const n = this.readsNext;
+    for (const [g, w] of [[this.calmG, n?.con], [this.calmOff, n?.coff], [this.bakeCalmG, n?.bcon], [this.bakeCalmOff, n?.bcoff]] as const) {
+      g?.material.dispose();
+      if (w && w !== g) w.material.dispose();
+    }
     this.bakeC?.dispose();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
@@ -4391,9 +4512,10 @@ export interface MarchProgramSpec {
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long)`;
+    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm)`;
+    if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     if (s.arrays !== undefined && s.arrays !== 'one' && s.arrays !== 'six') return `${side}.arrays: 'one' (the game's one uniform array) or 'six' (the build before's six), not ${JSON.stringify(s.arrays)}`;
     if (s.ceiling !== undefined && typeof s.ceiling !== 'boolean') return `${side}.ceiling: true or false, not ${JSON.stringify(s.ceiling)}`;
     if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
@@ -4404,7 +4526,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (${GPU_LIMITS.maxSampledTexturesPerShaderStage} sampled textures a stage)`;
-    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true };
+    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true };
     return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
   };
   const a = spec(o.a, 'a');

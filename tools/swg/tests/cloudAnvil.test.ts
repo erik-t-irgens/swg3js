@@ -531,12 +531,39 @@ const parts = (): { g: number; r: number; s: number } => {
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   ok(/const an = stormAnvilOf\(MAP_NODE, dx, dz, e0\.z, e1\.x, e1\.y, e1\.z, e1\.w, g0\.w, g1\.x, anvC, \{\} as StormAnvil<Any>\);/.test(g) || /stormAnvilOf\(MAP_NODE,/.test(g), "the slice's compute calls `stormAnvilOf` over nodes, the twin's rule");
   ok(/storageTexture\(stormT, ivec2\(i, j\), two\)\.depth\(sl\.mul\(2\)\.add\(1\)\)/.test(g), "it writes page two (the base's depth, the body under the anvil, the stretch) beside page one");
-  ok(m.includes('const QA = { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };') && m.includes('recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA,'), "the march hands the cut the storm block's anvil lanes, so the card's anvil is `recipeCutWiredOf`'s, the twins' and this test's");
+  ok(m.includes('const QA = place.egg === undefined ? Q : { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };') && m.includes('recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA,'), "the march hands the cut the storm block's anvil lanes, so the card's anvil is `recipeCutWiredOf`'s, the twins' and this test's");
   ok(m.includes("place.egg = pk.x;") && m.includes("{ name: 'pk', type: 'vec4' }"), "the light steps take the lit sample's egg and stretch with its place (no read in a light step)");
   ok(m.includes('const aAbove = max(ra.x.sub(max(y, f.an.under)), 0).mul(clamp(place.egg.mul(1e20), 0, 1));'), "the cloud above counts the anvil's band over a point its egg covers");
   ok(/b8\.z = Math\.min\(1, 1\.5 \* b8\.x\);/.test(src('src/sky/clouds/cloudRecipeGpu.ts')), "the detail's turn is held off with the streaks (none at 1, whole from 3)");
   const keys = Object.keys(STORM_ANVIL_KEYS);
   ok(keys.length === 10 && keys.every((k) => (SK as Any)[k] !== undefined), `cumulonimbus's sheet holds the anvil's ten keys (${keys.join(', ')})`);
+}
+
+// ---------------------------------------------------------------------------------------------- 6. row 24a's item 7: the calm twin
+// His decision of 6 December: the program drawn while no storm layer stands leaves the anvil's code out, where it is the same to the pixel.
+// The numbers' half is section 3's (a place with no egg through the anvil's lanes is the cut handed none, to the bit; the detail held by
+// a share of nought is his read to the bit); here, that no egg stands while the count is nought, and that the calm program is the same
+// march with exactly the anvil's code left out. (The card's half, every byte of both targets at fair views and a difference at storms, is
+// the programs probe's: `clouds({ programs: { a: {}, b: { calm: true } } })`.)
+{
+  const m = src('src/sky/clouds/cloudMarch.ts');
+  const st = src('src/sky/clouds/cloudStorm.ts');
+  const layers = st.slice(st.indexOf('  STORM_COUNT[0] = 0;'), st.indexOf('export const MARCH_COUNT'));
+  ok(/if \(stack\[o \+ 27\] < -0\.5\) stack\[o \+ 27\] = 0;/.test(layers) && (layers.match(/stack\[o \+ 27\] = STORM_MARK;/g) ?? []).length === 1 && /stack\[o \+ 27\] = STORM_MARK;[\s\S]*?STORM_COUNT\[0\] \+= 1;\n {2}\}/.test(layers) && !/continue;[^\n]*\n[^\n]*STORM_MARK/.test(layers), "a layer carries the storm mark only where the count is raised (every layer's taken back first): a count of nought marks none");
+  const place = m.slice(m.indexOf('function cutPlaceNodes('), m.indexOf('interface CutReadKit'));
+  ok(/const eggV = float\(0\)\.toVar/.test(place) && /If\(hi\.lessThan\(-0\.5\), \(\) => \{\n {4}const sv = vec4\(face\.stormAt\(li, mp\)\)\.toVar\(`swgCloud\$\{t\}Sv`\);\n {4}eggV\.assign\(sv\.x\);/.test(place) && (place.match(/eggV\.assign\(/g) ?? []).length === 1, "the egg is nought but in a marked layer, where the slice's tap gives it: so nought wherever the count is");
+  ok(/anvil: v\.calm !== true \};/.test(m) && /if \(R\.anvil !== false\) place\.egg = eggV;/.test(m) && /if \(R\.anvil !== false\) place\.egg = pk\.x;/.test(m), 'the calm program hands no egg to the cut, the view samples and the light steps alike');
+  ok(/const pD = anv \? p\.sub\(vec3\(skin\.x, 0, skin\.y\)\.mul\(f\.an\.A\.mul\(cb8\.x\)\)\) : p;/.test(m) && /anv \? f\.an\.A\.mul\(cb8\.z\) : undefined\)\);/.test(m) && /if \(place\.egg !== undefined\) \{\n {8}const ra = /.test(m), "no egg handed, no stretch of the detail's read, no hold of its turn and no anvil's band in the sky's column: each the nought it was");
+  ok((m.match(/R\.anvil !== false/g) ?? []).length === 3 && (m.match(/place\.egg !== undefined|pl\.egg !== undefined|place\.egg === undefined/g) ?? []).length === 5, "and nothing else of the march moves with it (three of the march's own guards, five of the egg's)");
+  ok(/const calm = MARCH_ASK\.calm && STORM_COUNT\[0\] < 0\.5 && /.test(m) && /calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\)/.test(m), 'drawn only while no storm layer stands this frame (the console holds it off for the bench)');
+  const build = m.slice(m.indexOf('  private build(): void {'), m.indexOf('  private followReads(): void {'));
+  const start = m.slice(m.indexOf('  private startReads(): Promise<void> | null {'), m.indexOf('  readsReady(): Promise<void> {'));
+  const twins = m.slice(m.indexOf('  private calmTwinsOf('), m.indexOf('  readsReady(): Promise<void> {'));
+  ok(/setTimeout\(\(\) => \{\n {12}const twins = this\.calmTwinsOf\(this\.reads, mv, key\);/.test(build) && /void Promise\.all\(twins\.jobs\)\.then\(\(\) => done\(\)\);/.test(build) && !/calmOf\(/.test(build) && /const t = this\.calmTwinsOf\(want, mv, wantBake\);/.test(start) && /jobs\.push\(\.\.\.t\.jobs\);/.test(start) && /jobs\.push\(\.\.\.this\.compileBakePair\(on, off\)\);/.test(twins) && /if \(bon && boff\) jobs\.push\(\.\.\.this\.compileBakePair\(bon, boff\)\);/.test(twins), "each pair's calm twins are made outside the frame (a timer; the graphs made inside its own calls left it making numbers) and compiled against both targets, the march landing once they have: a storm coming or going builds nothing");
+  const said = cloudsDebug({ calm: 'sometimes' } as Any) as Any;
+  const off = cloudsDebug({ calm: false } as Any) as Any;
+  const on = cloudsDebug({ calm: true } as Any) as Any;
+  ok(Array.isArray(said.said) && off.calm === false && on.calm === true, "the console's switch takes true or false and says so otherwise");
 }
 
 console.log(`\ncloudAnvil: ${checks} checks passed`);
