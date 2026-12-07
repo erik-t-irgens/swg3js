@@ -68,6 +68,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudArrays.ts');
 // His recipe (the overnight experiment of 2 December): its noise's and weather's computes and its numbers on the card, reached only
 // through the march (`cloudMarch.ts`); its maths, dials and curtain hook (`cloudRecipe.ts`) are pure and loaded by the WebGL boot.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudRecipeGpu.ts');
+// Row 24a, item 3: the light bake's pictures and dispatches on the card, reached only through the march (`cloudMarch.ts`); its
+// grids' layout and cadence (`cloudBake.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/clouds/cloudBakeGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');
