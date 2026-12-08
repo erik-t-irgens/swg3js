@@ -618,7 +618,8 @@ export const CLOUD_TUNE = {
    * each band scissored, the target cleared once), so no single submission holds the whole march; 1, the march in one, as it was. The
    * picture is the same to the bit at any count (each pixel's ray is its own). The quality tiers' (`CLOUD_TIER_STEPS`): 4 at Ultra, the
    * one tier the Mac lost the device at, where the PC's march was 2.3 to 3.9 ms of a 2 device-pixel frame; 1 elsewhere, since every band
-   * past the first costs a pass's own setting up.
+   * past the first costs a pass's own setting up. Drawn only while a frame is stuck past the give-way's mark (`DYN_TUNE.bandFrom`, 150 ms
+   * since the clouds' consolidation's C1.3), so Ultra's four are the guard's ceiling and the Mac draws the march whole in play.
    */
   marchBands: 1,
   /**

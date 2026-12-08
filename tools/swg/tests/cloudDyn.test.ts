@@ -282,8 +282,47 @@ const ok = (cond: boolean, what: string) => {
   B.on = false;
   DYN_IN.held = false;
   DYN_IN.built = false;
-  ok(DYN_TUNE.bandFrom === 25 && band(8, 5, 600) === 1 && !B.on, `at 125 frames a second (8 ms) the march is drawn whole: each band past the first costs the slowest rays' wait again (from ${DYN_TUNE.bandFrom} ms)`);
-  ok(band(52, 6, 12) === 4 && B.on, "at the Mac's Ultra (52 ms a frame, the main thread free) its tier's four bands within a dozen frames");
+  // The clouds' consolidation, C1.3 (the Mac's step A): the bands only for a stuck frame. Ultra keeps its four as the guard's ceiling.
+  ok(DYN_TUNE.bandFrom === 150 && DYN_TUNE.bandSafe === 150 && START.bandFrom === 150, `the bands' mark and the try's are 150 ms (C1.3): only a stuck frame bands the march`);
+  let macBanded = 0;
+  for (const ms of [52, 67, 92, 111]) if (band(ms, 6, 600) > 1) macBanded++;
+  ok(macBanded === 0 && !B.on, "the Mac's frames at Ultra (52 to 92 ms in his soak, 111 at High in Kashyyyk's storm) draw the march whole: every band past the first cost it 12 to 15 ms");
+  ok(band(200, 6, 12) === 4 && B.on, 'a stuck frame (200 ms, the main thread free) puts its tier\'s four bands on within a dozen frames');
+  ok(band(120, 6, 20) === 4, 'once on, they hold above three quarters of the mark (112.5 ms: no flapping at its edge) until the retry\'s seconds have passed');
+  B.on = false;
+  band(8, 5, 600);
+  band(200, 6, 12);
+  // C1.3's coherence (the skeptic's correction 6): a banded frame in the hold (120 ms, past three quarters of the mark) is tried whole
+  // after the retry's seconds, and the bands go when it runs whole under the mark; at the old try's mark of 45 it never could be.
+  const hold = (safe: number): { tries: number; on: boolean } => {
+    DYN_TUNE.bandSafe = safe;
+    B.on = false;
+    B.trying = 0;
+    band(8, 5, 600);
+    band(200, 6, 12);
+    const t0 = B.tries;
+    let drawn = 4;
+    for (let t = 0; t < 30000; ) {
+      const iv = drawn > 1 ? 120 : 80;
+      t += iv;
+      DYN_IN.interval = iv;
+      DYN_IN.main = 6;
+      drawn = dynBands(4);
+    }
+    return { tries: B.tries - t0, on: B.on };
+  };
+  const at150 = hold(150);
+  const at45 = hold(45);
+  DYN_TUNE.bandSafe = START.bandSafe;
+  ok(at150.tries >= 1 && !at150.on && at45.tries === 0 && at45.on, `a frame banded at 120 ms whose march runs whole in 80 is tried and let go at the try's mark of 150 (${at150.tries} tries), never at the old 45 (${at45.tries} tries, the bands on for good)`);
+  B.on = false;
+  B.trying = 0;
+  band(8, 5, 600);
+  // The mechanism at step 6b's numbers, set here: the marks 25 and 45 ms, Ultra's four bands.
+  DYN_TUNE.bandFrom = 25;
+  DYN_TUNE.bandSafe = 45;
+  ok(band(8, 5, 600) === 1 && !B.on, `at 125 frames a second (8 ms) the march is drawn whole: each band past the first costs the slowest rays' wait again (from ${DYN_TUNE.bandFrom} ms)`);
+  ok(band(52, 6, 12) === 4 && B.on, 'at a mark of 25 ms, a 52 ms frame (the main thread free) puts its tier\'s four bands on within a dozen frames');
   ok(band(52, 6, 1, 1) === 1, 'a tier of one band draws one whatever the frame');
   ok(band(21, 6, 150) === 4, 'once on, it holds above three quarters of the mark (hysteresis: no flapping at its edge)');
   ok(band(15, 6, 400) === 1 && !B.on, 'and lets go under it, slowly');
@@ -318,7 +357,7 @@ const ok = (cond: boolean, what: string) => {
     B.on = false;
     band(40, 6, 12);
   };
-  ok(DYN_TUNE.bandSafe === 45 && DYN_TUNE.bandRetry === 4, `a try of the march whole under a banded frame of ${DYN_TUNE.bandSafe} ms, after ${DYN_TUNE.bandRetry} s of bands`);
+  ok(DYN_TUNE.bandSafe === 45 && DYN_TUNE.bandRetry === 4, `a try of the march whole under a banded frame of ${DYN_TUNE.bandSafe} ms (set here), after ${DYN_TUNE.bandRetry} s of bands`);
   hitch();
   const trap = live(20, 13, 30);
   ok(B.on === false && B.freed >= 1 && trap.banded < 0.25 * (trap.banded + trap.whole), `the trap: whole 20 ms, banded 33 (his Mac), the bands let go after a try and stay gone (banded ${trap.banded} of ${trap.banded + trap.whole} frames over 30 s, tries ${B.tries}, freed ${B.freed})`);
@@ -358,6 +397,11 @@ const ok = (cond: boolean, what: string) => {
   ok(band(8, 5, 1) === 4, 'with the mark at nought, always its bands');
   DYN_TUNE.bandFrom = was;
   band(8, 5, 600);
+  // Back to the guard's own marks (C1.3's 150 and 150) for what follows.
+  DYN_TUNE.bandFrom = START.bandFrom;
+  DYN_TUNE.bandSafe = START.bandSafe;
+  B.on = false;
+  B.trying = 0;
 }
 
 // ------------------------------------------------------------------------------------------------ 5c. the hidden page (C1.2)

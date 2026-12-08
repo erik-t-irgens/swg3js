@@ -57,21 +57,27 @@ export const DYN_TUNE = {
   panic: 3,
   /**
    * The march's bands (`marchBands`, Ultra's 4) are drawn only while the frame runs past this many milliseconds with the main thread free,
-   * ms: 25. Under 40 frames a second no one submission of the march comes near a watchdog's limit (his Mac lost its device at Ultra at
-   * 19 a second), and each band past the first costs a frame about half a millisecond on the PC at Ultra (its slowest rays waited for
-   * once a band: 3.1 ms of march whole, 4.2 in two, 5.0 in four, 7.4 in eight in open dusk). Nought draws them always. Not a look: the
-   * bands are the one render's picture to the byte.
+   * ms: 150, so only for a truly stuck frame (the clouds' consolidation, C1.3, the Mac's step A of 7 December). On Apple a band pass costs
+   * about its slowest rays (some 25 ms at open sky for any pass of 32 to 97 rows, against 36 ms for the whole march of 202), so each band
+   * past the first added 12 to 15 ms and four bands cost the Mac half its frame rate (one band at Ultra: 12.4 to 24.8 frames a second in
+   * the open sky, 8.4 to 14.5 in flight); held at one band the whole march survived six 60 s runs at Ultra with no lost device, its worst
+   * frames 92 ms in flight and 111 ms at High in Kashyyyk's storm, so in his play the bands never come on. On the PC each band past the
+   * first costs about half a millisecond (3.1 ms of march whole, 4.2 in two, 5.0 in four, 7.4 in eight in open dusk), and no PC frame of
+   * the bench's views comes near the mark. Was 25 (step 6b), which put Ultra's bands on at every frame under 40 a second. Nought draws them
+   * always. Not a look: the bands are the one render's picture to the byte.
    */
-  bandFrom: 25,
+  bandFrom: 150,
   /**
    * The bands' own cost must never hold them on (his Mac, 6 December: a clear Tatooine day at Ultra stood at 30 frames a second with its
    * four bands and at 50 without, so once a long moment had put them on, their own cost kept the frame past three quarters of the mark
    * and they never let go). While they are on, the march is tried whole for a moment (`BAND_TRY` frames) whenever the banded frame runs
-   * under this, ms: 45. A whole march is never slower than the same march in bands, so a trial under it never runs a submission past it,
-   * and his Mac lost its device only at 52 ms (19 a second). The trial's own frames decide: under the mark, the bands go; past it, they
-   * come back and the next trial waits twice as long. Nought never tries.
+   * under this, ms: 150, the mark itself (C1.3). The bands hold only while the frame stays past three quarters of the mark (112.5 ms), and
+   * at the old 45 no banded frame there could ever be tried; at the mark, a banded frame under it says the stuck moment has passed, and a
+   * whole march is never slower than the same march in bands, so a trial runs no frame past the mark. The trial's own frames decide: under
+   * the mark, the bands go; past it, they come back and the next trial waits twice as long. Nought never tries. (The one device his Mac
+   * lost, on 4 December, was the whole march at 52 ms a frame, which no mark that lets the Mac draw whole guards against.)
    */
-  bandSafe: 45,
+  bandSafe: 150,
   /** Seconds of bands before the first trial (and the wait a passed trial starts again from): 4, the give's own calm; doubled by each failed trial, to sixteen times it. */
   bandRetry: 4,
   /**
