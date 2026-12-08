@@ -37,8 +37,8 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
-import { DYN_STATE, dynBands, dynCard, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
+import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
@@ -809,19 +809,35 @@ export function writeWayInto(u: CloudMarchUniforms, flying: boolean): void {
   const way = flying ? T.flightWay : T.footWay;
   const t0 = u.t0;
   const st = u.st;
-  if (way > 1.5) {
-    // Step 6b: on foot, the raised budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was).
-    const lv = flying ? 0 : DYN_STATE.level;
-    const s = dynStepsOf(T.raisedSteps, T.steps, lv);
+  // Step 6b: the budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was), on foot, and in flight only
+  // with C1.5(b)'s switch on; down to the tier's row, or under it by C1.5(a)'s floor (at 1 the row, so a way at the row moves nothing).
+  const lv = flying && !(DYN_TUNE.inFlight > 0.5) ? 0 : DYN_STATE.level;
+  const lo = dynFloorOf(T.steps);
+  const loH = dynFloorOf(T.stepsHorizon);
+  if (way > WAY_RAISED - 0.5) {
+    const s = dynStepsOf(T.raisedSteps, lo, lv);
     t0.x = s;
     st.x = s;
-    st.y = dynStepsOf(T.raisedStepsHorizon, T.stepsHorizon, lv);
+    st.y = dynStepsOf(T.raisedStepsHorizon, loH, lv);
   } else {
-    t0.x = T.steps;
-    st.x = T.steps;
-    st.y = T.stepsHorizon;
+    const s = dynStepsOf(T.steps, lo, lv);
+    t0.x = s;
+    st.x = s;
+    st.y = dynStepsOf(T.stepsHorizon, loH, lv);
   }
-  u.t10.x = way > 0.5 && way < 1.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
+  u.t10.x = way > WAY_SKIP - 0.5 && way < WAY_SKIP + 0.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
+}
+
+/**
+ * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): never
+ * on a cut; in flight only with `DYN_TUNE.inFlight` on; and only on a way with steps to give, the raised budget (`WAY_RAISED`) or, with
+ * `DYN_TUNE.floor` under 1, any way. At the starts (the floor 1, in flight off) it is the build before's `!flying && !cut && footWay > 1.5`.
+ * Allocates nothing.
+ */
+export function giveWayActs(flying: boolean, cut: boolean): boolean {
+  if (cut || (flying && !(DYN_TUNE.inFlight > 0.5))) return false;
+  const way = flying ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay;
+  return way > WAY_RAISED - 0.5 || DYN_TUNE.floor < 1;
 }
 
 /**
@@ -4209,7 +4225,8 @@ export class GpuCloudPass implements FxPass {
     // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget on foot, which the
     // flight flip's `writeWayInto` below writes.
     const TT = CLOUD_TUNE;
-    dynStep(DYN_STATE, !flying && !cut && TT.footWay > 1.5, TT.raisedSteps, TT.raisedStepsHorizon, TT.steps, TT.stepsHorizon);
+    // (C1.5: in flight too on its switch, and down to its floor; `giveWayActs`.)
+    dynStep(DYN_STATE, giveWayActs(flying, cut), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
     if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
     CLOUD_FLIGHT.on = flying;
     // The flight flip (4 December): the budget and the skip by flight mode, on this very frame.

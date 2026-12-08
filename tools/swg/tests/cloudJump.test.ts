@@ -829,7 +829,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const walk = m.slice(m.indexOf('const jumpWalkFn = Fn('), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit");
-  ok(/u\.t10\.x = way > 0\.5 && way < 1\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m), "the jump's lane is on only where the way is the skip, the map's slots valid and the warp within the borders");
+  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5.)
+  ok(/u\.t10\.x = way > WAY_SKIP - 0\.5 && way < WAY_SKIP \+ 0\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && TU.WAY_SKIP === 1, "the jump's lane is on only where the way is the skip, the map's slots valid and the warp within the borders");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A

@@ -91,6 +91,19 @@ export const DYN_TUNE = {
    * second, half the calm. 1 times every frame.
    */
   cardEvery: 8,
+  /**
+   * The clouds' consolidation, C1.5(a) (his choice A): the fewest steps the clouds may give way to, a share of the quality tier's own row
+   * (`steps`, `stepsHorizon`): 1 to start, today's "never under the row". Under 1 the lever also reaches the march on a way that takes the
+   * tier's row as it stands (the skip, today's budget), where at 1 there is nothing to lower. His to move: under load fewer, longer steps
+   * bring back some of the fixed dots (the hit-or-miss dither wherever a step is long, `volumetrics.md`). Not a program: two numbers.
+   */
+  floor: 1,
+  /**
+   * C1.5(b): 1, the clouds give way in flight too (the steps flight's way takes, lowered as on foot); 0, never in flight (today's: the
+   * controller samples nothing in flight). Off to start. In flight the way is the skip at the tier's own row unless flight's way is the
+   * raised budget, so on with the floor at 1 it lowers nothing there.
+   */
+  inFlight: 0,
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
@@ -107,6 +120,8 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   bandSafe: [0, 200],
   bandRetry: [0.5, 120],
   cardEvery: [1, 120],
+  floor: [0.25, 1],
+  inFlight: [0, 1],
 };
 
 /**
@@ -340,6 +355,17 @@ export function dynStepsOf(hi: number, lo: number, level: number): number {
 }
 
 /**
+ * C1.5(a): the steps the clouds may give way to, from the tier's row `lo`: the row itself at a floor of 1 (today's, to the bit), else the
+ * row times the floor, whole, never under one. Allocates nothing.
+ */
+export function dynFloorOf(lo: number): number {
+  const f = DYN_TUNE.floor;
+  if (!(f < 1)) return lo;
+  const v = Math.round(lo * (f > 0 ? f : 0));
+  return v > 1 ? v : 1;
+}
+
+/**
  * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the lever reaches the march now (on foot, the
  * way the raised budget), `hi`/`hiH` the raised budget and `lo`/`loH` the tier's row (the march's dials as they stand), then the steps into
  * `s.steps` and `s.horizon`. Allocates nothing.
@@ -454,7 +480,7 @@ export function dynReport(): Record<string, unknown> {
   };
 }
 
-/** The console's and the shelf's setter: each number held to its range (`on` to 0 or 1). Answers what it set, in words. */
+/** The console's and the shelf's setter: each number held to its range (`on` and `inFlight` to 0 or 1). Answers what it set, in words. */
 export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): string[] {
   const said: string[] = [];
   for (const k of Object.keys(o) as (keyof typeof DYN_TUNE)[]) {
@@ -466,7 +492,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
+    if (k === 'on' || k === 'inFlight' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }

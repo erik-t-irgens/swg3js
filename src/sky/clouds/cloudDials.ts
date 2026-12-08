@@ -1091,6 +1091,8 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   bandSafe: 'Try the march whole under a banded frame of',
   bandRetry: 'Bands before a try of the march whole',
   cardEvery: "Clouds' card time taken every",
+  floor: 'Fewest steps when giving way',
+  inFlight: 'Clouds give way in flight',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   on: 'on: while the frame stands over its aim and the main thread is not what holds it, the on-foot step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
@@ -1107,6 +1109,8 @@ const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   bandSafe: 'the bands\' own cost must never hold them on (his Mac at Ultra: 30 a second banded, 50 whole): while they are on and the banded frame runs under this, the march is tried whole for 24 frames, and the bands go if it then runs under the mark above (150 ms, the mark itself: a whole march is never slower than in bands, so a try never runs a frame past it; nought never tries)',
   bandRetry: 'seconds of bands before the first try of the march whole (4); each try that finds them needed doubles the wait, to sixteen times this',
   cardEvery: 'where the card\'s clock is trusted, the clouds\' card time is taken one frame in this many (8): the card\'s timer makes its records on every frame it times (2.8 KB a frame timed every frame, 0.44 KB at 8), and the card time only says whether the clouds take enough of the card to give way at all',
+  floor: "the fewest steps the clouds may give way to under load, a share of the quality tier's own (1 to start: never under the tier's, as before); under 1 they may give way further, also where the rays march at the tier's own steps, but fewer, longer steps bring back some of the fixed dots in the clouds (a hit-or-miss dither wherever a step is long)",
+  inFlight: "on: in flight the clouds give way under load too, flight's steps lowered as on foot (flight marches at the tier's own steps with the skip, so this lowers something there only with Rays in flight on the raised budget or the fewest steps under 1); off: never in flight, as before (off to start)",
 };
 const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
 
@@ -1138,7 +1142,7 @@ export function marchDialGroups(): DialGroup[] {
   });
   // Step 6b: the clouds give way under load (`cloudDyn.ts`): its switch as two buttons, its numbers as sliders.
   const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
-    if (k === 'on') return { kind: 'choice', key: 'tune.give.on', label: GIVE_LABELS.on, note: GIVE_NOTES.on, choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE.on > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ on: v === GIVE_SWITCH[1] ? 1 : 0 }) };
+    if (k === 'on' || k === 'inFlight') return { kind: 'choice', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ [k]: v === GIVE_SWITCH[1] ? 1 : 0 }) };
     const [min, max] = DYN_TUNE_RANGE[k];
     const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'bandSafe' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
