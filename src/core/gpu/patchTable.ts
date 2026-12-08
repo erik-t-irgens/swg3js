@@ -111,6 +111,8 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'WebGPUBackend', method: 'draw', file: 'three.webgpu.js' },
       { cls: 'WebGPUBackend', method: 'compute', file: 'three.webgpu.js' },
       { cls: 'Pipelines', method: 'getForCompute', file: 'three.webgpu.js' },
+      // (A marked compute's pipeline read from three's map of them, `_pipelines.data`, the WeakMap `DataMap.get` fills.)
+      { cls: 'DataMap', method: 'get', file: 'three.webgpu.js' },
     ],
   },
   {

@@ -5,9 +5,12 @@
 // (`vertexProgram` and `fragmentProgram`, or a compute's `computeProgram`), each stage's WGSL as three built it (`code`), and whether
 // the card refused it (`backend.get(pipeline).error`, which three's `WebGPUPipelineUtils.createRenderPipeline` and
 // `createComputePipeline` set where the device's error scope caught a failure, and which `WebGPUBackend.draw` and `compute` then step
-// over without a word). A render stage carries its material's name (the clouds' `fx.gpu.clouds.*`); a compute's carries its node's
-// name, which the clouds' computes are given (`setName`, nothing of the program's text). A compute's text is read the same way, from
-// the cache: `renderer.debug.getShaderAsync` builds render objects alone. The pinned methods are in `patchTable.ts` (the warm-up's).
+// over without a word). A render stage carries its material's name (the clouds' `fx.gpu.clouds.*`). A compute's carries its node's
+// name, but a named compute node writes its name into its program (`// flow -> name`), so the clouds' computes are left unnamed and
+// marked instead (`markCloudComputes`): each census finds a marked node's pipeline in three's own map of them (`renderer._pipelines`,
+// a `DataMap` whose `data` is a WeakMap of node to `{ pipeline }`, set by `Pipelines.getForCompute`) and names its stage in the rows
+// alone. A compute's text is read the same way, from the cache: `renderer.debug.getShaderAsync` builds render objects alone. The
+// pinned methods are in `patchTable.ts` (the warm-up's).
 //
 // When: once a loading screen's programs are built (`world.ts`, behind the screen), and each time the clouds' own programs land. Never
 // in a frame: the census walks a map and makes its rows.
@@ -43,7 +46,7 @@ export function countBindings(wgsl: string): BindingCount {
 
 /** One stage of one program as counted. */
 export interface CensusRow extends BindingCount {
-  /** The material's name (a render stage) or the compute node's ('' where it has none). */
+  /** The material's name (a render stage), or a marked compute's (`markCloudComputes`), or its node's ('' where it has none). */
   name: string;
   stage: string;
   /** The card refused the program (three's `error` on its pipeline). */
@@ -75,6 +78,7 @@ export function programCensus(renderer: Any, limits: StageLimits): CensusRow[] {
   const rows: CensusRow[] = [];
   const caches: Map<unknown, Any> | undefined = renderer?._pipelines?.caches;
   if (!caches) return rows;
+  nameMarkedStages(renderer);
   const be = renderer.backend;
   for (const p of caches.values()) {
     const failed = be?.get?.(p)?.error === true;
@@ -91,7 +95,8 @@ export function programCensus(renderer: Any, limits: StageLimits): CensusRow[] {
       if (c.tex >= limits.tex) at.push('tex');
       if (c.smp >= limits.smp) at.push('smp');
       if (c.sbuf >= limits.sbuf) at.push('sbuf');
-      rows.push({ name: typeof s.name === 'string' ? s.name : '', stage: String(s.stage ?? ''), failed, at, ...c });
+      const own = typeof s.name === 'string' ? s.name : '';
+      rows.push({ name: own || (MARKED_STAGE.get(s) ?? ''), stage: String(s.stage ?? ''), failed, at, ...c });
     }
   }
   return rows;
@@ -153,12 +158,39 @@ export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) =
   return rows;
 }
 
+/** The clouds' compute nodes as marked, each held weakly with its name (`fx.gpu.clouds.<part>`). */
+const MARKED: { node: WeakRef<object>; name: string }[] = [];
+const MARKED_ONCE = new WeakSet<object>();
+/** Each marked node's stage as the last census found it, by stage: the rows' name for it. */
+const MARKED_STAGE = new WeakMap<object, string>();
+
 /**
- * The clouds' computes named before their pipelines are made (`fx.gpu.clouds.<part>`), so the census knows them: three hands a
- * compute's stage its node's name (`ProgrammableStage`'s), and the name enters neither the program's text nor its pipeline's key.
+ * The clouds' computes marked before their pipelines are made (`fx.gpu.clouds.<part>`), so the census knows them. Not named: three
+ * writes a compute node's name into its program (`// flow -> name`, `WGSLNodeBuilder`), which would make every one of their programs'
+ * text differ from the build before; a mark is the census's alone. Each node is marked once; a node let go is forgotten.
  */
-export function nameCloudComputes(nodes: readonly Any[], part: string): void {
-  for (const n of nodes) if (n && typeof n === 'object' && !n.name) n.name = `${CLOUD_PROGRAM}.${part}`;
+export function markCloudComputes(nodes: readonly Any[], part: string): void {
+  for (const n of nodes) {
+    if (!n || typeof n !== 'object' || MARKED_ONCE.has(n)) continue;
+    MARKED_ONCE.add(n);
+    MARKED.push({ node: new WeakRef(n), name: `${CLOUD_PROGRAM}.${part}` });
+  }
+}
+
+/** Each marked node's pipeline found in three's own map (`_pipelines.data`, a WeakMap, read without adding to it), its stage named. */
+function nameMarkedStages(renderer: Any): void {
+  const data: WeakMap<object, Any> | undefined = renderer?._pipelines?.data;
+  if (!data || typeof data.get !== 'function') return;
+  let kept = 0;
+  for (let i = 0; i < MARKED.length; i++) {
+    const m = MARKED[i];
+    const n = m.node.deref();
+    if (n === undefined) continue;
+    MARKED[kept++] = m;
+    const stage = data.get(n)?.pipeline?.computeProgram;
+    if (stage && typeof stage === 'object') MARKED_STAGE.set(stage, m.name);
+  }
+  MARKED.length = kept;
 }
 
 /** The device's own limits a stage (the held switch's defaults where it holds them), WebGPU's defaults where it names none. */

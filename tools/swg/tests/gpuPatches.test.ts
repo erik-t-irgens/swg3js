@@ -96,6 +96,7 @@ const RECORDED: Record<string, string> = {
   'three.webgpu.js WebGPUPipelineUtils.createComputePipeline': 'f738bd426911e845',
   'three.webgpu.js WebGPUBackend.compute': 'cd4882d1a23cd8f0',
   'three.webgpu.js Pipelines.getForCompute': 'fd226be3db7fde03',
+  'three.webgpu.js DataMap.get': 'e87fac886db92117',
   'three.webgpu.js Renderer.setMRT': '18f51ab3974c04e1',
   'three.webgpu.js Renderer.getMRT': '9dc79c67a44c989b',
   'three.webgpu.js RenderContexts.get': 'b051adc7e813e0b6',

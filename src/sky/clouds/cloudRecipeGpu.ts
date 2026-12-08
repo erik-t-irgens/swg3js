@@ -16,7 +16,7 @@ import { pcg3Node } from './cloudNoise.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPE_COUNT } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { CLOUD_FEED } from './cloudTune.ts';
-import { nameCloudComputes } from '../../core/gpu/bindingCensus.ts';
+import { markCloudComputes } from '../../core/gpu/bindingCensus.ts';
 // Step 2's part A: the clouds' one scale, folded into the cut's tiles and metres (`writeRecipeFrame`).
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_LAYERS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
@@ -198,8 +198,8 @@ export class RecipeNoise {
       const r = this.renderer;
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
-        // (C1.1: named for the census, `fx.gpu.clouds.recipe`.)
-      nameCloudComputes([this.shapeNode, this.detailNode, this.curlNode], 'recipe');
+        // (C1.1: marked for the census as `fx.gpu.clouds.recipe` (not named: a name would enter the program's text).)
+      markCloudComputes([this.shapeNode, this.detailNode, this.curlNode], 'recipe');
       for (const n of [this.shapeNode, this.detailNode, this.curlNode]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {

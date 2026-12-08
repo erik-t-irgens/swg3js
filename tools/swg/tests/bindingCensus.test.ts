@@ -67,6 +67,21 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   ok(bake.name === 'fx.gpu.clouds.march' && bake.stage === 'fragment' && bake.tex === 17 && bake.at.includes('tex') && !bake.at.includes('smp'), "a pipeline three marked refused (its `error`) is read as failed, its stage over the textures' limit");
   const ground = rows.find((x) => x.name === 'lit.ground' && x.stage === 'fragment')!;
   ok(ground.at.join() === 'tex' && rows.find((x) => x.name === 'lit.leaf' && x.stage === 'fragment')!.at.length === 0, 'a lit program at the limit (16 of 16 textures) is named at it; one under it is not');
+  // A compute of the clouds' marked, not named: its stage found through three's own map of nodes to pipelines (`_pipelines.data`, a
+  // WeakMap read without adding to it), the node's name left empty, and a node three has not made is passed over.
+  {
+    const node = { name: '' };
+    const unmade = { name: '' };
+    const p = program('', stage(2, 1, 0), true, true);
+    const rm: Any = rendererOf([p]);
+    const data = new WeakMap<object, Any>([[node, { pipeline: p }]]);
+    let added = 0;
+    rm._pipelines.data = { get: (k: object) => data.get(k), set: () => { added++; }, has: (k: object) => data.has(k) };
+    BC.markCloudComputes([node, unmade], 'map');
+    BC.markCloudComputes([node], 'map');
+    const rs = BC.programCensus(rm, lim);
+    ok(node.name === '' && unmade.name === '' && rs.length === 1 && rs[0].name === 'fx.gpu.clouds.map' && rs[0].failed && added === 0 && BC.cloudFailures(rs).length === 1, `a marked compute's stage is the clouds' in the rows (${rs[0]?.name}) while its node keeps no name (three would write one into the program as a \`// flow ->\` comment), so a refused one stands them down like their render programs`);
+  }
   BC.countMarch(rows);
   ok(BC.MARCH_BINDINGS.tex === 16 && BC.MARCH_BINDINGS.smp === 14 && BC.MARCH_BINDINGS.counted, "the march's count is its least fragment stage that the card took (today's program: 16 textures, 14 samplers)");
   const r2 = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3))]);
@@ -146,8 +161,8 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   const w = src('src/world/world.ts');
   ok(/if \(GPU\.webgpu\) await GPU\.rt!\.compiled\(\);\n(\s*\/\/[^\n]*\n)*\s*if \(GPU\.webgpu\) GPU\.rt!\.census\(\);/.test(w) && /census: \(\) => void censusNow\(renderer\),/.test(src('src/core/gpu/start.ts')) && !/bindingCensus/.test(w), 'the census runs behind the loading screen once every program is built');
   const parts: [string, string][] = [['src/sky/clouds/cloudNoise.ts', 'noise'], ['src/sky/clouds/cloudRecipeGpu.ts', 'recipe'], ['src/sky/clouds/cloudMapGpu.ts', 'map'], ['src/sky/clouds/cloudBakeGpu.ts', 'bake'], ['src/sky/clouds/cloudMarch.ts', 'sun']];
-  const named = parts.filter(([f, p]) => new RegExp(`nameCloudComputes\\([^;]*'${p}'\\);\\n(\\s*//[^\\n]*\\n)*[^\\n]*compileComputeAsync|nameCloudComputes\\([^;]*'${p}'\\);\\n\\s*(this\\.compiling = Promise\\.resolve\\(renderer\\.compileComputeAsync|await r(enderer)?\\.compileComputeAsync|for \\(const n of)`).test(src(f)));
-  ok(named.length === parts.length, `each of the clouds' computes is named before its pipeline is made (${named.map((x) => x[1]).join(', ')}), the swallowed compiles of the noise and the recipe among them`);
+  const named = parts.filter(([f, p]) => new RegExp(`markCloudComputes\\([^;]*'${p}'\\);\\n(\\s*//[^\\n]*\\n)*[^\\n]*compileComputeAsync|markCloudComputes\\([^;]*'${p}'\\);\\n\\s*(this\\.compiling = Promise\\.resolve\\(renderer\\.compileComputeAsync|await r(enderer)?\\.compileComputeAsync|for \\(const n of)`).test(src(f)));
+  ok(named.length === parts.length && parts.every(([f]) => !/\.setName\(|\bnameCloudComputes\b/.test(src(f))) && !/\.setName\(|n\.name = /.test(src('src/core/gpu/bindingCensus.ts')), `each of the clouds' computes is marked before its pipeline is made (${named.map((x) => x[1]).join(', ')}), the swallowed compiles of the noise and the recipe among them, and none is named (no setName, no name written): a name is written into a compute's text`);
   const m = src('src/sky/clouds/cloudMarch.ts');
   ok((m.match(/censusNow\(this\.renderer\)/g) ?? []).length >= 4 && /CLOUD_GUARD\.check = \(rows\) => this\.guardRows\(rows\);/.test(m), "the clouds' programs are counted as each lands (the build, a pair, the noises, a probe), the pass's check handed to the census");
 }

@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { Storage3DTexture } from 'three/webgpu';
 import { BAKE_D, BAKE_GRIDS, BAKE_IN, BAKE_LINES, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_R, bakeFrame } from './cloudBake.ts';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
-import { censusNow, nameCloudComputes } from '../../core/gpu/bindingCensus.ts';
+import { censusNow, markCloudComputes } from '../../core/gpu/bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -99,8 +99,8 @@ export class CloudBake {
   compile(renderer: Any): Promise<void> {
     if (this.compiling) return this.compiling;
     const t0 = performance.now();
-    // (The clouds' consolidation, C1.1: named for the census, `fx.gpu.clouds.bake`; nothing of their text.)
-    nameCloudComputes([this.dens, this.depth], 'bake');
+    // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.bake` (not named: a name would enter the program's text).)
+    markCloudComputes([this.dens, this.depth], 'bake');
     this.compiling = Promise.resolve(renderer.compileComputeAsync([this.dens, this.depth])).then(() => {
       this.landed = true;
       BAKE_STATS.landed++;
