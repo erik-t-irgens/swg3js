@@ -140,14 +140,34 @@ BAKE_STATE[0] = 2;
  * camera's x, [2] its z (world metres), [3] reset (1), [4] the scale, [5] the floor (world m, `bakeFloorFrame`'s), [6] the reach (m),
  * [7..9] the light's way (x, y, z), [10] the period (s), [11] the long shadows' cap (m), [12] the map's base spread (m, `t11.x`),
  * [13] the sky's openness's strength, [14] the grids' upward stretch (`bakeFloorFrame`'s: 1, or more where the stack's top stands
- * over the grids' 13 km; nought read as 1).
+ * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK`'s: 1 behind an opaque loading screen).
  */
 export const BAKE_IN = new Float64Array(16);
 /**
  * The frame's work: [0] lines handed over (`BAKE_LINES`), [1] valid (1), [2] sweeps finished since the start, [3] resets since the
- * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset.
+ * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset, [7] both
+ * grids baked whole this frame (1: the quick first sweep, `BAKE_QUICK`).
  */
 export const BAKE_OUT = new Float64Array(8);
+/**
+ * Row 24a's close, the quick first sweep: `screen` 1 while the loading screen stands opaque (`main.ts`' `drawFrame` writes it each
+ * draw). A frame of the cadence that finds the grids not valid then bakes both whole at once (every density, then every depth: a
+ * cell's march reads its neighbours' densities, all of them new, so one whole bake stands for the two sweeps) and they are valid that
+ * frame, so the screen lifts on the clouds' own shadow and their light bake, never on the first two sweeps' 4 s of the client's tile and
+ * the old light march. In play the two sweeps' cadence stands as before: a whole bake in one frame is tens of milliseconds of card.
+ */
+export const BAKE_QUICK: { screen: number; settled: (() => boolean) | null; waitMs: number; waitFrames: number; waits: number } = {
+  screen: 0,
+  /**
+   * Whether the bake leaves the loading screen nothing to wait for (handed in by the march's module, `GpuCloudPass.bakeSettled`): its
+   * grids whole, or no bake to wait on (the clouds not drawn, the bake off or not landed, no layer drawn). Null with no clouds' pass.
+   */
+  settled: null,
+  /** The last screen's wait for it, ms, and the frames it drew meanwhile (nought where nothing was waited for); screens that waited. */
+  waitMs: 0,
+  waitFrames: 0,
+  waits: 0,
+};
 /** The most lines one frame may hand over (a sweep at 4 frames a second and a grid's worth of edges are fewer). */
 export const BAKE_LINES_FRAME = 256;
 /** The frame's lines: (axis, index) pairs, axis 0 a row (every column of it), 1 a column; index the stored one (0 to 255). */
@@ -257,6 +277,14 @@ export function bakeFrame(): void {
   if (S[3] >= n * BAKE_SWEEPS_VALID) {
     S[3] = n * BAKE_SWEEPS_VALID;
     S[4] = 1;
+  }
+  // The quick first sweep (`BAKE_QUICK`): not valid behind the loading screen, both grids baked whole this frame in place of its lines.
+  O[7] = 0;
+  if (S[4] < 0.5 && I[15] > 0.5) {
+    S[3] = n * BAKE_SWEEPS_VALID;
+    S[4] = 1;
+    O[7] = 1;
+    lines = 0;
   }
   O[0] = lines;
   O[1] = S[4];

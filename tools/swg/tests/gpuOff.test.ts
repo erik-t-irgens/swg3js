@@ -71,8 +71,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudRecipeGpu.ts');
 // Row 24a, item 3: the light bake's pictures and dispatches on the card, reached only through the march (`cloudMarch.ts`); its
 // grids' layout and cadence (`cloudBake.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudBakeGpu.ts');
-// Row 24a, item 8: the clouds' shadow's readers' nodes and its map's picture, reached only through the march (`cloudMarch.ts`), the
-// sun's light (`cloudSunLight.ts`), the ground and the haze; its dials, frame, twin and check's numbers (`cloudSun.ts`) are pure.
+// Row 24a, item 8 and its close: the clouds' shadow's readers' nodes over the light bake's depths, reached only through the march
+// (`cloudMarch.ts`), the sun's light (`cloudSunLight.ts`), the ground and the haze; its dial, frame, twin and check's numbers
+// (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.

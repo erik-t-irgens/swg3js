@@ -1,10 +1,11 @@
-// Row 24a's item 8: the clouds' shadow's frame makes nothing. The light bake's harness (`cloudBakeAllocOwn.ts`: the pass's frame as the
-// chain runs it over a stand-in renderer, the bake on and its computes landed, the camera turning and moving a thousand km from the
-// world's middle, the drift, the shared seconds a moving fraction, flight mode in and out, a cut now and then, the cut's dials) with the
-// clouds' shadow from the map (every frame its source chosen, its rows dispatched, its uniforms written, a cut now and then), the
-// first ten thousand of every fifty thousand frames from the bake (the map standing in after each cut), the sun's own frame before
-// each (`cloudSunHold`, the uniforms moved onto the frame's camera), the clouds left undrawn a frame now and then (the hold standing every reader down), and the call-free twin
-// asked at four points a frame over pictures of known depths (`cloudSunNum`). Each the least of three clean windows of 60,000 frames.
+// Row 24a's item 8 and its close: the clouds' shadow's frame makes nothing. The light bake's harness (`cloudBakeAllocOwn.ts`: the pass's
+// frame as the chain runs it over a stand-in renderer, the bake on and its computes landed, the camera turning and moving a thousand km
+// from the world's middle, the drift, the shared seconds a moving fraction, flight mode in and out, a cut now and then, the cut's dials)
+// with the clouds' shadow from the bake (drawn while its grids are whole, the client's tile for the two sweeps after each cut), the
+// first ten thousand of every fifty thousand frames behind a loading screen (`BAKE_QUICK`: each cut's grids baked whole at once), the
+// sun's own frame before each (`cloudSunHold`, the uniforms moved onto the frame's camera), the clouds left undrawn a frame now and then
+// (the hold standing every reader down), and the call-free twin asked at four points a frame over a picture of known depths
+// (`cloudSunNum`). Each the least of three clean windows of 60,000 frames.
 // Not a test itself:
 // `cloudSunAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
 import { GPU_LIMITS } from '../../../src/core/gpu/gpuLimits.ts';
@@ -23,8 +24,8 @@ import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
-import { BAKE_N, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts';
-import { CLOUD_SHADOW_TUNE, SUN_CAM, SUN_MAP, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, cloudSunHold, cloudSunNum } from '../../../src/sky/clouds/cloudSun.ts';
+import { BAKE_N, BAKE_QUICK, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts';
+import { SUN_CAM, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, cloudSunHold, cloudSunNum } from '../../../src/sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -48,10 +49,8 @@ CLOUD_FACE.ready = () => true;
 GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
 // On to start (his choice); this harness is the bake's, so it holds it on whatever the start.
 CLOUD_TUNE.lightBake = 1;
-// The clouds' shadow from the map (its every branch), the bake now and then; the twin's pictures of known depths.
-CLOUD_SHADOW_TUNE.from = 2;
+// The twin's picture of known depths.
 SUN_TWIN.bake = new Float32Array(BAKE_N * BAKE_N * BAKE_R.depth * 4).fill(0.25);
-SUN_TWIN.map = new Float32Array(SUN_MAP.n * SUN_MAP.n * 4).fill(0.5);
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);
@@ -131,7 +130,8 @@ function frame(): void {
       RECIPE_TUNE.cumulusFrom = 0.2;
     }
   }
-  CLOUD_SHADOW_TUNE.from = st[0] % 50_000 < 10_000 ? 1 : 2;
+  // (Behind a loading screen the first ten thousand of every fifty thousand: each cut's grids baked whole at once.)
+  BAKE_QUICK.screen = st[0] % 50_000 < 10_000 ? 1 : 0;
   // (The sun's frame moves the uniforms onto this frame's camera, which moved since the clouds wrote them.)
   SUN_CAM[0] = camera.position.x;
   SUN_CAM[1] = camera.position.y;
@@ -143,7 +143,7 @@ function frame(): void {
     pass.render(ctx, input, output);
   }
   for (let q = 0; q < 4; q++) {
-    // (The last point past the map's 16 km, where the bake's grids take over from it.)
+    // (The last point past the near grid's 16 km, on the far grid.)
     SUN_TWIN_IN[0] = camera.position.x * 0.001 + q * 6000.5;
     SUN_TWIN_IN[1] = 0.5 - q;
     SUN_TWIN_IN[2] = q * 1500.25;
@@ -203,5 +203,5 @@ for (let i = 0; i < 400 && !pass.drewLast; i++) {
 const ready = pass.recipeReady();
 const drawn0 = CLOUD_MARCH_STATS.drawn;
 const on = await measure(20_000);
-console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, drawn: CLOUD_MARCH_STATS.drawn - drawn0, rebakes: rebakes[0], bake: { ...BAKE_STATS }, shadow: { bake: SUN_OUT[5], map: SUN_OUT[6], none: SUN_OUT[7], cuts: SUN_OUT[9], sweeps: SUN_OUT[10], held: SUN_OUT[11] } }));
+console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, drawn: CLOUD_MARCH_STATS.drawn - drawn0, rebakes: rebakes[0], bake: { ...BAKE_STATS }, shadow: { bake: SUN_OUT[2], client: SUN_OUT[5], held: SUN_OUT[6] } }));
 process.exit(0);

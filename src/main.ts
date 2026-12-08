@@ -471,6 +471,7 @@ import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_FLIGHT, CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
@@ -20010,6 +20011,23 @@ class App {
     if (screenMade || compiled) console.info(`shaders: ${screenMade} programs built behind the loading screen in ${Math.round(performance.now() - this.loadingLog.openedAt)} ms (the sweep: ${compiled} in ${Math.round(sweepMs)} ms)`);
     // A frame with everything in, so the first thing seen is the world and not the screen lifting off a blank.
     this.drawFrame();
+    // Row 24a's close: the clouds' light bake whole before the screen lifts, so the first frame shown has the clouds' own shadow on
+    // the ground and their baked light, never the client's grey tile and the old light march of the grids' first two sweeps. Behind
+    // the screen a frame that finds the grids not valid bakes them whole (`BAKE_QUICK`), so a frame is drawn each time it looks;
+    // bounded by `bakeWaitMs`, nothing to wait for where the clouds do not draw or the bake is off.
+    BAKE_QUICK.waitMs = 0;
+    BAKE_QUICK.waitFrames = 0;
+    if (BAKE_QUICK.settled && !BAKE_QUICK.settled()) {
+      this.loadingScreen.setWhat("the clouds' shadow");
+      const tBake = performance.now();
+      while (!BAKE_QUICK.settled() && performance.now() - tBake < LOADING_TUNE.bakeWaitMs) {
+        await new Promise((r) => setTimeout(r, 20));
+        this.drawFrame();
+        BAKE_QUICK.waitFrames++;
+      }
+      BAKE_QUICK.waitMs = performance.now() - tBake;
+      BAKE_QUICK.waits++;
+    }
     // The driver check, on frames of its own after this one (`checkDriver`): whether the graphics driver is to blame
     // for a slow program, decided once a session, and nothing about the pacing. One screen a session, the first whose
     // check is not done, waits up to `driverWaitMs` for its tries (said under the title, so `__debug.loading()` shows
@@ -24718,6 +24736,8 @@ class App {
   private drawFrame(): void {
     const cam = this.cam.camera;
     cam.updateMatrixWorld();
+    // Row 24a's close: behind an opaque loading screen the clouds' light bake is made whole in one frame (`BAKE_QUICK`).
+    BAKE_QUICK.screen = this.loadingScreen.opaque ? 1 : 0;
     // The eye in the world: aboard a ship's rooms `pos` is in the hull's frame, and the building the
     // camera is in must be walked from where the figure really stands. Kept in a field, so nothing is
     // cloned per frame.

@@ -663,7 +663,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   // (The flight flip of 4 December: `writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders.)
   // (Row 24a's item 3: `bakeStep`, the light bake's frame record, whose grids are made invalid when the scale moves.)
   // (Row 24a's item 7: `stormGateReachKept`, the storm light gate's reach, the light's reach and the warp at the scale.)
-  // (Row 24a's item 8: `sunStep`, the clouds' shadow's frame, which hands the scale to its map's reach and its twin.)
+  // (Row 24a's item 8: `sunStep`, the clouds' shadow's frame, which hands the scale to its twin and its check's reach.)
   const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'stormGateReachKept', 'sunStep'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);

@@ -1,15 +1,13 @@
-// Row 24a's item 8, the card's half of the clouds' shadow (`cloudSun.ts` is the pure half: the dials, the frame, the twin, the
-// check's numbers): the map's picture, the readers' two fixed texture bindings and the one function every lit program and compute
-// reads (`cloudSunNode`, `cloudSunAtViewNode`), the give-way the ground and the rings read at each point (`cloudSunGiveAtViewNode`),
-// and the two sources' depths as nodes. Reached only through the march (`cloudMarch.ts`), the sun's light
-// (`src/core/gpu/cloudSunLight.ts`), the ground (`gpuGround.ts`) and the haze (`airTables.ts`), all on the WebGPU side.
+// Row 24a's item 8, the card's half of the clouds' shadow (`cloudSun.ts` is the pure half: the dial, the frame, the twin, the check's
+// numbers): the readers' one fixed texture binding and the one function every lit program and compute reads (`cloudSunNode`,
+// `cloudSunAtViewNode`), the give-way the ground and the rings read at each point (`cloudSunGiveAtViewNode`), and the bake's depth as
+// nodes. Reached only through the march (`cloudMarch.ts`), the sun's light (`src/core/gpu/cloudSunLight.ts`), the ground
+// (`gpuGround.ts`) and the haze (`airTables.ts`), all on the WebGPU side.
 
-import * as THREE from 'three/webgpu';
-import { Storage3DTexture } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { BAKE_GRIDS, BAKE_N, BAKE_R } from './cloudBake.ts';
 import { BAKE_PICTURES, BAKE_U } from './cloudBakeGpu.ts';
-import { SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_LIGHT_LEAST, SUN_MAP, SUN_MAP_MADE, SUN_MAP_WINDOW, SUN_TWIN_BAKE, SUN_U } from './cloudSun.ts';
+import { SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_LIGHT_LEAST, SUN_TWIN_BAKE, SUN_U } from './cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -18,47 +16,20 @@ const { Fn, If, abs, cameraViewMatrix, clamp, exp, float, floor, max, min, mix, 
 // The twin reads the bake's frame the card reads.
 SUN_TWIN_BAKE.u = BAKE_U;
 
-/** The map's picture (made once a session, with the readers' nodes, before any lit program is built: 2 MB of half floats). */
-export const SUN_PICTURES = (() => {
-  let m: Storage3DTexture | null = null;
-  return {
-    get made(): boolean {
-      return m !== null;
-    },
-    get map(): Storage3DTexture {
-      if (!m) {
-        m = new Storage3DTexture(SUN_MAP.n, SUN_MAP.n, 1);
-        m.name = 'fx.gpu.clouds.shadow.map';
-        m.type = THREE.HalfFloatType;
-        m.format = THREE.RGBAFormat;
-        m.minFilter = THREE.LinearFilter;
-        m.magFilter = THREE.LinearFilter;
-        m.wrapS = THREE.RepeatWrapping;
-        m.wrapT = THREE.RepeatWrapping;
-        (m as Any).wrapR = THREE.ClampToEdgeWrapping;
-        m.generateMipmaps = false;
-        SUN_MAP_MADE.made = true;
-      }
-      return m;
-    },
-  };
-})();
-
 /**
- * The shared nodes (made at the first graph that asks, once a session). Both sources' pictures are bound in every reader for good,
- * each a 3D texture's node (`texture3D`: the plain node builds its place as two numbers whatever it is handed) over a picture made
- * once a session and never made again, resized or let go (the bake's depths, `BAKE_PICTURES`, and the map, `SUN_PICTURES`), and the
- * source is picked by the uniform alone: a render object keeps the bind groups it was last refreshed with, and three refreshes a still
- * or bundled object's bindings only in full, so a picture swapped under one binding reached only the objects three happened to
- * refresh after the swap (a third of the lit world drew a one-texel nought, the bundled meshes never took the bake: `webgpu.md`).
+ * The shared nodes (made at the first graph that asks, once a session). The bake's depths picture is bound in every reader for good,
+ * a 3D texture's node (`texture3D`: the plain node builds its place as two numbers whatever it is handed) over a picture made once a
+ * session and never made again, resized or let go (`BAKE_PICTURES`), and whether it is drawn is the uniform's alone: a render object
+ * keeps the bind groups it was last refreshed with, and three refreshes a still or bundled object's bindings only in full, so a
+ * picture swapped under one binding reached only the objects three happened to refresh after the swap (a third of the lit world drew
+ * a one-texel nought, the bundled meshes never took the bake: `webgpu.md`).
  */
-let nodes: { texA: Any; texB: Any; cs0: Any; cs1: Any; cs2: Any; cs3: Any; cs4: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any; fn: Any } | null = null;
+let nodes: { tex: Any; cs0: Any; cs1: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any; fn: Any } | null = null;
 function sunNodes(): NonNullable<typeof nodes> {
   if (nodes) return nodes;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
-  const texA = texture3D(BAKE_PICTURES.depths);
-  const texB = texture3D(SUN_PICTURES.map);
-  const n = { texA, texB, cs0: g(SUN_U.cs0), cs1: g(SUN_U.cs1), cs2: g(SUN_U.cs2), cs3: g(SUN_U.cs3), cs4: g(SUN_U.cs4), bk0: g(BAKE_U.bk0), bk1: g(BAKE_U.bk1), bk2: g(BAKE_U.bk2), bk3: g(BAKE_U.bk3), fn: null as Any };
+  const tex = texture3D(BAKE_PICTURES.depths);
+  const n = { tex, cs0: g(SUN_U.cs0), cs1: g(SUN_U.cs1), bk0: g(BAKE_U.bk0), bk1: g(BAKE_U.bk1), bk2: g(BAKE_U.bk2), bk3: g(BAKE_U.bk3), fn: null as Any };
   nodes = n;
   // Inline at each call, never a layout function: three 0.187 builds a layout function's body once for every program of the backend,
   // so the uniforms read inside it were the first program's struct members, and every other lit program failed to parse (a real
@@ -66,10 +37,9 @@ function sunNodes(): NonNullable<typeof nodes> {
   n.fn = Fn((args: Any[]) => {
     const [p, y] = [...args];
     const depth = float(0).toVar('swgSunDepth');
-    const src = n.cs0.w;
     const L = n.cs1.xyz;
-    If(src.greaterThan(0.5).and(L.y.greaterThan(SUN_LIGHT_LEAST)), () => {
-      depth.assign(sunDepthNodes(n.texA, n.texB, n, p, y, src));
+    If(n.cs0.x.greaterThan(0.5).and(L.y.greaterThan(SUN_LIGHT_LEAST)), () => {
+      depth.assign(sunBakeDepthNodes(n.tex, n, p, y));
     });
     return exp(depth.mul(n.cs1.w).negate());
   });
@@ -105,24 +75,17 @@ export function cloudSunAtViewNode(pv: Any): Any {
 
 /**
  * The ground's and the rings' say at a fragment (from its view-space place): how far the client's tile gives way there, 0 to 1. Where
- * ours is drawn this frame it is the share of ours at the point (the map's fade past its reach eased into the bake's where the bake's
- * grids are whole, the bake's own past its far grid), so past ours' reach the client's tile comes back and the far ground keeps a
- * cloud shadow; with ours chosen and none drawn (no source whole yet, a light too low) the tile gives way everywhere, so it never
- * flickers in; with the client's chosen, nowhere. Window sums only, no picture read.
+ * the bake's shadow is drawn this frame it is the bake's share at the point (its far grid's fade over its last cells), so past the
+ * bake's reach the client's tile comes back; with the grids whole under a light too low to cast, or a clear sky, the tile gives way
+ * everywhere; with the bake switched off or its grids not yet whole, nowhere. Window sums only, no picture read.
  */
 export function cloudSunGiveAtViewNode(pv: Any): Any {
   const n = sunNodes();
   const a = atView(n, pv);
-  const give = float(n.cs3.w).toVar('swgSunGive');
-  const src = n.cs0.w;
+  const give = float(n.cs0.z).toVar('swgSunGive');
   // (Its own names: the program also holds the light's call, `cloudSunAtViewNode`, and three renames a name met twice with a warning.)
-  If(give.greaterThan(0.5).and(src.greaterThan(0.5)).and(n.cs1.y.greaterThan(SUN_LIGHT_LEAST)), () => {
-    const eA = float(sunBakeFadeNodes(n, a.p, a.y, 'G').fade).toVar('swgSunGA');
-    If(src.lessThan(1.5), () => {
-      give.assign(eA);
-    }).Else(() => {
-      give.assign(max(sunMapFadeNodes(n, a.p, a.y, 'G').fade, eA.mul(n.cs0.x)));
-    });
+  If(give.greaterThan(0.5).and(n.cs0.x.greaterThan(0.5)).and(n.cs1.y.greaterThan(SUN_LIGHT_LEAST)), () => {
+    give.assign(sunBakeFadeNodes(n, a.p, a.y, 'G').fade);
   });
   return give;
 }
@@ -133,29 +96,9 @@ function across(nx: Any, nz: Any, bz: Any, bw: Any, cells: number): { x: Any; y:
 }
 
 /**
- * The depth toward the light at a point `p` (relative) of world height `y` from the source `src` (a node: 1 the bake, 2 the map), its
- * pictures `texA` (the bake's depths) and `texB` (the map): the bake's (A) alone; or the map's (B) faded out over its last cells and,
- * past it, the bake's where its grids are whole (`cs0.x`), so the map's 16 km is not the shadow's reach. The lit fragments' and the
- * haze's (`cloudSunNode`, with the uniform) and the check's columns (with a number) alike.
- */
-export function sunDepthNodes(texA: Any, texB: Any, n: { cs0: Any; cs1: Any; cs2: Any; cs3: Any; cs4: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any }, p: Any, y: Any, src: Any, t = ''): Any {
-  const out = float(0).toVar(`swgSun${t}D`);
-  const wA = float(1).toVar(`swgSun${t}WA`);
-  If(float(src).greaterThan(1.5), () => {
-    const b = sunMapDepthNodes(texB, n, p, y, t);
-    out.assign(b.depth.mul(b.fade));
-    wA.assign(float(1).sub(b.fade).mul(n.cs0.x));
-  });
-  If(wA.greaterThan(0), () => {
-    out.addAssign(sunBakeDepthNodes(texA, n, p, y, t).mul(wA));
-  });
-  return out;
-}
-
-/**
- * A's window at a point `p` (relative) of world height `y`: the point's place followed up the light to the grids' floor, its far
- * grid's lattice offset (`fx`, `fz`), the larger of its two distances from the centre (`fMax`, cells) and the far grid's fade over its
- * last `SUN_BAKE_SEAM` cells (1 inside, nought past it).
+ * The bake's window at a point `p` (relative) of world height `y`: the point's place followed up the light to the grids' floor, its
+ * far grid's lattice offset (`fx`, `fz`), the larger of its two distances from the centre (`fMax`, cells) and the far grid's fade over
+ * its last `SUN_BAKE_SEAM` cells (1 inside, nought past it).
  */
 function sunBakeFadeNodes(n: { cs1: Any; bk1: Any; bk2: Any }, p: Any, y: Any, t: string): { qx: Any; qz: Any; yq: Any; fx: Any; fz: Any; fMax: Any; fade: Any } {
   const L = n.cs1.xyz;
@@ -172,9 +115,10 @@ function sunBakeFadeNodes(n: { cs1: Any; bk1: Any; bk2: Any }, p: Any, y: Any, t
 }
 
 /**
- * A: the bake's depth toward the light at a point `p` (relative) of world height `y`: under the floor the light followed up to it;
- * the near grid's R inside it, eased into the far grid's over its last `SUN_BAKE_SEAM` cells, plus the far grid's G; nought past the
- * far grid, faded out over its last cells. Reads `tex` as the bake's depths picture (`BAKE_R`'s channels).
+ * The bake's depth toward the light at a point `p` (relative) of world height `y`: under the floor the light followed up to it; the
+ * near grid's R inside it, eased into the far grid's over its last `SUN_BAKE_SEAM` cells, plus the far grid's G; nought past the far
+ * grid, faded out over its last cells. Reads `tex` as the bake's depths picture (`BAKE_R`'s channels). The lit fragments' and the
+ * haze's (`cloudSunNode`) and the check's column alike.
  */
 export function sunBakeDepthNodes(tex: Any, n: { cs1: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any }, p: Any, y: Any, t = ''): Any {
   const out = float(0).toVar(`swgSun${t}A`);
@@ -205,42 +149,8 @@ export function sunBakeDepthNodes(tex: Any, n: { cs1: Any; bk0: Any; bk1: Any; b
   return out;
 }
 
-/**
- * B's window at a point `p` (relative) of world height `y`: the map's lattice offset of where the point's line toward the light
- * crosses the stack's lowest band bottom (`cs3.y`), its distance along the line from there (`s`), the larger of its two distances from
- * the centre (`mMax`, cells) and the fade over the map's last cells (1 inside, nought past it).
- */
-function sunMapFadeNodes(n: { cs1: Any; cs2: Any; cs3: Any; cs4: Any }, p: Any, y: Any, t: string): { s: Any; mx: Any; mz: Any; mMax: Any; fade: Any } {
-  const L = n.cs1.xyz;
-  const ly = max(L.y, SUN_LIGHT_LEAST);
-  const s = y.sub(n.cs3.y).div(ly).toVar(`swgSun${t}BS`);
-  const mx = p.x.sub(L.x.mul(s)).sub(n.cs2.x).div(n.cs3.x).toVar(`swgSun${t}BMx`);
-  const mz = p.z.sub(L.z.mul(s)).sub(n.cs2.y).div(n.cs3.x).toVar(`swgSun${t}BMz`);
-  const mMax = max(abs(mx.add(0.5)), abs(mz.add(0.5))).toVar(`swgSun${t}BMm`);
-  return { s, mx, mz, mMax, fade: clamp(float(SUN_MAP_WINDOW).sub(mMax).div(n.cs4.z), 0, 1) };
-}
-
-/**
- * B: the map's depth toward the light at a point `p` (relative) of world height `y`: the map's cell where the point's line toward the
- * light crosses the stack's lowest band bottom (`cs3.y`), the share of its depth from the point's own place on that line to the back
- * (all of it from below the front, none past the back); nought past the map. Answered with the map's fade over its last cells, which
- * the caller lays on (`sunDepthNodes`: the bake past it).
- */
-export function sunMapDepthNodes(tex: Any, n: { cs1: Any; cs2: Any; cs3: Any; cs4: Any }, p: Any, y: Any, t = ''): { depth: Any; fade: Any } {
-  const out = float(0).toVar(`swgSun${t}B`);
-  const w = sunMapFadeNodes(n, p, y, t);
-  const fade = float(w.fade).toVar(`swgSun${t}BE`);
-  If(w.mMax.lessThan(SUN_MAP_WINDOW), () => {
-    const a = across(w.mx, w.mz, n.cs2.z, n.cs2.w, SUN_MAP.n);
-    const m = tex.sample(vec3(a.x, a.y, 0.5)).level(0).toVar(`swgSun${t}BT`);
-    const share = clamp(m.z.sub(max(w.s, 0)).div(max(m.z.sub(m.y), 1)), 0, 1);
-    out.assign(m.x.mul(share));
-  });
-  return { depth: out, fade };
-}
-
-/** The nodes the map's and the check's computes read (the same uniform nodes and pictures every reader takes). */
-export function cloudSunUniformNodes(): { texA: Any; texB: Any; cs0: Any; cs1: Any; cs2: Any; cs3: Any; cs4: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any } {
+/** The nodes the check's compute reads (the same uniform nodes and picture every reader takes). */
+export function cloudSunUniformNodes(): { tex: Any; cs0: Any; cs1: Any; bk0: Any; bk1: Any; bk2: Any; bk3: Any } {
   const n = sunNodes();
-  return { texA: n.texA, texB: n.texB, cs0: n.cs0, cs1: n.cs1, cs2: n.cs2, cs3: n.cs3, cs4: n.cs4, bk0: n.bk0, bk1: n.bk1, bk2: n.bk2, bk3: n.bk3 };
+  return { tex: n.tex, cs0: n.cs0, cs1: n.cs1, bk0: n.bk0, bk1: n.bk1, bk2: n.bk2, bk3: n.bk3 };
 }

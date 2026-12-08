@@ -51,6 +51,13 @@ export const LOADING_TUNE = {
    */
   driverWaitMs: 1000,
   /**
+   * Row 24a's close: how long a screen waits after its sweep for the clouds' light bake to stand whole, ms, drawing a frame each
+   * time it looks (behind the screen a frame that finds the grids not valid bakes them whole at once, `cloudBake.ts`' `BAKE_QUICK`,
+   * so one drawn frame is enough once the clouds draw). A technical bound: past it the screen lifts and the grids come whole in play
+   * over their two sweeps, the client's grey tile on the ground meanwhile, as before.
+   */
+  bakeWaitMs: 3000,
+  /**
    * A screen whose words and bar have not moved for this long, ms, says so: its line reads "<what>, waiting N s" and the
    * console says what it waits for, at this interval for as long as it waits (the owner's Mac's screen of 23 November stood
    * at 62% saying nothing). A technical bound: past every still step's ordinary length here (13 s), short of giving up.
@@ -89,6 +96,7 @@ const RANGES: Partial<Record<keyof LoadingTune, [number, number]>> = {
   courseLoads: [1, 16],
   gridSettleMs: [0, 60000],
   driverWaitMs: [0, 10000],
+  bakeWaitMs: [0, 30000],
   stallSayMs: [1000, 600000],
   stepGiveUpMs: [1000, 3600000],
 };

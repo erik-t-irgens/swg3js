@@ -44,7 +44,7 @@ export function newBakeUniforms(): BakeUniforms {
 export const BAKE_U: BakeUniforms = newBakeUniforms();
 
 /** What the bake's report says (`__debug.clouds()`): counts since the start, the card's memory. */
-export const BAKE_STATS = { frames: 0, dispatches: 0, lines: 0, valid: 0, built: 0, landed: 0, warmMs: -1, megabytes: 0 };
+export const BAKE_STATS = { frames: 0, dispatches: 0, lines: 0, valid: 0, built: 0, landed: 0, warmMs: -1, megabytes: 0, quick: 0 };
 
 function volume(depth: number, name: string): Storage3DTexture {
   const t = new Storage3DTexture(BAKE_N, BAKE_N, depth);
@@ -111,8 +111,9 @@ export class CloudBake {
    * chunk's densities then its depths. Answers whether the grids are valid (the march may read them). Allocates nothing.
    */
   /**
-   * Debugging's alone (the proofs' read-back): the grids held as they stand, no row baked again, the march still reading them; and the
-   * whole of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths worked from those very densities.
+   * Debugging's (the proofs' read-back): the grids held as they stand, no row baked again, the march still reading them; and the whole
+   * of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths worked from those very densities. The
+   * quick first sweep behind the loading screen is the same whole bake (`frame`, `BAKE_QUICK`).
    */
   held = false;
   wholeNow(renderer: Any): void {
@@ -145,6 +146,13 @@ export class CloudBake {
     }
     bakeFrame();
     BAKE_STATS.frames++;
+    // Row 24a's close: the quick first sweep behind the loading screen (`BAKE_QUICK`), both grids whole this frame (no line besides).
+    if (BAKE_OUT[7] > 0.5) {
+      this.wholeNow(renderer);
+      BAKE_STATS.quick++;
+      BAKE_STATS.dispatches += (2 * BAKE_N) / BAKE_LINES_MOST;
+      BAKE_STATS.lines += BAKE_N;
+    }
     const n = BAKE_OUT[0];
     const valid = BAKE_OUT[1] > 0.5;
     const u = BAKE_U;

@@ -23,9 +23,9 @@ const median = (xs) => {
  */
 export function readingOf(r) {
   if (!r || typeof r !== 'object') return null;
-  // (Row 24a: the light bake's dispatches are compute passes as the map's are, which the card's frame of render passes never counts; the
-  // clouds' shadow's map, item 8's, likewise. A reading without one adds nought.)
-  const map = (num(r.map) ?? 0) + (num(r.bake) ?? 0) + (num(r.shadowMap) ?? 0);
+  // (Row 24a: the light bake's dispatches are compute passes as the map's are, which the card's frame of render passes never counts. A
+  // reading without one adds nought.)
+  const map = (num(r.map) ?? 0) + (num(r.bake) ?? 0);
   const card = num(r.card);
   const clouds = num(r.clouds);
   const gpu = card === null ? null : card + map;

@@ -561,7 +561,8 @@ export function groundTilesNode(u: GroundTileUniforms, opts: { tri?: boolean; re
   };
   // The clouds over the lit ground (`TILE_CLOUDS`), a switch of their own; giving way wherever our clouds' own shadow is drawn, by
   // its share at the fragment (row 24a's item 8, `cloudSun.ts`: the sun's light already carries ours, so the two never darken one
-  // place, and past ours' reach the tile comes back). With the client's chosen the share is nought and the tile is as before to the bit.
+  // place, and past the bake's reach the tile comes back). Where the bake has nothing (switched off, its grids not yet whole) the share
+  // is nought and the tile is as before to the bit.
   const ownLighting = m.setupLighting;
   m.setupLighting = function (this: Any, builder: Any) {
     const lit = ownLighting.call(this, builder);

@@ -12,7 +12,7 @@
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
 import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
 // Row 24a's item 8: the clouds' shadow's dials.
-import { CLOUD_SHADOW_FROM, CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
+import { CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
@@ -160,13 +160,14 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   lightCone: "how many of the light march's six cone reads each lit sample takes, 3 to 6 (fewer is cheaper and its light coarser: the cone read in fewer, longer steps; the quality tier sets it; each count is a program of its own, drawn once it has been built a moment later)",
   // Step 6b (the Mac lost its device at Ultra): the march's submissions.
   marchBands: "the march drawn in this many bands of rows, each its own submission to the card, so no one submission holds the whole march (a system's watchdog ends work that runs too long and the device goes with it); the picture is the same to the bit at any count; the quality tier sets it (4 at Ultra, else 1)",
-  // Row 24a (the light bake): its switch, its live steps and cadence, the long shadows and the sky's openness.
-  lightBake: "on: the light march's steps past 180 m read from two grids baked on the card a little at a time, one read for every layer at once (cheaper, and what lets the long shadows and the sky's openness be); off: today's light march; a program each, built a moment later, today's drawn until the grids are whole",
+  // Row 24a (the light bake): its switch, its live steps and cadence; and its close's "Cloud shadows" (the shadows on lower clouds and
+  // the sky light under higher clouds, drawn in their own group beside the clouds' shadow on the ground: `marchDialGroups`).
+  lightBake: "on: the light march's steps past 180 m read from two grids baked on the card a little at a time, one read for every layer at once (cheaper, and what casts the clouds' shadow on the ground and lets the shadows on lower clouds and the sky light under higher clouds be); off: today's light march and the client's grey tile on the ground; a program each, built a moment later",
   liveSteps: "with the light bake, the light steps each lit sample takes itself before its one read, 1 to 3 (the cone's first three, to 180 m: the rims and the glow); the quality tier sets it (High 3, Medium 2, Low 1); a program each",
   bakePeriod: 'the light bake made whole again every this many seconds by the clock (a share of it each frame); longer is cheaper and its shadows lag the clouds more (2)',
-  longShadows: "on: past the light's reach the cloud on to the top shades too (an anvil darkens the deck below, high decks shade low ones, a low sun lays dark lanes); needs the light bake; a program of its own (off to start)",
-  longReach: 'how far toward the light the long shadows reach (nothing past 64 km is baked; 150 km, the top, to start)',
-  openness: "with the light bake, how much the cloud over a sample's own layer shades the sky's light on it, counted with its own column (the sky's openness): more is more shade; 0 the sky light as before, 1 the depth as it is (1 to start)",
+  longShadows: 'on: a high deck or an anvil casts the sun\'s shadow on the clouds below it, and a low sun lays dark lanes across them; needs the light bake; a program of its own (off to start)',
+  longReach: "how far toward the sun the bake gathers the cloud that shades lower clouds, and the ground's shadow with it; more is farther (nothing past 64 km is baked; 150 km, the stack's top, to start); needs the light bake",
+  openness: "not the sun's shadow: how much higher clouds dim the sky's own light on the clouds beneath them; more is more shade, 0 none (1, the cloud above as deep as it is); needs the light bake",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -733,12 +734,14 @@ export const CLOUD_ADVANCED = 'Advanced';
 
 /**
  * THE one list of the clouds' dial groups, in the lab's order: the type curves, each low type's sheets, the scale, the situations'
- * strengths, the high clouds' density, his recipe, the look and the march. The lab draws these as its tabs and the debug menu as its
- * groups (with Advanced after them), so labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once
- * a page by the run (`cloudDialSet`), which reads what each shipped.
+ * strengths, the high clouds' density, his recipe, the look, the give-way, the march and "Cloud shadows" (right after the march, whose
+ * last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with Advanced after them), so
+ * labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the run (`cloudDialSet`),
+ * which reads what each shipped.
  */
 export function cloudDialGroups(): DialGroup[] {
-  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), ...marchDialGroups().reverse()];
+  const [march, give, look, shadows] = marchDialGroups();
+  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, march, shadows];
 }
 
 /**
@@ -1013,9 +1016,10 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   lightBake: 'Light bake',
   liveSteps: 'Live light steps',
   bakePeriod: 'Light bake whole every',
-  longShadows: 'Long cloud shadows',
-  longReach: "Long shadows' reach",
-  openness: 'Shade from decks above',
+  // (Row 24a's close: these three stand in "Cloud shadows", beside the shadow on the ground; their keys stay the console's.)
+  longShadows: 'On lower clouds',
+  longReach: 'On lower clouds: reach',
+  openness: 'Sky light under higher clouds',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', longReach: 'm' };
@@ -1104,17 +1108,28 @@ const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
 };
 const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
 
+/** The march's dials drawn in "Cloud shadows" (row 24a's close), in its order after the shadow on the ground. */
+const SHADOW_MARCH_KEYS: readonly (keyof typeof CLOUD_TUNE)[] = ['longShadows', 'longReach', 'openness'];
+
+/** "Cloud shadows"' note, and its first dial's (the shadow on the ground and everything lit). */
+const SHADOWS_NOTE = "The clouds' shadows, all needing the light bake (its switch is the march's, just before): on the ground and everything the sun lights, on lower clouds, and the sky's own light under higher clouds. Where the bake has nothing (switched off, its grids not yet whole, past its 64 km) the ground keeps the client's grey tile.";
+const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the far rings, buildings, people, leaves and the haze's sunlit air (the god rays): the cloud's depth toward the sun times this; more is darker, 0 none (1, the clouds' own depth); needs the light bake";
+
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
-  const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).map((k): Dial => {
+  const dialOf = (k: keyof typeof CLOUD_TUNE): Dial => {
     // The flight flip's ways (4 December): a row of three buttons each, on foot and in flight, the console's words their values.
     if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.
     const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' || k === 'marchBands' || k === 'liveSteps' ? 1 : stepOf(min, max);
-    return { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
-  });
+    const d: NumberDial = { kind: 'number', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], min, max, step, unit: MARCH_METRES.has(k) ? 'm' : (MARCH_UNITS[k] ?? ''), get: () => CLOUD_TUNE[k], set: (v: number) => tuneMarch({ [k]: v }) };
+    // (The shadow on lower clouds' reach, kept in metres as its key, said in km beside them.)
+    if (k === 'longReach') d.text = (v: number) => `${Math.round(v / 100) / 10} km`;
+    return d;
+  };
+  const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).filter((k) => !SHADOW_MARCH_KEYS.includes(k)).map(dialOf);
   const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {
     const [min, max] = CLOUD_LOOK_RANGE[k];
     return { kind: 'number', key: `tune.look.${k}`, label: LOOK_LABELS[k], note: LOOK_NOTES[k], min, max, step: stepOf(min, max), unit: LOOK_UNITS[k] ?? '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
@@ -1126,17 +1141,22 @@ export function marchDialGroups(): DialGroup[] {
     const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'bandSafe' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
   });
-  // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`cloudSun.ts`): where it comes from, as three buttons, and how dark.
-  const shadow: Dial[] = [
-    { kind: 'choice', key: 'tune.shadow.from', label: 'Cloud shadow from', note: "where the shadow on the ground and on everything the sun lights comes from, for the prototype: the client's grey tile as before, the light bake's grids (they reach 64 km; the map stands in while they are not whole), or the design's own map (62.5 m cells over 32 km). Wherever ours is drawn the client's tile gives way (the bake)", choices: CLOUD_SHADOW_FROM, get: () => CLOUD_SHADOW_FROM[CLOUD_SHADOW_TUNE.from] ?? CLOUD_SHADOW_FROM[0], set: (v: string) => tuneShadow({ from: v }) },
-    { kind: 'number', key: 'tune.shadow.strength', label: 'Cloud shadow strength', note: "how dark the clouds' shadow is: the cloud's depth toward the sun times this; 1 the clouds' own depth, the one they light themselves by; more darker, nought none (1)", min: CLOUD_SHADOW_RANGE.strength[0], max: CLOUD_SHADOW_RANGE.strength[1], step: stepOf(CLOUD_SHADOW_RANGE.strength[0], CLOUD_SHADOW_RANGE.strength[1]), unit: '×', get: () => CLOUD_SHADOW_TUNE.strength, set: (v: number) => tuneShadow({ strength: v }) },
+  // Row 24a's close: "Cloud shadows", every shadow the clouds cast, together (his of 7 December: "these should be organized together and
+  // should also be clearer to distinguish"): on the ground and everything lit (`cloudSun.ts`), on lower clouds and its reach, and the sky
+  // light under higher clouds (the march's keys, kept: `tune.march.longShadows` and kin).
+  const shadows: Dial[] = [
+    { kind: 'number', key: 'tune.shadow.strength', label: 'On the ground and everything lit', note: SHADOW_STRENGTH_NOTE, min: CLOUD_SHADOW_RANGE.strength[0], max: CLOUD_SHADOW_RANGE.strength[1], step: stepOf(CLOUD_SHADOW_RANGE.strength[0], CLOUD_SHADOW_RANGE.strength[1]), unit: '×', get: () => CLOUD_SHADOW_TUNE.strength, set: (v: number) => tuneShadow({ strength: v }) },
+    ...SHADOW_MARCH_KEYS.map(dialOf),
   ];
-  // The march's group stays first (the console's and the suites' place for it); the shadow's last, so the one list (reversed) shows it
-  // before the look.
+  // The march's group stays first (the console's and the suites' place for it); the one list draws the first three reversed, the march
+  // last of them with the light bake's switch at its end, and "Cloud shadows" right after it (`cloudDialGroups`).
   return [
-    { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach. Every world's.", dials: march },
+    { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
     { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the on-foot step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the shape noise's frame, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
-    { title: "The clouds' shadow", note: "The clouds' shadow on the ground, the far rings, everything the sun lights and the haze's sunlit air (CLOUD_SHADOW_TUNE, `cloudSun.ts`; `__debug.clouds()`' shadow says which source is drawn).", dials: shadow },
+    { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
   ];
 }
+
+/** "Cloud shadows"' title (the one list's last group, after the march and its light bake switch). */
+export const CLOUD_SHADOWS_GROUP = 'Cloud shadows';

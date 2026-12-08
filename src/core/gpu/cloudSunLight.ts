@@ -5,8 +5,8 @@
 // `src/sky/clouds/cloudSunGpu.ts`). Laid on the colour node itself, so everything three builds from it carries it: the shadowed
 // colour the lit materials take (the colour times the cascades' factor), the unshadowed one the leaf cards' own sum reads
 // (`gpuCard.ts`' `baseColorNode`), the ground's and the far rings' (three's lighting, `gpuGround.ts`). With the clouds not
-// drawn, or "Cloud shadow from" at the client's tile, the factor is 1 to the bit (a branch the uniform skips), so the light is
-// three's own; the light count, every light's id and its cast flag (three's key) are as before, so nothing is built in play.
+// drawn, or the light bake switched off or its grids not yet whole, the factor is 1 to the bit (a branch the uniform skips), so the
+// light is three's own; the light count, every light's id and its cast flag (three's key) are as before, so nothing is built in play.
 //
 // Pass 4's one sun visibility (the darkest of the solid terms times the cloud's) takes this call in its own place and the node
 // goes back to three's own in that change.

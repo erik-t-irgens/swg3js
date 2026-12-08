@@ -166,6 +166,22 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(resets('light', { light: [-0.6, 0.64, -0.48] }), 'the light handed over (the sun to the moon at dusk), the same');
   ok(resets('jump', {}, 1000 + cell * 80, 2000), 'a jump of a quarter of the near grid in a frame, the same');
   ok(!resets('slow light', { light: [0.6005, 0.6397, 0.4795] }), 'the sun\'s own slow move is no reset');
+  // Row 24a's close: the quick first sweep. Behind the loading screen (`BAKE_IN[15]`) a frame that finds the grids not valid has both
+  // baked whole (`BAKE_OUT[7]`, the GPU's `wholeNow`) in place of its lines and answers them valid that frame; valid already, or in
+  // play, it does nothing, the cadence's sweep as it was.
+  B.bakeReset();
+  I[15] = 1;
+  frameAt(1 / 60, 1000, 2000);
+  const quickWhole = O[7] > 0.5 && O[1] > 0.5 && O[0] === 0;
+  frameAt(1 / 60, 1000, 2000);
+  const quickOnce = O[7] < 0.5 && O[1] > 0.5 && O[0] > 0;
+  frameAt(1 / 60, 1000, 2000, { reset: true });
+  const quickAgain = O[7] > 0.5 && O[1] > 0.5;
+  I[15] = 0;
+  B.bakeReset();
+  frameAt(1 / 60, 1000, 2000);
+  const inPlay = O[7] < 0.5 && O[1] < 0.5;
+  ok(quickWhole && quickOnce && quickAgain && inPlay, 'behind the loading screen the grids not valid are baked whole in one frame and valid at once, once (a reset there bakes them whole again); in play the sweep is the cadence\'s');
   // The cadence carries every number in its kept arrays: nothing is handed to it, nothing handed back.
   ok(/export function bakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBake.ts')) && /export function writeBakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBakeGpu.ts')) && /export function bakeFloorFrame\(stack: Float32Array \| Float64Array \| null, count: number\): void \{/.test(src('src/sky/clouds/cloudBake.ts')), 'the frame\'s three calls take no number and answer none (the frame\'s record, `BAKE_IN`)');
 }
@@ -252,13 +268,17 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(R.low.liveSteps === 1 && R.medium.liveSteps === 2 && R.high.liveSteps === 3 && R.ultra.liveSteps === 3, 'the tiers set the live steps: Low 1, Medium 2, High and Ultra 3');
   TU.setCloudTier('high');
   Object.assign(T, keep);
-  const march = DI.marchDialGroups().find((g: Any) => g.title === 'The march')!.dials as Any[];
-  const byKey = (k: string) => march.find((d) => d.key === `tune.march.${k}`);
+  // (Row 24a's close: the long shadows, their reach and the openness stand in the clouds' shadows' group beside the switch, the march
+  // keeping the switch, the live steps and the period.)
+  const groups = DI.marchDialGroups() as Any[];
+  const march = groups.find((g: Any) => g.title === 'The march')!.dials as Any[];
+  const shadows = groups.find((g: Any) => g.title === DI.CLOUD_SHADOWS_GROUP)!.dials as Any[];
+  const byKey = (k: string) => [...march, ...shadows].find((d) => d.key === `tune.march.${k}`);
   const sw = byKey('lightBake');
   const ls = byKey('liveSteps');
   ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
   ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
-  ok(byKey('openness').label === 'Shade from decks above' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Shade from decks above" (the check read "Sky openness" backwards: more of it, less open)');
+  ok(byKey('openness').label === 'Sky light under higher clouds' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Sky light under higher clouds" (the check read "Sky openness" backwards: more of it, less open)');
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the wiring
@@ -279,6 +299,11 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch, live steps or long shadows builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
   ok(/const baking = this\.bakeValid && this\.bakeG !== null && this\.bakeOff !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
+  // Row 24a's close: the quick first sweep's wiring, the app's frame saying whether the screen stands, the bake's frame baking whole on
+  // the cadence's word, and the settle waiting for it within its bound, drawing a frame each time it looks.
+  const app = src('src/main.ts').replace(/\r\n/g, '\n');
+  ok(/BAKE_QUICK\.screen = this\.loadingScreen\.opaque \? 1 : 0;/.test(app) && /I\[15\] = BAKE_QUICK\.screen;/.test(now) && /if \(BAKE_OUT\[7\] > 0\.5\) \{\n {6}this\.wholeNow\(renderer\);/.test(gpu.replace(/\r\n/g, '\n')) && /BAKE_QUICK\.settled = \(\) => cloudPassNow\(\)\?\.bakeSettled\(\) \?\? true;/.test(now), "behind an opaque screen the app's frame asks the bake whole, the bake's frame bakes both grids whole on the cadence's word");
+  ok(/while \(!BAKE_QUICK\.settled\(\) && performance\.now\(\) - tBake < LOADING_TUNE\.bakeWaitMs\) \{\n {8}await new Promise\(\(r\) => setTimeout\(r, 20\)\);\n {8}this\.drawFrame\(\);/.test(app), 'the settle waits for the grids whole within `bakeWaitMs`, a frame drawn each time it looks (no frame waits on a program: the bake\'s computes are landed before it is asked)');
   // The row's check: a slice's height is its cell's times the upward stretch (`bk3.w`) wherever a height is made a slice or a slice a
   // height, in the computes and the march's reads alike, so one stretch moves every one of them together (at 1, each the build before's
   // number to the bit, a product by one).
@@ -295,8 +320,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(/const bakeT = cloudPassNow\(\)\?\.bakeTime\(n\) \?\? null;/.test(run) && /return \{ map: x, bake: bk \?\?/.test(run), "`clouds({ time })` answers the bake's time beside the map's, over the same frames");
   const stand = src('tools/swg/bench/clouds/stand.js');
-  ok(/whole: r4\(num\(parts\.march\) \+ num\(parts\.resolve\) \+ num\(parts\.motion\) \+ num\(parts\.composite\) \+ num\(map\) \+ num\(bake\) \+ num\(shadowMap\)\)/.test(stand) && /bake = typeof m\?\.bake\?\.meanMs === 'number'/.test(stand) && /shadowMap = typeof m\?\.shadowMap\?\.meanMs === 'number'/.test(stand) && /wholeP95: sum \? r4\(sum\.p95 \+ num\(map\) \+ num\(bake\) \+ num\(shadowMap\)\)/.test(stand), "the bench's clouds' whole adds the bake's own time and the clouds' shadow's map's (each its mean a frame) as it adds the map's; a build without one adds nought");
+  ok(/whole: r4\(num\(parts\.march\) \+ num\(parts\.resolve\) \+ num\(parts\.motion\) \+ num\(parts\.composite\) \+ num\(map\) \+ num\(bake\)\)/.test(stand) && /bake = typeof m\?\.bake\?\.meanMs === 'number'/.test(stand) && /wholeP95: sum \? r4\(sum\.p95 \+ num\(map\) \+ num\(bake\)\)/.test(stand), "the bench's clouds' whole adds the bake's own time (its mean a frame) as it adds the map's; a build without it adds nought");
+  // (Row 24a's close: the clouds' shadow's own map is gone with its compute, and the benches count none of it.)
   const here = src('tools/swg/bench/clouds/hereReport.mjs');
-  ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\) \+ \(num\(r\.shadowMap\) \?\? 0\);/.test(here) && /shadowMap = typeof m\?\.shadowMap\?\.meanMs === 'number'/.test(src('tools/swg/bench/clouds/here.mjs')), "the Mac's bench counts both too, in the card's frame and the clouds' own");
+  ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\);/.test(here) && !/shadowMap/.test(here + src('tools/swg/bench/clouds/here.mjs') + stand), "the Mac's bench counts the bake too, in the card's frame and the clouds' own, and no bench reads the shadow's map that is gone");
 }
 console.log(`\ncloudBake: ${checks} checks passed`);

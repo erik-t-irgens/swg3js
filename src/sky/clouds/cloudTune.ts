@@ -647,7 +647,7 @@ export const CLOUD_TUNE = {
   /**
    * Row 24a's item 5: long cloud shadows, 1 on: past the light's reach the bake's far grid adds the cloud from there to the top (an anvil
    * darkens the deck below, high decks shade low ones, a low sun lays dark lanes). 0 to start, his answer (behind a switch, off). A
-   * program of its own.
+   * program of its own. On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
    */
   longShadows: 0,
   /**
@@ -658,8 +658,8 @@ export const CLOUD_TUNE = {
   /**
    * Row 24a's item 6: the sky's openness, with the bake: the cloud over a sample's own layer's top counted with its own column for the
    * sky's light on it, times this. 1 to start, the depth as it is (a deck under another deck takes less of the sky's light, as its own
-   * column above would); 0 the build before's sky light. On the shelf as "Shade from decks above" (more is more shade: the row's check
-   * read "Sky openness" as backwards, more of it less open); the key stays the console's.
+   * column above would); 0 the build before's sky light. On the shelf as "Sky light under higher clouds" in the clouds' shadows' group
+   * (more is more shade: the row's check read "Sky openness" as backwards, more of it less open); the key stays the console's.
    */
   openness: 1,
 };

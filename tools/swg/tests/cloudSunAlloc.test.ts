@@ -1,7 +1,8 @@
-// Row 24a's item 8: the clouds' shadow's frame makes nothing. `cloudSunAllocOwn.ts` (the light bake's harness with the shadow from the map,
-// from the bake now and then, the sun's own frame before each, the clouds undrawn a frame now and then, the twin asked four times a
-// frame) run in twelve processes, two waves of six, each the least of three clean windows of 60,000 frames, every process under 0.05
-// bytes a frame with no collection in its window, the map marched and drawn, the bake drawn, the hold met (`testing.md`).
+// Row 24a's item 8 and its close: the clouds' shadow's frame makes nothing. `cloudSunAllocOwn.ts` (the light bake's harness with the
+// shadow from the bake, the client's tile after each cut, the quick first sweep behind a loading screen now and then, the sun's own
+// frame before each, the clouds undrawn a frame now and then, the twin asked four times a frame) run in twelve processes, two waves of
+// six, each the least of three clean windows of 60,000 frames, every process under 0.05 bytes a frame with no collection in its window,
+// the bake drawn, the tile shown, the quick sweep made, the hold met (`testing.md`).
 //
 // Run: node tools/swg/tests/cloudSunAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -20,8 +21,8 @@ interface Answer {
   onScavenges: number;
   ready: boolean;
   drawn: number;
-  bake?: { frames: number; dispatches: number; lines: number; valid: number; landed: number };
-  shadow?: { bake: number; map: number; none: number; cuts: number; sweeps: number; held: number };
+  bake?: { frames: number; dispatches: number; lines: number; valid: number; landed: number; quick: number };
+  shadow?: { bake: number; client: number; held: number };
 }
 const run = (name: string) =>
   new Promise<Answer>((resolve, reject) => {
@@ -50,8 +51,8 @@ const word = (made: number, sc: number, frames: number): string => (sc ? `no cle
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const s = a.shadow!;
-  ok(a.ready && a.drawn > 0 && s.map > 0 && s.bake > 0 && s.sweeps > 0 && s.cuts > 0 && s.held > 0, `process ${i + 1} of 12: the shadow drawn from the map on ${s.map} frames and from the bake on ${s.bake}, ${s.sweeps} sweeps after ${s.cuts} cuts, held to nought ${s.held} times`);
-  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: with the clouds' shadow chosen, marched, drawn and held, the pass's and the sun's frames and the twin make ${word(a.onMade, a.onScavenges, a.frames)}`);
+  ok(a.ready && a.drawn > 0 && s.bake > 0 && s.client > 0 && s.held > 0 && (a.bake?.quick ?? 0) > 0, `process ${i + 1} of 12: the shadow drawn from the bake on ${s.bake} frames, the client's tile on ${s.client} after cuts, ${a.bake?.quick} quick first sweeps behind the screen, held to nought ${s.held} times`);
+  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: with the clouds' shadow drawn, given way, swept whole and held, the pass's and the sun's frames and the twin make ${word(a.onMade, a.onScavenges, a.frames)}`);
 }
 const [base] = await Promise.all([run('./cloudBakeAllocOwn.ts')]);
 ok(base.onScavenges === 0 && all.every((a) => a.onMade <= base.onMade), `every shadow process's bytes are no more than the bake's own harness's (${base.onMade} over ${base.frames} frames): the clouds' shadow adds none`);
