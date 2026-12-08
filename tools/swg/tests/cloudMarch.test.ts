@@ -385,15 +385,94 @@ AIR.tables = keepTables;
     ok(/diagnostics \+= 'diagnostic\( off, derivative_uniformity \);\\n';/.test(three) && /\/\/ global\n\$\{ diagnostics \}/.test(three.replace(/\r\n/g, '\n')), "three writes the uniformity check off at the top of its fragment programs (on every browser but Firefox): the reason these pins are the guard");
     const scan = (text: string): { reads: number; named: number; plain: number } => ({ reads: (text.match(/(?<!face)\.sample\(/g) ?? []).length, named: (text.match(/(?<!face)\.sample\([^;]*?\)\.level\(/g) ?? []).length, plain: (text.match(/\btexture(3D)?\([^()]*(\([^()]*\))?[^()]*,/g) ?? []).length });
     const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
+    // (The clouds' consolidation, C2.1: the cut's far-ring tap is one function now, `tap1Of`, where `cutPair` and `cutCover` each wrote
+    // their own: eight reads in the face's text, nine before.)
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 9 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
   // never shortens a ray's reach.
   ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(sfSpent))'), "the march's loop is built to its most and walks the dial's steps and the surface step's own (a change of steps builds nothing)");
   ok(march.includes('const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);') && !march.includes('shapeOf('), "the march's density is the one density function (`profileAt`) handed nodes");
+}
+
+// ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.3
+// Each band's reach worked on the CPU (`bandReachInto`) is the march's start's own a pixel, as the card ran it at C1's tip: every
+// number the f32 it is handed, `rb = max(rb, select(rl.z <= band.y && rl.w >= band.x, rl.x, 0))` over the six layers.
+{
+  const { BAND_REACH, CLOUD_BAND_FLOATS, bandReachInto, packBands } = await import('../../../src/sky/clouds/cloudLayers.ts');
+  const { writeReachInto } = await import('../../../src/sky/clouds/cloudMarch.ts');
+  const f = Math.fround;
+  /** The card's loop over f32 numbers (C1's tip's march, line for line). */
+  const cardReach = (bands: Float32Array, rch: readonly THREE.Vector4[]): number[] => {
+    const out: number[] = [];
+    for (let b = 0; b < CLOUD_LAYER_MAX; b++) {
+      const lo = f(bands[b * 4]);
+      const hi = f(bands[b * 4 + 1]);
+      let rb = 0;
+      for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+        const r = rch[l];
+        const sel = f(r.z) <= hi && f(r.w) >= lo ? f(r.x) : 0;
+        rb = Math.max(rb, sel);
+      }
+      out.push(rb);
+    }
+    return out;
+  };
+  ok(BAND_REACH.rch === CLOUD_U.rch, "the map's upload works the reach from the very vectors the march's writer keeps");
+  // Random skies: bands packed from stacks of up to six layers, reaches and band ends as the writer writes them, some layers' tops
+  // doubles a hair off an f32 (a storm deck's top, `DECK_TOP`, is one) and some layers outside every band.
+  let seed = 12345;
+  const rnd = (): number => {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    return seed / 4294967296;
+  };
+  let worst = 0;
+  let cases = 0;
+  let roundingMattered = 0;
+  for (let k = 0; k < 4000; k++) {
+    const bands = new Float32Array(CLOUD_BAND_FLOATS);
+    const nb = 1 + Math.floor(rnd() * CLOUD_LAYER_MAX);
+    let y = 200 + rnd() * 800;
+    for (let b = 0; b < nb; b++) {
+      bands[b * 4] = y;
+      y += 300 + rnd() * 4000;
+      bands[b * 4 + 1] = y;
+      y += 100 + rnd() * 2000;
+    }
+    const rch = Array.from({ length: CLOUD_LAYER_MAX }, () => new THREE.Vector4());
+    for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+      const r = rch[l];
+      const drawn = rnd() < 0.8;
+      r.x = rnd() < 0.3 ? 80000 : 50000 + Math.floor(rnd() * 3) * 0.25;
+      r.y = r.x * 0.9 - 1;
+      const b = Math.floor(rnd() * nb);
+      // A layer's ends at a band's own ends to a hair (the f32's rounding decides), inside it, or across two.
+      const pick = rnd();
+      r.z = drawn ? (pick < 0.3 ? bands[b * 4 + 1] + (rnd() - 0.5) * 2e-5 : bands[b * 4] + rnd() * 50) : 1e9;
+      r.w = drawn ? (pick > 0.7 ? bands[b * 4] - rnd() * 4e-5 : bands[b * 4 + 1] + rnd() * 3000.3) : -1e9;
+      if (drawn && (Math.fround(r.w) >= bands[b * 4]) !== (r.w >= bands[b * 4])) roundingMattered++;
+    }
+    const want = cardReach(bands, rch);
+    bandReachInto(bands, rch);
+    for (let b = 0; b < CLOUD_LAYER_MAX; b++) worst = Math.max(worst, Math.abs(bands[b * 4 + 2] - want[b]));
+    cases++;
+  }
+  ok(worst === 0 && roundingMattered > 0, `each band's reach on the CPU is the card's to the bit over ${cases} random skies (${roundingMattered} layer ends where a double's compare and the f32's disagree)`);
+  // The game's own writer: a packed stack, its bands, the reaches `writeReachInto` writes, then the reach, against the card's loop.
+  const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
+  const stack = new Float32Array(CLOUD_STACK_FLOATS);
+  const n = packStack(layers, newStackFrame(), stack);
+  const bands = new Float32Array(CLOUD_BAND_FLOATS);
+  const nb = packBands(stack, n, bands);
+  writeReachInto(CLOUD_U, stack, n);
+  const want = cardReach(bands, CLOUD_U.rch);
+  bandReachInto(bands, BAND_REACH.rch!);
+  ok(nb > 0 && want.slice(0, nb).every((v, b) => v > 0 && bands[b * 4 + 2] === v), `the writer's reaches give each drawn band its reach as the card worked it (${want.slice(0, nb).join(', ')} m)`);
+  const march = src('sky/clouds/cloudMarch.ts');
+  ok(/let rb: Any = band\.z;\n\s*if \(\(before & MARCH_BEFORE\.reach\) !== 0\) \{/.test(march), "the march's start reads each band's reach from its lane (C1's tip's loop built only for the programs probe's before)");
 }
 
 console.log(`\ncloudMarch: ${checks} checks passed`);

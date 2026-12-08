@@ -991,6 +991,40 @@ export function packBands(stack: Float32Array, count: number, out: Float32Array,
   return m;
 }
 
+/** A vector's four lanes (three's `Vector4`, read only). */
+interface Lanes4 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly w: number;
+}
+/**
+ * The clouds' consolidation, C2.3: each layer's reach and band as the march's writer kept them this frame (`cloudMarch.ts`' `u.rch`:
+ * reach, its fade's start, the band's bottom, its top), handed over once by the march as it loads, so the map's upload can work each
+ * band's reach from them (`bandReachInto`). Null until then.
+ */
+export const BAND_REACH: { rch: readonly Lanes4[] | null } = { rch: null };
+/**
+ * The clouds' consolidation, C2.3: each band's reach into its spare third lane (`bands`, `packBands`' out, every band slot): the
+ * farthest-reaching layer standing in it, nought where none does, as the march's start worked it a pixel (pass 3, wave 2's maker T) from
+ * the same numbers on the card: each number rounded to the f32 the card is handed (`Math.fround`), a layer standing in the band where
+ * its bottom is at most the band's top and its top at least the band's bottom, the largest of their reaches and nought. Allocates nothing.
+ */
+export function bandReachInto(bands: Float32Array, rch: readonly Lanes4[]): void {
+  const n = rch.length < CLOUD_LAYER_MAX ? rch.length : CLOUD_LAYER_MAX;
+  for (let b = 0; b < CLOUD_LAYER_MAX; b++) {
+    const lo = bands[b * 4];
+    const hi = bands[b * 4 + 1];
+    let rb = 0;
+    for (let l = 0; l < n; l++) {
+      const r = rch[l];
+      const v = Math.fround(r.z) <= hi && Math.fround(r.w) >= lo ? Math.fround(r.x) : 0;
+      if (v > rb) rb = v;
+    }
+    bands[b * 4 + 2] = rb;
+  }
+}
+
 // ------------------------------------------------------------------------------------------------ the GPU face
 
 /** A node of three's shading language (the port types them loosely, as every GPU file does). */
@@ -1062,11 +1096,16 @@ export interface CloudMapFace {
   slot(layer: Tsl, k: number): Tsl;
   /** A type's profile slot k (0 to `CLOUD_TYPE_VEC4 − 1`): a vec4 node (`p0` to `p2` above); `type` an int node. */
   typeSlot(type: Tsl, k: number): Tsl;
-  /** The frame's vec4 (layers, bands, level, seconds) and band i's vec4 (loY, hiY, 0, 0). */
+  /** The frame's vec4 (layers, bands, level, seconds) and band i's vec4 (loY, hiY, its reach (C2.3's `bandReachInto`), 0). */
   readonly frame: Tsl;
   band(i: Tsl): Tsl;
   /** The empty-air jump (`cloudJump.ts`): a layer's offsets into its wrapped rings, vec4 (the near ring's x and z, the far's). */
   ringOff(layer: Tsl): Tsl;
   /** The empty-air jump: a layer's bound at a cell of its grid (vec4: the lowest and highest height it can draw at there, 0, 0). */
   jumpBound(layer: Tsl, cell: Tsl): Tsl;
+  /**
+   * The clouds' consolidation, C2.1 (debugging's alone): the face as C1's tip wrote it, each ring's read written twice (once alone,
+   * once in the cross-fade), for the programs probe's `before` (`MarchVariant.before`), which holds today's program to it to the byte.
+   */
+  readonly before?: CloudMapFace;
 }

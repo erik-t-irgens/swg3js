@@ -11,7 +11,7 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudsDebug } from '.
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
-import { cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
+import { BAND_REACH, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_GROUND, setGround } from '../../../src/sky/clouds/cloudGround.ts';
 import { RAIN_ROWS } from '../../../src/world/rainHere.ts';
 
@@ -76,6 +76,9 @@ const map = new CloudMapGpu();
 // Pass 3, wave 2 (maker B): the run's own dispatch measured (the upload, its whole-or-part choice by the rings' jump and the
 // parts' turn), the card's compute a stand-in renderer that takes the list and draws nothing.
 (map as unknown as { warmed: boolean }).warmed = true;
+// The clouds' consolidation, C2.3: the upload works each band's reach from the layers' reaches the march's writer keeps (handed over as
+// the march loads; here six of its kind, their ends fractions, so the upload's reach runs every frame).
+if (!BAND_REACH.rch) BAND_REACH.rch = Array.from({ length: 6 }, (_, l) => ({ x: l % 2 === 0 ? 80000 : 50000, y: 44999.5, z: 400.25 + 900.5 * l, w: 3200.75 + 1500.25 * l }));
 run.map = map;
 run.renderer = { compute(_list: unknown): void {} };
 const st = new Float64Array(2);

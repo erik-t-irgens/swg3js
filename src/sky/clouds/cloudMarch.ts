@@ -34,7 +34,7 @@ import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
+import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
@@ -517,6 +517,8 @@ export const SURFACE_INNER_MOST = 8;
 
 /** The session's one set (every chain's pass reads the same objects). */
 export const CLOUD_U: CloudMarchUniforms = newUniforms();
+// The clouds' consolidation, C2.3: the map's upload works each band's reach from the layers' reaches this writer keeps (`bandReachInto`).
+BAND_REACH.rch = CLOUD_U.rch;
 
 /**
  * Row 24a, item 1: the march's per-frame arrays as one uniform array (`cloudArrays.ts`), its vectors the very objects `CLOUD_U`'s and
@@ -2268,7 +2270,20 @@ export interface MarchVariant {
    * read the two the same to the byte (clouds({ programs: { a: {}, b: { ungated: true } } })). Absent or false: the gate built.
    */
   readonly ungated?: boolean;
+  /**
+   * The clouds' consolidation, wave C2 (debugging's): the program as C1's tip built it in the parts named (`MARCH_BEFORE`'s bits), so
+   * the programs probe can hold today's program to it to the byte within one session (clouds({ programs: { a: {}, b: { before: true } } })).
+   * Absent or 0: today's.
+   */
+  readonly before?: number;
 }
+/**
+ * Wave C2's parts a `before` program builds as C1's tip did: C2.1 the map's face (each ring's read written twice), C2.3 the bands' reach
+ * (worked a pixel from the layers' reaches, not read from the band's lane).
+ */
+export const MARCH_BEFORE = { face: 1, reach: 2 } as const;
+/** Every part `before` knows (`before: true`). */
+export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
 export const MARCH_CEILING: MarchVariant = { arrays: 'one', ceiling: true, bake: 0, long: false };
@@ -2380,7 +2395,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const PL4 = g(u.pl4);
   const PL5 = g(u.pl5);
   const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: view(A.poff, u.poff), ptypes: view(A.ptypes, u.ptypes) };
-  const R: Reads = { face: s.face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true, gate: v.calm !== true && v.ungated !== true };
+  // (Wave C2's `before`, debugging's: C2.1's face as C1's tip wrote it.)
+  const before = v.before ?? 0;
+  if ((before & MARCH_BEFORE.face) !== 0 && !s.face.before) throw new Error("the programs probe's before: this map's face keeps no before");
+  const face = (before & MARCH_BEFORE.face) !== 0 ? s.face.before! : s.face;
+  const R: Reads = { face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true, gate: v.calm !== true && v.ungated !== true };
   // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   const dens = densityFn(R, Q, 'full');
@@ -2414,7 +2433,6 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   const G0 = g(u.g0);
   const T6 = g(u.t6);
   const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
-  const face = s.face;
   // The empty-air jump (3 December, `cloudJump.ts`), a function of the program the march calls only where its switch's lane says so
   // (T10.x over 1.5). The walk across empty air: from `t0`, never past `tLim`, cell after cell of each layer's grid along the ray's
   // read place (leaned as every map read is), each layer proving its stretch empty from its cell's bound (`jumpFreeOf`, `jumpZoneOf`,
@@ -2569,11 +2587,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
     for (let b = 0; b < CLOUD_LAYER_MAX; b++) {
       const band = vec4(face.band(int(b))).toVar(`swgCloudB${b}`);
       // Pass 3, wave 2 (maker T): a band reaches as far as the farthest-reaching layer standing in it (a storm deck's 80 km,
-      // the rest 50), so a sky with towers in its low deck walks no farther through its high one.
-      let rb: Any = float(0);
-      for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
-        const rl = vec4(RCH.element(l));
-        rb = max(rb, select(rl.z.lessThanEqual(band.y).and(rl.w.greaterThanEqual(band.x)), rl.x, float(0)));
+      // the rest 50), so a sky with towers in its low deck walks no farther through its high one. The clouds' consolidation, C2.3:
+      // worked once a frame on the CPU from the same numbers, rounded as the card rounds them (`bandReachInto`), into the band's
+      // third lane; `before`'s program works it here a pixel, six layers a band, as C1's tip did.
+      let rb: Any = band.z;
+      if ((before & MARCH_BEFORE.reach) !== 0) {
+        rb = float(0);
+        for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+          const rl = vec4(RCH.element(l));
+          rb = max(rb, select(rl.z.lessThanEqual(band.y).and(rl.w.greaterThanEqual(band.x)), rl.x, float(0)));
+        }
       }
       const ta = band.x.sub(camY).div(dy);
       const tb = band.y.sub(camY).div(dy);
@@ -4879,9 +4902,15 @@ export interface MarchProgramSpec {
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm, ungated }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm, ungated, before }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'ungated') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm, ungated)`;
+    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'ungated' && k !== 'before') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm, ungated, before)`;
+    // (Wave C2: the program as C1's tip built it, wholly (`true`) or in the parts named.)
+    const parts = Object.keys(MARCH_BEFORE) as (keyof typeof MARCH_BEFORE)[];
+    let before = 0;
+    if (s.before === true) before = MARCH_BEFORE_ALL;
+    else if (Array.isArray(s.before) && s.before.every((p) => (parts as unknown[]).includes(p))) for (const p of s.before as (keyof typeof MARCH_BEFORE)[]) before |= MARCH_BEFORE[p];
+    else if (s.before !== undefined && s.before !== false) return `${side}.before: true (C1's tip's program in every part wave C2 trims) or a list of the parts (${parts.join(', ')}), not ${JSON.stringify(s.before)}`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     // (Row 24a's item 7: the storm program without the storm light gate, the program the gate stands for.)
     if (s.ungated !== undefined && typeof s.ungated !== 'boolean') return `${side}.ungated: true (the storm program without the storm light gate) or false, not ${JSON.stringify(s.ungated)}`;
@@ -4895,7 +4924,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true };
+    const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true, before };
     return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
   };
   const a = spec(o.a, 'a');

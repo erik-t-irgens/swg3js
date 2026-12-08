@@ -625,7 +625,12 @@ const sizeOf = (x: TexelOut): number => {
     .map((s) => s.replace('.add(t12v.z.add(s6.w.mul(float(1).sub(t12v.z))).mul(hRel));', '.add(t12v.z.mul(hRel));'));
   ok(lines.length >= 10 && lines.every((s) => gpu.includes(s)), `the card's first two slices are worked by ${TODAY}'s own lines (${lines.length} lines found again)`);
   const sampleOf = (s: string): string => s.slice(s.indexOf('      sample: (layer: Any, rel: Any): Any => {'), s.indexOf('      // Pass 3, W2b part D (part B\'s checker, item 3)'));
-  ok(sampleOf(oldGpu).length > 200 && sampleOf(gpu).startsWith(sampleOf(oldGpu).slice(0, sampleOf(oldGpu).indexOf('return out;'))), "and the face's read of the first slice is its own");
+  // (The clouds' consolidation, C2.1: the face reads each ring once, the near read alone inside the fade, blended with the far read by the
+  // same smoothstep over the near ring's last tenth, the far read alone past it, nought past the far ring: the same reads and blend as
+  // the base's three-way choice, which wrote each ring's read twice. The programs probe holds the two to the byte on the card.)
+  const was = sampleOf(oldGpu).slice(0, sampleOf(oldGpu).indexOf('return out;'));
+  const ours = sampleOf(gpu).slice(0, sampleOf(gpu).indexOf('return out;'));
+  ok(was.length > 200 && ['const out = vec4(0, 0, 0, 1).toVar();', 'out.assign(readN(l, rel));', 'readF(l, rel)', 'smoothstep(fade0, halfN, d)'].every((s) => was.includes(s) && ours.includes(s)) && /If\(d\.lessThan\(halfN\), \(\) => \{\n\s*out\.assign\(readN\(l, rel\)\);\n\s*\}\);\n\s*If\(d\.greaterThanEqual\(fade0\)\.and\(d\.lessThan\(halfF\)\), \(\) => \{\n\s*const f = vec4\(readF\(l, rel\)\)\.toVar\(\);\n\s*If\(d\.lessThan\(halfN\), \(\) => \{\n\s*out\.assign\(mix\(out, f, smoothstep\(fade0, halfN, d\)\)\);\n\s*\}\)\.Else\(\(\) => \{\n\s*out\.assign\(f\);/.test(ours), "and the face's read of the first slice is its own: the same reads, blend and nought, each ring read once (C2.1)");
 }
 
 // ---------------------------------------------------------------------------------------------- the dials

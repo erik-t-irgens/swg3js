@@ -835,7 +835,23 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A
   // term on one ring alone (here, or in the twin's `evalTexel`) must move the bound to the union of both cells' channels first.
-  ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && /m\.assign\(mix\(readN\(l, rel\), tap1\(farT\), k\)\);/.test(g) && /g\.assign\(mix\(readN\(l, rel, near3T\), tap1\(far3T\), k\)\);/.test(g), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
+  // (The clouds' consolidation, C2.1: each ring read once, the cross-fade blending the near read with the far one; the game's face alone,
+  // not the before kept for the programs probe.)
+  const gFace = g.slice(g.indexOf('const now: CloudMapFace = {'), g.indexOf("// The clouds' consolidation, C2.1 (debugging's alone)"));
+  const cutP = gFace.slice(gFace.indexOf('cutPair: ('), gFace.indexOf('cutCover: ('));
+  {
+    const fnOf = (name: string, next: string): string => gFace.slice(gFace.indexOf(`${name}: (`), gFace.indexOf(`${next}: (`));
+    const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
+    const rows = [
+      ['sample', 'sampleProfile', 1, 1, 0],
+      ['sampleProfile', 'cutPair', 1, 1, 0],
+      ['cutPair', 'cutCover', 2, 0, 2],
+      ['cutCover', 'stormAt', 1, 0, 1],
+    ] as const;
+    const got = rows.map(([f, nx]) => { const s = fnOf(f, nx); return [count(s, /readN\(/g), count(s, /readF\(/g), count(s, /tap1Of\(/g)]; });
+    ok(rows.every(([, , n, f, t], i) => got[i][0] === n && got[i][1] === f && got[i][2] === t), `the clouds' consolidation, C2.1: each ring's read written once in the game's face (near, B-spline far, far tap: ${got.map((x, i) => `${rows[i][0]} ${x.join('/')}`).join(', ')})`);
+  }
+  ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && cutP.length > 0 && /m\.assign\(readN\(l, rel\)\);/.test(cutP) && /g\.assign\(readN\(l, rel, near3T\)\);/.test(cutP) && /const fm = vec4\(tap1Of\(l, rel, farT\)\)\.toVar\(\);/.test(cutP) && /const fg = vec4\(tap1Of\(l, rel, far3T\)\)\.toVar\(\);/.test(cutP) && /m\.assign\(mix\(m, fm, k\)\);/.test(cutP) && /g\.assign\(mix\(g, fg, k\)\);/.test(cutP), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
   ok(/lo\.assign\(min\(lo, b\.x\)\);/.test(m) && /hi\.assign\(max\(hi, b\.y\)\);/.test(m), "the march takes the union of the cells' bounds where both rings are read (this test's walk, part 3)");
   ok(/const jt = jumpTexelOf\(JUMP_MAP, high, v\.x, v\.y, v\.z, v\.w, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
   // (Step 3's part 5 and his notes of 4 December: the broad base by its own pair as a core's, and an anvil's egg as cover with the whole

@@ -17,10 +17,12 @@ import { StorageArrayTexture, StorageBufferAttribute } from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import * as TSL from 'three/tsl';
 import {
+  BAND_REACH,
   CLOUD_BAND_FLOATS,
   CLOUD_LAYER_MAX,
   CLOUD_LAYER_VEC4,
   CLOUD_MAP_RINGS,
+  bandReachInto,
   CLOUD_STACK_FLOATS,
   CLOUD_TYPE_COUNT,
   CLOUD_TYPE_FLOATS,
@@ -829,20 +831,33 @@ export class CloudMapGpu {
       const tap = (u: Any, v: Any): Any => pic.sample(vec2(u, v)).depth(l).level(0);
       return tap(p0.x, p0.y).mul(g0.x.mul(g0.y)).add(tap(p1.x, p0.y).mul(g1.x.mul(g0.y))).add(tap(p0.x, p1.y).mul(g0.x.mul(g1.y))).add(tap(p1.x, p1.y).mul(g1.x.mul(g1.y)));
     };
-    this.face = {
+    // The far ring's one bilinear tap of a picture at a layer (the cut's reads there: `cutPair`, `cutCover`).
+    const tap1Of = (l: Any, rel: Any, pic: Any): Any => {
+      const o = off.element(l);
+      return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
+    };
+    // The clouds' consolidation, C2.1: each ring read once. The near ring is read inside its reach (`halfN`) and the far ring from
+    // the cross-fade's start (`fade0`) to its own reach, each written once into the program; then the near read alone inside the
+    // fade, the two blended by the same smoothstep over the near ring's last tenth, or the far read alone (the three ways as before:
+    // inside the fade the near read is taken as it is, never blended at a weight of nought). The same reads, places, levels and blend
+    // as C1's tip, which wrote each ring's read twice (once alone and once in the blend); the programs probe holds the two to the byte
+    // (`before`, below).
+    const now: CloudMapFace = {
       sample: (layer: Any, rel: Any): Any => {
         const l = int(layer);
         const d = max(abs(rel.x), abs(rel.z));
         const out = vec4(0, 0, 0, 1).toVar();
-        If(d.lessThan(fade0), () => {
+        If(d.lessThan(halfN), () => {
           out.assign(readN(l, rel));
-        })
-          .ElseIf(d.lessThan(halfN), () => {
-            out.assign(mix(readN(l, rel), readF(l, rel), smoothstep(fade0, halfN, d)));
-          })
-          .ElseIf(d.lessThan(halfF), () => {
-            out.assign(readF(l, rel));
+        });
+        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
+          const f = vec4(readF(l, rel)).toVar();
+          If(d.lessThan(halfN), () => {
+            out.assign(mix(out, f, smoothstep(fade0, halfN, d)));
+          }).Else(() => {
+            out.assign(f);
           });
+        });
         return out;
       },
       // The shape proof's preparation: the third slice at a place, as `sample` reads the first (the near ring inside its reach,
@@ -851,15 +866,17 @@ export class CloudMapGpu {
         const l = int(layer);
         const d = max(abs(rel.x), abs(rel.z));
         const out = vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0).toVar();
-        If(d.lessThan(fade0), () => {
+        If(d.lessThan(halfN), () => {
           out.assign(readN(l, rel, near3T));
-        })
-          .ElseIf(d.lessThan(halfN), () => {
-            out.assign(mix(readN(l, rel, near3T), readF(l, rel, far3T), smoothstep(fade0, halfN, d)));
-          })
-          .ElseIf(d.lessThan(halfF), () => {
-            out.assign(readF(l, rel, far3T));
+        });
+        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
+          const f = vec4(readF(l, rel, far3T)).toVar();
+          If(d.lessThan(halfN), () => {
+            out.assign(mix(out, f, smoothstep(fade0, halfN, d)));
+          }).Else(() => {
+            out.assign(f);
           });
+        });
         return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
       },
       // The role swap: a low layer's two slices at a place as the cut reads them, the first (the mix and the base) and the third (the
@@ -870,24 +887,23 @@ export class CloudMapGpu {
       cutPair: (layer: Any, rel: Any, out: [Any, Any]): void => {
         const l = int(layer);
         const d = max(abs(rel.x), abs(rel.z));
-        const tap1 = (pic: Any): Any => {
-          const o = off.element(l);
-          return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
-        };
         const [m, g] = out;
-        If(d.lessThan(fade0), () => {
+        If(d.lessThan(halfN), () => {
           m.assign(readN(l, rel));
           g.assign(readN(l, rel, near3T));
-        })
-          .ElseIf(d.lessThan(halfN), () => {
+        });
+        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
+          const fm = vec4(tap1Of(l, rel, farT)).toVar();
+          const fg = vec4(tap1Of(l, rel, far3T)).toVar();
+          If(d.lessThan(halfN), () => {
             const k = smoothstep(fade0, halfN, d);
-            m.assign(mix(readN(l, rel), tap1(farT), k));
-            g.assign(mix(readN(l, rel, near3T), tap1(far3T), k));
-          })
-          .ElseIf(d.lessThan(halfF), () => {
-            m.assign(tap1(farT));
-            g.assign(tap1(far3T));
+            m.assign(mix(m, fm, k));
+            g.assign(mix(g, fg, k));
+          }).Else(() => {
+            m.assign(fm);
+            g.assign(fg);
           });
+        });
       },
       // The role swap's fixer: a low layer's third slice alone by `cutPair`'s rule (a light step's own cover and wetness, the
       // column and the types being the lit sample's). Past the far ring nought (no cover).
@@ -895,19 +911,17 @@ export class CloudMapGpu {
         const l = int(layer);
         const d = max(abs(rel.x), abs(rel.z));
         const g = vec4(0, 0, 0, 0).toVar();
-        const tap1 = (pic: Any): Any => {
-          const o = off.element(l);
-          return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
-        };
-        If(d.lessThan(fade0), () => {
+        If(d.lessThan(halfN), () => {
           g.assign(readN(l, rel, near3T));
-        })
-          .ElseIf(d.lessThan(halfN), () => {
-            g.assign(mix(readN(l, rel, near3T), tap1(far3T), smoothstep(fade0, halfN, d)));
-          })
-          .ElseIf(d.lessThan(halfF), () => {
-            g.assign(tap1(far3T));
+        });
+        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
+          const fg = vec4(tap1Of(l, rel, far3T)).toVar();
+          If(d.lessThan(halfN), () => {
+            g.assign(mix(g, fg, smoothstep(fade0, halfN, d)));
+          }).Else(() => {
+            g.assign(fg);
           });
+        });
         return g;
       },
       // Step 3's part 3: the storm slice at a place, one bilinear tap of the layer's first page on the far ring's texels (the far ring's
@@ -946,6 +960,52 @@ export class CloudMapGpu {
       // its bound at a cell (`cloudJump.ts`' layout: the far ring's cells, then the near ring's), read only.
       ringOff: (layer: Any): Any => off.element(int(layer)),
       jumpBound: (layer: Any, cell: Any): Any => boundR.element(int(layer).mul(int(JUMP_LAYER_CELLS)).add(int(cell))),
+    };
+    // The clouds' consolidation, C2.1 (debugging's alone): the four reads as C1's tip wrote them, each ring's read written twice, for
+    // the programs probe's `before` (`MarchVariant.before`); nothing the game draws calls them.
+    const near1 = (l: Any, rel: Any, pic: Any, picF: Any, far: (l: Any, rel: Any, pic: Any) => Any, rest: () => Any): Any => {
+      const d = max(abs(rel.x), abs(rel.z));
+      const out = rest().toVar();
+      If(d.lessThan(fade0), () => {
+        out.assign(readN(l, rel, pic));
+      })
+        .ElseIf(d.lessThan(halfN), () => {
+          out.assign(mix(readN(l, rel, pic), far(l, rel, picF), smoothstep(fade0, halfN, d)));
+        })
+        .ElseIf(d.lessThan(halfF), () => {
+          out.assign(far(l, rel, picF));
+        });
+      return out;
+    };
+    this.face = {
+      ...now,
+      before: {
+        ...now,
+        sample: (layer: Any, rel: Any): Any => near1(int(layer), rel, nearT, farT, readF, () => vec4(0, 0, 0, 1)),
+        sampleProfile: (layer: Any, rel: Any): Any => {
+          const out = near1(int(layer), rel, near3T, far3T, readF, () => vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0));
+          return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
+        },
+        cutPair: (layer: Any, rel: Any, out: [Any, Any]): void => {
+          const l = int(layer);
+          const d = max(abs(rel.x), abs(rel.z));
+          const [m, g] = out;
+          If(d.lessThan(fade0), () => {
+            m.assign(readN(l, rel));
+            g.assign(readN(l, rel, near3T));
+          })
+            .ElseIf(d.lessThan(halfN), () => {
+              const k = smoothstep(fade0, halfN, d);
+              m.assign(mix(readN(l, rel), tap1Of(l, rel, farT), k));
+              g.assign(mix(readN(l, rel, near3T), tap1Of(l, rel, far3T), k));
+            })
+            .ElseIf(d.lessThan(halfF), () => {
+              m.assign(tap1Of(l, rel, farT));
+              g.assign(tap1Of(l, rel, far3T));
+            });
+        },
+        cutCover: (layer: Any, rel: Any): Any => near1(int(layer), rel, near3T, far3T, tap1Of, () => vec4(0, 0, 0, 0)),
+      },
     };
   }
 
@@ -1447,6 +1507,10 @@ export class CloudMapGpu {
     copyInto(this.stackV, stack, CLOUD_STACK_FLOATS);
     copyInto(this.typesV, types, CLOUD_TYPE_FLOATS);
     copyInto(this.planV, plan, PLAN_FLOATS);
+    // The clouds' consolidation, C2.3: each band's reach into its spare lane, from the layers' reaches the march's writer kept this
+    // frame (the march's start read the band and the reaches and worked it a pixel before).
+    const rch = BAND_REACH.rch;
+    if (rch !== null) bandReachInto(bands, rch);
     copyInto(this.bandsV, bands, CLOUD_BAND_FLOATS);
     copyInto(this.tuneV, tune, MAP_TUNE_FLOATS);
     copyInto(this.regionsV, regions, CLOUD_REGION_MAX * 4);
