@@ -90,7 +90,10 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   // (Row 24a's item 3: the bake's computes read the one array and their lines' array, in their own section.)
   const outsideBake = now.slice(0, bakeAt) + now.slice(bakeEnd);
   ok((outsideBake.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
-  ok(!/StorageBufferAttribute|writeBuffer|sendMarchArrays/.test(now), 'nothing is copied or sent for them in the frame: three sends the vectors as it sent the six');
+  // (The clouds' consolidation, C2.4: the ray's light values' buffer, which the frame's compute writes on the card, set aside; nothing of
+  // the arrays is in it.)
+  const lightValues = 'export const LIGHT_VALUES = new WEBGPU.StorageBufferAttribute(new Float32Array(12), 4);';
+  ok(now.split(lightValues).length === 2 && !/StorageBufferAttribute|writeBuffer|sendMarchArrays/.test(now.replace(lightValues, '')), 'nothing is copied or sent for them in the frame: three sends the vectors as it sent the six');
   // The probe refuses what no program is built with, before anything is built: the graph reads any `arrays` but 'six' as 'one', so
   // an unchecked value (the storage buffer's 'uniform', gone) held the game's program to itself and answered the same.
   const refused = (o: Record<string, unknown>): boolean => {

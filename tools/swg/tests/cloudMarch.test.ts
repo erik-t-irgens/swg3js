@@ -475,4 +475,28 @@ AIR.tables = keepTables;
   ok(/let rb: Any = band\.z;\n\s*if \(\(before & MARCH_BEFORE\.reach\) !== 0\) \{/.test(march), "the march's start reads each band's reach from its lane (C1's tip's loop built only for the programs probe's before)");
 }
 
+// ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.4
+// The ray's light values the same at every pixel (the two ambients, the ground's sunlight, the camera's multiple scattering) are worked
+// once a frame by a compute of one thread into three vectors the march reads; the compute's expressions are the march's own before it
+// (`lightValuesOf`, the text C1's tip wrote at each pixel, which `before`'s `light` still builds there), the compute lands with the march
+// and runs before it each frame. (The programs probe holds the picture to `before` on the card, to the byte.)
+{
+  const march = src('sky/clouds/cloudMarch.ts');
+  const fn = march.slice(march.indexOf('function lightValuesOf('), march.indexOf('/** C2.4: the compute that works'));
+  const inMarch = march.slice(march.indexOf("    const lightBefore = (before & MARCH_BEFORE.light) !== 0;"), march.indexOf("    const bounce = G0.xyz.mul(sunGround)"));
+  const flat = (s: string): string => s.replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, '');
+  // Each value's expression in the compute's function and in the march's own before-path, the same to the character (comments and
+  // spaces aside).
+  const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')"];
+  ok(fn.length > 400 && inMarch.length > 400 && exprs.every((e) => flat(fn).includes(e) && flat(inMarch).includes(e)), "the compute works the four values by the very expressions the march's before-path keeps");
+  ok(flat(march).includes("constmsCamL=lightBefore?dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam'):lv0.w.toVar('swgCloudMsCam');") && flat(fn).includes("dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"), "and the camera's multiple scattering the same, read from the first vector's fourth lane");
+  ok(/storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\)/.test(inMarch) && /: lv0\.xyz\.toVar\('swgCloudAmb'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(1\)\)\)\.xyz\.toVar\('swgCloudAmbSun'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(2\)\)\)\.xyz;/.test(inMarch), 'the march reads the three vectors (read only), each once a ray');
+  const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
+  ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
+  const frame = march.indexOf('if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);');
+  const sun = march.indexOf('    this.sunStep(ctx);\n');
+  const firstDraw = march.indexOf('let readL: THREE.Texture;');
+  ok(frame > sun && sun > 0 && firstDraw > frame, "and dispatched each frame after the shadow's frame, before any of the march's programs is drawn");
+}
+
 console.log(`\ncloudMarch: ${checks} checks passed`);

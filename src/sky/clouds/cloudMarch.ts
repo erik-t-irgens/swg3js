@@ -100,7 +100,7 @@ function blueNoiseTexture(): THREE.DataTexture {
   return t;
 }
 
-const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, interleavedGradientNoise, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, interleavedGradientNoise, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -2279,9 +2279,58 @@ export interface MarchVariant {
 }
 /**
  * Wave C2's parts a `before` program builds as C1's tip did: C2.1 the map's face (each ring's read written twice), C2.3 the bands' reach
- * (worked a pixel from the layers' reaches, not read from the band's lane).
+ * (worked a pixel from the layers' reaches, not read from the band's lane), C2.4 the ray's light values (worked a pixel from the air's
+ * tables, not read from the frame's compute).
  */
-export const MARCH_BEFORE = { face: 1, reach: 2 } as const;
+export const MARCH_BEFORE = { face: 1, reach: 2, light: 4 } as const;
+
+/**
+ * The clouds' consolidation, C2.4: the ray's light values, the same at every pixel of a frame, worked once a frame by a compute of one
+ * thread (`lightValuesCompute`, built with the march in `build`, its landing among the march's, dispatched before the march each frame,
+ * so no program reads it unwritten) into three vectors the march reads: (the sky's light from above and the far side with the night's
+ * floor, `ambUp`; the multiple scattering at the camera along the night light's way, `msCamL`), (the sunward sky's, `ambSun`; 0) and (each
+ * sun's light on level ground through the air, `sunGround`; 0). Their nodes are `lightValuesOf`'s, the very expressions each pixel worked.
+ */
+export const LIGHT_VALUES = new WEBGPU.StorageBufferAttribute(new Float32Array(12), 4);
+/** The light values' one thread (a workgroup of one), its dispatch kept (nothing made a frame). */
+const LIGHT_DISPATCH: [number, number, number] = [1, 1, 1];
+
+/** The ray's light values as nodes (C2.4: the compute's; the march's own before it, `before`'s `light`), named as the march named them. */
+function lightValuesOf(tables: Any, n: Any, LIGHT: Any, NIGHT: Any, P0: Any): { ambUp: Any; ambSun: Any; sunGround: Any; msCamL: Any } {
+  const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
+  const sunAz = normalize(vec3(n.sunDir.x, 0, n.sunDir.z).add(vec3(1e-4, 0, 0))).toVar('swgCloudSunAz');
+  // The look wave, round 1: the ambient in two parts, the zenith's and the far side's (with the night's floor) and the sun's side's, so
+  // the light march's depth can take the sunward sky from a cloud's shaded side (`skyBorrow`).
+  const ambUp = vec3(tables.skyRadiance(vec3(0, 1, 0)))
+    .add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0, 0.15, 0))))))
+    .mul(1 / 3)
+    // Pass 3, wave 2 (maker B, the night): the drama's share of the night's floor beside the sky's own light.
+    .add(NIGHT.xyz)
+    .toVar('swgCloudAmb');
+  const ambSun = vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun');
+  // The colour wave (pass 3, W1): each sun's light on level ground through the air (the ground's bounce takes it over pi).
+  const sunGround = n.sunTop
+    .mul(vec3(tables.transmittanceAt(float(0.001), n.sunDir.y)))
+    .mul(max(n.sunDir.y, 0))
+    .add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001), n.sun2Dir.y))).mul(max(n.sun2Dir.y, 0)));
+  // Pass 3, wave 2 (maker B, the night): the height ratio read along the night light's way.
+  const msCamL = dot(vec3(tables.multiScatterAt(P0.w, Ldir.y)), vec3(1 / 3)).toVar('swgCloudMsCam');
+  return { ambUp, ambSun, sunGround, msCamL };
+}
+
+/** C2.4: the compute that works the ray's light values once a frame into `LIGHT_VALUES` (one thread; the air's tables must exist). */
+export function lightValuesCompute(u: CloudMarchUniforms): Any {
+  const tables = AIR.tables;
+  if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
+  const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
+  const out = storage(LIGHT_VALUES, 'vec4', 3);
+  return Fn(() => {
+    const v = lightValuesOf(tables, tables.nodes, g(u.light), g(u.night), g(u.p0));
+    out.element(int(0)).assign(vec4(v.ambUp, v.msCamL));
+    out.element(int(1)).assign(vec4(v.ambSun, 0));
+    out.element(int(2)).assign(vec4(v.sunGround, 0));
+  })().computeKernel([1]);
+}
 /** Every part `before` knows (`before: true`). */
 export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
@@ -2635,24 +2684,33 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
     const glowK = float(1).sub(T8.x.mul(smoothstep(T8.y, float(0.995), dot(dir, n.sunDir)).mul(smoothstep(-0.05, 0.05, n.sunDir.y)))).toVar('swgCloudGlowK');
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
-    const sunAz = normalize(vec3(n.sunDir.x, 0, n.sunDir.z).add(vec3(1e-4, 0, 0))).toVar('swgCloudSunAz');
+    // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
+    // (`LIGHT_VALUES`, worked by `lightValuesOf`'s very expressions); `before`'s `light` works them here a pixel, as C1's tip did.
+    const lightBefore = (before & MARCH_BEFORE.light) !== 0;
+    const LV = lightBefore ? null : storage(LIGHT_VALUES, 'vec4', 3).toReadOnly().setGroup(renderGroup);
+    const lv0 = LV ? vec4(LV.element(int(0))).toVar('swgCloudLv0') : null;
+    const sunAz = lightBefore ? normalize(vec3(n.sunDir.x, 0, n.sunDir.z).add(vec3(1e-4, 0, 0))).toVar('swgCloudSunAz') : null;
     // The look wave, round 1: the ambient in two parts, the zenith's and the far side's (with the night's floor) and the sun's
     // side's, so the light march's depth can take the sunward sky from a cloud's shaded side (`skyBorrow`).
-    const ambUp = vec3(tables.skyRadiance(vec3(0, 1, 0)))
-      .add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0, 0.15, 0))))))
-      .mul(1 / 3)
-      // Pass 3, wave 2 (maker B, the night): the drama's share of the night's floor beside the sky's own light (at 1, as the land's
-      // hemisphere takes it; at the 0 start, none).
-      .add(NIGHT.xyz)
-      .toVar('swgCloudAmb');
-    const ambSun = vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun');
+    const ambUp = lightBefore
+      ? vec3(tables.skyRadiance(vec3(0, 1, 0)))
+          .add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0, 0.15, 0))))))
+          .mul(1 / 3)
+          // Pass 3, wave 2 (maker B, the night): the drama's share of the night's floor beside the sky's own light (at 1, as the land's
+          // hemisphere takes it; at the 0 start, none).
+          .add(NIGHT.xyz)
+          .toVar('swgCloudAmb')
+      : lv0.xyz.toVar('swgCloudAmb');
+    const ambSun = lightBefore ? vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun') : vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');
     // The colour wave (pass 3, W1): the ground's light thrown up into a base (`groundBounce`, L13.w), once a ray: the ground's
     // albedo (the air record's, G0) times each sun's light on level ground through the air over pi (a Lambert ground's
     // radiance), nought with the suns down.
-    const sunGround = n.sunTop
-      .mul(vec3(tables.transmittanceAt(float(0.001), n.sunDir.y)))
-      .mul(max(n.sunDir.y, 0))
-      .add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001), n.sun2Dir.y))).mul(max(n.sun2Dir.y, 0)));
+    const sunGround = lightBefore
+      ? n.sunTop
+          .mul(vec3(tables.transmittanceAt(float(0.001), n.sunDir.y)))
+          .mul(max(n.sunDir.y, 0))
+          .add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001), n.sun2Dir.y))).mul(max(n.sun2Dir.y, 0)))
+      : vec4(LV.element(int(2))).xyz;
     const bounce = G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');
     // The look wave, round 1: the angle terms once a ray (the cosines and each body's octaves' phases are the same at
     // every sample of it), the rim lobe in single scattering.
@@ -2663,7 +2721,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
     const cL = dot(dir, Ldir).toVar('swgCloudCL');
     // Pass 3, wave 2 (maker B, the night): the height ratio read along the night light's way (the sun by day, to the bit; the
     // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
-    const msCamL = dot(vec3(tables.multiScatterAt(P0.w, Ldir.y)), vec3(1 / 3)).toVar('swgCloudMsCam');
+    const msCamL = lightBefore ? dot(vec3(tables.multiScatterAt(P0.w, Ldir.y)), vec3(1 / 3)).toVar('swgCloudMsCam') : lv0.w.toVar('swgCloudMsCam');
     const stored = storedOf().toVar('swgCloudStored');
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
@@ -3584,6 +3642,8 @@ export class GpuCloudPass implements FxPass {
   private bakeOff: ChainGraph | null = null;
   private bakeKey = 0;
   private bakeC: CloudBake | null = null;
+  /** The clouds' consolidation, C2.4: the ray's light values' compute (lightValuesCompute), made in uild, run before the march each frame. */
+  private lightC: Any = null;
   private bakeValid = false;
   private bakeVersion = -1;
   /** Row 24a's item 8: the clouds' shadow's check's compute, debugging's, made at its first ask. */
@@ -3681,6 +3741,10 @@ export class GpuCloudPass implements FxPass {
     this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, reversed });
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
     const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
+    // C2.4: the ray's light values' compute, compiled beside the graphs: the march lands only once it has, so none reads it unwritten.
+    this.lightC = lightValuesCompute(CLOUD_U);
+    markCloudComputes([this.lightC], 'light');
+    jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])));
     const prev = r.getRenderTarget();
     try {
       for (const [into, g] of [
@@ -4620,6 +4684,9 @@ export class GpuCloudPass implements FxPass {
     // Row 24a's item 8 and its close: the clouds' shadow's frame after the bake's (drawn from the bake where its grids are whole, the
     // client's tile given way to it), nothing dispatched.
     this.sunStep(ctx);
+    // C2.4: the ray's light values for this frame, before any march program reads them (the air's tables and the march's uniforms
+    // are this frame's by now).
+    if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);
     let readL: THREE.Texture;
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
@@ -4862,6 +4929,7 @@ export class GpuCloudPass implements FxPass {
       if (w && w !== g) w.material.dispose();
     }
     this.bakeC?.dispose();
+    this.lightC?.dispose?.();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
