@@ -1428,7 +1428,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       ? { warmed: map.warmed, warmMs: round(map.warmMs, 0), dispatches: map.dispatches, rings: { near: `${CLOUD_MAP_RINGS.near.size}² over ±${CLOUD_MAP_RINGS.near.span / 2000} km`, far: `${CLOUD_MAP_RINGS.far.size}² over ±${CLOUD_MAP_RINGS.far.span / 2000} km` }, slices: CLOUD_LAYER_MAX, regions: r.mf.regionCount, mainThreadUs: round(r.cpuUs, 1) }
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
-    // Row 24a's item 8: the clouds' shadow (its source, what is drawn, the map's sweeps).
+    // Row 24a's item 8: the clouds' shadow (its strength, whether the bake's is drawn, the tile's give-way, the frames' counts, the stack's span).
     shadow: cloudSunReport(),
     // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
     rain: (() => {

@@ -95,7 +95,7 @@ export const SUN_CHECK_REACH = 64_000;
 
 /**
  * The uniforms every reader takes (single vectors of the render group, written in place, begun as fractions):
- *   cs0 (the bake's shadow drawn, 0 or 1; the camera's height, world metres; the client's tile gives way, 0 or 1; unused): every
+ *   cs0 (the bake's shadow drawn, 0 or 1; the camera's height, world metres; the client's tile gives way, 0 or 1; unused, never written): every
  *       reader's point is the camera's offset to it (the anchor rule: no place from the world's middle is handed to the card), the
  *       camera's place kept in SUN_IN in doubles;
  *   cs1 (the light's way, unit; the strength).
@@ -113,7 +113,7 @@ export const SUN_U = {
  */
 export const SUN_IN = new Float64Array(12);
 /** The state: [0] 1 from the sun's own frame (`cloudSunHold`) until the clouds' pass writes (nought). */
-export const SUN_STATE = new Float64Array(4);
+export const SUN_STATE = new Float64Array(1);
 /**
  * The frame's word and the counts since the start: [0] the bake's shadow drawn this frame (1), [1] the client's tile gives way (1),
  * [2] frames the bake's shadow was drawn, [3] frames its grids were whole under a light too low to cast, [4] frames with the clouds
@@ -177,7 +177,6 @@ export function cloudSunFrame(): void {
   u.cs0.x = drawn;
   u.cs0.y = I[1];
   u.cs0.z = give;
-  u.cs0.w = 0;
   u.cs1.x = I[6];
   u.cs1.y = I[7];
   u.cs1.z = I[8];
