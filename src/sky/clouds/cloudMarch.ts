@@ -38,7 +38,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
-import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
+import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
@@ -3585,10 +3585,13 @@ export class GpuCloudPass implements FxPass {
   drewLast = false;
   whyNot: string | null = 'off';
 
+  /** The clouds' consolidation, C1.1: this pass's check of a census's rows, handed to the census (`CLOUD_GUARD.check`) and taken back as the pass is let go. */
+  private readonly guardCheck = (rows: CensusRow[]): void => this.guardRows(rows);
+
   constructor(renderer: Any, sceneTarget: THREE.RenderTarget) {
     this.renderer = renderer;
     // (The clouds' consolidation, C1.1: every census's rows read for the clouds' own failed programs, and the march's count kept.)
-    CLOUD_GUARD.check = (rows) => this.guardRows(rows);
+    CLOUD_GUARD.check = this.guardCheck;
     this.sceneTarget = sceneTarget;
     this.see = seeTextureOf(sceneTarget.texture);
     this.seeWorld = seeWorldTextureOf(sceneTarget.texture);
@@ -3881,7 +3884,7 @@ export class GpuCloudPass implements FxPass {
     if (!this.sunCheckC) {
       this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
       markCloudComputes([this.sunCheckC], 'sun');
-    await r.compileComputeAsync([this.sunCheckC]);
+      await r.compileComputeAsync([this.sunCheckC]);
     }
     const t0 = performance.now();
     const want = Math.max(1, Math.round(o.frames ?? 40));
@@ -4843,6 +4846,8 @@ export class GpuCloudPass implements FxPass {
     this.motionRT.dispose();
     const at = LIVE.indexOf(this);
     if (at >= 0) LIVE.splice(at, 1);
+    // (C1.1: a pass let go is no longer reached by later censuses, nor kept by them.)
+    dropCloudCheck(this.guardCheck);
   }
 }
 

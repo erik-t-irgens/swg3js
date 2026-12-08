@@ -49,6 +49,12 @@ export interface CensusRow extends BindingCount {
   /** The material's name (a render stage), or a marked compute's (`markCloudComputes`), or its node's ('' where it has none). */
   name: string;
   stage: string;
+  /**
+   * The program's own name: its fragment stage's (a render pipeline's) or its compute's. three keeps one stage object a text and names it
+   * after the first material that made it, so a vertex stage another program shares carries that first material's name: the program's
+   * is its fragment's.
+   */
+  program: string;
   /** The card refused the program (three's `error` on its pipeline). */
   failed: boolean;
   /** Which of the stage's limits it stands at or over ('tex', 'smp', 'sbuf'). */
@@ -83,6 +89,8 @@ export function programCensus(renderer: Any, limits: StageLimits): CensusRow[] {
   for (const p of caches.values()) {
     const failed = be?.get?.(p)?.error === true;
     const stages = p?.isComputePipeline === true ? [p.computeProgram] : [p?.vertexProgram, p?.fragmentProgram];
+    const own = stages[stages.length - 1];
+    const program = own ? stageName(own) : '';
     for (const s of stages) {
       if (!s || typeof s.code !== 'string') continue;
       // (Counted once a stage: three keeps one stage object a text, so a later census reads the count it made.)
@@ -95,11 +103,16 @@ export function programCensus(renderer: Any, limits: StageLimits): CensusRow[] {
       if (c.tex >= limits.tex) at.push('tex');
       if (c.smp >= limits.smp) at.push('smp');
       if (c.sbuf >= limits.sbuf) at.push('sbuf');
-      const own = typeof s.name === 'string' ? s.name : '';
-      rows.push({ name: own || (MARKED_STAGE.get(s) ?? ''), stage: String(s.stage ?? ''), failed, at, ...c });
+      rows.push({ name: stageName(s), stage: String(s.stage ?? ''), program, failed, at, ...c });
     }
   }
   return rows;
+}
+
+/** A stage's name: its own (a material's), else a marked compute's, else ''. */
+function stageName(s: Any): string {
+  const own = typeof s.name === 'string' ? s.name : '';
+  return own || (MARKED_STAGE.get(s) ?? '');
 }
 
 /** A row in words: its name and stage, its counts against the limits. */
@@ -108,12 +121,12 @@ export function rowWords(r: CensusRow, limits: StageLimits): string {
 }
 
 /**
- * The census's record (`__debug.gpu().bindings`): the limits counted against, how many programs and stages, the most of each a stage
- * holds, every stage at or over a limit (named: a lit program there is said loudly and nothing else is done), every failed program.
+ * The census's record (`__debug.gpu().bindings`, beside the device's limits counted against): how many programs and stages, the most of
+ * each a stage holds, every stage at or over a limit (named: a lit program there is said loudly and nothing else is done), every failed
+ * program.
  */
 export const BINDING_CENSUS = {
   runs: 0,
-  limits: { tex: 16, smp: 16, sbuf: 8 } as StageLimits,
   stages: 0,
   most: { tex: 0, smp: 0, sbuf: 0 },
   atLimit: [] as string[],
@@ -130,7 +143,6 @@ export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) =
   const rows = programCensus(renderer, limits);
   const C = BINDING_CENSUS;
   C.runs++;
-  C.limits = { ...limits };
   C.stages = rows.length;
   C.most = { tex: 0, smp: 0, sbuf: 0 };
   C.atLimit = [];
@@ -139,19 +151,27 @@ export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) =
     if (r.tex > C.most.tex) C.most.tex = r.tex;
     if (r.smp > C.most.smp) C.most.smp = r.smp;
     if (r.sbuf > C.most.sbuf) C.most.sbuf = r.sbuf;
-    const words = rowWords(r, limits);
     if (r.failed) {
+      const words = rowWords(r, limits);
       C.failed.push(words);
       // (The clouds' own say theirs in one line as they stand down, CLOUD_GUARD.)
-      if (!r.name.startsWith(CLOUD_PROGRAM) && !C.said.has(`failed ${words}`)) {
+      if (!r.program.startsWith(CLOUD_PROGRAM) && !C.said.has(`failed ${words}`)) {
         C.said.add(`failed ${words}`);
         log(`[gpu] a program failed on the card: ${words}`);
       }
     } else if (r.at.length > 0) {
+      const words = rowWords(r, limits);
       C.atLimit.push(words);
       if (!C.said.has(`at ${words}`)) {
         C.said.add(`at ${words}`);
-        log(`[gpu] a program stands at or over a stage's limit (${r.at.join(', ')}; one more binding and it fails on this card): ${words}`);
+        // (A stage over a limit is already refused, but three's error scope answers after the census can first see it, so it is not
+        // yet marked failed: said as over, never as one binding short of failing.)
+        const over = r.tex > limits.tex || r.smp > limits.smp || r.sbuf > limits.sbuf;
+        log(
+          over
+            ? `[gpu] a program stands over a stage's limit (${r.at.join(', ')}; the card refuses it, and three marks it failed a moment later): ${words}`
+            : `[gpu] a program stands at a stage's limit (${r.at.join(', ')}; one more binding and it fails on this card): ${words}`,
+        );
       }
     }
   }
@@ -213,9 +233,18 @@ export function censusNow(renderer: Any): CensusRow[] {
   return rows;
 }
 
-/** The clouds' failed programs among `rows` (their material's or compute's name `fx.gpu.clouds…`). */
+/**
+ * The clouds' failed programs among `rows`: a program's own name (its fragment's or its compute's) is the clouds' (`fx.gpu.clouds…`).
+ * Never a vertex stage's name alone: one shared by text with another program carries the first material's, so another's failure would
+ * read as theirs.
+ */
 export function cloudFailures(rows: readonly CensusRow[]): CensusRow[] {
-  return rows.filter((r) => r.failed && r.name.startsWith(CLOUD_PROGRAM));
+  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM));
+}
+
+/** Clears the clouds' check where it is still `check` (a pass let go hands back its own, never a later pass's). */
+export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
+  if (CLOUD_GUARD.check === check) CLOUD_GUARD.check = null;
 }
 
 /**

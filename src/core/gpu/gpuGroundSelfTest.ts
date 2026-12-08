@@ -30,7 +30,7 @@ import { layerMeans } from '../../world/horizon/horizonDecode.ts';
 import { GROUND_GPU_STATS, GROUND_VIEW_CARRY, bakeHeightN, liveTexture, ringHeightAtN, ringDistLevelN, ringDropN, ringEdgeLevelN, ringLevelOfN, ringMorphN, ringNodes, ringReachN, ringVertexN } from './gpuGround.ts';
 import { GPU_LOOKS, LOOKS_AT_LOAD } from './looks.ts';
 import { WARM_PATCH, WARM_STATS } from './patchWarm.ts';
-import { countBindings } from './bindingCensus.ts';
+import { countBindings, deviceLimitsOf } from './bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -441,7 +441,7 @@ export interface HorizonSelfTestInput {
   shape?: { placed: boolean; gi0: number; gj0: number; side: number; step: number; ringHeight(rx: number, rz: number, bake: number, fade: number): number } | null;
 }
 
-/** Each stage's sampled textures in a WGSL source, by their bindings' names. */
+/** Each stage's sampled textures in a WGSL source, by their bindings' names (the self-test's list; `countBindings` counts them). */
 export function sampledTexturesOf(wgsl: string): string[] {
   const out: string[] = [];
   const re = /var\s+([A-Za-z0-9_]+)\s*:\s*(texture_[A-Za-z0-9_]+)/g;
@@ -492,14 +492,12 @@ export async function horizonSelfTestGpu(renderer: Any, o: HorizonSelfTestInput)
     const sh = (await renderer.debug.getShaderAsync(o.scene, o.camera, o.patch)) as { vertexShader: string; fragmentShader: string };
     // Kept for the console's own reading (`globalThis.__swgRingWgsl`): the ring's WGSL as three built it for the game's scene.
     (globalThis as Any).__swgRingWgsl = sh;
-    const vs = sampledTexturesOf(sh.vertexShader);
-    const fs = sampledTexturesOf(sh.fragmentShader);
-    const most = renderer.backend?.device?.limits?.maxSampledTexturesPerShaderStage ?? 16;
-    // (The clouds' consolidation, C1.1: the samplers a stage too, against the device's own; `countBindings`, the census's counter.)
-    const mostSamplers = renderer.backend?.device?.limits?.maxSamplersPerShaderStage ?? 16;
+    // (The clouds' consolidation, C1.1: counted by the census's own counter against the device's own limits, textures and samplers a
+    // stage; the textures' names listed beside them.)
+    const lim = deviceLimitsOf(renderer);
     const vc = countBindings(sh.vertexShader);
     const fc = countBindings(sh.fragmentShader);
-    out.samplers = { vertex: { units: vs.length, names: vs, samplers: vc.smp }, fragment: { units: fs.length, names: fs, samplers: fc.smp }, most, mostSamplers, within: vs.length <= most && fs.length <= most && vc.smp <= mostSamplers && fc.smp <= mostSamplers };
+    out.samplers = { vertex: { units: vc.tex, names: sampledTexturesOf(sh.vertexShader), samplers: vc.smp }, fragment: { units: fc.tex, names: sampledTexturesOf(sh.fragmentShader), samplers: fc.smp }, most: lim.tex, mostSamplers: lim.smp, within: vc.tex <= lim.tex && fc.tex <= lim.tex && vc.smp <= lim.smp && fc.smp <= lim.smp };
   } catch (e) {
     out.samplers = { failed: String((e as Error)?.message ?? e).slice(0, 300) };
   }

@@ -659,8 +659,8 @@ export const CLOUD_TUNE = {
    * through a gap of frames it did not run on shorter than its period (the gap one frame of the bake's, at most an eighth of the period,
    * its edges handed over by the cadence), unless the clouds stood down on a frame of it; every reset the grids' data needs stays (the
    * layers changed, a true cut, the light handed over, the floor, the scale, a jump). 0, today's: any cut or missed frame starts the grids
-   * again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (85b8ff2's check: about 3.5 s). Off to
-   * start. Not a program.
+   * again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (about 4 s, the dial's note: 3.98 s
+   * read on the PC after a resize in C1; 85b8ff2's check saw the far hills' shadow gone about 3.5 s of it). Off to start. Not a program.
    */
   bakeKeep: 0,
   /**

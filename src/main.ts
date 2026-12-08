@@ -25289,7 +25289,7 @@ class App {
       f.camera = cam;
       f.dt = this.lastDt;
       f.realDt = this.lastRawDt;
-      f.sun =this.world.sunInfo(this.fxSun);
+      f.sun = this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
       f.cameraInHull = this.cameraInHull();
       f.inside = this.world.inside;
@@ -37029,7 +37029,7 @@ class App {
       const rawDt = this.timer.getDelta();
       const dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
-    this.lastRawDt = rawDt;
+      this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
       DYN_IN.interval = rawDt * 1000;
       DYN_IN.main = stats.frameMs;

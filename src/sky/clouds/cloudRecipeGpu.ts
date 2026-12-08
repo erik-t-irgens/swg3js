@@ -199,8 +199,9 @@ export class RecipeNoise {
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
         // (C1.1: marked for the census as `fx.gpu.clouds.recipe` (not named: a name would enter the program's text).)
-      markCloudComputes([this.shapeNode, this.detailNode, this.curlNode], 'recipe');
-      for (const n of [this.shapeNode, this.detailNode, this.curlNode]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
+        const nodes = [this.shapeNode, this.detailNode, this.curlNode];
+        markCloudComputes(nodes, 'recipe');
+        for (const n of nodes) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {
         this.compiledOnce = true;

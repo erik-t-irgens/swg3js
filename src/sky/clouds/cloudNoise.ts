@@ -308,8 +308,9 @@ export class CloudNoise {
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
         // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.noise` (not named: a name would enter the program's text), whose failure stands the clouds down.)
-      markCloudComputes([this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)], 'noise');
-      for (const n of [this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
+        const nodes = [this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)];
+        markCloudComputes(nodes, 'noise');
+        for (const n of nodes) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {
         this.compiledOnce = true;

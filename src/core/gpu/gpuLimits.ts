@@ -16,10 +16,10 @@ export const GPU_LIMIT_DEFAULTS = { maxSampledTexturesPerShaderStage: 16, maxSto
 
 /**
  * What the game asks for, at most: sampled textures a stage (the march needs 17 with the light bake; every lit program that takes the
- * clouds' shadow one more), storage buffers a stage (the march reads three) and samplers a stage (C1.1: asked up to 16, the default,
- * so asking changes nothing; named so it is kept and counted against). Not a look number: what the device may hold.
+ * clouds' shadow one more) and storage buffers a stage (the march reads three). Samplers a stage are not asked (the game needs no more
+ * than WebGPU's 16), only kept from the device and counted against (`keepGrantedLimits`). Not a look number: what the device may hold.
  */
-export const GPU_LIMIT_WANT = { maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 } as const;
+export const GPU_LIMIT_WANT = { maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10 } as const;
 
 /**
  * What the device was granted (WebGPU's defaults until the device is made; the device's own after). `asked`: limits were asked of the
@@ -69,6 +69,6 @@ export function keepWouldBeLimits(offered: Record<string, unknown> | null | unde
   const ask = limitsToAsk(offered);
   GPU_LIMITS.maxSampledTexturesPerShaderStage = ask.maxSampledTexturesPerShaderStage ?? GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage;
   GPU_LIMITS.maxStorageBuffersPerShaderStage = ask.maxStorageBuffersPerShaderStage ?? GPU_LIMIT_DEFAULTS.maxStorageBuffersPerShaderStage;
-  GPU_LIMITS.maxSamplersPerShaderStage = ask.maxSamplersPerShaderStage ?? GPU_LIMIT_DEFAULTS.maxSamplersPerShaderStage;
+  GPU_LIMITS.maxSamplersPerShaderStage = GPU_LIMIT_DEFAULTS.maxSamplersPerShaderStage;
   GPU_LIMITS.held = true;
 }
