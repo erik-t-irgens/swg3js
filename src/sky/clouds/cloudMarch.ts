@@ -100,7 +100,7 @@ function blueNoiseTexture(): THREE.DataTexture {
   return t;
 }
 
-const { Break, Fn, If, Loop, abs, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, interleavedGradientNoise, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, interleavedGradientNoise, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -2232,6 +2232,12 @@ export const LIGHT_EXTRA = { end: 0.52, kernel: [-0.55, 0.7, -0.45] as const };
  */
 export const DEPTH_STEPS = 3;
 /**
+ * The clouds' consolidation, C3.4: a run of the light march's kernel steps drawn as one loop, as the light steps' callers are handed it:
+ * the loop's index (a node, set inside the loop), where the depth's last step stands in the run (-1 none), how many of its steps are depth
+ * steps (they lead it), and how many it holds.
+ */
+type LightRun = { i: Any; last: number; under: number; n: number };
+/**
  * Row 24a: what else a march program is built with beside the jump and the light reads. `arrays`: the per-frame arrays read from
  * one uniform array (the game's), or as the six uniform arrays they were (the build before's program, built only for the debugging
  * probe that holds the two to the byte on the card). `ceiling` (row 24a's item 2, debugging's alone): the light march ends at
@@ -2281,9 +2287,10 @@ export interface MarchVariant {
  * Wave C2's parts a `before` program builds as C1's tip did: C2.1 the map's face (each ring's read written twice), C2.3 the bands' reach
  * (worked a pixel from the layers' reaches, not read from the band's lane), C2.4 the ray's light values (worked a pixel from the air's
  * tables, not read from the frame's compute); and wave C3's: C3.1 the surface walk's edge search (written out six times, each its own
- * density call, not one loop).
+ * density call, not one loop), C3.4 the light march's kernel steps (each written out with its numbers as constants, each caller's body
+ * compiled once a step, not one loop over two constant arrays).
  */
-export const MARCH_BEFORE = { face: 1, reach: 2, light: 4, edge: 8 } as const;
+export const MARCH_BEFORE = { face: 1, reach: 2, light: 4, edge: 8, steps: 16 } as const;
 /** Every part `before` knows (`before: true`). */
 export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 
@@ -3090,24 +3097,55 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           const xOn = ST.z.greaterThan(0.5);
           // Each light step's place and length: the cone's six, Ultra's eighth (`ST.z`, in the cone past the sixth, the far one
           // then shorter) and the far step on the light's own axis from the cone's end to the reach.
-          const lightSteps = (each: (lp: Any, len: Any, k: number) => void): void => {
+          // The clouds' consolidation, C3.4: a run of the cone's kernel steps (the bake's picks, the ceiling's, `lightPicksOf`'s, the cone's
+          // six) is one loop whose body is each caller's once, each step's middle, length and kernel read from two small constant arrays
+          // made from the same `LIGHT_STEPS` numbers in the same order (written out, each caller's whole body was compiled once a step);
+          // the steps whose shape differs (Ultra's eighth, the far step, the probe's reads) stay written out. `each` is handed the step's
+          // number where it is written out, or the loop's run (`LightRun`) inside it; `before`'s `steps` writes every step out, as C1's tip.
+          const stepsBefore = (before & MARCH_BEFORE.steps) !== 0;
+          const lightSteps = (each: (lp: Any, len: Any, k: number, run: LightRun | null) => void): void => {
             let prevEnd = 0;
+            const kernelRun = (picks: readonly number[]): void => {
+              if (stepsBefore) {
+                for (const k of picks) {
+                  const e = LIGHT_STEPS.ends[k];
+                  const mid = (prevEnd + e) * 0.5;
+                  const len = e - prevEnd;
+                  prevEnd = e;
+                  const kv = LIGHT_STEPS.kernel[k];
+                  const dist = T1.z.mul(mid);
+                  each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k, null);
+                }
+                return;
+              }
+              if (picks.length === 0) return;
+              const km: Any[] = [];
+              const ln: Any[] = [];
+              for (const k of picks) {
+                const e = LIGHT_STEPS.ends[k];
+                const kv = LIGHT_STEPS.kernel[k];
+                km.push(vec4(kv[0], kv[1], kv[2], (prevEnd + e) * 0.5));
+                ln.push(float(e - prevEnd));
+                prevEnd = e;
+              }
+              const KM = array(km).toConst('swgCloudLsKm');
+              const LN = array(ln).toConst('swgCloudLsLen');
+              const run = { i: null as Any, last: picks.indexOf(DEPTH_STEPS - 1), under: picks.filter((k) => k < DEPTH_STEPS).length, n: picks.length };
+              Loop({ start: int(0), end: int(picks.length), type: 'int', condition: '<', name: 'ls' }, ({ ls }: Any) => {
+                const s = vec4(KM.element(ls));
+                const dist = T1.z.mul(s.w);
+                run.i = ls;
+                each(p.add(Ldir.mul(dist)).add(s.xyz.mul(dist.mul(L4.w))), T1.z.mul(LN.element(ls)), -1, run);
+              });
+            };
             // Row 24a's item 3, the light bake: its live steps alone, to the third's end (`BAKE_PICKS`); the rest is the bake's one read below.
             if (v.bake > 0) {
-              for (const k of BAKE_PICKS[liveStepsOf(v.bake)]) {
-                const e = LIGHT_STEPS.ends[k];
-                const mid = (prevEnd + e) * 0.5;
-                const len = e - prevEnd;
-                prevEnd = e;
-                const kv = LIGHT_STEPS.kernel[k];
-                const dist = T1.z.mul(mid);
-                each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
-              }
+              kernelRun(BAKE_PICKS[liveStepsOf(v.bake)]);
               // Row 24a's item 0 (debugging's): today's own density over the bake's span in the bake's reads, on the light's axis.
               if (probeToday) {
                 const share = (1 - BAKE_FROM) / BAKE_READS;
                 Loop({ start: int(0), end: int(BAKE_READS), type: 'int', condition: '<', name: 'pr' }, ({ pr }: Any) => {
-                  each(p.add(Ldir.mul(T1.z.mul(float(pr).add(0.5).mul(share).add(BAKE_FROM)))), T1.z.mul(share), PROBE_STEP);
+                  each(p.add(Ldir.mul(T1.z.mul(float(pr).add(0.5).mul(share).add(BAKE_FROM)))), T1.z.mul(share), PROBE_STEP, null);
                 });
               }
               return;
@@ -3115,56 +3153,49 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             // Row 24a's item 2, the ceiling: the program's own picks to the third's end alone (High's three, Medium's two, Low's one),
             // nothing past them.
             if (v.ceiling) {
-              for (const k of whole ? [0, 1, 2] : lightPicksOf(reads)) {
-                if (k >= DEPTH_STEPS) continue;
-                const e = LIGHT_STEPS.ends[k];
-                const mid = (prevEnd + e) * 0.5;
-                const len = e - prevEnd;
-                prevEnd = e;
-                const kv = LIGHT_STEPS.kernel[k];
-                const dist = T1.z.mul(mid);
-                each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
-              }
+              kernelRun((whole ? [0, 1, 2] : lightPicksOf(reads)).filter((k) => k < DEPTH_STEPS));
               return;
             }
             if (!whole) {
-              for (const k of lightPicksOf(reads)) {
-                const e = LIGHT_STEPS.ends[k];
-                const mid = (prevEnd + e) * 0.5;
-                const len = e - prevEnd;
-                prevEnd = e;
-                const kv = LIGHT_STEPS.kernel[k];
-                const dist = T1.z.mul(mid);
-                each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
-              }
-              each(p.add(Ldir.mul(T1.z.mul((prevEnd + 1) * 0.5))), T1.z.mul(1 - prevEnd), cone + 1);
+              kernelRun(lightPicksOf(reads));
+              each(p.add(Ldir.mul(T1.z.mul((prevEnd + 1) * 0.5))), T1.z.mul(1 - prevEnd), cone + 1, null);
               return;
             }
-            for (let k = 0; k < cone; k++) {
-              const e = LIGHT_STEPS.ends[k];
-              const mid = (prevEnd + e) * 0.5;
-              const len = e - prevEnd;
-              prevEnd = e;
-              const kv = LIGHT_STEPS.kernel[k];
-              const dist = T1.z.mul(mid);
-              each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k);
-            }
+            kernelRun(Array.from({ length: cone }, (_, k) => k));
             const last = prevEnd;
             If(xOn, () => {
               const xm = (last + LIGHT_EXTRA.end) * 0.5;
               const kv = LIGHT_EXTRA.kernel;
               const dist = T1.z.mul(xm);
-              each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(LIGHT_EXTRA.end - last), cone);
+              each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(LIGHT_EXTRA.end - last), cone, null);
             });
             const from = select(xOn, float(LIGHT_EXTRA.end), float(last));
-            each(p.add(Ldir.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1);
+            each(p.add(Ldir.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1, null);
+          };
+          // (C3.4: a step's name, its number written out or the run's `R` in the loop; and the two rules of the rims' depth, `tauN`, on
+          // the step's number where it is written out and on the loop's index inside the run: the depth's last step assigns it, every
+          // depth step adds to it.)
+          const stepTag = (k: number, run: LightRun | null): string => (run === null ? String(k) : 'R');
+          const atDepthLast = (k: number, run: LightRun | null, then: () => void): void => {
+            if (run === null) {
+              if (k === DEPTH_STEPS - 1) then();
+            } else if (run.last >= 0) {
+              if (run.n === 1) then();
+              else If(run.i.equal(int(run.last)), then);
+            }
+          };
+          const inDepth = (k: number, run: LightRun | null, then: () => void): void => {
+            if (run === null) {
+              if (k < DEPTH_STEPS) then();
+            } else if (run.under >= run.n) then();
+            else if (run.under > 0) If(run.i.lessThan(int(run.under)), then);
           };
           // Ours' high layers by ours' light form, only where the stack holds one (`RECIPE_U.rv.z`).
           If(Q.rv.z.greaterThan(0.5), () => {
-            lightSteps((lp0, len, k) => {
-              const lp = vec3(lp0).toVar(`swgCloudLp${k}`);
+            lightSteps((lp0, len, k, run) => {
+              const lp = vec3(lp0).toVar(`swgCloudLp${stepTag(k, run)}`);
               tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));
-              if (k === DEPTH_STEPS - 1) tauN.assign(tau);
+              atDepthLast(k, run, () => tauN.assign(tau));
             });
           });
           // The role swap: the cut's low layers, each place's column, types and base read here, at the lit sample (the map's slow
@@ -3223,13 +3254,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                   const pr = rqL(int(i).add(RQ_AT.cut));
                   return [pr.x, pr.y] as const;
                 };
-                lightSteps((lp0, len, k) => {
-                  const lp = vec3(lp0).toVar(`swgCloudLc${k}`);
-                  const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);
-                  const g3k = vec4(face.cutCover(lc, cutReadAt(R, kitL, `LK${k}`, lp, ly, s0))).toVar(`swgCloudLK${k}G3`);
-                  const keepL = (name: string, v: Any): Any => float(v).toVar(`swgCloudLK${k}${name}`);
+                lightSteps((lp0, len, k, run) => {
+                  const kt = stepTag(k, run);
+                  const lp = vec3(lp0).toVar(`swgCloudLc${kt}`);
+                  const ly = float(heightOf(lp)).toVar(`swgCloudLy${kt}`);
+                  const g3k = vec4(face.cutCover(lc, cutReadAt(R, kitL, `LK${kt}`, lp, ly, s0))).toVar(`swgCloudLK${kt}G3`);
+                  const keepL = (name: string, v: Any): Any => float(v).toVar(`swgCloudLK${kt}${name}`);
                   const rimsL = (h: Any, heaps: () => Any, plain: Any): Any => {
-                    const x = float(plain).toVar(`swgCloudLK${k}Rim`);
+                    const x = float(plain).toVar(`swgCloudLK${kt}Rim`);
                     If(h.greaterThan(0), () => {
                       x.assign(heaps());
                     });
@@ -3241,7 +3273,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                   const detK = k === PROBE_STEP && v.probe === 3 ? float(1) : detL;
                   const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);
                   tau.addAssign(e);
-                  if (k < DEPTH_STEPS) tauN.addAssign(e);
+                  inDepth(k, run, () => tauN.addAssign(e));
                 });
               };
               if (go !== null) If(go.greaterThan(0.5), layerLight);

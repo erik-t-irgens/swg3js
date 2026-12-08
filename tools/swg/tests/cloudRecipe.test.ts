@@ -415,8 +415,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP, readG);",
     "const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');",
     "const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');",
-    'const ly = float(heightOf(lp)).toVar(`swgCloudLy${k}`);',
-    'face.cutCover(lc, cutReadAt(R, kitL, `LK${k}`, lp, ly, s0))',
+    'const ly = float(heightOf(lp)).toVar(`swgCloudLy${kt}`);',
+    'face.cutCover(lc, cutReadAt(R, kitL, `LK${kt}`, lp, ly, s0))',
     'recipeCoverWiredOf(SHAPE_NODE, keepL, s0, g3k, pc.cells, Q, rimsL, (v: Any) => floor(v), pairAtL,',
     // Step 2's part B: and the lit sample's own Carving, Wispy edges and Thickness (`ps`, its place's sheet) with them.
     // The quiet re-timing: the layer's lanes flag rides in its w, and the lit sample reads the layer's own lanes only where it holds them.
@@ -1175,7 +1175,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const march = src('sky/clouds/cloudMarch.ts');
   ok(march.includes("const dens = densityFn(R, Q, 'full');") && march.includes("const densL = densityFn(R, Q, 'light');") && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), 'one density in both its forms, the cut\'s reads always made');
   ok(march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws a high layer by ours' body (behind the stack's flag) and every other by the cut, one uniform branch a layer");
-  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
+  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k, run\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`. Row 24a's item 3: the light bake's pair is the same
   // march with its far light read from the bake, drawn in place of today's while its grids are whole: still one march a frame.)
   ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');

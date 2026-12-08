@@ -186,7 +186,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   // fixer put it back, one read in `cutReadAt` for every place and light step: three.)
   ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
   // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
-  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(vec3\(kv\[0\], kv\[1\], kv\[2\]\)\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(len\), k\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
+  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(vec3\(kv\[0\], kv\[1\], kv\[2\]\)\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(len\), k, null\);/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
 
 // ---------------------------------------------------------------- 4. held cloud read through a smooth filter
