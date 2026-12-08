@@ -15,7 +15,7 @@ import { BAKE_GRIDS, BAKE_N, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts
 import { BAKE_U } from '../../../src/sky/clouds/cloudBakeGpu.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_SHADOW_TUNE, SHADOW_FROM_GONE, SUN_CAM, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReport, cloudSunReset, sunCheckBytes, sunCheckStats, sunSpanFrame, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
+import { CLOUD_SHADOW_TUNE, SHADOW_FROM_GONE, SUN_CAM, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReport, cloudSunReset, sunCheckBytes, sunCheckStats, sunSpanFrame, sunSpanOf, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
 import { CLOUD_SHADOWS_GROUP, cloudDialGroups, marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { dialText } from '../../../src/ui/dials.ts';
 
@@ -86,7 +86,10 @@ tuneShadow({ strength: 1 });
   ok(/dispose\(\)/.test(code) === false, "the picture is never let go (a picture made again is a binding three's still and bundled objects never refresh)");
   // The design's map (source B) went whole: its picture, its compute, its sampler and binding in every lit program, its nodes.
   ok(!/SUN_PICTURES|SUN_MAP|sunMap|texB|Storage3DTexture/.test(code + pure) && !/sunMapCompute|SUN_MAP|SUN_PICTURES|shadow\.map/.test(march), "the design's map is gone: no picture, compute, binding or node of it");
-  ok(/If\(n\.cs0\.x\.greaterThan\(0\.5\)\.and\(L\.y\.greaterThan\(SUN_LIGHT_LEAST\)\)/.test(code) && /depth\.assign\(sunBakeDepthNodes\(n\.tex, n, p, y\)\)/.test(code), "the one function reads the bake's depth where the uniform says it is drawn and the light casts");
+  // (The clouds' consolidation, C2.5: `cs0.x` alone decides in both, the light's test beside it and the give-way's own lane dead: every
+  // writer sets `cs0.x` to 1 only with them, the sweep below. The clamp under the light, `max(L.y, SUN_LIGHT_LEAST)`, stays.)
+  ok(/If\(n\.cs0\.x\.greaterThan\(0\.5\), \(\) => \{\n\s*depth\.assign\(sunBakeDepthNodes\(n\.tex, n, p, y\)\)/.test(code), "the one function reads the bake's depth where the uniform says it is drawn (which it says only where the light casts)");
+  ok(/If\(n\.cs0\.x\.greaterThan\(0\.5\), \(\) => \{\n\s*give\.assign\(sunBakeFadeNodes\(n, a\.p, a\.y, 'G'\)\.fade\)/.test(code) && (code.match(/SUN_LIGHT_LEAST/g) ?? []).length === 2 && /const ly = max\(L\.y, SUN_LIGHT_LEAST\);/.test(code), "the give-way reads the bake's window where the uniform says it is drawn, and the light's least is read only by the window's clamp (and its import)");
   // Three renames a name met twice in one program (with a warning, a program at a time): the ground's give-way and the check's column
   // each carry names of their own beside the light's call.
   ok(/sunBakeFadeNodes\(n, a\.p, a\.y, 'G'\)/.test(code), "the give-way's window sums carry names of their own ('G'), beside the light's call in the same ground program");
@@ -106,11 +109,24 @@ stack[V + 7] = 1;
 stack[2 * V] = 300;
 stack[2 * V + 1] = 800;
 stack[2 * V + 7] = 0;
-SUN_IN[11] = 200;
-sunSpanFrame(stack, 3);
-ok(SUN_IN[4] === 1300 && SUN_IN[5] === 9000, "the span: the lowest drawn band's bottom (its base less the map's spread) to the highest drawn top; a layer not drawn adds nothing");
-sunSpanFrame(null, 0);
-ok(Number.isNaN(SUN_IN[4]) && Number.isNaN(SUN_IN[5]), 'no stack, no span');
+// (The clouds' consolidation, C2.5: the frame keeps only whether a layer is drawn; the span is worked on asking.)
+{
+  const span = new Float64Array(2);
+  sunSpanOf(stack, 3, 200, span);
+  ok(span[0] === 1300 && span[1] === 9000, "the span on asking: the lowest drawn band's bottom (its base less the map's spread) to the highest drawn top; a layer not drawn adds nothing");
+  sunSpanOf(null, 0, 200, span);
+  ok(Number.isNaN(span[0]) && Number.isNaN(span[1]), 'no stack, no span');
+  sunSpanFrame(stack, 3);
+  const drawn = SUN_IN[4];
+  stack[7] = 0;
+  stack[V + 7] = 0;
+  sunSpanFrame(stack, 3);
+  const none = SUN_IN[4];
+  stack[7] = 1;
+  stack[V + 7] = 1;
+  sunSpanFrame(null, 0);
+  ok(drawn === 1 && none === 0 && SUN_IN[4] === 0, "the frame's word: a layer drawn (1), every layer's count nought (0), no stack (0)");
+}
 
 // ---------------------------------------------------------------- the frame: the bake drawn, the give-way, the hold
 const frameIn = (o: { bake?: boolean; drawing?: boolean; clear?: boolean; x?: number; ly?: number }) => {
@@ -121,8 +137,6 @@ const frameIn = (o: { bake?: boolean; drawing?: boolean; clear?: boolean; x?: nu
   SUN_IN[0] = o.x ?? 100.25;
   SUN_IN[1] = 40.5;
   SUN_IN[2] = -300.75;
-  SUN_IN[3] = 1;
-  SUN_IN[11] = 200;
   sunSpanFrame(o.clear ? null : stack, 3);
   const ly = o.ly ?? 0.8;
   const l = Math.sqrt(0.36 + ly * ly);
@@ -185,6 +199,56 @@ SUN_STATE[0] = 0;
   ok(SUN_U.cs0.x === 1 && near(BAKE_U.bk0.x, b - 20_000), 'a long move keeps the bake drawn, the grids moved where they stand');
   SUN_STATE[0] = 0;
 }
+// The clouds' consolidation, C2.5 (the ledger's corrections 10 and 16): every writer of `SUN_U` (`cloudSunFrame`, `cloudSunHold`,
+// `cloudSunReset`) sets `cs0.x` to 1 only with `cs0.z` 1 and `cs1.y` over `SUN_LIGHT_LEAST`, so the lit programs' tests of the light and
+// of the give-way's lane beside `cs0.x` decided nothing: a walk of 200,000 writers' calls in any order, the frame's inputs at random
+// (the clouds drawing or not, a layer or none, the grids whole or not, the light from under the horizon through the least to high noon,
+// a frame the clouds did not write, a reset), the uniforms read after each.
+{
+  let s = 99;
+  const rnd = (): number => {
+    s = (s * 1103515245 + 12345) >>> 0;
+    return s / 4294967296;
+  };
+  const least = 0.02;
+  let calls = 0;
+  let drawn = 0;
+  let broke = 0;
+  const counts = { frame: 0, hold: 0, reset: 0 };
+  for (let k = 0; k < 200_000; k++) {
+    const p = rnd();
+    if (p < 0.6) {
+      SUN_IN[0] = 100.25;
+      SUN_IN[1] = 40.5;
+      SUN_IN[2] = -300.75;
+      sunSpanFrame(rnd() < 0.15 ? null : stack, rnd() < 0.1 ? 0 : 3);
+      // The light about the least, to a hair either side, and anywhere from under the horizon to the zenith.
+      const q = rnd();
+      const ly = q < 0.3 ? least + (rnd() - 0.5) * 1e-6 : q < 0.4 ? least : -0.5 + 1.5 * rnd();
+      SUN_IN[6] = Math.sqrt(Math.max(0, 1 - ly * ly));
+      SUN_IN[7] = ly;
+      SUN_IN[8] = 0;
+      SUN_IN[9] = rnd() < 0.6 ? 1 : 0;
+      SUN_IN[10] = rnd() < 0.85 ? 1 : 0;
+      if (rnd() < 0.5) cloudSunHold();
+      cloudSunFrame();
+      counts.frame++;
+    } else if (p < 0.95) {
+      cloudSunHold();
+      counts.hold++;
+    } else {
+      cloudSunReset();
+      counts.reset++;
+    }
+    calls++;
+    if (SUN_U.cs0.x > 0.5) {
+      drawn++;
+      if (!(SUN_U.cs0.z > 0.5) || !(SUN_U.cs1.y > least)) broke++;
+    }
+  }
+  ok(broke === 0 && drawn > 10_000 && counts.reset > 1000 && counts.hold > 10_000, `cs0.x is 1 only with cs0.z 1 and cs1.y over the least, after every one of ${calls} writers' calls (${drawn} with the bake drawn; ${counts.frame} frames, ${counts.hold} holds, ${counts.reset} resets)`);
+  cloudSunReset();
+}
 
 // ---------------------------------------------------------------- the twin over a picture of known depths
 // The bake's depths: the near R 0.5 in both its channels, the far R 0.3, the far G 0.2, everywhere.
@@ -226,7 +290,12 @@ SUN_U.cs0.x = 0;
 ok(twin(0, 50, 0) === 1 && SUN_TWIN_OUT[2] === 0, 'the bake not drawn: exactly 1');
 SUN_U.cs0.x = 1;
 SUN_U.cs1.set(0.99995, 0.01, 0, 1);
-ok(twin(0, 50, 0) === 1, 'a light too low: exactly 1');
+// (The clouds' consolidation, C2.5: the twin follows the card, `cs0.x` alone deciding. No writer marks the bake drawn under a light too
+// low (the sweep above); marked so by hand, the twin reads the bake as the card's function would, the light clamped to the least.)
+{
+  const t = twin(0, 50, 0);
+  ok(SUN_TWIN_OUT[2] === 1 && t > 0 && t <= 1, `a light too low, the bake marked drawn by hand (no writer does): read as the card reads it, the light clamped to the least (${t.toFixed(4)})`);
+}
 SUN_U.cs1.set(0, 1, 0, 1);
 
 // ---------------------------------------------------------------- the check's numbers

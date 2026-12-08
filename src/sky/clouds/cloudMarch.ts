@@ -48,7 +48,7 @@ import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAK
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
-import { SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame } from './cloudSun.ts';
+import { SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
 import { cloudSunUniformNodes, sunBakeDepthNodes } from './cloudSunGpu.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
@@ -3880,9 +3880,8 @@ export class GpuCloudPass implements FxPass {
     I[0] = cam.x;
     I[1] = cam.y;
     I[2] = cam.z;
-    I[3] = CLOUD_SCALE[0];
-    // (The spread in the kept record: a number handed to a call the compiler does not build in is a number made.)
-    I[11] = F.baseScale;
+    // (The clouds' consolidation, C2.5: whether a layer is drawn, the stack alone handed over; the span, the scale and the map's base
+    // spread are worked when the check or the report asks.)
     sunSpanFrame(F.stack, F.count);
     const lx = u.light.x;
     const ly = u.light.y;
@@ -3918,10 +3917,14 @@ export class GpuCloudPass implements FxPass {
     ck.y = Number.isFinite(o.y) ? (o.y as number) : SUN_IN[1] - 2;
     ck.z = o.steps ?? 256;
     ck.w = o.foot ?? 30;
-    // (The truth's top, the stack's, and its longest line, both at the clouds' scale: nought where no layer is drawn.)
+    // (The truth's top, the stack's, and its longest line, both at the clouds' scale: nought where no layer is drawn. C2.5: worked here, on
+    // asking, from the run's feed and the scale.)
+    const span = new Float64Array(2);
+    sunSpanOf(CLOUD_FEED.stack, CLOUD_FEED.count, CLOUD_FEED.baseScale, span);
     const ck1 = SUN_CHECK_U.ck1;
-    ck1.x = Number.isFinite(SUN_IN[5]) ? SUN_IN[5] : 0;
-    ck1.y = SUN_CHECK_REACH * (SUN_IN[3] > 0 ? SUN_IN[3] : 1);
+    const sc = CLOUD_SCALE[0];
+    ck1.x = Number.isFinite(span[1]) ? span[1] : 0;
+    ck1.y = SUN_CHECK_REACH * (sc > 0 ? sc : 1);
     r.compute(this.sunCheckC, [(SUN_CHECK_N * SUN_CHECK_N) / 64, 1, 1]);
     // (With `twin`: the bake's depths read back in the same turn, before any frame moves them, and the frame's numbers kept.)
     const halfOf = (raw: Any, count: number): Float32Array => {
@@ -3934,7 +3937,7 @@ export class GpuCloudPass implements FxPass {
     const checkRead = r.backend.copyTextureToBuffer(sunCheckPictureOf(), 0, 0, SUN_CHECK_N, SUN_CHECK_N, 0);
     const bakeReads = kept && BAKE_PICTURES.depths ? Array.from({ length: BAKE_R.depth }, (_, k) => r.backend.copyTextureToBuffer(BAKE_PICTURES.depths, 0, 0, BAKE_N, BAKE_N, k)) : [];
     const v = halfOf(await checkRead, SUN_CHECK_N * SUN_CHECK_N * 4);
-    const out: Record<string, unknown> = { n: SUN_CHECK_N, spacing: ck.x, y: ck.y, steps: ck.z, foot: ck.w, camera: [SUN_IN[0], SUN_IN[1], SUN_IN[2]], light: [SUN_IN[6], SUN_IN[7], SUN_IN[8]], span: [SUN_IN[4], SUN_IN[5]], bakeWhole: SUN_IN[9] > 0.5, values: v };
+    const out: Record<string, unknown> = { n: SUN_CHECK_N, spacing: ck.x, y: ck.y, steps: ck.z, foot: ck.w, camera: [SUN_IN[0], SUN_IN[1], SUN_IN[2]], light: [SUN_IN[6], SUN_IN[7], SUN_IN[8]], span: [span[0], span[1]], bakeWhole: SUN_IN[9] > 0.5, values: v };
     if (kept) out.twin = await sunTwinAgainst(v, ck.x, ck.y, kept, await Promise.all(bakeReads), halfOf);
     return out;
   }

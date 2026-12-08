@@ -106,10 +106,11 @@ export const SUN_U = {
 };
 
 /**
- * The frame's numbers, written by the caller field by field: [0] the camera's x, [1] its y, [2] its z (world metres), [3] the clouds'
- * scale, [4] the stack's lowest band bottom (world m, NaN with no layer drawn), [5] its top, [6..8] the clouds' light way (unit), [9]
- * the bake's grids whole and drawn this frame (1), [10] the clouds drawing this frame (1), [11] the map's base spread (m, `t11.x`,
- * `sunSpanFrame`'s: a number handed across a call the compiler does not build in is a number made, 16 bytes a frame).
+ * The frame's numbers, written by the caller field by field: [0] the camera's x, [1] its y, [2] its z (world metres), [4] a layer of the
+ * stack drawn this frame (1) or none (0, `sunSpanFrame`), [6..8] the clouds' light way (unit), [9] the bake's grids whole and drawn this
+ * frame (1), [10] the clouds drawing this frame (1). [3], [5] and [11] are written by no frame since the clouds' consolidation, C2.5
+ * (the clouds' scale, the stack's top and the map's base spread, which only the check and the report read, now worked when they are
+ * asked: `sunSpanOf`).
  */
 export const SUN_IN = new Float64Array(12);
 /** The state: [0] 1 from the sun's own frame (`cloudSunHold`) until the clouds' pass writes (nought). */
@@ -123,15 +124,31 @@ export const SUN_STATE = new Float64Array(1);
 export const SUN_OUT = new Float64Array(8);
 
 /**
- * The stack's span into `SUN_IN[4]` and `[5]`: the lowest drawn band's bottom (a layer's base less the map's base spread, `SUN_IN[11]`,
- * written by the caller) and the highest drawn layer's top (world metres), NaN with none drawn. Reads the stack as packed
- * (`CLOUD_FEED`), as the bake's floor does (`bakeFloorFrame`). Nothing made.
+ * The frame's word on the stack into `SUN_IN[4]`: 1 where a layer of it is drawn, 0 with none (no stack, or every layer's count nought).
+ * Reads the stack as packed (`CLOUD_FEED`), as the bake's floor does (`bakeFloorFrame`). Nothing made, nothing handed but the stack.
+ * (The clouds' consolidation, C2.5: the span it worked a frame before, its lowest band's bottom less the map's base spread and its top,
+ * reached no card since row 24a's close; the check and the report work it when asked, `sunSpanOf`.)
  */
 export function sunSpanFrame(stack: Float32Array | Float64Array | null, count: number): void {
   const I = SUN_IN;
-  const spread = I[11];
-  I[4] = Number.NaN;
-  I[5] = Number.NaN;
+  I[4] = 0;
+  if (!stack) return;
+  const V = CLOUD_LAYER_VEC4 * 4;
+  for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
+    if (stack[i * V + 7] > 0.5) {
+      I[4] = 1;
+      return;
+    }
+  }
+}
+
+/**
+ * On asking (the check, the report; never in a frame): the stack's span into `out`, [0] the lowest drawn band's bottom (a layer's base
+ * less the map's base spread `spread`) and [1] the highest drawn layer's top (world metres), both NaN with none drawn.
+ */
+export function sunSpanOf(stack: Float32Array | Float64Array | null, count: number, spread: number, out: Float64Array): void {
+  out[0] = Number.NaN;
+  out[1] = Number.NaN;
   if (!stack) return;
   const V = CLOUD_LAYER_VEC4 * 4;
   let lo = Number.POSITIVE_INFINITY;
@@ -144,8 +161,8 @@ export function sunSpanFrame(stack: Float32Array | Float64Array | null, count: n
     if (stack[o + 1] > hi) hi = stack[o + 1];
   }
   if (lo === Number.POSITIVE_INFINITY) return;
-  I[4] = lo;
-  I[5] = hi;
+  out[0] = lo;
+  out[1] = hi;
 }
 
 /**
@@ -160,7 +177,7 @@ export function cloudSunFrame(): void {
   const O = SUN_OUT;
   const u = SUN_U;
   const passOn = I[10] > 0.5;
-  const layers = I[4] === I[4];
+  const layers = I[4] > 0.5;
   const whole = passOn && layers && I[9] > 0.5;
   const lightUp = I[7] > SUN_LIGHT_LEAST;
   SUN_STATE[0] = 0;
@@ -312,7 +329,8 @@ export function cloudSunNum(): void {
   O[0] = 1;
   O[1] = 0;
   O[2] = 0;
-  if (!(u.cs0.x > 0.5) || !(Ly > SUN_LIGHT_LEAST)) return;
+  // (The clouds' consolidation, C2.5: `cs0.x` alone, as the card's function reads it; the clamp below is its `max(L.y, SUN_LIGHT_LEAST)`.)
+  if (!(u.cs0.x > 0.5)) return;
   const a = SUN_TWIN.bake;
   const B = SUN_TWIN_BAKE.u;
   if (!a || !B) return;
@@ -453,14 +471,19 @@ function round4(x: number): number {
   return Math.round(x * 1e4) / 1e4;
 }
 
-/** The console's word on the clouds' shadow (`__debug.clouds()`' `shadow`): a record made on asking, never in a frame. */
-export function cloudSunReport(): Record<string, unknown> {
+/**
+ * The console's word on the clouds' shadow (`__debug.clouds()`' `shadow`): a record made on asking, never in a frame. The span is the
+ * stack's handed in (the run's packed stack, its count and the map's base spread), worked here (`sunSpanOf`).
+ */
+export function cloudSunReport(stack: Float32Array | null = null, count = 0, spread = 0): Record<string, unknown> {
   const O = SUN_OUT;
+  const s = new Float64Array(2);
+  sunSpanOf(stack, count, spread, s);
   return {
     strength: CLOUD_SHADOW_TUNE.strength,
     drawn: O[0] > 0.5 ? 'the bake' : 'none',
     clientGivesWay: O[1] > 0.5,
     frames: { bake: O[2], lowLight: O[3], clear: O[4], client: O[5], heldNought: O[6] },
-    span: { lo: Number.isFinite(SUN_IN[4]) ? Math.round(SUN_IN[4]) : null, hi: Number.isFinite(SUN_IN[5]) ? Math.round(SUN_IN[5]) : null },
+    span: { lo: Number.isFinite(s[0]) ? Math.round(s[0]) : null, hi: Number.isFinite(s[1]) ? Math.round(s[1]) : null },
   };
 }

@@ -663,11 +663,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   // (The flight flip of 4 December: `writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders.)
   // (Row 24a's item 3: `bakeStep`, the light bake's frame record, whose grids are made invalid when the scale moves.)
   // (Row 24a's item 7: `stormGateReachKept`, the storm light gate's reach, the light's reach and the warp at the scale.)
-  // (Row 24a's item 8: `sunStep`, the clouds' shadow's frame, which hands the scale to its check's reach.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'stormGateReachKept', 'sunStep'];
+  // (Row 24a's item 8: the clouds' shadow's check, `sunCheck`, which hands the scale to its reach: the clouds' consolidation, C2.5, read it
+  // there on asking, where the shadow's frame, `sunStep`, kept it a frame for the check before.)
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'stormGateReachKept', 'sunCheck'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
-    const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
+    const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
     return fn ? fn[1] : '?';
   });
   ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its eight writers alone (${reads.join(', ')})`);

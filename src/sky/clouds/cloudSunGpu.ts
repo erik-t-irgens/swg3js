@@ -34,11 +34,12 @@ function sunNodes(): NonNullable<typeof nodes> {
   // Inline at each call, never a layout function: three 0.187 builds a layout function's body once for every program of the backend,
   // so the uniforms read inside it were the first program's struct members, and every other lit program failed to parse (a real
   // page's console, 205 errors at the arrival, while every suite passed). One call a program (the sun's colour, the haze's sample).
+  // (The clouds' consolidation, C2.5: `cs0.x` alone decides, since every writer of `SUN_U` sets it to 1 only with the light over
+  // `SUN_LIGHT_LEAST` and the tile's give-way on, `cloudSun.test.ts`; the light's test beside it decided nothing.)
   n.fn = Fn((args: Any[]) => {
     const [p, y] = [...args];
     const depth = float(0).toVar('swgSunDepth');
-    const L = n.cs1.xyz;
-    If(n.cs0.x.greaterThan(0.5).and(L.y.greaterThan(SUN_LIGHT_LEAST)), () => {
+    If(n.cs0.x.greaterThan(0.5), () => {
       depth.assign(sunBakeDepthNodes(n.tex, n, p, y));
     });
     return exp(depth.mul(n.cs1.w).negate());
@@ -84,7 +85,8 @@ export function cloudSunGiveAtViewNode(pv: Any): Any {
   const a = atView(n, pv);
   const give = float(n.cs0.z).toVar('swgSunGive');
   // (Its own names: the program also holds the light's call, `cloudSunAtViewNode`, and three renames a name met twice with a warning.)
-  If(give.greaterThan(0.5).and(n.cs0.x.greaterThan(0.5)).and(n.cs1.y.greaterThan(SUN_LIGHT_LEAST)), () => {
+  // (C2.5: `cs0.x` alone, as in the light's function: it is 1 only with the give-way's own lane 1 and the light over the least.)
+  If(n.cs0.x.greaterThan(0.5), () => {
     give.assign(sunBakeFadeNodes(n, a.p, a.y, 'G').fade);
   });
   return give;

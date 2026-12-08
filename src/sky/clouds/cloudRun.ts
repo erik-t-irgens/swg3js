@@ -1429,7 +1429,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
     // Row 24a's item 8: the clouds' shadow (its strength, whether the bake's is drawn, the tile's give-way, the frames' counts, the stack's span).
-    shadow: cloudSunReport(),
+    shadow: cloudSunReport(r.stackF, r.count, CLOUD_FEED.baseScale),
     // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
     rain: (() => {
       const R = RAIN_HERE;
