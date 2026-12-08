@@ -106,6 +106,9 @@ export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.
  */
 export const STORM_SLICE_VEC4 = 3 * CLOUD_LAYER_MAX + 7;
 export const STORM_SLICE_U = new Float64Array(STORM_SLICE_VEC4 * 4);
+/** A layer's floats in the slice's numbers (its a[l] and b[l]), and the lane that says it has a table window (b[l].z: 1 or nought). */
+export const STORM_SLICE_LAYER_FLOATS = 8;
+export const STORM_SLICE_ON = 6;
 const G0 = 2 * CLOUD_LAYER_MAX * 4;
 const G1 = G0 + 4;
 const G2 = G1 + 4;
@@ -200,7 +203,7 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
     U[C0 + l * 4 + 3] = STORM_GATE[2];
   }
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
-    const a = l * 8;
+    const a = l * STORM_SLICE_LAYER_FLOATS;
     const io = l * STORM_IN_FLOATS;
     // A storm layer with a table window (`stormTableStep` gave it one this frame): its numbers; else every lane nought.
     let on = 0;
@@ -213,7 +216,7 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
     U[a + 3] = 0;
     U[a + 4] = 0;
     U[a + 5] = 0;
-    U[a + 6] = 0;
+    U[a + STORM_SLICE_ON] = 0;
     U[a + 7] = 0;
     if (on < 0.5) continue;
     const sd = S.side[l];
@@ -226,7 +229,7 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
     U[a + 3] = S.half[l];
     U[a + 4] = ((mx % N) + N) % N;
     U[a + 5] = ((mz % N) + N) % N;
-    U[a + 6] = 1;
+    U[a + STORM_SLICE_ON] = 1;
     U[a + 7] = stack[l * V + 1];
   }
 }
@@ -513,7 +516,7 @@ export function stormTexelKept(): void {
   const l = TEXEL_IN[0] | 0;
   const px = TEXEL_IN[1];
   const pz = TEXEL_IN[2];
-  const a = l * 8;
+  const a = l * STORM_SLICE_LAYER_FLOATS;
   TEXEL_GATE[0] = 0;
   TEXEL_GATE[1] = 0;
   TEXEL_OUT[0] = 0;
@@ -533,7 +536,7 @@ export function stormTexelKept(): void {
   TX[1] = 0;
   TX[2] = 0;
   TX[3] = 0;
-  if (!(U[a + 6] > 0.5)) return;
+  if (!(U[a + STORM_SLICE_ON] > 0.5)) return;
   const N = STORM_CELLS_MOST;
   const rho = U[G0];
   const half = U[a + 3];
@@ -736,7 +739,7 @@ export function stormReadKept(plan: Float64Array): void {
   READ_TWO[2] = 0;
   READ_TWO[3] = 0;
   READ_AGE[0] = 0;
-  if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
+  if (!(STORM_SLICE_U[l * STORM_SLICE_LAYER_FLOATS + STORM_SLICE_ON] > 0.5)) return;
   const o = (l * 2 + 1) * RING_FLOATS;
   const tex = STORM_SLICE_TEXEL;
   const u = (READ_IN[1] + plan[o]) / tex - 0.5;
@@ -797,7 +800,7 @@ export function stormLeastKept(plan: Float64Array): void {
   LEAST_OUT[0] = 0;
   LEAST_OUT[1] = 0;
   const l = READ_IN[0] | 0;
-  if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) return;
+  if (!(STORM_SLICE_U[l * STORM_SLICE_LAYER_FLOATS + STORM_SLICE_ON] > 0.5)) return;
   stormReadKept(plan);
   // (Parts 5 and 6: the life page's w is the least allowance itself, the fill applied by the slice: the ring and the base in it too.)
   LEAST_OUT[0] = READ_LIFE[3];

@@ -416,6 +416,16 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   }
   ok(B.liveStepsOf(3) === 3 && B.liveStepsOf(0) === 1 && B.liveStepsOf(9) === 3 && B.liveStepsOf(1.6) === 2 && B.liveStepsOf(NaN) === 3, 'the live steps are whole, 1 to 3 (3 for anything not a number)');
   ok(B.BAKE_PICKS[1].join() === '2' && B.BAKE_PICKS[2].join() === '1,2' && B.BAKE_PICKS[3].join() === '0,1,2' && TU.lightPicksOf(3).filter((k: number) => k < 3).join() === '2' && TU.lightPicksOf(4).filter((k: number) => k < 3).join() === '1,2', "the live steps end at the third's end (180 m): Low's one and Medium's two are the cone steps those tiers read today below it");
+  // The clouds' consolidation, C1.7(b): the two numbers that must agree, tied. A cell's R starts (`BAKE_FROM`, inlined in the depth
+  // compute's and the probes' text as the number it is) where a bake program's live steps stop, the end of the cone's step the rims' and
+  // the glow's depth is kept to (`LIGHT_STEPS.ends[DEPTH_STEPS - 1]`, which the program's light span takes); every live step a program
+  // picks stands under `DEPTH_STEPS`, and High's three are every one of them.
+  {
+    const LI = await import('../../../src/sky/clouds/cloudLight.ts');
+    const ends = LI.LIGHT_STEPS.ends;
+    const picks = B.BAKE_PICKS.every((p: readonly number[]) => p.every((k) => k >= 0 && k < MA.DEPTH_STEPS));
+    ok(B.BAKE_FROM === ends[MA.DEPTH_STEPS - 1] && picks && B.BAKE_PICKS[B.BAKE_PICKS.length - 1].length === MA.DEPTH_STEPS && B.liveStepsOf(99) === MA.DEPTH_STEPS, `the bake's start is the live steps' end: BAKE_FROM (${B.BAKE_FROM}) is LIGHT_STEPS.ends[DEPTH_STEPS - 1] (${ends[MA.DEPTH_STEPS - 1]}), every pick under DEPTH_STEPS (${MA.DEPTH_STEPS}) and the most live steps all of them`);
+  }
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;

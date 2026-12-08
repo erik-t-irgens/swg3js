@@ -400,6 +400,21 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  */
 export const CLOUD_LAYER_VEC4 = 10;
 export const CLOUD_STACK_FLOATS = CLOUD_LAYER_MAX * CLOUD_LAYER_VEC4 * 4;
+/**
+ * The lanes a reader on the CPU takes from a layer's slots by name (the clouds' consolidation, C1.7: no bare offsets), each a
+ * float's offset from the layer's first (`layer * CLOUD_LAYER_VEC4 * 4`) as the layout above packs it: s0.x and s0.y the base and
+ * top, s0.z the density, s1.x the first type (the second and third after it), s1.w the count, s7.x the mix's first cut at level 0
+ * (levels 1 to 4 after it), s8.y the second cut at level 0 (levels 1 to 4 after it), s9.z and s9.w the levels the field reaches.
+ */
+export const STACK_BASE = 0;
+export const STACK_TOP = 1;
+export const STACK_DENSITY = 2;
+export const STACK_TYPE0 = 4;
+export const STACK_COUNT = 7;
+export const STACK_CUT0_AT = 28;
+export const STACK_CUT1_AT = 33;
+export const STACK_LEVEL_LO = 38;
+export const STACK_LEVEL_HI = 39;
 
 /**
  * The types' uniform: `CLOUD_TYPE_VEC4` vec4 a type, in `CLOUD_TYPES` order.
@@ -984,7 +999,8 @@ type Tsl = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 /**
  * The map's GPU face: what the march, the shadow map and the bakes call to read the map, built once a session by
  * `cloudMapGpu.ts` (`cloudMapFace()`), whether the map behind it is the GPU's compute or the twin's upload. Every read is at a
- * named level (WGSL refuses a plain read inside a loop that differs per pixel), so it may be called inside any loop.
+ * named level (a plain read takes its level from the pixel's neighbours, undefined in a loop that differs per pixel; three turns WGSL's
+ * check of it off in its fragment programs, so nothing refuses one and the suites' pins are the guard), so it may be called inside any loop.
  */
 export interface CloudMapFace {
   /**
@@ -1000,13 +1016,8 @@ export interface CloudMapFace {
    */
   sampleProfile(layer: Tsl, rel: Tsl): Tsl;
   /**
-   * The one model (3 December): a low layer's third slice as stored, read as `sampleProfile` reads it: vec4(the local cover, the
-   * place's rank among the heaps, its wetness, the towers' soft spot: the role swap's) (`cloudMap.ts`' `cutPlaceOf`); past the far
-   * ring nothing (no cover). (The cut itself reads it through `cutPair` since the role swap.)
-   */
-  sampleCut(layer: Tsl, rel: Tsl): Tsl;
-  /**
-   * The role swap: a low layer's first slice (cover, mix, base, top) and third (as `sampleCut`) at a place relative to the camera, in
+   * The role swap: a low layer's first slice (cover, mix, base, top) and third as stored (vec4(the local cover, the place's rank among
+   * the heaps, its wetness, the towers' soft spot), `cloudMap.ts`' `cutPlaceOf`) at a place relative to the camera, in
    * one branch, into `out`'s two vec4 variables; the far ring read by one bilinear tap of each (the cut reads only slow fields there).
    * Past the far ring `out` is left as the caller started it. Read by the cut on our map (`cloudMarch.ts`).
    */

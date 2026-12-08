@@ -63,7 +63,10 @@ export const COSTS_IDEAS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ..
 // Step 6: the probe (`--costs probe`), three views where the march's own cost shows most: the open view at dusk, Kashyyyk's storm from
 // the ground and from 4 km at 45 km.
 const PROBE_IDS = new Set(['open dusk', 'kashyyyk storm ground', 'kashyyyk storm 45 km from 4 km']);
+// The clouds' consolidation's timings (`--costs consolidation`): open sky, dusk, flight and a storm, at each tier.
+const CONSOLIDATION_IDS = new Set(['street', 'open dusk', 'flight 1795988000', 'kashyyyk storm ground']);
 export const COSTS_PROBE = COSTS_SPLIT.filter((c) => PROBE_IDS.has(c.id));
+export const COSTS_CONSOLIDATION = COSTS_SPLIT.filter((c) => CONSOLIDATION_IDS.has(c.id));
 
 // Step 6b (the research verdict's bench item): a storm stood 20 and 70 km ahead (inside and near the edge of the 80 km storm reach), from
 // the ground on Dantooine and from 4 km over Kashyyyk as the far storms above, each with its twin in the same place and moment looking
@@ -90,6 +93,7 @@ export function costsFor(name) {
     : name === 'step6b' ? [...COSTS_STANDARD, ...COSTS_STORM_TWINS]
     : name === 'split' ? COSTS_SPLIT
     : name === 'probe' ? COSTS_PROBE
+    : name === 'consolidation' ? COSTS_CONSOLIDATION
     : name === 'ideas' ? COSTS_IDEAS
     : name === 'storms' ? COSTS_STORMS
     : name === 'fair' ? COSTS_FAIR

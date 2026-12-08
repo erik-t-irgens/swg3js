@@ -13,7 +13,7 @@
 //                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split;
 //                     row 24a: a set's `clouds` asks the clouds' debugging switches, `{ "clouds": { "ceiling": true } }`, put back after,
 //                     the stand waiting for the programs a switch or a moved `lightCone` builds to land)
-//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's fair day; `split`, step 6's ten;
+//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water|consolidation]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's fair day; `split`, step 6's ten; `consolidation`, the clouds' consolidation's four: street, open dusk, flight 1795988000, Kashyyyk's storm from the ground;
 //                     `storms2`, step 6b's storms at 20 and 70 km each beside its ground twin; `step6b`, the standard five and those); the standard five, or step 3's stormy
 //                     worlds at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's
 //                     far storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms

@@ -34,7 +34,7 @@ import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
@@ -754,21 +754,21 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const r = u.rch[i];
     const o = i * V;
-    const drawn = stack !== null && i < count && stack[o + 7] > 0 && stack[o + 2] > 0;
+    const drawn = stack !== null && i < count && stack[o + STACK_COUNT] > 0 && stack[o + STACK_DENSITY] > 0;
     let storm = false;
     if (drawn) {
       // Pass 3, W2b part D (part B's checker, item 4): a storm type present at any whole level the weather field spans now
       // (s9.zw, the cuts by level s7 to s9), not the level now alone; and a heap type wherever the map's tower factor grows
       // towers (`towerGain` and `towerShare`), so a tower the factor raises in a plain cumulus deck is seen as far as a storm's.
-      const kLo = Math.min(4, Math.max(0, Math.floor(stack[o + 38])));
-      const kHi = Math.min(4, Math.max(0, Math.ceil(stack[o + 39])));
+      const kLo = Math.min(4, Math.max(0, Math.floor(stack[o + STACK_LEVEL_LO])));
+      const kHi = Math.min(4, Math.max(0, Math.ceil(stack[o + STACK_LEVEL_HI])));
       const towersOn = CLOUD_MAP_TUNE.towerGain > 0 && CLOUD_MAP_TUNE.towerShare > 0 && T.towerReach > 0;
       for (let lv = kLo; lv <= kHi; lv++) {
-        const c0 = stack[o + 28 + lv];
-        const c1 = stack[o + 33 + lv];
+        const c0 = stack[o + STACK_CUT0_AT + lv];
+        const c1 = stack[o + STACK_CUT1_AT + lv];
         for (let k = 0; k < 3; k++) {
           const share = k === 0 ? c0 : k === 1 ? c1 - c0 : 1 - c1;
-          const ty = stack[o + 4 + k];
+          const ty = stack[o + STACK_TYPE0 + k];
           if (share > 1e-3 && (ty === STORM_TYPES[0] || ty === STORM_TYPES[1] || (towersOn && HEAP_TYPE[ty] > 0))) storm = true;
         }
       }
@@ -779,13 +779,13 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     const reach = storm ? T.stormReach : T.reach;
     r.x = reach;
     r.y = reach * (1 - T.fade) - 1;
-    r.z = drawn ? stack[o] : 1e9;
-    r.w = drawn ? stack[o + 1] : -1e9;
+    r.z = drawn ? stack[o + STACK_BASE] : 1e9;
+    r.w = drawn ? stack[o + STACK_TOP] : -1e9;
     // The check of step 3: a storm layer stands in the bands as far up as its band is walked (its own top, a storm deck's base, raised to
     // its storms near: `STORM_BAND`), never to its storm's top at once, so a storm far off lends no deck over it the storm reach.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) {
       r.w = DECK_TOP[i];
-      if (STORM_ONLY[i] > 0.5) r.w = stack[o];
+      if (STORM_ONLY[i] > 0.5) r.w = stack[o + STACK_BASE];
       if (STORM_BAND[i] > r.w) r.w = STORM_BAND[i];
     }
     if (drawn && reach > most) most = reach;
@@ -858,12 +858,6 @@ export function streakInto(types: readonly string[], shares: readonly number[], 
   }
   out[at] = w > 0 ? s / w : 1;
   out[at + 1] = ((seed % 3600) / 3600) * Math.PI + (turnDeg * Math.PI) / 180;
-}
-
-/** `x` modulo `m` into [0, m), in double precision. */
-export function wrapInto(x: number, m: number): number {
-  const r = x - Math.floor(x / m) * m;
-  return r >= m || r < 0 ? 0 : r;
 }
 
 /**
@@ -3285,9 +3279,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(meanD.mul(DIST_UNIT), endD.mul(DIST_UNIT), vel.x, vel.y), vec4(subPx, 0, 0, 1));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'), out.get('pick'));
-  // (Its pictures: the scene's depth, the shape volume, the curl, the blue noise, the noise composite, and the map's first and
-  // third slices, near and far.)
-  return graph(m, 9, { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t12: T12, t13: T13, t14: T14, t15: T15, t16: T16 }, textures: { depth, shape, curl, blue, composite } });
+  // (Its pictures: the scene's depth, the shape volume, the curl, the blue noise, the noise composite, the map's slices near and far,
+  // his recipe's pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from
+  // its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7: it said nine since the first march), the start until
+  // then today's 16 and the bake's one more; nothing draws by it.)
+  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t12: T12, t13: T13, t14: T14, t15: T15, t16: T16 }, textures: { depth, shape, curl, blue, composite } });
 }
 
 // ---------------------------------------------------------------- the composite's graph

@@ -30,7 +30,7 @@
 // Every frame's function writes kept typed arrays and reads kept records (a number handed across a call is a number made).
 
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, type CloudTypeId } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES } from './cloudLayers.ts';
 
 // ------------------------------------------------------------------------------------------------ the sheets' shape
 
@@ -347,14 +347,6 @@ export function situationTakes(s: number, k: SheetKey): string | null {
   if (s >= SIT_RAINING && !PLACE_KEYS.includes(k)) return `${SITUATION_WORDS[SITUATIONS[s]]} varies from place to place, so it changes only Carving, Wispy edges and Thickness (a dial read once a sample; anything else would warp the noise or need more reads)`;
   if (s === SIT_AFTER_RAIN && SHEET_SLOW_KEYS.includes(k)) return AFTER_RAIN_SLOW;
   return null;
-}
-
-/** A type's index from its name (a sheet's own or a type that takes one); -1 if none. */
-export function sheetIndexOf(name: string): number {
-  const i = (SHEET_TYPES as readonly string[]).indexOf(name);
-  if (i >= 0) return i;
-  const c = (CLOUD_TYPES as readonly string[]).indexOf(name);
-  return c >= 0 ? SHEET_OF_TYPE[c] : -1;
 }
 
 function held(k: number, v: number): number {
@@ -1055,7 +1047,3 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
   },
 };
 
-/** A type's id by its sheet index (`CloudTypeId`). */
-export function sheetTypeId(t: number): CloudTypeId {
-  return SHEET_TYPES[t] as CloudTypeId;
-}

@@ -763,12 +763,6 @@ export function stormTableReport(): Record<string, unknown> {
   };
 }
 
-/** A layer's slot count in its window now (the walk's and the report's). */
-export function stormWindowSlots(layer: number): number {
-  const w = 2 * STORM_STATE.half[layer] + 1;
-  return w * w * STORM_SLOTS;
-}
-
 /**
  * Each packed layer's stand-in's top in world y into `STORM_IN` (the frame's: the layer's base plus its thickness at the scale times
  * its stand-in's share, `stormLayerRowsInto`'s). The run writes each layer's drift and turn lanes itself, where it works them.

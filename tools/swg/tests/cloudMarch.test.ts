@@ -370,8 +370,26 @@ AIR.tables = keepTables;
   // profile's curl and composite, Guerrilla's base shape beside today's). The shape rebuild's step 2: four, the one model's
   // (the map read's warp by the curl picture, the curl that bends the composite, the composite at the footprint's level, and
   // the shape volume's base shape); the detail volume's reads, the finer detail's and the lobes' went with the older model.
-  ok(body.length > 0 && reads === samples.length && samples.length === 4, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: WGSL refuses a plain read in a loop that differs per pixel)`);
+  // (The clouds' consolidation, C1.7(d): the reason corrected. A plain read takes its level from the pixel's neighbours, which a loop
+  // or a branch that differs per pixel leaves undefined; three 0.187 writes `diagnostic( off, derivative_uniformity );` at the top of
+  // every fragment program on every browser but Firefox, so no compiler here refuses one: it would draw with a wrong level, and these
+  // pins are the only guard.)
+  ok(body.length > 0 && reads === samples.length && samples.length === 4, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: a plain read there takes an undefined level, and three turns WGSL's uniformity check off, so nothing but this pin refuses one)`);
   ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
+  // C1.7(d): the scan widened to everything the march's programs and the resolve call inside their loops and branches: the cut, the
+  // bake's reads, its density and its computes, the light steps and the cut's light, the sun's check, the march graph's own walk (the
+  // jump's walk among it, through the map's face), the map's face itself and the resolve. Every `.sample(` names its level; a picture is
+  // otherwise read by `.load(` (no level at all); and no node reads one by `texture(picture, place)`, which is a plain read.
+  {
+    const three = readFileSync(fileURLToPath(new URL('../../../node_modules/three/build/three.webgpu.js', import.meta.url)), 'utf8');
+    ok(/diagnostics \+= 'diagnostic\( off, derivative_uniformity \);\\n';/.test(three) && /\/\/ global\n\$\{ diagnostics \}/.test(three.replace(/\r\n/g, '\n')), "three writes the uniformity check off at the top of its fragment programs (on every browser but Firefox): the reason these pins are the guard");
+    const scan = (text: string): { reads: number; named: number; plain: number } => ({ reads: (text.match(/(?<!face)\.sample\(/g) ?? []).length, named: (text.match(/(?<!face)\.sample\([^;]*?\)\.level\(/g) ?? []).length, plain: (text.match(/\btexture(3D)?\([^()]*(\([^()]*\))?[^()]*,/g) ?? []).length });
+    const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
+    const face = src('sky/clouds/cloudMapGpu.ts');
+    const resolve = src('sky/clouds/cloudResolve.ts');
+    const at = [scan(prog), scan(face), scan(resolve)];
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 9 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+  }
   // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
   // never shortens a ray's reach.
   ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(sfSpent))'), "the march's loop is built to its most and walks the dial's steps and the surface step's own (a change of steps builds nothing)");

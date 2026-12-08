@@ -1116,10 +1116,6 @@ export interface RecipeCover<N> {
   fill: N;
 }
 
-export function newRecipeCover(): RecipeCover<number> {
-  return { met: 0, fill: 0 };
-}
-
 /**
  * What the march counts as cloud, worked from the cut and never from his coverage number (in his formula a LOWER coverage is MORE
  * cloud): `met`, 1 less the threshold at the point (after our anvil), nought over and under the column and at its base, rising as

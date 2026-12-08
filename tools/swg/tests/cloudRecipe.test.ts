@@ -428,7 +428,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     'If(Q.rv.z.greaterThan(0.5), () => {',
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
-  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|sampleCut|cutCover)\(/.test(light) && /const kit = read !== undefined \? read\.kit : cutReadKit\(R, t, li\);\s*const mp = read !== undefined \? read\.mp : cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
+  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|cutCover)\(/.test(light) && /const kit = read !== undefined \? read\.kit : cutReadKit\(R, t, li\);\s*const mp = read !== undefined \? read\.mp : cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance
@@ -1052,7 +1052,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(reads.every((l) => !/\.mul\((0\.\d+|\d+\.\d+)\)/.test(l)), 'no picture of his is read at a fraction of another frame');
   const named = body.match(/\.sample\([^;]*?\)\.level\(0\)/g) ?? [];
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
-  ok(all === 5 && named.length === 5 && (body.match(/R\.curl\.sample\(/g) ?? []).length === 1, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}): his four and ours' curl warping the map's read (\`cutReadAt\`, once a place; the role swap took it away, its fixer put it back, since near a whole cover the calibrated cut is steep and the warp's few hundred metres moved His sky)`);
+  ok(all === 5 && named.length === 5 && (body.match(/R\.curl\.sample\(/g) ?? []).length === 1, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}; a plain read there takes an undefined level, and three turns WGSL's uniformity check off, so this pin is the guard): his four and ours' curl warping the map's read (\`cutReadAt\`, once a place; the role swap took it away, its fixer put it back, since near a whole cover the calibrated cut is steep and the warp's few hundred metres moved His sky)`);
   ok(/If\(Q\.rv\.x\.greaterThan\(0\), \(\) => \{\s*const rl = rq\(lq\.add\(RQ_AT\.rl\)\);\s*const wq2 = vec4\(Q\.curl\.sample\(p\.xz\.mul\(Q\.rv\.y\)\.add\(rl\.xy\)\)\.level\(0\)\)/.test(body), "our warp's read of the curl stands inside its own switch (the warp over nought)");
   // The cut's six arrays are one binding on the card (the one march carries ours' body beside it, under WebGPU's twelve a stage).
   // (Row 24a, item 1: the array is now a view of the march's one uniform array, `RCH` at `MARCH_ARRAYS.rch` with the cut's vectors
@@ -1076,7 +1076,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, sampleCut() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
   M.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   let compiles = 0;

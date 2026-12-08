@@ -41,7 +41,7 @@ import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 // Step 3's part 3: the storm slice (the table it is worked from, its numbers and its per-slot rule, the twin's).
 import { STORM_CELLS_MOST, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
-import { STORM_GATE_PAGE0, STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
+import { STORM_GATE_PAGE0, STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_LAYER_FLOATS, STORM_SLICE_ON, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
 // The empty-air jump (3 December): the gathering picture the rings' computes keep beside the map, and the bound the march reads.
 import {
   JC,
@@ -862,23 +862,6 @@ export class CloudMapGpu {
           });
         return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
       },
-      // The one model: a low layer's third slice as stored (the local cover, the rank, the wetness, the whole top), read as
-      // `sampleProfile` reads it; past the far ring the cut's nothing.
-      sampleCut: (layer: Any, rel: Any): Any => {
-        const l = int(layer);
-        const d = max(abs(rel.x), abs(rel.z));
-        const out = vec4(0, 0, 0, 1).toVar();
-        If(d.lessThan(fade0), () => {
-          out.assign(readN(l, rel, near3T));
-        })
-          .ElseIf(d.lessThan(halfN), () => {
-            out.assign(mix(readN(l, rel, near3T), readF(l, rel, far3T), smoothstep(fade0, halfN, d)));
-          })
-          .ElseIf(d.lessThan(halfF), () => {
-            out.assign(readF(l, rel, far3T));
-          });
-        return out;
-      },
       // The role swap: a low layer's two slices at a place as the cut reads them, the first (the mix and the base) and the third (the
       // local cover, the rank, the wetness, the towers' soft spot), both in one branch; the far ring one bilinear tap of each, not the
       // B-spline's four: the cut reads only slow fields there (the mix's patches, the base's field, the cascade's cover, the towers'
@@ -1586,7 +1569,7 @@ export class CloudMapGpu {
     const row = N * STORM_SLOTS * STORM_SLOT_FLOATS;
     const S = STORM_STATE;
     for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
-      if (!(STORM_SLICE_U[l * 8 + 6] > 0.5)) continue;
+      if (!(STORM_SLICE_U[l * STORM_SLICE_LAYER_FLOATS + STORM_SLICE_ON] > 0.5)) continue;
       const half = S.half[l];
       const rows = Math.min(N, 2 * half + 1);
       let s0 = (S.midZ[l] - half) % N;
@@ -1797,8 +1780,4 @@ let made: CloudMapGpu | null = null;
 export function cloudMapGpu(): CloudMapGpu {
   made ??= new CloudMapGpu();
   return made;
-}
-/** Whether the session's map has been made (the console's; asks nothing of the card). */
-export function cloudMapGpuMade(): boolean {
-  return made !== null;
 }

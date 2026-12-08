@@ -850,8 +850,8 @@ const WAY_KEYS: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
  */
 export function jumpGathers(): boolean {
   const T = CLOUD_TUNE;
-  if (T.footWay > 0.5 && T.footWay < 1.5) return true;
-  return T.flightWay > 0.5 && T.flightWay < 1.5 && CLOUD_FLIGHT.ship;
+  if (T.footWay > WAY_SKIP - 0.5 && T.footWay < WAY_SKIP + 0.5) return true;
+  return T.flightWay > WAY_SKIP - 0.5 && T.flightWay < WAY_SKIP + 0.5 && CLOUD_FLIGHT.ship;
 }
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */

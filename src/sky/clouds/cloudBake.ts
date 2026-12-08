@@ -49,7 +49,11 @@ export const BAKE_R = { depth: 53, nearStride: 52, nearParts: 2, farR: 2, farO: 
 export const BAKE_READS = 32;
 /** The lines (a row or a column of the grids, every slice) one dispatch of each compute takes. */
 export const BAKE_LINES_MOST = 8;
-/** Where a cell's R starts, a share of the light's reach: the third cone step's end, where the live steps stop. */
+/**
+ * Where a cell's R starts, a share of the light's reach: the third cone step's end, where the live steps stop. It must be
+ * `LIGHT_STEPS.ends[DEPTH_STEPS - 1]` (`cloudLight.ts`, `cloudMarch.ts`), the program's light span: the clouds' consolidation, C1.7, ties the
+ * two in `cloudBake.test.ts` rather than reading one from the other here (the march's module reads this one; the shader text the same).
+ */
 export const BAKE_FROM = 0.1;
 /** The live light steps a bake program takes before its one read (`liveSteps` 1, 2, 3: Low's, Medium's and High's first part). */
 export const BAKE_PICKS: readonly (readonly number[])[] = [[], [2], [1, 2], [0, 1, 2]];

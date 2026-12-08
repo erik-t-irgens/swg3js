@@ -99,7 +99,7 @@ export class CloudBake {
   compile(renderer: Any): Promise<void> {
     if (this.compiling) return this.compiling;
     const t0 = performance.now();
-    // (The clouds' consolidation, C1.1: named for the census, x.gpu.clouds.bake; nothing of their text.)
+    // (The clouds' consolidation, C1.1: named for the census, `fx.gpu.clouds.bake`; nothing of their text.)
     nameCloudComputes([this.dens, this.depth], 'bake');
     this.compiling = Promise.resolve(renderer.compileComputeAsync([this.dens, this.depth])).then(() => {
       this.landed = true;
@@ -111,10 +111,6 @@ export class CloudBake {
     return this.compiling;
   }
 
-  /**
-   * The frame's bake: the cadence's lines (`bakeFrame`, its inputs in `BAKE_IN`, written by the caller), dispatched in chunks, each
-   * chunk's densities then its depths. Answers whether the grids are valid (the march may read them). Allocates nothing.
-   */
   /**
    * Debugging's (the proofs' read-back): the grids held as they stand, no row baked again, the march still reading them; and the whole
    * of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths worked from those very densities. The
@@ -142,6 +138,10 @@ export class CloudBake {
     }
   }
 
+  /**
+   * The frame's bake: the cadence's lines (`bakeFrame`, its inputs in `BAKE_IN`, written by the caller), dispatched in chunks, each
+   * chunk's densities then its depths. Answers whether the grids are valid (the march may read them). Allocates nothing.
+   */
   frame(renderer: Any): boolean {
     // (Not landed, nothing is baked and the cadence waits: it starts afresh, invalid, at the first frame it runs.)
     if (!this.landed) return false;

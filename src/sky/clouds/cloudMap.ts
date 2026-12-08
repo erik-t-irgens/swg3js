@@ -526,12 +526,6 @@ export function ranked(n: number, contrast: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-const smooth01 = (a: number, b: number, x: number): number => {
-  let t = (x - a) / (b - a);
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return t * t * (3 - 2 * t);
-};
-
 // ------------------------------------------------------------------------------------------------ the layout (W2b part B)
 //
 // The chosen design of the layout trials (`A:\swg3js\port\pass3-design\layout-trials\chosen\cascadeCut.mjs`, judged in
@@ -2046,7 +2040,7 @@ export function evalTexel(
       const dist = Math.sqrt(ddx * ddx + ddz * ddz);
       const rad = R[r * 4 + 2];
       const kind = R[r * 4 + 3];
-      // smooth01, in line.
+      // A smoothstep, in line.
       const ra = rad - T.regionEdge;
       const rb = rad + T.regionEdge;
       const rt = Math.min(1, Math.max(0, (dist - ra) / (rb - ra)));
@@ -3005,12 +2999,3 @@ export function wrapDrift(v: number): number {
   return r < 0 ? r + CLOUD_DRIFT_WRAP : r;
 }
 
-/** The diurnal swing at a day's time (0 midnight, 0.5 noon): 1 at mid-afternoon (15:00), −1 at 03:00. */
-export function hourSwing(time: number): number {
-  return Math.cos(2 * Math.PI * (time - 0.625));
-}
-
-/** The level's wetness: nought under `wetFrom`, one at `wetFull`, smoothstepped. */
-export function levelWet(level: number, T: CloudMapTune): number {
-  return smooth01(T.wetFrom, T.wetFull > T.wetFrom ? T.wetFull : T.wetFrom + 0.01, level);
-}
