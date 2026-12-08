@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { checkJka, checkOut, checkSwg, formatBytes, isInside, roomFor, FULL_CONVERSION_BYTES } from '../checks.mjs';
 import { labelOf, nextStep, planSteps, readStatus, setAside } from '../plan.mjs';
 import { mimeOf, parseRange, resolveUnder } from '../serve.mjs';
@@ -348,6 +348,7 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   ok(refusal('dist/assets/index-abc.js') === null && refusal('tools/swg/cli.mjs') === null, 'the game\'s own files are not');
   ok(refusal('story-private/quests/a.jsonc') && refusal('dist/story-private/index.json') && refusal('Story-Private/story.jsonc'), 'and neither is the owner\'s own story, wherever a path runs through story-private');
   ok(refusal('src/story/testSet/quests/goto.jsonc') === null, 'while the committed test set is not');
+  ok(refusal('bakes-private/0123456789abcdef-2048.bake') && refusal('dist/bakes-private/x.bake') && refusal('Bakes-Private/x.bake'), 'nor the planets kept on one computer, wherever a path runs through bakes-private (the planet wave)');
   // A build folder as Vite leaves it: index.html, the manifest, its chunks, a worker only a chunk names,
   // and a tracked public file.
   const fake = join(scratch, 'fakeroot');
@@ -420,6 +421,10 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   mkdirSync(join(dist, 'story-private', 'quests'), { recursive: true });
   ok(/story-private/.test(distFiles(dist, tracked).problems.join()), 'and so does one holding the owner\'s story-private');
   rmSync(join(dist, 'story-private'), { recursive: true });
+  mkdirSync(join(dist, 'bakes-private'), { recursive: true });
+  writeFileSync(join(dist, 'bakes-private', '0123456789abcdef-1024.bake'), 'x');
+  ok(/bakes-private/.test(distFiles(dist, tracked).problems.join()), 'and so does one holding the planets kept on one computer (bakes-private)');
+  rmSync(join(dist, 'bakes-private'), { recursive: true });
   rmSync(join(dist, '.vite'), { recursive: true });
   ok(/no Vite manifest/.test(distFiles(dist, tracked).problems.join()), 'and one with no manifest, since nothing then says what the build made');
   // Outside the build, only what git knows.
@@ -498,6 +503,11 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   const storyLost = [...storyFiles, 'src/net/hash.ts'].filter((f) => !packedPaths.has(f));
   ok(storyFiles.length > 0 && storyFiles.some((f) => f.startsWith('src/story/testSet/quests/')) && storyFiles.some((f) => f.startsWith('src/story/core3/')) && !storyLost.length, `the release carries the story's rules, its test set, the adoptions of the emulator's conversations and the hashing they may use (${storyFiles.length} files${storyLost.length ? `; missing ${storyLost.join(', ')}` : ''})`);
   ok(!packed.some((f) => /(^|\/)story-private(\/|$)/i.test(f.path)), 'and nothing of story-private');
+  // The planets kept on one computer (the planet wave): the store's own module goes, never its folder, which git ignores (so the
+  // list, made from git's, can never name a file of it, whether or not this checkout's dev server has kept any).
+  ok(packedPaths.has('tools/launcher/bakeStore.mjs') && !packed.some((f) => /(^|\/)bakes-private(\/|$)/i.test(f.path)), 'the release carries the store\'s module and nothing of bakes-private');
+  const ignored = spawnSync('git', ['check-ignore', '-q', 'bakes-private/0123456789abcdef-1024.bake'], { cwd: root });
+  ok(ignored.status === 0, 'git ignores the store\'s folder in the checkout (.gitignore), so neither the pack nor shippedPublic can ever list it');
   // Progress's rules the same way: a folder rule, every `.ts` under `src/progress/` whether or not anything
   // imports it yet, since the server will run them as they are.
   const progressFiles = storyWalk(join(root, 'src', 'progress'), 'src/progress/').filter((f) => f.endsWith('.ts'));
@@ -640,6 +650,43 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   ok(storyFile.status === 200 && storyFile.body.toString() === '{ "id": "errand" }' && /no-store/.test(storyFile.headers['cache-control']), 'a story file is served from it, never kept');
   ok((await get('/story-private/secret.bin')).status === 403 && (await get('/story-private/..%2fsettings.json')).status === 403, 'and nothing in it that is not a story file, nor anything outside it');
   ok(JSON.parse(state.body).settings.storyDir === story, 'its folder too is kept absolute');
+  // The finished planets kept on this computer (the planet wave, tools/launcher/bakeStore.mjs): the store answers the game's
+  // page at /__bakes/ from the launcher's own data folder, a bake written is read back to the byte, a write from anywhere but
+  // the game's page is refused, and the folder itself is never served as files.
+  const bakeName = '0123456789abcdef-1024';
+  const bakeBody = (() => {
+    const head = Buffer.from(JSON.stringify({ format: 1, key: 'a test look@1024', width: 1024, height: 512, layers: ['surface'] }));
+    const padded = Buffer.alloc((head.length + 3) & ~3, 0x20);
+    head.copy(padded);
+    const pre = Buffer.alloc(8);
+    pre.write('SWPB', 0, 'latin1');
+    pre.writeUInt32LE(padded.length, 4);
+    const layer = Buffer.alloc(1024 * 512 * 4);
+    for (let i = 0; i < layer.length; i++) layer[i] = (i * 7 + (i >> 12)) & 255;
+    return Buffer.concat([pre, padded, layer]);
+  })();
+  const send = (method, path, body, headers = {}) =>
+    new Promise((res, rej) => {
+      const req = request({ host: '127.0.0.1', port, path, method, headers: { host: `127.0.0.1:${port}`, 'content-length': body ? body.length : 0, ...headers } }, (r) => {
+        const chunks = [];
+        r.on('data', (d) => chunks.push(d));
+        r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: Buffer.concat(chunks) }));
+      });
+      req.on('error', rej);
+      req.end(body ?? undefined);
+    });
+  const bakes0 = await get('/__bakes/');
+  ok(bakes0.status === 200 && JSON.parse(bakes0.body).store === 'swg3js-bakes' && JSON.parse(bakes0.body).entries.length === 0, `the planets' store answers at /__bakes/, empty at first (${bakes0.body.toString().slice(0, 120)})`);
+  ok((await send('PUT', `/__bakes/${bakeName}`, bakeBody)).status === 403, "a write without the game page's origin and the store's header is refused");
+  ok((await get('/__bakes/', { origin: 'http://evil.example' })).status === 403 && (await get('/__bakes/', { 'sec-fetch-site': 'cross-site' })).status === 403, 'and a read asked by another page');
+  const pageAsks = { origin: `http://127.0.0.1:${port}`, 'x-swg3js-bakes': '1', 'content-type': 'application/octet-stream' };
+  const keptBake = await send('PUT', `/__bakes/${bakeName}`, bakeBody, pageAsks);
+  ok(keptBake.status === 200 && existsSync(join(data, 'bakes-private', `${bakeName}.bake`)), `a bake the page writes is kept in the launcher's data folder, under bakes-private (${keptBake.body})`);
+  const bakeBack = await get(`/__bakes/${bakeName}`);
+  ok(bakeBack.status === 200 && bakeBack.headers['content-encoding'] === 'gzip' && gunzipSync(bakeBack.body).equals(bakeBody), 'and read back the same to the byte');
+  ok((await send('PUT', '/__bakes/../settings', bakeBody, pageAsks)).status !== 200 && (await send('PUT', `/__bakes/${bakeName}`, bakeBody.subarray(0, bakeBody.length - 4), pageAsks)).status === 400, 'a name that is not the store\'s or a bake not whole is never written');
+  ok((await get(`/bakes-private/${bakeName}.bake`)).status !== 200, 'the folder itself is never served as files');
+  ok((await send('DELETE', '/__bakes/', null, pageAsks)).status === 200 && !existsSync(join(data, 'bakes-private', `${bakeName}.bake`)), 'and the console\'s clearing takes every bake away');
   // Hosting for friends: the server is handed that folder as its story, and the converted content as the
   // place it reads each planet's layout centre from, both absolute.
   const post = (path, body) =>

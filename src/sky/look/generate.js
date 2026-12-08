@@ -3407,6 +3407,15 @@ export function kitMaterials(gen, withClouds = false) {
   return [kit.heightMat, kit.moreMat, kit.colourMat, kit.softMat || null, kit.reliefMat, withClouds ? kit.cloudsMat : null].filter(Boolean);
 }
 
+/**
+ * (The game's planet wave) The revision of what a bake makes: every picture the game keeps on the player's computer
+ * (`bakes-private/`, `src/sky/look/planetStore.ts`) is filed under it, so a bake made by other code is never served. Moved
+ * whenever a change to this file (or what it reads) changes a single texel of a bake: `planetStore.test.ts` holds this file's
+ * text to a hash recorded for the revision, and a moved text fails until its hash is recorded (the bake unchanged) or this
+ * number moves too (the bake changed). The viewer never reads it.
+ */
+export const LOOK_GENERATOR_REVISION = 1;
+
 function target(w, h, { mips = true, nearest = false } = {}) {
   const rt = new THREE.RenderTarget(w, h, {
     type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, colorSpace: THREE.NoColorSpace,
@@ -3633,6 +3642,53 @@ export class GeneratedSet {
     }
     await Promise.all(asked);
     return fresh ? performance.now() - t0 : 0;
+  }
+
+  /**
+   * (The game's planet wave) Its pictures laid from a bake kept on the player's computer instead of baked: each layer's texels
+   * (RGBA8, `width` by `height`, as `pixels` reads them back) copied into its own target as it stands (three's
+   * `copyTextureToTexture`, which makes the target as a draw would and its levels as a draw's do), the ring cities' numbers set as
+   * `bake` sets them, its key the bake's. No kit, no pass, no program: the same picture to the byte as the bake it was read back
+   * from. `layers` names its pictures (`surface`, `relief`, `clouds`, `more`); resolves with the milliseconds it took, or null
+   * where a layer the look needs is missing or of the wrong size (nothing is laid then). The viewer never calls it.
+   */
+  async fill(renderer, gen, layers, { withClouds = false, ringless = false } = {}) {
+    const run = async () => {
+      if (this.disposed) return null;
+      const t0 = performance.now();
+      const n = this.width * this.height * 4;
+      const extra = !!extraChannels(gen);
+      const need = ['surface', 'relief', ...(withClouds ? ['clouds'] : []), ...(extra ? ['more'] : [])];
+      for (const k of need) if (!layers[k] || layers[k].length !== n) return null;
+      if (withClouds && !this.clouds) this.clouds = target(this.width, this.height);
+      if (extra && !this.more) this.more = target(this.width, this.height);
+      if (!extra && this.more) { this.more.dispose(); this.more = null; }
+      if (ringsOn(gen) || this.rings) writeRings((this.rings ||= ringUniforms()), gen, { baked: !ringless });
+      for (const k of need) {
+        const src = new THREE.DataTexture(layers[k], this.width, this.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+        src.colorSpace = THREE.NoColorSpace;
+        src.flipY = false;
+        src.generateMipmaps = false;
+        src.minFilter = THREE.NearestFilter;
+        src.magFilter = THREE.NearestFilter;
+        src.needsUpdate = true;
+        try {
+          renderer.copyTextureToTexture(src, this[k].texture);
+        } finally {
+          src.dispose();
+        }
+      }
+      // wait for the card to finish, so the time is the laying's own (as `bake` waits)
+      await renderer.readRenderTargetPixelsAsync(this.relief, 0, 0, 1, 1);
+      const ms = performance.now() - t0;
+      this.key = GeneratedSet.keyOf(gen, withClouds);
+      this.lastMs = ms;
+      this.filled = (this.filled || 0) + 1;
+      return ms;
+    };
+    const p = queue.then(run, run);
+    queue = p.catch(() => {});
+    return p;
   }
 
   /** Every texel of one of its textures, for checks (same seed, same picture). */

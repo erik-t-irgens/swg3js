@@ -37,7 +37,7 @@
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial, RenderTarget } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { WEATHER_TIME, buildLook, disposeLook, domeOutline, lookFrameRecord, rebakeBuilt, releaseTextures, setAirChoice, setAirRecordFor, setBakeRenderer, setPictureSource, updateLookWith, type BuiltLook, type LookFrameRecord } from '../look/build.js';
+import { WEATHER_TIME, buildLook, disposeLook, domeOutline, lookFrameRecord, rebakeBuilt, releaseTextures, setAirChoice, setAirRecordFor, setBakeRenderer, setPictureSource, setStoredBake, updateLookWith, type BuiltLook, type LookFrameRecord } from '../look/build.js';
 import { PRIVATE_SKY, gamePictureSource, privateSkyReport } from '../look/privateSky.ts';
 import { makeLook } from '../look/looks.js';
 import { SKY_BODIES } from '../look/bodiesFile.ts';
@@ -45,6 +45,7 @@ import { GeneratedSet, PRESETS, hashBytes, presetLook } from '../look/generate.j
 import { STORM_TAPE } from '../look/weather.js';
 import { bakeDrew, kitWithin, warmKit } from '../look/lookBake.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
+import { askPlanetStore, bakeWidthOf, labelPlanet, planetKept, planetStoreHook, planetStoreOn, readPlanet, setPlanetStoreCard, writePlanet, type PlanetLayers } from '../look/planetStore.ts';
 import { setVolumeQuality } from '../look/volume.js';
 import { AIR } from '../air/airApi.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
@@ -748,16 +749,27 @@ export class LookBodies {
     const asked: { b: LookBody; drew: Promise<boolean>; rec: Record<string, unknown> }[] = [];
     // (the planet wave) the looks as built: each bake at the use's size (a sky body's smaller), its air the ground world's where it
     // shows one, made whole first (every slot and setting present, as the viewer makes every look it draws: `looks.js`'
-    // `makeLook`)
+    // `makeLook`); and each one kept on this computer read from its file at once, side by side (`planetStore.ts`)
+    setPlanetStoreCard(renderer);
+    await askPlanetStore();
     const looks = plans.map((plan) => sizedLook(makeLook(plan.look as unknown as Record<string, unknown>) as unknown as BodyLook, planBakeSize(plan)));
-    // (the planet wave) each plan's own wait, all at once, for what is left of the screen's deadline: its kit's own landing (its
-    // passes' pipelines in: `lookBake.ts`), the very kit the screen's start asked.
+    const reads = looks.map((look, i) => {
+      const gen = look.generated as Any;
+      if (!gen || look.kind !== 'sphere') return null;
+      const w = bakeWidthOf(Number(gen.size));
+      const clouds = !!(look as Any).layers?.clouds?.on;
+      labelPlanet(gen, clouds, w, `${plans[i].id} at ${plans[i].place}`);
+      return planetKept(gen, clouds, w) ? readPlanet(gen, clouds, w, w / 2) : null;
+    });
+    // (the planet wave) each plan's own wait, all at once, for what is left of the screen's deadline: its kept bake's read (a look
+    // kept on this computer is laid from its file, `GeneratedSet.fill`: no kit, no bake; a read that does not come by then is baked
+    // as any other), else its kit's own landing (its passes' pipelines in: `lookBake.ts`), the very kit the screen's start asked.
     // The plans are made as their waits answer: one slow kit (a cold molten world's took 72 s on this card) never holds a plan
     // whose kit has landed, where waiting on them one after another let it spend the deadline and put off every plan behind it
     // (their own programs left no time). A kit not landed by the deadline puts its body off. (A set of make's own was asked here
     // before, a second ask that answered at once with nothing landed.)
     const t00 = performance.now();
-    type Answer = { i: number; ok: boolean; ms: number };
+    type Answer = { i: number; kept: PlanetLayers | null; ok: boolean; ms: number };
     const answered: Answer[] = [];
     let wake: (() => void) | null = null;
     const answer = (a: Answer): void => {
@@ -771,15 +783,16 @@ export class LookBodies {
       const gen = look.generated as Any;
       const baked = !!gen && look.kind === 'sphere';
       void (async (): Promise<Answer> => {
-        const ok = !baked || (await kitWithin(renderer, look, Number(gen.size) || 1024, lookScreenLeft(performance.now())));
-        return { i, ok, ms: performance.now() - t00 };
+        const kept = reads[i] ? await upTo(reads[i]!, lookScreenLeft(performance.now())) : null;
+        const ok = !baked || !!kept || (await kitWithin(renderer, look, Number(gen.size) || 1024, lookScreenLeft(performance.now())));
+        return { i, kept, ok, ms: performance.now() - t00 };
       })()
-        .catch((): Answer => ({ i, ok: false, ms: performance.now() - t00 }))
+        .catch((): Answer => ({ i, kept: null, ok: false, ms: performance.now() - t00 }))
         .then(answer);
     }
     for (let n = 0; n < plans.length; n++) {
       while (!answered.length) await new Promise<void>((r) => (wake = r));
-      const { i, ok, ms: kitMs } = answered.shift()!;
+      const { i, kept, ok, ms: kitMs } = answered.shift()!;
       const plan = plans[i];
       const t0 = performance.now();
       const look = looks[i];
@@ -788,6 +801,7 @@ export class LookBodies {
         putOff.push(plan.place);
         continue;
       }
+      if (kept) setStoredBake(look, kept);
       setAirRecordFor(look, plan.record);
       let built: BuiltLook;
       try {
@@ -821,7 +835,8 @@ export class LookBodies {
       // stood once where it will first be seen, then its programs asked against its own picture (drawn once they are in, below)
       s.placeFirst(b);
       const tc = performance.now();
-      const rec: Record<string, unknown> = { place: plan.place, look: plan.id, where: plan.where, picture: size, kitMs: Math.round(kitMs), bakeCheckMs: Math.round(tc - tb), buildMs: Math.round(tc - t0), air: built.airMode, reach: Number(b.reach.toFixed(3)) };
+      const set = built.gen as GeneratedSet | null;
+      const rec: Record<string, unknown> = { place: plan.place, look: plan.id, where: plan.where, picture: size, kitMs: Math.round(kitMs), bakeCheckMs: Math.round(tc - tb), buildMs: Math.round(tc - t0), air: built.airMode, reach: Number(b.reach.toFixed(3)), kept: !!(set && set.filled && !set.bakes) };
       // (the planet wave) its programs in by the deadline and its first picture drawn, waited on beside the plans still waiting
       // on their kits (a body made early has the rest of the deadline for its own programs), else the body put off below
       const drew = s.drawnWithin(b, s.compile(b)).then((d) => {
@@ -862,6 +877,13 @@ export class LookBodies {
       const relief = (await set.pixels(r, 'relief')) as Uint8Array | null;
       const clouds = set.clouds ? ((await set.pixels(r, 'clouds')) as Uint8Array | null) : null;
       if (bakeDrew(surface) && bakeDrew(relief) && (!set.clouds || bakeDrew(clouds))) {
+        // (the planet wave) a fresh bake drawn whole kept on this computer, every layer as read back here (the extra channels
+        // read now): handed to the store and never awaited, its upload the browser's (`planetStore.ts`); a laid one is kept already
+        const gen = (built.look as BodyLook | null)?.generated as Any;
+        if (set.bakes > 0 && gen && planetStoreOn()) {
+          const more = set.more ? ((await set.pixels(r, 'more')) as Uint8Array | null) : null;
+          if (!set.more || more) void writePlanet(gen, !!set.clouds, set.width, set.height, { surface, relief, clouds, more });
+        }
         return true;
       }
       LOOK_SCREEN_STATS.rebakes++;
@@ -960,15 +982,17 @@ export class LookBodies {
    * (The fixer of pass 2, wave 5) The plans whose looks can be drawn on this screen, each generated look's bake kit asked through
    * the screen's own memo. (The planet wave) It waits on nothing any more and keeps every plan: `make` waits on each kit side by
    * side within the screen's one deadline and puts off those not landed by it (a wait here, one plan after another, let the
-   * slowest kit spend the deadline before any body was made, and every body behind it was put off). `putOff` is `make`'s to fill.
-   * Behind a screen alone.
+   * slowest kit spend the deadline before any body was made, and every body behind it was put off). A look kept on this computer
+   * asks no kit (`make` lays it from its file). `putOff` is `make`'s to fill. Behind a screen alone.
    */
   static async ready(renderer: Any, plans: readonly LookBodyPlan[], putOff: string[]): Promise<LookBodyPlan[]> {
     void putOff;
+    setPlanetStoreCard(renderer);
+    await askPlanetStore();
     for (const plan of plans) {
       const look = sizedLook(makeLook(plan.look as unknown as Record<string, unknown>) as unknown as BodyLook, planBakeSize(plan));
       const gen = look.generated as Any;
-      if (!gen || look.kind !== 'sphere') continue;
+      if (!gen || look.kind !== 'sphere' || planetKept(gen, !!(look as Any).layers?.clouds?.on, bakeWidthOf(Number(gen.size)))) continue;
       warmKit(renderer, look, Number(gen.size) || 1024);
     }
     return [...plans];
@@ -1294,6 +1318,20 @@ function settles(p: Promise<unknown>, ms: number): Promise<boolean> {
   });
 }
 
+/** (The planet wave) A promise's value where it comes within `ms`, else null (its value then let go). */
+function upTo<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  if (!(ms > 0)) return Promise.resolve(null);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([
+    p.catch(() => null),
+    new Promise<null>((r) => {
+      timer = setTimeout(() => r(null), ms);
+    }),
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
 /** A promise waited on for at most `ms` (behind a screen alone: the wait's own promise and timer are made here). */
 function within(p: Promise<unknown>, ms: number): Promise<void> {
   if (!(ms > 0)) return Promise.resolve();
@@ -1474,6 +1512,8 @@ function installLookBodiesDebug(renderer: Any): void {
   const holder = window as unknown as { __debug?: Record<string, unknown> };
   const debug = (holder.__debug ??= {});
   if (debug.lookBodies !== lookBodiesHook) debug.lookBodies = lookBodiesHook;
+  // (the planet wave) the finished planets kept on this computer: listed, cleared, or left alone for the session
+  if (debug.bakes !== planetStoreHook) debug.bakes = planetStoreHook;
 }
 
 /** The places drawn whole by a standing set (a zone's volumes leave a planet's own gas to its look: `spaceVolumes.ts`). */

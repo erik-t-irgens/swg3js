@@ -24,6 +24,8 @@ const TRACKS_DIR = path.resolve(ROOT, 'public', 'tracks');
 const IMPORTS_DIR = path.resolve(ROOT, 'imports-private');
 /** The ones he has shipped (`--ship`): tracked public files every build carries. */
 const SHIPPED_IMPORTS_DIR = path.resolve(ROOT, 'public', 'imports');
+/** The finished planets kept on this machine (the planet wave's store, `tools/launcher/bakeStore.mjs`): git-ignored, written by the dev server alone. */
+const BAKES_DIR = path.resolve(ROOT, 'bakes-private');
 
 /** The list of the owner's story files, as `/story-private/index.json` hands it to the browser. */
 function storyIndex(): string {
@@ -323,6 +325,32 @@ function tracksEditor(): Plugin {
 }
 
 /**
+ * The finished planets' store, `/__bakes/` (the GPU port's planet wave): each look's bake as this machine's card made it, kept in
+ * the git-ignored `bakes-private/` beside the checkout and read back behind a loading screen (`src/sky/look/planetStore.ts`),
+ * through the launcher's own handler (`tools/launcher/bakeStore.mjs`: its names, sizes and this-machine rules), loaded at the first
+ * ask by a name worked out here as the placement editor's is, so it is never this config's dependency. The dev server's alone: a
+ * build carries no server and never copies the folder.
+ */
+function planetBakes(): Plugin {
+  return {
+    name: 'planet-bakes',
+    apply: 'serve',
+    configureServer(server) {
+      const glue = pathToFileURL(path.resolve(ROOT, 'tools', 'launcher', 'bakeStore.mjs')).href;
+      server.middlewares.use('/__bakes', (req, res) => {
+        import(/* @vite-ignore */ glue)
+          .then((m: { handleBakes: (req: unknown, res: unknown, opts: unknown) => Promise<void> }) => m.handleBakes(req, res, { dir: BAKES_DIR, sub: req.url ?? '/' }))
+          .catch((err: unknown) => {
+            if (res.headersSent) return;
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ ok: false, why: `the planets' store failed: ${err instanceof Error ? err.message : String(err)}` }));
+          });
+      });
+    },
+  };
+}
+/**
  * `virtual:shipped-public`: in a build, the list of the tracked `public/tracks`, `public/placements` and `public/dem` files
  * the release carries (`tools/dev/shippedPublic.mjs`), so a built game asks for a world's tracks, its permanent
  * placements and a raster only when it has them; on the dev server `null`, no list at all, and every such file is asked
@@ -393,7 +421,8 @@ function privateAssets(): Plugin {
  * watch at 181 MB/s; a first arrival after an hour away took 44 s against 29). Matched as Vite's own ignores are (a folder's
  * `/**` takes the folder itself too). `SWG3JS_WATCH_ASSETS=1` watches them again, for one server.
  */
-const UNWATCHED = process.env.SWG3JS_WATCH_ASSETS === '1' ? [] : ['**/assets-private/**', '**/imports-private/**'];
+// The planets' store is never watched: nothing reads a watch event of it, and every write of a planet's file would be one.
+const UNWATCHED = [...(process.env.SWG3JS_WATCH_ASSETS === '1' ? [] : ['**/assets-private/**', '**/imports-private/**']), '**/bakes-private/**'];
 
 /**
  * His imported looks of the sky in development alone (the GPU port's pass 2, wave 5, maker L; the design's 2.10 seam): his looks
@@ -430,7 +459,7 @@ function labPhotos(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), labPhotos(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), shippedPublicList()],
+  plugins: [privateAssets(), privateStory(), privateImports(), privateSky(), labPhotos(), placementFiles(), placementsEditor(), trackFiles(), tracksEditor(), planetBakes(), shippedPublicList()],
   build: { target: 'es2022', sourcemap: false },
   // Every package and three addon the game imports made at the server's start, so none is first met in play (the GPU port's
   // pass 2, wave 6, after the owner's Mac): with reloading off a dependency the optimiser meets in play is made again behind a

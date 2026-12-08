@@ -22,6 +22,7 @@ import { BAKE_TUNE } from '../bodies/bakeCache.ts';
 import { lookBakeSize, lookHasClouds, lookPicturesKey, type LookPictures } from './lookPictures.ts';
 import { LOOK_BODY_TUNE, lookScreenLeft } from '../bodies/lookBodyMath.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
+import { PLANET_STORE_STATS, planetKeptLook } from './planetStore.ts';
 import type { BodyLook } from './bodiesFile.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -191,6 +192,11 @@ export function kitLanded(look: BodyLook): boolean {
  */
 export function warmKit(renderer: Any, look: BodyLook, size: number): boolean {
   if (!look?.generated) return false;
+  // (the planet wave) a look kept on this computer is laid from its file, its kit never needed for it (`planetStore.ts`)
+  if (planetKeptLook(look)) {
+    PLANET_STORE_STATS.kitsSkipped++;
+    return false;
+  }
   const key = kitKeyOf(look);
   if (KITS.has(key)) return false;
   askKit(renderer, key, genOf(look, size), size, lookHasClouds(look));
@@ -274,6 +280,11 @@ export class LookBaker {
    */
   async warm(look: BodyLook, most: number): Promise<void> {
     if (!look?.generated) return;
+    // (the planet wave) a look kept on this computer is laid from its file, its kit never needed for it (`planetStore.ts`)
+    if (planetKeptLook(look)) {
+      PLANET_STORE_STATS.kitsSkipped++;
+      return;
+    }
     const size = lookBakeSize(look, most);
     const key = kitKeyOf(look);
     if (KITS.has(key)) return;
@@ -368,6 +379,7 @@ export class LookBaker {
    */
   later(look: BodyLook, most: number): boolean {
     if (!look?.generated) return false;
+    if (planetKeptLook(look)) return false;
     const key = kitKeyOf(look);
     if (KITS.has(key) || LATER.has(key)) return false;
     const size = lookBakeSize(look, most);

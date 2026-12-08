@@ -47,6 +47,8 @@ const stand: Any = {
     for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255;
     return a;
   },
+  // (the planet wave) a kept bake's layers laid into its targets
+  copyTextureToTexture() {},
   getClearColor: (c: THREE.Color) => c,
   getClearAlpha: () => 1,
   setClearColor() {},
@@ -92,10 +94,34 @@ const plans: Any[] = [
   { place: 'space_tatooine:planet_tatooine_moon', id: 'proof:gas-moon', look: looks['proof:gas-moon'], record: null, where: 'space', mesh: gassy, radius: 160, item: -1, group: zone, order: -4, halfRad: 0.07, fovDeg: 60 },
 ];
 LOOK_BODY_IN.screenH = 1440;
-// (a bisect's knobs: LB_PLANS a comma list of the plans to make, LB_NODRAW=1 the frame alone)
+// (a bisect's knobs: LB_PLANS a comma list of the plans to make, LB_NODRAW=1 the frame alone, LB_NOSTORE=1 no planets' store)
 const only = process.env.LB_PLANS ? process.env.LB_PLANS.split(',').map(Number) : null;
 const noDraw = process.env.LB_NODRAW === '1';
+// (the planet wave) the finished planets' store on (`planetStore.ts`, a store in memory standing in for the local server): the
+// set is made twice, the first baking fresh and handing every bake to the store, the second laying them from it; the frame
+// measured is the second's, every write landed before it
+const PS = await import('../../../src/sky/look/planetStore.ts');
+const kept = new Map<string, Uint8Array>();
+if (process.env.LB_NOSTORE !== '1') {
+  PS.PLANET_STORE_IO.local = () => true;
+  PS.PLANET_STORE_IO.fetch = async (url: string, init?: RequestInit) => {
+    const name = url.slice(PS.PLANET_STORE_URL.length);
+    if (!name) return new Response(JSON.stringify({ store: 'swg3js-bakes', format: PS.PLANET_STORE_FORMAT, limit: 1 << 30, bytes: 0, entries: [...kept.keys()].map((n) => ({ name: n, bytes: 0, used: 0 })) }), { status: 200 });
+    if (init?.method === 'PUT') {
+      kept.set(name, new Uint8Array(await (init.body as Blob).arrayBuffer()));
+      return new Response('{"ok":true}', { status: 200 });
+    }
+    const b = kept.get(name);
+    return b ? new Response(b, { status: 200 }) : new Response('{}', { status: 404 });
+  };
+}
 const chosen = only ? plans.filter((_, i) => only.includes(i)) : plans;
+if (process.env.LB_NOSTORE !== '1') {
+  const first = await LookBodies.make(stand, chosen, 2);
+  for (let i = 0; i < 100 && PS.PLANET_STORE_STATS.writes < 1; i++) await tick();
+  await new Promise((r) => setTimeout(r, 50));
+  first.dispose(() => {});
+}
 const set = await LookBodies.make(stand, chosen, 2);
 const I = LOOK_BODY_IN;
 const step = new Float64Array(2);
@@ -168,5 +194,6 @@ for (let attempt = 0; attempt < 3; attempt++) {
 }
 const r = set.report() as Any;
 const bodies = r.bodies as Any[];
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, bodies: bodies.length, drawn: bodies.map((b) => b.drawn), storms: bodies.filter((b) => b.moving).length, air: bodies.map((b) => b.air) }));
+const laid = (r.made as Any[]).filter((m) => m.kept).length;
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, bodies: bodies.length, drawn: bodies.map((b) => b.drawn), storms: bodies.filter((b) => b.moving).length, air: bodies.map((b) => b.air), store: { writes: PS.PLANET_STORE_STATS.writes, hits: PS.PLANET_STORE_STATS.hits, laid } }));
 process.exit(0);

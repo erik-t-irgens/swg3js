@@ -329,5 +329,85 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   ok(warmedSets.length >= 6 && warmedSets.every((s) => s.disposed), `every set a kit's passes were asked against is let go once they answer (${warmedSets.length} sets, ${warmedSets.filter((s) => !s.disposed).length} kept)`);
 }
 
+// ---------------------------------------------------------------- 9. (item 2) a planet kept on this computer
+// The store's real server (`tools/launcher/bakeStore.mjs`) over a folder of the test's own, and the page's half as it stands: a
+// fresh bake drawn whole is kept; a kept look is laid from its file at the next screen with no kit asked and no bake, its
+// programs alone compiled; and the screen's start leaves its kit alone.
+{
+  const { createServer } = await import('node:http');
+  const os = await import('node:os');
+  const BS: Any = await import('../../launcher/bakeStore.mjs');
+  const PS = await import('../../../src/sky/look/planetStore.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swg-bakes-'));
+  const server = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    void BS.handleBakes(req, res, { dir, sub: u.pathname.slice('/__bakes'.length) || '/' });
+  });
+  await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));
+  const port = (server.address() as Any).port as number;
+  PS.PLANET_STORE_IO.local = () => true;
+  PS.PLANET_STORE_IO.fetch = (url: string, init?: RequestInit) =>
+    fetch(`http://127.0.0.1:${port}${url}`, { ...init, headers: { ...((init?.headers as Record<string, string>) ?? {}), ...(init?.method && init.method !== 'GET' ? { origin: `http://127.0.0.1:${port}` } : {}) } });
+  await PS.planetStoreHook({ use: true });
+  const bakes = (): string[] => fs.readdirSync(dir).filter((f) => f.endsWith('.bake'));
+  // a fresh bake (its kit landed on an earlier screen), kept once drawn whole
+  landIn = 0;
+  M.beginLookScreen(performance.now());
+  const setA = await LB.LookBodies.make(r, [planOf('nine', lookOf(kitsOwn[0]))], 2, []);
+  for (let i = 0; i < 100 && PS.PLANET_STORE_STATS.writes < 1; i++) await sleep(20);
+  const genA = (setA.bakedBodies()[0]?.built.gen ?? null) as Any;
+  ok(setA.count === 1 && genA && genA.bakes === 1 && PS.PLANET_STORE_STATS.writes === 1 && bakes().length === 1 && bakes()[0].endsWith(`-${genA.width}.bake`), `a fresh bake drawn whole is kept on this computer, every layer (${bakes().join(', ')})`);
+  const W = genA ? genA.width : 2048;
+  setA.dispose(() => {});
+  M.endLookScreen();
+  // the next screen: laid from its file
+  M.beginLookScreen(performance.now());
+  const setA2 = await LB.LookBodies.make(r, [planOf('nine-again', lookOf(kitsOwn[0]))], 2, []);
+  const genA2 = (setA2.bakedBodies()[0]?.built.gen ?? null) as Any;
+  ok(setA2.count === 1 && genA2?.filled === 1 && genA2?.bakes === 0 && PS.PLANET_STORE_STATS.hits === 1 && PS.PLANET_STORE_STATS.writes === 1 && (setA2.report() as Any).made[0].kept === true, 'at the next screen it is laid from its file: no bake, nothing written again, its body made whole');
+  setA2.dispose(() => {});
+  M.endLookScreen();
+  // a look whose kit no screen has asked, kept already (its layers handed to the store as a fresh bake hands them)
+  const unasked = kitsOwn.slice(nextKit);
+  if (unasked.length) {
+    const lookB = lookOf(unasked[0]);
+    const genB = { ...lookB.generated, size: W };
+    const cloudsB = !!lookB.layers.clouds.on;
+    const n = W * (W / 2) * 4;
+    const layersB = { surface: drawn(n), relief: drawn(n), clouds: cloudsB ? drawn(n) : null, more: G.extraChannels(genB) ? drawn(n) : null };
+    ok(await PS.writePlanet(genB, cloudsB, W, W / 2, layersB), 'a look whose kit was never asked is kept');
+    const kitB = K.kitKeyOf(lookB);
+    const kitsNow = (): string[] => ((new K.LookBaker(r).report() as Any).kitList as { kit: string }[]).map((k) => k.kit);
+    const skipped0 = PS.PLANET_STORE_STATS.kitsSkipped;
+    const warmed0 = warmedSets.length;
+    landIn = 5000; // were its kit asked, it would not land on this screen
+    M.beginLookScreen(performance.now());
+    const asked = LB.LookBodies.warm(r, [planOf('nine-b', lookB)]);
+    await new K.LookBaker(r).warm(lookB, 2048);
+    const t0 = performance.now();
+    const putB: string[] = [];
+    const keptB = await LB.LookBodies.ready(r, [planOf('nine-b', lookB)], putB);
+    const setB = await LB.LookBodies.make(r, [planOf('nine-b', lookB)], 2, putB);
+    const took = performance.now() - t0;
+    const genSetB = (setB.bakedBodies()[0]?.built.gen ?? null) as Any;
+    ok(asked === 0 && PS.PLANET_STORE_STATS.kitsSkipped === skipped0 + 2 && !kitsNow().includes(kitB) && warmedSets.length === warmed0, "the screen's start leaves its kit alone (never asked, no set warmed for it)");
+    ok(keptB.length === 1 && setB.count === 1 && !putB.length && genSetB?.filled === 1 && genSetB?.bakes === 0 && took < D / 2, `and it stands whole on the screen with no kit and no bake, in ${took.toFixed(0)} ms (its kit would not have landed in ${D})`);
+    setB.dispose(() => {});
+    M.endLookScreen();
+    landIn = 0;
+  } else console.log('note no kit of the presets is left unasked: the kit-skip is not tried here');
+  // with no store the game bakes as before (the store's own test tries the rest of its silence)
+  PS.PLANET_STORE_IO.local = () => false;
+  await PS.planetStoreHook({ use: true });
+  M.beginLookScreen(performance.now());
+  const setC = await LB.LookBodies.make(r, [planOf('nine-c', lookOf(kitsOwn[0]))], 2, []);
+  const genC = (setC.bakedBodies()[0]?.built.gen ?? null) as Any;
+  ok(setC.count === 1 && genC?.bakes === 1 && !genC?.filled, 'with no store it bakes as it always did');
+  setC.dispose(() => {});
+  M.endLookScreen();
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log(`\nlookKitLanding: ${checks} checks passed`);
 process.exit(0);

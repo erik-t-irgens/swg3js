@@ -9,6 +9,10 @@ story-private
 # The owner's own imported models while they are his work in progress (`npm run swg -- import`): served by the dev
 # server alone and never built or committed; `--ship` puts one into public/imports/, which is.
 imports-private
+# The finished planets kept on the player's computer (the planet wave's store, `tools/launcher/bakeStore.mjs`): every layer
+# of a look's bake as this machine's card made it, written by the dev server and the launcher alone, read back behind a
+# loading screen, never committed, built or packed into a release.
+bakes-private
 server/data
 .env
 *.tre

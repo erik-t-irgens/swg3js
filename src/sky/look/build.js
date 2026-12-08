@@ -212,6 +212,12 @@ export async function volumeHash(look) {
 let bakeRenderer = null;
 export function setBakeRenderer(r) { bakeRenderer = r; }
 const genSets = new WeakMap();
+// (the game's planet wave) a look's bake kept on the player's computer, laid instead of baked at its next build (once)
+const storedBakes = new WeakMap();
+export function setStoredBake(look, layers) {
+  if (layers) storedBakes.set(look, layers);
+  else storedBakes.delete(look);
+}
 
 async function acquireGenerated(look, onStatus) {
   const gen = look.generated;
@@ -223,9 +229,14 @@ async function acquireGenerated(look, onStatus) {
   }
   set.refs++;
   if (set.key !== GeneratedSet.keyOf(gen, withClouds)) {
-    onStatus?.(`Baking ${look.name} (${set.width} x ${set.height})`);
+    const stored = storedBakes.get(look);
+    storedBakes.delete(look);
     // (wave 6, maker C) ring cities drawn sharp by the material are left out of its bake
-    await set.bake(bakeRenderer, gen, { withClouds, ringless: ringsSharp(gen) });
+    const laid = stored ? await set.fill(bakeRenderer, gen, stored, { withClouds, ringless: ringsSharp(gen) }) : null;
+    if (laid == null) {
+      onStatus?.(`Baking ${look.name} (${set.width} x ${set.height})`);
+      await set.bake(bakeRenderer, gen, { withClouds, ringless: ringsSharp(gen) });
+    }
   }
   return set;
 }

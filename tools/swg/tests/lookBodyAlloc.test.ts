@@ -24,11 +24,12 @@ interface Answer {
   drawn: number[];
   storms: number;
   air: string[];
+  store: { writes: number; hits: number; laid: number };
 }
 const run = () =>
   new Promise<Answer>((resolve, reject) => {
     const env = { ...process.env };
-    for (const k of ['LB_PLANS', 'LB_NODRAW', 'LB_NOSTORM', 'LB_NOMOTION', 'LB_NOAIR']) delete env[k];
+    for (const k of ['LB_PLANS', 'LB_NODRAW', 'LB_NOSTORM', 'LB_NOMOTION', 'LB_NOAIR', 'LB_NOSTORE']) delete env[k];
     const child = spawn(process.execPath, ['--expose-gc', '--allow-natives-syntax', file], { stdio: ['ignore', 'pipe', 'pipe'], env });
     let out = '';
     let err = '';
@@ -55,6 +56,8 @@ while (all.length < PROCESSES) all.push(...(await Promise.all(Array.from({ lengt
 ok(all.every((a) => a.bodies === 4), 'each child built the four looks (its stand-in renderer drawing nothing)');
 ok(all.every((a) => a.air[0] === 'scattered'), "the living world's air scattered (its own form) at the High tier");
 ok(all.every((a) => a.drawn.every((n) => n > 50_000)), 'every body drawn into its picture through the windows (its light moving, its look moving of itself)');
+// (the planet wave) the set measured is the one laid from the finished planets' store, every bake of the first making handed to it
+ok(all.every((a) => a.store.writes >= 2 && a.store.hits === a.store.writes && a.store.laid === a.store.hits), `the frame measured is a set laid from the planets' store, the first making's every fresh bake kept and read back (${all[0].store.writes} written, ${all[0].store.laid} laid)`);
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const per = Math.max(0, a.made) / a.frames;

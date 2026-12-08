@@ -12,6 +12,8 @@ export class GeneratedSet {
   key: string;
   lastMs: number;
   bakes: number;
+  /** (The planet wave) How many times its pictures were laid from a kept bake (`fill`), absent before the first. */
+  filled?: number;
   disposed: boolean;
   /** The bake's passes' pipelines asked for on a renderer before it bakes; resolves with the milliseconds awaited. */
   warm(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean; again?: boolean }): Promise<number>;
@@ -19,6 +21,8 @@ export class GeneratedSet {
   bake(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean }): Promise<number>;
   /** Every texel of one of its textures (RGBA8), or null where it has none. */
   pixels(renderer: unknown, which?: 'surface' | 'relief' | 'clouds' | 'more'): Promise<Uint8Array | null>;
+  /** (The planet wave) Its pictures laid from a kept bake (each layer's texels, RGBA8); null where a layer it needs is missing. */
+  fill(renderer: unknown, gen: Record<string, unknown>, layers: Partial<Record<'surface' | 'relief' | 'clouds' | 'more', Uint8Array | null>>, o?: { withClouds?: boolean; ringless?: boolean }): Promise<number | null>;
   readonly clouds: unknown;
   readonly more: unknown;
   dispose(): void;
@@ -31,6 +35,8 @@ export function kitIdOf(gen: Record<string, unknown>): string;
 /** (The planet wave) The materials of a kit's passes as `warm` asks for them (the clouds' only where asked). */
 export function kitMaterials(gen: Record<string, unknown>, withClouds?: boolean): object[];
 
+/** (The planet wave) The revision of what a bake makes: every kept bake is filed under it. */
+export const LOOK_GENERATOR_REVISION: number;
 
 /** Whether a look carries the extra channels' picture (`more`): its city lights and lava split, its decks, its metal. */
 export function extraChannels(gen: Record<string, unknown>): Record<string, boolean> | null;

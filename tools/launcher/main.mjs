@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { checkJka, checkOut, checkSwg, formatBytes, FULL_CONVERSION_BYTES, roomFor } from './checks.mjs';
 import { labelOf, planSteps, readStatus } from './plan.mjs';
 import { resolveUnder, sendFile } from './serve.mjs';
+import { BAKES_DIR_NAME, handleBakes } from './bakeStore.mjs';
 import { STORY_FILE, listStorySet } from '../../server/storySet.mjs';
 
 /** The port the launcher asks for first, and keeps: the game's characters live in the browser's storage for this address, so a port that moved would hide them. Ours. */
@@ -568,6 +569,12 @@ export async function start(ctx) {
     }
     if (p.startsWith('/launcher/api/')) {
       api(req, res, p.slice('/launcher/api/'.length)).catch((err) => json(res, 500, { ok: false, sentence: err.message }));
+      return;
+    }
+    // The finished planets kept on this computer (the GPU port's planet wave, `bakeStore.mjs`): in the launcher's own data
+    // folder, read and written by the game's page on this machine alone, never in a release.
+    if (p === '/__bakes' || p.startsWith('/__bakes/')) {
+      handleBakes(req, res, { dir: join(dataDir, BAKES_DIR_NAME), sub: p.slice('/__bakes'.length) || '/' }).catch((err) => json(res, 500, { ok: false, sentence: err.message }));
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {

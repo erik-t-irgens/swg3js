@@ -78,7 +78,7 @@ export const STORY_SOURCE = [/^src\/story\/.+\.ts$/, /^src\/story\/testSet\/.+$/
  */
 export const PROGRESS_SOURCE = [/^src\/progress\/.+\.ts$/];
 /** The launcher proper (the bootstrap is built into the exe and is not needed in the release). */
-const LAUNCHER_FILES = ['tools/launcher/main.mjs', 'tools/launcher/checks.mjs', 'tools/launcher/plan.mjs', 'tools/launcher/serve.mjs', 'tools/launcher/page.html', 'tools/launcher/README.md'];
+const LAUNCHER_FILES = ['tools/launcher/main.mjs', 'tools/launcher/checks.mjs', 'tools/launcher/plan.mjs', 'tools/launcher/serve.mjs', 'tools/launcher/bakeStore.mjs', 'tools/launcher/page.html', 'tools/launcher/README.md'];
 /**
  * The converter's data files, beside its modules. `final-names.json` is SOE's final names list (names and places only,
  * the owner's one exception to the hard rule, tools/swg/finalnames.mjs), which every player's converter mounts.
@@ -142,6 +142,7 @@ export function distFiles(dist, tracked, root = null) {
   if (!existsSync(join(dist, 'index.html'))) return { files: [], problems: [`${dist} holds no built game (index.html)`] };
   if (existsSync(join(dist, 'assets-private'))) return { files: [], problems: [`${dist} holds an assets-private folder: the pack builds the game itself with the private content's copy off`] };
   if (existsSync(join(dist, 'story-private'))) return { files: [], problems: [`${dist} holds a story-private folder: the owner's own story never goes into a release`] };
+  if (existsSync(join(dist, 'bakes-private'))) return { files: [], problems: [`${dist} holds a bakes-private folder: the planets kept on one computer never go into a release`] };
   if (!existsSync(manifestFile)) return { files: [], problems: [`${dist} has no Vite manifest (.vite/manifest.json), so what the build made cannot be told from what else is there`] };
   const all = walk(dist).filter((rel) => rel !== '.vite/manifest.json');
   const present = new Set(all);
@@ -192,6 +193,7 @@ export function refusal(rel) {
   const parts = rel.split(/[\\/]/);
   if (parts.some((p) => p.toLowerCase() === 'assets-private')) return 'is under assets-private';
   if (parts.some((p) => p.toLowerCase() === 'story-private')) return 'is under story-private, the owner\'s own story';
+  if (parts.some((p) => p.toLowerCase() === 'bakes-private')) return 'is under bakes-private, the planets kept on one computer';
   if (parts.some((p) => p === '..' || p === '' || p === '.')) return 'is not a plain relative path';
   if (FORBIDDEN_KINDS.has(extname(rel).toLowerCase())) return 'is a game archive or a game file format';
   if (basename(rel).toLowerCase() === '.env') return 'is a machine\'s own settings';

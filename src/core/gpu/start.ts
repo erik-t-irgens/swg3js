@@ -75,6 +75,7 @@ import { NIGHT_IN, NightSky } from '../../sky/night/nightGpu.ts';
 import { SkyBodies, bakeCache } from '../../sky/bodies/skyBody.ts';
 // Pass 2, wave 4b (maker A): his looks baked on the card (`src/sky/look/lookBake.ts`), for the bodies, space and the map.
 import { LookBaker } from '../../sky/look/lookBake.ts';
+import { askPlanetStore, setPlanetStoreCard } from '../../sky/look/planetStore.ts';
 // Pass 2, wave 4b (maker C): a space zone's planets' air (`src/space/spaceRims.ts`) and its gas as volumes (`spaceVolumes.ts`).
 import { SPACE_RIM_IN, SpaceRims } from '../../space/spaceRims.ts';
 import { NEBULA_NOW, SPACE_VOLUME_IN, SpaceVolumes, nebulaFormNow } from '../../space/spaceVolumes.ts';
@@ -412,6 +413,10 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     // Pass 2, wave 4b (maker A): his looks' bakes, one baker a session on the game's renderer.
     looks: (() => {
       const baker = new LookBaker(renderer);
+      // (the planet wave) the finished planets kept on this computer asked for once, at the start, so the first screen's kit asks
+      // already know which looks are laid from their files (`planetStore.ts`; silent where no local server keeps them)
+      setPlanetStoreCard(renderer);
+      void askPlanetStore();
       return {
         bake: (id, look, most, mayAsk, shown) => baker.bake(id, look, most, mayAsk, shown),
         askLater: () => baker.askLater(),

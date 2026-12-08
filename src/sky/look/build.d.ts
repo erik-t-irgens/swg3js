@@ -35,6 +35,11 @@ export function buildLook(look: unknown, o?: { onStatus?: (s: string) => void; p
 export function syncLook(state: BuiltLook): void;
 /** (The game's planet wave) A built look's own bake made again into its targets: milliseconds, or null where it has none. */
 export function rebakeBuilt(state: BuiltLook): Promise<number | null>;
+/**
+ * (The game's planet wave) A look's bake laid from pictures kept on the player's computer the next time it is built (once): the
+ * layers' texels by name. `null` takes it back. The viewer never calls it.
+ */
+export function setStoredBake(look: unknown, layers: Partial<Record<'surface' | 'relief' | 'clouds' | 'more', Uint8Array | null>> | null): void;
 /** The page's frame call. */
 export function updateLook(state: BuiltLook, o: Record<string, unknown>): void;
 /** The record `updateLookWith` reads (made once, written in place a frame). */

@@ -77,6 +77,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');
+// The planet wave: the finished planets kept on this computer (`planetStore.ts`), their reads, writes and layers laid on the card,
+// reached only through the looks' bake (`lookBake.ts`), the bodies (`lookBody.ts`) and the runtime's start (`start.ts`).
+GPU_SIDE_FILES.add('src/sky/look/planetStore.ts');
 const inGpuDir = (f: string): boolean => rel(f).startsWith('src/core/gpu/') || GPU_SIDE_FILES.has(rel(f));
 /** A bare specifier of three's WebGPU build or its node shadows. */
 const WEBGPU_BARE = /^three\/(webgpu|tsl)(\/|$)|CSMShadowNode|three\.webgpu|three\.tsl/;

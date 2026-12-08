@@ -98,7 +98,7 @@ export default {
   cacheDir: ${J(P(path.join(cache, `vite-${name}`)))},
   clearScreen: false,
   plugins: [${copy ? 'fromTree, ' : ''}...(base.plugins ?? [])],
-  server: { ...(base.server ?? {}), host: '127.0.0.1', port: ${port}, strictPort: true, hmr: false, fs: { strict: false }, watch: { ignored: ['**/assets-private/**', '**/imports-private/**', '**/node_modules/**', '**/public/**', '**/story-private/**', '**/.git/**'] } },
+  server: { ...(base.server ?? {}), host: '127.0.0.1', port: ${port}, strictPort: true, hmr: false, fs: { strict: false }, watch: { ignored: ['**/assets-private/**', '**/imports-private/**', '**/bakes-private/**', '**/node_modules/**', '**/public/**', '**/story-private/**', '**/.git/**'] } },
 };
 `;
   writeFileSync(file, text);
