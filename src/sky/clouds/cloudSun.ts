@@ -88,6 +88,8 @@ export const SUN_BAKE_WINDOW = BAKE_N / 2 - 1.5;
 export const SUN_BAKE_SEAM = 8;
 /** A light this little over the horizon casts no cloud shadow (its line through the stack is longer than any grid holds). */
 export const SUN_LIGHT_LEAST = 0.02;
+/** The least as the card holds it (a float: 0.019999999552965164), what the frame's test compares a light rounded to a float with. */
+export const SUN_LIGHT_LEAST_F = Math.fround(SUN_LIGHT_LEAST);
 /** The check's truth's longest line (metres at the clouds' scale 1: a low sun's line through the stack is cut there; the far grid reaches as far). */
 export const SUN_CHECK_REACH = 64_000;
 
@@ -127,7 +129,8 @@ export const SUN_OUT = new Float64Array(8);
  * The frame's word on the stack into `SUN_IN[4]`: 1 where a layer of it is drawn, 0 with none (no stack, or every layer's count nought).
  * Reads the stack as packed (`CLOUD_FEED`), as the bake's floor does (`bakeFloorFrame`). Nothing made, nothing handed but the stack.
  * (The clouds' consolidation, C2.5: the span it worked a frame before, its lowest band's bottom less the map's base spread and its top,
- * reached no card since row 24a's close; the check and the report work it when asked, `sunSpanOf`.)
+ * reached no card since row 24a's close; the check and the report work it when asked, `sunSpanOf`. Its name stays though it works no
+ * span: `cloudDyn.test.ts` loads 85b8ff2's march out of git against this module, which imports it by that name.)
  */
 export function sunSpanFrame(stack: Float32Array | Float64Array | null, count: number): void {
   const I = SUN_IN;
@@ -179,7 +182,10 @@ export function cloudSunFrame(): void {
   const passOn = I[10] > 0.5;
   const layers = I[4] > 0.5;
   const whole = passOn && layers && I[9] > 0.5;
-  const lightUp = I[7] > SUN_LIGHT_LEAST;
+  // (In single precision, as the card compared it before the clouds' consolidation's C2.5 took its test out: `cs1.y` reaches it rounded
+  // to a float and its least is a float literal, so a light a hair over the least in doubles that rounds to it cast no shadow there; the
+  // wave's check found that window, 4.8e-10 wide. `cs0.x` alone decides on the card now, so it says what the card's test said.)
+  const lightUp = Math.fround(I[7]) > SUN_LIGHT_LEAST_F;
   SUN_STATE[0] = 0;
   const drawn = whole && lightUp ? 1 : 0;
   const give = passOn && (whole || !layers) ? 1 : 0;

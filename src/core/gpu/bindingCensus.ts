@@ -249,11 +249,12 @@ export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
 
 /**
  * The march's own bindings, the bake's program's start (`bakeFits`): its fragment stage as last counted, and what the bake's program
- * adds to it (its picture and that picture's sampler). Known starts from 85b8ff2's census (16 textures, 14 samplers; the bake's 17 and
- * 15), counted again from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is today's
- * program, which the march always builds beside any bake program.
+ * adds to it (its picture and that picture's sampler). Known starts from the census of the clouds' consolidation's wave C2 (15 textures,
+ * 13 samplers; the bake's 16 and 14: C2.4's light values took a picture and a sampler out; 85b8ff2's were 16 and 14), counted again from
+ * the march's text once its programs land (`countMarch`): the least of the march's fragment stages is today's program, which the march
+ * always builds beside any bake program. The start is the count, so the first build asks for the bake by what the census then finds.
  */
-export const MARCH_BINDINGS = { tex: 16, smp: 14, bakeTex: 1, bakeSmp: 1, counted: false };
+export const MARCH_BINDINGS = { tex: 15, smp: 13, bakeTex: 1, bakeSmp: 1, counted: false };
 
 /** The march's count from a census's rows: the least march fragment stage, and the most past it as the bake's own where one is there. */
 export function countMarch(rows: readonly CensusRow[]): void {

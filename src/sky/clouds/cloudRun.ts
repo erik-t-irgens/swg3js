@@ -1429,7 +1429,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
     // Row 24a's item 8: the clouds' shadow (its strength, whether the bake's is drawn, the tile's give-way, the frames' counts, the stack's span).
-    shadow: cloudSunReport(r.stackF, r.count, CLOUD_FEED.baseScale),
+    // (The span from the march's feed, the stack the shadow's check reads: none between worlds, where the run keeps the last world's.)
+    shadow: cloudSunReport(CLOUD_FEED.stack, CLOUD_FEED.count, CLOUD_FEED.baseScale),
     // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
     rain: (() => {
       const R = RAIN_HERE;

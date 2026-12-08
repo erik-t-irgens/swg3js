@@ -95,24 +95,36 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     const theirs = BC.cloudFailures(BC.programCensus(rendererOf([cloudOwn]), lim));
     ok(vRow.name === 'fx.gpu.clouds.march' && vRow.program === 'lit.ground' && BC.cloudFailures(rs).length === 0 && theirs.length === 2 && theirs.every((x) => x.program === 'fx.gpu.clouds.march'), `a failed program is the clouds' by its own name (its fragment's), never by a vertex stage it shares: another's failure under their vertex name is not theirs (${BC.cloudFailures(rs).length}), theirs under another's vertex name is (${theirs.length} rows)`);
   }
+  // The start, before any census, is today's count (wave C2's census: 15 textures and 13 samplers, the bake's program one more of each,
+  // C2.4 having taken the light's picture and its sampler out), so the first build asks for the bake by what the census then finds.
+  const start = { ...BC.MARCH_BINDINGS };
+  ok(start.tex === 15 && start.smp === 13 && start.bakeTex === 1 && start.bakeSmp === 1 && !start.counted, `the march's start is today's count, 15 textures and 13 samplers and the bake's one more of each (${JSON.stringify(start)})`);
   BC.countMarch(rows);
-  ok(BC.MARCH_BINDINGS.tex === 16 && BC.MARCH_BINDINGS.smp === 14 && BC.MARCH_BINDINGS.counted, "the march's count is its least fragment stage that the card took (today's program: 16 textures, 14 samplers)");
+  ok(BC.MARCH_BINDINGS.tex === 16 && BC.MARCH_BINDINGS.smp === 14 && BC.MARCH_BINDINGS.counted, "the march's count is its least fragment stage that the card took (a census of 16 textures and 14 samplers here)");
   const r2 = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3))]);
   BC.countMarch(BC.programCensus(r2, lim));
   ok(BC.MARCH_BINDINGS.bakeTex === 1 && BC.MARCH_BINDINGS.bakeSmp === 1, "and the bake's program's own, its most past it: one texture and one sampler");
-  // bakeFits from the count: the march's and the bake's against the device's textures and samplers a stage.
+  // bakeFits from the count: the march's and the bake's against the device's textures and samplers a stage, today's count (15 and 13).
   const keep = { ...LIM.GPU_LIMITS };
   const fits = (tex: number, smp: number): boolean => {
     LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = tex;
     LIM.GPU_LIMITS.maxSamplersPerShaderStage = smp;
     return MA.bakeFits();
   };
-  const table = [fits(32, 16), fits(17, 15), fits(16, 16), fits(32, 14)];
-  ok(table.join() === 'true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32 and 16 fit, 17 and 15 fit, 16 textures do not (WebGPU's default), 14 samplers do not (${table.join()})`);
+  Object.assign(BC.MARCH_BINDINGS, start);
+  const table = [fits(32, 16), fits(17, 16), fits(16, 16), fits(32, 13)];
+  ok(table.join() === 'true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32 and 16 fit, 17 and 16 fit, 13 samplers do not, and a device held to WebGPU's default 16 textures does not though the bake's 16 would bind there (${table.join()})`);
+  // The wave's check: C2.4 brought the bake's program from 17 textures to 16, so a device held to the default 16 would have begun drawing
+  // the bake once the census counted the march (a change of look the wave was not to make). Over every grant a WebGPU device can have
+  // (16 to 32 textures, 16 to 32 samplers: no device has fewer than 16 of either), the decision is 7122c47's, made from its count of 16
+  // textures and 14 samplers: 17 textures and 15 samplers or more.
+  let differ = 0;
+  for (let t = 16; t <= 32; t++) for (let s = 16; s <= 32; s++) if (fits(t, s) !== (t >= 17 && s >= 15)) differ++;
+  ok(differ === 0, `at today's count the bake is drawn on exactly the devices it was before C2.4 (17 textures or more), none of WebGPU's 16 to 32 a stage deciding otherwise (${differ} differ)`);
   BC.MARCH_BINDINGS.tex = 17;
   const grown = fits(17, 16);
-  BC.MARCH_BINDINGS.tex = 16;
-  ok(!grown, 'a march counted at 17 textures leaves no room for the bake on a device of 17: the count decides, not a fixed 17');
+  Object.assign(BC.MARCH_BINDINGS, start);
+  ok(!grown, 'a march counted at 17 textures leaves no room for the bake on a device of 17: the count decides beside the default');
   Object.assign(LIM.GPU_LIMITS, keep);
 }
 
@@ -180,7 +192,7 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   const read = words.map((w) => LIM.limitsHeldByAddress(w as string | null)).join();
   ok(read === 'true,true,true,false,false,false,false', `the switch is the address's gpuLimits=default alone (${read})`);
   LIM.keepWouldBeLimits({ maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 });
-  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (and on the card it fails, the real failure)');
+  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (on the card the bake\'s program stood over the defaults until wave C2, the real failure; since C2.4 it binds 16 textures, at them)');
   Object.assign(LIM.GPU_LIMITS, keep);
   const s = src('src/core/gpu/start.ts');
   ok((s.match(/limitsHeldByAddress\(/g) ?? []).length === 1 && s.indexOf('limitsHeldByAddress(') < s.indexOf('new WebGPURenderer(') && /const requiredLimits = held \? \{\} : limitsToAsk\(adapter\.limits\);/.test(s) && /if \(held\) \{\n\s*keepWouldBeLimits\(adapter\.limits\);/.test(s), 'the switch is read once at start, before the device is asked for, and costs one look at the address when absent');

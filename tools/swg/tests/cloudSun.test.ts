@@ -15,7 +15,7 @@ import { BAKE_GRIDS, BAKE_N, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts
 import { BAKE_U } from '../../../src/sky/clouds/cloudBakeGpu.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_SHADOW_TUNE, SHADOW_FROM_GONE, SUN_CAM, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReport, cloudSunReset, sunCheckBytes, sunCheckStats, sunSpanFrame, sunSpanOf, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
+import { CLOUD_SHADOW_TUNE, SHADOW_FROM_GONE, SUN_CAM, SUN_TWIN_BAKE, SUN_BAKE_SEAM, SUN_BAKE_WINDOW, SUN_IN, SUN_LIGHT_LEAST, SUN_LIGHT_LEAST_F, SUN_OUT, SUN_STATE, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunHold, cloudSunNum, cloudSunReport, cloudSunReset, sunCheckBytes, sunCheckStats, sunSpanFrame, sunSpanOf, tuneShadow } from '../../../src/sky/clouds/cloudSun.ts';
 import { CLOUD_SHADOWS_GROUP, cloudDialGroups, marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { dialText } from '../../../src/ui/dials.ts';
 
@@ -210,10 +210,14 @@ SUN_STATE[0] = 0;
     s = (s * 1103515245 + 12345) >>> 0;
     return s / 4294967296;
   };
-  const least = 0.02;
+  // (The game's own least, compared as the card compared it: a light rounded to a float against the float literal. The wave's check: a
+  // light a hair over the least in doubles that rounds onto it, a window 4.8e-10 wide, cast no shadow on the card before C2.5.)
+  const least = SUN_LIGHT_LEAST;
+  const overLeast = (y: number): boolean => Math.fround(y) > Math.fround(SUN_LIGHT_LEAST);
   let calls = 0;
   let drawn = 0;
   let broke = 0;
+  let inWindow = 0;
   const counts = { frame: 0, hold: 0, reset: 0 };
   for (let k = 0; k < 200_000; k++) {
     const p = rnd();
@@ -222,9 +226,10 @@ SUN_STATE[0] = 0;
       SUN_IN[1] = 40.5;
       SUN_IN[2] = -300.75;
       sunSpanFrame(rnd() < 0.15 ? null : stack, rnd() < 0.1 ? 0 : 3);
-      // The light about the least, to a hair either side, and anywhere from under the horizon to the zenith.
+      // The light about the least, to a hair either side, inside the float's window over it, and anywhere from under the horizon to the
+      // zenith.
       const q = rnd();
-      const ly = q < 0.3 ? least + (rnd() - 0.5) * 1e-6 : q < 0.4 ? least : -0.5 + 1.5 * rnd();
+      const ly = q < 0.2 ? least + (rnd() - 0.5) * 1e-6 : q < 0.3 ? least + (rnd() - 0.25) * 2e-9 : q < 0.4 ? least : -0.5 + 1.5 * rnd();
       SUN_IN[6] = Math.sqrt(Math.max(0, 1 - ly * ly));
       SUN_IN[7] = ly;
       SUN_IN[8] = 0;
@@ -243,10 +248,24 @@ SUN_STATE[0] = 0;
     calls++;
     if (SUN_U.cs0.x > 0.5) {
       drawn++;
-      if (!(SUN_U.cs0.z > 0.5) || !(SUN_U.cs1.y > least)) broke++;
+      if (!(SUN_U.cs0.z > 0.5) || !overLeast(SUN_U.cs1.y)) broke++;
     }
+    // (In the window: over the least in doubles, not as a float.)
+    if (SUN_U.cs1.y > least && !overLeast(SUN_U.cs1.y) && p < 0.6) inWindow++;
   }
-  ok(broke === 0 && drawn > 10_000 && counts.reset > 1000 && counts.hold > 10_000, `cs0.x is 1 only with cs0.z 1 and cs1.y over the least, after every one of ${calls} writers' calls (${drawn} with the bake drawn; ${counts.frame} frames, ${counts.hold} holds, ${counts.reset} resets)`);
+  ok(broke === 0 && drawn > 10_000 && counts.reset > 1000 && counts.hold > 10_000 && inWindow > 1000, `cs0.x is 1 only with cs0.z 1 and cs1.y over the least as the card compares it (in single precision), after every one of ${calls} writers' calls (${drawn} with the bake drawn; ${inWindow} frames with the light in the float's window over the least; ${counts.frame} frames, ${counts.hold} holds, ${counts.reset} resets)`);
+  // One frame in the window by hand: whole grids, a layer, the light over the least in doubles and onto it as a float.
+  cloudSunReset();
+  const hair = least + 2e-10;
+  SUN_IN[1] = 40.5;
+  sunSpanFrame(stack, 3);
+  SUN_IN[6] = Math.sqrt(1 - hair * hair);
+  SUN_IN[7] = hair;
+  SUN_IN[8] = 0;
+  SUN_IN[9] = 1;
+  SUN_IN[10] = 1;
+  cloudSunFrame();
+  ok(hair > least && Math.fround(hair) === SUN_LIGHT_LEAST_F && SUN_U.cs0.x === 0 && SUN_U.cs0.z === 1 && SUN_OUT[3] === 1, "a light a hair over the least that rounds onto it as a float casts none, as the card's own test said before C2.5 (the tile giving way under the whole grids)");
   cloudSunReset();
 }
 

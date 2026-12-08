@@ -492,7 +492,11 @@ AIR.tables = keepTables;
   ok(flat(march).includes("constmsCamL=lightBefore?dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam'):lv0.w.toVar('swgCloudMsCam');") && flat(fn).includes("dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"), "and the camera's multiple scattering the same, read from the first vector's fourth lane");
   ok(/storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\)/.test(inMarch) && /: lv0\.xyz\.toVar\('swgCloudAmb'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(1\)\)\)\.xyz\.toVar\('swgCloudAmbSun'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(2\)\)\)\.xyz;/.test(inMarch), 'the march reads the three vectors (read only), each once a ray');
   const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
-  ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
+  ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\.catch\(\(\) => \{\}\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
+  // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march
+  // land and the census then stands the clouds down with C1.1's one line, never a landing that fails with nothing to catch it.)
+  const pushed = build.split('\n').filter((l) => /jobs\.push\(Promise\.resolve\(/.test(l));
+  ok(pushed.length >= 2 && pushed.every((l) => /\.catch\(\(\) => \{\}\)\);\s*$/.test(l)), `every compile the build adds to the landing swallows its failure (${pushed.length} lines)`);
   const frame = march.indexOf('if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);');
   const sun = march.indexOf('    this.sunStep(ctx);\n');
   const firstDraw = march.indexOf('let readL: THREE.Texture;');

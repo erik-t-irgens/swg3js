@@ -119,7 +119,7 @@ const EXTRA = `(() => {
   // What the page and its card are: the adapter, the device pixels a CSS pixel, the canvas, the clouds' tier, the timer's caveat.
   // Step 6b: and the card's limits (the research verdict's bench item): the adapter's, asked afresh (what this card could grant), every one.
   // Row 24a: asked as the game and three ask theirs (the compatibility level), and beside them the game's own word on what its device
-  // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): the light bake needs 17 sampled textures granted and 15 samplers offered.
+  // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): the light bake needs 17 sampled textures granted (its program binds 16 and 14 samplers since the clouds' consolidation's C2.4, but a device held to the default 16 is kept from it).
   B.limits = async () => { try { const a = await navigator.gpu?.requestAdapter({ featureLevel: 'compatibility' }); if (!a) return null; const o = {}; for (const k in a.limits) { const v = a.limits[k]; if (typeof v === 'number') o[k] = v; } return o; } catch { return null; } };
   B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, way: D.clouds().march?.way ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
   // Step 6b: a lost device (Metal's watchdog on his Mac at Ultra): the game's own screen for it (\`deviceLost.ts\`) stands on the page.

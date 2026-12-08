@@ -46,7 +46,7 @@ import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloud
 // Row 24a's item 3: the light bake (its grids' layout and cadence, its pictures and dispatches).
 import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
-import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
+import { GPU_LIMIT_DEFAULTS, GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
 import { SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
 import { cloudSunUniformNodes, sunBakeDepthNodes } from './cloudSunGpu.ts';
@@ -2283,6 +2283,8 @@ export interface MarchVariant {
  * tables, not read from the frame's compute).
  */
 export const MARCH_BEFORE = { face: 1, reach: 2, light: 4 } as const;
+/** Every part `before` knows (`before: true`). */
+export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 
 /**
  * The clouds' consolidation, C2.4: the ray's light values, the same at every pixel of a frame, worked once a frame by a compute of one
@@ -2331,8 +2333,6 @@ export function lightValuesCompute(u: CloudMarchUniforms): Any {
     out.element(int(2)).assign(vec4(v.sunGround, 0));
   })().computeKernel([1]);
 }
-/** Every part `before` knows (`before: true`). */
-export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 export const MARCH_PLAIN: MarchVariant = { arrays: 'one', ceiling: false, bake: 0, long: false };
 /** Row 24a's item 2: the ceiling's program (`MarchVariant.ceiling`). */
 export const MARCH_CEILING: MarchVariant = { arrays: 'one', ceiling: true, bake: 0, long: false };
@@ -3363,7 +3363,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   // (Its pictures: the scene's depth, the shape volume, the curl, the blue noise, the noise composite, the map's slices near and far,
   // his recipe's pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from
   // its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7: it said nine since the first march), the start until
-  // then today's 16 and the bake's one more; nothing draws by it.)
+  // then today's 15 and the bake's one more, wave C2's count; nothing draws by it.)
   return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t12: T12, t13: T13, t14: T14, t15: T15, t16: T16 }, textures: { depth, shape, curl, blue, composite } });
 }
 
@@ -3493,14 +3493,19 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 // ---------------------------------------------------------------- the pass
 
 /**
- * Row 24a's item 3: whether this device can draw the bake's program (one texture more in the march: 17 sampled textures a stage, past
- * WebGPU's default 16, `gpuLimits.ts`). A device held to the defaults keeps today's light march whatever the switch says. (The clouds'
- * consolidation, C1.1: from the march's own count, `MARCH_BINDINGS` (16 textures and 14 samplers until its text is counted as its
- * programs land), plus the bake's picture and its sampler, against the device's textures and samplers a stage.)
+ * Row 24a's item 3: whether this device draws the bake's program (one texture more in the march, `gpuLimits.ts`). A device held to the
+ * defaults keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
+ * `MARCH_BINDINGS` (15 textures and 13 samplers until its text is counted as its programs land), plus the bake's picture and its
+ * sampler, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
+ * the bake's program (16 textures, 14 samplers) would now fit a device held to WebGPU's default 16 textures, which drew without it
+ * until then; it is still kept from such a device, so nothing there changes its look (whether it should draw the bake is the owner's
+ * call). Over every grant a WebGPU device can have (16 samplers a stage at the least) that is exactly the decision before C2.4: 17
+ * textures and 15 samplers.
  */
 export function bakeFits(): boolean {
   const M = MARCH_BINDINGS;
-  return M.tex + M.bakeTex <= GPU_LIMITS.maxSampledTexturesPerShaderStage && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
+  const tex = GPU_LIMITS.maxSampledTexturesPerShaderStage;
+  return tex > GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage && M.tex + M.bakeTex <= tex && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
 }
 
 /**
@@ -3642,7 +3647,7 @@ export class GpuCloudPass implements FxPass {
   private bakeOff: ChainGraph | null = null;
   private bakeKey = 0;
   private bakeC: CloudBake | null = null;
-  /** The clouds' consolidation, C2.4: the ray's light values' compute (lightValuesCompute), made in uild, run before the march each frame. */
+  /** The clouds' consolidation, C2.4: the ray's light values' compute (lightValuesCompute), made in `build`, run before the march each frame. */
   private lightC: Any = null;
   private bakeValid = false;
   private bakeVersion = -1;
@@ -3742,9 +3747,11 @@ export class GpuCloudPass implements FxPass {
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
     const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
     // C2.4: the ray's light values' compute, compiled beside the graphs: the march lands only once it has, so none reads it unwritten.
+    // (Its failure swallowed as every other compile here is: the march still lands, and the census that runs then finds a refused compute
+    // and stands the clouds down with its one line, C1.1's guard, where a failure let through would leave the march never landed.)
     this.lightC = lightValuesCompute(CLOUD_U);
     markCloudComputes([this.lightC], 'light');
-    jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])));
+    jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])).catch(() => {}));
     const prev = r.getRenderTarget();
     try {
       for (const [into, g] of [
@@ -4994,7 +5001,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long !== undefined && typeof s.long !== 'boolean') return `${side}.long: true or false, not ${JSON.stringify(s.long)}`;
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
-    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
+    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (a device held to WebGPU's default ${GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage} textures a stage never does; the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
     const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true, before };
     return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
   };
