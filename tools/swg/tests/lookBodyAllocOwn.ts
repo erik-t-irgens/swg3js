@@ -41,7 +41,12 @@ const stand: Any = {
   render() {},
   clear() {},
   compileAsync: async () => {},
-  readRenderTargetPixelsAsync: async () => new Uint8Array(4),
+  // (the planet wave) read-backs as of a drawn picture: the set reads its bakes and first pictures back to prove they drew
+  readRenderTargetPixelsAsync: async (_t?: unknown, _x = 0, _y = 0, w = 1, h = 1) => {
+    const a = new Uint8Array(w * h * 4);
+    for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255;
+    return a;
+  },
   getClearColor: (c: THREE.Color) => c,
   getClearAlpha: () => 1,
   setClearColor() {},
@@ -90,7 +95,8 @@ LOOK_BODY_IN.screenH = 1440;
 // (a bisect's knobs: LB_PLANS a comma list of the plans to make, LB_NODRAW=1 the frame alone)
 const only = process.env.LB_PLANS ? process.env.LB_PLANS.split(',').map(Number) : null;
 const noDraw = process.env.LB_NODRAW === '1';
-const set = await LookBodies.make(stand, only ? plans.filter((_, i) => only.includes(i)) : plans, 2);
+const chosen = only ? plans.filter((_, i) => only.includes(i)) : plans;
+const set = await LookBodies.make(stand, chosen, 2);
 const I = LOOK_BODY_IN;
 const step = new Float64Array(2);
 

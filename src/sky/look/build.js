@@ -236,6 +236,19 @@ function releaseGenerated(set) {
   if (set.refs <= 0) setTimeout(() => { if (set.refs <= 0 && !set.disposed) set.dispose(); }, 4000);
 }
 
+/**
+ * (The game's planet wave) A built look's own bake made again into its targets, whatever its key says: the game's check of a bake
+ * that drew nothing (a pass whose pipeline had not landed), every material sampling them seeing the new pictures. Resolves with
+ * the milliseconds it took, or null where the look has no bake of its own. The viewer never calls it.
+ */
+export async function rebakeBuilt(state) {
+  const set = state?.gen;
+  const gen = state?.look?.generated;
+  if (!set || set.disposed || !gen) return null;
+  set.key = '';
+  return set.bake(bakeRenderer, gen, { withClouds: !!set.clouds, ringless: ringsSharp(gen) });
+}
+
 /** Bake a generated look again in place (its seed or a dial changed): every place showing it follows. */
 export async function rebakeGenerated(look) {
   // (wave 5) a look's volume is baked again first; a look with only a volume answers with its time

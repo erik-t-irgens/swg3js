@@ -24,7 +24,7 @@ import { applyFileAir, readBodiesFile } from '../sky/look/bodiesFile.ts';
 import { dropSkyLooks, warmZoneLooks, wearSkyLooks, type SkyLooksWorn } from '../sky/look/skyLooks.ts';
 // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole (`src/sky/bodies/lookBody.ts` through the runtime), which ones
 // (`lookWorld.ts`), and his imported looks in development alone (`privateSky.ts`).
-import { SKY_CARD_REACH, lookPlaces, markLookDrawn, motionLookPlaces, placeSpaceBody, skyLookPlans, spaceBodyRadiusOf, spaceLookPlans } from '../sky/bodies/lookWorld.ts';
+import { SKY_CARD_REACH, beginLookScreen, lookPlaces, lookScreenHolds, markLookDrawn, motionLookPlaces, placeSpaceBody, skyLookPlans, spaceBodyRadiusOf, spaceLookPlans, type LookBodyPlan } from '../sky/bodies/lookWorld.ts';
 import { addedZoneOf, BODIES_PATH, spacePlaceOf } from '../sky/look/bodiesFile.ts';
 import { appearanceName, spacePlaceIds } from '../space/spaceAir.ts';
 import { addedLayout, addedSkyData, layAddedZones } from '../data/addedZones.ts';
@@ -2308,6 +2308,9 @@ export class World {
     const planet = this.planet;
     this.packStatus = 'loading';
     this.packProgress = 0;
+    // (The planet wave) This screen's one deadline for its looks begun with it (`beginLookScreen`): every wait on a look it
+    // shows (the bodies' kits, bakes and programs, a put-off planet's flat picture) is bounded by it, a minute from here.
+    if (GPU.webgpu) beginLookScreen(performance.now());
     // Pass 2, wave 4 (maker A): the space body viewer's Save to game (`src/sky/look/bodiesFile.ts`), asked again at every
     // loading screen while the pack loads, and waited on before the screen lifts (below), so a Save shows at the next one.
     // WebGPU's alone: what reads it (the bodies' looks, the air) draws there alone, and WebGL asks for nothing new.
@@ -3819,16 +3822,24 @@ export class World {
       const appearances = data.planets.map((q) => q.appearance);
       // (the fixer of pass 2, wave 5) only those whose bake kits land within the screen's wait (`LOOK_BODY_TUNE.kitWaitMs`); the
       // rest keep their spheres and rims on this screen and wear their looks from the next
-      const planned = spaceLookPlans(this.packId, appearances, rimBodies, group, this.camera?.fov ?? 60);
-      const putOff: string[] = [];
-      const lookPlans = planned.length ? await GPU.rt!.lookBodies.ready(planned, putOff) : planned;
-      if (putOff.length) console.info(`sky: ${putOff.join(', ')} put off to the next screen, the kits of their looks not landed yet`);
-      const drawnWhole = new Set(lookPlans.map((p) => p.mesh));
-      if (lookPlans.length) {
-        GPU.rt!.lookBodies.lookIn.screenH = (this.renderer?.domElement as HTMLCanvasElement | undefined)?.height || 1080;
-        looks = await GPU.rt!.lookBodies.make(lookPlans, tierIndexOf(liveSettings()));
+      // (the planet wave) the screen's one deadline for its looks (`lookScreenLeft`), and the screen held on them (`looksHeld`)
+      this.looksMaking++;
+      try {
+        const planned = spaceLookPlans(this.packId, appearances, rimBodies, group, this.camera?.fov ?? 60);
+        const putOff: string[] = [];
+        const lookPlans = planned.length ? await GPU.rt!.lookBodies.ready(planned, putOff) : planned;
+        if (lookPlans.length) {
+          GPU.rt!.lookBodies.lookIn.screenH = (this.renderer?.domElement as HTMLCanvasElement | undefined)?.height || 1080;
+          looks = await GPU.rt!.lookBodies.make(lookPlans, tierIndexOf(liveSettings()), putOff);
+        }
+        if (putOff.length) console.info(`sky: ${putOff.join(', ')} put off to the next screen, the kits of their looks not landed yet`);
+        // (the planet wave) the planets drawn whole are those made whole: one whose bake or programs did not come by the deadline
+        // keeps its sphere and gains its rims, as one whose kit did not land
+        const drawnWhole = new Set(looks ? looks.madePlans().map((p) => p.mesh) : []);
+        rims = await GPU.rt!.spaceRims.make(this.packId, appearances, drawnWhole.size ? rimBodies.filter((b) => !drawnWhole.has(b.mesh)) : rimBodies);
+      } finally {
+        this.looksMaking--;
       }
-      rims = await GPU.rt!.spaceRims.make(this.packId, appearances, drawnWhole.size ? rimBodies.filter((b) => !drawnWhole.has(b.mesh)) : rimBodies);
       if (token !== this.loadToken) {
         rims.dispose((m) => this.forgetMaterials(m));
         looks?.dispose((m) => this.forgetMaterials(m));
@@ -4440,16 +4451,36 @@ export class World {
     // rest keep SWG's cards on this screen and wear their looks from the next
     const planned = skyLookPlans(this.skyLookSky, cards, sky.group, this.camera?.fov ?? 60, SKY_CARD_REACH, SKY_MOTION.now, (k) => GPU.rt!.lookBodies.presetFor(k));
     const putOff: string[] = [];
-    const lookPlans = planned.length ? await GPU.rt!.lookBodies.ready(planned, putOff) : planned;
-    if (this.swgSky !== sky) return;
+    // (the planet wave) the screen's one deadline for its looks (`lookScreenLeft`), and the screen held on them (`looksHeld`)
+    this.looksMaking++;
+    let looks: GpuLookBodySet | null = null;
+    let drawn: readonly LookBodyPlan[] = [];
+    try {
+      const lookPlans = planned.length ? await GPU.rt!.lookBodies.ready(planned, putOff) : planned;
+      if (this.swgSky !== sky) return;
+      // (the planet wave) the looks made before the cards are dressed, so a body whose bake or programs did not come whole by the
+      // deadline is put off as one whose kit did not land: its SWG card (or its disc picture) on this screen
+      if (lookPlans.length) {
+        GPU.rt!.lookBodies.lookIn.screenH = (this.renderer?.domElement as HTMLCanvasElement | undefined)?.height || 1080;
+        looks = await GPU.rt!.lookBodies.make(lookPlans, tierIndexOf(liveSettings()), putOff);
+        if (this.swgSky !== sky) {
+          looks.dispose((m) => this.forgetMaterials(m));
+          return;
+        }
+        drawn = looks.madePlans();
+      }
+    } finally {
+      this.looksMaking--;
+    }
     if (putOff.length) console.info(`sky: ${putOff.join(', ')} put off to the next screen, the kits of their looks not landed yet`);
     // (maker P, A) SWG's own pictures at the places the system's bodies are drawn by their looks put away, whatever they are
-    sky.lookStands(motionLookPlaces(lookPlans));
-    const worn = await wearSkyLooks(this.skyLookSky, cards, GPU.rt!.looks, lookPlaces(lookPlans));
+    sky.lookStands(motionLookPlaces(drawn));
+    const worn = await wearSkyLooks(this.skyLookSky, cards, GPU.rt!.looks, lookPlaces(drawn));
     const set = await GPU.rt!.skyBodies.make(worn.cards);
     if (this.swgSky !== sky) {
       set.dispose((m) => this.forgetMaterials(m));
       dropSkyLooks(worn);
+      looks?.dispose((m) => this.forgetMaterials(m));
       return;
     }
     this.skyBodies = set;
@@ -4466,21 +4497,30 @@ export class World {
       const models = await GPU.rt!.modelBodies.make(worn.cards, { screenH: seen.h, fovDeg: seen.fovDeg, base: import.meta.env.BASE_URL });
       if (this.swgSky !== sky) {
         models.dispose((m) => this.forgetMaterials(m));
+        looks?.dispose((m) => this.forgetMaterials(m));
         return;
       }
       // (kept with none drawn too, so the console can say why: a model that did not load)
       this.modelBodies = models;
     }
-    if (lookPlans.length) {
-      markLookDrawn(lookPlans);
-      GPU.rt!.lookBodies.lookIn.screenH = (this.renderer?.domElement as HTMLCanvasElement | undefined)?.height || 1080;
-      const looks = await GPU.rt!.lookBodies.make(lookPlans, tierIndexOf(liveSettings()));
-      if (this.swgSky !== sky) {
-        looks.dispose((m) => this.forgetMaterials(m));
-        return;
-      }
+    if (looks) {
+      markLookDrawn(drawn);
       this.lookBodies = looks;
     }
+  }
+
+  /** (The planet wave) How many look phases (a sky's, a zone's planets') are under way behind this screen (`looksHeld`). */
+  private looksMaking = 0;
+
+  /**
+   * (The planet wave) Whether the loading screen holds for this world's looks: their phase under way, or a space zone's pack
+   * still loading (its planets come at its end), within the screen's one deadline (`LOOK_SCREEN.until`) and the few seconds
+   * after it its bakes and draws take (`LOOK_BODY_TUNE.holdGraceMs`, every wait in them bounded by the deadline). `settle`
+   * waits past its own 30 s on it, so a cold first visit's planets are made behind the screen rather than after it lifts.
+   */
+  looksHeld(): boolean {
+    if (!GPU.webgpu) return false;
+    return lookScreenHolds(performance.now(), this.looksMaking > 0 || (!!this.planet?.space && this.packStatus === 'loading'));
   }
   /** Pass 2, wave 5 (maker L): this sky's bodies drawn whole in their looks (WebGPU alone), and a space zone's planets. */
   lookBodies: GpuLookBodySet | null = null;

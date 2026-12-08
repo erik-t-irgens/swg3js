@@ -95,8 +95,32 @@ export const WARM_STATS = {
   lastError: '',
 };
 
+/**
+ * Each material's own landing (the planet wave, 7 December): the promise of the pipelines this warm-up last asked for it, held
+ * past `WARM_TUNE.landMs`, so a caller can tell a pipeline that has landed from one the 30 s timer only counted lost. A call's
+ * answer is no such signal: it comes at the timer whatever stands, and a second ask finds the pipeline in three's cache, still
+ * compiling, and is handed it with no promise at all (three's `Pipelines.getForRender`), so it answers at once. A look's bake
+ * kit waits on its passes' landings (`lookBake.ts`), as the look bodies wait on their own programs'. Never read in a frame.
+ */
+const LANDING = new WeakMap<object, Promise<void>>();
+
+/** A material's pipelines' own promise noted as asked (the warm-up's `handle`; a test's stand-in renderer the same way). */
+export function noteLanding(material: object, p: Promise<unknown>): void {
+  const was = LANDING.get(material);
+  const mine = p.then(
+    () => undefined,
+    () => undefined,
+  );
+  LANDING.set(material, was ? Promise.all([was, mine]).then(() => undefined) : mine);
+}
+
+/** When the pipelines this warm-up asked for a material have landed, or null where it asked none (three's own compile's path). */
+export function landingOf(material: object): Promise<void> | null {
+  return LANDING.get(material) ?? null;
+}
+
 /** The adjustments three makes to the shadow material for each caster (`Renderer.renderObject`). */
-const TWEAKS = ['side', 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'transparent', 'colorNode', 'depthNode', 'positionNode'] as const;
+const TWEAKS =['side', 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'transparent', 'colorNode', 'depthNode', 'positionNode'] as const;
 
 /** One call's work: how much of it is still out, and its answer. */
 interface Job {
@@ -399,6 +423,8 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     const ms = performance.now() - t;
     WARM_STATS.buildMs += ms;
     if (ms > WARM_STATS.longestItemMs) WARM_STATS.longestItemMs = ms;
+    // its material's own landing, held past the timer below (`landingOf`)
+    if (promises.length) noteLanding(it.a[1], Promise.all(promises));
     if (promises.length) land(promises, it.job);
     done(it.job);
   };

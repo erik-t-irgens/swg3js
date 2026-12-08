@@ -335,8 +335,14 @@ export interface GpuLooks {
    */
   askLater(): number;
   /**
+   * (The planet wave) A look's bake kit put by to be asked by `askLater` (in play, a few at a time): the looks of the zone a trip
+   * from here most likely reaches next. True where it was put by (not asked already, nor put by).
+   */
+  later(look: import('../sky/look/bodiesFile.ts').BodyLook, most: number): boolean;
+  /**
    * A look's bake kit asked for ahead at a loading screen's start (never awaited: its pipelines land while the world loads),
-   * nothing where its pictures are stored already. The world asks it for every look its zone's places wear (`warmZoneLooks`).
+   * under the one key every wait on it asks (`lookBake.ts`' `kitKeyOf`), though its flat pictures are stored (a planet drawn
+   * whole bakes all the same). The world asks it for every look its zone's places wear (`warmZoneLooks`).
    */
   warm(look: import('../sky/look/bodiesFile.ts').BodyLook, most: number): Promise<void>;
   /** A loading screen's looks begin: the bake cache's budget whole again for them (the bodies' air tables begin it again after). */
@@ -416,14 +422,20 @@ export interface GpuLookBodySet {
   /** Before the scene's passes: each shown look drawn into its own picture where it is due. */
   draw(): void;
   readonly count: number;
+  /** (The planet wave) The plans of the bodies it draws whole: those `make` put off are not among them. */
+  madePlans(): import('../sky/bodies/lookBody.ts').LookBodyPlan[];
   report(): Record<string, unknown>;
   dispose(forget: (materials: Iterable<THREE.Material>) => void): void;
 }
 
 /** The look bodies' runtime (pass 2, wave 5, maker L). */
 export interface GpuLookBodies {
-  /** A sky's or a zone's bodies in their looks made ready behind its screen (`tier` the quality tier, 0 Low to 3 Ultra). */
-  make(plans: readonly import('../sky/bodies/lookBody.ts').LookBodyPlan[], tier: number): Promise<GpuLookBodySet>;
+  /**
+   * A sky's or a zone's bodies in their looks made ready behind its screen (`tier` the quality tier, 0 Low to 3 Ultra). (The
+   * planet wave) Each one's kit, bake and programs waited on within the screen's one deadline; a body whose kit did not land,
+   * whose bake stayed blank or whose first picture never drew by then is left out, its place into `putOff`.
+   */
+  make(plans: readonly import('../sky/bodies/lookBody.ts').LookBodyPlan[], tier: number, putOff?: string[]): Promise<GpuLookBodySet>;
   /**
    * (The fixer of pass 2, wave 5) The plans whose looks' bake kits land within the screen's wait (`LOOK_BODY_TUNE.kitWaitMs`):
    * the rest left out, their places into `putOff`, to wear their looks from the next screen. Behind a screen alone.

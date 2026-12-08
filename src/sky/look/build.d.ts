@@ -33,6 +33,8 @@ export interface BuiltLook {
 export function buildLook(look: unknown, o?: { onStatus?: (s: string) => void; place?: boolean }): Promise<BuiltLook>;
 /** Every slider's value into its uniforms (no rebuild). */
 export function syncLook(state: BuiltLook): void;
+/** (The game's planet wave) A built look's own bake made again into its targets: milliseconds, or null where it has none. */
+export function rebakeBuilt(state: BuiltLook): Promise<number | null>;
 /** The page's frame call. */
 export function updateLook(state: BuiltLook, o: Record<string, unknown>): void;
 /** The record `updateLookWith` reads (made once, written in place a frame). */

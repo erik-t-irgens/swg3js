@@ -3389,6 +3389,24 @@ function kitFor(gen) {
   return kit;
 }
 
+/**
+ * (The game's planet wave) A bake kit's identity, the key its programs are made once under: a recipe's version, its blend and its
+ * features, never its size, seed or dials, since one kit bakes every size (its targets are of one format at every size) and every
+ * look of that recipe and features. The game waits on a kit's landing by it (`lookBake.ts`); the viewer never calls it.
+ */
+export function kitIdOf(gen) {
+  return kitKey(gen);
+}
+
+/**
+ * (The game's planet wave) The materials of a kit's passes, as `warm` asks for them (the clouds' pass only where asked), so the game
+ * can wait on each one's own landing (`patchWarm.ts`' `landingOf`): a warm's answer is no landing on its own.
+ */
+export function kitMaterials(gen, withClouds = false) {
+  const kit = kitFor(gen);
+  return [kit.heightMat, kit.moreMat, kit.colourMat, kit.softMat || null, kit.reliefMat, withClouds ? kit.cloudsMat : null].filter(Boolean);
+}
+
 function target(w, h, { mips = true, nearest = false } = {}) {
   const rt = new THREE.RenderTarget(w, h, {
     type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, colorSpace: THREE.NoColorSpace,

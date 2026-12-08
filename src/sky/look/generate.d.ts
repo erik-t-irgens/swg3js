@@ -19,9 +19,24 @@ export class GeneratedSet {
   bake(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean }): Promise<number>;
   /** Every texel of one of its textures (RGBA8), or null where it has none. */
   pixels(renderer: unknown, which?: 'surface' | 'relief' | 'clouds' | 'more'): Promise<Uint8Array | null>;
+  readonly clouds: unknown;
+  readonly more: unknown;
   dispose(): void;
   static keyOf(gen: Record<string, unknown>, withClouds: boolean): string;
 }
+
+/** (The planet wave) A bake kit's identity: its recipe's version, blend and features (never its size, seed or dials). */
+export function kitIdOf(gen: Record<string, unknown>): string;
+
+/** (The planet wave) The materials of a kit's passes as `warm` asks for them (the clouds' only where asked). */
+export function kitMaterials(gen: Record<string, unknown>, withClouds?: boolean): object[];
+
+
+/** Whether a look carries the extra channels' picture (`more`): its city lights and lava split, its decks, its metal. */
+export function extraChannels(gen: Record<string, unknown>): Record<string, boolean> | null;
+
+/** (Wave 6) Whether a look's ring cities are drawn sharp by its material (its bake then made without them). */
+export function ringsSharp(gen: Record<string, unknown>): boolean;
 
 /** The viewer's preset looks by id (pass 2, wave 5: an extra body that names no look wears its kind's): their recipe and parts. */
 export const PRESETS: Record<string, { name?: string; recipe?: string; group?: string; shape?: unknown; volume?: unknown; [k: string]: unknown }>;

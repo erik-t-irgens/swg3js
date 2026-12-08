@@ -117,6 +117,11 @@ export interface HyperspaceHost {
   /** The tunnel's program made ready before the jump (a key lookup unless something marked it for a rebuild). */
   prepareTunnel(): void;
   /**
+   * (The planet wave) The system a jump's countdown has begun for: the bake kits of its planets' looks asked from here, in play
+   * and off the frame, so they have the countdown and the tunnel to land before its loading waits on them. Optional.
+   */
+  tripChosen?(zone: string): void;
+  /**
    * How many programs (WebGL) or pipelines (WebGPU) have been made this session, never down: the count made while the tunnel
    * was closed is this one's rise over it (row 23d's fix: WebGPU's had read WebGL's empty list, nought always).
    */
@@ -229,6 +234,8 @@ export class Hyperspace {
     this.showCount();
     // The tunnel's program is in the cache from the loading screen; this only builds it if something marked it since.
     this.host.prepareTunnel();
+    // (the planet wave) another system's planets' bake kits asked now, to land through the countdown and the tunnel
+    if (dest.zone !== this.host.zone()) this.host.tripChosen?.(dest.zone);
     // Said once per jump, as the countdown begins rather than when it ends, so that anyone offered
     // the trip has the whole countdown to say yes and leaves at about the same moment. With nobody
     // listening the jump's own end is not worked out at all, so a game played alone pays nothing.

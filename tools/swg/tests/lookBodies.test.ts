@@ -27,6 +27,13 @@ const ok = (cond: boolean, what: string) => {
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+// (the planet wave) a stand-in renderer's read-back of a drawn picture: the bakes and the bodies' first pictures are read back to
+// prove they drew (`bakeDrew`, `drawnWithin`), and a picture all of one texel is one never drawn
+const drawnRead = async (_t?: unknown, _x = 0, _y = 0, w = 1, h = 1) => {
+  const a = new Uint8Array(w * h * 4);
+  for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255;
+  return a;
+};
 
 const M = await import('../../../src/sky/bodies/lookBodyMath.ts');
 const W = await import('../../../src/sky/look/weather.js');
@@ -172,7 +179,7 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
 
 // ---------------------------------------------------------------- 4. the look bodies' frame
 {
-  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: async () => new Uint8Array(4), getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
+  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: drawnRead, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
   const sky = new THREE.Group();
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
   sky.add(disc);
@@ -408,14 +415,17 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   // off and asked once the screen is gone (as the map's opened systems' always are), the world leaving those bodies out
   const bake = read('src/sky/look/lookBake.ts');
   ok(/if \(!KITS\.has\(key\) && !\(waitMs > 0\)\) \{\n\s+askLaterFor\(key, genOf\(look, size\), size, clouds\);\n\s+return false;\n\s+\}\n\s+const kit = askKit\(renderer, key, genOf\(look, size\), size, clouds\);/.test(bake) && /export function askKitsLater\(renderer: Any\): number \{[\s\S]*?if \(n >= LOOK_BODY_TUNE\.kitsAfterScreen\) break;/.test(bake), 'a kit the screen did not ask is asked and waited on; put off (and asked once the screen is gone, a few at a time) only with no wait');
-  // the arrival's own bakes (a sky card's disc, a space planet's picture) are given the whole wait; the map's globes keep the
-  // bake cache's budget
-  ok(/const budget = shown && LOOK_BODY_TUNE\.kitWaitMs > BAKE_TUNE\.budgetMs \? LOOK_BODY_TUNE\.kitWaitMs : BAKE_TUNE\.budgetMs;/.test(bake) && bake.includes('return bakeOnCard(this.renderer, key, look, size, clouds, budget - cache.stats.screenMs);'), "a shown look's bake waits its kit for what is left of the screen's whole wait");
+  // the arrival's own bakes (a sky card's disc, a space planet's picture) wait for what is left of the screen's one deadline (the
+  // planet wave: a put-off planet's flat picture took a fresh minute before); the map's globes keep the bake cache's budget
+  ok(bake.includes('const waitMs = shown ? lookScreenLeft(performance.now()) : BAKE_TUNE.budgetMs - cache.stats.screenMs;') && bake.includes('return bakeOnCard(this.renderer, kitKey, look, size, clouds, waitMs);'), "a shown look's bake waits its kit for what is left of the screen's one deadline");
   ok(read('src/sky/look/skyLooks.ts').includes('await looks.bake(hit.id, hit.look, LOOK_BAKE_TUNE.skySize, true, true);') && read('src/space/spaceRims.ts').includes('await looks.bake(hit.id, hit.look, LOOK_BAKE_TUNE.spaceSize, true, true);') && /const pics = await looks\.bake\(hit\.id, hit\.look, GLOBE_BAKE\);/.test(read('src/ui/galaxyLooks.ts')), "the sky's discs and the space planets are the arrival's (shown); the map's globes are not");
   const lbt = read('src/sky/bodies/lookBody.ts');
-  ok(/const left = LOOK_BODY_TUNE\.kitWaitMs - \(performance\.now\(\) - t0\);\n\s+if \(await kitWithin\(renderer, look, Number\(gen\.size\) \|\| 1024, left\)\) kept\.push\(plan\);\n\s+else putOff\.push\(plan\.place\);/.test(lbt), "a screen waits for its bodies' kits `kitWaitMs` in all, and leaves out the bodies whose kits have not landed");
+  ok(/static async ready\([^)]*\): Promise<LookBodyPlan\[\]> \{[\s\S]*?warmKit\(renderer, look, Number\(gen\.size\) \|\| 1024\);\n\s+\}\n\s+return \[\.\.\.plans\];/.test(lbt) && /const ok = !baked \|\| (?:!!kept \|\| )?\(await kitWithin\(renderer, look, Number\(gen\.size\) \|\| 1024, lookScreenLeft\(performance\.now\(\)\)\)\);/.test(lbt) && /if \(!ok\) \{\n\s+putOff\.push\(plan\.place\);/.test(lbt), "a screen asks its bodies' kits, waits on each side by side until its one deadline (the planet wave: one slow kit holds no other), and leaves out the bodies whose kits have not landed");
+  // (the planet wave) and `make` waits on each body's kit, bake and programs within that same deadline, a body still not whole
+  // by then put off with the rest; the world draws whole only the bodies `make` made
+  ok(/const whole = baked \? await s\.bakeWhole\(built\) : true;/.test(lbt) && /const drew = s\.drawnWithin\(b, s\.compile\(b\)\)\.then\(/.test(lbt) && /const drew = await a\.drew;\n\s+if \(!drew\) \{/.test(lbt) && !/new GeneratedSet\(/.test(lbt), "make waits on each body's kit, bake and first picture within the deadline (a body's programs beside the kits still awaited), and asks no kit of its own");
   const wt = read('src/world/world.ts');
-  ok(/const lookPlans = planned\.length \? await GPU\.rt!\.lookBodies\.ready\(planned, putOff\) : planned;\n\s+if \(this\.swgSky !== sky\) return;/.test(wt) && /const lookPlans = planned\.length \? await GPU\.rt!\.lookBodies\.ready\(planned, putOff\) : planned;\n[^\n]*\n\s+const drawnWhole = new Set\(lookPlans\.map\(\(p\) => p\.mesh\)\);/.test(wt), "the sky's and the zone's bodies are planned from those kept alone (a body put off keeps its card, or its sphere and rims)");
+  ok(/const lookPlans = planned\.length \? await GPU\.rt!\.lookBodies\.ready\(planned, putOff\) : planned;\n\s+if \(this\.swgSky !== sky\) return;/.test(wt) && /looks = await GPU\.rt!\.lookBodies\.make\(lookPlans, tierIndexOf\(liveSettings\(\)\), putOff\);/.test(wt) && wt.includes('const drawnWhole = new Set(looks ? looks.madePlans().map((p) => p.mesh) : []);') && wt.includes('sky.lookStands(motionLookPlaces(drawn));') && wt.includes('markLookDrawn(drawn);'), "the sky's and the zone's bodies are drawn whole only where make made them (a body put off keeps its card, or its sphere and rims)");
   ok(read('src/main.ts').includes('if (GPU.webgpu && GPU.rt) GPU.rt.looks.askLater();'), 'the kits put off are asked as each screen goes');
   ok(/const pics = await looks\.bake\(hit\.id, hit\.look, GLOBE_BAKE, false\);/.test(read('src/ui/galaxyLooks.ts')), "the map's opened systems ask no kit under a screen");
   // the order: under an applied system a nearer body is drawn over a farther one where they overlap
@@ -436,7 +446,7 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   // three's own blend factors for a material (`WebGPUPipelineUtils._getBlending`, what its pipeline is made with)
   const pu = (new WebGPUBackend({}) as Any).pipelineUtils;
   const factors = (m: THREE.Material) => JSON.stringify(pu._getBlending(m));
-  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: async () => new Uint8Array(4), getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
+  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: drawnRead, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
   const sky = new THREE.Group();
   const LK = await import('../../../src/sky/look/looks.js');
   const plans: Any[] = ['w3-naboo', 'w-geonosis', 'yavin-prime'].map((id, i) => ({ place: `t:${id}`, id, look: LK.makeLook(G.presetLook(id) as Any), record: null, where: 'sky', card: null, item: i, group: sky, order: -5, halfRad: 0.1, fovDeg: 60 }));
@@ -474,7 +484,7 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   B.disposeLook(viewer);
   // what three's own additive blend did to the picture's alpha, which the card reads as cover
   ok(JSON.parse(addRef).alpha.srcFactor === 'one' && JSON.parse(addRef).alpha.dstFactor === 'one', "three's additive blend adds the source's alpha (one and one): a shell writing one covered its whole reach");
-  ok(/addedCoverNothing\(built\.root\);[\s\S]{0,400}?const size = lookBodyPictureSize\(/.test(read('src/sky/bodies/lookBody.ts')) && read('src/sky/bodies/lookBody.ts').indexOf('addedCoverNothing(built.root);') < read('src/sky/bodies/lookBody.ts').indexOf('await s.compile(b);'), 'the set changes them as each look is built, before its programs are compiled behind the screen');
+  ok(/addedCoverNothing\(built\.root\);[\s\S]{0,400}?const size = lookBodyPictureSize\(/.test(read('src/sky/bodies/lookBody.ts')) && read('src/sky/bodies/lookBody.ts').indexOf('addedCoverNothing(built.root);') < read('src/sky/bodies/lookBody.ts').indexOf('s.drawnWithin(b, s.compile(b))'), 'the set changes them as each look is built, before its programs are compiled behind the screen');
   set.dispose(() => {});
 }
 

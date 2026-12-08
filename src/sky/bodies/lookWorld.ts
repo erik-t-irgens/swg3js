@@ -19,6 +19,11 @@ import { bakeable, skyPlaceId } from '../look/lookPictures.ts';
 import { privateLookOf } from '../look/privateSky.ts';
 import { spaceBodyAir, spacePlaceIds } from '../../space/spaceAir.ts';
 
+// (The planet wave) What the world reads of the look bodies besides their plans: the plan's type, and the loading screen's one
+// deadline for its looks (`lookBodyMath.ts`), begun with each pack's load and held by its settle.
+export type { LookBodyPlan } from './lookBody.ts';
+export { beginLookScreen, lookScreenHolds } from './lookBodyMath.ts';
+
 /** The motion's items as these plans read them (maker S's `SkyMotion.items`). */
 export interface PlanMotion {
   readonly items: readonly { readonly place: string | null; readonly look: string | null; readonly drawn: boolean; readonly slot: string; readonly sizeDeg: number; readonly kind: string; readonly name: string; readonly star: boolean; readonly sheet: boolean }[];

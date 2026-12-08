@@ -139,6 +139,24 @@ export function warmZoneLooks(zone: string, looks: GpuLooks): number {
   return n;
 }
 
+/**
+ * (The planet wave) The bake kits of every look a zone's places wear put by to be asked in play (`GpuLooks.later`, asked by
+ * `askLater` a few at a time, off the frame): the zone a trip from here most likely reaches next, or a jump's chosen system.
+ * Answers how many were put by. Nothing with no file, or a file naming none of the zone's places.
+ */
+export function laterZoneLooks(zone: string, looks: GpuLooks): number {
+  const f = SKY_BODIES.file;
+  if (!f || !zone) return 0;
+  const most = zone.startsWith('space_') ? LOOK_BAKE_TUNE.spaceSize : LOOK_BAKE_TUNE.skySize;
+  let n = 0;
+  for (const place of Object.keys(f.uses)) {
+    if (!place.startsWith(zone + ':')) continue;
+    const hit = lookOfPlace(place);
+    if (hit && looks.later(hit.look, most)) n++;
+  }
+  return n;
+}
+
 /** A screen's looks let go with its sky: their cards out of the hook, their textures disposed. */
 export function dropSkyLooks(worn: SkyLooksWorn | null): void {
   if (!worn) return;

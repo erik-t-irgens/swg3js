@@ -415,6 +415,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
       return {
         bake: (id, look, most, mayAsk, shown) => baker.bake(id, look, most, mayAsk, shown),
         askLater: () => baker.askLater(),
+        later: (look, most) => baker.later(look, most),
         warm: (look, most) => baker.warm(look, most),
         beginScreen: () => bakeCache().beginScreen(),
         baked: (look, most) => baker.baked(look, most),
@@ -437,7 +438,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole (`src/sky/bodies/lookBody.ts`), one set a sky or a zone.
     lookBodies: {
-      make: (plans, tier) => LookBodies.make(renderer, plans, tier),
+      make: (plans, tier, putOff) => LookBodies.make(renderer, plans, tier, putOff),
       ready: (plans, putOff) => LookBodies.ready(renderer, plans, putOff),
       warm: (plans) => LookBodies.warm(renderer, plans),
       lookIn: LOOK_BODY_IN,

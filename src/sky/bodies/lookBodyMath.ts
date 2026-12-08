@@ -46,6 +46,13 @@ import { LOOK_BAKE_TUNE } from '../look/lookPictures.ts';
  *   - **kitsAfterScreen: 2** (the fixer of wave 5). How many of those kits are asked as each screen goes: they compile in play,
  *     off the frame, never by a draw, and land for the next screen; two keeps the card's compile threads from a minute's queue
  *     the next screen would wait behind, and the rest follow at the screens after.
+ *   - **holdGraceMs: 5000** (the planet wave). How long past the screen's deadline (`kitWaitMs` from its start) the loading
+ *     screen still holds while its looks are being made (`World.looksHeld`): every wait in them is bounded by the deadline, so
+ *     this covers only their own work once the last wait ends (a planet's bake and read-backs, some tens of milliseconds at
+ *     2048 each, its first draws), with room for a slow card; a look still not made by then is the next screen's.
+ *   - **retryMs: 250** (the planet wave). How long a body whose bake or first picture came back blank waits before it is baked
+ *     or drawn again within the deadline: a pipeline counted landed whose first draw the card had not yet taken (four tries a
+ *     second, each some tens of milliseconds of read-backs behind the screen).
  * The bake a body's look is made at is wave 4b's (LOOK_BAKE_TUNE's skySize and spaceSize, its own size at most). The tier's
  * sizes and cadence are taken when a world's bodies are made, behind its loading screen, as the air's form is.
  */
@@ -64,7 +71,45 @@ export const LOOK_BODY_TUNE = {
   kitWaitMs: 60000,
   kitsAfterScreen: 2,
   bakeScreenH: 1440,
+  holdGraceMs: 5000,
+  retryMs: 250,
 };
+
+/**
+ * (The planet wave, 7 December: the owner's "they all load fully when loading in") One deadline for a loading screen's looks,
+ * `LOOK_BODY_TUNE.kitWaitMs` from the screen's start (`World.loadPack`, every route's: a screen's and a jump's), shared by every
+ * wait on a look the arrival shows: the bodies' kits (`LookBodies.ready`), each body's kit, bake and programs (`make`), and the
+ * flat pictures of a body put off (`LookBaker.bake(..., shown)`). Before it each of those kept a minute of its own (a put-off
+ * planet's flat picture took a fresh one), and a 25 s rule of its own cut the first short. Nothing on one screen waits past it.
+ */
+export const LOOK_SCREEN = { open: false, from: 0, until: 0 };
+
+/** A screen's looks begin (its deadline `kitWaitMs` from `now`), whatever was open. */
+export function beginLookScreen(now: number): void {
+  LOOK_SCREEN.open = true;
+  LOOK_SCREEN.from = now;
+  LOOK_SCREEN.until = now + LOOK_BODY_TUNE.kitWaitMs;
+}
+
+/** The screen's looks are over (its loading screen gone): the next wait opens a deadline of its own. */
+export function endLookScreen(): void {
+  LOOK_SCREEN.open = false;
+}
+
+/** The milliseconds left of the screen's deadline at `now` (none below nought); a wait with no screen open opens one. */
+export function lookScreenLeft(now: number): number {
+  if (!LOOK_SCREEN.open) beginLookScreen(now);
+  const left = LOOK_SCREEN.until - now;
+  return left > 0 ? left : 0;
+}
+
+/**
+ * Whether a loading screen holds for its looks at `now` (`World.looksHeld`, which `settle` waits on past its own bound): while
+ * they are being made (`making`), within the screen's deadline and `holdGraceMs` after it; never with no screen open.
+ */
+export function lookScreenHolds(now: number, making: boolean): boolean {
+  return making && LOOK_SCREEN.open && now < LOOK_SCREEN.until + LOOK_BODY_TUNE.holdGraceMs;
+}
 
 /** Each dial's range (the console holds a move to it). */
 export const LOOK_BODY_RANGE: Record<keyof typeof LOOK_BODY_TUNE, readonly [number, number]> = {
@@ -82,6 +127,8 @@ export const LOOK_BODY_RANGE: Record<keyof typeof LOOK_BODY_TUNE, readonly [numb
   kitWaitMs: [0, 300000],
   kitsAfterScreen: [0, 16],
   bakeScreenH: [480, 4320],
+  holdGraceMs: [0, 60000],
+  retryMs: [16, 5000],
 };
 
 /**

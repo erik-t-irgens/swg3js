@@ -465,6 +465,8 @@ import { SKY_MOTION } from './sky/system/skyMotion.ts';
 import { SERVER_WORLD_DAYS } from './sky/system/worldDays.ts';
 // Pass 2, wave 4b (maker A): the looks the sky's bodies wore at the last loading screen (pure).
 import { LOOKS_WORN } from './sky/look/lookPictures.ts';
+import { laterZoneLooks } from './sky/look/skyLooks.ts';
+import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
@@ -3079,6 +3081,7 @@ class App {
       prepareTunnel: () => {
         void this.world.prepareExtras([this.jumpTunnel.mesh]).catch((err) => console.warn('hyperspace: the tunnel could not be prepared', err));
       },
+      tripChosen: (zone) => this.askTripKits(zone),
       programs: () => this.madeProgramCount(),
       tunnel: {
         attach: (hull) => {
@@ -11760,6 +11763,10 @@ class App {
         w.count = 0;
         w.names = [];
         this.upPending = null;
+        // (The planet wave) the screen's one deadline for its looks closed, and the looks of the zone a trip from here most
+        // likely reaches next (a ground world's orbit, a zone's world below) put by to be asked with the rest just below
+        endLookScreen();
+        this.laterNextLooks();
         // Pass 2, wave 5 (its fixer): the look kits put off behind the screen asked now it is gone, to land in play off the frame.
         if (GPU.webgpu && GPU.rt) GPU.rt.looks.askLater();
       }
@@ -19863,7 +19870,9 @@ class App {
       await Promise.race([dem, new Promise((r) => setTimeout(r, Math.max(0, Math.min(GROUND_PAINT_TUNE.rasterWaitMs, timeoutMs - (performance.now() - t0)))))]);
     }
     // The world position: aboard a hull's rooms `player.pos` is in the hull's frame, near its origin, not where the hull is.
-    while (performance.now() - t0 < timeoutMs) {
+    // (The planet wave) And past `timeoutMs` while the world's looks are being made within their screen's one deadline
+    // (`looksHeld`): a cold first visit's planets were made after a 30 s settle had let its screen go.
+    while (performance.now() - t0 < timeoutMs || this.world.looksHeld()) {
       if (this.world.settled(this.player.worldPos)) break;
       const { total, stage } = this.world.progress(this.player.worldPos);
       // The picture fills to 96% on the world's word; the last of it is the frame drawn below.
@@ -19914,7 +19923,7 @@ class App {
     // The landmarks (the horizon pass's wave 5b), collected now that what this world stands for good is filed, their models
     // loaded by size while the rest of this screen goes on, waited for (bounded) just before the sweep below.
     const landmarksBuilt = this.world.standLandmarks();
-    while (performance.now() - t0 < timeoutMs) {
+    while (performance.now() - t0 < timeoutMs || this.world.looksHeld()) {
       if (this.world.settled(this.player.worldPos)) break;
       const { total, stage } = this.world.progress(this.player.worldPos);
       this.loadingScreen.setProgress(0.04 + total * 0.92);
@@ -21208,6 +21217,29 @@ class App {
     const dest = pack && planet && sys ? destinationFor(sys, planet, cat) : null;
     if (!pack || !dest || dest.zone !== zone) return null;
     return zonePlace(pack, dest, towards);
+  }
+
+  /**
+   * (The planet wave: the owner's "they all load fully when loading in") A jump's countdown has begun for another system: its
+   * planets' bake kits put by and asked from here as the screen's going asks them (`kitsAfterScreen` at a time, in play, off
+   * the frame: the warm-up paces them), so the countdown and the tunnel give them time to land before the jump's loading waits
+   * on them; the rest are asked when that loading begins.
+   */
+  private askTripKits(zone: string): void {
+    if (!GPU.webgpu || !GPU.rt) return;
+    if (laterZoneLooks(zone, GPU.rt.looks)) GPU.rt.looks.askLater();
+  }
+
+  /**
+   * (The planet wave) As a loading screen goes: the looks of the zone a trip from here most likely reaches next (a ground
+   * world's orbit, a space zone's own world below) put by, to be asked after the screen's own put-off kits (`askLater`).
+   */
+  private laterNextLooks(): void {
+    if (!GPU.webgpu || !GPU.rt) return;
+    const here = this.world.planet;
+    if (!here) return;
+    const next = here.space ? planetBelow(here) : spaceZoneOf(here);
+    if (next) laterZoneLooks(packIdOf(next, next.zones?.length ? next.zones[0].id : undefined), GPU.rt.looks);
   }
 
   /**
