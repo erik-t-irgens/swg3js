@@ -646,6 +646,15 @@ export const CLOUD_TUNE = {
    */
   bakePeriod: 2,
   /**
+   * The clouds' consolidation, C1.4 (his choice B's third part, B(c)): 1, the bake's share of rows a frame from the frame's real interval
+   * (`BAKE_IN[16]`), so it stays whole every `bakePeriod` of the wall clock whatever the frame rate, as the cadence promises; 0, the game's
+   * step, which the app caps at 50 ms a frame (today's: under 20 frames a second the bake runs slower than its period, 4 s at 10 a
+   * second). Off to start (the skeptic's correction 1: on, it changes the Mac's steady picture, not only the seconds after a cut). On, a
+   * frame's real interval counts at most an eighth of the period (`BAKE_REAL_CAP`), so a hitch or a stall bakes at most an eighth of a
+   * sweep. Not a program: a number the bake's cadence reads.
+   */
+  bakeRealClock: 0,
+  /**
    * Row 24a's item 5: long cloud shadows, 1 on: past the light's reach the bake's far grid adds the cloud from there to the top (an anvil
    * darkens the deck below, high decks shade low ones, a low sun lays dark lanes). 0 to start, his answer (behind a switch, off). A
    * program of its own. On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
@@ -766,14 +775,15 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   lightBake: [0, 1],
   liveSteps: [1, 3],
   bakePeriod: [0.5, 10],
+  bakeRealClock: [0, 1],
   longShadows: [0, 1],
   longReach: [1800, 150_000],
   openness: [0, 4],
 };
 
-/** Row 24a: the bake's two switches' words (`lightBake`, `longShadows`): the console takes the number or the word. */
+/** Row 24a: the bake's switches' words (`lightBake`, `longShadows`, C1.4's `bakeRealClock`): the console takes the number or the word. */
 export const BAKE_SWITCH = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows']);
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;

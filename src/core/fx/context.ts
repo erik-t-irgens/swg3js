@@ -31,6 +31,8 @@ export interface FxWeather {
 export interface FxFrameInput {
   camera: THREE.PerspectiveCamera;
   dt: number;
+  /** The frame's real interval, s, uncapped (`dt` is the game's step, capped at 50 ms). Only the clouds' bake reads it, on its switch (C1.4). */
+  realDt: number;
   sun: SunInfo | null;
   /** The camera is inside a portal building: the world shows only through its exits, at stencil 2. */
   portalView: boolean;
@@ -159,6 +161,8 @@ export interface FxFrameContext {
   readonly settings: FxSettings;
   camera: THREE.PerspectiveCamera;
   dt: number;
+  /** The frame's real interval, s, uncapped (`FxFrameInput.realDt`). */
+  realDt: number;
   /** Seconds of effects time, for anything that moves on its own. */
   time: number;
   frame: number;
@@ -271,6 +275,7 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     settings,
     camera: new THREE.PerspectiveCamera(),
     dt: 1 / 60,
+    realDt: 1 / 60,
     time: 0,
     frame: 0,
     width: sceneTarget.width,
@@ -352,6 +357,7 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
   const cam = input.camera;
   ctx.camera = cam;
   ctx.dt = input.dt;
+  ctx.realDt = input.realDt;
   ctx.time += input.dt;
   ctx.width = size.x;
   ctx.height = size.y;

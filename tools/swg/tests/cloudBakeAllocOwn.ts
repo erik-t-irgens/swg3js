@@ -53,7 +53,7 @@ camera.matrixWorld.elements[2] = 0.5;
 camera.matrixWorld.elements[8] = 0.5;
 camera.matrixWorld.elements[10] = 0.5;
 camera.position.set(1_234_567.5, 40.5, -2_345_678.5);
-const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, space: false, cameraUnderwater: false, cameraSubmerged: false, frame: 0, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera, dt: 0.0166, cameraCut: false };
+const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, space: false, cameraUnderwater: false, cameraSubmerged: false, frame: 0, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera, dt: 0.0166, realDt: 0.0333, cameraCut: false };
 const taa = new GpuTaaPass(r, target, { smoothing: 1 } as Any);
 const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
@@ -106,6 +106,8 @@ function frame(): void {
   CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
+  // C1.4: the bake on the wall clock switched on and off every 700 frames (its real interval twice the step's), both ways a frame.
+  CLOUD_TUNE.bakeRealClock = st[0] % 1400 < 700 ? 0 : 1;
   // The cut's dials moved every thousand frames, between two sets of constants.
   if (st[0] % 1000 === 0) {
     if (st[0] % 2000 === 0) {

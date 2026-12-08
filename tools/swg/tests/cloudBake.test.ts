@@ -11,9 +11,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { atBase } from './atBase.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
+/** The tip the clouds' consolidation's wave C1 started from: the bake's cadence as it stood there, loaded out of git. */
+const C1_BASE = '85b8ff2a62fc0712899e2ca3c2dcca8beec7623a';
 const ok = (cond: boolean, what: string) => {
   assert.ok(cond, what);
   checks++;
@@ -182,6 +185,98 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   frameAt(1 / 60, 1000, 2000);
   const inPlay = O[7] < 0.5 && O[1] < 0.5;
   ok(quickWhole && quickOnce && quickAgain && inPlay, 'behind the loading screen the grids not valid are baked whole in one frame and valid at once, once (a reset there bakes them whole again); in play the sweep is the cadence\'s');
+  // The clouds' consolidation, C1.4: the bake on the wall clock, a switch (`bakeRealClock`, off). The app hands the game's step capped at
+  // 50 ms (`BAKE_IN[0]`) and the real interval beside it (`[16]`); the switch (`[17]`) says which the share reads. Run against the
+  // cadence as it stood at 85b8ff2, loaded out of git, fed the same capped step, with the clock pinned (each frame the same interval).
+  {
+    const OLD = await atBase('src/sky/clouds/cloudBake.ts', C1_BASE);
+    const seqOf = (M: typeof B, fps: number, seconds: number, wall: number, real: number): string => {
+      M.bakeReset();
+      const II = M.BAKE_IN;
+      const parts: number[] = [];
+      const frames = Math.round(fps * seconds);
+      for (let f = 0; f < frames; f++) {
+        II[0] = Math.min(0.05, 1 / fps);
+        II[1] = 1000.5 + f * 0.3;
+        II[2] = 2000.25;
+        II[3] = f === 0 ? 1 : 0;
+        II[4] = 1;
+        II[5] = 500;
+        II[6] = 1800;
+        II[7] = 0.6;
+        II[8] = 0.64;
+        II[9] = 0.48;
+        II[10] = 2;
+        II[15] = 0;
+        if (II.length > 16) {
+          II[16] = real > 0 ? real : 1 / fps;
+          II[17] = wall;
+        }
+        M.bakeFrame();
+        parts.push(M.BAKE_OUT[0], M.BAKE_OUT[1]);
+        for (let q = 0; q < M.BAKE_OUT[0]; q++) parts.push(M.BAKE_LINES[q * 2], M.BAKE_LINES[q * 2 + 1]);
+      }
+      return parts.join(',');
+    };
+    let same = 0;
+    const fpsList = [60, 30, 20, 10, 5];
+    for (const fps of fpsList) if (seqOf(B, fps, 12, 0, 0) === seqOf(OLD as typeof B, fps, 12, 0, 0)) same++;
+    ok(TU.CLOUD_TUNE.bakeRealClock === 0 && same === fpsList.length, `switched off (its start), every frame's lines and valid flag are 85b8ff2's byte for byte over 12 s at ${fpsList.join(', ')} frames a second (${same} of ${fpsList.length})`);
+    // Switched on, at 10 a second: whole two sweeps after a reset in 4 s of real time; off, 8 s.
+    const validAfter = (wall: number, fps: number): number => {
+      B.bakeReset();
+      for (let f = 0; f < fps * 20; f++) {
+        I[0] = Math.min(0.05, 1 / fps);
+        I[16] = 1 / fps;
+        I[17] = wall;
+        I[3] = f === 0 ? 1 : 0;
+        I[15] = 0;
+        I[10] = 2;
+        B.bakeFrame();
+        if (O[1] > 0.5) return (f + 1) / fps;
+      }
+      return -1;
+    };
+    const on10 = validAfter(1, 10);
+    const off10 = validAfter(0, 10);
+    const on5 = validAfter(1, 5);
+    ok(Math.abs(on10 - 4) <= 0.1 && Math.abs(off10 - 8) <= 0.1 && Math.abs(on5 - 4) <= 0.2, `switched on, the grids are whole 4 s of real time after a reset at 10 frames a second (${on10} s; ${on5} s at 5), where off they take ${off10} s`);
+    // The rows a frame at 10 a second, both ways (the sweep's share alone: no edge comes in standing still).
+    const rowsAt = (wall: number): number => {
+      B.bakeReset();
+      let rows = 0;
+      for (let f = 0; f < 100; f++) {
+        I[0] = 0.05;
+        I[16] = 0.1;
+        I[17] = wall;
+        I[3] = 0;
+        B.bakeFrame();
+        if (f >= 50) rows += O[0];
+      }
+      return rows / 50;
+    };
+    const rowsOff = rowsAt(0);
+    const rowsOn = rowsAt(1);
+    ok(Math.abs(rowsOff - 6.4) < 0.05 && Math.abs(rowsOn - 12.8) < 0.05, `at 10 frames a second a frame bakes ${rowsOff} rows off and ${rowsOn} on (twice: the cost the switch asks there)`);
+    // The cap: one 30 s frame (a stall, the first frame back from a hidden page) bakes an eighth of a sweep, on; the share's fraction kept.
+    B.bakeReset();
+    for (let f = 0; f < 10; f++) {
+      I[0] = 1 / 60;
+      I[16] = 1 / 60;
+      I[17] = 1;
+      I[3] = 0;
+      B.bakeFrame();
+    }
+    I[0] = 0.05;
+    I[16] = 30;
+    I[17] = 1;
+    B.bakeFrame();
+    const capRows = O[0];
+    I[16] = 1 / 60;
+    I[17] = 0;
+    ok(B.BAKE_REAL_CAP === 1 / 8 && capRows >= 32 && capRows <= 33, `on, a 30 s frame bakes ${capRows} rows, an eighth of a sweep (the cap: ${B.BAKE_REAL_CAP} of the period a frame)`);
+    B.bakeReset();
+  }
   // The cadence carries every number in its kept arrays: nothing is handed to it, nothing handed back.
   ok(/export function bakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBake.ts')) && /export function writeBakeFrame\(\): void \{/.test(src('src/sky/clouds/cloudBakeGpu.ts')) && /export function bakeFloorFrame\(stack: Float32Array \| Float64Array \| null, count: number\): void \{/.test(src('src/sky/clouds/cloudBake.ts')), 'the frame\'s three calls take no number and answer none (the frame\'s record, `BAKE_IN`)');
 }

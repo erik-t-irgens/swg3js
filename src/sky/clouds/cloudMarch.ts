@@ -3740,6 +3740,9 @@ export class GpuCloudPass implements FxPass {
     const reset = missed || F.version !== this.bakeVersion || ctx.cameraCut === true;
     this.bakeVersion = F.version;
     I[0] = ctx.dt > 0 ? ctx.dt : 0;
+    // (C1.4: the frame's real interval beside it, and whether the bake keeps its period by the wall clock, off to start.)
+    I[16] = ctx.realDt > 0 ? ctx.realDt : 0;
+    I[17] = T.bakeRealClock;
     I[1] = cam.x;
     I[2] = cam.z;
     I[3] = reset ? 1 : 0;

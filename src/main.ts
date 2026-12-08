@@ -1746,7 +1746,7 @@ class App {
   /** What the blades' light ceiling reads, kept and refilled each frame; the world and the pool are set in the constructor. */
   private readonly litSources: LitSources = { world: null!, effects: null!, torch: null };
   /** What the effects are told about each frame, refilled in drawFrame rather than made again. */
-  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
+  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
   private readonly fxSun: SunInfo = { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 };
   /**
    * The frame's word to the underwater pass's exits variant (`World.exitWaterOf`, Map-maker II's fifth wave), kept: `look`
@@ -2042,6 +2042,8 @@ class App {
   private dying = false;
   /** The last frame's length, for the effects that smear by how far the camera moved in it. */
   private lastDt = 1 / 60;
+  /** The frame's real interval, s, uncapped (the clouds' bake on the wall clock reads it through the effects' frame, C1.4). Begun as a fraction. */
+  private lastRawDt = 1 / 60;
   private spawn = new THREE.Vector3();
   /**
    * The world's own named places, read once when a world loads off the very list the map reads, so
@@ -25286,7 +25288,8 @@ class App {
       const f = this.fxInput;
       f.camera = cam;
       f.dt = this.lastDt;
-      f.sun = this.world.sunInfo(this.fxSun);
+      f.realDt = this.lastRawDt;
+      f.sun =this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
       f.cameraInHull = this.cameraInHull();
       f.inside = this.world.inside;
@@ -37026,6 +37029,7 @@ class App {
       const rawDt = this.timer.getDelta();
       const dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
+    this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
       DYN_IN.interval = rawDt * 1000;
       DYN_IN.main = stats.frameMs;
