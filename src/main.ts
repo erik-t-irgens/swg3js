@@ -437,7 +437,7 @@ import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlouri
 import { DEFAULT_SETTINGS, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOT_LINES, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
 import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
-import { DYN_IN } from './sky/clouds/cloudDyn.ts';
+import { DYN_IN, dynWatchPage } from './sky/clouds/cloudDyn.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
 import { isSkyHour, skyHourTime, sunSineAt, SKY_HOURS } from './sky/skyHours.ts';
 import { DISC_TUNE, skyDialsFor, tuneSky } from './sky/skyDials.ts';
@@ -36988,6 +36988,9 @@ class App {
     // stays readable) and the next one runs as usual, with nothing left half-applied from the
     // input: the game keeps going, and the message says what failed and where.
     const seen = new Map<string, number>();
+    // The clouds' consolidation, C1.2: the page's visibility watched once, so the first frame back from a hidden tab (its interval the
+    // whole hidden span) is read by neither the clouds' bands nor their give-way (`cloudDyn.ts`); every other reader keeps `rawDt`.
+    dynWatchPage(typeof document === 'undefined' ? null : document);
     const frame = () => {
       requestAnimationFrame(frame);
       // The backdrop shoot drives its own frames and must be the only thing doing so. It yields to
@@ -37831,6 +37834,8 @@ class App {
       this.lastPrograms = made.live;
       // Step 6b: a frame that built a program, or no frame of play, is a hitch of its own: the clouds giving way under load skip it.
       DYN_IN.built = made.made > 0 || phase !== 'play';
+      // (C1.2: and the mark of a page hidden or shown is spent once this frame's readers have passed it.)
+      DYN_IN.away = false;
       stats.rawDt = rawDt;
       stats.grounded = player.grounded;
       stats.vel = [player.vel.x, player.vel.y, player.vel.z];

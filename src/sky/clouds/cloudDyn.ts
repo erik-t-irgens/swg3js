@@ -127,7 +127,8 @@ export function dynBands(max: number): number {
   const B = DYN_BANDS;
   const I = DYN_IN;
   const T = DYN_TUNE;
-  const read = !I.held && !I.built && I.interval > 0;
+  // (The clouds' consolidation, C1.2: the first frame back from a hidden page, or any frame past `DYN_STALL_MS`, is a stop of its own.)
+  const read = !I.held && !I.built && !I.away && I.interval > 0 && I.interval <= DYN_STALL_MS;
   if (read) {
     B.iv += (I.interval - B.iv) * (I.interval > B.iv ? 0.25 : 0.02);
     B.mn += (I.main - B.mn) * (I.main > B.mn ? 0.25 : 0.02);
@@ -184,9 +185,37 @@ export function dynBands(max: number): number {
 
 /**
  * What the app writes each frame (`main.ts`): the frame's interval and the main thread's time for the frame before, ms; held (a journey,
- * a loading screen); built (the frame before built a shader program, or was no frame of play: a hitch of its own, never load).
+ * a loading screen); built (the frame before built a shader program, or was no frame of play: a hitch of its own, never load); away (the
+ * page was hidden or shown since the frame before, `dynWatchPage`: the frame's interval holds the hidden span, never load).
  */
-export const DYN_IN = { interval: 16.5, main: 0.5, held: false, built: false };
+export const DYN_IN = { interval: 16.5, main: 0.5, held: false, built: false, away: false };
+
+/**
+ * The clouds' consolidation, C1.2: the longest frame interval the bands' guard and the give-way read, ms: 1000. Past it the frame is not
+ * the card's load but the page stopped (the first frame back from a hidden tab, whose interval is the whole hidden span; a debugger; a long
+ * collection; the browser's own stall). Read, one 30 s frame drove the bands' smoothed interval to 7.5 s and held them on for some 300
+ * frames at a tier with bands, and handed the give-way 30 s of calm at once, raising its steps. The slowest frames of play read on his Mac
+ * were 111 ms (High, Kashyyyk's storm) and the bands' mark is 150 ms, so a second leaves the guard every frame a card runs in play. Not a
+ * look: it only says which frames are read.
+ */
+export const DYN_STALL_MS = 1000;
+
+/**
+ * The page's visibility watched once (`main.ts`' `run`): a change either way marks the next frame away (`DYN_IN.away`), which the app
+ * clears at the frame's end, so the first frame after the page is shown again is read by neither the bands' guard nor the give-way. A
+ * change to hidden marks it too: should the browser draw the first frame back before it tells the page it is shown, that frame is the one
+ * marked, and the one after the shown word is left unread besides (harmless). Not `THREE.Timer.connect`, which would hand every other
+ * reader of the frame's real interval (the message line, the story, the keepers, hyperspace, the loading log) a different number. The
+ * listener is outside the frame; the frame reads one kept boolean.
+ */
+let watching = false;
+export function dynWatchPage(doc: { addEventListener(type: 'visibilitychange', fn: () => void): void } | null | undefined): void {
+  if (watching || !doc) return;
+  watching = true;
+  doc.addEventListener('visibilitychange', () => {
+    DYN_IN.away = true;
+  });
+}
 
 /** Whether the card's clock can be trusted here (`start.ts`: timestamps granted, and not Apple's coarse ones). */
 export const DYN_CLOCK = { trusted: false };
@@ -316,10 +345,11 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     if (s.level !== 0 || s.ivN !== 0) dynReset(s);
     s.why = 9;
     s.timeCard = false;
-  } else if (I.held || I.built || !acting || !(I.interval > 0)) {
+  } else if (I.held || I.built || I.away || !acting || !(I.interval > 0 && I.interval <= DYN_STALL_MS)) {
     // Nothing sampled: a journey's frames, a program built, a cut of the camera, flight's (the lever is the budget on foot) or another
     // way on foot say nothing of this one; nor do the frames straight after (`quiet`). The windows are emptied (step 6b's check: the
-    // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile.
+    // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile. (C1.2:
+    // nor does the first frame back from a hidden page, nor a stall past `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
     s.panicRun = 0;
     s.quiet = DYN_SETTLE;
     s.ivN = 0;

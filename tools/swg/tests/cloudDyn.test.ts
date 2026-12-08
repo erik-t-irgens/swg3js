@@ -21,8 +21,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
-import { DYN_BANDS, DYN_CLOCK, DYN_IN, DYN_SETTLE, DYN_STATE, DYN_TUNE, DYN_WINDOW, DynState, dynBands, dynCard, dynReset, dynStep, dynStepsOf } from '../../../src/sky/clouds/cloudDyn.ts';
-import { CLOUD_U, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
+import { DYN_BANDS, DYN_CLOCK, DYN_IN, DYN_SETTLE, DYN_STALL_MS, DYN_STATE, DYN_TUNE, DYN_WINDOW, DynState, dynBands, dynCard, dynReset, dynStep, dynStepsOf, dynWatchPage } from '../../../src/sky/clouds/cloudDyn.ts';
+import { atBase } from './atBase.ts';
+import * as THREE from 'three';
+import { CLOUD_U, GpuCloudPass, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_TIER_STEPS, CLOUD_TUNE, setCloudTier } from '../../../src/sky/clouds/cloudTune.ts';
 
 const T = CLOUD_TUNE;
@@ -356,6 +358,118 @@ const ok = (cond: boolean, what: string) => {
   ok(band(8, 5, 1) === 4, 'with the mark at nought, always its bands');
   DYN_TUNE.bandFrom = was;
   band(8, 5, 600);
+}
+
+// ------------------------------------------------------------------------------------------------ 5c. the hidden page (C1.2)
+// The clouds' consolidation, C1.2: the first frame back from a hidden tab hands over the whole hidden span as one interval. Today's
+// guard and give-way (85b8ff2's, loaded out of git) read it; the mark (`DYN_IN.away`, `dynWatchPage`) and the bound (`DYN_STALL_MS`)
+// leave it unread. Every number the guard reads is set here: the mark (`bandFrom`), the try's mark (`bandSafe`) and the tier's bands.
+{
+  type Dyn = typeof import('../../../src/sky/clouds/cloudDyn.ts');
+  const C1_BASE = '85b8ff2a62fc0712899e2ca3c2dcca8beec7623a';
+  const old = await atBase<Dyn>('src/sky/clouds/cloudDyn.ts', C1_BASE);
+  const now = { DYN_BANDS, DYN_IN, DYN_TUNE, DynState, dynBands, dynStep } as unknown as Dyn;
+  /** Banded frames after one long frame (`gap` ms) in a steady 8 ms frame, the mark set on it or not, at `from` ms with four bands. */
+  const afterGap = (M: Dyn, gap: number, mark: boolean, from: number): number => {
+    const B = M.DYN_BANDS;
+    const I = M.DYN_IN as typeof DYN_IN;
+    M.DYN_TUNE.bandFrom = from;
+    M.DYN_TUNE.bandSafe = 45;
+    M.DYN_TUNE.bandRetry = 4;
+    B.iv = 16.5;
+    B.mn = 0.5;
+    B.on = false;
+    B.trying = 0;
+    I.held = false;
+    I.built = false;
+    const step = (iv: number): number => {
+      I.interval = iv;
+      I.main = 4;
+      return M.dynBands(4);
+    };
+    for (let i = 0; i < 600; i++) step(8);
+    if (mark) I.away = true;
+    step(gap);
+    I.away = false;
+    let banded = 0;
+    for (let i = 0; i < 2000; i++) if (step(8) > 1) banded++;
+    return banded;
+  };
+  if (old) {
+    const was = afterGap(old, 30000, false, 25);
+    ok(was > 250 && was < 400, `today's fault, out of git: one 30,000 ms frame (a hidden tab's return) holds four bands on for ${was} frames of a steady 8 ms frame (bandFrom 25)`);
+  } else console.log('note: git could not hand over 85b8ff2, so today\'s fault is not shown');
+  ok(afterGap(now, 30000, true, 25) === 0 && afterGap(now, 30000, true, 150) === 0, 'with the mark, the frame back from a hidden page moves no band (bandFrom 25 and 150, four bands)');
+  ok(afterGap(now, 30000, false, 25) === 0 && afterGap(now, 5000, false, 150) === 0, `nor does any stall past ${DYN_STALL_MS} ms without the mark (a debugger, a collection, the browser's own)`);
+  const stuck = afterGap(now, 900, false, 150);
+  ok(stuck > 0 && stuck < 100, `a stuck frame of the card's under the bound is still the guard's (900 ms: four bands for ${stuck} frames at bandFrom 150)`);
+  // The give-way: a window within the target with the steps lowered (its calm doubled to 64 s by the lowerings' haste); one frame of two
+  // minutes hidden. Today's raises at once (two minutes of calm in one frame).
+  const raisedBy = (M: Dyn, mark: boolean): number => {
+    const I = M.DYN_IN as typeof DYN_IN;
+    M.DYN_TUNE.on = 1;
+    I.held = false;
+    I.built = false;
+    const s = new (M as unknown as { DynState: typeof DynState }).DynState();
+    const f = (iv: number, mn: number): void => {
+      I.interval = iv;
+      I.main = mn;
+      M.dynStep(s as never, true, T.raisedSteps, T.raisedStepsHorizon, T.steps, T.stepsHorizon);
+    };
+    for (let i = 0; i < 400; i++) f(25, 4);
+    for (let i = 0; i < 60; i++) f(15, 4);
+    const before = s.raised;
+    if (mark) I.away = true;
+    f(120000, 4);
+    I.away = false;
+    f(15, 4);
+    return s.raised - before;
+  };
+  setCloudTier('high');
+  if (old) ok(raisedBy(old, false) === 1, "today's give-way, out of git: one frame two minutes long within the target raises the lowered steps at once (two minutes of calm in one frame)");
+  ok(raisedBy(now, true) === 0 && raisedBy(now, false) === 0, 'with the mark, and past the bound without it, that frame raises nothing: the calm is counted only over frames of play');
+  ok(DYN_STALL_MS === 1000, `the bound is ${DYN_STALL_MS} ms, ten times the slowest frame of play read on his Mac`);
+  DYN_IN.away = false;
+  DYN_TUNE.bandFrom = START.bandFrom;
+  DYN_TUNE.bandSafe = START.bandSafe;
+  DYN_TUNE.bandRetry = START.bandRetry;
+  DYN_BANDS.on = false;
+  DYN_BANDS.trying = 0;
+}
+// The listener is made once, outside the frame; the app spends the mark at the frame's end, after its readers.
+{
+  let added = 0;
+  let fire: (() => void) | null = null;
+  const doc = { addEventListener: (_t: 'visibilitychange', fn: () => void) => { added++; fire = fn; } };
+  dynWatchPage(doc);
+  dynWatchPage(doc);
+  dynWatchPage(null);
+  DYN_IN.away = false;
+  (fire as (() => void) | null)?.();
+  ok(added === 1 && DYN_IN.away === true, 'one visibility listener, however often asked; a change of the page marks the next frame away');
+  DYN_IN.away = false;
+  const main = readFileSync(fileURLToPath(new URL('../../../src/main.ts', import.meta.url)), 'utf8');
+  // The bands put the clear and the scissor back whatever a band's render throws (the march's own `marchInBands`, through its prototype).
+  const into = { width: 64, height: 40, scissorTest: false, scissor: new THREE.Vector4(0, 0, 64, 40) };
+  let renders = 0;
+  const r = {
+    autoClear: true,
+    render: () => {
+      if (++renders === 2) throw new Error('a band failed');
+    },
+  };
+  const bands = (GpuCloudPass.prototype as unknown as { marchInBands: (r: unknown, into: unknown, mesh: unknown, n: number) => void }).marchInBands;
+  let threw = false;
+  try {
+    bands.call({}, r, into, {}, 4);
+  } catch {
+    threw = true;
+  }
+  ok(threw && renders === 2 && r.autoClear === true && into.scissorTest === false && into.scissor.x === 0 && into.scissor.y === 0 && into.scissor.z === 64 && into.scissor.w === 40, 'a band whose render throws leaves the clear on and the target unscissored, as they stood');
+  const one = { autoClear: true, render: () => {} };
+  bands.call({}, one, into, {}, 1);
+  ok(one.autoClear === true && into.scissorTest === false, 'one band is the one render, as it was');
+  ok(/dynWatchPage\(typeof document === 'undefined' \? null : document\);/.test(main) && /DYN_IN\.built = made\.made > 0 \|\| phase !== 'play';\r?\n(\s*\/\/[^\n]*\r?\n)*\s*DYN_IN\.away = false;/.test(main) && !/timer\.connect\(/.test(main), "the app watches the page once at its run and spends the mark where it writes `built`; the frame's timer is never connected (every other reader's real interval stays)");
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the frame makes nothing

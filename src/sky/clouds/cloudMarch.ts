@@ -4324,16 +4324,21 @@ export class GpuCloudPass implements FxPass {
     const w = into.width;
     const h = into.height;
     into.scissorTest = true;
-    for (let b = 0; b < bands; b++) {
-      const y0 = b === 0 ? 0 : Math.floor((h * b) / bands / 2) * 2;
-      const y1 = b + 1 === bands ? h : Math.floor((h * (b + 1)) / bands / 2) * 2;
-      into.scissor.set(0, y0, w, y1 - y0);
-      if (b === 1) r.autoClear = false;
-      r.render(mesh, FX_CAMERA);
+    // (The clouds' consolidation, C1.2: the clear and the scissor put back whatever a band's render throws, as the specks', the air's and
+    // the water's passes do, so a frame that fails leaves no later pass drawing into a scissored target without its clear.)
+    try {
+      for (let b = 0; b < bands; b++) {
+        const y0 = b === 0 ? 0 : Math.floor((h * b) / bands / 2) * 2;
+        const y1 = b + 1 === bands ? h : Math.floor((h * (b + 1)) / bands / 2) * 2;
+        into.scissor.set(0, y0, w, y1 - y0);
+        if (b === 1) r.autoClear = false;
+        r.render(mesh, FX_CAMERA);
+      }
+    } finally {
+      r.autoClear = auto;
+      into.scissorTest = false;
+      into.scissor.set(0, 0, w, h);
     }
-    r.autoClear = auto;
-    into.scissorTest = false;
-    into.scissor.set(0, 0, w, h);
     CLOUD_MARCH_STATS.bandFrames++;
   }
 
