@@ -2271,18 +2271,19 @@ export interface MarchVariant {
    */
   readonly ungated?: boolean;
   /**
-   * The clouds' consolidation, wave C2 (debugging's): the program as C1's tip built it in the parts named (`MARCH_BEFORE`'s bits), so
-   * the programs probe can hold today's program to it to the byte within one session (clouds({ programs: { a: {}, b: { before: true } } })).
-   * Absent or 0: today's.
+   * The clouds' consolidation, waves C2 and C3 (debugging's): the program as C1's tip built it in the parts named (`MARCH_BEFORE`'s
+   * bits), so the programs probe can hold today's program to it to the byte within one session (clouds({ programs: { a: {}, b: { before:
+   * true } } })). Absent or 0: today's.
    */
   readonly before?: number;
 }
 /**
  * Wave C2's parts a `before` program builds as C1's tip did: C2.1 the map's face (each ring's read written twice), C2.3 the bands' reach
  * (worked a pixel from the layers' reaches, not read from the band's lane), C2.4 the ray's light values (worked a pixel from the air's
- * tables, not read from the frame's compute).
+ * tables, not read from the frame's compute); and wave C3's: C3.1 the surface walk's edge search (written out six times, each its own
+ * density call, not one loop).
  */
-export const MARCH_BEFORE = { face: 1, reach: 2, light: 4 } as const;
+export const MARCH_BEFORE = { face: 1, reach: 2, light: 4, edge: 8 } as const;
 /** Every part `before` knows (`before: true`). */
 export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 
@@ -2959,15 +2960,33 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           const len = select(searching, clamp(ds0.div(T6.x), 1, T6.y), clamp(max(tm.sub(sfLast), 0).div(T6.x), 1, T6.y)).toVar('swgCloudSfLen');
           const ea = float(sfLast).toVar('swgCloudSfA');
           const eb = float(tm).toVar('swgCloudSfB');
-          for (let k = 0; k < EDGE_SEARCH_MOST; k++) {
-            If(searching.and(T7.z.greaterThan(k + 0.5)), () => {
-              const em = ea.add(eb).mul(0.5).toVar(`swgCloudSfM${k}`);
-              const ep = dir.mul(em).toVar(`swgCloudSfP${k}`);
-              const ey = heightOf(ep).toVar(`swgCloudSfY${k}`);
-              If(vec4(dens(ep, ey, em.mul(T14.x))).x.greaterThan(1e-7), () => {
-                eb.assign(em);
-              }).Else(() => {
-                ea.assign(em);
+          // The clouds' consolidation, C3.1: one call site of the density for the walk's halvings, a loop entered only while it searches,
+          // `edgeSearch` of them never past `EDGE_SEARCH_MOST` (the straddle's and the fine walk's form); `before`'s `edge` writes them
+          // out six times, each behind its own test, as C1's tip did.
+          if ((before & MARCH_BEFORE.edge) !== 0) {
+            for (let k = 0; k < EDGE_SEARCH_MOST; k++) {
+              If(searching.and(T7.z.greaterThan(k + 0.5)), () => {
+                const em = ea.add(eb).mul(0.5).toVar(`swgCloudSfM${k}`);
+                const ep = dir.mul(em).toVar(`swgCloudSfP${k}`);
+                const ey = heightOf(ep).toVar(`swgCloudSfY${k}`);
+                If(vec4(dens(ep, ey, em.mul(T14.x))).x.greaterThan(1e-7), () => {
+                  eb.assign(em);
+                }).Else(() => {
+                  ea.assign(em);
+                });
+              });
+            }
+          } else {
+            If(searching, () => {
+              Loop({ start: int(0), end: int(min(T7.z.add(0.5), EDGE_SEARCH_MOST)), type: 'int', condition: '<', name: 'sfk' }, () => {
+                const em = ea.add(eb).mul(0.5).toVar('swgCloudSfM');
+                const ep = dir.mul(em).toVar('swgCloudSfP');
+                const ey = heightOf(ep).toVar('swgCloudSfY');
+                If(vec4(dens(ep, ey, em.mul(T14.x))).x.greaterThan(1e-7), () => {
+                  eb.assign(em);
+                }).Else(() => {
+                  ea.assign(em);
+                });
               });
             });
           }
@@ -4572,10 +4591,17 @@ export class GpuCloudPass implements FxPass {
     const reads: Promise<ArrayBufferView>[][] = [];
     const sizes: number[][] = [];
     const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
+    const spec = p.spec as { a: MarchProgramSpec; b: MarchProgramSpec };
     for (const into of targets) {
       for (const g of [p.a, p.b]) {
         r.setRenderTarget(into);
+        // (The clouds' consolidation, C3.1: a side drawn with `edgeSearch` of its own has the edge search's uniform written for its draw
+        // alone, put back after, so a view can be shown to run the search within one frame's numbers.)
+        const es = (g === p.a ? spec.a : spec.b).edgeSearch;
+        const kept = CLOUD_U.t7.z;
+        if (es !== undefined) CLOUD_U.t7.z = es;
         r.render(g.mesh, FX_CAMERA);
+        CLOUD_U.t7.z = kept;
         const out: Promise<ArrayBufferView>[] = [];
         for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
         reads.push(out);
@@ -4969,6 +4995,8 @@ export interface MarchProgramSpec {
   jump: boolean;
   reads: number;
   variant: MarchVariant;
+  /** The clouds' consolidation, C3.1 (debugging's): the edge search's halvings this side is drawn with (its uniform alone, put back after); absent, the frame's. */
+  edgeSearch?: number;
 }
 
 /**
@@ -4980,15 +5008,17 @@ export interface MarchProgramSpec {
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm, ungated, before }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { jump, reads, arrays, ceiling, bake, long, calm, ungated, before, edgeSearch }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'ungated' && k !== 'before') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm, ungated, before)`;
-    // (Wave C2: the program as C1's tip built it, wholly (`true`) or in the parts named.)
+    for (const k of Object.keys(s)) if (k !== 'jump' && k !== 'reads' && k !== 'arrays' && k !== 'ceiling' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'ungated' && k !== 'before' && k !== 'edgeSearch') return `${side}.${k}: no such field (jump, reads, arrays, ceiling, bake, long, calm, ungated, before, edgeSearch)`;
+    // (C3.1: the edge search's halvings this side is drawn with, a whole number 0 to `EDGE_SEARCH_MOST`, as the dial's writer floors it.)
+    if (s.edgeSearch !== undefined && !(Number.isInteger(s.edgeSearch) && (s.edgeSearch as number) >= 0 && (s.edgeSearch as number) <= EDGE_SEARCH_MOST)) return `${side}.edgeSearch: a whole number of halvings 0 to ${EDGE_SEARCH_MOST}, not ${JSON.stringify(s.edgeSearch)}`;
+    // (Waves C2 and C3: the program as C1's tip built it, wholly (`true`) or in the parts named.)
     const parts = Object.keys(MARCH_BEFORE) as (keyof typeof MARCH_BEFORE)[];
     let before = 0;
     if (s.before === true) before = MARCH_BEFORE_ALL;
     else if (Array.isArray(s.before) && s.before.every((p) => (parts as unknown[]).includes(p))) for (const p of s.before as (keyof typeof MARCH_BEFORE)[]) before |= MARCH_BEFORE[p];
-    else if (s.before !== undefined && s.before !== false) return `${side}.before: true (C1's tip's program in every part wave C2 trims) or a list of the parts (${parts.join(', ')}), not ${JSON.stringify(s.before)}`;
+    else if (s.before !== undefined && s.before !== false) return `${side}.before: true (C1's tip's program in every part waves C2 and C3 trim) or a list of the parts (${parts.join(', ')}), not ${JSON.stringify(s.before)}`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     // (Row 24a's item 7: the storm program without the storm light gate, the program the gate stands for.)
     if (s.ungated !== undefined && typeof s.ungated !== 'boolean') return `${side}.ungated: true (the storm program without the storm light gate) or false, not ${JSON.stringify(s.ungated)}`;
@@ -5003,7 +5033,9 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (a device held to WebGPU's default ${GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage} textures a stage never does; the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
     const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true, before };
-    return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
+    const out: MarchProgramSpec = { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
+    if (s.edgeSearch !== undefined) out.edgeSearch = s.edgeSearch as number;
+    return out;
   };
   const a = spec(o.a, 'a');
   const b = spec(o.b, 'b');
