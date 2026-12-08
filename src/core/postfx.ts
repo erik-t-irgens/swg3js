@@ -517,6 +517,7 @@ export class PostFX {
     ctx.prevViewProj.copy(ctx.viewProj);
     ctx.prevView.copy(ctx.view);
     ctx.cameraCut = false;
+    ctx.cutJump = false;
     ctx.frame++;
     if (check) this.checkErrors = false;
     this.timer.poll();
@@ -533,6 +534,7 @@ export class PostFX {
   /** The camera jumped (a teleport, a new world, the effects switched in): the next frame has no history. */
   reset(): void {
     this.ctx.cameraCut = true;
+    this.ctx.cutJump = true;
     for (const p of this.productList) p.reset?.();
   }
 

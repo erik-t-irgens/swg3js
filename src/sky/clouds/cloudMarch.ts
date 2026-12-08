@@ -43,7 +43,7 @@ import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
 // Row 24a's item 3: the light bake (its grids' layout and cadence, its pictures and dispatches).
-import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
+import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
@@ -3743,6 +3743,9 @@ export class GpuCloudPass implements FxPass {
    * nothing.
    */
   private bakeFrameNo = -10;
+  /** C1.6(a): the bake's clock at its last frame (the game's, or the wall's on `bakeRealClock`; begun as a fraction), and the last frame the clouds stood down. */
+  private bakeClockAt = 0.5;
+  private stoodAt = -10;
   private bakeStep(ctx: FxFrameContext): boolean {
     const c = this.bakeC;
     if (c === null || !c.landed) return false;
@@ -3752,13 +3755,29 @@ export class GpuCloudPass implements FxPass {
     const I = BAKE_IN;
     const cam = ctx.camera.position;
     const missed = ctx.frame !== this.bakeFrameNo + 1;
+    // C1.6(a), on its switch: a resize alone keeps the grids (they stand on the world, not the screen), and so does a gap of frames the
+    // bake did not run on, shorter than its period by the bake's own clock, the clouds never stood down in it: the gap is one frame of the
+    // cadence's (at most an eighth of the period; its edges handed over). Every other reset stands.
+    const keep = T.bakeKeep > 0.5;
+    const clock = T.bakeRealClock > 0.5 ? ctx.realTime : ctx.time;
+    const span = clock - this.bakeClockAt;
+    const gapKept = missed && keep && this.bakeFrameNo >= 0 && this.stoodAt <= this.bakeFrameNo && span >= 0 && span < T.bakePeriod;
+    const cut = ctx.cameraCut === true && !(keep && ctx.cutJump !== true);
     this.bakeFrameNo = ctx.frame;
-    const reset = missed || F.version !== this.bakeVersion || ctx.cameraCut === true;
+    this.bakeClockAt = clock;
+    const reset = (missed && !gapKept) || F.version !== this.bakeVersion || cut;
     this.bakeVersion = F.version;
     I[0] = ctx.dt > 0 ? ctx.dt : 0;
     // (C1.4: the frame's real interval beside it, and whether the bake keeps its period by the wall clock, off to start.)
     I[16] = ctx.realDt > 0 ? ctx.realDt : 0;
     I[17] = T.bakeRealClock;
+    if (gapKept) {
+      const most = T.bakePeriod * BAKE_REAL_CAP;
+      I[0] = span < most ? span : most;
+      I[16] = I[0];
+    }
+    // (C1.6(b): the first two sweeps' pace, 1 to start.)
+    I[18] = T.bakeFirstSweeps;
     I[1] = cam.x;
     I[2] = cam.z;
     I[3] = reset ? 1 : 0;
@@ -4081,6 +4100,8 @@ export class GpuCloudPass implements FxPass {
       // Why, in words, only when the console asks (`reason`): a word made each frame is a string made each frame.
       this.drewLast = false;
       CLOUD_DRAW.drew = false;
+      // (C1.6(a): a gap the clouds stood down in is never kept by the bake.)
+      this.stoodAt = ctx.frame;
       if (CLOUD_DRAW.want) CLOUD_MARCH_STATS.skipped++;
     }
     return draws;

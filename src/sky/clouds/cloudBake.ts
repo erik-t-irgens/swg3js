@@ -143,9 +143,10 @@ BAKE_STATE[0] = 2;
  * [13] the sky's openness's strength, [14] the grids' upward stretch (`bakeFloorFrame`'s: 1, or more where the stack's top stands
  * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK`'s: 1 behind an opaque loading screen),
  * [16] the frame's real interval (s, uncapped; the clouds' consolidation's C1.4), [17] the bake on the wall clock (1: the share of rows
- * from [16], at most `BAKE_REAL_CAP` of the period a frame; else from [0], today's).
+ * from [16], at most `BAKE_REAL_CAP` of the period a frame; else from [0], today's), [18] the share's multiplier while the grids are not
+ * valid (C1.6(b)'s `bakeFirstSweeps`: nought or 1, today's).
  */
-export const BAKE_IN = new Float64Array(18);
+export const BAKE_IN = new Float64Array(19);
 /**
  * The frame's work: [0] lines handed over (`BAKE_LINES`), [1] valid (1), [2] sweeps finished since the start, [3] resets since the
  * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset, [7] both
@@ -273,6 +274,8 @@ export function bakeFrame(): void {
     const most = S[0] * BAKE_REAL_CAP;
     dt = I[16] > 0 ? (I[16] < most ? I[16] : most) : 0;
   }
+  // (C1.6(b): through the two sweeps after a reset, the share times `BAKE_IN[18]`; at 1, today's to the bit.)
+  if (S[4] < 0.5 && I[18] > 1) dt *= I[18];
   const share = (n * dt) / S[0] + S[1];
   let count = Math.floor(share);
   S[1] = share - count;

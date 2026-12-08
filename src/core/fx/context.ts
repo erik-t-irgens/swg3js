@@ -190,6 +190,13 @@ export interface FxFrameContext {
   readonly tanHalfFov: THREE.Vector2;
   /** No history this frame: a reset, a resize, the effects switched in, or the first frame. */
   cameraCut: boolean;
+  /**
+   * This frame's cut is more than a resize: a reset (a teleport, a new world, the effects switched in) or the first frame. The clouds'
+   * light bake keeps its world-anchored grids through a resize alone on its switch (C1.6). Cleared with `cameraCut`.
+   */
+  cutJump: boolean;
+  /** Seconds of real time (the sum of `realDt`), for what keeps a clock of its own across frames it did not run on. */
+  realTime: number;
   /** The scene target's colour, for the sanitize pass only. */
   readonly sceneColor: THREE.Texture;
   /** The scene target's depth and stencil. Sample it only while drawing into something else. */
@@ -295,6 +302,9 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     cameraPos: new THREE.Vector3(),
     tanHalfFov: new THREE.Vector2(1, 1),
     cameraCut: true,
+    cutJump: true,
+    // Begun as a fraction (a field begun as a whole number boxes every fraction written after it).
+    realTime: 0.5,
     sceneColor: sceneTarget.texture,
     // The scene target is always built with one (postfx.ts), and a resize keeps it.
     depth: sceneTarget.depthTexture as THREE.DepthTexture,
@@ -358,6 +368,7 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
   ctx.camera = cam;
   ctx.dt = input.dt;
   ctx.realDt = input.realDt;
+  ctx.realTime += input.realDt > 0 ? input.realDt : 0;
   ctx.time += input.dt;
   ctx.width = size.x;
   ctx.height = size.y;

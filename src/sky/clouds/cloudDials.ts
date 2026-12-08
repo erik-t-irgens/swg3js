@@ -166,6 +166,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   liveSteps: "with the light bake, the light steps each lit sample takes itself before its one read, 1 to 3 (the cone's first three, to 180 m: the rims and the glow); the quality tier sets it (High 3, Medium 2, Low 1); a program each",
   bakePeriod: 'the light bake made whole again every this many seconds by the clock (a share of it each frame); longer is cheaper and its shadows lag the clouds more (2)',
   bakeRealClock: "on: the light bake keeps its period by the wall clock at any frame rate; off: the game's own clock, which stops counting past a twentieth of a second a frame, so under 20 frames a second the bake runs slower (off to start). On, under 20 fps the bake's light trails the drifting clouds by half as much, at about twice the bake's rows a frame there; a frame counts at most an eighth of the period, so a stall bakes no more than that",
+  bakeKeep: "on: the light bake keeps what it has baked through a change of the window's size, and through a gap shorter than its period when the clouds were not drawn (the gap one long frame, what came into its grids handed over), so the far ground's cloud shadow no longer drops to the client's grey tile for 4 s after them (a resize read on the PC: none on, 4 s off); a teleport, a new world, a change of the layers, the light handed over at dusk or the clouds stood down still start it again; off to start, as before",
+  bakeFirstSweeps: "how much faster the light bake works while it starts again after a cut (a teleport, a resize, a ship room, a change of the layers, the light handed over at dusk), times its usual pace: 1 to start, 4 s of the client's grey tile on the far ground before the clouds' shadow comes back (read on the PC after a resize); 2 makes it 2 s, 4 makes it 1 s, each at that many times the bake's rows a frame for those seconds",
   longShadows: 'on: a high deck or an anvil casts the sun\'s shadow on the clouds below it, and a low sun lays dark lanes across them; needs the light bake; a program of its own (off to start)',
   longReach: "how far toward the sun the bake gathers the cloud that shades lower clouds, and the ground's shadow with it; more is farther (nothing past 64 km is baked; 150 km, the stack's top, to start); needs the light bake",
   openness: "not the sun's shadow: how much higher clouds dim the sky's own light on the clouds beneath them; more is more shade, 0 none (1, the cloud above as deep as it is); needs the light bake",
@@ -1018,17 +1020,19 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   liveSteps: 'Live light steps',
   bakePeriod: 'Light bake whole every',
   bakeRealClock: 'Light bake on the wall clock',
+  bakeKeep: 'Light bake kept through a resize or a short gap',
+  bakeFirstSweeps: 'Light bake pace after a cut',
   // (Row 24a's close: these three stand in "Cloud shadows", beside the shadow on the ground; their keys stay the console's.)
   longShadows: 'On lower clouds',
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
-const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', longReach: 'm' };
+const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
-const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock']);
+const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {

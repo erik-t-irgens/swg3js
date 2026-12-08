@@ -655,6 +655,21 @@ export const CLOUD_TUNE = {
    */
   bakeRealClock: 0,
   /**
+   * C1.6(a), his choice B: 1, the bake keeps its grids through a resize alone (a cut that is not a reset, `FxFrameContext.cutJump`) and
+   * through a gap of frames it did not run on shorter than its period (the gap one frame of the bake's, at most an eighth of the period,
+   * its edges handed over by the cadence), unless the clouds stood down on a frame of it; every reset the grids' data needs stays (the
+   * layers changed, a true cut, the light handed over, the floor, the scale, a jump). 0, today's: any cut or missed frame starts the grids
+   * again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (85b8ff2's check: about 3.5 s). Off to
+   * start. Not a program.
+   */
+  bakeKeep: 0,
+  /**
+   * C1.6(b), his choice B: the bake's share of rows a frame while its grids are not yet whole (the two sweeps after any reset), times
+   * this: 1 to start (today's); 2 halves the seconds to the bake's light and shadow after a cut, at twice the bake's rows a frame for
+   * them. The two sweeps and the eight lines a dispatch stay. Not a program.
+   */
+  bakeFirstSweeps: 1,
+  /**
    * Row 24a's item 5: long cloud shadows, 1 on: past the light's reach the bake's far grid adds the cloud from there to the top (an anvil
    * darkens the deck below, high decks shade low ones, a low sun lays dark lanes). 0 to start, his answer (behind a switch, off). A
    * program of its own. On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
@@ -776,14 +791,16 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   liveSteps: [1, 3],
   bakePeriod: [0.5, 10],
   bakeRealClock: [0, 1],
+  bakeKeep: [0, 1],
+  bakeFirstSweeps: [1, 8],
   longShadows: [0, 1],
   longReach: [1800, 150_000],
   openness: [0, 4],
 };
 
-/** Row 24a: the bake's switches' words (`lightBake`, `longShadows`, C1.4's `bakeRealClock`): the console takes the number or the word. */
+/** Row 24a: the bake's switches' words (`lightBake`, `longShadows`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`): the console takes the number or the word. */
 export const BAKE_SWITCH = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock']);
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;

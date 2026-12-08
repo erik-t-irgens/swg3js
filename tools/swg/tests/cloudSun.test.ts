@@ -50,7 +50,7 @@ tuneShadow({ strength: 1 });
   const list = cloudDialGroups();
   const at = list.findIndex((g) => g.title === CLOUD_SHADOWS_GROUP);
   const before = list[at - 1];
-  ok(at === list.length - 1 && before.title === 'The march' && before.dials.slice(-4).map((d) => d.key).join() === 'tune.march.lightBake,tune.march.liveSteps,tune.march.bakePeriod,tune.march.bakeRealClock', "the one list holds it last, right after the march's light bake switch, its live steps, its period and its clock (C1.4)");
+  ok(at === list.length - 1 && before.title === 'The march' && before.dials.slice(-6).map((d) => d.key).join() === 'tune.march.lightBake,tune.march.liveSteps,tune.march.bakePeriod,tune.march.bakeRealClock,tune.march.bakeKeep,tune.march.bakeFirstSweeps', "the one list holds it last, right after the march's light bake switch, its live steps, its period, its clock (C1.4), its keeping and its pace after a cut (C1.6)");
   // Each note says in a line what it shades and what it needs, and no note counts from the camera.
   for (const d of shadows.dials) ok(/light bake/.test(d.note) && !/camera|round you|around you|near you|from you|the eye/i.test(d.note) && !/\n/.test(d.note), `"${d.label}" says what it needs and names no camera: ${d.note}`);
   ok(!/camera/i.test(shadows.note), "the group's note names no camera");
