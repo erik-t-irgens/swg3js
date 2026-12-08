@@ -23,6 +23,7 @@ import { STEP_FACTS } from '../../swg/convertPlan.mjs';
 import { splitCommand, statusJson } from '../../swg/statusplan.mjs';
 import { isRetailByName } from '../../swg/manifest.mjs';
 import { start, gameUrl } from '../main.mjs';
+import { shippedPublic } from '../../dev/shippedPublic.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..', '..');
@@ -508,6 +509,20 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   ok(packedPaths.has('tools/launcher/bakeStore.mjs') && !packed.some((f) => /(^|\/)bakes-private(\/|$)/i.test(f.path)), 'the release carries the store\'s module and nothing of bakes-private');
   const ignored = spawnSync('git', ['check-ignore', '-q', 'bakes-private/0123456789abcdef-1024.bake'], { cwd: root });
   ok(ignored.status === 0, 'git ignores the store\'s folder in the checkout (.gitignore), so neither the pack nor shippedPublic can ever list it');
+  // and the build's list of shipped public files names none of it: from git's list in this checkout, and from what is on disk
+  // in a copy that is no checkout, with a store folder beside its public files
+  ok(!shippedPublic(root).some((f) => /bakes-private|\.bake$/i.test(f)), `the build's list of shipped public files names nothing of the store (${shippedPublic(root).length} files)`);
+  const copy = mkdtempSync(join(tmpdir(), 'swg3js-shipped-'));
+  mkdirSync(join(copy, 'public', 'sky'), { recursive: true });
+  writeFileSync(join(copy, 'public', 'sky', 'bodies.json'), '{}');
+  mkdirSync(join(copy, 'bakes-private'), { recursive: true });
+  writeFileSync(join(copy, 'bakes-private', '0123456789abcdef-1024.bake'), 'x');
+  const warn = console.warn;
+  console.warn = () => {};
+  const copied = shippedPublic(copy);
+  console.warn = warn;
+  rmSync(copy, { recursive: true, force: true });
+  ok(copied.join() === 'sky/bodies.json', `and nor does it in a copy that is no git checkout, its store's folder beside it (${copied.join(', ')})`);
   // Progress's rules the same way: a folder rule, every `.ts` under `src/progress/` whether or not anything
   // imports it yet, since the server will run them as they are.
   const progressFiles = storyWalk(join(root, 'src', 'progress'), 'src/progress/').filter((f) => f.endsWith('.ts'));
