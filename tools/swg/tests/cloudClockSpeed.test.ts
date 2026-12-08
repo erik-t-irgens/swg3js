@@ -98,8 +98,9 @@ const T = CLOUD_TUNE;
   const keys = march.dials.map((d) => d.key);
   const at = keys.indexOf('tune.march.clockSpeed');
   // (Step 6's light reads stand after it, then step 6b's march bands, then row 24a's light bake's three dials, the shelf's last: its
-  // other three stand in the clouds' shadows' group since row 24a's close.)
-  ok(at === keys.length - 6 && keys[at - 1] === 'tune.march.raisedStepsHorizon' && keys[at + 1] === 'tune.march.lightCone' && keys[at + 2] === 'tune.march.marchBands' && keys[at + 3] === 'tune.march.lightBake', "the clock's speed stands after the flight flip's dials, before step 6's light reads, step 6b's march bands and row 24a's light bake");
+  // other three stand in the clouds' shadows' group since row 24a's close; the clouds' consolidation, C1.4 and C1.6, put the bake's wall
+  // clock, its keeping through a resize or a gap and its pace after a cut after its period.)
+  ok(at === keys.length - 9 && keys.slice(at + 5).join() === 'tune.march.bakePeriod,tune.march.bakeRealClock,tune.march.bakeKeep,tune.march.bakeFirstSweeps' && keys[at - 1] === 'tune.march.raisedStepsHorizon' && keys[at + 1] === 'tune.march.lightCone' && keys[at + 2] === 'tune.march.marchBands' && keys[at + 3] === 'tune.march.lightBake', "the clock's speed stands after the flight flip's dials, before step 6's light reads, step 6b's march bands and row 24a's light bake");
   const speed = march.dials[at] as Any;
   ok(speed.kind === 'number' && speed.label === 'Cloud clock speed' && speed.min === 1 && speed.max === 60 && speed.get() === 1 && speed.unit === '×', 'Cloud clock speed runs 1 to 60 from 1 (real time)');
   const set = { helper: 'clouds', groups, shipped: readDials(groups) };
