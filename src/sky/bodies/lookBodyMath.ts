@@ -40,8 +40,10 @@ import { LOOK_BAKE_TUNE } from '../look/lookPictures.ts';
  *     and kept by the browser's shader cache) and for their bakes: every look the arrival shows is baked and its pipelines
  *     compiled behind this one screen, an applied system's extra body's preset included (its kit asked as the bodies are
  *     planned), and only a kit still out after a minute leaves its body in SWG's picture on this screen, to wear its look from
- *     the next. On a cold shader cache a kit took 5 to 30 s here; a minute is a cap for the extreme alone, never a wait a
- *     player meets on a warm cache. 0 waits for nothing (only kits already landed, wave 5's put-off). The map's opened
+ *     the next. On a cold shader cache a kit took 5 to 30 s here at first, and 9 to 72 s in the planet wave's cold visits to
+ *     Mustafar's orbit (its molten world's the slowest, which a minute still puts off on such a card); a minute is a cap for
+ *     the extreme alone, never a wait a player meets on a warm cache. 0 waits for nothing (only kits already landed, wave 5's
+ *     put-off). The map's opened
  *     systems are not shown by the arrival: their kits are still asked once the screen is gone (`kitsAfterScreen`).
  *   - **kitsAfterScreen: 2** (the fixer of wave 5). How many of those kits are asked as each screen goes: they compile in play,
  *     off the frame, never by a draw, and land for the next screen; two keeps the card's compile threads from a minute's queue
@@ -78,17 +80,51 @@ export const LOOK_BODY_TUNE = {
 /**
  * (The planet wave, 7 December: the owner's "they all load fully when loading in") One deadline for a loading screen's looks,
  * `LOOK_BODY_TUNE.kitWaitMs` from the screen's start (`World.loadPack`, every route's: a screen's and a jump's), shared by every
- * wait on a look the arrival shows: the bodies' kits (`LookBodies.ready`), each body's kit, bake and programs (`make`), and the
- * flat pictures of a body put off (`LookBaker.bake(..., shown)`). Before it each of those kept a minute of its own (a put-off
+ * wait on a look the arrival shows: each body's kit, bake and programs (`LookBodies.make`, its kits waited on side by side), and
+ * the flat pictures of a body put off (`LookBaker.bake(..., shown)`). Before it each of those kept a minute of its own (a put-off
  * planet's flat picture took a fresh one), and a 25 s rule of its own cut the first short. Nothing on one screen waits past it.
  */
-export const LOOK_SCREEN = { open: false, from: 0, until: 0 };
+export const LOOK_SCREEN = { open: false, until: 0 };
 
 /** A screen's looks begin (its deadline `kitWaitMs` from `now`), whatever was open. */
 export function beginLookScreen(now: number): void {
   LOOK_SCREEN.open = true;
-  LOOK_SCREEN.from = now;
   LOOK_SCREEN.until = now + LOOK_BODY_TUNE.kitWaitMs;
+}
+
+/**
+ * (The planet wave) A promise waited on for at most `ms`: its value where it settles first, else `late` once the timer runs (a
+ * timer of at least nought, so one settled already, or settling on its own microtasks, still answers with its value though the
+ * time is spent). A rejection is handed on: a caller that takes one as an answer maps it first. The one timer race every wait on
+ * a look shares (a kit's landing, a kept bake's read, a body's programs and their landings); behind a screen alone, since its
+ * promise and timer are made here.
+ */
+export function byDeadline<T, L>(p: Promise<T>, ms: number, late: L): Promise<T | L> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([
+    p,
+    new Promise<L>((r) => {
+      timer = setTimeout(() => r(late), ms > 0 ? ms : 0);
+    }),
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
+/**
+ * (The planet wave) Why each place `LookBodies.make` put off on its screen was put off, for the world's console line
+ * (`putOffWords`): its kit not landed, its bake still blank, or its programs and first picture not in, each by the deadline.
+ */
+const PUT_OFF_WHY = new Map<string, string>();
+
+/** A place put off by `make`, and why (the latest word for a place stands). */
+export function notePutOff(place: string, why: string): void {
+  PUT_OFF_WHY.set(place, why);
+}
+
+/** The places put off, each with its reason where `make` gave one: the world's console line's. */
+export function putOffWords(places: readonly string[]): string {
+  return places.map((p) => (PUT_OFF_WHY.has(p) ? `${p} (${PUT_OFF_WHY.get(p)})` : p)).join(', ');
 }
 
 /** The screen's looks are over (its loading screen gone): the next wait opens a deadline of its own. */
@@ -207,6 +243,21 @@ export function lookSizeFor(where: 'sky' | 'space', look: { generated?: Record<s
   if (where === 'sky' && needPx > 0) while (want < 2 * needPx && want < 4096) want *= 2;
   const s = own < want ? own : want;
   return s >= 4096 ? 4096 : s >= 2048 ? 2048 : 1024;
+}
+
+/**
+ * (The planet wave) Every bake size a look's use may take where its body is not yet planned (a screen's start, the next zone's
+ * looks put by): a space planet's one (`lookSizeFor`'s), a ground sky's every size from the sky's least to the most its need
+ * may ask (its need is its card's, known only once the sky is made). A planet kept on this computer at one size is baked fresh
+ * at another, its kit needed for it then.
+ */
+export function lookSizesFor(where: 'sky' | 'space', look: { generated?: Record<string, unknown> | null } | null | undefined): number[] {
+  const least = lookSizeFor(where, look);
+  if (where === 'space') return [least];
+  const most = lookSizeFor('sky', look, Number.POSITIVE_INFINITY);
+  const out: number[] = [];
+  for (let s = least; s <= most; s *= 2) out.push(s);
+  return out;
 }
 
 /** The pixels across a sky body's disc at its largest (`halfRad`, its plan's) on a screen `bakeScreenH` tall: its bake's need. */

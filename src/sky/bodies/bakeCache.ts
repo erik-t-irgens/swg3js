@@ -154,18 +154,13 @@ export class BakeCache {
    * made now where the screen's budget has room (its awaited time counted against the budget, so a slow card's first bake
    * puts the next look off), kept in the memo and the store; else nothing, and the look waits for the next screen (its caller
    * draws SWG's picture). `make` is never called once the budget is spent; a `make` that answers null (no card, a bake
-   * refused) leaves nothing kept and the look not waiting. `budgetMs` the screen's budget for this bake (the fixer of pass 2,
-   * wave 6: a look the arrival shows is given the screen's kit wait, `LOOK_BODY_TUNE.kitWaitMs`, by its caller; the map's globes
-   * keep `BAKE_TUNE.budgetMs`).
+   * refused) leaves nothing kept and the look not waiting. `budgetMs` the screen's budget for this bake (the map's globes keep
+   * `BAKE_TUNE.budgetMs`; a look the arrival shows is never refused by it, its caller passing `Infinity`, the planet wave: its
+   * `make` waits on its kit for what is left of the screen's one deadline instead).
    */
   async takeBytes(key: string, make: () => Promise<Uint8Array[] | null>, budgetMs: number = BAKE_TUNE.budgetMs): Promise<{ parts: Uint8Array[] | null; how: BakeHow }> {
     const m = this.bytes.get(key);
     if (m) {
-      // (read from the storage ahead by `holds`: it is the storage's)
-      if (this.readAhead.delete(key)) {
-        this.stats.stored++;
-        return { parts: m, how: 'stored' };
-      }
       this.stats.memo++;
       return { parts: m, how: 'memo' };
     }
@@ -238,30 +233,6 @@ export class BakeCache {
   dropBytes(key: string): boolean {
     if (!this.inStore.has(key) || !this.bytes.has(key)) return false;
     this.bytes.delete(key);
-    this.readAhead.delete(key);
-    return true;
-  }
-
-  /** Keys read from the storage ahead by `holds`, answered as the storage's by the next `takeBytes`. */
-  private readonly readAhead = new Set<string>();
-
-  /**
-   * Whether a look's pictures are had without a bake (this session's memo, or the storage, read into the memo here): what a
-   * screen's start asks before it asks for a kit's pipelines, so a stored look compiles nothing.
-   */
-  async holds(key: string): Promise<boolean> {
-    if (this.bytes.has(key)) return true;
-    if (!this.store) return false;
-    let got: ArrayBuffer[] | null = null;
-    try {
-      got = await this.store.get(key);
-    } catch {
-      got = null;
-    }
-    if (!got || !got.length) return false;
-    this.bytes.set(key, got.map((b) => new Uint8Array(b)));
-    this.inStore.add(key);
-    this.readAhead.add(key);
     return true;
   }
 }

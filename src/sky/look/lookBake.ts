@@ -9,20 +9,21 @@
 // (a recipe's whole surface, its relief and its clouds), and on a cold shader cache this card took some 30 s to make one
 // kit's five pipelines behind a loading screen, where a bake with its kit made takes 30 ms. So the screen's start asks for
 // the kits of every look its zone's places wear (`warm`, never awaited there) while the world loads, and a bake waits for its
-// kit only as long as the screen's budget has left: a kit not landed by then leaves its look in SWG's picture on this screen,
-// its pipelines landing in their own time (asked behind the screen, never by a draw) for the next.
+// kit until the screen's one deadline (`lookScreenLeft`, a look the arrival shows) or the bake cache's budget (the map's globes):
+// a kit not landed by then leaves its look in SWG's picture on this screen, its pipelines landing in their own time (asked
+// behind the screen, never by a draw) for the next.
 //
 // The WebGPU side's: reached through the runtime (`GPU.rt.looks`), never loaded on the WebGL path (`gpuOff.test.ts`). Nothing
 // here runs in a frame: every call is made behind a loading screen, or answers from the memo (`baked`).
 
 import * as THREE from 'three/webgpu';
-import { GeneratedSet, kitIdOf, kitMaterials } from './generate.js';
+import { GeneratedSet, kitKey, kitMaterials } from './generate.js';
 import { bakeCache } from '../bodies/skyBody.ts';
 import { BAKE_TUNE } from '../bodies/bakeCache.ts';
-import { lookBakeSize, lookHasClouds, lookPicturesKey, type LookPictures } from './lookPictures.ts';
-import { LOOK_BODY_TUNE, lookScreenLeft } from '../bodies/lookBodyMath.ts';
+import { LOOK_BAKE_TUNE, lookBakeSize, lookHasClouds, lookPicturesKey, type LookPictures } from './lookPictures.ts';
+import { LOOK_BODY_TUNE, byDeadline, lookScreenLeft, lookSizesFor } from '../bodies/lookBodyMath.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
-import { PLANET_STORE_STATS, planetKeptLook } from './planetStore.ts';
+import { PLANET_STORE_STATS, planetKeptAt } from './planetStore.ts';
 import type { BodyLook } from './bodiesFile.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -68,18 +69,23 @@ interface KitAsk {
   done: boolean;
   /** Milliseconds from its ask to its landing (-1 until it lands). */
   ms: number;
+  /** The page's clock at its ask (`performance.now()`): the console's, to tell a kit asked at a screen's start from one asked late. */
+  at: number;
 }
 const KITS = new Map<string, KitAsk>();
 
 /** The generated numbers a bake is made from, at a size. */
 const genOf = (look: BodyLook, size: number): Any => ({ ...(look.generated as Record<string, unknown>), size });
 
+/** The most a use's flat pictures take (a ground sky's or a space zone's), as the zone's looks were asked at before `where`. */
+const mostOf = (where: 'sky' | 'space'): number => (where === 'space' ? LOOK_BAKE_TUNE.spaceSize : LOOK_BAKE_TUNE.skySize);
+
 /**
- * A look's kit's key: the kit's identity (`generate.js`' `kitIdOf`: its recipe's version, blend and features) and whether its
+ * A look's kit's key: the kit's identity (`generate.js`' `kitKey`: its recipe's version, blend and features) and whether its
  * clouds' pass is asked. Two looks of one recipe and features share a kit whatever their seed, dials or size, as the bake does.
  */
 export function kitKeyOf(look: BodyLook): string {
-  return `${kitIdOf(look.generated as Record<string, unknown>)}|${lookHasClouds(look) ? 'clouds' : 'bare'}`;
+  return `${kitKey(look.generated as Record<string, unknown>)}|${lookHasClouds(look) ? 'clouds' : 'bare'}`;
 }
 
 /**
@@ -93,10 +99,10 @@ function askKit(renderer: Any, key: string, gen: Any, size: number, clouds: bool
   const set = new GeneratedSet(size);
   LOOK_BAKE_STATS.kitsAsked++;
   const t0 = performance.now();
-  const ask: KitAsk = { landed: Promise.resolve(), done: false, ms: -1 };
+  const ask: KitAsk = { landed: Promise.resolve(), done: false, ms: -1, at: t0 };
   ask.landed = set
     .warm(renderer, gen, { withClouds: clouds })
-    .catch(() => 0)
+    .catch(() => {})
     .then(() => {
       // the set the passes were asked against is no one's once the warm-up has answered (the study's two orphan sets a look)
       set.dispose();
@@ -115,15 +121,8 @@ function askKit(renderer: Any, key: string, gen: Any, size: number, clouds: bool
 async function landedWithin(kit: KitAsk, waitMs: number): Promise<boolean> {
   if (kit.done) return true;
   if (!(waitMs > 0)) return false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
   const tw = performance.now();
-  await Promise.race([
-    kit.landed,
-    new Promise<void>((r) => {
-      timer = setTimeout(r, waitMs);
-    }),
-  ]);
-  if (timer) clearTimeout(timer);
+  await byDeadline(kit.landed, waitMs, undefined);
   LOOK_BAKE_STATS.warmMs += performance.now() - tw;
   return kit.done;
 }
@@ -179,21 +178,16 @@ export async function kitWithin(renderer: Any, look: BodyLook, size: number, wai
   return landed;
 }
 
-/** Whether a look's kit has landed (asked this session and its pipelines in): never waits, never asks. */
-export function kitLanded(look: BodyLook): boolean {
-  if (!look?.generated) return true;
-  return KITS.get(kitKeyOf(look))?.done === true;
-}
-
 /**
  * (The sky round's fixer) A generated look's kit asked for now, never awaited, through the same memo `kitWithin` waits on (so the
  * wait that follows finds it under way or landed): true where this asked it, false where it was asked already or the look is
- * not generated. Behind a loading screen alone.
+ * not generated. `size` the size its planned body bakes it at. Behind a loading screen alone.
  */
 export function warmKit(renderer: Any, look: BodyLook, size: number): boolean {
   if (!look?.generated) return false;
-  // (the planet wave) a look kept on this computer is laid from its file, its kit never needed for it (`planetStore.ts`)
-  if (planetKeptLook(look)) {
+  // (the planet wave) a look kept on this computer at the size its body bakes it at is laid from its file, its kit never needed
+  // for it (`planetStore.ts`); one kept at another size is baked fresh, and its kit asked here as any other's
+  if (planetKeptAt(look, [size])) {
     PLANET_STORE_STATS.kitsSkipped++;
     return false;
   }
@@ -276,18 +270,19 @@ export class LookBaker {
    * A look's kit asked for ahead, at a loading screen's start (never awaited), under the very key the waits and the bakes ask
    * it by (`kitKeyOf`), so they find it under way. (The planet wave) Asked though the browser's storage holds the look's flat
    * pictures: a planet drawn whole bakes on the card and needs its kit all the same, and skipping it there asked the kit late,
-   * at the wait, its clock starting then (the study's cause 2).
+   * at the wait, its clock starting then (the study's cause 2). `where` the zone's: a ground sky's or a space zone's.
    */
-  async warm(look: BodyLook, most: number): Promise<void> {
+  warm(look: BodyLook, where: 'sky' | 'space'): void {
     if (!look?.generated) return;
-    // (the planet wave) a look kept on this computer is laid from its file, its kit never needed for it (`planetStore.ts`)
-    if (planetKeptLook(look)) {
+    // (the planet wave) a look kept on this computer at every size its use may bake it at is laid from its file, its kit never
+    // needed for it (`planetStore.ts`); a body not yet planned may take any of them (a ground sky's by its card's need)
+    if (planetKeptAt(look, lookSizesFor(where, look))) {
       PLANET_STORE_STATS.kitsSkipped++;
       return;
     }
-    const size = lookBakeSize(look, most);
     const key = kitKeyOf(look);
     if (KITS.has(key)) return;
+    const size = lookBakeSize(look, mostOf(where));
     askKit(this.renderer, key, genOf(look, size), size, lookHasClouds(look));
   }
 
@@ -375,22 +370,23 @@ export class LookBaker {
   /**
    * (The planet wave) A look's kit put by to be asked as the next screen goes (`askKitsLater`, `kitsAfterScreen` at a time): the
    * looks of the zone a trip from here most likely reaches next (a ground world's space, a zone's worlds below), so their kits
-   * land in play off the frame, under no screen, before that trip's screen waits on them. True where it was put by.
+   * land in play off the frame, under no screen, before that trip's screen waits on them. True where it was put by; a look kept
+   * on this computer at every size that zone may bake it at (`warm`'s rule) is not.
    */
-  later(look: BodyLook, most: number): boolean {
+  later(look: BodyLook, where: 'sky' | 'space'): boolean {
     if (!look?.generated) return false;
-    if (planetKeptLook(look)) return false;
+    if (planetKeptAt(look, lookSizesFor(where, look))) return false;
     const key = kitKeyOf(look);
     if (KITS.has(key) || LATER.has(key)) return false;
-    const size = lookBakeSize(look, most);
+    const size = lookBakeSize(look, mostOf(where));
     askLaterFor(key, genOf(look, size), size, lookHasClouds(look));
     return true;
   }
 
-  /** What the bakes have done, and each kit asked (its key, whether it has landed and how long it took). */
+  /** What the bakes have done, and each kit asked (its key, whether it has landed, how long it took, and when it was asked). */
   report(): Record<string, unknown> {
-    const kitList: { kit: string; landed: boolean; ms: number }[] = [];
-    for (const [k, v] of KITS) kitList.push({ kit: k, landed: v.done, ms: Math.round(v.ms) });
+    const kitList: { kit: string; landed: boolean; ms: number; at: number }[] = [];
+    for (const [k, v] of KITS) kitList.push({ kit: k, landed: v.done, ms: Math.round(v.ms), at: Math.round(v.at) });
     return { ...LOOK_BAKE_STATS, had: HAD.size, kits: KITS.size, kitList, later: LATER.size, cache: { ...bakeCache().stats } };
   }
 }

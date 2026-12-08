@@ -19,7 +19,7 @@ import type { SkyBodyCard } from '../bodies/bodyCard.ts';
 import type { GpuLooks } from '../../core/gpuSwitch.ts';
 import { BODY_TUNE } from '../bodies/bodyTier.ts';
 import { LOOK_BAKE_TUNE, LOOKS_WORN, discPicture, lookOfPlace, skyPlaceId } from './lookPictures.ts';
-import { SKY_BODIES } from './bodiesFile.ts';
+import { SKY_BODIES, type BodyLook } from './bodiesFile.ts';
 
 /** What a card wears: its place, the look's id and name, its disc picture, how its pictures were had, its reflectance. */
 export interface SkyLookCard {
@@ -125,18 +125,10 @@ export async function wearSkyLooks(sky: string, cards: readonly SkyBodyCard[], l
  * looks at the space size. Nothing with no file, or a file naming none of the zone's places.
  */
 export function warmZoneLooks(zone: string, looks: GpuLooks): number {
-  const f = SKY_BODIES.file;
-  if (!f || !zone) return 0;
-  const most = zone.startsWith('space_') ? LOOK_BAKE_TUNE.spaceSize : LOOK_BAKE_TUNE.skySize;
-  let n = 0;
-  for (const place of Object.keys(f.uses)) {
-    if (!place.startsWith(zone + ':')) continue;
-    const hit = lookOfPlace(place);
-    if (!hit) continue;
-    n++;
-    void looks.warm(hit.look, most).catch(() => {});
-  }
-  return n;
+  return eachZoneLook(zone, (look, where) => {
+    looks.warm(look, where);
+    return true;
+  });
 }
 
 /**
@@ -145,14 +137,22 @@ export function warmZoneLooks(zone: string, looks: GpuLooks): number {
  * Answers how many were put by. Nothing with no file, or a file naming none of the zone's places.
  */
 export function laterZoneLooks(zone: string, looks: GpuLooks): number {
+  return eachZoneLook(zone, (look, where) => looks.later(look, where));
+}
+
+/**
+ * (The planet wave) Every look a zone's places wear handed to `each` with the zone's kind (a space zone's or a ground sky's),
+ * in the file's order: the walk the screen's start and the looks put by share. Answers how many `each` said yes to.
+ */
+function eachZoneLook(zone: string, each: (look: BodyLook, where: 'sky' | 'space') => boolean): number {
   const f = SKY_BODIES.file;
   if (!f || !zone) return 0;
-  const most = zone.startsWith('space_') ? LOOK_BAKE_TUNE.spaceSize : LOOK_BAKE_TUNE.skySize;
+  const where = zone.startsWith('space_') ? 'space' : 'sky';
   let n = 0;
   for (const place of Object.keys(f.uses)) {
     if (!place.startsWith(zone + ':')) continue;
     const hit = lookOfPlace(place);
-    if (hit && looks.later(hit.look, most)) n++;
+    if (hit && each(hit.look, where)) n++;
   }
   return n;
 }

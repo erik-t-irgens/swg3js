@@ -57,7 +57,7 @@ import { poseQuatInto } from '../system/bodyPose.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { BodyLook } from '../look/bodiesFile.ts';
-import { LOOK_BODY_TUNE, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookScreenLeft, lookSizeFor, lookTierOf, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
+import { LOOK_BODY_TUNE, byDeadline, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookScreenLeft, lookSizeFor, lookTierOf, notePutOff, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
 
 /** A plan's bake size: in a ground sky by its need at its largest (`skyBakeNeedPx`), in space the use's as before. */
 function planBakeSize(plan: LookBodyPlan): number {
@@ -783,7 +783,8 @@ export class LookBodies {
       const gen = look.generated as Any;
       const baked = !!gen && look.kind === 'sphere';
       void (async (): Promise<Answer> => {
-        const kept = reads[i] ? await upTo(reads[i]!, lookScreenLeft(performance.now())) : null;
+        const left = lookScreenLeft(performance.now());
+        const kept = reads[i] && left > 0 ? await byDeadline(reads[i]!.catch(() => null), left, null) : null;
         const ok = !baked || !!kept || (await kitWithin(renderer, look, Number(gen.size) || 1024, lookScreenLeft(performance.now())));
         return { i, kept, ok, ms: performance.now() - t00 };
       })()
@@ -799,6 +800,7 @@ export class LookBodies {
       const baked = !!look.generated && look.kind === 'sphere';
       if (!ok) {
         putOff.push(plan.place);
+        notePutOff(plan.place, "its kit not landed by the screen's deadline");
         continue;
       }
       if (kept) setStoredBake(look, kept);
@@ -820,6 +822,7 @@ export class LookBodies {
         setAirRecordFor(built.look, null);
         disposeLook(built);
         putOff.push(plan.place);
+        notePutOff(plan.place, "its bake still blank at the screen's deadline");
         continue;
       }
       // its added layers add light to its picture and cover nothing (`addedCoverNothing`), before its programs are compiled
@@ -830,7 +833,8 @@ export class LookBodies {
       const b = new LookBody(plan, built, size, target);
       b.cardV.w = BODY_TUNE.seenMost;
       b.attach(plan.where === 'sky' ? skyCardMaterial(b, target.texture) : spaceCardMaterial(b, target.texture));
-      plan.group.add(b.card);
+      // (its card is hung in its group only once its first picture has drawn, below: a body put off never met the world's group,
+      // so letting its card's material go needs no word to the world's renderers, `drop`)
       s.bodies.push(b);
       // stood once where it will first be seen, then its programs asked against its own picture (drawn once they are in, below)
       s.placeFirst(b);
@@ -850,9 +854,11 @@ export class LookBodies {
       if (!drew) {
         LOOK_SCREEN_STATS.blankPictures++;
         putOff.push(a.b.plan.place);
+        notePutOff(a.b.plan.place, "its programs or first picture not in by the screen's deadline");
         s.drop(a.b);
         continue;
       }
+      a.b.plan.group.add(a.b.card);
       s.made.push(a.rec);
     }
     // made as their waits answered, kept in the plans' own order (the console's and the pictures' numbering)
@@ -903,7 +909,8 @@ export class LookBodies {
    * `retryMs` while it comes back clear. False where it never drew by the deadline. Behind a screen alone.
    */
   private async drawnWithin(b: LookBody, compiled: Promise<unknown>): Promise<boolean> {
-    await within(compiled, lookScreenLeft(performance.now()));
+    const left = lookScreenLeft(performance.now());
+    if (left > 0) await byDeadline(compiled.catch(() => undefined), left, undefined);
     const lands: Promise<void>[] = [];
     b.scene.traverse((o: Any) => {
       const m = o.material;
@@ -913,8 +920,8 @@ export class LookBodies {
         if (p) lands.push(p);
       }
     });
-    // a landing already in is taken as in, though the deadline is spent (`settles` answers it before its timer of nought)
-    if (lands.length && !(await settles(Promise.all(lands), lookScreenLeft(performance.now())))) return false;
+    // a landing already in is taken as in, though the deadline is spent (`byDeadline` answers it before its timer of nought)
+    if (lands.length && !(await byDeadline(Promise.all(lands).then(yes, yes), lookScreenLeft(performance.now()), false))) return false;
     for (;;) {
       this.draw1(b);
       if (await this.pictureDrew(b)) return true;
@@ -938,11 +945,14 @@ export class LookBodies {
     return false;
   }
 
-  /** (The planet wave) A body made and then put off: its card out of its group, its look, picture and card let go. */
+  /**
+   * (The planet wave) A body made and then put off: its look, picture and card let go. Its card was never hung in its group
+   * (`make` hangs a card once its first picture has drawn), so no frame of the world's ever drew it and its material is in none
+   * of the world's renderers' sets: it goes with no `forget`, unlike `dispose`'s.
+   */
   private drop(b: LookBody): void {
     const i = this.bodies.indexOf(b);
     if (i >= 0) this.bodies.splice(i, 1);
-    b.card.removeFromParent();
     b.card.geometry.dispose();
     b.mat.dispose();
     setAirRecordFor(b.built.look, null);
@@ -962,10 +972,12 @@ export class LookBodies {
   }
 
   /**
-   * (The sky round's fixer) The bake kits of the plans' generated looks asked for now, never awaited, at the sizes `ready` will
-   * wait on them at (one memo, `lookBake.ts`' `askKit`): called as soon as an applied system's bodies are known behind a screen
-   * (`World.loadSky`, right after the motion is made), so the kits of looks the screen's start did not warm (a system body's
-   * own look, an extra's preset: Mustafar's giants) compile beside the world's loading rather than after it. Answers how many.
+   * (The sky round's fixer) The bake kits of the plans' generated looks asked for now, never awaited, at the sizes `make` will
+   * bake them at (one memo, `lookBake.ts`' `askKit`; a look kept on this computer at that size asks none, `warmKit`): called as
+   * soon as an applied system's bodies are known behind a screen (`World.loadSky`, right after the motion is made), so the kits
+   * of looks the screen's start did not warm (a system body's own look, an extra's preset: Mustafar's giants) compile beside the
+   * world's loading rather than after it. Answers how many. (The planet wave: `make` asks every other kit itself as it begins,
+   * each plan's before any wait, where a `ready` asked them before it.)
    */
   static warm(renderer: Any, plans: readonly LookBodyPlan[]): number {
     let n = 0;
@@ -976,26 +988,6 @@ export class LookBodies {
       if (warmKit(renderer, look, Number(gen.size) || 1024)) n++;
     }
     return n;
-  }
-
-  /**
-   * (The fixer of pass 2, wave 5) The plans whose looks can be drawn on this screen, each generated look's bake kit asked through
-   * the screen's own memo. (The planet wave) It waits on nothing any more and keeps every plan: `make` waits on each kit side by
-   * side within the screen's one deadline and puts off those not landed by it (a wait here, one plan after another, let the
-   * slowest kit spend the deadline before any body was made, and every body behind it was put off). A look kept on this computer
-   * asks no kit (`make` lays it from its file). `putOff` is `make`'s to fill. Behind a screen alone.
-   */
-  static async ready(renderer: Any, plans: readonly LookBodyPlan[], putOff: string[]): Promise<LookBodyPlan[]> {
-    void putOff;
-    setPlanetStoreCard(renderer);
-    await askPlanetStore();
-    for (const plan of plans) {
-      const look = sizedLook(makeLook(plan.look as unknown as Record<string, unknown>) as unknown as BodyLook, planBakeSize(plan));
-      const gen = look.generated as Any;
-      if (!gen || look.kind !== 'sphere' || planetKept(gen, !!(look as Any).layers?.clouds?.on, bakeWidthOf(Number(gen.size)))) continue;
-      warmKit(renderer, look, Number(gen.size) || 1024);
-    }
-    return [...plans];
   }
 
   /** A body stood where its plan first puts it (a sky card straight up until the bodies' frame places it). */
@@ -1299,55 +1291,11 @@ export class LookBodies {
  */
 export const LOOK_SCREEN_STATS = { rebakes: 0, blankBakes: 0, blankPictures: 0 };
 
-/**
- * (The planet wave) Whether a promise settles within `ms`: raced against a timer of at least nought, so one settled already (or
- * settling on its own microtasks) answers true even with the deadline spent.
- */
-function settles(p: Promise<unknown>, ms: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return Promise.race([
-    p.then(
-      () => true,
-      () => true,
-    ),
-    new Promise<boolean>((r) => {
-      timer = setTimeout(() => r(false), Math.max(0, ms));
-    }),
-  ]).finally(() => {
-    if (timer !== null) clearTimeout(timer);
-  });
-}
+/** A settled promise's answer of true, its value or its failure alike (`drawnWithin`'s landings). */
+const yes = (): boolean => true;
 
-/** (The planet wave) A promise's value where it comes within `ms`, else null (its value then let go). */
-function upTo<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
-  if (!(ms > 0)) return Promise.resolve(null);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return Promise.race([
-    p.catch(() => null),
-    new Promise<null>((r) => {
-      timer = setTimeout(() => r(null), ms);
-    }),
-  ]).finally(() => {
-    if (timer !== null) clearTimeout(timer);
-  });
-}
-
-/** A promise waited on for at most `ms` (behind a screen alone: the wait's own promise and timer are made here). */
-function within(p: Promise<unknown>, ms: number): Promise<void> {
-  if (!(ms > 0)) return Promise.resolve();
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return Promise.race([
-    p.then(
-      () => undefined,
-      () => undefined,
-    ),
-    new Promise<void>((r) => {
-      timer = setTimeout(r, ms);
-    }),
-  ]).then(() => {
-    if (timer) clearTimeout(timer);
-  });
-}
+/** The most the console's stage picture waits on its look's kit (`stagePicture`): a minute, as a screen's start waits. */
+const STAGE_KIT_WAIT_MS = 60000;
 
 /** A copy of a look baked at a size (its own at most): the same layers, its generated numbers at that size. */
 function sizedLook(look: BodyLook, size: number): BodyLook {
@@ -1405,8 +1353,9 @@ async function stagePicture(renderer: Any, look: BodyLook, o: { size?: number; a
   // (a part left out for the picture: `without: ['belt', 'rings', 'volume', 'shape']`, the prover's)
   for (const part of o.without ?? []) if (whole.generated) delete (whole.generated as Record<string, unknown>)[part];
   const gen = whole.generated as Any;
-  // (the planet wave) its kit's own landing waited on (a minute at most, the console's), as the game's screens wait
-  if (gen && whole.kind === 'sphere') await kitWithin(renderer, whole, Number(gen.size) || 1024, 60000);
+  // (the planet wave) its kit's own landing waited on (a minute at most, the console's own: not the screens' `kitWaitMs`, which may
+  // be at nought and would leave the picture blank), as the game's screens wait
+  if (gen && whole.kind === 'sphere') await kitWithin(renderer, whole, Number(gen.size) || 1024, STAGE_KIT_WAIT_MS);
   const built = await buildLook(whole, { place: false });
   const scene = new THREE.Scene();
   scene.add(built.root);

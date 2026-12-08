@@ -8,12 +8,14 @@
 //   1. a kit landing at 26 of 60 s is kept (a 25 s rule put it off before), and its body made whole;
 //   2. a kit the warm-up's timer counted lost and that lands after is kept;
 //   3. a kit landing after the deadline is put off, and nothing waits past the deadline for it;
-//   4. the screen's start (`warm`), the waits (`ready`, `make`) and the bakes ask one kit by one key, its size apart;
+//   4. the screen's start (`warm`), the wait (`make`) and the bakes ask one kit by one key, its size apart;
 //   5. `make` refuses a bake that drew nothing (baked again within the deadline, and put off if it never draws), and keeps one
 //      that draws at its second try;
-//   6. one deadline spans `ready`, `make` and the flat picture's fallback;
+//   6. one deadline spans `make` and the flat picture's fallback;
 //   7. the loading screen holds on the looks (`settle`, `World.looksHeld`) within the deadline and its grace;
-//   8. the set each kit's passes were asked against is let go once they answer (the study's orphan sets).
+//   8. the set each kit's passes were asked against is let go once they answer (the study's orphan sets);
+//   9. (item 2) a planet kept on this computer is laid from its file, its kit never asked;
+//  10. (the check's defect) a planet kept at one bake size and shown at another has its kit asked early all the same.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -168,10 +170,12 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   landIn = 26000 / SCALE;
   const t0 = performance.now();
   const putOff: string[] = [];
-  const kept = await LB.LookBodies.ready(r, [planOf('one', look)], putOff);
+  const asked0 = K.LOOK_BAKE_STATS.kitsAsked;
+  const making = LB.LookBodies.make(r, [planOf('one', look)], 2, putOff);
+  await sleep(0);
   const tr = performance.now() - t0;
-  ok(kept.length === 1 && !putOff.length && tr < 30, `the wait before make asks the kit and keeps the plan at once (${tr.toFixed(0)} ms): make waits on every kit side by side`);
-  const set = await LB.LookBodies.make(r, [planOf('one', look)], 2, putOff);
+  ok(K.LOOK_BAKE_STATS.kitsAsked === asked0 + 1 && tr < 30, `make asks the kit as it begins, before any wait (${tr.toFixed(0)} ms), and waits on every kit side by side`);
+  const set = await making;
   const took = performance.now() - t0;
   ok(set.count === 1 && !putOff.length && took >= landIn - 5 && took < D, `a kit landing at 26 of the screen's 60 s is kept and its body made whole on the same screen (${took.toFixed(0)} ms of ${D}; the 25 s rule it replaces is ${25000 / SCALE} ms here)`);
   set.dispose(() => {});
@@ -205,14 +209,15 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   landIn = 90000 / SCALE;
   const t0 = performance.now();
   const putOff: string[] = [];
-  const kept = await LB.LookBodies.ready(r, [planOf('three', look)], putOff);
   const set = await LB.LookBodies.make(r, [planOf('three', look)], 2, putOff);
   const took = performance.now() - t0;
-  ok(kept.length === 1 && set.count === 0 && putOff.length === 1 && putOff[0] === 'three', `a kit landing at 90 of 60 s is put off by make (${putOff.length} word)`);
+  ok(set.count === 0 && putOff.length === 1 && putOff[0] === 'three', `a kit landing at 90 of 60 s is put off by make (${putOff.length} word)`);
+  ok(M.putOffWords(putOff) === "three (its kit not landed by the screen's deadline)", `and the console's line says why (${M.putOffWords(putOff)})`);
   ok(took >= D - 5 && took < D + 60, `and the screen waited ${took.toFixed(0)} ms for it, the deadline's ${D} and no more`);
   M.endLookScreen();
   await sleep(landIn - took + 20);
-  ok(K.kitLanded(look), 'it lands after, for the next screen');
+  const kitThree = ((new K.LookBaker(r).report() as Any).kitList as { kit: string; landed: boolean }[]).find((k) => k.kit === K.kitKeyOf(look));
+  ok(kitThree?.landed === true, 'it lands after, for the next screen');
 }
 
 // ---------------------------------------------------------------- 3b. a slow kit holds no other
@@ -226,8 +231,7 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   const t0 = performance.now();
   const putOff: string[] = [];
   const plans = [planOf('slow', slow), planOf('quick-a', landed), planOf('quick-b', landed)];
-  const kept = await LB.LookBodies.ready(r, plans, putOff);
-  const set = await LB.LookBodies.make(r, kept, 2, putOff);
+  const set = await LB.LookBodies.make(r, plans, 2, putOff);
   const took = performance.now() - t0;
   const made = (set.report() as Any).made.map((m: Any) => m.place);
   ok(set.count === 2 && made.join() === 'quick-a,quick-b' && putOff.join() === 'slow', `a kit landing at 150 of 60 s, asked first, holds no other plan: the two whose kits had landed are made whole (${made.join(', ')}) and it alone is put off (${putOff.join(', ')})`);
@@ -244,17 +248,16 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   landIn = 50;
   const asked0 = K.LOOK_BAKE_STATS.kitsAsked;
   const baker = new K.LookBaker(r);
-  await baker.warm(look, 2048);
+  baker.warm(look, 'space');
   const afterWarm = K.LOOK_BAKE_STATS.kitsAsked;
   const putOff: string[] = [];
-  const kept = await LB.LookBodies.ready(r, [planOf('four', look)], putOff);
   const set = await LB.LookBodies.make(r, [planOf('four', look)], 2, putOff);
-  ok(afterWarm === asked0 + 1 && K.LOOK_BAKE_STATS.kitsAsked === afterWarm && kept.length === 1 && set.count === 1, `the screen's start asked the kit once, and the wait and the body found it (${K.LOOK_BAKE_STATS.kitsAsked - asked0} ask)`);
+  ok(afterWarm === asked0 + 1 && K.LOOK_BAKE_STATS.kitsAsked === afterWarm && set.count === 1, `the screen's start asked the kit once, and the body's wait found it (${K.LOOK_BAKE_STATS.kitsAsked - asked0} ask)`);
   const sized = (s: number): Any => ({ ...look, generated: { ...look.generated, size: s } });
   ok(K.kitKeyOf(sized(512)) === K.kitKeyOf(sized(1024)) && K.kitKeyOf(sized(1024)) === K.kitKeyOf(sized(2048)) && K.kitKeyOf(look).endsWith('|clouds') === !!look.layers?.clouds?.on, `its key is the kit's identity and its clouds, never its size (${K.kitKeyOf(look)})`);
   const bake = read('src/sky/look/lookBake.ts');
-  const warmBody = bake.slice(bake.indexOf('  async warm(look: BodyLook, most: number)'), bake.indexOf('  async bake(id: string'));
-  ok(!/holds\(/.test(warmBody) && /const key = kitKeyOf\(look\);/.test(warmBody), "the screen's start asks a planet's kit though its flat picture is stored (no `holds` there), under the waits' own key");
+  const warmBody = bake.slice(bake.indexOf("  warm(look: BodyLook, where: 'sky' | 'space'): void"), bake.indexOf('  async bake(id: string'));
+  ok(warmBody.length > 100 && !/holds\(/.test(warmBody) && /const key = kitKeyOf\(look\);/.test(warmBody), "the screen's start asks a planet's kit though its flat picture is stored (no `holds` there), under the waits' own key");
   set.dispose(() => {});
   M.endLookScreen();
 }
@@ -273,6 +276,7 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   const set = await LB.LookBodies.make(r, [planOf('five', look)], 2, putOff);
   const took = performance.now() - t0;
   ok(set.count === 0 && putOff[0] === 'five' && group.children.length === kids, `a bake that never draws is put off, no card left behind (${LB.LOOK_SCREEN_STATS.rebakes - before.rebakes} bakes again within the deadline)`);
+  ok(M.putOffWords(putOff) === "five (its bake still blank at the screen's deadline)", `and the console's line says why (${M.putOffWords(putOff)})`);
   ok(LB.LOOK_SCREEN_STATS.blankBakes === before.blankBakes + 1 && LB.LOOK_SCREEN_STATS.rebakes - before.rebakes >= 2 && took < D + 60, `baked again every ${M.LOOK_BODY_TUNE.retryMs} ms until the deadline (${took.toFixed(0)} ms of ${D})`);
   reads = 'drawn';
   M.endLookScreen();
@@ -287,21 +291,19 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   M.endLookScreen();
 }
 
-// ---------------------------------------------------------------- 6. one deadline across ready, make and the fallback
+// ---------------------------------------------------------------- 6. one deadline across make and the fallback
 {
   const look = freshLook();
   landIn = 5000;
   M.beginLookScreen(performance.now());
-  const t0 = performance.now();
   const putOff: string[] = [];
-  const kept = await LB.LookBodies.ready(r, [planOf('six', look)], putOff);
   const t1 = performance.now();
   const set = await LB.LookBodies.make(r, [planOf('six', look)], 2, putOff);
   const t2 = performance.now();
   const pics = await new K.LookBaker(r).bake('six', look, 2048, true, true);
   const t3 = performance.now();
-  ok(kept.length === 1 && set.count === 0 && pics === null, "a kit that does not land: the body and the flat picture both put off");
-  ok(t1 - t0 < 30 && t2 - t1 >= D - 5 && t3 - t2 < 30, `one deadline for the three: the wait before make ${(t1 - t0).toFixed(0)} ms, make ${(t2 - t1).toFixed(0)} ms and then the flat picture ${(t3 - t2).toFixed(0)} ms (a fresh minute each before)`);
+  ok(set.count === 0 && pics === null, "a kit that does not land: the body and the flat picture both put off");
+  ok(t2 - t1 >= D - 5 && t2 - t1 < D + 60 && t3 - t2 < 30, `one deadline for the two: make ${(t2 - t1).toFixed(0)} ms and then the flat picture ${(t3 - t2).toFixed(0)} ms (a fresh minute each before)`);
   ok(M.lookScreenLeft(performance.now()) === 0 && M.LOOK_SCREEN.open, 'the deadline stands spent for the rest of the screen');
   M.endLookScreen();
   ok(M.lookScreenLeft(performance.now()) > D - 5, "and the next screen's waits begin a deadline of their own");
@@ -383,19 +385,59 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
     landIn = 5000; // were its kit asked, it would not land on this screen
     M.beginLookScreen(performance.now());
     const asked = LB.LookBodies.warm(r, [planOf('nine-b', lookB)]);
-    await new K.LookBaker(r).warm(lookB, 2048);
+    new K.LookBaker(r).warm(lookB, 'space');
+    const laterB = new K.LookBaker(r).later(lookB, 'space');
     const t0 = performance.now();
     const putB: string[] = [];
-    const keptB = await LB.LookBodies.ready(r, [planOf('nine-b', lookB)], putB);
     const setB = await LB.LookBodies.make(r, [planOf('nine-b', lookB)], 2, putB);
     const took = performance.now() - t0;
     const genSetB = (setB.bakedBodies()[0]?.built.gen ?? null) as Any;
-    ok(asked === 0 && PS.PLANET_STORE_STATS.kitsSkipped === skipped0 + 2 && !kitsNow().includes(kitB) && warmedSets.length === warmed0, "the screen's start leaves its kit alone (never asked, no set warmed for it)");
-    ok(keptB.length === 1 && setB.count === 1 && !putB.length && genSetB?.filled === 1 && genSetB?.bakes === 0 && took < D / 2, `and it stands whole on the screen with no kit and no bake, in ${took.toFixed(0)} ms (its kit would not have landed in ${D})`);
+    ok(asked === 0 && !laterB && PS.PLANET_STORE_STATS.kitsSkipped === skipped0 + 2 && !kitsNow().includes(kitB) && warmedSets.length === warmed0, "the screen's start and the next zone's looks put by leave its kit alone (never asked, no set warmed for it)");
+    ok(setB.count === 1 && !putB.length && genSetB?.filled === 1 && genSetB?.bakes === 0 && took < D / 2 && !kitsNow().includes(kitB), `and it stands whole on the screen with no kit and no bake, in ${took.toFixed(0)} ms (its kit would not have landed in ${D})`);
     setB.dispose(() => {});
     M.endLookScreen();
     landIn = 0;
   } else console.log('note no kit of the presets is left unasked: the kit-skip is not tried here');
+
+  // ---------------------------------------------------------------- 10. kept at one size, shown at another: its kit asked early
+  // The planet wave's check: a ground sky bakes a look by its need (Mustafar's Jestefad at 4096, Lefrani at 1024) and the orbit at
+  // 2048; a kept-at-any-size test skipped the kit at the screen's start and for the next zone, so `make` asked it late, after the
+  // pack had loaded. The screen here: its start, then the zone's pack (40 s, scaled), then make; the kit lands 30 s after its ask.
+  if (unasked.length > 1) {
+    const lookC = lookOf(unasked[1]);
+    const cloudsC = !!lookC.layers.clouds.on;
+    const P = M.lookSizeFor('space', lookC);
+    const W2 = P === 1024 ? 2048 : 1024;
+    const genC = { ...lookC.generated, size: W2 };
+    const nC = W2 * (W2 / 2) * 4;
+    ok(await PS.writePlanet(genC, cloudsC, W2, W2 / 2, { surface: drawn(nC), relief: drawn(nC), clouds: cloudsC ? drawn(nC) : null, more: G.extraChannels(genC) ? drawn(nC) : null }), `a look is kept at ${W2} (a ground sky's bake of it)`);
+    ok(PS.planetKeptAt(lookC, [W2]) && !PS.planetKeptAt(lookC, [P]) && !PS.planetKeptAt(lookC, M.lookSizesFor('space', lookC)), `kept at ${W2}, it is not kept at the ${P} its orbit bakes it at`);
+    const skySizes = M.lookSizesFor('sky', lookC);
+    ok(skySizes[0] === M.lookSizeFor('sky', lookC) && skySizes[skySizes.length - 1] === M.lookSizeFor('sky', lookC, 1e9) && skySizes.every((s, i) => i === 0 || s === 2 * skySizes[i - 1]), `a ground sky not yet planned may bake it at any of ${skySizes.join(', ')}: kept at one of them is not kept for its screen's start`);
+    const kitC = K.kitKeyOf(lookC);
+    const skipped0 = PS.PLANET_STORE_STATS.kitsSkipped;
+    const asked0 = K.LOOK_BAKE_STATS.kitsAsked;
+    landIn = 30000 / SCALE;
+    M.beginLookScreen(performance.now());
+    const t0 = performance.now();
+    const putLater = new K.LookBaker(r).later(lookC, 'space');
+    new K.LookBaker(r).warm(lookC, 'space');
+    const atStart = K.LOOK_BAKE_STATS.kitsAsked - asked0;
+    await sleep(40000 / SCALE);
+    const tm = performance.now();
+    const putC: string[] = [];
+    const setC = await LB.LookBodies.make(r, [planOf('ten', lookC)], 2, putC);
+    const tookMake = performance.now() - tm;
+    const took = performance.now() - t0;
+    const genSetC = (setC.bakedBodies()[0]?.built.gen ?? null) as Any;
+    ok(putLater && atStart === 1 && PS.PLANET_STORE_STATS.kitsSkipped === skipped0, `the next zone's early ask puts its kit by and the screen's start asks it (${atStart} ask, ${PS.PLANET_STORE_STATS.kitsSkipped - skipped0} skipped)`);
+    ok(setC.count === 1 && !putC.length && genSetC?.bakes === 1 && !genSetC?.filled && genSetC?.width === P, `and the body is baked fresh at ${P}, whole (its file at ${W2} is not its)`);
+    ok(tookMake < 100 && took < 40000 / SCALE + 100 && K.LOOK_BAKE_STATS.kitsAsked - asked0 === 1, `its kit landed while the pack loaded, so make waited on nothing (${tookMake.toFixed(0)} ms after the pack's ${40000 / SCALE}; asked once, ${kitC})`);
+    setC.dispose(() => {});
+    M.endLookScreen();
+    landIn = 0;
+  } else console.log('note fewer than two kits of the presets are left unasked: the kept-at-another-size case is not tried here');
+
   // with no store the game bakes as before (the store's own test tries the rest of its silence)
   PS.PLANET_STORE_IO.local = () => false;
   await PS.planetStoreHook({ use: true });

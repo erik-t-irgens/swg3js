@@ -104,8 +104,8 @@ export const WARM_STATS = {
  */
 const LANDING = new WeakMap<object, Promise<void>>();
 
-/** A material's pipelines' own promise noted as asked (the warm-up's `handle`; a test's stand-in renderer the same way). */
-export function noteLanding(material: object, p: Promise<unknown>): void {
+/** A material's pipelines' own promise noted as asked (the warm-up's `handle`, its one caller). */
+function noteLanding(material: object, p: Promise<unknown>): void {
   const was = LANDING.get(material);
   const mine = p.then(
     () => undefined,
@@ -120,7 +120,7 @@ export function landingOf(material: object): Promise<void> | null {
 }
 
 /** The adjustments three makes to the shadow material for each caster (`Renderer.renderObject`). */
-const TWEAKS =['side', 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'transparent', 'colorNode', 'depthNode', 'positionNode'] as const;
+const TWEAKS = ['side', 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'transparent', 'colorNode', 'depthNode', 'positionNode'] as const;
 
 /** One call's work: how much of it is still out, and its answer. */
 interface Job {

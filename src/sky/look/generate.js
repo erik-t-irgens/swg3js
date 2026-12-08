@@ -3209,7 +3209,10 @@ const PART_KEYS = [['atoll', 'A'], ['coast', 'B'], ['lines', 'L'], ['star', 'S']
   ['keep', 'K'], ['halo', 'H'], ['lace4', 'W'], ['rim', 'E'], ['rings', 'G'], ['metal', 'X'], ['soft', 'O']];
 // A bake kit a recipe version, blended recipe version and set of features: with none of the last two,
 // the recipe's surface alone, exactly as it was before either existed. Depth ('d') is a kit of its own.
-function kitKey(gen) {
+// (The game's planet wave) the key its programs are made once under, never its size, seed or dials, since one kit bakes every
+// size (its targets are of one format at every size) and every look of that recipe and features: the game waits on a kit's
+// landing by it (`lookBake.ts`).
+export function kitKey(gen) {
   const F = featureFlags(gen);
   const parts = PART_KEYS.filter(([k]) => F[k]).map(([, l]) => l).join('');
   return `${gen.recipe}@${gen.version || 1}|${gen.mix ? gen.mix.recipe + '@' + (gen.mix.version || 1) : ''}|${F.sink ? 's' : ''}${F.canyon ? 'c' : ''}${F.crater ? 'k' : ''}${F.depth ? 'd' : ''}${parts ? '|' + parts : ''}${F.rings ? '#' + F.ringLayout : ''}`;
@@ -3390,17 +3393,9 @@ function kitFor(gen) {
 }
 
 /**
- * (The game's planet wave) A bake kit's identity, the key its programs are made once under: a recipe's version, its blend and its
- * features, never its size, seed or dials, since one kit bakes every size (its targets are of one format at every size) and every
- * look of that recipe and features. The game waits on a kit's landing by it (`lookBake.ts`); the viewer never calls it.
- */
-export function kitIdOf(gen) {
-  return kitKey(gen);
-}
-
-/**
- * (The game's planet wave) The materials of a kit's passes, as `warm` asks for them (the clouds' pass only where asked), so the game
- * can wait on each one's own landing (`patchWarm.ts`' `landingOf`): a warm's answer is no landing on its own.
+ * (The game's planet wave) The materials of a kit's passes, in the order `warm` asks for them (the clouds' pass only where asked:
+ * `warm`'s own list is this one), so the game can wait on each one's own landing (`patchWarm.ts`' `landingOf`): a warm's answer
+ * is no landing on its own.
  */
 export function kitMaterials(gen, withClouds = false) {
   const kit = kitFor(gen);
@@ -3601,15 +3596,13 @@ export class GeneratedSet {
   /**
    * (the GPU port's pass 2, wave 4b) Its bake's passes made ready on a renderer before it bakes: each pass's pipeline asked
    * for against a target of the format it draws into (`compileAsync`, the game's warm-up behind its loading screen), so the
-   * bake that follows builds nothing in its draws. Resolves with the milliseconds it took (0 where the kit had baked
-   * before). The viewer never calls it: its own renderer builds a kit at its first bake, as ever.
+   * bake that follows builds nothing in its draws. Resolves once every pass's ask has answered (the game waits on each pass's
+   * own landing besides: `kitMaterials`). The viewer never calls it: its own renderer builds a kit at its first bake, as ever.
    */
-  async warm(renderer, gen, { withClouds = false, again = false } = {}) {
+  async warm(renderer, gen, { withClouds = false } = {}) {
     const kit = kitFor(gen);
-    // each pass's ask kept until it lands, so a warm begun on one screen and not landed by its end is awaited by the next;
-    // `again` asks once more (an ask that answers at once where its pipeline has landed: the game's probe of a slow kit)
+    // each pass's ask kept until it lands, so a warm begun on one screen and not landed by its end is awaited by the next
     kit.warming ??= new Map();
-    if (again) kit.warming.clear();
     // each pass asked against the very target this set's bake draws it into (the game's compile keys a pipeline by its target)
     if (withClouds && !this.clouds) this.clouds = target(this.width, this.height);
     if (kit.moreMat && !this.more) this.more = target(this.width, this.height);
@@ -3620,11 +3613,12 @@ export class GeneratedSet {
     if (soft) kit.softSrc.value = soft.texture;
     const fields = fieldTarget(this.width, this.height);
     for (const n of kit.fieldNodes) n.value = fields.texture;
-    const passes = [[kit.heightMat, fields],[kit.moreMat, this.more], [kit.colourMat, soft || this.surface], [kit.softMat || null, this.surface], [kit.reliefMat, this.relief], [withClouds ? kit.cloudsMat : null, this.clouds]].filter(([m, rt]) => m && rt);
-    const t0 = performance.now();
+    // the passes are `kitMaterials`' (one list: a pass added to one and not the other would count a kit landed too early), each
+    // against the target its bake draws it into
+    const into = new Map([[kit.heightMat, fields], [kit.moreMat, this.more], [kit.colourMat, soft || this.surface], [kit.softMat, this.surface], [kit.reliefMat, this.relief], [kit.cloudsMat, this.clouds]]);
+    const passes = kitMaterials(gen, withClouds).map((m) => [m, into.get(m)]).filter(([, rt]) => rt);
     const prev = renderer.getRenderTarget();
     const asked = [];
-    let fresh = 0;
     try {
       for (const [m, rt] of passes) {
         let p = kit.warming.get(m);
@@ -3633,7 +3627,6 @@ export class GeneratedSet {
           const q = new THREE.QuadMesh(m);
           p = Promise.resolve(renderer.compileAsync(q, q.camera)).catch(() => {});
           kit.warming.set(m, p);
-          fresh++;
         }
         asked.push(p);
       }
@@ -3641,7 +3634,6 @@ export class GeneratedSet {
       renderer.setRenderTarget(prev);
     }
     await Promise.all(asked);
-    return fresh ? performance.now() - t0 : 0;
   }
 
   /**

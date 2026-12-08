@@ -448,15 +448,14 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
     },
     warmed: [] as string[],
     began: 0,
-    warm(l: Any, most: number) {
-      this.warmed.push(`${l.name}@${most}`);
-      return Promise.resolve();
+    warm(l: Any, where: string) {
+      this.warmed.push(`${l.name}@${where}`);
     },
     beginScreen() {
       this.began++;
     },
   };
-  ok(SL.warmZoneLooks('rori', looks) === 1 && looks.warmed[0] === `Naboo@${LP.LOOK_BAKE_TUNE.skySize}` && SL.warmZoneLooks('naboo', looks) === 0 && SL.warmZoneLooks('', looks) === 0, "a screen's start asks for the kit of each look its zone's places wear, and nothing for a zone the file does not name");
+  ok(SL.warmZoneLooks('rori', looks) === 1 && looks.warmed[0] === 'Naboo@sky' && SL.warmZoneLooks('naboo', looks) === 0 && SL.warmZoneLooks('', looks) === 0, "a screen's start asks for the kit of each look its zone's places wear (a ground sky's here), and nothing for a zone the file does not name");
   const worn = await SL.wearSkyLooks('rori', cards, looks);
   ok(looks.began === 1, "the looks begin the screen's budget whole");
   ok(asked.length === 1 && asked[0] === `nab@${LP.LOOK_BAKE_TUNE.skySize}`, "only the card whose place names a look is baked, at the sky's size");
@@ -532,12 +531,15 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   };
   const gen = { ...(G.presetLook('naboo').generated as Record<string, unknown>), size: 1024 };
   const set = new G.GeneratedSet(1024);
-  await set.warm(stand, gen, { withClouds: true, again: true });
+  await set.warm(stand, gen, { withClouds: true });
   await set.bake(stand, gen, { withClouds: true });
   ok(drawVertex !== 'unset' && drawVertex !== null && drawVertex !== undefined, "three's quad swaps a vertex stage of its own in for its draw (the stand-in renderer read it)");
   ok(asked.length >= 4 && asked.every((a) => a.v === drawVertex && a.rt), `every pass the warm asks for carries the draw's vertex stage, against a target (${asked.length} passes)`);
   ok(drawn.length === asked.length && drawn.every((d) => d.v === drawVertex) && drawn.every((d) => asked.some((a) => a.mat === d.mat && a.rt === d.rt)), `and the bake draws those very materials into those very targets with the same stage (${drawn.length} draws)`);
-  ok(/const fields = fieldTarget\(this\.width, this\.height\);\s*for \(const n of kit\.fieldNodes\) n\.value = fields\.texture;\s*const passes = \[\[kit\.heightMat, fields\]/.test(readFileSync(join(REPO, 'src', 'sky', 'look', 'generate.js'), 'utf8')), "the warm points the height passes' pictures at the height target first, as the bake does (a nearest picture is read by a load, not a sample)");
+  ok(/const fields = fieldTarget\(this\.width, this\.height\);\s*for \(const n of kit\.fieldNodes\) n\.value = fields\.texture;\s*(\/\/[^\n]*\n\s*)*const into = new Map\(\[\[kit\.heightMat, fields\]/.test(readFileSync(join(REPO, 'src', 'sky', 'look', 'generate.js'), 'utf8')), "the warm points the height passes' pictures at the height target first, as the bake does (a nearest picture is read by a load, not a sample)");
+  // (the planet wave's tidy) the warm's passes are `kitMaterials`' own list, in its order, each against its bake's target
+  const kitList = G.kitMaterials(gen, true) as unknown[];
+  ok(asked.length === kitList.length && asked.every((a, i) => a.mat === kitList[i]), `the warm asks exactly the kit's materials as the game waits on them (${asked.length} passes, one list)`);
   set.dispose();
 }
 

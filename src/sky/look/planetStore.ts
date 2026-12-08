@@ -52,7 +52,7 @@ export const PLANET_STORE_STATS = {
   writeBytes: 0,
   readMs: 0,
   writeMs: 0,
-  /** Kits not asked for because their look is kept (`planetKeptAnySize`). */
+  /** Kits not asked for because their look is kept at every size the screen may bake it at (`planetKeptAt`). */
   kitsSkipped: 0,
 };
 
@@ -69,11 +69,17 @@ let asked: Promise<boolean> | null = null;
 let gpuText = '';
 let usable = true;
 
-/** This machine's card in words (its maker, family and model as WebGPU names them), part of every key; set once at the first set's making. */
+/**
+ * This machine's card in words (its maker, family and model as WebGPU names them), part of every key; set once, as the runtime
+ * is made (its renderer's device made already). Three 0.187's WebGPU backend keeps no adapter of its own, so the words are the
+ * device's (`GPUDevice.adapterInfo`); the planet wave's first build read `backend.adapter.info`, which is never there, and filed
+ * every bake under "unknown card". A renderer whose device names no card (an older browser) leaves it "unknown card".
+ */
 export function setPlanetStoreCard(renderer: Any): void {
   if (gpuText) return;
-  const info = renderer?.backend?.adapter?.info;
-  gpuText = info ? [info.vendor, info.architecture, info.device, info.description].map((s) => String(s ?? '')).join('|') : 'unknown card';
+  const info = renderer?.backend?.device?.adapterInfo;
+  const words = info ? [info.vendor, info.architecture, info.device, info.description].map((s) => String(s ?? '')) : [];
+  gpuText = words.some((w) => w) ? words.join('|') : 'unknown card';
 }
 
 /** A bake size's width as a set takes it (`GeneratedSet`'s own: a size it does not bake at takes 2048). */
@@ -165,23 +171,21 @@ export function planetKept(gen: Any, withClouds: boolean, width: number): boolea
   return planetStoreOn() && NAMES.has(planetName(gen, withClouds, width));
 }
 
-/** Whether a look is kept at any of the bake's sizes: its kit is then not asked ahead (the screen's start, `later`). */
-export function planetKeptAnySize(gen: Any, withClouds: boolean): boolean {
-  if (!planetStoreOn() || !gen) return false;
-  const id = lookHash(planetIdentity(gen, withClouds));
-  for (const [w] of SIZES) if (NAMES.has(`${id}-${w}`)) return true;
-  return false;
-}
-
 /**
  * Whether a look as its file or a preset gives it (made whole first, as `make` makes it: every dial present) is a sphere kept at
- * any size: the screen's start, `ready`'s wait and the kits put by for later leave its kit alone.
+ * every one of `sizes` (bake sizes; each taken as the set takes it, `bakeWidthOf`): the sizes the screen will bake it at, one
+ * where its body is planned (`LookBodies.warm`), every size its use may take where it is not yet (`lookSizesFor`: the screen's
+ * start, the next zone's looks put by). Its kit is then left alone. (The planet wave's check) A look kept at one size is baked
+ * fresh at another: a kept-at-any-size test here skipped the early ask of a ground sky's look (kept at 4096 or 1024 by its
+ * need) at the orbit's 2048, and `make` asked its kit late, after the pack had loaded (the study's cause 2 again).
  */
-export function planetKeptLook(look: Any): boolean {
-  if (!planetStoreOn() || !look?.generated) return false;
+export function planetKeptAt(look: Any, sizes: readonly number[]): boolean {
+  if (!planetStoreOn() || !look?.generated || !sizes.length) return false;
   const made = makeLook(look) as Any;
   if (made?.kind !== 'sphere' || !made.generated) return false;
-  return planetKeptAnySize(made.generated, !!made.layers?.clouds?.on);
+  const clouds = !!made.layers?.clouds?.on;
+  for (const s of sizes) if (!planetKept(made.generated, clouds, bakeWidthOf(s))) return false;
+  return true;
 }
 
 /** The console's words for a kept name. */

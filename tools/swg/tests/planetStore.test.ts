@@ -37,7 +37,9 @@ const BS: Any = await import('../../launcher/bakeStore.mjs');
  * relative name (line endings folded). A moved text fails until its hash is recorded (the bake unchanged: say so in the
  * comment) or `LOOK_GENERATOR_REVISION` moves too (the bake changed: every kept bake is refused and made again).
  */
-const RECORDED = { revision: 1, text: 'ae8b2a60052ae5ca' };
+// (the planet wave's fixes, 7 December: the bake unchanged, its text moved by the warm's passes taken from `kitMaterials`, its
+// `again` and its answer gone and `kitKey` exported in `kitIdOf`'s place; none of it is a bake's)
+const RECORDED = { revision: 1, text: 'd41d4e7489bb6844' };
 const look = join(ROOT, 'src', 'sky', 'look');
 const seen = new Set<string>();
 const visit = (file: string): void => {
@@ -58,7 +60,11 @@ ok(
 );
 
 // ---------------------------------------------------------------- 2. what a bake is filed under
-PS.setPlanetStoreCard({ backend: { adapter: { info: { vendor: 'test vendor', architecture: 'arch', device: 'dev', description: 'a test card' } } } });
+// (the check of the planet wave) three 0.187's WebGPU backend keeps no adapter: the card's words are its device's
+// (`GPUDevice.adapterInfo`), and a stand-in shaped as three's backend is, with an adapter beside the device that is not three's
+PS.setPlanetStoreCard({ backend: { adapter: { info: { description: 'not three 0.187s' } }, device: { adapterInfo: { vendor: 'test vendor', architecture: 'arch', device: 'dev', description: 'a test card' } } } });
+const three = readFileSync(join(ROOT, 'node_modules', 'three', 'src', 'renderers', 'webgpu', 'WebGPUBackend.js'), 'utf8');
+ok(!/this\.adapter\s*=/.test(three) && /this\.device = device;/.test(three), "three's WebGPU backend keeps its device and no adapter of its own (so the card is read from the device)");
 const made = (preset: string): Any => LK.makeLook(G.presetLook(preset));
 const living = made('w3-naboo');
 const gen = { ...living.generated, size: 2048 };
@@ -66,7 +72,7 @@ const clouds = !!living.layers.clouds.on;
 const name = PS.planetName(gen, clouds, 2048);
 ok(BS.BAKE_NAME.test(name), `a kept bake's name is one the server takes (${name})`);
 const id = PS.planetIdentity(gen, clouds);
-ok(id.includes('a test card') && id.includes(String(G.LOOK_GENERATOR_REVISION)) && id.includes('"swg3js planet"'), "the identity carries the card, the generator's revision and three's");
+ok(id.includes('test vendor|arch|dev|a test card') && !id.includes('not three') && !id.includes('unknown card') && id.includes(String(G.LOOK_GENERATOR_REVISION)) && id.includes('"swg3js planet"'), "the identity carries the card (its device's words), the generator's revision and three's");
 const dials = G.dialsOf(gen.recipe, gen.version || 1) as { k: string; live?: boolean; type?: string }[];
 const live = dials.find((d) => d.live && d.type !== 'color' && typeof gen.dials[d.k] === 'number');
 const still = dials.find((d) => !d.live && d.type !== 'color' && d.type !== 'select' && typeof gen.dials[d.k] === 'number');
@@ -157,7 +163,10 @@ ok(!PS.planetKept(g1, true, W), 'nothing kept at first');
 ok((await PS.writePlanet(g1, true, W, H, layers)) === true && PS.PLANET_STORE_STATS.writes === 1, 'a bake is kept');
 const files = () => readdirSync(dir);
 ok(files().length === 1 && files()[0] === `${PS.planetName(g1, true, W)}.bake`, `as one file under its name, nothing half-written beside it (${files().join(', ')})`);
-ok(PS.planetKept(g1, true, W) && PS.planetKeptAnySize(g1, true) && !PS.planetKept(g1, true, 2048), 'the page knows it is kept, at its size');
+ok(PS.planetKept(g1, true, W) && !PS.planetKept(g1, true, 2048), 'the page knows it is kept, at its size');
+// (the look whose bake was kept just now: written with its clouds)
+const lookG1 = { ...living, layers: { ...living.layers, clouds: { ...living.layers.clouds, on: true } }, generated: g1 };
+ok(PS.planetKeptAt(lookG1, [W]) && !PS.planetKeptAt(lookG1, [W, 2048]) && !PS.planetKeptAt(lookG1, [2048]) && !PS.planetKeptAt(lookG1, []), "and a look's kit is left alone only where it is kept at every size the screen may bake it at (kept at one, it is baked fresh at another)");
 const disk = statSync(join(dir, files()[0])).size;
 ok(disk < file.length, `the file is packed losslessly (${file.length} bytes as written, ${disk} on disk)`);
 const read = await PS.readPlanet(g1, true, W, H);

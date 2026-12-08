@@ -136,7 +136,7 @@ const h = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest(
   const gen = { ...G.presetLook('w-coruscant-rings').generated, size: 1024 };
   gen.dials = { ...gen.dials, softEdges: 0.5 };
   const set = new G.GeneratedSet(1024);
-  await set.warm(stand, gen, { withClouds: true, again: true });
+  await set.warm(stand, gen, { withClouds: true });
   await set.bake(stand, gen, { withClouds: true, ringless: true });
   ok(asked.length === 6 && drawn.length === 6, `a ring city with soft edges bakes six passes (height, its metal, its colour into the soft picture, the soft pass, relief, clouds): asked ${asked.length}, drawn ${drawn.length}`);
   ok(drawn.every((d, i) => d.mat === asked[i].mat && d.rt === asked[i].rt), 'each pass is drawn with the very material, into the very target, the warm asked it against');

@@ -15,6 +15,7 @@ the player's side is in the root `README.md` under **The launcher**.
 | `checks.mjs` | The folder and disk checks, each answering one sentence. | In the release |
 | `plan.mjs` | From `status --json` to the steps the page lists, which steps are stuck, and the half-written files set aside before a run (the last two are the converter's driver's too). | In the release |
 | `serve.mjs` | Content types, byte ranges, path checks. | In the release |
+| `bakeStore.mjs` | The finished planets kept on this computer: the game's page asks `/__bakes/` to list, read, keep and clear them (only its own names, a bake's own shape, from this machine and the game's own page), least recently used first out past the limit. The Vite dev server answers with the same module. | In the release |
 | `pack.mjs` | Packs a release: the archive and its record. | CI, and here to try a release |
 | `build-exe.mjs` | Builds the exe (`npm run launcher:build`). | Windows |
 | `tests/launcher.test.mjs` | Everything above that can be tried with no network (`npm run test:launcher`, part of `test:all`). | Anywhere |
@@ -77,7 +78,10 @@ acceptable way (download a pinned portable Node from nodejs.org) was not needed.
 - `loader.cjs` the four-line loader above;
 - `logs\launcher.log` the bootstrap's and the launcher's lines, `logs\convert-<time>.log` one per
   Convert, `logs\relay.log` the server's;
-- `server\` the hosted server's world (its `--data=`).
+- `server\` the hosted server's world (its `--data=`);
+- `bakes-private\` the finished planets this machine's card baked (`bakeStore.mjs`, at `/__bakes/`), so a planet seen once
+  skips its bake at the next loading screen; 2 GiB at most to start (`SWG3JS_BAKES_MB`), the least recently used let go first.
+  Deleting it, or `__debug.bakes({ clear: true })` in the game, only costs the next arrivals their bakes again.
 
 The converted content is wherever the player chose, never in here.
 

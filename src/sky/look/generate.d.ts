@@ -15,8 +15,8 @@ export class GeneratedSet {
   /** (The planet wave) How many times its pictures were laid from a kept bake (`fill`), absent before the first. */
   filled?: number;
   disposed: boolean;
-  /** The bake's passes' pipelines asked for on a renderer before it bakes; resolves with the milliseconds awaited. */
-  warm(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean; again?: boolean }): Promise<number>;
+  /** The bake's passes' pipelines asked for on a renderer before it bakes (each once a kit); resolves once every ask has answered. */
+  warm(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean }): Promise<void>;
   /** Bake (queued after any bake already running); resolves with its milliseconds. */
   bake(renderer: unknown, gen: Record<string, unknown>, o?: { withClouds?: boolean }): Promise<number>;
   /** Every texel of one of its textures (RGBA8), or null where it has none. */
@@ -29,8 +29,8 @@ export class GeneratedSet {
   static keyOf(gen: Record<string, unknown>, withClouds: boolean): string;
 }
 
-/** (The planet wave) A bake kit's identity: its recipe's version, blend and features (never its size, seed or dials). */
-export function kitIdOf(gen: Record<string, unknown>): string;
+/** (The planet wave) A bake kit's key: its recipe's version, blend and features (never its size, seed or dials). */
+export function kitKey(gen: Record<string, unknown>): string;
 
 /** (The planet wave) The materials of a kit's passes as `warm` asks for them (the clouds' only where asked). */
 export function kitMaterials(gen: Record<string, unknown>, withClouds?: boolean): object[];

@@ -336,15 +336,17 @@ export interface GpuLooks {
   askLater(): number;
   /**
    * (The planet wave) A look's bake kit put by to be asked by `askLater` (in play, a few at a time): the looks of the zone a trip
-   * from here most likely reaches next. True where it was put by (not asked already, nor put by).
+   * from here most likely reaches next, `where` that zone's kind (a ground sky's or a space zone's). True where it was put by
+   * (not asked already, nor put by, nor kept on this computer at every size that zone may bake it at).
    */
-  later(look: import('../sky/look/bodiesFile.ts').BodyLook, most: number): boolean;
+  later(look: import('../sky/look/bodiesFile.ts').BodyLook, where: 'sky' | 'space'): boolean;
   /**
    * A look's bake kit asked for ahead at a loading screen's start (never awaited: its pipelines land while the world loads),
    * under the one key every wait on it asks (`lookBake.ts`' `kitKeyOf`), though its flat pictures are stored (a planet drawn
-   * whole bakes all the same). The world asks it for every look its zone's places wear (`warmZoneLooks`).
+   * whole bakes all the same); not where the look is kept on this computer at every size the zone (`where`) may bake it at. The
+   * world asks it for every look its zone's places wear (`warmZoneLooks`).
    */
-  warm(look: import('../sky/look/bodiesFile.ts').BodyLook, most: number): Promise<void>;
+  warm(look: import('../sky/look/bodiesFile.ts').BodyLook, where: 'sky' | 'space'): void;
   /** A loading screen's looks begin: the bake cache's budget whole again for them (the bodies' air tables begin it again after). */
   beginScreen(): void;
   /** The same pictures where this session already has them, else null: never bakes, never reads the storage; safe anywhere. */
@@ -437,13 +439,8 @@ export interface GpuLookBodies {
    */
   make(plans: readonly import('../sky/bodies/lookBody.ts').LookBodyPlan[], tier: number, putOff?: string[]): Promise<GpuLookBodySet>;
   /**
-   * (The fixer of pass 2, wave 5) The plans whose looks' bake kits land within the screen's wait (`LOOK_BODY_TUNE.kitWaitMs`):
-   * the rest left out, their places into `putOff`, to wear their looks from the next screen. Behind a screen alone.
-   */
-  ready(plans: readonly import('../sky/bodies/lookBody.ts').LookBodyPlan[], putOff: string[]): Promise<import('../sky/bodies/lookBody.ts').LookBodyPlan[]>;
-  /**
    * (The sky round's fixer) The plans' looks' bake kits asked for now, never awaited (an applied system's bodies, as soon as its
-   * motion is made behind the screen), so `ready` finds them under way. Answers how many were asked.
+   * motion is made behind the screen), so `make` finds them under way. Answers how many were asked.
    */
   warm(plans: readonly import('../sky/bodies/lookBody.ts').LookBodyPlan[]): number;
   /** The frame's numbers (`LOOK_BODY_IN`), written into its fields by the world before `frame`. */
