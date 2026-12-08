@@ -1,0 +1,214 @@
+// The clouds' consolidation, C1.1: every program three holds counted a stage against the device's limits, and the clouds stood down
+// where one of theirs failed on the card.
+//
+// What is read: three's own pipeline cache (`renderer._pipelines.caches`, a map of every pipeline it made), each pipeline's stages
+// (`vertexProgram` and `fragmentProgram`, or a compute's `computeProgram`), each stage's WGSL as three built it (`code`), and whether
+// the card refused it (`backend.get(pipeline).error`, which three's `WebGPUPipelineUtils.createRenderPipeline` and
+// `createComputePipeline` set where the device's error scope caught a failure, and which `WebGPUBackend.draw` and `compute` then step
+// over without a word). A render stage carries its material's name (the clouds' `fx.gpu.clouds.*`); a compute's carries its node's
+// name, which the clouds' computes are given (`setName`, nothing of the program's text). A compute's text is read the same way, from
+// the cache: `renderer.debug.getShaderAsync` builds render objects alone. The pinned methods are in `patchTable.ts` (the warm-up's).
+//
+// When: once a loading screen's programs are built (`world.ts`, behind the screen), and each time the clouds' own programs land. Never
+// in a frame: the census walks a map and makes its rows.
+
+/** A stage's bindings: sampled textures, samplers, storage buffers, storage textures, uniform buffers. */
+export interface BindingCount {
+  tex: number;
+  smp: number;
+  sbuf: number;
+  stex: number;
+  ubuf: number;
+}
+
+/**
+ * The bindings a stage's WGSL declares (three writes each at module scope: `@binding(n) @group(g) var NAME : TYPE;`,
+ * `var<storage, …> NAME : …`, `var<uniform> NAME : …`), each the layout's entry for that stage. A function's own `var` holds no
+ * texture or sampler and no address space of a binding's, so it counts as nothing.
+ */
+export function countBindings(wgsl: string): BindingCount {
+  const out: BindingCount = { tex: 0, smp: 0, sbuf: 0, stex: 0, ubuf: 0 };
+  for (const m of wgsl.matchAll(/\bvar(<[^>]*>)?\s+([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)/g)) {
+    const q = (m[1] ?? '').replace(/\s/g, '');
+    const ty = m[3];
+    if (q.startsWith('<storage')) out.sbuf++;
+    else if (q.startsWith('<uniform')) out.ubuf++;
+    else if (q.length > 0) continue;
+    else if (ty.startsWith('texture_storage')) out.stex++;
+    else if (ty.startsWith('texture_')) out.tex++;
+    else if (ty === 'sampler' || ty === 'sampler_comparison') out.smp++;
+  }
+  return out;
+}
+
+/** One stage of one program as counted. */
+export interface CensusRow extends BindingCount {
+  /** The material's name (a render stage) or the compute node's ('' where it has none). */
+  name: string;
+  stage: string;
+  /** The card refused the program (three's `error` on its pipeline). */
+  failed: boolean;
+  /** Which of the stage's limits it stands at or over ('tex', 'smp', 'sbuf'). */
+  at: string[];
+}
+
+/** The limits a stage is held to (the device's own). */
+export interface StageLimits {
+  tex: number;
+  smp: number;
+  sbuf: number;
+}
+
+/** The clouds' programs by name: their materials' and their computes'. */
+export const CLOUD_PROGRAM = 'fx.gpu.clouds';
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Each stage's count, kept by its stage object. */
+const COUNTED = new WeakMap<object, BindingCount>();
+
+/**
+ * Every program three holds, a row a stage (`renderer._pipelines.caches`), each against `limits`; a program three has not yet made (its
+ * stage not there) is not counted. Allocates its rows: never in a frame.
+ */
+export function programCensus(renderer: Any, limits: StageLimits): CensusRow[] {
+  const rows: CensusRow[] = [];
+  const caches: Map<unknown, Any> | undefined = renderer?._pipelines?.caches;
+  if (!caches) return rows;
+  const be = renderer.backend;
+  for (const p of caches.values()) {
+    const failed = be?.get?.(p)?.error === true;
+    const stages = p?.isComputePipeline === true ? [p.computeProgram] : [p?.vertexProgram, p?.fragmentProgram];
+    for (const s of stages) {
+      if (!s || typeof s.code !== 'string') continue;
+      // (Counted once a stage: three keeps one stage object a text, so a later census reads the count it made.)
+      let c = COUNTED.get(s);
+      if (c === undefined) {
+        c = countBindings(s.code);
+        COUNTED.set(s, c);
+      }
+      const at: string[] = [];
+      if (c.tex >= limits.tex) at.push('tex');
+      if (c.smp >= limits.smp) at.push('smp');
+      if (c.sbuf >= limits.sbuf) at.push('sbuf');
+      rows.push({ name: typeof s.name === 'string' ? s.name : '', stage: String(s.stage ?? ''), failed, at, ...c });
+    }
+  }
+  return rows;
+}
+
+/** A row in words: its name and stage, its counts against the limits. */
+export function rowWords(r: CensusRow, limits: StageLimits): string {
+  return `${r.name || '(unnamed)'} ${r.stage}: ${r.tex} of ${limits.tex} textures, ${r.smp} of ${limits.smp} samplers, ${r.sbuf} of ${limits.sbuf} storage buffers`;
+}
+
+/**
+ * The census's record (`__debug.gpu().bindings`): the limits counted against, how many programs and stages, the most of each a stage
+ * holds, every stage at or over a limit (named: a lit program there is said loudly and nothing else is done), every failed program.
+ */
+export const BINDING_CENSUS = {
+  runs: 0,
+  limits: { tex: 16, smp: 16, sbuf: 8 } as StageLimits,
+  stages: 0,
+  most: { tex: 0, smp: 0, sbuf: 0 },
+  atLimit: [] as string[],
+  failed: [] as string[],
+  /** Every stage already said in the console (said once each). */
+  said: new Set<string>(),
+};
+
+/**
+ * The census run (behind a loading screen, or as the clouds' programs land): the record rewritten, and each stage newly at or over a
+ * limit, and each newly failed, said once in the console. Answers the rows.
+ */
+export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) => void = (s) => console.warn(s)): CensusRow[] {
+  const rows = programCensus(renderer, limits);
+  const C = BINDING_CENSUS;
+  C.runs++;
+  C.limits = { ...limits };
+  C.stages = rows.length;
+  C.most = { tex: 0, smp: 0, sbuf: 0 };
+  C.atLimit = [];
+  C.failed = [];
+  for (const r of rows) {
+    if (r.tex > C.most.tex) C.most.tex = r.tex;
+    if (r.smp > C.most.smp) C.most.smp = r.smp;
+    if (r.sbuf > C.most.sbuf) C.most.sbuf = r.sbuf;
+    const words = rowWords(r, limits);
+    if (r.failed) {
+      C.failed.push(words);
+      // (The clouds' own say theirs in one line as they stand down, CLOUD_GUARD.)
+      if (!r.name.startsWith(CLOUD_PROGRAM) && !C.said.has(`failed ${words}`)) {
+        C.said.add(`failed ${words}`);
+        log(`[gpu] a program failed on the card: ${words}`);
+      }
+    } else if (r.at.length > 0) {
+      C.atLimit.push(words);
+      if (!C.said.has(`at ${words}`)) {
+        C.said.add(`at ${words}`);
+        log(`[gpu] a program stands at or over a stage's limit (${r.at.join(', ')}; one more binding and it fails on this card): ${words}`);
+      }
+    }
+  }
+  return rows;
+}
+
+/**
+ * The clouds' computes named before their pipelines are made (`fx.gpu.clouds.<part>`), so the census knows them: three hands a
+ * compute's stage its node's name (`ProgrammableStage`'s), and the name enters neither the program's text nor its pipeline's key.
+ */
+export function nameCloudComputes(nodes: readonly Any[], part: string): void {
+  for (const n of nodes) if (n && typeof n === 'object' && !n.name) n.name = `${CLOUD_PROGRAM}.${part}`;
+}
+
+/** The device's own limits a stage (the held switch's defaults where it holds them), WebGPU's defaults where it names none. */
+export function deviceLimitsOf(renderer: Any): StageLimits {
+  const l = renderer?.backend?.device?.limits ?? {};
+  const n = (v: unknown, d: number): number => (Number.isFinite(Number(v)) ? Number(v) : d);
+  return { tex: n(l.maxSampledTexturesPerShaderStage, 16), smp: n(l.maxSamplersPerShaderStage, 16), sbuf: n(l.maxStorageBuffersPerShaderStage, 8) };
+}
+
+/**
+ * The clouds' stand-down: `why` once one of their programs failed on the card (never retried: the sky is drawn without them until a
+ * reload), and the clouds' own check of a census's rows (`GpuCloudPass`'s, handed in as it is made).
+ */
+export const CLOUD_GUARD = { why: null as string | null, check: null as ((rows: CensusRow[]) => void) | null };
+
+/** A census now against the device's own limits, the clouds' check of it after (behind a loading screen; as the clouds' programs land). */
+export function censusNow(renderer: Any): CensusRow[] {
+  const rows = runCensus(renderer, deviceLimitsOf(renderer));
+  CLOUD_GUARD.check?.(rows);
+  return rows;
+}
+
+/** The clouds' failed programs among `rows` (their material's or compute's name `fx.gpu.clouds…`). */
+export function cloudFailures(rows: readonly CensusRow[]): CensusRow[] {
+  return rows.filter((r) => r.failed && r.name.startsWith(CLOUD_PROGRAM));
+}
+
+/**
+ * The march's own bindings, the bake's program's start (`bakeFits`): its fragment stage as last counted, and what the bake's program
+ * adds to it (its picture and that picture's sampler). Known starts from 85b8ff2's census (16 textures, 14 samplers; the bake's 17 and
+ * 15), counted again from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is today's
+ * program, which the march always builds beside any bake program.
+ */
+export const MARCH_BINDINGS = { tex: 16, smp: 14, bakeTex: 1, bakeSmp: 1, counted: false };
+
+/** The march's count from a census's rows: the least march fragment stage, and the most past it as the bake's own where one is there. */
+export function countMarch(rows: readonly CensusRow[]): void {
+  let lo: CensusRow | null = null;
+  let hi: CensusRow | null = null;
+  for (const r of rows) {
+    if (r.name !== `${CLOUD_PROGRAM}.march` || r.stage !== 'fragment' || r.failed) continue;
+    if (lo === null || r.tex < lo.tex || (r.tex === lo.tex && r.smp < lo.smp)) lo = r;
+    if (hi === null || r.tex > hi.tex || (r.tex === hi.tex && r.smp > hi.smp)) hi = r;
+  }
+  if (lo === null) return;
+  MARCH_BINDINGS.tex = lo.tex;
+  MARCH_BINDINGS.smp = lo.smp;
+  if (hi !== null && hi.tex > lo.tex) {
+    MARCH_BINDINGS.bakeTex = hi.tex - lo.tex;
+    MARCH_BINDINGS.bakeSmp = hi.smp - lo.smp;
+  }
+  MARCH_BINDINGS.counted = true;
+}

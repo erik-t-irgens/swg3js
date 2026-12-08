@@ -38,6 +38,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
+import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, nameCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
@@ -3416,10 +3417,13 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 
 /**
  * Row 24a's item 3: whether this device can draw the bake's program (one texture more in the march: 17 sampled textures a stage, past
- * WebGPU's default 16, `gpuLimits.ts`). A device held to the defaults keeps today's light march whatever the switch says.
+ * WebGPU's default 16, `gpuLimits.ts`). A device held to the defaults keeps today's light march whatever the switch says. (The clouds'
+ * consolidation, C1.1: from the march's own count, `MARCH_BINDINGS` (16 textures and 14 samplers until its text is counted as its
+ * programs land), plus the bake's picture and its sampler, against the device's textures and samplers a stage.)
  */
 export function bakeFits(): boolean {
-  return GPU_LIMITS.maxSampledTexturesPerShaderStage >= 17;
+  const M = MARCH_BINDINGS;
+  return M.tex + M.bakeTex <= GPU_LIMITS.maxSampledTexturesPerShaderStage && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
 }
 
 /**
@@ -3587,6 +3591,8 @@ export class GpuCloudPass implements FxPass {
 
   constructor(renderer: Any, sceneTarget: THREE.RenderTarget) {
     this.renderer = renderer;
+    // (The clouds' consolidation, C1.1: every census's rows read for the clouds' own failed programs, and the march's count kept.)
+    CLOUD_GUARD.check = (rows) => this.guardRows(rows);
     this.sceneTarget = sceneTarget;
     this.see = seeTextureOf(sceneTarget.texture);
     this.seeWorld = seeWorldTextureOf(sceneTarget.texture);
@@ -3694,6 +3700,8 @@ export class GpuCloudPass implements FxPass {
     this.building = Promise.all(jobs).then(() => {
       this.landed = true;
       CLOUD_MARCH_STATS.landed++;
+      // (C1.1: what landed counted, and a program the card refused stands the clouds down.)
+      censusNow(this.renderer);
     });
   }
 
@@ -3876,7 +3884,8 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     if (!this.sunCheckC) {
       this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
-      await r.compileComputeAsync([this.sunCheckC]);
+      nameCloudComputes([this.sunCheckC], 'sun');
+    await r.compileComputeAsync([this.sunCheckC]);
     }
     const t0 = performance.now();
     const want = Math.max(1, Math.round(o.frames ?? 40));
@@ -3971,6 +3980,7 @@ export class GpuCloudPass implements FxPass {
     const made = { reads: want, ceil: wantCeil, bake: wantBake, on, off, bon, boff, con, coff, bcon, bcoff, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
+      censusNow(this.renderer);
     });
     this.readsNext = made;
     return made.done;
@@ -4089,10 +4099,36 @@ export class GpuCloudPass implements FxPass {
     if (this.building) await this.building;
     if (this.noise) await this.noise.bakeAll();
     if (this.rn) await this.rn.bakeAll();
+    // (C1.1: the noises' computes landed too: counted, and a failed one stands the clouds down.)
+    censusNow(this.renderer);
+  }
+
+  /**
+   * The clouds' consolidation, C1.1: a census's rows read for the march's own count (`bakeFits`) and for any of the clouds' programs
+   * the card refused (three's pipeline state, never the warm-up's timer): then the clouds stand down with one console line saying which
+   * and why, and nothing is retried (`CLOUD_GUARD.why`; `enabled` answers no from then on, the report says it).
+   */
+  private guardRows(rows: CensusRow[]): void {
+    countMarch(rows);
+    if (CLOUD_GUARD.why !== null) return;
+    const bad = cloudFailures(rows);
+    if (bad.length === 0) return;
+    // (The stage that says why: one at or over a limit first, else a fragment's or a compute's; a refused pipeline marks both its stages.)
+    const pick = bad.find((r) => r.at.length > 0) ?? bad.find((r) => r.stage !== 'vertex') ?? bad[0];
+    const more = bad.filter((r) => r.stage !== 'vertex').length - 1;
+    CLOUD_GUARD.why = `a program of theirs failed on this card: ${rowWords(pick, deviceLimitsOf(this.renderer))}${more > 0 ? ` (and ${more} more of their programs)` : ''}`;
+    console.error(`[clouds] stood down, ${CLOUD_GUARD.why}; nothing is retried, and the sky is drawn without them until a reload`);
   }
 
   enabled(ctx: FxFrameContext): boolean {
     CLOUD_DRAW.ready = this.progress();
+    if (CLOUD_GUARD.why !== null) {
+      // (C1.1: stood down, a program of theirs failed on the card.)
+      this.drewLast = false;
+      CLOUD_DRAW.drew = false;
+      this.stoodAt = ctx.frame;
+      return false;
+    }
     // Under water is the camera really below the surface (cameraSubmerged, what anything that draws reads), never the safe
     // answer with its margin (cameraUnderwater, true in plain air near water: the march stood down over Mos Eisley's street).
     const draws = cloudsWouldDraw(ctx.space, ctx.cameraSubmerged, AIR.frame.on && AIR.tables !== null && AIR.tables.ready);
@@ -4430,6 +4466,7 @@ export class GpuCloudPass implements FxPass {
       this.pprobe = p;
       void Promise.all(jobs).then(() => {
         p.ready = true;
+        censusNow(this.renderer);
       });
     });
   }
@@ -4726,7 +4763,9 @@ export class GpuCloudPass implements FxPass {
   report(): Record<string, unknown> {
     return {
       drewLast: this.drewLast,
-      whyNot: this.drewLast ? null : cloudsWhyNot(false, false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
+      // (C1.1: why the clouds stood down, a program of theirs refused by the card; null while they stand.)
+      stoodDown: CLOUD_GUARD.why,
+      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : cloudsWhyNot(false, false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
       trace: [this.hist[0].width, this.hist[0].height],
       // Pass 3, wave 2 (maker T): the fill-in, flight mode and the tier's steps.
       reuse: {
@@ -4854,7 +4893,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long !== undefined && typeof s.long !== 'boolean') return `${side}.long: true or false, not ${JSON.stringify(s.long)}`;
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
-    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (${GPU_LIMITS.maxSampledTexturesPerShaderStage} sampled textures a stage)`;
+    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device cannot bind the bake's texture in the march (the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
     const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true };
     return { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
   };

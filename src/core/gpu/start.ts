@@ -92,7 +92,8 @@ import { CARRIED_LIGHTS } from './carriedLights.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
 // Row 24a, item 1: the limits asked of the adapter.
-import { GPU_LIMITS, keepGrantedLimits, limitsToAsk } from './gpuLimits.ts';
+import { GPU_LIMITS, keepGrantedLimits, keepWouldBeLimits, limitsHeldByAddress, limitsToAsk } from './gpuLimits.ts';
+import { BINDING_CENSUS, CLOUD_GUARD, MARCH_BINDINGS, censusNow, deviceLimitsOf } from './bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -200,12 +201,18 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   const canvasMsaa = readCanvasMsaa();
   // Row 24a, item 1: the sampled textures and storage buffers a stage asked up to what the adapter offers (`gpuLimits.ts`), never
   // past it; a device held to WebGPU's defaults keeps them, and whatever needs more stands off there (`GPU_LIMITS`).
-  const requiredLimits = limitsToAsk(adapter.limits);
+  // (The clouds' consolidation, C1.1: `?gpuLimits=default`, read here once, asks nothing, so the device holds WebGPU's defaults while
+  // the game is told what asking would have granted, and a program past the defaults truly fails on the card: the guard's proof.)
+  const held = limitsHeldByAddress(typeof location === 'undefined' ? null : location.search);
+  const requiredLimits = held ? {} : limitsToAsk(adapter.limits);
   const renderer: Any = new WebGPURenderer({ canvas, antialias: canvasMsaa, powerPreference: POWER, stencil: true, reversedDepthBuffer: opts.reversedDepth, requiredLimits } as Any);
   await renderer.init();
   if (renderer.backend?.isWebGPUBackend !== true) throw new Error('three fell back to its WebGL2 backend');
   const device = renderer.backend.device;
-  keepGrantedLimits(device);
+  if (held) {
+    keepWouldBeLimits(adapter.limits);
+    console.warn('[gpu] gpuLimits=default: the device holds WebGPU\'s default limits while the game builds as if granted more (a debugging switch; programs past the defaults will fail)');
+  } else keepGrantedLimits(device);
   GPU_LIMITS.asked = Object.keys(requiredLimits).length > 0;
   const granted: string[] = device ? [...device.features].map(String).sort() : [];
   shim(renderer);
@@ -470,6 +477,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     bundles,
     chain,
     compiled: () => warm.compiled(),
+    census: () => void censusNow(renderer),
     compileMark: () => warm.mark(),
     compiledSince: (mark: number) => warm.since(mark),
     compileNow(fn: () => void) {
@@ -629,6 +637,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
         adapter: { vendor: adapter.vendor, architecture: adapter.architecture, description: adapter.description, device: adapter.device, fallbackAdapter: adapter.fallback, asked: POWER, switch: "?gpu=low on the address asks for the low-power adapter (pass 1, wave 6: the quality tiers' card budgets measured on a processor's own graphics); the browser may answer with the strong one either way" },
         features: { asked: 'every feature the adapter offers (three asks for all of them)', offered: adapter.features, granted },
         // Row 24a, item 1: the limits asked of the adapter (`gpuLimits.ts`) and what the device holds of them.
+        // (The clouds' consolidation, C1.1: the device's own a stage, which `?gpuLimits=default` holds to WebGPU's defaults, and the census.)
+        bindings: { device: deviceLimitsOf(renderer), census: { runs: BINDING_CENSUS.runs, stages: BINDING_CENSUS.stages, most: { ...BINDING_CENSUS.most }, atLimit: [...BINDING_CENSUS.atLimit], failed: [...BINDING_CENSUS.failed] }, march: { ...MARCH_BINDINGS }, cloudsStoodDown: CLOUD_GUARD.why },
         limits: { asked: requiredLimits, granted: { ...GPU_LIMITS }, offered: { maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage, maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage, maxUniformBuffersPerShaderStage: adapter.limits.maxUniformBuffersPerShaderStage, maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage, maxTextureDimension3D: adapter.limits.maxTextureDimension3D, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } },
         reversedDepth: renderer.reversedDepthBuffer === true,
         frame: { draws: frame.draws, triangles: frame.triangles, drawsSteppedOver: frame.skipped },

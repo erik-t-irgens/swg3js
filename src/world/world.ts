@@ -9832,6 +9832,10 @@ export class World {
     // On WebGPU (the GPU port's step 3) the batches were listed for the warm-up, built on its own clock: waited for here,
     // every pipeline landed, as the links are above on WebGL.
     if (GPU.webgpu) await GPU.rt!.compiled();
+    // The clouds' consolidation, C1.1: every program built behind the screen counted against the device's limits a stage; one at or
+    // over a limit is said loudly (the console, `__debug.gpu().bindings`) and nothing else, and a failed one of the clouds' stands
+    // them down. Behind the screen alone: it walks three's pipelines and reads each new program's text once.
+    if (GPU.webgpu) GPU.rt!.census();
     const t = this.outrightLinks;
     t.issued += flight.issued;
     t.resolved += flight.resolved;

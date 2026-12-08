@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import { Storage3DTexture, StorageTexture } from 'three/webgpu';
 import * as TSL from 'three/tsl';
+import { nameCloudComputes } from '../../core/gpu/bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -306,7 +307,9 @@ export class CloudNoise {
       const r = this.renderer;
       const jobs: Promise<unknown>[] = [];
       if (typeof r.compileComputeAsync === 'function') {
-        for (const n of [this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
+        // (The clouds' consolidation, C1.1: named for the census, `fx.gpu.clouds.noise`, whose failure stands the clouds down.)
+      nameCloudComputes([this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)], 'noise');
+      for (const n of [this.shapeNode, this.curlNode, this.compositeNode, ...this.mips.map((m) => m.node)]) jobs.push(Promise.resolve(r.compileComputeAsync(n)).catch(() => {}));
       }
       this.compiling = Promise.all(jobs).then(() => {
         this.compiledOnce = true;

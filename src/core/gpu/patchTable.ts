@@ -104,6 +104,13 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'Renderer', method: 'renderObject', file: 'three.webgpu.js' },
       { cls: 'Renderer', method: '_renderObjectDirect', file: 'three.webgpu.js' },
       { cls: 'Pipelines', method: 'getForRender', file: 'three.webgpu.js' },
+      // The clouds' consolidation, C1.1: what the warm-up built is counted and a failure read where three leaves it (`bindingCensus.ts`):
+      // a refused render or compute pipeline's `error` set by its maker, its draws and dispatches stepped over, each stage's text and name.
+      { cls: 'WebGPUPipelineUtils', method: 'createRenderPipeline', file: 'three.webgpu.js' },
+      { cls: 'WebGPUPipelineUtils', method: 'createComputePipeline', file: 'three.webgpu.js' },
+      { cls: 'WebGPUBackend', method: 'draw', file: 'three.webgpu.js' },
+      { cls: 'WebGPUBackend', method: 'compute', file: 'three.webgpu.js' },
+      { cls: 'Pipelines', method: 'getForCompute', file: 'three.webgpu.js' },
     ],
   },
   {

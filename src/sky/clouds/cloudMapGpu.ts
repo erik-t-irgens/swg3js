@@ -28,6 +28,7 @@ import {
   type CloudMapFace,
 } from './cloudLayers.ts';
 import { CLOUD_MAP_PARTS, CLOUD_REGION_MAX, EMPTY_FROM, FAR_SAMPLES, HEAP_FROM, MAP_TUNE_FLOATS, MIX_OCTAVES, PLAN_FLOATS, REGION_DUST, RING_VEC4, SALT_TURRETS, SHEET_OCTAVES, STORM_TYPE_A, STORM_TYPE_B, TURRET_SHIFT } from './cloudMap.ts';
+import { censusNow, nameCloudComputes } from '../../core/gpu/bindingCensus.ts';
 // Pass 3, W2b part B: the layout's lattices, salts and rank tables.
 import { LAT, LAYOUT_N, LAYOUT_SALT0, LUT_FLOATS, LUT_HEAP, LUT_LIFE, LUT_N, LUT_ONE, LUT_TWO, MAP_LUTS, MAP_LUT_STATE, RING_LAT0, RING_STEP0 } from './cloudMap.ts';
 // Pass 3, W2b part D: the sheet's table, the ranks' ends, the level's encoding, the ground's plan and its grid.
@@ -1698,7 +1699,10 @@ export class CloudMapGpu {
     // Pass 3, wave 2 (maker B): the parts' computes with the whole rings' (four compute pipelines, none built in play). Step 3's part 3:
     // and the storm slice's two with them (warmed with the map's, so a storm day builds nothing in play).
     // The empty-air jump: the gathering variants of all six, the slots' two resets and the bound, with them (none built in play).
+    // (The clouds' consolidation, C1.1: named for the census, `fx.gpu.clouds.map`; a failed one stands the clouds down.)
+    nameCloudComputes([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode, ...this.withStormJ, ...this.withStormPartsJ], 'map');
     await renderer.compileComputeAsync([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode, ...this.withStormJ, ...this.withStormPartsJ]);
+    censusNow(renderer);
     this.warmMs = performance.now() - t0;
     this.warmed = true;
   }

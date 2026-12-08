@@ -558,6 +558,11 @@ export interface GpuRuntime {
   readonly environment: GpuEnvironment;
   /** Answers once everything the warm-up has been handed is built and every pipeline asked for has landed (item 9). */
   compiled(): Promise<void>;
+  /**
+   * The clouds' consolidation, C1.1: every program three holds counted against the device's limits a stage (`bindingCensus.ts`): one at
+   * or over a limit said in the console, a failed one of the clouds' standing them down. Behind a loading screen alone.
+   */
+  census(): void;
   /** The warm-up's count of compiles so far: `compiledSince` waits for the ones made after it alone. */
   compileMark(): number;
   /** Answers once every compile made after `mark` is built and its pipelines have landed. */

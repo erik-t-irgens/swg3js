@@ -30,6 +30,7 @@ import { layerMeans } from '../../world/horizon/horizonDecode.ts';
 import { GROUND_GPU_STATS, GROUND_VIEW_CARRY, bakeHeightN, liveTexture, ringHeightAtN, ringDistLevelN, ringDropN, ringEdgeLevelN, ringLevelOfN, ringMorphN, ringNodes, ringReachN, ringVertexN } from './gpuGround.ts';
 import { GPU_LOOKS, LOOKS_AT_LOAD } from './looks.ts';
 import { WARM_PATCH, WARM_STATS } from './patchWarm.ts';
+import { countBindings } from './bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -494,7 +495,11 @@ export async function horizonSelfTestGpu(renderer: Any, o: HorizonSelfTestInput)
     const vs = sampledTexturesOf(sh.vertexShader);
     const fs = sampledTexturesOf(sh.fragmentShader);
     const most = renderer.backend?.device?.limits?.maxSampledTexturesPerShaderStage ?? 16;
-    out.samplers = { vertex: { units: vs.length, names: vs }, fragment: { units: fs.length, names: fs }, most, within: vs.length <= most && fs.length <= most };
+    // (The clouds' consolidation, C1.1: the samplers a stage too, against the device's own; `countBindings`, the census's counter.)
+    const mostSamplers = renderer.backend?.device?.limits?.maxSamplersPerShaderStage ?? 16;
+    const vc = countBindings(sh.vertexShader);
+    const fc = countBindings(sh.fragmentShader);
+    out.samplers = { vertex: { units: vs.length, names: vs, samplers: vc.smp }, fragment: { units: fs.length, names: fs, samplers: fc.smp }, most, mostSamplers, within: vs.length <= most && fs.length <= most && vc.smp <= mostSamplers && fc.smp <= mostSamplers };
   } catch (e) {
     out.samplers = { failed: String((e as Error)?.message ?? e).slice(0, 300) };
   }

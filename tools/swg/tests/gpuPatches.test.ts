@@ -92,6 +92,10 @@ const RECORDED: Record<string, string> = {
   // with the node taken off, and an object uniform written only at a full refresh).
   'three.webgpu.js Renderer.setRenderTarget': '2980238c59690ed8',
   'three.webgpu.js WebGPUPipelineUtils.createRenderPipeline': 'b9abd2e9cd4ebc78',
+  // The clouds' consolidation, C1.1: the guard's (a refused compute pipeline's `error`, its dispatch stepped over, its stage's name).
+  'three.webgpu.js WebGPUPipelineUtils.createComputePipeline': 'f738bd426911e845',
+  'three.webgpu.js WebGPUBackend.compute': 'cd4882d1a23cd8f0',
+  'three.webgpu.js Pipelines.getForCompute': 'fd226be3db7fde03',
   'three.webgpu.js Renderer.setMRT': '18f51ab3974c04e1',
   'three.webgpu.js Renderer.getMRT': '9dc79c67a44c989b',
   'three.webgpu.js RenderContexts.get': 'b051adc7e813e0b6',

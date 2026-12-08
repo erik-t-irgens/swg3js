@@ -1,0 +1,155 @@
+// The clouds' consolidation, C1.1 (`A:\swg3js\port\pass3-design\clouds-consolidation\C1.md`): the guards. Every check runs the game's
+// own code, or reads its source where only the browser builds the programs:
+//   1. the counter: a stage's textures, samplers, storage buffers, storage textures and uniform buffers as three declares them;
+//   2. the census over three's pipeline cache (a stand-in of its shape): each stage counted against the device's limits, a refused
+//      pipeline read from three's own `error`, the march's count kept and the bake's start (`bakeFits`) taken from it;
+//   3. the stand-down: a failed program of the clouds' stands them down with one console line, nothing retried, and a lit program at a
+//      limit is said and nothing else; never the warm-up's timer;
+//   4. the limits: samplers asked and kept; the address switch that holds the device to WebGPU's defaults read once at start;
+//   5. the wiring: where the census runs and the clouds' computes named.
+// Run: node tools/swg/tests/bindingCensus.test.ts
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+let checks = 0;
+const ok = (cond: boolean, what: string) => {
+  assert.ok(cond, what);
+  checks++;
+  console.log(`ok   ${what}`);
+};
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const src = (p: string): string => readFileSync(root + p, 'utf8').replace(/\r\n/g, '\n');
+
+const BC = await import('../../../src/core/gpu/bindingCensus.ts');
+const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
+const MA = await import('../../../src/sky/clouds/cloudMarch.ts');
+
+// A stage as three writes one (its bindings at module scope, a function's own `var` after).
+const stage = (tex: number, smp: number, sbuf: number, extra = ''): string => {
+  const out: string[] = ['diagnostic( off, derivative_uniformity );', 'struct NodeBuffer_1Struct { nodeUniforms : array< vec4<f32>, 4 > };'];
+  let b = 0;
+  for (let i = 0; i < tex; i++) out.push(`@binding( ${b++} ) @group( 1 ) var tex_${i} : texture_${i % 3 === 0 ? '3d' : '2d'}<f32>;`);
+  for (let i = 0; i < smp; i++) out.push(`@binding( ${b++} ) @group( 1 ) var tex_${i}_sampler : sampler${i === 1 ? '_comparison' : ''};`);
+  for (let i = 0; i < sbuf; i++) out.push(`@binding( ${b++} ) @group( 1 ) var<storage, read> NodeBuffer_${i} : NodeBuffer_1Struct;`);
+  out.push(`@binding( ${b++} ) @group( 0 ) var<uniform> render : NodeBuffer_1Struct;`);
+  out.push(`@binding( ${b++} ) @group( 1 ) var store_0 : texture_storage_3d<rgba16float, write>;`);
+  out.push('var<private> lane : vec4<f32>;', '@fragment fn main() -> @location( 0 ) vec4<f32> { var nodeVar0 : vec4<f32>; var t : f32 = 1.0; return nodeVar0; }', extra);
+  return out.join('\n');
+};
+
+// ------------------------------------------------------------------------------------------------ 1. the counter
+{
+  const c = BC.countBindings(stage(17, 15, 3));
+  ok(c.tex === 17 && c.smp === 15 && c.sbuf === 3 && c.stex === 1 && c.ubuf === 1, `a stage as three writes it: 17 textures, 15 samplers (a comparison one among them), 3 storage buffers, 1 storage texture, 1 uniform buffer (${JSON.stringify(c)})`);
+  const none = BC.countBindings('fn f() -> f32 { var a : f32 = 1.0; var b : vec3<f32>; return a; }\nvar<private> p : f32;\nvar<workgroup> w : array<f32, 64>;');
+  ok(none.tex + none.smp + none.sbuf + none.stex + none.ubuf === 0, "a function's own `var`s and the private and workgroup ones are no bindings");
+}
+
+// ------------------------------------------------------------------------------------------------ 2. the census
+const program = (name: string, frag: string, failed = false, compute = false) => {
+  const p: Any = compute ? { isComputePipeline: true, computeProgram: { code: frag, stage: 'compute', name } } : { vertexProgram: { code: stage(0, 0, 0), stage: 'vertex', name }, fragmentProgram: { code: frag, stage: 'fragment', name } };
+  p.failed = failed;
+  return p;
+};
+const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16, maxStorageBuffersPerShaderStage: 8 }) => {
+  const caches = new Map<string, Any>();
+  ps.forEach((p, i) => caches.set(`k${i}`, p));
+  return { _pipelines: { caches }, backend: { get: (p: Any) => ({ error: p.failed === true }), device: { limits } } };
+};
+{
+  const r = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3), true), program('fx.gpu.clouds.map', stage(10, 10, 2), false, true), program('lit.ground', stage(16, 13, 1)), program('lit.leaf', stage(12, 9, 1))]);
+  const lim = BC.deviceLimitsOf(r);
+  const rows = BC.programCensus(r, lim);
+  ok(lim.tex === 16 && lim.smp === 16 && lim.sbuf === 8 && rows.length === 9, `every stage of every program three holds is a row (9: four render programs' two stages and a compute's one), against the device's own limits (${JSON.stringify(lim)})`);
+  const bake = rows.find((x) => x.failed && x.stage === 'fragment')!;
+  ok(bake.name === 'fx.gpu.clouds.march' && bake.stage === 'fragment' && bake.tex === 17 && bake.at.includes('tex') && !bake.at.includes('smp'), "a pipeline three marked refused (its `error`) is read as failed, its stage over the textures' limit");
+  const ground = rows.find((x) => x.name === 'lit.ground' && x.stage === 'fragment')!;
+  ok(ground.at.join() === 'tex' && rows.find((x) => x.name === 'lit.leaf' && x.stage === 'fragment')!.at.length === 0, 'a lit program at the limit (16 of 16 textures) is named at it; one under it is not');
+  BC.countMarch(rows);
+  ok(BC.MARCH_BINDINGS.tex === 16 && BC.MARCH_BINDINGS.smp === 14 && BC.MARCH_BINDINGS.counted, "the march's count is its least fragment stage that the card took (today's program: 16 textures, 14 samplers)");
+  const r2 = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3))]);
+  BC.countMarch(BC.programCensus(r2, lim));
+  ok(BC.MARCH_BINDINGS.bakeTex === 1 && BC.MARCH_BINDINGS.bakeSmp === 1, "and the bake's program's own, its most past it: one texture and one sampler");
+  // bakeFits from the count: the march's and the bake's against the device's textures and samplers a stage.
+  const keep = { ...LIM.GPU_LIMITS };
+  const fits = (tex: number, smp: number): boolean => {
+    LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = tex;
+    LIM.GPU_LIMITS.maxSamplersPerShaderStage = smp;
+    return MA.bakeFits();
+  };
+  const table = [fits(32, 16), fits(17, 15), fits(16, 16), fits(32, 14)];
+  ok(table.join() === 'true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32 and 16 fit, 17 and 15 fit, 16 textures do not (WebGPU's default), 14 samplers do not (${table.join()})`);
+  BC.MARCH_BINDINGS.tex = 17;
+  const grown = fits(17, 16);
+  BC.MARCH_BINDINGS.tex = 16;
+  ok(!grown, 'a march counted at 17 textures leaves no room for the bake on a device of 17: the count decides, not a fixed 17');
+  Object.assign(LIM.GPU_LIMITS, keep);
+}
+
+// ------------------------------------------------------------------------------------------------ 3. the stand-down
+{
+  const said: string[] = [];
+  const warnWas = console.warn;
+  const errWas = console.error;
+  console.warn = (s: string) => said.push(`warn ${s}`);
+  console.error = (s: string) => said.push(`error ${s}`);
+  const guard = (MA.GpuCloudPass.prototype as Any).guardRows as (rows: Any[]) => void;
+  const fakePass: Any = { renderer: rendererOf([]) };
+  BC.CLOUD_GUARD.check = (rows) => guard.call(fakePass, rows);
+  BC.CLOUD_GUARD.why = null;
+  const healthy = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('lit.ground', stage(16, 13, 1))]);
+  BC.censusNow(healthy);
+  const afterHealthy = BC.CLOUD_GUARD.why;
+  const litLines = said.filter((s) => s.startsWith('warn [gpu] a program stands at or over') && s.includes('lit.ground')).length;
+  BC.censusNow(healthy);
+  const litOnce = said.filter((s) => s.startsWith('warn [gpu] a program stands at or over') && s.includes('lit.ground')).length;
+  const failing = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3), true), program('lit.ground', stage(16, 13, 1))]);
+  BC.censusNow(failing);
+  BC.censusNow(failing);
+  console.warn = warnWas;
+  console.error = errWas;
+  const errors = said.filter((s) => s.startsWith('error'));
+  ok(afterHealthy === null && litLines === 1 && litOnce === 1, 'with every program taken, the clouds stand; a lit program at a limit is said once in the console and nothing else is done');
+  ok(BC.CLOUD_GUARD.why !== null && /fx\.gpu\.clouds\.march fragment: 17 of 16 textures/.test(BC.CLOUD_GUARD.why) && errors.length === 1 && /^error \[clouds\] stood down, .*nothing is retried/.test(errors[0]) && !said.some((s) => /warn \[gpu\] a program failed.*clouds/.test(s)), `a program of the clouds' the card refused stands them down with one console line saying which and why, however often counted (${errors[0]})`);
+  const ctx: Any = { frame: 41, space: false, cameraSubmerged: false };
+  const pass: Any = { progress: () => 1, drewLast: true, stoodAt: -10 };
+  const drew = (MA.GpuCloudPass.prototype as Any).enabled.call(pass, ctx);
+  ok(drew === false && pass.drewLast === false && pass.stoodAt === 41, 'stood down, the clouds draw nothing from then on (and the bake never keeps a gap across it)');
+  const guardSrc = src('src/core/gpu/bindingCensus.ts') + src('src/sky/clouds/cloudMarch.ts').slice(src('src/sky/clouds/cloudMarch.ts').indexOf('private guardRows('), src('src/sky/clouds/cloudMarch.ts').indexOf('enabled(ctx: FxFrameContext)'));
+  ok(!/landMs|setTimeout|WARM_TUNE|retry\(|\.build\(/.test(guardSrc), "the verdict is three's pipeline state alone: never the warm-up's 30 s timer, and nothing rebuilds");
+  BC.CLOUD_GUARD.why = null;
+  BC.CLOUD_GUARD.check = null;
+}
+
+// ------------------------------------------------------------------------------------------------ 4. the limits
+{
+  const ask = LIM.limitsToAsk({ maxSampledTexturesPerShaderStage: 48, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 });
+  ok(LIM.GPU_LIMIT_DEFAULTS.maxSamplersPerShaderStage === 16 && LIM.GPU_LIMIT_WANT.maxSamplersPerShaderStage === 16 && ask.maxSamplersPerShaderStage === undefined && ask.maxSampledTexturesPerShaderStage === 32, "samplers a stage are among the limits, asked no past WebGPU's 16 (asking changes nothing; they are kept and counted against)");
+  const keep = { ...LIM.GPU_LIMITS };
+  LIM.keepGrantedLimits({ limits: { maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 } });
+  const kept = LIM.GPU_LIMITS.maxSamplersPerShaderStage === 16 && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32;
+  ok(kept, "the device's granted samplers are kept beside its textures and storage buffers");
+  const words = ['?gpuLimits=default', '?a=1&gpuLimits=default', '?gpuLimits=default&b=2', '?gpuLimits=defaults', '?gpuLimits=', '', null];
+  const read = words.map((w) => LIM.limitsHeldByAddress(w as string | null)).join();
+  ok(read === 'true,true,true,false,false,false,false', `the switch is the address's gpuLimits=default alone (${read})`);
+  LIM.keepWouldBeLimits({ maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 });
+  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (and on the card it fails, the real failure)');
+  Object.assign(LIM.GPU_LIMITS, keep);
+  const s = src('src/core/gpu/start.ts');
+  ok((s.match(/limitsHeldByAddress\(/g) ?? []).length === 1 && s.indexOf('limitsHeldByAddress(') < s.indexOf('new WebGPURenderer(') && /const requiredLimits = held \? \{\} : limitsToAsk\(adapter\.limits\);/.test(s) && /if \(held\) \{\n\s*keepWouldBeLimits\(adapter\.limits\);/.test(s), 'the switch is read once at start, before the device is asked for, and costs one look at the address when absent');
+}
+
+// ------------------------------------------------------------------------------------------------ 5. the wiring
+{
+  const w = src('src/world/world.ts');
+  ok(/if \(GPU\.webgpu\) await GPU\.rt!\.compiled\(\);\n(\s*\/\/[^\n]*\n)*\s*if \(GPU\.webgpu\) GPU\.rt!\.census\(\);/.test(w) && /census: \(\) => void censusNow\(renderer\),/.test(src('src/core/gpu/start.ts')) && !/bindingCensus/.test(w), 'the census runs behind the loading screen once every program is built');
+  const parts: [string, string][] = [['src/sky/clouds/cloudNoise.ts', 'noise'], ['src/sky/clouds/cloudRecipeGpu.ts', 'recipe'], ['src/sky/clouds/cloudMapGpu.ts', 'map'], ['src/sky/clouds/cloudBakeGpu.ts', 'bake'], ['src/sky/clouds/cloudMarch.ts', 'sun']];
+  const named = parts.filter(([f, p]) => new RegExp(`nameCloudComputes\\([^;]*'${p}'\\);\\n(\\s*//[^\\n]*\\n)*[^\\n]*compileComputeAsync|nameCloudComputes\\([^;]*'${p}'\\);\\n\\s*(this\\.compiling = Promise\\.resolve\\(renderer\\.compileComputeAsync|await r(enderer)?\\.compileComputeAsync|for \\(const n of)`).test(src(f)));
+  ok(named.length === parts.length, `each of the clouds' computes is named before its pipeline is made (${named.map((x) => x[1]).join(', ')}), the swallowed compiles of the noise and the recipe among them`);
+  const m = src('src/sky/clouds/cloudMarch.ts');
+  ok((m.match(/censusNow\(this\.renderer\)/g) ?? []).length >= 4 && /CLOUD_GUARD\.check = \(rows\) => this\.guardRows\(rows\);/.test(m), "the clouds' programs are counted as each lands (the build, a pair, the noises, a probe), the pass's check handed to the census");
+}
+
+console.log(`\nbindingCensus: ${checks} checks passed`);

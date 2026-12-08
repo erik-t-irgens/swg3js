@@ -363,7 +363,9 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     ['src/world/portalRender.ts', 'if (GPU.webgpu) GPU.rt!.bundles.frame(camera);', '// The frame an exit comes into view the shadows are drawn here, before the world pass, so nothing pops.'],
     ['src/world/world.ts', 'if (GPU.webgpu) GPU.rt!.bundles.attach(this.scene, portals.narrowParents);', '// Round every shadow pass (the sixth wave): the batches follow their sources and take over their casting for the'],
     ['src/world/world.ts', 'if (GPU.webgpu) return this.gpuReady(objects, own);', "// On a page on screen the idle rule's bounds are the long ones (`PACE_TUNE.idleShownMs`): frames stand still there"],
-    ['src/world/world.ts', 'if (GPU.webgpu) await GPU.rt!.compiled();', 'const t = this.outrightLinks;'],
+    // (The clouds' consolidation, C1.1: the census right after the warm-up's wait, its own WebGPU line before the line ce6b94c had.)
+    ['src/world/world.ts', 'if (GPU.webgpu) await GPU.rt!.compiled();', "// The clouds' consolidation, C1.1: every program built behind the screen counted against the device's limits a stage; one at or"],
+    ['src/world/world.ts', 'if (GPU.webgpu) GPU.rt!.census();', 'const t = this.outrightLinks;'],
   ];
   for (const [f, gpu, gl] of added) {
     const l = lines(f);
