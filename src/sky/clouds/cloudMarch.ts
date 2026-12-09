@@ -3029,7 +3029,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             const ea = float(max(sfLast, t.sub(ds))).toVar('swgCloudStA');
             const eb = float(tm).toVar('swgCloudStB');
             // One call site of the density for the straddle's halvings (a loop the card keeps, `edgeSearch` of them, never
-            // past `EDGE_SEARCH_MOST`), not a copy of the walk's six.
+            // past `EDGE_SEARCH_MOST`), the form the walk's search takes since C3.1.
             Loop({ start: int(0), end: int(min(T7.z.add(0.5), EDGE_SEARCH_MOST)), type: 'int', condition: '<', name: 'sk' }, () => {
               const em = ea.add(eb).mul(0.5).toVar('swgCloudStM');
               const ep = dir.mul(em).toVar('swgCloudStP');
@@ -3100,7 +3100,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // The clouds' consolidation, C3.4: a run of the cone's kernel steps (the bake's picks, the ceiling's, `lightPicksOf`'s, the cone's
           // six) is one loop whose body is each caller's once, each step's middle, length and kernel read from two small constant arrays
           // made from the same `LIGHT_STEPS` numbers in the same order (written out, each caller's whole body was compiled once a step);
-          // the steps whose shape differs (Ultra's eighth, the far step, the probe's reads) stay written out. `each` is handed the step's
+          // the steps whose shape differs (Ultra's eighth and the far step) stay written out, and the light probes' reads keep their own loop
+          // outside the run (`pr`). `each` is handed the step's
           // number where it is written out, or the loop's run (`LightRun`) inside it; `before`'s `steps` writes every step out, as C1's tip.
           const stepsBefore = (before & MARCH_BEFORE.steps) !== 0;
           const lightSteps = (each: (lp: Any, len: Any, k: number, run: LightRun | null) => void): void => {
@@ -4589,7 +4590,7 @@ export class GpuCloudPass implements FxPass {
    * it builds, never in a frame the player did not ask for), then on the next frame each drawn into both the quarter and the whole
    * trace at that frame's numbers and read back, every byte compared; the frame then draws its own program over them as ever.
    */
-  private pprobe: { a: ChainGraph; b: ChainGraph; ready: boolean; keep: boolean; done: (out: Record<string, unknown>) => void; spec: unknown } | null = null;
+  private pprobe: { a: ChainGraph; b: ChainGraph; ready: boolean; keep: boolean; done: (out: Record<string, unknown>) => void; spec: { a: MarchProgramSpec; b: MarchProgramSpec } } | null = null;
   probeProgramsNext(a: MarchProgramSpec, b: MarchProgramSpec, keep = false): Promise<Record<string, unknown>> {
     if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return Promise.resolve({ programs: 'the march has not landed' });
     const r = this.renderer;
@@ -4623,17 +4624,20 @@ export class GpuCloudPass implements FxPass {
     const reads: Promise<ArrayBufferView>[][] = [];
     const sizes: number[][] = [];
     const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
-    const spec = p.spec as { a: MarchProgramSpec; b: MarchProgramSpec };
+    const spec = p.spec;
     for (const into of targets) {
       for (const g of [p.a, p.b]) {
         r.setRenderTarget(into);
         // (The clouds' consolidation, C3.1: a side drawn with `edgeSearch` of its own has the edge search's uniform written for its draw
-        // alone, put back after, so a view can be shown to run the search within one frame's numbers.)
+        // alone, put back after, so a view can be shown to run the search within one frame's numbers; put back too if the draw throws.)
         const es = (g === p.a ? spec.a : spec.b).edgeSearch;
         const kept = CLOUD_U.t7.z;
         if (es !== undefined) CLOUD_U.t7.z = es;
-        r.render(g.mesh, FX_CAMERA);
-        CLOUD_U.t7.z = kept;
+        try {
+          r.render(g.mesh, FX_CAMERA);
+        } finally {
+          CLOUD_U.t7.z = kept;
+        }
         const out: Promise<ArrayBufferView>[] = [];
         for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
         reads.push(out);

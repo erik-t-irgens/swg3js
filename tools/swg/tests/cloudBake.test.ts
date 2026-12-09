@@ -479,6 +479,20 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's picture and its frame only in a bake program");
   ok(/if \(v\.bake > 0 && !probing\) tau\.addAssign\(bakeReadNodes\(BKT, BK, p, y, v\.long\)\);/.test(now), 'a bake program adds one read of the bake for every layer at once, after its live steps (and the long shadows in that read)');
   ok(/if \(v\.bake > 0\) \{\n {14}kernelRun\(BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\);/.test(now) && /const spanL = v\.ceiling \|\| \(v\.bake > 0 && !probeToday\) \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
+  // (The clouds' consolidation, C3.4's check: the light steps' loop takes the depth's steps as the run's first ones (`inDepth`'s
+  // `ls < under`, `under` their count), which holds only of picks in order. A pick list out of order would give the rims' depth wrong
+  // with nothing else to say so, so every run `kernelRun` is handed, at each of its four calls, is read from the game's own lists here.)
+  {
+    const LI = await import('../../../src/sky/clouds/cloudLight.ts');
+    const cone = LI.LIGHT_STEPS.ends.length - 1;
+    const [lo, hi] = TU.CLOUD_TUNE_RANGE.lightCone as readonly number[];
+    const runs: (readonly number[])[] = [...B.BAKE_PICKS, [0, 1, 2], Array.from({ length: cone }, (_, k) => k)];
+    for (let n = lo; n <= hi; n++) runs.push(TU.lightPicksOf(n), TU.lightPicksOf(n).filter((k: number) => k < MA.DEPTH_STEPS));
+    const bad = runs.filter((r) => r.some((k, i) => i > 0 && k <= r[i - 1])).map((r) => r.join(','));
+    const calls = now.match(/\bkernelRun\(/g)?.length ?? 0;
+    const sites = /kernelRun\(BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\)/.test(now) && /kernelRun\(\(whole \? \[0, 1, 2\] : lightPicksOf\(reads\)\)\.filter\(\(k\) => k < DEPTH_STEPS\)\)/.test(now) && /kernelRun\(lightPicksOf\(reads\)\)/.test(now) && /kernelRun\(Array\.from\(\{ length: cone \}, \(_, k\) => k\)\)/.test(now);
+    ok(calls === 4 && sites && runs.length === B.BAKE_PICKS.length + 2 + 2 * (hi - lo + 1) && bad.length === 0, `every run of the light steps' loop stands in order, so the depth's steps lead it: the bake's picks, the ceiling's, \`lightPicksOf\`'s for ${lo} to ${hi} reads and the cone's ${cone}, at kernelRun's four calls (${calls})${bad.length ? `; out of order: ${bad.join(' | ')}` : ''}`);
+  }
   ok(/const probing = v\.bake > 0 && \(v\.probe \?\? 0\) > 0;/.test(now) && /const cellP = probeLive \|\| probeGrid \? bakeDensityFn\(R, Q, densL, cutL\) : null;/.test(now) && /const detK = k === PROBE_STEP && v\.probe === 3 \? float\(1\) : detL;/.test(now), "item 0's light probes are built in a probe program alone: today's and the bake's programs build none of them (their WGSL the build before's)");
   ok(/v\.bake > 0 && !probing \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z/.test(now), "the sky's openness adds to the column above in a bake program alone");
   const dens = now.slice(now.indexOf('function bakeDensityFn('), now.indexOf('export interface BakeSources'));
