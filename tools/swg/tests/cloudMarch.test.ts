@@ -387,11 +387,12 @@ AIR.tables = keepTables;
     const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
     // (The clouds' consolidation, C2.1: the cut's far-ring tap is one function now, `tap1Of`, where `cutPair` and `cutCover` each wrote
     // their own: eight reads in the face's text, nine before. The lean round: the march's fifteen, seventeen before, the storm light
-    // gate's handed read and the light probes' one-grid read out on this branch with them.)
+    // gate's handed read and the light probes' one-grid read out on this branch with them; the face's seven, the gate's page read,
+    // `stormGateAt`, out after them.)
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 15 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 15 && at[1].reads >= 7 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (The lean round: the surface step's own count, `sfSpent`, is the fine walk's one counter, `spent`, with the surface walk out.)
