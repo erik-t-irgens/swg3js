@@ -77,7 +77,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const ds0 = float\(clearStrideOf\(SHAPE_NODE, base, grow, T12\.y\)\)/.test(march) && !/min\(base\.mul\(grow\), T1\.x\)/.test(march), 'the card runs that rule, held at `clearMost` (T12.y), not `farStep`');
   // The fine walk, as the card runs it.
   ok(/const clBase = float\(cloudStepOf\(SHAPE_NODE, t, base, T12\.z\.mul\(glowK\), T12\.w\.mul\(glowK\)\)\)/.test(march), "the card's fine step is the same rule over nodes, shortened in the sun's glow as every step is");
-  ok(/const clEnter = T12\.z\.greaterThan\(0\)\.and\(clOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(clReach\)\.and\(clBase\.lessThan\(ds0\)\)\.and\(float\(spent\)\.lessThan\(T16\.x\)\);\n\s*If\(clEnter, \(\) => \{/.test(march) && /\}\)\.ElseIf\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(march), 'a long step that meets cloud just after an empty one enters the fine walk (within its reach this frame and under the ray\'s bound); any other sample in cloud is lit (the colour wave\'s walk and W2b\'s straddle out on this branch)');
+  ok(/const clEnter = T12\.z\.greaterThan\(0\)\.and\(clOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(clBase\.lessThan\(ds0\)\)\.and\(float\(spent\)\.lessThan\(T16\.x\)\);\n\s*If\(clEnter, \(\) => \{/.test(march) && /\}\)\.ElseIf\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(march), 'a long step that meets cloud just after an empty one enters the fine walk (within its reach this frame and under the ray\'s bound); any other sample in cloud is lit (the colour wave\'s walk and W2b\'s straddle out on this branch)');
   ok(/const halvings = int\(min\(max\(T7\.z, ceil\(log2\(max\(cb\.sub\(ca\)\.div\(clBase\), 1\)\)\)\), EDGE_SEARCH_MOST\)\.add\(0\.5\)\);/.test(march) && EDGE_SEARCH_MOST === 6, 'its edge is searched at least `edgeSearch` times and as often as brackets it within a fine step, never past six');
   ok(/clFrom\.assign\(cb\);\n\s*clOn\.assign\(1\);[\s\S]{0,200}?sfWas\.assign\(0\);[\s\S]{0,120}?spent\.addAssign\(1\);[\s\S]{0,200}?t\.assign\(ca\.sub\(ds\)\);/.test(march), 'the walk starts at the last empty point found, the step not taken given back to the ray');
   ok(/If\(tm\.greaterThanEqual\(clFrom\), \(\) => \{\n\s*clEmpty\.addAssign\(1\);\n\s*\}\);\n\s*If\(clEmpty\.greaterThanEqual\(T13\.x\)\.or\(float\(spent\)\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);\n\s*sfWas\.assign\(1\);/.test(march), '`cloudStepEmpty` empty samples in a row past the edge end it, armed for the next cloud\'s entry, and so does any empty sample once the ray has taken `cloudApproachMost`');
@@ -96,9 +96,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   // (The lean round: the approach, an empty long step near a cloud's cut walked again in approach steps eased across the near band,
   // with its reset of the empties near a cut, is out on this branch, critique 8.1's first add-back.)
   ok(!/clApp|clEase|clMarg|clMiss|const near = T15|If\(near,/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'no approach is left in the march');
-  // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`; "everywhere" stays everywhere.)
-  ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance, flying or not (`lean/1b`: flight mode\'s reach out)');
-  ok(/u\.t12\.y = sc \* CLOUD_TUNE\.clearMost;/.test(march), 'the frame writes the stride over clear air, `clearMost`, flying or not (`lean/1b`)');
+  // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`.)
+  ok(!/clReach|T15|CLOUD_FINE_ALL/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'the walk runs at every distance, flying or not, with no reach to test (`lean/1b`: flight mode\'s reach out, and the reach itself after it)');
+  ok(/t12\.y = sc \* T\.clearMost;/.test(march) && (march.match(/t12\.y = /g) ?? []).length === 1, 'the dials write the stride over clear air, `clearMost`, flying or not (`lean/1b`), once a frame (the frame\'s second write of it out after)');
 }
 
 // ---------------------------------------------------------------- 2b. the density's margin (what the approach read)

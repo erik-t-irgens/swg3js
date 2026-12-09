@@ -241,7 +241,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
   const kept: [string, string][] = [
     ['t0', 'xyzw'], ['t1', 'xyzw'], ['t2', 'xyzw'], ['l1', 'w'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'], ['l6', 'xy'],
     // (The lean round: the lanes of the patches out on this branch are no longer read: the hashed jitter's t4, the surface walk's t6 and l14,
-    // `surfaceFrom`'s t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15.xyw,
+    // `surfaceFrom`'s t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since),
     // t16.y and pl4.z, the walked jitter's distance pl5.x.)
     ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xyz'], ['l11', 'xyzw'], ['t5', 'w'], ['l12', 'w'], ['l13', 'yw'],
     ['t7', 'xyz'], ['t8', 'xy'], ['t11', 'y'], ['t12', 'xzw'], ['t13', 'xyzw'], ['t14', 'yzw'], ['t16', 'x'],

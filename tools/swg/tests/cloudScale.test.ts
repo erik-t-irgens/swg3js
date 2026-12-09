@@ -683,7 +683,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
     return fn ? fn[1] : '?';
   });
-  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its seven writers alone (${reads.join(', ')})`);
+  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its writers alone (${reads.join(', ')})`);
   // The program's three cloud heights held as numbers (the rain bellies' window, ours' anvil read's least reach) read in cloud space
   // through l9.w, the march's own vector (no binding added).
   const bellies = march.match(/smoothstep\(2500, 8000, colM\.mul\(R\.l9\.w\)\)/g) ?? [];

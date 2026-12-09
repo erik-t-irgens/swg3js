@@ -378,7 +378,6 @@ export const CLOUD_TUNE = {
    * its steps. (The lean round, `lean/1b`: flight mode's own, `clearMostFlight`, is out with flight mode: flying takes this one.)
    */
   clearMost: 150,
-
   // ---- the static wave, part 3: mips on both noise volumes, read by the pixel's footprint (`cloudNoise.ts`' levels)
   /**
    * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint

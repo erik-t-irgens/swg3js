@@ -1,4 +1,4 @@
-// The clouds' fill-in over frames and their flight mode on WebGPU (the GPU port's pass 3, wave 2, maker T; the design's 2.2
+// The clouds' fill-in over frames on WebGPU (the GPU port's pass 3, wave 2, maker T; the design's 2.2
 // "the trace and filling in", "reset by motion", "flying through and above"; the cloud-look plan's rank 3, after Red Dead
 // Redemption 2's way, Bauer's SIGGRAPH 2019 talk as report B read it: the method only, no code of anyone's).
 //

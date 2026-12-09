@@ -326,9 +326,10 @@ AIR.tables = { nodes: {}, ready: true } as Any;
     ok(near(traceTexelOf(0.5, w), w / 2 - 0.5, 1e-9) && near(traceTexelOf(0, w), -0.5, 1e-9), `3. at a trace share of ${share} the screen's middle reads the trace's middle (its own ${w} texels)`);
   }
   // Pass 3, wave 2 (maker T): the taps moved into `cloudResolve.ts`' `traceTapsOf` (the composite's and the motion's one read),
-  // handed the size of the very picture read this frame (`CLOUD_RU.ct`: the resolved history's, or flight mode's whole trace's).
+  // handed the size of the very picture read this frame (`CLOUD_RU.ct`: the resolved history's, or the whole trace's with the fill-in
+  // off; the lean round's `lean/1b` sizes both alike, the trace's own size, `tr`).
   const resolve = src('sky/clouds/cloudResolve.ts');
-  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = tw;\s*\n\s*CLOUD_U\.tr\.y = th;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
+  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = hw;\s*\n\s*CLOUD_U\.tr\.y = hh;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
   // 4. Nothing to draw draws nothing and says why.
   const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
   const pass = new GpuCloudPass(r, target);

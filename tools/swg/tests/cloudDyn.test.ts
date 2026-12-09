@@ -1,6 +1,6 @@
-// Step 6b: the clouds give way under load (`src/sky/clouds/cloudDyn.ts`, its first lever: the on-foot step budget). Every check runs
+// Step 6b: the clouds give way under load (`src/sky/clouds/cloudDyn.ts`, its first lever: the raised step budget). Every check runs
 // the game's own controller and the march's own `writeWayInto`:
-//   1. off, and on at nought, the march's steps are the raised budget to the bit (the build before's: `cloudFlightFlip.test.ts` holds
+//   1. off, and on at nought, the march's steps are the raised budget to the bit (the build before's: `cloudWay.test.ts` holds
 //      `writeWayInto` to it out of git);
 //   2. under load with the main thread free, it lowers a step at a time toward the tier's row and never under it, and says "at the floor";
 //      with the main thread holding the frame it does nothing; held (a journey, flight, another way on foot) it samples nothing, and its

@@ -1045,7 +1045,7 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   floor: 'Fewest steps when giving way',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
-  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the on-foot step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
+  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the raised step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
   fps: 'the frame the game aims at, frames a second (60 to start: his answer); only the clouds give way to keep it',
   over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing)',
   mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds keep their steps (0.75)',
@@ -1108,7 +1108,7 @@ export function marchDialGroups(): DialGroup[] {
   // last of them with the light bake's switch at its end, and "Cloud shadows" right after it (`cloudDialGroups`).
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
-    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the on-foot step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
+    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the raised step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the shape noise's frame, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
     { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
   ];

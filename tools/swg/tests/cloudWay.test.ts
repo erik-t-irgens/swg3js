@@ -19,9 +19,10 @@
 // the checks that set those slots valid are gone with them.)
 // (Its `lean/1b`: flight mode is out, and with it the flip itself: one way, `footWay`, on foot and flying alike. 1 holds the rule for
 // the one way; 3, flight's uniforms, is gone; 4 climbs into the band and back with no flight mode, the raised budget throughout; 5 holds
-// the one row, `flightWay` refused by name.)
+// the one row, `flightWay` refused by name. The fixes after the round's check named the suite for what it holds now, the way; it was
+// `cloudFlightFlip.test.ts`.)
 //
-// Run: node tools/swg/tests/cloudFlightFlip.test.ts
+// Run: node tools/swg/tests/cloudWay.test.ts
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync, rmSync } from 'node:fs';
@@ -284,4 +285,4 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   Object.assign(T, START);
 }
 
-console.log(`\ncloudFlightFlip: ${checks} checks passed`);
+console.log(`\ncloudWay: ${checks} checks passed`);

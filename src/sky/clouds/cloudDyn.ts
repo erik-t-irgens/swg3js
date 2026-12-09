@@ -255,7 +255,7 @@ export class DynState {
   /** Frames still to pass before the next decision. */
   hold = 0;
   /**
-   * Frames still to pass unsampled after a held one (a journey, a cut of the camera, a program built, flight): the frames straight after
+   * Frames still to pass unsampled after a held one (a journey, a cut of the camera, a program built): the frames straight after
    * such a moment are its own hitches, not the load, and neither the medians nor the panic take them.
    */
   quiet = 0;
@@ -282,7 +282,7 @@ export class DynState {
 }
 
 /** The last decision's reason, by `DynState.why`. */
-export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, flight, or another way on foot)', 'off'] as const;
+export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, or another way)', 'off'] as const;
 
 /** Back to the raised budget and empty rings (a new state, or the switch turned on). Allocates nothing. */
 export function dynReset(s: DynState): void {
