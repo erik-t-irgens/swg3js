@@ -2406,31 +2406,18 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // Pass 3, W2a: the sun's glow, rays within `glowDeg` of the sun with the sun up, where a thin bright rim is the brightest thing
     // in the frame and shows its sampling first: their steps cut by `glowStep` (T8.x; the open game's 35 percent within 25 degrees).
     const glowK = float(1).sub(T8.x.mul(smoothstep(T8.y, float(0.995), dot(dir, n.sunDir)).mul(smoothstep(-0.05, 0.05, n.sunDir.y)))).toVar('swgCloudGlowK');
-    // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
-    const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
-    // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
-    // (`LIGHT_VALUES`, worked by `lightValuesOf`'s very expressions).
+    // The light: the ray's light values the same at every pixel (the two ambients, each sun's light on level ground, the camera's
+    // multiple scattering) are the frame's compute's (the clouds' consolidation, C2.4: `LIGHT_VALUES`, worked by `lightValuesOf`'s very
+    // expressions). The lean round's cheap re-read (`lean/1c`): they, the light's way and its cosine to the ray are read or worked where
+    // the lit sample uses them, a uniform load or a few multiplies, so none is carried across the loop (the Mac's register map, the
+    // critique's section 4); the ray's way, the bands' stretches and the phases, per pixel work, stay carried.
     const LV = storage(LIGHT_VALUES, 'vec4', 3).toReadOnly().setGroup(renderGroup);
-    const lv0 = vec4(LV.element(int(0))).toVar('swgCloudLv0');
-    // The look wave, round 1: the ambient in two parts, the zenith's and the far side's (with the night's floor) and the sun's
-    // side's, so the light march's depth can take the sunward sky from a cloud's shaded side (`skyBorrow`).
-    const ambUp = lv0.xyz.toVar('swgCloudAmb');
-    const ambSun = vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');
-    // The colour wave (pass 3, W1): the ground's light thrown up into a base (`groundBounce`, L13.w), once a ray: the ground's
-    // albedo (the air record's, G0) times each sun's light on level ground through the air over pi (a Lambert ground's
-    // radiance), nought with the suns down.
-    const sunGround = vec4(LV.element(int(2))).xyz;
-    const bounce = G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');
     // The look wave, round 1: the angle terms once a ray (the cosines and each body's octaves' phases are the same at
     // every sample of it), the rim lobe in single scattering.
     const phaseRay = (dirB: Any, tag: string): Any[] => rayPhasesOf(LIGHT_NODE, look, dot(dir, dirB), L7.x, L7.y, [0, 0, 0, 0]).map((v: Any, k: number) => float(v).toVar(`swgCloudPh${tag}${k}`));
     const phS = phaseRay(n.sunDir, 'S');
     const phS2 = phaseRay(n.sun2Dir, 'S2');
     const phM = phaseRay(n.moonDir, 'M');
-    const cL = dot(dir, Ldir).toVar('swgCloudCL');
-    // Pass 3, wave 2 (maker B, the night): the height ratio read along the night light's way (the sun by day, to the bit; the
-    // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
-    const msCamL = lv0.w.toVar('swgCloudMsCam');
     const stored = storedOf().toVar('swgCloudStored');
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
@@ -2602,6 +2589,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // The cut: the light march's samples read his detail only while the view ray still lets more than 1 - `shadeDetail`
           // through (his rule; ours' layers read nothing of it).
           const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');
+          // (`lean/1c`: the light's way read here, at the lit sample, not carried across the loop.)
+          const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDirL');
           const cone = LIGHT_STEPS.ends.length - 1;
           // Step 6 (the clouds cost less): the cone reads this program's lit samples take (`reads`, the tier's "light reads", fixed when
           // the program is built: a count a lit sample chose at run time, a branch round each step, cost the light code's whole price
@@ -2758,6 +2747,15 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const dY = fract(d.y).toVar('swgCloudHwP');
           const dimP = floor(d.y).mul(1 / PROFILE_DIM_STEPS).toVar('swgCloudDimP');
           const falls = octaveFallsOf(LIGHT_NODE, look, tau, [0, 0, 0, 0], mix(L13.y, float(1), dY)).map((v: Any, k: number) => float(v).toVar(`swgCloudFall${k}`));
+          // `lean/1c`: the light's cosine to the ray, the two ambients (the zenith's and the far side's with the night's floor, and the
+          // sun's side's, `skyBorrow`'s), the camera's multiple scattering along the night light's way and the ground's bounce (its albedo,
+          // G0, times each sun's light on level ground over pi, `groundBounce`), read or worked here by the expressions the ray's start used.
+          const cL = dot(dir, Ldir).toVar('swgCloudCLL');
+          const lv0 = vec4(LV.element(int(0))).toVar('swgCloudLv0L');
+          const ambUp = lv0.xyz;
+          const msCamL = lv0.w;
+          const ambSun = vec4(LV.element(int(1))).xyz;
+          const bounce = G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);
           // The shape proof (WIRING section 4): the glow of multiple scattering weighted by the profile (`depthGlowOf`, its
           // extinction relaxed toward the light and deeper in), a share of the light like an octave's fall, added to each body's
           // octaves at its first multiple-scattering octave's phase. Arithmetic on numbers the sample has: no read.

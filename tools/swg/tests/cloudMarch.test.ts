@@ -484,7 +484,8 @@ AIR.tables = keepTables;
 // once a frame by a compute of one thread into three vectors the march reads; the compute's expressions are the march's own before it
 // (`lightValuesOf`, the text C1's tip wrote at each pixel), the compute lands with the march and runs before it each frame. (The lean
 // round: `before`'s `light`, the march's own copy that the programs probe held to the byte, is out on this branch; `lean/1-reread` was its
-// last gate, and is out too, so the march reads the vectors once a ray and carries them, as the trunk does.)
+// last gate, and is out too. Its cheap half is `lean/1c`: the march reads the vectors where the lit sample uses them, with the light's way
+// and its cosine to the ray, so none of them is carried across the loop.)
 {
   const march = src('sky/clouds/cloudMarch.ts');
   const fn = march.slice(march.indexOf('function lightValuesOf('), march.indexOf('/** C2.4: the compute that works'));
@@ -493,7 +494,10 @@ AIR.tables = keepTables;
   const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')", "dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"];
   ok(fn.length > 400 && exprs.every((e) => flat(fn).includes(e)), "the compute works the four values and the camera's multiple scattering by the expressions the march's own start worked");
   ok(/const LV = storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\);/.test(march), 'the march reads the three vectors, read only');
-  ok(flat(march).includes("constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0');constambUp=lv0.xyz.toVar('swgCloudAmb');constambSun=vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');") && flat(march).includes("constsunGround=vec4(LV.element(int(2))).xyz;constbounce=G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');") && flat(march).includes("constmsCamL=lv0.w.toVar('swgCloudMsCam');"), 'and reads them once a ray, the same lanes and the same bounce, carried across the loop (the lean round: `lean/1-reread` out)');
+  const graph = march.slice(march.indexOf('export function marchGraph('), march.indexOf('\n}\n', march.indexOf('export function marchGraph(')));
+  const lit = graph.slice(graph.indexOf("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');"), graph.indexOf('const sky = skyLightOf('));
+  ok(flat(lit).includes("constLdir=normalize(LIGHT.xyz).toVar('swgCloudLDirL');") && flat(lit).includes("constcL=dot(dir,Ldir).toVar('swgCloudCLL');constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0L');constambUp=lv0.xyz;constmsCamL=lv0.w;constambSun=vec4(LV.element(int(1))).xyz;constbounce=G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);"), 'and reads them at the lit sample, the same lanes and the same bounce, with the light\'s way and its cosine to the ray (`lean/1c`)');
+  ok(!/toVar\('swgCloud(LDir|Lv0|Amb|AmbSun|Bounce|CL|MsCam)'\)/.test(graph), 'none of them is made before the loop and carried across it (`lean/1c`: the cheap half of `lean/1-reread`)');
   const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
   ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\.catch\(\(\) => \{\}\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march
