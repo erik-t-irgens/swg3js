@@ -2291,9 +2291,11 @@ export interface MarchVariant {
  * compiled once a step, not one loop over two constant arrays); and the lean clouds experiment's (round 1, its first version): `reread`,
  * the values the step loop holds but never changes (each body's octave phases, the two ambients and the ground's bounce, the camera's
  * multiple scattering, the light's way and its cosine to the ray, the bands' stretches, the ray's way) worked once a ray before the loop
- * and carried across it, as the trunk's tip builds them, not read or worked again where the step uses them.
+ * and carried across it, as the trunk's tip builds them, not read or worked again where the step uses them; and `reread`'s four parts
+ * each alone (the ray's way and the bands, the light's way and its cosine, the phases, the ambients with the bounce), to find which re-read
+ * moved a byte (none did).
  */
-export const MARCH_BEFORE = { face: 1, reach: 2, light: 4, edge: 8, steps: 16, reread: 32 } as const;
+export const MARCH_BEFORE = { face: 1, reach: 2, light: 4, edge: 8, steps: 16, reread: 32, rereadRay: 64, rereadLight: 128, rereadPhase: 256, rereadAmb: 512 } as const;
 /** Every part `before` knows (`before: true`). */
 export const MARCH_BEFORE_ALL = Object.values(MARCH_BEFORE).reduce((a, b) => a | b, 0);
 
@@ -2462,7 +2464,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
   // The lean clouds experiment, round 1 (`lean/1-reread`): the values the step loop holds but never changes are read again, or worked again,
   // where the step uses them, so none is carried across the loop (the Mac's register map, the critique's section 4); `before`'s `reread`
   // (and its `light`, whose values are worked a pixel from the air's tables) carries them as the trunk's tip does.
-  const carried = (before & (MARCH_BEFORE.reread | MARCH_BEFORE.light)) !== 0;
+  const carriedOf = (part: number): boolean => (before & (MARCH_BEFORE.reread | MARCH_BEFORE.light | part)) !== 0;
+  // (Its parts, to find which re-read moves a byte: the ray's way and bands, the light's way and cosine, the phases, the ambients.)
+  const carriedRay = carriedOf(MARCH_BEFORE.rereadRay);
+  const carriedLight = carriedOf(MARCH_BEFORE.rereadLight);
+  const carriedPhase = carriedOf(MARCH_BEFORE.rereadPhase);
+  const carriedAmb = carriedOf(MARCH_BEFORE.rereadAmb);
   const R: Reads = { face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true, gate: v.calm !== true && v.ungated !== true };
   // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
@@ -2706,16 +2713,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     // (`lean/1-reread`: these, the phases and the light's cosine to the ray are made here only where they are carried; else the lit arm
     // reads or works each where it uses it.)
-    const Ldir = carried ? normalize(LIGHT.xyz).toVar('swgCloudLDir') : null;
+    const Ldir = carriedLight ? normalize(LIGHT.xyz).toVar('swgCloudLDir') : null;
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
     // (`LIGHT_VALUES`, worked by `lightValuesOf`'s very expressions); `before`'s `light` works them here a pixel, as C1's tip did.
     const lightBefore = (before & MARCH_BEFORE.light) !== 0;
     const LV = lightBefore ? null : storage(LIGHT_VALUES, 'vec4', 3).toReadOnly().setGroup(renderGroup);
-    const lv0 = LV && carried ? vec4(LV.element(int(0))).toVar('swgCloudLv0') : null;
+    const lv0 = LV && carriedAmb ? vec4(LV.element(int(0))).toVar('swgCloudLv0') : null;
     const sunAz = lightBefore ? normalize(vec3(n.sunDir.x, 0, n.sunDir.z).add(vec3(1e-4, 0, 0))).toVar('swgCloudSunAz') : null;
     // The look wave, round 1: the ambient in two parts, the zenith's and the far side's (with the night's floor) and the sun's
     // side's, so the light march's depth can take the sunward sky from a cloud's shaded side (`skyBorrow`).
-    const ambUp = !carried
+    const ambUp = !carriedAmb
       ? null
       : lightBefore
       ? vec3(tables.skyRadiance(vec3(0, 1, 0)))
@@ -2726,7 +2733,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           .add(NIGHT.xyz)
           .toVar('swgCloudAmb')
       : lv0.xyz.toVar('swgCloudAmb');
-    const ambSun = !carried ? null : lightBefore ? vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun') : vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');
+    const ambSun = !carriedAmb ? null : lightBefore ? vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0, 0.15, 0))))).mul(1 / 3).toVar('swgCloudAmbSun') : vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');
     // The colour wave (pass 3, W1): the ground's light thrown up into a base (`groundBounce`, L13.w), once a ray: the ground's
     // albedo (the air record's, G0) times each sun's light on level ground through the air over pi (a Lambert ground's
     // radiance), nought with the suns down.
@@ -2736,17 +2743,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           .mul(max(n.sunDir.y, 0))
           .add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001), n.sun2Dir.y))).mul(max(n.sun2Dir.y, 0)))
       : vec4(LV.element(int(2))).xyz;
-    const bounce = carried ? G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce') : null;
+    const bounce = carriedAmb ? G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce') : null;
     // The look wave, round 1: the angle terms once a ray (the cosines and each body's octaves' phases are the same at
     // every sample of it), the rim lobe in single scattering. (`lean/1-reread`: worked again at each lit sample from the ray's way.)
     const phaseRay = (dirV: Any, dirB: Any, tag: string): Any[] => rayPhasesOf(LIGHT_NODE, look, dot(dirV, dirB), L7.x, L7.y, [0, 0, 0, 0]).map((v: Any, k: number) => float(v).toVar(`swgCloudPh${tag}${k}`));
-    const phS = carried ? phaseRay(dir, n.sunDir, 'S') : null;
-    const phS2 = carried ? phaseRay(dir, n.sun2Dir, 'S2') : null;
-    const phM = carried ? phaseRay(dir, n.moonDir, 'M') : null;
-    const cL = carried ? dot(dir, Ldir).toVar('swgCloudCL') : null;
+    const phS = carriedPhase ? phaseRay(dir, n.sunDir, 'S') : null;
+    const phS2 = carriedPhase ? phaseRay(dir, n.sun2Dir, 'S2') : null;
+    const phM = carriedPhase ? phaseRay(dir, n.moonDir, 'M') : null;
+    const cL = carriedLight ? dot(dir, Ldir!).toVar('swgCloudCL') : null;
     // Pass 3, wave 2 (maker B, the night): the height ratio read along the night light's way (the sun by day, to the bit; the
     // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
-    const msCamL = !carried ? null : lightBefore ? dot(vec3(tables.multiScatterAt(P0.w, Ldir.y)), vec3(1 / 3)).toVar('swgCloudMsCam') : lv0.w.toVar('swgCloudMsCam');
+    const msCamL = !carriedAmb ? null : lightBefore ? dot(vec3(tables.multiScatterAt(P0.w, Ldir!.y)), vec3(1 / 3)).toVar('swgCloudMsCam') : lv0.w.toVar('swgCloudMsCam');
     const stored = storedOf().toVar('swgCloudStored');
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
@@ -2814,9 +2821,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
         });
         // The lean round's `lean/1-reread`: the ray's way, its height step and the bands' stretches worked again at the step's head from
         // what made them before the loop (the same expressions), so none is carried across it; `before`'s `reread` carries them.
-        const dirS = carried ? dir : normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1))).toVar('swgCloudDirS');
-        const dyS = carried ? dy : dyOf(dirS, 'S');
-        const ivS = carried ? iv : iv.map((_v: Any, b: number) => bandIvOf(b, dyS, 'S'));
+        const dirS = carriedRay ? dir : normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1))).toVar('swgCloudDirS');
+        const dyS = carriedRay ? dy : dyOf(dirS, 'S');
+        const ivS = carriedRay ? iv : iv.map((_v: Any, b: number) => bandIvOf(b, dyS, 'S'));
         // Inside a band, or jumped to the next one's start along the ray (the gaps between layers cost no step).
         const inBand = float(0).toVar('swgCloudIn');
         const next = float(1e9).toVar('swgCloudNext');
@@ -3108,7 +3115,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // through (his rule; ours' layers read nothing of it).
           const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');
           // (The lean round's `lean/1-reread`: the light's way read here, at the lit sample, not carried across the loop.)
-          const Ld = carried ? Ldir : normalize(LIGHT.xyz).toVar('swgCloudLDirL');
+          const Ld = carriedLight ? Ldir! : normalize(LIGHT.xyz).toVar('swgCloudLDirL');
           const cone = LIGHT_STEPS.ends.length - 1;
           // Step 6 (the clouds cost less): the cone reads this program's lit samples take (`reads`, the tier's "light reads", fixed when
           // the program is built: a count a lit sample chose at run time, a branch round each step, cost the light code's whole price
@@ -3139,7 +3146,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                   prevEnd = e;
                   const kv = LIGHT_STEPS.kernel[k];
                   const dist = T1.z.mul(mid);
-                  each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k, null);
+                  each(p.add(Ld.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(len), k, null);
                 }
                 return;
               }
@@ -3160,7 +3167,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
                 const s = vec4(KM.element(ls));
                 const dist = T1.z.mul(s.w);
                 run.i = ls;
-                each(p.add(Ldir.mul(dist)).add(s.xyz.mul(dist.mul(L4.w))), T1.z.mul(LN.element(ls)), -1, run);
+                each(p.add(Ld.mul(dist)).add(s.xyz.mul(dist.mul(L4.w))), T1.z.mul(LN.element(ls)), -1, run);
               });
             };
             // Row 24a's item 3, the light bake: its live steps alone, to the third's end (`BAKE_PICKS`); the rest is the bake's one read below.
@@ -3170,7 +3177,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
               if (probeToday) {
                 const share = (1 - BAKE_FROM) / BAKE_READS;
                 Loop({ start: int(0), end: int(BAKE_READS), type: 'int', condition: '<', name: 'pr' }, ({ pr }: Any) => {
-                  each(p.add(Ldir.mul(T1.z.mul(float(pr).add(0.5).mul(share).add(BAKE_FROM)))), T1.z.mul(share), PROBE_STEP, null);
+                  each(p.add(Ld.mul(T1.z.mul(float(pr).add(0.5).mul(share).add(BAKE_FROM)))), T1.z.mul(share), PROBE_STEP, null);
                 });
               }
               return;
@@ -3183,7 +3190,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
             }
             if (!whole) {
               kernelRun(lightPicksOf(reads));
-              each(p.add(Ldir.mul(T1.z.mul((prevEnd + 1) * 0.5))), T1.z.mul(1 - prevEnd), cone + 1, null);
+              each(p.add(Ld.mul(T1.z.mul((prevEnd + 1) * 0.5))), T1.z.mul(1 - prevEnd), cone + 1, null);
               return;
             }
             kernelRun(Array.from({ length: cone }, (_, k) => k));
@@ -3192,10 +3199,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
               const xm = (last + LIGHT_EXTRA.end) * 0.5;
               const kv = LIGHT_EXTRA.kernel;
               const dist = T1.z.mul(xm);
-              each(p.add(Ldir.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(LIGHT_EXTRA.end - last), cone, null);
+              each(p.add(Ld.mul(dist)).add(vec3(kv[0], kv[1], kv[2]).mul(dist.mul(L4.w))), T1.z.mul(LIGHT_EXTRA.end - last), cone, null);
             });
             const from = select(xOn, float(LIGHT_EXTRA.end), float(last));
-            each(p.add(Ldir.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1, null);
+            each(p.add(Ld.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1, null);
           };
           // (C3.4: a step's name, its number written out or the run's `R` in the loop; and the two rules of the rims' depth, `tauN`, on
           // the step's number where it is written out and on the loop's index inside the run: the depth's last step assigns it, every
@@ -3329,15 +3336,15 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, jump = true, 
           // The lean round's `lean/1-reread`: the light's cosine to the ray, each body's octave phases, the two ambients, the camera's
           // multiple scattering and the ground's bounce worked or read here, at the lit sample, by the very expressions the ray's start
           // used (`before`'s `reread` carries them from there).
-          const cLS = carried ? cL : dot(dirS, Ld).toVar('swgCloudCLL');
-          const phSS = carried ? phS! : phaseRay(dirS, n.sunDir, 'SL');
-          const phS2S = carried ? phS2! : phaseRay(dirS, n.sun2Dir, 'S2L');
-          const phMS = carried ? phM! : phaseRay(dirS, n.moonDir, 'ML');
-          const lv0S = carried ? null : vec4(LV.element(int(0))).toVar('swgCloudLv0L');
-          const ambUpS = carried ? ambUp : lv0S.xyz;
-          const msCamS = carried ? msCamL : lv0S.w;
-          const ambSunS = carried ? ambSun : vec4(LV.element(int(1))).xyz;
-          const bounceS = carried ? bounce : G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);
+          const cLS = carriedLight ? cL : dot(dirS, Ld).toVar('swgCloudCLL');
+          const phSS = carriedPhase ? phS! : phaseRay(dirS, n.sunDir, 'SL');
+          const phS2S = carriedPhase ? phS2! : phaseRay(dirS, n.sun2Dir, 'S2L');
+          const phMS = carriedPhase ? phM! : phaseRay(dirS, n.moonDir, 'ML');
+          const lv0S = carriedAmb ? null : vec4(LV.element(int(0))).toVar('swgCloudLv0L');
+          const ambUpS = carriedAmb ? ambUp : lv0S.xyz;
+          const msCamS = carriedAmb ? msCamL : lv0S.w;
+          const ambSunS = carriedAmb ? ambSun : vec4(LV.element(int(1))).xyz;
+          const bounceS = carriedAmb ? bounce : G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);
           // The shape proof (WIRING section 4): the glow of multiple scattering weighted by the profile (`depthGlowOf`, its
           // extinction relaxed toward the light and deeper in), a share of the light like an octave's fall, added to each body's
           // octaves at its first multiple-scattering octave's phase. Arithmetic on numbers the sample has: no read.
