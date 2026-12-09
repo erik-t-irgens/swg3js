@@ -288,7 +288,8 @@ async function runTier(tier, vite, chromePort, first) {
           log(`${tier}: ${v.id} FAILED ${e.message}`);
           (out.errors ??= {})[tier] = String(e.message).slice(0, 600);
           try { await cdp.ev('__bench.unstand()', 30000); } catch { /* the page may be gone */ }
-          try { await cdp.ev(`(async () => { __debug.clouds({ on: true }); const w = ${J(st.ways)}; __debug.clouds({ tune: { march: { footWay: w.foot, flightWay: w.flight } } }); return 1; })()`, 30000); } catch { /* gone */ }
+          try { await cdp.ev(`(async () => { __debug.clouds({ on: true }); const w = ${J(st.ways)}; __debug.clouds({ tune: { march: w.flight === undefined || w.flight === null ? { footWay: w.foot } : { footWay: w.foot, flightWay: w.flight } } }); return 1; })()`, 30000); } catch { /* gone */ }
+          // (A build with no flight mode, the lean branch's `lean/1b`, holds no `flightWay`: only the foot's way is set back there.)
         }
         try { await gpuLock.renew(30 * 60000); await chromeLock.renew(3 * 3600000); } catch { /* the next view renews */ }
         // Step 6b: a lost device ends the tier (every view after it would time an empty page), said and kept in the results.

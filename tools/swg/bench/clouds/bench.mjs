@@ -260,12 +260,15 @@ async function eyeFor(cdp, s, build) {
 
 /**
  * What the clouds draw at a shot, held to what the view asks: a view whose `mode` is 'flight' must be in flight mode at every
- * reading (and 'ground' in none), or it fails here, loudly, and is not measured.
+ * reading (and 'ground' in none), or it fails here, loudly, and is not measured. A build with no flight mode at all (the lean round's
+ * `lean/1b`, whose report carries no `reuse.flight`) draws its flight views as on foot, its camera stood in the band all the same: said
+ * (`noFlightMode`) and measured.
  */
 function modeCheck(s, stood, readings, when) {
   const on = readings.map((r) => r?.flight?.on ?? null);
-  const said = { asked: s.mode ?? null, flight: on, march: readings[readings.length - 1]?.mode ?? null, heightAsked: stood?.flightAt?.asked ?? null, heightUsed: stood?.flightAt?.used ?? null, band: stood?.flightAt?.band ?? null };
-  const bad = s.mode === 'flight' ? !on.every((x) => x === true) : s.mode === 'ground' ? on.some((x) => x === true) : false;
+  const noFlightMode = readings.length > 0 && readings.every((r) => r && !r.error && r.flight === null);
+  const said = { asked: s.mode ?? null, flight: on, march: readings[readings.length - 1]?.mode ?? null, heightAsked: stood?.flightAt?.asked ?? null, heightUsed: stood?.flightAt?.used ?? null, band: stood?.flightAt?.band ?? null, ...(noFlightMode ? { noFlightMode } : {}) };
+  const bad = noFlightMode ? false : s.mode === 'flight' ? !on.every((x) => x === true) : s.mode === 'ground' ? on.some((x) => x === true) : false;
   if (bad) throw new Error(`${s.id} "${s.shotName}" asks for ${s.mode} mode, but ${when} the clouds draw "${said.march}" (flight ${J(on)}, a ship flown: ${stood?.flown}, camera at ${J(stood?.pos)}): not measured`);
   return said;
 }

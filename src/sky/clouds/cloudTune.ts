@@ -141,31 +141,15 @@ export const CLOUD_TUNE = {
   distChange: 1,
   /**
    * How hard a cloud tells the edge smoothing to trust the new frame where it covers the picture (the motion buffer's reactive
-   * mark, times what the cloud covers), only where the trace is marched whole with no history of its own (flight mode): 0.05,
+   * mark, times what the cloud covers), only where the trace is marched whole with no history of its own (the fill-in off; flight
+   * mode too before the lean round's `lean/1b` took it out, so the mark is not flight's alone): 0.05,
    * which with the smoothing's own reactive share (0.8) takes its new frame from 5% to 9%, so a deck flown through follows the
    * hull within a few frames more; at 0.25 the smoothing averaged only seven frames and flight mode's grain stood out whole.
    * Under the fill-in no mark is laid (a mark there stopped the smoothing gathering what the fill-in left).
    */
   reactive: 0.05,
-  /**
-   * The trace's share of the display each way in flight mode, where the whole trace is marched each frame: 0.3, so a climb
-   * through a deck marches about 1.4 times the fill-in's rays (0.3 squared against a quarter of 0.5 squared), the soft inside
-   * of a cloud needing no finer trace and the frame keeping near the fill-in's cost.
-   */
-  flightTrace: 0.3,
-  /**
-   * How much of its history each pixel keeps in flight mode, where the whole trace is marched new each frame: 0.5, about three
-   * frames, so a climb at speed lets go of where the cloud was within a few frames (no smear) while the smaller trace's grain,
-   * which the edge smoothing cannot gather once a trace texel spans three screen pixels, is halved. 0 is the design's flight
-   * mode with nothing reused at all.
-   */
-  flightHistory: 0.5,
-  /** Flight mode within this many metres of a deck's band while climbing or falling fast (the design's 300): 300. */
-  flightNear: 300,
-  /** ...faster than this many metres a second up or down (the design's 30): 30. */
-  flightClimb: 30,
-  /** Seconds flight mode holds after its reason has gone, so a climb that pauses at a band's edge does not flip the trace back and forth: 1. */
-  flightHold: 1,
+  // (The lean round, `lean/1b`: flight mode is out on this branch, flying drawn as on foot, and with it its own dials: its trace,
+  // `flightTrace`; its history, `flightHistory`; and the rule's `flightNear`, `flightClimb` and `flightHold`.)
   /**
    * The reach of a layer holding storm towers (towering cumulus or cumulonimbus at the level now), metres: 80 km, the owner's
    * start (24 November), since storms are mostly seen from far away; every other layer reaches `reach`.
@@ -376,12 +360,8 @@ export const CLOUD_TUNE = {
    * the street cost 1.15 ms. 0: neither runs; 256: unbounded.
    */
   cloudApproachMost: 24,
-  /**
-   * The fine walk's reach in flight mode, metres from the lens: 0 to start, off in flight, where every
-   * trace pixel is marched each frame and the fill-in's averaging is off (flight inside six layers at 3 km went from 1.3 ms
-   * to 2.05 to 2.46 with it at every distance, over High's 2.0). On foot it runs at every distance.
-   */
-  cloudStepFlight: 0,
+  // (The lean round, `lean/1b`: the fine walk's reach in flight mode, `cloudStepFlight`, is out with flight mode: it runs at every
+  // distance, flying or not.)
   // ---- the static wave, part 4: paying for it. Its far fill-in (`farFill`: a far tile marched one frame in four, each pixel
   // once in sixteen) shipped off, since its far heaps settled in single steps of up to 45 levels within the bench's captures
   // (V4 6 to 8 at the 99th against 0.7 to 0.9 off), a cause not found; it was removed in step 2.
@@ -395,23 +375,10 @@ export const CLOUD_TUNE = {
    * 1.89 to 1.80 (cheaper: fewer approaches started). Neither the fine walk, the approach, the thin step's lengthening nor the
    * mips moved it. The wave first started this at 2000: V4's far tufts a sprayed dot dither (13.5). Longer is cheaper over
    * open sky and loses small heaps; a render with steps capped at 60 m everywhere needs this at 60 too, or its strides outrun
-   * its steps. Flight mode has its own (`clearMostFlight`).
+   * its steps. (The lean round, `lean/1b`: flight mode's own, `clearMostFlight`, is out with flight mode: flying takes this one.)
    */
   clearMost: 150,
-  /**
-   * The same in flight mode, metres: 150, the owner's pick (1 December 2026) once the flight stride was measured with both density
-   * models (dials only, the bench's four heap types alone, V5 and the Tatooine flight strip; `A:\swg3js\port\scratch\flight-stride\`).
-   * The static wave had left it at 900, the strides before that wave, for cost; with the jitter held, 900 steps over part of a
-   * near heap at the same pixels every frame, so a heap close by in flight is covered in frozen dots (the profile's cumulus
-   * flight still 9.33 L* from its fine-stepped render, today's model dotted the same way). Flight cost on High at the three
-   * flight moments, today's model then the profile: 900 1.41-1.57 / 1.35-1.43 ms; 150 2.01-2.14 / 1.80-1.93, the nearest heap
-   * clean and soft with faint dots left in the heaps behind it (cumulus 2.83 L*, altocumulus 2.86 to 1.34, stratocumulus 2.92
-   * to 0.66); the fine walk and approach in flight to 3 km (`cloudStepFlight` 3000) as dear (1.89-2.20) and clearing only the
-   * nearest heap; 60 nearest the fine render close by but losing every cloud overhead in the high flight strip (its share 13%
-   * to none, both models; why was not taken apart, likely the ray's step budget spent before the layer). At 2000 the strip's horizon heaps broke into dots
-   * (cloud pixels 3,902 against 6,460 at 900). Today's model sits about 0.1 ms over High's 2.0 in flight at 150; his choice.
-   */
-  clearMostFlight: 150,
+
   // ---- the static wave, part 3: mips on both noise volumes, read by the pixel's footprint (`cloudNoise.ts`' levels)
   /**
    * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint
@@ -431,24 +398,20 @@ export const CLOUD_TUNE = {
   lightMip: -8,
   /**
    * The flight flip (4 December, his answer to the empty-air jump's numbers: "skip on when in flight, more steps on ground. Flip it when
-   * you fly or get out?"): how the march spends its rays while the clouds' own flight mode is off (`CLOUD_FLIGHT.on`: on foot, a ship
-   * under every band, the lab's ground views), one of `MARCH_WAYS`: 0 today's budget (`steps`, `stepsHorizon`, the march exactly
+   * you fly or get out?"): how the march spends its rays (on foot until the lean round's `lean/1b` took flight mode out; now flying
+   * too), one of `MARCH_WAYS`: 0 today's budget (`steps`, `stepsHorizon`, the march exactly
    * as before the jump), 2 the raised budget (`raisedSteps`, `raisedStepsHorizon`, with no skip). (The lean round: 1, the skip, today's
    * budget crossing the air the map proves empty with no step spent, the empty-air jump of 3 December, is out on this branch; its number
    * is kept unused so the others keep theirs.) 2 to start, his "more steps on
    * ground": the jump's check (4 December, both orders, against the build before it) found the raised budget the cheaper of the two on
    * the ground for the same picture everywhere (the street +0.01 ms against the skip's +0.11, the open view at dusk +0.48 against +0.76,
    * Kashyyyk's storms 45 and 65 km off from 4 km +0.23 and +0.26 against +0.89 and +0.84, both drawing them to their tops), and with no
-   * skip the march draws the build before the jump's own program. Either flips at the very frame flight mode changes (`writeWayInto`).
+   * skip the march draws the build before the jump's own program. (The lean round, `lean/1b`: with flight mode out, this way is the
+   * march's flying too.)
    */
   footWay: 2,
-  /**
-   * The same in flight mode (a ship flown or boarded, the camera inside a drawn band): 2, the raised budget (the lean round, critique
-   * 8.1: with the skip out, today's budget alone would reach some 10 km looking up, and flying at 3 km over Dantooine left 37% of the
-   * frame undrawn). The trunk starts it at 1, the skip (his answer of 4 December), which the check found the cheaper in flight (+0.30
-   * to +0.43 ms against the raised budget's +1.06 to +1.18) but drawing only part of what the raised budget draws.
-   */
-  flightWay: 2,
+  // (The lean round, `lean/1b`: flight mode's own way, `flightWay` (`lean/1a` started it at the raised budget), is out with flight
+  // mode: flying takes `footWay`.)
   /**
    * The raised budget's steps for a ray looking straight up: 256, the jump's build's own measured option (from 4 km over Kashyyyk at
    * level 3 a storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at
@@ -581,11 +544,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   motionKeep: [0, 1],
   distChange: [0.01, 1],
   reactive: [0, 1],
-  flightTrace: [0.15, 1],
-  flightHistory: [0, 0.97],
-  flightNear: [0, 3000],
-  flightClimb: [0, 400],
-  flightHold: [0, 10],
   // (The empty-air jump's far-clouds measure, 3 December: to 150 km, where past the far ring's 128 km along an axis nothing is laid.)
   stormReach: [2000, 150_000],
   towerReach: [0, 1],
@@ -618,13 +576,10 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cloudStepTau: [0, 4],
   cloudStepDepth: [0.1, 20],
   cloudApproachMost: [0, 256],
-  cloudStepFlight: [0, 120_000],
   clearMost: [50, 20_000],
-  clearMostFlight: [50, 20_000],
   noiseMip: [-8, 4],
   lightMip: [-8, 4],
   footWay: [0, 2],
-  flightWay: [0, 2],
   raisedSteps: [8, 256],
   raisedStepsHorizon: [8, 256],
   clockSpeed: [1, 60],
@@ -674,26 +629,26 @@ export function lightReadsOf(v: number): number {
 }
 
 /**
- * The flight flip's ways by number (`footWay`, `flightWay`): what the march does while flight mode is off and on. The console takes the
- * number or the words; the menu's and the lab's buttons show the words.
+ * The ways by number (`footWay`; `flightWay` beside it until the lean round's `lean/1b` took flight mode out): how the march spends its
+ * rays. The console takes the number or the words; the menu's and the lab's buttons show the words.
  */
 export const MARCH_WAYS = ["today's budget", 'the skip (out on this branch)', 'the raised budget'] as const;
 /** The way that skipped empty air (`MARCH_WAYS`' index), out on this branch: refused by the console, read as today's budget. */
 export const WAY_SKIP = 1;
 /** The way that raises the budget. */
 export const WAY_RAISED = 2;
-const WAY_KEYS: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+const WAY_KEYS: ReadonlySet<string> = new Set(['footWay']);
 // (The lean round: whether the map gathers the empty-air jump's bound, `jumpGathers`, is out with the jump: no way skips.)
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
 
 /** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
-export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'flightTrace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
+export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
 export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
 
 /** High's row: every dial at its start (today's march, to the bit; row 24a's bake its three live steps). */
-const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, flightTrace: 0.3, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
+const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 0.5, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
 
 /**
  * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
@@ -706,8 +661,9 @@ const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, t
 export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
   // (Row 24a's item 4: with the bake, Low takes one live light step and Medium two, the cone's steps each takes today below the third's
   // end, `lightPicksOf`; their strips beside High's are his to judge on the bake's page.)
-  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, flightTrace: 0.22, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
-  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, flightTrace: 0.26, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
+  // (The lean round, `lean/1b`: flight mode's trace, `flightTrace`, is out of every row with flight mode.)
+  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.36, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
+  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.42, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
   high: TIER_HIGH,
   ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1, marchBands: 4 },
 };
@@ -723,21 +679,8 @@ export function setCloudTier(name: string): string {
   return CLOUD_TIER.name;
 }
 
-/**
- * What the app tells the clouds of the flight each frame (`main.ts`, beside the effects' input): whether the player is flying a
- * ship or aboard one (a pod or a speeder never is: pods never enter flight mode), and what the pass decided (the report's).
- */
-export const CLOUD_FLIGHT = {
-  ship: false,
-  on: false,
-  why: 'not flying' as string,
-  /**
-   * The cloud lab's "game, in a ship" (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`): the app counts a ship as flown
-   * while this is true, so the march takes flight mode by its own rule (the camera inside a drawn band) with no ship spawned.
-   * False everywhere else; nothing but the lab sets it.
-   */
-  asked: false,
-};
+// (The lean round, `lean/1b`: what the app told the clouds of a ship flown each frame, `CLOUD_FLIGHT`, and the cloud lab's ask for it
+// are out on this branch with flight mode: flying draws as on foot.)
 
 /**
  * The switch's draw side: whether the clouds are wanted (the console's `on`), whether everything they need has landed
@@ -910,7 +853,7 @@ export function traceSizeOf(cssW: number, cssH: number, out: Int32Array | number
   traceSizeAt(cssW, cssH, CLOUD_TUNE.trace, out);
 }
 
-/** The trace's size at a share `s` of the display each way (flight mode's smaller trace), capped by the same ray budget. */
+/** The trace's size at a share `s` of the display each way, capped by the same ray budget. */
 export function traceSizeAt(cssW: number, cssH: number, s: number, out: Int32Array | number[]): void {
   let w = Math.max(1, Math.ceil(cssW * s));
   let h = Math.max(1, Math.ceil(cssH * s));

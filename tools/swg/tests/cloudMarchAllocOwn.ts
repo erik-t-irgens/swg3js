@@ -12,7 +12,7 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -77,7 +77,7 @@ CLOUD_FEED.count = n;
 CLOUD_FEED.drift = drift;
 CLOUD_FEED.layers = layers;
 CLOUD_FEED.version = 1;
-/** Pass 3, wave 2 (maker T): the middle of the first layer's band, where a ship is in flight mode. */
+/** Pass 3, wave 2 (maker T): the middle of the first layer's band, where a ship flies (in flight mode until the lean round's `lean/1b`). */
 const inBand = (stack[0] + stack[1]) / 2 + 0.5;
 const fade ={ overcast: 0.5, dust: 0.25, kept: 0.5, sheets: 0.5 };
 const st = new Float64Array(4);
@@ -106,10 +106,9 @@ function frame(): void {
   ctx.frame = st[0];
   fade.kept = stormFadeOf(fade.overcast, fade.dust, 0, cloudsMarching());
   fade.sheets = cloudsMarching() ? 0 : 1;
-  // Pass 3, wave 2 (maker T): a ship flown into the low layer's band and out again every 300 frames (flight mode in and out,
-  // its hold run out), and a cut every 500 (the history's reset).
+  // Pass 3, wave 2 (maker T): a ship flown into the low layer's band and out again every 300 frames, and a cut every 500 (the
+  // history's reset). (The lean round, `lean/1b`: no flight mode to enter, the ship's camera in the band drawn as on foot.)
   const k = st[0] % 600;
-  CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   // (The flight flip of 4 December: the flights took the skip's program here; the lean round's flights and ground both take the raised
   // budget, the skip out on this branch.)

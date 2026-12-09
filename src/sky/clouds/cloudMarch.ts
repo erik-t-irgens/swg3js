@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, lightPicksOf, lightReadsOf, traceSizeAt, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -59,7 +59,7 @@ import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, type 
 // The shape proof: the density (the one model since the shape rebuild's step 2), its light terms and its dials.
 import { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, PROFILE_TYPE_VEC4, ambientDepthOf, baseShapeOf, depthGlowOf, liftGradeOf, packDimHwOf, packProfileTypes, profileAt, type ProfileAt, type ProfileIn, type ProfileLook, type ProfileType } from './cloudProfile.ts';
 // Pass 3, wave 2 (maker T): the fill-in over frames, the flight mode and the clouds' motion.
-import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, bsplineCellsOf, writeCutDials, flightForget, flightStepKept, motionGraph, newFlightState, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, bsplineCellsOf, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
 import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // Pass 3, W2a: the rays' blue-noise jitter.
@@ -261,7 +261,7 @@ export interface CloudMarchUniforms {
   t11: THREE.Vector4;
   /**
    * The static wave (30 November): (the distance past which the jitter holds still, the longest stride over clear map this
-   * frame: `clearMost` on foot, `clearMostFlight` in flight mode, written by the frame's `prepareReuse`; the fine step in cloud's
+   * frame: `clearMost` (flying too since `lean/1b`), written by the frame's `prepareReuse`; the fine step in cloud's
    * factor on the root of the distance, its least) and (the empty samples past an edge before the long steps take over again,
    * the optical depth under which a fine step lengthens, the noise's mip bias for the lit samples, the light march's), each a
    * dial (`CLOUD_TUNE.jitterHoldFrom`, `clearMost`, `cloudStepK`, `cloudStepMin`, `cloudStepEmpty`, `cloudStepTau`,
@@ -720,21 +720,20 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
 }
 
 /**
- * The flight flip (4 December): the march's budget by the clouds' own flight mode (`flying`, `CLOUD_FLIGHT.on` as the frame's
- * `prepareReuse` has just decided it), so it flips on the very frame flight mode changes, together with everything else flight mode moves
- * that frame. The way is `footWay` or `flightWay` (`MARCH_WAYS`): today's budget (the tier's `steps` and `stepsHorizon`) or the raised
- * budget (`raisedSteps` and `raisedStepsHorizon`). The steps go in both lanes that carry them (`t0.x` as `writeDials` writes it, `st` as
- * `writeReachInto` does), written by plain branches. (The lean round: the skip, the empty-air jump's way, is out on this branch, and flight
- * runs the raised budget, critique 8.1's.) Allocates nothing.
+ * The march's budget by its way (`footWay`, `MARCH_WAYS`): today's budget (the tier's `steps` and `stepsHorizon`) or the raised budget
+ * (`raisedSteps` and `raisedStepsHorizon`). The steps go in both lanes that carry them (`t0.x` as `writeDials` writes it, `st` as
+ * `writeReachInto` does), written by plain branches. (The lean round: the skip, the empty-air jump's way, is out on this branch; and
+ * `lean/1b` took out flight mode, so the flight flip of 4 December, `flightWay` by flight mode, is gone: flying takes this way too.)
+ * Allocates nothing.
  */
-export function writeWayInto(u: CloudMarchUniforms, flying: boolean): void {
+export function writeWayInto(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
-  const way = flying ? T.flightWay : T.footWay;
+  const way = T.footWay;
   const t0 = u.t0;
   const st = u.st;
-  // Step 6b: the budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was), on foot, and in flight only
-  // with C1.5(b)'s switch on; down to the tier's row, or under it by C1.5(a)'s floor (at 1 the row, so a way at the row moves nothing).
-  const lv = flying && !(DYN_TUNE.inFlight > 0.5) ? 0 : DYN_STATE.level;
+  // Step 6b: the budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was), down to the tier's row, or
+  // under it by C1.5(a)'s floor (at 1 the row, so a way at the row moves nothing).
+  const lv = DYN_STATE.level;
   const lo = dynFloorOf(T.steps);
   const loH = dynFloorOf(T.stepsHorizon);
   if (way > WAY_RAISED - 0.5) {
@@ -752,14 +751,13 @@ export function writeWayInto(u: CloudMarchUniforms, flying: boolean): void {
 
 /**
  * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): never
- * on a cut; in flight only with `DYN_TUNE.inFlight` on; and only on a way with steps to give, the raised budget (`WAY_RAISED`) or, with
- * `DYN_TUNE.floor` under 1, any way. At the starts (the floor 1, in flight off) it is the build before's `!flying && !cut && footWay > 1.5`.
- * Allocates nothing.
+ * on a cut, and only on a way with steps to give, the raised budget (`WAY_RAISED`) or, with `DYN_TUNE.floor` under 1, any way. At the
+ * starts (the floor 1) it is the build before's `!cut && footWay > 1.5` on foot. (`lean/1b`: flight's own rule, C1.5(b)'s switch, is out
+ * with flight mode.) Allocates nothing.
  */
-export function giveWayActs(flying: boolean, cut: boolean): boolean {
-  if (cut || (flying && !(DYN_TUNE.inFlight > 0.5))) return false;
-  const way = flying ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay;
-  return way > WAY_RAISED - 0.5 || DYN_TUNE.floor < 1;
+export function giveWayActs(cut: boolean): boolean {
+  if (cut) return false;
+  return CLOUD_TUNE.footWay > WAY_RAISED - 0.5 || DYN_TUNE.floor < 1;
 }
 
 /**
@@ -2528,7 +2526,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const clThin = T13.y.greaterThan(0).and(clSig.greaterThan(0));
         const clDs = select(clThin, min(clBase.mul(max(T13.y.div(max(clSig.mul(clBase), 1e-6)), 1)), base), clBase).toVar('swgCloudClDs');
         // (The lean round: the approach step and its ease, `cloudApproach` and `cloudApproachEase`, are out on this branch with the approach.)
-        // Where the walk may run this frame (T15.z: the march's reach on foot, `cloudStepFlight` in flight mode).
+        // Where the walk may run this frame (T15.z: the march's whole reach, flying or not since `lean/1b`).
         const clReach = t.lessThan(T15.z).toVar('swgCloudClReach');
         const ds = max(min(select(clOn.greaterThan(0.5), clDs, ds0), bandEnd.sub(t)), 0.5).toVar('swgCloudDs');
         // Each step's sample jittered within its own stretch by the pixel's held fraction: a sample at each step's middle sliced an
@@ -3083,7 +3081,7 @@ export class GpuCloudPass implements FxPass {
   private lastFrame = -10;
   private layersVersion = -1;
   private wholeNow = false;
-  private readonly flight = newFlightState();
+  // (`lean/1b`: flight mode's record, `flight`, is out on this branch with flight mode.)
   /** Last drawn frame's camera: its place (metres, doubles), its tangents and its turn's nine elements. */
   private readonly pc = new Float64Array(14);
   private hasPrev = false;
@@ -3785,8 +3783,8 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * Pass 3, wave 2 (maker T): the tier's steps and each layer's reach (the ray's end the farthest a drawn layer reaches); flight
-   * mode (`flightStep`); whether this frame resets the history (a cut, a frame not drawn, flight mode left, the layers changed);
+   * Pass 3, wave 2 (maker T): the tier's steps and each layer's reach (the ray's end the farthest a drawn layer reaches); whether this
+   * frame resets the history (a cut, a frame not drawn, the layers changed); (`lean/1b`: flight mode, `flightStep`, out on this branch);
    * last frame's camera against this one's (the move in doubles, its turn and tangents); the fill-in's dials. Allocates nothing.
    */
   private prepareReuse(ctx: FxFrameContext): void {
@@ -3795,34 +3793,25 @@ export class GpuCloudPass implements FxPass {
     const F = CLOUD_FEED;
     const cam = ctx.camera.position;
     writeReachInto(u, F.stack, F.count);
-    // Pass 3, W2a's fixer: the camera's height and the frame's seconds carried to the flight step in its record, never handed
-    // across the call (`flightStepKept`: the march's allocation suite's 24 bytes a frame).
-    const fs = this.flight;
-    fs.inY = cam.y;
-    fs.inDt = ctx.dt > 0 ? ctx.dt : 0;
-    const dt = fs.inDt;
+    // (The lean round, `lean/1b`: flight mode, `flightStepKept` over its record, is out on this branch: flying draws as on foot, the same
+    // trace, fill-in, history, fine walk and budget.)
     const cut = ctx.cameraCut === true;
-    if (cut) flightForget(fs);
-    const flying = flightStepKept(fs, CLOUD_FLIGHT.ship, F.stack, F.count);
-    // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget on foot, which the
-    // flight flip's `writeWayInto` below writes.
+    // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget, which `writeWayInto`
+    // below writes.
     const TT = CLOUD_TUNE;
-    // (C1.5: in flight too on its switch, and down to its floor; `giveWayActs`.)
-    dynStep(DYN_STATE, giveWayActs(flying, cut), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
-    if (flying && !CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightEntered++;
-    CLOUD_FLIGHT.on = flying;
-    // The flight flip (4 December): the budget by flight mode, on this very frame.
-    writeWayInto(u, flying);
+    // (C1.5: down to its floor; `giveWayActs`.)
+    dynStep(DYN_STATE, giveWayActs(cut), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
+    writeWayInto(u);
     // Step 2's part A: each of these is a sampling length, the clouds' one scale times its own (`writeDials`' rule; "everywhere",
-    // `CLOUD_FINE_ALL`, stays everywhere). (The lean round: the surface walk's and the straddle's reaches, `surfaceFlight` and
-    // `searchFlight` in flight, are out on this branch with them.)
+    // `CLOUD_FINE_ALL`, stays everywhere). (The lean round: the surface walk's and the straddle's reaches are out on this branch with
+    // them, and `lean/1b`'s flight reaches, `cloudStepFlight` and `clearMostFlight`, with flight mode.)
     const sc = CLOUD_SCALE[0];
-    // The static wave: the fine walk's reach (`cloudStepFlight` in flight; on foot the march's whole reach).
-    u.t15.z = flying ? sc * CLOUD_TUNE.cloudStepFlight : CLOUD_FINE_ALL;
-    // And the longest stride over clear map: short on foot, where the jitter is held and a long stride would step over a small
-    // heap at the same pixels every frame; flight mode's own, where every ray is marched each frame and the budget is tight.
-    u.t12.y = sc * (flying ? CLOUD_TUNE.clearMostFlight : CLOUD_TUNE.clearMost);
-    const whole = flying || CLOUD_TUNE.reuse < 0.5;
+    // The static wave: the fine walk's reach, the march's whole.
+    u.t15.z = CLOUD_FINE_ALL;
+    // And the longest stride over clear map: short, where the jitter is held and a long stride would step over a small heap at the
+    // same pixels every frame.
+    u.t12.y = sc * CLOUD_TUNE.clearMost;
+    const whole = CLOUD_TUNE.reuse < 0.5;
     this.wholeNow = whole;
     const missed = ctx.frame !== this.lastFrame + 1;
     this.lastFrame = ctx.frame;
@@ -4132,7 +4121,7 @@ export class GpuCloudPass implements FxPass {
     if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);
     let readL: THREE.Texture;
     let readD: THREE.Texture;
-    // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (flight mode, the fill-in off).
+    // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (the fill-in off).
     const into = whole ? this.whole : this.quarter;
     r.setRenderTarget(into);
     // (The lean round: the empty-air jump's program, drawn while its lane was on, is out on this branch with the jump.)
@@ -4149,7 +4138,7 @@ export class GpuCloudPass implements FxPass {
     if (this.probe !== null) this.probeBands(r, into, march);
     else this.marchInBands(r, into, march, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
-    if (whole && !CLOUD_FLIGHT.on) {
+    if (whole) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
       readL = this.whole.textures[0];
       readD = this.whole.textures[1];
@@ -4157,9 +4146,8 @@ export class GpuCloudPass implements FxPass {
       R.ct.y = this.whole.height;
       this.fresh = true;
     } else {
-      // Resolved into the history not read, from the one read: the quarter's new rays, or in flight mode the whole trace at its
-      // smaller size, every texel new and keeping flight's short history. The resolve reads the march's target's own size and
-      // writes the history's (the trace's).
+      // Resolved into the history not read, from the one read: the quarter's new rays. The resolve reads the march's target's own size
+      // and writes the history's (the trace's). (`lean/1b`: flight mode's whole trace, resolved here, is out with flight mode.)
       const last = this.hist[this.hLast];
       const next = this.hist[1 - this.hLast];
       this.histIn.light.value = last.textures[0];
@@ -4183,7 +4171,6 @@ export class GpuCloudPass implements FxPass {
       R.ct.y = next.height;
       if (R.ru.z > 0.5) CLOUD_REUSE_STATS.resets++;
       CLOUD_REUSE_STATS.resolved++;
-      if (CLOUD_FLIGHT.on) CLOUD_REUSE_STATS.flightFrames++;
       this.fresh = false;
     }
     this.traceIn.light.value = readL;
@@ -4217,9 +4204,9 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * The trace sized to the display (its CSS pixels: neither the pixel ratio nor the render scale multiplies it), capped by the
-   * budget: the history at the trace's size and the quarter at half of it each way; the whole trace at flight mode's share
-   * under the fill-in, at the trace's with it off (a dial moved, never a mode entered, resizes it). `whole` says which the march
-   * draws into this frame, whose size its `tr` takes.
+   * budget: the history at the trace's size and the quarter at half of it each way; the whole trace at the trace's (the fill-in off;
+   * `lean/1b` took out flight mode's smaller share). A dial moved resizes it. `whole` says which the march draws into this frame,
+   * whose size its `tr` takes.
    */
   private sizeTrace(whole: boolean): void {
     const el = this.renderer.domElement as HTMLCanvasElement | undefined;
@@ -4227,7 +4214,7 @@ export class GpuCloudPass implements FxPass {
     const w = el && el.clientWidth > 0 ? el.clientWidth | 0 : CLOUD_U.p1.z | 0;
     const h = el && el.clientHeight > 0 ? el.clientHeight | 0 : CLOUD_U.p1.w | 0;
     traceSizeOf(w, h, this.size);
-    traceSizeAt(w, h, CLOUD_TUNE.reuse < 0.5 ? CLOUD_TUNE.trace : CLOUD_TUNE.flightTrace, this.wsize);
+    traceSizeAt(w, h, CLOUD_TUNE.trace, this.wsize);
     const hw = this.size[0];
     const hh = this.size[1];
     for (const t of this.hist) {
@@ -4296,11 +4283,10 @@ export class GpuCloudPass implements FxPass {
       trace: [this.hist[0].width, this.hist[0].height],
       // Pass 3, wave 2 (maker T): the fill-in, flight mode and the tier's steps.
       reuse: {
-        // The fixer: with the fill-in off the whole trace is marched at the trace's own size even in flight (`sizeTrace`).
-        mode: this.wholeNow ? (CLOUD_FLIGHT.on && CLOUD_TUNE.reuse >= 0.5 ? 'flight: the whole trace each frame at its smaller size' : 'every pixel each frame (the fill-in off)') : 'the fill-in: a quarter a frame',
+        // (`lean/1b`: flight mode's whole trace at its smaller size is out on this branch with flight mode.)
+        mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: a quarter a frame',
         quarter: [this.quarter.width, this.quarter.height],
         whole: [this.whole.width, this.whole.height],
-        flight: { on: CLOUD_FLIGHT.on, ship: CLOUD_FLIGHT.ship, climb: +this.flight.vy.toFixed(1) },
         tier: CLOUD_TIER.name,
         // Step 6b: the march's bands a frame (each its own submission) at this tier, drawn only while the frame runs long (`give.bands`).
         bands: bandsOf(CLOUD_TUNE.marchBands),
@@ -4439,9 +4425,9 @@ export function cloudMarchReport(): Record<string, unknown> {
     recipe: { ...RECIPE_TUNE },
     // Step 6b: the clouds giving way under load (`cloudDyn.ts`): where the controller stands, its medians and its last word.
     give: dynReport(),
-    // The flight flip (4 December): each way and the one the march takes now, and the steps it marches. (The lean round: the empty-air
-    // jump's row is out with it.)
-    way: { onFoot: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, inFlight: MARCH_WAYS[CLOUD_TUNE.flightWay] ?? null, now: MARCH_WAYS[CLOUD_FLIGHT.on ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay] ?? null, flight: CLOUD_FLIGHT.on, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
+    // The way the march takes and the steps it marches. (The lean round: the empty-air jump's row is out with it, and `lean/1b`'s flight
+    // flip with flight mode.)
+    way: { now: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
   };
 }
 

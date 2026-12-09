@@ -113,7 +113,7 @@ const START = { ...T };
   ok(R.low.marchBands === 1 && R.medium.marchBands === 1 && R.high.marchBands === 1, 'step 6b: every tier but Ultra marches in one band, as before');
   for (const tier of ['medium', 'low']) {
     const r = R[tier];
-    ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && r.flightTrace < R.high.flightTrace && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace on foot and in flight, the raised budget, the reach and the storms', and the light's reads`);
+    ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && !('flightTrace' in r) && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace (flying too: \`lean/1b\` took flight's own out), the raised budget, the reach and the storms', and the light's reads`);
     for (const k of keys) {
       const [lo, hi] = (TU.CLOUD_TUNE_RANGE as Any)[k];
       if (!(r[k] >= lo && r[k] <= hi)) bad ||= `${tier}.${k} ${r[k]} outside ${lo}..${hi}`;

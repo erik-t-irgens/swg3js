@@ -3,14 +3,19 @@
 // the fine walk's core present (its entry test and search, its fine step and the thin cloud's lengthening, its depth end, its empties,
 // its allowance); one full density call a step and the walk's search's, no other; the state the loop carries, fifteen; one held jitter a
 // pixel; the patches out of the loop gone with their dials, and the jump's map half and the storm light gate's page after them; four
-// programs, eight compiles; the flight way on the raised budget.
+// programs, eight compiles; the way on the raised budget. (Its `lean/1b`: flight mode out, flying drawn as on foot, and no flight-only
+// setting left.)
 //
 // Run: node tools/swg/tests/cloudLean.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
+import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
+import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -89,8 +94,21 @@ const compileBoth = march.slice(march.indexOf('private compileBoth('), march.ind
 ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each program compiled against its two targets: eight compiles');
 
 // ------------------------------------------------------------------------------------------------ the ways
-ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.flightWay === WAY_RAISED && CLOUD_TUNE.footWay === WAY_RAISED, 'flight and foot start on the raised budget');
-const said = tuneMarch({ flightWay: 1 });
-ok(said.length === 1 && /the skip is out/.test(said[0]) && CLOUD_TUNE.flightWay === WAY_RAISED, 'the skip is refused in words');
+ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.footWay === WAY_RAISED, 'the march starts on the raised budget');
+const said = tuneMarch({ footWay: 1 });
+ok(said.length === 1 && /the skip is out/.test(said[0]) && CLOUD_TUNE.footWay === WAY_RAISED, 'the skip is refused in words');
+
+// ------------------------------------------------------------------------------------------------ lean/1b: flying draws as on foot
+{
+  const FLIGHT_ONLY = ['flightTrace', 'flightHistory', 'flightNear', 'flightClimb', 'flightHold', 'cloudStepFlight', 'clearMostFlight', 'flightWay'];
+  const left = FLIGHT_ONLY.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
+  ok(left.length === 0 && !('inFlight' in DYN_TUNE) && !CLOUD_TIER_KEYS.some((k) => (k as string) === 'flightTrace'), `no flight-only setting is left: none of the march's eight, nor the give-way's in flight, nor the tiers' trace in flight${left.length ? ` (${left.join(', ')})` : ''}`);
+  ok(!('CLOUD_FLIGHT' in TUNE_MOD) && !('flightStep' in RESOLVE_MOD) && !('flightStepKept' in RESOLVE_MOD) && !('newFlightState' in RESOLVE_MOD) && !('flightFrames' in CLOUD_REUSE_STATS), 'no flight word from the app, no flight rule, no flight counts');
+  const frameCode = march.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  ok(/const whole = CLOUD_TUNE\.reuse < 0\.5;/.test(frameCode) && /traceSizeAt\(w, h, CLOUD_TUNE\.trace, this\.wsize\);/.test(frameCode) && /u\.t15\.z = CLOUD_FINE_ALL;/.test(frameCode) && /u\.t12\.y = sc \* CLOUD_TUNE\.clearMost;/.test(frameCode) && /if \(whole\) \{/.test(frameCode), 'the frame marches the whole trace only with the fill-in off, at the trace\'s own size, the fine walk everywhere and one stride');
+  const res = src('sky/clouds/cloudResolve.ts').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  ok(!/const quarter = |select\(quarter|quarter\.not\(\)|quarter\.and\(|rd2\.x/.test(res) && /const q = floor\(p\.mul\(0\.5\)\)\.toVar\('swgCloudRQ'\);/.test(res), "the resolve reads the quarter alone: no flight branch, no flight history's lane");
+  ok(/const react = cover\.mul\(R\.rd1\.z\)\.mul\(float\(1\)\.sub\(R\.ru\.x\)\);/.test(res) && CLOUD_TUNE.reactive === 0.05, "the reactive mark stays: it is the fill-in off's too, not flight's alone");
+}
 
 console.log(`cloudLean: ${checks} checks passed`);

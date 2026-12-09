@@ -458,12 +458,12 @@ export function labLightOf(id: string): (typeof LAB_LIGHTS)[number] {
 
 // ---------------------------------------------------------------------------------------------------------------- quality
 
-export type LabQuality = 'best' | 'foot' | 'ship';
+// (The lean round, `lean/1b`: "Game, in a ship", flight mode's drawing, is out on this branch with flight mode: flying draws as on foot.)
+export type LabQuality = 'best' | 'foot';
 
 export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: string }[] = [
   { id: 'best', label: 'Best possible', note: 'every pixel at full size every frame, fine steps, built up over a second or two: the drawing adds no blur and no grain' },
   { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws on foot' },
-  { id: 'ship', label: 'Game, in a ship', note: "exactly what the game draws from a ship: its flight mode where the camera is inside a cloud's band" },
 ];
 
 /**
@@ -482,7 +482,6 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
   grow: 0.003,
   farStep: 60,
   clearMost: 60,
-  clearMostFlight: 60,
   lightExtra: 1,
   jitterHoldFrom: 120_000,
   heldSmooth: 0,
@@ -516,8 +515,6 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
     camera: { yaw: r(o.pose.yaw, 10000), up: r(o.pose.up), fov: r(o.fov), y: r(o.pose.y) },
     measures: [{ m: 'grain', as: 'grain' }, { m: 'speck', as: 'speck' }, { m: 'share', as: 'share' }],
     judges: 'a cloud lab view',
-    // "Game, in a ship": the stand boards a ship and asks for flight mode, as the bench's flight views do.
-    ...(o.quality === 'ship' ? { ship: true, mode: 'flight' } : {}),
     // What the stand does not lay itself: the quality the view was seen at. Best possible's march dials go to the bench as its
     // `--dials` file holds them (`labDials`). (A view once carried the density model too, `labModel`; one model is drawn since
     // the shape rebuild's step 2.)

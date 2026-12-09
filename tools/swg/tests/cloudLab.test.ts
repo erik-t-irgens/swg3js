@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_FLIGHT, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { dialNumber, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
@@ -36,6 +36,7 @@ import {
   LAB_CAMERAS,
   LAB_DEFAULTS,
   LAB_LIGHTS,
+  LAB_QUALITIES,
   LAB_RECIPE_PRESETS,
   cutGridOf,
   nearestCutClouds,
@@ -327,9 +328,8 @@ const ok = (what: string) => {
   assert.equal(v.hour, 'dusk');
   assert.equal(v.lowDeg, 15);
   assert.equal(v.ship, undefined, 'on foot: no ship');
-  const vs = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'ship' }) as Record<string, Any>;
-  assert.deepEqual([vs.ship, vs.mode, vs.labQuality], [true, 'flight', 'ship'], 'in a ship: the stand boards one and asks for flight mode');
-  assert.ok(!('labModel' in vs) && !('labDials' in vs), 'and carries no model and no dials (one model since the shape rebuild\'s step 2)');
+  // (The lean round, `lean/1b`: "Game, in a ship", the stand's flight mode, is out on this branch with flight mode.)
+  assert.ok(!LAB_QUALITIES.some((q) => (q.id as string) === 'ship') && !('labModel' in v) && !('labDials' in v), 'no "in a ship" quality, and on foot no model and no dials (one model since the shape rebuild\'s step 2)');
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
   assert.deepEqual(vb.labDials, { march: { ...LAB_BEST } }, "best possible's march dials carried for the bench");
   // The cut's moved dials go to the bench's dials file beside best possible's.
@@ -411,11 +411,9 @@ const ok = (what: string) => {
     L.bestBack = { trace: 0.5 };
     L.eyeByLab = true;
     L.skyTimer = setInterval(() => {}, 100000);
-    CLOUD_FLIGHT.asked = true;
     MATCH_HOLD.on = true;
     SKY_HOURS.lowDeg = 15;
     const said = L.closeLab() as string;
-    assert.equal(CLOUD_FLIGHT.asked, false, 'the flight word the game\'s again');
     assert.equal(MATCH_HOLD.on, false, 'the camera the game\'s again');
     assert.equal(SKY_HOURS.lowDeg, 3, "the dusk sun's height as it was");
     assert.equal(L.skyTimer, null, "the hour's timer stopped");
@@ -1085,8 +1083,7 @@ const ok = (what: string) => {
   assert.ok(/private loadCloudLab\(\)[^{]*\{\s*if \(!import\.meta\.env\.DEV\) return Promise\.resolve\(null\);/.test(main), 'the lab is loaded only on the dev server');
   assert.ok(main.includes("import('./lab/cloudLab.ts')"), 'loaded at its first ask, never imported at the top');
   assert.ok(!/^import [^;]*'\.\/lab\//m.test(main), 'no static import of the lab');
-  assert.ok(main.includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked ||'), "the app's flight word reads the lab's ask");
-  assert.equal(CLOUD_FLIGHT.asked, false, 'nothing asks for flight mode at start');
+  assert.ok(!main.includes('CLOUD_FLIGHT'), "the app tells the clouds no flight word, and the lab asks none (`lean/1b`: flight mode is out)");
   assert.ok(read('vite.config.ts').includes("apply: 'serve',\n    configureServer(server) {\n      const env = { ...loadEnv('development', ROOT, ''), ...process.env } as Record<string, string | undefined>;\n      server.middlewares.use(labPhotosMiddleware(env));"), "the pictures are served by the dev server alone");
   const readme = read('README.md');
   assert.ok(readme.includes('__debug.lab('), 'the README says how to open the lab');

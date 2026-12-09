@@ -17,6 +17,9 @@
 // gone, and every comparison with the builds before is by name less the lanes the patches out on this branch wrote, `leanLanes.ts`. The
 // jump's map half, its gathering, its bound and the state that said whether its slots held the rings, `JUMP_STATE`, went after it, so
 // the checks that set those slots valid are gone with them.)
+// (Its `lean/1b`: flight mode is out, and with it the flip itself: one way, `footWay`, on foot and flying alike. 1 holds the rule for
+// the one way; 3, flight's uniforms, is gone; 4 climbs into the band and back with no flight mode, the raised budget throughout; 5 holds
+// the one row, `flightWay` refused by name.)
 //
 // Run: node tools/swg/tests/cloudFlightFlip.test.ts
 import assert from 'node:assert/strict';
@@ -61,7 +64,7 @@ const LY = await load(NEW, 'sky/clouds/cloudLayers.ts');
 const SH = await load(NEW, 'sky/clouds/cloudShape.ts');
 const T = TU.CLOUD_TUNE;
 const U = MA.CLOUD_U;
-const START = { footWay: T.footWay, flightWay: T.flightWay, raisedSteps: T.raisedSteps, raisedStepsHorizon: T.raisedStepsHorizon };
+const START = { footWay: T.footWay, raisedSteps: T.raisedSteps, raisedStepsHorizon: T.raisedStepsHorizon };
 
 /** Every number of a set of the march's uniforms by name, in key order (vectors, matrices and arrays of them). */
 const numbersOf = (u: Any): [string, number][] => {
@@ -109,24 +112,18 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const warp0 = SH.CLOUD_LOOK.warp;
   let rows = 0;
   let bad = '';
-  for (const flying of [false, true]) {
-    for (let foot = 0; foot < 3; foot++) {
-      for (let flight = 0; flight < 3; flight++) {
-        T.footWay = foot;
-        T.flightWay = flight;
-        U.t0.x = -1;
-        U.st.x = -1;
-        U.st.y = -1;
-        MA.writeWayInto(U, flying);
-        const way = flying ? flight : foot;
-        const wantUp = way === 2 ? 240 : 64;
-        const wantH = way === 2 ? 250 : 128;
-        rows++;
-        if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH) bad ||= `flying ${flying}, foot ${foot}, flight ${flight}: ${U.t0.x} ${U.st.x} ${U.st.y}`;
-      }
-    }
+  for (let foot = 0; foot < 3; foot++) {
+    T.footWay = foot;
+    U.t0.x = -1;
+    U.st.x = -1;
+    U.st.y = -1;
+    MA.writeWayInto(U);
+    const wantUp = foot === 2 ? 240 : 64;
+    const wantH = foot === 2 ? 250 : 128;
+    rows++;
+    if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH) bad ||= `foot ${foot}: ${U.t0.x} ${U.st.x} ${U.st.y}`;
   }
-  ok(rows === 18 && bad === '' && !('t10' in U), `the way flight mode takes writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; the lean round: the skip's number read as today's budget, and no jump's lane)${bad ? `: ${bad}` : ''}`);
+  ok(rows === 3 && bad === '' && !('t10' in U) && !('flightWay' in T), `the one way writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; the lean round: the skip's number read as today's budget whatever the map's slots, and no jump's lane; \`lean/1b\`: no flight's way)${bad ? `: ${bad}` : ''}`);
   SH.CLOUD_LOOK.warp = warp0;
   // (The lean round: the map gathers the jump's bound nowhere, its rule `jumpGathers` out with the skip, and its computes went after it.)
   const g = src('src/sky/clouds/cloudMapGpu.ts').replace(/\/\/.*$/gm, '');
@@ -145,10 +142,10 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const prev = stackOf(PLY);
   ok(differN(Array.from(mine.stack), Array.from(old.stack)) === 0 && differN(Array.from(mine.stack), Array.from(prev.stack)) === 0 && mine.count === old.count, `the three builds pack the same stack (${mine.count} layers), so their frames are written from one`);
   /** A build's march's uniforms as its frame writes them (its dials, its reach and, in the tree, its way). */
-  const tree = (flying: boolean): [string, number][] => {
+  const tree = (): [string, number][] => {
     MA.writeDials(U);
     MA.writeReachInto(U, mine.stack, mine.count);
-    MA.writeWayInto(U, flying);
+    MA.writeWayInto(U);
     return numbersOf(U);
   };
   const before = (steps: number, horizon: number): [string, number][] => {
@@ -161,17 +158,14 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     return numbersOf(OM.CLOUD_U);
   };
   // 2. On foot.
-  const footStart = tree(false);
+  const footStart = tree();
   const b256 = before(256, 256);
   ok(T.footWay === 2 && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `on foot at the start (the raised budget, 256 and 256) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
   ok(differ(footStart, before(64, 128)) === 3, `and differs from ${BEFORE}'s own frame in the three lanes that carry the budget alone`);
   T.footWay = 0;
-  ok(differ(tree(false), before(64, 128)) === 0, `on foot at today's budget every uniform is ${BEFORE}'s to the bit`);
+  ok(differ(tree(), before(64, 128)) === 0, `on foot at today's budget every uniform is ${BEFORE}'s to the bit`);
   T.footWay = START.footWay;
-  // 3. In flight. (The lean round: flight starts on the raised budget, and with the jump's map half gone no slots say anything.)
-  ok(T.flightWay === 2 && differ(tree(true), b256) === 0, `in flight at the start (the raised budget, the lean round's), ${BEFORE}'s at 256 and 256 to the bit`);
-  T.flightWay = 0;
-  ok(differ(tree(true), before(64, 128)) === 0, `in flight at today's budget, ${BEFORE}'s`);
+  // 3. (`lean/1b`: in flight, the way flight mode took, is out with flight mode: flying writes what on foot writes, above.)
   Object.assign(T, START);
 }
 
@@ -211,7 +205,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const hi = stack[1];
   TU.setCloudsOn(true);
   const P = pass as Any;
-  const step = (y: number): { flying: boolean; up: number; horizon: number; t0: number; program: string } => {
+  const step = (y: number): { up: number; horizon: number; t0: number; program: string } => {
     ctx.frame++;
     camera.position.y = y;
     camera.updateMatrixWorld();
@@ -224,54 +218,37 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       // default textures, draws the light bake too once its grids are whole. The lean round: one march and its bake's, no jump's twin.)
       program = [P.marchG, P.calmG, P.bakeG, P.bakeCalmG].some((g) => g && drawn.includes(g.mesh)) ? 'march' : 'none';
     }
-    return { flying: TU.CLOUD_FLIGHT.on, up: U.st.x, horizon: U.st.y, t0: U.t0.x, program };
+    return { up: U.st.x, horizon: U.st.y, t0: U.t0.x, program };
   };
-  // The build answered (its stand-in compiles), as the allocation suite waits for it.
-  TU.CLOUD_FLIGHT.ship = true;
+  // The build answered (its stand-in compiles), as the allocation suite waits for it. (`lean/1b`: no ship to say flown; flight mode is out.)
   // (Row 24a's item 7: the calm twins made from a timer, so a timer's turn between frames.)
   for (let i = 0; i < 120 && !pass.drewLast; i++) {
     step(lo - 600);
     await new Promise((r) => setTimeout(r, 1));
   }
   ok(pass.drewLast === true, 'the stand-in pass comes to draw');
-  // (The lean round: flight's way set to today's budget for the climb, so the flip shows in the steps; the start is the raised budget
-  // both ways.)
-  T.flightWay = 0;
-  // Take-off: from 600 m under the band's base to its middle, 30 m a frame (a fast climb: flight mode may come a little before the
-  // base, within `flightNear`), then a landing: back down to 600 m under, the hold run out (`flightHold`).
+  // Take-off: from 600 m under the band's base to its middle, 30 m a frame (a fast climb, which until `lean/1b` took flight mode out
+  // entered flight mode near the base), then a landing: back down to 600 m under, held there two seconds.
   const ys: number[] = [];
   for (let y = lo - 600; y <= (lo + hi) / 2; y += 30) ys.push(y);
   const down: number[] = [];
   for (let y = (lo + hi) / 2; y >= lo - 600; y -= 30) down.push(y);
   for (let i = 0; i < 120; i++) down.push(lo - 600);
   let wrong = '';
-  let flips = 0;
-  let last: boolean | null = null;
-  let flightFrames = 0;
-  let footFrames = 0;
+  let inBand = 0;
+  let frames = 0;
   for (const y of [...ys, ...down]) {
     const s = step(y);
-    if (last !== null && s.flying !== last) flips++;
-    last = s.flying;
-    if (s.flying) flightFrames++;
-    else footFrames++;
-    const want = s.flying ? { up: T.steps, horizon: T.stepsHorizon } : { up: T.raisedSteps, horizon: T.raisedStepsHorizon };
-    if (s.up !== want.up || s.t0 !== want.up || s.horizon !== want.horizon || s.program !== 'march') wrong ||= `at ${y.toFixed(0)} m (flight ${s.flying}): steps ${s.up}/${s.horizon}, t0 ${s.t0}, program ${s.program}`;
+    frames++;
+    if (y >= lo && y <= hi) inBand++;
+    if (s.up !== T.raisedSteps || s.t0 !== T.raisedSteps || s.horizon !== T.raisedStepsHorizon || s.program !== 'march') wrong ||= `at ${y.toFixed(0)} m: steps ${s.up}/${s.horizon}, t0 ${s.t0}, program ${s.program}`;
   }
-  ok(flips === 2 && flightFrames > 10 && footFrames > 10 && wrong === '', `through a take-off and a landing (${flightFrames} frames in flight mode, ${footFrames} out of it, flight mode entered and left once each) every frame marches by its own flight mode: the raised budget out of it, today's budget in it (flight's way set so), one program throughout, from the very frame flight mode changes${wrong ? `: ${wrong}` : ''}`);
-  // The same climb with the ship gone: no flight mode, the raised budget throughout, nothing gathered.
-  TU.CLOUD_FLIGHT.ship = false;
-  let foot = '';
-  for (const y of ys) {
-    const s = step(y);
-    if (s.flying || s.up !== T.raisedSteps || s.program !== 'march') foot ||= `at ${y.toFixed(0)} m`;
-  }
-  ok(foot === '', `with no ship the same climb stays out of flight mode at the raised budget${foot ? `: ${foot}` : ''}`);
+  ok(inBand > 10 && wrong === '' && P.flight === undefined, `through a take-off and a landing (${frames} frames, ${inBand} inside the band) every frame marches at the raised budget with one program, flying as on foot (\`lean/1b\`)${wrong ? `: ${wrong}` : ''}`);
   Object.assign(T, START);
   TU.setCloudsOn(false);
   pass.dispose();
   const m = src('src/sky/clouds/cloudMarch.ts');
-  ok(/CLOUD_FLIGHT\.on = flying;\s*\/\/[^\n]*\n\s*writeWayInto\(u, flying\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2, "the frame writes the way straight after flight mode is decided, before anything else of the frame reads it, and nowhere else");
+  ok(/dynStep\(DYN_STATE, giveWayActs\(cut\)[^\n]*\n\s*writeWayInto\(u\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2 && !/CLOUD_FLIGHT|flightStep/.test(m.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "the frame writes the way straight after the give-way's step, before anything else of the frame reads it, and nowhere else; no flight mode decides it (`lean/1b`)");
   ok(!/t10\.x = /.test(m.slice(m.indexOf('export function writeDials('), m.indexOf('export function writeReach('))), "the march's dials no longer write the jump's lane (the way does)");
 }
 
@@ -283,27 +260,27 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const march = groups.find((g: Any) => g.title === 'The march');
   const keys = march.dials.map((d: Any) => d.key);
   const at = (k: string): number => keys.indexOf(`tune.march.${k}`);
-  const order = ['lightMip', 'footWay', 'flightWay', 'raisedSteps', 'raisedStepsHorizon'].map(at);
-  ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump'), "on the march's shelf the two ways and the raised budget's two stand together where the jump's switch stood, in that order, the switch gone");
+  const order = ['lightMip', 'footWay', 'raisedSteps', 'raisedStepsHorizon'].map(at);
+  ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump') && !keys.includes('tune.march.flightWay'), "on the march's shelf the way and the raised budget's two stand together where the jump's switch stood, in that order, the switch and flight's way gone (`lean/1b`)");
   // (The lean round: two buttons a row, the skip out on this branch; both start at the raised budget.)
   const foot = march.dials[at('footWay')];
-  const flight = march.dials[at('flightWay')];
-  ok(foot.kind === 'choice' && flight.kind === 'choice' && foot.choices.join('|') === "today's budget|the raised budget" && flight.choices.join('|') === "today's budget|the raised budget" && foot.get() === 'the raised budget' && flight.get() === 'the raised budget', 'each way is a row of two buttons, today\'s budget and the raised budget, both starting at the raised budget');
+  ok(foot.kind === 'choice' && foot.choices.join('|') === "today's budget|the raised budget" && foot.get() === 'the raised budget', 'the way is a row of two buttons, today\'s budget and the raised budget, starting at the raised budget');
   const raised = march.dials[at('raisedSteps')];
   ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the raised budget's steps are whole, 8 to 256, from 256 and 256");
   const set = { helper: 'clouds', groups, shipped: UI.readDials(groups) };
-  flight.set("today's budget");
+  foot.set("today's budget");
   raised.set(192);
-  ok(T.flightWay === 0 && T.raisedSteps === 192, 'a button and a slider set the dials through the console\'s own setter');
+  ok(T.footWay === 0 && T.raisedSteps === 192, 'a button and a slider set the dials through the console\'s own setter');
   const line = UI.movedArgs(set);
-  ok(line === "{ tune: { march: { flightWay: 'today\\'s budget', raisedSteps: 192 } } }", `the copied line says what moved in words (${line})`);
+  ok(line === "{ tune: { march: { footWay: 'today\\'s budget', raisedSteps: 192 } } }", `the copied line says what moved in words (${line})`);
   Object.assign(T, START);
-  const said = TU.tuneMarch({ flightWay: "today's budget", raisedSteps: 192 });
-  ok(said.length === 0 && T.flightWay === 0 && T.raisedSteps === 192, 'and the console reads that line back');
+  const said = TU.tuneMarch({ footWay: "today's budget", raisedSteps: 192 });
+  ok(said.length === 0 && T.footWay === 0 && T.raisedSteps === 192, 'and the console reads that line back');
   ok(TU.tuneMarch({ footWay: 0 }).length === 0 && T.footWay === 0 && TU.tuneMarch({ footWay: 1 }).length === 1 && TU.tuneMarch({ footWay: 'the skip' }).length === 1 && TU.tuneMarch({ footWay: 'the jump' }).length === 1 && TU.tuneMarch({ footWay: 3 }).length === 1 && T.footWay === 0, 'a way takes its number too, and refuses a word or a number it does not know, the skip among them (the lean round)');
   ok(TU.tuneMarch({ jump: 0 }).length === 1, "the jump's old switch is refused by name (no way of it is left)");
+  ok(TU.tuneMarch({ flightWay: 0 }).length === 1 && !('flightWay' in T), "flight's way is refused by name too (`lean/1b`: flight mode is out)");
   UI.resetDials(set);
-  ok(T.footWay === START.footWay && T.flightWay === START.flightWay && T.raisedSteps === START.raisedSteps, 'Reset all puts both ways and the raised budget back');
+  ok(T.footWay === START.footWay && T.raisedSteps === START.raisedSteps, 'Reset all puts the way and the raised budget back');
   Object.assign(T, START);
 }
 

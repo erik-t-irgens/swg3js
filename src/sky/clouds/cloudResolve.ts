@@ -12,16 +12,16 @@
 //      round it that share its depth (neighbours across a depth edge left out, so a roof's history is not let through by the
 //      sky's rays), or, with no history, the new rays round it that share its depth. A marched pixel keeps `history` of its own
 //      history, so a jitter that keeps moving everywhere, far clouds included, is averaged away rather than frozen.
-//   3. **Resets.** The whole history at a cut (`postfx.reset()`, a resize, the switch on, flight mode left, a layer changed);
+//   3. **Resets.** The whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed);
 //      per pixel, its weight falls as its point moves over a trace pixel a frame, and goes where its cloud distance changed by
 //      over a tenth or its ray now ends elsewhere (a roof gone from in front of the sky).
-//   4. **Flight mode** (`flightStep`): flying or aboard a ship inside a deck, or within 300 m of one climbing or falling faster
-//      than 30 m/s, the whole trace is marched each frame at a smaller size and nothing is reused; pods never enter it.
+//   4. (The lean round, `lean/1b`: flight mode, the whole trace marched each frame at a smaller size while a ship flew in a deck, is
+//      out on this branch: flying draws the clouds as on foot, the same trace, fill-in and history.)
 //   5. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera)
 //      laid over the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place
 //      of the scene's own motion on a frame the clouds drew (`TAA_MOTION_IN`), its reactive mark raised under cloud.
 //
-// The rules the node tests hold are written here once as numbers (`subPixelOf`, `flightStep`, `historyUvInto`) beside the
+// The rules the node tests hold are written here once as numbers (`subPixelOf`, `historyUvInto`) beside the
 // graphs that are their card form. Nothing here is loaded on the WebGL path.
 
 import * as THREE from 'three';
@@ -38,7 +38,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const { Fn, If, abs, clamp, float, floor, ivec2, length, max, min, mix, normalize, outputStruct, select, smoothstep, sqrt, struct, texture, transpose, uniform, uv, vec2, vec3, vec4, renderGroup } = TSL as Any;
 
 /** What the fill-in has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, flightFrames: 0, fullFrames: 0, motionDrawn: 0, flightEntered: 0, cuts: 0 };
+export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, fullFrames: 0, motionDrawn: 0, cuts: 0 };
 
 /** The trace's distances are kept in kilometres (a storm's 80 km reach is past a half float's 65,504). */
 export const DIST_UNIT = 0.001;
@@ -80,84 +80,8 @@ export function subPixelOf(phase: number, qx: number, qy: number, d: ArrayLike<n
   return pick;
 }
 
-/** What flight mode keeps between frames (made once by the pass; `flightStep` writes it in place). */
-export interface FlightState {
-  on: boolean;
-  /** Seconds its reason has been gone while still on. */
-  gone: number;
-  /** The camera's height last frame, metres, and whether there was one. */
-  lastY: number;
-  has: boolean;
-  /** Metres a second up (+) or down, last worked. */
-  vy: number;
-  /** This frame's camera height, metres, and its seconds, as `flightStepKept` reads them (the caller's, written in place). */
-  inY: number;
-  inDt: number;
-}
-
-export function newFlightState(): FlightState {
-  return { on: false, gone: 0.5, lastY: 0.5, has: false, vy: 0.5, inY: 0.5, inDt: 0.5 };
-}
-
-/**
- * Flight mode this frame (the design's 2.2): a ship flown or boarded (`ship`; a pod or a speeder never) whose camera stands inside
- * a drawn layer's band, or within `flightNear` of one while climbing or falling faster than `flightClimb`; held `flightHold`
- * seconds after its reason has gone. `stack` the packed stack (`count` slots). Writes `s` in place; answers whether it is on.
- */
-export function flightStep(s: FlightState, ship: boolean, camY: number, dt: number, stack: Float32Array | null, count: number): boolean {
-  s.inY = camY;
-  s.inDt = dt;
-  return flightStepKept(s, ship, stack, count);
-}
-
-/**
- * `flightStep` with this frame's camera height and seconds read from the record (`s.inY`, `s.inDt`, the caller's), so the pass's
- * frame hands the call no number. Pass 3, W2a's fixer: a number handed to a call the compiler does not build in is a number
- * made, and whether this call was built into the pass's frame changed from process to process with the frame's size (the
- * march's allocation suite's 24 bytes a frame, in about one process in thirty, so half the suite's runs failed; the cut's rule
- * the wave first blamed was innocent: without it the suite failed as often).
- */
-export function flightStepKept(s: FlightState, ship: boolean, stack: Float32Array | null, count: number): boolean {
-  const T = CLOUD_TUNE;
-  const camY = s.inY;
-  const dt = s.inDt;
-  if (s.has && dt > 1e-4) s.vy = (camY - s.lastY) / dt;
-  else s.vy = 0;
-  s.lastY = camY;
-  s.has = true;
-  let reason = false;
-  if (ship && stack) {
-    const V = CLOUD_LAYER_VEC4 * 4;
-    const fast = s.vy > T.flightClimb || s.vy < -T.flightClimb;
-    for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
-      const o = i * V;
-      // A drawn layer: on with a type and a density, laying cloud somewhere (the contract's s1.w and s0.z). Pass 3, W2b part D
-      // (part B's checker, item 7): the count, not the cover now, since the weather field lays a layer clear now elsewhere.
-      if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
-      const lo = stack[o];
-      const hi = stack[o + 1];
-      if (camY >= lo && camY <= hi) reason = true;
-      else if (fast && camY >= lo - T.flightNear && camY <= hi + T.flightNear) reason = true;
-    }
-  }
-  if (!ship) {
-    s.on = false;
-    s.gone = 0;
-  } else if (reason) {
-    s.on = true;
-    s.gone = 0;
-  } else if (s.on) {
-    s.gone += dt > 0 ? dt : 0;
-    if (s.gone > T.flightHold) s.on = false;
-  }
-  return s.on;
-}
-
-/** Forget the last height (a cut, a travel): the next frame's climb is not worked across it. */
-export function flightForget(s: FlightState): void {
-  s.has = false;
-  s.vy = 0;
-}
+// (The lean round, `lean/1b`: flight mode's rule, `flightStep` and its record, is out on this branch with flight mode: flying draws as
+// on foot.)
 
 /**
  * Where a trace pixel's cloud stood on last frame's screen (the resolve's and the motion's rule, in numbers): the pixel at `ndc`
@@ -223,9 +147,9 @@ export interface CloudReuseUniforms {
   /** Last frame's camera turn (its world matrix's upper three rows and columns). */
   prevTurn: THREE.Matrix3;
   /**
-   * (history, clamp widen, motion from, motion to), (motion keep, distance change, reactive, depth match), (flight's history, the
-   * Catmull-Rom share, the same-surface rule on, the young history's most), and pass 3 W2a's (the near history, its reach and the
-   * far one's in kilometres, the stale history).
+   * (history, clamp widen, motion from, motion to), (motion keep, distance change, reactive, depth match), (a free lane, flight's
+   * history before the lean round's `lean/1b`, the Catmull-Rom share, the same-surface rule on, the young history's most), and pass 3
+   * W2a's (the near history, its reach and the far one's in kilometres, the stale history).
    */
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
@@ -264,7 +188,7 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   b.z = T.reactive;
   b.w = T.depthMatch;
   const c = u.rd2;
-  c.x = T.flightHistory;
+  // (The lean round, `lean/1b`: flight's own short history, `flightHistory`, is out with flight mode; its lane is written by nothing.)
   // Pass 3, W2a: the history's fetch, the same-surface rule, the young history, the near and stale keeps.
   c.y = T.historySharp;
   c.z = T.sameSurface;
@@ -495,8 +419,8 @@ export function bsplineWeightsOf(f: number, out: Float64Array | number[]): void 
 // ---------------------------------------------------------------- the resolve
 
 /**
- * What the resolve reads: the march's three pictures this frame (by `{ value }`: the quarter under the fill-in, the whole trace
- * at its smaller size in flight mode), last frame's history (two, swapped each frame), the scene's depth.
+ * What the resolve reads: the march's three pictures this frame (by `{ value }`: the quarter under the fill-in; flight mode's whole
+ * trace at its smaller size is out on this branch, `lean/1b`), last frame's history (two, swapped each frame), the scene's depth.
  */
 export interface ResolveSources {
   quarter: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null }; pick: { value: THREE.Texture | null } };
@@ -577,12 +501,10 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const dir = rayDirOf(ndc, m0.turn, m0.p1).toVar('swgCloudRDir');
     // This texel's own ray end now (kilometres), as the march finds it.
     const re = traceRayEndOf(depth, st, ndc, m0.p0, m0.p1, m0.t1, s.reversed, 'R').mul(DIST_UNIT).toVar('swgCloudRRe');
-    // Under the fill-in (`ru.x` 1) the march's texel under this one is its two by two's; in flight mode (0) the whole trace at
-    // its smaller size (`qs.xy`), whose texel under this one's middle every texel takes, none of them its own.
-    const quarter = R.ru.x.greaterThan(0.5);
-    const q = select(quarter, floor(p.mul(0.5)), floor(st.mul(R.qs.xy))).toVar('swgCloudRQ');
+    // The march's texel under this one is its two by two's (the fill-in: the resolve runs under it alone). (The lean round, `lean/1b`:
+    // flight mode's whole trace at its smaller size, read here where `ru.x` was nought, is out on this branch with flight mode.)
+    const q = floor(p.mul(0.5)).toVar('swgCloudRQ');
     const own = p.x.sub(floor(p.x.mul(0.5)).mul(2)).add(p.y.sub(floor(p.y.mul(0.5)).mul(2)).mul(2)).toVar('swgCloudROwn');
-    const scale = size.div(R.qs.xy).toVar('swgCloudRScale');
     const tol = re.mul(R.rd1.w).add(2 * DIST_UNIT).toVar('swgCloudRTol');
     const lo = vec4(1e30).toVar('swgCloudRLo');
     const hi = vec4(-1e30).toVar('swgCloudRHi');
@@ -608,8 +530,8 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         // Which pixel of its two by two that texel's ray marched (the march's pick).
         const k = float(qi.load(at).x).toVar(`swgCloudRK${i + 1}${j + 1}`);
         const ky = floor(k.mul(0.5).add(0.25));
-        // Where its ray stood, in this texel's own units: its two by two's marched pixel, or the whole trace texel's middle.
-        const pn = select(quarter, qn.mul(2).add(vec2(k.sub(ky.mul(2)), ky)), qn.add(0.5).mul(scale).sub(0.5));
+        // Where its ray stood, in this texel's own units: its two by two's marched pixel.
+        const pn = qn.mul(2).add(vec2(k.sub(ky.mul(2)), ky));
         const gap = abs(b.y.sub(re));
         const dd = pn.sub(p);
         const wd = float(1).div(float(1).add(dd.dot(dd)));
@@ -630,7 +552,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         if (i === 0 && j === 0) {
           selfA.assign(a);
           selfB.assign(b);
-          isNew.assign(select(quarter.and(abs(k.sub(own)).lessThan(0.5)), float(1), float(0)));
+          isNew.assign(select(abs(k.sub(own)).lessThan(0.5), float(1), float(0)));
         }
       }
     }
@@ -746,25 +668,24 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const Hc = select(any, clamp(Hn, lo.sub(ext), hi.add(ext)), Hn);
     const w = select(held, keep, float(0));
     // A marched pixel keeps `history` of its history (pass 3 W2a: `historyNear` for near cloud, eased out from `historyNearTo`
-    // to `historyFar` by its distance); a pixel not marched this frame under the fill-in `historyStale`; in flight mode every
-    // pixel is new from the whole trace and keeps only flight's own short history (`rd2.x`), so a climb at speed lets go within
-    // a few frames.
+    // to `historyFar` by its distance); a pixel not marched this frame `historyStale`. (The lean round, `lean/1b`: flight mode's
+    // own short history, every pixel new from the whole trace, is out on this branch with flight mode.)
     const nearW = float(1).sub(smoothstep(R.rd3.y, R.rd3.z, CB.x));
     const keepF = mix(R.rd0.x, R.rd3.x, nearW);
-    const wFloor = select(fresh, w.mul(keepF), select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x))).toVar('swgCloudRWf');
+    const wFloor = select(fresh, w.mul(keepF), w.mul(R.rd3.w)).toVar('swgCloudRWf');
     // Pass 3, W2a: the young history's mean (`youngMost`, rd2.w; the open game's `historyBlend`): a pixel holding `n` samples
     // takes `gain / (n + gain)` of the new value until that falls under its keep's floor (a new ray's gain one, a neighbours'
     // guess `STALE_GAIN`), so sky uncovered by a hull, a cut or a turn averages its first frames evenly instead of keeping one.
     const young = R.rd2.w.greaterThan(0.5);
     const n = select(held, HA.x.mul(HISTORY_UNIT), float(0)).toVar('swgCloudRN');
-    const gain = select(fresh.or(quarter.not()), float(1), float(STALE_GAIN));
+    const gain = select(fresh, float(1), float(STALE_GAIN));
     const aNew0 = select(young, max(float(1).sub(wFloor), gain.div(n.add(gain))), float(1).sub(wFloor));
     // The static wave: a pixel not marched this frame whose cloud is held (its distance past `jitterHoldFrom`, rd4.z in km) keeps
     // its history whole by `heldStale` (rd4.w) wherever that history holds, the young mean's guess and the stale keep's share
     // of the neighbours' new rays left out: its own held ray comes back every fourth frame with the same answer, while the
     // neighbours' new rays, another set each frame of the four, laid a four-frame ripple of the held dither over the picture
     // (V7's sun behind thin cloud flickered 33 levels at its 99th with them, 9 in the march before this wave).
-    const staleHeld = quarter.and(fresh.not()).and(held).and(CB.x.greaterThanEqual(R.rd4.z));
+    const staleHeld = fresh.not().and(held).and(CB.x.greaterThanEqual(R.rd4.z));
     // (The fixer, 1 December: at rest only, eased out as the pixel's history moves from none to `heldStill` (rd5.w) trace pixels
     // a frame. In motion a held pixel's reprojected history is no longer its own ray's answer, and kept whole and unclamped it
     // smeared: the gap pass at 250 m/s, its far cloud moving a fraction of a pixel a frame, left 3.9 per cent of its pixels over
@@ -827,7 +748,8 @@ export function motionGraph(m0: MarchNodes, u: CloudReuseUniforms, s: MotionSour
     const prevNdc = vec2(h.uv.x.mul(2).sub(1), float(1).sub(h.uv.y.mul(2)));
     const cmv = select(h.front, ndc.sub(prevNdc), mv.xy);
     const cover = clamp(float(1).sub(t.tr.w), 0, 1);
-    // The reactive mark only where the trace was marched whole (flight mode, or the fill-in off): there the clouds keep no
+    // The reactive mark only where the trace was marched whole (the fill-in off; flight mode too before the lean round's `lean/1b`,
+    // which took flight mode out): there the clouds keep no
     // history of their own and the smoothing's is the only one to smear; under the fill-in their own history has gathered the
     // grain, and a mark there would only stop the smoothing gathering the rest.
     const react = cover.mul(R.rd1.z).mul(float(1).sub(R.ru.x));

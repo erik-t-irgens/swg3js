@@ -98,12 +98,8 @@ export const DYN_TUNE = {
    * bring back some of the fixed dots (the hit-or-miss dither wherever a step is long, `volumetrics.md`). Not a program: two numbers.
    */
   floor: 1,
-  /**
-   * C1.5(b): 1, the clouds give way in flight too (the steps flight's way takes, lowered as on foot); 0, never in flight (today's: the
-   * controller samples nothing in flight). Off to start. In flight the way is the skip at the tier's own row unless flight's way is the
-   * raised budget, so on with the floor at 1 it lowers nothing there.
-   */
-  inFlight: 0,
+  // (The lean round, `lean/1b`: C1.5(b)'s switch for giving way in flight, `inFlight`, is out on this branch with flight mode: flying
+  // gives way as on foot.)
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
@@ -121,7 +117,6 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   bandRetry: [0.5, 120],
   cardEvery: [1, 120],
   floor: [0.25, 1],
-  inFlight: [0, 1],
 };
 
 /**
@@ -378,7 +373,7 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     s.why = 9;
     s.timeCard = false;
   } else if (I.held || I.built || I.away || !acting || !(I.interval > 0 && I.interval <= DYN_STALL_MS)) {
-    // Nothing sampled: a journey's frames, a program built, a cut of the camera, flight's (the lever is the budget on foot) or another
+    // Nothing sampled: a journey's frames, a program built, a cut of the camera, a way with no lever (the raised budget's) or another
     // way on foot say nothing of this one; nor do the frames straight after (`quiet`). The windows are emptied (step 6b's check: the
     // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile. (C1.2:
     // nor does the first frame back from a hidden page, nor a stall past `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
@@ -480,7 +475,7 @@ export function dynReport(): Record<string, unknown> {
   };
 }
 
-/** The console's and the shelf's setter: each number held to its range (`on` and `inFlight` to 0 or 1). Answers what it set, in words. */
+/** The console's and the shelf's setter: each number held to its range (`on` to 0 or 1). Answers what it set, in words. */
 export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): string[] {
   const said: string[] = [];
   for (const k of Object.keys(o) as (keyof typeof DYN_TUNE)[]) {
@@ -492,7 +487,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'inFlight' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
+    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }

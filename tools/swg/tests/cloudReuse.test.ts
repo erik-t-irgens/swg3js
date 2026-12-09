@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_REUSE_STATS, CLOUD_RU, TILE_ORDER, flightStep, historyUvInto, motionShareOf, newFlightState, subPixelOf } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, TILE_ORDER, historyUvInto, motionShareOf, subPixelOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
@@ -62,49 +62,12 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(march.includes('const order = (o: Any): Any => select(o.lessThan(0.5), float(0), select(o.lessThan(1.5), float(3), select(o.lessThan(2.5), float(1), float(2))));') && march.includes('const inOrder = order(o4);') && march.includes('const wantFar = select(phase.add(checker).mod(2).lessThan(0.5), float(1), float(0))') && march.includes('const mm = kk.sub(nC.mul(floor(kk.div(nC))))'), "the march's graph is the same rule (its order, its far side on even frames, its turn within a side), as its text");
 }
 
-// ------------------------------------------------------------------------------------------------ flight mode
+// ------------------------------------------------------------------------------------------------ flying draws as on foot
 
+// (The lean round, `lean/1b`: flight mode, `flightStep`'s rule of a ship inside a deck's band or climbing fast near one, is out on
+// this branch with its checks here; flying draws as on foot, which the frame's check below holds.)
 {
-  const layers = [newCloudLayer('cumulus')];
-  const f = newStackFrame();
-  f.level = 2;
-  f.groundY = 0;
-  const stack = new Float32Array(CLOUD_STACK_FLOATS);
-  const n = packStack(layers, f, stack);
-  const lo = stack[0];
-  const hi = stack[1];
-  const s = newFlightState();
-  const dt = 1 / 60;
-  flightStep(s, true, (lo + hi) / 2, dt, stack, n);
-  ok(flightStep(s, true, (lo + hi) / 2, dt, stack, n), `a ship inside a deck's band (${lo} to ${hi} m) is in flight mode`);
-  const p = newFlightState();
-  flightStep(p, false, (lo + hi) / 2, dt, stack, n);
-  ok(!flightStep(p, false, (lo + hi) / 2, dt, stack, n), 'a pod or a speeder inside it never is');
-  const c = newFlightState();
-  const y0 = lo - 200;
-  flightStep(c, true, y0, dt, stack, n);
-  ok(flightStep(c, true, y0 + 40 * dt, dt, stack, n) && near(c.vy, 40, 1e-6), 'a ship 200 m under it climbing 40 m/s is (within 300 m, over 30 m/s)');
-  const slow = newFlightState();
-  flightStep(slow, true, y0, dt, stack, n);
-  ok(!flightStep(slow, true, y0 + 20 * dt, dt, stack, n), 'climbing 20 m/s it is not');
-  const far = newFlightState();
-  flightStep(far, true, lo - 400, dt, stack, n);
-  ok(!flightStep(far, true, lo - 400 + 40 * dt, dt, stack, n), '400 m under it, even fast, it is not');
-  // Left: held `flightHold` seconds, then off.
-  const h = newFlightState();
-  flightStep(h, true, (lo + hi) / 2, dt, stack, n);
-  let frames = 0;
-  while (flightStep(h, true, lo - 1000, dt, stack, n) && frames < 1000) {
-    frames++;
-    h.lastY = lo - 1000;
-  }
-  ok(near(frames * dt, CLOUD_TUNE.flightHold, 2 * dt), `after its reason has gone it holds ${CLOUD_TUNE.flightHold} s (${frames} frames), then lets go`);
-  layers[0].cover = [0, 0, 0, 0, 0];
-  const clear = new Float32Array(CLOUD_STACK_FLOATS);
-  const n2 = packStack(layers, f, clear);
-  const e = newFlightState();
-  ok(!flightStep(e, true, (lo + hi) / 2, dt, clear, n2), 'a deck clear at the level now is no deck to fly in');
-  ok(src('main.ts').includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;'), "the app says a ship is flown or boarded from the ship's own spec (a pod's is no ship), or the cloud lab asks for one");
+  ok(!src('main.ts').includes('CLOUD_FLIGHT'), 'the app tells the clouds nothing of a ship flown: they draw flying as on foot');
 }
 
 // ------------------------------------------------------------------------------------------------ where a cloud stood last frame
@@ -168,7 +131,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // Pass 3, W2a: held where its distance and its ray's end agree, or where the same-surface rule found a neighbour that does.
   ok(res.includes('const ok = select(distOkOf(HD.x).and(abs(HD.y.sub(re)).lessThan(endTol)), float(1), float(0))') && res.includes('const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), 'and drops it whole at a reset, off the picture, behind last frame\'s camera, or where its ray now ends elsewhere');
   ok(res.includes('const Hn = vec4(H.rgb.mul(preRatioNode()), H.a)'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
-  ok(res.includes('const wFloor = select(fresh, w.mul(keepF), select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x)))') && res.includes('const keepF = mix(R.rd0.x, R.rd3.x, nearW);'), 'a freshly marched pixel keeps only `history` of its history (`historyNear` near), so its moving jitter is averaged, not frozen');
+  ok(res.includes('const wFloor = select(fresh, w.mul(keepF), w.mul(R.rd3.w))') && res.includes('const keepF = mix(R.rd0.x, R.rd3.x, nearW);'), 'a freshly marched pixel keeps only `history` of its history (`historyNear` near), so its moving jitter is averaged, not frozen');
 }
 
 // ------------------------------------------------------------------------------------------------ the tiers' steps and the storm reach
@@ -350,30 +313,27 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   ctx.frame += 5;
   frame();
   ok(CLOUD_RU.ru.z === 1, 'a frame the clouds did not draw resets it too');
-  // Into flight mode: a ship inside the deck. Nothing is compiled, the whole trace is marched at its smaller size.
+  // Inside the deck, where a ship flown through it was in flight mode until the lean round's `lean/1b`: nothing is compiled and the
+  // clouds draw as on foot, a quarter marched and resolved into the history at the trace's own size.
   const before = compiles;
-  CLOUD_FLIGHT.ship = true;
   camera.position.y = (stack[0] + stack[1]) / 2;
   camera.updateMatrixWorld(true);
   log.length = 0;
-  // Pass 3, W2a: the test's camera jumps into the deck in one frame, which past `cutMove` is a cut of its own (its check below);
-  // a ship flying in keeps its history, so the jump is let through here.
+  // Pass 3, W2a: the test's camera jumps into the deck in one frame, which past `cutMove` is a cut of its own (its check above); a
+  // ship flying in keeps its history, so the jump is let through here.
   const cutMove = CLOUD_TUNE.cutMove;
   CLOUD_TUNE.cutMove = 1e6;
-  // (Pass 3, W2b: the edge search's reach in flight mode, `searchFlight`, is out on this branch with the straddle.)
   frame();
   CLOUD_TUNE.cutMove = cutMove;
   const ws = [0, 0];
-  traceSizeAt(64, 36, CLOUD_TUNE.flightTrace, ws);
-  ok(CLOUD_FLIGHT.on && log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.trace.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 0, `in flight mode the whole trace is marched, every texel new, and resolved with flight's short history (${log.join('; ')})`);
-  ok(pass.whole.width === ws[0] && pass.whole.height === ws[1] && CLOUD_RU.qs.x === ws[0] && CLOUD_RU.ct.x === pass.report().trace[0], `at flight mode's smaller size (${ws[0]} by ${ws[1]}), which the resolve reads and lays at the trace's`);
-  ok(compiles === before && CLOUD_REUSE_STATS.flightEntered >= 1 && CLOUD_RU.ru.z === 0, "entering flight mode compiles nothing (its target is the march's one kind, warmed at the build) and keeps the history");
-  ok(src('sky/clouds/cloudResolve.ts').includes('select(quarter, w.mul(R.rd3.w), w.mul(R.rd2.x))).toVar('), "in flight mode every pixel keeps only flight's own short history (`flightHistory`, 0 the design's nothing reused)");
-  CLOUD_FLIGHT.ship = false;
+  traceSizeAt(64, 36, CLOUD_TUNE.trace, ws);
+  ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 0, `inside the deck a quarter is marched and resolved, the history kept, as on foot (${log.join('; ')})`);
+  ok(pass.report().trace[0] === ws[0] && pass.report().trace[1] === ws[1] && CLOUD_RU.ct.x === ws[0] && compiles === before, `at the trace's own size (${ws[0]} by ${ws[1]}), and nothing compiled`);
+  ok(!('flightTrace' in CLOUD_TUNE) && !('flightHistory' in CLOUD_TUNE) && !('flightEntered' in CLOUD_REUSE_STATS) && !('flight' in (pass.report().reuse ?? {})), "flight mode's trace, history, count and report are gone");
   camera.position.y = 40;
   camera.updateMatrixWorld(true);
   frame();
-  ok(!CLOUD_FLIGHT.on && CLOUD_RU.ru.x === 1, 'leaving it (a pod never stays) the fill-in takes over');
+  ok(CLOUD_RU.ru.x === 1, 'back under the deck the fill-in runs on');
   // The fill-in off (`reuse` 0): every pixel each frame, read as it is (wave 1's way), and back again from nothing.
   CLOUD_TUNE.reuse = 0;
   log.length = 0;
@@ -398,7 +358,7 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   const res = src('sky/clouds/cloudResolve.ts');
   ok(res.includes('const react = cover.mul(R.rd1.z).mul(float(1).sub(R.ru.x));') && res.includes('return vec4(mix(mv.xy, cmv, cover), mv.z, max(mv.w, react));'), "the clouds' motion is laid over the scene's by what the cloud covers, the reactive mark raised under cloud only where the trace was marched whole");
   const r = { ...CLOUD_TUNE };
-  ok(r.reuse === 1 && r.history === 0.88 && r.flightTrace === 0.3 && r.flightHistory === 0.5 && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, history 0.88 (pass 3 W2a's), flight's trace 0.3 and its history 0.5, the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth");
+  ok(r.reuse === 1 && r.history === 0.88 && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, history 0.88 (pass 3 W2a's), the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth (flight's trace and history out with flight mode, `lean/1b`)");
 }
 
 console.log(`\ncloudReuse: ${checks} checks passed`);

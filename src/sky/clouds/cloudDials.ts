@@ -83,11 +83,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   motionKeep: "the history's weight left for a fast-moving point",
   distChange: 'a history whose cloud distance changed by more than this share is dropped',
   reactive: 'how hard a cloud tells the edge smoothing to trust the new frame',
-  flightTrace: "flight mode's trace, a share of the display each way (the whole of it marched each frame)",
-  flightHistory: 'how much of its history each pixel keeps in flight mode (0: nothing reused)',
-  flightNear: 'metres from a deck within which a fast climb enters flight mode',
-  flightClimb: 'metres a second up or down that counts as a fast climb',
-  flightHold: 'seconds flight mode holds after its reason has gone',
+  // (The lean round, `lean/1b`: flight mode's five dials are out on this branch with flight mode.)
   stormReach: 'metres a layer holding towers or storms reaches',
   towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
   fade: "the share of each layer's reach over which its clouds fade out",
@@ -125,16 +121,14 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cloudStepTau: 'the optical depth a fine step should hold, under which it lengthens toward the distance step (thin cloud; 0 never)',
   cloudStepDepth: "the optical depth walked into a cloud in fine steps from its edge, then the long steps again (its lit skin)",
   cloudApproachMost: 'the most steps the fine walk adds to one ray, every entry and sample counted (a cost dial; 0 no walk, 256 unbounded)',
-  cloudStepFlight: 'metres from the lens within which the fine walk runs in flight mode (0: not in flight)',
   clearMost: "on foot, metres a step may grow to over clear map and over a heap's top (longer is cheaper and steps over small heaps, leaving fixed holes)",
-  clearMostFlight: "the same in flight mode, where every ray is marched each frame (longer is cheaper and loses small far heaps)",
   // The static wave, part 3: the noise's mips.
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
   // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
   // (The lean round: the skip, the jump's way, is out on this branch, so each row holds the two ways left.)
-  footWay: "how the march spends its rays out of flight mode: today's budget (the march as before the jump) or the raised budget (more steps); flips the frame flight mode changes",
-  flightWay: "the same in flight mode (a ship's camera inside a band): today's budget or the raised budget; today's budget reaches some 10 km looking up, so a thick deck flown through is drawn only in part",
+  // (`lean/1b`: flight mode out, the one way is the march's on foot and flying alike.)
+  footWay: "how the march spends its rays, on foot and flying alike: today's budget (the march as before the jump) or the raised budget (more steps; today's reaches some 10 km looking up, so a thick deck flown through is drawn only in part)",
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
@@ -927,11 +921,6 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   motionKeep: 'History kept in fast motion',
   distChange: 'History dropped past a distance change',
   reactive: 'Edge smoothing trusts the new frame',
-  flightTrace: 'Flight mode trace size',
-  flightHistory: 'Flight mode history kept',
-  flightNear: 'Flight mode near a deck',
-  flightClimb: 'Flight mode climb speed',
-  flightHold: 'Flight mode holds for',
   stormReach: 'Storm layer reach',
   towerReach: 'Towers reach as far as storms',
   fade: 'Fade at the reach',
@@ -963,13 +952,10 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   cloudStepTau: "A fine step's depth",
   cloudStepDepth: 'Fine walk into a cloud',
   cloudApproachMost: 'Most steps added to a ray',
-  cloudStepFlight: 'Fine walk reach in flight',
   clearMost: 'Longest stride over clear map',
-  clearMostFlight: 'Longest stride in flight',
   noiseMip: "Noise's level against the pixel",
   lightMip: "Light march noise's level",
-  footWay: 'Rays on foot',
-  flightWay: 'Rays in flight',
+  footWay: 'Rays',
   raisedSteps: 'Raised budget looking up',
   raisedStepsHorizon: 'Raised budget along the horizon',
   clockSpeed: 'Cloud clock speed',
@@ -986,10 +972,10 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'lensStep', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'cloudStepMin', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
-const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
-/** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
-const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'stormReach', 'lensStep', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'cloudStepMin', 'clearMost']);
+const MARCH_UNITS: Readonly<Record<string, string>> = { glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
+/** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
+const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);
 /** The ways a row offers: today's budget and the raised budget (the lean round: the skip, `WAY_SKIP`, out on this branch). */
 const MARCH_WAYS_LEFT: readonly string[] = [MARCH_WAYS[0], MARCH_WAYS[WAY_RAISED]];
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
@@ -1057,7 +1043,6 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   bandRetry: 'Bands before a try of the march whole',
   cardEvery: "Clouds' card time taken every",
   floor: 'Fewest steps when giving way',
-  inFlight: 'Clouds give way in flight',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   on: 'on: while the frame stands over its aim and the main thread is not what holds it, the on-foot step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
@@ -1075,7 +1060,6 @@ const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
   bandRetry: 'seconds of bands before the first try of the march whole (4); each try that finds them needed doubles the wait, to sixteen times this',
   cardEvery: 'where the card\'s clock is trusted, the clouds\' card time is taken one frame in this many (8): the card\'s timer makes its records on every frame it times (2.8 KB a frame timed every frame, 0.44 KB at 8), and the card time only says whether the clouds take enough of the card to give way at all',
   floor: "the fewest steps the clouds may give way to under load, a share of the quality tier's own (1 to start: never under the tier's, as before); under 1 they may give way further, also where the rays march at the tier's own steps, but fewer, longer steps bring back some of the fixed dots in the clouds (a hit-or-miss dither wherever a step is long)",
-  inFlight: "on: in flight the clouds give way under load too, flight's steps lowered as on foot (flight marches at the tier's own steps with the skip, so this lowers something there only with Rays in flight on the raised budget or the fewest steps under 1); off: never in flight, as before (off to start)",
 };
 const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
 
@@ -1108,7 +1092,7 @@ export function marchDialGroups(): DialGroup[] {
   });
   // Step 6b: the clouds give way under load (`cloudDyn.ts`): its switch as two buttons, its numbers as sliders.
   const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
-    if (k === 'on' || k === 'inFlight') return { kind: 'choice', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ [k]: v === GIVE_SWITCH[1] ? 1 : 0 }) };
+    if (k === 'on') return { kind: 'choice', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ [k]: v === GIVE_SWITCH[1] ? 1 : 0 }) };
     const [min, max] = DYN_TUNE_RANGE[k];
     const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'bandSafe' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };

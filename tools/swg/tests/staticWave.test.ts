@@ -57,7 +57,7 @@ const march = src('sky/clouds/cloudMarch.ts');
 // ---------------------------------------------------------------- 2. fine steps in cloud, big strides over clear air
 {
   const T = CLOUD_TUNE;
-  ok(T.cloudStepK === 0.25 && T.cloudStepMin === 20 && T.cloudStepEmpty === 3 && T.cloudStepTau === 0.5 && T.cloudStepDepth === 2 && !('cloudNear' in T) && !('cloudApproach' in T) && T.cloudApproachMost === 24 && !('cloudApproachEase' in T) && T.cloudStepFlight === 0 && T.clearMost === 150 && T.clearMostFlight === 150, 'the starts: 0.25 times the root of the distance, at least 20 m, three empty samples back to the long steps, a thin step lengthened to half an optical depth, two optical depths walked, 24 steps a ray added by the walk (the approach out on this branch), off in flight, strides over clear air to 150 m on foot and in flight (chosen by the owner for flight once it was measured)');
+  ok(T.cloudStepK === 0.25 && T.cloudStepMin === 20 && T.cloudStepEmpty === 3 && T.cloudStepTau === 0.5 && T.cloudStepDepth === 2 && !('cloudNear' in T) && !('cloudApproach' in T) && T.cloudApproachMost === 24 && !('cloudApproachEase' in T) && !('cloudStepFlight' in T) && T.clearMost === 150 && !('clearMostFlight' in T), 'the starts: 0.25 times the root of the distance, at least 20 m, three empty samples back to the long steps, a thin step lengthened to half an optical depth, two optical depths walked, 24 steps a ray added by the walk (the approach out on this branch), strides over clear air to 150 m (`lean/1b`: flying too, the reach and stride flight mode had of its own out with it)');
   ok(near(cloudStepAt(10_000), 25, 1e-9) && near(cloudStepAt(40_000), 50, 1e-9) && cloudStepAt(2000) === 20 && cloudStepAt(50) === stepAt(50), 'in cloud the step is 25 m at 10 km and 50 m at 40 km, 20 m within 6.4 km, never past the lens\'s steps near it');
   let never = true;
   for (let t = 0; t <= 60_000; t += 137) {
@@ -97,8 +97,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   // with its reset of the empties near a cut, is out on this branch, critique 8.1's first add-back.)
   ok(!/clApp|clEase|clMarg|clMiss|const near = T15|If\(near,/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'no approach is left in the march');
   // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`; "everywhere" stays everywhere.)
-  ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = flying \? sc \* CLOUD_TUNE\.cloudStepFlight : CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance on foot and within `cloudStepFlight` in flight mode (0 to start: off)');
-  ok(/u\.t12\.y = sc \* \(flying \? CLOUD_TUNE\.clearMostFlight : CLOUD_TUNE\.clearMost\);/.test(march), 'the frame writes the stride over clear air for where the lens is: `clearMostFlight` in flight mode, `clearMost` on foot');
+  ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance, flying or not (`lean/1b`: flight mode\'s reach out)');
+  ok(/u\.t12\.y = sc \* CLOUD_TUNE\.clearMost;/.test(march), 'the frame writes the stride over clear air, `clearMost`, flying or not (`lean/1b`)');
 }
 
 // ---------------------------------------------------------------- 2b. the density's margin (what the approach read)
@@ -277,7 +277,7 @@ const march = src('sky/clouds/cloudMarch.ts');
 // ---------------------------------------------------------------- 6. the resolve's keeps (the far fill-in went)
 {
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(CLOUD_TUNE.heldStale === 1 && /const staleHeld = quarter\.and\(fresh\.not\(\)\)\.and\(held\)\.and\(CB\.x\.greaterThanEqual\(R\.rd4\.z\)\);/.test(res) && /const heldK = R\.rd4\.w\.mul\(float\(1\)\.sub\(clamp\(motionPx\.div\(max\(R\.rd5\.w, 1e-3\)\), 0, 1\)\)\)/.test(res) && /const aNew = select\(staleHeld, aNew0\.mul\(float\(1\)\.sub\(heldK\)\), aNew0\);/.test(res) && CLOUD_TUNE.heldStill === 0.05, 'a held pixel not marched this frame keeps its history whole by `heldStale` (no neighbours\' rays mixed in: no four-frame ripple), at rest only: eased out as its history moves to `heldStill` (0.05) trace pixels a frame');
+  ok(CLOUD_TUNE.heldStale === 1 && /const staleHeld = fresh\.not\(\)\.and\(held\)\.and\(CB\.x\.greaterThanEqual\(R\.rd4\.z\)\);/.test(res) && /const heldK = R\.rd4\.w\.mul\(float\(1\)\.sub\(clamp\(motionPx\.div\(max\(R\.rd5\.w, 1e-3\)\), 0, 1\)\)\)/.test(res) && /const aNew = select\(staleHeld, aNew0\.mul\(float\(1\)\.sub\(heldK\)\), aNew0\);/.test(res) && CLOUD_TUNE.heldStill === 0.05, 'a held pixel not marched this frame keeps its history whole by `heldStale` (no neighbours\' rays mixed in: no four-frame ripple), at rest only: eased out as its history moves to `heldStill` (0.05) trace pixels a frame');
   ok(/const light = mix\(C, select\(staleHeld, mix\(Hc, Hn, heldK\), Hc\), wNew\);/.test(res), 'and unclamped by as much as it is kept whole (the box of a few new rays is another set each frame); in motion held to the box as any other');
   // The far fill-in (a far tile marched one frame in four, each pixel once in sixteen) shipped off, its far heaps settling in
   // steps the bench read as flicker, and went in the shape rebuild's step 2: every tile is marched every frame, one pixel of four.
@@ -295,7 +295,7 @@ const march = src('sky/clouds/cloudMarch.ts');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {
-  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'cloudStepFlight', 'clearMost', 'clearMostFlight', 'noiseMip', 'lightMip'] as const;
+  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost', 'noiseMip', 'lightMip'] as const;
   const dials = marchDialGroups()[0].dials;
   ok(keys.every((k) => dials.some((d) => d.key === `tune.march.${k}` && d.note.length > 30 && d.min === CLOUD_TUNE_RANGE[k][0] && d.max === CLOUD_TUNE_RANGE[k][1])), `each of the wave's ${keys.length} dials is a slider in the debug menu's march group with its note and its range`);
   ok(CLOUD_TUNE.noiseMip === 0 && CLOUD_TUNE.lightMip === -8, 'the lit samples read the noise at their footprint\'s level, the light march at level 0 (measured nearer the truth render)');

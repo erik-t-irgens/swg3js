@@ -18,7 +18,7 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TUNE, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, CLOUD_TUNE, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
 import { RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
@@ -108,8 +108,8 @@ function frame(): void {
   st[1] += 0.0166;
   CLOUD_FEED.seconds = 31_536_000.375 + st[1];
   ctx.frame = st[0];
+  // (The lean round, `lean/1b`: the ship's camera in the band, every 300 frames, is in no flight mode: flight mode is out.)
   const k = st[0] % 600;
-  CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
   // The cut's dials moved every thousand frames, between two sets of constants.

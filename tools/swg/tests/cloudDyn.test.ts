@@ -41,7 +41,7 @@ function frame(s: DynState, interval: number, main: number, acting = true): void
   DYN_IN.interval = interval;
   DYN_IN.main = main;
   dynStep(s, acting, T.raisedSteps, T.raisedStepsHorizon, T.steps, T.stepsHorizon);
-  writeWayInto(CLOUD_U, false);
+  writeWayInto(CLOUD_U);
 }
 
 // ------------------------------------------------------------------------------------------------ 6's child: the allocation window
@@ -70,7 +70,7 @@ if (process.argv[2] === 'alloc') {
       DYN_IN.held = (k & 4095) === 7;
       dynCard(s, IV[at] * 0.25);
       dynStep(s, true, T.raisedSteps, T.raisedStepsHorizon, T.steps, T.stepsHorizon);
-      writeWayInto(CLOUD_U, (k & 1023) === 5);
+      writeWayInto(CLOUD_U);
       // Step 6b: the bands' guard, its marks crossed both ways by the same load.
       dynBands(4);
       k++;
@@ -524,10 +524,11 @@ const ok = (cond: boolean, what: string) => {
 
 // ------------------------------------------------------------------------------------------------ 5d. his choice A (C1.5)
 {
-  // At the starts (the floor 1, in flight off) the march's way is 85b8ff2's to the bit over every tier, way, level and flight, the
-  // old `writeWayInto` loaded out of git. (The lean round: the old march no longer loads against today's tree, whose tune lost the
-  // jump's gathering, so 85b8ff2's whole tree is loaded and its own tune and controller set beside today's; the jump's lane is out with
-  // the skip, whose number writes today's budget, as the skip's steps were: the steps' lanes are compared.)
+  // At the starts (the floor 1) the march's way is 85b8ff2's on foot to the bit over every tier, way and level, the old `writeWayInto`
+  // loaded out of git. (The lean round: the old march no longer loads against today's tree, whose tune lost the jump's gathering, so
+  // 85b8ff2's whole tree is loaded and its own tune and controller set beside today's; the jump's lane is out with the skip, whose number
+  // writes today's budget, as the skip's steps were: the steps' lanes are compared. Its `lean/1b`: flight mode is out, so the way has
+  // no flying of its own to hold against 85b8ff2's flight; flying writes what on foot writes.)
   const C1_BASE = '85b8ff2a62fc0712899e2ca3c2dcca8beec7623a';
   const OLD = extractOldSrc(C1_BASE);
   process.on('exit', () => {
@@ -542,7 +543,7 @@ const ok = (cond: boolean, what: string) => {
   const old = await at('sky/clouds/cloudMarch.ts');
   const OT = await at('sky/clouds/cloudTune.ts');
   const OD = await at('sky/clouds/cloudDyn.ts');
-  const keep = { foot: T.footWay, flight: T.flightWay, level: DYN_STATE.level };
+  const keep = { foot: T.footWay, level: DYN_STATE.level };
   const U = CLOUD_U;
   const OU = old.CLOUD_U;
   const lanes = (u: Any): string => `${u.t0.x},${u.st.x},${u.st.y}`;
@@ -552,66 +553,46 @@ const ok = (cond: boolean, what: string) => {
     setCloudTier(tier);
     OT.setCloudTier(tier);
     for (let foot = 0; foot <= 2; foot++) {
-      for (let flight = 0; flight <= 2; flight++) {
-        T.footWay = foot;
-        T.flightWay = flight;
-        OT.CLOUD_TUNE.footWay = foot;
-        OT.CLOUD_TUNE.flightWay = flight;
-        for (const level of [0, 0.125, 0.25, 0.5, 0.75, 1]) {
-          DYN_STATE.level = level;
-          OD.DYN_STATE.level = level;
-          for (const flying of [false, true]) {
-            writeWayInto(U, flying);
-            old.writeWayInto(OU, flying);
-            if (lanes(U) !== lanes(OU)) differ++;
-            cases++;
-          }
-        }
+      T.footWay = foot;
+      OT.CLOUD_TUNE.footWay = foot;
+      for (const level of [0, 0.125, 0.25, 0.5, 0.75, 1]) {
+        DYN_STATE.level = level;
+        OD.DYN_STATE.level = level;
+        writeWayInto(U);
+        old.writeWayInto(OU, false);
+        if (lanes(U) !== lanes(OU)) differ++;
+        cases++;
       }
     }
   }
-  ok(DYN_TUNE.floor === 1 && DYN_TUNE.inFlight === 0 && differ === 0 && cases === 432, `at its starts (fewest steps 1, in flight off) the march's steps are 85b8ff2's in all ${cases} cases (four tiers, three ways each on foot and in flight, six levels; the lean round: the jump's lane out, the skip's number today's budget)`);
-  // The lever's reach, as a table: at the starts, on foot on the raised budget alone, never on a cut, never in flight.
-  const acts = (flying: boolean, cut: boolean, way: number): boolean => {
-    if (flying) T.flightWay = way;
-    else T.footWay = way;
-    return giveWayActs(flying, cut);
+  ok(DYN_TUNE.floor === 1 && !('inFlight' in DYN_TUNE) && differ === 0 && cases === 72, `at its starts (fewest steps 1) the march's steps are 85b8ff2's on foot in all ${cases} cases (four tiers, three ways, six levels; the lean round: the jump's lane out, the skip's number today's budget; \`lean/1b\`: no flight's switch)`);
+  // The lever's reach, as a table: at the starts, on the raised budget alone, never on a cut; flying as on foot (`lean/1b`).
+  const acts = (cut: boolean, way: number): boolean => {
+    T.footWay = way;
+    return giveWayActs(cut);
   };
-  const table = [0, 1, 2].map((w) => `${acts(false, false, w)}/${acts(false, true, w)}/${acts(true, false, w)}/${acts(true, true, w)}`).join(' ');
-  ok(table === 'false/false/false/false false/false/false/false true/false/false/false', `at the starts the lever reaches the march on foot on the raised budget alone, never on a cut, never in flight (${table})`);
+  const table = [0, 1, 2].map((w) => `${acts(false, w)}/${acts(true, w)}`).join(' ');
+  ok(table === 'false/false false/false true/false', `at the starts the lever reaches the march on the raised budget alone, never on a cut, flying as on foot (${table})`);
   setCloudTier('high');
   // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row on foot, also on the skip's
   // number (today's budget on this branch, the lean round).
   DYN_TUNE.floor = 0.5;
   DYN_STATE.level = 1;
   T.footWay = 2;
-  writeWayInto(U, false);
+  writeWayInto(U);
   const halfRaised = U.st.x === Math.round(T.steps * 0.5) && U.st.y === Math.round(T.stepsHorizon * 0.5);
   T.footWay = 1;
-  writeWayInto(U, false);
-  const halfSkip = U.st.x === Math.round(T.steps * 0.5) && giveWayActs(false, false);
+  writeWayInto(U);
+  const halfSkip = U.st.x === Math.round(T.steps * 0.5) && giveWayActs(false);
   DYN_STATE.level = 0;
-  writeWayInto(U, false);
+  writeWayInto(U);
   const skipTop = U.st.x === T.steps;
   ok(halfRaised && halfSkip && skipTop && dynFloorOf(1) === 1, `the fewest steps at 0.5: at the bottom ${Math.round(T.steps * 0.5)} of the tier's ${T.steps} (and ${Math.round(T.stepsHorizon * 0.5)} of ${T.stepsHorizon}), the skip lowered too, and at nought the tier's own`);
   DYN_TUNE.floor = 1;
-  // In flight: off, a lowered level leaves flight's steps alone whatever its way; on, flight on the raised budget is lowered as on foot.
-  DYN_STATE.level = 1;
-  T.flightWay = 2;
-  writeWayInto(U, true);
-  const offFlight = U.st.x === T.raisedSteps && !giveWayActs(true, false);
-  DYN_TUNE.inFlight = 1;
-  writeWayInto(U, true);
-  const onFlight = U.st.x === T.steps && giveWayActs(true, false) && !giveWayActs(true, true);
-  T.flightWay = 1;
-  const onSkipNothing = !giveWayActs(true, false);
-  DYN_TUNE.inFlight = 0;
-  ok(offFlight && onFlight && onSkipNothing, 'in flight off, a lowered level leaves flight\'s steps whole; on, flight on the raised budget is lowered to the tier\'s row, and on the skip with the floor at 1 there is nothing to lower (the lever stays out)');
+  // (`lean/1b`: C1.5(b)'s switch for giving way in flight, and its check here, are out with flight mode: flying gives way as on foot.)
   T.footWay = keep.foot;
-  T.flightWay = keep.flight;
   DYN_STATE.level = keep.level;
   DYN_TUNE.floor = START.floor;
-  DYN_TUNE.inFlight = START.inFlight;
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the frame makes nothing

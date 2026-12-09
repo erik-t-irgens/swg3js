@@ -470,7 +470,7 @@ import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
-import { CLOUD_FLIGHT, CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
 import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
@@ -25294,9 +25294,8 @@ class App {
       f.cameraInHull = this.cameraInHull();
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
-      // Pass 3, wave 2 (maker T): the clouds' flight mode asks whether a ship is flown or boarded (a pod or a speeder never is).
-      // The cloud lab's "game, in a ship" asks for it with no ship flown (`CLOUD_FLIGHT.asked`, the lab's alone).
-      CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;
+      // (The lean round, `lean/1b`: the clouds' flight mode, told here whether a ship was flown or boarded, is out on this branch: the
+      // clouds draw flying as on foot.)
       // Step 6b: a journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).
       DYN_IN.held = this.traveling || this.loadingScreen.opaque;
       f.space = !!this.world.planet?.space;
