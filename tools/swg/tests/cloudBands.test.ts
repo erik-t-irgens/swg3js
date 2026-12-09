@@ -70,8 +70,9 @@ const ok = (cond: unknown, what: string): void => {
   // its base as over clear map; `growOverTops` 0 counts it at every height, as before. Every form takes it (the cheap pass's
   // growth and the full pass's), before the shape's own test of the cover.
   ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)\.toVar\(`swgCloud\$\{tag\}B0`\);\n\s*const h = float\(heapShareOf\(SHAPE_NODE, y, b0, s0\.y\)\)\.toVar\(`swgCloud\$\{tag\}H`\);[\s\S]{0,1400}?const inCol = select\(h\.greaterThanEqual\(0\)\.and\(h\.lessThanEqual\(max\(m\.w, 0\.02\)\)\), float\(1\), float\(1\)\.sub\(R\.t11\.y\)\);\n\s*cov\.assign\(max\(cov, m\.x\.mul\(inCol\)\)\);\n\s*If\(m\.x\.greaterThan\(1e-3\), \(\) => \{/.test(m) && !/cov\.assign\(max\(cov, m\.x\)\)/.test(m), "the cover met counts toward the growth's stop only within the place's own column (`growOverTops` of it outside, t11.y)");
-  // (The static wave: the full form answers the cut's margin in y where there is no cloud.)
-  ok(/return vec4\(sigma, select\(sigma\.greaterThan\(1e-9\), packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\), marg\), upTau, mostL\.add\(min\(cov, 0\.999\)\)\);/.test(m), "and the cover met is what the growth reads (`fract` of the density's w)");
+  // (The static wave: the full form answered the cut's margin in y where there is no cloud; the lean round: nought, the margin out on
+  // this branch with the approach that read it.)
+  ok(/return vec4\(sigma, select\(sigma\.greaterThan\(1e-9\), packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\), float\(0\)\), upTau, mostL\.add\(min\(cov, 0\.999\)\)\);/.test(m), "and the cover met is what the growth reads (`fract` of the density's w)");
   // The density is nought outside that column whatever the grade (so counting the air there clear moves no cloud it draws):
   // under its base the bottom curve is nought, over its column the top curve is. Its own function, over numbers.
   const curvesF = new Float32Array(PROFILE_TYPE_FLOATS);

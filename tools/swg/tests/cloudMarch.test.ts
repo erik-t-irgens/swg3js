@@ -386,11 +386,12 @@ AIR.tables = keepTables;
     const scan = (text: string): { reads: number; named: number; plain: number } => ({ reads: (text.match(/(?<!face)\.sample\(/g) ?? []).length, named: (text.match(/(?<!face)\.sample\([^;]*?\)\.level\(/g) ?? []).length, plain: (text.match(/\btexture(3D)?\([^()]*(\([^()]*\))?[^()]*,/g) ?? []).length });
     const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
     // (The clouds' consolidation, C2.1: the cut's far-ring tap is one function now, `tap1Of`, where `cutPair` and `cutCover` each wrote
-    // their own: eight reads in the face's text, nine before.)
+    // their own: eight reads in the face's text, nine before. The lean round: the march's fifteen, seventeen before, the storm light
+    // gate's handed read and the light probes' one-grid read out on this branch with them.)
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 15 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (The lean round: the surface step's own count, `sfSpent`, is the fine walk's one counter, `spent`, with the surface walk out.)
@@ -480,8 +481,8 @@ AIR.tables = keepTables;
 // The ray's light values the same at every pixel (the two ambients, the ground's sunlight, the camera's multiple scattering) are worked
 // once a frame by a compute of one thread into three vectors the march reads; the compute's expressions are the march's own before it
 // (`lightValuesOf`, the text C1's tip wrote at each pixel), the compute lands with the march and runs before it each frame. (The lean
-// round: `before`'s `light`, the march's own copy that the programs probe held to the byte, and the carried form are out on this branch;
-// `lean/1-reread` was their last gate, and the march reads the vectors at the lit sample alone.)
+// round: `before`'s `light`, the march's own copy that the programs probe held to the byte, is out on this branch; `lean/1-reread` was its
+// last gate, and is out too, so the march reads the vectors once a ray and carries them, as the trunk does.)
 {
   const march = src('sky/clouds/cloudMarch.ts');
   const fn = march.slice(march.indexOf('function lightValuesOf('), march.indexOf('/** C2.4: the compute that works'));
@@ -490,7 +491,7 @@ AIR.tables = keepTables;
   const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')", "dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"];
   ok(fn.length > 400 && exprs.every((e) => flat(fn).includes(e)), "the compute works the four values and the camera's multiple scattering by the expressions the march's own start worked");
   ok(/const LV = storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\);/.test(march), 'the march reads the three vectors, read only');
-  ok(flat(march).includes("constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0L');") && flat(march).includes('constambUp=lv0.xyz;constmsCam=lv0.w;constambSun=vec4(LV.element(int(1))).xyz;') && flat(march).includes('constbounce=G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);'), 'and reads them at the lit sample, the same lanes and the same bounce');
+  ok(flat(march).includes("constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0');constambUp=lv0.xyz.toVar('swgCloudAmb');constambSun=vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');") && flat(march).includes("constsunGround=vec4(LV.element(int(2))).xyz;constbounce=G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');") && flat(march).includes("constmsCamL=lv0.w.toVar('swgCloudMsCam');"), 'and reads them once a ray, the same lanes and the same bounce, carried across the loop (the lean round: `lean/1-reread` out)');
   const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
   ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\.catch\(\(\) => \{\}\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march

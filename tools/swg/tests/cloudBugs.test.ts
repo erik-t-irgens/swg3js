@@ -115,7 +115,7 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
     rmSync(dir, { recursive: true, force: true });
   }
   const march = src('src/sky/clouds/cloudMarch.ts');
-  ok(/multiScatterAt\(P0\.w, Ldir\.y\)/.test(march) && /multiScatterAt\(hKm, Ld\.y\)/.test(march) && !/multiScatterAt\([^)]*n\.sunDir\.y\)/.test(march), "the march reads the height ratio along the night light's way (the sun by day), never the sun's under the horizon");
+  ok(/multiScatterAt\(P0\.w, Ldir\.y\)/.test(march) && /multiScatterAt\(hKm, Ldir\.y\)/.test(march) && !/multiScatterAt\([^)]*n\.sunDir\.y\)/.test(march), "the march reads the height ratio along the night light's way (the sun by day), never the sun's under the horizon");
   ok(/\.add\(NIGHT\.xyz\)/.test(march), "the drama's share of the night's floor joins the clouds' ambient");
   ok(/const share = CLOUD_LOOK\.nightDrama \* Math\.min\(1, Math\.max\(0, sunDown\)\) \* INV_PI;\s*nv\.x = fl\.r \* share;\s*nv\.y = fl\.g \* share;\s*nv\.z = fl\.b \* share;/.test(march), 'the floor reaches the march as a sky radiance, times the drama eased in as the sun goes down');
   ok(/const ff = f\.floor;\s*ff\.r = fh\[0\];\s*ff\.g = fh\[1\];\s*ff\.b = fh\[2\];/.test(src('src/sky/air/airRun.ts')), "the air hands the night's floor on, as the land takes it");
