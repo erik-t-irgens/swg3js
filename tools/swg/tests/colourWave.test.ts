@@ -244,9 +244,12 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   const m = text('src/sky/clouds/cloudMarch.ts');
   const code = m.replace(/\/\/[^\n]*\n/g, '\n');
   ok(!/const surf = |sfOn|sfDs|sfSpent|T6\./.test(code), 'no surface walk is left in the march');
-  ok(/const sfWas = select\(tEnter\.greaterThan\(0\.5\), float\(1\), float\(0\)\)/.test(m) && /sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);/.test(m), "the fine walk armed at a band's edge (a deck's flat base), never where the camera stands inside a band (flight mode's cost)");
-  ok(/cs\.greaterThanEqual\(steps\.add\(spent\)\)/.test(m), "the steps it takes are added to the ray's own, so a ray reaches as far as before");
-  ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(m), "the open game's steps it is adapted from are credited with its notice (MIT)");
+  // (The 2016 version, `c2016/2a`: the fine walk and its arming are out with the lean march; his even steps reach the same length
+  // whatever the ray meets, `cloud2016.test.ts`.)
+  ok(!/sfWas|sfLast|spent/.test(code), 'no walk is armed or counted in the march');
+  // (The 2016 version, `c2016/2a`: the open game's lens steps, glow steps and jitter are out of the march, so its notice went with
+  // them; the blue-noise mask's module keeps its own, `noFur.test.ts`.)
+  ok(!/glowK|T7\.x\.add\(T7\.y/.test(code), "the open game's lens and glow steps are out of the march");
   // (The shape proof: the height share is `dY`, read out of the density's packed y, the light's depth beside it.)
   ok(/const dY = fract\(d\.y\)\.toVar\('swgCloudHwP'\);/.test(m) && /octaveFallsOf\(LIGHT_NODE, look, tau, \[0, 0, 0, 0\], mix\(L13\.y, float\(1\), dY\)\)/.test(m) && /add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)/.test(m), "the march takes the octaves' ramp up the layer and the ground's bounce fading to its top");
   ok(/const gr = AIR\.frame\.ground;/.test(m), "the ground's albedo the bounce takes is the air record's in force");

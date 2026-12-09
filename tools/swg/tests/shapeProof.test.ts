@@ -239,12 +239,14 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
   const u = MA.CLOUD_U;
   const o = O_MA.CLOUD_U;
   const kept: [string, string][] = [
-    ['t0', 'xyzw'], ['t1', 'xyzw'], ['t2', 'xyzw'], ['l1', 'w'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'], ['l6', 'xy'],
+    ['t0', 'x'], ['t1', 'yz'], ['t2', 'yz'], ['l1', 'w'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'], ['l6', 'xy'],
     // (The lean round: the lanes of the patches out on this branch are no longer read: the hashed jitter's t4, the surface walk's t6 and l14,
     // `surfaceFrom`'s t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since),
-    // t16.y and pl4.z, the walked jitter's distance pl5.x.)
+    // t16.y and pl4.z, the walked jitter's distance pl5.x. The 2016 version, `c2016/2a`: the step rules' lanes are out, t7, t8, t12 and t16
+    // whole, t0.w, t1.x, t2.x, t13.xy and t14.yzw no longer written; t0.yz, t1.w and t2.w carry his march's numbers, his exit and his
+    // fade's k, held by `cloud2016.test.ts`.)
     ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xyz'], ['l11', 'xyzw'], ['t5', 'w'], ['l12', 'w'], ['l13', 'yw'],
-    ['t7', 'xyz'], ['t8', 'xy'], ['t11', 'y'], ['t12', 'xzw'], ['t13', 'xyzw'], ['t14', 'yzw'], ['t16', 'x'],
+    ['t11', 'y'], ['t13', 'zw'],
     ['pl0', 'xyzw'], ['pl1', 'xyzw'], ['pl2', 'xyzw'], ['pl3', 'xyzw'], ['pl4', 'xyw'], ['pl5', 'y'], ['pn', 'xyzw'], ['st', 'xyz'],
   ];
   const off: string[] = [];
@@ -260,13 +262,15 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
   }
   for (let i = 0; i < u.ptypes.length; i++) for (const k of ['x', 'y', 'z', 'w']) if (!Object.is(u.ptypes[i][k], o.ptypes[i][k])) off.push(`ptypes[${i}].${k}`);
   ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame (${off.length ? off.join(', ') : 'all of them'})`);
-  ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u) && !('t4' in u) && !('t6' in u) && !('l14' in u) && !('t10' in u), "the vectors only the older model, the removed switches and the lean round's patches read are gone (l0, l10, t3, t9, t4, t6, l14, t10)");
-  // The resolve's dials: the far fill-in's vector went, every other lane e5c4fc1's.
+  ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u) && !('t4' in u) && !('t6' in u) && !('l14' in u) && !('t10' in u) && !('t7' in u) && !('t8' in u) && !('t12' in u) && !('t16' in u), "the vectors only the older model, the removed switches, the lean round's patches and the 2016 version's replaced steps read are gone (l0, l10, t3, t9, t4, t6, l14, t10, t7, t8, t12, t16)");
+  // The resolve's dials: the far fill-in's vector went; the 2016 version's history writes his weights' dials in rd0 and rd2 (held by
+  // `cloud2016.test.ts`) and drops rd3 to rd5 with the clamp, the fetch's blend and the held keeps; the reactive mark and the depth
+  // match, rd1.zw, are e5c4fc1's.
   RS.writeReuseDials(RS.CLOUD_RU);
   O_RS.writeReuseDials(O_RS.CLOUD_RU);
   const ro: string[] = [];
-  for (const v of ['rd0', 'rd1', 'rd2', 'rd3', 'rd4', 'rd5']) for (const k of ['x', 'y', 'z', 'w']) if (!Object.is((RS.CLOUD_RU as Any)[v][k], (O_RS.CLOUD_RU as Any)[v][k])) ro.push(`${v}.${k}`);
-  ok(ro.length === 0 && !('ff' in RS.CLOUD_RU) && !('farPixelOf' in RS), `the resolve's dials are e5c4fc1's (${ro.length ? ro.join(', ') : 'every lane'}); the far fill-in's vector and rule are gone`);
+  for (const k of ['z', 'w']) if (!Object.is((RS.CLOUD_RU as Any).rd1[k], (O_RS.CLOUD_RU as Any).rd1[k])) ro.push(`rd1.${k}`);
+  ok(ro.length === 0 && !('ff' in RS.CLOUD_RU) && !('farPixelOf' in RS) && !('rd3' in RS.CLOUD_RU) && !('rd4' in RS.CLOUD_RU) && !('rd5' in RS.CLOUD_RU), `the resolve's dials still read are e5c4fc1's (${ro.length ? ro.join(', ') : 'rd1.zw'}); the far fill-in's vector and rule, and the 2016 version's replaced vectors, are gone`);
   // The map's tune: every lane e5c4fc1's with the profile drawn, but t17.z (the third slice's gate, free now) and t17.w.
   const tN = new Float32Array(MP.MAP_TUNE_FLOATS);
   const tO = new Float32Array(O_MP.MAP_TUNE_FLOATS);

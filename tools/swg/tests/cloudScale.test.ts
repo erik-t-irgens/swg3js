@@ -392,7 +392,6 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   let ceilingBad = 0;
   let bandsBad = 0;
   let stormyFrames = 0;
-  let stepWorst = 0;
   for (const s of [0.5, 2]) {
     for (const [si, stack] of STACKS.entries()) {
       r.setScale(1);
@@ -538,15 +537,16 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         }
         // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and
         // the cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is.
-        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.x', 'u.t1.z', 'u.t7.x', 'u.t12.y', 'u.t12.w', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pn.w', 'u.t11.x'];
+        // (The 2016 version: t0.y and t0.z hold his march's most in-band length and his start offset's span, each the scale times its own; the
+        // far step's, the lens's, the stride's and the fine step's lanes are out with their rules.)
+        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.z', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pn.w', 'u.t11.x'];
         const SAME_FRAME = /^u\.(off|off2|streak|poff|rch|pn\.[xyz]|t5\.w)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
           // (The lean round: a lane the patches out on this branch wrote holds its first value at every scale, `leanLanes.ts`.)
-          if (leanDropped(k2)) continue;
+          if (leanDropped(k2) && !LEN.includes(k2)) continue;
           const vb = f1.u.get(k2) as number;
           let want = vb;
           if (LEN.includes(k2)) want = s * vb;
-          else if (k2 === 'u.t12.z') want = Math.sqrt(s) * vb;
           else if (k2 === 'u.pl0.x') want = vb / s;
           else if (k2 === 'u.l9.w') want = 1 / s;
           else if (SAME_FRAME.test(k2)) continue;
@@ -605,17 +605,6 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           }
           if (fs.nBands !== f1.nBands) bandsBad++;
         } else stormyFrames++;
-        // The step rules the march runs on its lanes (`cloudStepOf`, `clearStrideOf`): at a world distance at scale s, the scale times
-        // scale 1's at the cloud-space distance.
-        for (let k = 0; k < 200; k++) {
-          const t1 = 10 + rnd() * 60_000;
-          const base1 = 5 + rnd() * 900;
-          const a = TU.cloudStepOf(SHAPE_NUM, s * t1, s * base1, fs.u.get('u.t12.z'), fs.u.get('u.t12.w'));
-          const b = TU.cloudStepOf(SHAPE_NUM, t1, base1, f1.u.get('u.t12.z'), f1.u.get('u.t12.w'));
-          const c = TU.clearStrideOf(SHAPE_NUM, s * base1, 3.7, fs.u.get('u.t12.y'));
-          const d = TU.clearStrideOf(SHAPE_NUM, base1, 3.7, f1.u.get('u.t12.y'));
-          stepWorst = Math.max(stepWorst, Math.abs(a - s * b) / (s * b), Math.abs(c - s * d) / (s * d));
-        }
         // The rain at the camera (and coming on its ring): read off the map's four texels about the camera, world-sized, so at another
         // scale the same slow field is read at other places: a tolerance, its reason the texels'.
         for (const k2 of ['rate', 'shower', 'steady', 'drizzle', 'coming'] as const) {
@@ -637,7 +626,6 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   ok(worstOurs < 1e-9, `ours' noise frames (the shape volume along and across each layer's streak and up its tallness, our warp's read of the map, the composite's turned frame and clock) at scale s land where scale 1's do in cloud space (worst ${worstOurs.toExponential(1)} of a tile)`);
   ok(laneBad.length === 0, `every lane of the march and the cut at scale s is scale 1's folded by the door alone: the step and light lengths, the walk's and the search's reaches, the strides, the jitter's distances, the curl, the anvil's reach, the warp, the composite's tile, his tiles, flat base, dense from and anvil depth the scale times their own, the root-of-distance factor the scale's root, the extinction and l9.w one over it, the reach, the shares and the screen's lanes as they are (${laneBad.slice(0, 4).join('; ') || 'none off'})`);
   ok(bandsBad === 0, `every layer's base, top, band top, the march's reach bands and merged bands through the door, cells and patches the scale times their own, the reach itself the world's; a storm layer's band walked to its storms near by their world distance at each scale (the check of step 3: ${stormyFrames} frames with a storm layer at either scale, their merged bands held to that rule alone)`);
-  ok(stepWorst < 1e-12, `the march's step rules on those lanes (\`cloudStepOf\`'s root of the distance, \`clearStrideOf\`'s stride) at a world distance are the scale times scale 1's at the cloud-space distance (worst ${stepWorst.toExponential(1)})`);
   ok(ceilingBad === 0, "the ships' ceiling (the low deck's fair-weather top) is the scale times its own");
   ok(rainWorst < 0.05, `the rain at the camera and coming, read off the map's four world-sized texels about the camera, stays within ${rainWorst.toFixed(4)} of scale 1's at the cloud-space camera (mean ${(rainMean / rainN).toFixed(4)} over ${rainN} reads: the field is the same, the texels' places are not)`);
   r.detach();

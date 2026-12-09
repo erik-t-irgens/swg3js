@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_REUSE_STATS, CLOUD_RU, TILE_ORDER, historyUvInto, motionShareOf, subPixelOf } from '../../../src/sky/clouds/cloudResolve.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, historyUvInto, turnTermOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
@@ -35,32 +35,9 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 
 // ------------------------------------------------------------------------------------------------ which pixel is marched
 
-{
-  const flat = [40, 40.5, 41, 40.2];
-  const seen = new Set<number>();
-  for (let f = 0; f < 4; f++) seen.add(subPixelOf(f, 10, 6, flat, 0.08));
-  ok(seen.size === 4, 'a tile with no depth edge marches each of its four pixels once in four frames');
-  ok(subPixelOf(0, 10, 6, flat, 0.08) !== subPixelOf(0, 11, 6, flat, 0.08), 'two neighbouring tiles march different pixels on one frame (the checkerboard)');
-  let diag = true;
-  for (let f = 0; f < 4; f++) {
-    const a = subPixelOf(f, 0, 0, flat, 0.08);
-    const b = subPixelOf(f + 1, 0, 0, flat, 0.08);
-    // In TILE_ORDER each frame's pixel stands diagonal or beside the last, never the same one twice running.
-    diag = diag && a !== b;
-  }
-  ok(diag && TILE_ORDER.join() === '0,3,1,2', "the frame's order is a Bayer order (0, 3, 1, 2): never the same pixel twice running");
-  // A roof against the sky: one sky pixel (the reach) and three roof pixels 30 m away.
-  const edge = [30, 1e9, 30.2, 29.9];
-  const picks: number[] = [];
-  for (let f = 0; f < 12; f++) picks.push(subPixelOf(f % 12, 4, 4, edge, 0.08));
-  const skyEvery = picks.map((p, i) => (p === 1 ? i : -1)).filter((i) => i >= 0);
-  ok(skyEvery.length >= 5 && skyEvery.every((v, i) => i === 0 || v - skyEvery[i - 1] <= 2), `across a depth edge the far side (the sky) is marched every other frame (${picks.join(' ')})`);
-  const roofs = new Set(picks.filter((p) => p !== 1));
-  ok(roofs.size === 3, 'and each near pixel (the roof) in its turn, none left out');
-  const march = src('sky/clouds/cloudMarch.ts');
-  // (The static wave: the order is one helper, `order`, also the far fill-in's.)
-  ok(march.includes('const order = (o: Any): Any => select(o.lessThan(0.5), float(0), select(o.lessThan(1.5), float(3), select(o.lessThan(2.5), float(1), float(2))));') && march.includes('const inOrder = order(o4);') && march.includes('const wantFar = select(phase.add(checker).mod(2).lessThan(0.5), float(1), float(0))') && march.includes('const mm = kk.sub(nC.mul(floor(kk.div(nC))))'), "the march's graph is the same rule (its order, its far side on even frames, its turn within a side), as its text");
-}
+// (The 2016 version, `c2016/2a`: one pixel of each four by four is marched a frame, in the Bayer order, the same place in every tile;
+// the two by two's checkerboard and its depth-edge rule are out with it, and their checks here. `cloud2016.test.ts` holds the order
+// and the graph's pick.)
 
 // ------------------------------------------------------------------------------------------------ flying draws as on foot
 
@@ -120,18 +97,12 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 
 // ------------------------------------------------------------------------------------------------ the history's weight
 
+// (The 2016 version: the history's weight is his, by the wind and the turn, with no clamp and no distance, ray-end or surface test;
+// `cloud2016.test.ts` holds the weights. What stays ours: the history dropped whole where it cannot stand, and its exposure.)
 {
-  ok(motionShareOf(0) === 1 && motionShareOf(CLOUD_TUNE.motionFrom) === 1, 'a still point keeps its whole history');
-  ok(near(motionShareOf(CLOUD_TUNE.motionTo), CLOUD_TUNE.motionKeep, 1e-9) && near(motionShareOf(100), CLOUD_TUNE.motionKeep, 1e-9), `a fast one keeps the keep's share (${CLOUD_TUNE.motionKeep})`);
-  let mono = true;
-  for (let x = 0; x < 20; x += 0.25) mono = mono && motionShareOf(x + 0.25) <= motionShareOf(x) + 1e-12;
-  ok(mono, 'the weight only falls as the motion grows');
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(res.includes('const moving = smoothstep(R.rd0.z, R.rd0.w, motionPx);') && res.includes('const keep = mix(float(1), R.rd1.x, moving);') && res.includes('const boxOk = hk.greaterThanEqual(dLo.mul(float(1).sub(R.rd1.y)).sub(DIST_UNIT)).and(hk.lessThanEqual(dHi.mul(float(1).add(R.rd1.y)).add(DIST_UNIT)));'), "the resolve weighs it so, and drops a history whose cloud distance lies past the new rays' round it by over the share (the design's tenth), never one ray's alone");
-  // Pass 3, W2a: held where its distance and its ray's end agree, or where the same-surface rule found a neighbour that does.
-  ok(res.includes('const ok = select(distOkOf(HD.x).and(abs(HD.y.sub(re)).lessThan(endTol)), float(1), float(0))') && res.includes('const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), 'and drops it whole at a reset, off the picture, behind last frame\'s camera, or where its ray now ends elsewhere');
-  ok(res.includes('const Hn = vec4(H.rgb.mul(preRatioNode()), H.a)'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
-  ok(res.includes('const wFloor = select(fresh, w.mul(keepF), w.mul(R.rd3.w))') && res.includes('const keepF = mix(R.rd0.x, R.rd3.x, nearW);'), 'a freshly marched pixel keeps only `history` of its history (`historyNear` near), so its moving jitter is averaged, not frozen');
+  ok(res.includes('const held = onPic.and(h.front).and(R.ru.z.lessThan(0.5));'), "the history is dropped whole at a reset, off the picture or behind last frame's camera");
+  ok(res.includes('const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0))'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
 }
 
 // ------------------------------------------------------------------------------------------------ the tiers' steps and the storm reach
@@ -189,7 +160,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const march = src('sky/clouds/cloudMarch.ts');
   // (The one model: the layer's band is one condition, ours' body taking a high layer and the cut every other, each fading by it.)
   ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));') && march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));') && march.includes('const pd = float(pa.sigma).mul(fadeK).toVar(') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (ours\' body and the cut\'s alike)');
-  ok(march.includes('const a1 = min(max(ta, tb), min(maxT, rb));') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
+  ok(march.includes('const a1 = min(max(ta, tb), rb);') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }
 
@@ -268,13 +239,18 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
-  ok(pass.quarter.width === Math.ceil(pass.report().trace[0] / 2) && CLOUD_RU.ru.x === 1, "the quarter is half the trace's size each way");
+  ok(pass.quarter.width === (pass.report().trace[0] + 3) >> 2 && pass.quarter.height === (pass.report().trace[1] + 3) >> 2 && CLOUD_RU.ru.x === 1, "the rays marched are a quarter of the trace's size each way, one a four by four (the 2016 version)");
   const phases = new Set<number>();
+  // (The 2016 version: the frame's place, `qs.zw`, is the Bayer order's at the frame's share, `ru.y`.)
+  let placed = true;
   for (let i = 0; i < 4; i++) {
     frame();
     phases.add(CLOUD_RU.ru.y);
+    const k = Math.round(CLOUD_RU.ru.y * 16);
+    placed = placed && CLOUD_RU.qs.z === BAYER_ORDER[k * 2] && CLOUD_RU.qs.w === BAYER_ORDER[k * 2 + 1];
   }
-  ok(phases.size === 4 && [...phases].every((x) => x >= 0 && x < 12), "the frame's phase walks (twelve frames: four for a tile's order, three turns of a depth edge's side)");
+  ok(placed, "each frame marches the place its share names in the Bayer order");
+  ok(phases.size === 4 && [...phases].every((x) => x >= 0 && x < 1 && Number.isInteger(x * 16)), "the frame's place walks (sixteen frames, the Bayer order's value over sixteen)");
   ok(CLOUD_RU.ru.z === 0, 'a steady frame keeps its history');
   ctx.cameraCut = true;
   frame();
@@ -306,6 +282,22 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
     frame();
     ok(kept && moved && after && turned && CLOUD_REUSE_STATS.cuts === c0 + 3 && CLOUD_RU.ru.z === 0, `a jump of 500 m or a turn of 30 degrees in one frame resets the history, 300 m keeps it (cuts ${CLOUD_REUSE_STATS.cuts - c0})`);
     camera.position.x -= 800;
+    camera.updateMatrixWorld(true);
+    frame();
+    frame();
+    // The 2016 version: the turn's term, his, worked from the turn between last frame's camera and this one's.
+    const still = CLOUD_RU.rd2.x;
+    camera.rotateY((0.3 * Math.PI) / 180);
+    camera.updateMatrixWorld(true);
+    frame();
+    const small = CLOUD_RU.rd2.x;
+    camera.rotateX((2 * Math.PI) / 180);
+    camera.updateMatrixWorld(true);
+    frame();
+    const big = CLOUD_RU.rd2.x;
+    ok(still === 0 && Math.abs(small - turnTermOf((0.3 * Math.PI) / 180)) < 1e-4 && big === CLOUD_TUNE.turnShare && CLOUD_RU.ru.z === 0, `the turn's term: nought standing still, ${small.toFixed(4)} at a third of a degree a frame (${turnTermOf((0.3 * Math.PI) / 180).toFixed(4)} by the rule), its whole ${big} at two degrees`);
+    camera.rotateX((-2 * Math.PI) / 180);
+    camera.rotateY((-0.3 * Math.PI) / 180);
     camera.updateMatrixWorld(true);
     frame();
     frame();
@@ -358,7 +350,7 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   const res = src('sky/clouds/cloudResolve.ts');
   ok(res.includes('const react = cover.mul(R.rd1.z).mul(float(1).sub(R.ru.x));') && res.includes('return vec4(mix(mv.xy, cmv, cover), mv.z, max(mv.w, react));'), "the clouds' motion is laid over the scene's by what the cloud covers, the reactive mark raised under cloud only where the trace was marched whole");
   const r = { ...CLOUD_TUNE };
-  ok(r.reuse === 1 && r.history === 0.88 && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, history 0.88 (pass 3 W2a's), the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth (flight's trace and history out with flight mode, `lean/1b`)");
+  ok(r.reuse === 1 && !('history' in r) && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, the history's share his (`history` out, the 2016 version), the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth (flight's trace and history out with flight mode, `lean/1b`)");
 }
 
 console.log(`\ncloudReuse: ${checks} checks passed`);

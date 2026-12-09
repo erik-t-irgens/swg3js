@@ -14,7 +14,7 @@ import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CL
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from '../../../src/sky/clouds/cloudShape.ts';
 import { PROFILE_TYPE_FLOATS, blendProfileType, newProfileType, packProfileTypes } from '../../../src/sky/clouds/cloudProfile.ts';
 import { LIGHT_NUM, LIGHT_STEPS, ambientShareOf, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, stepLightOf } from '../../../src/sky/clouds/cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, cloudsMarching, cloudsWhyNot, cloudsWouldDraw, rayEndM, setCloudsOn, stackDraws, stepAt, stormFadeOf, traceSizeOf, traceTexelOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, cloudsMarching, cloudsWhyNot, cloudsWouldDraw, rayEndM, setCloudsOn, stackDraws, stormFadeOf, traceSizeOf, traceTexelOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { pcg3Number, CLOUD_NOISE_SIZES, CLOUD_NOISE_SPEC } from '../../../src/sky/clouds/cloudNoise.ts';
 import { CLOUD_U, GpuCloudPass, compositeGraph, streakInto, writeDials, writeOffsets } from '../../../src/sky/clouds/cloudMarch.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
@@ -130,12 +130,17 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
 
 {
   const s = [0, 0];
+  // (The 2016 version, `c2016/2a`: the trace is the display's own size, its rays a sixteenth of it, and the budget counts the rays; the
+  // step rule, `stepAt`, is out with the steps it ruled: `cloud2016.test.ts` holds the even steps.)
   traceSizeOf(1600, 900, s);
-  ok(s[0] === 800 && s[1] === 450, 'the trace of a 1600 by 900 display is 800 by 450 (half each way)');
+  ok(s[0] === 1600 && s[1] === 900, 'the trace of a 1600 by 900 display is the display (the 2016 version)');
   traceSizeOf(3840, 2160, s);
-  ok(s[0] * s[1] <= CLOUD_TUNE.rayBudget && near(s[0] / s[1], 16 / 9, 0.01), `a 4K display's trace is held to the ray budget, its shape kept (${s[0]} by ${s[1]})`);
-  ok(stepAt(10) === CLOUD_TUNE.lensStep + CLOUD_TUNE.lensGrow * 10 && stepAt(0) === CLOUD_TUNE.lensStep && stepAt(999) === CLOUD_TUNE.nearStep, 'the first kilometre from the lens is stepped finely, in metres at the lens (pass 3, W2a)');
-  ok(stepAt(100_000) === CLOUD_TUNE.farStep && stepAt(10_000) === 10_000 * CLOUD_TUNE.grow, "past it a step is its distance's share, never past the longest");
+  ok(s[0] === 3840 && s[1] === 2160 && ((s[0] + 3) >> 2) * ((s[1] + 3) >> 2) <= CLOUD_TUNE.rayBudget, `a 4K display's trace is its own size: its rays, a sixteenth, are under the budget (${s[0]} by ${s[1]})`);
+  const budget = CLOUD_TUNE.rayBudget;
+  CLOUD_TUNE.rayBudget = 100_000;
+  traceSizeOf(3840, 2160, s);
+  ok(((s[0] + 3) >> 2) * ((s[1] + 3) >> 2) <= 100_000 && s[0] * s[1] > 100_000 && near(s[0] / s[1], 16 / 9, 0.01), `a budget under its rays holds the trace down by the rays it marches, never its pixels, its shape kept (${s[0]} by ${s[1]})`);
+  CLOUD_TUNE.rayBudget = budget;
   const said = tuneMarch({ steps: 999, reach: 'x' as unknown as number, bogus: 1 });
   ok(CLOUD_TUNE.steps === CLOUD_TUNE_RANGE.steps[1] && said.length === 3, `the march's dials are held to their ranges and the rest refused in words (${said.join('; ')})`);
   CLOUD_TUNE.steps = 128;
@@ -393,11 +398,11 @@ AIR.tables = keepTables;
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 15 && at[1].reads >= 7 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 15 && at[1].reads >= 7 && at[2].reads >= 1, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (The lean round: the surface step's own count, `sfSpent`, is the fine walk's one counter, `spent`, with the surface walk out.)
-  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(spent))'), "the march's loop is built to its most and walks the dial's steps and the fine walk's own (a change of steps builds nothing)");
+  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps (a change of steps builds nothing; the 2016 version: no walk adds to them)");
   ok(march.includes('const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);') && !march.includes('shapeOf('), "the march's density is the one density function (`profileAt`) handed nodes");
 }
 

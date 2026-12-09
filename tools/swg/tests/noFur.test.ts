@@ -3,11 +3,12 @@
 //     `starLinear` and its `starWhite` dial (W1's skeptic found both on the plain black body or white);
 //   - **the lit skin**: the older model's deeper skin (`sigma` 0.04 at the rim with `coreLift` holding a heart at W1's 0.06) and
 //     its far rim went with it in the shape rebuild's step 2; the density's own extinction is W1's;
-//   - **the blue-noise mask**: a permutation over [0, 1), its neighbours far apart (blue: little low-frequency energy);
-//   - **the history's rules**: the young history's mean, the cuts by move, turn and zoom;
+//   - **the blue-noise mask**: a permutation over [0, 1), its neighbours far apart (blue: little low-frequency energy) (the 2016
+//     version, `c2016/2a`: the march reads it no longer, his held Bayer offset in its place, `cloud2016.test.ts`);
+//   - **the history's rules**: the cuts by move, turn and zoom (the 2016 version: the young mean, the fetch, the clamp and the
+//     same-surface rule are out, his history in their place, `cloud2016.test.ts`);
 //   - **the eye's partial metering** is `eye.test.ts`'s; the lens's metre steps `cloudMarch.test.ts`'s;
-//   - what only the card runs (the edge search, the far rim, the glow's steps, the jitter, Catmull-Rom, the same-surface rule)
-//     is pinned as the files' text; the pictures are the browser's proof.
+//   - what only the card runs is pinned as the files' text; the pictures are the browser's proof.
 //   node tools/swg/tests/noFur.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { BLUE_SIZE, blueNoiseRanks } from '../../../src/sky/clouds/blueNoise.ts'
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
-import { CUT_DIALS, HISTORY_UNIT, STALE_GAIN, historyBlendOf, writeCutDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CUT_DIALS, writeCutDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { STAR_WHITE, kelvinToLinear, starLinear } from '../../../src/sky/stars.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -84,47 +85,28 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(gap > 0.36, `neighbouring texels' fractions stand further apart than white noise's (${gap.toFixed(3)} against 0.333)`);
   const again = blueNoiseRanks(BLUE_SIZE);
   ok(again.every((v, i) => v === r[i]), 'the same mask every session (its seed fixed)');
-  const march = src('sky/clouds/cloudMarch.ts');
-  // (The lean round: the mask's fraction is read once, `bln`, and held: the golden walk nearer than the density's `holdFrom`, the
-  // interleaved and hashed jitters, `blueNoise` and `jitterStart`'s share at the ray's start are out on this branch.)
-  ok(/const bln = float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.toVar\('swgCloudBln'\);\n\s*const jit = select\(jitOn, bln, float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(march), "each ray's jitter from the mask, held");
-  ok(/const tm = t\.add\(ds\.mul\(jit\)\)\.toVar\('swgCloudTm'\);/.test(march) && /const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(march), "laid within each step from the ray's entry (the fine walk's short steps alike)");
+  // (The 2016 version, `c2016/2a`: the march reads the mask no longer, its rays' one held offset his Bayer value, `cloud2016.test.ts`.)
+  ok(!/blueNoise|swgCloudBln|swgCloudJit/.test(src('sky/clouds/cloudMarch.ts').replace(/\/\/.*$/gm, '')), 'the march reads no blue noise');
 }
 
 // ---------------------------------------------------------------- 4. the march: the edge search, the lens, the glow, the far rim
 {
   const m = src('sky/clouds/cloudMarch.ts');
-  // (The lean round: the surface walk and its edge search, and the straddle's, are out on this branch; the fine walk keeps its own,
-  // held in `cloudLean.test.ts` too.)
-  ok(/const ca = float\(max\(sfLast, t\.sub\(ds\)\)\)\.toVar\('swgCloudClA'\);\n\s*const cb = float\(tm\)\.toVar\('swgCloudClB'\);/.test(m) && /Loop\(\{ start: int\(0\), end: halvings, type: 'int', condition: '<', name: 'ck' \}, \(\) => \{\n\s*const cm = ca\.add\(cb\)\.mul\(0\.5\)\.toVar\('swgCloudClM'\);/.test(m) && /If\(vec4\(dens\(cp, cy, cm\.mul\(T14\.x\)\)\)\.x\.greaterThan\(1e-7\), \(\) => \{\n\s*cb\.assign\(cm\);\n\s*\}\)\.Else\(\(\) => \{\n\s*ca\.assign\(cm\);/.test(m), "the fine walk's edge is found by halving the whole stretch since the last empty sample with the full density alone (no light march), one call site in a loop entered only at the walk's entry");
-  ok(/select\(tt\.lessThan\(T0\.z\), min\(T0\.y, T7\.x\.add\(T7\.y\.mul\(tt\)\)\), clamp\(tt\.mul\(T0\.w\), T0\.y, T1\.x\)\)\.mul\(glowK\)/.test(m), "metres at the lens within the near reach (never capping a far step), and every step shorter in the sun's glow");
-  ok(/const glowK = float\(1\)\.sub\(T8\.x\.mul\(smoothstep\(T8\.y, float\(0\.995\), dot\(dir, n\.sunDir\)\)\.mul\(smoothstep\(-0\.05, 0\.05, n\.sunDir\.y\)\)\)\)/.test(m), "the glow: rays within `glowDeg` of a risen sun");
+  // (The 2016 version, `c2016/2a`: the fine walk's edge search, the lens's metre steps and the glow's shorter steps are out with the
+  // growing steps they shortened, his even steps in their place, `cloud2016.test.ts`.)
+  ok(!/halvings|glowK|T7\b|T8\b/.test(m.replace(/\/\/.*$/gm, '')) && !('edgeSearch' in CLOUD_TUNE) && !('lensStep' in CLOUD_TUNE) && !('glowStep' in CLOUD_TUNE), 'no edge search, no lens steps, no glow steps');
   // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone.)
-  ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
-  ok(CLOUD_TUNE.edgeSearch === 4 && !('surfaceFrom' in CLOUD_TUNE) && CLOUD_TUNE.lensStep === 3 && CLOUD_TUNE.lensGrow === 0.3 && CLOUD_TUNE.glowStep === 0.35 && CLOUD_TUNE.glowDeg === 25, 'the starts: four halvings at least, 3 m at the lens growing 0.3, the glow 35 percent within 25 degrees');
+  ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
   ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(src('sky/clouds/blueNoise.ts')), "the open game's mask it is adapted from is credited with its notice (MIT)");
 }
 
 // ---------------------------------------------------------------- 5. the history: the young mean, the cuts, the fetch
 {
-  ok(historyBlendOf(0, true, 0.12, 16) === 1 && near(historyBlendOf(1, true, 0.12, 16), 0.5, 1e-12) && near(historyBlendOf(2, true, 0.12, 16), 1 / 3, 1e-12), 'a young pixel averages its first rays evenly: all, a half, a third');
-  ok(historyBlendOf(15, true, 0.12, 16) === 0.12 && historyBlendOf(0, true, 0.12, 0) === 0.12, "then its keep's floor, and with `youngMost` 0 the floor from the first frame");
-  ok(near(historyBlendOf(0.25, false, 0.02, 16), STALE_GAIN / 0.5, 1e-12), "a neighbours' guess counts a quarter");
-  ok(HISTORY_UNIT >= CLOUD_TUNE.youngMost, 'the count is stored under its unit');
   // The cut itself is driven through the pass in `cloudReuse.test.ts` (a camera moved, turned and zoomed in one frame).
   writeCutDials();
   ok(CUT_DIALS[0] === 400 * 400 && near(CUT_DIALS[1], Math.cos((25 * Math.PI) / 180), 1e-12) && CUT_DIALS[2] === 1.33, "the cut's dials kept as the frame reads them: 400 m squared, 25 degrees' cosine, a third's zoom");
-  const res = src('sky/clouds/cloudResolve.ts');
-  ok(/const sharp = R\.rd2\.y\.mul\(/.test(res) && /H\.assign\(mix\(H, max\(cr, vec4\(0\)\), sharp\)\);/.test(res) && (res.match(/hl\.sample\(/g) ?? []).length >= 6, 'the history fetched by Catmull-Rom in five bilinear taps, blended over the bilinear by `historySharp`');
-  // W2a's fixer: the sharp fetch de-ringed (held to its four bilinear texels), faded out with the history's motion, and the
-  // clamp eased to its own widening in motion.
-  ok(/cr\.assign\(mix\(cr, clamp\(cr, kLo, kHi\), R\.rd5\.x\)\);/.test(res) && /float\(1\)\.sub\(smoothstep\(0, max\(R\.rd5\.y, 1e-3\), motionPx\)\)/.test(res) && /const ext = hi\.sub\(lo\)\.mul\(mix\(R\.rd0\.y, R\.rd5\.z, moving\)\)\.add\(1e-6\);/.test(res), "the sharp fetch held to its texels (`sharpRing`) and faded out in motion (`sharpMove`), the clamp eased to `clampMove` in motion");
-  ok(/If\(R\.rd2\.z\.greaterThan\(0\.5\)\.and\(ok\.lessThan\(0\.5\)\)\.and\(onPic\)\.and\(h\.front\), \(\) => \{/.test(res) && /If\(dev\.lessThan\(bestDev\)\.and\(distOkOf\(dq\.x\)\), \(\) => \{/.test(res), 'the same-surface rule: a history that stopped elsewhere takes the nearest of its four texels that stopped at this surface');
-  // (The static wave: the young mean is `aNew0`, which a held or far-filled pixel kept whole sets aside: `staticWave.test.ts`.)
-  ok(/const aNew0 = select\(young, max\(float\(1\)\.sub\(wFloor\), gain\.div\(n\.add\(gain\)\)\), float\(1\)\.sub\(wFloor\)\);/.test(res), "the card's young mean is the rule above");
-  ok(CLOUD_TUNE.distChange === 1 && CLOUD_TUNE.surfaceMatch === 0.12 && CLOUD_TUNE.surfaceMatchM === 4 && /const endTol = re\.mul\(R\.rd4\.x\)/.test(res), "the cloud's own distance tested only loosely (its fringe's mean distance jumps), the scene's surface by the open game's 12 percent and 4 m");
-  ok(CLOUD_TUNE.history === 0.88 && CLOUD_TUNE.historyNear === 0.6 && CLOUD_TUNE.historyStale === 0.98 && CLOUD_TUNE.clampWiden === 0.75 && CLOUD_TUNE.historySharp === 1 && CLOUD_TUNE.sameSurface === 1 && CLOUD_TUNE.youngMost === 16, "the starts: the open game's keeps (0.88, 0.6 near, 0.98 stale), its loose clamp (0.75), Catmull-Rom, the same-surface rule and sixteen young samples");
-  ok(CLOUD_TUNE.sharpRing === 1 && CLOUD_TUNE.sharpMove === 1 && CLOUD_TUNE.clampMove === 0.75, "the fixer's starts: the sharp fetch held to its texels, gone at a trace pixel a frame of motion, the clamp in motion as at rest");
+  // (The 2016 version, `c2016/2a`: Catmull-Rom and its de-ringing, the clamp, the same-surface rule, the young mean and their starts
+  // are out, his Lagrange cubic and his weights in their place, `cloud2016.test.ts`.)
   const m = src('sky/clouds/cloudMarch.ts');
   // W2a's fixer: the pass's frame hands the flight step and the reach no number across a call (the allocation suite's 24 bytes).
   ok(!/flightStepKept\(|fs\.inY/.test(m) && /\n    writeReachInto\(u, F\.stack, F\.count\);/.test(m), 'the reach is written, not answered (`lean/1b`: the flight step and its record, which carried the camera height and seconds, are out with flight mode)');

@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, clearStrideOf, cloudStepOf, cloudsWhyNot, cloudsWouldDraw, lightPicksOf, lightReadsOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -59,11 +59,10 @@ import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, type 
 // The shape proof: the density (the one model since the shape rebuild's step 2), its light terms and its dials.
 import { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, PROFILE_TYPE_VEC4, ambientDepthOf, baseShapeOf, depthGlowOf, liftGradeOf, packDimHwOf, packProfileTypes, profileAt, type ProfileAt, type ProfileIn, type ProfileLook, type ProfileType } from './cloudProfile.ts';
 // Pass 3, wave 2 (maker T): the fill-in over frames, the flight mode and the clouds' motion.
-import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, bsplineCellsOf, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
 import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // Pass 3, W2a: the rays' blue-noise jitter.
-import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
 import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
@@ -78,27 +77,7 @@ import { type JumpOps } from './cloudJump.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/**
- * Pass 3, W2a: the blue-noise mask as a picture (half floats, read texel by texel, repeating), made once a session the first
- * time a march graph is built, behind the clouds' own build (never in a frame).
- */
-let blueTex: THREE.DataTexture | null = null;
-function blueNoiseTexture(): THREE.DataTexture {
-  if (blueTex) return blueTex;
-  const r = blueNoiseRanks(BLUE_SIZE);
-  const h = new Uint16Array(r.length);
-  for (let i = 0; i < r.length; i++) h[i] = THREE.DataUtils.toHalfFloat(r[i]);
-  const t = new THREE.DataTexture(h, BLUE_SIZE, BLUE_SIZE, THREE.RedFormat, THREE.HalfFloatType);
-  t.name = 'fx.gpu.clouds.blue';
-  t.minFilter = THREE.NearestFilter;
-  t.magFilter = THREE.NearestFilter;
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.generateMipmaps = false;
-  t.needsUpdate = true;
-  blueTex = t;
-  return t;
-}
+// (The 2016 version: the blue-noise mask's picture, `blueNoiseTexture`, is out on this branch: every ray of a frame starts at one offset.)
 
 const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
@@ -172,9 +151,12 @@ export interface CloudMarchUniforms {
   p1: THREE.Vector4;
   /** The frame camera's turn (its world matrix's upper three rows and columns). */
   turn: THREE.Matrix3;
-  /** (the trace's width, its height, the frame's jitter phase 0 to 1, the jitter on). */
+  /** (the trace's width, its height, free, the start offset on). */
   tr: THREE.Vector4;
-  /** (steps, near step, near reach, grow), (far step, reach, light reach, least transmittance), (clear grow, depth match, air front, grow most). */
+  /**
+   * (steps, the even steps' most in-band length, the start offset's span, free), (free, reach, light reach, least transmittance),
+   * (free, depth match, air front, his fade's k): the 2016 version's (`evenReach` and `startOffset` times the scale, `fadeElev`).
+   */
   t0: THREE.Vector4;
   t1: THREE.Vector4;
   t2: THREE.Vector4;
@@ -245,44 +227,20 @@ export interface CloudMarchUniforms {
   l13: THREE.Vector4;
   g0: THREE.Vector4;
   /**
-   * Pass 3, W2a ("no fur"): the lens's steps and the fine walk's edge search (the step at the lens, its growth a metre out, the edge
-   * search's least halvings, free); the sun's glow (the glow's step cut, the cosine of its reach, free, free). (The lean round: out on
-   * this branch, `l14`'s least light let through for the surface walk, the shortest step the surface walk's search was for, the blue
-   * noise's share against the interleaved and hashed jitters and the share laid at the ray's start, with those patches; and `t10`,
-   * the straddle's reach and depth and the empty-air jump's lane.) `t2.w` is W2b's most a step grows over clear map.
-   */
-  t7: THREE.Vector4;
-  t8: THREE.Vector4;
-  /**
    * Pass 3, W2b part C: (the metres the map's base channel spans either way, `CLOUD_FEED.baseScale`; then the W2b fix 2's
-   * `growOverTops`, a share; free (the lean round: `growSearch` is out on this branch with the straddle); 0): each heap's own base read
+   * `growOverTops`, a share (the 2016 version: held at its old start, 1, its dial out with the growth it fed: the density's flag it
+   * sets is read by nothing now); free (the lean round: `growSearch` is out on this branch with the straddle); 0): each heap's own base read
    * from the map's first slice's b.
    */
   t11: THREE.Vector4;
-  /**
-   * The static wave (30 November): (the distance past which the jitter holds still, the longest stride over clear map this
-   * frame: `clearMost`, flying too since `lean/1b`; the fine step in cloud's
-   * factor on the root of the distance, its least) and (the empty samples past an edge before the long steps take over again,
-   * the optical depth under which a fine step lengthens, the noise's mip bias for the lit samples, the light march's), each a
-   * dial (`CLOUD_TUNE.jitterHoldFrom`, `clearMost`, `cloudStepK`, `cloudStepMin`, `cloudStepEmpty`, `cloudStepTau`,
-   * `noiseMip`, `lightMip`).
-   */
-  t12: THREE.Vector4;
+  /** The static wave, part 3: (free, free, the noise's mip bias for the lit samples, the light march's): `noiseMip`, `lightMip`. */
   t13: THREE.Vector4;
   /**
    * The static wave, part 3: (the trace pixel's angle, radians: twice the tangent of the half field of view over the height of
-   * the trace marched this frame, so a sample's footprint is its distance times this; the held far cloud's soft read in the
-   * composite, `heldSmooth`; the optical depth walked into a cloud in fine steps, `cloudStepDepth`; the soft read's cell in
-   * texels, `heldBlur`, 1 or 2).
+   * the trace marched this frame, so a sample's footprint is its distance times this; free, free, free). (The 2016 version: the held
+   * far cloud's soft read and its cell, and the fine walk's depth, out with them.)
    */
   t14: THREE.Vector4;
-  // (The lean round: `t15`, the static wave's part 2, is out on this branch: the approach's margin, step and distance went with the
-  // approach, and its last lane, the fine walk's reach, after `lean/1b` left it "everywhere" on foot and flying alike.)
-  /**
-   * The static wave's fix (1 December): (the most steps the fine walk adds to one ray, every entry and sample counted,
-   * `cloudApproachMost`; free (the lean round: the approach's ease, out with it); 0, 0).
-   */
-  t16: THREE.Vector4;
   /**
    * The shape proof: `PROFILE_LOOK`'s dials, the density's, (sigma, base step, erosion, wispy band), (billows' finer power,
    * sharpen, anvil from, anvil to), (anvil power, ambient by depth, its power, its least), (glow, its power, its base, relaxed
@@ -344,13 +302,9 @@ function newUniforms(): CloudMarchUniforms {
     l12: v(),
     l13: v(),
     g0: new THREE.Vector4(0, 0, 0, 0),
-    t7: v(),
-    t8: v(),
     t11: new THREE.Vector4(1, 0, 0, 0),
-    t12: v(),
     t13: v(),
     t14: v(),
-    t16: v(),
     pl0: v(),
     pl1: v(),
     pl2: v(),
@@ -528,23 +482,21 @@ export function writeDials(u: CloudMarchUniforms): void {
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
   t0.x = T.steps;
-  t0.y = sc * T.nearStep;
-  t0.z = sc * T.nearReach;
-  t0.w = T.grow;
+  // The 2016 version: his march's most in-band length and his start offset's span, each times the scale (cloud metres).
+  t0.y = sc * T.evenReach;
+  t0.z = sc * T.startOffset;
   const t1 = u.t1;
-  t1.x = sc * T.farStep;
   t1.y = T.reach;
   t1.z = sc * T.lightReach;
   t1.w = T.minTransmittance;
-  u.t2.x = T.clearGrow;
   u.t2.y = T.depthMatch;
   // The look wave, round 3: the air between the eye and a cloud, a share (the composite's).
   u.t2.z = L.airFront;
-  // Pass 3, W2b: the most a step grows over clear map (the march's constant 8 until now), never under one.
-  u.t2.w = T.growMost > 1 ? T.growMost : 1;
-  // Pass 3, W2b fix 2: how much the air over or under a heap's own column counts as clear for that growth. (The lean round: whether a
-  // grown step that meets cloud had its edge searched, `growSearch`, is out on this branch with the straddle.)
-  u.t11.y = T.growOverTops;
+  // The 2016 version (past 12 km): his fade's k (the composite's).
+  u.t2.w = T.fadeElev;
+  // (Pass 3, W2b fix 2's `growOverTops` held at its start: the 2016 version took out the growth over clear map its flag fed, and the
+  // density, unchanged on this branch, still sets that flag, read by nothing.)
+  u.t11.y = 1;
   // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t5, off, off2 and pl5 are written by nothing: the older density model's,
   // the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's was free until step 2's
   // part A, the scale's. The lean round: `t4` and `t10` themselves are out on this branch, above.)
@@ -593,51 +545,16 @@ export function writeDials(u: CloudMarchUniforms): void {
   const l13 = u.l13;
   l13.y = L.octaveBase;
   l13.w = L.groundBounce;
-  // Pass 3, W2a: the lens's steps and the fine walk's edge search, the sun's glow. (The lean round: the surface walk's least light and
-  // shortest step, `surfaceSeen` and `surfaceFrom`, are out with it.)
-  const t7 = u.t7;
-  t7.x = sc * T.lensStep;
-  t7.y = T.lensGrow;
-  t7.z = Math.floor(Math.max(T.edgeSearch, 0));
-  const t8 = u.t8;
-  t8.x = T.glowStep;
-  // (the glow's cosine worked again only when its dial moves: no number worked in a frame that need not be)
-  if (GLOW_SEEN[0] !== T.glowDeg) {
-    GLOW_SEEN[0] = T.glowDeg;
-    GLOW_SEEN[1] = Math.cos(T.glowDeg * DEG);
-  }
-  t8.y = GLOW_SEEN[1];
-  // (The lean round: out on this branch, the blue noise's share against the interleaved and hashed jitters and the share laid at the
-  // ray's start, `blueNoise` and `jitterStart`, dead at their starts; the straddle's reach and depth, `searchReach`, `searchFlight`,
-  // `straddle`, `straddleDepth`, past the fine walk's allowance an add-back; the empty-air jump's lane, drawn in flight alone.)
-  // The static wave: the held jitter's distance, the clear map's longest stride (short, where the jitter is held and a long stride would
-  // step over a small heap at the same pixels every frame; flying too since `lean/1b`), the fine steps in cloud.
-  const t12 = u.t12;
-  t12.x = T.jitterHoldFrom;
-  t12.y = sc * T.clearMost;
-  // (`cloudStepOf`: k times the root of the distance, so at scale s the cloud-space rule s k root(t / s) is k root(s) root(t).)
-  t12.z = T.cloudStepK * Math.sqrt(sc);
-  t12.w = sc * T.cloudStepMin;
+  // (The 2016 version: the lens's steps, the fine walk's search, the sun's glow, the held jitter's distance, the clear map's stride and
+  // the fine steps in cloud, `t7`, `t8`, `t12`, `t13.xy`, `t14.yzw` and `t16`, are out on this branch with their rules.)
   const t13 = u.t13;
-  t13.x = T.cloudStepEmpty;
-  t13.y = T.cloudStepTau;
   // The static wave, part 3: the noise's mip biases, the lit samples' and the light march's (levels; -8 reads level 0 always).
   t13.z = T.noiseMip;
   t13.w = T.lightMip;
   // (t14.x, the trace pixel's angle, is the frame's `sizeTrace`'s.)
-  u.t14.y = T.heldSmooth;
-  u.t14.z = T.cloudStepDepth;
-  u.t14.w = T.heldBlur >= 1 ? (T.heldBlur <= 2 ? T.heldBlur : 2) : 1;
-  // (The lean round: the approach's margin, step, distance and ease, `cloudNear`, `cloudApproach`, `cloudNearFrom`, `cloudApproachEase`,
-  // are out on this branch, the first add-back the critique names, and the fine walk's reach, t15.z, after it.)
-  u.t16.x = T.cloudApproachMost;
 }
 
-/** Pass 3, W2a: the glow's reach in degrees last worked and its cosine (NaN before the first). */
-const GLOW_SEEN = new Float64Array([NaN, 1]);
-
-/** Pass 3, W2a: the most halvings the edge search takes (its loop's bound; `edgeSearch` moves under it with nothing built). */
-export const EDGE_SEARCH_MOST = 6;
+// (The 2016 version: the glow's cosine, `GLOW_SEEN`, and the edge search's bound, `EDGE_SEARCH_MOST`, are out on this branch with them.)
 
 // (The lean round: the fine walk's reach, `CLOUD_FINE_ALL`, "everywhere", is out on this branch with its lane: the walk runs at every
 // distance.)
@@ -2084,7 +2001,7 @@ function rayLengthOf(z: Any, ndc: Any, p1: Any): Any {
  * ray's drift (m/s, x and z, its clouds' own layer's, weighed by what each step took); and which pixel of its two by two it
  * marched (pass 3, wave 2, maker T: the resolve reads it).
  */
-const TRACE_OUT = struct({ light: 'vec4', dist: 'vec4', pick: 'vec4' });
+const TRACE_OUT = struct({ light: 'vec4', dist: 'vec4' });
 
 /** A value that is not a number or is infinite (the f32's exponent field filled: WGSL has no `isnan` that holds). */
 const notFinite = (x: Any): Any => floatBitsToUint(x).bitAnd(uint(0x7f800000)).equal(uint(0x7f800000));
@@ -2266,21 +2183,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const T5 = g(u.t5);
   // The look wave, round 3: the octaves' gain (`l12.w`).
   const L12 = g(u.l12);
-  // Pass 3, W2a: the lens's steps and the fine walk's edge search, the sun's glow, and the blue-noise mask the rays' jitter is taken from.
-  const T7 = g(u.t7);
-  const T8 = g(u.t8);
   // Pass 3, W2b part C: the map's base channel's scale.
   const T11 = g(u.t11);
-  // The static wave: the clear map's stride, the fine steps in cloud (and part 3's mip biases).
-  const T12 = g(u.t12);
+  // The static wave, part 3: the mip biases and the trace pixel's angle. (The 2016 version: the lens's steps, the fine walk's search
+  // and allowance, the sun's glow and the clear map's stride, `t7`, `t8`, `t12` and `t16`, are out on this branch with those rules.)
   const T13 = g(u.t13);
   const T14 = g(u.t14);
-  const T16 = g(u.t16);
   // Row 24a's item 3: the bake's depths and its frame, bound by a bake program alone (today's programs bind nothing more).
   if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its picture must be handed in');
   const BKT = v.bake > 0 ? texture3D(s.bake) : null;
   const BK = v.bake > 0 ? bakeUniformNodes(g) : (null as unknown as BakeNodes);
-  const blue = texture(blueNoiseTexture());
   // The density's reads (the shape proof's: the composite, its frames and clock, the types' curves, the look's dials).
   const PL4 = g(u.pl4);
   const PL5 = g(u.pl5);
@@ -2305,45 +2217,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // (The lean round: the empty-air jump's walk, `swgCloudJumpWalk`, and its dry landing are out on this branch: drawn in flight alone,
   // where the raised budget stands in its place, critique 8.1's; the jump is the second add-back if flight's cost is wanted back.)
   const out = Fn(() => {
-    // Pass 3, wave 2 (maker T): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter
-    // target is a two by two of the trace and marches one of its four (`subPixelOf`'s rule: the frame's order, a checkerboard
-    // between tiles, and across a depth edge the near and the far side in turn); else each texel is its own trace pixel.
+    // The 2016 version (part 8): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter target is
+    // a four by four of the trace and marches the frame's place in it (`QS.zw`, the same in every tile, walked in the Bayer order:
+    // `BAYER_ORDER`); else each texel is its own trace pixel. (The two by two's order, its checkerboard and its depth-edge rule are
+    // out on this branch: his picture has none.)
     const quarter = RU.x.greaterThan(0.5);
     const tq = floor(uv().mul(select(quarter, QS.xy, TR.xy))).toVar('swgCloudTq');
-    const sd: Any[] = [];
-    for (let k = 0; k < 4; k++) {
-      const sub = tq.mul(2).add(vec2(k & 1, k >> 1)).add(0.5).div(TR.xy);
-      const at = ivec2(clamp(floor(sub.mul(P1.zw)), vec2(0), P1.zw.sub(1)));
-      const dz = float(depth.load(at).x);
-      sd.push(select(skyDepth(dz, s.reversed), float(1e9), viewZ(dz, P0.x, P0.y, s.reversed)).toVar(`swgCloudSd${k}`));
-    }
-    const phase = RU.y;
-    const checker = tq.x.add(tq.y).mod(2).toVar('swgCloudChk');
-    const lo = min(min(sd[0], sd[1]), min(sd[2], sd[3]));
-    const hi = max(max(sd[0], sd[1]), max(sd[2], sd[3]));
-    const edge = hi.sub(lo).greaterThan(lo.mul(T2.y).add(2));
-    const midD = lo.add(hi).mul(0.5).toVar('swgCloudMidD');
-    const wantFar = select(phase.add(checker).mod(2).lessThan(0.5), float(1), float(0)).toVar('swgCloudWantFar');
-    const cand = sd.map((dk, k) => select(abs(select(dk.greaterThan(midD), float(1), float(0)).sub(wantFar)).lessThan(0.5), float(1), float(0)).toVar(`swgCloudCand${k}`));
-    const nC = max(cand[0].add(cand[1]).add(cand[2]).add(cand[3]), 1).toVar('swgCloudNC');
-    const kk = floor(phase.mul(0.5)).add(checker);
-    const mm = kk.sub(nC.mul(floor(kk.div(nC)))).toVar('swgCloudMm');
-    const seen = float(0).toVar('swgCloudSeen');
-    const pick = float(0).toVar('swgCloudPick');
-    for (let k = 0; k < 4; k++) {
-      If(cand[k].greaterThan(0.5).and(abs(seen.sub(mm)).lessThan(0.5)), () => {
-        pick.assign(k);
-      });
-      seen.addAssign(cand[k]);
-    }
-    const o4 = phase.add(checker.mul(2)).mod(4);
-    const order = (o: Any): Any => select(o.lessThan(0.5), float(0), select(o.lessThan(1.5), float(3), select(o.lessThan(2.5), float(1), float(2))));
-    const inOrder = order(o4);
-    // (The static wave's far fill-in, a far tile marched one frame in four and each of its pixels once in sixteen, shipped off
-    // and was removed in the shape rebuild's step 2: every tile is marched every frame, one pixel of its four.)
-    const subPx = select(quarter, select(edge, pick, inOrder), float(0)).toVar('swgCloudSub');
-    const subY = floor(subPx.mul(0.5));
-    const tp = select(quarter, tq.mul(2).add(vec2(subPx.sub(subY.mul(2)), subY)), tq);
+    const tp = select(quarter, tq.mul(4).add(QS.zw), tq);
     const st = tp.add(0.5).div(TR.xy).toVar('swgCloudSt');
     // The ray: its way in the world (the camera's turn of its view direction), from the lens.
     const ndc = ndcOf(st).toVar('swgCloudNdc');
@@ -2365,11 +2245,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // A point's world height (the decks are flat: the look wave's curved decks, `curveRadius`, shipped off and were removed in
     // the shape rebuild's step 2).
     const heightOf = (q: Any): Any => camY.add(q.y);
-    // The bands along the ray: each one's stretch of it (t0, t1), empty where the band is not or the ray misses it.
+    // The bands along the ray: each one's stretch of it (t0, t1) within the band's own reach, empty where the band is not or the ray
+    // misses it. The 2016 version (part 2): the stretches are not cut at the scene's surface, so a ray's even steps are the same
+    // length whatever stands in front of the clouds; the march stops at the surface (`maxT`) as it walks.
     const bands = int(face.frame.y);
     const iv: Any[] = [];
     const tEnter = float(1e9).toVar('swgCloudTIn');
-    const tExit = float(-1).toVar('swgCloudTOut');
     // The ray's height step from its way.
     const dyOf = (d: Any, tag: string): Any => select(abs(d.y).lessThan(1e-5), select(d.y.lessThan(0), float(-1e-5), float(1e-5)), d.y).toVar(`swgCloudDy${tag}`);
     const dy = dyOf(dir, '');
@@ -2384,28 +2265,26 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
       const ta = band.x.sub(camY).div(dyB);
       const tb = band.y.sub(camY).div(dyB);
       const a0 = max(min(ta, tb), 0);
-      const a1 = min(max(ta, tb), min(maxT, rb));
+      const a1 = min(max(ta, tb), rb);
       const ok = int(b).lessThan(bands).and(a1.greaterThan(a0));
       return vec2(select(ok, a0, float(1e9)), select(ok, a1, float(-1))).toVar(`swgCloudIv${tag}${b}`);
     };
+    // The ray's in-band length within today's reach (the bands never overlap: merged where they touch, `packBands`).
+    const inBand = float(0).toVar('swgCloudInBand');
     for (let b = 0; b < CLOUD_LAYER_MAX; b++) {
       const v = bandIvOf(b, dy, '');
       iv.push(v);
       tEnter.assign(min(tEnter, v.x));
-      tExit.assign(max(tExit, v.y));
+      inBand.addAssign(max(v.y.sub(v.x), 0));
     }
-    // Each step's jitter: one held fraction a pixel, the blue noise's. Pass 3, W2a: a 64 by 64 blue-noise mask over the trace's pixels
-    // (the open game's way: void-and-cluster noise; its history averages blue noise's high frequencies sooner than white grain). The
-    // static wave, part 1: held still, each pixel's own fraction with no phase, so a far sample re-marched with the same fraction gives
-    // the same answer and a still sky cannot flicker; a step's middle with the jitter off. (The lean round: out on this branch, the walked
-    // phase, the interleaved noise, the hashed fraction and the share laid at the ray's start, all dead at today's starts: `holdFrom` 0,
-    // `blueNoise` 1, `jitterStart` 0.)
-    const jitOn = TR.w.greaterThan(0.5);
-    const bln = float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x).toVar('swgCloudBln');
-    const jit = select(jitOn, bln, float(0.5)).toVar('swgCloudJit');
-    // Pass 3, W2a: the sun's glow, rays within `glowDeg` of the sun with the sun up, where a thin bright rim is the brightest thing
-    // in the frame and shows its sampling first: their steps cut by `glowStep` (T8.x; the open game's 35 percent within 25 degrees).
-    const glowK = float(1).sub(T8.x.mul(smoothstep(T8.y, float(0.995), dot(dir, n.sunDir)).mul(smoothstep(-0.05, 0.05, n.sunDir.y)))).toVar('swgCloudGlowK');
+    // The 2016 version (parts 2, 3 and 6): his march. The ray's steps (the budget's, 256 on the raised budget) spread evenly over the
+    // lesser of its in-band length and `evenReach` (T0.y, times the scale), every step the same length; the first sample one step
+    // past the entry and the start offset, the frame's place's Bayer value over sixteen (`RU.y`) times `startOffset` (T0.z, times
+    // the scale), the same for every ray of the frame (`jitter`, TR.w, 0: none).
+    const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
+    const evenLen = min(inBand, T0.y).toVar('swgCloudEvenLen');
+    const ds = evenLen.div(max(float(steps), 1)).toVar('swgCloudDs');
+    const offset = T0.z.mul(RU.y).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudOff');
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
@@ -2434,163 +2313,57 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const stored = storedOf().toVar('swgCloudStored');
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
+    // The 2016 version (part 11): his reprojection point, each step's distance weighed by its own opacity (not by what of it reaches
+    // the eye), and the drift beside it, weighed the same.
     const dSum = float(0).toVar('swgCloudDSum');
     const wSum = float(0).toVar('swgCloudWSum');
-    const grow = float(1).toVar('swgCloudGrow');
-    // The distance step at `tt` before the clear map's growth: the near step over the first kilometre, its distance's share past
-    // it, never past the longest. Pass 3, W2a: metres at the lens (`lensStep` and `lensGrow` a metre out, the open game's 3 m and
-    // 0.3, so a hull 15 m off in flight mode or a chase camera is fogged by degrees by the cloud between), and shorter in the
-    // sun's glow. The lens's steps, the glow's, the far rim and the blue-noise jitter are adapted from the open-source browser
-    // flight game the voxel study read (its src/world/clouds/Clouds.js), MIT licensed: "Copyright (c) 2026 Pranshul Chandhok".
-    const stepOfT = (tt: Any): Any => select(tt.lessThan(T0.z), min(T0.y, T7.x.add(T7.y.mul(tt))), clamp(tt.mul(T0.w), T0.y, T1.x)).mul(glowK);
-    // The ray starts at its first band. (The lean round: no share of the jitter laid at its start, `jitterStart`, out with it.)
-    const t = float(tEnter).toVar('swgCloudTT');
-    // Pass 3, wave 2 (maker T): the tier's steps, the most looking up and the most along the horizon, by how high the ray looks.
     const vSum = vec2(0).toVar('swgCloudVSum');
-    const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
-    // The fine walk's arming (the colour wave's): whether the last full sample at the distance step was empty (armed at each band's entry
-    // too, so a deck's flat base is met finely, and at the ray's start where it starts at a band's edge, but not where the camera stands
-    // inside a band, where a cloud round the camera has no surface before it), and the last empty sample's distance (the walk's entry
-    // search never reaches behind it). (The lean round: the surface walk's own state, `sfLeft`, `sfDs`, `sfOn`, `sfIn` and `sfMore`, is
-    // out on this branch with it: today it ran only for rays past the fine walk's allowance, within 6 km.)
-    const sfWas = select(tEnter.greaterThan(0.5), float(1), float(0)).toVar('swgCloudSfWas');
-    const sfLast = float(tEnter).toVar('swgCloudSfLast');
-    // The steps the fine walk has added to this ray's own (each entry and each sample within it), so a walked ray keeps its reach,
-    // held to `cloudApproachMost` (T16.x), the walk's allowance: unbounded, a ray skimming a deck near its cut walked it whole. (The
-    // lean round: one counter, the two today's ray kept being the same number with the surface walk and the approach out.)
-    const spent = int(0).toVar('swgCloudSpent');
-    // The static wave, part 2: the fine walk inside cloud: whether it is on (`clOn`), the first point in cloud the entry search
-    // found (`clFrom`, past which empty samples count), the empty samples in a row past it (`clEmpty`), the last fine sample's
-    // extinction (`clSig`, nought after an empty one: a thin cloud's fine step lengthens by it, `cloudStepTau`), and the optical depth
-    // it has crossed since the edge (`cloudStepDepth` of it ends the walk). (The lean round: the approach's state, `clMiss` and
-    // `clMarg`, is out on this branch with the approach, critique 8.1's first add-back; the empty-air jump's `jumpAt` with the jump.)
-    const clOn = float(0).toVar('swgCloudClOn');
-    const clFrom = float(0).toVar('swgCloudClFrom');
-    const clEmpty = float(0).toVar('swgCloudClEmpty');
-    const clSig = float(0).toVar('swgCloudClSig');
-    const clIn = float(0).toVar('swgCloudClIn');
-    If(tEnter.lessThan(tExit), () => {
+    // The lattice point along the ray (the entry and the frame's start offset), and the end of the band it stands in.
+    const t = float(tEnter).add(offset).toVar('swgCloudTT');
+    const bandEnd = float(-1).toVar('swgCloudEnd');
+    for (const v of iv) {
+      If(tEnter.greaterThanEqual(v.x).and(tEnter.lessThan(v.y)), () => {
+        bandEnd.assign(v.y);
+      });
+    }
+    If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)), () => {
       Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs }: Any) => {
-        // The ray's budget, the walk's steps added to it; its end at the exit or once it lets through under `minTransmittance`.
-        If(cs.greaterThanEqual(steps.add(spent)).or(t.greaterThanEqual(tExit)).or(T.lessThan(T1.w)), () => {
+        // The ray's steps, and its end once it lets through under `minTransmittance` (0.001, his).
+        If(cs.greaterThanEqual(steps).or(T.lessThan(T1.w)), () => {
           Break();
         });
-        // Inside a band, or jumped to the next one's start along the ray (the gaps between layers cost no step).
-        const inBand = float(0).toVar('swgCloudIn');
-        const next = float(1e9).toVar('swgCloudNext');
-        const bandEnd = float(1e9).toVar('swgCloudEnd');
-        for (const v of iv) {
-          If(t.greaterThanEqual(v.x).and(t.lessThan(v.y)), () => {
-            inBand.assign(1);
-            bandEnd.assign(min(bandEnd, v.y));
-          });
-          If(v.x.greaterThan(t), () => {
-            next.assign(min(next, v.x));
-          });
-        }
-        If(inBand.lessThan(0.5), () => {
-          If(next.greaterThan(1e8), () => {
+        t.addAssign(ds);
+        // Past its band's end the rest of the step is carried into the next band along the ray: the gaps between layers cost no step
+        // and no length (his shell is one band; ours are the stack's). A carry past a thin band goes on into the next.
+        Loop({ start: int(0), end: int(CLOUD_LAYER_MAX), type: 'int', condition: '<', name: 'cb' }, () => {
+          If(t.lessThan(bandEnd), () => {
             Break();
           });
-          // (The lean round: no share of the jitter laid at the band's start, `jitterStart`, out with it.)
-          t.assign(next);
+          const nx = float(1e9).toVar('swgCloudNx');
+          const ne = float(-1).toVar('swgCloudNe');
           for (const v of iv) {
-            If(next.greaterThanEqual(v.x).and(next.lessThan(v.y)), () => {
-              bandEnd.assign(min(bandEnd, v.y));
+            If(v.x.greaterThanEqual(bandEnd).and(v.x.lessThan(nx)), () => {
+              nx.assign(v.x);
+              ne.assign(v.y);
             });
           }
-          // The colour wave: a band entered from the gap below or above it arms the fine walk at its edge.
-          sfLast.assign(next);
-          sfWas.assign(1);
-          // The static wave, part 2: a gap between bands ends the fine walk (the next band's cloud is met by its own entry).
-          clOn.assign(0);
+          const none = nx.greaterThan(1e8);
+          t.assign(select(none, float(1e9), nx.add(t.sub(bandEnd))));
+          bandEnd.assign(select(none, float(2e9), ne));
         });
-        // (The lean round: the empty-air jump of 3 December, `cloudJump.ts`'s walk across air the map proves empty and its dry landing,
-        // is out on this branch: drawn in flight alone, where the raised budget stands in its place; critique 8.1's second add-back.)
-        // The step: fine over the first kilometre, its distance's share past it, grown over clear map. Pass 3, W2a: the lens's metre
-        // steps and the sun's glow's shorter ones (`stepOfT`).
-        const base = stepOfT(t);
-        // The static wave, part 2: the stride grown over clear map and over a heap's top stops at `clearMost` (T12.y), never under
-        // the distance step itself (`clearStrideOf`, the rule the node tests run).
-        const ds0 = float(clearStrideOf(SHAPE_NODE, base, grow, T12.y)).toVar('swgCloudDs0');
-        // ...and inside cloud the fine step (`cloudStepOf`: `cloudStepK` times the root of the distance, at least `cloudStepMin`,
-        // never past the distance step, shortened in the sun's glow as that is), lengthened toward the distance step by
-        // `cloudStepTau` (T13.y) where the last fine sample was thin, so a cirrus is not walked in metres.
-        const clBase = float(cloudStepOf(SHAPE_NODE, t, base, T12.z.mul(glowK), T12.w.mul(glowK))).toVar('swgCloudClBase');
-        const clThin = T13.y.greaterThan(0).and(clSig.greaterThan(0));
-        const clDs = select(clThin, min(clBase.mul(max(T13.y.div(max(clSig.mul(clBase), 1e-6)), 1)), base), clBase).toVar('swgCloudClDs');
-        // (The lean round: the approach step and its ease, `cloudApproach` and `cloudApproachEase`, are out on this branch with the approach.)
-        // (The lean round: where the walk may run, `T15.z`, is out on this branch: the march's whole reach since `lean/1b`, every ray's
-        // distance under it, so the walk runs at every distance.)
-        const ds = max(min(select(clOn.greaterThan(0.5), clDs, ds0), bandEnd.sub(t)), 0.5).toVar('swgCloudDs');
-        // Each step's sample jittered within its own stretch by the pixel's held fraction: a sample at each step's middle sliced an
-        // opaque tower into stacked discs a step apart, which no jitter of the first step alone broke up.
-        const tm = t.add(ds.mul(jit)).toVar('swgCloudTm');
+        // ...and the ray ends past its last band or at the scene's surface.
+        If(t.greaterThanEqual(maxT), () => {
+          Break();
+        });
+        const tm = float(t).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
         const y = heightOf(p).toVar('swgCloudY');
-        // (The shape proof: the density reads its composite no finer than the step's length over 2^`stepMip`, the pixel's
-        // footprint else: `cubed.md` S2's rule, the step only as a floor. The shape proof's fixer: within the fine walk the floor
-        // is the walk's own step before a thin cloud lengthens it (`cloudStepTau`): the lengthened step through a cirrus, some
-        // 400 m at 18 km, floored its composite to the mean and drew a deck of fibres as one smooth body.) The step's one full
-        // density call.
-        const fStep = select(clOn.greaterThan(0.5), min(ds, clBase), ds);
-        const d = vec4(dens(p, y, max(tm.mul(T14.x), fStep.mul(PL5.y)))).toVar('swgCloudDen');
+        // The step's one full density call (part 4): the composite read no finer than the step over 2^`stepMip` (`PL5.y`), the
+        // pixel's footprint else.
+        const d = vec4(dens(p, y, max(tm.mul(T14.x), ds.mul(PL5.y)))).toVar('swgCloudDen');
         const sig = d.x;
-        // (The lean round: the colour wave's surface walk, W2a's edge search and skin steps over the stretch since the last empty sample
-        // at the distance step, is out on this branch: today it ran only for rays past the fine walk's allowance within 6 km; an add-back.)
-        // The static wave, part 2: the fine walk inside cloud. A sample at the distance step (or grown over clear air) that meets
-        // cloud just after an empty one is not taken: the stretch since that empty sample (never more than this step behind its
-        // start) is halved with the full shape alone, at least `edgeSearch` times and as often as it takes to bracket the edge
-        // within a fine step (never past `EDGE_SEARCH_MOST`), and the march walks on from the last empty point found in fine
-        // steps (`clDs`) while the samples hold cloud, each jittered in its own stretch, until `cloudStepEmpty` empty samples in
-        // a row past the edge give the ray back to the distance step. Only where the fine step is shorter than the step it
-        // replaces (near the lens the lens's steps already are), within the walk's reach, and never once the ray has spent
-        // `cloudApproachMost` (T16.x) steps on the walk: past that its clouds are met at the distance step. Its steps are added to
-        // the ray's own.
-        const clEnter = T12.z.greaterThan(0).and(clOn.lessThan(0.5)).and(sfWas.greaterThan(0.5)).and(sig.greaterThan(1e-7)).and(clBase.lessThan(ds0)).and(float(spent).lessThan(T16.x));
-        If(clEnter, () => {
-          const ca = float(max(sfLast, t.sub(ds))).toVar('swgCloudClA');
-          const cb = float(tm).toVar('swgCloudClB');
-          // The walk's search's density call, its one call site inside the entry alone.
-          const halvings = int(min(max(T7.z, ceil(log2(max(cb.sub(ca).div(clBase), 1)))), EDGE_SEARCH_MOST).add(0.5));
-          Loop({ start: int(0), end: halvings, type: 'int', condition: '<', name: 'ck' }, () => {
-            const cm = ca.add(cb).mul(0.5).toVar('swgCloudClM');
-            const cp = dir.mul(cm).toVar('swgCloudClP');
-            const cy = heightOf(cp).toVar('swgCloudClY');
-            If(vec4(dens(cp, cy, cm.mul(T14.x))).x.greaterThan(1e-7), () => {
-              cb.assign(cm);
-            }).Else(() => {
-              ca.assign(cm);
-            });
-          });
-          clFrom.assign(cb);
-          clOn.assign(1);
-          clEmpty.assign(0);
-          clSig.assign(0);
-          clIn.assign(0);
-          sfWas.assign(0);
-          grow.assign(1);
-          spent.addAssign(1);
-          // The step below adds `ds`: the fine walk starts at the last empty point.
-          t.assign(ca.sub(ds));
-        }).ElseIf(sig.greaterThan(1e-7), () => {
-          // (The lean round: W2b's straddle and its `growSearch`, a straddling step lit in its cloud stretch alone from its own edge
-          // search, are out on this branch: on foot it ran only past the fine walk's allowance and past 6 km; in flight, an add-back.)
-          sfWas.assign(0);
-          // The static wave, part 2: within the fine walk, a sample in cloud keeps it going (its step added to the ray's own)...
-          If(clOn.greaterThan(0.5), () => {
-            clEmpty.assign(0);
-            clSig.assign(sig);
-            spent.addAssign(1);
-            // ...until it has crossed `cloudStepDepth` (T14.z) of optical depth from the edge: past it the light the eye gets
-            // is the skin's already (at 3, 95 percent of it), and a deep or thin cloud is walked on at the distance step (or
-            // until the ray has spent `cloudApproachMost`, T16.x, on the walk).
-            clIn.addAssign(sig.mul(ds));
-            If(clIn.greaterThanEqual(T14.z).or(float(spent).greaterThanEqual(T16.x)), () => {
-              clOn.assign(0);
-            });
-          });
-          grow.assign(1);
+        // Lit only where the density is not nought (part 4).
+        If(sig.greaterThan(1e-7), () => {
           // The light march: six steps in a cone toward the light and one far, the light form of the density at each (the
           // composite at its means). The look wave, round 1: the depth over its first three steps (about a tenth of its reach)
           // kept for the rims and the glow.
@@ -2791,56 +2564,33 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // The colour wave: the ground's light up into the base, fading to none at the layer's top.
           const S = Ls.mul(dl).add(amb).add(bounce.mul(float(1).sub(dY))).mul(L2.w).toVar('swgCloudS');
           const add = stepLightOf(LIGHT_NODE, S, sig, ds);
-          const Tn = T.mul(exp(sig.mul(ds).negate())).toVar('swgCloudTn');
+          const e = exp(sig.mul(ds).negate()).toVar('swgCloudE');
           L.addAssign(add.mul(T));
-          dSum.addAssign(tm.mul(T.sub(Tn)));
-          wSum.addAssign(T.sub(Tn));
-          // Pass 3, wave 2 (maker T): the drift of the layer that gave this sample the most (the contract's s3.zw, m/s).
-          vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(T.sub(Tn)));
-          T.assign(Tn);
-        }).Else(() => {
-          // The colour wave: an empty sample at the distance step arms the fine walk (an empty sample within it does not), and its
-          // entry search never reaches behind it.
-          sfWas.assign(select(clOn.lessThan(0.5), float(1), sfWas));
-          sfLast.assign(tm);
-          // The static wave, part 2: within the fine walk, an empty sample past the edge counts, and `cloudStepEmpty` (T13.x) of
-          // them in a row give the ray back to the distance step, armed for the next cloud's entry (its step added to the ray's),
-          // as does the ray's having spent `cloudApproachMost` (T16.x) on the walk. (The lean round: the approach, an empty sample
-          // near a cloud's cut walked again in approach steps, and its reset of the count near a cut, are out on this branch.)
-          const inFine = clOn.greaterThan(0.5).toVar('swgCloudClWalking');
-          If(inFine, () => {
-            clSig.assign(0);
-            spent.addAssign(1);
-            If(tm.greaterThanEqual(clFrom), () => {
-              clEmpty.addAssign(1);
-            });
-            If(clEmpty.greaterThanEqual(T13.x).or(float(spent).greaterThanEqual(T16.x)), () => {
-              clOn.assign(0);
-              sfWas.assign(1);
-            });
-          });
-          // Over clear map the step grows (where a band holds the point and its map has no cover at all), up to the longest.
-          // Pass 3, W2b: never past `growMost` (T2.w) times the distance's own step. Not within the fine walk (the static wave).
-          grow.assign(select(inFine, float(1), min(grow.mul(select(fract(d.w).lessThan(1e-3), T2.x, float(1))), T2.w)));
+          // His reprojection point (part 11): the step's own opacity weighs its distance and its layer's drift (the contract's s3.zw, m/s).
+          const a = float(1).sub(e).toVar('swgCloudA');
+          dSum.addAssign(tm.mul(a));
+          wSum.addAssign(a);
+          vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(a));
+          T.assign(T.mul(e));
         });
-        t.addAssign(ds);
       });
     });
     const endD = min(maxT, T1.y);
-    const meanD = select(wSum.greaterThan(1e-4), dSum.div(max(wSum, 1e-9)), endD);
+    // Where the summed opacity is under a thousandth, the ray's end (his: the shell's exit).
+    const some = wSum.greaterThan(1e-3);
+    const meanD = select(some, dSum.div(max(wSum, 1e-9)), endD);
     const light = min(L.mul(stored), vec3(PRE_FIXED.cap));
     const bad = notFinite(light.x).or(notFinite(light.y)).or(notFinite(light.z)).or(notFinite(T));
     // Pass 3, wave 2 (maker T): the distances in kilometres (a storm's reach is past a half float's metres), the drift beside them.
-    const vel = select(wSum.greaterThan(1e-4), vSum.div(max(wSum, 1e-9)), vec2(0));
-    // (The pick says which pixel of its two by two this texel marched.)
-    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(meanD.mul(DIST_UNIT), endD.mul(DIST_UNIT), vel.x, vel.y), vec4(subPx, 0, 0, 1));
+    const vel = select(some, vSum.div(max(wSum, 1e-9)), vec2(0));
+    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(meanD.mul(DIST_UNIT), endD.mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
-  m.fragmentNode = outputStruct(out.get('light'), out.get('dist'), out.get('pick'));
-  // (Its pictures: the scene's depth, the shape volume, the curl, the blue noise, the noise composite, the map's slices near and far,
-  // his recipe's pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from
-  // its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7: it said nine since the first march), the start until
-  // then today's 15 and the bake's one more, wave C2's count; nothing draws by it.)
-  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t12: T12, t13: T13, t14: T14, t16: T16 }, textures: { depth, shape, curl, blue, composite } });
+  m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
+  // (Its pictures: the scene's depth, the shape volume, the curl, the noise composite, the map's slices near and far, his recipe's
+  // pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from its text when it
+  // lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it. The 2016 version: the blue noise
+  // the jitter was read from is out on this branch with it.)
+  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t13: T13, t14: T14 }, textures: { depth, shape, curl, composite } });
 }
 
 // ---------------------------------------------------------------- the composite's graph
@@ -2899,9 +2649,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
   const CT = g(CLOUD_RU.ct);
   const T1 = g(u.t1);
   const T2 = g(u.t2);
-  // The static wave: the held jitter's distance and the held cloud's smoothing.
-  const T12 = g(u.t12);
-  const T14 = g(u.t14);
+  // (The 2016 version: the held jitter's distance and the held cloud's smoothing, `t12.x` and `t14.yw`, are out on this branch.)
   const input = liveTexture(s.input, halfFallback());
   const tl = liveTexture(s.trace.light, halfFallback());
   const td = liveTexture(s.trace.dist, halfFallback());
@@ -2931,17 +2679,14 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     // screen times the trace's texels (the September march's third bug read a half-size product's taps at every size); its
     // four nearest texels weighed by how near each ray's end is to this pixel's distance (`traceTapsOf`, the motion's read too).
     const taps = traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C');
-    const tr = taps.tr;
     const meanD = taps.meanD.toVar('swgCloudCMean');
-    // The static wave: held cloud (its mean distance past `jitterHoldFrom`, T12.x) whose four texels share this pixel's surface is
-    // read through the cubic B-spline over 4 by 4 cells of the trace by `heldSmooth` (T14.y), a low-pass about a cell wide: a
-    // held jitter leaves a fixed blue-noise dither where a step hits or misses cloud, and blue noise is made to be read through
-    // such a filter as the gradient it stands for. Never across a surface (a roof, a ridge, a hull keeps its own).
-    const sw = T14.y.mul(select(taps.all.greaterThan(0.5).and(meanD.greaterThan(T12.x)), float(1), float(0))).toVar('swgCloudCSw');
-    If(sw.greaterThan(0), () => {
-      // (cells `heldBlur` (T14.w) trace texels a side, each read as one filtered tap at its middle: its texels' mean)
-      tr.assign(mix(tr, bsplineCellsOf(SHAPE_NODE, tl, td, CT.xy, T14.w, st, dist, T2.y), sw));
-    });
+    // (The 2016 version: the held far cloud's B-spline read, `heldSmooth`, is out on this branch: his display reads his picture point
+    // by point; the depth-matched taps above stay, they lay the clouds on the land.)
+    // The 2016 version (past 12 km): his fade by the ray's elevation (`horizonFadeOf`, k `fadeElev`, T2.w), the cloud's opacity times it
+    // before the haze: its light and what it covers alike.
+    const sinE = TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1)).normalize().y;
+    const fade = float(horizonFadeOf(SHAPE_NODE, sinE, T2.w)).toVar('swgCloudCFade');
+    const tr = vec4(taps.tr.rgb.mul(fade), float(1).sub(float(1).sub(clamp(taps.tr.w, 0, 1)).mul(fade))).toVar('swgCloudCTr');
     // The cloud hazed at its mean distance by the haze pass's own rule (the volume to 24 km, the sky view and the far rule
     // past it), the air's light stood in the stored picture's units; what the air adds laid in the share the cloud covers.
     const a = airTerms(tables, ndc, max(meanD, 1), P1, TURN, 'Cloud');
@@ -2963,7 +2708,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     const bad = notFinite(outC.x).or(notFinite(outC.y)).or(notFinite(outC.z));
     return vec4(clamp(select(bad, c.rgb, outC), vec3(0), vec3(CHAIN_NUMBERS.sanitize.stored)), 1);
   })();
-  return graph(m, 6, { uniforms: { p0: P0, p1: P1, turn: TURN, ct: CT, t1: T1, t2: T2, t12: T12, t14: T14 }, textures: { input, traceLight: tl, traceDist: td, depth, see, world } });
+  return graph(m, 6, { uniforms: { p0: P0, p1: P1, turn: TURN, ct: CT, t1: T1, t2: T2 }, textures: { input, traceLight: tl, traceDist: td, depth, see, world } });
 }
 
 // ---------------------------------------------------------------- the pass
@@ -3064,9 +2809,9 @@ export class GpuCloudPass implements FxPass {
   readonly motionRT: THREE.RenderTarget;
   /** The trace the composite and the motion read this frame, and last frame's history the resolve reads. */
   private readonly traceIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null } };
-  private readonly histIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null }, aux: { value: null as THREE.Texture | null } };
-  /** What the resolve reads of this frame's march: the quarter's three pictures, or the whole trace's with the fill-in off. */
-  private readonly marchIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null }, pick: { value: null as THREE.Texture | null } };
+  private readonly histIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null } };
+  /** What the resolve reads of this frame's march: the quarter's two pictures. */
+  private readonly marchIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null } };
   private readonly sceneMotion: THREE.Texture | null;
   private resolveG: ChainGraph | null = null;
   private motionG: ChainGraph | null = null;
@@ -3123,6 +2868,8 @@ export class GpuCloudPass implements FxPass {
   private rn: RecipeNoise | null = null;
   private recipePrep: Promise<void> | null = null;
   private readonly size = new Int32Array(2);
+  /** The 2016 version: the frame's place in its four by four and its start offset's share (`bayerPlaceInto`). */
+  private readonly place = new Float64Array(3);
   private readonly streaks = new Float64Array(CLOUD_LAYER_MAX * 2);
   /** The static wave: the shared clock's seconds last frame (the history's drift is moved by the clock's own advance). */
   private readonly secs = new Float64Array(1);
@@ -3153,10 +2900,10 @@ export class GpuCloudPass implements FxPass {
       });
       return t;
     };
-    this.quarter = target('quarter', 3, THREE.NearestFilter);
-    this.whole = target('trace', 3, THREE.NearestFilter);
-    // Pass 3, W2a: a third picture, the young history's count of samples.
-    this.hist = [target('history0', 3, THREE.LinearFilter), target('history1', 3, THREE.LinearFilter)];
+    // (The 2016 version: two pictures each, the march's pick and the young history's count out with their rules.)
+    this.quarter = target('quarter', 2, THREE.NearestFilter);
+    this.whole = target('trace', 2, THREE.NearestFilter);
+    this.hist = [target('history0', 2, THREE.LinearFilter), target('history1', 2, THREE.LinearFilter)];
     this.motionRT = target('motion', 1, THREE.NearestFilter);
     LIVE.push(this);
   }
@@ -3197,7 +2944,7 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: switching the fill-in off builds nothing).
     const mn: MarchNodes = this.marchNodes();
-    this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, reversed });
+    this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, reversed }, SHAPE_NODE);
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
     const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
     // C2.4: the ray's light values' compute, compiled beside the graphs: the march lands only once it has, so none reads it unwritten.
@@ -3823,8 +3570,13 @@ export class GpuCloudPass implements FxPass {
     const reset = cut || jumped || missed || moved || this.fresh || !this.hasPrev;
     const ru = R.ru;
     ru.x = whole ? 0 : 1;
-    // The phase walks twelve frames: four for the tile's order, and three turns of each side of a depth edge (one to three pixels).
-    ru.y = this.frameNo % 12;
+    // The 2016 version (parts 6 and 8): the frame's place in every four by four, the Bayer order walked over sixteen frames, and its start
+    // offset's share (the place's Bayer value over sixteen), the same for every ray of the frame.
+    const pl = this.place;
+    bayerPlaceInto(this.frameNo, pl);
+    R.qs.z = pl[0];
+    R.qs.w = pl[1];
+    ru.y = pl[2];
     ru.z = reset ? 1 : 0;
     // The static wave: the history is moved back by the clouds' drift over the shared clock's own advance this frame, not the
     // frame's seconds, so a held clock (the bench's pin, a paused weather) moves no history: with the drift's wind and the frame's
@@ -3843,6 +3595,14 @@ export class GpuCloudPass implements FxPass {
     const mw = ctx.camera.matrixWorld.elements;
     const pt = R.prevTurn.elements;
     const dc = R.dc;
+    // The 2016 version (part 10): his turn's term, the angle between last frame's turn and this one's (the chord of the two turns'
+    // difference, sqrt(3 - their elements' sum of products), within 4e-6 of the angle at his 0.01 rad), worked in the frame's doubles.
+    const dot = mw[0] * pc[5] + mw[1] * pc[6] + mw[2] * pc[7] + mw[4] * pc[8] + mw[5] * pc[9] + mw[6] * pc[10] + mw[8] * pc[11] + mw[9] * pc[12] + mw[10] * pc[13];
+    const TT2 = CLOUD_TUNE;
+    const turnX = reset ? 0 : Math.sqrt(dot < 3 ? 3 - dot : 0) / (TT2.turnFull > 1e-6 ? TT2.turnFull : 1e-6);
+    R.rd2.x = TT2.turnShare * (turnX < 1 ? turnX : 1);
+    // ...and the scale the trace's drift is times for his wind's share.
+    R.rd2.z = sc;
     if (reset) {
       dc.x = 0;
       dc.y = 0;
@@ -3976,20 +3736,11 @@ export class GpuCloudPass implements FxPass {
     const reads: Promise<ArrayBufferView>[][] = [];
     const sizes: number[][] = [];
     const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
-    const spec = p.spec;
     for (const into of targets) {
       for (const g of [p.a, p.b]) {
         r.setRenderTarget(into);
-        // (The clouds' consolidation, C3.1: a side drawn with `edgeSearch` of its own has the edge search's uniform written for its draw
-        // alone, put back after, so a view can be shown to run the search within one frame's numbers; put back too if the draw throws.)
-        const es = (g === p.a ? spec.a : spec.b).edgeSearch;
-        const kept = CLOUD_U.t7.z;
-        if (es !== undefined) CLOUD_U.t7.z = es;
-        try {
-          r.render(g.mesh, FX_CAMERA);
-        } finally {
-          CLOUD_U.t7.z = kept;
-        }
+        // (The 2016 version: a side's own `edgeSearch`, C3.1's, is out on this branch with the search.)
+        r.render(g.mesh, FX_CAMERA);
         const out: Promise<ArrayBufferView>[] = [];
         for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
         reads.push(out);
@@ -4141,10 +3892,8 @@ export class GpuCloudPass implements FxPass {
       const next = this.hist[1 - this.hLast];
       this.histIn.light.value = last.textures[0];
       this.histIn.dist.value = last.textures[1];
-      this.histIn.aux.value = last.textures[2];
       this.marchIn.light.value = into.textures[0];
       this.marchIn.dist.value = into.textures[1];
-      this.marchIn.pick.value = into.textures[2];
       R.qs.x = into.width;
       R.qs.y = into.height;
       if (CLOUD_U.tr.x !== next.width || CLOUD_U.tr.y !== next.height) {
@@ -4211,15 +3960,14 @@ export class GpuCloudPass implements FxPass {
         this.fresh = true;
       }
     }
-    const qw = (hw + 1) >> 1;
-    const qh = (hh + 1) >> 1;
+    // The 2016 version: the march's target a texel for each four by four.
+    const qw = (hw + 3) >> 2;
+    const qh = (hh + 3) >> 2;
     if (this.quarter.width !== qw || this.quarter.height !== qh) this.quarter.setSize(qw, qh);
     if (this.whole.width !== hw || this.whole.height !== hh) this.whole.setSize(hw, hh);
     const qs = CLOUD_RU.qs;
     qs.x = qw;
     qs.y = qh;
-    qs.z = hw;
-    qs.w = hh;
     if (CLOUD_U.tr.x !== hw || CLOUD_U.tr.y !== hh) {
       CLOUD_U.tr.x = hw;
       CLOUD_U.tr.y = hh;
@@ -4358,8 +4106,6 @@ export function cloudBandsProbe(n: number): Promise<Record<string, unknown>> | R
 export interface MarchProgramSpec {
   reads: number;
   variant: MarchVariant;
-  /** The clouds' consolidation, C3.1 (debugging's): the edge search's halvings this side is drawn with (its uniform alone, put back after); absent, the frame's. */
-  edgeSearch?: number;
 }
 
 /**
@@ -4371,11 +4117,10 @@ export interface MarchProgramSpec {
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, long, calm, edgeSearch }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, long, calm }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'edgeSearch') return `${side}.${k}: no such field (reads, bake, long, calm, edgeSearch)`;
-    // (C3.1: the edge search's halvings this side is drawn with, a whole number 0 to `EDGE_SEARCH_MOST`, as the dial's writer floors it.)
-    if (s.edgeSearch !== undefined && !(Number.isInteger(s.edgeSearch) && (s.edgeSearch as number) >= 0 && (s.edgeSearch as number) <= EDGE_SEARCH_MOST)) return `${side}.edgeSearch: a whole number of halvings 0 to ${EDGE_SEARCH_MOST}, not ${JSON.stringify(s.edgeSearch)}`;
+    // (The 2016 version: C3.1's `edgeSearch` field is out on this branch with the search.)
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'long' && k !== 'calm') return `${side}.${k}: no such field (reads, bake, long, calm)`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     if (s.reads !== undefined && !Number.isFinite(s.reads)) return `${side}.reads: a number of light reads, not ${JSON.stringify(s.reads)}`;
     // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3) and the long shadows (with a bake alone).
@@ -4385,7 +4130,6 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
     const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
-    if (s.edgeSearch !== undefined) out.edgeSearch = s.edgeSearch as number;
     return out;
   };
   const a = spec(o.a, 'a');

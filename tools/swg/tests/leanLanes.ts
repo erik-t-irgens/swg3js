@@ -1,13 +1,20 @@
-// The lean clouds experiment, round 1 (this branch only): the march's uniform lanes the patches out on this branch wrote, which the tests
-// holding the march's uniforms to an older commit's to the bit leave out by name. Gone whole: the hashed jitter's t4, the surface walk's t6
-// and l14, the straddle's t10, and t15 (the approach's three lanes, then the fine walk's reach, "everywhere", after `lean/1b`). Written
-// no longer (each left at its first value): the surface walk's least step, t7.w; `blueNoise` and `jitterStart`, t8.zw; `growSearch`,
-// t11.z; the approach's t16.y and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`) and its golden phase, tr.z. Every other lane is held by its name, so a lane moved or dropped by mistake still shows.
+// The lean clouds experiment (this branch only): the march's uniform lanes the patches out on this branch wrote, which the tests holding
+// the march's uniforms to an older commit's to the bit leave out by name. Round 1: gone whole, the hashed jitter's t4, the surface walk's
+// t6 and l14, the straddle's t10, and t15 (the approach's three lanes, then the fine walk's reach, "everywhere", after `lean/1b`); written
+// no longer (each left at its first value), the surface walk's least step, t7.w; `blueNoise` and `jitterStart`, t8.zw; `growSearch`,
+// t11.z; the approach's t16.y and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`) and its golden phase, tr.z. The 2016
+// version (`c2016/2a`): gone whole, the lens's steps and the fine walk's search (t7), the sun's glow (t8), the held jitter's distance, the
+// clear map's stride and the fine step in cloud (t12) and the walk's allowance (t16); written no longer, the far step (t1.x), the clear
+// growth (t2.x), the grow share (t0.w), the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw);
+// and written anew, his march's numbers in the near step's and the near reach's lanes (t0.y, t0.z), his fade's k in the most growth's
+// (t2.w) and his exit, 0.001 (t1.w): each held by its own test (`cloud2016.test.ts`). Every other lane is held by its name, so a lane moved or dropped by mistake
+// still shows.
 //
-// Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts` and `cloudStormAnchor.test.ts` import it.
+// Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts` and
+// `cloudWay.test.ts` import it.
 
-const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15)\./;
-const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t7.w', 'u.t8.z', 'u.t8.w', 'u.t11.z', 'u.t16.y', 'u.pl4.z', 'u.pl5.x', 'u.tr.z']);
+const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
+const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.z', 'u.pl4.z', 'u.pl5.x', 'u.tr.z', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w']);
 
 /** Whether a lane (its name in the tests' `u.<vector>.<lane>` form) is one the lean round dropped. */
 export function leanDropped(name: string): boolean {

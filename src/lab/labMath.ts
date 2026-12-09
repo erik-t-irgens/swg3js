@@ -468,9 +468,9 @@ export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: stri
 
 /**
  * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
- * display's size, every pixel marched every frame, the truth render's fine steps (pass 3's bench: grow 0.003, farStep 60, the
- * most steps, the stride over clear air 60 m), the extra light step, the jitter walked at every distance and the history held
- * long, so a still view gathers its jitter into a clean picture over a second or two rather than holding a fixed grain.
+ * display's size, every pixel marched every frame at the most steps, and the extra light step. (The 2016 version, `c2016/2a`: the
+ * truth render's fine steps, its walked jitter and its long history are out on this branch with the rules they set; every ray takes its
+ * 256 even steps, and with the fill-in off no history is kept, so a still view holds the frame's start offset's grain.)
  */
 export const LAB_BEST: Readonly<Record<string, number>> = {
   trace: 1,
@@ -478,15 +478,7 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
   reuse: 0,
   steps: 256,
   stepsHorizon: 256,
-  nearStep: 10,
-  grow: 0.003,
-  farStep: 60,
-  clearMost: 60,
   lightExtra: 1,
-  jitterHoldFrom: 120_000,
-  heldSmooth: 0,
-  history: 0.97,
-  historyNear: 0.97,
 };
 
 // ------------------------------------------------------------------------------------------------------------------ views
