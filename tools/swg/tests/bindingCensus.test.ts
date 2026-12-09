@@ -112,19 +112,19 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     return MA.bakeFits();
   };
   Object.assign(BC.MARCH_BINDINGS, start);
-  const table = [fits(32, 16), fits(17, 16), fits(16, 16), fits(32, 13)];
-  ok(table.join() === 'true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32 and 16 fit, 17 and 16 fit, 13 samplers do not, and a device held to WebGPU's default 16 textures does not though the bake's 16 would bind there (${table.join()})`);
-  // The wave's check: C2.4 brought the bake's program from 17 textures to 16, so a device held to the default 16 would have begun drawing
-  // the bake once the census counted the march (a change of look the wave was not to make). Over every grant a WebGPU device can have
-  // (16 to 32 textures, 16 to 32 samplers: no device has fewer than 16 of either), the decision is 7122c47's, made from its count of 16
-  // textures and 14 samplers: 17 textures and 15 samplers or more.
+  const table = [fits(32, 16), fits(17, 16), fits(16, 16), fits(15, 16), fits(32, 13)];
+  ok(table.join() === 'true,true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32, 17 and WebGPU's default 16 textures fit, 15 textures or 13 samplers would not (${table.join()})`);
+  // The wave C2 check held a device at the default 16 textures off the bake, though its 16 bound there, so that wave changed no look.
+  // After C3 the owner gave weaker GPUs the bake (8 December), so the decision is the count alone: over every grant a WebGPU device can
+  // have (16 to 32 textures, 16 to 32 samplers: no device has fewer than 16 of either) the bake is drawn, and the census's count, the
+  // march's start, decides the same before and after it counts, so nothing is built in play on any of them.
   let differ = 0;
-  for (let t = 16; t <= 32; t++) for (let s = 16; s <= 32; s++) if (fits(t, s) !== (t >= 17 && s >= 15)) differ++;
-  ok(differ === 0, `at today's count the bake is drawn on exactly the devices it was before C2.4 (17 textures or more), none of WebGPU's 16 to 32 a stage deciding otherwise (${differ} differ)`);
-  BC.MARCH_BINDINGS.tex = 17;
-  const grown = fits(17, 16);
+  for (let t = 16; t <= 32; t++) for (let s = 16; s <= 32; s++) if (!fits(t, s)) differ++;
+  ok(differ === 0, `at today's count every grant WebGPU allows draws the bake, the default 16 textures a stage included (${differ} do not)`);
+  BC.MARCH_BINDINGS.tex = 16;
+  const grown = [fits(16, 16), fits(17, 16)];
   Object.assign(BC.MARCH_BINDINGS, start);
-  ok(!grown, 'a march counted at 17 textures leaves no room for the bake on a device of 17: the count decides beside the default');
+  ok(grown.join() === 'false,true', `a march counted one texture larger leaves no room for the bake on a device of 16 and room on one of 17: the count decides, with no number held beside it (${grown.join()})`);
   Object.assign(LIM.GPU_LIMITS, keep);
 }
 

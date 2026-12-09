@@ -429,7 +429,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
-  ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws today's light march whatever the switch says");
+  ok(MA.bakeWantOf() === 6 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program binds 16, so it fits)");
+  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 15;
+  ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's picture beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
   ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, "with room, the bake on with three live steps and the long shadows off to start (his choice of 7 December, having compared it with today's)");
   TU.tuneMarch({ longShadows: 'on', liveSteps: 2 });

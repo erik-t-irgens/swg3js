@@ -629,8 +629,8 @@ export const CLOUD_TUNE = {
    * and far cheaper on the PC). Its look differs from today's wherever one deck stands over another or a storm deck is in view (the open
    * dusk's six-layer stack 2.20 mean |dL*| against a floor of 0.31), and row 24a's third run found why: there today's few far steps are
    * the larger error and the bake stands nearer a fine march's truth (at far storms its 500 m far grid is the coarser; the row's account
-   * in `docs/STATUS.md`). A card that cannot bind one more texture in the march, or one held to WebGPU's default 16 textures a stage
-   * (`bakeFits`), keeps it off whatever this says. Each setting is a
+   * in `docs/STATUS.md`). A card that cannot bind the bake's picture and its sampler beside the march's (`bakeFits`; since
+   * 8 December every WebGPU grant can, the default 16 textures a stage included) keeps it off whatever this says. Each setting is a
    * program of its own, built a moment later off the frame (today's drawn meanwhile, and until the grids are whole after an arrival or a
    * jump).
    */

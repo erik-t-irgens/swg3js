@@ -46,7 +46,7 @@ import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloud
 // Row 24a's item 3: the light bake (its grids' layout and cadence, its pictures and dispatches).
 import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
 import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
-import { GPU_LIMIT_DEFAULTS, GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
+import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
 import { SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
 import { cloudSunUniformNodes, sunBakeDepthNodes } from './cloudSunGpu.ts';
@@ -3549,15 +3549,14 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
  * defaults keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
  * `MARCH_BINDINGS` (15 textures and 13 samplers until its text is counted as its programs land), plus the bake's picture and its
  * sampler, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
- * the bake's program (16 textures, 14 samplers) would now fit a device held to WebGPU's default 16 textures, which drew without it
- * until then; it is still kept from such a device, so nothing there changes its look (whether it should draw the bake is the owner's
- * call). Over every grant a WebGPU device can have (16 samplers a stage at the least) that is exactly the decision before C2.4: 17
- * textures and 15 samplers.
+ * the bake's program (16 textures, 14 samplers) came to fit a device held to WebGPU's default 16 textures, which drew without it until
+ * then. C2's fix kept it from such a device so that wave changed no look; after C3 the owner gave weaker GPUs the bake (8 December), so
+ * the decision is the programs' real count alone: today every grant a WebGPU device can have (16 textures and 16 samplers a stage at the
+ * least) draws it, and a march that grows past the room says so here, not a number held beside it.
  */
 export function bakeFits(): boolean {
   const M = MARCH_BINDINGS;
-  const tex = GPU_LIMITS.maxSampledTexturesPerShaderStage;
-  return tex > GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage && M.tex + M.bakeTex <= tex && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
+  return M.tex + M.bakeTex <= GPU_LIMITS.maxSampledTexturesPerShaderStage && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
 }
 
 /**
@@ -5067,7 +5066,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     if (s.long !== undefined && typeof s.long !== 'boolean') return `${side}.long: true or false, not ${JSON.stringify(s.long)}`;
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && s.ceiling === true) return `${side}: the ceiling and the bake are two programs, not one`;
-    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (a device held to WebGPU's default ${GPU_LIMIT_DEFAULTS.maxSampledTexturesPerShaderStage} textures a stage never does; the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
+    if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
     const variant: MarchVariant = { arrays: s.arrays === 'six' ? 'six' : MARCH_PLAIN.arrays, ceiling: s.ceiling === true, bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, ungated: s.ungated === true, before };
     const out: MarchProgramSpec = { jump: s.jump !== false, reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     if (s.edgeSearch !== undefined) out.edgeSearch = s.edgeSearch as number;

@@ -3,22 +3,22 @@
 // Three asks the device for WebGPU's default limits, which a stage of the cloud march had filled (16 of 16 sampled textures). The
 // limits named here are asked up to what the adapter offers (a request past the adapter's own fails the device: three's
 // `WebGPUBackend.js`, "The request will fail if the adapter cannot provide these limits"), and what the device was granted is kept
-// here for whatever must fall back on a device held to the defaults (the light bake read a seventeenth texture in the march and
-// stands off on such a device). Asked of an adapter requested as three requests its own (the same power preference and feature level),
+// here for whatever must fall back on a device held to the defaults (the light bake once read a seventeenth texture in the march and
+// stood off on such a device; since wave C2 it fits them). Asked of an adapter requested as three requests its own (the same power preference and feature level),
 // so the number is that adapter's.
 //
 // The clouds' consolidation, C1.1: samplers a stage too (the march held 14 of WebGPU's 16, the bake's program 15), and a debugging
 // switch that asks nothing of the adapter (`?gpuLimits=default`, read once at start): the device then holds WebGPU's defaults while the
 // game is told what would have been granted, so a program past the defaults truly fails on the card (the guard's real failure). Since
 // wave C2 (its C2.4 took a picture and a sampler out of the march: 15 textures and 13 samplers, the bake's 16 and 14) no program of the
-// clouds' passes the defaults, so the switch no longer stands them down; the bake is still kept from a device held to the default 16
-// textures (`bakeFits`), as before.
+// clouds' passes the defaults, so the switch no longer stands them down. C2's fix still kept the bake from a device held to the default
+// 16 textures; that hold was retired after C3 by the owner's word (8 December), so such a device draws the bake (`bakeFits`).
 
 /** WebGPU's own defaults for the limits asked (what every device has without asking). */
 export const GPU_LIMIT_DEFAULTS = { maxSampledTexturesPerShaderStage: 16, maxStorageBuffersPerShaderStage: 8, maxSamplersPerShaderStage: 16 } as const;
 
 /**
- * What the game asks for, at most: sampled textures a stage (the light bake is drawn only past the default 16; every lit program that takes the
+ * What the game asks for, at most: sampled textures a stage (asked past the default 16, though the light bake fits within it; every lit program that takes the
  * clouds' shadow one more) and storage buffers a stage (the march reads three). Samplers a stage are not asked (the game needs no more
  * than WebGPU's 16), only kept from the device and counted against (`keepGrantedLimits`). Not a look number: what the device may hold.
  */
