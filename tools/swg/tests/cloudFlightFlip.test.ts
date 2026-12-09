@@ -254,7 +254,9 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       pass.prepare(ctx);
       pass.render(ctx, input, output);
       // (Row 24a's item 7: either program's calm twin, drawn while no storm layer stands, the jump's choice the same.)
-      program = drawn.includes(P.marchG?.mesh) || drawn.includes(P.calmG?.mesh) ? 'jump' : drawn.includes(P.marchOff?.mesh) || drawn.includes(P.calmOff?.mesh) ? 'off' : 'none';
+      // (After C3, 8 December: node's device, at WebGPU's default textures, draws the light bake too once its grids are whole,
+      // so the bake's march with the jump and without count as the same two programs.)
+      program = [P.marchG, P.calmG, P.bakeG, P.bakeCalmG].some((g) => g && drawn.includes(g.mesh)) ? 'jump' : [P.marchOff, P.calmOff, P.bakeOff, P.bakeCalmOff].some((g) => g && drawn.includes(g.mesh)) ? 'off' : 'none';
     }
     return { flying: TU.CLOUD_FLIGHT.on, up: U.st.x, horizon: U.st.y, t0: U.t0.x, lane: U.t10.x, program };
   };
