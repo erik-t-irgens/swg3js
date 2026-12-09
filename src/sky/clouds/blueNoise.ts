@@ -1,5 +1,5 @@
 // The clouds' blue-noise mask (pass 3, W2a "no fur"): a 64 by 64 tile of ranks by void and cluster (Ulichney's 1993 method), the
-// fraction each trace pixel's ray is jittered by (`cloudMarch.ts`, `blueNoise`), its phase walked by the golden ratio each frame.
+// fraction each trace pixel's ray is jittered by (`cloudMarch.ts`' one held jitter a pixel), its phase walked by the golden ratio each frame.
 // Blue noise puts neighbouring pixels' fractions far apart, so the history over a few frames averages the jitter's grain away
 // sooner than the white hash's. After the open-source browser flight game the voxel study read (its src/world/clouds/
 // blueNoise.js generates the same kind of mask at start-up for its rays' starts), MIT licensed:

@@ -1078,11 +1078,7 @@ export interface CloudMapFace {
    * far under the layer's storm top its top stands, part 6's stretch x and z in metres)), one tap of the same picture: no binding more.
    */
   stormTwoAt(layer: Tsl, rel: Tsl): Tsl;
-  /**
-   * Row 24a's item 7: the storm light gate's page at a place (vec4(over nought where some storm's cloud stands within the gate's reach, one
-   * where the layer is a deck of its own, 0, 0)), one tap of the same picture: no binding more.
-   */
-  stormGateAt(layer: Tsl, rel: Tsl): Tsl;
+  // (The lean round: row 24a's item 7, the storm light gate's page read, `stormGateAt`, is out on this branch with the gate.)
   /**
    * The layer's type weights (vec3, summing to 1) at the map's mix channel. Pass 3, W2b part D: the channel holds the weights'
    * type coordinate worked at each place's own cuts (`mixCodeOf`), so the weights are `mixDecodeInto`'s on the card and need no
@@ -1099,9 +1095,7 @@ export interface CloudMapFace {
   /** The frame's vec4 (layers, bands, level, seconds) and band i's vec4 (loY, hiY, its reach (C2.3's `bandReachInto`), 0). */
   readonly frame: Tsl;
   band(i: Tsl): Tsl;
-  /** The empty-air jump (`cloudJump.ts`): a layer's offsets into its wrapped rings, vec4 (the near ring's x and z, the far's). */
-  ringOff(layer: Tsl): Tsl;
-  /** The empty-air jump: a layer's bound at a cell of its grid (vec4: the lowest and highest height it can draw at there, 0, 0). */
-  jumpBound(layer: Tsl, cell: Tsl): Tsl;
+  // (The lean round: the empty-air jump's reads, a layer's ring offsets and its bound at a cell, `ringOff` and `jumpBound`, are out on this
+  // branch with the jump.)
   // (The lean round: C2.1's `before` face, C1's tip's for the programs probe's `before`, debugging's alone, is out on this branch.)
 }

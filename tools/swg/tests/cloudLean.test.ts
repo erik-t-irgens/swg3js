@@ -2,7 +2,8 @@
 // what only the card runs is pinned as the march's own text, and the programs a pass builds and draws are read from the pass's own code:
 // the fine walk's core present (its entry test and search, its fine step and the thin cloud's lengthening, its depth end, its empties,
 // its allowance); one full density call a step and the walk's search's, no other; the state the loop carries, fifteen; one held jitter a
-// pixel; the patches out of the loop gone with their dials; four programs, eight compiles; the flight way on the raised budget.
+// pixel; the patches out of the loop gone with their dials, and the jump's map half and the storm light gate's page after them; four
+// programs, eight compiles; the flight way on the raised budget.
 //
 // Run: node tools/swg/tests/cloudLean.test.ts
 import assert from 'node:assert/strict';
@@ -53,7 +54,9 @@ ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)
 // ------------------------------------------------------------------------------------------------ the state the loop carries
 const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
 const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
-ok(carried.length === 15, `the loop carries fifteen values (today's 24 less the surface walk's five, the approach's two, its own counter and the jump's): ${carried.join(', ')}`);
+// (The trunk's loop carries 23 by this same count, dbe428c's and the re-read's alike, where the critique's section 4 said 24: the jump's
+// dry count and its last, `dryN` and `dryPrev`, stand outside the block counted here.)
+ok(carried.length === 15, `the loop carries fifteen values (the trunk's 23 by this count, less the surface walk's five, the approach's two and its own counter): ${carried.join(', ')}`);
 ok(['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'grow', 'sfWas', 'sfLast', 'spent', 'clOn', 'clFrom', 'clEmpty', 'clSig', 'clIn'].every((v) => carried.includes(v)), 'the ray, its light and its sums, the growth, the arming, the counter and the walk');
 
 // ------------------------------------------------------------------------------------------------ the jitter
@@ -66,6 +69,13 @@ ok(!/\bclMiss\b|\bclMarg\b|clApp|clEase/.test(code), 'the approach is gone');
 ok(!/straddl|growSearch|T10\b/.test(code), 'the straddle and its search on grown steps are gone');
 ok(!/jumpWalkFn|jumpAt|swgCloudJumpWalk|JUMP_EVERY/.test(march.replace(/\/\/.*$/gm, '')), 'the empty-air jump is gone from the march');
 ok(!/stormGateAt|R\.gate|ungated/.test(march.replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '')), 'the storm light gate is gone from the march');
+// (The fixes after the round's check: the jump's map half and the gate's page went after the march's reads of them.)
+const bare = (p: string): string => src(p).replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '');
+const mapGpu = bare('sky/clouds/cloudMapGpu.ts');
+ok(!/jumpAcc|jumpBound|jumpV\b|withStormJ|bothJ|gather\(|workgroupArray|atomicM|JUMP_|ringOff/.test(mapGpu) && /markCloudComputes\(\[this\.nearNode, this\.farNode, this\.nearPartNode, this\.farPartNode, this\.stormNode, this\.stormPartNode\], 'map'\);/.test(mapGpu), "the map builds nothing of the empty-air jump: six computes, the rings' and the slice's, warmed and dispatched");
+const jumpMod = bare('sky/clouds/cloudJump.ts');
+ok(/export interface JumpOps<N>/.test(jumpMod) && /export const JUMP_NUM/.test(jumpMod) && !/export (function|const JUMP_(?!NUM))/.test(jumpMod), "the jump's module keeps its operations' form alone (the light bake's parts are written over it)");
+ok(!/STORM_GATE|TEXEL_GATE|GATE_WAS|\blane\.assign|swgStormLane|stormGate/.test(mapGpu + bare('sky/clouds/cloudStormSlice.ts') + bare('sky/clouds/cloudRun.ts') + march.replace(/\/\/.*$/gm, '')) && /export const STORM_SLICE_PAGES = 3 \* CLOUD_LAYER_MAX;/.test(src('sky/clouds/cloudStormSlice.ts')), "the storm light gate's page, its loop in the slice's compute and twin, its reach and its console are gone: three pages a layer");
 ok(!/MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES|v\.ceiling|v\.probe|v\.arrays/.test(march.replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '')), "debugging's builds of today's code are gone: `before`, the ceiling, the light probes, the six arrays");
 const gone = ['jitterHashFrom', 'surfaceSteps', 'surfaceStep', 'surfaceReach', 'surfaceDepth', 'surfaceFlight', 'surfaceSeen', 'surfaceFrom', 'blueNoise', 'jitterStart', 'searchReach', 'searchFlight', 'straddle', 'straddleDepth', 'growSearch', 'cloudNear', 'cloudApproach', 'cloudApproachEase', 'cloudNearFrom'];
 ok(gone.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)), "the patches' dials are gone with them");

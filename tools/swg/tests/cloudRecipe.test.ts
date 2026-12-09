@@ -1077,7 +1077,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
   M.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   let compiles = 0;

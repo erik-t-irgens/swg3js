@@ -14,7 +14,9 @@
 //      stood; the copied line read back by the console's own setter; the old switch refused.
 // (The lean clouds experiment, round 1, this branch only: the skip is out with the empty-air jump, critique 8.1's, and flight starts on the
 // raised budget. The flip stands between today's budget and the raised budget; the jump's lane, its gathering and its program are held
-// gone, and every comparison with the builds before is by name less the lanes the patches out on this branch wrote, `leanLanes.ts`.)
+// gone, and every comparison with the builds before is by name less the lanes the patches out on this branch wrote, `leanLanes.ts`. The
+// jump's map half, its gathering, its bound and the state that said whether its slots held the rings, `JUMP_STATE`, went after it, so
+// the checks that set those slots valid are gone with them.)
 //
 // Run: node tools/swg/tests/cloudFlightFlip.test.ts
 import assert from 'node:assert/strict';
@@ -55,7 +57,6 @@ const load = async (base: string, path: string): Promise<Any> => await import(pa
 
 const TU = await load(NEW, 'sky/clouds/cloudTune.ts');
 const MA = await load(NEW, 'sky/clouds/cloudMarch.ts');
-const J = await load(NEW, 'sky/clouds/cloudJump.ts');
 const LY = await load(NEW, 'sky/clouds/cloudLayers.ts');
 const SH = await load(NEW, 'sky/clouds/cloudShape.ts');
 const T = TU.CLOUD_TUNE;
@@ -105,37 +106,32 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   T.stepsHorizon = 128;
   T.raisedSteps = 240;
   T.raisedStepsHorizon = 250;
-  J.JUMP_STATE.valid = true;
   const warp0 = SH.CLOUD_LOOK.warp;
   let rows = 0;
   let bad = '';
   for (const flying of [false, true]) {
     for (let foot = 0; foot < 3; foot++) {
       for (let flight = 0; flight < 3; flight++) {
-        for (const valid of [false, true]) {
-          T.footWay = foot;
-          T.flightWay = flight;
-          J.JUMP_STATE.valid = valid;
-          U.t0.x = -1;
-          U.st.x = -1;
-          U.st.y = -1;
-          MA.writeWayInto(U, flying);
-          const way = flying ? flight : foot;
-          const wantUp = way === 2 ? 240 : 64;
-          const wantH = way === 2 ? 250 : 128;
-          rows++;
-          if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH) bad ||= `flying ${flying}, foot ${foot}, flight ${flight}, valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}`;
-        }
+        T.footWay = foot;
+        T.flightWay = flight;
+        U.t0.x = -1;
+        U.st.x = -1;
+        U.st.y = -1;
+        MA.writeWayInto(U, flying);
+        const way = flying ? flight : foot;
+        const wantUp = way === 2 ? 240 : 64;
+        const wantH = way === 2 ? 250 : 128;
+        rows++;
+        if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH) bad ||= `flying ${flying}, foot ${foot}, flight ${flight}: ${U.t0.x} ${U.st.x} ${U.st.y}`;
       }
     }
   }
-  ok(rows === 36 && bad === '' && !('t10' in U), `the way flight mode takes writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; the lean round: the skip's number read as today's budget whatever the map's slots, and no jump's lane)${bad ? `: ${bad}` : ''}`);
+  ok(rows === 18 && bad === '' && !('t10' in U), `the way flight mode takes writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; the lean round: the skip's number read as today's budget, and no jump's lane)${bad ? `: ${bad}` : ''}`);
   SH.CLOUD_LOOK.warp = warp0;
-  // (The lean round: the map gathers the jump's bound nowhere, its rule `jumpGathers` out with the skip; its computes stand, built and warmed.)
-  const g = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(TU.jumpGathers === undefined && /const jump: boolean = false;/.test(g) && /const full = jumpGatherBefore\(this\.gather, jump, fullAsked, CLOUD_MAP_PARTS\.far\);/.test(g), "the lean round: no way skips, so the map's dispatch gathers no jump's bound");
+  // (The lean round: the map gathers the jump's bound nowhere, its rule `jumpGathers` out with the skip, and its computes went after it.)
+  const g = src('src/sky/clouds/cloudMapGpu.ts').replace(/\/\/.*$/gm, '');
+  ok(TU.jumpGathers === undefined && !/jumpGather|withStormJ|jumpAcc|jumpBound|JUMP_STATE|cloudJump/.test(g), "the lean round: no way skips, and the map builds and dispatches nothing of the jump's bound");
   Object.assign(T, START);
-  J.JUMP_STATE.valid = false;
 }
 
 // ------------------------------------------------------------------------------------------------ 2 and 3. the uniforms against the builds before
@@ -169,21 +165,14 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const b256 = before(256, 256);
   ok(T.footWay === 2 && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `on foot at the start (the raised budget, 256 and 256) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
   ok(differ(footStart, before(64, 128)) === 3, `and differs from ${BEFORE}'s own frame in the three lanes that carry the budget alone`);
-  J.JUMP_STATE.valid = true;
-  ok(differ(tree(false), b256) === 0, "the map's slots valid change nothing on foot (no skip there)");
   T.footWay = 0;
   ok(differ(tree(false), before(64, 128)) === 0, `on foot at today's budget every uniform is ${BEFORE}'s to the bit`);
   T.footWay = START.footWay;
-  // 3. In flight (the map's slots valid, as a ship boarded long before its camera stands in a band has them). (The lean round: flight
-  // starts on the raised budget, and no slots valid make a jump.)
-  ok(T.flightWay === 2 && differ(tree(true), b256) === 0, `in flight at the start (the raised budget, the lean round's), the map's slots valid, ${BEFORE}'s at 256 and 256 to the bit`);
-  J.JUMP_STATE.valid = false;
-  ok(differ(tree(true), b256) === 0, `and with the slots not yet valid the same`);
-  J.JUMP_STATE.valid = true;
+  // 3. In flight. (The lean round: flight starts on the raised budget, and with the jump's map half gone no slots say anything.)
+  ok(T.flightWay === 2 && differ(tree(true), b256) === 0, `in flight at the start (the raised budget, the lean round's), ${BEFORE}'s at 256 and 256 to the bit`);
   T.flightWay = 0;
   ok(differ(tree(true), before(64, 128)) === 0, `in flight at today's budget, ${BEFORE}'s`);
   Object.assign(T, START);
-  J.JUMP_STATE.valid = false;
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the pass's own frame
@@ -199,7 +188,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  MA.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+  MA.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
   MA.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render(o: Any) { drawn.push(o); }, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
@@ -280,7 +269,6 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   ok(foot === '', `with no ship the same climb stays out of flight mode at the raised budget${foot ? `: ${foot}` : ''}`);
   Object.assign(T, START);
   TU.setCloudsOn(false);
-  J.JUMP_STATE.valid = false;
   pass.dispose();
   const m = src('src/sky/clouds/cloudMarch.ts');
   ok(/CLOUD_FLIGHT\.on = flying;\s*\/\/[^\n]*\n\s*writeWayInto\(u, flying\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2, "the frame writes the way straight after flight mode is decided, before anything else of the frame reads it, and nowhere else");

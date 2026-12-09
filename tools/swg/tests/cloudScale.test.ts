@@ -673,11 +673,11 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   ok(graphs.every((t) => !/CLOUD_SCALE/.test(t)), "no graph of the card (the march's density, light and walk, the map's computes, the resolve, the noise's bakes) reads the scale: it reaches the card as numbers the CPU already sends");
   // (The flight flip of 4 December: `writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders.)
   // (Row 24a's item 3: `bakeStep`, the light bake's frame record, whose grids are made invalid when the scale moves.)
-  // (Row 24a's item 7: `stormGateReachKept`, the storm light gate's reach, the light's reach and the warp at the scale.)
+  // (Row 24a's item 7's `stormGateReachKept`, the storm light gate's reach at the scale, is out on the lean branch with the gate.)
   // (Row 24a's item 8: the clouds' shadow's check, `sunCheck`, which hands the scale to its reach: the clouds' consolidation, C2.5, read it
   // there on asking, where the shadow's frame, `sunStep`, kept it a frame for the check before.)
   // (The lean round: `writeWayInto` no longer reads it, the empty-air jump's lane it scaled out on this branch with the jump.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'bakeStep', 'stormGateReachKept', 'sunCheck'];
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'bakeStep', 'sunCheck'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();

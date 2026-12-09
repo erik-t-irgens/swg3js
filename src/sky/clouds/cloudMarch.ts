@@ -72,7 +72,6 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
-import { STORM_GATE, STORM_SLICE_TEXEL } from './cloudStormSlice.ts';
 // (The lean clouds experiment, round 1: the empty-air jump is out on this branch, drawn in flight alone, where the raised budget stands
 // in its place; the bake's operations kept its form, `JumpOps`.)
 import { type JumpOps } from './cloudJump.ts';
@@ -290,7 +289,8 @@ export interface CloudMarchUniforms {
   /**
    * The shape proof: `PROFILE_LOOK`'s dials, the density's, (sigma, base step, erosion, wispy band), (billows' finer power,
    * sharpen, anvil from, anvil to), (anvil power, ambient by depth, its power, its least), (glow, its power, its base, relaxed
-   * away), (relaxed toward, the cover lift, the near band, the light's inner glow's share).
+   * away), (relaxed toward, the cover lift, free (the lean round: the approach's near band, out on this branch), the light's
+   * inner glow's share).
    */
   pl0: THREE.Vector4;
   pl1: THREE.Vector4;
@@ -404,8 +404,7 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
   const e = u.pl4;
   e.x = P.relaxToward;
   e.y = P.coverLift;
-  // (e.z free: the lean round's, `nearBand` out on this branch with the approach.)
-  e.z = 0;
+  // (e.z free and written by nothing: the lean round's, `nearBand` out on this branch with the approach.)
   e.w = P.todayGlow;
   u.pl5.y = Math.pow(2, -P.stepMip);
   u.pn.w = sc * (P.noiseTile > 1 ? P.noiseTile : 1);
@@ -516,36 +515,8 @@ export function marchArrayList0(): THREE.Vector4[] {
   return (marchArrayList ??= marchArrayVectors(MARCH_ARRAY_SOURCES));
 }
 
-/**
- * Row 24a's item 7, the storm light gate: the gate's reach into `STORM_GATE[0]` (metres), from the dials as the frame's march reads them:
- * how far from a lit sample's own map place any light step's map read can stand, and every texel its cover can take a storm's allowance
- * from. A step's place stands at most the light's reach times the farthest a step goes along the light and across it (the cone's end
- * with its kernel's spread, Ultra's eighth, the far step's whole: never under the reach); its read is leaned by the lean times at most
- * twice the height between them (the lean's held wind share) and warped by at most the warp's diagonal each way; the cover it takes is a
- * bilinear tap of the third slice's far ring (a texel each way) over texels each holding a bilinear tap of the slice (a texel more); and
- * the lane is read bilinear at the lit sample (its nearest corner within a texel's half diagonal), so a third texel. The cut reads no other
- * part of the map at a step. Plain arithmetic into the kept array, called by the run before the slice's numbers (`stormSliceFrameInto`);
- * allocates nothing.
- */
-export function stormGateReachKept(): void {
-  const sc = CLOUD_SCALE[0];
-  const cone = CLOUD_LOOK.cone;
-  let kMost = 0;
-  for (let k = 0; k < LIGHT_STEPS.kernel.length; k++) {
-    const kv = LIGHT_STEPS.kernel[k];
-    const m = Math.sqrt(kv[0] * kv[0] + kv[1] * kv[1] + kv[2] * kv[2]);
-    if (m > kMost) kMost = m;
-  }
-  const kx = LIGHT_EXTRA.kernel;
-  const kxM = Math.sqrt(kx[0] * kx[0] + kx[1] * kx[1] + kx[2] * kx[2]);
-  let far = 1;
-  const coneEnd = LIGHT_STEPS.ends[LIGHT_STEPS.ends.length - 2] * (1 + kMost * cone);
-  if (coneEnd > far) far = coneEnd;
-  const extraEnd = LIGHT_EXTRA.end * (1 + kxM * cone);
-  if (extraEnd > far) far = extraEnd;
-  const span = sc * CLOUD_TUNE.lightReach * far;
-  STORM_GATE[0] = span * (1 + 2 * CLOUD_LOOK.lean) + 2 * Math.SQRT2 * sc * CLOUD_LOOK.warp + 3 * STORM_SLICE_TEXEL;
-}
+// (The lean round: row 24a's item 7, the storm light gate's reach from the light's dials, `stormGateReachKept`, is out on this branch
+// with the gate: no program read its page.)
 /**
  * The look's and the march's dials into their vectors (a frame's, in place), field by field: a vector's `set` hands its
  * numbers across a call the compiler may leave out, each a number made.
@@ -578,9 +549,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   // Pass 3, W2b fix 2: how much the air over or under a heap's own column counts as clear for that growth. (The lean round: whether a
   // grown step that meets cloud had its edge searched, `growSearch`, is out on this branch with the straddle.)
   u.t11.y = T.growOverTops;
-  // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t4, t5, t10, off, off2 and pl5 are written by nothing: the older
-  // density model's, the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's
-  // was free until step 2's part A, the scale's.)
+  // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t5, off, off2 and pl5 are written by nothing: the older density model's,
+  // the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's was free until step 2's
+  // part A, the scale's. The lean round: `t4` and `t10` themselves are out on this branch, above.)
   u.l1.w = sc * L.curl;
   const l2 = u.l2;
   l2.x = L.forward;
@@ -952,7 +923,7 @@ interface Reads {
    */
   anvil?: boolean;
   // (The lean round: row 24a's item 7, the storm light gate written into the light steps, is out on this branch: the same picture, back
-  // by timing alone. The storm slice still writes its gate page (the map's, left as it stands); no program reads it.)
+  // by timing alone. Its page in the storm slice, the slice compute's loop that wrote it and its reach went after it.)
 }
 
 /** The shape proof: the profile look's dials as the card reads them (`CLOUD_U.pl0` to `pl4`), for `profileAt` and the light terms. */
@@ -976,8 +947,8 @@ export function heapShareOf<N>(o: ShapeOps<N>, y: N, b0: N, s0y: N): N {
 
 /**
  * The density's two forms: `full` the march's lit samples and its edge searches (the noise composite read at the pixel's
- * footprint, the optical depth of its own cell's column above the point for the sky's light, the margin near a cloud for the
- * approach, the light's depth into the profile); `light` the light march's (the composite's channels at their means, the shape
+ * footprint, the optical depth of its own cell's column above the point for the sky's light, the light's depth into the profile;
+ * the lean round: the margin near a cloud for the approach is out on this branch with it); `light` the light march's (the composite's channels at their means, the shape
  * volume at the light step's own level). Until the shape rebuild's step 2 there were two more: the look wave's cheap first pass
  * (`probe`, off since it was measured dearer than the full density) and round 3's `lightNear` (the older model's lobes read by
  * the light march's first steps); both went with that model.
@@ -988,8 +959,8 @@ type DensityForm = 'full' | 'light';
  * The cloud at a point `p` (metres from the camera, vec3) whose world height is `y`, as a function of the program: every layer
  * whose band holds it read from the map and shaped (`cloudProfile.ts`' `profileAt`, its node operations), their extinctions
  * summed. The last input `fp` is the footprint (metres) the noise is read at. Answers vec4(extinction per metre, the height
- * share it was weighed at (the full form packs the light's depth into the profile beside it, `packDimHwOf`, and says its
- * margin where there is no cloud), the optical depth of the cloud above (the full form's), the layer that gave the most and the
+ * share it was weighed at (the full form packs the light's depth into the profile beside it, `packDimHwOf`; the lean round: the
+ * approach's margin where there is no cloud is out on this branch), the optical depth of the cloud above (the full form's), the layer that gave the most and the
  * most map cover met). Every picture is read at a named level, so it may run inside the march's loops.
  * Pass 3, wave 2 (maker T): a layer is read only within its own reach and fades out over the last `fade` of it (the storm
  * reach for a layer holding towers), so the march's end is no line; and the layer that gave the most is said, so the ray's
@@ -1502,7 +1473,7 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
  * weight (the types' density and the wetness by the cloud's depth inside, `recipeCoreOf`), times our sigma, the layer's own density
  * and the reach's fade. Built inside the caller's branch.
  */
-function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> }, skin: Any): { pd: Any; l3: Any; lo: RecipeLow<Any>; ext: Any; fadeK: Any } {
+function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> }, skin: Any): { pd: Any; l3: Any; ext: Any; fadeK: Any } {
   const P = R.prof;
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const eL = float(f.fr.eLow).toVar(`swgCloud${t}EL`);
@@ -1559,7 +1530,8 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
   const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);
   const ext = s0.z.mul(P.pl0.x).toVar(`swgCloud${t}Ext`);
   const pd = float(recipeDensityWiredOf(SHAPE_NODE, val, l3, f.col, place, Q)).mul(ext).mul(fadeK).toVar(`swgCloud${t}D`);
-  return { pd, l3, lo, ext, fadeK };
+  // (The lean round: his low cloud's numbers, `lo`, handed back for the approach's margin, are no longer: no caller reads them.)
+  return { pd, l3, ext, fadeK };
 }
 
 /**
@@ -1571,8 +1543,9 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
  *   1. The place (`cutPlaceNodes`: the map read, the types, the column, the allowance and the cut).
  *   2. The frame at the point's height (`cutFrameNodes`), and the cover met (1 less the threshold) for the step's growth.
  *   3. Where the threshold lets anything through, the cloud (`cutValueNodes`).
- *   4. The full form's: the margin (his red's cut before its clamp), the light's depth (his low cloud), and the cloud above for the
- *      sky's light (the allowance counted as cloud up the type's column, our rain belly in a tall column's lowest third).
+ *   4. The full form's: the light's depth (his low cloud), and the cloud above for the sky's light (the allowance counted as cloud
+ *      up the type's column, our rain belly in a tall column's lowest third). (The lean round: the margin, his red's cut before its
+ *      clamp, the approach's, is out on this branch with it.)
  */
 function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutSums): void {
   const P = R.prof;
@@ -2185,7 +2158,7 @@ export const LIGHT_VALUES = new WEBGPU.StorageBufferAttribute(new Float32Array(1
 /** The light values' one thread (a workgroup of one), its dispatch kept (nothing made a frame). */
 const LIGHT_DISPATCH: [number, number, number] = [1, 1, 1];
 
-/** The ray's light values as nodes (C2.4: the compute's; the march's own before it, `before`'s `light`), named as the march named them. */
+/** The ray's light values as nodes (C2.4: the compute's; the march's own before it), named as the march named them. */
 function lightValuesOf(tables: Any, n: Any, LIGHT: Any, NIGHT: Any, P0: Any): { ambUp: Any; ambSun: Any; sunGround: Any; msCamL: Any } {
   const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
   const sunAz = normalize(vec3(n.sunDir.x, 0, n.sunDir.z).add(vec3(1e-4, 0, 0))).toVar('swgCloudSunAz');

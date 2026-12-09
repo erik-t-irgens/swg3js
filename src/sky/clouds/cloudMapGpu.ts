@@ -43,65 +43,13 @@ import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
 // Step 3's part 3: the storm slice (the table it is worked from, its numbers and its per-slot rule, the twin's).
 import { STORM_CELLS_MOST, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
-import { STORM_GATE_PAGE0, STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_LAYER_FLOATS, STORM_SLICE_ON, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
-// The empty-air jump (3 December): the gathering picture the rings' computes keep beside the map, and the bound the march reads.
-import {
-  JC,
-  JUMP_CH,
-  JUMP_FAR_CELLS,
-  JUMP_FAR_SLOTS,
-  JUMP_GRID,
-  JUMP_LAYER_CELLS,
-  JUMP_LAYER_SLOTS,
-  JUMP_MIN_CH,
-  JUMP_MIN_START,
-  JUMP_STATE,
-  type JumpGather,
-  jumpGatherAfter,
-  jumpGatherBefore,
-  jumpBoundOf,
-  jumpCurveOpen,
-  jumpStormOf,
-  jumpTexelOf,
-  type JumpChannels,
-  type JumpGlobal,
-  type JumpLayerIn,
-  type JumpOps,
-  type JumpTexel,
-} from './cloudJump.ts';
-import { CLOUD_FEED, CLOUD_TUNE } from './cloudTune.ts';
-import { CLOUD_LOOK } from './cloudShape.ts';
-import { RECIPE_TUNE } from './cloudRecipe.ts';
-import { CLOUD_MAP_TUNE } from './cloudMap.ts';
-import { STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
-import { RECIPE_U } from './cloudRecipeGpu.ts';
+import { STORM_LIFE_PAGE0, STORM_SLICE_C0, STORM_SLICE_LAYER_FLOATS, STORM_SLICE_ON, STORM_SLICE_PAGES, STORM_SLICE_U, STORM_SLICE_VEC4, STORM_STRETCH_KM, STORM_STRETCH_MARGIN, stormAnvilOf, stormLifeOf, stormSlotOf, type StormAnvil, type StormAnvilC, type StormLife, type StormSlot } from './cloudStormSlice.ts';
+// (The lean round: the empty-air jump's map half, the gathering picture the rings' and the slice's computes kept beside the map and the
+// bound the march read, is out on this branch with the jump: no program read it.)
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, atomicMax, atomicMin, ceil, clamp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, localId, log2, max, min, mix, pow, renderGroup, select, smoothstep, sqrt, step, storage, storageTexture, texture, uint, uintBitsToFloat, uniform, uniformArray, vec2, vec3, vec4, workgroupArray, workgroupBarrier } = TSL as Any;
-
-/** The jump's operations over nodes for the map's computes (`cloudJump.ts`' `JumpOps`). */
-const JUMP_MAP: JumpOps<Any> = {
-  k: (v) => float(v),
-  add: (a, b) => a.add(b),
-  sub: (a, b) => a.sub(b),
-  mul: (a, b) => a.mul(b),
-  div: (a, b) => a.div(b),
-  min: (a, b) => min(a, b),
-  max: (a, b) => max(a, b),
-  pow: (a, b) => pow(a, b),
-  clamp01: (a) => clamp(a, 0, 1),
-  smoothstep: (e0, e1, x) => smoothstep(e0, e1, x),
-  mix: (a, b, t) => mix(a, b, t),
-  floor: (a) => floor(a),
-  ceil: (a) => ceil(a),
-  abs: (a) => abs(a),
-  log2: (a) => log2(a),
-  exp2: (a) => exp2(a),
-  pick: (c, a, b) => select(float(c).greaterThan(0.5), b, a),
-  gt: (a, b) => select(float(a).greaterThan(b), float(1), float(0)),
-  keep: (a) => float(a).toVar(),
-};
+const { Fn, If, Loop, abs, clamp, float, floor, fract, instanceIndex, int, ivec2, max, min, mix, pow, renderGroup, select, smoothstep, sqrt, step, storage, storageTexture, texture, uint, uniform, uniformArray, vec2, vec3, vec4 } = TSL as Any;
 
 /**
  * The shape proof's preparation: the shape's operations over nodes for the map's own graph (the march's `SHAPE_NODE`, written
@@ -248,28 +196,7 @@ export class CloudMapGpu {
   private readonly withStormParts: Any[];
   /** Dispatches that wrote the storm slice (the console's). */
   stormDispatches = 0;
-  /**
-   * The empty-air jump (`cloudJump.ts`): the gathering picture (each layer's slots: a cell of a ring's stored texels and a border, one
-   * slot per part of the ring's rows, a float's bits a channel, gathered by atomic min and max as the rings' and the storm slice's
-   * computes write their texels, each slot reset just before its rows are written again, so it holds what they hold now), the bound
-   * the march reads (each layer's cells: the lowest and highest height its shape can stand at for reads in the cell, worked each frame
-   * from the slots by `jumpBoundOf`), the frame's numbers the bound reads (`jumpV`: each layer's storm rise and cumulonimbus mark, then
-   * the dials), and the computes: the rings' and the slice's with the gathering (the same graphs with it written in), the slots' reset
-   * (a part's, or the whole), the bound. With the switch off the map dispatches the rings' and the slice's computes without it, as the
-   * build before did, and nothing of the jump.
-   */
-  readonly jumpAcc: StorageBufferAttribute;
-  readonly jumpBound: StorageBufferAttribute;
-  private readonly jumpV: THREE.Vector4[] = [];
-  readonly jumpResetNode: Any;
-  readonly jumpResetPartNode: Any;
-  readonly jumpConvertNode: Any;
-  private readonly bothJ: Any[];
-  private readonly bothPartsJ: Any[];
-  private readonly withStormJ: Any[];
-  private readonly withStormPartsJ: Any[];
-  /** Whether the last dispatch gathered, and (step 6b) the parts still to gather at boarding (`jumpGatherBefore`, `jumpGatherAfter`). */
-  private readonly gather: JumpGather = { was: false, left: 0 };
+  // (The lean round: the empty-air jump's gathering picture, its bound, their numbers and computes are out on this branch with the jump.)
   /** The uniforms' own vectors, written in place from the run's typed arrays. */
   private readonly stackV: THREE.Vector4[] = [];
   private readonly typesV: THREE.Vector4[] = [];
@@ -323,16 +250,6 @@ export class CloudMapGpu {
     for (let i = 0; i < STORM_SLICE_VEC4; i++) this.stormV.push(new THREE.Vector4());
     this.stormTable = new StorageBufferAttribute(STORM_TABLE, 4);
     this.stormTable.name = 'clouds.storm table';
-    // The empty-air jump: the gathering picture (a float's bits a channel, `cloudJump.ts`' slots, the least-gathering channels started
-    // at the largest float as the card's own reset leaves them) and the bound the march reads (vec4 a cell: the lowest and highest
-    // height a layer can draw at for reads in that cell).
-    const accF = new Uint32Array(CLOUD_LAYER_MAX * JUMP_LAYER_SLOTS * JUMP_CH);
-    for (let s = 0; s < CLOUD_LAYER_MAX * JUMP_LAYER_SLOTS; s++) for (let c = 0; c < JUMP_CH; c++) if (JUMP_MIN_CH[c]) accF[s * JUMP_CH + c] = JUMP_MIN_START;
-    this.jumpAcc = new StorageBufferAttribute(accF, 1);
-    this.jumpAcc.name = 'clouds.jump gather';
-    this.jumpBound = new StorageBufferAttribute(new Float32Array(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS * 4), 4);
-    this.jumpBound.name = 'clouds.jump bound';
-    for (let i = 0; i < CLOUD_LAYER_MAX + 2; i++) this.jumpV.push(new THREE.Vector4());
     for (let i = 0; i < L * CLOUD_LAYER_VEC4; i++) this.stackV.push(new THREE.Vector4());
     for (let i = 0; i < CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4; i++) this.typesV.push(new THREE.Vector4());
     for (let i = 0; i < L * 2 * RING_VEC4; i++) this.planV.push(new THREE.Vector4());
@@ -378,77 +295,11 @@ export class CloudMapGpu {
     const NN = CLOUD_MAP_RINGS.near.size;
     const NF = CLOUD_MAP_RINGS.far.size;
     const layersN = int(extra.z);
-    // The empty-air jump: the gathering picture as the computes write it (atomic min and max of a float's bits), and the frame's numbers.
-    const accA = storage(this.jumpAcc, 'uint', CLOUD_LAYER_MAX * JUMP_LAYER_SLOTS * JUMP_CH).toAtomic();
-    const jv = arr(this.jumpV);
-    /**
-     * A row of stored texels gathered into their cells (`cloudJump.ts`' `jumpAxisCellsOf` each way: each texel's own cell, and the one before
-     * or after it where it stands within that cell's border), into the slots of the row's part: each channel's float bits by atomic min or
-     * max (`vals` in `JC` order, nought where a call gathers no such channel). A compute's workgroup is 64 texels of one row, its first on a
-     * cell's edge (both rings' sizes and both cells divide 64 or are 64), so the row's cells along it are the same for the whole workgroup:
-     * the 64 texels' values are put in the workgroup's memory, and one thread for each cell the row's texels reach (its border either side)
-     * and each channel takes that cell's least or most over its texels and lays it with one atomic into each of the row's one or two cells
-     * across (some 36 atomics a workgroup where a texel's own reached 600, which the card ran one at a time on each slot). Barriers in
-     * uniform control flow only (the callers' layer loops and branches are the stack's).
-     */
-    const shared = workgroupArray('float', 64 * JUMP_CH);
-    const gather = (l: Any, ring: 0 | 1, i: Any, j: Any, vals: readonly (Any | null)[]): void => {
-      const G = ring === 0 ? JUMP_GRID.near : JUMP_GRID.far;
-      const lid = int(localId.x).toVar();
-      const chans: number[] = [];
-      for (let c = 0; c < JUMP_CH; c++) if (vals[c]) chans.push(c);
-      for (let k = 0; k < chans.length; k++) shared.element(lid.mul(int(JUMP_CH)).add(int(chans[k]))).assign(float(vals[chans[k]]));
-      workgroupBarrier();
-      // The workgroup's cells along the row: its first texel's cell less one to the one past its last (each with a border).
-      const groups = 64 / G.cell + 2;
-      const nc = chans.length;
-      If(lid.lessThan(int(groups * nc)), () => {
-        const gi = lid.div(int(nc));
-        const ci = lid.sub(gi.mul(int(nc)));
-        const q = gi.sub(int(1));
-        const from = max(q.mul(int(G.cell)).sub(int(G.border)), int(0));
-        const to = min(q.add(int(1)).mul(int(G.cell)).add(int(G.border)), int(64));
-        // This thread's channel and whether it gathers the least (chosen among the call's channels, which the graph knows).
-        let ch: Any = int(chans[0]);
-        let least: Any = float(JUMP_MIN_CH[chans[0]] ? 1 : 0);
-        for (let k = 1; k < nc; k++) {
-          ch = select(ci.equal(int(k)), int(chans[k]), ch);
-          least = select(ci.equal(int(k)), float(JUMP_MIN_CH[chans[k]] ? 1 : 0), least);
-        }
-        const chV = int(ch).toVar();
-        const isMin = float(least).greaterThan(0.5).toVar();
-        const acc = float(select(isMin, float(3.4e38), float(0))).toVar();
-        Loop({ start: from, end: to, type: 'int', condition: '<', name: 'jgx' }, ({ jgx }: Any) => {
-          const v = shared.element(jgx.mul(int(JUMP_CH)).add(chV));
-          acc.assign(select(isMin, min(acc, v), max(acc, v)));
-        });
-        // The cell along the row: the workgroup's first cell plus q, wrapped; across it, the row's one or two cells.
-        const cellX = i.sub(lid).div(int(G.cell)).add(q).add(int(G.cells)).mod(int(G.cells));
-        const ownZ = j.div(int(G.cell)).toVar();
-        const atZ = j.sub(ownZ.mul(int(G.cell)));
-        const loZ = select(atZ.lessThan(int(G.border)), int(1), int(0));
-        const nZ = int(1).add(loZ).add(select(int(G.cell - 1).sub(atZ).lessThan(int(G.border)), int(1), int(0)));
-        const firstZ = ownZ.sub(loZ);
-        const part = j.mod(int(G.parts));
-        const base = l.mul(int(JUMP_LAYER_SLOTS)).add(ring === 1 ? int(0) : int(JUMP_FAR_SLOTS));
-        const bits = floatBitsToUint(acc);
-        Loop({ start: int(0), end: nZ, type: 'int', condition: '<', name: 'jgz' }, ({ jgz }: Any) => {
-          const cz = firstZ.add(jgz).add(int(G.cells)).mod(int(G.cells));
-          const at = base.add(cellX.add(cz.mul(int(G.cells))).mul(int(G.parts)).add(part)).mul(int(JUMP_CH)).add(chV);
-          If(isMin, () => {
-            atomicMin(accA.element(at), bits);
-          }).Else(() => {
-            atomicMax(accA.element(at), bits);
-          });
-        });
-      });
-      workgroupBarrier();
-    };
     // Pass 3, wave 2 (maker B): one ring's compute over every `parts`-th row from the turn (`parts` 1: the whole ring). Each
     // storage texel holds the lattice index it keeps modulo the ring's size (the wrapped ring, `cloudMap.ts`' `ringStoreOf`),
-    // so its offset from the ring's centre corner is `relOfStore` of the layer's base (r5), line for line. The empty-air jump's
-    // variant (`jump`) gathers each texel it writes (`gather`); otherwise the graph is the build before's.
-    const ringNode = (ring: 0 | 1, parts: number, jump = false): Any => {
+    // so its offset from the ring's centre corner is `relOfStore` of the layer's base (r5), line for line. (The lean round: the
+    // empty-air jump's variant, which gathered each texel it wrote into the jump's picture, is out on this branch with the jump.)
+    const ringNode = (ring: 0 | 1, parts: number): Any => {
       const N = ring === 0 ? NN : NF;
       const target = ring === 0 ? near : far;
       const target3 = ring === 0 ? near3 : far3;
@@ -490,13 +341,6 @@ export class CloudMapGpu {
             const st3 = storageTexture(target3, ivec2(i, j), v3).depth(l);
             st3.toWriteOnly();
             st3.toStack();
-            // The empty-air jump: the texel as stored gathered into its cells (`jumpTexelOf`: a high layer's first slice's cover and
-            // top, a low layer's third slice's; the mix and base codes each way).
-            if (jump) {
-              const high = stack.element(l.mul(CLOUD_LAYER_VEC4).add(6)).w;
-              const jt = jumpTexelOf(JUMP_MAP, high, v.x, v.y, v.z, v.w, v3.x, v3.w, {} as JumpTexel<Any>);
-              gather(l, ring, i, j, [jt.cover, jt.mixLo, jt.mixHi, jt.baseLo, jt.baseHi, jt.top, null, null]);
-            }
           });
         });
       })().compute((N * N) / parts, [64]);
@@ -507,10 +351,6 @@ export class CloudMapGpu {
     this.farPartNode = ringNode(1, CLOUD_MAP_PARTS.far);
     this.both = [this.nearNode, this.farNode];
     this.bothParts = [this.nearPartNode, this.farPartNode];
-    const nearJ = ringNode(0, 1, true);
-    const farJ = ringNode(1, 1, true);
-    const nearPartJ = ringNode(0, CLOUD_MAP_PARTS.near, true);
-    const farPartJ = ringNode(1, CLOUD_MAP_PARTS.far, true);
 
     // ------------------------------------------------------------------ step 3's part 3: the storm slice
     // `cloudStormSlice.ts`' twin line for line (`stormTexelKept`): over the far ring's texels (every `parts`-th row from the map's turn,
@@ -521,7 +361,7 @@ export class CloudMapGpu {
     const table = storage(this.stormTable, 'vec4', STORM_TABLE.length / 4).toReadOnly();
     const stormT = this.storm;
     const NS = STORM_CELLS_MOST;
-    const stormNodeOf = (parts: number, jump = false): Any =>
+    const stormNodeOf = (parts: number): Any =>
       Fn(() => {
         const idx = instanceIndex;
         const i = int(idx.mod(uint(NF)));
@@ -554,16 +394,8 @@ export class CloudMapGpu {
             const hix = int(min(floor(u.add(g0.x)), a.w));
             const loz = int(max(floor(v.sub(g0.x)), a.w.negate()));
             const hiz = int(min(floor(v.add(g0.x)), a.w));
-            // Row 24a's item 7, the storm light gate (`cloudStormSlice.ts`' `STORM_GATE_PAGE0`, the twin's `TEXEL_GATE` line for line): the
-            // cells the pages read about every texel within the gate's reach, so the loop runs that much wider and the pages' own numbers are
-            // worked only within their own cells (a storm past them gives them nought: the pages stay to the bit).
-            const cG = sU.element(int(STORM_SLICE_C0).add(sl));
-            const rhoG = g0.x.add(cG.z.mul(a.z));
-            const loxG = int(max(floor(u.sub(rhoG)), a.w.negate()));
-            const hixG = int(min(floor(u.add(rhoG)), a.w));
-            const lozG = int(max(floor(v.sub(rhoG)), a.w.negate()));
-            const hizG = int(min(floor(v.add(rhoG)), a.w));
-            const lane = float(0).toVar('swgStormLane');
+            // (The lean round: row 24a's item 7, the storm light gate's lane, its own loop over the cells within the gate's reach and its
+            // page, is out on this branch with the gate: no program read it.)
             const best = float(-1e30).toVar('swgStormBest');
             const out = vec4(0, 0, 0, 0).toVar('swgStormOut');
             // Part 4: the life page, the largest over the storms whose core reaches the texel of each of k times Growing, Dying and the rain
@@ -639,39 +471,6 @@ export class CloudMapGpu {
                 });
               });
             });
-            // Item 7, the gate, in a loop of its own after the pages' (their code the build before's): over the cells the pages read about every
-            // texel within the gate's reach, one where a storm's round parts reach within the gate's reach of the texel (g6.w: their own reach
-            // plus it), or, once it has met its ceiling, its anvil's egg does: the egg's box (along its axis from its upwind to its downwind
-            // length, across its half-width) with each side moved out by the gate's reach.
-            Loop({ start: lozG, end: hizG, type: 'int', condition: '<=', name: 'sgz' }, ({ sgz }: Any) => {
-              const gz = int(b.y).add(sgz).add(NS).mod(NS);
-              Loop({ start: loxG, end: hixG, type: 'int', condition: '<=', name: 'sgx' }, ({ sgx }: Any) => {
-                const gx = int(b.x).add(sgx).add(NS).mod(NS);
-                Loop({ start: int(0), end: int(STORM_SLOTS), type: 'int', condition: '<', name: 'sgs' }, ({ sgs }: Any) => {
-                  const ge = page.add(gz.mul(NS)).add(gx).mul(STORM_SLOTS).add(sgs).mul(STORM_SLOT_FLOATS / 4);
-                  const f0 = table.element(ge).toVar('swgStormG0');
-                  If(f0.z.greaterThanEqual(0), () => {
-                    const f1 = table.element(ge.add(1)).toVar('swgStormG1');
-                    const gdx = f0.x.sub(px).toVar('swgStormGdx');
-                    const gdz = f0.y.sub(pz).toVar('swgStormGdz');
-                    If(pow(gdx.mul(gdx).add(gdz.mul(gdz)), 0.5).lessThan(g6.w), () => {
-                      lane.assign(1);
-                    });
-                    const gta = f0.z.sub(f1.x).toVar('swgStormGta');
-                    If(gta.greaterThan(0).and(cG.w.greaterThan(0.5)), () => {
-                      const gR = g2.y.add(g2.z.mul(gta)).toVar('swgStormGr');
-                      const gDown = gR.add(g2.w.mul(gta)).toVar('swgStormGd');
-                      const gUp = max(g3.x.mul(f0.w).mul(gDown), 1).toVar('swgStormGu');
-                      const gAl = gdx.negate().mul(f1.y).sub(gdz.mul(f1.z)).toVar('swgStormGal');
-                      const gAc = gdz.negate().mul(f1.y).add(gdx.mul(f1.z)).toVar('swgStormGac');
-                      If(gAl.greaterThan(gUp.negate().sub(cG.z)).and(gAl.lessThan(gDown.add(cG.z))).and(abs(gAc).lessThan(gR.add(cG.z))), () => {
-                        lane.assign(1);
-                      });
-                    });
-                  });
-                });
-              });
-            });
             out.x.assign(eg.x);
             const mw = clamp(eg.x.sub(eg.y).mul(1 / STORM_STRETCH_MARGIN), 0, 1);
             // (In km: a lingering anvil's far end lies past the 16-bit float's 65,504.)
@@ -686,24 +485,6 @@ export class CloudMapGpu {
             const sl2 = storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));
             sl2.toWriteOnly();
             sl2.toStack();
-            // Item 7: the gate's page (the lane, and one where the layer is a deck of its own).
-            const sg = storageTexture(stormT, ivec2(i, j), vec4(lane, cG.y, 0, 0)).depth(sl.add(STORM_GATE_PAGE0));
-            sg.toWriteOnly();
-            sg.toStack();
-            // The empty-air jump: where a storm's core reaches the texel, how far under the layer's storm top its storm stands at the
-            // least any half-float rounding allows (`jumpStormOf`), and its core weight, gathered into the far ring's cells. Part 5: where
-            // an anvil's egg reaches the texel the whole storm top (its band stands under the lid, the lid under the top) and the egg as
-            // cover (an anvil over clear sky is cloud the map's cover does not hold); the broad base by its own pair as a core's.
-            // (Every texel of the workgroup takes part, a texel with no core with nothing: the gathering's barriers stand in uniform flow.)
-            if (jump) {
-              const cored = out.z.greaterThan(0);
-              const based = out.y.greaterThan(0);
-              const anv = out.x.greaterThan(0);
-              const dCore = select(cored, jumpStormOf(JUMP_MAP, out.z, out.w), float(3.4e38));
-              const dBase = select(based, jumpStormOf(JUMP_MAP, out.y, two.x), float(3.4e38));
-              const dAll = select(anv, float(0), min(dCore, dBase));
-              gather(sl, 1, i, j, [select(anv, out.x, float(0)), null, null, null, null, null, dAll, max(out.z, max(out.y, out.x))]);
-            }
           });
         });
       })().compute((NF * NF) / parts, [64]);
@@ -712,81 +493,6 @@ export class CloudMapGpu {
     // (The slice first: the rings read it, a storm core's least allowance in the cover they write.)
     this.withStorm = [this.stormNode, this.nearNode, this.farNode];
     this.withStormParts = [this.stormPartNode, this.nearPartNode, this.farPartNode];
-
-    // ------------------------------------------------------------------ the empty-air jump: the slots' reset and the bound
-    // A slot reset (to nought where a channel gathers the most, to the largest float where the least) just before its rows are written
-    // again: every slot of a layer whose rings this dispatch writes (count over a half, as the rings' own skip), of the part the turn
-    // writes (`parts` over one) or of every part (a whole write). A layer the rings skip keeps its slots, as its texels keep theirs.
-    const accW = storage(this.jumpAcc, 'uint', CLOUD_LAYER_MAX * JUMP_LAYER_SLOTS * JUMP_CH);
-    const resetOf = (whole: boolean): Any =>
-      Fn(() => {
-        const idx = int(instanceIndex);
-        const l = idx.div(int(JUMP_LAYER_CELLS));
-        const c = idx.sub(l.mul(int(JUMP_LAYER_CELLS)));
-        If(l.lessThan(layersN).and(stack.element(l.mul(CLOUD_LAYER_VEC4).add(1)).w.greaterThan(0.5)), () => {
-          const farCell = c.lessThan(int(JUMP_FAR_CELLS));
-          const parts = select(farCell, int(JUMP_GRID.far.parts), int(JUMP_GRID.near.parts));
-          const cell = select(farCell, c, c.sub(int(JUMP_FAR_CELLS)));
-          const base = l.mul(int(JUMP_LAYER_SLOTS)).add(select(farCell, int(0), int(JUMP_FAR_SLOTS))).add(cell.mul(parts));
-          const reset = (slot: Any): void => {
-            const at = slot.mul(int(JUMP_CH));
-            for (let ch = 0; ch < JUMP_CH; ch++) accW.element(at.add(int(ch))).assign(uint(JUMP_MIN_CH[ch] ? JUMP_MIN_START : 0));
-          };
-          if (whole) {
-            Loop({ start: int(0), end: parts, type: 'int', condition: '<', name: 'jrp' }, ({ jrp }: Any) => {
-              reset(base.add(jrp));
-            });
-          } else reset(base.add(int(extra.w).mod(parts)));
-        });
-      })().compute(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS, [64]);
-    this.jumpResetNode = resetOf(true);
-    this.jumpResetPartNode = resetOf(false);
-    // The bound: each layer's cell, its parts' slots taken together, through `jumpBoundOf` with the frame's numbers (the stack's, the
-    // types', `jumpV`'s), into the bound the march reads.
-    const accR = storage(this.jumpAcc, 'uint', CLOUD_LAYER_MAX * JUMP_LAYER_SLOTS * JUMP_CH).toReadOnly();
-    const boundW = storage(this.jumpBound, 'vec4', CLOUD_LAYER_MAX * JUMP_LAYER_CELLS);
-    this.jumpConvertNode = Fn(() => {
-      const idx = int(instanceIndex);
-      const l = idx.div(int(JUMP_LAYER_CELLS));
-      const c = idx.sub(l.mul(int(JUMP_LAYER_CELLS)));
-      const farCell = c.lessThan(int(JUMP_FAR_CELLS));
-      const parts = select(farCell, int(JUMP_GRID.far.parts), int(JUMP_GRID.near.parts));
-      const cell = select(farCell, c, c.sub(int(JUMP_FAR_CELLS)));
-      const base = l.mul(int(JUMP_LAYER_SLOTS)).add(select(farCell, int(0), int(JUMP_FAR_SLOTS))).add(cell.mul(parts));
-      const ch = [] as Any[];
-      for (let k = 0; k < JUMP_CH; k++) ch.push(float(JUMP_MIN_CH[k] ? 3.4e38 : 0).toVar(`swgJumpCh${k}`));
-      Loop({ start: int(0), end: parts, type: 'int', condition: '<', name: 'jcp' }, ({ jcp }: Any) => {
-        const at = base.add(jcp).mul(int(JUMP_CH));
-        for (let k = 0; k < JUMP_CH; k++) {
-          const v = uintBitsToFloat(accR.element(at.add(int(k))));
-          ch[k].assign(JUMP_MIN_CH[k] ? min(ch[k], v) : max(ch[k], v));
-        }
-      });
-      const s0 = stack.element(l.mul(CLOUD_LAYER_VEC4));
-      const s1 = stack.element(l.mul(CLOUD_LAYER_VEC4).add(1));
-      const s6w = stack.element(l.mul(CLOUD_LAYER_VEC4).add(6)).w;
-      const p2 = (t: Any): Any => types.element(int(t).mul(CLOUD_TYPE_VEC4).add(2));
-      const pA = p2(s1.x);
-      const pB = p2(s1.y);
-      const pC = p2(s1.z);
-      const tall = max(max(pA.w, pB.w), max(pC.w, 1));
-      const anv = max(max(types.element(int(s1.x).mul(CLOUD_TYPE_VEC4)).w, types.element(int(s1.y).mul(CLOUD_TYPE_VEC4)).w), types.element(int(s1.z).mul(CLOUD_TYPE_VEC4)).w);
-      const lv = jv.element(l);
-      const g0 = jv.element(int(CLOUD_LAYER_MAX));
-      const g1 = jv.element(int(CLOUD_LAYER_MAX + 1));
-      const C: JumpChannels<Any> = { cover: ch[JC.cover], mixLo: ch[JC.mixLo], mixHi: ch[JC.mixHi], baseLo: ch[JC.baseLo], baseHi: ch[JC.baseHi], top: ch[JC.top], stormD: ch[JC.stormD], stormK: ch[JC.stormK] };
-      const L: JumpLayerIn<Any> = { s0x: s0.x, s0y: s0.y, count: select(l.lessThan(layersN), s1.w, float(0)), high: s6w, rise: lv.x, cbMark: lv.y, rA: pA.w.sub(pA.z).div(tall), rB: pB.w.sub(pB.z).div(tall), rC: pC.w.sub(pC.z).div(tall), anv, open: lv.z };
-      const Gl: JumpGlobal<Any> = { bfm: g0.x, towersRaise: g0.y, towerGain: g0.z, scale: g0.w, overTops: g1.x, anvilReach: g1.y };
-      const b = jumpBoundOf(JUMP_MAP, C, L, Gl, { lo: null, hi: null } as Any);
-      boundW.element(idx).assign(vec4(b.lo, b.hi, 0, 0));
-    })().compute(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS, [64]);
-    const stormJ = stormNodeOf(1, true);
-    const stormPartJ = stormNodeOf(CLOUD_MAP_PARTS.far, true);
-    // A dispatch with the jump on: the slots' reset first, then the slice and the rings as before (gathering), then the bound.
-    this.bothJ = [this.jumpResetNode, nearJ, farJ, this.jumpConvertNode];
-    this.bothPartsJ = [this.jumpResetPartNode, nearPartJ, farPartJ, this.jumpConvertNode];
-    this.withStormJ = [this.jumpResetNode, stormJ, nearJ, farJ, this.jumpConvertNode];
-    this.withStormPartsJ = [this.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this.jumpConvertNode];
 
     // ------------------------------------------------------------------ the face
     const halfN = CLOUD_MAP_RINGS.near.span / 2;
@@ -799,9 +505,6 @@ export class CloudMapGpu {
     const far3T = texture(far3);
     // Step 3's part 3: the storm slice's picture, read by the march's one tap (`stormAt`).
     const stormT2 = texture(this.storm);
-    // The empty-air jump: the bound as the march reads it (a storage buffer read only: the march's sampled pictures and uniform buffers
-    // are at the card's every binding).
-    const boundR = storage(this.jumpBound, 'vec4', CLOUD_LAYER_MAX * JUMP_LAYER_CELLS).toReadOnly();
     const readN = (l: Any, rel: Any, pic: Any = nearT): Any => {
       const o = off.element(l);
       const uvN = rel.xz.add(o.xy).div(CLOUD_MAP_RINGS.near.span).add(0.5);
@@ -944,22 +647,15 @@ export class CloudMapGpu {
         const o = off.element(l);
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2).add(1)).level(0);
       },
-      // Row 24a's item 7: the gate's page by the same rule (the lane, the deck of its own's flag): the same picture, no binding more.
-      stormGateAt: (layer: Any, rel: Any): Any => {
-        const l = int(layer);
-        const o = off.element(l);
-        return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.add(STORM_GATE_PAGE0)).level(0);
-      },
+      // (The lean round: row 24a's item 7, the storm light gate's page read, `stormGateAt`, is out on this branch with the gate.)
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),
       typeSlot: (type: Any, k: number): Any => types.element(int(type).mul(CLOUD_TYPE_VEC4).add(k)),
       frame,
       band: (i: Any): Any => bands.element(int(i)),
-      // The empty-air jump: a layer's offsets into its wrapped rings (the near ring's xy, the far's zw: the face's own reads' `off`), and
-      // its bound at a cell (`cloudJump.ts`' layout: the far ring's cells, then the near ring's), read only.
-      ringOff: (layer: Any): Any => off.element(int(layer)),
-      jumpBound: (layer: Any, cell: Any): Any => boundR.element(int(layer).mul(int(JUMP_LAYER_CELLS)).add(int(cell))),
+      // (The lean round: the empty-air jump's reads, a layer's ring offsets and its bound at a cell, `ringOff` and `jumpBound`, are out on
+      // this branch with the jump.)
     };
     // (The lean round: C2.1's face as C1's tip wrote it, each ring's read written twice for the programs probe's `before`, debugging's
     // alone, is out on this branch with `before`.)
@@ -1526,48 +1222,7 @@ export class CloudMapGpu {
     e.z = src.count;
     // Step 3's part 3: the storm slice's numbers (`stormSliceFrameInto`'s, this frame's).
     copyInto(this.stormV, STORM_SLICE_U, STORM_SLICE_VEC4 * 4);
-    // The empty-air jump: the numbers the bound reads, as the march's writers wrote them this frame (the march's frame runs before the
-    // map's dispatch): each layer's storm rise (the warp's offset's lane, `writeOffsets`) and the most cumulonimbus mark of its types (the
-    // cut's curves' w, `writeRecipeFrame`), then "Bases from the map", "Towers raise", the map's tower gain, the base channel's scale,
-    // the growth over the tops and the anvil's reach.
-    const V = CLOUD_LAYER_VEC4 * 4;
-    const rc = RECIPE_U.rc;
-    // (Cumulonimbus's own curve, a storm core's, `RECIPE_U.cb[0]`: a column that may have no top by it too.)
-    const cb0 = RECIPE_U.cb[0];
-    for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
-      const v = this.jumpV[l];
-      v.x = STORM_LAYERS[l * STORM_LAYER_FLOATS + 2];
-      const ta = stack[l * V + 4] | 0;
-      const tb = stack[l * V + 5] | 0;
-      const tc = stack[l * V + 6] | 0;
-      let cb = 0;
-      let open = jumpCurveOpen(cb0.x, cb0.y) ? 1 : 0;
-      if (ta >= 0 && ta < rc.length) {
-        if (rc[ta].w > cb) cb = rc[ta].w;
-        if (jumpCurveOpen(rc[ta].x, rc[ta].y)) open = 1;
-      }
-      if (tb >= 0 && tb < rc.length) {
-        if (rc[tb].w > cb) cb = rc[tb].w;
-        if (jumpCurveOpen(rc[tb].x, rc[tb].y)) open = 1;
-      }
-      if (tc >= 0 && tc < rc.length) {
-        if (rc[tc].w > cb) cb = rc[tc].w;
-        if (jumpCurveOpen(rc[tc].x, rc[tc].y)) open = 1;
-      }
-      v.y = cb;
-      v.z = open;
-      v.w = 0;
-    }
-    const g0 = this.jumpV[CLOUD_LAYER_MAX];
-    g0.x = RECIPE_TUNE.baseFromMap;
-    g0.y = RECIPE_TUNE.towersRaise;
-    g0.z = CLOUD_MAP_TUNE.towerGain;
-    g0.w = CLOUD_FEED.baseScale;
-    const g1 = this.jumpV[CLOUD_LAYER_MAX + 1];
-    g1.x = CLOUD_TUNE.growOverTops;
-    g1.y = CLOUD_LOOK.anvilReach;
-    g1.z = 0;
-    g1.w = 0;
+    // (The lean round: the empty-air jump's numbers for its bound, `jumpV`, are out on this branch with the jump.)
   }
 
   /**
@@ -1607,19 +1262,12 @@ export class CloudMapGpu {
    * (pass 3, wave 2, maker B: every `CLOUD_MAP_PARTS.near`-th row of the near ring and `far`-th of the far from the turn,
    * the turn moved on after).
    */
-  compute(renderer: Any, fullAsked: boolean, storms = false): void {
+  compute(renderer: Any, full: boolean, storms = false): void {
     const timing = this.timing;
     const part = this.timePart;
     if (timing) this.timer ??= new GPUTimer(renderer);
-    // The empty-air jump: its computes beside the rings (the slots' reset, the rings and the slice gathering, the bound) wherever a way
-    // could take the skip now (`jumpGathers`: the flight flip of 4 December, so on foot with no ship the map's computes are the build
-    // before the jump's), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its
-    // rows.
-    // (The lean round: the march's empty-air jump is out on this branch, so no way gathers its bound: the map's gathering computes stay
-    // built, never dispatched, the map otherwise untouched.)
-    const jump: boolean = false;
-    // Step 6b: at boarding the rings gathered in their parts over a whole turn of them (`JUMP_SPREAD`), the march jumping from its end.
-    const full = jumpGatherBefore(this.gather, jump, fullAsked, CLOUD_MAP_PARTS.far);
+    // (The lean round: the empty-air jump's computes beside the rings, its gathering and its bound, and step 6b's spreading of their first
+    // whole write at boarding, are out on this branch with the jump: the map dispatches the rings and the slice alone, as before it.)
     // The parts' turn into the uniform (a small whole number, never boxed) before the dispatch reads it.
     this.extraV.w = this.turn;
     // Step 3's part 3: where a storm layer stands, the storm slice beside the rings (its table's window uploaded first); a fair sky
@@ -1628,10 +1276,9 @@ export class CloudMapGpu {
       this.uploadStorms(renderer);
       this.stormDispatches++;
     }
-    const both = jump ? (storms ? (full ? this.withStormJ : this.withStormPartsJ) : full ? this.bothJ : this.bothPartsJ) : storms ? (full ? this.withStorm : this.withStormParts) : full ? this.both : this.bothParts;
-    if (part === 0 || jump) {
-      // Both rings in one compute pass, one submission (two calls were two submissions with the card idle between them). (With the
-      // jump on, the console's split timings are not taken: its reset and its bound must stand round the rings in the one pass.)
+    const both = storms ? (full ? this.withStorm : this.withStormParts) : full ? this.both : this.bothParts;
+    if (part === 0) {
+      // Both rings in one compute pass, one submission (two calls were two submissions with the card idle between them).
       if (timing) this.timer.begin();
       renderer.compute(both);
       if (timing) this.spans.push(this.timer.end());
@@ -1660,13 +1307,6 @@ export class CloudMapGpu {
       this.turn = this.turn + 1 < CLOUD_MAP_PARTS.far ? this.turn + 1 : 0;
     }
     this.dispatches++;
-    // The march jumps only once the slots hold the rings as they stand (from this dispatch on, with the switch on): after a whole write,
-    // or (step 6b) the last of a whole turn of parts gathered since the first that gathered.
-    JUMP_STATE.valid = jumpGatherAfter(this.gather, jump, full);
-    if (jump) {
-      JUMP_STATE.dispatches++;
-      if (full) JUMP_STATE.wholes++;
-    }
   }
 
   /** Timing (`time`): three's own timer round both computes, each frame's span kept until read. Off, nothing of it is made. */
@@ -1704,10 +1344,11 @@ export class CloudMapGpu {
     const t0 = performance.now();
     // Pass 3, wave 2 (maker B): the parts' computes with the whole rings' (four compute pipelines, none built in play). Step 3's part 3:
     // and the storm slice's two with them (warmed with the map's, so a storm day builds nothing in play).
-    // The empty-air jump: the gathering variants of all six, the slots' two resets and the bound, with them (none built in play).
+    // (The lean round: the empty-air jump's gathering variants of all six, the slots' two resets and the bound, nine more, are out on this
+    // branch with the jump.)
     // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.map` (not named: a name would enter the program's text); a failed one stands the clouds down.)
-    markCloudComputes([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode, ...this.withStormJ, ...this.withStormPartsJ], 'map');
-    await renderer.compileComputeAsync([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode, ...this.withStormJ, ...this.withStormPartsJ]);
+    markCloudComputes([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode], 'map');
+    await renderer.compileComputeAsync([this.nearNode, this.farNode, this.nearPartNode, this.farPartNode, this.stormNode, this.stormPartNode]);
     censusNow(renderer);
     this.warmMs = performance.now() - t0;
     this.warmed = true;
@@ -1729,11 +1370,11 @@ export class CloudMapGpu {
    * Step 3's part 3: one layer's storm slice page read back (its first page, half floats decoded), asynchronously (never in a frame): the
    * check's read against the twin. Four numbers a texel, the storage's own order (wrapped as the far ring is).
    */
-  async readBackStorm(renderer: Any, layer: number, life: boolean | 'two' | 'gate' = false): Promise<Float32Array> {
+  async readBackStorm(renderer: Any, layer: number, life: boolean | 'two' = false): Promise<Float32Array> {
     const N = CLOUD_MAP_RINGS.far.size;
-    // (Part 4: `life` true reads the layer's life page; part 5, 'two' its second page.)
-    // (Row 24a's item 7: 'gate' its gate page.)
-    const page = life === 'gate' ? STORM_GATE_PAGE0 + layer : life === 'two' ? layer * 2 + 1 : life ? STORM_LIFE_PAGE0 + layer : layer * 2;
+    // (Part 4: `life` true reads the layer's life page; part 5, 'two' its second page. The lean round: row 24a's item 7's 'gate', its
+    // gate page, is out on this branch with the gate.)
+    const page = life === 'two' ? layer * 2 + 1 : life ? STORM_LIFE_PAGE0 + layer : layer * 2;
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(this.storm, 0, 0, N, N, page), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     const h = new Uint16Array(raw.buffer, raw.byteOffset, N * N * 4);
     const out = new Float32Array(N * N * 4);

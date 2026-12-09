@@ -40,7 +40,7 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
 GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
 // On to start (his choice); this harness is the bake's, so it holds it on whatever the start.

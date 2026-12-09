@@ -91,8 +91,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   stormReach: 'metres a layer holding towers or storms reaches',
   towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
   fade: "the share of each layer's reach over which its clouds fade out",
-  // The look wave, round 1: sampling.
-  // The colour wave (pass 3, W1): the fine surface step.
+  // (The lean round: the look wave's round 1's sampling, the hashed jitter, and the colour wave's fine surface step are out on this
+  // branch: no rows of theirs stand here.)
   // Pass 3, W2a ("no fur"): the sampling and the history over frames.
   lensStep: 'metres a step at the lens (fogs a hull close by in flight by degrees)',
   lensGrow: "that step's growth, metres a metre out, until it meets the near step",
