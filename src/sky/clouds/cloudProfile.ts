@@ -280,41 +280,15 @@ export const PROFILE_LOOK = {
    * the start is 0 and the two types that differ have their own lifts (`PROFILE_TYPE_TUNE`'s reasons).
    */
   coverLift: 0,
-  /**
-   * How near an empty point stands to where the eroded density begins, for the march's approach (the static wave's walk again
-   * in approach steps near a cloud): the profile less the noise's bite over this band, the margin `cloudNear` counts in (today's
-   * model counts widths of its cover cut's band). 0.3: some 200 m at an ordinary heap's edge, where the grade climbs from its
-   * rim to its heart over a heap's radius; wider walks more, narrower lets a far step graze an edge and leave the held dots.
-   * Measured on the bench (the shape proof's notes): the grain's 99th at 0.15 / 0.3 / 0.6, V2 7.12 / 6.55 / 6.36, rain-clear
-   * 9.44 / 8.97 / 8.85, the cumulus alone from the ground 9.16 / 9.20 / 10.50, the cirrocumulus 6.25 / 6.10 / 6.11, against the
-   * profile's own render of fine steps 5.46, 7.68, 8.02 and 4.93; 0.6 buys little more and walked a flicker of 29 once.
-   * The march's sampling, not a look.
-   */
-  nearBand: 0.3,
+  // (The lean round: `nearBand`, how near an empty point stood to where the eroded density begins, the margin the march's approach
+  // counted in, is out on this branch with the approach, critique 8.1's first add-back.)
   /**
    * Today's inner glow (`CLOUD_LOOK.glow`) as a share in this model, beside the glow by depth (`glow`): both brighten a heart
    * toward the sun, so it starts at a half (WIRING section 4) and he judges both. 1 is today's whole.
    */
   todayGlow: 0.5,
-  /**
-   * Metres from the lens past which this model's program holds each pixel's jitter still (today's `CLOUD_TUNE.jitterHoldFrom`,
-   * 250, Nubis Cubed's: nearer, the jitter walks each frame and the history averages it). This model's near cloud carries the
-   * composite's finer billows, and in flight mode (every pixel marched each frame, a short history) the walked jitter on it
-   * flickered past the static wave's gate inside a deck: 2.85 and 2.61 levels at the 99th at the bench's altocumulus and
-   * stratocumulus flight stills, held everywhere 0.84 and 0.72 (the shape proof's notes, the flight flicker's experiments; the
-   * finer noise, the sharpening and the noise's level each moved it little). Held everywhere the flown passes in this model
-   * ghost as they do walked (over 6 L*: V6 0.05 against 0.04, the gap 1.07 against 1.07, the pod 0.48 against 0.49, Kachirho
-   * 0.34 against 0.30), so it starts at 0, held at every distance. The march's sampling, not a look. Measured again by the shape
-   * proof's fixer with the noise floored by the step (`stepMip`): walked within 250 m those two stills still flicker 2.59 and
-   * 2.17 (1.74 and 1.90 with `stepMip` 0), and the near heaps' frozen dots in flight do not change (the cumulus flight still
-   * 8.40 L* from its fine-stepped render held, 8.38 walked): those dots are the shared stride over clear map (`clearMostFlight`
-   * 900 m), which steps over parts of a heap at the same pixels every frame once the jitter is held; with the fine render's
-   * strides alone (`clearMost` and `clearMostFlight` 60) the same still stands 1.07 L* from it. The brief keeps the strides
-   * shared, so the dots are reported, not mended here; and those strides cost the profile 2.38 to 2.42 ms in flight on High
-   * (today's 2.56 to 2.63), over its 2.0, so they are no trade either. The owner's pick after the flight stride was measured:
-   * `clearMostFlight` 150, which takes that still to 2.83 L* (its reason in `cloudTune.ts`).
-   */
-  holdFrom: 0,
+  // (The lean round: `holdFrom`, the distance past which the march held each pixel's jitter still, nearer walking its phase each frame,
+  // is out on this branch with the walked jitter: at its start, 0, every pixel held one fraction everywhere.)
   /**
    * How much finer than the march's own step the composite may be read at a lit sample, in levels: its level is the larger of
    * the pixel's footprint's (the static wave's rule) and the step's length's less this many (the 2023 readers' correction,
@@ -356,9 +330,7 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   relaxToward: [0.005, 1],
   noiseTile: [25, 4000],
   coverLift: [-0.95, 8],
-  nearBand: [0.01, 1],
   todayGlow: [0, 2],
-  holdFrom: [0, 20000],
   stepMip: [0, 12],
 };
 
@@ -664,16 +636,7 @@ export function liftGradeOf<N>(o: ShapeOps<N>, grade: N, lift: N): N {
   return o.mul(lowered, gateOf(o, g));
 }
 
-/**
- * The profile's margin for the march's approach (the static wave's walk near a cloud): how far a point stands
- * from where its eroded density begins, the profile `dim` less the noise's `bite` over `band` (under nought outside, nought at
- * the eroded edge, over nought inside); far (−8, the march's start for "no cloud near") where the point is outside its cloud's own
- * column or the map lays no grade, so clear sky and the air over a heap's top are never "near" however low the noise stands.
- */
-export function profileMarginOf<N>(o: ShapeOps<N>, dim: N, bite: N, inside: N, band: N): N {
-  const m = o.div(o.sub(dim, bite), o.max(band, o.k(1e-3)));
-  return o.add(o.k(-8), o.mul(o.add(m, o.k(8)), inside));
-}
+// (The lean round: the profile's margin for the march's approach, `profileMarginOf`, is out on this branch with the approach.)
 
 /**
  * The full density's answer carries the light's depth into the profile beside the height share (the lesson "a density that

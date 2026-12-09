@@ -1,0 +1,86 @@
+// The lean clouds experiment, round 1 (this branch only): the march's step loop as critique 8.1's floor builds it. Node builds no WGSL, so
+// what only the card runs is pinned as the march's own text, and the programs a pass builds and draws are read from the pass's own code:
+// the fine walk's core present (its entry test and search, its fine step and the thin cloud's lengthening, its depth end, its empties,
+// its allowance); one full density call a step and the walk's search's, no other; the state the loop carries, fifteen; one held jitter a
+// pixel; the patches out of the loop gone with their dials; four programs, eight compiles; the flight way on the raised budget.
+//
+// Run: node tools/swg/tests/cloudLean.test.ts
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = (p: string): string => readFileSync(join(here, '../../../src', p), 'utf8').replace(/\r\n/g, '\n');
+
+let checks = 0;
+const ok = (cond: boolean, what: string): void => {
+  assert.ok(cond, what);
+  checks++;
+  console.log(`ok   ${what}`);
+};
+
+const march = src('sky/clouds/cloudMarch.ts');
+const graphAt = march.indexOf('export function marchGraph(');
+const graphEnd = march.indexOf('\n}\n', graphAt);
+const graph = march.slice(graphAt, graphEnd);
+const loopAt = graph.indexOf("name: 'cs' }");
+const beforeLoop = graph.slice(graph.indexOf('    const stored = storedOf()'), loopAt);
+const code = graph.replace(/\/\/.*$/gm, '');
+const loop = graph.slice(loopAt, graph.indexOf('    const endD = min(maxT, T1.y);'));
+ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100, 'the march graph and its step loop are found');
+
+// ------------------------------------------------------------------------------------------------ the fine walk's core
+ok(/const clEnter = T12\.z\.greaterThan\(0\)\.and\(clOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(clReach\)\.and\(clBase\.lessThan\(ds0\)\)\.and\(float\(spent\)\.lessThan\(T16\.x\)\);/.test(loop), "the walk's entry test: on, armed after an empty sample, cloud met, within its reach, a fine step shorter than the step, within its allowance");
+ok(/const halvings = int\(min\(max\(T7\.z, ceil\(log2\(max\(cb\.sub\(ca\)\.div\(clBase\), 1\)\)\)\), EDGE_SEARCH_MOST\)\.add\(0\.5\)\);\n\s*Loop\(\{ start: int\(0\), end: halvings, type: 'int', condition: '<', name: 'ck' \}/.test(loop), "its search: `edgeSearch` halvings at least, as many as bracket the edge within a fine step, never past six");
+ok(/export const EDGE_SEARCH_MOST = 6;/.test(march), 'the search halves at most six times');
+ok(/const clDs = select\(clThin, min\(clBase\.mul\(max\(T13\.y\.div\(max\(clSig\.mul\(clBase\), 1e-6\)\), 1\)\), base\), clBase\)/.test(loop), "the fine step, lengthened toward the distance step where the last fine sample was thin (`cloudStepTau`)");
+ok(/If\(clIn\.greaterThanEqual\(T14\.z\)\.or\(float\(spent\)\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);/.test(loop), "the depth end (`cloudStepDepth`) and the allowance end the walk in cloud");
+ok(/If\(clEmpty\.greaterThanEqual\(T13\.x\)\.or\(float\(spent\)\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);\n\s*sfWas\.assign\(1\);/.test(loop), "`cloudStepEmpty` empties in a row past the edge, or the allowance, give the ray back to the distance step, armed");
+ok(/If\(tm\.greaterThanEqual\(clFrom\), \(\) => \{\n\s*clEmpty\.addAssign\(1\);/.test(loop) && !/const near\b|If\(near\b/.test(loop), "an empty sample past the edge counts, with no reset near a cut (the approach's, out)");
+ok(/const fStep = select\(clOn\.greaterThan\(0\.5\), min\(ds, clBase\), ds\);/.test(loop), "the density's read floor in the walk is its fine step before the thin lengthening");
+ok(/cs\.greaterThanEqual\(steps\.add\(spent\)\)/.test(loop), "one spent counter, added to the ray's budget");
+ok(/sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);\n[\s\S]{0,200}clOn\.assign\(0\);/.test(loop), "a band's entry arms the walk at its edge and ends a walk under way");
+ok(/grow\.assign\(select\(inFine, float\(1\), min\(grow\.mul\(select\(fract\(d\.w\)\.lessThan\(1e-3\), T2\.x, float\(1\)\)\), T2\.w\)\)\);/.test(loop), "the stride grows over clear map (and a heap's top) to `growMost`, held at one in the walk");
+
+// ------------------------------------------------------------------------------------------------ the density's calls
+const densCalls = loop.match(/\bdens\(/g) ?? [];
+ok(densCalls.length === 2, `one full density call a step and the walk's search's, no other (${densCalls.length})`);
+ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)\)/.test(loop) && /If\(vec4\(dens\(cp, cy, cm\.mul\(T14\.x\)\)\)\.x\.greaterThan\(1e-7\)/.test(loop), "the step's call and the search's");
+
+// ------------------------------------------------------------------------------------------------ the state the loop carries
+const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
+const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
+ok(carried.length === 15, `the loop carries fifteen values (today's 24 less the surface walk's five, the approach's two, its own counter and the jump's): ${carried.join(', ')}`);
+ok(['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'grow', 'sfWas', 'sfLast', 'spent', 'clOn', 'clFrom', 'clEmpty', 'clSig', 'clIn'].every((v) => carried.includes(v)), 'the ray, its light and its sums, the growth, the arming, the counter and the walk');
+
+// ------------------------------------------------------------------------------------------------ the jitter
+ok(/const jit = select\(jitOn, bln, float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /const tm = t\.add\(ds\.mul\(jit\)\)\.toVar\('swgCloudTm'\);/.test(loop), "one held jitter a pixel, the blue noise's, each step's sample within its own stretch");
+ok(!/interleavedGradientNoise|pcg3Node|jitH|jitHeld|jitIn|holdAt|TR\.z/.test(code), 'the walked, interleaved and hashed jitters and the start share are gone');
+
+// ------------------------------------------------------------------------------------------------ the patches out
+ok(!/\bsfOn\b|\bsfLeft\b|\bsfIn\b|\bsfMore\b|\bsfDs\b/.test(code), 'the surface walk is gone');
+ok(!/\bclMiss\b|\bclMarg\b|clApp|clEase/.test(code), 'the approach is gone');
+ok(!/straddl|growSearch|T10\b/.test(code), 'the straddle and its search on grown steps are gone');
+ok(!/jumpWalkFn|jumpAt|swgCloudJumpWalk|JUMP_EVERY/.test(march.replace(/\/\/.*$/gm, '')), 'the empty-air jump is gone from the march');
+ok(!/stormGateAt|R\.gate|ungated/.test(march.replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '')), 'the storm light gate is gone from the march');
+ok(!/MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES|v\.ceiling|v\.probe|v\.arrays/.test(march.replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '')), "debugging's builds of today's code are gone: `before`, the ceiling, the light probes, the six arrays");
+const gone = ['jitterHashFrom', 'surfaceSteps', 'surfaceStep', 'surfaceReach', 'surfaceDepth', 'surfaceFlight', 'surfaceSeen', 'surfaceFrom', 'blueNoise', 'jitterStart', 'searchReach', 'searchFlight', 'straddle', 'straddleDepth', 'growSearch', 'cloudNear', 'cloudApproach', 'cloudApproachEase', 'cloudNearFrom'];
+ok(gone.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)), "the patches' dials are gone with them");
+ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance (`holdFrom`) is gone");
+ok(['edgeSearch', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost', 'clearGrow', 'growMost', 'growOverTops'].every((k) => k in CLOUD_TUNE), "the floor's dials stay");
+
+// ------------------------------------------------------------------------------------------------ the programs
+ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin');
+ok(!/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), "no second program of each (the jump's twin)");
+const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
+ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each program compiled against its two targets: eight compiles');
+
+// ------------------------------------------------------------------------------------------------ the ways
+ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.flightWay === WAY_RAISED && CLOUD_TUNE.footWay === WAY_RAISED, 'flight and foot start on the raised budget');
+const said = tuneMarch({ flightWay: 1 });
+ok(said.length === 1 && /the skip is out/.test(said[0]) && CLOUD_TUNE.flightWay === WAY_RAISED, 'the skip is refused in words');
+
+console.log(`cloudLean: ${checks} checks passed`);

@@ -220,11 +220,12 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
   // The cheap pass (shipped off, measured dearer than the full density at every step), the detail's fade and the curved decks
   // (shipped flat) went in the shape rebuild's step 2: the march takes the full density at every step, every height plain.
   ok(!/densP|swgCloudProbe|T3\./.test(m) && !('probe' in CLOUD_TUNE) && !('detailNear' in CLOUD_TUNE) && !('curveRadius' in CLOUD_TUNE), 'no cheap pass, no detail fade and no curved decks are left in the march or its dials');
-  ok(/const heightOf = \(q: Any\): Any => camY\.add\(q\.y\);/.test(m) && /const ta = band\.x\.sub\(camY\)\.div\(dy\);/.test(m), 'every sample and band through one plain height (the flat decks the curve shipped as)');
+  ok(/const heightOf = \(q: Any\): Any => camY\.add\(q\.y\);/.test(m) && /const ta = band\.x\.sub\(camY\)\.div\(dyB\);/.test(m), 'every sample and band through one plain height (the flat decks the curve shipped as)');
   // (Row 24a's item 6: a bake program adds the sky's openness to the column above; today's program reads `d.z` alone, as before, and so do item 0's light probes.)
-  ok(/const sky = skyLightOf\(LIGHT_NODE, v\.bake > 0 && !probing \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z, L8\.x, L8\.z\);/.test(m) &&/ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
+  ok(/const sky = skyLightOf\(LIGHT_NODE, v\.bake > 0 \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z, L8\.x, L8\.z\);/.test(m) &&/ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
   ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(m) && /atDepthLast\(k, run, \(\) => tauN\.assign\(tau\)\);/.test(m) && /if \(run === null\) \{\s*if \(k === DEPTH_STEPS - 1\) then\(\);\s*\} else if \(run\.last >= 0\) \{\s*if \(run\.n === 1\) then\(\);\s*else If\(run\.i\.equal\(int\(run\.last\)\), then\);/.test(m), "the rims and the glow read the light march's first steps' depth");
-  ok(/const phS = phaseRay\(n\.sunDir, 'S'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m), 'the phases are worked once a ray and the octaves once a sample, for every body');
+  // (The lean round's `lean/1-reread`: the phases are worked at the lit sample from the ray's way, no longer carried across the loop.)
+  ok(/const phS = phaseRay\(dirS, n\.sunDir, 'SL'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m), 'the phases are worked at the lit sample and the octaves once a sample, for every body');
   ok(/const ld = this\.lightWay\(\);/.test(m), "the light march's way is the clouds' own (the sun while it lights them)");
 }
 

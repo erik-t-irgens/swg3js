@@ -83,6 +83,10 @@ export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
   { id: `kashyyyk storm ${d / 1000} km from 4 km, its twin at the ground`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { ...TWIN_DOWN, raise: 4000 } },
 ]);
 
+// The lean clouds experiment, round 1 (`--costs flight`): the three flight moments and the stormy worlds in flight at 3 km, where the
+// lean's flight (`lean/1a`, on the raised budget) and flying drawn as on foot (`lean/1b`) are timed.
+export const COSTS_FLIGHT = [...COSTS_STANDARD, ...COSTS_STORMS].filter((c) => c.ship === true);
+
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
   // Row 24a's item 7 (the calm twin and the storm light gate, `--costs gate`): every fair view (the standard five, Naboo's fair day),
@@ -102,6 +106,7 @@ export function costsFor(name) {
     : name === 'water' ? [...COSTS_STANDARD, ...COSTS_FAIR]
       : name === 'stood' ? COSTS_STOOD
         : name === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS]
+        : name === 'flight' ? COSTS_FLIGHT
           : name === 'far' || name === 'reach' ? COSTS_FAR
             : name === 'jump' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR]
               : name === 'flip' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT]

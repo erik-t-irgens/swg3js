@@ -23,6 +23,12 @@ import * as v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { DYN_BANDS, DYN_CLOCK, DYN_IN, DYN_SETTLE, DYN_STALL_MS, DYN_STATE, DYN_TUNE, DYN_WINDOW, DynState, dynBands, dynCard, dynFloorOf, dynReset, dynStep, dynStepsOf, dynWatchPage } from '../../../src/sky/clouds/cloudDyn.ts';
 import { atBase } from './atBase.ts';
+import { register } from 'node:module';
+import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { extractOldSrc, REPO } from './airTrees.ts';
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 import * as THREE from 'three';
 import { CLOUD_U, GpuCloudPass, giveWayActs, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_TIER_STEPS, CLOUD_TUNE, setCloudTier } from '../../../src/sky/clouds/cloudTune.ts';
@@ -519,35 +525,52 @@ const ok = (cond: boolean, what: string) => {
 // ------------------------------------------------------------------------------------------------ 5d. his choice A (C1.5)
 {
   // At the starts (the floor 1, in flight off) the march's way is 85b8ff2's to the bit over every tier, way, level and flight, the
-  // old `writeWayInto` loaded out of git (reading today's tune and the controller's level, as both share them).
-  type March = { writeWayInto: typeof writeWayInto };
+  // old `writeWayInto` loaded out of git. (The lean round: the old march no longer loads against today's tree, whose tune lost the
+  // jump's gathering, so 85b8ff2's whole tree is loaded and its own tune and controller set beside today's; the jump's lane is out with
+  // the skip, whose number writes today's budget, as the skip's steps were: the steps' lanes are compared.)
   const C1_BASE = '85b8ff2a62fc0712899e2ca3c2dcca8beec7623a';
-  const old = await atBase<March>('src/sky/clouds/cloudMarch.ts', C1_BASE);
+  const OLD = extractOldSrc(C1_BASE);
+  process.on('exit', () => {
+    try {
+      rmSync(dirname(OLD), { recursive: true, force: true });
+    } catch {
+      /* a temporary folder the system clears in its own time */
+    }
+  });
+  register(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href, import.meta.url, { data: { roots: [OLD, join(REPO, 'src')], packageBase: join(REPO, 'package.json') } });
+  const at = async (p: string): Promise<Any> => await import(pathToFileURL(join(OLD, p)).href);
+  const old = await at('sky/clouds/cloudMarch.ts');
+  const OT = await at('sky/clouds/cloudTune.ts');
+  const OD = await at('sky/clouds/cloudDyn.ts');
   const keep = { foot: T.footWay, flight: T.flightWay, level: DYN_STATE.level };
   const U = CLOUD_U;
-  const lanes = (): string => `${U.t0.x},${U.st.x},${U.st.y},${U.t10.x}`;
+  const OU = old.CLOUD_U;
+  const lanes = (u: Any): string => `${u.t0.x},${u.st.x},${u.st.y}`;
   let cases = 0;
   let differ = 0;
   for (const tier of ['low', 'medium', 'high', 'ultra'] as const) {
     setCloudTier(tier);
+    OT.setCloudTier(tier);
     for (let foot = 0; foot <= 2; foot++) {
       for (let flight = 0; flight <= 2; flight++) {
         T.footWay = foot;
         T.flightWay = flight;
+        OT.CLOUD_TUNE.footWay = foot;
+        OT.CLOUD_TUNE.flightWay = flight;
         for (const level of [0, 0.125, 0.25, 0.5, 0.75, 1]) {
           DYN_STATE.level = level;
+          OD.DYN_STATE.level = level;
           for (const flying of [false, true]) {
             writeWayInto(U, flying);
-            const now = lanes();
-            old!.writeWayInto(U, flying);
-            if (lanes() !== now) differ++;
+            old.writeWayInto(OU, flying);
+            if (lanes(U) !== lanes(OU)) differ++;
             cases++;
           }
         }
       }
     }
   }
-  ok(old !== null && DYN_TUNE.floor === 1 && DYN_TUNE.inFlight === 0 && differ === 0, `at its starts (fewest steps 1, in flight off) the march's steps and jump lane are 85b8ff2's in all ${cases} cases (four tiers, three ways each on foot and in flight, six levels)`);
+  ok(DYN_TUNE.floor === 1 && DYN_TUNE.inFlight === 0 && differ === 0 && cases === 432, `at its starts (fewest steps 1, in flight off) the march's steps are 85b8ff2's in all ${cases} cases (four tiers, three ways each on foot and in flight, six levels; the lean round: the jump's lane out, the skip's number today's budget)`);
   // The lever's reach, as a table: at the starts, on foot on the raised budget alone, never on a cut, never in flight.
   const acts = (flying: boolean, cut: boolean, way: number): boolean => {
     if (flying) T.flightWay = way;
@@ -557,7 +580,8 @@ const ok = (cond: boolean, what: string) => {
   const table = [0, 1, 2].map((w) => `${acts(false, false, w)}/${acts(false, true, w)}/${acts(true, false, w)}/${acts(true, true, w)}`).join(' ');
   ok(table === 'false/false/false/false false/false/false/false true/false/false/false', `at the starts the lever reaches the march on foot on the raised budget alone, never on a cut, never in flight (${table})`);
   setCloudTier('high');
-  // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row on foot, also on the skip.
+  // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row on foot, also on the skip's
+  // number (today's budget on this branch, the lean round).
   DYN_TUNE.floor = 0.5;
   DYN_STATE.level = 1;
   T.footWay = 2;

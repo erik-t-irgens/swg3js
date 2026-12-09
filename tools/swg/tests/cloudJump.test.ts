@@ -17,6 +17,9 @@
 //   5. the card's wiring as text where only the card holds it: the march tests the air once a step, outside the fine walks, past the lens,
 //      before the step's rule, under its lane; the walk and the landing call the shared functions; the map's computes gather, reset and
 //      bound with them, and are warmed with the map's.
+// (The lean clouds experiment, round 1, this branch only: the jump is out of the march with its way, its lane and its dry step, critique
+// 8.1's. What the march held of it is held gone here (parts 1, 4 and 5); the jump's own module and the map's computes stand as they were,
+// built and warmed but not dispatched, so parts 2, 3 and the map's half of 5 still run them.)
 //
 // Run: node tools/swg/tests/cloudJump.test.ts
 import assert from 'node:assert/strict';
@@ -26,6 +29,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -72,14 +76,11 @@ function rngOf(seed: number): () => number {
 
 // ------------------------------------------------------------------------------------------------ 1. the landing
 {
-  // The march's dry landing is its walk's own step over clear air, written with the same calls: the stride from `stepOfT` at the growth
-  // now and the longest stride, the growth as an empty sample multiplies it (the step's Else branch, over a sample with no cover met).
+  // (The lean round: the march takes no dry step, its walk's own step over clear air every step; the numbers below still hold the walk's
+  // steps over a stretch, which the jump's module would land on.)
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
-  const dry = loop.slice(loop.indexOf("name: 'jd'"), loop.indexOf('const base = stepOfT(t);'));
-  ok(/const dds = float\(clearStrideOf\(SHAPE_NODE, stepOfT\(t\), grow, T12\.y\)\)/.test(dry) && /const ds0 = float\(clearStrideOf\(SHAPE_NODE, base, grow, T12\.y\)\)/.test(loop) && /const base = stepOfT\(t\);/.test(loop), "the dry step's stride is the walk's own over clear air (the same calls on the same numbers: the landing is the walk's step to the bit)");
-  ok(/grow\.assign\(min\(grow\.mul\(T2\.x\), T2\.w\)\);/.test(dry) && /grow\.assign\(select\(inFine\.or\(clOn\.greaterThan\(0\.5\)\), float\(1\), min\(grow\.mul\(select\(fract\(d\.w\)\.lessThan\(1e-3\), T2\.x, float\(1\)\)\), T2\.w\)\)\);/.test(loop), 'the dry step multiplies the growth as an empty sample with no cover met does');
-  ok(/If\(t\.add\(dds\)\.greaterThan\(jr\.x\), \(\) => \{\s*Break\(\);\s*\}\);\s*dryPrev\.assign\(t\);\s*t\.addAssign\(dds\);/.test(dry) && /sfLast\.assign\(dryPrev\.add\(t\.sub\(dryPrev\)\.mul\(jitAt\(dryPrev\)\)\.mul\(jitIn\)\)\);/.test(dry), "a dry step is taken only where its whole stretch stands in the proven air, and the last one's sample place is the walk's last empty sample");
+  const code = m.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  ok(!/name: 'jd'|jumpWalkFn|jumpFreeOf|\bT10\b|jumpAt|dryPrev/.test(code) && /const ds0 = float\(clearStrideOf\(SHAPE_NODE, base, grow, T12\.y\)\)/.test(code), "the lean round: the march takes no dry step and walks every step by its own stride over clear air");
   // Over numbers: the walk's own steps (the game's `stepAt` and `clearStrideOf`) taken dry over random proven stretches stop at the last
   // that fits, every skipped stretch inside the proven air.
   const R = rngOf(11);
@@ -778,7 +779,28 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const T = TU.CLOUD_TUNE;
   const L = SH.CLOUD_LOOK;
   // (The jump's switch became the flight flip's ways on 4 December: the lane is written by `writeWayInto` by the way flight mode takes,
-  // here the way on foot, the frame's `writeDials` writing it no more. `cloudFlightFlip.test.ts` holds the flip itself.)
+  // here the way on foot, the frame's `writeDials` writing it no more. `cloudFlightFlip.test.ts` holds the flip itself. The lean round:
+  // the jump's lane is out of the march with the skip, so the way on foot and the skip, its slots valid or not, write the build before's
+  // every lane by name but the lanes the patches out on this branch wrote, `leanLanes.ts`.)
+  const named = (u: Any): [string, number][] => {
+    const out: [string, number][] = [];
+    for (const k of Object.keys(u).sort()) {
+      const v = u[k];
+      const add = (x: Any, p: string): void => {
+        if (x && typeof x.x === 'number') out.push([`${p}.x`, x.x], [`${p}.y`, x.y], [`${p}.z`, x.z], [`${p}.w`, x.w]);
+        else if (x && x.elements) x.elements.forEach((e: number, i: number) => out.push([`${p}[${i}]`, e]));
+      };
+      if (Array.isArray(v)) v.forEach((x, i) => add(x, `u.${k}[${i}]`));
+      else add(v, `u.${k}`);
+    }
+    return out;
+  };
+  const differ = (a0: [string, number][], b0: [string, number][]): number => {
+    const [a, b] = leanAligned(a0, b0);
+    let n = a.length === b.length ? 0 : 1;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) n++;
+    return n;
+  };
   const keep = [T.footWay, T.flightWay];
   T.footWay = 0;
   OM.writeDials(OM.CLOUD_U);
@@ -786,20 +808,16 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   MA.writeDials(MA.CLOUD_U);
   MA.writeReachInto(MA.CLOUD_U, null, 0);
   MA.writeWayInto(MA.CLOUD_U, false);
-  const base = numbersOf(OM.CLOUD_U);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `with today's budget every uniform writeDials and the way write is ${BASE}'s to the bit (${base.length} numbers, the jump's lane its 0.5)`);
+  const base = named(OM.CLOUD_U);
+  ok(differ(named(MA.CLOUD_U), base) === 0 && !('t10' in MA.CLOUD_U), `with today's budget every uniform writeDials and the way write is ${BASE}'s to the bit by name (${base.length} numbers), the jump's lane gone (the lean round)`);
   T.footWay = 1;
-  J.JUMP_STATE.valid = false;
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `the skip, before the map's slots hold its rings, every uniform is ${BASE}'s to the bit (the march does not jump)`);
-  J.JUMP_STATE.valid = true;
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  const on = numbersOf(MA.CLOUD_U);
-  ok(MA.CLOUD_U.t10.x === 2 && same(base, on) === 1, 'the skip with its slots valid, the jump\'s lane is 2 and nothing else moves');
+  for (const valid of [false, true]) {
+    J.JUMP_STATE.valid = valid;
+    MA.writeDials(MA.CLOUD_U);
+    MA.writeReachInto(MA.CLOUD_U, null, 0);
+    MA.writeWayInto(MA.CLOUD_U, false);
+    ok(differ(named(MA.CLOUD_U), base) === 0, `the skip's number, the map's slots ${valid ? 'valid' : 'not yet valid'}, writes today's budget and nothing of a jump (the lean round)`);
+  }
   const OS = await load(OLD, 'sky/clouds/cloudShape.ts');
   const w0 = L.warp;
   L.warp = J.JUMP_WARP_MOST + 1;
@@ -809,7 +827,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   MA.writeWayInto(MA.CLOUD_U, false);
   OM.writeDials(OM.CLOUD_U);
   OM.writeReachInto(OM.CLOUD_U, null, 0);
-  ok(MA.CLOUD_U.t10.x === 0.5 && same(numbersOf(OM.CLOUD_U), numbersOf(MA.CLOUD_U)) === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane the build before's)`);
+  ok(differ(named(OM.CLOUD_U), named(MA.CLOUD_U)) === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the uniforms are the build before's by name`);
   L.warp = w0;
   OS.CLOUD_LOOK.warp = w0;
   J.JUMP_STATE.valid = false;
@@ -820,17 +838,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)"));
-  const at = loop.indexOf('If(T10.x.greaterThan(1.5).and(sfOn.lessThan(0.5)).and(clOn.lessThan(0.5)).and(t.greaterThanEqual(jumpAt))');
-  ok(at > 0 && at > loop.indexOf('clOn.assign(0);\n        });') && at < loop.indexOf('const base = stepOfT(t);') && (m.match(/jumpWalkFn\(t,/g) ?? []).length === 1, "the march tests the air once a step, outside the fine walks, after the band's entry and before the step's rule, under its lane");
-  ok(/\.and\(cs\.mod\(int\(JUMP_EVERY\)\)\.equal\(int\(0\)\)\), \(\) => \{/.test(loop.slice(at, at + 300)) && J.JUMP_EVERY === 4, 'the test runs on every fourth step of every ray together');
-  const block = loop.slice(at, loop.indexOf('const base = stepOfT(t);'));
-  ok(/jumpWalkFn\(t, min\(bandEnd, tExit\)\.sub\(1\), dir, dy\)/.test(block) && /jumpAt\.assign\(jr\.y\)/.test(block) && /sfWas\.assign\(1\)/.test(block) && !/[^\w.]t\.assign\(/.test(block), "the jump moves the ray by its dry steps alone and leaves the walk as its skipped samples would (the last empty sample's place, armed, the growth)");
-  const walk = m.slice(m.indexOf('const jumpWalkFn = Fn('), m.indexOf('const out = Fn(() => {'));
-  const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
-  ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit");
-  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5.)
-  ok(/u\.t10\.x = way > WAY_SKIP - 0\.5 && way < WAY_SKIP \+ 0\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && TU.WAY_SKIP === 1, "the jump's lane is on only where the way is the skip, the map's slots valid and the warp within the borders");
+  // (The lean round: the march's test of the air, its walk and the way's lane are out on this branch, part 1's check.)
+  ok(!/u\.t10\.|WAY_SKIP|JUMP_STATE|JUMP_WARP_MOST/.test(m.slice(m.indexOf('export function writeWayInto('), m.indexOf('export function giveWayActs('))) && TU.WAY_SKIP === 1, "the way writes no jump's lane: the skip's number stands, read as today's budget");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A
@@ -852,7 +861,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     ok(rows.every(([, , n, f, t], i) => got[i][0] === n && got[i][1] === f && got[i][2] === t), `the clouds' consolidation, C2.1: each ring's read written once in the game's face (near, B-spline far, far tap: ${got.map((x, i) => `${rows[i][0]} ${x.join('/')}`).join(', ')})`);
   }
   ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && cutP.length > 0 && /m\.assign\(readN\(l, rel\)\);/.test(cutP) && /g\.assign\(readN\(l, rel, near3T\)\);/.test(cutP) && /const fm = vec4\(tap1Of\(l, rel, farT\)\)\.toVar\(\);/.test(cutP) && /const fg = vec4\(tap1Of\(l, rel, far3T\)\)\.toVar\(\);/.test(cutP) && /m\.assign\(mix\(m, fm, k\)\);/.test(cutP) && /g\.assign\(mix\(g, fg, k\)\);/.test(cutP), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
-  ok(/lo\.assign\(min\(lo, b\.x\)\);/.test(m) && /hi\.assign\(max\(hi, b\.y\)\);/.test(m), "the march takes the union of the cells' bounds where both rings are read (this test's walk, part 3)");
+  // (The lean round: the march's union of the cells' bounds, its walk's, is out with the walk.)
   ok(/const jt = jumpTexelOf\(JUMP_MAP, high, v\.x, v\.y, v\.z, v\.w, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
   // (Step 3's part 5 and his notes of 4 December: the broad base by its own pair as a core's, and an anvil's egg as cover with the whole
   // storm top; the ring's towers are in the cut cover the rings' own texels gather, the life page's allowance.)

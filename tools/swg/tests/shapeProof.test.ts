@@ -10,7 +10,8 @@
 //      means, the cover kept for the growth and the column test;
 //   3. the cut held to the code it was cut from (e5c4fc1, written out of git and run beside the tree's): the density at the
 //      body's 1, the light at its shipped switches' sides, and every lane the card still reads, to the bit or within a rounding;
-//   4. the margin the static wave's approach reads, the cover lift, and the light's depth packed beside the height share;
+//   4. the cover lift, and the light's depth packed beside the height share (the lean round: the margin the static wave's approach
+//      read is out on this branch with the approach);
 //   5. the composite's frame: a sample's noise coordinate a function of its world place whatever the camera;
 //   6. the light terms in the lit sample (the ambient by depth, the glow weighted by the profile, the look's glow at its share);
 //   7. the composite noise: baked beside the shape volume a slab at a time, mipped, its means read back for the light form;
@@ -62,7 +63,7 @@ const RS = await load(NEW, 'sky/clouds/cloudResolve.ts');
 const RUN = await load(NEW, 'sky/clouds/cloudRun.ts');
 const WS = await load(NEW, 'world/weatherSchedule.ts');
 const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, cleanLayer, cloudLayerHigh, newCloudLayer, newStackFrame, packStack, packTypes } = LY;
-const { PROFILE_CURVE_RANGE, PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, baseShapeOf, blendProfileType, liftGradeOf, newProfileAt, newProfileType, packDimHwOf, packProfileTypes, profileAt, profileLookNumbers, profileMarginOf } = PR;
+const { PROFILE_CURVE_RANGE, PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, baseShapeOf, blendProfileType, liftGradeOf, newProfileAt, newProfileType, packDimHwOf, packProfileTypes, profileAt, profileLookNumbers } = PR;
 const { SHAPE_NUM } = SH;
 const { CLOUD_U, DETAIL_TURN, streakInto, writeEvolve, writeOffsets, writeProfileDials } = MA;
 const { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, CLOUD_NOISE_SPEC, cloudNoise } = NO;
@@ -86,19 +87,20 @@ const rnd = (): number => {
 {
   // (The one model, 3 December: the march's sources carry his noise, which the cut reads in the same program.)
   // (Step 6, the clouds cost less: both at the tier's light reads, `this.reads`. Row 24a: and the variant, `mv`.)
-  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, true, this\.reads, mv\);/.test(march) && /this\.marchOff = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, false, this\.reads, mv\);/.test(march) && !/marchP|marchR|swgCloudModel|modelLast/.test(march), 'the pass builds the march once a model (no second density model, no model on its material, no model remembered): with the empty-air jump written in and without it')
-  ok(/\[this\.quarter, this\.marchG\],\s*\[this\.whole, this\.marchG\],\s*\[this\.quarter, this\.marchOff\],\s*\[this\.whole, this\.marchOff\],\s*\[this\.hist\[0\], this\.resolveG\],/.test(march), "it is compiled off the frame against both of the march's targets (the fill-in's quarter and the whole trace)");
+  // (The lean round: the march built once, the empty-air jump's twin out on this branch with the jump.)
+  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(march) && !/marchOff/.test(march) && !/marchP|marchR|swgCloudModel|modelLast/.test(march), 'the pass builds the march once (no second density model, no model on its material, no model remembered, no jump\'s twin)');
+  ok(/\[this\.quarter, this\.marchG\],\s*\[this\.whole, this\.marchG\],\s*\[this\.hist\[0\], this\.resolveG\],/.test(march), "it is compiled off the frame against both of the march's targets (the fill-in's quarter and the whole trace)");
   ok(/out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.quarter \}\);/.test(march) && /out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.whole \}\);/.test(march), 'and handed to the warm-up against both behind the loading screen (no frame waits on a program)');
   // (The one model, 3 December: his recipe's own program and its switch went; the one march draws every layer, ours' profile a
   // high layer and the cut every other. `cloudRecipe.test.ts`.)
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`.)
   // (Row 24a: the program probe's line stands between, debugging's alone; its item 3, the light bake's pair in place of today's
   // while its grids are whole, the jump's choice the same in either pair; item 7, each pair's calm twin while no storm layer stands.)
-  ok(/const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model, with the empty-air jump only while its lane is on); a change of layers resets the history');
+  ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model); a change of layers resets the history');
   // (The graph reads his noise for the cut, from its sources; the density chooses by layer.)
   // (The empty-air jump, 3 December: the march's one switch is whether the jump is written in, `jump`; no density model is chosen.)
 // (Step 6, the clouds cost less: and the light reads the program is built with, `reads`, all six by default.)
-ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN\): ChainGraph \{/.test(march) && /function densityFn\(R: Reads, Q: RecipeReads, form: DensityForm\): Any \{/.test(march) && /type DensityForm = 'full' \| 'light';/.test(march), "the density takes no model switch (it chooses by layer), and it has two forms (the cheap pass's and the lobes' went with the older model)");
+ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN\): ChainGraph \{/.test(march) && /function densityFn\(R: Reads, Q: RecipeReads, form: DensityForm\): Any \{/.test(march) && /type DensityForm = 'full' \| 'light';/.test(march), "the density takes no model switch (it chooses by layer), and it has two forms (the cheap pass's and the lobes' went with the older model)");
   ok(!('model' in PROFILE_LOOK) && !('body' in PROFILE_LOOK) && !('PROFILE_MODELS' in PR), 'the dials hold no model switch and no body dial');
   const said = PR.tuneProfile({ model: 1, body: 1 });
   ok(said.length === 2 && said.every((w: string) => /is not a profile dial/.test(w)), `the console refuses them in words (${said.join('; ')})`);
@@ -238,9 +240,12 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   const o = O_MA.CLOUD_U;
   const kept: [string, string][] = [
     ['t0', 'xyzw'], ['t1', 'xyzw'], ['t2', 'xyzw'], ['l1', 'w'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'], ['l6', 'xy'],
-    ['l7', 'yz'], ['l8', 'xyzw'], ['t4', 'w'], ['l9', 'xyz'], ['l11', 'xyzw'], ['t5', 'w'], ['l12', 'w'], ['l13', 'yw'], ['t6', 'xyw'],
-    ['l14', 'z'], ['t7', 'xyzw'], ['t8', 'xyzw'], ['t10', 'w'], ['t11', 'yz'], ['t12', 'xzw'], ['t13', 'xyzw'], ['t14', 'yzw'], ['t15', 'xyw'], ['t16', 'xy'],
-    ['pl0', 'xyzw'], ['pl1', 'xyzw'], ['pl2', 'xyzw'], ['pl3', 'xyzw'], ['pl4', 'xyzw'], ['pl5', 'xy'], ['pn', 'xyzw'], ['st', 'xyz'],
+    // (The lean round: the lanes of the patches out on this branch are no longer read: the hashed jitter's t4, the surface walk's t6 and l14,
+    // `surfaceFrom`'s t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15.xyw,
+    // t16.y and pl4.z, the walked jitter's distance pl5.x.)
+    ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xyz'], ['l11', 'xyzw'], ['t5', 'w'], ['l12', 'w'], ['l13', 'yw'],
+    ['t7', 'xyz'], ['t8', 'xy'], ['t11', 'y'], ['t12', 'xzw'], ['t13', 'xyzw'], ['t14', 'yzw'], ['t16', 'x'],
+    ['pl0', 'xyzw'], ['pl1', 'xyzw'], ['pl2', 'xyzw'], ['pl3', 'xyzw'], ['pl4', 'xyw'], ['pl5', 'y'], ['pn', 'xyzw'], ['st', 'xyz'],
   ];
   const off: string[] = [];
   for (const [v, ks] of kept) for (const k of ks) if (!Object.is((u as Any)[v][k], (o as Any)[v][k])) off.push(`${v}.${k}`);
@@ -255,7 +260,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   }
   for (let i = 0; i < u.ptypes.length; i++) for (const k of ['x', 'y', 'z', 'w']) if (!Object.is(u.ptypes[i][k], o.ptypes[i][k])) off.push(`ptypes[${i}].${k}`);
   ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame (${off.length ? off.join(', ') : 'all of them'})`);
-  ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u), "the vectors only the older model and the removed switches read are gone (l0, l10, t3, t9)");
+  ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u) && !('t4' in u) && !('t6' in u) && !('l14' in u) && !('t10' in u), "the vectors only the older model, the removed switches and the lean round's patches read are gone (l0, l10, t3, t9, t4, t6, l14, t10)");
   // The resolve's dials: the far fill-in's vector went, every other lane e5c4fc1's.
   RS.writeReuseDials(RS.CLOUD_RU);
   O_RS.writeReuseDials(O_RS.CLOUD_RU);
@@ -295,7 +300,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   O_PR.PROFILE_LOOK.body = 0;
 }
 
-// ---------------------------------------------------------------------------------------------- 4. the margin, the lift, the packing
+// ---------------------------------------------------------------------------------------------- 4. the lift, the packing
 {
   const gs = Array.from({ length: 401 }, (_, i) => i / 400);
   ok(gs.every((g) => Object.is(liftGradeOf(SHAPE_NUM, g, 0), g) || Math.abs(liftGradeOf(SHAPE_NUM, g, 0) - g) < 1e-12), 'a lift of nought gives the grade back');
@@ -313,23 +318,9 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   // The fixer: each type's own lift, cumulus's and cirrus's measured, the rest nought; their reason names the views and numbers.
   const whyT = prof.slice(prof.indexOf("Each type's own `coverLift`"), prof.indexOf('export const PROFILE_TYPE_TUNE'));
   ok(PROFILE_TYPE_TUNE.cumulus.coverLift === -0.35 && PROFILE_TYPE_TUNE.cirrus.coverLift === -0.6 && CLOUD_TYPES.every((t: string) => t === 'cumulus' || t === 'cirrus' || PROFILE_TYPE_TUNE[t].coverLift === 0) && ['V1', 'V2', 'V5', 'IMG_1154', 'IMG_1145', 'IMG_1187', 'IMG_1192'].every((v) => whyT.includes(v)) && /\d+\.\d%/.test(whyT) && /no one lift brings both within a tenth/.test(whyT), "each type's own cover lift: cumulus's and cirrus's measured at the fair comparison's views (the cirrus stands' miss said), every other type's nought");
-  ok(profileMarginOf(SHAPE_NUM, 0.7, 0.1, 0, 0.15) === -8 && profileMarginOf(SHAPE_NUM, 0, 0, 0, 0.15) === -8, "outside the cloud's column or the map's grade the margin is far (−8), however low the noise");
-  ok(Math.abs(profileMarginOf(SHAPE_NUM, 0.3, 0.3, 1, 0.15)) < 1e-12 && Math.abs(profileMarginOf(SHAPE_NUM, 0.15, 0.3, 1, 0.15) + 1) < 1e-12 && profileMarginOf(SHAPE_NUM, 0.4, 0.3, 1, 0.15) > 0, "inside it, nought at the eroded edge, one band out at minus one, over nought in cloud");
-  // The margin's sign is the eroded density's: an empty point is never over nought, a point in cloud never under it.
-  const look = profileLookNumbers();
-  const curves = new Float32Array(PROFILE_TYPE_FLOATS);
-  packProfileTypes(curves);
-  const typesF = new Float32Array(CLOUD_TYPE_FLOATS);
-  packTypes(typesF);
-  let bad = 0;
-  for (let i = 0; i < 400; i++) {
-    const ty = i % CLOUD_TYPES.length;
-    const t = blendProfileType(curves, typesF, ty, ty, ty, 1, 0, 0, newProfileType());
-    const pa = profileAt(SHAPE_NUM, { h: (i % 37) / 40, top: 0.6, grade: (i % 23) / 22, cloudScale: 1, layerDensity: 1, wispy: (i % 7) / 6, wispyFine: (i % 5) / 4, billowy: (i % 11) / 10, billowyFine: (i % 13) / 12, base: (i % 17) / 16 }, t, look, newProfileAt());
-    const m = profileMarginOf(SHAPE_NUM, pa.dim, pa.bite, 1, PROFILE_LOOK.nearBand);
-    if ((pa.eroded > 0 && m <= 0) || (pa.eroded === 0 && m > 1e-12)) bad++;
-  }
-  ok(bad === 0, "the margin's sign is the eroded density's (an empty point is never inside, a point in cloud never outside)");
+  // (The lean round: the margin the approach read, `profileMarginOf` over `nearBand`, and its three checks are out on this branch with
+  // the approach.)
+  ok(!('profileMarginOf' in PR) && !('nearBand' in PROFILE_LOOK), 'no margin is left in the density or its dials');
   // The light's depth and the height share in one number, through the card's 32-bit floats.
   let worstD = 0;
   let worstH = 0;
@@ -346,7 +337,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   }
   ok(worstD <= 1 / PROFILE_DIM_STEPS && worstH < 2e-4, `the depth packs beside the height share and reads back through 32-bit floats (depth within ${worstD.toExponential(2)}, share within ${worstH.toExponential(2)})`);
   ok(/const dY = fract\(d\.y\)\.toVar\('swgCloudHwP'\);/.test(march) && /const dimP = floor\(d\.y\)\.mul\(1 \/ PROFILE_DIM_STEPS\)\.toVar\('swgCloudDimP'\);/.test(march) && /packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\)/.test(march), 'and the march packs it so and reads it so');
-  ok(/marg\.assign\(max\(marg, profileMarginOf\(SHAPE_NODE, pa\.dim, pa\.bite, inside, P\.pl4\.z\)\)\);/.test(march) && /const grade = float\(liftGradeOf\(SHAPE_NODE, g3\.x, P\.pl4\.y\.add\(c1\.z\)\)\)/.test(march), "the march hands the approach this margin (its `nearBand`) and reads the lifted grade (`coverLift`, the look's and the type's own from its curves' c1.z)");
+  ok(!/\bmarg\b|profileMarginOf/.test(march.replace(/\/\/[^\n]*\n/g, '\n')) && /const grade = float\(liftGradeOf\(SHAPE_NODE, g3\.x, P\.pl4\.y\.add\(c1\.z\)\)\)/.test(march), "the march works no margin and reads the lifted grade (`coverLift`, the look's and the type's own from its curves' c1.z)");
 }
 
 // ---------------------------------------------------------------------------------------------- 5. the composite's frame
@@ -442,7 +433,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = t
   PROFILE_LOOK.sharpen = 0.45;
   writeProfileDials(CLOUD_U);
   const u = CLOUD_U;
-  ok(u.pl0.x === PROFILE_LOOK.sigma && u.pl1.y === 0.45 && u.pl2.y === PROFILE_LOOK.ambientDepth && u.pl3.x === PROFILE_LOOK.glow && u.pl4.x === PROFILE_LOOK.relaxToward && u.pl4.y === PROFILE_LOOK.coverLift && u.pl4.z === PROFILE_LOOK.nearBand && u.pl4.w === PROFILE_LOOK.todayGlow && u.pn.w === PROFILE_LOOK.noiseTile && u.pl5.x === PROFILE_LOOK.holdFrom, "the density's dials reach the card's vectors, each in its slot");
+  ok(u.pl0.x === PROFILE_LOOK.sigma && u.pl1.y === 0.45 && u.pl2.y === PROFILE_LOOK.ambientDepth && u.pl3.x === PROFILE_LOOK.glow && u.pl4.x === PROFILE_LOOK.relaxToward && u.pl4.y === PROFILE_LOOK.coverLift && u.pl4.w === PROFILE_LOOK.todayGlow && u.pn.w === PROFILE_LOOK.noiseTile, "the density's dials reach the card's vectors, each in its slot (`nearBand`'s pl4.z and `holdFrom`'s pl5.x out on this branch)");
   PROFILE_LOOK.sharpen = 0.5;
   const ci = CLOUD_TYPES.indexOf('cirrus');
   ok(Math.abs(u.ptypes[ci * 2].x - PROFILE_TYPE_TUNE.cirrus.baseFloor) < 1e-6 && Math.abs(u.ptypes[ci * 2 + 1].y - PROFILE_TYPE_TUNE.cirrus.wispyAt) < 1e-6 && Math.abs(u.ptypes[ci * 2 + 1].z - PROFILE_TYPE_TUNE.cirrus.coverLift) < 1e-6, "each type's curves too, two vectors a type in the types' order, its own cover lift in the second's z");

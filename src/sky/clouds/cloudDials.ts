@@ -10,7 +10,7 @@
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
-import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
+import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch, WAY_RAISED } from './cloudTune.ts';
 // Row 24a's item 8: the clouds' shadow's dials.
 import { CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
@@ -92,23 +92,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
   fade: "the share of each layer's reach over which its clouds fade out",
   // The look wave, round 1: sampling.
-  jitterHashFrom: "metres past which the steps' jitter is hashed grain, not the far honeycomb (120000: never)",
   // The colour wave (pass 3, W1): the fine surface step.
-  surfaceSteps: "short steps a cloud's surface is walked again in where a sample first meets it (fur at the edges; 0 off)",
-  surfaceStep: 'the longest of those short steps, metres',
-  surfaceReach: 'metres from the lens within which the surface is walked again',
-  surfaceDepth: 'the optical depth walked on into a cloud in short steps once met (its lit skin; 0 stops at the edge)',
-  surfaceFlight: 'metres from the lens within which the surface is walked again in flight mode (0: not in flight)',
   // Pass 3, W2a ("no fur"): the sampling and the history over frames.
   lensStep: 'metres a step at the lens (fogs a hull close by in flight by degrees)',
   lensGrow: "that step's growth, metres a metre out, until it meets the near step",
-  edgeSearch: "halvings of the stretch before a cloud's first sample that find its edge without lighting it (0: W1's walk)",
-  surfaceFrom: 'the shortest distance step, metres, the edge search is for (nearer, the lens steps are skin steps)',
-  surfaceSeen: 'the least a ray must still let through for the edge search and skin walk to run (0: at every surface)',
+  edgeSearch: "the least halvings of the stretch before a cloud's first sample that find its edge without lighting it, where the fine walk starts",
   glowStep: "how much shorter the steps are in the sun's glow, a share",
   glowDeg: "the sun's glow's reach, degrees from the sun",
-  blueNoise: "the rays' jitter from the blue-noise mask (1) or the interleaved noise and hash (0)",
-  jitterStart: "the share of each ray's jitter laid once at its start rather than within each step",
   historyNear: 'how much of its history a freshly marched pixel of near cloud keeps',
   historyNearTo: 'metres within which the near keep holds whole',
   historyFar: 'metres past which the far keep (history) holds',
@@ -125,25 +115,16 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cutTurn: 'degrees a frame it turns past which the history resets',
   cutZoom: 'the zoom ratio a frame past which the history resets',
   // Pass 3, W2b: the bands go.
-  searchReach: "metres from the lens within which a cloud's edge is searched for (no light) where a sample first meets it",
-  searchFlight: "metres from the lens within which a cloud's edge is searched for, in flight mode",
-  straddle: "past the walk's reach, the step across a cloud's surface lit in its cloud stretch alone (1) or anywhere in it (0, wave 1 to W2a's)",
-  straddleDepth: "a step's optical depth by which that is whole (a thin step keeps its one sample, which is right on average)",
   growMost: "the most a step grows over clear map, a multiple of its distance's own (8 since wave 1)",
   // Pass 3, W2b fix 2.
   growOverTops: "how much the air over a heap's top or under its base counts as clear map for that growth (0: only clear map)",
-  growSearch: "a grown step that meets cloud has its edge searched past the search's reach, flight mode's included (1), or not (0)",
   // The static wave, part 2: fine steps inside cloud, big strides over empty air.
   cloudStepK: "the step inside cloud, times the root of its distance (0.25: 25 m at 10 km; 0 off, the distance step everywhere)",
   cloudStepMin: 'the shortest the step inside cloud may be, metres',
   cloudStepEmpty: "empty samples in a row past a cloud's edge before the long steps take over again",
   cloudStepTau: 'the optical depth a fine step should hold, under which it lengthens toward the distance step (thin cloud; 0 never)',
   cloudStepDepth: "the optical depth walked into a cloud in fine steps from its edge, then the long steps again (its lit skin)",
-  cloudNear: "how near a cloud's cut (widths of its edge band) an empty sample counts, so the stretch is walked again in approach steps (0 off)",
-  cloudApproach: 'the approach step near a cloud, in fine steps',
-  cloudApproachMost: 'the most steps the fine walk and the approach together add to one ray, every entry, sample and approach counted (a cost dial; 0 no approach, 256 unbounded)',
-  cloudApproachEase: "how far the approach step eases toward the distance step in the near band's outer part (0 never)",
-  cloudNearFrom: 'metres from the lens from which the approach runs (nearer, the distance step is already short)',
+  cloudApproachMost: 'the most steps the fine walk adds to one ray, every entry and sample counted (a cost dial; 0 no walk, 256 unbounded)',
   cloudStepFlight: 'metres from the lens within which the fine walk runs in flight mode (0: not in flight)',
   clearMost: "on foot, metres a step may grow to over clear map and over a heap's top (longer is cheaper and steps over small heaps, leaving fixed holes)",
   clearMostFlight: "the same in flight mode, where every ray is marched each frame (longer is cheaper and loses small far heaps)",
@@ -151,8 +132,9 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
   // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
-  footWay: "how the march spends its rays out of flight mode: today's budget (the march as before the jump), the skip (empty air crossed with no step spent) or the raised budget (more steps, no skip); flips the frame flight mode changes",
-  flightWay: "the same in flight mode (a ship's camera inside a band): today's budget, the skip, or the raised budget; the skip is the cheaper in flight but draws less of a thick deck than the raised budget, or none of it",
+  // (The lean round: the skip, the jump's way, is out on this branch, so each row holds the two ways left.)
+  footWay: "how the march spends its rays out of flight mode: today's budget (the march as before the jump) or the raised budget (more steps); flips the frame flight mode changes",
+  flightWay: "the same in flight mode (a ship's camera inside a band): today's budget or the raised budget; today's budget reaches some 10 km looking up, so a thick deck flown through is drawn only in part",
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
@@ -240,9 +222,7 @@ const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
   relaxToward: "...and looking toward it deep inside (the light behind a sheet of cotton)",
   noiseTile: "metres the noise composite repeats over: the billows' and the wisps' size",
   coverLift: "the graded cover lifted (over 0) or lowered (under 0: each cloud's footprint drawn further in), every type at once, set to compare the profile's amount of cloud with the older model's (0: the map's grade; each type's own lift is in the type curves)",
-  nearBand: "how near a cloud's eroded edge an empty sample counts, so the march walks it again in short steps (sampling, not a look)",
   todayGlow: "the light's inner glow's share (the look's glow), beside the glow by depth (1 its whole)",
-  holdFrom: "metres from the lens past which the march holds each pixel's jitter still (nearer it walks each frame; sampling, not a look)",
   stepMip: "how much finer than a step its noise may be read, in levels (near cloud's speckle against its sharpness; 12 by the pixel alone; sampling, not a look)",
 };
 
@@ -278,9 +258,7 @@ const PROFILE_LABELS: Record<keyof typeof PROFILE_LOOK, string> = {
   relaxToward: 'Glow toward the sun',
   noiseTile: 'Noise size',
   coverLift: 'Cover lift',
-  nearBand: 'Walk again near the edge',
   todayGlow: 'Inner glow share',
-  holdFrom: 'Jitter held from',
   stepMip: 'Noise finer than the step',
 };
 
@@ -303,7 +281,7 @@ export function profileDialGroups(): DialGroup[] {
   const look: Dial[] = [];
   for (const k of Object.keys(PROFILE_LOOK) as (keyof typeof PROFILE_LOOK)[]) {
     const [min, max] = PROFILE_LOOK_RANGE[k];
-    look.push({ kind: 'number', key: `tune.profile.${k}`, label: PROFILE_LABELS[k], note: PROFILE_NOTES[k], min, max, step: stepOf(min, max), unit: k === 'noiseTile' || k === 'holdFrom' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
+    look.push({ kind: 'number', key: `tune.profile.${k}`, label: PROFILE_LABELS[k], note: PROFILE_NOTES[k], min, max, step: stepOf(min, max), unit: k === 'noiseTile' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
   }
   return [
     {
@@ -957,21 +935,11 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   stormReach: 'Storm layer reach',
   towerReach: 'Towers reach as far as storms',
   fade: 'Fade at the reach',
-  jitterHashFrom: 'Hashed jitter from',
-  surfaceSteps: 'Surface walk steps',
-  surfaceStep: 'Surface walk step',
-  surfaceReach: 'Surface walk reach',
-  surfaceDepth: 'Surface walk depth',
-  surfaceFlight: 'Surface walk reach in flight',
   lensStep: 'Step at the lens',
   lensGrow: "Lens step's growth",
   edgeSearch: 'Edge search halvings',
-  surfaceFrom: 'Edge search from a step of',
-  surfaceSeen: 'Edge search needs this much light',
   glowStep: "Shorter steps in the sun's glow",
   glowDeg: "Sun's glow reach",
-  blueNoise: 'Blue-noise jitter',
-  jitterStart: "Jitter laid at a ray's start",
   historyNear: 'History kept, near cloud',
   historyNearTo: 'Near keep reaches',
   historyFar: 'Far keep from',
@@ -987,23 +955,14 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   cutMove: 'History resets past a move of',
   cutTurn: 'History resets past a turn of',
   cutZoom: 'History resets past a zoom of',
-  searchReach: 'Edge search reach',
-  searchFlight: 'Edge search reach in flight',
-  straddle: "Light only a step's cloud stretch",
-  straddleDepth: 'Straddle whole at a depth of',
   growMost: 'Most a step grows over clear map',
   growOverTops: 'Air over tops counts as clear',
-  growSearch: 'Search a grown step',
   cloudStepK: 'Step inside cloud',
   cloudStepMin: 'Shortest step inside cloud',
   cloudStepEmpty: 'Empty samples before long steps',
   cloudStepTau: "A fine step's depth",
   cloudStepDepth: 'Fine walk into a cloud',
-  cloudNear: 'Walk again near a cut',
-  cloudApproach: 'Approach step',
   cloudApproachMost: 'Most steps added to a ray',
-  cloudApproachEase: "Approach step's ease",
-  cloudNearFrom: 'Approach from',
   cloudStepFlight: 'Fine walk reach in flight',
   clearMost: 'Longest stride over clear map',
   clearMostFlight: 'Longest stride in flight',
@@ -1027,10 +986,12 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'jitterHashFrom', 'surfaceStep', 'surfaceReach', 'surfaceFlight', 'lensStep', 'surfaceFrom', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'searchReach', 'searchFlight', 'cloudStepMin', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['nearStep', 'nearReach', 'farStep', 'reach', 'lightReach', 'jitterHoldFrom', 'flightNear', 'stormReach', 'lensStep', 'historyNearTo', 'historyFar', 'surfaceMatchM', 'cutMove', 'cloudStepMin', 'cloudStepFlight', 'clearMost', 'clearMostFlight']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', glowDeg: '°', cutTurn: '°', motionFrom: 'px', motionTo: 'px', heldStill: 'px', sharpMove: 'px', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+/** The ways a row offers: today's budget and the raised budget (the lean round: the skip, `WAY_SKIP`, out on this branch). */
+const MARCH_WAYS_LEFT: readonly string[] = [MARCH_WAYS[0], MARCH_WAYS[WAY_RAISED]];
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
 
@@ -1128,8 +1089,9 @@ const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
   const dialOf = (k: keyof typeof CLOUD_TUNE): Dial => {
-    // The flight flip's ways (4 December): a row of three buttons each, on foot and in flight, the console's words their values.
-    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
+    // The flight flip's ways (4 December): a row of buttons each, on foot and in flight, the console's words their values. (The lean round:
+    // two buttons, the skip out on this branch.)
+    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS_LEFT, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.

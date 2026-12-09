@@ -1103,9 +1103,5 @@ export interface CloudMapFace {
   ringOff(layer: Tsl): Tsl;
   /** The empty-air jump: a layer's bound at a cell of its grid (vec4: the lowest and highest height it can draw at there, 0, 0). */
   jumpBound(layer: Tsl, cell: Tsl): Tsl;
-  /**
-   * The clouds' consolidation, C2.1 (debugging's alone): the face as C1's tip wrote it, each ring's read written twice (once alone,
-   * once in the cross-fade), for the programs probe's `before` (`MarchVariant.before`), which holds today's program to it to the byte.
-   */
-  readonly before?: CloudMapFace;
+  // (The lean round: C2.1's `before` face, C1's tip's for the programs probe's `before`, debugging's alone, is out on this branch.)
 }

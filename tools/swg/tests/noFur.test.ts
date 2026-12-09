@@ -85,23 +85,23 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const again = blueNoiseRanks(BLUE_SIZE);
   ok(again.every((v, i) => v === r[i]), 'the same mask every session (its seed fixed)');
   const march = src('sky/clouds/cloudMarch.ts');
-  // (The static wave: the mask's fraction is read once, `bln`, and walked by the golden phase nearer than `jitterHoldFrom`, held
-  // past it: `staticWave.test.ts` holds the hold.)
-  ok(/const bln = float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.toVar\('swgCloudBln'\);\n\s*const jitB = select\(jitOn, fract\(bln\.add\(TR\.z\)\), float\(0\.5\)\)/.test(march) && /const holdAt = PL5\.x;\s*const jitAt = \(tt: Any\): Any => select\(tt\.lessThan\(holdAt\), mix\(select\(tt\.greaterThan\(T4\.w\), jitH, jit\), jitB, T8\.z\), /.test(march), "each ray's jitter from the mask, its phase the golden walk's (nearer than the hold: the density's own `holdFrom`, PL5.x), taken over the others by `blueNoise`");
-  ok(/ds\.mul\(jitAt\(t\)\)\.mul\(select\(sfOn\.greaterThan\(0\.5\)\.or\(clOn\.greaterThan\(0\.5\)\), float\(1\), jitIn\)\)/.test(march) && /tEnter\.add\(T8\.w\.mul\(jitAt\(tEnter\)\)\.mul\(stepOfT\(tEnter\)\)\)/.test(march), "`jitterStart` of it laid at the ray's start, the rest within each step, the skin's and the fine walk's short steps always stratified");
+  // (The lean round: the mask's fraction is read once, `bln`, and held: the golden walk nearer than the density's `holdFrom`, the
+  // interleaved and hashed jitters, `blueNoise` and `jitterStart`'s share at the ray's start are out on this branch.)
+  ok(/const bln = float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.toVar\('swgCloudBln'\);\n\s*const jit = select\(jitOn, bln, float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(march), "each ray's jitter from the mask, held");
+  ok(/const tm = t\.add\(ds\.mul\(jit\)\)\.toVar\('swgCloudTm'\);/.test(march) && /const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(march), "laid within each step from the ray's entry (the fine walk's short steps alike)");
 }
 
 // ---------------------------------------------------------------- 4. the march: the edge search, the lens, the glow, the far rim
 {
   const m = src('sky/clouds/cloudMarch.ts');
-  // (W2b: the straddling step past the walk has a search of its own at the head of the lit branch, held in `cloudBands.test.ts`.)
-  ok(/const searching = T7\.z\.greaterThan\(0\.5\)\.and\(tm\.sub\(sfLast\)\.greaterThan\(T6\.x\.mul\(T6\.y\)\)\)/.test(m) && /\} else \{\n\s*If\(searching, \(\) => \{\n\s*Loop\(\{ start: int\(0\), end: int\(min\(T7\.z\.add\(0\.5\), EDGE_SEARCH_MOST\)\), type: 'int', condition: '<', name: 'sfk' \}, \(\) => \{\n\s*const em = ea\.add\(eb\)\.mul\(0\.5\)\.toVar\('swgCloudSfM'\);/.test(m) && /If\(vec4\(dens\(ep, ey, em\.mul\(T14\.x\)\)\)\.x\.greaterThan\(1e-7\), \(\) => \{\n\s*eb\.assign\(em\);\n\s*\}\)\.Else\(\(\) => \{\n\s*ea\.assign\(em\);/.test(m), "the edge is found by halving the whole stretch since the last empty sample with the full density alone (no light march), one call site in a loop of `edgeSearch` halvings entered only while it searches (the clouds' consolidation, C3.1)");
-  ok(/\.and\(ds0\.greaterThan\(T7\.w\)\)\.and\(T\.greaterThan\(L14\.z\)\);/.test(m) && /clamp\(ds0\.div\(T6\.x\), 1, T6\.y\)/.test(m) && CLOUD_TUNE.surfaceSeen === 0, "the skin's lit steps start at the edge found, a share of the distance step never past `surfaceStep`, only past `surfaceFrom` (the lens's steps are skin steps), at every surface to start (`surfaceSeen` a cost dial)");
+  // (The lean round: the surface walk and its edge search, and the straddle's, are out on this branch; the fine walk keeps its own,
+  // held in `cloudLean.test.ts` too.)
+  ok(/const ca = float\(max\(sfLast, t\.sub\(ds\)\)\)\.toVar\('swgCloudClA'\);\n\s*const cb = float\(tm\)\.toVar\('swgCloudClB'\);/.test(m) && /Loop\(\{ start: int\(0\), end: halvings, type: 'int', condition: '<', name: 'ck' \}, \(\) => \{\n\s*const cm = ca\.add\(cb\)\.mul\(0\.5\)\.toVar\('swgCloudClM'\);/.test(m) && /If\(vec4\(dens\(cp, cy, cm\.mul\(T14\.x\)\)\)\.x\.greaterThan\(1e-7\), \(\) => \{\n\s*cb\.assign\(cm\);\n\s*\}\)\.Else\(\(\) => \{\n\s*ca\.assign\(cm\);/.test(m), "the fine walk's edge is found by halving the whole stretch since the last empty sample with the full density alone (no light march), one call site in a loop entered only at the walk's entry");
   ok(/select\(tt\.lessThan\(T0\.z\), min\(T0\.y, T7\.x\.add\(T7\.y\.mul\(tt\)\)\), clamp\(tt\.mul\(T0\.w\), T0\.y, T1\.x\)\)\.mul\(glowK\)/.test(m), "metres at the lens within the near reach (never capping a far step), and every step shorter in the sun's glow");
   ok(/const glowK = float\(1\)\.sub\(T8\.x\.mul\(smoothstep\(T8\.y, float\(0\.995\), dot\(dir, n\.sunDir\)\)\.mul\(smoothstep\(-0\.05, 0\.05, n\.sunDir\.y\)\)\)\)/.test(m), "the glow: rays within `glowDeg` of a risen sun");
   // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone.)
   ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
-  ok(CLOUD_TUNE.edgeSearch === 4 && CLOUD_TUNE.surfaceFrom === 20 && CLOUD_TUNE.lensStep === 3 && CLOUD_TUNE.lensGrow === 0.3 && CLOUD_TUNE.glowStep === 0.35 && CLOUD_TUNE.glowDeg === 25, 'the starts: four halvings past 20 m steps, 3 m at the lens growing 0.3, the glow 35 percent within 25 degrees');
+  ok(CLOUD_TUNE.edgeSearch === 4 && !('surfaceFrom' in CLOUD_TUNE) && CLOUD_TUNE.lensStep === 3 && CLOUD_TUNE.lensGrow === 0.3 && CLOUD_TUNE.glowStep === 0.35 && CLOUD_TUNE.glowDeg === 25, 'the starts: four halvings at least, 3 m at the lens growing 0.3, the glow 35 percent within 25 degrees');
   ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(src('sky/clouds/blueNoise.ts')), "the open game's mask it is adapted from is credited with its notice (MIT)");
 }
 

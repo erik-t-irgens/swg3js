@@ -392,9 +392,9 @@ AIR.tables = keepTables;
     const at = [scan(prog), scan(face), scan(resolve)];
     ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
-  // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
-  // never shortens a ray's reach.
-  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(sfSpent))'), "the march's loop is built to its most and walks the dial's steps and the surface step's own (a change of steps builds nothing)");
+  // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
+  // (The lean round: the surface step's own count, `sfSpent`, is the fine walk's one counter, `spent`, with the surface walk out.)
+  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(spent))'), "the march's loop is built to its most and walks the dial's steps and the fine walk's own (a change of steps builds nothing)");
   ok(march.includes('const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);') && !march.includes('shapeOf('), "the march's density is the one density function (`profileAt`) handed nodes");
 }
 
@@ -472,27 +472,25 @@ AIR.tables = keepTables;
   bandReachInto(bands, BAND_REACH.rch!);
   ok(nb > 0 && want.slice(0, nb).every((v, b) => v > 0 && bands[b * 4 + 2] === v), `the writer's reaches give each drawn band its reach as the card worked it (${want.slice(0, nb).join(', ')} m)`);
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(/let rb: Any = band\.z;\n\s*if \(\(before & MARCH_BEFORE\.reach\) !== 0\) \{/.test(march), "the march's start reads each band's reach from its lane (C1's tip's loop built only for the programs probe's before)");
+  // (The lean round: C1's tip's loop, built only for the programs probe's `before`, is out on this branch with `before`.)
+  ok(/const rb: Any = band\.z;/.test(march) && !/MARCH_BEFORE\.reach/.test(march), "the march's start reads each band's reach from its lane");
 }
 
 // ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.4
 // The ray's light values the same at every pixel (the two ambients, the ground's sunlight, the camera's multiple scattering) are worked
 // once a frame by a compute of one thread into three vectors the march reads; the compute's expressions are the march's own before it
-// (`lightValuesOf`, the text C1's tip wrote at each pixel, which `before`'s `light` still builds there), the compute lands with the march
-// and runs before it each frame. (The programs probe holds the picture to `before` on the card, to the byte.)
+// (`lightValuesOf`, the text C1's tip wrote at each pixel), the compute lands with the march and runs before it each frame. (The lean
+// round: `before`'s `light`, the march's own copy that the programs probe held to the byte, and the carried form are out on this branch;
+// `lean/1-reread` was their last gate, and the march reads the vectors at the lit sample alone.)
 {
   const march = src('sky/clouds/cloudMarch.ts');
   const fn = march.slice(march.indexOf('function lightValuesOf('), march.indexOf('/** C2.4: the compute that works'));
-  const inMarch = march.slice(march.indexOf("    const lightBefore = (before & MARCH_BEFORE.light) !== 0;"), march.indexOf("    const bounce = G0.xyz.mul(sunGround)"));
   const flat = (s: string): string => s.replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, '');
-  // Each value's expression in the compute's function and in the march's own before-path, the same to the character (comments and
-  // spaces aside).
-  const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')"];
-  ok(fn.length > 400 && inMarch.length > 400 && exprs.every((e) => flat(fn).includes(e) && flat(inMarch).includes(e)), "the compute works the four values by the very expressions the march's before-path keeps");
-  ok(flat(march).includes("constmsCamL=!carriedAmb?null:lightBefore?dot(vec3(tables.multiScatterAt(P0.w,Ldir!.y)),vec3(1/3)).toVar('swgCloudMsCam'):lv0.w.toVar('swgCloudMsCam');") && flat(fn).includes("dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"), "and the camera's multiple scattering the same, read from the first vector's fourth lane");
-  ok(/storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\)/.test(inMarch) && /: lv0\.xyz\.toVar\('swgCloudAmb'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(1\)\)\)\.xyz\.toVar\('swgCloudAmbSun'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(2\)\)\)\.xyz;/.test(inMarch), 'the march reads the three vectors (read only), each once a ray where they are carried');
-  // (The lean round's `lean/1-reread`: else the lit arm reads them where it uses them, by the same lanes and the same bounce.)
-  ok(flat(march).includes("constlv0S=carriedAmb?null:vec4(LV.element(int(0))).toVar('swgCloudLv0L');constambUpS=carriedAmb?ambUp:lv0S.xyz;constmsCamS=carriedAmb?msCamL:lv0S.w;constambSunS=carriedAmb?ambSun:vec4(LV.element(int(1))).xyz;constbounceS=carriedAmb?bounce:G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);") && flat(march).includes("constbounce=carriedAmb?G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce'):null;"), 'and read again at the lit sample, the same lanes and the same bounce, where they are not carried');
+  // Each value's expression in the compute's function (comments and spaces aside).
+  const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')", "dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"];
+  ok(fn.length > 400 && exprs.every((e) => flat(fn).includes(e)), "the compute works the four values and the camera's multiple scattering by the expressions the march's own start worked");
+  ok(/const LV = storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\);/.test(march), 'the march reads the three vectors, read only');
+  ok(flat(march).includes("constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0L');") && flat(march).includes('constambUp=lv0.xyz;constmsCam=lv0.w;constambSun=vec4(LV.element(int(1))).xyz;') && flat(march).includes('constbounce=G0.xyz.mul(vec4(LV.element(int(2))).xyz).mul(INV_PI).mul(L13.w);'), 'and reads them at the lit sample, the same lanes and the same bounce');
   const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
   ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\.catch\(\(\) => \{\}\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march

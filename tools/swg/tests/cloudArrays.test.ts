@@ -9,6 +9,8 @@
 //      program is built with;
 //   4. the limits: asked up to the adapter's, never past it nor under WebGPU's defaults, none asked of an adapter that names none;
 //      and a compatibility-only machine stopped at the gate it stopped at before.
+// (The lean clouds experiment, round 1, this branch only: the six arrays' build, the probe's `arrays: 'six'`, is out, critique 8.1's, its
+// gate run on the trunk; the march reads the one array alone, and the probe refuses the six by name.)
 //
 // Run: node tools/swg/tests/cloudArrays.test.ts
 import assert from 'node:assert/strict';
@@ -75,8 +77,8 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
-  ok(/const ARR = v\.arrays === 'six' \? null : uniformArray\(marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one uniform array, in the shared render group');
-  ok(/const view = \(base: number, vs: THREE\.Vector4\[\]\): Any => \(ARR === null \? uniformArray\(vs, 'vec4'\)\.setGroup\(renderGroup\) : \{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before; with `arrays: 'six'` (the probe's alone) the uniform array as it was");
+  ok(/const ARR = uniformArray\(marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one uniform array, in the shared render group');
+  ok(/const view = \(base: number, _vs: THREE\.Vector4\[\]\): Any => \(\{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before (the lean round: the six arrays' build, the probe's alone, out)");
   ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && /const OFF = view\(A\.off, u\.off\);/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now) && /poff: view\(A\.poff, u\.poff\), ptypes: view\(A\.ptypes, u\.ptypes\)/.test(now), "the noise frames' and the profile's arrays are the one array's views, each of the vectors its own uniform array was made of");
   // Every read of the arrays is the build before's: the declarations aside, the march's text reads them by the same calls.
   const reads = (s: string): string[] => s.split('\n').filter((l) => /\b(R\.(off|off2|streak|rch)|P\.(poff|ptypes)|Q\.rq|RCH)\.element\(/.test(l)).map((l) => l.trim());
@@ -85,11 +87,14 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   const bakeEnd = now.indexOf("// ---------------------------------------------------------------- the march's graph");
   ok(bakeAt > 0 && bakeEnd > bakeAt, "the light bake's section stands before the march's graph");
   const rn = reads(now.slice(0, bakeAt) + now.slice(bakeEnd));
-  const rw = reads(was);
+  // (The lean round: the empty-air jump's walk's reach and `before`'s band reach worked a pixel, both reads of patches out on this
+  // branch, are gone; every other is held.)
+  const GONE = ["const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');", 'const rl = vec4(RCH.element(l));'];
+  const rw = reads(was).filter((l) => !GONE.includes(l));
   ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
   // (Row 24a's item 3: the bake's computes read the one array and their lines' array, in their own section.)
   const outsideBake = now.slice(0, bakeAt) + now.slice(bakeEnd);
-  ok((outsideBake.match(/uniformArray\(/g) ?? []).length === 3 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array and, for the probe's variant alone, the six as they were (the build before made six)");
+  ok((outsideBake.match(/uniformArray\(/g) ?? []).length === 1 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array alone (the build before made six; the lean round: the probe's six out)");
   // (The clouds' consolidation, C2.4: the ray's light values' buffer, which the frame's compute writes on the card, set aside; nothing of
   // the arrays is in it.)
   const lightValues = 'export const LIGHT_VALUES = new WEBGPU.StorageBufferAttribute(new Float32Array(12), 4);';
@@ -102,7 +107,7 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   };
   ok(refused({ a: { arrays: 'uniform' }, b: {} }) && refused({ a: {}, b: { arrays: 'storage' } }) && refused({ a: { array: 'six' }, b: {} }) && refused({ a: { ceiling: 'on' }, b: {} }) && refused({ a: { jump: 0 }, b: {} }) && refused({ a: { reads: 'High' }, b: {} }) && refused({ a: 'six', b: {} }), "the program probe refuses an `arrays` but 'one' or 'six', a field it does not know, and a switch or a count of the wrong kind");
   const fine = (o: Record<string, unknown>): boolean => (MA.cloudProgramsProbe(o) as Record<string, unknown>).programs !== 'refused';
-  ok(fine({ a: { arrays: 'six' }, b: {} }) && fine({ a: { arrays: 'one', ceiling: true, jump: false, reads: 3 }, b: { arrays: 'six', jump: true } }) && fine({}), "and takes every field and value a program is built with (with no march drawing in node, it answers so)");
+  ok(fine({ a: { reads: 3 }, b: { calm: true } }) && fine({}) && refused({ a: { arrays: 'six' }, b: {} }) && refused({ a: { arrays: 'one' }, b: {} }), "and takes every field and value a program is built with (with no march drawing in node, it answers so); the lean round: `arrays` is no field of it");
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the limits

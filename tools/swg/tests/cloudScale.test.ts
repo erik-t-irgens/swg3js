@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned, leanDropped } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -135,7 +136,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The lean round: the march's lanes the patches out on this branch wrote are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
@@ -216,6 +219,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         const ou: [string, number][] = [];
         numbersOf(MA.CLOUD_U, 'u', nu);
         numbersOf(O_MA.CLOUD_U, 'u', ou);
+        // (The lean round: the dropped lanes out of both first, so the lanes found by place below are the same lanes.)
+        {
+          const [nl, ol] = leanAligned(nu, ou);
+          nu.splice(0, nu.length, ...nl);
+          ou.splice(0, ou.length, ...ol);
+        }
         // The one lane the base left unwritten: one over the scale, read by the march's three cloud heights (1 at scale 1).
         const at = nu.findIndex(([k]) => k === 'u.l9.w');
         if (!(at >= 0 && nu[at][1] === 1)) l9w = false;
@@ -529,9 +538,11 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         }
         // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and
         // the cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is.
-        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.x', 'u.t1.z', 'u.t4.w', 'u.t6.y', 'u.t6.z', 'u.t7.x', 'u.t7.w', 'u.t10.z', 'u.t12.y', 'u.t12.w', 'u.t15.w', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pl5.x', 'u.pn.w', 'u.t11.x'];
+        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.x', 'u.t1.z', 'u.t7.x', 'u.t12.y', 'u.t12.w', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pn.w', 'u.t11.x'];
         const SAME_FRAME = /^u\.(off|off2|streak|poff|rch|pn\.[xyz]|t5\.w)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
+          // (The lean round: a lane the patches out on this branch wrote holds its first value at every scale, `leanLanes.ts`.)
+          if (leanDropped(k2)) continue;
           const vb = f1.u.get(k2) as number;
           let want = vb;
           if (LEN.includes(k2)) want = s * vb;
@@ -665,13 +676,14 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   // (Row 24a's item 7: `stormGateReachKept`, the storm light gate's reach, the light's reach and the warp at the scale.)
   // (Row 24a's item 8: the clouds' shadow's check, `sunCheck`, which hands the scale to its reach: the clouds' consolidation, C2.5, read it
   // there on asking, where the shadow's frame, `sunStep`, kept it a frame for the check before.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'stormGateReachKept', 'sunCheck'];
+  // (The lean round: `writeWayInto` no longer reads it, the empty-air jump's lane it scaled out on this branch with the jump.)
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'bakeStep', 'stormGateReachKept', 'sunCheck'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
     return fn ? fn[1] : '?';
   });
-  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its eight writers alone (${reads.join(', ')})`);
+  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its seven writers alone (${reads.join(', ')})`);
   // The program's three cloud heights held as numbers (the rain bellies' window, ours' anvil read's least reach) read in cloud space
   // through l9.w, the march's own vector (no binding added).
   const bellies = march.match(/smoothstep\(2500, 8000, colM\.mul\(R\.l9\.w\)\)/g) ?? [];

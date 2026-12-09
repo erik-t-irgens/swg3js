@@ -9,7 +9,8 @@
 //     and a blue one blue, every reader of a star's colour the one function;
 //   - **the air**: the ozone's top at Earth's, the noon hold's floor on the Rayleigh, both all-worlds dials with a world's own,
 //     the run fitting again when they or the star's share move; at the base's values (4, none, 0) the base's fit to the bit;
-//   - **the fine surface step and the ground's bounce** in the march's graph, and every new dial written into its uniforms.
+//   - **the fine walk's arming and the ground's bounce** in the march's graph, and every new dial written into its uniforms (the lean
+//     round: the fine surface step itself is out on this branch: with the fine walk on, it ran only for rays past the walk's allowance).
 //   node tools/swg/tests/colourWave.test.ts
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -230,26 +231,22 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   ok(/rayleighFloor: this\.floorSet, starWhite: this\.whiteSet/.test(air) && /f\.ground\.r = rec\[F\.groundR\];/.test(air), "the worker is handed the world's floor and the star's share, and the frame record carries the ground's albedo for the clouds");
 }
 
-// ---------------------------------------------------------------- 5. the fine surface step and the ground's bounce in the graph
+// ---------------------------------------------------------------- 5. the fine walk's arming and the ground's bounce in the graph
 {
   const T = NT.CLOUD_TUNE;
-  ok(T.surfaceSteps === 3 && T.surfaceStep === 25 && T.surfaceReach === 6000 && T.surfaceDepth === 0, 'the fine surface step starts at three short steps of at most 25 m within 6 km, ending at the cloud\'s edge');
+  // (The lean round: the fine surface step's five dials, `surfaceSteps`, `surfaceStep`, `surfaceReach`, `surfaceDepth` and
+  // `surfaceFlight`, and its t6 vector, are out on this branch with it.)
+  ok(!['surfaceSteps', 'surfaceStep', 'surfaceReach', 'surfaceDepth', 'surfaceFlight'].some((k) => k in T), "the fine surface step's dials are gone with it");
   const u = NM.CLOUD_U;
   NM.writeDials(u);
   const L = NSH.CLOUD_LOOK;
-  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce && u.t6.x === 3 && u.t6.y === 25 && u.t6.z === 6000 && u.t6.w === 0, 'every dial of the wave still standing is written into its uniform each frame (l13.x and l13.z, the switches removed in the shape rebuild\'s step 2, are free)');
+  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce, 'every dial of the wave still standing is written into its uniform each frame (l13.x and l13.z, the switches removed in the shape rebuild\'s step 2, are free)');
   const m = text('src/sky/clouds/cloudMarch.ts');
-  // Pass 3, W2a: the walk is now an edge search then the skin (`noFur.test.ts` holds the search); W1's walk is its `edgeSearch` 0.
-  // Pass 3, W2b: the colour wave's chain kept as it was (part A's checker: the chain split in two cost flight with nothing new
-  // running); the straddling step's own search runs at the head of the lit branch (`cloudBands.test.ts`).
-  ok(/const surf = T6\.x\.greaterThan\(0\.5\)\.and\(sfOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(tm\.lessThan\(T6\.z\)\)/.test(m), 'a sample that meets cloud after an empty one at the distance step, within the reach, starts the walk');
-  ok(/const from = select\(searching, ea, max\(tm\.sub\(len\.mul\(T6\.x\)\), sfLast\)\);/.test(m) && /t\.assign\(from\.sub\(ds\)\);/.test(m) && /select\(sfOn\.greaterThan\(0\.5\), sfDs, ds0\)/.test(m), 'it walks from the edge found (or, with no search, back over the stretch since the last empty sample, never behind it), in short steps');
-  ok(/const sfWas = select\(tEnter\.greaterThan\(0\.5\), float\(1\), float\(0\)\)/.test(m) && /sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);/.test(m), "armed at a band's edge (a deck's flat base), never where the camera stands inside a band (flight mode's cost)");
-  ok(/cs\.greaterThanEqual\(steps\.add\(sfSpent\)\)/.test(m) && /sfSpent\.addAssign\(int\(T6\.x\)\);/.test(m), "the steps it takes are added to the ray's own, so a ray reaches as far as before");
-  ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(m), "the open game's step back it is adapted from is credited with its notice (MIT)");
-  // (Step 2's part A: the reach is a sampling length, the clouds' one scale times its own, `sc`.)
-  // (The flight flip of 4 December writes its way between them: `writeWayInto`, the budget and the skip by flight mode.)
-  ok(T.surfaceFlight === 0 && /CLOUD_FLIGHT\.on = flying;\n(\s*\/\/[^\n]*\n|\s*const sc = CLOUD_SCALE\[0\];\n|\s*writeWayInto\(u, flying\);\n)*\s*u\.t6\.z = sc \* \(flying \? CLOUD_TUNE\.surfaceFlight : CLOUD_TUNE\.surfaceReach\);/.test(m), "in flight mode the walk's reach is its own dial, off to start (flight over Mos Eisley went over High's 2.0 ms with it)");
+  const code = m.replace(/\/\/[^\n]*\n/g, '\n');
+  ok(!/const surf = |sfOn|sfDs|sfSpent|T6\./.test(code), 'no surface walk is left in the march');
+  ok(/const sfWas = select\(tEnter\.greaterThan\(0\.5\), float\(1\), float\(0\)\)/.test(m) && /sfLast\.assign\(next\);\n\s*sfWas\.assign\(1\);/.test(m), "the fine walk armed at a band's edge (a deck's flat base), never where the camera stands inside a band (flight mode's cost)");
+  ok(/cs\.greaterThanEqual\(steps\.add\(spent\)\)/.test(m), "the steps it takes are added to the ray's own, so a ray reaches as far as before");
+  ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(m), "the open game's steps it is adapted from are credited with its notice (MIT)");
   // (The shape proof: the height share is `dY`, read out of the density's packed y, the light's depth beside it.)
   ok(/const dY = fract\(d\.y\)\.toVar\('swgCloudHwP'\);/.test(m) && /octaveFallsOf\(LIGHT_NODE, look, tau, \[0, 0, 0, 0\], mix\(L13\.y, float\(1\), dY\)\)/.test(m) && /add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)/.test(m), "the march takes the octaves' ramp up the layer and the ground's bounce fading to its top");
   ok(/const gr = AIR\.frame\.ground;/.test(m), "the ground's albedo the bounce takes is the air record's in force");

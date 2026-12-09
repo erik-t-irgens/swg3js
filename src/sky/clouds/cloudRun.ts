@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk, stormGateReachKept } from './cloudMarch.ts';
+import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk, stormGateReachKept } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
 import { CLOUD_SHADOW_TUNE, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
 import { tuneDyn } from './cloudDyn.ts';
@@ -1464,24 +1464,11 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.check) return checkMap(r, a.check);
   // Step 6b: the march in `n` bands held to the march in one, texel for texel, on the next frame (`{ bands: 4 }`).
   if (a.bands !== undefined) return cloudBandsProbe(Number(a.bands));
-  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { arrays: 'six' }, b: {} } }`;
-  // `arrays` is 'one' or 'six', and any other field or value is refused before anything is built).
+  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { calm: true }, b: {} } }`; any field
+  // or value it does not know is refused before anything is built).
   if (a.programs !== undefined) return cloudProgramsProbe((a.programs ?? {}) as Record<string, unknown>);
-  // Row 24a's item 2: the ceiling's march (`{ ceiling: true }`, debugging's alone): the light march to the third cone step's end and
-  // no further, built off the frame and drawn once it lands (the most the light bake could save; its light wrong past 180 m).
-  if (a.ceiling !== undefined) {
-    MARCH_ASK.ceiling = a.ceiling === true || a.ceiling === 1 || a.ceiling === 'on';
-    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => ({ ceiling: MARCH_ASK.ceiling })) : { ceiling: MARCH_ASK.ceiling };
-  }
-  // Row 24a's item 0: the light probe (`{ lightProbe: 'live' | 'today' | 'todayDetail' | 'truth' | 'off' }`, debugging's alone): a bake
-  // program with High's three live steps whose depth past them is taken live, drawn in the bake's place once the grids are whole.
-  if (a.lightProbe !== undefined) {
-    const k = LIGHT_PROBES.indexOf(a.lightProbe as never);
-    if (k < 0 && a.lightProbe !== 'off' && a.lightProbe !== false) return { said: [`lightProbe: one of ${LIGHT_PROBES.join(', ')} or 'off'`] };
-    MARCH_ASK.probe = k + 1;
-    const say = { lightProbe: MARCH_ASK.probe > 0 ? LIGHT_PROBES[MARCH_ASK.probe - 1] : 'off' };
-    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => say) : say;
-  }
+  // (The lean round: the ceiling's march, `{ ceiling }`, and the light probes, `{ lightProbe }`, debugging's alone, are out on this branch
+  // with their programs.)
   // Row 24a's item 7 (debugging's): the storm light gate's two mutations, the proof's (`{ short: n }` its reach n far texels short, `{ anvil:
   // false }` the anvil's term left out of the lane), `{}` both put back; the slice is written whole at the next frame.
   if (a.gate !== undefined) {

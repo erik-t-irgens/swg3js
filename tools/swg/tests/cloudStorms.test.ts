@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -86,7 +87,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The lean round: the march's lanes the patches out on this branch wrote are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
@@ -619,8 +622,9 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const march = src('src/sky/clouds/cloudMarch.ts');
   const graphs = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- the composite's graph")).replace(/\/\/.*$/gm, '');
   ok(!/STORM_TUNE|STORM_LAYERS/.test(graphs) && /o2\.y = STORM_LAYERS\[i \* STORM_LAYER_FLOATS \+ 2\];/.test(march) && /stack\[o \+ 1\] = TOP_IO\[0\];/.test(src('src/sky/clouds/cloudStorm.ts')), "Storms reaches the card as numbers its writers already send (each layer's rise in its warp offset's free lane, a storm layer's top in its stack slot's): no graph reads the switch, so moving it builds nothing");
-  // (Row 24a: the light steps' span is the reach itself in the game's program, `spanL`, the ceiling's and the bake's shorter, and item 0's debugging probe of today's density the reach again.)
-  ok((march.match(/\.and\(y\.lessThan\(s0\.y\)\)\.and\(far\.lessThan\(rc\.x\)\)/g) ?? []).length === 2 && /const spanL = v\.ceiling \|\| \(v\.bake > 0 && !probeToday\) \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(march) && /y\.sub\(spanL\)\.lessThan\(s0\.y\)/.test(march) && /r\.w = drawn \? stack\[o \+ STACK_TOP\] : -1e9;/.test(march), "the view samples' layer test, the light steps' band test, the lit sample's reach to each layer and the bands' reach take the storm's top as the stack's own top, their code the build before's (a light step's test by anything else cost the card 0.3 ms at dusk; row 24a: the light bake's live steps end where the ceiling's do)");
+  // (Row 24a: the light steps' span is the reach itself in the game's program, `spanL`, the bake's shorter. The lean round: the ceiling and
+  // item 0's debugging probes are out on this branch.)
+  ok((march.match(/\.and\(y\.lessThan\(s0\.y\)\)\.and\(far\.lessThan\(rc\.x\)\)/g) ?? []).length === 2 && /const spanL = v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(march) && /y\.sub\(spanL\)\.lessThan\(s0\.y\)/.test(march) && /r\.w = drawn \? stack\[o \+ STACK_TOP\] : -1e9;/.test(march), "the view samples' layer test, the light steps' band test, the lit sample's reach to each layer and the bands' reach take the storm's top as the stack's own top, their code the build before's (a light step's test by anything else cost the card 0.3 ms at dusk; row 24a: the light bake's live steps end where the ceiling's do)");
   const recipe = src('src/sky/clouds/cloudRecipe.ts');
   ok(recipe.includes('const col = recipeColumnOf(o, s0.x, o.sub(s0.y, rise), heapBase,') && recipe.includes('recipeCeilingOf(o, col, s0.y, U.rk.y)'), "the cut's column measures against the deck's own top (the stack's top less the rise) and the anvil gates at the stack's top, the storm's");
   const rain = src('src/sky/clouds/cloudRain.ts');

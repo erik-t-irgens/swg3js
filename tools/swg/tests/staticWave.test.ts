@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
-import { PROFILE_LOOK, PROFILE_TYPE_FLOATS, blendProfileType, newProfileAt, newProfileType, packProfileTypes, profileAt, profileLookNumbers, profileMarginOf } from '../../../src/sky/clouds/cloudProfile.ts';
+import { PROFILE_LOOK, PROFILE_TYPE_FLOATS, blendProfileType, newProfileAt, newProfileType, packProfileTypes, profileAt, profileLookNumbers } from '../../../src/sky/clouds/cloudProfile.ts';
 import { CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, clearStrideAt, clearStrideOf, cloudStepAt, cloudStepOf, setCloudsOn, stepAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, CloudNoise, boxTexelOf, mipSizesOf } from '../../../src/sky/clouds/cloudNoise.ts';
 import { CLOUD_RU, bsplineWeightsOf, bsplineWeightsWith, cellTapAt, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -47,19 +47,17 @@ const march = src('sky/clouds/cloudMarch.ts');
 // ---------------------------------------------------------------- 1. the jitter held past a distance
 {
   ok(CLOUD_TUNE.jitterHoldFrom === 250 && !('jitterHold' in CLOUD_TUNE) && CLOUD_TUNE_RANGE.jitterHoldFrom[0] === 0 && CLOUD_TUNE_RANGE.jitterHoldFrom[1] === 120_000, 'the jitter holds past 250 m (Nubis Cubed\'s), 0 holding it everywhere and 120,000 (past every reach) nowhere, and the all-or-nothing experiment\'s dial is gone');
-  // The card: three fractions a ray read once (`ign`, `hsh`, `bln`), each walked by the frame's golden phase (TR.z) and held
-  // without it; `jitAt` takes the walked ones nearer than T12.x and the held ones past it.
-  ok(/const jitB = select\(jitOn, fract\(bln\.add\(TR\.z\)\), float\(0\.5\)\)/.test(march) && /const jitHeld = mix\(select\(jitOn, ign, float\(0\.5\)\), select\(jitOn, bln, float\(0\.5\)\), T8\.z\)/.test(march) && /const jitHeldH = mix\(select\(jitOn, hsh, float\(0\.5\)\), select\(jitOn, bln, float\(0\.5\)\), T8\.z\)/.test(march), 'each ray keeps two fractions of each jitter: walked by the golden phase and held without it, blended by `blueNoise` alike');
-  // (The shape proof: the march holds past the density's own `holdFrom`, PL5.x; the static wave's `jitterHoldFrom`, T12.x, the
-  // resolve's and the composite's held reads still take.)
-  ok(/const holdAt = PL5\.x;\s*const jitAt = \(tt: Any\): Any => select\(tt\.lessThan\(holdAt\), mix\(select\(tt\.greaterThan\(T4\.w\), jitH, jit\), jitB, T8\.z\), select\(tt\.greaterThan\(T4\.w\), jitHeldH, jitHeld\)\);/.test(march), 'a step takes the walked fraction nearer than the hold (`holdFrom`, PL5.x) and the held one past it, chosen by its own distance');
-  ok(/u\.tr\.z = \(this\.frameNo \* 0\.6180339887\) % 1;/.test(march) && !/jitterHold\b/.test(march), 'the phase walks every frame (the near samples take it), with no switch holding it');
+  // (The lean round: the march's jitter is one held fraction a pixel, the mask's; the walked, interleaved and hashed jitters, the
+  // golden phase and the density's `holdFrom` are out on this branch. The static wave's `jitterHoldFrom`, T12.x, the resolve's and the
+  // composite's held reads still take.)
+  ok(/const jit = select\(jitOn, bln, float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(march) && !/jitB|jitHeld|jitAt|holdAt/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'each ray keeps one fraction, held');
+  ok(!/u\.tr\.z = /.test(march) && !/jitterHold\b/.test(march), 'no golden phase is walked, and no switch holds it');
 }
 
 // ---------------------------------------------------------------- 2. fine steps in cloud, big strides over clear air
 {
   const T = CLOUD_TUNE;
-  ok(T.cloudStepK === 0.25 && T.cloudStepMin === 20 && T.cloudStepEmpty === 3 && T.cloudStepTau === 0.5 && T.cloudStepDepth === 2 && T.cloudNear === 1 && T.cloudApproach === 2 && T.cloudApproachMost === 24 && T.cloudApproachEase === 1 && T.cloudStepFlight === 0 && T.clearMost === 150 && T.clearMostFlight === 150, 'the starts: 0.25 times the root of the distance, at least 20 m, three empty samples back to the long steps, a thin step lengthened to half an optical depth, two optical depths walked, near within one band\'s width, approach steps of two fine steps eased to the distance step across the near band, 24 steps a ray added by the walk and the approach, off in flight, strides over clear air to 150 m on foot and in flight (chosen by the owner for flight once it was measured)');
+  ok(T.cloudStepK === 0.25 && T.cloudStepMin === 20 && T.cloudStepEmpty === 3 && T.cloudStepTau === 0.5 && T.cloudStepDepth === 2 && !('cloudNear' in T) && !('cloudApproach' in T) && T.cloudApproachMost === 24 && !('cloudApproachEase' in T) && T.cloudStepFlight === 0 && T.clearMost === 150 && T.clearMostFlight === 150, 'the starts: 0.25 times the root of the distance, at least 20 m, three empty samples back to the long steps, a thin step lengthened to half an optical depth, two optical depths walked, 24 steps a ray added by the walk (the approach out on this branch), off in flight, strides over clear air to 150 m on foot and in flight (chosen by the owner for flight once it was measured)');
   ok(near(cloudStepAt(10_000), 25, 1e-9) && near(cloudStepAt(40_000), 50, 1e-9) && cloudStepAt(2000) === 20 && cloudStepAt(50) === stepAt(50), 'in cloud the step is 25 m at 10 km and 50 m at 40 km, 20 m within 6.4 km, never past the lens\'s steps near it');
   let never = true;
   for (let t = 0; t <= 60_000; t += 137) {
@@ -79,53 +77,51 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(/const ds0 = float\(clearStrideOf\(SHAPE_NODE, base, grow, T12\.y\)\)/.test(march) && !/min\(base\.mul\(grow\), T1\.x\)/.test(march), 'the card runs that rule, held at `clearMost` (T12.y), not `farStep`');
   // The fine walk, as the card runs it.
   ok(/const clBase = float\(cloudStepOf\(SHAPE_NODE, t, base, T12\.z\.mul\(glowK\), T12\.w\.mul\(glowK\)\)\)/.test(march), "the card's fine step is the same rule over nodes, shortened in the sun's glow as every step is");
-  ok(/const clEnter = T12\.z\.greaterThan\(0\)\.and\(clOn\.lessThan\(0\.5\)\)\.and\(sfOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(clReach\)\.and\(clBase\.lessThan\(ds0\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\);\n\s*If\(clEnter, \(\) => \{/.test(march) && /\}\)\.ElseIf\(surf, \(\) => \{/.test(march), 'a long step that meets cloud just after an empty one enters the fine walk (within its reach this frame and under the ray\'s bound), before the colour wave\'s walk and W2b\'s straddle are asked');
+  ok(/const clEnter = T12\.z\.greaterThan\(0\)\.and\(clOn\.lessThan\(0\.5\)\)\.and\(sfWas\.greaterThan\(0\.5\)\)\.and\(sig\.greaterThan\(1e-7\)\)\.and\(clReach\)\.and\(clBase\.lessThan\(ds0\)\)\.and\(float\(spent\)\.lessThan\(T16\.x\)\);\n\s*If\(clEnter, \(\) => \{/.test(march) && /\}\)\.ElseIf\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(march), 'a long step that meets cloud just after an empty one enters the fine walk (within its reach this frame and under the ray\'s bound); any other sample in cloud is lit (the colour wave\'s walk and W2b\'s straddle out on this branch)');
   ok(/const halvings = int\(min\(max\(T7\.z, ceil\(log2\(max\(cb\.sub\(ca\)\.div\(clBase\), 1\)\)\)\), EDGE_SEARCH_MOST\)\.add\(0\.5\)\);/.test(march) && EDGE_SEARCH_MOST === 6, 'its edge is searched at least `edgeSearch` times and as often as brackets it within a fine step, never past six');
-  ok(/clFrom\.assign\(cb\);\n\s*clOn\.assign\(1\);[\s\S]{0,200}?sfWas\.assign\(0\);[\s\S]{0,120}?sfSpent\.addAssign\(1\);[\s\S]{0,200}?t\.assign\(ca\.sub\(ds\)\);/.test(march), 'the walk starts at the last empty point found, the step not taken given back to the ray');
-  ok(/If\(tm\.greaterThanEqual\(clFrom\), \(\) => \{\n\s*clEmpty\.addAssign\(1\);\n\s*\}\);\n\s*\/\/[^\n]*\n\s*If\(clEmpty\.greaterThanEqual\(T13\.x\)\.or\(clSpentN\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);\n\s*sfWas\.assign\(1\);/.test(march), '`cloudStepEmpty` empty samples in a row past the edge end it, armed for the next cloud\'s entry, and so does any empty sample once the ray has taken `cloudApproachMost`');
-  // The bound (the checker's cost, 1 December): every step the walk and the approach add to the ray's own counts on the ray,
-  // and once `cloudApproachMost` (T16.x) are spent neither starts again and a walk under way ends at its next sample.
-  const added = march.match(/sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);|clSpentN\.addAssign\(1\);/g) ?? [];
-  ok(/const clSpentN = float\(0\)\.toVar\('swgCloudClSpentN'\);/.test(march) && added.length === 4 && /grow\.assign\(1\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clSig\.assign\(sig\);\n\s*sfSpent\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /clMiss\.addAssign\(1\);\n\s*clSpentN\.addAssign\(1\);/.test(march) && /const back = max\(lastEmpty, t\.sub\(ds\)\);\n\s*clSpentN\.addAssign\(1\);/.test(march), 'the entry, each sample in the walk (in cloud or not) and each approach started count toward the ray\'s bound: every step the wave adds to the ray');
-  ok(/\.and\(clBase\.lessThan\(ds0\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\);/.test(march) && /\.and\(t\.greaterThanEqual\(T15\.w\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\), \(\) => \{/.test(march), 'past the bound no walk is entered and no approach starts on that ray (its clouds are met at the distance step, as before the wave)');
-  ok(/If\(clOn\.greaterThan\(0\.5\), \(\) => \{\n\s*clEmpty\.assign\(0\);\n\s*clMiss\.assign\(0\);\n\s*clSig\.assign\(sig\);\n\s*sfSpent\.addAssign\(1\);/.test(march), 'a sample in cloud keeps it going, its step added to the ray\'s own (the fine steps never shorten its reach)');
-  ok(/clIn\.addAssign\(sig\.mul\(ds\)\);\n\s*If\(clIn\.greaterThanEqual\(T14\.z\)\.or\(clSpentN\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);/.test(march), 'until it has crossed `cloudStepDepth` (T14.z) of optical depth from the edge (or the ray has spent its bound), then the distance step');
-  ok(/const ds = max\(min\(select\(clOn\.greaterThan\(0\.5\), clDs, select\(sfOn\.greaterThan\(0\.5\), sfDs, ds0\)\), bandEnd\.sub\(t\)\), 0\.5\)/.test(march) && /clOn\.assign\(0\);\n\s*\}\);/.test(march), 'within it each step is the fine step; a gap between bands ends it');
-  ok(/grow\.assign\(select\(inFine\.or\(clOn\.greaterThan\(0\.5\)\), float\(1\), min\(grow\.mul/.test(march), 'the stride does not grow within the fine walk');
+  ok(/clFrom\.assign\(cb\);\n\s*clOn\.assign\(1\);[\s\S]{0,200}?sfWas\.assign\(0\);[\s\S]{0,120}?spent\.addAssign\(1\);[\s\S]{0,200}?t\.assign\(ca\.sub\(ds\)\);/.test(march), 'the walk starts at the last empty point found, the step not taken given back to the ray');
+  ok(/If\(tm\.greaterThanEqual\(clFrom\), \(\) => \{\n\s*clEmpty\.addAssign\(1\);\n\s*\}\);\n\s*If\(clEmpty\.greaterThanEqual\(T13\.x\)\.or\(float\(spent\)\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);\n\s*sfWas\.assign\(1\);/.test(march), '`cloudStepEmpty` empty samples in a row past the edge end it, armed for the next cloud\'s entry, and so does any empty sample once the ray has taken `cloudApproachMost`');
+  // The bound (the checker's cost, 1 December): every step the walk adds to the ray's own counts on the ray, and once
+  // `cloudApproachMost` (T16.x) are spent no walk starts again and one under way ends at its next sample. (The lean round: one counter,
+  // `spent`, where today's ray kept `sfSpent` and `clSpentN`, the same number with the surface walk and the approach out.)
+  const added = march.match(/spent\.addAssign\(1\);/g) ?? [];
+  ok(/const spent = int\(0\)\.toVar\('swgCloudSpent'\);/.test(march) && added.length === 3 && /grow\.assign\(1\);\n\s*spent\.addAssign\(1\);/.test(march) && /clSig\.assign\(sig\);\n\s*spent\.addAssign\(1\);/.test(march) && /clSig\.assign\(0\);\n\s*spent\.addAssign\(1\);/.test(march) && !/sfSpent|clSpentN/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'the entry and each sample in the walk (in cloud or not) count toward the ray\'s bound: every step the walk adds to the ray');
+  ok(/\.and\(clBase\.lessThan\(ds0\)\)\.and\(float\(spent\)\.lessThan\(T16\.x\)\);/.test(march), 'past the bound no walk is entered on that ray (its clouds are met at the distance step, as before the wave)');
+  ok(/If\(clOn\.greaterThan\(0\.5\), \(\) => \{\n\s*clEmpty\.assign\(0\);\n\s*clSig\.assign\(sig\);\n\s*spent\.addAssign\(1\);/.test(march), 'a sample in cloud keeps it going, its step added to the ray\'s own (the fine steps never shorten its reach)');
+  ok(/clIn\.addAssign\(sig\.mul\(ds\)\);\n\s*If\(clIn\.greaterThanEqual\(T14\.z\)\.or\(float\(spent\)\.greaterThanEqual\(T16\.x\)\), \(\) => \{\n\s*clOn\.assign\(0\);/.test(march), 'until it has crossed `cloudStepDepth` (T14.z) of optical depth from the edge (or the ray has spent its bound), then the distance step');
+  ok(/const ds = max\(min\(select\(clOn\.greaterThan\(0\.5\), clDs, ds0\), bandEnd\.sub\(t\)\), 0\.5\)/.test(march) && /clOn\.assign\(0\);\n\s*\}\);/.test(march), 'within it each step is the fine step; a gap between bands ends it');
+  ok(/const inFine = clOn\.greaterThan\(0\.5\)\.toVar\('swgCloudClWalking'\);/.test(march) && /grow\.assign\(select\(inFine, float\(1\), min\(grow\.mul/.test(march), 'the stride does not grow within the fine walk');
   // `cloudStepTau`: a thin cloud's fine step lengthens toward the distance step by the optical depth it holds.
-  ok(/const clDs0 = select\(clThin, min\(clBase\.mul\(max\(T13\.y\.div\(max\(clSig\.mul\(clBase\), 1e-6\)\), 1\)\), base\), clBase\);/.test(march) && /const clDs = select\(clMiss\.greaterThan\(0\.5\), clAppE, clDs0\)/.test(march) && /const clApp = min\(clBase\.mul\(T15\.y\), base\)/.test(march), 'with `cloudStepTau` on, a thin sample\'s next fine step is lengthened to hold that optical depth; past an empty sample the walk takes approach steps (`cloudApproach` fine steps); neither past the distance step');
-  // `cloudApproachEase`: the approach step lengthens by the square of how far across the near band the last empty sample stood.
-  ok(/const clEase = clamp\(clMarg\.negate\(\)\.div\(max\(T15\.x, 1e-3\)\), 0, 1\)/.test(march) && /const clAppE = mix\(clApp, max\(base, clApp\), clEase\.mul\(clEase\)\.mul\(T16\.y\)\);/.test(march) && (march.match(/clMarg\.assign\(min\(d\.y, 0\)\);/g) ?? []).length === 2 && (march.match(/clMarg\.assign\(0\);/g) ?? []).length === 2, 'the approach step eases to the distance step across the near band by the square of the last empty sample\'s share of it (its margin, set at every empty sample of the walk and the approach, nought in cloud)');
-  // The approach: an empty sample near a cloud's cut (the shape's margin, answered in y) steps back and walks that stretch again.
-  ok(CLOUD_TUNE.cloudNearFrom === 0 && /const near = T15\.x\.greaterThan\(0\)\.and\(d\.y\.greaterThan\(T15\.x\.negate\(\)\)\)/.test(march) && /\}\)\.ElseIf\(near\.and\(T12\.z\.greaterThan\(0\)\)\.and\(sfOn\.lessThan\(0\.5\)\)\.and\(clReach\)\.and\(clApp\.lessThan\(ds0\)\)\.and\(t\.greaterThanEqual\(T15\.w\)\)\.and\(clSpentN\.lessThan\(T16\.x\)\), \(\) => \{/.test(march) && /const back = max\(lastEmpty, t\.sub\(ds\)\);[\s\S]{0,300}?clFrom\.assign\(tm\);[\s\S]{0,200}?t\.assign\(back\.sub\(ds\)\);/.test(march), 'an empty long step near a cloud\'s cut (within `cloudNear` band widths) steps back to the last empty sample and walks the stretch again in approach steps, empties counting only past it, while the ray is under its bound');
-  ok(/If\(near, \(\) => \{\n\s*clEmpty\.assign\(0\);\n\s*\}\)\.ElseIf\(tm\.greaterThanEqual\(clFrom\), \(\) => \{/.test(march), 'within the walk an empty sample near a cut never counts toward its end');
+  ok(/const clDs = select\(clThin, min\(clBase\.mul\(max\(T13\.y\.div\(max\(clSig\.mul\(clBase\), 1e-6\)\), 1\)\), base\), clBase\)\.toVar\('swgCloudClDs'\);/.test(march), 'with `cloudStepTau` on, a thin sample\'s next fine step is lengthened to hold that optical depth, never past the distance step');
+  // (The lean round: the approach, an empty long step near a cloud's cut walked again in approach steps eased across the near band,
+  // with its reset of the empties near a cut, is out on this branch, critique 8.1's first add-back.)
+  ok(!/clApp|clEase|clMarg|clMiss|const near = T15|If\(near,/.test(march.replace(/\/\/[^\n]*\n/g, '\n')), 'no approach is left in the march');
   // (Step 2's part A: each a sampling length, the clouds' one scale times its own, `sc`; "everywhere" stays everywhere.)
   ok(/const clReach = t\.lessThan\(T15\.z\)/.test(march) && /u\.t15\.z = flying \? sc \* CLOUD_TUNE\.cloudStepFlight : CLOUD_FINE_ALL;/.test(march), 'the walk runs at every distance on foot and within `cloudStepFlight` in flight mode (0 to start: off)');
   ok(/u\.t12\.y = sc \* \(flying \? CLOUD_TUNE\.clearMostFlight : CLOUD_TUNE\.clearMost\);/.test(march), 'the frame writes the stride over clear air for where the lens is: `clearMostFlight` in flight mode, `clearMost` on foot');
 }
 
-// ---------------------------------------------------------------- 2b. the density's margin (what the approach reads)
+// ---------------------------------------------------------------- 2b. the density's margin (what the approach read)
 {
-  // (The older model's margin, `ShapeExtra.margin` in widths of its cover cut's band, went with it in the shape rebuild's step 2: the
-  // approach reads the density's own, `profileMarginOf`, in bands of `nearBand`, which `shapeProof.test.ts` also holds.)
+  // (The lean round: the margin, `profileMarginOf` in bands of `nearBand`, read by the approach alone, is out on this branch with the
+  // approach, critique 8.1's first add-back; `cloudLean.test.ts` and `shapeProof.test.ts` hold it gone. The density's own sign is
+  // what is left: over nought wherever there is cloud.)
   const curves = new Float32Array(PROFILE_TYPE_FLOATS);
   packProfileTypes(curves);
   const typesF = new Float32Array(CLOUD_TYPE_FLOATS);
   packTypes(typesF);
   const look = profileLookNumbers();
-  let signs = true;
+  let drawn = 0;
   for (let ty = 0; ty < CLOUD_TYPES.length; ty++) {
     const t = blendProfileType(curves, typesF, ty, ty, ty, 1, 0, 0, newProfileType());
     for (const grade of [0.2, 0.5, 0.8]) {
       for (let n = 0.05; n < 1; n += 0.05) {
         const pa = profileAt(SHAPE_NUM, { h: 0.1, top: 0.8, grade, cloudScale: 1, layerDensity: 1, wispy: n, wispyFine: n, billowy: n, billowyFine: n, base: 1 - n }, t, look, newProfileAt());
-        const m = profileMarginOf(SHAPE_NUM, pa.dim, pa.bite, 1, PROFILE_LOOK.nearBand);
-        if ((pa.density > 0 && !(m > 0)) || (m < 0 && pa.density !== 0)) signs = false;
+        if (pa.density > 0) drawn++;
       }
     }
   }
-  ok(signs, 'the margin is over nought wherever there is cloud and under it only where there is none (in bands of `nearBand`)');
-  ok(/marg\.assign\(max\(marg, profileMarginOf\(SHAPE_NODE, pa\.dim, pa\.bite, inside, P\.pl4\.z\)\)\);/.test(march) && /const marg = float\(-8\)\.toVar\(/.test(march), "the card takes the same margin, the most over the layers, the full form's alone");
+  ok(drawn > 0 && !('nearBand' in PROFILE_LOOK) && !/profileMarginOf|const marg = /.test(march.replace(/\/\/[^\n]*\n/g, '\n')), "the density draws, and no margin is worked beside it in the march or the density's dials (the lean round)");
 }
 
 // ---------------------------------------------------------------- 3. mips on both noise volumes
@@ -185,8 +181,9 @@ const march = src('sky/clouds/cloudMarch.ts');
   // (Two in ours' body: the map read's warp and the curl that bends the composite; the role swap took the cut's warp away, its
   // fixer put it back, one read in `cutReadAt` for every place and light step: three.)
   ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
-  // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y.)
-  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(vec3\(kv\[0\], kv\[1\], kv\[2\]\)\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(len\), k, null\);/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
+  // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y. The lean round: the light's way read
+  // at the lit sample, `Ld`, and the kernel's steps written out a step at a time, `before`'s `steps`, out on this branch.)
+  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), fStep\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ld\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
 
 // ---------------------------------------------------------------- 4. held cloud read through a smooth filter
@@ -294,21 +291,21 @@ const march = src('sky/clouds/cloudMarch.ts');
   // (Step 6b: drawn in its bands, `marchInBands`, one render of the mesh with one band. Row 24a: the program probe's line between,
   // and its item 3: the light bake's pair drawn in place of today's while its grids are whole, the one march either way; item 7: each pair's
   // calm twin while no storm layer stands.)
-  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
+  ok(/const into = whole \? this\.whole : this\.quarter;[\s\S]{0,400}?r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /private marchInBands\(r: Any, into: Any, mesh: Any, bands: number\): void \{\n\s*if \(bands <= 1\) \{\n\s*r\.render\(mesh, FX_CAMERA\);/.test(march), 'the frame draws the one march into the quarter or the whole trace, reading no history of its own');
 }
 // ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
 {
-  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudNear', 'cloudApproach', 'cloudApproachMost', 'cloudApproachEase', 'cloudNearFrom', 'cloudStepFlight', 'clearMost', 'clearMostFlight', 'noiseMip', 'lightMip'] as const;
+  const keys = ['jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'cloudStepFlight', 'clearMost', 'clearMostFlight', 'noiseMip', 'lightMip'] as const;
   const dials = marchDialGroups()[0].dials;
   ok(keys.every((k) => dials.some((d) => d.key === `tune.march.${k}` && d.note.length > 30 && d.min === CLOUD_TUNE_RANGE[k][0] && d.max === CLOUD_TUNE_RANGE[k][1])), `each of the wave's ${keys.length} dials is a slider in the debug menu's march group with its note and its range`);
   ok(CLOUD_TUNE.noiseMip === 0 && CLOUD_TUNE.lightMip === -8, 'the lit samples read the noise at their footprint\'s level, the light march at level 0 (measured nearer the truth render)');
   const keep = { ...CLOUD_TUNE };
-  const said = tuneMarch({ jitterHoldFrom: -1, heldSmooth: 2, cloudStepK: 9, cloudStepMin: 0, cloudStepEmpty: 40, cloudStepTau: -1, clearMost: 1, noiseMip: -20, lightMip: 9, cloudNear: 99, cloudApproach: 0, cloudApproachMost: 999, heldBlur: 4 });
-  ok(said.length === 13 && CLOUD_TUNE.jitterHoldFrom === 0 && CLOUD_TUNE.heldSmooth === 1 && CLOUD_TUNE.cloudStepK === 4 && CLOUD_TUNE.cloudStepMin === 0.5 && CLOUD_TUNE.cloudStepEmpty === 16 && CLOUD_TUNE.clearMost === 50 && CLOUD_TUNE.noiseMip === -8 && CLOUD_TUNE.lightMip === 4 && CLOUD_TUNE.cloudNear === 8 && CLOUD_TUNE.cloudApproach === 1 && CLOUD_TUNE.cloudApproachMost === 256 && CLOUD_TUNE.heldBlur === 2, 'each is held to its range and says so');
+  const said = tuneMarch({ jitterHoldFrom: -1, heldSmooth: 2, cloudStepK: 9, cloudStepMin: 0, cloudStepEmpty: 40, cloudStepTau: -1, clearMost: 1, noiseMip: -20, lightMip: 9, cloudApproachMost: 999, heldBlur: 4 });
+  ok(said.length === 11 && CLOUD_TUNE.jitterHoldFrom === 0 && CLOUD_TUNE.heldSmooth === 1 && CLOUD_TUNE.cloudStepK === 4 && CLOUD_TUNE.cloudStepMin === 0.5 && CLOUD_TUNE.cloudStepEmpty === 16 && CLOUD_TUNE.clearMost === 50 && CLOUD_TUNE.noiseMip === -8 && CLOUD_TUNE.lightMip === 4 && CLOUD_TUNE.cloudApproachMost === 256 && CLOUD_TUNE.heldBlur === 2, 'each is held to its range and says so');
   Object.assign(CLOUD_TUNE, keep);
   writeDials(CLOUD_U);
   const u = CLOUD_U;
-  ok(u.t12.x === CLOUD_TUNE.jitterHoldFrom && u.t12.y === CLOUD_TUNE.clearMost && u.t12.z === CLOUD_TUNE.cloudStepK && u.t12.w === CLOUD_TUNE.cloudStepMin && u.t13.x === CLOUD_TUNE.cloudStepEmpty && u.t13.y === CLOUD_TUNE.cloudStepTau && u.t13.z === CLOUD_TUNE.noiseMip && u.t13.w === CLOUD_TUNE.lightMip && u.t14.y === CLOUD_TUNE.heldSmooth && u.t14.z === CLOUD_TUNE.cloudStepDepth && u.t14.w === CLOUD_TUNE.heldBlur && u.t15.x === CLOUD_TUNE.cloudNear && u.t15.y === CLOUD_TUNE.cloudApproach && u.t15.w === CLOUD_TUNE.cloudNearFrom && u.t16.x === CLOUD_TUNE.cloudApproachMost && u.t16.y === CLOUD_TUNE.cloudApproachEase, "they reach the card's vectors each frame (t12, t13, t14.yzw, t15.xyw, t16.xy)");
+  ok(u.t12.x === CLOUD_TUNE.jitterHoldFrom && u.t12.y === CLOUD_TUNE.clearMost && u.t12.z === CLOUD_TUNE.cloudStepK && u.t12.w === CLOUD_TUNE.cloudStepMin && u.t13.x === CLOUD_TUNE.cloudStepEmpty && u.t13.y === CLOUD_TUNE.cloudStepTau && u.t13.z === CLOUD_TUNE.noiseMip && u.t13.w === CLOUD_TUNE.lightMip && u.t14.y === CLOUD_TUNE.heldSmooth && u.t14.z === CLOUD_TUNE.cloudStepDepth && u.t14.w === CLOUD_TUNE.heldBlur && u.t16.x === CLOUD_TUNE.cloudApproachMost, "they reach the card's vectors each frame (t12, t13, t14.yzw, t16.x; the approach's t15.xyw and t16.y out on this branch)");
   // The trace pixel's angle, written by the pass's own frame for the trace it marches (the fill-in's and flight mode's).
   const depth = new THREE.DepthTexture(64, 36, THREE.FloatType);
   const target = new THREE.RenderTarget(64, 36, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, count: 3 });

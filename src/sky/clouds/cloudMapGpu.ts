@@ -69,7 +69,7 @@ import {
   type JumpOps,
   type JumpTexel,
 } from './cloudJump.ts';
-import { CLOUD_FEED, CLOUD_TUNE, jumpGathers } from './cloudTune.ts';
+import { CLOUD_FEED, CLOUD_TUNE } from './cloudTune.ts';
 import { CLOUD_LOOK } from './cloudShape.ts';
 import { RECIPE_TUNE } from './cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
@@ -840,8 +840,8 @@ export class CloudMapGpu {
     // the cross-fade's start (`fade0`) to its own reach, each written once into the program; then the near read alone inside the
     // fade, the two blended by the same smoothstep over the near ring's last tenth, or the far read alone (the three ways as before:
     // inside the fade the near read is taken as it is, never blended at a weight of nought). The same reads, places, levels and blend
-    // as C1's tip, which wrote each ring's read twice (once alone and once in the blend); the programs probe holds the two to the byte
-    // (`before`, below).
+    // as C1's tip, which wrote each ring's read twice (once alone and once in the blend); the programs probe held the two to the byte
+    // (its `before`, out on this branch, the lean round).
     const now: CloudMapFace = {
       sample: (layer: Any, rel: Any): Any => {
         const l = int(layer);
@@ -961,52 +961,9 @@ export class CloudMapGpu {
       ringOff: (layer: Any): Any => off.element(int(layer)),
       jumpBound: (layer: Any, cell: Any): Any => boundR.element(int(layer).mul(int(JUMP_LAYER_CELLS)).add(int(cell))),
     };
-    // The clouds' consolidation, C2.1 (debugging's alone): the four reads as C1's tip wrote them, each ring's read written twice, for
-    // the programs probe's `before` (`MarchVariant.before`); nothing the game draws calls them.
-    const near1 = (l: Any, rel: Any, pic: Any, picF: Any, far: (l: Any, rel: Any, pic: Any) => Any, rest: () => Any): Any => {
-      const d = max(abs(rel.x), abs(rel.z));
-      const out = rest().toVar();
-      If(d.lessThan(fade0), () => {
-        out.assign(readN(l, rel, pic));
-      })
-        .ElseIf(d.lessThan(halfN), () => {
-          out.assign(mix(readN(l, rel, pic), far(l, rel, picF), smoothstep(fade0, halfN, d)));
-        })
-        .ElseIf(d.lessThan(halfF), () => {
-          out.assign(far(l, rel, picF));
-        });
-      return out;
-    };
-    this.face = {
-      ...now,
-      before: {
-        ...now,
-        sample: (layer: Any, rel: Any): Any => near1(int(layer), rel, nearT, farT, readF, () => vec4(0, 0, 0, 1)),
-        sampleProfile: (layer: Any, rel: Any): Any => {
-          const out = near1(int(layer), rel, near3T, far3T, readF, () => vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0));
-          return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
-        },
-        cutPair: (layer: Any, rel: Any, out: [Any, Any]): void => {
-          const l = int(layer);
-          const d = max(abs(rel.x), abs(rel.z));
-          const [m, g] = out;
-          If(d.lessThan(fade0), () => {
-            m.assign(readN(l, rel));
-            g.assign(readN(l, rel, near3T));
-          })
-            .ElseIf(d.lessThan(halfN), () => {
-              const k = smoothstep(fade0, halfN, d);
-              m.assign(mix(readN(l, rel), tap1Of(l, rel, farT), k));
-              g.assign(mix(readN(l, rel, near3T), tap1Of(l, rel, far3T), k));
-            })
-            .ElseIf(d.lessThan(halfF), () => {
-              m.assign(tap1Of(l, rel, farT));
-              g.assign(tap1Of(l, rel, far3T));
-            });
-        },
-        cutCover: (layer: Any, rel: Any): Any => near1(int(layer), rel, near3T, far3T, tap1Of, () => vec4(0, 0, 0, 0)),
-      },
-    };
+    // (The lean round: C2.1's face as C1's tip wrote it, each ring's read written twice for the programs probe's `before`, debugging's
+    // alone, is out on this branch with `before`.)
+    this.face = now;
   }
 
   private array(size: number, name: string, depth: number = CLOUD_LAYER_MAX, type: THREE.TextureDataType = THREE.UnsignedByteType): StorageArrayTexture {
@@ -1658,7 +1615,9 @@ export class CloudMapGpu {
     // could take the skip now (`jumpGathers`: the flight flip of 4 December, so on foot with no ship the map's computes are the build
     // before the jump's), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its
     // rows.
-    const jump = jumpGathers();
+    // (The lean round: the march's empty-air jump is out on this branch, so no way gathers its bound: the map's gathering computes stay
+    // built, never dispatched, the map otherwise untouched.)
+    const jump: boolean = false;
     // Step 6b: at boarding the rings gathered in their parts over a whole turn of them (`JUMP_SPREAD`), the march jumping from its end.
     const full = jumpGatherBefore(this.gather, jump, fullAsked, CLOUD_MAP_PARTS.far);
     // The parts' turn into the uniform (a small whole number, never boxed) before the dispatch reads it.

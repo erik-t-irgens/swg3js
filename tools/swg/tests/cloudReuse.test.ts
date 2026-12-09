@@ -298,9 +298,10 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
   const items = pass.materials();
   // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
-  // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets.)
-// (Row 24a's item 7: and each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
-ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 8 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) against both its targets, the resolve against a history and the motion and composite against a chain buffer");
+  // (The empty-air jump, 3 December, built the march twice, with the jump written in and without it: the lean round's program set is one
+  // march and its calm twin, the jump out on this branch.)
+// (Row 24a's item 7: each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
+ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march and its calm twin against both its targets, the resolve against a history and the motion and composite against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
@@ -359,13 +360,9 @@ ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds
   // a ship flying in keeps its history, so the jump is let through here.
   const cutMove = CLOUD_TUNE.cutMove;
   CLOUD_TUNE.cutMove = 1e6;
-  // Pass 3, W2b: the edge search's reach in flight mode is its own (`searchFlight`), written by the frame as the walk's is.
-  const searchWas = [CLOUD_TUNE.searchReach, CLOUD_TUNE.searchFlight];
-  CLOUD_TUNE.searchReach = 41_000;
-  CLOUD_TUNE.searchFlight = 23_000;
+  // (Pass 3, W2b: the edge search's reach in flight mode, `searchFlight`, is out on this branch with the straddle.)
   frame();
   CLOUD_TUNE.cutMove = cutMove;
-  const searchInFlight = CLOUD_U.t10.z;
   const ws = [0, 0];
   traceSizeAt(64, 36, CLOUD_TUNE.flightTrace, ws);
   ok(CLOUD_FLIGHT.on && log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.trace.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 0, `in flight mode the whole trace is marched, every texel new, and resolved with flight's short history (${log.join('; ')})`);
@@ -377,9 +374,6 @@ ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds
   camera.updateMatrixWorld(true);
   frame();
   ok(!CLOUD_FLIGHT.on && CLOUD_RU.ru.x === 1, 'leaving it (a pod never stays) the fill-in takes over');
-  ok(searchInFlight === 23_000 && CLOUD_U.t10.z === 41_000, `the edge search reaches \`searchFlight\` in flight mode (${searchInFlight} m) and \`searchReach\` out of it (${CLOUD_U.t10.z} m)`);
-  CLOUD_TUNE.searchReach = searchWas[0];
-  CLOUD_TUNE.searchFlight = searchWas[1];
   // The fill-in off (`reuse` 0): every pixel each frame, read as it is (wave 1's way), and back again from nothing.
   CLOUD_TUNE.reuse = 0;
   log.length = 0;

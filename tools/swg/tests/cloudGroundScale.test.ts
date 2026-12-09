@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -115,7 +116,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The lean round: the march's lanes the patches out on this branch wrote are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
