@@ -63,7 +63,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   jitter: "every ray's start offset by the frame's place, its Bayer value times the offset's span (1), or none (0)",
   evenReach: "the most of its bands a ray marches, metres times the clouds' scale; its steps spread evenly over it (12 km, his)",
   startOffset: "the start offset's span, metres times the clouds' scale (5, his: the Bayer value times five metres)",
-  fadeElev: "his fade toward the horizon: the clouds' opacity times (1 - exp(-this (sin e + 0.1)))^3 by the ray's elevation; more fades less",
+  fadeElev: "his fade's strength: the clouds' opacity times (1 - exp(-this (s + 0.1)))^3, s the next dial over the cloud's distance; more fades less",
+  fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole)',
   staleCalm: "an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least",
   staleWind: '...at full wind',
@@ -869,7 +870,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   jitter: 'Start offset by the frame',
   evenReach: 'Even steps over',
   startOffset: "Start offset's span",
-  fadeElev: 'Fade toward the horizon',
+  fadeElev: 'Far fade strength',
+  fadeBase: 'Far fade as for clouds this high',
   freshWind: 'New ray kept at full wind',
   staleCalm: 'Unmarched pixel leans, calm',
   staleWind: 'Unmarched pixel leans, full wind',
@@ -907,7 +909,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'startOffset']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'startOffset', 'fadeBase']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);

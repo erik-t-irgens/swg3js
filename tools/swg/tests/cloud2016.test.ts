@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, fadeSineOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -176,7 +176,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const gone = ['nearStep', 'nearReach', 'grow', 'farStep', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'surfaceMatch', 'surfaceMatchM', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
   const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
   ok(left.length === 0, `the replaced parts' dials are gone with them (${gone.length}${left.length ? `; left: ${left.join(', ')}` : ''})`);
-  const fresh = ['evenReach', 'startOffset', 'fadeElev', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull'];
+  const fresh = ['evenReach', 'startOffset', 'fadeElev', 'fadeBase', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull'];
   ok(fresh.every((k) => k in CLOUD_TUNE && k in CLOUD_TUNE_RANGE), "his numbers are dials, each with its range");
   ok(!('stepAt' in TUNE_MOD) && !('cloudStepOf' in TUNE_MOD) && !('clearStrideOf' in TUNE_MOD) && !('motionShareOf' in RESOLVE_MOD) && !('subPixelOf' in RESOLVE_MOD) && !('TILE_ORDER' in RESOLVE_MOD) && !('bsplineCellsOf' in RESOLVE_MOD), "the replaced rules are gone: the steps' growth, the stride, the motion weight, the two by two's order, the held blur");
 }
@@ -193,9 +193,23 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     formula = formula && near(fade(s), (1 - Math.exp(-8 * c)) ** 3, 1e-12);
   }
   ok(formula && fade(-0.1) === 0 && fade(-0.5) === 0 && near(fade(0), (1 - Math.exp(-0.8)) ** 3, 1e-12), `the fade is (1 - exp(-8 clamp(sin e + 0.1)))^3: nought 5.7 degrees under the horizon, ${fade(0).toFixed(3)} at it, ${fade(0.2).toFixed(3)} at sin e 0.2, ${fade(1).toFixed(4)} overhead`);
-  ok(/const sinE = TURN\.mul\(vec3\(ndc\.x\.mul\(P1\.x\), ndc\.y\.mul\(P1\.y\), -1\)\)\.normalize\(\)\.y;/.test(comp) && /const fade = float\(horizonFadeOf\(SHAPE_NODE, sinE, T2\.w\)\)/.test(comp) && /const tr = vec4\(taps\.tr\.rgb\.mul\(fade\), float\(1\)\.sub\(float\(1\)\.sub\(clamp\(taps\.tr\.w, 0, 1\)\)\.mul\(fade\)\)\)/.test(comp), "the composite fades the cloud's light and what it covers by the pixel ray's elevation");
+  // After the round's check: the sine his fade reads is worked from the cloud's distance (his camera stood on the ground under a shell
+  // 1,500 m up, where the ray's elevation told how far off its cloud was); read as the elevation it took every deck under the eye whole.
+  ok(CLOUD_TUNE.fadeBase === 1500, "the height his fade was made for: 1,500 m, his shell's base");
+  let his = true;
+  for (let deg = 0.5; deg <= 90; deg += 0.5) {
+    const s = Math.sin((deg * Math.PI) / 180);
+    his = his && near(horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, 1500, 1500 / s), 8), fade(s), 1e-9);
+  }
+  const at = (d: number): number => horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, 1500, d), 8);
+  ok(his, 'from the ground under a flat deck 1,500 m up, the distance gives his fade by elevation to the number at every half degree');
+  const whole = (1 - Math.exp(-8)) ** 3;
+  ok(near(at(0), whole, 1e-12) && near(at(500), whole, 1e-12) && near(at(1500), whole, 1e-12) && near(at(3000), fade(0.5), 1e-12) && near(at(12_000), fade(0.125), 1e-12) && at(1e9) > 0.16, `a cloud is faded by how far off it is, never taken whole by where it lies: ${at(500).toFixed(3)} at 500 m (a deck under a ship), ${at(3000).toFixed(3)} at 3 km, ${at(5000).toFixed(3)} at 5, ${at(12_000).toFixed(3)} at 12, ${at(1e9).toFixed(3)} at the farthest`);
+  ok(/const sinE = float\(fadeSineOf\(SHAPE_NODE, T2\.x, meanD\)\);/.test(comp) && /const fade = float\(horizonFadeOf\(SHAPE_NODE, sinE, T2\.w\)\)/.test(comp) && /const tr = vec4\(taps\.tr\.rgb\.mul\(fade\), float\(1\)\.sub\(float\(1\)\.sub\(clamp\(taps\.tr\.w, 0, 1\)\)\.mul\(fade\)\)\)/.test(comp), "the composite fades the cloud's light and what it covers by the cloud's distance, the haze's");
+  ok(comp.indexOf('const meanD = ') > 0 && comp.indexOf('const meanD = ') < comp.indexOf('const sinE = '), "the distance it reads is the pixel's own, the haze's, read first");
   ok(comp.indexOf('const fade = ') > 0 && comp.indexOf('const fade = ') < comp.indexOf('airTerms('), 'before the haze');
-  ok(/u\.t2\.w = T\.fadeElev;/.test(march), "the writer hands the card the fade's k");
+  ok(/u\.t2\.w = T\.fadeElev;/.test(march) && /u\.t2\.x = sc \* T\.fadeBase;/.test(march), "the writer hands the card the fade's k and its height, times the clouds' scale");
+  ok(!/u\.t2\.x/.test(march.replace(/u\.t2\.x = sc \* T\.fadeBase;/, '')), 'nothing else writes the lane');
 }
 
 // ------------------------------------------------------------------------------------------------ what of round 1's floor still holds

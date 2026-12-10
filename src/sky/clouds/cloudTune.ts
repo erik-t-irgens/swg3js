@@ -49,16 +49,25 @@ export const CLOUD_TUNE = {
   jitter: 1,
   /**
    * The 2016 version (his march, part 2): the most in-band length a ray marches, metres times the clouds' scale: 12 km, his. A ray's 256
-   * steps are spread evenly over the lesser of this and its bands' own lengths within today's reach; past it, his fade (`fadeElev`).
+   * steps are spread evenly over the lesser of this and its bands' own lengths within today's reach; past it, his fade (`fadeElev`,
+   * `fadeBase`).
    */
   evenReach: 12_000,
   /** The 2016 version (part 6): the start offset's span, metres times the clouds' scale: 5, his (the Bayer value times five metres). */
   startOffset: 5,
   /**
-   * The 2016 version (past 12 km): his fade of the clouds toward the horizon, their opacity times (1 - exp(-k (sin e + 0.1)))^3 by the
-   * ray's elevation e, k this dial: 8, his. More fades less near the horizon.
+   * The 2016 version (past 12 km): his fade's strength, k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3: 8, his. More fades
+   * less. His s was the ray's elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the
+   * ground under clouds that high.
    */
   fadeElev: 8,
+  /**
+   * The 2016 version (past 12 km, after the round's check): the height his fade was made for, metres times the clouds' scale: 1,500, the
+   * base of his cloud shell. His camera stood on the ground under it, so a ray's elevation told how far off its cloud was; ours flies
+   * and stands over decks, where the elevation took every cloud under the eye whole. The fade reads `fadeBase` over the cloud's own
+   * distance in its place: under a deck this high it is his to the number; a deck under the eye is faded by how far off it is.
+   */
+  fadeBase: 1_500,
   /** The 2016 version (part 9): the new ray's share in a marched pixel at full wind (calm air takes it whole): 0.75, his. */
   freshWind: 0.75,
   /** The 2016 version (part 10): an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least: 1/64, his. */
@@ -263,6 +272,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   evenReach: [1000, 60_000],
   startOffset: [0, 100],
   fadeElev: [0.5, 64],
+  fadeBase: [250, 12_000],
   freshWind: [0, 1],
   staleCalm: [0, 0.5],
   staleWind: [0, 1],
@@ -614,12 +624,22 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
 // loop that the game never called, so its checks held the copy and not the march; `cloud2016.test.ts` pins the march's own text.)
 
 /**
- * The 2016 version (past 12 km): his fade by the ray's elevation, `sinE` its sine, `k` `fadeElev`: (1 - exp(-k clamp(sinE + 0.1)))^3,
- * one rule for the card (`SHAPE_NODE`) and the node tests (`SHAPE_NUM`). The composite takes the cloud's opacity times it.
+ * The 2016 version (past 12 km): his fade, `sinE` the sine he read (ours from `fadeSineOf`), `k` `fadeElev`: (1 - exp(-k clamp(sinE +
+ * 0.1)))^3, one rule for the card (`SHAPE_NODE`) and the node tests (`SHAPE_NUM`). The composite takes the cloud's opacity times it.
  */
 export function horizonFadeOf<N>(o: ShapeOps<N>, sinE: N, k: N): N {
   const f = o.sub(o.k(1), o.pow(o.k(Math.E), o.mul(o.mul(k, o.clamp01(o.add(sinE, o.k(0.1)))), o.k(-1))));
   return o.mul(f, o.mul(f, f));
+}
+
+/**
+ * The 2016 version, after the round's check: the sine his fade reads, worked from a cloud's distance `d` (metres, the haze's) and the
+ * height his fade was made for (`fadeBase`, `base`, times the scale): base / d, d held to a metre at least. From the ground under a flat
+ * deck at `base` it is the sine of the ray's elevation, his to the number; a cloud nearer than `base` reads more than one, which his
+ * fade's clamp holds whole.
+ */
+export function fadeSineOf<N>(o: ShapeOps<N>, base: N, d: N): N {
+  return o.div(base, o.max(d, o.k(1)));
 }
 
 /**

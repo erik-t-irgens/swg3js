@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, fadeSineOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -491,8 +491,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.y = T.depthMatch;
   // The look wave, round 3: the air between the eye and a cloud, a share (the composite's).
   u.t2.z = L.airFront;
-  // The 2016 version (past 12 km): his fade's k (the composite's).
+  // The 2016 version (past 12 km): his fade's k, and the height it was made for, times the scale (the composite's).
   u.t2.w = T.fadeElev;
+  u.t2.x = sc * T.fadeBase;
   // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written no longer: the 2016 version took out the growth over clear map it fed, and
   // the density's count of the cover met with it.)
   // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t5, off, off2 and pl5 are written by nothing: the older density model's,
@@ -2691,9 +2692,12 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     const meanD = taps.meanD.toVar('swgCloudCMean');
     // (The 2016 version: the held far cloud's B-spline read, `heldSmooth`, is out on this branch: his display reads his picture point
     // by point; the depth-matched taps above stay, they lay the clouds on the land.)
-    // The 2016 version (past 12 km): his fade by the ray's elevation (`horizonFadeOf`, k `fadeElev`, T2.w), the cloud's opacity times it
-    // before the haze: its light and what it covers alike.
-    const sinE = TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1)).normalize().y;
+    // The 2016 version (past 12 km): his fade (`horizonFadeOf`, k `fadeElev`, T2.w), the cloud's opacity times it before the haze: its
+    // light and what it covers alike. After the round's check: his camera stood on the ground under a shell 1,500 m up, so the ray's
+    // elevation he read told how far off its cloud was; read here as the elevation it took every deck under the eye whole, from above
+    // and in flight. The sine is worked from the cloud's own distance instead (`fadeSineOf`, `fadeBase` T2.x over the haze's distance):
+    // his to the number from the ground under a deck that high, and a deck under the eye faded by how far off it is.
+    const sinE = float(fadeSineOf(SHAPE_NODE, T2.x, meanD));
     const fade = float(horizonFadeOf(SHAPE_NODE, sinE, T2.w)).toVar('swgCloudCFade');
     const tr = vec4(taps.tr.rgb.mul(fade), float(1).sub(float(1).sub(clamp(taps.tr.w, 0, 1)).mul(fade))).toVar('swgCloudCTr');
     // The cloud hazed at its mean distance by the haze pass's own rule (the volume to 24 km, the sky view and the far rule
