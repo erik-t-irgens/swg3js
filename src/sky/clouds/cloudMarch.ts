@@ -76,7 +76,8 @@ import { type JumpOps } from './cloudJump.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// (The 2016 version: the blue-noise mask's picture, `blueNoiseTexture`, is out on this branch: every ray of a frame starts at one offset.)
+// (The 2016 version: the blue-noise mask's picture, `blueNoiseTexture`, is out on this branch with its module: under the fill-in every
+// ray of a frame starts at one offset, and with it off each pixel at its own place's.)
 
 const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
