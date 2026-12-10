@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -61,8 +61,14 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
   const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
-  ok(carried.length === 7 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'bandEnd'].every((v) => carried.includes(v)), `the loop carries seven values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end): ${carried.join(', ')}`);
+  ok(carried.length === 8 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'hSum', 'bandEnd'].every((v) => carried.includes(v)), `the loop carries eight values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum): ${carried.join(', ')}`);
   ok(/dSum\.addAssign\(tm\.mul\(a\)\);/.test(loop) && /wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), the ray's end where under a thousandth was met");
+  // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
+  // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
+  // weights' sum), floored at a ten-thousandth as before this version; his point rides beside it for the resolve.
+  ok(/hSum\.addAssign\(tm\.mul\(T\.mul\(a\)\)\);/.test(loop) && loop.indexOf('hSum.addAssign') < loop.indexOf('T.assign(T.mul(e))') && /const gone = float\(1\)\.sub\(T\);/.test(graph) && /const hazeD = select\(gone\.greaterThan\(1e-4\), hSum\.div\(max\(gone, 1e-9\)\), endD\);/.test(graph), "the haze's distance is the one before this version: each step's distance weighed by what of it reaches the eye");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph), "the march hands the haze's distance in x, his point in y under the fill-in and the ray's end with it off (the composite's depth match then reads the march's own)");
+  ok(/return \{ tr, meanD: dd\.x\.div\(DIST_UNIT\), vel: dd\.yz \};/.test(resolve) && /const a = airTerms\(tables, ndc, max\(meanD, 1\), P1, TURN, 'Cloud'\);/.test(comp) && /const meanD = taps\.meanD\.toVar\('swgCloudCMean'\);/.test(comp), "the composite hazes the cloud at the x it reads (the haze's distance), as before this version");
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the held Bayer offset
@@ -75,7 +81,17 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   }
   ok(all, "a frame's offset share is its place's Bayer value over sixteen, the sixteen walked over sixteen frames, then again");
   ok(CLOUD_TUNE.startOffset === 5 && CLOUD_TUNE.jitter === 1, "the offset's span starts at his 5 m (times the scale, `t0.z`), on");
-  ok(/const offset = T0\.z\.mul\(RU\.y\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudOff'\);/.test(graph), "the card's offset is one number a frame (the span, the frame's share, the switch): the same for every ray, nothing per pixel");
+  ok(/const offset = T0\.z\.mul\(select\(quarter, RU\.y, ownShare\)\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudOff'\);/.test(graph), "the card's offset under the fill-in is one number a frame (the span, the frame's share, the switch): the same for every ray of the frame");
+  // After the round's check: with the fill-in off every pixel is marched each frame; the frame's one share then cycled every ray's start
+  // through sixteen values a frame (the lab's best and the bench's every pixel), so each pixel takes its own place's share, held: the
+  // share the fill-in gives that place on the frame it marches it.
+  let same = BAYER_SHARE.length === 16;
+  for (let k = 0; k < 16; k++) {
+    bayerPlaceInto(k, out);
+    same = same && BAYER_SHARE[out[1] * 4 + out[0]] === out[2];
+  }
+  ok(same && new Set(BAYER_SHARE).size === 16, "each place's own share is the one the fill-in gives it (every place, sixteen values)");
+  ok(/const BAYER_K = array\(BAYER_SHARE\.map\(\(v\) => float\(v\)\)\)\.toConst\('swgCloudBayer'\);/.test(graph) && /const placeIn = fract\(tp\.mul\(0\.25\)\)\.mul\(4\);/.test(graph) && /const ownShare = float\(BAYER_K\.element\(int\(placeIn\.y\.mul\(4\)\.add\(placeIn\.x\)\)\)\);/.test(graph) && /const tp = select\(quarter, tq\.mul\(4\)\.add\(QS\.zw\), tq\);/.test(graph), "with the fill-in off the card reads its own pixel's place in its tile (row by row) from that table: nothing cycles");
   ok(!/blueNoise|interleavedGradientNoise|pcg3Node|halton|jit\b|jitOn|bln\b|frameIndex/i.test(code), 'no noise, hash or Halton: the held offset is the only jitter');
   ok(/bayerPlaceInto\(this\.frameNo, pl\);/.test(march) && /ru\.y = pl\[2\];/.test(march), "the pass writes the frame's share from the frame's place");
 }
@@ -155,7 +171,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const indexClamps = resolveBody.match(/ivec2\(clamp\(/g) ?? [];
   ok(clamps.length === indexClamps.length && clamps.length === 2, `the resolve clamps nothing but texel indices (${clamps.length} clamps, ${indexClamps.length} of them indices): no box of the new rays round the history`);
   ok(!/boxOk|dLo|dHi|distOkOf|endTol|sameSurface|surfaceMatch|clampWiden|historySharp|nearW|keepF|wFloor|moving|motionPx/.test(resolveBody), 'no distance test, no ray-end test, no same-surface rule, no motion weight');
-  ok(/const held = onPic\.and\(h\.front\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\);/.test(resolveBody) && /const h = historyUvOf\(dir, CB\.x\.div\(DIST_UNIT\), CB\.zw, R\);/.test(resolveBody), "ours: each pixel's history found from its own distance and drift and the camera's move; a reset, off the picture or behind the camera takes the new value whole");
+  ok(/const held = onPic\.and\(h\.front\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\);/.test(resolveBody) && /const h = historyUvOf\(dir, CB\.y\.div\(DIST_UNIT\), CB\.zw, R\);/.test(resolveBody), "ours: each pixel's history found from its own distance (his point, the march's y) and drift and the camera's move; a reset, off the picture or behind the camera takes the new value whole");
+  ok(/const meanK = select\(held, mix\(HD\.x, CB\.x, w\), CB\.x\);/.test(resolveBody) && /return RESOLVE_OUT\(light, vec4\(meanK, re, CB\.z, CB\.w\)\);/.test(resolveBody), "the history carries the haze's distance (x) for the composite and the motion, its own ray end in y");
   const gone = ['nearStep', 'nearReach', 'grow', 'farStep', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'surfaceMatch', 'surfaceMatchM', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
   const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
   ok(left.length === 0, `the replaced parts' dials are gone with them (${gone.length}${left.length ? `; left: ${left.join(', ')}` : ''})`);

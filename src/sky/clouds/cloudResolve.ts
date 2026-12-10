@@ -7,8 +7,9 @@
 //      sixteenth of the trace's size (`quarterOf` each way). No checkerboard between tiles, no rule at a depth edge.
 //   2. **The resolve** (`resolveGraph`, into the trace-sized history, two taken in turn): every pixel's new value is this frame's rays
 //      read bilinearly on their own lattice (the quarter's coordinate the pixel's place less the frame's, over four), which for the
-//      pixel marched this frame is its own ray exactly. Its history is found where its cloud stood last frame (its point at that
-//      value's distance, moved back by its drift and the camera's own move, seen by last frame's camera: ours, part 12), fetched by
+//      pixel marched this frame is its own ray exactly. Its history is found where its cloud stood last frame (its point at his
+//      reprojection point's distance, the march's second distance, moved back by its drift and the camera's own move, seen by last
+//      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), fetched by
 //      the four by four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray, every other pixel
 //      leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No clamp, no distance or surface
 //      test (his).
@@ -390,8 +391,9 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
       }
     }
     // Where its cloud stood last frame (ours, part 12): its point at the new value's distance, moved back by its drift and the
-    // camera's move, seen by last frame's camera.
-    const h = historyUvOf(dir, CB.x.div(DIST_UNIT), CB.zw, R);
+    // camera's move, seen by last frame's camera. The distance is his reprojection point (part 11, the march's y under the fill-in, after
+    // the round's check); the haze's own mean (x) is carried through the history for the composite and the motion, as before.
+    const h = historyUvOf(dir, CB.y.div(DIST_UNIT), CB.zw, R);
     const huv = vec2(h.uv).toVar('swgCloudRHuv');
     // His history fetch (part 13): the Lagrange cubic over the four by four texels round that place, sixteen point loads, never
     // under nought (his only bound).

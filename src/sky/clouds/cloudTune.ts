@@ -590,6 +590,18 @@ export function quarterOf(n: number): number {
  */
 export const BAYER_ORDER: readonly number[] = [0, 0, 2, 2, 2, 0, 0, 2, 1, 1, 3, 3, 3, 1, 1, 3, 1, 0, 3, 2, 3, 0, 1, 2, 0, 1, 2, 3, 2, 1, 0, 3];
 
+/**
+ * The 2016 version, after the round's check: each place of a four by four tile's start offset share (row by row, `y * 4 + x`), the
+ * share the fill-in gives that place on the frame it marches it (`bayerPlaceInto`), made from `BAYER_ORDER` itself. With the fill-in
+ * off every pixel is marched each frame and takes its own place's share from this, held, so it starts where the fill-in starts it; the
+ * frame's one share would cycle every ray through the sixteen values a frame there (a moving jitter with no history to gather it).
+ */
+export const BAYER_SHARE: readonly number[] = (() => {
+  const s = new Array<number>(16).fill(0);
+  for (let k = 0; k < 16; k++) s[BAYER_ORDER[k * 2 + 1] * 4 + BAYER_ORDER[k * 2]] = k / 16;
+  return s;
+})();
+
 /** The 2016 version: the frame `frame`'s place in its tile and its start offset's share, into `out` as [x, y, Bayer value / 16]. */
 export function bayerPlaceInto(frame: number, out: Float64Array | number[]): void {
   const k = frame & 15;

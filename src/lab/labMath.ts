@@ -470,7 +470,9 @@ export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: stri
  * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
  * display's size, every pixel marched every frame at the most steps, and the extra light step. (The 2016 version, `c2016/2a`: the
  * truth render's fine steps, its walked jitter and its long history are out on this branch with the rules they set; every ray takes its
- * 256 even steps, and with the fill-in off no history is kept, so a still view holds the frame's start offset's grain.)
+ * 256 even steps, and with the fill-in off no history is kept: each pixel starts at its own place's Bayer share, the fill-in's for that
+ * place (after the round's check; the frame's one share cycled every ray through sixteen starts a frame), so a still view holds one
+ * still grain, the settled fill-in's rays every one.)
  */
 export const LAB_BEST: Readonly<Record<string, number>> = {
   trace: 1,
