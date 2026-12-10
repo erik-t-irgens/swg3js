@@ -1,8 +1,8 @@
 // The lean clouds experiment, round 2 (this branch only): the 2016 version, `c2016/2a`, his march, his picture, his history and his
 // fade (the brief's parts 1 to 7; method-2016's parts 1 to 16 as its section 3.1 maps them onto ours). The rules the card follows are
-// run here as numbers where they are one rule for both (`evenSampleAt`, `bayerPlaceInto`, `freshShareOf`, `staleShareOf`,
-// `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`); node builds no WGSL, so what only the card runs is pinned as
-// the files' own text. In place of `cloudLean.test.ts` (round 1's step loop, its fine walk and its held jitter, replaced here): what of
+// run here as numbers where they are one rule for both (`bayerPlaceInto`, `quarterOf`, `freshShareOf`, `staleShareOf`, `windShareOf`,
+// `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`); node builds no WGSL, so what only the card runs (the march's steps and its
+// offset among them) is pinned as the files' own text. In place of `cloudLean.test.ts` (round 1's step loop, its fine walk and its held jitter, replaced here): what of
 // it still holds (the patches out, four programs, the raised budget, flying drawn as on foot) is kept below.
 //
 // Run: node tools/swg/tests/cloud2016.test.ts
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, evenSampleAt, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -47,16 +47,10 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 // ------------------------------------------------------------------------------------------------ 1. his march: 256 even steps within L
 {
   ok(CLOUD_TUNE.footWay === WAY_RAISED && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the raised budget, the march's way), within 12 km, the ray ended under a thousandth through, his");
-  // A ray through 1500 m of deck (about our cumulus layer straight up): 256 steps of 1500/256 m, the last at the band's far side.
-  const saveJ = CLOUD_TUNE.jitter;
-  CLOUD_TUNE.jitter = 0;
-  let even = true;
-  for (let n = 1; n <= 256; n++) even = even && near(evenSampleAt(n, 1500, 256, 1, 0) - evenSampleAt(n - 1, 1500, 256, 1, 0), 1500 / 256, 1e-9);
-  ok(even && near(evenSampleAt(256, 1500, 256, 1, 0), 1500, 1e-9), `every step the same length, ${(1500 / 256).toFixed(2)} m through 1500 m of deck, the last sample on the band's far side`);
-  ok(near(evenSampleAt(256, 50_000, 256, 1, 0), 12_000, 1e-9) && near(evenSampleAt(1, 50_000, 256, 1, 0), 12_000 / 256, 1e-9), 'a ray longer in its bands than 12 km marches its 256 steps over 12 km, each 47 m (his length past it is his fade)');
-  ok(near(evenSampleAt(256, 50_000, 256, 2, 0), 24_000, 1e-9) && near(evenSampleAt(256, 1500, 256, 2, 0), 1500, 1e-9), 'the 12 km is the clouds\' scale times its own (a band\'s length is already the world\'s)');
-  CLOUD_TUNE.jitter = saveJ;
-  ok(/const steps = int\(mix\(ST\.y, ST\.x, clamp\(abs\(dir\.y\)\.mul\(2\), 0, 1\)\)\);/.test(graph) && /const evenLen = min\(inBand, T0\.y\)\.toVar\('swgCloudEvenLen'\);/.test(graph) && /const ds = evenLen\.div\(max\(float\(steps\), 1\)\)\.toVar\('swgCloudDs'\);/.test(graph), "the card's step: the in-band length within `evenReach` over the ray's steps, as `evenSampleAt`");
+  // (The steps' arithmetic is the card's alone: `evenSampleAt`, a copy of it in numbers that the game never called, is out, so these
+  // checks hold the march's own text. A ray through 1500 m of deck takes 256 steps of 5.9 m; one longer in its bands than 12 km its 256
+  // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
+  ok(/const steps = int\(mix\(ST\.y, ST\.x, clamp\(abs\(dir\.y\)\.mul\(2\), 0, 1\)\)\);/.test(graph) && /const evenLen = min\(inBand, T0\.y\)\.toVar\('swgCloudEvenLen'\);/.test(graph) && /const ds = evenLen\.div\(max\(float\(steps\), 1\)\)\.toVar\('swgCloudDs'\);/.test(graph), "the card's step: the in-band length within `evenReach` (times the scale, `t0.y`) over the ray's steps, every step the same length");
   ok(/inBand\.addAssign\(max\(v\.y\.sub\(v\.x\), 0\)\);/.test(graph) && /const a1 = min\(max\(ta, tb\), rb\);/.test(graph), "L is the bands' own lengths along the ray within each band's reach (never cut at the scene's surface, so a step's length is the same whatever stands in front)");
   ok(/const t = float\(tEnter\)\.add\(offset\)\.toVar\('swgCloudTT'\);/.test(graph) && /t\.addAssign\(ds\);/.test(loop) && /If\(cs\.greaterThanEqual\(steps\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop), 'the ray starts at its entry and the offset, adds one step a sample, and stops at its steps or under the exit');
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
@@ -80,12 +74,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     all = all && out[2] === (k & 15) / 16;
   }
   ok(all, "a frame's offset share is its place's Bayer value over sixteen, the sixteen walked over sixteen frames, then again");
-  const saveJ = CLOUD_TUNE.jitter;
-  CLOUD_TUNE.jitter = 1;
-  ok(near(evenSampleAt(0, 1500, 256, 1, 15 / 16), 5 * 15 / 16, 1e-12) && near(evenSampleAt(0, 1500, 256, 2, 0.5), 5, 1e-12), 'the offset is the share times 5 m times the scale, his');
-  CLOUD_TUNE.jitter = 0;
-  ok(evenSampleAt(0, 1500, 256, 1, 15 / 16) === 0, '`jitter` 0 starts every ray at its entry');
-  CLOUD_TUNE.jitter = saveJ;
+  ok(CLOUD_TUNE.startOffset === 5 && CLOUD_TUNE.jitter === 1, "the offset's span starts at his 5 m (times the scale, `t0.z`), on");
   ok(/const offset = T0\.z\.mul\(RU\.y\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudOff'\);/.test(graph), "the card's offset is one number a frame (the span, the frame's share, the switch): the same for every ray, nothing per pixel");
   ok(!/blueNoise|interleavedGradientNoise|pcg3Node|halton|jit\b|jitOn|bln\b|frameIndex/i.test(code), 'no noise, hash or Halton: the held offset is the only jitter');
   ok(/bayerPlaceInto\(this\.frameNo, pl\);/.test(march) && /ru\.y = pl\[2\];/.test(march), "the pass writes the frame's share from the frame's place");

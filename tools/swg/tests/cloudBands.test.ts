@@ -40,7 +40,7 @@ const ok = (cond: unknown, what: string): void => {
   const dials = marchDialGroups()[0].dials.map((d) => d.key);
   ok(!dials.some((k) => /straddle|searchReach|searchFlight|growMost|growOverTops/.test(k)), "and none is a slider in the debug menu's march group");
   writeDials(CLOUD_U);
-  ok(CLOUD_U.t11.y === 1, "the density's count of the cover over the tops is written held at one (it is read by nothing now)");
+  ok(!/u\.t11\.y =/.test(src('sky/clouds/cloudMarch.ts')), "the density's count of the cover over the tops, t11.y, is written no longer (the count is out with the growth it stopped)");
 }
 
 // (2. The straddling step's length, `straddleLengthOf`, and the wisp's share: out on this branch with the straddle.)
@@ -53,14 +53,15 @@ const ok = (cond: unknown, what: string): void => {
   ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)\)\.toVar\('swgCloudDen'\);/.test(m) && !/yMid/.test(m) && /const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(m), "the column above a lit sample is read at the sample's own height (the step's middle, a staircase on far heaps, is never taken)");
   // (The 2016 version: a sample in cloud is lit over its own step, an empty one passed; no walk, no straddle, no growth.)
   ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(m) && !/clEnter|straddl|strW|strL|If\(surf,|grow\.assign/.test(m.replace(/\/\/[^\n]*\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')) && /stepLightOf\(LIGHT_NODE, S, sig, ds\)/.test(m) && /const e = exp\(sig\.mul\(ds\)\.negate\(\)\)/.test(m), 'a sample in cloud is lit over its own step, an empty one passed; no walk, no straddle, no growth');
-  // The W2b fix 2 (the realism checker's defect 1): the cover met counts only within the place's own column (its base to the
-  // most its top can reach, the map's top: the types' reach is never over one), so the growth runs over a heap's top and under
-  // its base as over clear map; `growOverTops` 0 counts it at every height, as before. Every form takes it (the cheap pass's
-  // growth and the full pass's), before the shape's own test of the cover.
-  ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)\.toVar\(`swgCloud\$\{tag\}B0`\);\n\s*const h = float\(heapShareOf\(SHAPE_NODE, y, b0, s0\.y\)\)\.toVar\(`swgCloud\$\{tag\}H`\);[\s\S]{0,1400}?const inCol = select\(h\.greaterThanEqual\(0\)\.and\(h\.lessThanEqual\(max\(m\.w, 0\.02\)\)\), float\(1\), float\(1\)\.sub\(R\.t11\.y\)\);\n\s*cov\.assign\(max\(cov, m\.x\.mul\(inCol\)\)\);\n\s*If\(m\.x\.greaterThan\(1e-3\), \(\) => \{/.test(m) && !/cov\.assign\(max\(cov, m\.x\)\)/.test(m), "the cover met counts only within the place's own column (t11.y, held at one: the density is unchanged, the 2016 version reads nothing of the count)");
+  // The W2b fix 2 (the realism checker's defect 1) counted the cover met only within the place's own column, so the growth ran over a
+  // heap's top and under its base as over clear map (`growOverTops`); the 2016 version's steps are even and nothing grows, so the count,
+  // the cut's cover met beside it and the fraction of the density's w it rode in are out, the layer that gave the most alone in w (read
+  // whole, `int(d.w)`, by the drift and the bake's openness: the same layer as before, since the cover rode under one).
+  const code3 = m.replace(/\/\/[^\n]*\n/g, '\n');
+  ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)\.toVar\(`swgCloud\$\{tag\}B0`\);\n\s*const h = float\(heapShareOf\(SHAPE_NODE, y, b0, s0\.y\)\)\.toVar\(`swgCloud\$\{tag\}H`\);\n\s*If\(m\.x\.greaterThan\(1e-3\), \(\) => \{/.test(code3) && !/\binCol\b|\bcov\b|swgCloud\$\{tag\}Cov|sum\.cov|cv\.met/.test(code3), "the density counts no cover met: no column test, no cover sum, the cut's cover met read by nothing");
   // (The static wave: the full form answered the cut's margin in y where there is no cloud; the lean round: nought, the margin out on
   // this branch with the approach that read it.)
-  ok(/return vec4\(sigma, select\(sigma\.greaterThan\(1e-9\), packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\), float\(0\)\), upTau, mostL\.add\(min\(cov, 0\.999\)\)\);/.test(m), "and the cover met is what the growth reads (`fract` of the density's w)");
+  ok(/return vec4\(sigma, select\(sigma\.greaterThan\(1e-9\), packDimHwOf\(SHAPE_NODE, \(x: Any\) => floor\(x\), dimW\.div\(sg\), hw\.div\(sg\)\), float\(0\)\), upTau, mostL\);/.test(m) && /return vec4\(sigma, hw\.div\(max\(sigma, 1e-9\)\), upTau, mostL\);/.test(m) && !/fract\(d\.w\)/.test(code3) && /face\.slot\(int\(d\.w\), 3\)/.test(code3), "and the density's w is the layer that gave the most alone, read whole");
   // The density is nought outside that column whatever the grade (so counting the air there clear moves no cloud it draws):
   // under its base the bottom curve is nought, over its column the top curve is. Its own function, over numbers.
   const curvesF = new Float32Array(PROFILE_TYPE_FLOATS);

@@ -87,9 +87,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cutMove: 'metres a frame the camera moves past which the history resets',
   cutTurn: 'degrees a frame it turns past which the history resets',
   cutZoom: 'the zoom ratio a frame past which the history resets',
-  // Pass 3, W2b: the bands go.
-  // Pass 3, W2b fix 2.
-  // The static wave, part 2: fine steps inside cloud, big strides over empty air.
+  // (Pass 3, W2b's and its fix 2's rows and the static wave's part 2's, the fine steps inside cloud and the strides over empty air, are
+  // out on this branch with the growing steps: the 2016 version's are even.)
   // The static wave, part 3: the noise's mips.
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",

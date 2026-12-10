@@ -253,8 +253,10 @@ export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
  * 13 samplers; the bake's 16 and 14: C2.4's light values took a picture and a sampler out; 85b8ff2's were 16 and 14), counted again from
  * the march's text once its programs land (`countMarch`): the least of the march's fragment stages is today's program, which the march
  * always builds beside any bake program. The start is the count, so the first build asks for the bake by what the census then finds.
+ * (The lean clouds experiment's 2016 version, this branch only: the blue-noise mask, the march's one load-only picture, is out, so the
+ * plain march binds 14 textures and 13 samplers, the bake's 15 and 14, as its census counts them.)
  */
-export const MARCH_BINDINGS = { tex: 15, smp: 13, bakeTex: 1, bakeSmp: 1, counted: false };
+export const MARCH_BINDINGS = { tex: 14, smp: 13, bakeTex: 1, bakeSmp: 1, counted: false };
 
 /** The march's count from a census's rows: the least march fragment stage, and the most past it as the bake's own where one is there. */
 export function countMarch(rows: readonly CensusRow[]): void {

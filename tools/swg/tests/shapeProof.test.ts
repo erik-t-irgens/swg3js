@@ -117,7 +117,9 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
   // Guerrilla's body: the shape volume read in the layer's own frame, by every form (no gate), through the one rule.
   ok(/const low = vec4\(R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)\)\.toVar\(`swgCloud\$\{tag\}Low`\);/.test(body) && /const pBase = float\(baseShapeOf\(SHAPE_NODE, low\.x, low\.y, low\.z, low\.w, q1\.y\)\)/.test(body) && !/pl5\.z|P\.pl5/.test(body), "every form reads the shape volume's base shape through `baseShapeOf` (the light form at its own step's level), with no dial or gate before it");
   ok(/const suv = vec3\(along\.div\(sTile\)\.add\(sO\.x\), upM\.div\(sTile\.mul\(R\.l5\.y\)\)\.add\(o2W\.x\), across\.div\(sTile\)\.add\(sO\.y\)\)/.test(body), "in the layer's own frame (its streak axis, its tile, `tallness` times as tall, the main thread's offsets)");
-  ok(/cov\.assign\(max\(cov, m\.x\.mul\(inCol\)\)\);/.test(body) && body.indexOf('cov.assign(max(cov, m.x.mul(inCol)));') < body.indexOf('const g3 ='), 'the cover (never the grade) still decides the growth and the column test (the grade never passes the cover)');
+  // (The lean clouds experiment's 2016 version: the growth the cover also decided, and the density's count of it, are out with the
+  // growing steps, his even.)
+  ok(!/cov\.assign/.test(body) && body.indexOf('If(m.x.greaterThan(1e-3)') > 0 && body.indexOf('If(m.x.greaterThan(1e-3)') < body.indexOf('const g3 ='), 'the cover (never the grade) gates the shape before the third slice is read (the grade never passes the cover)');
   // (The role swap: the light steps take the cut apart, so the light form is ours' alone again and takes the same three inputs.)
   ok(/const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(body) && /const inputs = \[\s*\{ name: 'p', type: 'vec3' \},\s*\{ name: 'y', type: 'float' \},\s*\{ name: 'fp', type: 'float' \},\s*\];\s*return Fn\(/.test(body), "the column above is read at the sample's own height (its switch and the step's middle went), so both forms take the same three inputs");
 }
@@ -244,9 +246,10 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
     // `surfaceFrom`'s t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since),
     // t16.y and pl4.z, the walked jitter's distance pl5.x. The 2016 version, `c2016/2a`: the step rules' lanes are out, t7, t8, t12 and t16
     // whole, t0.w, t1.x, t2.x, t13.xy and t14.yzw no longer written; t0.yz, t1.w and t2.w carry his march's numbers, his exit and his
-    // fade's k, held by `cloud2016.test.ts`.)
+    // fade's k, held by `cloud2016.test.ts`; after the round's check, `growOverTops`' t11.y is written no longer with the density's count of
+    // the cover that read it, `cloudBands.test.ts`.)
     ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xyz'], ['l11', 'xyzw'], ['t5', 'w'], ['l12', 'w'], ['l13', 'yw'],
-    ['t11', 'y'], ['t13', 'zw'],
+    ['t13', 'zw'],
     ['pl0', 'xyzw'], ['pl1', 'xyzw'], ['pl2', 'xyzw'], ['pl3', 'xyzw'], ['pl4', 'xyw'], ['pl5', 'y'], ['pn', 'xyzw'], ['st', 'xyz'],
   ];
   const off: string[] = [];

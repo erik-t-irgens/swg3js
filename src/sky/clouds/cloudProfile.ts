@@ -295,7 +295,7 @@ export const PROFILE_LOOK = {
    * `cubed.md` S2: by the pixel, the step only as a floor, its bias starting at 2). Near the lens the pixel's footprint is under
    * a metre while a step is metres to tens of metres, so read at the footprint alone the composite's metre-scale billows are
    * sampled once a step: a speckle on near cloud that moves with the camera. The march's sampling, not a look; 12 reads by the
-   * footprint alone. Within the fine walk the step is the walk's own before a thin cloud lengthens it (the march's `fStep`).
+   * footprint alone. (The 2016 version: the step is his even step, the march's `ds`; the fine walk's own, `fStep`, is out with it.)
    * The shape proof's fixer measured the trade at the stills whose grain stood over its fine render's plus one (V2, V3,
    * rain-clear, the cumulus, altocumulus and cirrocumulus alone, the showers strip): at 2 four of fourteen over, at 1 five of
    * eighteen, at 0 one of fourteen, but at 0 the composite is read at the step's own scale and the picture moves 2.4 to 3.2 L*

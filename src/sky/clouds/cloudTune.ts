@@ -567,7 +567,7 @@ export function traceSizeAt(cssW: number, cssH: number, s: number, out: Int32Arr
   let h = Math.max(1, Math.ceil(cssH * s));
   const budget = CLOUD_TUNE.rayBudget;
   const fill = CLOUD_TUNE.reuse > 0.5;
-  const rays = fill ? ((w + 3) >> 2) * ((h + 3) >> 2) : w * h;
+  const rays = fill ? quarterOf(w) * quarterOf(h) : w * h;
   if (rays > budget) {
     const k = Math.sqrt(budget / rays);
     // (Under the fill-in, whole tiles: a trace held down to fours each way marches no ray past the budget.)
@@ -598,18 +598,8 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
   out[2] = k / 16;
 }
 
-/**
- * The 2016 version (his march, parts 1 to 3 and 6), in numbers (the card's loop is its graph): the ray's `n`-th sample (from 1) along
- * its in-band length, `inBand` metres of band the ray crosses within today's reach, at `steps` even steps of the lesser of that and
- * `evenReach` times the scale `sc`, from the start offset `startOffset` times the scale times the frame's share `b`. Answers the in-band
- * distance of the sample (the card lays it into the bands in their order along the ray, the gaps between them jumped).
- */
-export function evenSampleAt(n: number, inBand: number, steps: number, sc: number, b: number): number {
-  const T = CLOUD_TUNE;
-  const reach = T.evenReach * sc;
-  const len = inBand < reach ? inBand : reach;
-  return T.startOffset * sc * b * (T.jitter > 0.5 ? 1 : 0) + (n * len) / steps;
-}
+// (The 2016 version: his march's samples along a ray, `evenSampleAt`, written once here for the node tests, is out: a copy of the card's
+// loop that the game never called, so its checks held the copy and not the march; `cloud2016.test.ts` pins the march's own text.)
 
 /**
  * The 2016 version (past 12 km): his fade by the ray's elevation, `sinE` its sine, `k` `fadeElev`: (1 - exp(-k clamp(sinE + 0.1)))^3,
@@ -644,4 +634,4 @@ export function traceTexelOf(st: number, size: number): number {
 }
 
 // (The 2016 version, `c2016/2a`: the step rules, `stepAt`, `cloudStepAt`, `cloudStepOf`, `clearStrideOf` and `clearStrideAt`, are out on this
-// branch with the steps they ruled: every step of a ray is its in-band length over its count, `evenSampleAt`.)
+// branch with the steps they ruled: every step of a ray is its in-band length over its count, the march's graph.)

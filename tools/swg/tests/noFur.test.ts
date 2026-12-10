@@ -3,18 +3,17 @@
 //     `starLinear` and its `starWhite` dial (W1's skeptic found both on the plain black body or white);
 //   - **the lit skin**: the older model's deeper skin (`sigma` 0.04 at the rim with `coreLift` holding a heart at W1's 0.06) and
 //     its far rim went with it in the shape rebuild's step 2; the density's own extinction is W1's;
-//   - **the blue-noise mask**: a permutation over [0, 1), its neighbours far apart (blue: little low-frequency energy) (the 2016
-//     version, `c2016/2a`: the march reads it no longer, his held Bayer offset in its place, `cloud2016.test.ts`);
+//   - **the blue-noise mask** (the 2016 version, `c2016/2a`: the march reads none, his held Bayer offset in its place,
+//     `cloud2016.test.ts`; the mask's module, read by nothing after it, is out with its own checks after the round's check);
 //   - **the history's rules**: the cuts by move, turn and zoom (the 2016 version: the young mean, the fetch, the clamp and the
 //     same-surface rule are out, his history in their place, `cloud2016.test.ts`);
-//   - **the eye's partial metering** is `eye.test.ts`'s; the lens's metre steps `cloudMarch.test.ts`'s;
+//   - **the eye's partial metering** is `eye.test.ts`'s (the lens's metre steps went with the growing steps, the 2016 version);
 //   - what only the card runs is pinned as the files' text; the pictures are the browser's proof.
 //   node tools/swg/tests/noFur.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BLUE_SIZE, blueNoiseRanks } from '../../../src/sky/clouds/blueNoise.ts';
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
@@ -65,28 +64,10 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 }
 // ---------------------------------------------------------------- 3. the blue-noise mask
 {
-  const t0 = performance.now();
-  const r = blueNoiseRanks(BLUE_SIZE);
-  const ms = performance.now() - t0;
-  const n = BLUE_SIZE * BLUE_SIZE;
-  const seen = new Set<number>();
-  for (const v of r) seen.add(Math.round(v * n));
-  ok(r.length === n && seen.size === n && Math.min(...r) === 0 && Math.max(...r) < 1, `a permutation of ranks over [0, 1) (${ms.toFixed(0)} ms to make)`);
-  // Blue: neighbours' fractions far apart. The mean gap between a texel's rank and its right and lower neighbours', against
-  // white noise's mean |a - b| of a third.
-  let gap = 0;
-  for (let y = 0; y < BLUE_SIZE; y++) {
-    for (let x = 0; x < BLUE_SIZE; x++) {
-      const v = r[y * BLUE_SIZE + x];
-      gap += Math.abs(v - r[y * BLUE_SIZE + ((x + 1) % BLUE_SIZE)]) + Math.abs(v - r[((y + 1) % BLUE_SIZE) * BLUE_SIZE + x]);
-    }
-  }
-  gap /= 2 * n;
-  ok(gap > 0.36, `neighbouring texels' fractions stand further apart than white noise's (${gap.toFixed(3)} against 0.333)`);
-  const again = blueNoiseRanks(BLUE_SIZE);
-  ok(again.every((v, i) => v === r[i]), 'the same mask every session (its seed fixed)');
-  // (The 2016 version, `c2016/2a`: the march reads the mask no longer, its rays' one held offset his Bayer value, `cloud2016.test.ts`.)
+  // (The 2016 version, `c2016/2a`: the march reads the mask no longer, its rays' one held offset his Bayer value, `cloud2016.test.ts`;
+  // after the round's check the mask's module, which nothing in the game read, is out with its checks of the mask and its credit.)
   ok(!/blueNoise|swgCloudBln|swgCloudJit/.test(src('sky/clouds/cloudMarch.ts').replace(/\/\/.*$/gm, '')), 'the march reads no blue noise');
+  ok(!existsSync(join(here, '../../../src/sky/clouds/blueNoise.ts')), "and the mask's module, which nothing read, is out");
 }
 
 // ---------------------------------------------------------------- 4. the march: the edge search, the lens, the glow, the far rim
@@ -97,7 +78,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(!/halvings|glowK|T7\b|T8\b/.test(m.replace(/\/\/.*$/gm, '')) && !('edgeSearch' in CLOUD_TUNE) && !('lensStep' in CLOUD_TUNE) && !('glowStep' in CLOUD_TUNE), 'no edge search, no lens steps, no glow steps');
   // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone.)
   ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
-  ok(/Copyright \(c\) 2026 Pranshul Chandhok/.test(src('sky/clouds/blueNoise.ts')), "the open game's mask it is adapted from is credited with its notice (MIT)");
+  // (The open game's mask the module was adapted from was credited in its file with its notice; the module is out, its credit with it.)
 }
 
 // ---------------------------------------------------------------- 5. the history: the young mean, the cuts, the fetch

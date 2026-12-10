@@ -2,11 +2,11 @@
 // layers marched as volumes through pass 2's air, every trace pixel each frame for now (wave 2 adds the quarter update, the
 // reprojection and the flight mode), behind the switch that starts off (`cloudTune.ts`'s `CLOUD_DRAW`).
 //
-//   1. **The march** (one full-screen draw into the trace, half the display's width and height, capped by a ray budget,
-//      `traceSizeOf`): each trace pixel's ray from the lens, through the scene's depth (the farthest of the scene's pixels
-//      under it: mountains, ships and rooftops cut it; indoors the walls stop it), walking only the height bands of the layers
-//      that are on (the contract's `band`s, sorted and merged), jumping the gaps between them, stepped finely over the first
-//      kilometre and by its distance's share past it, grown over clear map, ended at 1% transmittance or the reach. At each
+//   1. **The march** (one full-screen draw into the trace, the display's own width and height on this branch's 2016 version, capped
+//      by a ray budget, `traceSizeOf`): each trace pixel's ray from the lens, through the scene's depth (the farthest of the scene's
+//      pixels under it: mountains, ships and rooftops cut it; indoors the walls stop it), walking only the height bands of the layers
+//      that are on (the contract's `band`s, sorted and merged), jumping the gaps between them, in even steps over the bands' own
+//      length within `evenReach` (his), ended at a thousandth's transmittance or the reach. At each
 //      sample every layer whose band holds it is read from the map (`CloudMapFace.sample`) and shaped: a layer of high types
 //      alone by `cloudProfile.ts`'s `profileAt`, every other by his cut on our map (`cutLayerOf`, `cloudRecipe.ts`; the one
 //      model of 3 December, one program), and where there is cloud it is lit (`cloudLight.ts`: six light steps in a cone and one far
@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -62,7 +62,6 @@ import { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE
 import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
 import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
-// Pass 3, W2a: the rays' blue-noise jitter.
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
 // draws every low layer, ours' profile every layer of high types alone, in one program.
 import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
@@ -227,10 +226,10 @@ export interface CloudMarchUniforms {
   l13: THREE.Vector4;
   g0: THREE.Vector4;
   /**
-   * Pass 3, W2b part C: (the metres the map's base channel spans either way, `CLOUD_FEED.baseScale`; then the W2b fix 2's
-   * `growOverTops`, a share (the 2016 version: held at its old start, 1, its dial out with the growth it fed: the density's flag it
-   * sets is read by nothing now); free (the lean round: `growSearch` is out on this branch with the straddle); 0): each heap's own base read
-   * from the map's first slice's b.
+   * Pass 3, W2b part C: (the metres the map's base channel spans either way, `CLOUD_FEED.baseScale`; free (the W2b fix 2's
+   * `growOverTops` stood here: the 2016 version took it out with the growth it fed and the density's count of the cover met it set);
+   * free (the lean round: `growSearch` is out on this branch with the straddle); 0): each heap's own base read from the map's first
+   * slice's b.
    */
   t11: THREE.Vector4;
   /** The static wave, part 3: (free, free, the noise's mip bias for the lit samples, the light march's): `noiseMip`, `lightMip`. */
@@ -474,11 +473,10 @@ export function marchArrayList0(): THREE.Vector4[] {
 export function writeDials(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
   const L = CLOUD_LOOK;
-  // Step 2's part A: the door (`cloudScale.ts`). Every length that says where the march samples a cloud (the steps, the distances at
-  // which the stepping rules change, the light's reach) and every metre of the look's (the curl's turn, the anvil's reach, the map
-  // read's warp) is the clouds' one scale times its own, so a cloud at any scale gets the samples it gets at 1 in its own space; the
-  // root-of-distance step's factor takes the scale's root. Not scaled: the reach (what can be seen), the scene's depth match, the
-  // held jitter's distance the resolve and the composite read (`t12.x`, the screen's), and every share and optical depth.
+  // Step 2's part A: the door (`cloudScale.ts`). Every length that says where the march samples a cloud (the 2016 version: his even
+  // steps' most in-band length and his start offset's span; the light's reach) and every metre of the look's (the curl's turn, the
+  // anvil's reach, the map read's warp) is the clouds' one scale times its own, so a cloud at any scale gets the samples it gets at 1
+  // in its own space. Not scaled: the reach (what can be seen), the scene's depth match, and every share and optical depth.
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
   t0.x = T.steps;
@@ -494,9 +492,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.z = L.airFront;
   // The 2016 version (past 12 km): his fade's k (the composite's).
   u.t2.w = T.fadeElev;
-  // (Pass 3, W2b fix 2's `growOverTops` held at its start: the 2016 version took out the growth over clear map its flag fed, and the
-  // density, unchanged on this branch, still sets that flag, read by nothing.)
-  u.t11.y = 1;
+  // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written no longer: the 2016 version took out the growth over clear map it fed, and
+  // the density's count of the cover met with it.)
   // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t5, off, off2 and pl5 are written by nothing: the older density model's,
   // the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's was free until step 2's
   // part A, the scale's. The lean round: `t4` and `t10` themselves are out on this branch, above.)
@@ -528,7 +525,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   l8.y = L.skyFill;
   l8.z = L.skyLeast;
   l8.w = L.skyBorrow;
-  // (The lean round: the finisher's hashed jitter, `jitterHashFrom`, is out on this branch: one held jitter a pixel, the blue noise's.)
+  // (The lean round: the finisher's hashed jitter, `jitterHashFrom`, is out on this branch; the 2016 version: the blue noise's held
+  // jitter after it, his one start offset a frame in its place.)
   // The look wave, round 2 (the colour's shares now are `writeEvolve`'s, from the sun).
   const l9 = u.l9;
   l9.x = L.lean;
@@ -541,7 +539,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.l11.w = L.moonLight;
   u.l12.w = L.octaveGain;
   // The colour wave (pass 3, W1): the shade's numbers. (The lean round: the fine surface step's, `surfaceSteps`, `surfaceStep`,
-  // `surfaceReach`, `surfaceDepth`, are out on this branch with that walk: the fine walk's core holds the far heaps' edges alone.)
+  // `surfaceReach`, `surfaceDepth`, are out on this branch with that walk; the 2016 version: the fine walk after it, his even steps
+  // in its place.)
   const l13 = u.l13;
   l13.y = L.octaveBase;
   l13.w = L.groundBounce;
@@ -856,7 +855,7 @@ export function heapShareOf<N>(o: ShapeOps<N>, y: N, b0: N, s0y: N): N {
 }
 
 /**
- * The density's two forms: `full` the march's lit samples and its edge searches (the noise composite read at the pixel's
+ * The density's two forms: `full` the march's samples (the noise composite read at the pixel's
  * footprint, the optical depth of its own cell's column above the point for the sky's light, the light's depth into the profile;
  * the lean round: the margin near a cloud for the approach is out on this branch with it); `light` the light march's (the composite's channels at their means, the shape
  * volume at the light step's own level). Until the shape rebuild's step 2 there were two more: the look wave's cheap first pass
@@ -870,8 +869,9 @@ type DensityForm = 'full' | 'light';
  * whose band holds it read from the map and shaped (`cloudProfile.ts`' `profileAt`, its node operations), their extinctions
  * summed. The last input `fp` is the footprint (metres) the noise is read at. Answers vec4(extinction per metre, the height
  * share it was weighed at (the full form packs the light's depth into the profile beside it, `packDimHwOf`; the lean round: the
- * approach's margin where there is no cloud is out on this branch), the optical depth of the cloud above (the full form's), the layer that gave the most and the
- * most map cover met). Every picture is read at a named level, so it may run inside the march's loops.
+ * approach's margin where there is no cloud is out on this branch), the optical depth of the cloud above (the full form's), the layer that gave the most;
+ * the 2016 version: the most map cover met, which only the growth over clear map read, is out with it). Every picture is read at a named
+ * level, so it may run inside the march's loops.
  * Pass 3, wave 2 (maker T): a layer is read only within its own reach and fades out over the last `fade` of it (the storm
  * reach for a layer holding towers), so the march's end is no line; and the layer that gave the most is said, so the ray's
  * drift is its own layer's.
@@ -890,7 +890,7 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
   ];
   return Fn((args: Any[]) => {
     // The static wave, part 3: the footprint `fp` (metres) the read stands for, third of the inputs: the trace pixel's width at
-    // the sample for the lit samples and the edge searches (or the step's floor, the profile's `stepMip`); the light step's own
+    // the sample for the march's samples (or the step's floor, the profile's `stepMip`); the light step's own
     // length, never under the pixel's, for the light march.
     // (Three hands a laid-out function's inputs as an iterable, not an array: read in order, never by index.)
     const [p, y, fp] = [...args];
@@ -898,7 +898,7 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
     const lfp = log2(max(fp, 1e-3)).add(mipB).toVar(`swgCloud${tag}Lfp`);
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
     const hw = float(0).toVar(`swgCloud${tag}Hw`);
-    const cov = float(0).toVar(`swgCloud${tag}Cov`);
+    // (The 2016 version: the most map cover met, which the growth over clear map read, is out with it.)
     // The look wave, round 1: the optical depth of the cloud over the point in its own cells' columns (the full form's alone).
     const upTau = float(0).toVar(`swgCloud${tag}Up`);
     // Pass 3, wave 2 (maker T): how far the point is, the most a layer gave and which.
@@ -966,15 +966,8 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
         // stands on one plane. The shape noise's frame stays the layer's (a heap's billows do not slide as its base moves).
         const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)).toVar(`swgCloud${tag}B0`);
         const h = float(heapShareOf(SHAPE_NODE, y, b0, s0.y)).toVar(`swgCloud${tag}H`);
-        // Pass 3, W2b fix 2 (the realism checker's defect 1): the map's cover met counts toward "cloud here" (the step's growth
-        // stops) only where the point stands within the place's own column, its base to the most its top can reach (the map's top,
-        // the types' reach never over one); over a heap's top or under its base the shape is nought whatever the cover, so that air
-        // is clear and the step grows through it as over clear map (`growOverTops`, t11.y; 0 counts the cover at every height, as
-        // before). Since part B's heaps stand 18 to 40% of a band as tall as the deck's tallest type, a ray from above a closed
-        // low deck (Naboo at level 2, flown at 3 km) walked the empty air over its tops at the distance's own step and spent its
-        // steps before it reached them: the deck vanished but for the towers that rose to the camera, cut square at the spot's rim.
-        const inCol = select(h.greaterThanEqual(0).and(h.lessThanEqual(max(m.w, 0.02))), float(1), float(1).sub(R.t11.y));
-        cov.assign(max(cov, m.x.mul(inCol)));
+        // (Pass 3, W2b fix 2's count of the map's cover met within the place's own column, `growOverTops`, which stopped the step's growth
+        // over clear map, is out with the growth: the 2016 version's steps are even.)
         If(m.x.greaterThan(1e-3), () => {
           const w = vec3(face.weights(li, m.y)).toVar(`swgCloud${tag}W`);
           const ta = int(s1.x);
@@ -1064,19 +1057,18 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
       // swap (the light steps take the cut apart, the place's column and types read at the lit sample: `cutLightFn`).
       if (detail) {
         If(inBand.and(hiL.lessThan(0.5)), () => {
-          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, cov, upTau, most, mostL, dimW });
+          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
         });
       }
     });
     // The full form packs its light's depth `dim` beside the height share in y where there is cloud (`packDimHwOf`: the depth
     // in the whole part, the share in the fraction), nought where there is none; the cloud above in z; the layer that gave
-    // the most and the most cover met packed in w (the layer its whole part, the cover under one its fraction: `int(w)` the
-    // layer, `fract(w)` the cover).
+    // the most in w (`int(w)`; the 2016 version: the most cover met, its fraction until the growth that read it went, is out).
     if (dimW) {
       const sg = max(sigma, 1e-9);
-      return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), float(0)), upTau, mostL.add(min(cov, 0.999)));
+      return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), float(0)), upTau, mostL);
     }
-    return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL.add(min(cov, 0.999)));
+    return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL);
   }).setLayout({ name: detail ? 'swgCloudDensity' : 'swgCloudDensityLight', type: 'vec4', inputs });
 }
 
@@ -1178,7 +1170,6 @@ interface CutAt {
 interface CutSums {
   sigma: Any;
   hw: Any;
-  cov: Any;
   upTau: Any;
   most: Any;
   mostL: Any;
@@ -1446,12 +1437,13 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
 
 /**
  * The cut on our map in one layer at a view-ray point (after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`'
- * functions handed the march's node operations), the full form's (the march's lit samples and its edge searches), its sums into
+ * functions handed the march's node operations), the full form's (the march's samples), its sums into
  * ours' records as ours' layers add theirs, so our march and our light take it as they take ours (`densityFn`, whose layer loop calls
  * this for every layer not of high types alone). The light steps take the cut apart (`cutLightFn`, the place's column, types and base
  * read at the lit sample and handed to them, each step's own cover and wetness read where it stands: the role swap and its fixer).
  *   1. The place (`cutPlaceNodes`: the map read, the types, the column, the allowance and the cut).
- *   2. The frame at the point's height (`cutFrameNodes`), and the cover met (1 less the threshold) for the step's growth.
+ *   2. The frame at the point's height (`cutFrameNodes`). (The cover met, 1 less the threshold, for the step's growth: out with the
+ *      growth, the 2016 version.)
  *   3. Where the threshold lets anything through, the cloud (`cutValueNodes`).
  *   4. The full form's: the light's depth (his low cloud), and the cloud above for the sky's light (the allowance counted as cloud
  *      up the type's column, our rain belly in a tall column's lowest third). (The lean round: the margin, his red's cut before its
@@ -1467,10 +1459,9 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
   const f = cutFrameNodes(Q, t, y, place);
   const ac = float(max(f.fr.altCov, f.fr.anvilW)).toVar(`swgCloud${t}Ac`);
-  // What the march counts as cloud here, from the cut (`recipeCoverOf`): the cover met is 1 less the threshold (nought over and
-  // under the column), the sky's fill the allowance.
+  // The sky's fill from the cut (`recipeCoverOf`): the allowance. (Its cover met, 1 less the threshold, is read by nothing since the
+  // 2016 version took out the growth over clear map it stopped.)
   const cv = recipeCoverOf(SHAPE_NODE, f.thr, place.x, {} as RecipeCover<Any>);
-  sum.cov.assign(max(sum.cov, cv.met));
   If(f.thr.lessThan(0.9999), () => {
     const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f, skin);
     const col = f.col;
@@ -1997,9 +1988,9 @@ function rayLengthOf(z: Any, ndc: Any, p1: Any): Any {
 }
 
 /**
- * The march's three outputs: the light and what gets through (rgba); the distances in kilometres (mean cloud, ray end) and the
- * ray's drift (m/s, x and z, its clouds' own layer's, weighed by what each step took); and which pixel of its two by two it
- * marched (pass 3, wave 2, maker T: the resolve reads it).
+ * The march's two outputs: the light and what gets through (rgba); the distances in kilometres (mean cloud, ray end) and the
+ * ray's drift (m/s, x and z, its clouds' own layer's, weighed as the mean distance is). (The 2016 version: which pixel of its two by
+ * two it marched, the third output the resolve read, is out with that order.)
  */
 const TRACE_OUT = struct({ light: 'vec4', dist: 'vec4' });
 
@@ -2124,10 +2115,9 @@ const INV_PI = 1 / Math.PI;
  * high types alone by ours' profile and every other by the cut on our map (`cutLayerOf`). The role swap: the light march takes the
  * cut apart (`cutLightFn`), each low layer's column, types and base read at the lit sample and handed to its light steps, each
  * step reading its own cover and wetness (the role swap's fixer), ours' light form called only where the stack holds a high layer.
- * The lean clouds experiment, round 1 (`lean/1a`, critique 8.1's floor): the step loop holds the band jumping, one held jitter a pixel,
- * the distance step with the lens, the near step, the share of the distance and the glow, the stride grown over clear air to its caps,
- * the fine walk's core (its entry search, its fine step and the thin cloud's lengthening, its depth end, its empties, its allowance), one
- * full density call a step and the walk's search's, and the lit arm; the patches out on this branch each say so where they stood.
+ * The lean clouds experiment, round 2 (`c2016/2a`, after the method of the 2016 Stingray clouds plugin and post): the step loop holds
+ * his even steps over the bands' own length within `evenReach`, the start offset the frame's, the band jumping at no step's cost, one
+ * full density call a step and the lit arm; round 1's step rules and the patches out on this branch each say so where they stood.
  */
 export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN): ChainGraph {
   const tables = AIR.tables;
@@ -2716,7 +2706,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 /**
  * Row 24a's item 3: whether this device draws the bake's program (one texture more in the march, `gpuLimits.ts`). A device held to the
  * defaults keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
- * `MARCH_BINDINGS` (15 textures and 13 samplers until its text is counted as its programs land), plus the bake's picture and its
+ * `MARCH_BINDINGS` (14 textures and 13 samplers until its text is counted as its programs land, the 2016 version's count with the
+ * blue noise's picture out; 15 before), plus the bake's picture and its
  * sampler, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
  * the bake's program (16 textures, 14 samplers) came to fit a device held to WebGPU's default 16 textures, which drew without it until
  * then. C2's fix kept it from such a device so that wave changed no look; after C3 the owner gave weaker GPUs the bake (8 December), so
@@ -2797,8 +2788,8 @@ export class GpuCloudPass implements FxPass {
   private readonly seeWorld: THREE.Texture | null;
   private readonly input = { value: null as THREE.Texture | null };
   /**
-   * Pass 3, wave 2 (maker T): the march draws into `quarter` under the fill-in (a quarter of the trace's pixels, three outputs:
-   * the light and what gets through, the distances and drift, which pixel of its two by two), or into `whole` (the whole trace
+   * Pass 3, wave 2 (maker T): the march draws into `quarter` under the fill-in (the 2016 version: a texel for each four by four of the
+   * trace, two outputs: the light and what gets through, the distances and drift), or into `whole` (the whole trace
    * marched with the fill-in off, at the trace's size); the resolve into one of `hist` (the
    * trace's size, two taken in turn), which the composite then reads; the clouds' motion into `motionRT` (the scene's size).
    */
@@ -3534,7 +3525,7 @@ export class GpuCloudPass implements FxPass {
     const cam = ctx.camera.position;
     writeReachInto(u, F.stack, F.count);
     // (The lean round, `lean/1b`: flight mode, `flightStepKept` over its record, is out on this branch: flying draws as on foot, the same
-    // trace, fill-in, history, fine walk and budget.)
+    // trace, fill-in, history, steps and budget.)
     const cut = ctx.cameraCut === true;
     // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget, which `writeWayInto`
     // below writes.
@@ -3942,7 +3933,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * The trace sized to the display (its CSS pixels: neither the pixel ratio nor the render scale multiplies it), capped by the
-   * budget: the history at the trace's size and the quarter at half of it each way; the whole trace (the fill-in off) at the trace's,
+   * budget: the history at the trace's size and the quarter a texel for each four by four of it (`quarterOf`, the 2016 version); the
+   * whole trace (the fill-in off) at the trace's,
    * the history's own (`lean/1b` took out flight mode's smaller share), which `tr` takes whichever the march draws into. A dial moved
    * resizes it.
    */
@@ -3961,8 +3953,8 @@ export class GpuCloudPass implements FxPass {
       }
     }
     // The 2016 version: the march's target a texel for each four by four.
-    const qw = (hw + 3) >> 2;
-    const qh = (hh + 3) >> 2;
+    const qw = quarterOf(hw);
+    const qh = quarterOf(hh);
     if (this.quarter.width !== qw || this.quarter.height !== qh) this.quarter.setSize(qw, qh);
     if (this.whole.width !== hw || this.whole.height !== hh) this.whole.setSize(hw, hh);
     const qs = CLOUD_RU.qs;
@@ -4018,7 +4010,7 @@ export class GpuCloudPass implements FxPass {
       // Pass 3, wave 2 (maker T): the fill-in and the tier's steps.
       reuse: {
         // (`lean/1b`: flight mode's whole trace at its smaller size is out on this branch with flight mode.)
-        mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: a quarter a frame',
+        mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: one pixel in sixteen a frame',
         quarter: [this.quarter.width, this.quarter.height],
         whole: [this.whole.width, this.whole.height],
         tier: CLOUD_TIER.name,
