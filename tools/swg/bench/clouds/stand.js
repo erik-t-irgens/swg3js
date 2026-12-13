@@ -393,10 +393,11 @@
     await frames(10);
   };
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
-  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`).
+  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`; the give-way:
+  // `DYN_TUNE`, so a set that turns it on for a reading leaves it off again, as the boot holds it).
   B.dials = async (tune) => {
     // (His recipe, the overnight experiment: `recipe` its dials; switched on, the bench waits below for its preparation.)
-    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'], recipe: ['/src/sky/clouds/cloudRecipe.ts', 'RECIPE_TUNE'] };
+    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'], recipe: ['/src/sky/clouds/cloudRecipe.ts', 'RECIPE_TUNE'], give: ['/src/sky/clouds/cloudDyn.ts', 'DYN_TUNE'] };
     const back = {};
     for (const [g, keys] of Object.entries(tune ?? {})) {
       if (!groups[g]) continue;
@@ -525,7 +526,10 @@
     const parts = { march: v('chain: clouds.march'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
+    // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its level and its steps.
+    const gv = D.clouds().march?.give ?? null;
     return {
+      give: gv ? { on: gv.on, level: gv.level, steps: gv.steps } : null,
       whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map) + num(bake)),
       wholeP95: sum ? r4(sum.p95 + num(map) + num(bake)) : null,
       chainP50: sum ? sum.p50 : null, chainP95: sum ? sum.p95 : null, framesTimed: g.gpu?.renderMs?.n ?? null,
