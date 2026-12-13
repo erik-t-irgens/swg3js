@@ -62,6 +62,7 @@ const MP = await load(NEW, 'sky/clouds/cloudMap.ts');
 const RS = await load(NEW, 'sky/clouds/cloudResolve.ts');
 const RUN = await load(NEW, 'sky/clouds/cloudRun.ts');
 const WS = await load(NEW, 'world/weatherSchedule.ts');
+const TUNE = await load(NEW, 'sky/clouds/cloudTune.ts');
 const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, cleanLayer, cloudLayerHigh, newCloudLayer, newStackFrame, packStack, packTypes } = LY;
 const { PROFILE_CURVE_RANGE, PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, baseShapeOf, blendProfileType, liftGradeOf, newProfileAt, newProfileType, packDimHwOf, packProfileTypes, profileAt, profileLookNumbers } = PR;
 const { SHAPE_NUM } = SH;
@@ -260,8 +261,10 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
     for (const k of ['x', 'y', 'z', 'w']) {
       if (!Object.is(u.streak[i][k], o.streak[i][k])) off.push(`streak[${i}].${k}`);
       if (!Object.is(u.poff[i][k], o.poff[i][k])) off.push(`poff[${i}].${k}`);
-      if (!Object.is(u.rch[i][k], o.rch[i][k])) off.push(`rch[${i}].${k}`);
+      // (Version 2c: a layer's fade begins `edgeFade` metres inside its reach, in place of the fifth of it, so rch.y is held below.)
+      if (k !== 'y' && !Object.is(u.rch[i][k], o.rch[i][k])) off.push(`rch[${i}].${k}`);
     }
+    if (!Object.is(u.rch[i].y, u.rch[i].x - Math.max(TUNE.CLOUD_TUNE.edgeFade, 1))) off.push(`rch[${i}].y (the edge's fade)`);
   }
   for (let i = 0; i < u.ptypes.length; i++) for (const k of ['x', 'y', 'z', 'w']) if (!Object.is(u.ptypes[i][k], o.ptypes[i][k])) off.push(`ptypes[${i}].${k}`);
   ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame (${off.length ? off.join(', ') : 'all of them'})`);

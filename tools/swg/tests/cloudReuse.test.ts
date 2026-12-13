@@ -152,7 +152,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(partB && fieldStorm && noField, `with towerReach 0, a cumulonimbus layer reaches the storm reach (${CLOUD_TUNE.stormReach} m), a cumulus deck whose towers have no share now and a cirrus the reach (${CLOUD_TUNE.reach} m), and a deck whose storm type has a share only at levels the weather field reaches does too (and not with no field)`);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach && CLOUD_TUNE.towerReach === 1, 'at its start (towerReach 1) a heap deck whose towers the map\'s tower factor raises reaches the storm reach, a cirrus the reach');
   ok(most === CLOUD_TUNE.stormReach, 'the ray runs to the farthest a drawn layer reaches');
-  ok(near(CLOUD_U.rch[1].y, CLOUD_TUNE.stormReach * (1 - CLOUD_TUNE.fade) - 1, 1e-6), "each layer's fade begins the fade's share before its reach");
+  // (Version 2c: the fade begins `edgeFade` metres inside the reach's sphere, in place of the share of the reach, `fade`.)
+  ok(near(CLOUD_U.rch[1].y, CLOUD_TUNE.stormReach - CLOUD_TUNE.edgeFade, 1e-6), "each layer's fade begins `edgeFade` metres before its reach");
   ok(CLOUD_U.rch[1].z === stack[CLOUD_LAYER_VEC4 * 4] && CLOUD_U.rch[1].w === stack[CLOUD_LAYER_VEC4 * 4 + 1] && CLOUD_U.rch[5].z > CLOUD_U.rch[5].w, "each drawn layer's band is handed beside its reach (a slot not drawn stands its low past its high)");
   layers[0].shares = [0.5, 0.5];
   packStack(layers, f, stack);
@@ -351,7 +352,7 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   const res = src('sky/clouds/cloudResolve.ts');
   ok(res.includes('const react = cover.mul(R.rd1.z).mul(float(1).sub(R.ru.x));') && res.includes('return vec4(mix(mv.xy, cmv, cover), mv.z, max(mv.w, react));'), "the clouds' motion is laid over the scene's by what the cloud covers, the reactive mark raised under cloud only where the trace was marched whole");
   const r = { ...CLOUD_TUNE };
-  ok(r.reuse === 1 && !('history' in r) && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.fade === 0.2, "the starts: the fill-in on, the history's share his (`history` out, the 2016 version), the mark 0.05, the storm reach 80 km against 50 km, the fade a fifth (flight's trace and history out with flight mode, `lean/1b`)");
+  ok(r.reuse === 1 && !('history' in r) && r.reactive === 0.05 && r.stormReach === 80_000 && r.reach === 50_000 && r.edgeFade === 500 && !('fade' in r), "the starts: the fill-in on, the history's share his (`history` out, the 2016 version), the mark 0.05, the storm reach 80 km against 50 km, the reach's last 500 m fading (version 2c's, in place of the fifth of the reach; flight's trace and history out with flight mode, `lean/1b`)");
 }
 
 console.log(`\ncloudReuse: ${checks} checks passed`);

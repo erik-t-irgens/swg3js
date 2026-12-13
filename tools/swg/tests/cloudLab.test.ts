@@ -352,16 +352,16 @@ const ok = (what: string) => {
   // The line the lab copies leaves best possible's own dials out and keeps his.
   const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => false });
   const L = lab as unknown as { state: { quality: string }; dialLine(): string };
-  // (The 2016 version: `historySharp` is out with the fetch it blended, his fade's k stands in as his own dial; the game's trace starts
-  // whole, so a trace of a half is the moved one.)
-  const was = { trace: CLOUD_TUNE.trace, fadeElev: CLOUD_TUNE.fadeElev };
+  // (The 2016 version: `historySharp` is out with the fetch it blended, his own dial stands in; version 2c: his fade is out, the step's
+  // share stands in. The game's trace starts whole, so a trace of a half is the moved one.)
+  const was = { trace: CLOUD_TUNE.trace, stepShare: CLOUD_TUNE.stepShare };
   // The dials' set reads what ships the first time it is asked for (the menu's, or the lab's first panel): asked here first.
   assert.equal(L.dialLine(), '', 'nothing moved at start');
   try {
-    tuneMarch({ trace: 0.5, fadeElev: 6 });
+    tuneMarch({ trace: 0.5, stepShare: 0.008 });
     L.state.quality = 'best';
     const line = L.dialLine();
-    assert.ok(line.includes('fadeElev: 6'), `his own march dial kept in the line: ${line}`);
+    assert.ok(line.includes('stepShare: 0.008'), `his own march dial kept in the line: ${line}`);
     assert.ok(!line.includes('trace:'), `best possible's trace left out: ${line}`);
     L.state.quality = 'foot';
     assert.ok(L.dialLine().includes('trace: 0.5'), 'on the game\'s drawing every moved dial is in the line');

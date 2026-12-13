@@ -8,7 +8,10 @@
 // growth (t2.x), the grow share (t0.w), the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw);
 // and written anew, his march's numbers in the near step's and the near reach's lanes (t0.y, t0.z), his fade's k in the most growth's
 // (t2.w) and his exit, 0.001 (t1.w): each held by its own test (`cloud2016.test.ts`); and after the round's check, the density's count
-// of the cover over the tops, `growOverTops`' t11.y, written no longer with the count that read it (`cloudBands.test.ts`). Every other
+// of the cover over the tops, `growOverTops`' t11.y, written no longer with the count that read it (`cloudBands.test.ts`). Version 2c:
+// the step's share, the shortest and the longest step in t0.y, t0.w and t1.x, and his fade's two lanes (t2.xw) written no longer; held
+// by `cloud2016.test.ts`, the lengths at every scale by `cloudScale.test.ts`; and each layer's fade's start (rch[].y) written anew,
+// `edgeFade` metres inside its reach in place of the fifth of it, held by `cloudReuse.test.ts` and `shapeProof.test.ts`. Every other
 // lane is held by its name, so a lane moved or dropped by mistake still shows.
 //
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts` and
@@ -17,9 +20,11 @@
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
 const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.tr.z', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w']);
 
+const EDGE_FADE = /^u\.rch\[\d+\]\.y$/;
+
 /** Whether a lane (its name in the tests' `u.<vector>.<lane>` form) is one the lean round dropped. */
 export function leanDropped(name: string): boolean {
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || EDGE_FADE.test(name);
 }
 
 /**

@@ -35,7 +35,10 @@ export const CLOUD_TUNE = {
    * and the far one. Set by the tier; a dial so either look can be seen on any tier.
    */
   lightExtra: 0,
-  /** The march's reach, metres (the design's 50 km): past it the sky stays clear. */
+  /**
+   * The march's reach, metres (the design's 50 km): past it the sky stays clear. Version 2c: a sphere round the camera (a sample's own
+   * distance from the lens), its last `edgeFade` metres fading each sample's density by that distance.
+   */
   reach: 50_000,
   /** The light march's reach toward the light, metres (its six cone steps within the first 38%, the far one to the whole): 1800. */
   lightReach: 1800,
@@ -48,11 +51,24 @@ export const CLOUD_TUNE = {
    */
   jitter: 1,
   /**
-   * The 2016 version (his march, part 2): the most in-band length a ray marches, metres times the clouds' scale: 12 km, his. A ray's 256
-   * steps are spread evenly over the lesser of this and its bands' own lengths within today's reach; past it, his fade (`fadeElev`,
-   * `fadeBase`).
+   * Version 2c (in place of his even steps over 12 km, `evenReach`): a step is this share of its distance from the lens, held between
+   * `stepMin` and `stepMax`, taken only inside the bands (the gaps between layers jumped free), at most the ray's steps (the raised
+   * budget's 256): 0.016, 1.6%. It trades fineness against reach. Smaller is finer: more steps, so a ray that stays long in its bands
+   * (along the horizon, or flying inside a deck) may spend its count before the sphere's edge, and its far clouds go missing. Larger is
+   * cheaper and coarser, near clouds first. A deck's crossing costs the same at any distance (about 1/share times the log of its far
+   * edge's distance over its near edge's: some 58 steps at 1.6% for a deck 1.5 to 2.5 times as far at its far side as at its near).
+   * A cloud straight overhead in the cumulus layer (1,000 to 2,500 m up) is stepped 16 to 40 m (24 m at 1.5 km), where 2a's even steps
+   * through that deck were about 6 m: lower this if near clouds look coarser.
    */
-  evenReach: 12_000,
+  stepShare: 0.016,
+  /**
+   * ...never shorter than this, metres times the clouds' scale: 6, about 2a's finest near step (its 256 even steps through a 1,500 m
+   * deck overhead), so flying through a cloud near the lens stays fine. A floor only: it binds within stepMin / stepShare of the lens
+   * (375 m at the starts) and never makes a step finer than the share gives.
+   */
+  stepMin: 6,
+  /** ...nor longer than this, metres times the clouds' scale: 2,500 (at 1.6% it binds past 156 km, beyond the storm reach). */
+  stepMax: 2500,
   /**
    * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
    * the step, times the place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample
@@ -61,19 +77,8 @@ export const CLOUD_TUNE = {
    * step at its start (the slices back whole).
    */
   startShare: 1,
-  /**
-   * The 2016 version (past 12 km): his fade's strength, k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3: 8, his. More fades
-   * less. His s was the ray's elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the
-   * ground under clouds that high.
-   */
-  fadeElev: 8,
-  /**
-   * The 2016 version (past 12 km, after the round's check): the height his fade was made for, metres times the clouds' scale: 1,500, the
-   * base of his cloud shell. His camera stood on the ground under it, so a ray's elevation told how far off its cloud was; ours flies
-   * and stands over decks, where the elevation took every cloud under the eye whole. The fade reads `fadeBase` over the cloud's own
-   * distance in its place: under a deck this high it is his to the number; a deck under the eye is faded by how far off it is.
-   */
-  fadeBase: 1_500,
+  // (Version 2c: his fade past 12 km, `fadeElev` and `fadeBase`, is out with the even steps' 12 km it stood in for: the steps reach the
+  // sphere's edge, where `edgeFade` ends each layer's clouds.)
   /** The 2016 version (part 9): the new ray's share in a marched pixel at full wind (calm air takes it whole): 0.75, his. */
   freshWind: 0.75,
   /** The 2016 version (part 10): an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least: 1/64, his. */
@@ -131,10 +136,12 @@ export const CLOUD_TUNE = {
    */
   towerReach: 1,
   /**
-   * The share of each layer's reach over which its clouds fade out before it (the plan's rank 5): 0.2, ten kilometres at 50 km,
-   * so the march's end is no hard line across the sky.
+   * Version 2c (in place of `fade`, the share of each layer's reach its clouds faded over, ten kilometres at 50 km): the last this many
+   * metres of the reach's sphere (`reach`, a storm layer's `stormReach`), over which each sample's density fades smoothly to nothing by
+   * its own distance from the lens, so the march's end is no hard line across the sky: 500. Longer softens the far edge and thins the
+   * farthest clouds; shorter makes it a sharper rim.
    */
-  fade: 0.2,
+  edgeFade: 500,
   /** A cut (the history reset) where the camera moved more than this many metres in a frame: 400 (the open game's; Mach 2 at one frame a second). */
   cutMove: 400,
   /** ...or turned more than this many degrees in a frame: 25 (its own; 750 degrees a second at 30 fps). 180: never. */
@@ -285,10 +292,10 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   lightReach: [100, 8000],
   minTransmittance: [0.0005, 0.2],
   jitter: [0, 1],
-  evenReach: [1000, 60_000],
+  stepShare: [0.002, 0.2],
+  stepMin: [0.5, 200],
+  stepMax: [50, 10_000],
   startShare: [0, 1],
-  fadeElev: [0.5, 64],
-  fadeBase: [250, 12_000],
   freshWind: [0, 1],
   staleCalm: [0, 0.5],
   staleWind: [0, 1],
@@ -306,7 +313,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   // (The empty-air jump's far-clouds measure, 3 December: to 150 km, where past the far ring's 128 km along an axis nothing is laid.)
   stormReach: [2000, 150_000],
   towerReach: [0, 1],
-  fade: [0, 0.9],
+  edgeFade: [1, 20_000],
   cutMove: [1, 1_000_000],
   cutTurn: [1, 180],
   cutZoom: [1.01, 10],
@@ -641,24 +648,8 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
 // (The 2016 version: his march's samples along a ray, `evenSampleAt`, written once here for the node tests, is out: a copy of the card's
 // loop that the game never called, so its checks held the copy and not the march; `cloud2016.test.ts` pins the march's own text.)
 
-/**
- * The 2016 version (past 12 km): his fade, `sinE` the sine he read (ours from `fadeSineOf`), `k` `fadeElev`: (1 - exp(-k clamp(sinE +
- * 0.1)))^3, one rule for the card (`SHAPE_NODE`) and the node tests (`SHAPE_NUM`). The composite takes the cloud's opacity times it.
- */
-export function horizonFadeOf<N>(o: ShapeOps<N>, sinE: N, k: N): N {
-  const f = o.sub(o.k(1), o.pow(o.k(Math.E), o.mul(o.mul(k, o.clamp01(o.add(sinE, o.k(0.1)))), o.k(-1))));
-  return o.mul(f, o.mul(f, f));
-}
-
-/**
- * The 2016 version, after the round's check: the sine his fade reads, worked from a cloud's distance `d` (metres, the haze's) and the
- * height his fade was made for (`fadeBase`, `base`, times the scale): base / d, d held to a metre at least. From the ground under a flat
- * deck at `base` it is the sine of the ray's elevation, his to the number; a cloud nearer than `base` reads more than one, which his
- * fade's clamp holds whole.
- */
-export function fadeSineOf<N>(o: ShapeOps<N>, base: N, d: N): N {
-  return o.div(base, o.max(d, o.k(1)));
-}
+// (Version 2c: his fade past 12 km, `horizonFadeOf`, and the sine it read from a cloud's distance, `fadeSineOf`, are out with the even
+// steps' 12 km: the steps reach the sphere's edge, `edgeFade`.)
 
 /**
  * Where a ray ends, metres (the march's rule, written once here for the node tests; the card's `skyDepth` and `viewZ` are its

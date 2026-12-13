@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { leanAligned } from './leanLanes.ts';
+import { leanAligned, leanDropped } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -446,7 +446,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           }
           plainLayers++;
           if (!Object.is(rn.sf.bandTop[i], ro.sf.bandTop[i])) bad.push(`${where}: its band top ${rn.sf.bandTop[i]} / ${ro.sf.bandTop[i]}`);
-          for (const [k, v] of nu) if (mine(k) && !Object.is(v, ou.get(k))) bad.push(`${where}: ${k} ${v} / ${ou.get(k)}`);
+          // (Version 2c: the fade's start, rch[].y, is `edgeFade` metres inside the reach in place of a fifth of it, `leanLanes.ts`.)
+          for (const [k, v] of nu) if (mine(k) && !leanDropped(k) && !Object.is(v, ou.get(k))) bad.push(`${where}: ${k} ${v} / ${ou.get(k)}`);
         }
       }
     }
