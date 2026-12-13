@@ -60,6 +60,23 @@ export const CROWD_TUNE = {
    * The tiers' own rate for the rest (`LOD_TUNE.think[1]`), where a body kept here otherwise thinks every 1.5 s frozen.
    */
   sharedThink: 0.4,
+  /**
+   * The movement pass's wave 0f (the owner's Q12): how much of the ground's slope a body on more than two legs is drawn
+   * pitched by, once it is far from the camera (`slopeTilt.ts`). 0.85: the hover vehicles' own share (`vehicle.ts`'s
+   * `SLOPE_FOLLOW`), so a beast and a speeder on one hill lean alike.
+   */
+  tiltShare: 0.85,
+  /** Degrees: the most such a body is pitched. 25, the brief's: past it a beast on a cliff would stand on its nose. */
+  tiltMost: 25,
+  /** Metres from the camera where the tilt is half in. 35, the brief's: past where anyone looks at a body's feet. */
+  tiltFrom: 35,
+  /** Metres: the band the tilt fades in over, centred on `tiltFrom` (30 to 40 m as shipped), so no body pops as it nears. */
+  tiltBand: 10,
+  /**
+   * Seconds: the pitch's ease toward the ground's, an exact decay (two thirds of the way in this time, alike at every frame
+   * rate). 0.25: about a beast's stride, so a crest is passed over rather than snapped across.
+   */
+  tiltEase: 0.25,
 };
 
 export type CrowdTune = typeof CROWD_TUNE;
@@ -78,6 +95,11 @@ const RANGES: Record<keyof CrowdTune, readonly [number, number]> = {
   holdAfter: [0.05, 5],
   goneShare: [0, 1],
   sharedThink: [0.05, 10],
+  tiltShare: [0, 1],
+  tiltMost: [0, 60],
+  tiltFrom: [0, 2000],
+  tiltBand: [0, 500],
+  tiltEase: [0, 5],
 };
 
 /**

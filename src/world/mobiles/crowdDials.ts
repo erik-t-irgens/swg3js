@@ -41,6 +41,17 @@ const CROWD_GROUPS: DialGroup[] = [
     ],
   },
   {
+    title: 'Slope tilt (movement pass, wave 0)',
+    note: "A body on more than two legs (a creature, an animal mount) is drawn pitched to the ground under it, ahead against behind, once it is far from the camera; near, it stands level as it always did. Only the drawing leans: its collider stays upright, and nothing goes on the wire.",
+    dials: [
+      dial('tiltShare', 'Share of the slope', 0, 1, 0.05, '', "0.85: the hover vehicles' own share, so a beast and a speeder on one hill lean alike. 1 lies flat on the ground, 0 stays level."),
+      dial('tiltMost', 'Pitched at most', 0, 60, 1, 'deg', "25, the brief's: past it a beast on a cliff would stand on its nose."),
+      dial('tiltFrom', 'Half in at', 0, 200, 1, 'm', "35, the brief's: past where anyone looks at a body's feet."),
+      dial('tiltBand', 'Fades in over', 0, 60, 1, 'm', '10: centred on the distance above (30 to 40 m), so no body pops as it nears.'),
+      dial('tiltEase', 'Eases over', 0, 2, 0.05, 's', "0.25: about a beast's stride, so a crest is passed over rather than snapped across. The same at every frame rate."),
+    ],
+  },
+  {
     title: 'Kept for a server',
     dials: [dial('sharedThink', 'Thinks at least every', 0.05, 1.5, 0.05, 's', 'The slowest a body this browser keeps for a server may think, since its decisions are everybody\'s.')],
   },

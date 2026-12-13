@@ -1,5 +1,6 @@
 // The movement pass, wave 0: its own frames make nothing. `wave0AllocOwn.ts`, twelve processes at once and every one asserted,
-// measures the view's eases made exact in time (0c) and the air's drag steps (0b), each at the harness's own constant. And the
+// measures the view's eases made exact in time (0c), the air's drag steps (0b) and the creatures' slope tilt (0f: weighed,
+// its ground's heights written in when due, stepped and the drawn group pitched), each at the harness's own constant. And the
 // two frame paths node cannot run are read: the space drift's blocked slowing (exact decay, no new number but the built-in power)
 // and the fallback arm's swing (its far direction a kept vector, never one made a frame).
 //
@@ -26,6 +27,8 @@ interface Part {
 interface Answer {
   cam: Part;
   drag: Part;
+  tilt: Part;
+  pitched: number;
 }
 const one = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -41,9 +44,10 @@ const one = () =>
 const PROCESSES = 12;
 const answers = await Promise.all(Array.from({ length: PROCESSES }, () => one()));
 const per = (p: Part) => p.bytes / p.frames;
-ok(answers.every((a) => a.cam.clean && a.drag.clean), `in all ${PROCESSES} processes each window was measured with no collection inside it`);
+ok(answers.every((a) => a.cam.clean && a.drag.clean && a.tilt.clean), `in all ${PROCESSES} processes each window was measured with no collection inside it`);
 ok(answers.every((a) => per(a.cam) <= PER_FRAME), `the view's eases, exact in time, make nothing a frame at 30 to 240 fps (worst ${Math.max(...answers.map((a) => per(a.cam))).toFixed(3)} bytes)`);
 ok(answers.every((a) => per(a.drag) <= PER_FRAME), `the air's drag steps make nothing a step (worst ${Math.max(...answers.map((a) => per(a.drag))).toFixed(3)} bytes)`);
+ok(answers.every((a) => per(a.tilt) <= PER_FRAME && a.pitched > 0.05), `a far beast's slope tilt makes nothing a frame, near, in the band and far, pitching up to ${(Math.min(...answers.map((a) => a.pitched)) / (Math.PI / 180)).toFixed(1)} degrees (worst ${Math.max(...answers.map((a) => per(a.tilt))).toFixed(3)} bytes)`);
 
 const player = readFileSync(fileURLToPath(new URL('../../../src/player/player.ts', import.meta.url)), 'utf8');
 ok(/if \(wanted > 1e-8 && got < wanted \* 0\.9\) this\.vel\.set\(mv\.x, mv\.y, mv\.z\)\.divideScalar\(dt\)\.multiplyScalar\(Math\.pow\(0\.5, 60 \* dt\)\);/.test(player), 'the space drift blocked by a hull slows by half a sixtieth of a second, exact in time (the built-in power, no number made)');

@@ -10,6 +10,7 @@ import { nextLivingKey, type Aggression, type Living, type Side } from '../comba
 import { applyDifficultyTo, rescaleBody, scaledByDifficulty } from './difficulty.ts';
 import { skinnedPlugin } from '../core/skinnedLoad.ts';
 import { fellOut } from './fellOut.ts';
+import { SlopeTilt } from './mobiles/slopeTilt.ts';
 
 export type CreatureDef = PlanetDef['creatures'];
 
@@ -92,6 +93,8 @@ export class Creature implements Living {
   private moving = false;
   private speed = 0;
   private readonly legs: THREE.Object3D[] = [];
+  /** The movement pass's wave 0f: its drawing pitched to the ground under it far from the camera (`slopeTilt.ts`). */
+  private readonly tilt = new SlopeTilt();
   private model: THREE.Object3D | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private readonly actions = new Map<string, THREE.AnimationAction>();
@@ -353,6 +356,33 @@ export class Creature implements Living {
   }
 
   /**
+   * The movement pass's wave 0f: the drawn group, placed and turned as the body stands, pitched to the ground its half
+   * length ahead against as far behind once it is far from the camera (`slopeTilt.ts`, the crowd's `tilt*` dials). Only
+   * the drawing: the body stays locked upright, and the ground is read only where the tilt is in, ten times a second (the
+   * two heights kept between, the ease carrying the pitch).
+   */
+  private tiltDrawn(dt: number, terrain: Terrain): void {
+    const T = this.tilt;
+    T.measure(this.pos);
+    // (A dead one's body tumbles free with its boxes, its turn its own.)
+    if (this.dead) T.weight = 0;
+    T.dt = dt;
+    if (T.due()) {
+      // Its collider's half length.
+      const along = 0.8 * this.def.size;
+      const fx = Math.sin(this.heading) * along;
+      const fz = Math.cos(this.heading) * along;
+      T.ahead = terrain.heightAt(this.pos.x + fx, this.pos.z + fz);
+      T.behind = terrain.heightAt(this.pos.x - fx, this.pos.z - fz);
+      T.along = along;
+      T.known = true;
+    }
+    T.feet = this.halfHeight;
+    T.step();
+    T.apply(this.group);
+  }
+
+  /**
    * `onAttack` is a bite on the player it hunts unprovoked, with where it stood and what bit: the one
    * blow on the player that does not go through `damage`, so it carries its striker the whole way down
    * (`World.hurtPlayer`) or whatever reads who struck (the followers) would never hear of the commonest.
@@ -371,6 +401,7 @@ export class Creature implements Living {
     this.group.position.set(t.x, t.y, t.z);
     const r = this.body.rotation();
     this.group.quaternion.set(r.x, r.y, r.z, r.w);
+    this.tiltDrawn(dt, terrain);
 
     // Slowed by the Force, it lives at a crawl: its clips, its moves and its attacks all at the same fraction.
     this.slowed = Math.max(0, this.slowed - dt);

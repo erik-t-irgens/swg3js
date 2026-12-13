@@ -11,6 +11,7 @@ import { partnerLoss } from '../space/shipDamage.ts';
 import { LANDING, SHIP_GROUND, SHIP_ROOM, SPACE_LANDING, catchDistance, fitFloor, floorUnder, heldPose, landingFoot, landingLiquid, landingLiquidNote, poseInFrame, restPose, settleEase, surfacePose, surfaceUp, withFilter, type FloorPlane, type LandingLiquid } from './landing.ts';
 import { cellIndexOf } from './cells.ts';
 import { letGoDrawn } from '../world/letGo.ts';
+import { SlopeTilt } from '../world/mobiles/slopeTilt.ts';
 import { RACE_TUNE } from './raceTune.ts';
 import { SHIP_CEILING } from './shipCeiling.ts';
 
@@ -248,6 +249,8 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const q = new THREE.Quaternion();
 const up = new THREE.Vector3();
 const fwd = new THREE.Vector3();
+/** The drawn hull's level forward, for an animal mount's slope tilt (its own, so nothing of the frame's `fwd` is spent). */
+const tiltFwd = new THREE.Vector3();
 const p = new THREE.Vector3();
 const rel = new THREE.Vector3();
 const av = new THREE.Vector3();
@@ -855,9 +858,15 @@ export class Vehicle {
 
   /** How it handles, sized to its model. Written out rather than a parameter property, so node's type stripping can load the class for its test. */
   readonly spec: VehicleSpec;
+  /**
+   * The movement pass's wave 0f: an animal mount, a body on four legs, drawn pitched to the ground under it far from the
+   * camera as a creature is (`slopeTilt.ts`); null for a machine, which its own springs already tip.
+   */
+  private readonly tilt: SlopeTilt | null;
 
   constructor(spec: VehicleSpec, model: THREE.Object3D, physics: Physics, scene: THREE.Scene, x: number, y: number, z: number, heading: number) {
     this.spec = spec;
+    this.tilt = spec.animal ? new SlopeTilt() : null;
     this.hull = model;
     this.group.add(model);
     // Whether it weathers is not marked here: the spawn kind can differ from the model's (the
@@ -2337,7 +2346,41 @@ export class Vehicle {
 
     this.group.position.copy(this.pos);
     this.group.quaternion.copy(q);
+    if (this.tilt) this.tiltDrawn(dt, ground, grounded);
     this.onUpdate?.(dt, this, drive);
+  }
+
+  /**
+   * The movement pass's wave 0f: an animal mount's drawn hull, placed and turned as its body stands (kept upright), pitched
+   * to the ground half its length ahead against as far behind once it is far from the camera (`slopeTilt.ts`, the crowd's
+   * `tilt*` dials), about the ground under its feet. Only the drawing, and nothing on the wire; on the ground and outside
+   * a room only, and the ground read only where the tilt is in. Near the camera (the player's own ride) it stands level.
+   */
+  private tiltDrawn(dt: number, ground: ((x: number, z: number) => number) | undefined, grounded: boolean): void {
+    const T = this.tilt!;
+    const s = this.spec;
+    T.measure(this.pos);
+    if (!grounded || this.inRoom || !ground) T.weight = 0;
+    T.dt = dt;
+    // The ground read ten times a second where the tilt is in (`TILT_READ_EVERY`), the heights kept between.
+    if (T.due() && ground) {
+      const along = Math.max(0.5, (s.bounds.max[2] - s.bounds.min[2]) * 0.5);
+      tiltFwd.set(0, 0, 1).applyQuaternion(this.group.quaternion);
+      // (Its numbers read by their fields: none handed to or back from a call.)
+      const l = Math.sqrt(tiltFwd.x * tiltFwd.x + tiltFwd.z * tiltFwd.z);
+      if (l > 1e-6) {
+        const fx = (tiltFwd.x * along) / l;
+        const fz = (tiltFwd.z * along) / l;
+        T.ahead = ground(this.pos.x + fx, this.pos.z + fz);
+        T.behind = ground(this.pos.x - fx, this.pos.z - fz);
+        T.known = Number.isFinite(T.ahead) && Number.isFinite(T.behind);
+      }
+      T.along = along;
+    }
+    // Its feet stand the model's lowest point under its origin.
+    T.feet = s.bounds.min[1] < 0 ? -s.bounds.min[1] : 0;
+    T.step();
+    T.apply(this.group);
   }
 
   /**

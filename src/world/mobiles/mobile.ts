@@ -26,6 +26,7 @@ import { cloneShared, reshareSkeletons } from './cloneShared.ts';
 import { letGoDrawn } from '../letGo.ts';
 import { cullsOneByOne, fitCullSpheres, setBodyCulled, type BodyPose } from '../bodyCull.ts';
 import { groundUnder, standingOn } from './groundProbe.ts';
+import { SlopeTilt } from './slopeTilt.ts';
 import { combatSounds, type GunSound } from '../../audio/combatSounds';
 import { Group, groups, RAPIER, type Physics } from '../../core/physics';
 import type { Terrain } from '../terrain';
@@ -96,6 +97,12 @@ import { CROWD_SWITCHES, emptiesOf, hideSmallParts, relistSmallParts } from './c
 import type { CarryWeapon, Gait, MobileEntry, MobileState, Roles, Vec3 } from './types';
 
 export type { MobileState };
+
+/**
+ * The shortest reach the slope tilt reads the ground at, ahead and behind, metres: a small creature's half length is a hand
+ * or two, over which a tuft of ground would rock it; 0.3 m is about a stride of the smallest walking beast.
+ */
+const TILT_ALONG_LEAST = 0.3;
 
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
@@ -691,6 +698,11 @@ export class Mobile implements Living, NpcSubject {
   private canSwim = false;
   private swimming = false;
   private flyer: boolean;
+  /**
+   * The movement pass's wave 0f: a creature's drawing pitched to the ground under it far from the camera (`slopeTilt.ts`).
+   * Null for anything but a creature that walks: a person, a flyer, a hologram.
+   */
+  private readonly tilt: SlopeTilt | null;
   private muzzle: THREE.Object3D | null = null;
   /** The muzzle its own skeleton has (a droid's gun bone), found when the model is hung; null for none. */
   private ownMuzzle: THREE.Object3D | null = null;
@@ -957,6 +969,8 @@ export class Mobile implements Living, NpcSubject {
     this.hologram = (e.flags ?? []).includes('hologram');
     this.humanoid = (e.kind === 'npc' || e.kind === 'dressed') && spawn.hierarchy === 'all_b' && !this.hologram && this.plan.kind === 'upright';
     this.flyer = this.plan.hover > 0;
+    // A body on more than two legs leans to the slope: the client's creatures (its creature skeleton), never one that flies.
+    this.tilt = spawn.hierarchy === 'creature_base' && !this.humanoid && !this.flyer && !this.hologram ? new SlopeTilt() : null;
     this.label = spawn.name || e.name;
     this.side = sideOf(e);
     this.aggression = this.hologram ? 'passive' : (spawn.overrides?.aggression ?? e.stats?.aggression ?? 'defensive');
@@ -2834,6 +2848,8 @@ export class Mobile implements Living, NpcSubject {
     tmpQ.setFromAxisAngle(UP, heading);
     this.group.position.set(x, y + this.plan.feet, z);
     this.group.quaternion.copy(tmpQ);
+    // (Stood somewhere new: level, the slope tilt starting again from there.)
+    this.tilt?.reset();
     if (!this.body.isValid()) return;
     this.body.setTranslation({ x, y: y + this.plan.feet, z }, true);
     this.body.setRotation({ x: tmpQ.x, y: tmpQ.y, z: tmpQ.z, w: tmpQ.w }, true);
@@ -3492,6 +3508,7 @@ export class Mobile implements Living, NpcSubject {
     tmpQ.setFromAxisAngle(UP, this.heading);
     this.group.quaternion.copy(tmpQ);
     if (this.liftLagY !== 0 || this.liftLagZ !== 0) this.easeLift(dt);
+    if (this.tilt) this.tiltDrawn(dt);
     // 3. Slowed by the Force, it lives at a crawl.
     this.slowed = Math.max(0, this.slowed - dt);
     const own = this.slowed > 0 ? 0.12 : 1;
@@ -3637,6 +3654,7 @@ export class Mobile implements Living, NpcSubject {
     // A body handed over part way through catching up with a step it was lifted onto goes on catching
     // up here, rather than snapping onto its body the moment it changed hands.
     if (this.liftLagY !== 0 || this.liftLagZ !== 0) this.easeLift(dt);
+    if (this.tilt) this.tiltDrawn(dt);
     // 3. Dead: the death clip plays out where it fell and the timer runs, exactly as it does for one
     //    this browser killed itself, so the manager takes the body down in its own good time.
     if (this.dead) {
@@ -4342,6 +4360,36 @@ export class Mobile implements Living, NpcSubject {
     }
     this.inner.position.set(0, this.liftLagY - this.plan.feet, this.liftLagZ);
     this.posed();
+  }
+
+  /**
+   * The movement pass's wave 0f: the drawn group, placed and turned as the body stands, pitched to the ground a body's half
+   * length ahead against as far behind, once the creature is far from the camera (`slopeTilt.ts`, the crowd's `tilt*`
+   * dials). Only the drawing: the collider stays locked upright and nothing goes on the wire. Outdoors only (a room's floor
+   * is level, and a swimmer floats), and the ground read only where the tilt is in, ten times a second (`TILT_READ_EVERY`):
+   * the two heights are kept between and the ease carries the pitch.
+   */
+  private tiltDrawn(dt: number): void {
+    const T = this.tilt!;
+    T.measure(this.pos);
+    if (this.inside || this.swimming) T.weight = 0;
+    T.dt = dt;
+    if (T.due()) {
+      const along = this.plan.along > TILT_ALONG_LEAST ? this.plan.along : TILT_ALONG_LEAST;
+      const fx = Math.sin(this.heading) * along;
+      const fz = Math.cos(this.heading) * along;
+      const ahead = groundUnder(this.pos.x + fx, this.pos.z + fz, this.deps.terrain, this.deps);
+      const behind = groundUnder(this.pos.x - fx, this.pos.z - fz, this.deps.terrain, this.deps);
+      T.known = ahead !== null && behind !== null;
+      if (ahead !== null && behind !== null) {
+        T.ahead = ahead;
+        T.behind = behind;
+      }
+      T.along = along;
+    }
+    T.feet = this.plan.feet;
+    T.step();
+    T.apply(this.group);
   }
 
   /** No lag at all: anything that puts the body somewhere new. */

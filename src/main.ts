@@ -48,6 +48,7 @@ import { LOD_TUNE } from './world/mobiles/lod.ts';
 import { BODY_WALK, BODY_WALK_STATS, endBodyWalkFrame } from './world/mobiles/bodyGroup.ts';
 import { CROWD_SWITCHES, CROWD_TUNE, listsMover, tuneCrowd, type CrowdTune } from './world/mobiles/crowd.ts';
 import { crowdDialsFor } from './world/mobiles/crowdDials.ts';
+import { TILT_VIEW } from './world/mobiles/slopeTilt.ts';
 import { shadowDialsFor } from './world/shadowDials.ts';
 import { AIR_DRAW, checkAirTargets, probeAirDraws, type AirDrawMode } from './world/volumetrics/airDraw.ts';
 import { AIR_TUNE, GROUND_CLASS_NAMES, tuneAir, tuneFogLooks, type GroundClass } from './world/volumetrics/airTune.ts';
@@ -18754,6 +18755,11 @@ class App {
     // feet are placed within `ik.peerReach` of it).
     this.remotes.feetWorld = this.physics.world;
     this.remotes.cameraAt.copy(this.cam.camera.position);
+    // The movement pass's wave 0f: where every creature's slope tilt measures its distance from (`slopeTilt.ts`).
+    TILT_VIEW.x = this.cam.camera.position.x;
+    TILT_VIEW.y = this.cam.camera.position.y;
+    TILT_VIEW.z = this.cam.camera.position.z;
+    TILT_VIEW.known = true;
     // Wave 4, item B: and where this player stands on foot, for another figure's hands to brace on as it passes.
     this.remotes.playerKnown = !this.player.mounted && !this.player.aboard && !this.player.eva;
     if (this.remotes.playerKnown) this.remotes.playerAt.copy(this.player.pos);
