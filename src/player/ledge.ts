@@ -3180,6 +3180,12 @@ export class LedgeHang {
     return k >= 1 ? 0 : k <= 0 ? 1 : 1 - k;
   }
 
+  /** The movement pass, wave 1 (the top-out record, src/player/topOutRecord.ts): `standKeep`'s answer kept in `keepV`, so none crosses the reader's call. */
+  keepOut(): void {
+    this.keepV = this.standKeep();
+  }
+  keepV = 0.5;
+
   /** The figure's offset fades from where it stands now to its next target over the clip's own fade. */
   private beginFade(): void {
     this.ofX = this.offX;

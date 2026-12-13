@@ -349,7 +349,7 @@ import type { Mobile } from './world/mobiles/mobile';
 import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
-import { COL, colourOf } from './core/palette';
+import { COL, colourOf, onPaletteChange } from './core/palette';
 import { applyTheme, themeById, THEMES } from './core/themes.ts';
 import { HudCanvas, OVERLAY_TUNE } from './ui/hudCanvas';
 import type { DialSet } from './ui/dials.ts';
@@ -512,6 +512,10 @@ import { TRACK_TUNE, gateSizeFor, tuneTrack, type TrackTune } from './race/track
 import { deleteGate, insertGate, moveGateTo, nudgeGate, resizeGate, roundPlace, trackEditFile, trackToSave } from './race/trackEdits.ts';
 import { RaceHud, type RaceBlockView } from './ui/raceHud.ts';
 import { TrackList, type TrackListModel } from './ui/trackList.ts';
+import { DCOL, DebugLines } from './core/debugLines.ts';
+import { GRAPHS, GRAPH_LINES, GRAPH_SOURCES, GRAPH_VALUES, GV, INSPECT, inspectAny, setSlowMotion } from './ui/inspect.ts';
+import { InspectPanel } from './ui/inspectPanel.ts';
+import { drawClimb } from './player/climbDraw.ts';
 import { World, type EditRowsLoaded, type HeightsLoaded } from './world/world';
 import { editFilePath, type EditFileKind } from './story/placementPath.ts';
 // Map-maker II's twelfth wave: what a world takes away and the owner's own people.
@@ -635,6 +639,19 @@ LOCO_TUNE.on = locoSwitchOn(() => localStorage.getItem(LOCO_SWITCH));
 /** Climbing II, phase 4: the course drawn as two meshes, every solid but the rope's column, and the rope's column alone. */
 const notRopeColumn = (role: SolidRole): boolean => role !== 'rope';
 const ropeColumnOnly = (role: SolidRole): boolean => role === 'rope';
+
+/** What `__debug.inspect` takes (the movement pass, wave 1): the channels, the graphs, the record, the time tools, and reads. */
+interface InspectDebugOptions {
+  feet?: boolean;
+  climb?: boolean;
+  camera?: boolean;
+  graphs?: boolean;
+  slow?: number;
+  pause?: boolean;
+  step?: number;
+  pick?: string[];
+  window?: number;
+}
 
 interface ClimbDebugOptions {
   on?: boolean;
@@ -2045,6 +2062,24 @@ class App {
   private lastDt = 1 / 60;
   /** The frame's real interval, s, uncapped (the clouds' bake on the wall clock reads it through the effects' frame, C1.4). Begun as a fraction. */
   private lastRawDt = 1 / 60;
+  /**
+   * The movement pass, wave 1 (Q28): the inspector's lines (one kept buffer, src/core/debugLines.ts, drawn by one line object
+   * built and warmed at load), the panel that shows them (`__debug.inspect`), and what the inspector keeps between frames: the
+   * drawn pelvis and the camera last frame (their speeds), the crouch's share read off the rig. Fields that hold fractions
+   * start as fractions.
+   */
+  private readonly dbgLines = new DebugLines();
+  private dbgLineObj: THREE.LineSegments | null = null;
+  private inspectPanel: InspectPanel | null = null;
+  private readonly inspPelvis = new THREE.Vector3();
+  private readonly inspShare = { v: 0.5 };
+  private inspPx = 0.5;
+  private inspPy = 0.5;
+  private inspPz = 0.5;
+  private inspCx = 0.5;
+  private inspCy = 0.5;
+  private inspCz = 0.5;
+  private inspWas = false;
   private spawn = new THREE.Vector3();
   /**
    * The world's own named places, read once when a world loads off the very list the map reads, so
@@ -2719,6 +2754,8 @@ class App {
     // The room's air reads the world, the portal renderer and the player, all assigned above; its
     // motes join the scene now, hidden, so the loading screen's warm-up compiles them.
     this.roomAir = new RoomAir(this.scene, this.world, this.portals, this.settings);
+    // The movement pass, wave 1: the inspector's lines join the scene now, hidden, so the loading screen's warm-up builds them.
+    this.buildDebugLines();
     // The water's height field reads these each step, so the menu's knobs need no apply case.
     configureWaterSim(this.settings);
     // The terrain's ribbons as the setting has them (off unless the player turned them on: nothing of them is made).
@@ -8515,6 +8552,12 @@ class App {
       loco: (o: LocoDebugOptions = {}) => this.locoDebug(o),
       climb: (o: ClimbDebugOptions = {}) => this.climbDebug(o),
       move: (o: { tune?: unknown; reset?: boolean; before?: boolean } = {}) => this.moveDebug(o),
+      /**
+       * The movement pass's inspector (wave 1; the debug menu shows it as a page of its own): `inspect()` says what is on;
+       * `inspect({ feet, climb, camera })` switches the draw channels, `graphs` the graphs; `slow: 0.25` the slow motion (0.1
+       * to 1); `pause: true` holds the frame, `step: 1` runs one more; `pick: ['pelvisV', 'camV']` the graphs' values.
+       */
+      inspect: (o: InspectDebugOptions = {}) => this.inspectDebug(o),
       /** Mount the nearest vehicle, or dismount, as E does. */
       mount: () => {
         this.handleMount();
@@ -12935,7 +12978,8 @@ class App {
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
       dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
-      list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
+      // (And the movement pass's inspector, wave 1: its channels, slow motion, the frame step, its graphs and the top-out record.)
+      list: (helper) => (helper === 'inspect' ? this.inspectPanelOf() : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
     });
     draggable(this.debugMenu.root, '.dbg-panel', '.dbg-head', 'debug');
     LANDMARK_SWITCH.set = (on) => void this.setLandmarks(on).then((said) => console.info(`landmarks: ${said}`));
@@ -23733,6 +23777,12 @@ class App {
     return { world, file: trackEditFile(world), tracks, problem: read?.problem ?? '', held, group: this.raceTogether.active && this.raceTogether.leading() };
   }
 
+  /** The movement pass, wave 1: the inspector's page in the debug menu, made once. */
+  private inspectPanelOf(): InspectPanel {
+    if (!this.inspectPanel) this.inspectPanel = new InspectPanel();
+    return this.inspectPanel;
+  }
+
   /** The editor's list, made once (the dev server's alone). */
   private trackListOf(): TrackList | null {
     if (!import.meta.env.DEV) return null;
@@ -29297,6 +29347,177 @@ class App {
     return this.backpack.open || this.wardrobe.open || this.appearanceUi.open || this.weaponsUi.open || this.forceUi.open || this.vehiclesUi.open || this.shipEdit.open || this.npcUi.open || this.shipMenu.open || this.hyperspaceUi.open || this.liftMenu.open || this.shuttleMenu.open || this.terminalUi.open || this.housingUi.open || this.propsUi.open || this.journalUi.open || this.documentUi.open || this.menu.open;
   }
 
+  /**
+   * The movement pass, wave 1: the inspector's line object (one LineSegments over the one kept buffer, src/core/debugLines.ts),
+   * made once at boot and put in the scene hidden, so the first loading screen's warm-up builds its program with everything
+   * else's. It is never remade and its material never changes, so switching a channel on builds nothing in play, and it is no
+   * light. Drawn over everything (no depth test), in the world's and the rooms' passes alike.
+   */
+  private buildDebugLines(): void {
+    const d = this.dbgLines;
+    const geo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(d.pos, 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const col = new THREE.BufferAttribute(d.col, 3);
+    col.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', pos);
+    geo.setAttribute('color', col);
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true, toneMapped: false, fog: false });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.name = 'inspect.lines';
+    lines.matrixAutoUpdate = false;
+    lines.frustumCulled = false;
+    lines.renderOrder = 14;
+    lines.visible = false;
+    markActor(lines);
+    this.portals.registerMaterial(mat);
+    this.scene.add(lines);
+    this.dbgLineObj = lines;
+    // (The palette's colours read again when a theme is switched: never in a frame.)
+    onPaletteChange(() => d.readPalette());
+  }
+
+  /**
+   * The movement pass, wave 1: a frame of the inspector's (Q28), after everything has been placed and before the draw, while
+   * anything of it is on (and the one frame after, which hides the lines): the draw channels into the kept buffer and up to the
+   * line object, and the graphs' sample. Reads the game's objects and writes only the inspector's own.
+   * The frame's steps are read off `lastDt` (the simulation's, slowed) and `lastRawDt` (the real one): no number crosses the call.
+   */
+  private stepInspect(): void {
+    const I = INSPECT;
+    const cam = this.cam;
+    const obj = this.dbgLineObj;
+    if (!I.any) {
+      if (obj) obj.visible = false;
+      cam.traceOn = false;
+      this.inspWas = false;
+      return;
+    }
+    const first = !this.inspWas;
+    this.inspWas = true;
+    const player = this.player;
+    const dt = this.lastDt;
+    const rawDt = this.lastRawDt;
+    // Where the drawn pelvis and the camera are now, and how fast they moved over the simulated step (a pop is a spike).
+    const pel = this.inspPelvis;
+    const rig = player.rig;
+    if (rig) rig.pelvisInto(pel);
+    else pel.copy(player.worldPos);
+    const cp = cam.camera.position;
+    let pelV = 0;
+    let camV = 0;
+    if (!first && dt > 0) {
+      let dx = pel.x - this.inspPx;
+      let dy = pel.y - this.inspPy;
+      let dz = pel.z - this.inspPz;
+      pelV = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
+      dx = cp.x - this.inspCx;
+      dy = cp.y - this.inspCy;
+      dz = cp.z - this.inspCz;
+      camV = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
+    }
+    this.inspPx = pel.x;
+    this.inspPy = pel.y;
+    this.inspPz = pel.z;
+    this.inspCx = cp.x;
+    this.inspCy = cp.y;
+    this.inspCz = cp.z;
+    // The crouch's share as the rig plays it (the graphs' and the record's).
+    const share = this.inspShare;
+    if (rig) rig.stateShareInto('crouch', share);
+    else share.v = 0;
+    // The draw channels: the feet's and the climb's in the physics frame (aboard, the room's), the camera's in the world's.
+    cam.traceOn = I.camera;
+    const d = this.dbgLines;
+    d.clear();
+    if (I.feet || I.climb) {
+      const aboard = player.aboard;
+      if (aboard) d.frameBy(roomFrame(aboard).elements);
+      else d.worldFrame();
+      if (I.feet) player.feet.drawInto(d);
+      if (I.climb) drawClimb(d, player.ledge, player.limbs, player.wall.holds);
+      d.worldFrame();
+    }
+    if (I.camera) {
+      const f = cam.traceFrom;
+      const t = cam.traceTo;
+      // The orbit's block test this frame (written by the camera's last update: nothing in first person or a ship's chase).
+      if (f.x === f.x) {
+        const hit = cam.traceHit;
+        d.ax = f.x;
+        d.ay = f.y;
+        d.az = f.z;
+        d.bx = t.x;
+        d.by = t.y;
+        d.bz = t.z;
+        d.c = hit >= 0 ? DCOL.bad : DCOL.accent;
+        d.seg();
+        if (hit >= 0) {
+          const lx = t.x - f.x;
+          const ly = t.y - f.y;
+          const lz = t.z - f.z;
+          const len = Math.sqrt(lx * lx + ly * ly + lz * lz);
+          const k = len > 1e-6 ? hit / len : 0;
+          d.ax = f.x + lx * k;
+          d.ay = f.y + ly * k;
+          d.az = f.z + lz * k;
+          d.r = 0.08;
+          d.cross();
+        }
+        f.x = Number.NaN;
+      }
+      // The point the chase follows (the climbing follow's eased place while it is on), in ink.
+      const at = player.followAt;
+      d.ax = at.x;
+      d.ay = at.y;
+      d.az = at.z;
+      d.c = DCOL.ink;
+      d.r = 0.06;
+      d.cross();
+    }
+    if (obj) {
+      const n = d.n;
+      obj.visible = n > 0;
+      if (n > 0) {
+        const g = obj.geometry;
+        g.drawRange.count = n * 2;
+        (g.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        (g.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+      }
+    }
+    // The graphs' sample: every value a graph can show, then one sample into the ring.
+    const feet = player.feet;
+    const L = player.ledge;
+    if (I.graphs) {
+      const V = GRAPH_VALUES;
+      const vel = player.vel;
+      V[GV.frame] = rawDt * 1000;
+      V[GV.step] = dt * 1000;
+      V[GV.speed] = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+      V[GV.feetW] = feet.weight;
+      V[GV.drop] = feet.drop;
+      V[GV.hipsW] = feet.hipW;
+      V[GV.offset] = Math.sqrt(L.offX * L.offX + L.offY * L.offY + L.offZ * L.offZ);
+      L.keepOut();
+      V[GV.keep] = L.keepV;
+      V[GV.crouch] = share.v;
+      const F = player.climbCam;
+      if (F.on) {
+        const dx = F.x - F.tx;
+        const dy = F.y - F.ty;
+        const dz = F.z - F.tz;
+        V[GV.camLag] = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      } else V[GV.camLag] = 0;
+      V[GV.pelvis] = pel.y - player.worldPos.y;
+      V[GV.pelvisV] = pelV;
+      V[GV.camV] = camV;
+      V[GV.camDist] = cam.orbitDistance;
+      GRAPHS.dt = rawDt;
+      GRAPHS.push();
+    }
+  }
+
   private jediKit(): JediKit {
     return this.kitFor('jedi') as JediKit;
   }
@@ -30177,6 +30398,44 @@ class App {
     for (const r of this.consoleRopes) this.player.removeRope(r);
     this.consoleRopes = [];
     return n;
+  }
+
+  /**
+   * `__debug.inspect` (the movement pass, wave 1): the inspector's switches and settings as the debug menu's page sets them, and
+   * what it holds. Never in a frame.
+   */
+  private inspectDebug(o: InspectDebugOptions): unknown {
+    const I = INSPECT;
+    const words: string[] = [];
+    if (o.feet !== undefined) I.feet = !!o.feet;
+    if (o.climb !== undefined) I.climb = !!o.climb;
+    if (o.camera !== undefined) I.camera = !!o.camera;
+    if (o.graphs !== undefined) I.graphs = !!o.graphs;
+    inspectAny();
+    if (o.slow !== undefined) setSlowMotion(Number(o.slow));
+    if (o.window !== undefined && Number(o.window) > 0) I.window = Math.min(15, Number(o.window));
+    if (o.pause !== undefined) {
+      I.paused = !!o.pause;
+      I.steps = 0;
+    }
+    if (o.step !== undefined) {
+      I.paused = true;
+      I.steps += Math.max(1, Math.round(Number(o.step) || 1));
+    }
+    if (o.pick) {
+      for (let line = 0; line < GRAPH_LINES; line++) {
+        const id = o.pick[line];
+        const s = id === undefined ? -1 : (GV[id] ?? -1);
+        if (id !== undefined && s < 0) words.push(`no graph value '${id}' (${GRAPH_SOURCES.map((x) => x.id).join(', ')})`);
+        GRAPHS.pick(line, s);
+      }
+    }
+    return {
+      draw: { feet: I.feet, climb: I.climb, camera: I.camera, segments: this.dbgLines.n, dropped: this.dbgLines.over },
+      time: { slow: I.scale, paused: I.paused, stepsLeft: I.steps },
+      graphs: { on: I.graphs, window: I.window, picks: Array.from(GRAPHS.picks, (s) => (s >= 0 ? GRAPH_SOURCES[s].id : null)), values: GRAPH_SOURCES.map((s) => s.id) },
+      ...(words.length ? { words } : {}),
+    };
   }
 
   /**
@@ -37028,7 +37287,8 @@ class App {
       const tFrame = performance.now();
       this.timer.update();
       const rawDt = this.timer.getDelta();
-      const dt = Math.min(0.05, rawDt);
+      // (Slowed by the inspector's slow motion below, once the screens that are no play have taken their frames.)
+      let dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
       this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
@@ -37075,6 +37335,20 @@ class App {
       if (this.physicsFailed) {
         input.endFrame();
         return;
+      }
+      // The movement pass, wave 1 (the inspector's slow motion and frame step: a tool's, no feel dial moves). Paused, the frame
+      // ends here as a broken world's does (the last picture stays on the screen) unless a step is asked, which lets this one
+      // frame run; slowed, the simulation steps that share of the real frame, while what runs on the wall's clock keeps `rawDt`.
+      if (INSPECT.paused) {
+        if (INSPECT.steps <= 0) {
+          input.endFrame();
+          return;
+        }
+        INSPECT.steps--;
+      }
+      if (INSPECT.scale < 1) {
+        dt *= INSPECT.scale;
+        this.lastDt = dt;
       }
       // The frame report's frame (`__debug.perf()`): from here to `frameEnd` below. It also sets
       // this frame's value of any switch an A/B run is alternating.
@@ -37758,6 +38032,9 @@ class App {
       // rather than in the frame context's blade block below, which the Effects setting leaves out
       // altogether. Nothing sparks while play is paused.
       if (simulate) this.stepClashes();
+      // The movement pass, wave 1: the inspector's lines and graphs, from this frame as it will be drawn (one switch read and
+      // nothing else while it is all off).
+      if (INSPECT.any || this.inspWas) this.stepInspect();
       const tRender = performance.now();
       // While the backdrop shoot is running it draws the frames itself, from the shot's camera and
       // at the shot's size. The rest of this step still runs -- the world must go on updating or

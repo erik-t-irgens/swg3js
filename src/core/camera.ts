@@ -162,6 +162,15 @@ export class ThirdPersonCamera {
   private orbitWant = 0.5;
   private orbitDt = 0.5;
   /**
+   * The movement pass, wave 1 (the inspector's camera channel): while `traceOn`, the orbit's block test this frame kept for the
+   * lines: the ray from the orbit's centre to where the camera wanted to stand, and the distance it was stopped at (-1: nothing
+   * in the way). Off, nothing is written. Not written in first person or a ship's chase.
+   */
+  traceOn = false;
+  readonly traceFrom = new THREE.Vector3(Number.NaN, 0, 0);
+  readonly traceTo = new THREE.Vector3();
+  traceHit = 0.5;
+  /**
    * The frame the view is upright in: the world's, or aboard a ship the hull's, so the orbit,
    * its up and the yaw all follow the room whatever the hull is doing. Yaw and pitch are in this frame.
    */
@@ -459,10 +468,16 @@ export class ThirdPersonCamera {
     }
     let dist = this.distance * scale * (1 - 0.45 * this.aimBlend);
     this.desired.copy(this.posDir).multiplyScalar(dist).add(this.focus);
+    if (this.traceOn) {
+      this.traceFrom.copy(this.focus);
+      this.traceTo.copy(this.desired);
+      this.traceHit = -1;
+    }
     if (blocked) {
       // Pull the camera in front of whatever it would cut through: walls, props, ground.
       const hit = blocked(this.focus, this.desired);
       if (hit !== null) {
+        if (this.traceOn) this.traceHit = hit;
         dist = Math.max(0.3, hit - 0.35);
         this.desired.copy(this.posDir).multiplyScalar(dist).add(this.focus);
       }

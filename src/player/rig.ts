@@ -1883,6 +1883,32 @@ export class CharacterRig {
     return n;
   }
 
+  /**
+   * The movement pass, wave 1 (the top-out record and the inspector's graphs): the weight the rig plays state `s`'s clip at now,
+   * into `out.v` (no number crosses the call): its whole-body or legs' clip while the rig stands in that state and no one-off
+   * clip has the whole body, else nought. Reads only.
+   */
+  stateShareInto(s: RigState, out: { v: number }): void {
+    const a = this.current;
+    out.v = this.state === s && a !== null && a.enabled && (this.override === null || this.overrideUpper) ? a.getEffectiveWeight() : 0;
+  }
+
+  /** The movement pass, wave 1: the drawn pelvis (the skeleton's root joint) in the world's frame now, into `out` (the rig's root where it has no bones). Reads only. */
+  pelvisInto(out: THREE.Vector3): void {
+    let b = this.pelvisBone;
+    if (b === undefined) {
+      b = null;
+      for (const x of this.bones.values())
+        if (!(x.parent instanceof THREE.Bone)) {
+          b = x;
+          break;
+        }
+      this.pelvisBone = b;
+    }
+    (b ?? this.root).getWorldPosition(out);
+  }
+  private pelvisBone: THREE.Bone | null | undefined = undefined;
+
   /** Whether the torso is held steady over locomotion legs while a pose rides the upper body. */
   steady = true;
   /**

@@ -1321,6 +1321,10 @@ export class Player {
   private readonly followLift = new THREE.Vector3();
   /** Smoothness II, item 7: the eased follow while climbing, the frame it was last stepped, the frame now, and its answer (kept). */
   private readonly camFollow = new ClimbCamFollow();
+  /** The movement pass, wave 1: the climbing follow, for the inspector and the top-out record to read (never written there). */
+  get climbCam(): ClimbCamFollow {
+    return this.camFollow;
+  }
   private camStepped = -1;
   private frameNo = 0;
   private readonly followEased = new THREE.Vector3();

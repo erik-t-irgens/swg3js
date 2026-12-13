@@ -42,6 +42,7 @@ import type { LocoTune } from '../anim/locoTune.ts';
 import { restWorld as restPlaces, type TargetSkeleton } from '../anim/fit.ts';
 import { TurnAsk, setBoneWorld, turnBetweenIn, turnBone } from './limbIk.ts';
 import { STILL_FLAGS } from './stairSense.ts';
+import { DCOL, type DebugLines } from '../core/debugLines.ts';
 
 /** The little of a physics world the feet ask (rapier's `World`). */
 export interface FootWorld {
@@ -157,6 +158,9 @@ class Probe {
   nx = 0.5;
   ny = 0.5;
   nz = 0.5;
+  /** The movement pass, wave 1 (the inspector's feet channel): the step that last asked this slot (`FootIk`'s `stamp`), and whether it cast a ray or read a kept answer. */
+  at = -1;
+  cast = false;
 }
 
 /** How far the drawn figure is from being on the ground below which a ray looks, metres: down past the sole by the pelvis's reach and this. */
@@ -276,6 +280,10 @@ class Leg {
   pinOZ = 0.5;
   /** Which sole point the hold is on: 0 the middle (level), 1 the heel, 2 the ball. */
   pinOn = 0;
+  /** The movement pass, wave 1 (the inspector's feet channel): the ankle's target this frame in the physics frame, as the bend asked it. */
+  tgx = 0.5;
+  tgy = 0.5;
+  tgz = 0.5;
   constructor(thigh: THREE.Bone, shin: THREE.Bone, ankle: THREE.Bone, toe: THREE.Bone | null) {
     this.thigh = thigh;
     this.shin = shin;
@@ -458,6 +466,8 @@ export class FootIk {
   /** Rays cast, and rays read back with none (the console's and the tests'). */
   casts = 0;
   reused = 0;
+  /** The movement pass, wave 1: this step's count (wrapped), so the inspector draws only the rays this frame asked (`Probe.at`). */
+  private stamp = 0;
   readonly ask = new TwoBoneAsk();
   readonly out = new TwoBoneOut();
   readonly in = new FootIn();
@@ -855,6 +865,8 @@ export class FootIk {
         a.nx = q.nx;
         a.ny = q.ny;
         a.nz = q.nz;
+        a.at = this.stamp;
+        a.cast = false;
         return a.hit;
       }
     }
@@ -891,6 +903,8 @@ export class FootIk {
     a.nx = p.nx;
     a.ny = p.ny;
     a.nz = p.nz;
+    a.at = this.stamp;
+    a.cast = true;
     return a.hit;
   }
 
@@ -902,6 +916,7 @@ export class FootIk {
   step(rig: FootRig, world: FootWorld | null, toPhys: THREE.Matrix4 | null): void {
     const f = this.in;
     const tune = this.tune;
+    this.stamp = (this.stamp + 1) & 0x3fffffff;
     const legs = this.legsOf(rig);
     const want = f.on && legs !== null && world !== null ? 1 : 0;
     const ease = tune.ease;
@@ -1616,6 +1631,9 @@ export class FootIk {
         const rise = this.legDrop + this.clearOut;
         if (rise > 0) q.ty += rise * (1 - w);
       }
+      leg.tgx = q.tx;
+      leg.tgy = q.ty;
+      leg.tgz = q.tz;
       q.px = fx;
       q.py = 0;
       q.pz = fz;
@@ -1716,6 +1734,63 @@ export class FootIk {
       }
     }
     this.written = true;
+    this.bentAt = this.stamp;
+  }
+  /** The movement pass, wave 1: the step that last bent the legs (`stamp`), so the inspector draws this frame's targets only. */
+  private bentAt = -1;
+
+  /**
+   * The movement pass, wave 1 (the inspector's feet channel, src/core/debugLines.ts): this frame's rays (cast in `accent`, read
+   * back from a kept answer in `muted`, each to where it met the ground or its reach's end, a met ground marked in `good`), the
+   * hips' ray in `hot`, and each ankle's target marked by how planted its foot is (`good` planted, `warn` part way, `ink`
+   * swinging), in the physics frame. Reads only; writes nothing of the feet's. Called only while the channel is on.
+   */
+  drawInto(d: DebugLines): void {
+    const legs = this.legs;
+    if (!legs) return;
+    const now = this.stamp;
+    for (let s = 0; s <= legs.length; s++) {
+      const probes = s < legs.length ? legs[s].probes : this.mid.probes;
+      for (let i = 0; i < probes.length; i++) {
+        const p = probes[i];
+        if (p.at !== now) continue;
+        d.ax = p.x;
+        d.ay = p.start;
+        d.az = p.z;
+        d.bx = p.x;
+        d.by = p.hit ? p.y : p.start - p.len;
+        d.bz = p.z;
+        d.c = s === legs.length ? DCOL.hot : p.cast ? DCOL.accent : DCOL.muted;
+        d.seg();
+        if (p.hit) {
+          d.ax = p.x;
+          d.ay = p.y;
+          d.az = p.z;
+          d.c = DCOL.good;
+          d.r = 0.02;
+          d.cross();
+        }
+      }
+    }
+    if (this.bentAt !== now) return;
+    for (let s = 0; s < legs.length; s++) {
+      const leg = legs[s];
+      d.ax = leg.tgx;
+      d.ay = leg.tgy;
+      d.az = leg.tgz;
+      d.c = leg.planted >= PIN_FROM ? DCOL.good : leg.planted > 0.01 ? DCOL.warn : DCOL.ink;
+      d.r = 0.05;
+      d.cross();
+      // Where a planted foot is held across the ground (`FootIn.pin`), at its target's height, in `component`.
+      if (leg.pinX === leg.pinX) {
+        d.ax = leg.pinX;
+        d.ay = leg.tgy;
+        d.az = leg.pinZ;
+        d.c = DCOL.component;
+        d.r = 0.03;
+        d.cross();
+      }
+    }
   }
 
   /**
