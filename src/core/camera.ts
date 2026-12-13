@@ -45,6 +45,10 @@ const ZOOM_LAG = 0.09;
 /** How far below level the third-person camera itself may go; the view tilts on past it. */
 const LOWEST_CAMERA_PITCH = -0.35;
 const EYE_HEIGHT = 1.5;
+/** The share of the way to a new posture's eye height the view's centre moves a sixtieth of a second (8/60: the old `dt * 8` at 60 fps). */
+const EYE_SHARE = 8 / 60;
+/** The share of the way a view that never aims (a ship's chase, a cockpit) lets the aim's blend settle a sixtieth of a second (today's 0.15). */
+const AIM_SETTLE = 0.15;
 /** Aiming a blaster in third person: how far the view sits over the right shoulder, and how much higher. */
 const AIM_SHOULDER = 0.6;
 const AIM_RAISE = 0.15;
@@ -98,12 +102,41 @@ export class ThirdPersonCamera {
   /** A widened view was written last, so the first-person branch writes the base back once the widening has gone. */
   private speedFovShown = false;
   /**
-   * How far toward the shoulder the view comes each frame while aiming: a share a frame, as it always was, which
-   * the player's progress writes (`gun.aimRate`, 0.15 until something is earned). The view's only: a shot's
-   * spread does not blend with it.
+   * How far toward the shoulder the view comes each sixtieth of a second while aiming, which the player's progress writes
+   * (`gun.aimRate`, 0.15 until something is earned). Exact in time since the movement pass's wave 0c (`easeAim`): a frame at
+   * 60 fps takes this share as every frame once did, and the view comes round alike at every frame rate. The view's only: a
+   * shot's spread does not blend with it.
    */
   aimRate = 0.15;
   private aimBlend = 0;
+  /** The eases' frame time and the eye's wanted height, kept fields: the eases read them, so no number crosses a call. */
+  private easeDt = 1 / 60;
+  private eyeWant = EYE_HEIGHT;
+
+  /**
+   * The aim's blend toward the shoulder (`toAim`) or back to the middle: `aimRate` of the way a sixtieth of a second, or
+   * `AIM_SETTLE` where a view that never aims lets the blend settle (`settle`), exact in time (the movement pass, wave 0c):
+   * 1 - (1 - share)^(60 dt), so a frame at 60 fps takes the share and the blend comes round alike at 30 and at 240. Reads
+   * `easeDt`. (A share a frame, as it was, came round half as fast at 30 fps and more than twice as fast at 144.)
+   */
+  private easeAim(toAim: boolean, settle = false): void {
+    const r = settle ? AIM_SETTLE : this.aimRate;
+    const n = 60 * this.easeDt;
+    // (A frame of exactly a sixtieth takes the share itself, so the view at 60 fps is today's to the bit.)
+    const k = r >= 1 ? 1 : r <= 0 ? 0 : n === 1 ? r : 1 - Math.pow(1 - r, n);
+    this.aimBlend += ((toAim ? 1 : 0) - this.aimBlend) * k;
+  }
+
+  /**
+   * The view's centre after a posture change: `EYE_SHARE` of the way to `eyeWant` a sixtieth of a second, exact in time (the
+   * movement pass, wave 0c; it was `min(1, dt * 8)` a frame, the same at 60 fps, about 7% apart between 30 and 144). Reads
+   * `easeDt`.
+   */
+  private easeEye(): void {
+    const n = 60 * this.easeDt;
+    // (A frame of exactly a sixtieth takes the old `dt * 8` itself, so the view at 60 fps is today's to the bit.)
+    this.eyeHeight += (this.eyeWant - this.eyeHeight) * (n === 1 ? this.easeDt * 8 : 1 - Math.pow(1 - EYE_SHARE, n));
+  }
   /** How far the aimed camera has eased in, 0 to 1: the effects narrow with it, not with the key. */
   get aimAmount(): number {
     return this.aimBlend;
@@ -179,7 +212,8 @@ export class ThirdPersonCamera {
   chase(input: Input, dt: number, target: THREE.Vector3, attitude: THREE.Quaternion, heading: number, reach: number, cockpit: THREE.Vector3 | null, blocked: CameraBlocker | null = null, rise = CHASE_RISE): void {
     this.orbitDistance = 0;
     // The chase view never aims: let the blend settle so nothing reads a stale aim from before the controls were taken.
-    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    this.easeDt = dt;
+    this.easeAim(false, true);
     this.zoom(input, dt);
     this.yaw = heading + Math.PI;
     // Level in the cockpit, so Alt and the hovering cockpit start from the nose; tilted behind the ship otherwise.
@@ -222,7 +256,8 @@ export class ThirdPersonCamera {
    */
   cockpit(input: Input, dt: number, eye: THREE.Vector3, hull: THREE.Quaternion, heading: number, zoom = true): void {
     this.orbitDistance = 0;
-    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    this.easeDt = dt;
+    this.easeAim(false, true);
     if (zoom) this.zoom(input, dt);
     // The orbit's yaw kept at the hull's heading and its pitch level, so zooming out starts behind the nose.
     this.yaw = heading + Math.PI;
@@ -367,10 +402,12 @@ export class ThirdPersonCamera {
     this.zoom(input, dt);
 
     // A posture change moves the view's centre down or up over a few frames, not in one jump.
-    this.eyeHeight += (eyeHeight - this.eyeHeight) * Math.min(1, dt * 8);
+    this.easeDt = dt;
+    this.eyeWant = eyeHeight;
+    this.easeEye();
     this.focus.copy(target).addScaledVector(this.up, this.eyeHeight);
     // Aiming a blaster: the view comes in over the right shoulder, and back to the middle after.
-    this.aimBlend += ((this.aim ? 1 : 0) - this.aimBlend) * this.aimRate;
+    this.easeAim(this.aim);
     if (this.aimBlend > 0.001 && !this.firstPerson) {
       this.right(shoulder);
       if (this.framed) shoulder.applyQuaternion(this.frame);

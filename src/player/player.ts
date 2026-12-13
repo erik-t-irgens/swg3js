@@ -161,6 +161,8 @@ const seatedEye = new THREE.Vector3();
 const seatedPelvis = new THREE.Vector3();
 const bodyOffset = new THREE.Vector3();
 const armDir = new THREE.Vector3();
+/** Where the fallback arm's swing chops to, down and across the body: kept, so no frame makes it (the movement pass, wave 0c). */
+const SWING_END = new THREE.Vector3(0.55, -0.45, 0.7);
 const barrelA = new THREE.Vector3();
 const barrelB = new THREE.Vector3();
 const aim = new THREE.Vector3();
@@ -3004,7 +3006,9 @@ export class Player {
     const mv = this.controller.computedMovement();
     const wanted = this.vel.lengthSq() * dt * dt;
     const got = mv.x * mv.x + mv.y * mv.y + mv.z * mv.z;
-    if (wanted > 1e-8 && got < wanted * 0.9) this.vel.set(mv.x, mv.y, mv.z).divideScalar(dt).multiplyScalar(0.5);
+    // Blocked, the drift keeps half of what it got through a sixtieth of a second, exact in time (the movement pass, wave 0c:
+    // it was half a frame, which at 144 fps stopped a drift against a hull two and a half times as fast as at 60).
+    if (wanted > 1e-8 && got < wanted * 0.9) this.vel.set(mv.x, mv.y, mv.z).divideScalar(dt).multiplyScalar(Math.pow(0.5, 60 * dt));
     this.pos.x += mv.x;
     this.pos.y += mv.y;
     this.pos.z += mv.z;
@@ -5695,7 +5699,7 @@ export class Player {
       const eased = s * s * (3 - 2 * s);
       // Raise up and back, then chop down and across the body.
       armDir.set(-0.35 + 0.15 * e, 0.1 + 0.85 * e, 0.3 - 0.6 * e);
-      armDir.lerp(new THREE.Vector3(0.55, -0.45, 0.7), eased).normalize();
+      armDir.lerp(SWING_END, eased).normalize();
       rig.aimArm('right', armDir, -0.6 * eased);
     } else if (this.saberOn) {
       rig.aimArm('right', armDir.set(-0.45, -0.55, 0.7).normalize());
