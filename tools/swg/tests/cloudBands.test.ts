@@ -50,7 +50,7 @@ const ok = (cond: unknown, what: string): void => {
   const m = src('sky/clouds/cloudMarch.ts');
   // (The shape proof: the density takes a wider footprint, `stepMip`; the column above is read at the sample's own height, no
   // step's middle handed in: its switch went in the shape rebuild's step 2.)
-  ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)\)\.toVar\('swgCloudDen'\);/.test(m) && !/yMid/.test(m) && /const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(m), "the column above a lit sample is read at the sample's own height (the step's middle, a staircase on far heaps, is never taken)");
+  ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), lenR\.mul\(PL5\.y\)\), vec2\(tm\.sub\(lead\), ds\)\)\)\.toVar\('swgCloudDen'\);/.test(m) && !/yMid/.test(m) && /const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(m), "the column above a lit sample is read at the sample's own height (the step's middle, a staircase on far heaps, is never taken)");
   // (The 2016 version: a sample in cloud is lit over its own step, an empty one passed; no walk, no straddle, no growth.)
   ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(m) && !/clEnter|straddl|strW|strL|If\(surf,|grow\.assign/.test(m.replace(/\/\/[^\n]*\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')) && /stepLightOf\(LIGHT_NODE, S, sig, ds\)/.test(m) && /const e = exp\(sig\.mul\(ds\)\.negate\(\)\)/.test(m), 'a sample in cloud is lit over its own step, an empty one passed; no walk, no straddle, no growth');
   // The W2b fix 2 (the realism checker's defect 1) counted the cover met only within the place's own column, so the growth ran over a

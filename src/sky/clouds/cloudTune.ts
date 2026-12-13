@@ -7,6 +7,7 @@
 
 import { CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
+import type { JumpOps } from './cloudJump.ts';
 
 /**
  * The march's numbers: `CLOUD_TUNE` (the design's "ray budget, trace, update share, steps, reach 50 km, history, resets";
@@ -53,12 +54,15 @@ export const CLOUD_TUNE = {
   /**
    * Version 2c (in place of his even steps over 12 km, `evenReach`): a step is this share of its distance from the lens, held between
    * `stepMin` and `stepMax`, taken only inside the bands (the gaps between layers jumped free), at most the ray's steps (the raised
-   * budget's 256): 0.016, 1.6%. It trades fineness against reach. Smaller is finer: more steps, so a ray that stays long in its bands
-   * (along the horizon, or flying inside a deck) may spend its count before the sphere's edge, and its far clouds go missing. Larger is
-   * cheaper and coarser, near clouds first. A deck's crossing costs the same at any distance (about 1/share times the log of its far
-   * edge's distance over its near edge's: some 58 steps at 1.6% for a deck 1.5 to 2.5 times as far at its far side as at its near).
-   * A cloud straight overhead in the cumulus layer (1,000 to 2,500 m up) is stepped 16 to 40 m (24 m at 1.5 km), where 2a's even steps
-   * through that deck were about 6 m: lower this if near clouds look coarser.
+   * budget's 256): 0.016, 1.6%. It trades fineness against cost. Smaller is finer and takes more steps; where a ray that stays long in
+   * its bands (along the horizon, or flying inside a deck, about 8 km in at 1.6% on 256 steps) would spend its count before the
+   * sphere's edge, its steps grow just enough to reach it instead (`stepLenOf`), coarser there. Larger is cheaper and coarser, near
+   * clouds first. A deck's crossing costs the same at any distance (about 1/share times the log of its far edge's distance over its
+   * near edge's: some 58 steps at 1.6% for a deck 1.5 to 2.5 times as far at its far side as at its near). A cloud straight overhead
+   * in the cumulus layer (1,000 to 2,500 m up) is stepped 16 to 40 m (24 m at 1.5 km), where 2a's even steps through that deck were
+   * about 6 m: lower this if near clouds look coarser. (The noise the step reads: ours' high layers, alto and cirro, read their shape
+   * and composite no finer than the step over 2^`stepMip`, a quarter of it at the start, so a coarser share blurs them too, `stepMip`
+   * the lever apart; the cut's low layers read their pictures at their finest whatever the step.)
    */
   stepShare: 0.016,
   /**
@@ -67,7 +71,10 @@ export const CLOUD_TUNE = {
    * (375 m at the starts) and never makes a step finer than the share gives.
    */
   stepMin: 6,
-  /** ...nor longer than this, metres times the clouds' scale: 2,500 (at 1.6% it binds past 156 km, beyond the storm reach). */
+  /**
+   * ...nor longer than this, metres times the clouds' scale: 2,500 (at 1.6% it binds past 156 km, beyond the storm reach), unless the
+   * steps left at it would not reach the ray's bands' end, where it gives way (`stepLenOf`).
+   */
   stepMax: 2500,
   /**
    * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
@@ -141,8 +148,10 @@ export const CLOUD_TUNE = {
   /**
    * Version 2c (in place of `fade`, the share of each layer's reach its clouds faded over, ten kilometres at 50 km): the last this many
    * metres of the reach's sphere (`reach`, a storm layer's `stormReach`), over which each sample's density fades smoothly to nothing by
-   * its own distance from the lens, so the march's end is no hard line across the sky: 500. Longer softens the far edge and thins the
-   * farthest clouds; shorter makes it a sharper rim.
+   * its distance from the lens, so the march's end is no hard line across the sky: 500. Longer softens the far edge and thins the
+   * farthest clouds; shorter makes it a sharper rim. A march step there (some 800 m at 50 km) is longer than the fade, so each takes
+   * the fade's mean over its own span (`edgeFadeMeanOf`), not its sample's point, which read it all or nothing by the jitter; the light
+   * steps and the bake read it at their points. (Its slider runs from 0, the writer holding the fade to a metre at least.)
    */
   edgeFade: 500,
   /** A cut (the history reset) where the camera moved more than this many metres in a frame: 400 (the open game's; Mach 2 at one frame a second). */
@@ -296,7 +305,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   minTransmittance: [0.0005, 0.2],
   jitter: [0, 1],
   stepShare: [0.002, 0.2],
-  stepMin: [0.5, 200],
+  // (From 1, so the slider's whole-metre grid holds its start, 6; never 0, where a ray starting in a band at the lens would never move.)
+  stepMin: [1, 200],
   stepMax: [50, 10_000],
   startShare: [0, 1],
   freshWind: [0, 1],
@@ -316,7 +326,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   // (The empty-air jump's far-clouds measure, 3 December: to 150 km, where past the far ring's 128 km along an axis nothing is laid.)
   stormReach: [2000, 150_000],
   towerReach: [0, 1],
-  edgeFade: [1, 20_000],
+  // (From 0, so the slider's hundred-metre grid holds its start, 500; the writer holds the fade to a metre at least.)
+  edgeFade: [0, 20_000],
   cutMove: [1, 1_000_000],
   cutTurn: [1, 180],
   cutZoom: [1.01, 10],
@@ -653,6 +664,63 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
 
 // (Version 2c: his fade past 12 km, `horizonFadeOf`, and the sine it read from a cloud's distance, `fadeSineOf`, are out with the even
 // steps' 12 km: the steps reach the sphere's edge, `edgeFade`.)
+
+/**
+ * Version 2c: one step's length, one rule for the card (`JUMP_NODE`, the march's loop) and the node tests (`JUMP_NUM`). `at` is where
+ * the step starts along the ray (metres), `share` the owner's `stepShare`, `least` and `most` the shortest and longest step (`stepMin`
+ * and `stepMax` times the scale), `end` where the ray's bands end (its last band's end within the reach, before the scene's surface
+ * cuts it, so the steps are the same whatever stands in front) and `left` the steps left, this one counted.
+ *   1. The owner's rule: `share` of the distance, never under `least`.
+ *   2. Raised, where the steps left would be spent before the end, to the least growth that still reaches it: steps growing by a
+ *      share s a step from `at` reach `at` (1 + s)^left, so s = (end / at)^(1 / left) - 1 (from `least` where the step starts nearer
+ *      the lens; the gaps between bands counted as if marched, so a little long). A ray long in its bands (inside a deck along the
+ *      horizon, on a tier's fewer steps, under load) then reaches the sphere coarser instead of stopping in a hard line some 8 km out:
+ *      inside a deck along the horizon the steps grow some 2.5%, 3.5% and 5.7% a step on 256, 192 and 128 steps (13% on 64). A ray
+ *      whose bands its count reaches at the owner's share never meets it (a deck overhead, a deck along the horizon from the
+ *      ground). (Each step's, not one share a ray: a share for the whole ray must guess how many steps the floor takes at the share
+ *      it is solving for, and on a few steps its guess spent the ray in one.)
+ *   3. Never over `most`, unless the steps left at `most` would not reach the end: then the end's even share of what is left, so
+ *      the longest step never cuts a ray short either (the geometric share's first step is never over that even share).
+ * Allocates nothing.
+ */
+export function stepLenOf<N>(o: JumpOps<N>, at: N, share: N, least: N, most: N, end: N, left: N): N {
+  const n = o.max(left, o.k(1));
+  const from = o.max(at, least);
+  const toEnd = o.mul(from, o.sub(o.exp2(o.div(o.log2(o.max(o.div(end, from), o.k(1))), n)), o.k(1)));
+  const want = o.max(o.max(o.mul(at, share), least), toEnd);
+  return o.min(want, o.max(most, o.div(o.sub(end, at), n)));
+}
+
+/**
+ * Version 2c: how much of the ray's bands lies between `from` (a sample along the ray, inside a band or at its entry) and `end` (the
+ * ray's end), metres: the march's steps count band and carry their rest over the gaps, so the step that straddles the end is cut at
+ * what is left of this less the rest already carried (the card's loop and the node tests). `stretches` are the ray's stretches of band
+ * (an empty band's `to` under its `from`). Allocates nothing.
+ */
+export function bandLeftOf<N>(o: ShapeOps<N>, stretches: readonly (readonly [N, N])[], from: N, end: N): N {
+  let sum = o.k(0);
+  for (const [a, b] of stretches) sum = o.add(sum, o.max(o.sub(o.min(b, end), o.max(a, from)), o.k(0)));
+  return sum;
+}
+
+/**
+ * Version 2c: the fade at the reach's sphere over a step (the card's full density and the node tests), the mean of
+ * 1 - smoothstep(`r0`, `r1`, x) over the step's span of distance from the lens, x from `s` to `s` + `len`: with u = (x - r0) / (r1 - r0)
+ * held to 0..1, the smoothstep's integral from r0 is (r1 - r0)(u^3 - u^4 / 2), plus the length past r1. A step 800 m long at 50 km
+ * crosses the whole 500 m fade, where one sample's own point read the fade as all or nothing by where its jitter fell, a dithered rim;
+ * every pixel on the step now takes the same share. A span under a centimetre reads the fade at its middle. Allocates nothing.
+ */
+export function edgeFadeMeanOf<N>(o: JumpOps<N>, r0: N, r1: N, s: N, len: N): N {
+  const w = o.max(o.sub(r1, r0), o.k(1e-3));
+  const F = (x: N): N => {
+    const u = o.clamp01(o.div(o.sub(x, r0), w));
+    const u3 = o.mul(o.mul(u, u), u);
+    return o.add(o.mul(w, o.sub(u3, o.mul(o.mul(u3, u), o.k(0.5)))), o.max(o.sub(x, r1), o.k(0)));
+  };
+  const mean = o.clamp01(o.sub(o.k(1), o.div(o.sub(F(o.add(s, len)), F(s)), o.max(len, o.k(1e-2)))));
+  const point = o.sub(o.k(1), o.smoothstep(r0, r1, o.add(s, o.mul(len, o.k(0.5)))));
+  return o.pick(o.gt(len, o.k(1e-2)), point, mean);
+}
 
 /**
  * Where a ray ends, metres (the march's rule, written once here for the node tests; the card's `skyDepth` and `viewZ` are its

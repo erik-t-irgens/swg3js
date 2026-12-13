@@ -38,7 +38,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, cloudsWouldDraw, bandLeftOf, edgeFadeMeanOf, lightPicksOf, lightReadsOf, quarterOf, stepLenOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -889,18 +889,20 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
   const tag = detail ? 'V' : 'L';
   const P = R.prof;
   // (The one model's light form took a fourth input for the cut's detail; since the role swap the light steps take the cut apart,
-  // `cutLightFn`, and this form draws ours' high layers alone.)
+  // `cutLightFn`, and this form draws ours' high layers alone.) Version 2c: the full form's fourth is the march step's span along the
+  // ray, `sp` (where it starts, metres from the lens, and its length), so the reach's fade is the step's mean (`edgeFadeMeanOf`).
   const inputs = [
     { name: 'p', type: 'vec3' },
     { name: 'y', type: 'float' },
     { name: 'fp', type: 'float' },
+    ...(detail ? [{ name: 'sp', type: 'vec2' }] : []),
   ];
   return Fn((args: Any[]) => {
     // The static wave, part 3: the footprint `fp` (metres) the read stands for, third of the inputs: the trace pixel's width at
     // the sample for the march's samples (or the step's floor, the profile's `stepMip`); the light step's own
     // length, never under the pixel's, for the light march.
     // (Three hands a laid-out function's inputs as an iterable, not an array: read in order, never by index.)
-    const [p, y, fp] = [...args];
+    const [p, y, fp, sp] = [...args];
     const mipB = detail ? R.t13.z : R.t13.w;
     const lfp = log2(max(fp, 1e-3)).add(mipB).toVar(`swgCloud${tag}Lfp`);
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
@@ -924,7 +926,12 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
       // The one model: whether the layer is high (every type alto or cirro, the stack's s6.w): ours' profile draws it, exactly as
       // before; every other layer the cut on our map below (`cutLayerOf`). One branch a layer, the same for every pixel.
       const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);
-      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));
+      // Pass 3, wave 2 (maker T): faded out over the last of its reach. Version 2c: the full form's over the march step (the mean of
+      // the fade over the step's span, `edgeFadeMeanOf`, and the layer met while its step starts inside the reach), since a step
+      // there is longer than the fade and one sample's own point read it all or nothing by where its jitter fell, a dithered rim
+      // at the sphere; the light form's, a light step's, by the point's own distance as before.
+      const fadeK = (detail ? float(edgeFadeMeanOf(JUMP_NODE, rc.y, rc.x, sp.x, sp.y)) : float(1).sub(smoothstep(rc.y, rc.x, far))).toVar(`swgCloud${tag}FadeK`);
+      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and((detail ? sp.x : far).lessThan(rc.x));
       // Pass 3, W2b part C: from as far under the layer's base as a heap's own base may stand (`t11.x`, the map's base scale).
       If(inBand.and(hiL.greaterThan(0.5)), () => {
         // The look wave, round 2: the cloud leans downwind (`lean`, by the layer's own drift, more in a stronger wind): the map is
@@ -1032,8 +1039,7 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
           const pBase = float(baseShapeOf(SHAPE_NODE, low.x, low.y, low.z, low.w, q1.y)).toVar(`swgCloud${tag}PBase`);
           const pin: ProfileIn<Any> = { h, top: m.w, grade, cloudScale: g3.y, layerDensity: s0.z, wispy: nz.x, wispyFine: nz.y, billowy: nz.z, billowyFine: nz.w, base: pBase };
           const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);
-          // Pass 3, wave 2 (maker T): faded out over the last of its reach.
-          const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));
+          // Faded out over the last of its reach (`fadeK`, above).
           const pd = float(pa.sigma).mul(fadeK).toVar(`swgCloud${tag}D`);
           sigma.addAssign(pd);
           hw.addAssign(pd.mul(h));
@@ -1064,7 +1070,7 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
       // swap (the light steps take the cut apart, the place's column and types read at the lit sample: `cutLightFn`).
       if (detail) {
         If(inBand.and(hiL.lessThan(0.5)), () => {
-          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
+          cutLayerOf(R, Q, tag, { li, p, y, fade: fadeK, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
         });
       }
     });
@@ -1167,7 +1173,8 @@ interface CutAt {
   li: Any;
   p: Any;
   y: Any;
-  far: Any;
+  /** The reach's fade at the point (version 2c: the full form's over the march step, the light form's at the point). */
+  fade: Any;
   s0: Any;
   s1: Any;
   rc: Any;
@@ -1381,7 +1388,7 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
  * weight (the types' density and the wetness by the cloud's depth inside, `recipeCoreOf`), times our sigma, the layer's own density
  * and the reach's fade. Built inside the caller's branch.
  */
-function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, far: Any, s0: Any, rc: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> }, skin: Any): { pd: Any; l3: Any; ext: Any; fadeK: Any } {
+function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: Any, p: Any, y: Any, det: Any, fade: Any, s0: Any, place: RecipePlace<Any>, f: { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> }, skin: Any): { pd: Any; l3: Any; ext: Any; fadeK: Any } {
   const P = R.prof;
   const rq = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
   const eL = float(f.fr.eLow).toVar(`swgCloud${t}EL`);
@@ -1432,10 +1439,11 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     const dt = vec4(Q.detail.sample(duv).level(0)).toVar(`swgCloud${t}Dt`);
     val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, anv ? f.an.A.mul(cb8.z) : undefined));
   });
-  // Faded out over the last of the layer's reach (ours, as the march's end is no line). Our extinction (the layer's density and
-  // our sigma) times his rise, "Thickness" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
-  // wetness laid on the cloud by its depth inside (`l3`, nought at the skin), never on the whole cloud evenly.
-  const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);
+  // Faded out over the last of the layer's reach (ours, as the march's end is no line: `fade`, the caller's, version 2c's full form
+  // over the march step). Our extinction (the layer's density and our sigma) times his rise, "Thickness" and the core's weight
+  // (`recipeDensityWiredOf`): the types' extra density and our wetness laid on the cloud by its depth inside (`l3`, nought at the
+  // skin), never on the whole cloud evenly.
+  const fadeK = float(fade).toVar(`swgCloud${t}FadeK`);
   const ext = s0.z.mul(P.pl0.x).toVar(`swgCloud${t}Ext`);
   const pd = float(recipeDensityWiredOf(SHAPE_NODE, val, l3, f.col, place, Q)).mul(ext).mul(fadeK).toVar(`swgCloud${t}D`);
   // (The lean round: his low cloud's numbers, `lo`, handed back for the approach's margin, are no longer: no caller reads them.)
@@ -1458,7 +1466,7 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
  */
 function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutSums): void {
   const P = R.prof;
-  const { li, p, y, far, s0, s1, rc, hi } = at;
+  const { li, p, y, fade, s0, s1, hi } = at;
   const t = `${tag}C`;
   const { place, sheet, own, skin } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
   // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
@@ -1470,7 +1478,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   // 2016 version took out the growth over clear map it stopped.)
   const cv = recipeCoverOf(SHAPE_NODE, f.thr, place.x, {} as RecipeCover<Any>);
   If(f.thr.lessThan(0.9999), () => {
-    const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f, skin);
+    const v = cutValueNodes(R, Q, t, true, li, p, y, null, fade, s0, place, f, skin);
     const col = f.col;
     sum.sigma.addAssign(v.pd);
     sum.hw.addAssign(v.pd.mul(col.alt));
@@ -1529,7 +1537,8 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
       const f = cutFrameNodes(Q, 'LC', y, place);
       If(f.thr.lessThan(0.9999), () => {
-        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f, pk.yz).pd);
+        // (The light step's fade by its own distance, as before version 2c.)
+        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, float(1).sub(smoothstep(rc.y, rc.x, far)), s0, place, f, pk.yz).pd);
       });
     });
     return out;
@@ -2286,6 +2295,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // own ray keeps its place's share, but under the fill-in the neighbours' rays it leans toward between its own frames change share
     // each frame (`startShare`'s note) (`jitter`, TR.w, 0: every sample at its step's start).
     const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
+    // The review's fixes: where the ray's bands end (the last one's end within the reach, before the scene's surface cuts it, so the
+    // steps are the same whatever stands in front), which the steps grow to reach where the owner's share would spend them first
+    // (`stepLenOf`: a ray inside a deck along the horizon, or on a tier's fewer steps, reaches the sphere coarser instead of stopping
+    // in a hard line some 8 km out); and where the ray ends, that or the scene's surface, where the step that straddles it is cut.
+    const bandsEnd = iv.reduce((a: Any, v: Any) => max(a, v.y), float(0)).toVar('swgCloudBandsEnd');
+    const endT = min(maxT, bandsEnd).toVar('swgCloudEndT');
+    const stretches = iv.map((v: Any) => [v.x, v.y] as const);
     const placeIn = fract(tp.mul(0.25)).mul(4);
     const ownShare = float(BAYER_K.element(int(placeIn.y.mul(4).add(placeIn.x))));
     const startAt = T0.z.mul(select(quarter, RU.y, ownShare)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
@@ -2344,9 +2360,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           Break();
         });
         // The next step: its length its share of where it starts along the ray (this sample and the rest of its step; a gap jumped in
-        // between is not counted, so a step after a gap is sized a little short, finer), held between the shortest and the longest;
-        // its sample the start share into it. The advance is the last step's rest and this one's lead.
-        const len = clamp(t.add(rest).mul(T0.y), T0.w, T1.x).toVar('swgCloudLen');
+        // between is not counted, so a step after a gap is sized a little short, finer), never under the shortest, raised where the
+        // steps left would not reach the bands' end, never over the longest unless that would not reach it either (`stepLenOf`); cut
+        // where it straddles the ray's end, at what is left of the bands before it (`bandLeftOf`, less the rest already carried, so a
+        // step carried over a gap is cut where the carry lands it), so the last step's cloud stops at the surface or the sphere (its
+        // sample then the start share into what is left, the read floor the whole step's). Its sample the start share into it. The
+        // advance is the last step's rest and this one's lead.
+        const at = t.add(rest).toVar('swgCloudAt');
+        const lenR = float(stepLenOf(JUMP_NODE, at, T0.y, T0.w, T1.x, bandsEnd, float(steps.sub(cs)))).toVar('swgCloudLenR');
+        const bandLeft = float(bandLeftOf(SHAPE_NODE, stretches, t, endT)).sub(rest).toVar('swgCloudBandLeft');
+        const len = select(bandLeft.greaterThan(0), min(lenR, bandLeft), lenR).toVar('swgCloudLen');
         const lead = len.mul(startAt).toVar('swgCloudLead');
         t.addAssign(rest.add(lead));
         rest.assign(len.sub(lead));
@@ -2377,8 +2400,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const p = dir.mul(tm).toVar('swgCloudP');
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4): the composite read no finer than the step over 2^`stepMip` (`PL5.y`), the
-        // pixel's footprint else.
-        const d = vec4(dens(p, y, max(tm.mul(T14.x), ds.mul(PL5.y)))).toVar('swgCloudDen');
+        // pixel's footprint else (ours' high layers' shape and composite alone: the cut's low layers read their pictures at their
+        // finest whatever the step); and the step's span along the ray (where it starts, the sample less its lead, and its length)
+        // for the fade.
+        const d = vec4(dens(p, y, max(tm.mul(T14.x), lenR.mul(PL5.y)), vec2(tm.sub(lead), ds))).toVar('swgCloudDen');
         const sig = d.x;
         // Lit only where the density is not nought (part 4).
         If(sig.greaterThan(1e-7), () => {

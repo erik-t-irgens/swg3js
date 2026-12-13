@@ -77,7 +77,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // growing steps they shortened, his even steps in their place, `cloud2016.test.ts`.)
   ok(!/halvings|glowK|T7\b|T8\b/.test(m.replace(/\/\/.*$/gm, '')) && !('edgeSearch' in CLOUD_TUNE) && !('lensStep' in CLOUD_TUNE) && !('glowStep' in CLOUD_TUNE), 'no edge search, no lens steps, no glow steps');
   // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone.)
-  ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
+  ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), lenR\.mul\(PL5\.y\)\), vec2\(tm\.sub\(lead\), ds\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
   // (The open game's mask the module was adapted from was credited in its file with its notice; the module is out, its credit with it.)
 }
 

@@ -61,9 +61,9 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: 'a ray ends when this little gets through',
   jitter: "every sample offset into its own step by its pixel's place, its Bayer value times the next dial's share (1), or none (0)",
-  stepShare: "a step is this share of its distance from the lens (1.6%): smaller is finer and takes more steps, so a ray long in its bands may spend its count before the reach and lose its far clouds; larger is cheaper and coarser, near clouds first (straight overhead at 1.5 km, 24 m where 2a stepped about 6)",
+  stepShare: "a step is this share of its distance from the lens (1.6%): smaller is finer and takes more steps, and where a ray long in its bands would spend its count before the reach its steps grow just enough to reach it, coarser there; larger is cheaper and coarser, near clouds first (straight overhead at 1.5 km, 24 m where 2a stepped about 6)",
   stepMin: "the shortest step, metres times the clouds' scale (6, about 2a's finest near step), so flying through a cloud near the lens stays fine; a floor only, never finer than the share gives",
-  stepMax: "the longest step, metres times the clouds' scale (2,500; at 1.6% it binds only past 156 km)",
+  stepMax: "the longest step, metres times the clouds' scale (2,500; at 1.6% it binds only past 156 km, and gives way where the steps left would not reach the end)",
   startShare: 'how far into its own step a sample may sit, a share of the step times its place\'s Bayer value over sixteen (1: anywhere in the step, a fine dither in place of the even steps\' slices; 0 every step\'s start)',
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole)',
   staleCalm: "an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least",
@@ -83,7 +83,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   // (The lean round, `lean/1b`: flight mode's five dials are out on this branch with flight mode.)
   stormReach: 'metres a layer holding towers or storms reaches',
   towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
-  edgeFade: "metres at the end of each layer's reach (a sphere round the lens) over which each sample's density fades to nothing by its own distance (500)",
+  edgeFade: "metres at the end of each layer's reach (a sphere round the lens) over which each step's density fades to nothing, the fade's mean over the step (500)",
   // (The lean round: the look wave's round 1's sampling, the hashed jitter, and the colour wave's fine surface step are out on this
   // branch: no rows of theirs stand here.)
   // Pass 3, W2a ("no fur"): the sampling and the history over frames.

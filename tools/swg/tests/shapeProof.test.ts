@@ -122,7 +122,7 @@ ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = 
   // growing steps, his even.)
   ok(!/cov\.assign/.test(body) && body.indexOf('If(m.x.greaterThan(1e-3)') > 0 && body.indexOf('If(m.x.greaterThan(1e-3)') < body.indexOf('const g3 ='), 'the cover (never the grade) gates the shape before the third slice is read (the grade never passes the cover)');
   // (The role swap: the light steps take the cut apart, so the light form is ours' alone again and takes the same three inputs.)
-  ok(/const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(body) && /const inputs = \[\s*\{ name: 'p', type: 'vec3' \},\s*\{ name: 'y', type: 'float' \},\s*\{ name: 'fp', type: 'float' \},\s*\];\s*return Fn\(/.test(body), "the column above is read at the sample's own height (its switch and the step's middle went), so both forms take the same three inputs");
+  ok(/const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(body) && /const inputs = \[\s*\{ name: 'p', type: 'vec3' \},\s*\{ name: 'y', type: 'float' \},\s*\{ name: 'fp', type: 'float' \},\s*\.\.\.\(detail \? \[\{ name: 'sp', type: 'vec2' \}\] : \[\]\),\s*\];\s*return Fn\(/.test(body), "the column above is read at the sample's own height (its switch and the step's middle went), so both forms take the same three inputs (version 2c: the full form a fourth, its step's span, for the fade at the reach)");
 }
 
 // ---------------------------------------------------------------------------------------------- 3. the cut held to e5c4fc1

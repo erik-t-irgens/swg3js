@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bandLeftOf, bayerPlaceInto, edgeFadeMeanOf, quarterOf, stepLenOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -58,13 +59,27 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/const a1 = min\(max\(ta, tb\), rb\);/.test(graph), "the bands are walked along the ray within each band's reach, a sphere round the lens");
   ok(/const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(graph) && /const rest = float\(0\)\.toVar\('swgCloudRest'\);/.test(graph) && /const ds = float\(0\)\.toVar\('swgCloudDs'\);/.test(graph) && /If\(tEnter\.lessThan\(maxT\), \(\) => \{\n\s*Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST\),/.test(graph), 'the ray starts at its entry, no rest, and marches only where a band is met before its end');
   ok(/If\(cs\.greaterThanEqual\(steps\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop), 'it stops at its steps or under the exit');
-  ok(/const len = clamp\(t\.add\(rest\)\.mul\(T0\.y\), T0\.w, T1\.x\)\.toVar\('swgCloudLen'\);/.test(loop) && /const lead = len\.mul\(startAt\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);/.test(loop) && /rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /ds\.assign\(len\);/.test(loop), "each step is its share of where it starts (the last sample plus its step's rest), held between the shortest and the longest; its sample the start share into it, the advance the last step's rest and this one's lead");
+  ok(/const at = t\.add\(rest\)\.toVar\('swgCloudAt'\);\n\s*const lenR = float\(stepLenOf\(JUMP_NODE, at, T0\.y, T0\.w, T1\.x, bandsEnd, float\(steps\.sub\(cs\)\)\)\)\.toVar\('swgCloudLenR'\);\n\s*const bandLeft = float\(bandLeftOf\(SHAPE_NODE, stretches, t, endT\)\)\.sub\(rest\)\.toVar\('swgCloudBandLeft'\);\n\s*const len = select\(bandLeft\.greaterThan\(0\), min\(lenR, bandLeft\), lenR\)\.toVar\('swgCloudLen'\);/.test(loop) && /const lead = len\.mul\(startAt\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);/.test(loop) && /rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /ds\.assign\(len\);/.test(loop), "each step by `stepLenOf` (the tests' own below) from where it starts (the last sample plus its step's rest), the steps left and the bands' end, cut where it straddles the ray's end; its sample the start share into it, the advance the last step's rest and this one's lead");
+  ok(/const bandsEnd = iv\.reduce\(\(a: Any, v: Any\) => max\(a, v\.y\), float\(0\)\)\.toVar\('swgCloudBandsEnd'\);\n\s*const endT = min\(maxT, bandsEnd\)\.toVar\('swgCloudEndT'\);\n\s*const stretches = iv\.map\(\(v: Any\) => \[v\.x, v\.y\] as const\);/.test(graph), "the bands' end the steps reach for is the last band's end within the reach, before the scene's surface; the ray's end where the last step is cut, that or the surface");
+  ok(/const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), lenR\.mul\(PL5\.y\)\), vec2\(tm\.sub\(lead\), ds\)\)\)\.toVar\('swgCloudDen'\);/.test(loop), "the density reads no finer than the whole step over 2^stepMip (a cut step too), and takes the step's span (its start, the sample less its lead, and its length) for the fade");
   ok(loop.indexOf('ds.assign(len);') < loop.indexOf('nx.add(t.sub(bandEnd))'), 'the step is sized before any gap is jumped');
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
   ok(/t0\.y = T\.stepShare;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t0\.w = sc \* T\.stepMin;/.test(march) && /u\.t1\.x = sc \* T\.stepMax;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the step's share and the start share (shares, unscaled), the shortest and the longest step times the scale, and the exit");
-  ok(/r\.y = reach - Math\.max\(T\.edgeFade, 1\);/.test(march) && /const fadeK = float\(1\)\.sub\(smoothstep\(rc\.y, rc\.x, far\)\)/.test(march), "each layer's density fades over the reach's last `edgeFade` metres by the sample's own distance from the lens");
+  // The fade's forms, each pinned where it stands: the march's density over its step's span, the light form, the cut's light steps and
+  // the bake at their points, each point's distance its own length from the lens.
+  const fnOf = (head: string): string => {
+    const i = march.indexOf(head);
+    return i < 0 ? '' : march.slice(i, march.indexOf('\n}\n', i));
+  };
+  const densFn = fnOf('function densityFn(');
+  const cutVal = fnOf('function cutValueNodes(');
+  const cutLight = fnOf('function cutLightFn(');
+  const bakeDens = fnOf('function bakeDensityFn(');
+  ok(/r\.y = reach - Math\.max\(T\.edgeFade, 1\);/.test(march) && CLOUD_TUNE_RANGE.edgeFade[0] === 0 && CLOUD_TUNE_RANGE.stepMin[0] === 1, "the fade runs over the reach's last `edgeFade` metres, a metre at least (its slider from 0, the shortest step's from 1, so each start sits on its slider's grid)");
+  ok(densFn.includes('const far = length(p).toVar(`swgCloud${tag}Far`);') && densFn.includes('const fadeK = (detail ? float(edgeFadeMeanOf(JUMP_NODE, rc.y, rc.x, sp.x, sp.y)) : float(1).sub(smoothstep(rc.y, rc.x, far))).toVar(`swgCloud${tag}FadeK`);') && densFn.includes('.and((detail ? sp.x : far).lessThan(rc.x));') && densFn.includes("...(detail ? [{ name: 'sp', type: 'vec2' }] : [])") && /const pd = float\(pa\.sigma\)\.mul\(fadeK\)/.test(densFn) && densFn.includes('cutLayerOf(R, Q, tag, { li, p, y, fade: fadeK, s0, s1, rc, hi: hiL }'), "the density's fade: the full form's the mean over the march step (`edgeFadeMeanOf`), a layer met while its step starts inside the reach; the light form's at the point's own distance; ours' layers and the cut both take it");
+  ok(cutVal.includes('const fadeK = float(fade).toVar(`swgCloud${t}FadeK`);') && !/smoothstep\(rc\./.test(cutVal) && cutLight.includes("const far = length(p).toVar('swgCloudLCFar');") && cutLight.includes('.and(far.lessThan(rc.x))') && cutLight.includes('float(1).sub(smoothstep(rc.y, rc.x, far))') && bakeDens.includes("const far = length(p).toVar('swgBakeFar');") && bakeDens.includes('.and(far.lessThan(rcP.x))'), "the cut takes its caller's fade; its light steps fade at their own point, and the bake meets a layer within its reach by the cell's own distance");
   const densCalls = loop.match(/\bdens\(/g) ?? [];
-  ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)\)/.test(loop), `one full density call a step, its read floor the step (${densCalls.length})`);
+  ok(densCalls.length === 1, `one full density call a step (${densCalls.length})`);
   ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(ds).negate())'), 'lit only where the density is not nought, the light and the extinction inside');
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
@@ -77,6 +92,101 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/hSum\.addAssign\(tm\.mul\(T\.mul\(a\)\)\);/.test(loop) && loop.indexOf('hSum.addAssign') < loop.indexOf('T.assign(T.mul(e))') && /const gone = float\(1\)\.sub\(T\);/.test(graph) && /const hazeD = select\(gone\.greaterThan\(1e-4\), hSum\.div\(max\(gone, 1e-9\)\), endD\);/.test(graph), "the haze's distance is the one before this version: each step's distance weighed by what of it reaches the eye");
   ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph), "the march hands the haze's distance in x, his point in y under the fill-in and the ray's end with it off (the composite's depth match then reads the march's own)");
   ok(/return \{ tr, meanD: dd\.x\.div\(DIST_UNIT\), vel: dd\.yz \};/.test(resolve) && /const a = airTerms\(tables, ndc, max\(meanD, 1\), P1, TURN, 'Cloud'\);/.test(comp) && /const meanD = taps\.meanD\.toVar\('swgCloudCMean'\);/.test(comp), "the composite hazes the cloud at the x it reads (the haze's distance), as before this version");
+}
+
+// ------------------------------------------------------------------------------------------------ 1b. the review's fixes: every ray to its end
+{
+  // A ray walked by the game's own step (`stepLenOf`, the card's over the numbers) as the card walks it: from the first band's entry,
+  // each step from the last sample plus its rest, cut where it straddles the ray's end, the sample at a share into it, a gap between
+  // bands jumped with the rest carried. Only the walk is the test's. Answers the steps taken, where the last step ended and the
+  // steps' largest share of their distance past the floor.
+  const T = CLOUD_TUNE;
+  const walk = (stretches: [number, number][], steps: number, surface: number, o: { share?: number; least?: number; most?: number; startAt?: number } = {}): { n: number; reached: number; most: number } => {
+    const share = o.share ?? T.stepShare;
+    const least = o.least ?? T.stepMin;
+    const most = o.most ?? T.stepMax;
+    const startAt = o.startAt ?? 0.5;
+    const iv = stretches.filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+    const bandsEnd = Math.max(...iv.map((v) => v[1]));
+    const endT = Math.min(surface, bandsEnd);
+    let t = iv[0][0];
+    let rest = 0;
+    let n = 0;
+    let bi = 0;
+    let reached = t;
+    let top = 0;
+    while (n < steps) {
+      const at = t + rest;
+      const lenR = stepLenOf(JUMP_NUM, at, share, least, most, bandsEnd, steps - n);
+      const bandLeft = bandLeftOf(JUMP_NUM, iv, t, endT) - rest;
+      const len = bandLeft > 0 ? Math.min(lenR, bandLeft) : lenR;
+      const lead = len * startAt;
+      t += rest + lead;
+      rest = len - lead;
+      while (bi < iv.length && t >= iv[bi][1]) {
+        const be = iv[bi][1];
+        bi++;
+        if (bi >= iv.length) {
+          t = 1e9;
+          break;
+        }
+        t = iv[bi][0] + (t - be);
+      }
+      if (t >= endT) break;
+      if (at > least / share) top = Math.max(top, lenR / at);
+      reached = t + rest;
+      n++;
+    }
+    return { n, reached, most: top };
+  };
+  const reach = T.reach;
+  // A deck overhead and one along the horizon from the ground keep the owner's share to the bit (their count reaches them with it).
+  const over = walk([[1500, 3500]], 256, 1e9);
+  const along = walk([[28_600, reach]], 256, 1e9);
+  ok(near(over.reached, 3500, 1e-6) && near(over.most, T.stepShare, 1e-12) && near(along.reached, reach, 1e-6) && near(along.most, T.stepShare, 1e-12), `a deck overhead and one along the horizon from the ground are stepped at the owner's share and reach their end (${over.n} and ${along.n} steps)`);
+  // Inside a deck along the horizon, the case that stopped some 8 km out: every budget the tiers and the load can give reaches the sphere.
+  const said: string[] = [];
+  let all = true;
+  for (const steps of [256, 192, 160, 128, 112, 96, 64, 32, 8]) {
+    const r = walk([[0, reach]], steps, 1e9);
+    all = all && near(r.reached, reach, 1e-3) && r.n <= steps;
+    if (steps >= 128) said.push(`${steps} steps: ${(r.most * 100).toFixed(1)}%`);
+  }
+  ok(all, `inside a deck along the horizon every budget reaches the 50 km sphere, its steps growing just enough (${said.join(', ')})`);
+  // ...and the storm reach, two decks with a gap, the shortest and longest steps and the share at their sliders' ends, at the smallest scale.
+  let ends = true;
+  for (const [stretches, end] of [[[[0, T.stormReach]], T.stormReach], [[[0, 20_000], [30_000, reach]], reach]] as [[number, number][], number][]) {
+    for (const share of CLOUD_TUNE_RANGE.stepShare) {
+      for (const least of [CLOUD_TUNE_RANGE.stepMin[0] * 0.25, CLOUD_TUNE_RANGE.stepMin[1] * 2]) {
+        for (const most of [CLOUD_TUNE_RANGE.stepMax[0] * 0.25, CLOUD_TUNE_RANGE.stepMax[1] * 2]) {
+          for (const steps of [256, 128, 8]) {
+            const r = walk(stretches, steps, 1e9, { share, least, most, startAt: 15 / 16 });
+            ends = ends && near(r.reached, end, 1e-3) && r.n <= steps;
+          }
+        }
+      }
+    }
+  }
+  ok(ends, "the storm reach and two decks with a gap are reached at every share, shortest and longest step at their sliders' ends times the scale's range, on 256, 128 and 8 steps");
+  // The scene's surface cuts the step that straddles it: the ray's last step ends at the surface, never past it nor short of it, and the
+  // steps before it are the ones a ray without the surface takes (the steps follow the bands, not what stands in front).
+  const cut = walk([[0, reach]], 256, 5000);
+  const free = walk([[0, reach]], 256, 1e9);
+  ok(near(cut.reached, 5000, 1e-6) && near(cut.most, free.most, 1e-12), `the step that straddles the surface is cut there (${cut.n} steps to 5 km, the share the same as with no surface)`);
+  // The fade over a step: the mean of the fade over its span, against a fine sum of the fade's own points.
+  let worst = 0;
+  for (const [r0, r1] of [[49_500, 50_000], [49_999, 50_000], [30_000, 50_000]]) {
+    for (let s = 48_000; s < 50_500; s += 37) {
+      for (const len of [0.001, 5, 120, 800, 3000]) {
+        let acc = 0;
+        const N = 2000;
+        for (let k = 0; k < N; k++) acc += 1 - JUMP_NUM.smoothstep(r0, r1, s + (len * (k + 0.5)) / N);
+        worst = Math.max(worst, Math.abs(edgeFadeMeanOf(JUMP_NUM, r0, r1, s, len) - acc / N));
+      }
+    }
+  }
+  const whole = edgeFadeMeanOf(JUMP_NUM, 49_500, 50_000, 49_000, 1600);
+  ok(worst < 1e-3 && near(whole, (500 + 250) / 1600, 1e-9), `the fade over a step is its mean over the step's span (worst ${worst.toExponential(1)} against a fine sum; a 1,600 m step over the whole 500 m fade keeps ${(whole * 100).toFixed(1)}% where a point took all or nothing)`);
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the held Bayer offset
