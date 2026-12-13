@@ -60,9 +60,9 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   reach: 'metres the march reaches; past it the sky is clear',
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: 'a ray ends when this little gets through',
-  jitter: "every ray's start offset by the frame's place, its Bayer value times the offset's span (1), or none (0)",
+  jitter: "every sample offset into its own step by its pixel's place, its Bayer value times the next dial's share (1), or none (0)",
   evenReach: "the most of its bands a ray marches, metres times the clouds' scale; its steps spread evenly over it (12 km, his)",
-  startOffset: "the start offset's span, metres times the clouds' scale (5, his: the Bayer value times five metres)",
+  startShare: 'how far into its own step a sample may sit, a share of the step times its place\'s Bayer value over sixteen (1: anywhere in the step, a fine dither in place of the even steps\' slices; 0 every step\'s start)',
   fadeElev: "his fade's strength: the clouds' opacity times (1 - exp(-this (s + 0.1)))^3, s the next dial over the cloud's distance; more fades less",
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole)',
@@ -871,7 +871,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   minTransmittance: 'A ray ends at this little light',
   jitter: 'Start offset by the frame',
   evenReach: 'Even steps over',
-  startOffset: "Start offset's span",
+  startShare: 'Sample offset into its step',
   fadeElev: 'Far fade strength',
   fadeBase: 'Far fade as for clouds this high',
   freshWind: 'New ray kept at full wind',
@@ -913,7 +913,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'startOffset', 'fadeBase', 'surfaceMatchM']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);

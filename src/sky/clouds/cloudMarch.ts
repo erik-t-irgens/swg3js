@@ -154,8 +154,9 @@ export interface CloudMarchUniforms {
   /** (the trace's width, its height, free, the start offset on). */
   tr: THREE.Vector4;
   /**
-   * (steps, the even steps' most in-band length, the start offset's span, free), (free, reach, light reach, least transmittance),
-   * (free, depth match, air front, his fade's k): the 2016 version's (`evenReach` and `startOffset` times the scale, `fadeElev`).
+   * (steps, the even steps' most in-band length, the start share, free), (free, reach, light reach, least transmittance),
+   * (free, depth match, air front, his fade's k): the 2016 version's (`evenReach` times the scale, `fadeElev`), the versions 2b and
+   * 2c's base's `startShare` (a share of each step, unscaled).
    */
   t0: THREE.Vector4;
   t1: THREE.Vector4;
@@ -481,9 +482,10 @@ export function writeDials(u: CloudMarchUniforms): void {
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
   t0.x = T.steps;
-  // The 2016 version: his march's most in-band length and his start offset's span, each times the scale (cloud metres).
+  // The 2016 version: his march's most in-band length, times the scale (cloud metres); the versions 2b and 2c's base: how far into
+  // its own step a sample may sit, a share of the step (so unscaled: the step is cloud metres already).
   t0.y = sc * T.evenReach;
-  t0.z = sc * T.startOffset;
+  t0.z = T.startShare;
   const t1 = u.t1;
   t1.y = T.reach;
   t1.z = sc * T.lightReach;
@@ -2273,17 +2275,18 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
       inBand.addAssign(max(v.y.sub(v.x), 0));
     }
     // The 2016 version (parts 2, 3 and 6): his march. The ray's steps (the budget's, 256 on the raised budget) spread evenly over the
-    // lesser of its in-band length and `evenReach` (T0.y, times the scale), every step the same length; the first sample one step
-    // past the entry and the start offset, the frame's place's Bayer value over sixteen (`RU.y`) times `startOffset` (T0.z, times
-    // the scale), the same for every ray of the frame (`jitter`, TR.w, 0: none). After the round's check: with the fill-in off every
-    // pixel is marched each frame and takes its own place's share (`BAYER_SHARE`, the fill-in's for that place), held, where the frame's
-    // one share cycled every ray's start through sixteen values a frame.
+    // lesser of its in-band length and `evenReach` (T0.y, times the scale), every step the same length. The versions 2b and 2c's base:
+    // each sample sits `startShare` (T0.z) times its place's Bayer value over sixteen of the way into its own step (the frame's place's,
+    // `RU.y`, under the fill-in, where the pixel marched is the frame's place; its own place's, `BAYER_SHARE`, with the fill-in off),
+    // so the sixteen pixels of a four by four sample sixteen even places through every step, where his 5 m start offset moved them by
+    // a sliver of a step and left the even steps' slices whole. Held: a pixel's share is its place's alone, nothing cycles (`jitter`,
+    // TR.w, 0: every sample at its step's start).
     const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
     const evenLen = min(inBand, T0.y).toVar('swgCloudEvenLen');
     const ds = evenLen.div(max(float(steps), 1)).toVar('swgCloudDs');
     const placeIn = fract(tp.mul(0.25)).mul(4);
     const ownShare = float(BAYER_K.element(int(placeIn.y.mul(4).add(placeIn.x))));
-    const offset = T0.z.mul(select(quarter, RU.y, ownShare)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudOff');
+    const startAt = T0.z.mul(select(quarter, RU.y, ownShare)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
@@ -2321,8 +2324,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // step's distance weighed by what of it reaches the eye, T(1 - e), whose weights sum to what the ray let go, 1 - T, so one value
     // more is carried, not two. His point is the history's alone (`resolveGraph` reprojects by it), this the composite's and the motion's.
     const hSum = float(0).toVar('swgCloudHSum');
-    // The lattice point along the ray (the entry and the frame's start offset), and the end of the band it stands in.
-    const t = float(tEnter).add(offset).toVar('swgCloudTT');
+    // The sample along the ray, set one step short of the first (the entry and the share of a step into it), so each step's advance
+    // lands on its sample: the k-th sits (k + the share) steps into the bands, the steps tiling the even length exactly; and the end of
+    // the band it stands in.
+    const t = float(tEnter).add(startAt.sub(1).mul(ds)).toVar('swgCloudTT');
     const bandEnd = float(-1).toVar('swgCloudEnd');
     for (const v of iv) {
       If(tEnter.greaterThanEqual(v.x).and(tEnter.lessThan(v.y)), () => {

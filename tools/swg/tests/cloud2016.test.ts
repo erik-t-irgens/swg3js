@@ -52,9 +52,11 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
   ok(/const steps = int\(mix\(ST\.y, ST\.x, clamp\(abs\(dir\.y\)\.mul\(2\), 0, 1\)\)\);/.test(graph) && /const evenLen = min\(inBand, T0\.y\)\.toVar\('swgCloudEvenLen'\);/.test(graph) && /const ds = evenLen\.div\(max\(float\(steps\), 1\)\)\.toVar\('swgCloudDs'\);/.test(graph), "the card's step: the in-band length within `evenReach` (times the scale, `t0.y`) over the ray's steps, every step the same length");
   ok(/inBand\.addAssign\(max\(v\.y\.sub\(v\.x\), 0\)\);/.test(graph) && /const a1 = min\(max\(ta, tb\), rb\);/.test(graph), "L is the bands' own lengths along the ray within each band's reach (never cut at the scene's surface, so a step's length is the same whatever stands in front)");
-  ok(/const t = float\(tEnter\)\.add\(offset\)\.toVar\('swgCloudTT'\);/.test(graph) && /t\.addAssign\(ds\);/.test(loop) && /If\(cs\.greaterThanEqual\(steps\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop), 'the ray starts at its entry and the offset, adds one step a sample, and stops at its steps or under the exit');
+  // The versions 2b and 2c's base: the ray set one step short of its first sample, which sits the start share into its step, so the
+  // k-th sample sits (k + share) steps into the bands and the steps tile the even length exactly.
+  ok(/const t = float\(tEnter\)\.add\(startAt\.sub\(1\)\.mul\(ds\)\)\.toVar\('swgCloudTT'\);/.test(graph) && /t\.addAssign\(ds\);/.test(loop) && /If\(cs\.greaterThanEqual\(steps\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop), 'the ray stands a step short of its entry plus its share of a step, adds one step a sample, and stops at its steps or under the exit');
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
-  ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = sc \* T\.startOffset;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km and the offset's span times the scale, and the exit");
+  ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
   const densCalls = loop.match(/\bdens\(/g) ?? [];
   ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)\)/.test(loop), `one full density call a step, its read floor the step (${densCalls.length})`);
   ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(ds).negate())'), 'lit only where the density is not nought, the light and the extinction inside');
@@ -80,8 +82,19 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     all = all && out[2] === (k & 15) / 16;
   }
   ok(all, "a frame's offset share is its place's Bayer value over sixteen, the sixteen walked over sixteen frames, then again");
-  ok(CLOUD_TUNE.startOffset === 5 && CLOUD_TUNE.jitter === 1, "the offset's span starts at his 5 m (times the scale, `t0.z`), on");
-  ok(/const offset = T0\.z\.mul\(select\(quarter, RU\.y, ownShare\)\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudOff'\);/.test(graph), "the card's offset under the fill-in is one number a frame (the span, the frame's share, the switch): the same for every ray of the frame");
+  // The versions 2b and 2c's base: the start share in place of his 5 m, a whole step to start (the sixteen places of a tile sample
+  // sixteen even places through each step), within nought and one.
+  ok(CLOUD_TUNE.startShare === 1 && CLOUD_TUNE.jitter === 1 && !('startOffset' in CLOUD_TUNE), "the start share starts at a whole step (`t0.z`), on; his 5 m span is out");
+  ok(/const startAt = T0\.z\.mul\(select\(quarter, RU\.y, ownShare\)\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudStartAt'\);/.test(graph), "the card's share of a step under the fill-in is one number a frame (the start share, the frame's place's Bayer value, the switch): the marched pixel's own place's");
+  {
+    const was = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: 3 });
+    const hi = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: -1 });
+    const lo = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: was });
+    ok(hi === 1 && lo === 0, `the start share is held within nought and a whole step (${lo}, ${hi})`);
+  }
   // After the round's check: with the fill-in off every pixel is marched each frame; the frame's one share then cycled every ray's start
   // through sixteen values a frame (the lab's best and the bench's every pixel), so each pixel takes its own place's share, held: the
   // share the fill-in gives that place on the frame it marches it.
@@ -190,7 +203,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const gone = ['nearStep', 'nearReach', 'grow', 'farStep', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
   const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
   ok(left.length === 0, `the replaced parts' dials are gone with them (${gone.length}${left.length ? `; left: ${left.join(', ')}` : ''})`);
-  const fresh = ['evenReach', 'startOffset', 'fadeElev', 'fadeBase', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull', 'surfaceMatch', 'surfaceMatchM'];
+  const fresh = ['evenReach', 'startShare', 'fadeElev', 'fadeBase', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull', 'surfaceMatch', 'surfaceMatchM'];
   ok(fresh.every((k) => k in CLOUD_TUNE && k in CLOUD_TUNE_RANGE), "his numbers are dials, each with its range");
   ok(!('stepAt' in TUNE_MOD) && !('cloudStepOf' in TUNE_MOD) && !('clearStrideOf' in TUNE_MOD) && !('motionShareOf' in RESOLVE_MOD) && !('subPixelOf' in RESOLVE_MOD) && !('TILE_ORDER' in RESOLVE_MOD) && !('bsplineCellsOf' in RESOLVE_MOD), "the replaced rules are gone: the steps' growth, the stride, the motion weight, the two by two's order, the held blur");
 }

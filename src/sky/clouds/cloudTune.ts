@@ -42,9 +42,9 @@ export const CLOUD_TUNE = {
   /** A ray ends when this little of what is behind it gets through: 0.001, his (the 2016 version; the design's 1% before it). */
   minTransmittance: 0.001,
   /**
-   * The 2016 version: the start offset on (1): every ray of a frame starts `startOffset` metres times the frame's place's Bayer value
-   * (a sixteenth of the four by four table) past its entry, the sixteen values walked over the sixteen frames of a rebuild; 0 starts
-   * every ray at its entry.
+   * The 2016 version: the start offset on (1): every sample of a ray sits `startShare` times the frame's place's Bayer value (a
+   * sixteenth of the four by four table) of the way into its own step, the sixteen values walked over the sixteen frames of a
+   * rebuild; 0 samples every step at its start.
    */
   jitter: 1,
   /**
@@ -53,8 +53,14 @@ export const CLOUD_TUNE = {
    * `fadeBase`).
    */
   evenReach: 12_000,
-  /** The 2016 version (part 6): the start offset's span, metres times the clouds' scale: 5, his (the Bayer value times five metres). */
-  startOffset: 5,
+  /**
+   * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
+   * the step, times the place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample
+   * sixteen even places through every step and the even steps' slices ("sheets of paper" inside a cloud, his 5 m against steps of
+   * up to 47 m) become a fine four by four dither. Held: each pixel's share is its place's alone, nothing cycles. 0 samples every
+   * step at its start (the slices back whole).
+   */
+  startShare: 1,
   /**
    * The 2016 version (past 12 km): his fade's strength, k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3: 8, his. More fades
    * less. His s was the ray's elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the
@@ -280,7 +286,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   minTransmittance: [0.0005, 0.2],
   jitter: [0, 1],
   evenReach: [1000, 60_000],
-  startOffset: [0, 100],
+  startShare: [0, 1],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
   freshWind: [0, 1],
