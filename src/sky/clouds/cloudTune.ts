@@ -57,25 +57,30 @@ export const CLOUD_TUNE = {
   evenReach: 12_000,
   /**
    * The 2016 version 2b, past the even part (the lean march's own, `lean/1b`): a far step is this share of its distance from the lens
-   * (the screen's detail falls off as distance grows): 0.025, the lean march's. Smaller is finer and takes more steps; where they
-   * would run out before the ray's end (`farSteps`), the far steps grow just enough to reach it (`farStepOf`).
+   * (the screen's detail falls off as distance grows). Version 3a: 0.016 to start, his eye's (the cause tests' 12 December, beside 2b's
+   * 0.025, the lean march's: the far clouds "got better ... more detailed"): steps of some 320 m at 20 km, 560 m at 35 km and 790 m at
+   * 50 km where 0.025 took 490, 860 and 900, some 97 far steps to the 50 km reach (72 at 0.025) and all 128 to a storm's 80 km, its
+   * last ones raised to some 1,170 m to reach it. Smaller is finer and takes more steps; where they would run out before the ray's end
+   * (`farSteps`), the far steps grow just enough to reach it (`farStepOf`).
    */
-  grow: 0.025,
-  /** ...never shorter than this, metres times the clouds' scale: 30, the lean march's near step (past 12 km of band 2.5% is 300 m already). */
+  grow: 0.016,
+  /** ...never shorter than this, metres times the clouds' scale: 30, the lean march's near step (past 12 km of band 1.6% is 192 m already). */
   nearStep: 30,
   /** ...nor longer than this, metres times the clouds' scale: 900, the lean march's (a step past a layer's thickness would step over its clouds on most jitters). */
   farStep: 900,
   /**
    * ...and at most this many of them past the even part: 128, all the loop is built for (`FAR_STEPS_MOST`); at the starts a ray takes
-   * some 60 from 12 km to the 50 km reach and some 93 to a storm's 80 km (72 and 105 with `stepGrowth` easing the join). Where
+   * some 97 from 12 km to the 50 km reach and all 128 to a storm's 80 km, the last raised to reach it (at 2b's `grow` 0.025, 72 and
+   * 105, `stepGrowth` easing the join). Where
    * the rule above would spend them before the ray's end (a smaller cloud scale, fewer far steps, a smaller share), the far steps
    * grow just enough to reach it (`farStepOf`), so the clouds are never cut short of the reach; fewer is cheaper and coarser far off.
    */
   farSteps: 128,
   /**
    * ...and no far step more than this share longer than the step before it: 0.1, so the step, its noise's read floor and its jitter
-   * ease in from the even step at the join (12 km of band over 256 steps is 47 m; the far rule's first step is 300 m at least, and
-   * from the ground at a low angle some 725 m, a contour of changed detail across the deck) over some twenty steps instead of one. A
+   * ease in from the even step at the join (12 km of band over 256 steps is 47 m; the far rule's first step is 192 m at least at
+   * version 3a's `grow`, 300 m at 2b's, and from the ground at a low angle some 460 m, 725 m at 2b's, a contour of changed detail
+   * across the deck) over some fifteen to twenty-five steps instead of one. A
    * share, unscaled. Larger eases faster (10, eleven times the step before, is near the join as it stood); smaller eases slower and
    * spends more far steps (at 0.01 they may run out before the reach). The even part's Bayer share gives way to the far part's blue
    * noise at the join all the same.
@@ -428,8 +433,9 @@ const WAY_KEYS: ReadonlySet<string> = new Set(['footWay']);
 export const CLOUD_STEPS_MOST = 256;
 /**
  * The 2016 version 2b: the most far steps past the even part the march's loop is built for, on top of `CLOUD_STEPS_MOST`
- * (`farSteps` moves under it with nothing built): 128, room for the lean march's steps from 12 km to the storm reach (some 93 at the
- * starts: 2.5% of the distance from 12 km to 36 km, 900 m from there to 80 km).
+ * (`farSteps` moves under it with nothing built): 128, room for the lean march's steps from 12 km to the storm reach (some 93 at 2b's
+ * `grow`: 2.5% of the distance from 12 km to 36 km, 900 m from there to 80 km; version 3a's 1.6% spends all 128 there, its last steps
+ * raised past 900 m to reach it).
  */
 export const FAR_STEPS_MOST = 128;
 
