@@ -159,7 +159,14 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // pixel's (the composite's rule), the nearest whole where none is near; a marched pixel stands on its own ray (its fraction nought,
   // its own ray end the pixel's: its gap nought), so it still reads its own ray exactly.
   ok(/const stQ = qn\.mul\(4\)\.add\(R\.qs\.zw\)\.add\(0\.5\)\.div\(size\)/.test(resolveBody) && /const reQ = traceRayEndOf\(depth, stQ, ndcAt\(stQ\), m0\.p0, m0\.p1, m0\.t1, s\.reversed, `R\$\{i\}\$\{j\}`\)\.mul\(DIST_UNIT\);/.test(resolveBody), "each new ray's own ray end is worked where it was marched (its lattice point times four plus the frame's place), by the march's rule");
-  ok(/const tolN = re\.mul\(R\.rd1\.w\)\.add\(2 \* DIST_UNIT\)/.test(resolveBody) && /const w = bw\.div\(float\(1\)\.add\(k\.mul\(k\)\.mul\(16\)\)\)/.test(resolveBody) && /C\.assign\(select\(near, C\.div\(max\(ws, 1e-9\)\), bestC\)\);/.test(resolveBody), "each new ray weighed by its bilinear weight over 1 + 16 (its ray end's gap over the depth match's share)^2, the nearest whole where none is near");
+  ok(/const tolN = re\.mul\(R\.rd1\.w\)\.add\(2 \* DIST_UNIT\)/.test(resolveBody) && /const w = bw\.div\(float\(1\)\.add\(k\.mul\(k\)\.mul\(16\)\)\)/.test(resolveBody) && /C\.assign\(select\(near, C\.div\(max\(ws, 1e-9\)\), select\(behind, vec4\(0, 0, 0, 1\), bestC\)\)\);/.test(resolveBody), "each new ray weighed by its bilinear weight over 1 + 16 (its ray end's gap over the depth match's share)^2, the nearest whole where none is near");
+  // The base's fix: where none is near and the nearest ray's cloud stands behind the pixel's own surface (a part of a solid thinner
+  // than the lattice), the pixel takes an empty ray ending at its surface (the march's own empty ray), not the sky's cloud whole; the
+  // composite's and the motion's taps the same where none matched.
+  ok(/const behind = bestCB\.x\.greaterThan\(re\.add\(tolN\)\);/.test(resolveBody) && /CB\.assign\(select\(near, CB\.div\(max\(ws, 1e-9\)\), select\(behind, vec4\(re, re, 0, 0\), bestCB\)\)\);/.test(resolveBody), "a pixel with no ray of its own surface near takes an empty ray at its own ray end where the nearest ray's cloud stands behind it");
+  const taps = resolve.slice(resolve.indexOf('export function traceTapsOf('), resolve.indexOf('// ---------------------------------------------------------------- the resolve'));
+  ok(/const behind = bestD\.x\.greaterThan\(distK\.add\(tol\)\);/.test(taps) && /const tr = select\(matched, acc\.div\(max\(wsum, 1e-6\)\), select\(behind, vec4\(0, 0, 0, 1\), bestL\)\)/.test(taps) && /const dd = select\(matched, accD\.div\(max\(wsum, 1e-6\)\), select\(behind, vec3\(distK, 0, 0\), bestD\)\)/.test(taps), "the composite's taps where none matched: an empty ray at the pixel where the nearest texel's cloud stands behind it (no sky cloud on a solid's fringe)");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph) && /const vel = select\(some, vSum\.div\(max\(wSum, 1e-9\)\), vec2\(0\)\);/.test(graph) && /const meanD = select\(some, dSum\.div\(max\(wSum, 1e-9\)\), endD\);/.test(graph), "that empty ray is the march's own for a ray that met no cloud: its distances its end, no drift");
 }
 
 // ------------------------------------------------------------------------------------------------ 4. his history: wFresh, wStale, the Lagrange cubic
@@ -199,8 +206,23 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // The versions 2b and 2c's base: C3's ray-end test (its tolerance the pixel's own ray end's share, `surfaceMatch`, plus metres,
   // `surfaceMatchM`, and the camera's move) and its same-surface rule: the history is used only where it was marched against the
   // surface this pixel's ray meets now, so no ghost stands over his character or a hull and no hole is left where one stood.
-  ok(/const endTol = re\.mul\(R\.rd1\.x\)\.add\(length\(R\.dc\.xyz\)\.mul\(DIST_UNIT\)\)\.add\(R\.rd1\.y\)/.test(resolveBody) && /const ok = select\(abs\(HD\.y\.sub\(re\)\)\.lessThan\(endTol\), float\(1\), float\(0\)\)/.test(resolveBody), "the history's own ray end (its y) against this pixel's, within the share, the metres and the camera's move");
-  ok(/If\(ok\.lessThan\(0\.5\)\.and\(onPic\)\.and\(h\.front\), \(\) => \{/.test(resolveBody) && /const dev = abs\(dq\.y\.sub\(re\)\);/.test(resolveBody) && /If\(bestDev\.lessThan\(endTol\), \(\) => \{\n\s*const at = ivec2\(bestQ\);\n\s*H\.assign\(vec4\(hl\.load\(at\)\)\);\n\s*HD\.assign\(vec4\(hd\.load\(at\)\)\);\n\s*ok\.assign\(1\);/.test(resolveBody), "the same-surface rule: where it fails, the nearest of the four history texels round its place whose ray ended at this surface, taken whole");
+  ok(/const endTol = re\.mul\(R\.rd1\.x\)\.add\(length\(R\.dc\.xyz\)\.mul\(DIST_UNIT\)\)\.add\(R\.rd1\.y\)/.test(resolveBody) && /const ok = select\(endDev\(HD\.y\)\.lessThan\(endTol\), float\(1\), float\(0\)\)/.test(resolveBody), "the history's own ray end (its y) against this pixel's, within the share, the metres and the camera's move");
+  // The base's fix: the reach flips between `reach` and `stormReach` as storms come and go (no reset), so two ray ends each at their
+  // own frame's reach are one surface (the nearer reach less a thousandth, in kilometres, the lane `rd2.w`).
+  ok(/const farK = R\.rd2\.w;/.test(resolveBody) && /const atReach = re\.greaterThanEqual\(farK\);/.test(resolveBody) && /const endDev = \(hy: Any\): Any => select\(atReach\.and\(hy\.greaterThanEqual\(farK\)\), float\(0\), abs\(hy\.sub\(re\)\)\);/.test(resolveBody), "two ray ends each at their frame's reach are one surface: the sky's history is not refused when the reach flips with the storms");
+  {
+    const u2 = newReuseUniforms();
+    writeReuseDials(u2);
+    const want = Math.min(CLOUD_TUNE.reach, CLOUD_TUNE.stormReach) * 0.001 * (1 - 1e-3);
+    ok(near(u2.rd2.w, want, 1e-12) && u2.rd2.w < CLOUD_TUNE.reach * 0.001 && u2.rd2.w < CLOUD_TUNE.stormReach * 0.001, `the lane is the nearer reach less a thousandth, in kilometres (${u2.rd2.w.toFixed(3)})`);
+  }
+  ok(/If\(ok\.lessThan\(0\.5\)\.and\(onPic\)\.and\(h\.front\), \(\) => \{/.test(resolveBody) && /const dev = endDev\(dq\.y\);/.test(resolveBody) && /If\(bestDev\.lessThan\(endTol\), \(\) => \{\n\s*const at = ivec2\(bestQ\);\n\s*H\.assign\(vec4\(hl\.load\(at\)\)\);\n\s*HD\.assign\(vec4\(hd\.load\(at\)\)\);\n\s*ok\.assign\(1\);/.test(resolveBody), "the same-surface rule: where it fails, the nearest of the history texels round its place whose ray ended at this surface, taken whole");
+  // The base's fix: the three by three round the texel the place stands in (at rest the place sits on a texel's middle, where the
+  // bilinear two by two missed a matching texel above or to the left), its own first, then its sides, then its corners.
+  const order = RESOLVE_MOD.SAME_SURFACE_ORDER;
+  const offs = new Set(order.map(([i, j]) => `${i},${j}`));
+  ok(order.length === 9 && offs.size === 9 && order.every(([i, j]) => Math.abs(i) <= 1 && Math.abs(j) <= 1) && order[0][0] === 0 && order[0][1] === 0 && order.slice(1, 5).every(([i, j]) => Math.abs(i) + Math.abs(j) === 1), 'the same-surface rule looks at the nine texels round the place, its own first, its sides before its corners');
+  ok(/const hb = floor\(huv\.mul\(size\)\)\.toVar\('swgCloudRSb'\);/.test(resolveBody) && /for \(const \[i, j\] of SAME_SURFACE_ORDER\) \{/.test(resolveBody) && (resolveBody.match(/hd\.load\(ivec2\(qh\)\)/g) ?? []).length === 1, "the card walks those nine round the texel the place stands in (one load each, only where the history is refused)");
   ok(/const held = onPic\.and\(h\.front\)\.and\(ok\.greaterThan\(0\.5\)\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\);/.test(resolveBody) && /const h = historyUvOf\(dir, CB\.y\.div\(DIST_UNIT\), CB\.zw, R\);/.test(resolveBody), "ours: each pixel's history found from its own distance (his point, the march's y) and drift and the camera's move; a reset, off the picture, behind the camera or another surface takes the new value whole");
   const u1 = newReuseUniforms();
   writeReuseDials(u1);

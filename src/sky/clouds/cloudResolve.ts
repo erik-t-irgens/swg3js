@@ -14,7 +14,9 @@
 //      leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No clamp and no distance test
 //      (his). The versions 2b and 2c's base carries in C3's surface test alone (with its same-surface rule): a history marched
 //      against another surface than this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near
-//      their ray ends are to this pixel's.
+//      their ray ends are to this pixel's. Its fixes: two ray ends each at their frame's reach are one surface (the reach flips with
+//      the storms), the same-surface rule looks at the three by three round the history's place, and where no ray of a pixel's own
+//      surface is near and the nearest one's cloud stands behind it, the pixel takes an empty ray, not the sky's cloud.
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
@@ -44,6 +46,22 @@ export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, fullFrames: 0, motion
 
 /** The trace's distances are kept in kilometres (a storm's 80 km reach is past a half float's 65,504). */
 export const DIST_UNIT = 0.001;
+
+/**
+ * The versions 2b and 2c's base: the history texels the same-surface rule looks at round the texel a pixel's history place stands
+ * in, as (x, y) offsets: its own, the four beside it, the four corners, so of texels on the same surface the nearest is taken.
+ */
+export const SAME_SURFACE_ORDER: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+];
 
 // ---------------------------------------------------------------- the rules as numbers (the node tests' twins of the graphs)
 
@@ -151,7 +169,8 @@ export interface CloudReuseUniforms {
   prevTurn: THREE.Matrix3;
   /**
    * The 2016 version: (`freshWind`, `staleCalm`, `staleWind`, `staleMost`), (C3's surface match: `surfaceMatch`, `surfaceMatchM` in
-   * kilometres; reactive, depth match), (the turn's term this frame, `windFull`, the clouds' scale, free).
+   * kilometres; reactive, depth match), (the turn's term this frame, `windFull`, the clouds' scale, the nearer of `reach` and
+   * `stormReach` less a thousandth in kilometres: a ray end at or past it stood at its frame's reach).
    */
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
@@ -182,6 +201,9 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   b.z = T.reactive;
   b.w = T.depthMatch;
   u.rd2.y = T.windFull;
+  // The versions 2b and 2c's base: where a ray end counts as the frame's reach for the history test (the reach flips between the two
+  // as storms come and go; a ray end at either is the sky's).
+  u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
 }
 
 /**
@@ -276,7 +298,8 @@ export function traceRayEndOf(depth: Any, st: Any, ndc: Any, p0: Any, p1: Any, t
 /**
  * The trace under a picture pixel at `st` whose own distance is `distM` (the composite's and the motion's read): the four nearest
  * texels of the trace (`size` its texels) by the bilinear weights times how near each texel's ray end is to the pixel's distance,
- * or where none is near, the nearest in distance whole. Answers the cloud's light and what gets through (rgba), its mean distance
+ * or where none is near, the nearest in distance whole (an empty ray at the pixel where that one's cloud stands behind it, the
+ * versions 2b and 2c's base). Answers the cloud's light and what gets through (rgba), its mean distance
  * in metres, and its drift (m/s, x and z). (The 2016 version: whether all four matched, which only the held far cloud's smoothing
  * read, is out with it.)
  */
@@ -312,8 +335,14 @@ export function traceTapsOf(tl: Any, td: Any, size: Any, st: Any, distM: Any, ma
     }
   }
   const matched = best.lessThan(tol);
-  const tr = select(matched, acc.div(max(wsum, 1e-6)), bestL).toVar(`swgCloud${tag}Tr`);
-  const dd = select(matched, accD.div(max(wsum, 1e-6)), bestD).toVar(`swgCloud${tag}DD`);
+  // The versions 2b and 2c's base: where none matched and the nearest texel's cloud stands behind this pixel (its mean distance past
+  // the pixel's own by more than the match), none of it is in front: an empty ray ending at the pixel (what the march writes for a ray
+  // that met no cloud), so the sky's cloud is not laid whole on a solid's edge the farthest-of-four rule left without a texel of its
+  // own depth (a hull's or the character's right and bottom fringe, a part thinner than the trace's pixels). A cloud in front (far
+  // ground behind a nearer deck) keeps the nearest whole as before.
+  const behind = bestD.x.greaterThan(distK.add(tol));
+  const tr = select(matched, acc.div(max(wsum, 1e-6)), select(behind, vec4(0, 0, 0, 1), bestL)).toVar(`swgCloud${tag}Tr`);
+  const dd = select(matched, accD.div(max(wsum, 1e-6)), select(behind, vec3(distK, 0, 0), bestD)).toVar(`swgCloud${tag}DD`);
   return { tr, meanD: dd.x.div(DIST_UNIT), vel: dd.yz };
 }
 
@@ -420,8 +449,15 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
       }
     }
     const near = ws.greaterThan(1e-3);
-    C.assign(select(near, C.div(max(ws, 1e-9)), bestC));
-    CB.assign(select(near, CB.div(max(ws, 1e-9)), bestCB));
+    // Where none is near (a part of a solid narrower than the rays' four-pixel lattice, a gun barrel, a limb, a wing tip, has no ray
+    // of its own surface) and the nearest ray's cloud stands behind this pixel's surface (its mean distance past the pixel's ray end by
+    // more than the depth match), none of that cloud is in front of the solid: the pixel takes an empty ray ending at its own surface
+    // (what the march writes for a ray that met no cloud), not the sky's cloud whole. A ray whose cloud stands in front keeps the
+    // nearest whole as before. (A ray holding cloud both before and behind the surface can have its mean past it and lose its front
+    // cloud here; on a part a few pixels wide that is the lesser fault.)
+    const behind = bestCB.x.greaterThan(re.add(tolN));
+    C.assign(select(near, C.div(max(ws, 1e-9)), select(behind, vec4(0, 0, 0, 1), bestC)));
+    CB.assign(select(near, CB.div(max(ws, 1e-9)), select(behind, vec4(re, re, 0, 0), bestCB)));
     // Where its cloud stood last frame (ours, part 12): its point at the new value's distance, moved back by its drift and the
     // camera's move, seen by last frame's camera. The distance is his reprojection point (part 11, the march's y under the fill-in, after
     // the round's check); the haze's own mean (x) is carried through the history for the composite and the motion, as before.
@@ -451,24 +487,33 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // value above, its own surface's), not the ghost or the hole. C3's same-surface rule with it, since without it the test cannot
     // stand at rest: the edge smoothing's sub-pixel jitter moves every silhouette (a roof line, the horizon) by a part of a pixel each
     // frame, so a pixel on it meets the other surface's ray end every other frame and would refuse its history then, a flicker; the
-    // nearest of the four history texels round its place whose ray ended at this pixel's surface is taken whole instead. Not taken:
+    // nearest of the history texels round its place whose ray ended at this pixel's surface is taken whole instead. Not taken:
     // C3's clamp to the new rays round it, its cloud-distance box, its young mean, its held keep and held filter, its Catmull-Rom.
     const endTol = re.mul(R.rd1.x).add(length(R.dc.xyz).mul(DIST_UNIT)).add(R.rd1.y).toVar('swgCloudREt');
-    const ok = select(abs(HD.y.sub(re)).lessThan(endTol), float(1), float(0)).toVar('swgCloudROk');
+    // Two ray ends that each stood at their own frame's reach are the one surface, the sky's (or ground past the reach): the reach
+    // itself flips between `reach` and `stormReach` as a storm layer or towers come and go (`writeReachInto`, no reset), and its
+    // 50 km against 80 km would refuse the whole sky's history on that frame. `rd2.w` is the nearer of the two reaches less a
+    // thousandth, in kilometres (`writeReuseDials`).
+    const farK = R.rd2.w;
+    const atReach = re.greaterThanEqual(farK);
+    const endDev = (hy: Any): Any => select(atReach.and(hy.greaterThanEqual(farK)), float(0), abs(hy.sub(re)));
+    const ok = select(endDev(HD.y).lessThan(endTol), float(1), float(0)).toVar('swgCloudROk');
     If(ok.lessThan(0.5).and(onPic).and(h.front), () => {
-      const hb = floor(huv.mul(size).sub(0.5));
+      // The three by three round the history texel the place stands in (not the bilinear two by two below and right of it: at rest
+      // the place sits on a texel's middle, or a cloud's drift from it, so the two by two missed a matching texel above or to the
+      // left, and a silhouette's top and left edges refused their history every other frame). Its own texel first, then the four
+      // beside it, then the corners, so of equal ones the nearest is taken. Nine loads, only where the history is refused.
+      const hb = floor(huv.mul(size)).toVar('swgCloudRSb');
       const bestDev = float(1e30).toVar('swgCloudRSdev');
       const bestQ = vec2(0).toVar('swgCloudRSq');
-      for (let j = 0; j <= 1; j++) {
-        for (let i = 0; i <= 1; i++) {
-          const qh = clamp(hb.add(vec2(i, j)), vec2(0), size.sub(1));
-          const dq = vec4(hd.load(ivec2(qh))).toVar(`swgCloudRSd${i}${j}`);
-          const dev = abs(dq.y.sub(re));
-          If(dev.lessThan(bestDev), () => {
-            bestDev.assign(dev);
-            bestQ.assign(qh);
-          });
-        }
+      for (const [i, j] of SAME_SURFACE_ORDER) {
+        const qh = clamp(hb.add(vec2(i, j)), vec2(0), size.sub(1));
+        const dq = vec4(hd.load(ivec2(qh))).toVar(`swgCloudRSd${i + 1}${j + 1}`);
+        const dev = endDev(dq.y);
+        If(dev.lessThan(bestDev), () => {
+          bestDev.assign(dev);
+          bestQ.assign(qh);
+        });
       }
       If(bestDev.lessThan(endTol), () => {
         const at = ivec2(bestQ);

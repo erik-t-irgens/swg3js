@@ -73,8 +73,11 @@ export const CLOUD_TUNE = {
    * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
    * the step, times the place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample
    * sixteen even places through every step and the even steps' slices ("sheets of paper" inside a cloud, his 5 m against steps of
-   * up to 47 m) become a fine four by four dither. Held: each pixel's share is its place's alone, nothing cycles. 0 samples every
-   * step at its start (the slices back whole).
+   * up to 47 m) become a fine four by four dither. Held: each pixel's own ray keeps its place's share. Under the fill-in, though, the
+   * neighbours' rays a pixel leans toward between its own marched frames change share each frame (each frame's rays are marched at
+   * that frame's place), so at rest an unmarched pixel drifts toward their mean and snaps back on its own frame: a sixteen-frame
+   * ripple on the held dither, larger as the share spans more of a step (the trunk's cure, the held keep at rest, is not on this
+   * branch). 0 samples every step at its start (the slices back whole).
    */
   startShare: 1,
   // (Version 2c: his fade past 12 km, `fadeElev` and `fadeBase`, is out with the even steps' 12 km it stood in for: the steps reach the
