@@ -48,11 +48,27 @@ export const CLOUD_TUNE = {
    */
   jitter: 1,
   /**
-   * The 2016 version (his march, part 2): the most in-band length a ray marches, metres times the clouds' scale: 12 km, his. A ray's 256
-   * steps are spread evenly over the lesser of this and its bands' own lengths within today's reach; past it, his fade (`fadeElev`,
-   * `fadeBase`).
+   * The 2016 version (his march, part 2): the most in-band length a ray marches in even steps, metres times the clouds' scale: 12 km,
+   * his. A ray's 256 steps are spread evenly over the lesser of this and its bands' own lengths within today's reach. Version 2b: past
+   * it the same ray goes on to the reach in the lean march's far steps (`grow`, `nearStep`, `farStep`, `farSteps`), his fade
+   * (`fadeElev`, `fadeBase`) over it all.
    */
   evenReach: 12_000,
+  /**
+   * The 2016 version 2b, past the even part (the lean march's own, `lean/1b`): a far step is this share of its distance from the lens
+   * (the screen's detail falls off as distance grows): 0.025, the lean march's. Smaller is finer and takes more steps; the far part
+   * stops at `farSteps`, so a ray that spends them all before the reach loses its farthest clouds.
+   */
+  grow: 0.025,
+  /** ...never shorter than this, metres times the clouds' scale: 30, the lean march's near step (past 12 km of band 2.5% is 300 m already). */
+  nearStep: 30,
+  /** ...nor longer than this, metres times the clouds' scale: 900, the lean march's (a step past a layer's thickness would step over its clouds on most jitters). */
+  farStep: 900,
+  /**
+   * ...and at most this many of them past the even part: 128, all the loop is built for (`FAR_STEPS_MOST`); at the starts a ray takes
+   * some 60 from 12 km to the 50 km reach and some 93 to a storm's 80 km. Fewer is cheaper and cuts the farthest clouds off first.
+   */
+  farSteps: 128,
   /**
    * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
    * the step, times the place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample
@@ -62,11 +78,14 @@ export const CLOUD_TUNE = {
    */
   startShare: 1,
   /**
-   * The 2016 version (past 12 km): his fade's strength, k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3: 8, his. More fades
+   * The 2016 version (past 12 km): his fade's strength, k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3. More fades
    * less. His s was the ray's elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the
-   * ground under clouds that high.
+   * ground under clouds that high. Version 2b: 64 to start (his 8 in 2a), since the far steps now march the clouds past 12 km and the
+   * fade was his stand-in for them; at 64 (with `fadeBase` 1,500 m) a cloud 5 km off keeps all of its opacity (1 - 2e-11), one 12 km
+   * off 1 - 2e-6, one 40 km off 0.9995, and none at any distance less than 0.995 (where his 8 left 0.88, 0.58 and 0.30): the fade
+   * is in effect off, a dial to bring back by lowering it.
    */
-  fadeElev: 8,
+  fadeElev: 64,
   /**
    * The 2016 version (past 12 km, after the round's check): the height his fade was made for, metres times the clouds' scale: 1,500, the
    * base of his cloud shell. His camera stood on the ground under it, so a ray's elevation told how far off its cloud was; ours flies
@@ -286,6 +305,10 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   minTransmittance: [0.0005, 0.2],
   jitter: [0, 1],
   evenReach: [1000, 60_000],
+  grow: [0.002, 0.2],
+  nearStep: [2, 400],
+  farStep: [50, 5000],
+  farSteps: [0, 128],
   startShare: [0, 1],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
@@ -375,6 +398,12 @@ const WAY_KEYS: ReadonlySet<string> = new Set(['footWay']);
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
+/**
+ * The 2016 version 2b: the most far steps past the even part the march's loop is built for, on top of `CLOUD_STEPS_MOST`
+ * (`farSteps` moves under it with nothing built): 128, room for the lean march's steps from 12 km to the storm reach (some 93 at the
+ * starts: 2.5% of the distance from 12 km to 36 km, 900 m from there to 80 km).
+ */
+export const FAR_STEPS_MOST = 128;
 
 /** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
 export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;

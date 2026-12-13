@@ -61,7 +61,11 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: 'a ray ends when this little gets through',
   jitter: "every sample offset into its own step by its pixel's place, its Bayer value times the next dial's share (1), or none (0)",
-  evenReach: "the most of its bands a ray marches, metres times the clouds' scale; its steps spread evenly over it (12 km, his)",
+  evenReach: "the most of its bands a ray marches in even steps, metres times the clouds' scale; its steps spread evenly over it (12 km, his); past it the far steps go on to the reach",
+  grow: 'past the even steps, a far step is this share of its distance from the lens (the lean march\'s 2.5%); smaller is finer, takes more steps and may spend them before the reach',
+  nearStep: "past the even steps, the shortest far step, metres times the clouds' scale (30, the lean march's)",
+  farStep: "past the even steps, the longest far step, metres times the clouds' scale (900, the lean march's: a longer one steps over a layer's clouds)",
+  farSteps: 'past the even steps, the most far steps a ray takes (128, all the loop has room for); fewer is cheaper and cuts the farthest clouds off first',
   startShare: 'how far into its own step a sample may sit, a share of the step times its place\'s Bayer value over sixteen (1: anywhere in the step, a fine dither in place of the even steps\' slices; 0 every step\'s start)',
   fadeElev: "his fade's strength: the clouds' opacity times (1 - exp(-this (s + 0.1)))^3, s the next dial over the cloud's distance; more fades less",
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
@@ -871,6 +875,10 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   minTransmittance: 'A ray ends at this little light',
   jitter: 'Start offset by the frame',
   evenReach: 'Even steps over',
+  grow: 'Far step, share of distance',
+  nearStep: 'Shortest far step',
+  farStep: 'Longest far step',
+  farSteps: 'Most far steps',
   startShare: 'Sample offset into its step',
   fadeElev: 'Far fade strength',
   fadeBase: 'Far fade as for clouds this high',
@@ -913,7 +921,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);

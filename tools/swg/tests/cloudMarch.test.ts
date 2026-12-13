@@ -402,7 +402,9 @@ AIR.tables = keepTables;
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (The lean round: the surface step's own count, `sfSpent`, is the fine walk's one counter, `spent`, with the surface walk out.)
-  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps (a change of steps builds nothing; the 2016 version: no walk adds to them)");
+  // (The 2016 version 2b: the loop has room for the far steps past the even ones, `FAR_STEPS_MOST`, and walks the dial's steps and
+  // `farSteps`' far ones.)
+  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; the 2016 version: no walk adds to them)");
   ok(march.includes('const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);') && !march.includes('shapeOf('), "the march's density is the one density function (`profileAt`) handed nodes");
 }
 

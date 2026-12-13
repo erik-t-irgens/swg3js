@@ -52,18 +52,40 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
   ok(/const steps = int\(mix\(ST\.y, ST\.x, clamp\(abs\(dir\.y\)\.mul\(2\), 0, 1\)\)\);/.test(graph) && /const evenLen = min\(inBand, T0\.y\)\.toVar\('swgCloudEvenLen'\);/.test(graph) && /const ds = evenLen\.div\(max\(float\(steps\), 1\)\)\.toVar\('swgCloudDs'\);/.test(graph), "the card's step: the in-band length within `evenReach` (times the scale, `t0.y`) over the ray's steps, every step the same length");
   ok(/inBand\.addAssign\(max\(v\.y\.sub\(v\.x\), 0\)\);/.test(graph) && /const a1 = min\(max\(ta, tb\), rb\);/.test(graph), "L is the bands' own lengths along the ray within each band's reach (never cut at the scene's surface, so a step's length is the same whatever stands in front)");
-  // The versions 2b and 2c's base: the ray set one step short of its first sample, which sits the start share into its step, so the
-  // k-th sample sits (k + share) steps into the bands and the steps tile the even length exactly.
-  ok(/const t = float\(tEnter\)\.add\(startAt\.sub\(1\)\.mul\(ds\)\)\.toVar\('swgCloudTT'\);/.test(graph) && /t\.addAssign\(ds\);/.test(loop) && /If\(cs\.greaterThanEqual\(steps\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop), 'the ray stands a step short of its entry plus its share of a step, adds one step a sample, and stops at its steps or under the exit');
+  // The versions 2b and 2c's base: each sample sits the start share into its step, so the k-th sits (k + share) steps into the bands
+  // and the steps tile the even length exactly. Version 2b: the ray starts at its entry with nothing of a step behind it; each step's
+  // advance is the rest of the last step and the new step's lead into it (the even step and the start share, then the far step and
+  // the held fraction), so the far part's first step starts where the even part's last ended.
+  ok(/const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(graph) && /const rest = float\(0\)\.toVar\('swgCloudRest'\);/.test(graph) && /const dsNow = float\(ds\)\.toVar\('swgCloudDsNow'\);/.test(graph), 'the ray starts at its entry, no step behind it, its step the even one');
+  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = select\(far, clamp\(t\.add\(rest\)\.mul\(T0\.w\), T14\.y, T14\.z\), ds\)\.toVar\('swgCloudLen'\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the lean march's (its distance's share, held between the shortest and longest), its held fraction; the advance the last step's rest and this one's lead");
+  ok(/Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST \+ FAR_STEPS_MOST\)/.test(graph) && /If\(cs\.greaterThanEqual\(steps\.add\(farN\)\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop) && /const farN = int\(T1\.x\);/.test(graph), 'the loop has room for the far steps past the even ones, and stops at the ray\'s steps and `farSteps`, or under the exit');
+  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, shape, curl, blue, composite \}/.test(graph), "the far steps' jitter is the lean march's: the pixel's held blue-noise fraction (the step's middle with `jitter` off), its mask a picture of the program's");
+  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale, as the lean march did");
+  ok(CLOUD_TUNE.grow === 0.025 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts are the lean march's (2.5%, 30 m, 900 m), 128 of them at most, all the loop is built for");
+  {
+    // The far part's step count at the starts, the lean rule run as numbers along a ray from 12 km: about 60 to 50 km, 93 to 80 km.
+    const count = (from: number, to: number): number => {
+      let t = from;
+      let n = 0;
+      while (t < to) {
+        t += Math.min(Math.max(t * CLOUD_TUNE.grow, CLOUD_TUNE.nearStep), CLOUD_TUNE.farStep);
+        n++;
+      }
+      return n;
+    };
+    const to50 = count(12_000, 50_000);
+    const to80 = count(12_000, 80_000);
+    ok(to80 <= CLOUD_TUNE.farSteps && to50 > 40 && to50 < 70 && to80 > 80 && to80 < 110, `at the starts the far steps reach the storm reach within their count (${to50} to 50 km, ${to80} to 80 km, of ${CLOUD_TUNE.farSteps})`);
+  }
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
   ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
   const densCalls = loop.match(/\bdens\(/g) ?? [];
-  ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)\)/.test(loop), `one full density call a step, its read floor the step (${densCalls.length})`);
-  ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(ds).negate())'), 'lit only where the density is not nought, the light and the extinction inside');
+  ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y, max\(tm\.mul\(T14\.x\), dsNow\.mul\(PL5\.y\)\)\)\)/.test(loop), `one full density call a step, its read floor the step it stands for (${densCalls.length})`);
+  ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(dsNow).negate())') && loop.includes('stepLightOf(LIGHT_NODE, S, sig, dsNow)'), 'lit only where the density is not nought, the light and the extinction inside, each over the step the sample stands for');
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
   const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
-  ok(carried.length === 8 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'hSum', 'bandEnd'].every((v) => carried.includes(v)), `the loop carries eight values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum): ${carried.join(', ')}`);
+  ok(carried.length === 10 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)), `the loop carries ten values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; 2b's step's rest and its length): ${carried.join(', ')}`);
   ok(/dSum\.addAssign\(tm\.mul\(a\)\);/.test(loop) && /wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), the ray's end where under a thousandth was met");
   // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
   // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
@@ -105,7 +127,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   }
   ok(same && new Set(BAYER_SHARE).size === 16, "each place's own share is the one the fill-in gives it (every place, sixteen values)");
   ok(/const BAYER_K = array\(BAYER_SHARE\.map\(\(v\) => float\(v\)\)\)\.toConst\('swgCloudBayer'\);/.test(graph) && /const placeIn = fract\(tp\.mul\(0\.25\)\)\.mul\(4\);/.test(graph) && /const ownShare = float\(BAYER_K\.element\(int\(placeIn\.y\.mul\(4\)\.add\(placeIn\.x\)\)\)\);/.test(graph) && /const tp = select\(quarter, tq\.mul\(4\)\.add\(QS\.zw\), tq\);/.test(graph), "with the fill-in off the card reads its own pixel's place in its tile (row by row) from that table: nothing cycles");
-  ok(!/blueNoise|interleavedGradientNoise|pcg3Node|halton|jit\b|jitOn|bln\b|frameIndex/i.test(code), 'no noise, hash or Halton: the held offset is the only jitter');
+  // Version 2b: the far steps' held blue-noise fraction is the one other jitter (above); no hash, no walked phase, no Halton.
+  ok(!/interleavedGradientNoise|pcg3Node|halton|jitOn|bln\b|frameIndex|golden/i.test(code) && (code.match(/blue\.load\(/g) ?? []).length === 1, 'no hash, walked phase or Halton: the held offset and the far steps\' held fraction are the only jitters');
   ok(/bayerPlaceInto\(this\.frameNo, pl\);/.test(march) && /ru\.y = pl\[2\];/.test(march), "the pass writes the frame's share from the frame's place");
 }
 
@@ -200,7 +223,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   writeReuseDials(u1);
   ok(CLOUD_TUNE.surfaceMatch === 0.12 && CLOUD_TUNE.surfaceMatchM === 4 && u1.rd1.x === 0.12 && u1.rd1.y === 4 * 0.001 && u1.rd1.w === CLOUD_TUNE.depthMatch, "the test's starts are C3's (0.12 of the ray end, 4 m), handed to the card in kilometres beside the depth match");
   ok(/const meanK = select\(held, mix\(HD\.x, CB\.x, w\), CB\.x\);/.test(resolveBody) && /return RESOLVE_OUT\(light, vec4\(meanK, re, CB\.z, CB\.w\)\);/.test(resolveBody), "the history carries the haze's distance (x) for the composite and the motion, its own ray end in y");
-  const gone = ['nearStep', 'nearReach', 'grow', 'farStep', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
+  // (Version 2b: the lean march's far step's share, shortest and longest, `grow`, `nearStep` and `farStep`, are back for its far part.)
+  const gone = ['nearReach', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
   const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
   ok(left.length === 0, `the replaced parts' dials are gone with them (${gone.length}${left.length ? `; left: ${left.join(', ')}` : ''})`);
   const fresh = ['evenReach', 'startShare', 'fadeElev', 'fadeBase', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull', 'surfaceMatch', 'surfaceMatchM'];
@@ -212,7 +236,13 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 {
   ok(!/bspline|heldSmooth|heldBlur|T12|swgCloudCHeld/i.test(comp.replace(/\/\/.*$/gm, '')), 'the held smoothing past 250 m is off: the composite reads no B-spline');
   ok(/traceTapsOf\(/.test(comp), "the composite's depth-matched taps stay");
-  ok(CLOUD_TUNE.fadeElev === 8, "his fade's k: 8");
+  // Version 2b: his fade stays a dial, started at 64, since the far steps march the clouds past 12 km it stood in for: a cloud 5 km off
+  // keeps all of its opacity, one 12 km off 1 - 2e-6, one 40 km off 0.9995, none less than 0.995 (the checks below hold his 8's rule).
+  {
+    const k = CLOUD_TUNE.fadeElev;
+    const at64 = (d: number): number => horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, CLOUD_TUNE.fadeBase, d), k);
+    ok(k === 64 && CLOUD_TUNE_RANGE.fadeElev[1] >= 64 && at64(5000) > 1 - 1e-9 && at64(12_000) > 1 - 1e-5 && near(at64(40_000), 0.9995, 2e-4) && at64(1e9) > 0.995, `his fade's k starts at 64: ${at64(5000).toFixed(9)} at 5 km, ${at64(12_000).toFixed(7)} at 12, ${at64(40_000).toFixed(5)} at 40, ${at64(1e9).toFixed(4)} at the farthest`);
+  }
   const fade = (s: number): number => horizonFadeOf(SHAPE_NUM, s, 8);
   let formula = true;
   for (let s = -1; s <= 1; s += 1 / 64) {

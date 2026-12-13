@@ -137,7 +137,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
   // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y. The lean round: the light's way read
   // at the lit sample, `Ld`, and the kernel's steps written out a step at a time, `before`'s `steps`, out on this branch.)
-  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), ds\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
+  // (Version 2b: the step a sample reads is its own, `dsNow`, the even step's or the far step's.)
+  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), dsNow\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
 }
 
 // (4. The held cloud's B-spline past 250 m and 6. the resolve's keeps: out, the 2016 version, his history in their place.)
