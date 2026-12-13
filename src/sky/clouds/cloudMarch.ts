@@ -608,7 +608,8 @@ export const FAR_PHASE_STEP = 0.6180339887498949;
  * once in sixteen frames (`frameNo` 16n plus its place in the Bayer order), so its n is the frame over sixteen; with the fill-in off
  * (`whole`) every pixel is marched every frame, so n is the frame. Each march thus samples a fraction the golden ratio on from the last,
  * the sequence that spreads any run of them most evenly through the step, so the history's blend of a pixel's marches covers the step
- * evenly within a few of them. Worked in doubles from the frame's count (no sum carried, so no drift), written in place.
+ * evenly within a few of them. (With the fill-in off the history waits, so nothing of the clouds' own blends them there: each frame
+ * shows its own fraction.) Worked in doubles from the frame's count (no sum carried, so no drift), written in place.
  */
 export function writeFarPhase(u: CloudMarchUniforms, frameNo: number, whole: boolean): void {
   const n = whole ? frameNo : frameNo >> 4;
@@ -2416,9 +2417,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         });
         // The next step: in the even part the even step, its sample the start share into it (the k-th (k + share) steps into the bands);
         // past it the lean march's, its length by where it starts along the ray (this sample and the rest of its step: a gap jumped in
-        // between is not counted, so a far step after a gap is sized a little short), its sample the held fraction into it. The far
-        // step by `farStepOf`: the rule, raised to reach `endT` in the far steps left (this one counted), held to `stepGrowth` over the
-        // step before (`dsNow`, the even step for the first).
+        // between is not counted, so a far step after a gap is sized a little short), its sample the far fraction into it (`jit`, moved
+        // on each march from version 3a). The far step by `farStepOf`: the rule, raised to reach `endT` in the far steps left (this one
+        // counted), held to `stepGrowth` over the step before (`dsNow`, the even step for the first).
         const far = cs.greaterThanEqual(steps);
         const len = float(ds).toVar('swgCloudLen');
         If(far, () => {
