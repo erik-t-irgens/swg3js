@@ -142,27 +142,11 @@ export class Physics {
   }
   /**
    * A body of the engine's own that nothing else ever touches: fixed, with no collider, so it is in
-   * no query, no contact and no island. It is written, to the very value it already holds, before
-   * every step (`stepWorld`), and that write is the whole of the fix for the one panic the engine
-   * has been seen to throw from inside its own step.
-   *
-   * Rapier 0.35 (@dimforge/rapier3d-compat 0.20) keeps, for its continuous collision pass, a list of
-   * every fixed collider in the world with its box -- while there are 512 of them or fewer; past that
-   * the pass uses the broad phase's own tree, which is always current, and that is why this struck in
-   * open country and never in a town. It throws the list away only on a step that both runs the pass
-   * (something is moving fast) **and** carries a user change, a body or a collider added, removed or
-   * written since the step before. A collider taken away on a step where nothing was fast is therefore
-   * never struck off, and the next step on which something fast crosses the box it had with nothing
-   * written that step -- in play the second and later of a frame's catch-up steps -- looks it up by a
-   * handle the world no longer holds: `colliders[handle]`, a panic inside `World.step`, after which
-   * every call into this world fails as "recursive use of an object". What falls there is a corpse, a
-   * creature or a prop left lying on ground the streamer has just taken away under a player who went
-   * a long way off. Upstream fixed it in rapier 0.36 (rapier3d-compat 0.21): "the CCD no longer
-   * sweeps against a stale list of fixed colliders after they were added, removed or moved during a
-   * step where no body needed CCD". Writing this body makes every step one that carries a user change,
-   * so the list is made afresh on every step that reads it; it costs one call a step and, on a step
-   * with something fast, the engine's rebuild of the list (about 0.03 ms, measured). The failing
-   * sequence is built in a real world, and both halves pinned, in `tools/swg/tests/physicsStep.test.ts`.
+   * no query, no contact and no island. `answers()` writes it, to the very value it already holds, as
+   * its probe of whether the world's bodies can still be taken for writing; nothing else does. On
+   * compat 0.20 the step wrote it too, as the whole fix for a panic inside the engine's own step that
+   * 0.21 fixed upstream (docs/lessons/physics.md, the lesson on the engine panicking inside its own
+   * step; `tools/swg/tests/physicsStep.test.ts`, sections 1 and 5).
    */
   private readonly keeper: RAPIER.RigidBody;
   /**
@@ -279,15 +263,12 @@ export class Physics {
   }
 
   /**
-   * One step of the engine, with the keeper written first so that the step carries a user change
-   * (see `keeper`), and a throw caught here rather than left to fail the frame: false once the world
-   * has broken, and nothing is asked of it again.
+   * One step of the engine, with a throw caught here rather than left to fail the frame: false once
+   * the world has broken, and nothing is asked of it again.
    */
   private stepWorld(): boolean {
     if (this.broken) return false;
     try {
-      // The value it already holds: nothing moves, and the write is what the engine counts.
-      this.keeper.setLinearDamping(0);
       // The hooks run only on the step that takes an event queue; without one they are silently left out.
       this.world.step(this.events, this.hooks);
     } catch (err) {

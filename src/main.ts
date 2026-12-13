@@ -9766,7 +9766,7 @@ class App {
         console.info(`shipShadows(${on}): ${changed.length} meshes changed\n  ${changed.join('\n  ')}`);
         return `${v.spec.id}: ${n} meshes ${on ? 'cast shadows again' : 'cast no shadow'}, ${changed.length} changed (listed in the console)`;
       },
-      /** Whether the figure pushes the dynamic bodies it walks into (off: a hull's triangles as the pushed shape crashed the engine). */
+      /** Whether the figure pushes the dynamic bodies it walks into (off: see `Player.makeBody`). */
       pushBodies: (on = true) => {
         this.player.setPushBodies(on);
         // The fighters carry the same controller and must be re-checked with it, or the knob

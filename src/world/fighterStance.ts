@@ -290,9 +290,10 @@ export function capsuleTopFor(posture: Posture, tune: FighterBody = FIGHTER_BODY
 
 /**
  * Whether a fighter's controller pushes the dynamic bodies it walks into. Off, for the player's own
- * reason: the engine works the push against the other body's shape and panics on a hull's
- * triangles, after which every call into it fails. Kept here rather than read off `Player`, which
- * this module may not import; `__debug.pushBodies` moves both.
+ * reason (`Player.makeBody`): the older engine's push panicked (in node scenes as the capsule met a
+ * second trimesh of one hull; by Rapier #1027 between two trimesh bodies), and the push has no bound.
+ * Kept here rather than read off `Player`, which this module may not import; `__debug.pushBodies`
+ * moves both.
  */
 let pushDynamic = false;
 

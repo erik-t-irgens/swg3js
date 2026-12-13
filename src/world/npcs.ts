@@ -999,9 +999,8 @@ export class Npc implements Living, ErrandBody, NpcSubject {
     // `halfHeight` is untouched: it is the aim point the rest of the game shoots at.
     this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(FIGHTER_BODY.standHalf, FIGHTER_BODY.radius).setTranslation(0, capsuleDrop(), 0), this.body);
     // The controller is made with the body and set to the fighters' numbers, which are the
-    // player's. It never pushes what it walks into: the engine's push works the contact against
-    // the other body's own shape, and with a hull's triangles as that shape it panics and every
-    // call into the engine fails afterwards -- the lesson `Player.pushBodies` is off for.
+    // player's. It never pushes what it walks into, for the reason `Player.pushBodies` is off
+    // (`Player.makeBody`).
     this.controller = physics.world.createCharacterController(FIGHTER_BODY.offset);
     applyBody(this.controller);
     // Who is swinging. `from` is this fighter's own place object, so the shove a blow gives is
@@ -4327,7 +4326,7 @@ export class NpcManager {
    * Whether the fighters' controllers push the dynamic bodies they walk into, which is the
    * player's own `__debug.pushBodies` and is off for the same reason. It reaches the fighters
    * already out as well as the ones stood after, or the knob that exists to re-check the engine's
-   * trimesh panic would quietly have covered one body in the world.
+   * push would quietly have covered one body in the world.
    */
   setPushBodies(on: boolean): void {
     fighterPush(on);

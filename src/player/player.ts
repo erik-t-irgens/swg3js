@@ -1184,10 +1184,12 @@ export class Player {
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);
-    // The figure does not push the vehicles it walks into: the engine's push works the contact
-    // between the figure and the body's shape, and with a hull's own triangles as that shape it
-    // panicked the moment a figure landed on a ship, after which every call into the engine
-    // failed ("recursive use of an object"). __debug.pushBodies(true) turns it back on to check.
+    // The figure does not push the vehicles it walks into. On the older engine (compat 0.20) the
+    // push panicked, after which every call into the engine failed ("recursive use of an object"):
+    // in pushLanding.test.ts's node scenes as the capsule met a second trimesh of one hull, and by
+    // Rapier #1027 between two overlapping trimesh bodies. The engine the game runs now steps those
+    // scenes clean, but its push has no bound, so it stays off until a capped push of our own is
+    // built. __debug.pushBodies(true) turns it back on to check.
     controller.setApplyImpulsesToDynamicBodies(Player.pushBodies);
     controller.setCharacterMass(80);
     return { body, collider, controller };

@@ -1,22 +1,27 @@
 // The engine's own step, and the one way it has been seen to throw from inside it
-// (src/core/physics.ts, `Physics.keeper`, `Physics.broken`).
+// (src/core/physics.ts, `Physics.stepWorld`, `Physics.broken`; `Physics.keeper`, now `answers()`'s probe alone).
 //
-// The engine is real and so is the sequence. Rapier 0.35 (@dimforge/rapier3d-compat 0.20) keeps, for
-// its continuous collision pass, a list of every fixed collider in the world with its box, and throws
-// that list away only on a step that both runs the pass (something is moving fast) and carries a user
-// change. A collider taken away on a step where nothing was fast is never struck off, and the next
-// step on which something fast crosses the box it had -- with nothing written that step -- looks the
-// collider up by a handle the world no longer holds: a panic inside `World.step`, after which every
-// call into that world fails as "recursive use of an object". In play it was a corpse, or a body far
+// The engine is real and so is the sequence. Rapier 0.35 (@dimforge/rapier3d-compat 0.20) kept, for
+// its continuous collision pass, a list of every fixed collider in the world with its box, and threw
+// that list away only on a step that both ran the pass (something moving fast) and carried a user
+// change. A collider taken away on a step where nothing was fast was never struck off, and the next
+// step on which something fast crossed the box it had -- with nothing written that step -- looked the
+// collider up by a handle the world no longer held: a panic inside `World.step`, after which every
+// call into that world failed as "recursive use of an object". In play it was a corpse, or a body far
 // off, lying on ground the streamer had just taken away under a player who teleported, starting to
-// fall. The browser's stack and this file's are the same six frames of the engine's own.
+// fall. The browser's stack and this file's were the same six frames of the engine's own. The game
+// held it off by writing a body of its own (`keeper`) before every step; Rapier 0.36 (compat 0.21)
+// fixed it upstream, and the step no longer writes the keeper.
 //
-// Four things are pinned. The sequence really does panic a bare world of this engine (so the fix is
-// not guarding against nothing). The same sequence through the game's wrapper does not, with a body
-// on the ground and with a corpse. A world that breaks anyway is caught at the step, said once, and
-// never stepped again, rather than failing every frame. And the engine outlives a broken world: a
-// world with an event queue of its own, made before or after, still steps -- which is what says the
-// only way back is a world made afresh, and not that the whole engine is lost.
+// Four things are pinned. A bare world of this engine walks through the sequence (section 1: the
+// step's write went on the strength of it, so an engine that panics on it again fails here). The
+// same sequence through the game's wrapper does too, with a body on the ground and with a corpse: now
+// that the step adds no write of its own the wrapper's first case makes much the same engine calls as
+// section 1, and is kept as a guard on the wrapper's own way of making, removing and stepping. A
+// world that breaks anyway is caught at the step, said once, and never stepped again, rather than
+// failing every frame. And the engine outlives a broken world: a world with an event queue of its
+// own, made before or after, still steps -- which is what says the only way back is a world made
+// afresh, and not that the whole engine is lost.
 //
 // And the rest of the class of panic, which is not the step's at all: a call on a body the world no
 // longer holds breaks the world wherever it is made (3b to 3f). The step never throws on such a world
@@ -38,7 +43,6 @@ const ok = (cond: boolean, what: string) => {
 };
 
 const GRAVITY = 20;
-const engine = JSON.parse(readFileSync(new URL('../../../node_modules/@dimforge/rapier3d-compat/package.json', import.meta.url), 'utf8')).version as string;
 
 /** A heightfield chunk of the game's own shape: `relief` metres of hills, so its box reaches well below where anything rests on it. */
 function heights(relief: number): Float32Array {
@@ -95,10 +99,10 @@ function figure(x: number, y: number, z: number): THREE.Object3D {
 
 /**
  * The sequence, on whatever steps it is handed. Two chunks of ground; a lump dropped from high on
- * the first, so that on the steps it falls the continuous pass runs and lists both chunks; a lump
- * resting on the second. Once everything lies still the second chunk is taken away, on a step where
- * nothing is fast, and from then on nothing is written by hand: the lump falls through where the
- * chunk was, and on the first step it is fast the pass sweeps it against the list.
+ * the first, so that on the steps it falls the continuous pass runs (on 0.20 it listed both chunks
+ * then); a lump resting on the second. Once everything lies still the second chunk is taken away, on a
+ * step where nothing is fast, and from then on nothing is written by hand: the lump falls through where
+ * the chunk was, and on the first step it is fast the pass sweeps it (on 0.20, against the stale list).
  */
 function sequence(world: RAPIER.World, step: () => void, remove: (c: RAPIER.Collider) => void, chunk: (x: number, z: number, relief: number) => RAPIER.Collider): { resting: number; after: number } {
   chunk(-32, -32, 0);
@@ -113,9 +117,17 @@ function sequence(world: RAPIER.World, step: () => void, remove: (c: RAPIER.Coll
 }
 
 const physics = await Physics.create();
+// The engine's own word for its version, not a read of node_modules by path, so this file runs as it stands
+// in a git-archive copy pointed at another engine (docs/lessons/testing.md, the lesson on a commit's code on
+// another checkout's packages).
+const engine = RAPIER.version();
 ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimforge/rapier3d-compat ${engine})`);
 
-// --- 1: a bare world of this engine panics on the sequence ------------------------------------------
+// --- 1: a bare world of this engine walks through the sequence --------------------------------------
+// On 0.20 this world panicked inside its own step ("unreachable"), and every step after failed as the
+// browser saw, "recursive use of an object"; with 513 fixed colliders in the world it stepped clean,
+// which is why a town never showed it. The step stopped writing the keeper on the strength of this
+// world stepping clean, so an engine that panics on it again is a failure here, not a note.
 {
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
   world.timestep = FIXED_DT;
@@ -135,39 +147,13 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
   } catch (e) {
     thrown = e as Error;
   }
-  if (thrown) {
-    ok(/unreachable/.test(thrown.message), `1: a bare world of this engine panics inside its own step on it ("${thrown.message}") -- the bug the keeper is there for`);
-    let after = '';
-    try {
-      world.step(events, hooks);
-    } catch (e) {
-      after = (e as Error).message;
-    }
-    ok(/recursive use of an object/.test(after), '1: and every step after it fails as the browser saw, "recursive use of an object"');
-    // The list is kept only while the world holds 512 fixed colliders or fewer; past that the pass
-    // uses the broad phase's own tree, which is always current. That is why this struck in open
-    // country and never in a town: the same sequence with 513 steps clean on a bare world.
-    const crowded = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
-    crowded.timestep = FIXED_DT;
-    const q = new RAPIER.EventQueue(false);
-    for (let i = 0; i < 511; i++) crowded.createCollider(RAPIER.ColliderDesc.cylinder(1, 0.3).setTranslation(-500 - (i % 50) * 3, 1, Math.floor(i / 50) * 3));
-    let crowdedThrew = false;
-    try {
-      sequence(
-        crowded,
-        () => crowded.step(q, hooks),
-        (c) => crowded.removeCollider(c, false),
-        (x, z, relief) => crowded.createCollider(RAPIER.ColliderDesc.heightfield(16, 16, heights(relief), { x: 64, y: 1, z: 64 }).setTranslation(x + 32, 0, z + 32)),
-      );
-    } catch {
-      crowdedThrew = true;
-    }
-    ok(!crowdedThrew, '1: and it needs 512 fixed colliders or fewer: with 513 in the world the same sequence steps clean, which is why a town never showed it');
-  } else {
-    // An engine that no longer has the bug (rapier 0.36, rapier3d-compat 0.21 and on) walks straight
-    // through it. Said rather than failed: the keeper is then one wasted call a step, and can go.
-    console.log(`note 1: @dimforge/rapier3d-compat ${engine} no longer panics on the sequence (the body fell ${fell.toFixed(1)} m); the keeper in src/core/physics.ts is no longer needed`);
-  }
+  ok(
+    thrown === null,
+    thrown
+      ? `1: a bare world of this engine (@dimforge/rapier3d-compat ${engine}) panics inside its own step on the sequence ("${thrown.message}"): the step no longer writes the keeper, so the game cannot run on this engine`
+      : `1: a bare world of this engine (@dimforge/rapier3d-compat ${engine}) steps clean through the sequence 0.20 panicked on, which is why the step no longer writes the keeper`,
+  );
+  ok(fell > 20, `1: and the body really did go through where its ground was (${fell.toFixed(1)} m down), so the sweep was reached`);
 }
 
 // --- 2: through the game's wrapper it does not ---------------------------------------------------
@@ -183,8 +169,8 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
   ok(r.resting - r.after > 20, `2: and the body really did go through where its ground was (${(r.resting - r.after).toFixed(1)} m down), so the sweep was reached`);
 }
 {
-  // And the one-off step the game takes to make a query see what it just built (`stepOnce`), which
-  // is exactly the kind of step that carries no write of the game's own.
+  // And the one-off step the game takes to make a query see what it just built (`stepOnce`), the
+  // other way into the engine's step, taken here for every step of the sequence.
   const w = Physics.local(GRAVITY);
   sequence(
     w.world,
@@ -199,7 +185,8 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
   const w = Physics.local(GRAVITY);
   w.createHeightfield(-32, -32, 64, 16, heights(0));
   const under = w.createHeightfield(200, -32, 64, 16, heights(30));
-  // Something fast first, as a fall off a ledge is, so the pass lists both chunks.
+  // Something fast first, as a fall off a ledge is, so the continuous pass runs over both chunks (on
+  // 0.20, the list it kept of them).
   lump(w.world, 0, 40, 0);
   const rd = new Ragdoll(w, figure(232, 45, 0));
   for (let i = 0; i < 480; i++) {
@@ -497,9 +484,11 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
     }
   });
   ok(keepers === 1, '5: and there is exactly one of it');
-  const source = readFileSync(new URL('../../../src/core/physics.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../../src/core/physics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const one = /private stepWorld\(\): boolean \{[\s\S]*?\n  \}/.exec(source)?.[0] ?? '';
-  ok(one.indexOf('this.keeper.') >= 0 && one.indexOf('this.keeper.') < one.indexOf('this.world.step('), '5: and it is written before the engine is stepped, on every step');
+  ok(one.indexOf('this.world.step(') >= 0 && one.indexOf('this.keeper') < 0, '5: the step no longer writes it (section 1: the engine walks through the sequence on its own)');
+  const ask = /\n  answers\(\): boolean \{[\s\S]*?\n  \}/.exec(source)?.[0] ?? '';
+  ok(/this\.keeper\.setLinearDamping\(0\);/.test(ask) && /\.colliders\.raw\.len\(\)/.test(ask), '5: and `answers()` still writes it and counts the colliders, its probe of whether the bodies and the colliders can still be taken');
   // The two rooms that stepped their own world raw now go through it too.
   for (const file of ['../../../src/vehicles/interior.ts', '../../../src/vehicles/surfaceRoom.ts']) {
     ok(!/\.world\.step\(/.test(readFileSync(new URL(file, import.meta.url), 'utf8')), `5: ${file.replace('../../../', '')} steps its room through the wrapper, never the raw call`);

@@ -467,8 +467,8 @@ ok(near(physics.world.gravity.y, -GRAVITY, 1e-9), `0: the game pulls everything 
   // Through `readMovers`, which is `refreshMovers` behind the step's own catch (tools/swg/tests/physicsStep.test.ts, 3b).
   ok(/stepOnce\(\): void \{\s*if \(this\.broken\) return;\s*if \(this\.ragdolls\.size && !this\.readMovers\(\)\) return;\s*this\.stepWorld\(\);/.test(source), '10: and it refreshes what the filter needs first, exactly as the loop does');
   ok(/if \(this\.ragdolls\.size && !this\.readMovers\(\)\) return;\s*let n = 0;/.test(source) && /private readMovers\(\): boolean \{\s*try \{\s*this\.refreshMovers\(\);/.test(source), '10: the loop and the one-off step read the movers the same way, and it is the walk the filter needs');
-  // Both go through the one engine step, which is the one that passes the queue (and writes the
-  // keeper first: tools/swg/tests/physicsStep.test.ts).
+  // Both go through the one engine step, which is the one that passes the queue
+  // (tools/swg/tests/physicsStep.test.ts, sections 2 and 5).
   const one = /private stepWorld\(\): boolean \{[\s\S]*?\n  \}/.exec(source)?.[0] ?? '';
   ok(/this\.world\.step\(this\.events, this\.hooks\);/.test(one) && (source.match(/this\.world\.step\(/g) ?? []).length === 1, '10: and that step is the only call into the engine\'s own, and it passes the queue');
   // The pass the filter needs is over every body in the streamed world; the closure that walks it
