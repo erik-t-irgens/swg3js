@@ -26,6 +26,7 @@ import {
 } from '../../../src/world/housePlace.ts';
 import { modelReach } from '../../../src/world/floraClear.ts';
 import { JUMP_APEX } from '../../../src/vehicles/surfaceRoom.ts';
+import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -361,10 +362,18 @@ const flat = (probes: readonly { x: number; z: number }[], h = 10): number[] => 
   // The two door numbers are the player's own and not ours: the step the character controller
   // climbs without a jump, and the walk's plain jump. Read off the very sources they came from.
   ok(Math.abs(HOUSE_TUNE.doorMost - JUMP_APEX) < 0.01, `doorMost is the walk's own jump (${JUMP_APEX.toFixed(3)} m)`);
+  // Since the movement pass's wave 0d the step is a dial, `LOCO_TUNE.step.height`, which the player's
+  // controller is handed and the door reads: one number, moved by either.
   const playerSrc = readFileSync(join('src', 'player', 'player.ts'), 'utf8');
-  const step = /controller\.enableAutostep\(\s*([0-9.]+)\s*,/.exec(playerSrc);
-  ok(!!step, "player.ts's character controller still climbs an autostep");
-  ok(Number(step![1]) === HOUSE_TUNE.doorStep, `doorStep is the step the player's controller climbs (${step![1]} m)`);
+  ok(playerSrc.includes('controller.enableAutostep(LOCO_TUNE.step.height, LOCO_TUNE.step.tread, true);'), "player.ts's character controller still climbs an autostep, the step-up dial's");
+  ok(HOUSE_TUNE.doorStep === LOCO_TUNE.step.height && HOUSE_TUNE.doorStep === 0.5, `doorStep is the step the player's controller climbs (${HOUSE_TUNE.doorStep} m)`);
+  const was = LOCO_TUNE.step.height;
+  LOCO_TUNE.step.height = 0.65;
+  const moved = HOUSE_TUNE.doorStep === 0.65 && doorNote(0.62) === null;
+  HOUSE_TUNE.doorStep = 0.55;
+  const back = LOCO_TUNE.step.height === 0.55;
+  LOCO_TUNE.step.height = was;
+  ok(moved && back && doorNote(0.62)!.includes('jump to get in'), 'and the dial moved moves the door step with it (a 0.62 m door says nothing under a 0.65 m step), and the door step set sets the dial');
 }
 
 // ---------------------------------------------------------------- the spot ahead

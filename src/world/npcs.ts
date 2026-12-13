@@ -4084,6 +4084,9 @@ export class NpcManager {
   version = 0;
   private deps: NpcDeps = { weapons: null, effects: null, species: [] };
   private disposed = false;
+  /** The step-up's height and tread the fighters out were last handed (`FIGHTER_BODY`, which reads the player's `LOCO_TUNE.step`). */
+  private stepHeld = FIGHTER_BODY.autostep;
+  private treadHeld = FIGHTER_BODY.autostepWidth;
 
   /** The difficulty knob moved: every fighter out takes it (`Npc.applyDifficulty`). */
   applyDifficulty(scale: number): void {
@@ -4485,6 +4488,12 @@ export class NpcManager {
     this.expose();
     noteBladeLookup(!!this.deps.hittableAt);
     this.lastNow = now;
+    // The step-up's dials (the movement pass, wave 0d: `LOCO_TUNE.step`, the player's own): moved, every fighter out is handed them.
+    if (FIGHTER_BODY.autostep !== this.stepHeld || FIGHTER_BODY.autostepWidth !== this.treadHeld) {
+      this.stepHeld = FIGHTER_BODY.autostep;
+      this.treadHeld = FIGHTER_BODY.autostepWidth;
+      for (const n of this.npcs) applyBody(n.controller);
+    }
     const follow = this.deps.followCell;
     const solid = this.deps.cellSolid;
     // The world a long walk is measured against, filled once for every walk running and not at all

@@ -15,7 +15,9 @@
 // here so that the day the `.sfp` is read nothing downstream changes. Every other number is ours.
 //
 // Pure: no three, no fetch. Rule for this file (node runs it with type stripping for the tests):
-// relative imports only as `import type`, no enum, no namespace, no constructor parameter properties.
+// relative imports as `import type`, or a value import carrying its `.ts` (the step-up's tune, which
+// is pure too), no enum, no namespace, no constructor parameter properties.
+import { LOCO_TUNE } from '../anim/locoTune.ts';
 
 /** A structure's own footprint, as the client draws it on its placement grid. Nothing writes one yet. */
 export interface Footprint {
@@ -82,10 +84,16 @@ export const HOUSE_TUNE = {
   /**
    * How far the door may stand off the ground before getting in or out takes a jump, metres. Not
    * ours: it is the step the player's own character controller climbs without one (`player.ts`'s
-   * `enableAutostep`), which the node test reads out of that call. Past it the bar says so; it never
-   * refuses anything, because how high a house stands is the player's to choose.
+   * `enableAutostep`), since the movement pass's wave 0d the step-up's dial `LOCO_TUNE.step.height`
+   * (0.5 as ever), read and written through so the two are one number. Past it the bar says so; it
+   * never refuses anything, because how high a house stands is the player's to choose.
    */
-  doorStep: 0.5,
+  get doorStep(): number {
+    return LOCO_TUNE.step.height;
+  },
+  set doorStep(v: number) {
+    LOCO_TUNE.step.height = v;
+  },
   /**
    * How far the door may stand off the ground before a plain jump cannot reach it, metres. Not ours
    * either: it is `JUMP_APEX`, the walk's own jump, which the node test holds it to. A note too and

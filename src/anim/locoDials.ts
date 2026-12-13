@@ -203,6 +203,8 @@ const LOCO_GROUPS: DialGroup[] = [
       dial('slope.fade', 'Falling loop comes in over', 0.01, 's', 'How fast the falling loop takes the body as a slide begins: 0.18, the rig\'s own fade for any change of clip.'),
       choice('slopeCrease', 'Falling into a steep face\'s foot', LOCO_CHOICES.slopeCrease, 'floor: a body that falls into the crease where a face too steep to stand on meets the floor ends on the floor (wave 3). before: it could rest leaning on the face 8 to 32 cm up.', (v) => String(v), (s) => s),
       choice('step.rule', 'The step-up', LOCO_CHOICES['step.rule'], 'mended (Stairs II): every riser up to the step-up\'s 0.5 m is walked, jogged and run up at any frame rate (the capsule\'s collider put where the body is before each move, and where the controller cannot lift the capsule over a riser taller than its lower sphere\'s middle, the body stepped up onto it by its own casts), and a riser over 0.5 m is a wall at every rate. A fault mended, not a number of feel. before: the step-up as it was, which stalled at 144 frames a second and at a walk on risers of 0.42 m.', (v) => String(v), (s) => s),
+      dial('step.height', 'Highest step', 0.01, 'm', 'The tallest riser a body steps up without a jump, the player\'s and the fighters\' alike (and the house bar\'s door step): 0.5, what the game always had. Over the stairs\' 0.422 a riser is walked with the plain classes and stepped as a kerb is; over this it is a wall.'),
+      dial('step.tread', 'Least tread on top', 0.01, 'm', 'How much top a step needs to be stood on: 0.2, what the game always had.'),
     ],
   },
   {

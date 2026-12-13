@@ -102,8 +102,13 @@ export interface LocoTune {
    * controller's move falls short across the ground at a riser it cannot lift the capsule over (one taller than its lower
    * sphere's middle, 0.39 m), the body stepped by the capsule's own casts up, across and down onto a walkable top within the
    * step's 0.5 m. 'before' is 33d3e67's movement to the bit. A fault mended, not a number of feel.
+   *
+   * The movement pass, wave 0d (his Q13): `height`, the tallest riser a body steps up without a jump (the character
+   * controller's own step-up and the mend's casts, the player's and the fighters', and the house bar's door step), metres;
+   * `tread`, the least top it needs to stand on, metres. Both his to set by hand; the starts are what the game always had (0.5
+   * and 0.2). A riser over the stairs' `riserMax` and up to `height` is walked with the plain classes and stepped as a kerb is.
    */
-  step: { rule: 'mended' | 'before' };
+  step: { rule: 'mended' | 'before'; height: number; tread: number };
   slope: {
     /**
      * The climb limit, degrees: a face steeper than this is never ground, and the controller will not walk up it.
@@ -564,7 +569,7 @@ export const LOCO_TUNE: LocoTune = {
   slopeRule: 'limit',
   slopeJump: 'refused',
   slopeCrease: 'floor',
-  step: { rule: 'mended' },
+  step: { rule: 'mended', height: 0.5, tread: 0.2 },
   slope: { climb: 55, slide: 1, fade: 0.18 },
   injured:{ rule: 'walk', below: 0.25, speed: 0.57 },
   crouch: {
@@ -667,6 +672,8 @@ export const LOCO_RANGES: Record<string, { min: number; max: number }> = {
   'stairs.step': { min: 0.03, max: 0.3 },
   'stairs.riserMin': { min: 0.02, max: 0.4 },
   'stairs.riserMax': { min: 0.1, max: 1 },
+  'step.height': { min: 0.2, max: 1 },
+  'step.tread': { min: 0.05, max: 0.6 },
   'stairs.riserRun': { min: 0.02, max: 0.5 },
   'stairs.level': { min: 0.005, max: 0.1 },
   'stairs.treadMin': { min: 0.05, max: 1 },

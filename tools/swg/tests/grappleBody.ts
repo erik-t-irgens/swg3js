@@ -350,7 +350,7 @@ export class TestBody implements GrappleBody {
     this.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(STAND_HALF_HEIGHT, CAPSULE_RADIUS).setTranslation(0, CAPSULE_RADIUS + STAND_HALF_HEIGHT, 0).setSolverGroups(PLAYER_SOLVER), this.body);
     const controller = world.createCharacterController(0.04);
-    controller.enableAutostep(0.5, 0.2, true);
+    controller.enableAutostep(LOCO_TUNE.step.height, LOCO_TUNE.step.tread, true);
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);
@@ -817,6 +817,7 @@ export class TestBody implements GrappleBody {
     if (this.vel.y > 0.5 || this.swimming || this.slope.sliding || (this.hooks && g.attached && g.modes.swinging)) this.controller.disableSnapToGround();
     else this.controller.enableSnapToGround(0.35);
     this.slope.controllerFor(this.controller);
+    this.stepUp.holdAutostep(this.controller);
     // The move at the frame's average speed, off the rope (the player's own lines).
     if (this.hooks && g.attached) lead.set(0, 0, 0);
     let moveX = this.vel.x * dt;

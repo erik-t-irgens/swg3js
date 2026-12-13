@@ -51,6 +51,7 @@ import {
   wrapAngle,
   type Footing,
 } from '../../../src/world/fighterStance.ts';
+import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -70,8 +71,20 @@ const playerSrc = readFileSync(join(root, 'src', 'player', 'player.ts'), 'utf8')
 
 {
   const has = (text: string): boolean => playerSrc.includes(text);
-  ok(has('controller.enableAutostep(0.5, 0.2, true)'), "the player's own autostep is half a metre with a tread of 0.2");
+  // Since the movement pass's wave 0d the step-up is a pair of dials (`LOCO_TUNE.step`), which the player's controller is
+  // handed and a fighter's reads through: still half a metre with a tread of 0.2 as shipped, and one pair moved by either.
+  ok(has('controller.enableAutostep(LOCO_TUNE.step.height, LOCO_TUNE.step.tread, true)') && LOCO_TUNE.step.height === 0.5 && LOCO_TUNE.step.tread === 0.2, "the player's own autostep is half a metre with a tread of 0.2");
   ok(FIGHTER_BODY.autostep === 0.5 && FIGHTER_BODY.autostepWidth === 0.2, 'and a fighter climbs exactly that');
+  {
+    LOCO_TUNE.step.height = 0.66;
+    LOCO_TUNE.step.tread = 0.3;
+    const follows = FIGHTER_BODY.autostep === 0.66 && FIGHTER_BODY.autostepWidth === 0.3;
+    tuneFighterBody({ autostep: 0.6, autostepWidth: 0.25 });
+    const writes = LOCO_TUNE.step.height === 0.6 && LOCO_TUNE.step.tread === 0.25;
+    LOCO_TUNE.step.height = 0.5;
+    LOCO_TUNE.step.tread = 0.2;
+    ok(follows && writes && FIGHTER_BODY.autostep === 0.5, "and the player's dials moved move a fighter's step with them, and the fighters' knob moves the player's");
+  }
   ok(has('setMaxSlopeClimbAngle((55 * Math.PI) / 180)') && has('setMinSlopeSlideAngle((60 * Math.PI) / 180)'), "the player's slopes are 55 up and 60 before it slides");
   ok(near(FIGHTER_BODY.slopeClimb, (55 * Math.PI) / 180, 1e-12) && near(FIGHTER_BODY.slopeSlide, (60 * Math.PI) / 180, 1e-12), 'and a fighter walks the same ones');
   ok(has('enableSnapToGround(0.35)') && FIGHTER_BODY.snap === 0.35, 'the snap to the ground is the same 0.35');

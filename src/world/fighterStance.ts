@@ -38,6 +38,7 @@
 // the streamer has dropped out from under it.
 //
 // Ours rather than the game's, every one of them, and named where each came from below.
+import { LOCO_TUNE } from '../anim/locoTune.ts';
 
 /** Which carry a fighter stands in: its weapon down, its weapon up, or aimed at something. */
 export type Stance = 'relaxed' | 'ready' | 'aim';
@@ -209,8 +210,20 @@ export const FIGHTER_BODY: FighterBody = {
   standHalf: 0.45,
   lowHalf: 0.15,
   offset: 0.04,
-  autostep: 0.5,
-  autostepWidth: 0.2,
+  // The step-up is the player's own dials (the movement pass, wave 0d: `LOCO_TUNE.step`, 0.5 and 0.2 as ever), read and
+  // written through, so the fighters' knob and the player's slider are one number.
+  get autostep(): number {
+    return LOCO_TUNE.step.height;
+  },
+  set autostep(v: number) {
+    LOCO_TUNE.step.height = v;
+  },
+  get autostepWidth(): number {
+    return LOCO_TUNE.step.tread;
+  },
+  set autostepWidth(v: number) {
+    LOCO_TUNE.step.tread = v;
+  },
   slopeClimb: (55 * Math.PI) / 180,
   slopeSlide: (60 * Math.PI) / 180,
   snap: 0.35,

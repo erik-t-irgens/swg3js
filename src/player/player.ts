@@ -1189,7 +1189,8 @@ export class Player {
     // takes and somebody following the player leaves out, so walking through a follower never shoves it.
     const collider = world.createCollider(RAPIER.ColliderDesc.capsule(STAND_HALF_HEIGHT, CAPSULE_RADIUS).setTranslation(0, CAPSULE_RADIUS + STAND_HALF_HEIGHT, 0).setSolverGroups(PLAYER_SOLVER), body);
     const controller = world.createCharacterController(0.04);
-    controller.enableAutostep(0.5, 0.2, true);
+    // The step-up's dials (the movement pass, wave 0d; `StepUp.holdAutostep` keeps them live after).
+    controller.enableAutostep(LOCO_TUNE.step.height, LOCO_TUNE.step.tread, true);
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);
@@ -3595,6 +3596,7 @@ export class Player {
     if (this.vel.y > 0.5 || this.swimming || this.slope.sliding || (this.grapple.attached && this.grapple.modes.swinging)) this.controller.disableSnapToGround();
     else this.controller.enableSnapToGround(0.35);
     this.slope.controllerFor(this.controller);
+    this.stepUp.holdAutostep(this.controller);
     const filter = this.inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : groups(Group.all, Group.all);
     // The move at the frame's average speed, the end speed plus the air's lead (OpenJK's slide move), off the rope: attached,
     // the rope's own step holds the swing on the end speed, its correction with it (moved at the average, a pendulum gains a
