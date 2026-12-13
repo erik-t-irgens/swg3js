@@ -46,7 +46,7 @@
     "test:footprints": "node tools/swg/tests/footprints.test.ts && node tools/swg/tests/skyFeet.test.ts",
     "test:look": "node tools/swg/tests/lookAt.test.ts",
     "test:ragdoll": "node tools/swg/tests/ragdollFall.test.ts",
-    "test:physics": "node tools/swg/tests/physicsStep.test.ts && node tools/swg/tests/hoverRide.test.ts && node tools/swg/tests/shipCruise.test.ts",
+    "test:physics": "node tools/swg/tests/physicsStep.test.ts && node tools/swg/tests/pushHull.test.ts && node tools/swg/tests/hoverRide.test.ts && node tools/swg/tests/shipCruise.test.ts",
     "test:moods": "node tools/swg/tests/moodConvert.test.ts && node tools/swg/tests/moods.test.ts",
     "test:burn": "node tools/swg/tests/playerBurn.test.ts && node tools/swg/tests/burning.test.ts",
     "test:breath": "node tools/swg/tests/breath.test.ts",
@@ -85,7 +85,7 @@
     "test:all": "npm run test:converter && npm run test:cloning && npm run test:gates && npm run test:terrain && npm run test:nav && npm run test:cover && npm run test:fx && npm run test:sky && npm run test:clouds && npm run test:bench && npm run test:air && npm run test:editor && npm run test:lava && npm run test:weather && npm run test:fphead && npm run test:combat && npm run test:race && npm run test:inventory && npm run test:audio && npm run test:hud && npm run test:net && npm run test:story && npm run test:anim && npm run test:perf && npm run test:launcher"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "^0.20.0",
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "meshoptimizer": "1.1.1",
     "simplex-noise": "^4.0.3",
     "three": "https://codeload.github.com/mrdoob/three.js/tar.gz/577fb270cb4ac153c689856aa6e096342561fb38"

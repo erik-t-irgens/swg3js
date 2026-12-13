@@ -38,7 +38,11 @@ const ok = (cond: boolean, what: string) => {
 };
 
 const GRAVITY = 20;
-const engine = JSON.parse(readFileSync(new URL('../../../node_modules/@dimforge/rapier3d-compat/package.json', import.meta.url), 'utf8')).version as string;
+// The engine as resolved (a resolve hook may point it at another install, which is how the bug is shown on 0.20).
+const entry = import.meta.resolve('@dimforge/rapier3d-compat');
+const engine = JSON.parse(readFileSync(new URL(entry.slice(0, entry.indexOf('/@dimforge/rapier3d-compat/') + 27) + 'package.json'), 'utf8')).version as string;
+/** The engines with the bug: rapier3d-compat 0.20 (rapier 0.35) and before. */
+const BUGGY = /^0\.(1\d|20)\./.test(engine);
 
 /** A heightfield chunk of the game's own shape: `relief` metres of hills, so its box reaches well below where anything rests on it. */
 function heights(relief: number): Float32Array {
@@ -135,6 +139,7 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
   } catch (e) {
     thrown = e as Error;
   }
+  ok(BUGGY === (thrown !== null), `1: a bare world of @dimforge/rapier3d-compat ${engine} ${BUGGY ? 'panics' : 'steps clean'} on the sequence, as that engine should`);
   if (thrown) {
     ok(/unreachable/.test(thrown.message), `1: a bare world of this engine panics inside its own step on it ("${thrown.message}") -- the bug the keeper is there for`);
     let after = '';
@@ -165,8 +170,8 @@ ok(physics.broken === null && physics.steps === 0, `0: the engine starts (@dimfo
     ok(!crowdedThrew, '1: and it needs 512 fixed colliders or fewer: with 513 in the world the same sequence steps clean, which is why a town never showed it');
   } else {
     // An engine that no longer has the bug (rapier 0.36, rapier3d-compat 0.21 and on) walks straight
-    // through it. Said rather than failed: the keeper is then one wasted call a step, and can go.
-    console.log(`note 1: @dimforge/rapier3d-compat ${engine} no longer panics on the sequence (the body fell ${fell.toFixed(1)} m); the keeper in src/core/physics.ts is no longer needed`);
+    // through it, the body really reaching the sweep: the keeper is then a belt, one call a step.
+    ok(fell > 20, `1: and the body really went through where its ground was (${fell.toFixed(1)} m), so the sweep was reached on a world with no keeper`);
   }
 }
 

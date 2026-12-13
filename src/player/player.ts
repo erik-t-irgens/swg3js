@@ -1188,6 +1188,9 @@ export class Player {
     // between the figure and the body's shape, and with a hull's own triangles as that shape it
     // panicked the moment a figure landed on a ship, after which every call into the engine
     // failed ("recursive use of an object"). __debug.pushBodies(true) turns it back on to check.
+    // The engine has mended that panic since (rapier3d-compat 0.21, `pushHull.test.ts`), but its push
+    // has no cap and gives by frame rate (a box shoved 7.8 m in 2 s at 30 fps, 2.6 m at 240), so it
+    // stays off until the movement pass's own capped push replaces it.
     controller.setApplyImpulsesToDynamicBodies(Player.pushBodies);
     controller.setCharacterMass(80);
     return { body, collider, controller };

@@ -163,6 +163,8 @@ export class Physics {
    * so the list is made afresh on every step that reads it; it costs one call a step and, on a step
    * with something fast, the engine's rebuild of the list (about 0.03 ms, measured). The failing
    * sequence is built in a real world, and both halves pinned, in `tools/swg/tests/physicsStep.test.ts`.
+   * The game now runs on rapier3d-compat 0.21, on which a bare world steps through the sequence clean
+   * (pinned there too), so this is a belt kept until the movement pass's old-code ledger is reviewed.
    */
   private readonly keeper: RAPIER.RigidBody;
   /**
