@@ -515,6 +515,7 @@ import { TrackList, type TrackListModel } from './ui/trackList.ts';
 import { DCOL, DebugLines } from './core/debugLines.ts';
 import { GRAPHS, GRAPH_LINES, GRAPH_SOURCES, GRAPH_VALUES, GV, INSPECT, inspectAny, setSlowMotion } from './ui/inspect.ts';
 import { InspectPanel } from './ui/inspectPanel.ts';
+import { TopOutRecord } from './player/topOutRecord.ts';
 import { drawClimb } from './player/climbDraw.ts';
 import { World, type EditRowsLoaded, type HeightsLoaded } from './world/world';
 import { editFilePath, type EditFileKind } from './story/placementPath.ts';
@@ -646,11 +647,14 @@ interface InspectDebugOptions {
   climb?: boolean;
   camera?: boolean;
   graphs?: boolean;
+  record?: boolean;
   slow?: number;
   pause?: boolean;
   step?: number;
   pick?: string[];
   window?: number;
+  rows?: boolean;
+  steps?: boolean;
 }
 
 interface ClimbDebugOptions {
@@ -2063,13 +2067,14 @@ class App {
   /** The frame's real interval, s, uncapped (the clouds' bake on the wall clock reads it through the effects' frame, C1.4). Begun as a fraction. */
   private lastRawDt = 1 / 60;
   /**
-   * The movement pass, wave 1 (Q28): the inspector's lines (one kept buffer, src/core/debugLines.ts, drawn by one line object
-   * built and warmed at load), the panel that shows them (`__debug.inspect`), and what the inspector keeps between frames: the
-   * drawn pelvis and the camera last frame (their speeds), the crouch's share read off the rig. Fields that hold fractions
-   * start as fractions.
+   * The movement pass, wave 1 (Q28, Q2): the inspector's lines (one kept buffer, src/core/debugLines.ts, drawn by one line object
+   * built and warmed at load), the top-out record (src/player/topOutRecord.ts), the panel that shows them (`__debug.inspect`),
+   * and what the inspector keeps between frames: the drawn pelvis and the camera last frame (their speeds), the crouch's share
+   * read off the rig. Fields that hold fractions start as fractions.
    */
   private readonly dbgLines = new DebugLines();
   private dbgLineObj: THREE.LineSegments | null = null;
+  private readonly topOut = new TopOutRecord();
   private inspectPanel: InspectPanel | null = null;
   private readonly inspPelvis = new THREE.Vector3();
   private readonly inspShare = { v: 0.5 };
@@ -8554,8 +8559,9 @@ class App {
       move: (o: { tune?: unknown; reset?: boolean; before?: boolean } = {}) => this.moveDebug(o),
       /**
        * The movement pass's inspector (wave 1; the debug menu shows it as a page of its own): `inspect()` says what is on;
-       * `inspect({ feet, climb, camera })` switches the draw channels, `graphs` the graphs; `slow: 0.25` the slow motion (0.1
-       * to 1); `pause: true` holds the frame, `step: 1` runs one more; `pick: ['pelvisV', 'camV']` the graphs' values.
+       * `inspect({ feet, climb, camera })` switches the draw channels, `graphs` the graphs, `record` the top-out record's
+       * listening; `slow: 0.25` the slow motion (0.1 to 1); `pause: true` holds the frame, `step: 1` runs one more;
+       * `pick: ['pelvisV', 'camV']` the graphs' values; `rows: true` the top-out record as text, `steps: true` its largest steps.
        */
       inspect: (o: InspectDebugOptions = {}) => this.inspectDebug(o),
       /** Mount the nearest vehicle, or dismount, as E does. */
@@ -23779,7 +23785,7 @@ class App {
 
   /** The movement pass, wave 1: the inspector's page in the debug menu, made once. */
   private inspectPanelOf(): InspectPanel {
-    if (!this.inspectPanel) this.inspectPanel = new InspectPanel();
+    if (!this.inspectPanel) this.inspectPanel = new InspectPanel(this.topOut);
     return this.inspectPanel;
   }
 
@@ -29379,9 +29385,9 @@ class App {
   }
 
   /**
-   * The movement pass, wave 1: a frame of the inspector's (Q28), after everything has been placed and before the draw, while
+   * The movement pass, wave 1: a frame of the inspector's (Q28, Q2), after everything has been placed and before the draw, while
    * anything of it is on (and the one frame after, which hides the lines): the draw channels into the kept buffer and up to the
-   * line object, and the graphs' sample. Reads the game's objects and writes only the inspector's own.
+   * line object, the graphs' sample and the top-out record's row. Reads the game's objects and writes only the inspector's own.
    * The frame's steps are read off `lastDt` (the simulation's, slowed) and `lastRawDt` (the real one): no number crosses the call.
    */
   private stepInspect(): void {
@@ -29515,6 +29521,13 @@ class App {
       V[GV.camDist] = cam.orbitDistance;
       GRAPHS.dt = rawDt;
       GRAPHS.push();
+    }
+    // The top-out record's row (it starts itself at a climb up and stops two seconds after the stand).
+    if (I.record) {
+      const R = this.topOut;
+      R.dt = dt;
+      R.crouch = share.v;
+      R.frame(L, feet, player.climbCam, player.pos, pel, cp);
     }
   }
 
@@ -30411,6 +30424,7 @@ class App {
     if (o.climb !== undefined) I.climb = !!o.climb;
     if (o.camera !== undefined) I.camera = !!o.camera;
     if (o.graphs !== undefined) I.graphs = !!o.graphs;
+    if (o.record !== undefined) I.record = !!o.record;
     inspectAny();
     if (o.slow !== undefined) setSlowMotion(Number(o.slow));
     if (o.window !== undefined && Number(o.window) > 0) I.window = Math.min(15, Number(o.window));
@@ -30430,10 +30444,15 @@ class App {
         GRAPHS.pick(line, s);
       }
     }
+    const R = this.topOut;
+    if (o.rows) return R.n > 0 ? R.text() : 'no top-out recorded yet: inspect({ record: true }), then climb up onto a top';
+    if (o.steps) return R.n > 0 ? R.steps().map((s) => ({ ...s, step: Number(s.step.toFixed(4)), around: Number(s.around.toFixed(4)), t: Number(s.t.toFixed(3)) })) : [];
+    const recState = ['listening', 'recording the climb up', 'recording after the stand', 'over'][R.state];
     return {
       draw: { feet: I.feet, climb: I.climb, camera: I.camera, segments: this.dbgLines.n, dropped: this.dbgLines.over },
       time: { slow: I.scale, paused: I.paused, stepsLeft: I.steps },
       graphs: { on: I.graphs, window: I.window, picks: Array.from(GRAPHS.picks, (s) => (s >= 0 ? GRAPH_SOURCES[s].id : null)), values: GRAPH_SOURCES.map((s) => s.id) },
+      topOut: { listening: I.record, state: I.record || R.n > 0 ? recState : 'off', frames: R.n, ended: R.how || null, seconds: R.n > 0 ? Number(R.at(R.n - 1, 0).toFixed(3)) : 0 },
       ...(words.length ? { words } : {}),
     };
   }
@@ -38032,8 +38051,8 @@ class App {
       // rather than in the frame context's blade block below, which the Effects setting leaves out
       // altogether. Nothing sparks while play is paused.
       if (simulate) this.stepClashes();
-      // The movement pass, wave 1: the inspector's lines and graphs, from this frame as it will be drawn (one switch read and
-      // nothing else while it is all off).
+      // The movement pass, wave 1: the inspector's lines, graphs and top-out record, from this frame as it will be drawn (one
+      // switch read and nothing else while it is all off).
       if (INSPECT.any || this.inspWas) this.stepInspect();
       const tRender = performance.now();
       // While the backdrop shoot is running it draws the frames itself, from the shot's camera and

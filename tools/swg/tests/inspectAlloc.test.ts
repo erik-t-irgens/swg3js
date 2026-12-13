@@ -1,7 +1,7 @@
 // The movement pass, wave 1: the inspector's own frames make nothing. `inspectAllocOwn.ts`, twelve processes at once and every
 // one asserted, measures the lines (the feet's and the climbing's channels and the pen's marks, in the world's frame and a
-// room's), the chase camera's update with its block test kept against the same update without it, and the graphs' sample,
-// each at the harness's own constant. And what node cannot run is read: the frame loop's own part
+// room's), the chase camera's update with its block test kept against the same update without it, the graphs' sample and the
+// top-out record's frame, each at the harness's own constant. And what node cannot run is read: the frame loop's own part
 // (`stepInspect`, the slow motion and the pause) makes no object, hands no number across a call and runs nothing while the
 // inspector is all off, and its line object is made once, at boot, in the scene the loading screen's warm-up builds.
 //
@@ -30,9 +30,12 @@ interface Answer {
   cam: Part;
   camOff: Part;
   graph: Part;
+  rec: Part;
   segments: number;
   dropped: number;
   traced: boolean;
+  recorded: number;
+  rows: number;
 }
 const one = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -49,11 +52,12 @@ const PROCESSES = 12;
 const answers = await Promise.all(Array.from({ length: PROCESSES }, () => one()));
 const per = (p: Part) => p.bytes / p.frames;
 const worst = (f: (a: Answer) => number) => Math.max(...answers.map(f)).toFixed(3);
-ok(answers.every((a) => a.line.clean && a.cam.clean && a.camOff.clean && a.graph.clean), `in all ${PROCESSES} processes each window was measured with no collection inside it`);
+ok(answers.every((a) => a.line.clean && a.cam.clean && a.camOff.clean && a.graph.clean && a.rec.clean), `in all ${PROCESSES} processes each window was measured with no collection inside it`);
 ok(answers.every((a) => a.segments > 20 && a.dropped === 0), `the lines drew the feet's rays and targets, the climb's lip, grips, wall and holds and a mark (${answers[0].segments} segments a frame, none dropped)`);
 ok(answers.every((a) => per(a.line) <= PER_FRAME), `the feet's and the climbing's channels and the pen's marks make nothing a frame, in the world's frame and a room's (worst ${worst((a) => per(a.line))} bytes)`);
 ok(answers.every((a) => a.traced && (a.cam.bytes - a.camOff.bytes) / a.cam.frames <= PER_FRAME), `the chase's block test kept for the camera channel adds nothing to the update's frame, stopped by a wall and clear by turns (worst ${worst((a) => (a.cam.bytes - a.camOff.bytes) / a.cam.frames)} bytes over the update's own ${worst((a) => per(a.camOff))})`);
 ok(answers.every((a) => per(a.graph) <= PER_FRAME), `the graphs' sample makes nothing a frame, four lines picked (worst ${worst((a) => per(a.graph))} bytes)`);
+ok(answers.every((a) => per(a.rec) <= PER_FRAME && a.recorded > 100), `the top-out record's frame makes nothing, through a climb up's crossfade, the stand and its tail, over and over (worst ${worst((a) => per(a.rec))} bytes; ${Math.min(...answers.map((a) => a.recorded))} records or more)`);
 
 // ---- what node cannot run: the frame loop's own part, read ---------------------------------------------------------------------
 const main = readFileSync(fileURLToPath(new URL('../../../src/main.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');

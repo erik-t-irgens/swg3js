@@ -4,7 +4,9 @@
 //    its targets and its held feet as they stand mid-flight), the climbing's (`drawClimb` over the game's own ledge hanging on a
 //    lip, the limbs' grips and wall and the wall climb's holds) and the pen's own marks, in the world's frame and a room's by turns;
 //  - camera: the chase's update with its block test kept (`ThirdPersonCamera.traceOn`), stopped by a wall and clear by turns;
-//  - graphs: every value written and a sample into the ring (`GraphRing.push`) with four lines picked.
+//  - graphs: every value written and a sample into the ring (`GraphRing.push`) with four lines picked;
+//  - record: the top-out record's frame (`TopOutRecord.frame`) over the game's own ledge carried through a climb up's crossfade
+//    (its `standKeep` a fraction), the stand and the tail after it, the feet's and the follow's own objects read.
 //
 // The frame is a function of its own reading kept fields, called from a loop kept out of the optimizer (wave 2a's lesson).
 import v8 from 'node:v8';
@@ -17,9 +19,11 @@ import { DebugLines } from '../../../src/core/debugLines.ts';
 import { drawClimb } from '../../../src/player/climbDraw.ts';
 import { LimbPlace } from '../../../src/player/limbPlace.ts';
 import { ClimbHolds } from '../../../src/player/climbHolds.ts';
-import { LedgeHang, LEDGE_HANG } from '../../../src/player/ledge.ts';
+import { LedgeHang, LEDGE_HANG, LEDGE_MOVE, LEDGE_NONE } from '../../../src/player/ledge.ts';
+import { ClimbCamFollow } from '../../../src/player/climbCam.ts';
 import { ThirdPersonCamera } from '../../../src/core/camera.ts';
 import { GRAPHS, GRAPH_SOURCES, GRAPH_VALUES } from '../../../src/ui/inspect.ts';
+import { TopOutRecord } from '../../../src/player/topOutRecord.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
 
 let scavenges = 0;
@@ -68,7 +72,7 @@ for (let i = 0; i < 6; i++) box(p, [2 + i * 0.3, 0, -2], [2 + (i + 1) * 0.3, (i 
 p.stepOnce();
 const ALL = groups(Group.all, Group.all);
 
-// ---- the state the frames read: the feet stood mid-flight, a ledge hung, the limbs and holds, a camera ---------------------------------
+// ---- the state the frames read: the feet stood mid-flight, a ledge hung, the limbs and holds, a camera, a record ----------------
 const feet = new FootIk(LOCO_TUNE.ik, () => new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
 const fig = figure();
 for (let k = 0; k < 200; k++) {
@@ -125,6 +129,12 @@ class Run {
   target = new THREE.Vector3(0.5, 1.5, 0.5);
   wall = false;
   i = 0;
+  rec = new TopOutRecord();
+  follow = new ClimbCamFollow();
+  bodyAt = new THREE.Vector3(0.5, 0.5, 0.5);
+  pelvis = new THREE.Vector3(0.5, 0.5, 0.5);
+  eye = new THREE.Vector3(0.5, 0.5, 0.5);
+  t = 0.5;
 }
 const st = new Run();
 st.cam.traceOn = true;
@@ -176,12 +186,46 @@ function graphFrame(): void {
 function graphs(n: number): void {
   for (let k = 0; k < n; k++) graphFrame();
 }
+/** A climb up of 240 frames (its last 60 the crossfade into the crouch), its stand, and 150 frames after: and again. */
+function recFrame(): void {
+  const s = st;
+  s.i++;
+  const f = s.i % 420;
+  const m = L.move;
+  if (f < 240) {
+    L.phase = LEDGE_MOVE;
+    m.kind = 'climb';
+    m.time = f / 120;
+    m.blending = f >= 180;
+    m.blendAt = 1.5;
+    L.lastLetGo = '';
+  } else {
+    L.phase = LEDGE_NONE;
+    L.lastLetGo = 'climbed up';
+  }
+  L.offX = (f & 15) * 0.01;
+  L.offY = 0.3;
+  L.offZ = 0.1;
+  s.follow.on = f < 300;
+  s.bodyAt.y = f * 0.004;
+  s.pelvis.y = f * 0.004 + 0.9;
+  s.eye.y = f * 0.004 + 2;
+  const R = s.rec;
+  R.dt = 1 / 120;
+  R.crouch = f >= 180 ? (f - 180) / 240 : 0;
+  R.frame(ledge, feet, s.follow, s.bodyAt, s.pelvis, s.eye);
+}
+function recs(n: number): void {
+  for (let k = 0; k < n; k++) recFrame();
+}
 // eslint-disable-next-line no-eval
 eval('%NeverOptimizeFunction(lines)');
 // eslint-disable-next-line no-eval
 eval('%NeverOptimizeFunction(cams)');
 // eslint-disable-next-line no-eval
 eval('%NeverOptimizeFunction(graphs)');
+// eslint-disable-next-line no-eval
+eval('%NeverOptimizeFunction(recs)');
 
 interface Part {
   bytes: number;
@@ -215,4 +259,5 @@ const traced = st.cam.traceFrom.x === st.cam.traceFrom.x;
 st.cam.traceOn = false;
 const camOff = await measure(cams, 100000);
 const graph = await measure(graphs, 100000);
-console.log(JSON.stringify({ line, cam, camOff, graph, segments, dropped: st.d.over, traced }));
+const rec = await measure(recs, 100000);
+console.log(JSON.stringify({ line, cam, camOff, graph, rec, segments, dropped: st.d.over, traced, recorded: st.rec.done, rows: st.rec.n }));

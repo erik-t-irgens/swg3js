@@ -1,7 +1,8 @@
 // The movement pass, wave 1 (Q28, answer A): the inspector's page in the debug menu (`__debug.inspect`, its list mode), drawn by
 // the game and never in a frame: the three draw channels' switches, slow motion and the frame step, the graphs (their picks,
-// their window and one canvas drawn off the ring a few times a second while the page is shown). Every button sets the very
-// switches `__debug.inspect` sets (src/ui/inspect.ts), so the page and the console never mean two things.
+// their window and one canvas drawn off the ring a few times a second while the page is shown), and the top-out record (Q2:
+// listening for a climb up, what it holds, its graph, its largest steps and a button that copies its rows). Every button sets
+// the very switches `__debug.inspect` sets (src/ui/inspect.ts), so the page and the console never mean two things.
 //
 // Every colour is one of the palette's eighteen names: `hudPage.test.ts` reads this file's stylesheet string and holds it to
 // that rule, and the canvases stroke with the palette's own live strings (`colourOf`).
@@ -9,6 +10,7 @@
 import { COL, colourOf } from '../core/palette.ts';
 import type { DebugListSource } from './debugMenu.ts';
 import { GRAPHS, GRAPH_LINES, GRAPH_RING, GRAPH_SOURCES, INSPECT, SLOW_LEAST, inspectAny, setSlowMotion } from './inspect.ts';
+import { REC_CLIMB, REC_DONE, REC_IDLE, REC_TAIL, TOP_OUT_COLUMNS, type TopOutRecord } from '../player/topOutRecord.ts';
 
 const INSPECT_CSS = `
 .insp-sec { border-bottom: 1px solid var(--rule); padding: 4px 0 6px; margin-bottom: 4px; }
@@ -21,10 +23,23 @@ const INSPECT_CSS = `
 .dbg-panel button.insp-on { color: var(--void); background: var(--accent); border-color: var(--accent); }
 .insp-canvas { display: block; width: 100%; height: 150px; background: var(--panel); border: 1px solid var(--edge); margin: 3px 0; }
 .insp-key { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+.insp-steps { width: 100%; border-collapse: collapse; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
+.insp-steps td { padding: 0 6px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--rule) 50%, transparent); }
 `;
 
-/** The graphs' lines' colours, as palette indices. */
+/** The lines' colours, by line (the graphs') and by series (the record's), as palette indices. */
 const LINE_COLS = [COL.accent, COL.hot, COL.good, COL.bad];
+/** What the record's graph shows: a column (or the pelvis's and camera's height over the body), its colour, and its range. */
+const REC_SERIES: { label: string; col: number; lo: number; hi: number; value: (r: TopOutRecord, i: number) => number }[] = [
+  { label: 'line-up kept', col: COL.accent, lo: 0, hi: 1, value: (r, i) => r.at(i, 3) },
+  { label: 'offset m', col: COL.hot, lo: 0, hi: 0.5, value: (r, i) => Math.sqrt(r.at(i, 4) ** 2 + r.at(i, 5) ** 2 + r.at(i, 6) ** 2) },
+  { label: 'crouch', col: COL.component, lo: 0, hi: 1, value: (r, i) => r.at(i, 8) },
+  { label: 'feet', col: COL.good, lo: 0, hi: 1, value: (r, i) => r.at(i, 9) },
+  { label: 'hips', col: COL.shield, lo: 0, hi: 1, value: (r, i) => r.at(i, 10) },
+  { label: 'cam lag m', col: COL.warn, lo: 0, hi: 0.5, value: (r, i) => r.at(i, 13) },
+  { label: 'pelvis over body m', col: COL.ink, lo: 0, hi: 1.5, value: (r, i) => r.at(i, 18) - r.at(i, 15) },
+  { label: 'camera over body m', col: COL.bad, lo: 0, hi: 3, value: (r, i) => r.at(i, 21) - r.at(i, 15) },
+];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -48,10 +63,12 @@ function toggle(word: string, get: () => boolean, set: (on: boolean) => void): H
 
 export class InspectPanel implements DebugListSource {
   readonly label = 'Inspect';
-  /** The page's timer (the graphs), running only while its canvas is on the page. */
+  private readonly record: TopOutRecord;
+  /** The page's timer (the graphs and the record's status), running only while its canvas is on the page. */
   private timer = 0;
 
-  constructor() {
+  constructor(record: TopOutRecord) {
+    this.record = record;
     if (typeof document !== 'undefined' && !document.getElementById('inspect-style')) {
       const style = document.createElement('style');
       style.id = 'inspect-style';
@@ -60,7 +77,7 @@ export class InspectPanel implements DebugListSource {
     }
   }
 
-  draw(into: HTMLElement, say: (text: string, tone: '' | 'ok' | 'bad' | 'warn') => void): void {
+  draw(into: HTMLElement, say: (text: string, tone: '' | 'ok' | 'bad' | 'warn') => void, redraw: () => void): void {
     into.textContent = '';
     if (this.timer) clearInterval(this.timer);
     this.timer = 0;
@@ -170,17 +187,85 @@ export class InspectPanel implements DebugListSource {
     gr.appendChild(gKey);
     into.appendChild(gr);
 
-    // ---- the page's timer: the graphs, while the page is shown ----
+    // ---- the top-out record ----
+    const rec = this.record;
+    const rc = el('div', 'insp-sec');
+    rc.appendChild(el('b', '', 'Top-out record'));
+    const rRow = el('div', 'insp-row');
+    rRow.appendChild(toggle('Listen', () => INSPECT.record, (on) => (INSPECT.record = on)));
+    const copy = el('button', '', 'Copy rows');
+    copy.onclick = () => {
+      if (rec.n === 0) {
+        say('no record yet: switch Listen on and climb up onto a top', 'warn');
+        return;
+      }
+      const text = rec.text();
+      navigator.clipboard?.writeText(text).then(
+        () => say(`copied ${rec.n} rows (${TOP_OUT_COLUMNS.length} columns, tab-separated)`, 'ok'),
+        () => say('the browser would not copy: __debug.inspect({ rows: true }) prints them', 'bad'),
+      );
+    };
+    const again = el('button', '', 'Forget');
+    again.onclick = () => {
+      rec.reset();
+      redraw();
+    };
+    rRow.append(copy, again);
+    rc.appendChild(rRow);
+    const rStatus = el('div', 'insp-note');
+    rc.appendChild(rStatus);
+    const rcv = el('canvas', 'insp-canvas');
+    rcv.width = 420;
+    rcv.height = 150;
+    rc.appendChild(rcv);
+    const rKey = el('div', 'insp-key');
+    for (const s of REC_SERIES) {
+      const k = el('span', '', s.label);
+      k.style.color = colourOf(s.col);
+      rKey.appendChild(k);
+    }
+    rc.appendChild(rKey);
+    const steps = el('table', 'insp-steps');
+    rc.appendChild(steps);
+    rc.appendChild(el('div', 'insp-note', 'Listening, a climb up onto a top is recorded frame by frame from its start to two seconds after the stand: each ease that ends there, the drawn pelvis and the camera. Its graph is scaled per line (each to its own range); the table names each one’s largest one-frame step against the frames either side.'));
+    into.appendChild(rc);
+
+    // ---- the page's timer: the graphs and the record, while the page is shown ----
     let seenWritten = -1;
+    let seenDone = -1;
+    let seenState = -1;
+    let seenN = -1;
     const tick = () => {
       if (!gc.isConnected) {
         clearInterval(this.timer);
         this.timer = 0;
         return;
       }
+      // (The menu shut with the page in it: nothing is drawn until it is shown again.)
+      if (gc.offsetParent === null) return;
       if (GRAPHS.written !== seenWritten) {
         seenWritten = GRAPHS.written;
         this.drawGraphs(gc, gKey);
+      }
+      if (rec.done !== seenDone || rec.state !== seenState || (rec.state !== REC_DONE && rec.n !== seenN)) {
+        seenDone = rec.done;
+        seenState = rec.state;
+        seenN = rec.n;
+        rStatus.textContent =
+          rec.state === REC_IDLE
+            ? INSPECT.record
+              ? 'listening: climb up onto a top'
+              : 'off: switch Listen on, then climb up onto a top'
+            : rec.state === REC_CLIMB
+              ? `recording the climb up (${rec.n} frames)`
+              : rec.state === REC_TAIL
+                ? `recording the two seconds after the stand (${rec.n} frames)`
+                : `${rec.n} frames, ${rec.n > 0 ? rec.at(rec.n - 1, 0).toFixed(2) : '0'} s, ended: ${rec.how}${INSPECT.record ? ' (listening for the next)' : ''}`;
+        // (A record is drawn once it is over: while one runs, its rows are still coming.)
+        if (rec.state === REC_DONE) {
+          this.drawRecord(rcv);
+          this.drawSteps(steps);
+        }
       }
     };
     tick();
@@ -252,6 +337,64 @@ export class InspectPanel implements DebugListSource {
       const k = el('span', '', `${src.label} ${now === now ? now.toFixed(3) : '-'}${src.unit ? ' ' + src.unit : ''} (most ${most > Number.NEGATIVE_INFINITY ? most.toFixed(3) : '-'}, ${lo.toFixed(2)} to ${hi.toFixed(2)})`);
       k.style.color = colourOf(LINE_COLS[line]);
       key.appendChild(k);
+    }
+  }
+
+  /** The record's canvas: each series against the record's own time, each on its range (widened to what it shows), the stand marked. */
+  private drawRecord(c: HTMLCanvasElement): void {
+    const g = c.getContext('2d');
+    if (!g) return;
+    const W = c.width;
+    const H = c.height;
+    g.clearRect(0, 0, W, H);
+    const r = this.record;
+    const n = r.n;
+    if (n < 2) return;
+    const t0 = r.at(0, 0);
+    const t1 = r.at(n - 1, 0);
+    const span = t1 - t0 || 1;
+    // The stand (the first frame with the ledge let go) as an upright rule.
+    for (let i = 0; i < n; i++)
+      if (r.at(i, 2) === 0) {
+        const x = ((r.at(i, 0) - t0) / span) * W;
+        g.strokeStyle = colourOf(COL.muted);
+        g.beginPath();
+        g.moveTo(x + 0.5, 0);
+        g.lineTo(x + 0.5, H);
+        g.stroke();
+        break;
+      }
+    for (const s of REC_SERIES) {
+      let lo = s.lo;
+      let hi = s.hi;
+      for (let i = 0; i < n; i++) {
+        const v = s.value(r, i);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      g.strokeStyle = colourOf(s.col);
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = ((r.at(i, 0) - t0) / span) * W;
+        const y = H - 2 - ((s.value(r, i) - lo) / (hi - lo || 1)) * (H - 4);
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+  }
+
+  /** The record's largest one-frame steps, a row a column. */
+  private drawSteps(t: HTMLTableElement): void {
+    t.textContent = '';
+    if (this.record.n < 4) return;
+    const head = el('tr');
+    for (const h of ['what', 'largest step', 'frames either side', 'at s']) head.appendChild(el('td', '', h));
+    t.appendChild(head);
+    for (const s of this.record.steps()) {
+      const tr = el('tr');
+      tr.append(el('td', '', s.column), el('td', '', s.step.toFixed(4)), el('td', '', s.around.toFixed(4)), el('td', '', s.t === s.t ? s.t.toFixed(3) : '-'));
+      t.appendChild(tr);
     }
   }
 }

@@ -18,6 +18,8 @@ export const INSPECT = {
   camera: false,
   /** Whether the graphs record a sample a frame. */
   graphs: false,
+  /** Whether the top-out record listens for a climb up (src/player/topOutRecord.ts). */
+  record: false,
   /** Any of the above: the one switch the frame loop reads before anything of the inspector's. */
   any: false,
   /** The simulation's time scale: each frame's step is this share of the real one (slow motion; 0.1 to 1). A tool's, never a feel dial. */
@@ -37,7 +39,7 @@ export const SLOW_LEAST = 0.1;
 
 /** `any` worked out again from the switches (whenever one is flipped; never in a frame). */
 export function inspectAny(): void {
-  INSPECT.any = INSPECT.feet || INSPECT.climb || INSPECT.camera || INSPECT.graphs;
+  INSPECT.any = INSPECT.feet || INSPECT.climb || INSPECT.camera || INSPECT.graphs || INSPECT.record;
 }
 
 /** The time scale set (held to 0.1 to 1; anything not a number is whole). */

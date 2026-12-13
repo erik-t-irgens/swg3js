@@ -1612,6 +1612,8 @@ export class CharacterRig {
       this.repick = false;
       const clipName = wantedStance ?? this.findClip(STATE_CLIPS[state]);
       const next = clipName ? (upperName || legsOnly ? this.half(clipName, 'lower') : this.actions.get(clipName)!) : null;
+      // (The movement pass, wave 1: which action, if any, this state's clip is: `stateShareInto` reads it. Nothing else does.)
+      this.stateAct = next;
       // The same action already playing is left alone, unless it was faded out (a one-off clip
       // took the whole body from it meanwhile) and has gone dead: then it is started again.
       if (next && (next !== this.current || !next.enabled)) {
@@ -1885,13 +1887,15 @@ export class CharacterRig {
 
   /**
    * The movement pass, wave 1 (the top-out record and the inspector's graphs): the weight the rig plays state `s`'s clip at now,
-   * into `out.v` (no number crosses the call): its whole-body or legs' clip while the rig stands in that state and no one-off
-   * clip has the whole body, else nought. Reads only.
+   * into `out.v` (no number crosses the call): its whole-body or legs' clip while the rig stands in that state, has a clip of
+   * its own for it, and no one-off clip has the whole body; else nought. Reads only.
    */
   stateShareInto(s: RigState, out: { v: number }): void {
     const a = this.current;
-    out.v = this.state === s && a !== null && a.enabled && (this.override === null || this.overrideUpper) ? a.getEffectiveWeight() : 0;
+    out.v = this.state === s && a !== null && a === this.stateAct && a.enabled && (this.override === null || this.overrideUpper) ? a.getEffectiveWeight() : 0;
   }
+  /** The action the state's clip was found as when the state last changed (null: the rig has no clip for it, and plays on what it had). */
+  private stateAct: THREE.AnimationAction | null = null;
 
   /** The movement pass, wave 1: the drawn pelvis (the skeleton's root joint) in the world's frame now, into `out` (the rig's root where it has no bones). Reads only. */
   pelvisInto(out: THREE.Vector3): void {
