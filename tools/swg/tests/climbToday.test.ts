@@ -5,7 +5,8 @@
 // The digests come first, so a run that changes the climbing's files (phase 2's) is still held to them:
 //  - every piece at every rate, and the digest of all of it, and of their one-line summaries;
 //  - today's jump reaches, each rate's, on the layout's own braced lip on its floor slab (they differ by frame rate today:
-//    held as they are; on the terrain with no slab under the body each running reach at 30 and 144 is a centimetre higher);
+//    held as they are; on the terrain with no slab under the body each running reach at 30 and 144 is a centimetre higher;
+//    since the movement pass's jump mend, wave 0b, 30 and 60 agree and 144 and 240 are 8 cm over them);
 //  - day one, last: which files of the climbing, the movement or their harnesses have changed since `c88f890`, a note now.
 //    Phase 1 held them unchanged; phase 2 must change them, and holds today's climbing instead by the digests above with
 //    every one of its switches at its 'before' setting (`climbTwoBefore`), set here before anything runs.
@@ -28,12 +29,22 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-/** The commit today's numbers were taken at, and what they were. */
+/**
+ * The commit today's numbers were taken at, and what they were. Recorded again at the movement pass's jump mend (wave 0b): in the
+ * air the body moves at each frame's average speed. The reaches were 3.1, 3.24, 3.25, 3.25 standing and 3.1, 3.15, 3.25, 3.26
+ * running: a body under about 9 cm off the floor just after its take-off is still called grounded, and 60's take-off frame,
+ * moving at its end speed, ended under it (8.96 cm), which gave the jump a frame with no gravity. Now 30 and 60 agree (3.19);
+ * 144 and 240 still have two and three such frames (3.27), which the movement pass's tick (wave 2) takes away. On the course,
+ * at these settings, the 1.3 m obstacles are jumped over at 30
+ * and 60 as at 144 and 240, the running reach lip is grabbed at 30 without the wall climb, the standing one at 60 only by it,
+ * and three hops a phase 1 control makes (gap-updown-1.0 at 144, gap-behind-1.5 at 240, gap-behind-2.0 at 30) miss their lip
+ * (the digests were '76f8ccb2d791a956…' and summaries '7f372e35fd9dcf56…').
+ */
 const BASE = 'c88f890';
 const TODAY = {
-  reach: { stand: [3.1, 3.24, 3.25, 3.25], run: [3.1, 3.15, 3.25, 3.26] },
-  digest: '76f8ccb2d791a9564815226196fa805378787f1693e3f63b11ce6d5d85025bf0',
-  summaries: '7f372e35fd9dcf56a49b2d8435316be2266625c4b03f16642c67464885d60909',
+  reach: { stand: [3.19, 3.19, 3.27, 3.26], run: [3.19, 3.19, 3.27, 3.27] },
+  digest: '8c7a4522b9c018d782225abf758aa8d3fb072847749d1ca50ebaf0aa7e357847',
+  summaries: '2f2fc7d7614b50b9968b4b932d92df9e4cb2a8b87b7945450ac0ad96a376bb33',
 };
 
 // ---- 1. the whole course at every rate ---------------------------------------------------------------------------------------
@@ -65,7 +76,9 @@ const TODAY = {
     run.push(await reachAt('run', fps));
   }
   ok(JSON.stringify(stand) === JSON.stringify(TODAY.reach.stand) && JSON.stringify(run) === JSON.stringify(TODAY.reach.run), `today's jump reaches on the layout's braced lip on its floor slab, at ${RATES.join(', ')} fps: standing ${stand.join(', ')} m, running ${run.join(', ')} m (they differ by frame rate today)`);
-  ok(TODAY_REACH.standing === stand[1] && TODAY_REACH.running === run[1], `the course's two reach lips are the 60 fps ones (${TODAY_REACH.standing}, ${TODAY_REACH.running})`);
+  // (The course's two reach lips stand where c88f890's 60 fps reaches put them, and stay there since the jump's mend: the pieces
+  // are the owner's test bed, and the lips at 3.15 and 3.24 m still straddle the reaches of 3.19 and 3.27.)
+  ok(TODAY_REACH.standing === 3.24 && TODAY_REACH.running === 3.15 && Math.min(...stand, ...run) < TODAY_REACH.standing && Math.max(...stand, ...run) < TODAY_REACH.standing + 0.25, `the course's two reach lips are c88f890's 60 fps reaches (${TODAY_REACH.standing}, ${TODAY_REACH.running}), and the lip 0.25 m over the standing one is past every reach`);
 }
 
 // ---- 3. day one ---------------------------------------------------------------------------------------------------------------

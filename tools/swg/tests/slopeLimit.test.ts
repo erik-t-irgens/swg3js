@@ -50,8 +50,12 @@ const { THREE, makePhysics, heightChunk, ground, box } = harness;
 
 /** The commit wave 2b was built on (the polish round), whose own harness the day-one trace is held to. */
 const BEFORE_2B = '7424bad';
-/** The digest of the 'before' traces, recorded from 7424bad's own harness: what a checkout with no history is held to. */
-const BEFORE_TRACE = 'dca7e6659d19254d';
+/**
+ * The digest of the 'before' traces, recorded from 7424bad's own harness: what a checkout with no history is held to. Recorded
+ * again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in
+ * oldModules.ts): the jump, the roll and the fall move at the frame's average speed in the air (it was 'dca7e6659d19254d').
+ */
+const BEFORE_TRACE = 'd6a597a5be13b92d';
 
 type Harness = typeof harness;
 type Body = InstanceType<Harness['TestBody']>;
@@ -823,9 +827,17 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   const edgeWord = await mutant('src/player/slopeRule.ts', 'return walkable || !steep;', 'return true;');
   ok(endY(await onPeak(edgeWord, 'trimesh', 80, 0.1, 60)) > 9.5, "mutation: an edge always the controller's word: the body perches on the ridge again (the review's finding)");
   const noClipFace = await mutant('src/player/slopeRule.ts', 'if (!steep) this.keep(n.x, n.y, n.z);', 'if (false) this.keep(n.x, n.y, n.z);');
-  ok(endY(await onPeak(noClipFace, 'trimesh', 80, 0, 60)) > 9.5, "mutation: the edge's face on the body's side not kept for the clip: a body on the ridge's very top is held there, its fall piling up against the edge");
+  // (These two and the floor's below are asked at each of the four rates, the worst kept: the jump's mend, wave 0b of the movement
+  // pass, moved which rate shows each, the drop onto the ridge now landing a hair differently; at 60 alone, as they were asked,
+  // the first two no longer showed. Today's own body falls off the ridge at every rate and offset asked.)
+  const rates4 = [30, 60, 144, 240];
+  let clipTop = -Infinity;
+  for (const f of rates4) clipTop = Math.max(clipTop, endY(await onPeak(noClipFace, 'trimesh', 80, 0, f)));
+  ok(clipTop > 9.5, "mutation: the edge's face on the body's side not kept for the clip: a body on the ridge's very top is held there, its fall piling up against the edge");
   const noSkew = await mutant('src/player/slopeRule.ts', 'const s = Math.sin(EDGE_SKEW);', 'const s = 0;');
-  ok(endY(await onPeak(noSkew, 'terrain', 80, 0, 60)) > 9.5, "mutation: the edge probe's rays parallel to an axis: on the terrain's ridge top the heightfield misses them once the body is a hair off its grid line, and the body perches again");
+  let skewTop = -Infinity;
+  for (const f of rates4) skewTop = Math.max(skewTop, endY(await onPeak(noSkew, 'terrain', 80, 0.02, f)));
+  ok(skewTop > 9.5, "mutation: the edge probe's rays parallel to an axis: on the terrain's ridge top the heightfield misses them once the body is a hair off its grid line, and the body perches again");
   const planeAlways = await mutant('src/player/slopeRule.ts', 'if (d <= PLANE_HOLD && d >= -PLANE_HOLD) {', 'if (true) {');
   ok(groundedBetween(await offLip(planeAlways, 'terrain', 65, 60), 2, LIP_TOP - 0.5), 'mutation: the kept plane held whatever the height: a body walked off a lip is still ground on the steep face below it');
   const stillAlways = await mutant('src/player/slopeRule.ts', 'if (dx <= STILL_HOLD && dx >= -STILL_HOLD && dy <= STILL_HOLD && dy >= -STILL_HOLD && dz <= STILL_HOLD && dz >= -STILL_HOLD) {', 'if (true) {');
@@ -834,7 +846,8 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   // Wave 3's crease covers a slide landing in a crease too, so this check of the slide's own floor rule is made with it
   // off (the two cover for each other; wave 3's crease suite mutates its own half).
   LOCO_TUNE.slopeCrease = 'before';
-  const hung = Math.max(await slideToFloor(hangs, 'trimesh', 89, 6, 60), await slideToFloor(hangs, 'trimesh', 89, 7.3, 60), await slideToFloor(hangs, 'terrain', 89, 6, 60));
+  let hung = -Infinity;
+  for (const f of [60, 144]) hung = Math.max(hung, await slideToFloor(hangs, 'trimesh', 89, 6, f), await slideToFloor(hangs, 'trimesh', 89, 7.3, f), await slideToFloor(hangs, 'terrain', 89, 6, f));
   LOCO_TUNE.slopeCrease = 'floor';
   ok(hung > 0.2, `mutation: a sliding body's floor counted wherever the ray meets it: a slide down an 89 degree face hangs ${hung.toFixed(2)} m over the floor again`);
   // And keeping a verdict changes none: the rule kept against the rule asking afresh every frame, frame for frame.

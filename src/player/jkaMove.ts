@@ -139,9 +139,18 @@ const wishDir = new THREE.Vector3();
 const side = new THREE.Vector3();
 const along = new THREE.Vector3();
 const heading = new THREE.Vector3();
+/** The velocity, in units a second, handed through the air's step (`fall`). */
+const air = new THREE.Vector3();
 
 /** Ground and air movement state for one character. */
 export class JkaMovement {
+  /**
+   * Half of what this step's air took off the velocity, metres a second (nought on a step that took nothing). The step hands
+   * back the speed at its end, and the body is moved at its average speed, the end speed plus this, as OpenJK's PM_SlideMove
+   * moves it: so a jump peaks at Jedi Academy's own height at every frame rate (the movement pass, wave 0b, his Q19). Taking
+   * gravity first and then moving the whole step at the end speed left the plain jump's top 9.2 cm low at 30 fps.
+   */
+  readonly lead = new THREE.Vector3();
   /** Force Jump level 0..3; the player's force pool decides whether a force jump can continue. */
   forceLevel = 3;
   /** Answers a clip's length in seconds, so the special jumps know when they end. */
@@ -239,6 +248,18 @@ export class JkaMovement {
     ev.special = anim;
   }
 
+  /**
+   * The air's step on the velocity held in `air` (units a second): gravity taken off it, and half of what was taken written to
+   * `lead` in metres a second.
+   */
+  private fall(dt: number): void {
+    const x0 = air.x;
+    const y0 = air.y;
+    const z0 = air.z;
+    air.y -= JKA.gravity * dt;
+    this.lead.set(0.5 * (x0 - air.x) * UNIT, 0.5 * (y0 - air.y) * UNIT, 0.5 * (z0 - air.z) * UNIT);
+  }
+
   private endSpecial(): void {
     this.special = null;
     this.specialLeft = 0;
@@ -253,6 +274,7 @@ export class JkaMovement {
    */
   step(dt: number, vel: THREE.Vector3, pos: THREE.Vector3, grounded: boolean, cmd: MoveCommand, force: { value: number; spend: (n: number) => void }): MoveEvents {
     const ev: MoveEvents = { jumped: false, forceJumpStarted: false, flip: null, rolled: null, landed: null, forceLanded: false, damage: 0, special: null, heading: null, rollSaved: 0, fell: 0 };
+    this.lead.set(0, 0, 0);
     // Metres to units for the client's arithmetic.
     let vx = vel.x / UNIT;
     let vy = vel.y / UNIT;
@@ -305,7 +327,13 @@ export class JkaMovement {
       this.rollLeft -= dt;
       vx = this.rollVel.x;
       vz = this.rollVel.z;
-      if (!grounded) vy -= JKA.gravity * dt;
+      if (!grounded) {
+        air.set(vx, vy, vz);
+        this.fall(dt);
+        vx = air.x;
+        vy = air.y;
+        vz = air.z;
+      }
       vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
       this.lastVy = vy;
       this.wasGrounded = grounded;
@@ -355,7 +383,11 @@ export class JkaMovement {
       this.jumpHeld = true;
       if (!(pos.y >= this.jumpStartY)) this.jumpStartY = pos.y;
       this.startSpecial(release, ev);
-      vy -= JKA.gravity * dt;
+      air.set(vx, vy, vz);
+      this.fall(dt);
+      vx = air.x;
+      vy = air.y;
+      vz = air.z;
       vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
       this.lastVy = vy;
       this.wasGrounded = grounded;
@@ -383,7 +415,11 @@ export class JkaMovement {
           this.startSpecial(flip, ev);
           this.jumpHeld = true;
         }
-        vy -= JKA.gravity * dt;
+        air.set(vx, vy, vz);
+        this.fall(dt);
+        vx = air.x;
+        vy = air.y;
+        vz = air.z;
         vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
         this.lastVy = vy;
         this.wasGrounded = grounded;
@@ -541,7 +577,6 @@ export class JkaMovement {
         } else if (vy > JKA.jumpVelocity) vy = JKA.jumpVelocity;
       }
       if (!cmd.jump) this.jumpHeld = false;
-      vy -= JKA.gravity * dt;
     } else if (!cmd.jump) this.jumpHeld = false;
 
     // PM_Accelerate: ground and air share the rule, the air just gets less of it.
@@ -554,6 +589,15 @@ export class JkaMovement {
         vx += a * wishDir.x;
         vz += a * wishDir.z;
       }
+    }
+    // In the air, the air's step last, as OpenJK's slide move takes gravity after the air's acceleration (the acceleration
+    // touches the level speed only, so taking gravity before it, as this step did, came to the same numbers).
+    if (!grounded) {
+      air.set(vx, vy, vz);
+      this.fall(dt);
+      vx = air.x;
+      vy = air.y;
+      vz = air.z;
     }
 
     vel.set(vx * UNIT, vy * UNIT, vz * UNIT);

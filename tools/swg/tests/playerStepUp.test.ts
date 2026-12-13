@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import * as Today from './grappleBody.ts';
 import { JKA_RUN, flight } from './stairsWaveBody.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
+import { moveBefore, resetMoveTune } from '../../../src/anim/moveTune.ts';
 import { STEP_HEIGHT } from '../../../src/player/stepUp.ts';
 import { REPO, loadOldMany, loadTexts } from './oldModules.ts';
 
@@ -31,8 +32,13 @@ const note = (what: string) => console.log(`note ${what}`);
 
 /** The commit Stairs II started from. */
 const PRE_WAVE = '33d3e67';
-/** The digest of the day-one traces under 33d3e67's own harness (what a checkout with no history is held to). */
-const BODY_TRACE = '9365566b62d18429';
+/**
+ * The digest of the day-one traces under 33d3e67's own harness (what a checkout with no history is held to). Recorded again at
+ * the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in oldModules.ts) and
+ * the duck held off (it was '9365566b62d18429', 14751 rows; now 18178): under the 'before' step-up the body is lifted up a
+ * riser's face and falls back, and those falls move at the frame's average speed, so the old rule's faults play out otherwise.
+ */
+const BODY_TRACE = 'ac7ffed50eee531e';
 type Harness = typeof import('./grappleBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 /** Walking, jogging and running up stairs, metres a second (the stair clips' own paces, about). */
@@ -189,6 +195,10 @@ LOCO_TUNE.step.rule = 'before';
     }
     return rows;
   };
+  // (The duck, the feedback round's, is a later round's than 33d3e67 and at its other setting here: since the jump's mend
+  // (wave 0b of the movement pass) the 'before' step-up's lift up a 0.32 m riser's face at 240 falls back a little lower,
+  // and the body ducks under the nosing on the frame it lands, which 33d3e67's harness, having no duck, cannot.)
+  moveBefore();
   LOCO_TUNE.step.rule = 'before';
   const now = await traceOf(Today);
   LOCO_TUNE.step.rule = 'mended';
@@ -206,6 +216,7 @@ LOCO_TUNE.step.rule = 'before';
     note(`the body's trace digest is ${digest} (BODY_TRACE)`);
   } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's trace is held to the digest recorded from it`);
   ok(digest === BODY_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own harness (${digest})`);
+  resetMoveTune();
 }
 
 // ---- mutations -------------------------------------------------------------------------------------------------------------
@@ -224,8 +235,10 @@ LOCO_TUNE.step.rule = 'before';
   // (The cast step alone climbs most of it: what the collider a frame or two behind the body still costs is stalls on the
   // tallest risers at 144 and 240 frames a second, and a body stuck for good on a long flight's way down at 240.)
   const s = await climb(noSync, 144, 0.48, 0.315, 0.65);
-  const d = await climb(noSync, 240, 0.42, 0.79, 2, -1);
-  ok((!s.through || s.stall >= 0.1) && (!d.through || d.stall >= 0.5), `mutation: the collider not put where the body is: a walk up 0.48 m risers at 144 frames a second stalls again (${s.through ? `${n2(s.stall)} s` : `stopped at x ${n2(s.at)}`}), and a jog down 0.42 m risers on 0.79 m treads at 240 sticks (${d.through ? `${n2(d.stall)} s` : `stopped at x ${n2(d.at)}`})`);
+  // (The way down a walk's: since the jump's mend, wave 0b of the movement pass, the jog down the same flight at 240 no longer
+  // sticks under the mutation, its little flights off each tread landing a hair further on; the walk down still does.)
+  const d = await climb(noSync, 240, 0.42, 0.79, 1, -1);
+  ok((!s.through || s.stall >= 0.1) && (!d.through || d.stall >= 0.5), `mutation: the collider not put where the body is: a walk up 0.48 m risers at 144 frames a second stalls again (${s.through ? `${n2(s.stall)} s` : `stopped at x ${n2(s.at)}`}), and a walk down 0.42 m risers on 0.79 m treads at 240 sticks (${d.through ? `${n2(d.stall)} s` : `stopped at x ${n2(d.at)}`})`);
   const noStep = await mutant('    mv.x = ux * across;\n    mv.y = up - downHit.time_of_impact;\n    mv.z = uz * across;\n    this.took = true;', '    this.took = false;');
   const k = await climb(noStep, 60, 0.48, 0.315, 0.65);
   ok(!k.through || k.stall > 0.5, `mutation: no step taken: a walk up 0.48 m risers at 60 frames a second stalls (${k.through ? `${n2(k.stall)} s` : `stopped at x ${n2(k.at)}`})`);

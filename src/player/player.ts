@@ -438,6 +438,12 @@ export class Player {
   /** Ground and air movement: the original game's numbers, or Jedi Academy's (see jkaMove.ts). */
   moveProfile: 'swg' | 'jka' = 'jka';
   readonly jka = new JkaMovement();
+  /**
+   * Half of what this frame's air took off the velocity, metres a second, added to the end speed for the move so the body
+   * moves at the frame's average speed (the movement pass, wave 0b): Jedi Academy's own (`JkaMovement.lead`), or the plain
+   * profile's, nought on the ground, swimming, and on the rope, whose own step holds the swing on the end speed.
+   */
+  private readonly airLead = new THREE.Vector3();
   /** The lightsaber move system (Jedi Academy's styles, swings and chains). */
   readonly saber = new SaberCombat();
   /**
@@ -3552,7 +3558,14 @@ export class Player {
       this.vel.z += (move.z * speed - this.vel.z) * k;
     }
 
-    if (!this.swimming && this.moveProfile !== 'jka') this.vel.y -= g * dt;
+    // The air's step's lead for the move (the movement pass, wave 0b): Jedi Academy's own, or the plain profile's gravity's.
+    const lead = this.airLead;
+    lead.set(0, 0, 0);
+    if (!this.swimming && this.moveProfile !== 'jka') {
+      const y0 = this.vel.y;
+      this.vel.y -= g * dt;
+      if (!this.grounded) lead.y = 0.5 * (y0 - this.vel.y);
+    } else if (!this.swimming) lead.copy(this.jka.lead);
     // Falling into deep water: the plunge slows quickly.
     if (depth > 0 && !this.swimming && this.vel.y < -4) this.vel.y += (-4 - this.vel.y) * (1 - Math.exp(-dt * 8));
     // Sliding down a face too steep to stand on (wave 2b's slope limit): gravity's share along it, before the move.
@@ -3567,9 +3580,19 @@ export class Player {
     else this.controller.enableSnapToGround(0.35);
     this.slope.controllerFor(this.controller);
     const filter = this.inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : groups(Group.all, Group.all);
+    // The move at the frame's average speed, the end speed plus the air's lead (OpenJK's slide move), off the rope: attached,
+    // the rope's own step holds the swing on the end speed, its correction with it (moved at the average, a pendulum gains a
+    // seventh of its energy in 20 s at 60 fps; mended only on the frames the rope bore load, a tow's pay-out and every swing's
+    // trace moved). So a jump with a slack line in still stands lower than one without by what the mend added.
+    if (this.grapple.attached) lead.set(0, 0, 0);
     let moveX = this.vel.x * dt;
     let moveY = this.vel.y * dt;
     let moveZ = this.vel.z * dt;
+    if (lead.y !== 0) moveY = (this.vel.y + lead.y) * dt;
+    if (lead.x !== 0 || lead.z !== 0) {
+      moveX = (this.vel.x + lead.x) * dt;
+      moveZ = (this.vel.z + lead.z) * dt;
+    }
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (`StepUp`).
     const su = this.stepUp.at;
     su.x = this.pos.x;

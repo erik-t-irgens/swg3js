@@ -31,8 +31,12 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 
 const PRE_WAVE = '33d3e67';
-/** The digest of the day-one traces under 33d3e67's own walker (what a checkout with no history is held to). */
-const WALK_TRACE = '92325a5f253b3b3c';
+/**
+ * The digest of the day-one traces under 33d3e67's own walker (what a checkout with no history is held to). Recorded again at
+ * the movement pass's jump mend (wave 0b), that walker handed the mend as every day-one harness is (`OLD` in oldModules.ts):
+ * the short drops off each tread's nosing move at the frame's average speed (it was '92325a5f253b3b3c').
+ */
+const WALK_TRACE = 'c75c4ac39d49c31e';
 type WaveBody = typeof import('./stairsWaveBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 const R0 = 0.2108;

@@ -35,8 +35,12 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 
 const PRE_WAVE = 'e2b9776';
-/** The digests of the day-one traces under e2b9776's own modules (what a checkout with no history is held to). */
-const BODY_TRACE = 'fe635578ea670ea8';
+/**
+ * The digests of the day-one traces under e2b9776's own modules (what a checkout with no history is held to). The body's
+ * recorded again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in
+ * oldModules.ts): its jumps and drops move at the frame's average speed (it was 'fe635578ea670ea8').
+ */
+const BODY_TRACE = '3cb888e4a3b7afba';
 const PACK_TRACE = 'a92777031e8f7876';
 
 type Harness = typeof Today;

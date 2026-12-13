@@ -29,9 +29,13 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-/** The commit, the digest of its own harness over the scenes below, and how many frames that was. */
+/**
+ * The commit, the digest of its own harness over the scenes below, and how many frames that was. Recorded again at the movement
+ * pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in oldModules.ts): the crouched
+ * jump and the drops off the stairs move at the frame's average speed (it was '996f0a7ac1826696…', 7777 frames).
+ */
 const BASE = '12ae8ad';
-const RECORDED = { digest: '996f0a7ac182669631d7b363e54c81c00b140772108b7b7fae6c64fca73c7768', frames: 7777 };
+const RECORDED = { digest: '721568756c9449450b658640fefdb7ec190f71f87a86cf50ab9fb185fe06ebdf', frames: 7777 };
 
 type Harness = Pick<typeof Today, 'TestBody' | 'box' | 'ground' | 'makePhysics'>;
 type Body = InstanceType<typeof Today.TestBody>;

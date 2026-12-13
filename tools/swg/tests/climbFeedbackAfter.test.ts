@@ -27,17 +27,22 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
+// Both recorded again at the movement pass's jump mend (wave 0b; they were '0bd3af6f8e1e42d4…' / '4170715a5e7c3678…' / 748417
+// and 'b5b508068c701bb9…' / 'ca0b950d832a2bbb…' / 748410): in the air the body moves at each frame's average speed, and 30
+// and 60 now jump alike. In both, the 1.3 m obstacles are jumped over at 30 and 60 as at 144 and 240; the standing reach lip
+// is taken at 60 by the wall climb in the air, the running one at 30 straight from the jump; S at gap-behind-2.0 at 30 no
+// longer reaches B (the look and Space still do); every other run moved in its numbers alone.
 /** The round's shipped settings (both makers' items). */
 const SHIPPED = {
-  digest: '0bd3af6f8e1e42d4d8a9ffbb29b726780ffd68d46d0f9ff9442e4f799b8e8fb5',
-  summaries: '4170715a5e7c36782bc49125e1897d3c308c4e9e7211f31367d9cfb5aa3584be',
-  frames: 748417,
+  digest: '366d8c1ff46e4c2e7dd37e2e39bd03236020993210fc359bdd162695579b1e16',
+  summaries: 'bf136cc12611ac9c166ca27776682128734d8474d1b358b486257bf3d568eb87',
+  frames: 748149,
 };
 /** The body's switches at their other setting: maker A's climbing alone. */
 const BODY_OFF = {
-  digest: 'b5b508068c701bb9988449a8f197838a48dfa1e436e86595c20f72e3ca9fbef2',
-  summaries: 'ca0b950d832a2bbb3fe4f66d7d0d32fab0aecfddf300ae97e9ba044a78ab09de',
-  frames: 748410,
+  digest: '3e01b5845661aebec1e1341dd3857a0a90bc42d7c50323b899c8f3de92b346e8',
+  summaries: '26b229162549bc176889bd4ce632d48de3ac316af786a403acb8b155003a10c1',
+  frames: 748150,
 };
 
 const pieces = climbCourse().pieces;

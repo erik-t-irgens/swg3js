@@ -29,8 +29,12 @@ const note = (what: string) => console.log(`note ${what}`);
 
 /** The commit wave 3 started from. */
 const PRE_WAVE = '23d7898';
-/** The digest of the scenes' traces under 23d7898's own harness and slope rule (what a checkout with no history is held to). */
-const BEFORE_TRACE = '82f05dd065fa6bca';
+/**
+ * The digest of the scenes' traces under 23d7898's own harness and slope rule (what a checkout with no history is held to).
+ * Recorded again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD`
+ * in oldModules.ts): the drops and the jump move at the frame's average speed in the air (it was '82f05dd065fa6bca').
+ */
+const BEFORE_TRACE = '3578dca0d64a352a';
 
 type Harness = typeof import('./grappleBody.ts');
 type Physics = Awaited<ReturnType<Harness['makePhysics']>>;

@@ -22,10 +22,14 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
+// (Every digest below recorded again at the movement pass's jump mend, wave 0b: the body in the air moves at each frame's average
+// speed. Of the sprints at faces too high, the 1.3 m obstacle 0.3 m deep's at every rate and the 0.8 m deep's at 30, 60 and 240
+// moved, each still stopping with nothing vaulted, dived or clambered; the braced lips' did not. They were 1815423af59d9d7a…,
+// c1387ce7ead95068…, 9e88b42d…, 8ccee977…, e93d8958…, 058393e4…, c5c92db5…, 4bb6901d…, eaf771b1… and 1ac59062eb938cfa….)
 /** The scenes' whole trace at 5333b88 (the rope chain round, before this round): recorded then, with the same scenes. */
-const OFF_DIGEST = '1815423af59d9d7a88c422ff85b5a4324f3f9c7c2321cca44c24a184cb4fc1b8';
+const OFF_DIGEST = 'ce458a9456fd75b241997cf220c98f711c403320cf6b4e9b42b9a5773886bd9b';
 /** The walks' and the runs' alone at 5333b88. */
-const PLAIN_DIGEST = 'c1387ce7ead950683f5bf29bb993da92a6ef9adf7d7cf9b7d285b7abbca6b084';
+const PLAIN_DIGEST = '34c2cf467b04223306ad7b7c86c51e289569df0c6d0eb43ad3597af65c399968';
 /** The sprints at the faces too high for anything at 5333b88 (each run's own trace): a sprint there still stops as today. */
 const HIGH_AT_BASE: Readonly<Record<string, string>> = {
   'lip-braced-1.8@30:sprint': '4b7ae2974c0033d9',
@@ -36,14 +40,14 @@ const HIGH_AT_BASE: Readonly<Record<string, string>> = {
   'lip-braced-2.4@60:sprint': 'f6672bfd6a6b65de',
   'lip-braced-2.4@144:sprint': '8b25d28d1c428ef0',
   'lip-braced-2.4@240:sprint': '853d58dd6deb93b3',
-  'obstacle-1.3x0.3@30:sprint': '9e88b42d3ff4c5f9',
-  'obstacle-1.3x0.3@60:sprint': '8ccee977022d5ddc',
-  'obstacle-1.3x0.3@144:sprint': 'e93d8958854bec71',
-  'obstacle-1.3x0.3@240:sprint': '058393e4cdd80129',
-  'obstacle-1.3x0.8@30:sprint': 'c5c92db59104efa1',
-  'obstacle-1.3x0.8@60:sprint': '4bb6901d9ef5b176',
+  'obstacle-1.3x0.3@30:sprint': '61ae51723d312b7e',
+  'obstacle-1.3x0.3@60:sprint': '9a58074ed928136f',
+  'obstacle-1.3x0.3@144:sprint': 'c5a2f19652c75f5f',
+  'obstacle-1.3x0.3@240:sprint': '57209edf73ffbc74',
+  'obstacle-1.3x0.8@30:sprint': '5a008690b4017d5c',
+  'obstacle-1.3x0.8@60:sprint': '010e2c073ce3fd4d',
   'obstacle-1.3x0.8@144:sprint': '13ee6adac0b2543f',
-  'obstacle-1.3x0.8@240:sprint': 'eaf771b12921aa78',
+  'obstacle-1.3x0.8@240:sprint': '283d284cde92b436',
   'obstacle-1.3x1.5@30:sprint': '8713b4d7db273a90',
   'obstacle-1.3x1.5@60:sprint': '2d4860f1ed1950e1',
   'obstacle-1.3x1.5@144:sprint': '1ab3f7aa6ab8f8ea',
@@ -56,7 +60,7 @@ const HIGH_AT_BASE: Readonly<Record<string, string>> = {
  * the capsule kept off the obstacle, raised onto its top or held at its face, moves every vault's frames; makers' was
  * 9ca0347a6d7f76d7b278827163a8f7faaa4ef7c2fc3a6acae45a1a9381d2eef6).
  */
-const AFTER_DIGEST = '1ac59062eb938cfa9be8064134f00d32c0b6b300c558772aeb64ce8605a41257';
+const AFTER_DIGEST = 'ed52d5ce2815340d69bcc5250d086380eabb61f7fe211a4a9a0203e6f343f2ad';
 
 // ---- the other setting: the rope chain round's to the bit ----------------------------------------------------------------------
 {

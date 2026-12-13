@@ -25,10 +25,13 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
+// (Every digest below recorded again at the movement pass's jump mend, wave 0b: the jumps to the bar and the ledges, the hops
+// and the falls move at the frame's average speed; this file's checks of what the body did hold as they were. The bar's were
+// '38b20b434688ef27…' (9569 frames) and 'e6c87227448b3b8e…'; the ledges' scenes' as each line's note says.)
 /** `5e8f23b`'s own bar session (recorded at that commit, nothing of the round yet written): the switches' other settings must give it to the bit. */
-const BARS_BEFORE = { digest: '38b20b434688ef27e44a7100d546bcedf1618b3aebecd7c7dfafcef098e44c21', frames: 9569 };
+const BARS_BEFORE = { digest: 'a2f2654447ff22ce222662c2cecb9df6848c9c1ac5b043a54d87bd353c64ddca', frames: 9570 };
 /** The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18). */
-const BARS_SHIPPED = { digest: 'e6c87227448b3b8e59bf2f201102bc87acbf22dbad195cd93db6c0a9d7d83fb3', frames: 10551 };
+const BARS_SHIPPED = { digest: '09340301ad7b1c982ac6c0cb12dda6a07fda0762cd30be1a779a2cea695d0a58', frames: 10551 };
 
 const MORE = new Float64Array(6);
 /** The round's own numbers of a frame (the shipped run's). */
@@ -73,17 +76,19 @@ for (const off of [true, false]) {
 // trace beside the round's own numbers of each frame (the cue's rise and lift, the legs laid under and their share, the hips' lag,
 // the free jumps behind), recorded from this run.
 const LEDGE_BEFORE: Record<LedgeScene, { digest: string; frames: number }> = {
-  freeCue: { digest: '2bb6cfdcb3b63387982113d1c7d161822d4c2f52fc4785d70730eaccdd757732', frames: 3470 },
-  freeLadder: { digest: '6f30056cd7b4283de1b214ef88db5c37706bf5387c341d152116e216455a3c68', frames: 5377 },
-  bracedLadder: { digest: '5b1ee90c47606409867882b7932c8fa185426d02d605bdacb1b45711d4dc1605', frames: 5204 },
-  freeBehind: { digest: 'e30ca6b0dbc5f0197516a663ca00851e2422cd2002bc8549dfdbf298d7293786', frames: 2380 },
+  // (were 2bb6cfdcb3b63387…, 6f30056cd7b4283d… at 5377 frames, 5b1ee90c47606409…, e30ca6b0dbc5f019…)
+  freeCue: { digest: '7fd62da3ec11adf30c905259c734cc091c842f0ed5f684f0285771dd4391374e', frames: 3470 },
+  freeLadder: { digest: '8e0b19f92eb55e3d522ef0944e208734c775a4378a6d42b5b3e0504d775b600c', frames: 5376 },
+  bracedLadder: { digest: '50a448fd40a75a7e2ab9ec582ec67aa8a4b782b690c11c90459b24a1764bf952', frames: 5204 },
+  freeBehind: { digest: '62561696a101ea20a40130faa9ee46ab27f5f624db610c2fcbf63467f9da0db4', frames: 2380 },
 };
 /** The shipped settings' (recorded from this run's first pass, 2026-11-18). */
 const LEDGE_SHIPPED: Record<LedgeScene, { digest: string; frames: number }> = {
-  freeCue: { digest: 'fc1bd31ff2a398b9096a6420301ab47356939826c4639d3b469864633cf220f6', frames: 3470 },
-  freeLadder: { digest: '528ccf7a8ca942121638de6be03400c3c8f209972eb404295437ecd0eb265d04', frames: 5377 },
-  bracedLadder: { digest: '7e9544abccead2e28f51a9757a7d4df83ddd4d5586d0d51ce6a1b66f44f06c0e', frames: 5204 },
-  freeBehind: { digest: '94ba809e5cdb89c313d22c8b920951d5b955a020a86f3dd9058c1eeeef8ae032', frames: 2380 },
+  // (were fc1bd31ff2a398b9…, 528ccf7a8ca94212… at 5377 frames, 7e9544abccead2e2…, 94ba809e5cdb89c3…)
+  freeCue: { digest: 'e7bf54c4b6ea62c82cedab3d1353eb7ce48e973264899877c04d93c5da2c8040', frames: 3470 },
+  freeLadder: { digest: '11194b276a6f5391660b0de37cfcc9ff1ca326d91d77bcc571205fda22aceae8', frames: 5376 },
+  bracedLadder: { digest: 'da241657bc98628d16619300283a661ae2f7c0fe7cd5e86509a7222a5b1efd26', frames: 5204 },
+  freeBehind: { digest: '12ec4652fa40df2619efd3334a2b0d4365e631891b876bb093531c83ba1959b3', frames: 2380 },
 };
 const LMORE = new Float64Array(10);
 function ledgeMore(h: ReturnType<typeof createHash>) {

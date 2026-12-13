@@ -183,11 +183,16 @@ for (const angle of [56, 58, 60, 62]) {
     // air grounded, and the mend synced its collider there, which at 144 and 240 took the rebound away; `StepUp.reach` leaves
     // such a body to the controller as it was). At 30 and 60 the body clings and does not rebound, under either rule: the
     // controller calls it grounded on every frame there, an older fault the mend does not touch.
+    // (Since the jump's mend, the movement pass's wave 0b, the body's first frames in the air move at their average speed, half
+    // its end speed's drop on the first: at 240 the cling the controller's fault gives a body at rest against the wall lasts
+    // about a third of a second where it lasted a twentieth, so a press 0.3 s in meets the cling under either rule and nothing
+    // rebounds; past it, at 0.4 and 0.7 s, it rebounds as before. The cling is the older fault above, not the mend's.)
     const sameAs = (a: { specials: string[]; climbs: number }, b: { specials: string[]; climbs: number }) => a.specials.join() === b.specials.join() && a.climbs === b.climbs;
     for (const fps of [144, 240]) {
       const was2 = [await fall(3, 'before', press, 'before', fps), await fall(3, 'on', press, 'before', fps)];
       const mended = [await fall(3, 'before', press, 'mended', fps), await fall(3, 'on', press, 'mended', fps)];
-      ok(sameAs(mended[0], was2[0]) && sameAs(mended[1], was2[1]) && mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD'), `  and under the step-up's mend the same fall at ${fps} frames a second rebounds as it did under the step-up as it was, the climb off and on (${mended.map((m) => `${m.specials.join() || 'none'}, climbs ${m.climbs}`).join('; ')})`);
+      const clings = fps === 240 && press < 0.35;
+      ok(sameAs(mended[0], was2[0]) && sameAs(mended[1], was2[1]) && (clings || mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD')), `  and under the step-up's mend the same fall at ${fps} frames a second ${clings ? 'is' : 'rebounds as'} it ${clings ? 'is' : 'did'} under the step-up as it was, the climb off and on (${mended.map((m) => `${m.specials.join() || 'none'}, climbs ${m.climbs}`).join('; ')})`);
     }
   }
   const plain = await fall(0, 'on', 0.4);

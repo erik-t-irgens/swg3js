@@ -709,9 +709,12 @@ function intoBox(b: Body, lo: readonly number[], hi: readonly number[]): number 
  * The shipped settings (recorded from this run's first pass, 2026-11-18, d255d2ba…; recorded again by the fixer the same day
  * once the course's platforms stood at the bands' middles, `ropeLandTops`, so every landing's frames moved).
  */
-const SHIPPED = { digest: 'f39ac4a20346a14f87baeaff4069a50d778d122803ff8d5a019e351b4936e9a6', frames: 30925 };
+// (Both recorded again at the movement pass's jump mend, wave 0b: the run at the rope, the let-go's flight and the landings move
+// at the frame's average speed; this file's checks of the bands, the ends and the stands hold as they were. They were
+// 'f39ac4a20346a14f…' and 'fcb21944ef884692…'.)
+const SHIPPED = { digest: '4756c33cd02b868b5ea0a60ca48bb15bfdafff964f5ad00c1fe4becbc23576bb', frames: 30925 };
 /** `CLIMB_ROPES_BEFORE`: the ropes 'off' (the rope its column, never grabbed) and the let-go 'plain'. */
-const BEFORE = { digest: 'fcb21944ef884692fe9af49712b45bf07b18581edfbdd3b34a11735f66d6162f', frames: 45070 };
+const BEFORE = { digest: '63319d55b09a0d0414371e01d9d1355c89725255212714a1ed84050a5b13e5d0', frames: 45070 };
 async function landingTrace(fps: number, id: string, h: ReturnType<typeof createHash>): Promise<{ frames: number; ended: string }> {
   const s = await standPiece(climbCourse({ ropeLands: true, pieces: [id] }).pieces[0]);
   const { b } = bodyAt(s, 'stand', fps);

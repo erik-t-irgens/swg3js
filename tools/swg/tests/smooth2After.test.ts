@@ -24,10 +24,15 @@ const ok = (cond: boolean, what: string) => {
   checks++;
   console.log(`ok   ${what}`);
 };
+// Recorded again at the movement pass's jump mend (wave 0b; they were 'cb23818f37df1e47…' / '167f51d98054de31…' / 811554): in
+// the air the body moves at each frame's average speed, and 30 and 60 now jump alike. The 1.3 m obstacles are jumped over at 30
+// and 60 as at 144 and 240; the standing reach lips are taken at 60 by the wall climb in the air (the free one, with no wall,
+// not at all), the running ones at 30 straight from the jump; bend-inner-30 at 144 writes a turn of nought; every other run
+// moved in its numbers alone.
 const SHIPPED = {
-  digest: 'cb23818f37df1e47bf92e8d26a24bd453343022a549e72998cade0e0e72b8073',
-  summaries: '167f51d98054de31f4ce4f1cd86b38512b147e2cd4ec07b52a69002d476edc5c',
-  frames: 811554,
+  digest: 'b59bd207ff9768a37b82423faf58852302028dc25051aecdd609aa50434a7570',
+  summaries: '883a3feb36ca44ca7c37df8a705e44b3053167907d2458ef57a7128bf71937a0',
+  frames: 809394,
 };
 resetClimbTune();
 resetMoveTune();

@@ -19,10 +19,13 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
+// (Both recorded again at the movement pass's jump mend, wave 0b: the running jump at the rope and the fall off it move at the
+// frame's average speed; this file's checks of what the body did hold as they were. They were 'b7e362af52acf65e…' (8991 frames)
+// and '9daff97ece88da4b…' (9051).)
 /** The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18). */
-const SHIPPED = { digest: 'b7e362af52acf65eb54cf9138d724e8a4514cb6139d2c7c21b9555828186956a', frames: 8991 };
+const SHIPPED = { digest: '686df5e002367c8dbe08ee625d3b4b2baf967f3e015787776df832acc9e15571', frames: 8991 };
 /** `climb.ropes` 'off': the rope piece its column. */
-const OFF = { digest: '9daff97ece88da4b8c9746a452bc2730f07bfbe42b1d3faecce7ecfd8dcb193a', frames: 9051 };
+const OFF = { digest: 'ad04ef04b014f0c60dc6edc61073976e23bb8b6d38a180731f953334fef301fe', frames: 9053 };
 
 interface Run {
   frames: number;

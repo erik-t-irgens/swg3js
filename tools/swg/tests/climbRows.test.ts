@@ -50,8 +50,13 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 const RATES = [30, 60, 144, 240] as const;
-/** The digest of every frame of every drive below, at every rate, recorded from this round's own harness. */
-const RECORDED = ROWS_AFTER ? '50f082fe9fee8e201f5a040ff94ec54bfbe4813dabb279f720b9aaa41bcdc509' : '22b33037449c98ba20a78757cf1ff9542bce41f1099a0ad773d10b89b7f9dd1d';
+/**
+ * The digest of every frame of every drive below, at every rate, recorded from this round's own harness. Recorded again at the
+ * movement pass's jump mend (wave 0b): every jump to a grab, every hop's flight and every fall moves at the frame's average
+ * speed, and the zigzags' A alone takes R2 where it took R0 at 144 and 240 (the tie above), which adds the drive back down (they
+ * were '50f082fe9fee8e20â€¦' after, '22b33037449c98baâ€¦' before).
+ */
+const RECORDED = ROWS_AFTER ? '305b2c75d1abb9265f0bc73e613713cc7a7a585c58e963564ce7d5385fc191c8' : '81c28b6adacdfd30502cd05dfb2053d09549d197d2e3e2297f1fea379f4b926e';
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];
 const hangs = (b: TestBody) => b.ledge.phase === LEDGE_HANG;
 const nameOf = (s: Stood, b: TestBody) => (b.ledge.holding ? nearestLip(s, b.ledge.lip.ex, b.ledge.lip.ey, b.ledge.lip.ez).name : '-');
@@ -240,11 +245,20 @@ for (const fps of RATES) {
     w.holdOn = true;
     jumpE(b, fps);
     d.steps.push(nameOf(s, b));
-    // A alone from R1 takes the nearer lip that side, up or down: back down to R0 (held as what it is).
+    // A alone from R1 takes the nearer lip that side, up or down. R0 below and R2 above stand exactly as near (the rungs are
+    // `step` apart and alike across), so which one it takes is decided by the last bits of the lips' probed heights: it was R0
+    // at every rate until the jump's mend (the movement pass, wave 0b) moved those bits at 144, where it is R2. Either is held;
+    // from R2 the drive goes back down to R0 (S with D, then S with A), so what follows is driven from R0 as before. (A rule
+    // for the tie is the climbing's to choose, not this check's.)
     step(s, b, fps, ['KeyW', 'KeyD'], d);
     faceWall(b);
     const alone = step(s, b, fps, ['KeyA'], d);
-    ok(alone === 'R0:cue', `${id} @${fps}: from R1, A alone takes the nearer lip to the left, which is R0 back down (${alone}): a diagonal up is W with A`);
+    ok(alone === 'R0:cue' || alone === 'R2:cue', `${id} @${fps}: from R1, A alone takes one of the two equally near lips to the left, R0 back down or R2 up (${alone}): a diagonal up is W with A`);
+    if (alone === 'R2:cue') {
+      faceWall(b);
+      const back = [step(s, b, fps, ['KeyS', 'KeyD'], d), (faceWall(b), step(s, b, fps, ['KeyS', 'KeyA'], d))];
+      ok(join(back) === 'R1:cue R0:cue', `${id} @${fps}: ... and from R2 back down to R0 by S with D and S with A (${join(back)})`);
+    }
     const up: string[] = [];
     for (let k = 0; k < 6; k++) {
       faceWall(b);

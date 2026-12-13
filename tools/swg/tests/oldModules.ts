@@ -14,8 +14,30 @@ export const PRE_PASS = 'e6c2578';
 export const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 
 /**
+ * The movement pass, wave 0b, the jump's mend (his Q19): in the air the body moves at the frame's average speed, the end speed
+ * plus half of what its air took (`JkaMovement.lead`), where every harness before it moved at the end speed. A day-one check
+ * that holds today's code to an earlier commit's is about everything else that commit's round changed, so the grapple harness
+ * read out of git is handed the mend's own lines, the very expressions today's harness steps (`mendJump`), and the jump is the
+ * one difference left out of every such check. `mendJump` false loads the harness as it stood: the mend's own test runs the
+ * code before it beside today's that way. An old harness that runs with the old movement (which has no lead) is left as it was.
+ */
+export const OLD = { mendJump: true };
+
+/** The grapple harness's text at an earlier commit with the jump's mend in its frame (see `OLD`); today's own is left as it is. */
+export function mendJump(text: string): string {
+  if (text.includes('airLead') || text.includes('mendLead')) return text;
+  const plunge = '    // Falling into deep water: the plunge slows quickly.';
+  const moveZ = '    let moveZ = this.vel.z * dt;';
+  if (text.split(plunge).length !== 2 || text.split(moveZ).length !== 2) throw new Error('mendJump: the old harness has no single place for the mend');
+  return text
+    .replace(plunge, `    const mendLead = this.swimming ? undefined : this.jka.lead;\n${plunge}`)
+    .replace(moveZ, `${moveZ}\n    if (mendLead && !(this.hooks && g.attached)) {\n      if (mendLead.y !== 0) moveY = (this.vel.y + mendLead.y) * dt;\n      if (mendLead.x !== 0 || mendLead.z !== 0) {\n        moveX = (this.vel.x + mendLead.x) * dt;\n        moveZ = (this.vel.z + mendLead.z) * dt;\n      }\n    }`);
+}
+
+/**
  * Each named file's text at a commit, LF, or null where git cannot give one. `SWG3JS_NO_OLD=1` answers null whatever git
- * holds: how a test's path for a checkout with no history (its recorded hashes alone) is run on purpose.
+ * holds: how a test's path for a checkout with no history (its recorded hashes alone) is run on purpose. The grapple harness
+ * comes with the jump's mend in it (`OLD`).
  */
 export function oldTexts(files: readonly string[], commit = PRE_PASS): Map<string, string> | null {
   if (process.env.SWG3JS_NO_OLD === '1') return null;
@@ -25,6 +47,8 @@ export function oldTexts(files: readonly string[], commit = PRE_PASS): Map<strin
   } catch {
     return null;
   }
+  const harness = texts.get('tools/swg/tests/grappleBody.ts');
+  if (harness !== undefined && OLD.mendJump) texts.set('tools/swg/tests/grappleBody.ts', mendJump(harness));
   return texts;
 }
 

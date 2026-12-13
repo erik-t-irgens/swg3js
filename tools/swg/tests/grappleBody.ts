@@ -188,6 +188,8 @@ export class TestBody implements GrappleBody {
   readonly controller: RAPIER.KinematicCharacterController;
   colliderOffsetY = CAPSULE_RADIUS + STAND_HALF_HEIGHT;
   readonly jka = new JkaMovement();
+  /** The air's lead for the move (the player's `airLead`). */
+  readonly airLead = new THREE.Vector3();
   readonly grapple: Grapple;
   readonly input: TestInput;
   readonly cmd: MoveCommand;
@@ -804,6 +806,10 @@ export class TestBody implements GrappleBody {
       if (ev.damage > 0) this.fallDamage += ev.damage;
       this.rollSaved += ev.rollSaved;
     }
+    // The air's step's lead for the move (the player's own lines, Jedi Academy's profile being the harness's only one).
+    const lead = this.airLead;
+    lead.set(0, 0, 0);
+    if (!this.swimming) lead.copy(this.jka.lead);
     // Falling into deep water: the plunge slows quickly.
     if (depth > 0 && !this.swimming && this.vel.y < -4) this.vel.y += (-4 - this.vel.y) * (1 - Math.exp(-dt * 8));
     if (this.slope.sliding) this.slope.share(this.vel, dt, this.jka.gravity);
@@ -811,9 +817,16 @@ export class TestBody implements GrappleBody {
     if (this.vel.y > 0.5 || this.swimming || this.slope.sliding || (this.hooks && g.attached && g.modes.swinging)) this.controller.disableSnapToGround();
     else this.controller.enableSnapToGround(0.35);
     this.slope.controllerFor(this.controller);
+    // The move at the frame's average speed, off the rope (the player's own lines).
+    if (this.hooks && g.attached) lead.set(0, 0, 0);
     let moveX = this.vel.x * dt;
     let moveY = this.vel.y * dt;
     let moveZ = this.vel.z * dt;
+    if (lead.y !== 0) moveY = (this.vel.y + lead.y) * dt;
+    if (lead.x !== 0 || lead.z !== 0) {
+      moveX = (this.vel.x + lead.x) * dt;
+      moveZ = (this.vel.z + lead.z) * dt;
+    }
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (the player's own lines).
     const su = this.stepUp.at;
     su.x = this.pos.x;

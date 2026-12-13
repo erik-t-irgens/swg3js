@@ -457,8 +457,10 @@ await section(9, 'the cliff', async () => {
   // ridge and the fall-back bends crawl down the face: from the true height at 144 the rope wraps 15 to 53 times. Measured
   // over 60 runs a rate, that is the line's and the rope's (the review of Stairs II), never the step's: the same scene a
   // third of a metre off the line makes its one bend at the ridge at every rate under either rule. Left for the grapple. The
-  // scene as it was written is held under 'before'; under 'mended' it is run off the line.
-  for (const [rule, z] of [['before', 0], ['mended', 0.37]] as const) {
+  // scene as it was written was held under 'before'; under 'mended' it is run off the line. Since the jump's mend (wave 0b of
+  // the movement pass: the walk off the top drops at the frame's average speed) the seam catches the rope under 'before' too, at
+  // 60 frames a second (two bends, both on the ground), so 'before' is run off the line as well.
+  for (const [rule, z] of [['before', 0.37], ['mended', 0.37]] as const) {
   LOCO_TUNE.step.rule = rule;
   for (const fps of FPS) {
     const { physics, b } = await scene((p) => {
@@ -1452,15 +1454,20 @@ await section(18, 'on the ground with the hook in', async () => {
         b.key('Space', false);
         return { rise: high - y0, landed, attached: b.grapple.attached };
       };
+      // (Since the jump's mend, wave 0b of the movement pass, a body in the air moves at its frame's average speed, but not with
+      // the line in: attached, the rope's own step holds the body on the end speed, as the pendulum's energy needs. So the line's
+      // jump is the plain one as it stood before the mend: lower than today's plain jump by exactly what the mend added, half
+      // the take-off speed times the frame's time (9.5 cm at 30 fps for the plain jump). Held to that within the centimetre.)
+      const mendLift = (rise: number) => (Math.sqrt(2 * G * rise) * dt) / 2;
       // Anybody but a Jedi (Force Jump 0, whose held jump is a tap's): Space held half a second with the line in is
       // the plain jump held as long.
       const plain0 = await jumpApex(false, 0, 0.5);
       const roped0 = await jumpApex(true, 0, 0.5);
-      ok(Math.abs(roped0.rise - plain0.rise) <= 0.01 && roped0.landed && roped0.attached && plain0.rise > 0.5, `${fps} fps, Force 0: Space held jumps ${r3(roped0.rise)} m with the line in against a plain ${r3(plain0.rise)} m (within 1 cm), and lands still attached`);
+      ok(Math.abs(plain0.rise - mendLift(plain0.rise) - roped0.rise) <= 0.01 && roped0.landed && roped0.attached && plain0.rise > 0.5, `${fps} fps, Force 0: Space held jumps ${r3(roped0.rise)} m with the line in against a plain ${r3(plain0.rise)} m less the mend's ${r3(mendLift(plain0.rise))} (within 1 cm), and lands still attached`);
       // A Jedi's tap is the plain tap.
       const tap3 = await jumpApex(false, 3, 0);
       const ropedTap3 = await jumpApex(true, 3, 0);
-      ok(Math.abs(ropedTap3.rise - tap3.rise) <= 0.01 && ropedTap3.landed && ropedTap3.attached, `${fps} fps, Force 3: a tap jumps ${r3(ropedTap3.rise)} m with the line in against a plain tap's ${r3(tap3.rise)} m (within 1 cm), and lands still attached`);
+      ok(Math.abs(tap3.rise - mendLift(tap3.rise) - ropedTap3.rise) <= 0.01 && ropedTap3.landed && ropedTap3.attached, `${fps} fps, Force 3: a tap jumps ${r3(ropedTap3.rise)} m with the line in against a plain tap's ${r3(tap3.rise)} m less the mend's ${r3(mendLift(tap3.rise))} (within 1 cm), and lands still attached`);
       // A Jedi's held jump with the line in is the tap, by the design's own rule (§3.1, 1; research1 and research2):
       // off the ground on the rope the body is swinging, Space is the boost and the movement is handed no jump, so
       // the Force jump's hold never runs against the rope. The plain held jump beside it is the control, so the rule

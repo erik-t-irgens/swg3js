@@ -52,8 +52,12 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 const RATES = [30, 60, 144, 240] as const;
 const FREE_PIECES = extraIds().slice(18);
-/** The digest of every frame of every drive of the owner's pieces, at every rate. */
-const RECORDED = 'c3f1f0372b9286274d099d980566c1086830c6889822b2454257059616c331ad';
+/**
+ * The digest of every frame of every drive of the owner's pieces, at every rate. Recorded again at the movement pass's jump mend
+ * (wave 0b): every jump to a grab and every fall moves at the frame's average speed; what each drive did, row by row, is as it
+ * was but for a turn of nought written -0 on free-slope-25 at 60 and 144 (it was 'c3f1f0372b928627…', 347198 frames; now 347200).
+ */
+const RECORDED = '6bf3e2642450b010f2884210486a93d786e9125c8bac5633559d10f1dfa40007';
 const trace = createHash('sha256');
 let frames = 0;
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];
