@@ -2313,8 +2313,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // each sample sits `startShare` (T0.z) times its place's Bayer value over sixteen of the way into its own step (the frame's place's,
     // `RU.y`, under the fill-in, where the pixel marched is the frame's place; its own place's, `BAYER_SHARE`, with the fill-in off),
     // so the sixteen pixels of a four by four sample sixteen even places through every step, where his 5 m start offset moved them by
-    // a sliver of a step and left the even steps' slices whole. Held: a pixel's share is its place's alone, nothing cycles (`jitter`,
-    // TR.w, 0: every sample at its step's start).
+    // a sliver of a step and left the even steps' slices whole. Held: a pixel's own ray keeps its place's share, but under the fill-in
+    // the neighbours' rays it leans toward between its own frames change share each frame (`startShare`'s note) (`jitter`, TR.w, 0:
+    // every sample at its step's start).
     const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
     const evenLen = min(inBand, T0.y).toVar('swgCloudEvenLen');
     const ds = evenLen.div(max(float(steps), 1)).toVar('swgCloudDs');
