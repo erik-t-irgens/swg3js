@@ -493,7 +493,8 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(/if \(GPU\.webgpu\) this\.bodiesRead = readBodiesFile\(\)(\.then\(\(f\) => \(layAddedZones\(f\), f\)\))?\.catch\(\(\) => null\);\s*(\/\/[^\n]*\n\s*)*if \(GPU\.webgpu && this\.bodiesRead\) void this\.bodiesRead\.then\(\(\) => warmZoneLooks\(this\.packId, GPU\.rt!\.looks\)\);/.test(w), "the zone's kits are asked for as soon as the screen's read lands, never awaited, on WebGPU alone");
   const s = readFileSync(join(REPO, 'src', 'core', 'gpu', 'start.ts'), 'utf8');
   ok(/import \{ LookBaker \} from '\.\.\/\.\.\/sky\/look\/lookBake\.ts';/.test(s) && /looks: \(\(\) => \{\s*const baker = new LookBaker\(renderer\);/.test(s), 'the runtime makes one baker a session on the game\'s renderer');
-  const bake = readFileSync(join(REPO, 'src', 'sky', 'look', 'lookBake.ts'), 'utf8');
+  // With its line ends as git keeps them: the patterns cut on `\n`, and a CRLF checkout has `\r\n` (testing lesson on CRLF).
+  const bake = readFileSync(join(REPO, 'src', 'sky', 'look', 'lookBake.ts'), 'utf8').replace(/\r\n/g, '\n');
   // (The fixer of wave 5: a bake asked with `mayAsk` false puts off a look whose kit was never asked, its kit asked once the
   // screen is gone; one that may ask, or whose kit was asked, bakes as before.)
   // (the planet wave) a shown look's kit is waited on for what is left of the screen's one deadline, and its bake never refused by
