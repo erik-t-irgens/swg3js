@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, fadeSineOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -264,7 +264,8 @@ export interface CloudMarchUniforms {
   /**
    * The static wave, part 3: (the trace pixel's angle, radians: twice the tangent of the half field of view over the height of
    * the trace marched this frame, so a sample's footprint is its distance times this; version 2b's shortest and longest far step,
-   * times the scale; free). (The 2016 version: the held far cloud's soft read and its cell, and the fine walk's depth, out with them.)
+   * times the scale; the most a far step grows over the one before, `stepGrowth`). (The 2016 version: the held far cloud's soft read
+   * and its cell, and the fine walk's depth, out with them.)
    */
   t14: THREE.Vector4;
   /**
@@ -517,6 +518,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t1.x = T.farSteps;
   u.t14.y = sc * T.nearStep;
   u.t14.z = sc * T.farStep;
+  // ...and the most a far step may grow over the one before (`stepGrowth`, a share, unscaled), so the far part eases in at the join.
+  u.t14.w = T.stepGrowth;
   const t1 = u.t1;
   t1.y = T.reach;
   t1.z = sc * T.lightReach;
@@ -580,8 +583,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   l13.y = L.octaveBase;
   l13.w = L.groundBounce;
   // (The 2016 version: the lens's steps, the fine walk's search, the sun's glow, the held jitter's distance, the clear map's stride and
-  // the fine steps in cloud, `t7`, `t8`, `t12`, `t13.xy`, `t14.w` and `t16`, are out on this branch with their rules; version 2b's far
-  // steps write t14.yz, above.)
+  // the fine steps in cloud, `t7`, `t8`, `t12`, `t13.xy` and `t16`, are out on this branch with their rules; version 2b's far steps
+  // write t14.yzw, above.)
   const t13 = u.t13;
   // The static wave, part 3: the noise's mip biases, the lit samples' and the light march's (levels; -8 reads level 0 always).
   t13.z = T.noiseMip;
@@ -2366,8 +2369,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // fraction (the lean march's jitter, its own mask, `jitter` 0: the step's middle) into its own step. The far part starts where the
     // even part's last step ended (the even length, carried past the gaps), so no stretch of band is marched twice or skipped. (The
     // lean step's first kilometre, its lens steps and `nearReach`, never applies past 12 km of band; the sun's glow is out with 2a.)
+    // The far steps' rule is `farStepOf`: raised where the steps left would not reach the ray's end (`endT`, its last band's end within
+    // the reach or the scene's surface), so the clouds are never cut short of it, and held to `stepGrowth` (T14.w) over the step before,
+    // so the join with the even steps eases in.
     const jit = select(TR.w.greaterThan(0.5), float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x), float(0.5)).toVar('swgCloudJit');
     const farN = int(T1.x);
+    const endT = min(maxT, iv.reduce((a: Any, v: Any) => max(a, v.y), float(0))).toVar('swgCloudEndT');
     // The sample along the ray (the entry to start), the rest of its step past it (in-band metres: the next step starts there), and
     // its step's length (the even step, then each far one's own); the end of the band it stands in.
     const t = float(tEnter).toVar('swgCloudTT');
@@ -2387,9 +2394,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         });
         // The next step: in the even part the even step, its sample the start share into it (the k-th (k + share) steps into the bands);
         // past it the lean march's, its length by where it starts along the ray (this sample and the rest of its step: a gap jumped in
-        // between is not counted, so a far step after a gap is sized a little short), its sample the held fraction into it.
+        // between is not counted, so a far step after a gap is sized a little short), its sample the held fraction into it. The far
+        // step by `farStepOf`: the rule, raised to reach `endT` in the far steps left (this one counted), held to `stepGrowth` over the
+        // step before (`dsNow`, the even step for the first).
         const far = cs.greaterThanEqual(steps);
-        const len = select(far, clamp(t.add(rest).mul(T0.w), T14.y, T14.z), ds).toVar('swgCloudLen');
+        const len = float(ds).toVar('swgCloudLen');
+        If(far, () => {
+          len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));
+        });
         const lead = len.mul(select(far, jit, startAt)).toVar('swgCloudLead');
         t.addAssign(rest.add(lead));
         rest.assign(len.sub(lead));

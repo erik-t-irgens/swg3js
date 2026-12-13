@@ -7,6 +7,7 @@
 
 import { CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
+import type { JumpOps } from './cloudJump.ts';
 
 /**
  * The march's numbers: `CLOUD_TUNE` (the design's "ray budget, trace, update share, steps, reach 50 km, history, resets";
@@ -56,8 +57,8 @@ export const CLOUD_TUNE = {
   evenReach: 12_000,
   /**
    * The 2016 version 2b, past the even part (the lean march's own, `lean/1b`): a far step is this share of its distance from the lens
-   * (the screen's detail falls off as distance grows): 0.025, the lean march's. Smaller is finer and takes more steps; the far part
-   * stops at `farSteps`, so a ray that spends them all before the reach loses its farthest clouds.
+   * (the screen's detail falls off as distance grows): 0.025, the lean march's. Smaller is finer and takes more steps; where they
+   * would run out before the ray's end (`farSteps`), the far steps grow just enough to reach it (`farStepOf`).
    */
   grow: 0.025,
   /** ...never shorter than this, metres times the clouds' scale: 30, the lean march's near step (past 12 km of band 2.5% is 300 m already). */
@@ -66,9 +67,20 @@ export const CLOUD_TUNE = {
   farStep: 900,
   /**
    * ...and at most this many of them past the even part: 128, all the loop is built for (`FAR_STEPS_MOST`); at the starts a ray takes
-   * some 60 from 12 km to the 50 km reach and some 93 to a storm's 80 km. Fewer is cheaper and cuts the farthest clouds off first.
+   * some 60 from 12 km to the 50 km reach and some 93 to a storm's 80 km (72 and 105 with `stepGrowth` easing the join). Where
+   * the rule above would spend them before the ray's end (a smaller cloud scale, fewer far steps, a smaller share), the far steps
+   * grow just enough to reach it (`farStepOf`), so the clouds are never cut short of the reach; fewer is cheaper and coarser far off.
    */
   farSteps: 128,
+  /**
+   * ...and no far step more than this share longer than the step before it: 0.1, so the step, its noise's read floor and its jitter
+   * ease in from the even step at the join (12 km of band over 256 steps is 47 m; the far rule's first step is 300 m at least, and
+   * from the ground at a low angle some 725 m, a contour of changed detail across the deck) over some twenty steps instead of one. A
+   * share, unscaled. Larger eases faster (10, eleven times the step before, is near the join as it stood); smaller eases slower and
+   * spends more far steps (at 0.01 they may run out before the reach). The even part's Bayer share gives way to the far part's blue
+   * noise at the join all the same.
+   */
+  stepGrowth: 0.1,
   /**
    * The versions 2b and 2c's base (in place of his 5 m, `startOffset`): how far into its own step each sample may sit, a share of
    * the step, times the place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample
@@ -312,6 +324,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   nearStep: [2, 400],
   farStep: [50, 5000],
   farSteps: [0, 128],
+  stepGrowth: [0.01, 10],
   startShare: [0, 1],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
@@ -690,6 +703,33 @@ export function horizonFadeOf<N>(o: ShapeOps<N>, sinE: N, k: N): N {
  */
 export function fadeSineOf<N>(o: ShapeOps<N>, base: N, d: N): N {
   return o.div(base, o.max(d, o.k(1)));
+}
+
+/**
+ * The 2016 version 2b: one far step's length, one rule for the card (`JUMP_NODE`, the march's loop) and the node tests
+ * (`JUMP_NUM`). `at` is where the step starts along the ray (metres), `grow`, `near` and `far` the far steps' share of their
+ * distance and their shortest and longest (`t0.w`, `t14.y`, `t14.z`), `prev` the step before it (the even step for the first),
+ * `growth` the most a step may grow over the one before (`stepGrowth`, `t14.w`), `end` where the ray ends (its last band's end
+ * within the reach, or the scene's surface) and `left` the far steps left, this one counted.
+ *   1. The lean march's rule: the share of the distance, held between the shortest and longest.
+ *   2. Raised, where that would spend the steps left before the ray's end, to the least growth that still reaches it: steps growing
+ *      by a share s a step from `at` reach `at` (1 + s)^left, so s = (end / at)^(1 / left) - 1 (the gaps between bands counted as if
+ *      marched, so a little long). With every dial at its start this never binds; a smaller cloud scale, fewer far steps or a smaller
+ *      share make it, and the clouds then reach the end coarser instead of stopping short of it.
+ *   3. Held to `growth` over the step before, so the join with the even steps eases in, unless steps growing by `growth` from here
+ *      could not reach the end in the steps left at all (few far steps, a small growth): then reaching it wins.
+ * Allocates nothing.
+ */
+export function farStepOf<N>(o: JumpOps<N>, at: N, grow: N, near: N, far: N, prev: N, growth: N, end: N, left: N): N {
+  const n = o.max(left, o.k(1));
+  const rule = o.min(o.max(o.mul(at, grow), near), far);
+  const toEnd = o.mul(at, o.sub(o.exp2(o.div(o.log2(o.max(o.div(end, at), o.k(1))), n)), o.k(1)));
+  const want = o.max(rule, toEnd);
+  const g = o.max(growth, o.k(1e-6));
+  // Where steps growing by `growth` a step from this one's most reach in the steps left: prev ((1 + g) + ... + (1 + g)^left), the
+  // power held under 2^100 so no number overflows.
+  const eased = o.add(at, o.mul(prev, o.div(o.mul(o.add(o.k(1), g), o.sub(o.exp2(o.min(o.mul(n, o.log2(o.add(o.k(1), g))), o.k(100))), o.k(1))), g)));
+  return o.pick(o.gt(end, eased), o.min(want, o.mul(prev, o.add(o.k(1), g))), want);
 }
 
 /**

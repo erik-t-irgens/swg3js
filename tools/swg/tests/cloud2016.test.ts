@@ -10,7 +10,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, fadeSineOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, fadeSineOf, farStepOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
+import { CLOUD_U, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -57,25 +60,76 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // advance is the rest of the last step and the new step's lead into it (the even step and the start share, then the far step and
   // the held fraction), so the far part's first step starts where the even part's last ended.
   ok(/const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(graph) && /const rest = float\(0\)\.toVar\('swgCloudRest'\);/.test(graph) && /const dsNow = float\(ds\)\.toVar\('swgCloudDsNow'\);/.test(graph), 'the ray starts at its entry, no step behind it, its step the even one');
-  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = select\(far, clamp\(t\.add\(rest\)\.mul\(T0\.w\), T14\.y, T14\.z\), ds\)\.toVar\('swgCloudLen'\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the lean march's (its distance's share, held between the shortest and longest), its held fraction; the advance the last step's rest and this one's lead");
+  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = float\(ds\)\.toVar\('swgCloudLen'\);\n\s*If\(far, \(\) => \{\n\s*len\.assign\(farStepOf\(JUMP_NODE, t\.add\(rest\), T0\.w, T14\.y, T14\.z, dsNow, T14\.w, endT, float\(steps\.add\(farN\)\.sub\(cs\)\)\)\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the far rule (`farStepOf`, the tests' own below: from where the step starts, the step before it and the far steps left), its held fraction; the advance the last step's rest and this one's lead");
+  ok(/const endT = min\(maxT, iv\.reduce\(\(a: Any, v: Any\) => max\(a, v\.y\), float\(0\)\)\)\.toVar\('swgCloudEndT'\);/.test(graph) && /u\.t14\.w = T\.stepGrowth;/.test(march) && CLOUD_TUNE.stepGrowth === 0.1 && CLOUD_TUNE_RANGE.stepGrowth[0] > 0, "the ray's end the far rule reaches for is its last band's end within the reach or the scene's surface; the step's growth (0.1 to start) goes to the card in t14.w");
   ok(/Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST \+ FAR_STEPS_MOST\)/.test(graph) && /If\(cs\.greaterThanEqual\(steps\.add\(farN\)\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop) && /const farN = int\(T1\.x\);/.test(graph), 'the loop has room for the far steps past the even ones, and stops at the ray\'s steps and `farSteps`, or under the exit');
   ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, shape, curl, blue, composite \}/.test(graph), "the far steps' jitter is the lean march's: the pixel's held blue-noise fraction (the step's middle with `jitter` off), its mask a picture of the program's");
   ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale, as the lean march did");
   ok(CLOUD_TUNE.grow === 0.025 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts are the lean march's (2.5%, 30 m, 900 m), 128 of them at most, all the loop is built for");
   {
-    // The far part's step count at the starts, the lean rule run as numbers along a ray from 12 km: about 60 to 50 km, 93 to 80 km.
-    const count = (from: number, to: number): number => {
-      let t = from;
+    // The far part's steps by the game's own rule (`farStepOf`, the card's, over the numbers) and the lanes the writer hands the card
+    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth, the count), along
+    // a ray whose bands run on from the lens past the even part: from the join (`t0.y`), the step before it the even one (`t0.y` over
+    // the ray's 256 steps), to the reach and the storm reach. Only the loop that counts is the test's.
+    const steps = CLOUD_TUNE.raisedSteps;
+    const run = (end: number): { n: number; reached: boolean; first: number; even: number; worst: number } => {
+      const u = CLOUD_U;
+      let t = u.t0.y;
+      let prev = u.t0.y / steps;
+      const even = prev;
       let n = 0;
-      while (t < to) {
-        t += Math.min(Math.max(t * CLOUD_TUNE.grow, CLOUD_TUNE.nearStep), CLOUD_TUNE.farStep);
+      let first = 0;
+      let worst = 0;
+      while (t < end && n < u.t1.x) {
+        const len = farStepOf(JUMP_NUM, t, u.t0.w, u.t14.y, u.t14.z, prev, u.t14.w, end, u.t1.x - n);
+        if (n === 0) first = len;
+        worst = Math.max(worst, len / prev);
+        t += len;
+        prev = len;
         n++;
       }
-      return n;
+      return { n, reached: t >= end * (1 - 1e-6), first, even, worst };
     };
-    const to50 = count(12_000, 50_000);
-    const to80 = count(12_000, 80_000);
-    ok(to80 <= CLOUD_TUNE.farSteps && to50 > 40 && to50 < 70 && to80 > 80 && to80 < 110, `at the starts the far steps reach the storm reach within their count (${to50} to 50 km, ${to80} to 80 km, of ${CLOUD_TUNE.farSteps})`);
+    const at = (scale: number, tune: Record<string, number>, end: number): ReturnType<typeof run> => {
+      const was: Record<string, number> = {};
+      for (const k of Object.keys(tune)) was[k] = (CLOUD_TUNE as Record<string, number>)[k];
+      const sc = CLOUD_SCALE[0];
+      CLOUD_SCALE[0] = scale;
+      tuneMarch(tune);
+      writeDials(CLOUD_U);
+      const r = run(end);
+      tuneMarch(was);
+      CLOUD_SCALE[0] = sc;
+      writeDials(CLOUD_U);
+      return r;
+    };
+    const ends = [CLOUD_TUNE.reach, CLOUD_TUNE.stormReach];
+    const s50 = at(1, {}, ends[0]);
+    const s80 = at(1, {}, ends[1]);
+    ok(s50.reached && s80.reached && s80.n <= CLOUD_TUNE.farSteps && s50.n > 50 && s50.n < 90 && s80.n > 85 && s80.n < 125, `at the starts the far steps reach the reach and the storm reach within their count (${s50.n} to 50 km, ${s80.n} to 80 km, of ${CLOUD_TUNE.farSteps})`);
+    ok(s80.first <= s80.even * (1 + CLOUD_TUNE.stepGrowth) + 1e-9 && s80.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9 && s50.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9, `at the starts the join eases in: the first far step ${s80.first.toFixed(1)} m after the even ${s80.even.toFixed(1)} m, no step more than ${CLOUD_TUNE.stepGrowth} over the one before (where the lean rule alone jumped to 300 m)`);
+    // Never cut short: at both ends of the clouds' scale and at each far dial's ends the far steps reach both ends of the ray (the steps
+    // grow coarser where the rule alone would spend them first). `farSteps` 0 is no far part at all (the even part alone, 2a's).
+    const said: string[] = [];
+    let all = true;
+    for (const end of ends) {
+      for (const s of CLOUD_SCALE_RANGE) {
+        const r = at(s, {}, end);
+        all = all && r.reached;
+        said.push(`scale ${s} to ${end / 1000} km: ${r.n}`);
+      }
+      for (const k of ['grow', 'nearStep', 'farStep', 'stepGrowth', 'evenReach'] as const) {
+        for (const v of CLOUD_TUNE_RANGE[k]) {
+          const r = at(1, { [k]: v }, end);
+          all = all && r.reached;
+        }
+      }
+      for (const n of [1, 8, 32]) {
+        const r = at(CLOUD_SCALE_RANGE[0], { farSteps: n }, end);
+        all = all && r.reached && r.n <= n;
+      }
+    }
+    ok(all && CLOUD_SCALE[0] === 1, `the far steps reach the ray's end at every scale and every far dial's ends, never cut short (${said.join(', ')})`);
   }
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
   ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
