@@ -12,6 +12,7 @@
 //
 // Run: node tools/swg/tests/jumpMend.test.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import * as H from './grappleBody.ts';
 import { JKA, JkaMovement, UNIT, type MoveCommand } from '../../../src/player/jkaMove.ts';
@@ -147,5 +148,20 @@ if (oldMove) {
     }
   }
 } else console.log('note 3: no git history here, so the old movement was not run beside it');
+
+// --- 4: the player's own lines, held as text beside the harness's ----------------------------------------------------------
+// The harness above walks the player's on-foot order, but the move itself is the player's update's, which no node test can run:
+// its lines that take the lead and move by it are pinned here, the same lines as the harness's, so the two cannot drift apart.
+{
+  const read = (p: string) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const player = read('src/player/player.ts');
+  const harness = read('tools/swg/tests/grappleBody.ts');
+  const move = '    let moveX = this.vel.x * dt;\n    let moveY = this.vel.y * dt;\n    let moveZ = this.vel.z * dt;\n    if (lead.y !== 0) moveY = (this.vel.y + lead.y) * dt;\n    if (lead.x !== 0 || lead.z !== 0) {\n      moveX = (this.vel.x + lead.x) * dt;\n      moveZ = (this.vel.z + lead.z) * dt;\n    }\n';
+  ok(player.includes(`    if (this.grapple.attached) lead.set(0, 0, 0);\n${move}`) && harness.includes(`    if (this.hooks && g.attached) lead.set(0, 0, 0);\n${move}`), "4: the player's update moves the body by the harness's own lines, at the end speed plus the lead, none on the rope");
+  const step = player.indexOf('const ev = this.jka.step(');
+  const copy = player.indexOf('    } else if (!this.swimming) lead.copy(this.jka.lead);');
+  const moved = player.indexOf(move);
+  ok(step > 0 && copy > step && moved > copy && (player.match(/lead\.copy\(this\.jka\.lead\)/g) ?? []).length === 1, "4: ... taking Jedi Academy's lead once, after the movement's step and before the move");
+}
 
 console.log(`\n${checks} checks passed`);
