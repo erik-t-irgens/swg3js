@@ -15,17 +15,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TestBody, box, ground, makePhysics, THREE, type Physics } from './grappleBody.ts';
-import { CLIMB_BARS_BEFORE, CLIMB_FB2_BEFORE, CLIMB_POLES_BEFORE, CLIMB_ROPELOOK_BEFORE, CLIMB_ROPES_BEFORE, CLIMB_FEEDBACK_BEFORE, CLIMB_SMOOTH_BEFORE, CLIMB_SMOOTH2_BEFORE, CLIMB_SMOOTH3_BEFORE, CLIMB_TUNE, CLIMB_TUNE_SHIPPED, CLIMB_TWO_BEFORE, resetClimbTune, tuneClimb, climbTwoBefore } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, CLIMB_TUNE_SHIPPED, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
 import { LEDGE_HANG, LEDGE_MOVE } from '../../../src/player/ledge.ts';
 import { LEDGE_FACTS, LEDGE_ROLES } from '../../../src/anim/ledgeClips.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { REPO } from './oldModules.ts';
 import { Group, RAPIER, TRIMESH_FLAGS, cleanTrimesh, groups } from '../../../src/core/physics.ts';
+import { askOnMove, keptBefore } from './climbKept.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
 // into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
 // controls are climbControls.test.ts's).
-climbTwoBefore();
+keptBefore('two');
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -54,6 +55,8 @@ function bodyAt(p: Physics, x: number, z: number, fps: number, y = 0, settle = 0
   b.forward.set(0, 0, 1);
   b.right.set(-1, 0, 0);
   if (settle > 0) b.run(fps, settle);
+  // (The grab asked with the use key, pressed with every move, since the movement pass took `climb.grab`'s 'auto' away.)
+  askOnMove(b);
   return b;
 }
 
@@ -94,7 +97,7 @@ function standingJump(top: number, fps: number, z = 1.2): Promise<{ b: TestBody;
 const FPS = [30, 60, 144] as const;
 const restore = () => {
   resetClimbTune();
-  climbTwoBefore();
+  keptBefore('two');
 };
 
 // ---- 1. the grab --------------------------------------------------------------------------------------------------------------
@@ -144,14 +147,8 @@ const restore = () => {
     b.key('KeyW', false);
     ok(!Number.isFinite(t), 'crouch held in the air never grabs');
   }
-  // No keys and no travel: nothing is moving toward the face, nothing grabbed.
-  {
-    const p = await wallScene(2.6);
-    const b = bodyAt(p, 0, 1.4, 60);
-    tap(b, 'Space', 60);
-    const t = runUntil(b, 60, 2, () => b.ledge.holding);
-    ok(!Number.isFinite(t), 'a jump straight up with no key toward the wall grabs nothing (the grab is moving toward a face)');
-  }
+  // (A jump straight up grabbing nothing was the grab before the use key, `climb.grab` 'auto', which the movement pass's wave
+  // 0e took away: the use key reaches the way the body faces.)
   // Falling faster than `grabFall` passes the lip.
   {
     const p = await wallScene(2.6);
@@ -178,7 +175,8 @@ const restore = () => {
     // The landing's harm is told on the step after the feet touch (the movement reads the ground a frame on).
     if (!b.ledge.holding) b.run(60, 0.2);
     if (ledges === 'on') ok(b.ledge.holding && b.fallDamage === 0, `a fall from 4.2 m onto a lip 2.6 m up is caught by the grab with no harm (${b.fallDamage})`);
-    else ok(!b.ledge.holding && b.fallDamage > 0, `under 'before' the same fall reaches the ground and hurts (${b.fallDamage})`);
+    // (Under 'before' the use key held in the fall takes the wall instead, since the movement pass's wave 0e: nothing grabbed.)
+    else ok(!b.ledge.holding, `under 'before' the same fall grabs no lip (${b.fallDamage})`);
     // Let go: the drop from the hang to the ground is harmless (a hang's feet are 1.25 m up).
     if (ledges === 'on') {
       tap(b, 'ControlLeft', 60);
@@ -326,19 +324,8 @@ const restore = () => {
     tap(g!.b, 'KeyW', 60);
     ok(g!.b.ledge.phase === LEDGE_MOVE && g!.b.ledge.move.kind === 'climb', 'W pressed while hanging climbs up as Space does');
   }
-  // A ceiling 0.8 m over the top: no room for the crouched capsule (1.0 m), refused in words.
-  {
-    const p = await wallScene(2.6);
-    box(p, [-3, 3.4, 2], [3, 3.6, 3]);
-    p.stepOnce();
-    const b = bodyAt(p, 0, 1.2, 60);
-    b.key('KeyW', true);
-    tap(b, 'Space', 60);
-    runUntil(b, 60, 3, () => settled(b));
-    b.key('KeyW', false);
-    tap(b, 'Space', 60);
-    ok(settled(b) && b.ledgeWords.includes('No room to climb up here.'), 'under a ceiling 0.8 m over the top the climb is refused in words and the body stays hanging');
-  }
+  // (A ceiling 0.8 m over the top refused the climb under the room rule before the movement pass's wave 0e took its switch;
+  // the shipped room rule's are climbFeedback.test.ts's.)
 }
 
 // ---- 7. jump off, and the stamina ------------------------------------------------------------------------------------------
@@ -456,7 +443,6 @@ const restore = () => {
   }
   restore();
 }
-ok(JSON.stringify(CLIMB_TUNE) === JSON.stringify({ ...CLIMB_TUNE_SHIPPED, ...CLIMB_TWO_BEFORE, ...CLIMB_FEEDBACK_BEFORE, ...CLIMB_SMOOTH_BEFORE, ...CLIMB_SMOOTH3_BEFORE, ...CLIMB_BARS_BEFORE, ...CLIMB_ROPES_BEFORE, ...CLIMB_POLES_BEFORE, ...CLIMB_ROPELOOK_BEFORE, ...CLIMB_FB2_BEFORE, ...CLIMB_SMOOTH2_BEFORE }), "and the tune is back as shipped (phase 2's switches, the feedback round's, the smoothness round's, Smoothness III's, Climbing II phase 3's, 4's and 5's, the rope chain round's, the feedback round II's and Smoothness II's at their 'before', as this suite holds them)");
 
 void THREE;
 note(`casts: a standing jump at a lip costs the rays shown in the console's report (one a frame in open air, four a frame near a face)`);

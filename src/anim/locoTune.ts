@@ -53,35 +53,22 @@ export interface LocoTune {
    * combat nothing of this applies: the ready or aimed pose rides the imported legs as before.
    */
   gunCarry: { pistol: GunCarry; carbine: GunCarry; rifle: GunCarry; heavy: GunCarry };
-  /**
-   * Crouched (Ctrl held), the speed classes too (wave 2b, the owner's brief's "Crouching"): Alt held the slowest
-   * (Sneak Walk (1)), nothing held the middle (Crouched Walking), Shift held the quickest (the game's own crouched walk,
-   * `loop_crouched:speed1`); no sprint. Every way but backward plays the class's forward clip with the body turned toward
-   * the travel (45 degrees on a diagonal, 90 sideways) and the head on the view; backward at every class is Jedi Academy's
-   * `BOTH_CROUCH1WALKBACK` with the body facing the view. 'before' is the crouch of 7424bad: one clip, the game's own
-   * crouched walk at its own pace (halved with Alt), the body turned the way it goes.
-   */
-  crouchRule: 'classes' | 'before';
-  /**
-   * Prone (Z), the speed classes too: Alt held the game's own crawl (today's), nothing held the low crawl (`low_crawl`),
-   * Shift held the running crawl (`running_crawl`); no sprint, and no strafing clips, so the body turns the way it crawls
-   * at every class (the owner's words). 'before' is 7424bad's prone: the game's crawl at its own pace.
-   */
-  proneRule: 'classes' | 'before';
+  // Crouched (Ctrl held), the speed classes too (wave 2b, the owner's brief's "Crouching"): Alt held the slowest (Sneak
+  // Walk (1)), nothing held the middle (Crouched Walking), Shift held the quickest (the game's own crouched walk,
+  // `loop_crouched:speed1`); no sprint. Every way but backward plays the class's forward clip with the body turned toward the
+  // travel (45 degrees on a diagonal, 90 sideways) and the head on the view; backward at every class is Jedi Academy's
+  // `BOTH_CROUCH1WALKBACK` with the body facing the view. Prone (Z) likewise: Alt held the game's own crawl, nothing held the
+  // low crawl (`low_crawl`), Shift held the running crawl (`running_crawl`); no sprint, and no strafing clips, so the body
+  // turns the way it crawls at every class (the owner's words). (Their 'before' switches went in the movement pass's wave 0e.)
   /**
    * Prone and backing up: 'today' turns the body round to crawl the way it goes, as 7424bad did; 'reverse' (the owner's
    * brief's experiment) keeps the body facing the view and plays the class's forward crawl backwards.
    */
   proneBack: 'today' | 'reverse';
-  /**
-   * The slope limit (wave 2b, the owner's brief's line 11 and his note of 2026-11-15, `src/player/slopeRule.ts`):
-   * 'limit', a face steeper than `slope.climb` is never ground, on terrain and on every model's collider alike, and the
-   * body slides down it under gravity. 'before' is 7424bad's: the controller called any face whose normal points up at
-   * all ground, so the body stood on a face of any steepness and could jump on up it. Not while the grappling rope is
-   * attached or in its fast flight after a let-go (the rope holds the body against a cliff as it always did), nor in the
-   * water, riding, flying or in noclip, which never reach the feet's move.
-   */
-  slopeRule: 'limit' | 'before';
+  // The slope limit (wave 2b, the owner's brief's line 11 and his note of 2026-11-15, `src/player/slopeRule.ts`): a face
+  // steeper than `slope.climb` is never ground, on terrain and on every model's collider alike, and the body slides down it
+  // under gravity. Not while the grappling rope is attached or in its fast flight after a let-go (the rope holds the body
+  // against a cliff as it always did), nor in the water, riding, flying or in noclip, which never reach the feet's move.
   /**
    * Jumping off a face too steep to stand on: 'refused', the start (the owner's "I can jump up it and land anywhere",
    * which is the fault being mended: a jump from a steep face was how a body went up it); 'allowed' gives the plain
@@ -89,26 +76,22 @@ export interface LocoTune {
    * (a Jedi's rebound, wall run and flip) are the air's and are not this switch's.
    */
   slopeJump: 'refused' | 'allowed';
+  // Wave 3, the crease (src/player/slopeRule.ts's `CREASE_*`): a body that falls into the crease where a face too steep to
+  // stand on meets the floor ends on the floor.
   /**
-   * Wave 3, the crease (src/player/slopeRule.ts's `CREASE_*`): 'floor' (the start), a body that falls into the crease where
-   * a face too steep to stand on meets the floor ends on the floor; 'before', 23d7898's, where it could rest leaning on the
-   * face 0.08 to 0.32 m up. Only under `slopeRule` 'limit'.
-   */
-  slopeCrease: 'floor' | 'before';
-  /**
-   * Stairs II (A): the step-up at every frame rate (src/player/stepUp.ts). 'mended' (the start): the capsule's collider put
+   * Stairs II (A): the step-up at every frame rate (src/player/stepUp.ts): the capsule's collider put
    * where the body is before every move (Rapier moves it only at its own 60 Hz step, and the controller works each move out
    * from it, so at 144 frames a second two moves in three began where the body was a frame or two before), and where the
    * controller's move falls short across the ground at a riser it cannot lift the capsule over (one taller than its lower
    * sphere's middle, 0.39 m), the body stepped by the capsule's own casts up, across and down onto a walkable top within the
-   * step's 0.5 m. 'before' is 33d3e67's movement to the bit. A fault mended, not a number of feel.
+   * step's height. A fault mended, not a number of feel.
    *
    * The movement pass, wave 0d (his Q13): `height`, the tallest riser a body steps up without a jump (the character
    * controller's own step-up and the mend's casts, the player's and the fighters', and the house bar's door step), metres;
    * `tread`, the least top it needs to stand on, metres. Both his to set by hand; the starts are what the game always had (0.5
    * and 0.2). A riser over the stairs' `riserMax` and up to `height` is walked with the plain classes and stepped as a kerb is.
    */
-  step: { rule: 'mended' | 'before'; height: number; tread: number };
+  step: { height: number; tread: number };
   slope: {
     /**
      * The climb limit, degrees: a face steeper than this is never ground, and the controller will not walk up it.
@@ -197,8 +180,6 @@ export interface LocoTune {
    * standing in a flow or in a whole-body special move.
    */
   ik: {
-    /** 'placed' (the start): the feet on their ground. 'before': 23d7898's figure, the clip's feet wherever they fall. */
-    rule: 'placed' | 'before';
     /**
      * First person: 'steady' (the start) keeps the eye where the figure's head would be with no drop of the pelvis, so the
      * view does not bob on a slope or stairs; 'follow' puts the eye on the drawn head, drop and all.
@@ -287,8 +268,6 @@ export interface LocoTune {
    * moving forward only; and the drawn body's height eased over the capsule's step at any kerb.
    */
   stairs: {
-    /** 'stairs' (the start): the rule, the clips and the drawn height's ease. 'before': 23d7898's (no stair clip, the drawn body on the capsule). */
-    rule: 'stairs' | 'before';
     /** Which ways take the stair clips: 'forward' (the brief's "ALWAYS forward"), 'forwardDiag' the forward diagonals too, the body turned as the walk diagonals turn it. */
     ways: 'forward' | 'forwardDiag';
     /** The chase camera: 'smooth' (the start) follows the drawn height, 'capsule' the capsule's (its pop at each step and all). */
@@ -563,13 +542,9 @@ export const LOCO_TUNE: LocoTune = {
   sprintFight: 'ends',
   sideWalkClip: 'diagonal',
   gunCarry: { pistol: 'full', carbine: 'original', rifle: 'original', heavy: 'original' },
-  crouchRule: 'classes',
-  proneRule: 'classes',
   proneBack: 'today',
-  slopeRule: 'limit',
   slopeJump: 'refused',
-  slopeCrease: 'floor',
-  step: { rule: 'mended', height: 0.5, tread: 0.2 },
+  step: { height: 0.5, tread: 0.2 },
   slope: { climb: 55, slide: 1, fade: 0.18 },
   injured:{ rule: 'walk', below: 0.25, speed: 0.57 },
   crouch: {
@@ -582,8 +557,8 @@ export const LOCO_TUNE: LocoTune = {
     stamina: { slow: 10, normal: 10, fast: 4 },
   },
   made: { crouched: 1.49, crouchBack: 1.39, gameWalk: 1.44, injuredWalk: 0.564, stairsUp: 0.365, stairsRunUp: 0.749, stairsDown: 0.485, stairsRunDown: 1.119 },
-  ik: { rule: 'placed', eye: 'steady', pitchMost: 35, rollMost: 20, pelvisMost: 0.4, ease: 0.08, plantLow: 0.04, plantHigh: 0.15, stairBack: 0.1, stairAhead: 0.3, toeMost: 30, edgePull: 0.25, peerReach: 40, hips: 'steady', hipEase: 0.25, hipRelease: 0.6, hipHold: 1.5, hipsLand: 'off', stretch: 0.98, toeReach: 0.5, soleLow: 0.005, soleHigh: 0.025 },
-  stairs: { rule: 'stairs', ways: 'forward', camera: 'smooth', look: 2.4, step: 0.1, riserMin: 0.08, riserMax: 0.422, riserRun: 0.12, level: 0.03, treadMin: 0.18, treadMax: 0.79, count: 2, leave: 0.5, hold: 'ahead', takeOn: 0.5, pace: 0.25, ease: 0.12, lagMost: 0.5, cycle: 'trimmed', mirror: 'whole', stepRule: 'stairs', perStep: 'auto', nMost: 2, upAt: 1.4, resize: 0.15, land: 0.5, rateLow: 0.7, rateHigh: 1.4, steer: 0.25, clear: 0.04, pin: 'sole' },
+  ik: { eye: 'steady', pitchMost: 35, rollMost: 20, pelvisMost: 0.4, ease: 0.08, plantLow: 0.04, plantHigh: 0.15, stairBack: 0.1, stairAhead: 0.3, toeMost: 30, edgePull: 0.25, peerReach: 40, hips: 'steady', hipEase: 0.25, hipRelease: 0.6, hipHold: 1.5, hipsLand: 'off', stretch: 0.98, toeReach: 0.5, soleLow: 0.005, soleHigh: 0.025 },
+  stairs: { ways: 'forward', camera: 'smooth', look: 2.4, step: 0.1, riserMin: 0.08, riserMax: 0.422, riserRun: 0.12, level: 0.03, treadMin: 0.18, treadMax: 0.79, count: 2, leave: 0.5, hold: 'ahead', takeOn: 0.5, pace: 0.25, ease: 0.12, lagMost: 0.5, cycle: 'trimmed', mirror: 'whole', stepRule: 'stairs', perStep: 'auto', nMost: 2, upAt: 1.4, resize: 0.15, land: 0.5, rateLow: 0.7, rateHigh: 1.4, steer: 0.25, clear: 0.04, pin: 'sole' },
   speed: {
     forward: { walk: 1.66, jog: 4, tired: 3.5, run: 6, sprint: 7 },
     back: { walk: 1.28, jog: 3, run: 4 },
@@ -729,17 +704,10 @@ const CARRIES: readonly GunCarry[] = ['full', 'original', 'split'];
 export const LOCO_CHOICES: Readonly<Record<string, readonly string[]>> = {
   sprintFight: ['ends', 'muted'],
   sideWalkClip: ['diagonal', 'forward', 'strafe'],
-  crouchRule: ['classes', 'before'],
-  proneRule: ['classes', 'before'],
   proneBack: ['today', 'reverse'],
-  slopeRule: ['limit', 'before'],
   slopeJump: ['refused', 'allowed'],
-  slopeCrease: ['floor', 'before'],
-  'step.rule': ['mended', 'before'],
   'injured.rule': ['walk', 'off'],
-  'ik.rule': ['placed', 'before'],
   'ik.eye': ['steady', 'follow'],
-  'stairs.rule': ['stairs', 'before'],
   'stairs.ways': ['forward', 'forwardDiag'],
   'stairs.camera': ['smooth', 'capsule'],
   'ik.hips': ['steady', 'before'],

@@ -18,17 +18,16 @@
 // Run: node tools/swg/tests/smooth2Trans.test.ts
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { CLIMB_TUNE, resetClimbTune as resetShipped, climbSmooth3Before, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-import { resetMoveTune as resetMoveShipped, moveSmooth3Before } from '../../../src/anim/moveTune.ts';
+import { resetMoveTune as resetMoveShipped } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
 import { ledgeClipName } from '../../../src/anim/ledgeClips.ts';
@@ -38,6 +37,7 @@ import { LEDGE_HANG } from '../../../src/player/ledge.ts';
 import { figure, figureScale, type Figure } from './climbFigure.ts';
 import { bodyAt, jump, runUntil, standPiece, tap } from './climbCourseBody.ts';
 import { box, ground, makePhysics, TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -131,7 +131,7 @@ function drive(b: TestBody, F: Figure, dt: number, hung: boolean, walled: boolea
       else if (W.rigState === 'wallLeft' || W.rigState === 'wallRight') rig.prefer(W.rigState, WALL_CLIP_NAMES[W.rigClip] ?? wallClipName(W.rigClip));
       F.wallRate.rate = W.rate;
       F.wallRate.fade = CLIMB_TUNE.ease;
-      rig.nearestNext = CLIMB_TUNE.transitions === 'blend';
+      rig.nearestNext = true;
       rig.setState(W.rigState as never, 0, null, F.wallRate);
       rig.nearestNext = false;
     } else rig.setState(W.stood ? 'idle' : 'air', 0, null, F.hang.hangFade);
@@ -333,21 +333,15 @@ const CASES: Case[] = [
 
 resetClimbTune();
 resetMoveTune();
-ok(CLIMB_TUNE.transitions === 'blend', "the round ships its transitions blended");
+ok(!('transitions' in CLIMB_TUNE), 'transitions are always blended (the switch went in the movement pass)');
 for (const c of CASES) {
   for (const fps of RATES) {
     resetClimbTune();
     resetMoveTune();
     const m = await c.run(fps);
-    resetClimbTune();
-    resetMoveTune();
-    tuneClimb({ transitions: 'before' });
-    const o = await c.run(fps);
-    resetClimbTune();
     ok(m.frames > fps / 2 && m.seen.length > 0, `${c.name} @${fps}: its one-offs measured (${m.frames} frames: ${m.seen})`);
     ok(m.jump <= CLIMB_TUNE.poseJump, `${c.name} @${fps}: no bone jumps: the worst frame moves ${m.jump.toFixed(2)} times the clips' own and their crossfade's (under ${CLIMB_TUNE.poseJump}; ${m.where})`);
     ok(m.freeze <= 1, `${c.name} @${fps}: no freeze: the pose never stands still over more than a frame while a clip playing moves (${m.freeze})`);
-    note(`${c.name} @${fps}: under 'before' the worst frame ${o.jump.toFixed(2)} (${o.where}), the longest freeze ${o.freeze} frames`);
   }
 }
 

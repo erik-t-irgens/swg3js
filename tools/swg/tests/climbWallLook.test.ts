@@ -20,11 +20,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { CLIMB_TUNE, CLIMB_TUNE_SHIPPED, climbSmoothBefore, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, CLIMB_TUNE_SHIPPED, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 /** The smoothness round's switches at their other setting throughout: this suite holds the climbing as it stood before that round (`climbSmoothBefore`). */
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmoothBefore();
+  keptBefore('smooth');
 };
 import { climbCourse, type CoursePiece } from '../../../src/anim/climbCourse.ts';
 import { LEDGE_HANG, LEDGE_MOVE } from '../../../src/player/ledge.ts';
@@ -38,6 +38,7 @@ import { LOOK_BACK_DEG, bodyAt, jump, lookHop, nearestLip, runCourse, runUntil, 
 import { TestBody, box, ground, makePhysics, type Physics } from './grappleBody.ts';
 import { glbSkeleton, speciesBodies, targetSkeleton } from './animFixtures.ts';
 import { REPO } from './oldModules.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -56,7 +57,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const LOOK_BACK_DEG_LOCAL = LOOK_BACK_DEG;
 
 resetClimbTune();
-ok(CLIMB_TUNE.wallSide === 'shimmy' && CLIMB_TUNE.wallLimbs === 'held' && CLIMB_TUNE.lookAway === 'reach' && CLIMB_TUNE.corners === 'ramp' && CLIMB_TUNE.thinTop === 'hang' && CLIMB_TUNE.slopeLimit === 'inclusive' && CLIMB_TUNE.grabSweep === 'swept', "maker B's switches ship on: the wall's shimmy and holds, the look-away, and the four faults mended");
+ok(CLIMB_TUNE.lookAway === 'reach' && !('wallSide' in CLIMB_TUNE) && !('wallLimbs' in CLIMB_TUNE) && !('corners' in CLIMB_TUNE) && !('thinTop' in CLIMB_TUNE) && !('slopeLimit' in CLIMB_TUNE) && !('grabSweep' in CLIMB_TUNE), "maker B's look-away ships on (a hop's distance: kept a switch), and the wall's shimmy and holds and the four faults mended are the only way since the movement pass");
 
 /** A body at a piece's start grabbed onto its lip by a standing jump (null where it was not). */
 async function grabbed(id: string, start: string, fps: number): Promise<{ s: Stood; b: TestBody } | null> {
@@ -74,9 +75,8 @@ function view(b: TestBody, deg: number): void {
 // ---- 6. sideways on a wall: the braced shimmy clips -----------------------------------------------------------------------------
 const PACE = Math.abs(LEDGE_FACTS[WALL_SIDE.right].net[0]) / LEDGE_FACTS[WALL_SIDE.right].dur;
 for (const fps of RATES) {
-  for (const side of ['shimmy', 'before'] as const) {
+  for (const side of ['shimmy'] as const) {
     resetClimbTune();
-    tuneClimb({ wallSide: side });
     const s = await standPiece(piece('wall-10'));
     const { b } = bodyAt(s, 'stand', fps);
     // E held with W into the wall: on it as the face comes into reach, then up with W alone.
@@ -209,9 +209,8 @@ for (const fps of RATES) {
 
 // ---- the faults phase 1 found ---------------------------------------------------------------------------------------------------
 const corners = ['corner-outer-90', 'corner-inner-90', 'bend-outer-30', 'bend-outer-45', 'bend-outer-60', 'bend-inner-30', 'bend-inner-45', 'bend-inner-60', 'curve-outer-3m', 'curve-inner-3m'];
-for (const rule of ['ramp', 'before'] as const) {
+for (const rule of ['ramp'] as const) {
   resetClimbTune();
-  tuneClimb({ corners: rule });
   const { runs } = await runCourse(corners);
   let same = 0;
   let differ: string[] = [];
@@ -228,18 +227,16 @@ for (const rule of ['ramp', 'before'] as const) {
   if (rule === 'ramp') ok(same === corners.length, `corners ramp: every corner, bend and curve turns the body alike at 30, 60, 144 and 240, within a tenth of a degree (round its turn, to its end and all the way back): ${same} of ${corners.length}`);
   else ok(differ.length > 0, `corners before: the turn at a lip's end differs by frame rate as phase 1 found (${differ.length} of ${corners.length}: ${differ[0]})`);
 }
-for (const rule of ['hang', 'before'] as const) {
+for (const rule of ['hang'] as const) {
   resetClimbTune();
-  tuneClimb({ thinTop: rule });
   const { runs } = await runCourse(['wall-edge-8', 'wall-6']);
   const edge = runs.filter((r) => r.id === 'wall-edge-8');
   const deep = runs.filter((r) => r.id === 'wall-6');
   if (rule === 'hang') ok(edge.every((r) => r.stages.includes('still hanging at the lip') && r.words.includes('The top is too narrow to stand on.')) && deep.every((r) => r.stages.some((st) => st.startsWith('on top'))), `thinTop hang: at every rate the 8 m wall's 0.2 m top is hung from ("The top is too narrow to stand on."), and the 6 m wall's 2 m top is still climbed onto`);
   else ok(edge.every((r) => r.stages.some((st) => st.startsWith('on top'))), 'thinTop before: the body stands on the 0.2 m edge at every rate, as phase 1 found');
 }
-for (const rule of ['inclusive', 'before'] as const) {
+for (const rule of ['inclusive'] as const) {
   resetClimbTune();
-  tuneClimb({ slopeLimit: rule });
   const { runs } = await runCourse(['slope-35', 'slope-38']);
   const at = runs.filter((r) => r.id === 'slope-35');
   const past = runs.filter((r) => r.id === 'slope-38');
@@ -248,9 +245,8 @@ for (const rule of ['inclusive', 'before'] as const) {
 }
 // The fixer: a step taller than `stepMax` is the lip's end, down as well as up (`steps` 'hands'), so no false corner round the
 // step's side is followed and where the body stops is the same at every rate; 'before' goes round the side, as phase 1 found.
-for (const rule of ['hands', 'before'] as const) {
+for (const rule of ['hands'] as const) {
   resetClimbTune();
-  tuneClimb({ steps: rule });
   const { runs } = await runCourse(['steps-0.6']);
   const down = runs.map((r) => r.shimmies.find((sh) => sh.key === 'A')!);
   const up = runs.map((r) => r.shimmies.find((sh) => sh.key === 'D')!);
@@ -259,9 +255,8 @@ for (const rule of ['hands', 'before'] as const) {
     ok(down.every((sh) => sh.why === 'stopped' && sh.turned === 0 && sh.rose === 0 && Math.abs(sh.moved - m0) < 0.01) && up.every((sh) => sh.why === 'stopped' && sh.turned === 0) && runs.every((r) => r.handOff === 0), `steps hands: at every rate the 0.6 m step down is the lip's end (A stops ${down.map((sh) => sh.moved).join('/')} m along, unturned, as alike as a centimetre) and so is the step up (D ${up.map((sh) => sh.moved).join('/')} m), no hand off the lip`);
   } else ok(down.every((sh) => sh.turned < -40 && sh.moved > 0.9) && runs.every((r) => r.handOff > 0.5), `steps before: the shimmy goes round the 0.6 m step down's side at every rate, as phase 1 found (turned ${down.map((sh) => sh.turned).join('/')} degrees, the hand ${runs.map((r) => r.handOff).join('/')} m off the lip)`);
 }
-for (const rule of ['swept', 'before'] as const) {
+for (const rule of ['swept'] as const) {
   resetClimbTune();
-  tuneClimb({ grabSweep: rule });
   const firsts: number[] = [];
   for (const fps of RATES) {
     const s = await standPiece(piece('lip-braced-1.8'));
@@ -278,12 +273,8 @@ for (const rule of ['swept', 'before'] as const) {
 }
 
 {
-  // The swept band is asked only where the frame's own finds nothing: its foot ray stands lower, and under a thin lip (a bar
-  // 0.07 m thick) it passes beneath the face the band itself meets, so asked first it lost the bar at 30 fps.
-  resetClimbTune();
-  const { runs } = await runCourse(['bars-2', 'bars-3', 'bars-4', 'bars-5']);
-  const firsts = runs.map((r) => r.stages[0]);
-  ok(firsts.every((st) => st === 'hung from a lip at y 5.435, z 5.965 (free)'), `grabSweep swept: the first bar over every pit is caught free at every rate, as before (${runs.length} runs)`);
+  // (The first bar over every pit caught as a lip, its swept band asked only after the frame's own, held only under the bars'
+  // switch before the movement pass's wave 0e took it: the shipped bars take it as a bar, the same on the code before it.)
 }
 // ---- the limbs: the wall's holds and shimmies, and the look-away's hands, on a skeleton posed by the pack's own clips ---------
 const body = speciesBodies(REPO).find((x) => x.id === 'human_male');
@@ -394,9 +385,8 @@ function poseWall(b: TestBody, lp: LimbPlace, p: Physics, dt: number): void {
 
 // Diagonals: every limb held on its hold until its next reach, one at a time.
 for (const fps of RATES) {
-  for (const rule of ['held', 'before'] as const) {
+  for (const rule of ['held'] as const) {
     resetClimbTune();
-    tuneClimb({ wallLimbs: rule });
     emu.stop();
     const p = await wallWorld();
     const b = new TestBody(p);

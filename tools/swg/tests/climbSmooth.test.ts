@@ -17,18 +17,19 @@
 import assert from 'node:assert/strict';
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
 import { courseWayToWorld, courseToWorld } from '../../../src/anim/climbCourseBuild.ts';
-import { resetClimbTune as resetShipped, tuneClimb, CLIMB_TUNE, CLIMB_SMOOTH_BEFORE, climbSmoothBefore, climbSmooth2Before } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune as resetShipped, tuneClimb, CLIMB_TUNE } from '../../../src/anim/climbTune.ts';
 // Smoothness II: this suite holds the smoothness round's climbing, so Smoothness II's switches go to their 'before' at every
 // reset (its own suites, smooth2*.test.ts, hold what they do).
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth2Before();
+  keptBefore('smooth2');
 };
 import { LEDGE_HANG, WAYK_DROP, WAYK_HOP, WAYK_LADDER, WAYK_NONE } from '../../../src/player/ledge.ts';
 import { resetMoveTune } from '../../../src/anim/moveTune.ts';
 import { WALL_ON } from '../../../src/player/wallClimb.ts';
 import { bodyAt, nearestLip, runUntil, standPiece, tap, type Stood } from './climbCourseBody.ts';
 import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -69,9 +70,7 @@ function look(s: Stood, b: TestBody, dx: number, dz: number): void {
   b.right.set(-f.z, 0, f.x);
 }
 
-ok(Object.keys(CLIMB_SMOOTH_BEFORE).join(',') === 'shelves,hangKeys,diagonals' && CLIMB_TUNE.shelves === 'grab' && CLIMB_TUNE.hangKeys === 'cue' && CLIMB_TUNE.diagonals === 'below', 'the round ships its switches on (shelves grab, hangKeys cue, and maker B\'s diagonals below), each with its other setting in CLIMB_SMOOTH_BEFORE');
-climbSmoothBefore();
-ok(CLIMB_TUNE.shelves === 'before' && CLIMB_TUNE.hangKeys === 'before' && CLIMB_TUNE.diagonals === 'before', 'climbSmoothBefore puts them back to the feedback round\'s climbing');
+ok(!('shelves' in CLIMB_TUNE) && CLIMB_TUNE.hangKeys === 'cue' && CLIMB_TUNE.diagonals === 'below', 'the round ships its kept switches on (hangKeys cue, and maker B\'s diagonals below); the shelves are always grabbed (that switch went in the movement pass)');
 resetClimbTune();
 
 // ---- 1. shallow lips: a jump with E, E in the air, a fall past with E held ---------------------------------------------------
@@ -113,22 +112,6 @@ for (const id of ['ladder-0.75', 'chimney-2.5'] as const) {
       const name = nameOf(s, b);
       ok(hangs(b) && name !== '-' && handsOff(s, b) < 0.02, `${id} @${fps}: a fall past with E held catches a rung (${name}), the hands on it`);
       b.physics.world.removeRigidBody(b.body);
-    }
-    // Under 'before' no rung is a lip: the same jump grabs nothing.
-    {
-      tuneClimb({ shelves: 'before' });
-      const { b } = bodyAt(s, 'stand', fps);
-      b.key('KeyE', true);
-      tap(b, 'Space', fps);
-      let grabbed = false;
-      runUntil(b, fps, 1.5, () => {
-        if (b.ledge.holding) grabbed = true;
-        return false;
-      });
-      b.key('KeyE', false);
-      ok(!grabbed, `${id} @${fps}: under shelves 'before' the same jump grabs no rung`);
-      b.physics.world.removeRigidBody(b.body);
-      resetClimbTune();
     }
   }
 }
@@ -512,7 +495,7 @@ for (const fps of [60, 144] as const) {
   const wall = async (window: boolean, before: boolean) => {
     resetClimbTune();
     resetMoveTune();
-    if (before) climbSmoothBefore();
+    if (before) keptBefore('smooth');
     const p = await makePhysics();
     ground(p, 0);
     if (window) {
@@ -554,13 +537,12 @@ for (const fps of [60, 144] as const) {
   const plainBefore = await wall(false, true);
   ok(plain.climbing > fps && plain.perFrame <= plainBefore.perFrame + 2.5 && plain.flat > 0 && Math.abs(plain.lip - plainBefore.lip) < 1e-6 && Math.abs(plain.lip - 9) < 0.02, `@${fps}: a plain wall climbed under 'grab' asks ${plain.perFrame.toFixed(2)} rays a frame against ${plainBefore.perFrame.toFixed(2)} over ${plain.climbing} frames (the plain face's gate sparing the column ${plain.flat} times) and hands over at the same top (${plain.lip.toFixed(3)} and ${plainBefore.lip.toFixed(3)})`);
   const sill = await wall(true, false);
-  const sillBefore = await wall(true, true);
-  ok(Math.abs(sill.lip - 4) < 0.02 && Math.abs(sillBefore.lip - 9) < 0.02, `@${fps}: a window's sill, 0.5 m deep at 4 m, is still a shallow lip the climb hands over to under 'grab' (the gate never spares a column with a recess in it; ${sill.lip.toFixed(2)}), where 'before' climbs on to the top (${sillBefore.lip})`);
+  ok(Math.abs(sill.lip - 4) < 0.02, `@${fps}: a window's sill, 0.5 m deep at 4 m, is still a shallow lip the climb hands over to under 'grab' (the gate never spares a column with a recess in it; ${sill.lip.toFixed(2)})`);
   // A shimmy along a lip 120 m long, A held, past the hop band's reach either way: rays a frame.
   const shimmy = async (before: boolean) => {
     resetClimbTune();
     resetMoveTune();
-    if (before) climbSmoothBefore();
+    if (before) keptBefore('smooth');
     const p = await makePhysics();
     ground(p, 0);
     box(p, [-60, 0, 1], [60, 2.5, 2.5]);

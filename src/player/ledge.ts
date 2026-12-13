@@ -153,11 +153,11 @@ export class ClimbAsk {
 /**
  * Whether a press of the use key goes to the climb before anything else may take it (the owner's, 2026-11-16: "Things that
  * are interactable, like buttons and people or vehicles etc, should always take priority over wall climbing unless actively
- * falling"): under `climb.grab` 'use', on foot and falling. Otherwise the dispatch asks its own chain first and hands the
+ * falling"): on foot and falling. Otherwise the dispatch asks its own chain first and hands the
  * climb only a press nothing in reach took.
  */
-export function climbTakesUseFirst(grab: string, onFoot: boolean, grounded: boolean, vy: number): boolean {
-  return grab === 'use' && onFoot && !grounded && vy < 0;
+export function climbTakesUseFirst(onFoot: boolean, grounded: boolean, vy: number): boolean {
+  return onFoot && !grounded && vy < 0;
 }
 
 /** The game's own gravity, m/s^2 (Jedi Academy's 800 units at 0.0254 m: the small jump off's rise is worked out against it). */
@@ -612,7 +612,6 @@ export class RoomReport {
   handle = -1;
   met = '';
   past = Number.NaN;
-  rule = '';
   result = '';
   /** Where a short climb ended: its depth in from the lip, its lift over it, and whether it tucked or was cut. */
   endDepth = Number.NaN;
@@ -1272,10 +1271,9 @@ export class LedgeHang {
     ray.dir.z = this.qdz;
     this.casts++;
     let h = world.castRayAndGetNormal(ray, this.qlen, this.qsolid, STILL_FLAGS, this.qflt);
-    // Climbing II, phase 3 (`climb.bars` 'on'): a bar is never a lip, so a ray that meets one goes on past it (`passBars`).
-    // Under 'off' not a line of it runs.
+    // Climbing II, phase 3: a bar is never a lip, so a ray that meets one goes on past it (`passBars`).
     this.qpast = 0;
-    if (h !== null && CLIMB_TUNE.bars === 'on') h = this.passBars(world, h, ray);
+    if (h !== null) h = this.passBars(world, h, ray);
     const o = this.hit;
     if (!h) {
       o.hit = false;
@@ -1437,49 +1435,7 @@ export class LedgeHang {
   private probeLip(world: LedgeWorld): boolean {
     // The smoothness round, item 1: every top in the column, the one nearest the height asked about (a shallow lip under a
     // ladder's next rung, a shelf's tier under the next).
-    if (CLIMB_TUNE.shelves === 'grab') return this.probeShelf(world);
-    const walk = Math.cos((LOCO_TUNE.slope.climb * Math.PI) / 180);
-    const nx = this.fnx;
-    const nz = this.fnz;
-    this.qx = this.fpx - nx * TOP_IN;
-    this.qy = this.fref + this.frise;
-    this.qz = this.fpz - nz * TOP_IN;
-    this.qdx = 0;
-    this.qdy = -1;
-    this.qdz = 0;
-    this.qlen = this.frise + this.ffall;
-    if (!this.cast(world)) return false;
-    const h = this.hit;
-    if (h.toi < 1e-4 || h.ny < walk) return false;
-    const topY = h.y;
-    const topNy = h.ny;
-    this.qx = this.fpx + nx * 0.5;
-    this.qy = topY - 0.06;
-    this.qz = this.fpz + nz * 0.5;
-    this.qdx = -nx;
-    this.qdy = 0;
-    this.qdz = -nz;
-    this.qlen = 0.85;
-    if (!this.cast(world)) return false;
-    if (h.toi < 1e-4 || h.ny >= walk) return false;
-    let mx = h.nx;
-    let mz = h.nz;
-    const ml = Math.sqrt(mx * mx + mz * mz);
-    if (!(ml > 1e-6)) return false;
-    mx /= ml;
-    mz /= ml;
-    if (mx * nx + mz * nz < this.facc) return false;
-    // The face must stand where the top was found over it (the top a little behind its line): a face further out is another
-    // thing's (a block standing beyond a wall's end, rising past it), and no lip of this top.
-    const back = (h.x - this.fpx + nx * TOP_IN) * mx + (h.z - this.fpz + nz * TOP_IN) * mz;
-    if (back < -0.02 || back > TOP_IN + 0.1) return false;
-    this.fox = h.x;
-    this.foy = topY;
-    this.foz = h.z;
-    this.fonx = mx;
-    this.fonz = mz;
-    this.fotop = topNy;
-    return true;
+    return this.probeShelf(world);
   }
 
   /** The probe's answer pushed onto a rail's end (`hi`), its arc the level length on from that end's point. */
@@ -1524,16 +1480,14 @@ export class LedgeHang {
     // Climbing II, item 5: a step up or down along the lip within `stepMax`, crossed hand by hand (its two points, the
     // segment between them marked a step). Asked first: a step up is otherwise a face across the way (an inner corner's
     // end) and a step down the top's end (round its side).
-    if (CLIMB_TUNE.steps === 'hands') {
-      this.skx = px;
-      this.sky = py;
-      this.skz = pz;
-      this.sknx = nx;
-      this.sknz = nz;
-      this.sktx = tx;
-      this.sktz = tz;
-      if (this.stepAlong(world, R, hi)) return true;
-    }
+    this.skx = px;
+    this.sky = py;
+    this.skz = pz;
+    this.sknx = nx;
+    this.sknz = nz;
+    this.sktx = tx;
+    this.sktz = tz;
+    if (this.stepAlong(world, R, hi)) return true;
     // An inner corner: a face standing across the way just under the top, within the step.
     this.qx = px + nx * 0.05;
     this.qy = py - 0.06;
@@ -1556,9 +1510,8 @@ export class LedgeHang {
         const cz = pz + tz * t;
         const ntx = -mz * tau;
         const ntz = mx * tau;
-        // `climb.corners` 'ramp': the new lip's first point the ramp's span past the corner, wherever the rail's step fell.
-        const ramp = CLIMB_TUNE.corners === 'ramp';
-        const on = ramp ? CORNER_RAMP : Math.max(d - t, 0.03);
+        // Climbing II, item 5: the new lip's first point the ramp's span past the corner, wherever the rail's step fell.
+        const on = CORNER_RAMP;
         this.fpx = cx + ntx * on;
         this.fpz = cz + ntz * on;
         this.fref = py;
@@ -1575,9 +1528,9 @@ export class LedgeHang {
         this.ckx = cx;
         this.cky = py;
         this.ckz = cz;
-        // `climb.corners` 'ramp': the old face's own way held to the corner (the turn begins there and nowhere before it).
-        this.cknx = ramp ? nx : nx + mx;
-        this.cknz = ramp ? nz : nz + mz;
+        // The old face's own way held to the corner (the turn begins there and nowhere before it).
+        this.cknx = nx;
+        this.cknz = nz;
         this.cktop = R.top[k];
         this.cornerPoint(R, hi);
         this.pushFound(R, hi);
@@ -1603,9 +1556,8 @@ export class LedgeHang {
     let lo = 0;
     let up = d;
     let had = false;
-    // `climb.corners` 'ramp': the corner found to under a millimetre (eight halvings), its ramp the same span either side.
-    const ramp = CLIMB_TUNE.corners === 'ramp';
-    const halvings = ramp ? 8 : 4;
+    // The corner found to under a millimetre (eight halvings), its ramp the same span either side.
+    const halvings = 8;
     for (let i = 0; i < halvings; i++) {
       const u = (lo + up) * 0.5;
       this.qx = px + tx * u - nx * TOP_IN;
@@ -1625,28 +1577,25 @@ export class LedgeHang {
     const cz = pz + tz * lo;
     // Climbing II, item 5 (the fixer): a step down past `stepMax` is the lip's end. Just past the top's end, behind the old
     // face's line, a walkable top lower than the most and within the braced hang's own depth: the lower step (or whatever
-    // stands there that high), where the body hanging round the corner would stand, so no corner is followed (`steps`
-    // 'before': round the step's side, as phase 1 found).
-    if (CLIMB_TUNE.steps === 'hands') {
-      const sc = this.s;
-      const most = CLIMB_TUNE.stepMax * sc + STEP_SLACK;
-      const deep = (CLIMB_TUNE.gripDrop + HANG_OVER_BRACED) * sc;
-      const ux = cx + tx * STEP_END_PAST;
-      const uz = cz + tz * STEP_END_PAST;
-      this.qx = ux - nx * TOP_IN;
-      this.qy = py + 0.02;
-      this.qz = uz - nz * TOP_IN;
-      this.qdx = 0;
-      this.qdy = -1;
-      this.qdz = 0;
-      this.qlen = deep + 0.02;
-      if (this.cast(world) && this.hit.toi > most + 0.02 && this.hit.ny >= walk) {
-        if (hi) R.hiEnd = true;
-        else R.loEnd = true;
-        return false;
-      }
+    // stands there that high), where the body hanging round the corner would stand, so no corner is followed.
+    const sc = this.s;
+    const most = CLIMB_TUNE.stepMax * sc + STEP_SLACK;
+    const deep = (CLIMB_TUNE.gripDrop + HANG_OVER_BRACED) * sc;
+    const ux = cx + tx * STEP_END_PAST;
+    const uz = cz + tz * STEP_END_PAST;
+    this.qx = ux - nx * TOP_IN;
+    this.qy = py + 0.02;
+    this.qz = uz - nz * TOP_IN;
+    this.qdx = 0;
+    this.qdy = -1;
+    this.qdz = 0;
+    this.qlen = deep + 0.02;
+    if (this.cast(world) && this.hit.toi > most + 0.02 && this.hit.ny >= walk) {
+      if (hi) R.hiEnd = true;
+      else R.loEnd = true;
+      return false;
     }
-    const on = ramp ? CORNER_RAMP : Math.max(d - lo, 0.03);
+    const on = CORNER_RAMP;
     const turns = CORNER_TURNS;
     for (let j = 0; j < turns.length; j++) {
       const c = Math.cos(turns[j]);
@@ -1669,8 +1618,8 @@ export class LedgeHang {
       this.ckx = cx;
       this.cky = py;
       this.ckz = cz;
-      this.cknx = ramp ? nx : nx + this.fonx;
-      this.cknz = ramp ? nz : nz + this.fonz;
+      this.cknx = nx;
+      this.cknz = nz;
       this.cktop = R.top[k];
       this.cornerPoint(R, hi);
       this.pushFound(R, hi);
@@ -1953,8 +1902,8 @@ export class LedgeHang {
       // A skin over the feet (a climb ends standing on the top: touching it is no want of room).
       this.qy = this.pqy + CLIMB_SKIN;
       this.qz = this.pqz;
-      // (Smoothness III, item 2, 'fit': a hop's way is clear of the ground as well, which a shape test cannot find a body under.)
-      if (this.clear(world, this.pathCrouched) && !(m.path !== PATH_LEGS && CLIMB_TUNE.targetRoom === 'fit' && this.pathGround(world, this.pathCrouched))) continue;
+      // (Smoothness III, item 2: a hop's way is clear of the ground as well, which a shape test cannot find a body under.)
+      if (this.clear(world, this.pathCrouched) && !(m.path !== PATH_LEGS && this.pathGround(world, this.pathCrouched))) continue;
       // The feedback round ('fit', a climb up's): standing meets something on the way, so the body tucks crouched from here
       // on (the in-leg is crouched already), where a crouched one is clear.
       if (this.tuckOk && !this.pathCrouched) {
@@ -2100,62 +2049,7 @@ export class LedgeHang {
    */
   private findLip(world: LedgeWorld, fx: number, fy: number, fz: number, dx: number, dz: number, lo: number, hi: number, ahead: number, flt: number, steepTop: boolean, out: Lip): boolean {
     // The smoothness round, item 1: a shallow lip with something over or behind it is a lip too (a column up the face).
-    if (CLIMB_TUNE.shelves === 'grab') return this.findShelf(world, fx, fy, fz, dx, dz, lo, hi, ahead, flt, steepTop, out);
-    const walk = Math.cos((LOCO_TUNE.slope.climb * Math.PI) / 180);
-    this.qflt = flt;
-    // The face at the band's foot: no face there, no lip in the band (the wall ends under the hands, or there is none).
-    this.qx = fx;
-    this.qy = fy + lo;
-    this.qz = fz;
-    this.qdx = dx;
-    this.qdy = 0;
-    this.qdz = dz;
-    this.qlen = ahead;
-    if (!this.cast(world)) return false;
-    const h = this.hit;
-    if (h.ny >= walk || -(h.nx * dx + h.nz * dz) < 0.5) return false;
-    const faceX = h.x;
-    const faceZ = h.z;
-    // Open over the band's head: a face there means the wall goes on past the reach.
-    this.qy = fy + hi + 0.05;
-    this.qlen = ahead + 0.3;
-    if (this.cast(world)) return false;
-    // The top: down onto it a little behind the face's line.
-    this.qx = faceX + dx * TOP_IN;
-    this.qy = fy + hi + 0.05;
-    this.qz = faceZ + dz * TOP_IN;
-    this.qdx = 0;
-    this.qdy = -1;
-    this.qdz = 0;
-    this.qlen = hi - lo + 0.1;
-    if (!this.cast(world)) return false;
-    if (h.ny < (steepTop ? 0.2 : walk)) return false;
-    const topY = h.y;
-    const topNy = h.ny;
-    // The face just under the top: where the edge stands, and which way it faces.
-    this.qx = fx;
-    this.qy = topY - 0.06;
-    this.qz = fz;
-    this.qdx = dx;
-    this.qdy = 0;
-    this.qdz = dz;
-    this.qlen = ahead + 0.3;
-    if (!this.cast(world)) return false;
-    if (h.ny >= walk) return false;
-    let nx = h.nx;
-    let nz = h.nz;
-    const nl = Math.sqrt(nx * nx + nz * nz);
-    if (!(nl > 1e-6)) return false;
-    nx /= nl;
-    nz /= nl;
-    if (-(nx * dx + nz * dz) < 0.5) return false;
-    out.ex = h.x;
-    out.ey = topY;
-    out.ez = h.z;
-    out.nx = nx;
-    out.nz = nz;
-    out.topNy = topNy;
-    return true;
+    return this.findShelf(world, fx, fy, fz, dx, dz, lo, hi, ahead, flt, steepTop, out);
   }
 
   // ---- the smoothness round, item 1: shallow lips (`climb.shelves` 'grab') ----------------------------------------------------
@@ -2592,8 +2486,8 @@ export class LedgeHang {
       this.qx = this.bx;
       this.qy = this.by;
       this.qz = this.bz;
-      // (Smoothness III, item 2, 'fit': and no ground within the hang, which a shape test cannot find a body wholly under.)
-      if (this.clear(world, false) && !(T.targetRoom === 'fit' && this.hangGround(world, lip))) return true;
+      // (Smoothness III, item 2: and no ground within the hang, which a shape test cannot find a body wholly under.)
+      if (this.clear(world, false) && !this.hangGround(world, lip)) return true;
     }
     return false;
   }
@@ -2697,7 +2591,7 @@ export class LedgeHang {
     this.qlen = out + 0.1 + 0.3 * s;
     // The smoothness round, item 1: a shallow lip's wall stands behind it (a ladder's rung a foot's length out of its wall),
     // which a foot reaches with the knees bent: felt for that much further (`SHELF_BRACE`).
-    if (CLIMB_TUNE.shelves === 'grab') this.qlen += SHELF_BRACE * s;
+    this.qlen += SHELF_BRACE * s;
     if (!this.cast(world)) return false;
     return this.hit.ny < Math.cos((LOCO_TUNE.slope.climb * Math.PI) / 180);
   }
@@ -2719,18 +2613,17 @@ export class LedgeHang {
     else this.seenY = Number.NaN;
     if (T.ledges !== 'on' || this.phase !== LEDGE_NONE) return false;
     if (this.regrabT > 0) this.regrabT -= i.dt;
-    // Climbing II, item 1: under 'use' a lip is grabbed only on the use key handed to the climb, and on the ground too.
-    const use = T.grab === 'use';
-    if (i.busy || (i.grounded && !(use && i.use)) || stam.tired) return false;
+    // Climbing II, item 1: a lip is grabbed only on the use key handed to the climb, and on the ground too.
+    if (i.busy || (i.grounded && !i.use) || stam.tired) return false;
     const s = i.scale;
     // Crouched off a lip, walking: lower into the hang.
     if (i.crouchHeld) {
       if (i.wasGrounded && !i.jumped && !i.grounded) return this.stepDown(world, b, i);
       return false;
     }
-    if (use && !i.use) return false;
+    if (!i.use) return false;
     if (-b.vel.y > T.grabFall) return false;
-    // Toward a face: the way the keys push, else the way the body travels (on the use key, else the way it faces).
+    // Toward a face: the way the keys push, else the way the body travels, else the way it faces.
     let dx = i.moveX;
     let dz = i.moveZ;
     let dl = Math.sqrt(dx * dx + dz * dz);
@@ -2739,7 +2632,6 @@ export class LedgeHang {
       dz = b.vel.z;
       dl = Math.sqrt(dx * dx + dz * dz);
       if (!(dl > 0.5)) {
-        if (!use) return false;
         dx = Math.sin(i.heading);
         dz = Math.cos(i.heading);
         dl = 1;
@@ -2751,13 +2643,13 @@ export class LedgeHang {
     const hi = (T.reachHigh + T.gripDrop) * s;
     const L = this.found;
     // On the use key the hands reach as far ahead as the wall climb would start (`useReach`, never less than today's).
-    const ahead = (use && T.useReach > T.reachAhead ? T.useReach : T.reachAhead) * s;
+    const ahead = (T.useReach > T.reachAhead ? T.useReach : T.reachAhead) * s;
     let got = this.findLip(world, b.pos.x, b.pos.y, b.pos.z, dx, dz, lo, hi, ahead, i.filter, false, L);
-    // `climb.grabSweep` 'swept': where the frame's own band finds nothing, the band swept over the frame's rise (its low end
+    // Where the frame's own band finds nothing, the band swept over the frame's rise (its low end
     // lowered) or fall (its high end raised) is asked as well, so a lip it passed between two frames is grabbed at any frame
     // rate. Only after the band itself: the swept band's foot ray stands lower, and under a thin lip (a bar, a plate) it
     // passes beneath the face the band itself would meet.
-    if (!got && T.grabSweep === 'swept') {
+    if (!got) {
       const dy = b.pos.y - y0;
       if (dy > 0 && dy < SWEEP_MOST) got = this.findLip(world, b.pos.x, b.pos.y, b.pos.z, dx, dz, lo - dy, hi, ahead, i.filter, false, L);
       else if (dy < 0 && -dy < SWEEP_MOST) got = this.findLip(world, b.pos.x, b.pos.y, b.pos.z, dx, dz, lo, hi - dy, ahead, i.filter, false, L);
@@ -3136,10 +3028,10 @@ export class LedgeHang {
     this.startClip = id;
     this.fresh = true;
     this.startFrom = f.t0;
-    // Smoothness II, item 2 after its review (`climb.transitions` 'blend'): a move's one-off crossfaded in over the round's own
-    // `transitionBlend` as it crossfades out, never the hang's quicker ease (a grab from a run's fall came in over 0.15 s from
-    // the falling loop's pose: a jump at 144 frames a second by the round's own measure); the ease as ever under 'before'.
-    this.startFade = CLIMB_TUNE.transitions === 'blend' ? Math.max(CLIMB_TUNE.ease, CLIMB_TUNE.transitionBlend) : CLIMB_TUNE.ease;
+    // Smoothness II, item 2 after its review: a move's one-off crossfaded in over the round's own `transitionBlend` as it
+    // crossfades out, never the hang's quicker ease (a grab from a run's fall came in over 0.15 s from the falling loop's pose:
+    // a jump at 144 frames a second by the round's own measure).
+    this.startFade = Math.max(CLIMB_TUNE.ease, CLIMB_TUNE.transitionBlend);
     this.beginFade();
   }
 
@@ -3260,7 +3152,7 @@ export class LedgeHang {
   /** Item 2: a move whose clip is now within `transitionBlend` of its end begins its crossfade (once). Fields only. */
   private blendCheck(): void {
     const m = this.move;
-    if (CLIMB_TUNE.transitions !== 'blend' || m.blending || m.kind === 'ladder') return;
+    if (m.blending || m.kind === 'ladder') return;
     if (m.T - m.time > CLIMB_TUNE.transitionBlend) return;
     m.blending = true;
     // (Smoothness III, item 0: the clock the crossfade began at, a frame back: the rig's crossfade has taken this frame's step
@@ -3343,10 +3235,10 @@ export class LedgeHang {
     if (this.phase === LEDGE_MOVE) {
       // The smoothness round, item 3: the crouch held through its drop past `dropHold` lets go fully.
       if (this.dropping && this.dropStep(b, i)) return false;
-      // The feedback round, item 1 (`climb.grabFree` 'share'): a grab past its share hands the hang the keys asked (the
+      // The feedback round, item 1: a grab past its share hands the hang the keys asked (the
       // presses made earlier in it kept for then), the body put on the hang place with its drawn figure where it is; the
       // hang below takes the keys this very frame. Nothing asked, the grab goes on as ever.
-      if (T.grabFree === 'share' && this.move.kind === 'grab' && this.grabFreed(i)) this.freeGrab(world, b, i);
+      if (this.move.kind === 'grab' && this.grabFreed(i)) this.freeGrab(world, b, i);
       else {
         // A climb or a turn takes no stamina of its own; the hang under it drains as hanging does.
         stam.step(dt, -T.stamina.hang, i.pool, LOCO_TUNE);
@@ -3587,8 +3479,8 @@ export class LedgeHang {
       if (m.spin !== 0 && dh * m.spin < 0) dh += m.spin * TAU;
       this.heading = m.h0 + dh * u;
     }
-    // Smoothness II, item 8 (`climb.slopeHands` 'each'): a grab's figure turns with the lip from its start (its hands' arrival).
-    this.tiltGoal = CLIMB_TUNE.slopeHands === 'each' && m.kind === 'grab' ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
+    // Smoothness II, item 8: a grab's figure turns with the lip from its start (its hands' arrival).
+    this.tiltGoal = m.kind === 'grab' ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
     this.easeTilt();
     this.setOffset();
     // A climb's figure keeps the straight line it always had (its clip's own pose and line-up): its offset takes back,
@@ -3682,8 +3574,8 @@ export class LedgeHang {
     this.ax = m.o0x + (m.o1x - m.o0x) * u + this.wx;
     this.ay = m.o0y + (m.o1y - m.o0y) * u + this.wy;
     this.az = m.o0z + (m.o1z - m.o0z) * u + this.wz;
-    // Item 8 (`climb.slopeHands` 'each'): from the touch the figure turns with the lip it took, as its hang does; upright before.
-    this.tiltGoal = CLIMB_TUNE.slopeHands === 'each' && u >= 1 ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
+    // Item 8: from the touch the figure turns with the lip it took, as its hang does; upright before.
+    this.tiltGoal = u >= 1 ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
     this.easeTilt();
     this.setOffset();
     // The hands' line: the lip the one-off leaves until the leave (a hop's), then the lip it is aimed at.
@@ -3728,10 +3620,10 @@ export class LedgeHang {
       this.need = this.barc + want * (lead + step);
       this.railReach(world, hi);
       R.q = this.barc;
-      // Climbing II, item 5: a step along the lip up to `stepMax` is crossed (none under 'before', where none is marked).
-      R.stepUp = T.steps === 'hands' ? T.stepMax * s + STEP_SLACK : 0;
-      // `climb.slopeLimit` 'inclusive': a lip exactly at the limit followed (the rays' own millimetre).
-      R.slack = T.slopeLimit === 'inclusive' ? SLOPE_SLACK : 0;
+      // Climbing II, item 5: a step along the lip up to `stepMax` is crossed.
+      R.stepUp = T.stepMax * s + STEP_SLACK;
+      // A lip exactly at the limit followed (the rays' own millimetre).
+      R.slack = SLOPE_SLACK;
       R.limit(hi, Math.tan((T.lipSlope * Math.PI) / 180));
       const room = hi ? R.sa - (this.barc + lead) : this.barc - lead - R.sa;
       const go = room < step ? room : step;
@@ -3804,8 +3696,8 @@ export class LedgeHang {
           this.bx = this.qx;
           this.by = y;
           this.bz = this.qz;
-          // Smoothness III, item 2 ('fit'): a step along the lip down to a hang the ground stands in is no room.
-          if (T.targetRoom === 'fit' && this.hangGround(world, L)) continue;
+          // Smoothness III, item 2: a step along the lip down to a hang the ground stands in is no room.
+          if (this.hangGround(world, L)) continue;
           return true;
         }
       }
@@ -4573,7 +4465,7 @@ export class LedgeHang {
       m.id = m.p2Id;
       this.startClip = m.p2Id;
       this.startFrom = m.p2From;
-      this.startFade = CLIMB_TUNE.transitions === 'blend' ? Math.max(CLIMB_TUNE.ease, CLIMB_TUNE.transitionBlend) : CLIMB_TUNE.ease;
+      this.startFade = Math.max(CLIMB_TUNE.ease, CLIMB_TUNE.transitionBlend);
       this.moveSeek = m.p2From;
       this.moveRate = dt > 0 ? (c - m.d1) / dt : 1;
     } else if (m.upper) {
@@ -4606,7 +4498,7 @@ export class LedgeHang {
     this.ax = m.o0x + (m.o1x - m.o0x) * u + this.wx;
     this.ay = m.o0y + (m.o1y - m.o0y) * u + this.wy;
     this.az = m.o0z + (m.o1z - m.o0z) * u + this.wz;
-    this.tiltGoal = CLIMB_TUNE.slopeHands === 'each' && u >= 1 ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
+    this.tiltGoal = u >= 1 ? Math.atan(m.lip.slope) * CLIMB_TUNE.lipTilt : 0;
     this.easeTilt();
     this.setOffset();
     this.lineFor(u <= 0 ? this.lip : m.lip);
@@ -4781,7 +4673,7 @@ export class LedgeHang {
     const endH = Math.atan2(-A.nx, -A.nz);
     // (The feedback round II, item 0d: the whole lift the free cue's pull stood the figure up by over its line-up, the anchor's and
     // the pull's, carried into the hop, whose anchor waits while it is carried: the hop's arms leave the grip as they always did.)
-    const carry = T.freeCue === 'pull' && this.cueRise > 0 ? this.lifted : 0;
+    const carry = this.cueRise > 0 ? this.lifted : 0;
     const carryShare = carry !== 0 ? this.liftShare : 0;
     this.startMove(id, 'hop', b.pos.x, b.pos.y, b.pos.z, this.bx, this.by, this.bz, AFTER_HANG, braced, endH, 'idle', 'idle', A);
     const m = this.move;
@@ -5537,7 +5429,6 @@ export class LedgeHang {
   private liftOn(lp: LimbPlace, rig: LimbRig): void {
     this.liftExtra = 0;
     const T = CLIMB_TUNE;
-    if (T.freeCue !== 'pull') return;
     let extra = 0;
     let share = 0;
     const m = this.move;
@@ -5620,14 +5511,11 @@ export class LedgeHang {
     const dt = i.dt;
     this.legId = '';
     this.legW = 0;
-    const kick = T.freeHopLegs === 'kick';
-    const sway = T.ladderSway === 'sway';
-    if (!kick && !sway) return;
     const m = this.move;
     const moving = this.phase === LEDGE_MOVE;
     const freeHop = moving && m.upper && m.kind === 'hop';
     // Item 0e: the free hop up's leg kick, timed to its pull (to the hands' leave), let go of over its flight (to the touch).
-    if (freeHop && kick && m.arc) {
+    if (freeHop && m.arc) {
       const P = T.freeCueParts;
       const lv = m.tL > 1e-3 ? m.tL : 1e-3;
       const c = m.time;
@@ -5646,7 +5534,7 @@ export class LedgeHang {
     }
     // Item 0f: a free ladder's shimmy legs under the climb's arms (the cycle's phase on the climb clip, `upperSeek`).
     const ladder = (moving && m.kind === 'ladder') || this.cycWait || this.cycSettle > 0;
-    const freeCycle = sway && ladder && this.rigUpper !== '' && this.rigUpper === this.cycClip && this.upperSeek === this.upperSeek;
+    const freeCycle = ladder && this.rigUpper !== '' && this.rigUpper === this.cycClip && this.upperSeek === this.upperSeek;
     const e = T.ease;
     const st = e > 0 ? dt / e : 1;
     this.shimW = freeCycle ? (this.shimW + st < 1 ? this.shimW + st : 1) : this.shimW - st > 0 ? this.shimW - st : 0;
@@ -5662,7 +5550,7 @@ export class LedgeHang {
       this.legAt = this.shimAt;
       this.legW = this.shimW;
     }
-    this.swayStep(b, i, (sway && ladder) || (kick && freeHop));
+    this.swayStep(b, i, ladder || freeHop);
   }
   /** Item 0f: the free ladder's shimmy legs' last seconds (held while the legs ease out). */
   private shimAt = 0.5;
@@ -5778,8 +5666,8 @@ export class LedgeHang {
       this.poseClip = this.cueClip;
       this.poseAt = T.cueShare * CUE_COIL;
     }
-    if (freeUp && T.freeCue === 'pull') {
-      // The feedback round II, item 0d (`climb.freeCue` 'pull'): the up cue a small pull-up: the rise eased in over `freeCueIn` while
+    if (freeUp) {
+      // The feedback round II, item 0d: the up cue a small pull-up: the rise eased in over `freeCueIn` while
       // the up cue shows and back down when it goes, its pose the owner's table's pull held at the rise's share, the hands kept on
       // the grip and the figure stood `freeCueRise` up by `limbsFor`.
       const want = showHop && way === WAY_UP ? 1 : 0;
@@ -5793,7 +5681,7 @@ export class LedgeHang {
       // (Its pose is the pull's torso laid over the hang by the limbs at the rise's share, `limbsFor`; no layer of the rig's, whose
       // own fade the rise could not ease.)
     } else {
-      // (No pull: a braced hang, or 'arms'. Nought already under 'arms'.)
+      // (No pull: a braced hang.)
       this.cueRise = 0;
       this.cueLift = 0;
       if (freeUp && this.cueKind === WAYK_HOP && this.leanSide === 0 && !this.behindCued && this.cue > 0) {
@@ -6073,9 +5961,9 @@ export class LedgeHang {
     m.blending = false;
     m.touch = Number.NaN;
     m.lip.copy(A);
-    // Smoothness III, item 4b (`climb.ladderCycle` 'cycle'): the clip's whole cycle carried on from the rung before, its pace held
-    // within `ladderStretch` of its own (the move's length follows).
-    if (T.ladderCycle === 'cycle') this.cycleBegin(m, way, side, dist, speed, braced);
+    // Smoothness III, item 4b: the clip's whole cycle carried on from the rung before, its pace held within `ladderStretch` of
+    // its own (the move's length follows).
+    this.cycleBegin(m, way, side, dist, speed, braced);
     const h0 = this.heading;
     gripAt.x = m.fx;
     gripAt.y = m.fy;
@@ -6117,10 +6005,6 @@ export class LedgeHang {
     }
     // (Smoothness III, item 4b: a free ladder's cycle is lined up as a braced one, by the climb clip's own hands, whose arms it
     // draws over the free hang's legs: lined up by the idle's hands, the climb's arms reached half a metre short of every rung.)
-    if (!braced && CLIMB_TUNE.ladderCycle !== 'cycle') {
-      this.gripOff(L, at, LEDGE_FACTS[roles.idle].g0);
-      return;
-    }
     const T = CLIMB_TUNE;
     const s = this.s;
     const f = WALL_FACTS[way === WAY_DOWN ? WALL_CLIPS.down : WALL_CLIPS.up];
@@ -6580,8 +6464,8 @@ export class LedgeHang {
     let in0 = fwd - (T.gripOut + (this.braced ? LEDGE_FACTS[LEDGE_ROLES.braced.idle] : LEDGE_FACTS[LEDGE_ROLES.free.idle]).g0[2]) * s;
     if (in0 < LEDGE_CAPSULE.r * 0.5) in0 = LEDGE_CAPSULE.r * 0.5;
     this.qflt = i.filter;
-    // `climb.thinTop` 'hang': a top shallower than `topMin` behind its lip is no top to stand on.
-    const deep = T.thinTop === 'hang' ? T.topMin * s : 0;
+    // A top shallower than `topMin` behind its lip is no top to stand on.
+    const deep = T.topMin * s;
     this.narrowSeen = false;
     this.noting = true;
     let ok = false;
@@ -6593,8 +6477,8 @@ export class LedgeHang {
     const pathOk = ok && this.climbPath(world, b, L, CLIMB_LIFT, false);
     this.noting = false;
     if (pathOk) {
-      // Under 'fit' a climb that ends where no standing body fits ends crouched, its clip cut there (today's: played whole).
-      const crouched = T.roomRule === 'fit' && !this.standsAt(world);
+      // A climb that ends where no standing body fits ends crouched, its clip cut there.
+      const crouched = !this.standsAt(world);
       this.climbBegin(b, L, roles.climb, crouched);
       R.result = crouched ? 'whole, crouched' : 'whole';
       R.endDepth = this.endDepth;
@@ -6602,7 +6486,7 @@ export class LedgeHang {
       return;
     }
     // The feedback round's shorter climbs, where today's does not fit.
-    if (T.roomRule === 'fit' && this.climbShort(world, b, L, roles.climb, in0, deep, walk)) {
+    if (this.climbShort(world, b, L, roles.climb, in0, deep, walk)) {
       // (The console's report names what today's climb met, as a refusal's words would.)
       this.metWords();
       return;
@@ -6612,7 +6496,7 @@ export class LedgeHang {
     // (worked out whichever words are said, for the console's report).
     const why = this.roomWhy();
     if (!ok && narrow) this.said = 'The top is too narrow to stand on.';
-    else this.said = T.roomSay === 'why' ? why : 'No room to climb up here.';
+    else this.said = why;
     R.words = this.said;
   }
 
@@ -6632,7 +6516,6 @@ export class LedgeHang {
     R.handle = -1;
     R.met = '';
     R.past = Number.NaN;
-    R.rule = CLIMB_TUNE.roomRule;
     R.result = '';
     R.endDepth = Number.NaN;
     R.lift = Number.NaN;
@@ -6879,7 +6762,6 @@ export class LedgeHang {
     const n = (v: number) => (v === v ? Math.round(v * 1000) / 1000 : null);
     return {
       asked: R.asked,
-      rule: R.rule,
       result: R.result,
       test: R.test || null,
       depth: n(R.depth),
@@ -7095,10 +6977,10 @@ export class LedgeHang {
       hold = 1 - u * u * (3 - 2 * u);
     }
     if (!carried && (this.phase === LEDGE_HANG || (this.phase === LEDGE_MOVE && (k === 'hop' || k === 'grab' || k === 'turn')))) this.anchor(lp, rig, toPhys);
-    // Smoothness II, item 8 (`climb.slopeHands` 'each'): on a sloping lip each hand is near its own place by the pair's error,
+    // Smoothness II, item 8: on a sloping lip each hand is near its own place by the pair's error,
     // never by the slope's own rise between them (a straight-line pose reaching a lip 35 degrees steep has its lower hand a
     // forearm over its place, which the old rule let go of): the hands' middle as posed against the lip's at the middle.
-    const each = CLIMB_TUNE.slopeHands === 'each' && this.hands > 0;
+    const each = this.hands > 0;
     let rise = 0;
     if (each) {
       const gl = lp.gripNow(rig, 0, toPhys, gripV);
@@ -7299,10 +7181,10 @@ export class LedgeHang {
     // cue's, the smoothness round's).
     const lead = this.leadNow;
     const lk = lead >= 0 ? this.leadShare : 0;
-    // Smoothness II, item 8 (`climb.slopeHands` 'each'): on a sloping lip by the hands' middle, the slope's own rise between
+    // Smoothness II, item 8: on a sloping lip by the hands' middle, the slope's own rise between
     // them left to the turn below (by the hand furthest under its place, a steep lip's upper hand lifted the whole body and was
     // refused as a pose flying past the lip).
-    if (CLIMB_TUNE.slopeHands === 'each' && lk === 0 && toPhys === null && this.lineSlope !== 0) up = (upL + upR) * 0.5;
+    if (lk === 0 && toPhys === null && this.lineSlope !== 0) up = (upL + upR) * 0.5;
     if (lk > 0) {
       const upT = lead === 0 ? upR : upL;
       const outT = lead === 0 ? (trx - rx) * nx + (trz - rz) * nz : (tlx - lx) * nx + (tlz - lz) * nz;
@@ -7349,7 +7231,7 @@ export class LedgeHang {
     // `lipTilt`'s share, by what the shorter arm lacks) about the hands' middle and the lip's outward line, the lower hand's
     // side down, which brings both hands toward their places, so no hand is left short. Not aboard a hull (its frame turns the
     // axis) nor while looking away; nought on a level lip.
-    if (CLIMB_TUNE.slopeHands === 'each' && lk === 0 && toPhys === null && this.lineSlope !== 0) {
+    if (lk === 0 && toPhys === null && this.lineSlope !== 0) {
       const low = tly < try_ ? 0 : 1;
       let e = 0;
       for (let q = 0; q < 2; q++) {

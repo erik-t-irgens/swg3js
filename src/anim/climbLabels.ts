@@ -75,8 +75,6 @@ export function pieceLabel(p: CoursePiece): PieceLabel {
   if (p.kind === 'rope') return { title: 'Rope over a pit', what: 'E grabs, W/S climb, A/D swing (toward and away from the view), Space lets go, the crouch drops' };
   if (p.kind === 'pole' && typeof n.top === 'number') return { title: `Pole beside a platform ${m(n.top)} up`, what: 'Stand between the pole and the platform, E grabs the pole, W to its top climbs onto the platform behind you' };
   if (p.kind === 'pole' && typeof n.floorTop === 'number') return { title: `Pole up through a floor ${m(n.floorTop)} up`, what: 'E grabs the pole under the hole, W to its top climbs out onto the floor' };
-  // (The course's own poles under `climb.poles` 'off', its other setting: the base commit's words, the pole not climbed as a pole.)
-  if (p.kind === 'pole' && CLIMB_TUNE.poles !== 'on') return { title: 'Poles (phase 5)', what: 'Poles come with phase 5' };
   if (p.kind === 'pole') return { title: `Poles ${m(n.height)} tall, ${m(n.apart)} apart`, what: 'E grabs a pole facing it, W/S climb up and down, A/D go round it, look at the other pole and Space jumps across to it, the crouch slides down' };
   if (p.kind === 'obstacle' && n.dir === 'duck') return { title: `Beam ${m(n.under)} over the floor`, what: 'Walk and run under it with only the move keys: you should duck on your own' };
   if (p.kind === 'obstacle' && n.dir === 'tunnel') return { title: `Tunnel ${m(n.under)} high`, what: 'Go through crouched, with only the move keys' };

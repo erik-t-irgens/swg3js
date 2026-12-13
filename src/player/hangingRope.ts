@@ -120,13 +120,12 @@ export class HangingRope {
     return this.own === this.own ? this.own : CLIMB_TUNE.ropeLength;
   }
 
-  /** The column on while ropes are off and off while they are on (the course's), written only when that moves. */
+  /** The column (the course's stand-in where a rope hangs) kept off, written only when that moves. */
   sync(): void {
-    const on = CLIMB_TUNE.ropes !== 'on';
-    if (on === this.columnOn) return;
-    this.columnOn = on;
-    if (this.column) this.column.setEnabled(on);
-    if (this.columnMesh) this.columnMesh.visible = on;
+    if (!this.columnOn) return;
+    this.columnOn = false;
+    if (this.column) this.column.setEnabled(false);
+    if (this.columnMesh) this.columnMesh.visible = false;
   }
 
   /** Whether its column stands now (the console's and the tests' word). */

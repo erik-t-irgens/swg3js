@@ -2,8 +2,8 @@
 // function of its own reading kept fields, called from a loop kept out of the optimizer (wave 2a's lesson). `S3B_PART` picks
 // what is measured: 'ladder', a braced ladder climbed up and down rung after rung with the key held (item 4b's cycle); 'free',
 // a free hang's hop up a rung and its drop down again (item 4's free hop and maker A's drop); 'body', a walk under a low beam
-// the duck goes under and on under a slab it lies down under (items 3 and 3b). `S3B_MODE` 'before' puts this round's maker B
-// switches at their other setting for the comparison (and for 'free', the same moves braced, off a wall). Prints one line of
+// the duck goes under and on under a slab it lies down under (items 3 and 3b). `S3B_MODE` 'before' is the comparison: for 'free'
+// the same moves braced, off a wall, and for 'hang' the plain hang's hand-over (the ladder's and the walk's went with their switches). Prints one line of
 // JSON. Run twelve at once by `smooth3BAlloc.test.ts`.
 import v8 from 'node:v8';
 import { PerformanceObserver } from 'node:perf_hooks';
@@ -17,8 +17,6 @@ const PART = process.env.S3B_PART === 'free' ? 'free' : process.env.S3B_PART ===
 const BEFORE = process.env.S3B_MODE === 'before';
 resetClimbTune();
 resetMoveTune();
-if (BEFORE && PART === 'ladder') tuneClimb({ ladderCycle: 'rung' });
-if (BEFORE && PART === 'body') tuneMove({ proneMin: 'today', duckClip: 'one' });
 let scavenges = 0;
 new PerformanceObserver((l) => {
   scavenges += l.getEntries().length;

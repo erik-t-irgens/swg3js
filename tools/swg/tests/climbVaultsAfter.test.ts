@@ -12,8 +12,9 @@
 // Run: node tools/swg/tests/climbVaultsAfter.test.ts
 import assert from 'node:assert/strict';
 import { vaultCourse } from './climbVaultsBody.ts';
-import { CLIMB_VAULTS_BEFORE, climbRopeLookBefore, climbTwoBefore, climbVaultsBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { MOVE_TUNE, resetMoveTune } from '../../../src/anim/moveTune.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -67,9 +68,7 @@ const AFTER_DIGEST = 'ed52d5ce2815340d69bcc5250d086380eabb61f7fe211a4a9a0203e6f3
   resetMoveTune();
   resetClimbTune();
   ok(MOVE_TUNE.vault === 'sprint', "the round ships on: `move.vault` 'sprint' (the owner's \"great for when sprinting\")");
-  ok(CLIMB_VAULTS_BEFORE['move.vault'] === 'off', "`CLIMB_VAULTS_BEFORE` names the round's other setting: `move.vault` 'off'");
-  climbVaultsBefore();
-  ok(MOVE_TUNE.vault === 'off', '`climbVaultsBefore` puts it there');
+  MOVE_TUNE.vault = 'off';
   const { runs, digest } = await vaultCourse();
   ok(runs.every((r) => r.counts.vaults + r.counts.dives + r.counts.clambers === 0), `under 'off' nothing vaults, dives or clambers in any of the ${runs.length} runs`);
   ok(digest === OFF_DIGEST, `under 'off' the scenes' trace is 5333b88's to the bit (${digest.slice(0, 16)}...)`);
@@ -88,16 +87,5 @@ const AFTER_DIGEST = 'ed52d5ce2815340d69bcc5250d086380eabb61f7fe211a4a9a0203e6f3
   ok(digest === AFTER_DIGEST, `the round's own trace at the shipped settings holds (${digest.slice(0, 16)}...)`);
 }
 
-// ---- every older round's chain reaches this round's put back -----------------------------------------------------------------------
-{
-  resetMoveTune();
-  resetClimbTune();
-  climbRopeLookBefore();
-  ok(MOVE_TUNE.vault === 'off', '`climbRopeLookBefore` (the rope chain round, whose base had no vault) puts the vault off first');
-  resetMoveTune();
-  climbTwoBefore();
-  ok(MOVE_TUNE.vault === 'off', '`climbTwoBefore` (climbToday\'s and climbAfter\'s, through every round\'s chain) does too');
-  resetMoveTune();
-  resetClimbTune();
-}
+
 console.log(`climbVaultsAfter: ${checks} checks passed`);

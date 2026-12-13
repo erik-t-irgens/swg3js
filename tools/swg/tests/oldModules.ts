@@ -23,6 +23,20 @@ export const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)))
  */
 export const OLD = { mendJump: true };
 
+/**
+ * The movement pass, wave 0e: the on-foot switches whose 'before' went (their reads folded to the shipped word), set on a
+ * copy of today's tune at the words they shipped with, for an older commit's modules that still read them. Today's code
+ * reads none of them. Returns the tune it was handed.
+ */
+export function goneWords<T>(tune: T): T {
+  const t = tune as unknown as Record<string, unknown> & { ik: Record<string, unknown>; stairs: Record<string, unknown>; step: Record<string, unknown> };
+  Object.assign(t, { crouchRule: 'classes', proneRule: 'classes', slopeRule: 'limit', slopeCrease: 'floor' });
+  t.ik.rule = 'placed';
+  t.stairs.rule = 'stairs';
+  t.step.rule = 'mended';
+  return tune;
+}
+
 /** The grapple harness's text at an earlier commit with the jump's mend in its frame (see `OLD`); today's own is left as it is. */
 export function mendJump(text: string): string {
   if (text.includes('airLead') || text.includes('mendLead')) return text;

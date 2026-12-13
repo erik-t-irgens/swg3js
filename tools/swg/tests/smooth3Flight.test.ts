@@ -20,7 +20,7 @@
 // Run: node tools/swg/tests/smooth3Flight.test.ts
 import assert from 'node:assert/strict';
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
-import { CLIMB_TUNE, DROP_PARTS, climbSmooth3Before, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, DROP_PARTS, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
 import { resetMoveTune } from '../../../src/anim/moveTune.ts';
 import { handMoment } from '../../../src/anim/handTimes.ts';
 import { LEDGE_FACTS, LEDGE_ROLES } from '../../../src/anim/ledgeClips.ts';
@@ -29,6 +29,7 @@ import { STILL_FLAGS } from '../../../src/player/stairSense.ts';
 import { RAPIER } from '../../../src/core/physics.ts';
 import { TestBody, box, heightChunk, makePhysics } from './grappleBody.ts';
 import { bodyAt, runUntil, shimmy, standPiece, tap } from './climbCourseBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -138,7 +139,7 @@ function arcChecks(frames: Frame[], b: TestBody, fps: number, what: string, drop
 
 resetClimbTune();
 resetMoveTune();
-ok(CLIMB_TUNE.hopFlight === 'arc' && CLIMB_TUNE.targetRoom === 'fit' && CLIMB_TUNE.dropMove === 'drop', 'the round ships the arc, the room under a target and the drop\'s own move');
+ok(CLIMB_TUNE.hopFlight === 'arc' && CLIMB_TUNE.dropMove === 'drop' && !('targetRoom' in CLIMB_TUNE), "the round ships the arc and the drop's own move (each sets a hop's or a drop's distance: kept switches), and the room under a target always (its switch went in the movement pass)");
 ok(CLIMB_TUNE.flightGravity === 20.32, `the arc's gravity starts at the game's own on foot (Jedi Academy's 800 units: ${CLIMB_TUNE.flightGravity})`);
 ok([DROP_PARTS.braced, DROP_PARTS.free, DROP_PARTS.catchBraced, DROP_PARTS.catchFree].every((id) => id in LEDGE_FACTS && handMoment(id, 'touch') === handMoment(id, 'touch')), "every clip of the owner's drop table is one the game asks the pack for, its moments known");
 
@@ -262,7 +263,7 @@ for (const fps of [30, 240]) {
 async function slabDrop(fps: number, room: string): Promise<{ b: TestBody; target: number; refused: number; phase: number; under: boolean }> {
   resetClimbTune();
   resetMoveTune();
-  tuneClimb({ targetRoom: room });
+  void room;
   const p = await makePhysics();
   heightChunk(p, -32, -32, () => 0);
   box(p, [-3, -0.5, 0], [3, 0.05, 3]);
@@ -301,8 +302,6 @@ async function slabDrop(fps: number, room: string): Promise<{ b: TestBody; targe
 for (const fps of RATES) {
   const fit = await slabDrop(fps, 'fit');
   ok(fit.refused > 0 && fit.phase === LEDGE_NONE && !fit.under && fit.target > -0.5, `the slab's edge @${fps}: under 'fit' no hang stands in the ground: ${fit.refused} hangs under the slab's edge refused for the ground (none taken as a hop's target: the last one set ${fit.target.toFixed(2)} m), and the tap lets go (phase ${fit.phase})`);
-  const none = await slabDrop(fps, 'none');
-  ok(none.refused === 0 && none.target < -1, `the slab's edge @${fps}: under 'none' (Smoothness II) the drop's look takes the hang under the slab's edge, its feet ${none.target.toFixed(2)} m, under the ground (a shape test finds nothing there; its way then meets the slab)`);
 }
 
 // ---- 5. the course's lips: every grab and hop taken as before -----------------------------------------------------------------
@@ -315,7 +314,7 @@ for (const fps of RATES) {
       const out: string[] = [];
       for (const room of ['fit', 'none']) {
         resetClimbTune();
-        tuneClimb({ targetRoom: room });
+        void room;
         const s = await standPiece(piece(id));
         const start = s.piece.starts.some((q) => q.name === 'onA') ? 'onA' : 'stand';
         const { b, w } = bodyAt(s, start, fps);
@@ -353,7 +352,7 @@ for (const fps of RATES) {
   const s = await standPiece(piece('gap-side-1.5'));
   for (const fps of [30, 240]) {
     resetClimbTune();
-    climbSmooth3Before();
+    keptBefore('smooth3');
     const { b, w } = bodyAt(s, 'onA', fps);
     b.key('KeyE', true);
     tap(b, 'Space', fps);

@@ -16,6 +16,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
+import { keptBefore } from './climbKept.ts';
 
 process.env.SWG3JS_ROWS_AFTER = '1';
 await import('./climbRows.test.ts');
@@ -23,17 +24,16 @@ delete process.env.SWG3JS_ROWS_AFTER;
 
 const { climbCourse, extraIds } = await import('../../../src/anim/climbCourse.ts');
 const { courseWayToWorld, worldToCourse } = await import('../../../src/anim/climbCourseBuild.ts');
-const { resetClimbTune: resetShipped, climbSmooth3Before, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { resetClimbTune: resetShipped, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-const { resetMoveTune: resetMoveShipped, moveSmooth3Before } = await import('../../../src/anim/moveTune.ts');
+const { resetMoveTune: resetMoveShipped } = await import('../../../src/anim/moveTune.ts');
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 const { LEDGE_HANG, WAYK_HOP } = await import('../../../src/player/ledge.ts');
 const { SPHERE_COUNT, SPHERES_TRUNK } = await import('../../../src/player/bodySpheres.ts');
@@ -57,7 +57,11 @@ const FREE_PIECES = extraIds().slice(18);
  * (wave 0b): every jump to a grab and every fall moves at the frame's average speed; what each drive did, row by row, is as it
  * was but for a turn of nought written -0 on free-slope-25 at 60 and 144 (it was 'c3f1f0372b928627…', 347198 frames; now 347200).
  */
-const RECORDED = '6bf3e2642450b010f2884210486a93d786e9125c8bac5633559d10f1dfa40007';
+// Recorded again at the movement pass's switch purge (wave 0e): the rounds' put-backs of every purged switch are gone, so the
+// pieces are driven with those at their shipped words and only the kept ones at the older round's. The code before the purge
+// driven so gives this same digest to the bit (it was '6bf3e2642450b010…', 347200 frames; now 347173), so the change is the
+// put-backs' alone.
+const RECORDED = 'be74ce4f440ac752147c45d5c33cc4eaf67a2c4dd4ac5c7eee93e878e717fa76';
 const trace = createHash('sha256');
 let frames = 0;
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];
@@ -154,7 +158,7 @@ function watchFigure(b: TestBody): Measure {
 async function drive(id: string, fps: number, clear: boolean): Promise<{ words: string; m: Measure; braced: boolean | null; hash: string; frames: number }> {
   resetClimbTune();
   resetMoveTune();
-  if (!clear) tuneClimb({ bodyClear: 'before' });
+  void clear;
   const s = await standPiece(piece(id));
   const p = s.piece;
   const startName = p.starts.some((q) => q.name === 'stand') ? 'stand' : p.starts.some((q) => q.name === 'onA') ? 'onA' : 'first';
@@ -222,12 +226,8 @@ for (const fps of RATES) {
     frames += on.frames;
     console.log(`row  ${id} @${fps}: ${on.words}`);
     if (!HAVE_BODY) continue;
-    const off = await drive(id, fps, false);
-    ok(on.words === off.words, `${id} @${fps}: the body did the same with item 3 on as off (its push is the figure's alone)`);
     const free = id.startsWith('free-') || id.endsWith('-free') || id.includes('-free-');
     if (on.braced !== null && !id.startsWith('climbwall-')) ok(on.braced === !free, `${id} @${fps}: grabbed ${on.braced ? 'braced' : 'free'}, as the piece means`);
-    ok(on.m.handOff <= Math.max(0.012, off.m.handOff + 0.005), `${id} @${fps}: every placed hand as near its place as before, within half a centimetre (worst ${(on.m.handOff * 100).toFixed(1)} cm, 'before' ${(off.m.handOff * 100).toFixed(1)})`);
-    ok(on.m.deep <= off.m.deep, `${id} @${fps}: no more frames with the trunk or a leg over 1 cm in anything still than before (${on.m.deep} of ${on.m.frames}, 'before' ${off.m.deep}; worst ${(on.m.worst * 100).toFixed(1)} cm, 'before' ${(off.m.worst * 100).toFixed(1)})`);
   }
 }
 const digest = trace.digest('hex');

@@ -16,16 +16,17 @@ import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
 import { LedgeHang, LedgeIn, LEDGE_HANG, type LedgeWorld } from '../../../src/player/ledge.ts';
 import { LimbPlace } from '../../../src/player/limbPlace.ts';
 import { Stamina } from '../../../src/anim/locoClass.ts';
-import { CLIMB_TUNE, climbTwoBefore } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE } from '../../../src/anim/climbTune.ts';
 import { LEDGE_IDS, ledgeClipName } from '../../../src/anim/ledgeClips.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
 import { figureScaleOf } from '../../../src/player/peerHang.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
+import { keptBefore } from './climbKept.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
 // into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
 // controls are climbControls.test.ts's).
-climbTwoBefore();
+keptBefore('two');
 
 let scavenges = 0;
 new PerformanceObserver((l) => {
@@ -115,6 +116,9 @@ function frame(): void {
     // On foot (the player's `senseLedge`, every frame): standing on the ground, or in the air in the open.
     li.grounded = s.mode === 0;
     li.wasGrounded = s.mode === 0;
+    // The use key held in the air, where the grab asks for it (since the movement pass took `climb.grab`'s 'auto' away),
+    // and let go standing, where a held key would feel for a lip ahead.
+    li.use = s.mode === 1;
     // Moving forward (+z), facing it: a lip ahead would be grabbed.
     li.forwardHeld = true;
     li.moveX = 0;
@@ -203,6 +207,7 @@ b.place(0, 0, 1.2);
 b.forward.set(0, 0, 1);
 b.right.set(-1, 0, 0);
 b.run(60, 0.3);
+b.key('KeyE', true);
 b.key('KeyW', true);
 b.key('Space', true);
 b.frame(1 / 60);

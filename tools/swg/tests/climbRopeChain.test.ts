@@ -18,9 +18,10 @@
 import assert from 'node:assert/strict';
 import { FIXED_DT } from '../../../src/core/physics.ts';
 import { STILL_FLAGS } from '../../../src/player/stairSense.ts';
-import { CLIMB_TUNE, climbRopeLookBefore, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
 import { HangingRope, SWING_REC } from '../../../src/player/hangingRope.ts';
 import { CHAIN_FLAGS, CHAIN_RADIUS, CHAIN_STEP, RopeChains, type ChainAsk } from '../../../src/player/ropeChain.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -141,16 +142,6 @@ const most = (a: Float64Array[], b: Float64Array[]): number => {
   return m;
 };
 
-// 'straight': nothing made, nothing stepped.
-resetClimbTune();
-climbRopeLookBefore();
-{
-  const r = new HangingRope('test', 0, 10, 0, 8);
-  const C = new RopeChains();
-  C.steps = 2;
-  C.frame([r]);
-  ok(r.chain === null && C.steps === 0 && C.frames === 0, "under 'straight' a frame makes no chain and steps nothing (the rope is drawn as phase 5 drew it)");
-}
 
 resetClimbTune();
 // The free rope: the same to the bit at every rate, every whole second.

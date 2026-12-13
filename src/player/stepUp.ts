@@ -32,8 +32,7 @@
 //    top over the floor under the body's middle) is a wall at every rate: the controller's own lift onto it is undone by
 //    asking the move again with its step-up off (put back at once, its own numbers read off it).
 //
-// Under `LOCO_TUNE.step.rule` 'before' none of it runs and the movement is 33d3e67's to the bit. Fighters have the
-// player's own controller and stall the same way; `walk` is the whole mend in one call for them (not yet taken: NPCs on
+// Fighters have the player's own controller and stall the same way; `walk` is the whole mend in one call for them (not yet taken: NPCs on
 // stairs come later). Pure of the page: the engine's calls come in through small shapes, the numbers through kept records.
 import { RAPIER } from '../core/physics.ts';
 import { LOCO_TUNE } from '../anim/locoTune.ts';
@@ -222,7 +221,7 @@ export class StepUp {
    */
   reach(world: StepWorld, body: RAPIER.RigidBody | undefined, collider: RAPIER.Collider | undefined, pass?: (c: RAPIER.Collider) => boolean): void {
     const a = this.at;
-    if (LOCO_TUNE.step.rule !== 'mended' || !a.ruled || a.supported) return;
+    if (!a.ruled || a.supported) return;
     // The capsule itself cast straight down from where the body stands: a floor anywhere under it (a tread under its side,
     // wedged on the next nosing) is met, and a wall it is pressed against in the air, passed alongside, is not.
     let shape = this.shape;
@@ -251,7 +250,7 @@ export class StepUp {
    */
   sync(collider: StepCollider): void {
     const a = this.at;
-    if (LOCO_TUNE.step.rule !== 'mended' || !a.ruled) return;
+    if (!a.ruled) return;
     const p = this.put;
     p.x = Math.fround(a.x);
     p.y = Math.fround(Math.fround(a.y + a.lift) + Math.fround(a.localY));
@@ -274,7 +273,6 @@ export class StepUp {
     this.took = false;
     this.walled = false;
     this.stands = false;
-    if (LOCO_TUNE.step.rule !== 'mended') return false;
     const a = this.at;
     if (!a.ruled) {
       this.floor = Number.NaN;

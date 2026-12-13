@@ -388,7 +388,7 @@ export class BodyLoco {
     const afloat = !f.grounded || f.swimming;
     if (!f.standing || f.swimming) {
       // Crouched or prone under the classes (wave 2b): three classes of their own (`posture`).
-      if (!f.swimming && (f.prone ? this.proneOn && tune.proneRule === 'classes' : f.crouched && this.crouchOn && tune.crouchRule === 'classes')) return this.posturePlan(f, dir, afloat);
+      if (!f.swimming && (f.prone ? this.proneOn : f.crouched && this.crouchOn)) return this.posturePlan(f, dir, afloat);
       // Crouched, kneeling, prone or swimming: the body moves by its own rules, and the pool regains as a walk does.
       this.cls = 1;
       this.turn = 0;
@@ -443,7 +443,7 @@ export class BodyLoco {
     // pin counted down by the feet.
     this.stairEnd.foot(f.stairLead);
     const stairsNow = this.stairEnd.plays(f.stairs, f.stairEnding) ? f.stairs : 0;
-    if (stairsNow !== 0 && pick !== null && this.stairsOn && tune.stairs.rule === 'stairs' && stairWay(pick.dir, tune.stairs.ways) && (pick.dir === 0 || gun !== GUN_UP)) {
+    if (stairsNow !== 0 && pick !== null && this.stairsOn && stairWay(pick.dir, tune.stairs.ways) && (pick.dir === 0 || gun !== GUN_UP)) {
       const plain = pick;
       pick = stairPick(pick, f.stairs);
       this.stairs = f.stairs;
@@ -772,8 +772,6 @@ export class BodyLoco {
       gunCarry: this.carry === CARRY_FULL ? 'full' : this.carry === CARRY_ORIGINAL ? 'original' : this.carry === CARRY_SPLIT ? 'split' : null,
       share: this.pick ? n(classShare(this.tune, this.pick.cls), 3) : null,
       posture: this.posture === CROUCH ? 'crouched' : this.posture === PRONE ? 'prone' : 'standing',
-      crouchRule: this.tune.crouchRule,
-      proneRule: this.tune.proneRule,
       proneBack: this.tune.proneBack,
       reverse: this.pick?.reverse ?? false,
       gait: GAITS[this.gait],

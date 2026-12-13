@@ -1436,7 +1436,7 @@ export class RemotePlayers {
       if (!rig || !r.group.visible) continue;
       const fi = r.feet.in;
       fi.on = fw !== null && !r.down && !r.vehicle && !r.aboard && !OFF_FEET.has(r.state) && !(rig.overridingJka && !rig.overridingUpperOnly) && r.group.position.distanceToSquared(this.cameraAt) <= reach * reach;
-      if (!(fi.on && LOCO_TUNE.ik.rule === 'placed') && r.feet.weight === 0 && r.feet.drop === 0) continue;
+      if (!fi.on && r.feet.weight === 0 && r.feet.drop === 0) continue;
       r.group.updateMatrixWorld(true);
       fi.dt = dt;
       fi.stairClip = isStairPick(r.loco.pick);

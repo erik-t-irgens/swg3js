@@ -85,21 +85,18 @@ walls.push(['bumpy ground, then a slab 0.3 m', (p) => { heightChunk(p, -32, -32,
 walls.push(['a climbing wall\'s foot', (p) => { ground(p, 0); box(p, [-3, 0, 3], [3, 10, 4], false); }]);
 for (const [what, build] of walls) {
   const lays: number[] = [];
-  for (const fps of RATES) lays.push((await walk(build, fps, 4, { proneMin: 'opening' }, false)).laid);
+  for (const fps of RATES) lays.push((await walk(build, fps, 4, {}, false)).laid);
   ok(lays.every((n) => n === 0), `${what}: never lies down at it (laid ${lays.join(', ')} at ${RATES.join(', ')} frames a second)`);
-  const today: number[] = [];
-  for (const fps of [60]) today.push((await walk(build, fps, 4, { proneMin: 'today' }, false)).laid);
-  note(`${what}, 'today' @60: laid ${today[0]}`);
 }
 for (const u of [0.9, 1.0, 1.2]) {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, u, 3], [3, u + 0.3, 3.3], false); box(p, [-3, 0, 5.6], [3, 3, 6], false); };
   const lays: number[] = [];
-  for (const fps of RATES) lays.push((await walk(build, fps, 4, { proneMin: 'opening' }, false)).laid);
+  for (const fps of RATES) lays.push((await walk(build, fps, 4, {}, false)).laid);
   ok(lays.every((n) => n >= 1), `a free plate ${u} m over the floor (a wall 2.3 m on): an opening, lain down under (laid ${lays.join(', ')})`);
 }
 for (const u of [0.6, 0.55, 0.5]) {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, u, 3], [3, u + 0.3, 7], false); };
-  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, { proneMin: 'opening' }, false)));
+  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, {}, false)));
   ok(r.every((w) => w.laid === 1 && w.z > 7), `a crawlspace ${u} m: lain down once and crawled through (laid ${r.map((w) => w.laid).join(', ')}, out at z ${r.map((w) => w.z.toFixed(1)).join(', ')})`);
 }
 // The review's question, whether a 0.46 to 0.48 m gap a lying body would fit is refused: a lying body needs 0.48 m (its 0.40 and
@@ -109,20 +106,18 @@ for (const u of [0.6, 0.55, 0.5]) {
 // 0.46 to 0.479 m and stalled it there. 'today' noted: Smoothness II lay down under 0.475 m and stalled at 144.
 {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, 0.49, 3], [3, 0.79, 7], false); };
-  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, { proneMin: 'opening' }, false)));
+  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, {}, false)));
   ok(r.every((w) => w.laid === 1 && w.z > 7), `a crawlspace 0.49 m: lain down once and crawled through (laid ${r.map((w) => w.laid).join(', ')}, out at z ${r.map((w) => w.z.toFixed(1)).join(', ')})`);
-  const t = await walk((p) => { ground(p, 0); box(p, [-3, 0.475, 3], [3, 0.775, 7], false); }, 144, 6, { proneMin: 'today' }, false);
-  note(`a crawlspace 0.475 m under 'today' @144: laid ${t.laid}, at z ${t.z.toFixed(2)} (a lying body there goes no further)`);
 }
 for (const u of [0.48, 0.475, 0.47, 0.46, 0.44, 0.4]) {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, u, 3], [3, u + 0.3, 7], false); };
-  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 6, { proneMin: 'opening' }, false)));
+  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 6, {}, false)));
   ok(r.every((w) => w.laid === 0 && w.z < 3), `a crawlspace ${u} m, under the lying body and its skin: a wall, the body stops before it and never lies (laid ${r.map((w) => w.laid).join(', ')}, at z ${r.map((w) => w.z.toFixed(2)).join(', ')})`);
 }
 {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, 0.6, 3], [3, 0.9, 7], false); };
   for (const fps of RATES) {
-    const w = await walk(build, fps, 4, { proneMin: 'opening' }, false, Number.NaN, 1_000_000);
+    const w = await walk(build, fps, 4, {}, false, Number.NaN, 1_000_000);
     ok(w.laid === 0 && w.inside > 0 && /began inside something/.test(w.said), `@${fps}: a probe begun inside something answers nothing, says so and the body never lies down (${w.inside} such, "${w.said}")`);
   }
 }
@@ -133,7 +128,7 @@ const skin = MOVE_TUNE.headSkin;
 for (const [roof, want] of [[1.6, [2, 0]], [1.45, [1]], [1.35, [1]]] as const) {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, roof, 3], [3, roof + 0.3, 6], false); };
   for (const fps of RATES) {
-    const w = await walk(build, fps, 6, { duckClip: 'clearance', duckHead: 'clear' }, true, roof);
+    const w = await walk(build, fps, 6, {}, true, roof);
     const worn = [...w.worn];
     ok(worn.length > 0 && worn.every((c) => (want as readonly number[]).includes(c)), `a beam ${roof} m @${fps}: the duck wears the ${want[0] === 2 ? 'crouched walk' : 'sneak walk'} under it (${worn.join('/')})`);
     ok(w.into <= 1e-3 - skin + 0.03, `a beam ${roof} m @${fps}: the worn clip's head stays under the beam by the skin (${(w.into * 100).toFixed(1)} cm over its underside at most)`);
@@ -142,15 +137,13 @@ for (const [roof, want] of [[1.6, [2, 0]], [1.45, [1]], [1.35, [1]]] as const) {
 }
 for (const roof of [1.25, 1.1]) {
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, roof, 3], [3, roof + 0.3, 6], false); };
-  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, { duckClip: 'clearance', duckHead: 'clear' }, true, roof)));
+  const r = await Promise.all(RATES.map(async (fps) => walk(build, fps, 8, {}, true, roof)));
   ok(r.every((w) => w.laid >= 1), `a beam ${roof} m, under the sneak walk's head and its skin: lain under (laid ${r.map((w) => w.laid).join(', ')})`);
 }
 {
   const roof = 1.45;
   const build = (p: Physics) => { ground(p, 0); box(p, [-3, roof, 3], [3, roof + 0.3, 6], false); };
-  const w = await walk(build, 60, 6, { duckClip: 'one', duckHead: 'clear' }, true, roof);
-  ok([...w.worn].every((c) => c === 0), `'one': the duck wears the one crouch walk under a beam ${roof} m, as before (${[...w.worn].join('/')})`);
-  const n = await walk(build, 60, 6, { duckClip: 'clearance', duckHead: 'clear' }, false, roof);
+  const n = await walk(build, 60, 6, {}, false, roof);
   ok([...n.worn].every((c) => c === 0), `'clearance' with no heads measured (no figure): the duck as before (${[...n.worn].join('/')})`);
 }
 // ---- the hand-overs only the game makes (the harness hands its heads over itself), pinned as text ------------------------------

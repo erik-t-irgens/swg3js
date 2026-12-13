@@ -15,17 +15,18 @@
 // and the hand-overs only the game makes (main.ts's collider names, the console's report) pinned as text.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CLIMB_FEEDBACK_BEFORE, CLIMB_TUNE, climbFeedbackBefore, climbSmoothBefore, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 /** The smoothness round's switches at their other setting throughout: this suite holds the climbing as it stood before that round (`climbSmoothBefore`). */
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmoothBefore();
+  keptBefore('smooth');
 };
 import { climbCourse, FACE_Z, ROOM_HEIGHT, ROOM_ROW, STAND_OFF, type CoursePiece } from '../../../src/anim/climbCourse.ts';
 import { LEDGE_CLIMB_CUT, LEDGE_FACTS, LEDGE_ROLES } from '../../../src/anim/ledgeClips.ts';
 import { LEDGE_HANG, LEDGE_MOVE, LEDGE_NONE } from '../../../src/player/ledge.ts';
 import { bodyAt, runCourse, runUntil, standPiece, tap, type Stood } from './climbCourseBody.ts';
 import { TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -38,7 +39,7 @@ const RATES = [30, 60, 144, 240] as const;
 const piece = (id: string): CoursePiece => climbCourse({ pieces: [id] }).pieces[0];
 
 resetClimbTune();
-ok(CLIMB_TUNE.grabFree === 'share' && CLIMB_TUNE.roomSay === 'why' && CLIMB_TUNE.roomRule === 'fit' && CLIMB_FEEDBACK_BEFORE.grabFree === 'whole' && CLIMB_FEEDBACK_BEFORE.roomSay === 'before' && CLIMB_FEEDBACK_BEFORE.roomRule === 'strict', "the round's switches ship on (the owner asked for them), each with today's as its other word");
+ok(!('grabFree' in CLIMB_TUNE) && !('roomSay' in CLIMB_TUNE) && !('roomRule' in CLIMB_TUNE), "the round's switches went in the movement pass: the grab lets go at its share, a refusal says why and a climb that nearly fits is climbed short, always");
 
 // ---- 1. the grab lets go sooner ----------------------------------------------------------------------------------------------
 
@@ -134,7 +135,6 @@ function after(b: TestBody, fps: number, ask: (k: number) => void, done: () => b
   for (const id of new Set(asks.map((a) => a.id))) {
     for (const fps of RATES) {
       resetClimbTune();
-      tuneClimb({ grabFree: 'whole' });
       const { b } = await toGrab(id, fps, startOf(id));
       plain.set(`${id}@${fps}`, after(b, fps, () => {}, () => b.ledge.phase === LEDGE_HANG).step);
     }
@@ -154,13 +154,6 @@ function after(b: TestBody, fps: number, ask: (k: number) => void, done: () => b
       // same tenths of a metre at every rate, where an ease shrinks with the frame).
       const most = Math.max((plain.get(`${a.id}@${fps}`) ?? 0) + 0.01, 8 / fps);
       ok(r.step <= most, `${a.id} @${fps}: ... the drawn figure steps at most ${n3(r.step)} m in a frame through it (a whole grab's own ${n3((plain.get(`${a.id}@${fps}`) ?? 0))}, 8 m/s ${n3(8 / fps)})`);
-      resetClimbTune();
-      tuneClimb({ grabFree: 'whole' });
-      const w = await toGrab(a.id, fps, startOf(a.id));
-      const rw = after(w.b, fps, (k) => a.ask(w.b, k), () => a.begun(w.b));
-      const tw = rw.frames / fps;
-      if (a.lostWhole) ok(!Number.isFinite(tw) || tw >= w.span - 1 / fps - 1e-9, `${a.id} @${fps}: under 'whole' the same press waits for the grab's end or is lost there (${Number.isFinite(tw) ? `${n3(tw)} s` : 'never'}), as phase 2 had it`);
-      else ok(Number.isFinite(tw) && tw >= w.span - 1 / fps - 1e-9 && tw <= w.span + 2 / fps + 1e-9 && w.b.ledge.grabsFreed === 0, `${a.id} @${fps}: under 'whole' it begins only as the grab ends (${n3(tw)} s of ${n3(w.span)} s)`);
     }
   }
   // A press made early in the grab is kept until the share: W pressed on the grab's second frame climbs at the share.
@@ -181,25 +174,9 @@ function after(b: TestBody, fps: number, ask: (k: number) => void, done: () => b
   const last = climbCourse().pieces.slice(-ids.length).map((p) => p.id);
   ok(last.join() === ids.join(), 'and it is the last row, so no piece before it moves (the digests of phases 1 and 2 hold over the rest)');
 
-  // Under 'strict' with the words: each refusal names its test and what it met.
-  resetClimbTune();
-  tuneClimb({ roomRule: 'strict', roomSay: 'why' });
-  const strict = await runCourse(ids, RATES);
   const want: Record<string, RegExp> = {
-    'room-beam': /^No room to climb up: the course's beam \(room-beam\), 1[0-9] cm in the way of a crouched body 0\.66 m in from the lip\.$/,
-    'room-roof': /^No room to climb up: the course's roof \(room-roof\), \d+ cm in the way up past the lip\.$/,
-    'room-sill': /^No room to climb up: the course's roof \(room-sill\), \d+ cm in the way in over the top\.$/,
-    'room-bump': /^No room to climb up: the course's bump \(room-bump\), \d+ cm in the way of a crouched body 0\.1[78] m in from the lip\.$/,
     'room-none': /^No room to climb up: the course's roof \(room-none\), 1[0-9] cm in the way of a crouched body 0\.1[78] m in from the lip\.$/,
   };
-  for (const r of strict.runs) {
-    ok(r.grab[0]?.ok && want[r.id].test(r.climb) && r.stages.some((s) => s.startsWith('room strict: refused')), `${r.id} @${r.fps}: under 'strict' refused, in words: "${r.climb}"`);
-  }
-  // Under 'before' words the refusal is today's to the letter.
-  resetClimbTune();
-  climbFeedbackBefore();
-  const before = await runCourse(ids, RATES);
-  ok(before.runs.every((r) => r.climb === 'No room to climb up here.'), `under every switch at 'before' each is refused in today's words, "No room to climb up here." (${before.runs.length} runs)`);
 
   // Under 'fit': each climbed short its own way, the same at every rate.
   resetClimbTune();
@@ -275,9 +252,6 @@ function after(b: TestBody, fps: number, ask: (k: number) => void, done: () => b
   const room = sill.runs[0].stages.find((s) => s.startsWith('room fit:')) ?? '';
   ok(!room.includes('lower'), `with the least lift at today's 0.05 the sill is never climbed by a lower way in (${room})`);
   resetClimbTune();
-  tuneClimb({ roomRule: 'strict' });
-  const roof = await runCourse(['room-roof'], [60]);
-  ok(/^No room to climb up: the course's roof \(room-roof\), \d+ cm in the way up past the lip\.$/.test(roof.runs[0].climb), `under 'strict' the roof's climb is refused at the way up, as today's rule refused it`);
 }
 
 // ---- what only the game hands over, as text -------------------------------------------------------------------------------------

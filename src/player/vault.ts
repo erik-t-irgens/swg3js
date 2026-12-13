@@ -397,13 +397,12 @@ export class Vault {
   }
 
   /**
-   * The review's round (`climb.barCamera` 'pass', the bar's and the pole's own rule): the obstacle the camera's block leaves out (the
+   * The review's round (the bar's and the pole's own rule): the obstacle the camera's block leaves out (the
    * engine's ray handed it as its excluded collider) while the vault holds the body and as its offset eases out after: a landing on
    * lower ground just past its top put the chase's line through the top's edge for a frame and pulled it in six metres and out
-   * again. Null otherwise, and always under 'block'.
+   * again. Null otherwise.
    */
   cameraCollider(): RAPIER.Collider | null {
-    if (CLIMB_TUNE.barCamera !== 'pass') return null;
     return this.phase !== VAULT_NONE || this.outT > 0 ? this.faceCol : null;
   }
 

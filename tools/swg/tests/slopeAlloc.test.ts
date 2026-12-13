@@ -4,7 +4,8 @@
 // two calls over walks the grapple's harness records on the real Rapier, twelve processes at once and every one asserted:
 // standing on flat ground casts nothing and makes nothing; walking on it casts once each `PLANE_REACH` metres (and once
 // where the replay wraps round); walking over rolling terrain casts as the ground under it turns, each cast the engine's
-// own bytes and nothing more; and under the rule 'before' it makes nothing at all.
+// own bytes and nothing more. (The rule 'before', which made nothing at all, went with its switch in the movement pass's
+// wave 0e.)
 //
 // Run: node tools/swg/tests/slopeAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -77,7 +78,6 @@ for (let i = 0; i < all.length; i++) {
   const walkMost = (Math.ceil(a.walkMetres / PLANE_REACH) + 3) * a.walkPasses;
   ok(a.walkClean && a.walkMetres > 40 && a.walkCasts <= walkMost && a.walkBytes <= a.walkCasts * CAST_MOST + 0.05 * a.walkFrames, `${tag}: walking ${a.walkMetres.toFixed(1)} m on flat ground, ${a.walkPasses} times over, it cast ${a.walkCasts} rays (${walkMost} at the most: one each ${PLANE_REACH} m, the replay's wrap and the walk's start) and made ${a.walkBytes} bytes, ${a.walkCasts ? Math.round(a.walkBytes / a.walkCasts) : 0} a cast`);
   ok(a.rollClean && a.rollGrounded > 400 && a.rollBytes <= a.rollCasts * CAST_MOST + 0.05 * a.rollFrames, `${tag}: walking ${a.rollMetres.toFixed(1)} m over rolling terrain it cast ${(a.rollCasts / a.rollPasses).toFixed(0)} rays a pass (${(a.rollCasts / a.rollPasses / a.rollMetres).toFixed(2)} a metre) and made ${a.rollBytes} bytes, ${a.rollCasts ? Math.round(a.rollBytes / a.rollCasts) : 0} a cast: the engine's answers and nothing more`);
-  ok(a.beforeClean && a.beforeCasts === 0 && a.beforeBytes < 0.05 * a.beforeFrames, `${tag}: under the rule 'before' it asks nothing and makes ${a.beforeBytes} bytes over ${a.beforeFrames} frames (${per(a.beforeBytes, a.beforeFrames)} a frame)`);
 }
 const a = all[0];
 note(`what the rule cost before this round: a floor ray every frame a body stood or walked, about ${Math.round(a.rollBytes / a.rollCasts)} bytes a frame of the engine's own; now ${per(a.walkBytes, a.walkFrames)} a frame walking on flat ground and ${per(a.rollBytes, a.rollFrames)} over rolling terrain at 60 frames a second`);

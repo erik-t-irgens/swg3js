@@ -903,7 +903,7 @@ export class FootIk {
     const f = this.in;
     const tune = this.tune;
     const legs = this.legsOf(rig);
-    const want = f.on && tune.rule === 'placed' && legs !== null && world !== null ? 1 : 0;
+    const want = f.on && legs !== null && world !== null ? 1 : 0;
     const ease = tune.ease;
     const k = ease > 0 ? 1 - Math.exp(-f.dt / ease) : 1;
     const wWas = this.weight;
@@ -965,7 +965,7 @@ export class FootIk {
       // weighed by the feet the root took the hop's share and rose 16 cm and fell back in a frame. A jump leaves the line
       // in a few frames and lets go as ever.
       const onStairs = f.stairKnown && f.stairWay !== 0;
-      let hipWant = want === 1 || (tune.rule === 'placed' && onStairs && groundClip - this.lineE < f.stairRiser + HOP_SLACK) ? 1 : 0;
+      let hipWant = want === 1 || (onStairs && groundClip - this.lineE < f.stairRiser + HOP_SLACK) ? 1 : 0;
       // `ik.hipsLand` 'off': off the ground (the stairs' own hop above aside) and through an imported landing clip the hips
       // let go, their line kept on the ground under the body so they come back afresh (`holdHips` lets the held drop go too).
       const away = tune.hipsLand === 'off' && (f.landing || hipWant === 0);
@@ -982,7 +982,7 @@ export class FootIk {
       this.base = this.hipW * (groundClip - this.lineE);
       // And the feet keep their weight through such a hop as well, or they let go of the treads and sink into them by the
       // share let go while the hips stay on the line (8 cm, measured at 144 fps).
-      hop = hipWant === 1 && want === 0 && tune.rule === 'placed';
+      hop = hipWant === 1 && want === 0;
       if (hop) {
         this.weight = wWas;
         W = wWas;
@@ -1740,7 +1740,6 @@ export class FootIk {
   report(): Record<string, unknown> {
     const n = (v: number, d = 3) => Number(v.toFixed(d));
     return {
-      rule: this.tune.rule,
       eye: this.tune.eye,
       weight: n(this.weight),
       dropM: n(this.drop),

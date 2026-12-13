@@ -8,15 +8,18 @@
 //  - at the round's shipped settings, with the round's own numbers of each frame beside them (the settle's damping, whether it
 //    settles, the free hang's share and loop, and which bar the camera passes), its digest recorded from this run.
 // Maker B adds the round's other scenes to it (the free hang's cue and hops, the ladders, the free hang's jump behind).
+// (The movement pass's wave 0e took the round's switches away, and with them the runs at their other setting: the shipped runs
+// remain, still held to the digests recorded before, and so are the earlier commit's digests where a shipped run is held to them.)
 //
 // Run: node tools/swg/tests/climbFb2After.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { climbFb2Before, resetClimbTune, LADDER_SWAY_LEGS } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune, LADDER_SWAY_LEGS } from '../../../src/anim/climbTune.ts';
 import { BAR_FREE_LEFT, BAR_FREE_RIGHT } from '../../../src/player/barSwing.ts';
 import { RATES } from './climbCourseBody.ts';
 import { barSession, ledgeSession, type BarRun, type LedgeRun, type LedgeScene } from './climbFb2Body.ts';
 import type { TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -48,9 +51,8 @@ function more(h: ReturnType<typeof createHash>) {
   };
 }
 
-for (const off of [true, false]) {
+for (const off of [false]) {
   resetClimbTune();
-  if (off) climbFb2Before();
   const h = createHash('sha256');
   const h2 = createHash('sha256');
   const runs: BarRun[] = [];
@@ -108,10 +110,9 @@ function ledgeMore(h: ReturnType<typeof createHash>) {
   };
 }
 for (const scene of ['freeCue', 'freeLadder', 'bracedLadder', 'freeBehind'] as const) {
-  for (const off of [true, false]) {
+  for (const off of [false]) {
     resetClimbTune();
-    if (off) climbFb2Before();
-    const h = createHash('sha256');
+      const h = createHash('sha256');
     const h2 = createHash('sha256');
     const runs: LedgeRun[] = [];
     for (const fps of RATES) runs.push(await ledgeSession(scene, fps, h, off ? null : ledgeMore(h2)));

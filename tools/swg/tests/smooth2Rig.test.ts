@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { join } from 'node:path';
 import * as THREE from 'three';
+import { keptBefore } from './climbKept.ts';
 
 const charStub = 'export class Character { static async load() { throw new Error("no pack in a test"); } }';
 const hook = `import { existsSync } from 'node:fs';
@@ -36,17 +37,16 @@ const { MixamoPack } = await import('../../../src/anim/mixamoPack.ts');
 const { LEDGE_IDS, LEDGE_ROLES, ledgeClipName } = await import('../../../src/anim/ledgeClips.ts');
 const { LEDGE_HANG, LEDGE_MOVE } = await import('../../../src/player/ledge.ts');
 const { LimbPlace } = await import('../../../src/player/limbPlace.ts');
-const { CLIMB_TUNE, resetClimbTune: resetShipped, climbSmooth3Before, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune: resetShipped, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-const { resetMoveTune: resetMoveShipped, moveSmooth3Before } = await import('../../../src/anim/moveTune.ts');
+const { resetMoveTune: resetMoveShipped } = await import('../../../src/anim/moveTune.ts');
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 const { handMoment } = await import('../../../src/anim/handTimes.ts');
 const { climbCourse } = await import('../../../src/anim/climbCourse.ts');
@@ -217,10 +217,11 @@ function playing(rig: Rig): { clip: THREE.AnimationClip; time: number; loops: bo
 const resetAll = (blend: boolean, each: boolean) => {
   resetClimbTune();
   resetMoveTune();
-  tuneClimb({ transitions: blend ? 'blend' : 'before', slopeHands: each ? 'each' : 'before' });
+  void blend;
+  void each;
 };
 resetAll(true, true);
-ok(CLIMB_TUNE.transitions === 'blend' && CLIMB_TUNE.slopeHands === 'each', "the round ships transitions blended and each hand on its own place on a sloping lip");
+ok(!('transitions' in CLIMB_TUNE) && !('slopeHands' in CLIMB_TUNE), 'transitions are always blended and each hand on its own place on a sloping lip (the switches went in the movement pass)');
 
 // ---- 1. item 2: transitions with no jump and no freeze ----------------------------------------------------------------------
 // Measured on the mixer's own pose (the rig's bones as its clips and their blends leave them, in the rig root's frame, before
@@ -321,11 +322,9 @@ async function transitions(fps: number, blend: boolean): Promise<Measure> {
 }
 for (const fps of RATES) {
   const m = await transitions(fps, true);
-  const o = await transitions(fps, false);
   ok(m.frames > fps, `@${fps}: a grab's and a hop's one-offs measured, in and out (${m.frames} frames)`);
   ok(m.jump <= CLIMB_TUNE.poseJump, `@${fps}: no bone jumps: the worst frame moves ${m.jump.toFixed(2)} times the clips' own and their crossfade's (under ${CLIMB_TUNE.poseJump}; ${m.where})`);
   ok(m.freeze <= 1, `@${fps}: no freeze: the pose never stands still over more than a frame while a clip playing moves (${m.freeze})`);
-  note(`@${fps}: under 'before' the worst frame ${o.jump.toFixed(2)} (${o.where}), the longest freeze ${o.freeze} frames, the line-up's worst spring ${o.spring.toFixed(2)}; under 'blend' ${m.spring.toFixed(2)}`);
 }
 // ---- 2. item 8: each hand on its own place on a sloping lip, from the touch on -----------------------------------------------
 // The body is stood under the sloping run (or a step's joint) so both hands land on it, grabs from a standing jump, hangs and
@@ -419,10 +418,6 @@ for (const id of SLOPED) {
     ok(e.touchSeen && e.frames > fps, `${id} @${fps}: grabbed on the sloping run, hung and shimmied (${e.frames} frames from the touch)`);
     ok(e.short === 0 && e.worst <= 0.02, `${id} @${fps}: from the grab clip's touch to the shimmy each hand within 2 cm of the lip at its own place (worst ${(e.worst * 100).toFixed(2)} cm)`);
     ok(e.shimmyWorst <= 0.02, `${id} @${fps}: through the shimmy each hand on the lip within 2 cm of its own place (worst ${(e.shimmyWorst * 100).toFixed(2)} cm; ${e.lifted} hand-frames lifted by the shimmy's own stride)`);
-    if (fps === 60) {
-      const o = await slope(id, fps, false);
-      note(`${id} @60 under 'before': ${o.short} hand-frames off the lip from the touch to the shimmy (${o.lower} of them the lower hand), worst ${(o.worst * 100).toFixed(1)} cm`);
-    }
   }
 }resetClimbTune();
 console.log(`smooth2Rig: ${checks} checks passed`);

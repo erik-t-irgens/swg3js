@@ -24,10 +24,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { figure, HAVE_BODY, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER, FIXED_DT } = await import('../../../src/core/physics.ts');
 const { TestBody, box, ground, makePhysics } = await import('./grappleBody.ts');
-const { CLIMB_TUNE, CLIMB_ROPES_BEFORE, climbBarsBefore, climbSmooth3Before, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { ROPE_CLIMB, ROPE_CLIP_NAMES, ROPE_FACTS, ROPE_HANG, ROPE_IDS, ROPE_SWING, ROPE_SWING_TWIN, ROPE_TIMES, measureRopeTables } = await import('../../../src/anim/ropeClips.ts');
 const { HangingRope, ROPE_STEP } = await import('../../../src/player/hangingRope.ts');
 const { MODE_CLIMB, MODE_HANG, MODE_SWING, ROPE_END, ROPE_GRAB, ROPE_HANG: PHASE_HANG, ROPE_NONE, ROPE_TOP } = await import('../../../src/player/ropeSwing.ts');
@@ -146,12 +147,6 @@ const offLine = (b: Body, r: Rope): number => {
   s.physics.stepOnce();
   const down = s.physics.world.castRay(new RAPIER.Ray({ x: r.ax, y: r.ay - 0.3, z: r.az }, { x: 0, y: -1, z: 0 }), 20, true);
   ok(!!down && down.collider.handle !== column.handle && Math.abs(r.ay - 0.3 - down.timeOfImpact) < 0.05, `a ray down the rope's line meets the pit's floor ${down ? (r.ay - 0.3 - down.timeOfImpact).toFixed(2) : '?'} m up, never the rope`);
-  tuneClimb({ ropes: 'off' });
-  r.sync();
-  ok(column.isEnabled() && r.columnStands, "under 'off' the column stands again, live (`sync`, every frame): the course of before to the collider");
-  tuneClimb({ ropes: 'on' });
-  r.sync();
-  ok(!column.isEnabled(), 'and back off under \'on\'');
   // Its points and its length.
   r.lay();
   ok(r.count === 1 && r.pts[0] === r.ax && r.pts[1] === r.ay && Math.abs(r.endY - (r.ay - 8)) < 1e-9 && Math.abs(r.drawnLength() - 8) < 1e-9, "nobody holding it, the hook's points are its anchor and its end on along it, its drawn length its length (the hook's own arithmetic)");
@@ -647,23 +642,7 @@ const offRope = (r: Rope, R: Body['rope'], q: THREE.Vector3): number => {
   ok(dropOk, 'the crouch key lets go straight down');
 }
 
-// ---- 'off', the switch's other setting, and the hand-overs -------------------------------------------------------------------
-{
-  climbSmooth3Before();
-  const offAll = CLIMB_TUNE.ropes === CLIMB_ROPES_BEFORE.ropes && CLIMB_ROPES_BEFORE.ropes === 'off';
-  fresh();
-  climbBarsBefore();
-  const viaBars = CLIMB_TUNE.ropes === 'off';
-  fresh();
-  ok(offAll && viaBars && CLIMB_TUNE.ropes === 'on', "phase 3's put back (and so every older round's chain) puts the ropes to 'off'; the game ships them 'on'");
-  tuneClimb({ ropes: 'off' });
-  const { b } = await ropeWorld(60);
-  pressE(b, 60);
-  b.run(60, 0.5);
-  ok(!b.rope.holding && b.rope.casts === 0 && b.rope.phase === ROPE_NONE && b.rope.grabs === 0, "under 'off' E by a rope takes nothing and the rope asks the engine nothing");
-  fresh();
-  void ROPE_GRAB;
-}
+// ---- the hand-overs -----------------------------------------------------------------------------------------------------------
 {
   const text = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const player = text('src/player/player.ts');
@@ -683,7 +662,6 @@ const offRope = (r: Rope, R: Body['rope'], q: THREE.Vector3): number => {
   ok(/rig\.root\.position\.x = R\.offX \* c - R\.offZ \* s;\n    rig\.root\.position\.y \+= R\.offY;\n    rig\.root\.position\.z = R\.offX \* s \+ R\.offZ \* c;\n    rig\.root\.quaternion\.setFromAxisAngle\(AXIS_X, R\.tilt\);/.test(player), 'and draws the figure where the swing says (`applyRopeRoot`), as the tests\' figure does');
   ok(/releaseRopeClip\(this\.rig, this\.rope\);\n    this\.rope\.tick\(dt\);/.test(player) && /this\.rope\.tick\(dt\);/.test(harness), "off the rope, a let-go's clips let go of and the rope's clocks stepped (the free ropes swung), every frame of the movement");
   ok(/this\.rope\.reset\('stood elsewhere'\);/.test(player) && /if \(this\.rope\.holding\) this\.rope\.reset\('off the feet'\);/.test(player) && /this\.rope\.reset\('stood elsewhere'\);/.test(harness), 'stood elsewhere or off the feet, the rope lets go');
-  ok(/export function climbBarsBefore\(\): void \{\n  \/\/ [^\n]*\n  climbRopesBefore\(\);/.test(tune), "phase 3's put back calls phase 4's first");
   ok(/rig\.overrideSeekAt = R\.poseT;\n      rig\.overrideSeekNow\(R\.swingName\);/.test(clips) && /rig\.timeAt = R\.loopT;\n      rig\.setTimeNow\(climbing \? ROPE_CLIP_NAMES\[ROPE_CLIMB\] : ROPE_CLIP_NAMES\[ROPE_HANG\]\);/.test(clips) && !/ledgeClipName\(|`mx_/.test(clips.slice(at(clips, 'export function driveRopeClips'), at(clips, 'export function releaseRopeClip'))), "the clips are put at the swing's and the climb's times through the rig's own fields, by the names made once (no name made, no number handed across a call)");
   ok(/player\.drawGrapple\(this\.cam\.camera, window\.innerHeight\);\n(\s+\/\/[^\n]*\n)*\s+player\.drawRopes\(this\.cam\.camera, window\.innerHeight\);/.test(main) && /this\.player\.drawGrapple\(this\.cam\.camera, window\.innerHeight\);\n\s+this\.player\.drawRopes\(this\.cam\.camera, window\.innerHeight\);/.test(main), "the game lays the ropes beside the hook's rope every frame it draws (the frame loop's and the console's advance)");
   ok(/const ropes = standCourseRopes\(course, frame, colliders\);/.test(main) && /this\.player\.addRope\(r\);/.test(main) && /for \(const r of s\.ropes\) this\.player\.removeRope\(r\);/.test(main) && /const ropes = standCourseRopes\(one, frame, colliders\);\n  physics\.stepOnce\(\);/.test(body) && /courseRopes\(/.test(build), "the course's rope stood the one way, by the game's `climbTest` and the harness alike, and taken down with the course");

@@ -376,12 +376,11 @@ export class BarSwing {
   }
 
   /**
-   * Feedback round II, item 0a (`climb.barCamera` 'pass'): the one bar the camera's block leaves out (the engine's ray handed it
+   * Feedback round II, item 0a: the one bar the camera's block leaves out (the engine's ray handed it
    * as its excluded collider): the bar the hands hold or are carried onto (a catch's reach included: the bar it reaches for is
-   * the one taken), and in the flight off a bar the one let go of; null otherwise, and always under 'block'.
+   * the one taken), and in the flight off a bar the one let go of; null otherwise.
    */
   cameraCollider(): BarCollider | null {
-    if (CLIMB_TUNE.barCamera !== 'pass') return null;
     if (this.phase === BAR_GRAB || this.phase === BAR_SWING) return this.bar.col;
     if (this.phase === BAR_FLY) return this.flyCol;
     return null;
@@ -658,7 +657,7 @@ export class BarSwing {
 
   /** Whether the use key would grab a bar here (the action bar's "climb": in reach, with room under it). */
   canGrab(world: BarWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.bars !== 'on' || this.holding || li.busy) return false;
+    if (this.holding || li.busy) return false;
     if (!this.search(world, body.pos, body.vel.y, li)) return false;
     return this.roomFor(world, body, li);
   }
@@ -702,7 +701,7 @@ export class BarSwing {
    * the clip's start are written; the caller zeroes the movement's memories and hands its rig the start).
    */
   sense(world: BarWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.bars !== 'on' || this.holding) return false;
+    if (this.holding) return false;
     // (Maker B: the refusal said again for a bar once the key has been let go of; it was never put down.)
     if (!li.use) this.saidCol = null;
     if (!li.use || li.busy) return false;
@@ -857,7 +856,7 @@ export class BarSwing {
    */
   private hangStep(li: LedgeIn, pumpHeld: boolean): void {
     let want = false;
-    if (CLIMB_TUNE.barHang === 'free' && this.phase === BAR_SWING && !pumpHeld) {
+    if (this.phase === BAR_SWING && !pumpHeld) {
       const g = CLIMB_TUNE.swingGravity;
       const c = Math.cos(this.th) - (this.r * this.om * this.om) / (2 * g);
       const A = c <= -1 ? Math.PI : c >= 1 ? 0 : Math.acos(c);
@@ -989,7 +988,6 @@ export class BarSwing {
     const margin = BAR_HALF_SPAN * li.scale;
     const r = this.r;
     // (Feedback round II, item 0b: a swing let alone settles by a damping of its own; the pump keys held, the swing's own.)
-    const settle = CLIMB_TUNE.barSettle === 'swings';
     const pumpHeld = li.forwardHeld || li.backHeld;
     for (let k = 0; k < n; k++) {
       // Maker B: a step of the flight (which may catch a bar, the steps after it the new swing's, or end it).
@@ -1005,9 +1003,9 @@ export class BarSwing {
       if (a !== 0 && this.amplitude() >= most) a = 0;
       // (The damping through a field, always: a local taking the tune's number one way and a field's the other is a number made
       // each step where the two meet.)
-      if (settle && !pumpHeld) this.settleStep();
+      if (!pumpHeld) this.settleStep();
       else {
-        if (settle) this.settling = false;
+        this.settling = false;
         this.dampNow = damp;
       }
       this.om += (-(g / r) * Math.sin(this.th) - this.dampNow * this.om + a) * h;
@@ -1071,14 +1069,11 @@ export class BarSwing {
     this.apexY = body.pos.y;
     this.thDraw = this.th + this.om * rem;
     this.heading = Math.atan2(this.fx, this.fz);
-    // Feedback round II, item 0c: the free hang (`climb.barHang` 'free'), or one still showing when the switch was moved.
-    if (CLIMB_TUNE.barHang === 'free' || this.free || this.freeW > 0) {
-      // (The way the keys move the hands along the bar, short of its ends: never this frame's own move, which is nought on a frame
-      // the physics takes no step, every other frame at 144 a second.)
-      const end = side > 0 ? this.s >= this.bar.len - margin - SHIFT_LEAST : side < 0 ? this.s <= margin + SHIFT_LEAST : true;
-      this.shiftWay = end ? 0 : side * leftOnBar;
-      this.hangStep(li, pumpHeld);
-    }
+    // Feedback round II, item 0c: the free hang. (The way the keys move the hands along the bar, short of its ends: never this
+    // frame's own move, which is nought on a frame the physics takes no step, every other frame at 144 a second.)
+    const end = side > 0 ? this.s >= this.bar.len - margin - SHIFT_LEAST : side < 0 ? this.s <= margin + SHIFT_LEAST : true;
+    this.shiftWay = end ? 0 : side * leftOnBar;
+    this.hangStep(li, pumpHeld);
     body.vel.x = 0;
     body.vel.y = 0;
     body.vel.z = 0;
@@ -1459,7 +1454,6 @@ export class BarSwing {
   report(): Record<string, unknown> {
     const deg = 180 / Math.PI;
     return {
-      on: CLIMB_TUNE.bars,
       phase: this.phase === BAR_NONE ? 'none' : this.phase === BAR_GRAB ? (this.reach ? 'reach' : 'grab') : this.phase === BAR_FLY ? 'fly' : 'swing',
       // Maker B: the flight off a bar (`climb.barFlight`), its last end, and its counts.
       flight: CLIMB_TUNE.barFlight,
@@ -1479,11 +1473,8 @@ export class BarSwing {
       frames: this.frames,
       casts: this.casts,
       // Feedback round II: the camera's block (item 0a), a swing let alone settling (0b) and the free hang (0c).
-      camera: CLIMB_TUNE.barCamera,
       cameraPasses: this.cameraCollider() !== null,
-      settle: CLIMB_TUNE.barSettle,
       settling: this.settling ? { from: +(this.settleFrom * deg).toFixed(2), swung: +(this.settleSwung / (2 * Math.PI)).toFixed(2), damping: +this.settleC.toFixed(3) } : null,
-      hang: CLIMB_TUNE.barHang,
       free: this.free,
       freeShare: +this.freeW.toFixed(3),
       freeLoop: this.freeState,

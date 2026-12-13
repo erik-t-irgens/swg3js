@@ -24,10 +24,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { figure, drawPoleFrame, HAVE_BODY, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER, FIXED_DT } = await import('../../../src/core/physics.ts');
 const { TestBody, box, trunk, ground, makePhysics } = await import('./grappleBody.ts');
-const { CLIMB_TUNE, CLIMB_POLES_BEFORE, climbPolesBefore, climbFb2Before, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { POLE_CLIMB, POLE_CLIP_NAME, POLE_FACTS, POLE_IDS, measurePoleTable } = await import('../../../src/anim/poleClips.ts');
 const { POLE_GRAB, POLE_NONE, POLE_ON, POLE_STEP, POLE_TOP } = await import('../../../src/player/poleClimb.ts');
 const { BarAxis, isBarCollider, poleAxisOf, POLE_UPRIGHT } = await import('../../../src/player/barShape.ts');
@@ -310,15 +311,13 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
   b.run(60, 0.6);
   b.key('KeyE', false);
   const col = b.pole.cameraCollider();
-  ok(b.pole.holding && col === (pole as never) && CLIMB_TUNE.barCamera === 'pass', "on the pole the camera's block leaves out the pole held (`barCamera` 'pass', the game's)");
+  ok(b.pole.holding && col === (pole as never), "on the pole the camera's block leaves out the pole held");
   const from = { x: 0, y: 2, z: 4.5 };
   const to = { x: 0, y: 2, z: 1 };
   const passes = p.cameraBlock(from, to, b.body, false, col as never);
   const blocks = p.cameraBlock(from, to, b.body, false, null);
   const wall = p.cameraBlock({ x: 0, y: 2, z: 2 }, { x: -4, y: 2, z: 2 }, b.body, false, col as never);
   ok(passes === null && blocks !== null && wall !== null, `a camera ray through the pole held passes it (it met it at ${blocks?.toFixed(2)} m without), and one into the wall beside it still stops (${wall?.toFixed(2)} m)`);
-  tuneClimb({ barCamera: 'block' });
-  ok(b.pole.cameraCollider() === null, "under 'block' the pole is a wall to the camera, as every bar is");
   resetClimbTune();
   b.key('Space', true);
   b.frame(1 / 60);
@@ -336,9 +335,10 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
 
 // ---- the plain let-go ------------------------------------------------------------------------------------------------------------
 {
-  // (Maker B: the plain let-go is now the other setting of the round's Space and crouch, `climb.poleJump` 'plain' and
-  // `climb.poleCrouch` 'drop'; the jump off and the slide are climbPolesOff.test.ts's.)
-  tuneClimb({ poleJump: 'plain', poleCrouch: 'drop' });
+  // (Maker B: the plain let-go is the other setting of the round's Space, `climb.poleJump` 'plain', which stays a switch (it sets
+  // a jump's distance); the crouch's drop went with `climb.poleCrouch` in the movement pass. The jump off and the slide are
+  // climbPolesOff.test.ts's.)
+  tuneClimb({ poleJump: 'plain' });
   const { b } = await poleWorld(60, 2.5);
   b.key('KeyE', true);
   b.run(60, 0.6);
@@ -346,44 +346,24 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
   b.key('KeyW', true);
   b.run(60, 2);
   b.key('KeyW', false);
-  const y0 = b.pos.y;
-  b.key('KeyX', true);
-  b.frame(1 / 60);
-  b.key('KeyX', false);
-  const off = !b.pole.holding;
-  b.run(60, 2);
-  ok(off && y0 > 1 && b.grounded && b.pos.y < 0.05, `the crouch lets go, straight down, and the body falls to the ground (from ${y0.toFixed(2)} m)`);
-  b.key('KeyE', true);
-  b.run(60, 0.6);
-  ok(b.pole.holding, 'and E grabs the pole again once the let-go\'s regrab has passed');
-  b.key('KeyE', false);
   b.key('Space', true);
   b.frame(1 / 60);
   b.key('Space', false);
-  ok(!b.pole.holding, 'Space lets go too (the jump off is the round\'s item 3)');
+  ok(!b.pole.holding && b.pole.flights === 0, "under 'plain' Space lets go with no flight");
   resetClimbTune();
 }
 
-// ---- 'off', the switch's other setting, and the wall climb ---------------------------------------------------------------------
+// ---- the wall climb ------------------------------------------------------------------------------------------------------------
 {
-  climbFb2Before();
-  const viaFb2 = CLIMB_TUNE.poles === 'off';
-  resetClimbTune();
-  climbPolesBefore();
-  const own = CLIMB_TUNE.poles === 'off' && Object.keys(CLIMB_POLES_BEFORE).every((k) => (CLIMB_TUNE as unknown as Record<string, string>)[k] === CLIMB_POLES_BEFORE[k]);
-  resetClimbTune();
-  ok(viaFb2 && own && CLIMB_TUNE.poles === 'on', "the feedback round II's put back (and so every older round's chain) puts the poles to 'off', the round's own put back too; the game ships them 'on'");
-  for (const off of [true, false]) {
+  {
     resetClimbTune();
-    if (off) tuneClimb({ poles: 'off' });
     const { b } = await poleWorld(60, 2.5);
     b.key('KeyE', true);
     b.key('KeyW', true);
     b.run(60, 2);
     b.key('KeyE', false);
     b.key('KeyW', false);
-    if (off) ok(!b.pole.holding && b.pole.casts === 0 && b.pole.grabs === 0 && (b.wall.climbs > 0 || b.ledge.grabs > 0), "under 'off' E and W at a pole take nothing of the pole's, the pole asks the engine nothing, and the wall climb takes it as before");
-    else ok(b.pole.holding && b.wall.climbs === 0, "under 'on' the pole takes it and the wall climb never does");
+    ok(b.pole.holding && b.wall.climbs === 0, 'E and W at a pole: the pole takes it and the wall climb never does');
   }
   resetClimbTune();
   // The wall climb's own ask passes a pole under 'on' (`canClimb`, the action bar's: a pole standing in front of nothing is no face).
@@ -395,10 +375,7 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
   li.blocked = true;
   li.use = true;
   const onWall = b.wall.canClimb(b.physics.world as never, b, li);
-  tuneClimb({ poles: 'off' });
-  const offWall = b.wall.canClimb(b.physics.world as never, b, li);
-  resetClimbTune();
-  ok(!onWall && offWall, `pressed against the pole, the wall climb finds no face in it under 'on' (it found one under 'off': ${offWall})`);
+  ok(!onWall, 'pressed against the pole, the wall climb finds no face in it');
 }
 
 // ---- the hand-overs only the game makes, as text ----------------------------------------------------------------------------------
@@ -413,7 +390,7 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
   const at = (s: string, w: string) => s.indexOf(w);
   ok(at(player, 'if (this.pole.holding) {\n      this.poleFrame(dt, input, cam, world);\n      return;\n    }') > at(player, 'if (this.rope.holding) {\n      this.ropeFrame(dt, input, cam, world);') && at(player, 'if (this.pole.holding) {\n      this.poleFrame(') < at(player, 'if (this.ledge.holding) {\n      this.hangFrame('), 'on a pole the climb has the body in place of the movement, after the rope\'s and before the ledge\'s');
   ok(at(player, 'if (this.sensePole(dt, input, move, wasGrounded, atControls)) {') > at(player, 'if (this.senseRope(dt, input, move, wasGrounded, atControls, cam)) {') && at(player, 'if (this.sensePole(') < at(player, 'if (this.senseLedge(dt, input, move, wasGrounded, atControls)) {'), "the pole's grab after the move comes after the rope's and before the ledges'");
-  ok(/li\.busy = this\.swimming \|\| this\.grapple\.out \|\| this\.grapple\.released \|\| this\.flung \|\| this\.hp <= 0 \|\| atControls \|\| this\.prone/.test(player.slice(at(player, '  private sensePole('))) && /li\.busy = this\.swimming \|\| \(this\.hooks && \(g\.out \|\| g\.released\)\)/.test(harness.slice(at(harness, "if (CLIMB_TUNE.poles === 'on') {"))), "the grab is refused with the hook's rope out, swimming, thrown, dead, at the controls or prone (the game's and the harness's)");
+  ok(/li\.busy = this\.swimming \|\| this\.grapple\.out \|\| this\.grapple\.released \|\| this\.flung \|\| this\.hp <= 0 \|\| atControls \|\| this\.prone/.test(player.slice(at(player, '  private sensePole('))) && /li\.busy = this\.swimming \|\| \(this\.hooks && \(g\.out \|\| g\.released\)\)/.test(harness.slice(at(harness, '// Climbing II, phase 5: a pole grabbed with the use key'))), "the grab is refused with the hook's rope out, swimming, thrown, dead, at the controls or prone (the game's and the harness's)");
   ok(/\/\/ \(Climbing II, phase 5: and on a pole\.\)\n    if \(this\.pole\.holding\) return true;\n    return this\.ledge\.holding/.test(player), 'on a pole the hands are full: the fight muted and the hook refused (`climbHolds`)');
   ok(/this\.reachPole = this\.pole\.canGrab\(this\.physics\.world as unknown as PoleWorld, this, li\);\r?\n    if \(this\.reachPole\) return true;/.test(player.slice(at(player, '  climbReach(): boolean {'))), "a pole in reach is the use key's climb (`climbReach`, the action bar's and the falling E's; maker B: kept as a pole, for its word)");
   ok(/P\.steps = this\.physics\.stepsAhead\(dt\);\n    P\.behind = this\.physics\.behind;\n    P\.step\(this\.physics\.world as unknown as PoleWorld, this, li\);/.test(player) && /P\.steps = this\.physics\.stepsAhead\(dt\);\n    P\.behind = this\.physics\.behind;\n    P\.step\(this\.physics\.world as unknown as PoleWorld, this, this\.fillLedgeIn\(dt, null, false\)\);/.test(harness), "the climb is stepped on the physics' own coming steps, the game's and the harness's alike");
@@ -424,8 +401,7 @@ const sessions = new Map<number, { legs: Leg[]; frames: number; maxFacing: numbe
   ok(/this\.pole\.reset\('stood elsewhere'\);/.test(player) && /if \(this\.pole\.holding\) this\.pole\.reset\('off the feet'\);/.test(player) && /this\.pole\.reset\('stood elsewhere'\);/.test(harness), 'stood elsewhere or off the feet, the pole lets go');
   ok(/if \(this\.pole\.holding\) return this\.pole\.cameraCollider\(\) as unknown as RAPIER\.Collider \| null;\r?\n    return this\.bar\.cameraCollider\(\)/.test(player) && main.includes('(from, to) => this.physics.cameraBlock(from, to, player.body, this.world.inside, player.barCamera())'), "the camera's own call hands it the pole held (through the player's `barCamera`)");
   ok(/rig\.timeAt = P\.loopT;\n      rig\.setTimeNow\(POLE_CLIP_NAME\);/.test(clips) && /rig\.prefer\('hangFree', POLE_CLIP_NAME\);/.test(clips), "the pole's clip put at its time through the rig's own field, its name made once");
-  ok(/if \(CLIMB_TUNE\.poles === 'on' && isPoleCollider\(h\.collider as unknown as BarCollider\)\) return false;/.test(wall), "the wall climb's rays pass a pole while poles are on");
-  ok(/export function climbFb2Before\(\): void \{\n  \/\/ [^\n]*\n  climbPolesBefore\(\);/.test(tune), "the feedback round II's put back calls phase 5's first");
+  ok(/if \(isPoleCollider\(h\.collider as unknown as BarCollider\)\) return false;/.test(wall), "the wall climb's rays pass a pole");
   ok(/pole: p\.pole\.report\(\),/.test(main) && /if \(o\.letGo && p\.pole\.holding\) p\.pole\.letGo\(p as never\);/.test(main), '`__debug.climb()` reports the pole and lets go of it');
 }
 

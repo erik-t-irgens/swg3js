@@ -102,7 +102,6 @@ interface CueRun {
 async function cueRun(fps: number, mode: 'shipped' | 'before'): Promise<CueRun> {
   resetClimbTune();
   resetMoveTune();
-  if (mode === 'before') tuneClimb({ freeCue: 'arms', freeHopLegs: 'stiff', ladderSway: 'stiff' });
   const R: CueRun = { grabbed: false, rest: 0, risen: 0, back: 0, handsWorst: 0, riseFrames: 0, backIn: Infinity, hopped: '', path: [], commitSpeed: 0, kickFrames: 0, kickMost: 0, swayMost: 0, handsWAtRise: 1, scale: 1 };
   let phase = 'pre';
   let lastHips = Number.NaN;
@@ -170,22 +169,16 @@ const cueRows: string[] = [];
 const kickMosts: number[] = [];
 for (const fps of RATES) {
   const R = await cueRun(fps, 'shipped');
-  const B = await cueRun(fps, 'before');
   const words = `free-ladder-1.25 @${fps}`;
   const want = CLIMB_TUNE.freeCueRise * R.scale;
-  ok(R.grabbed && B.grabbed, `${words}: grabbed R0 under both settings`);
+  ok(R.grabbed, `${words}: grabbed R0`);
   ok(R.riseFrames > 0 && R.handsWorst <= 0.02 && R.handsWAtRise >= 0.99, `${words}, 'pull': the hands wholly on the grip and within 2 cm of it all through the cue (worst ${(R.handsWorst * 100).toFixed(2)} cm over ${R.riseFrames} frames)`);
   const rise = R.risen - R.rest;
   ok(Math.abs(rise - want) <= 0.01, `${words}, 'pull': the hips risen ${(rise * 100).toFixed(1)} cm over the plain hang's at the rise's full share (freeCueRise ${(want * 100).toFixed(1)} cm, within 1 cm)`);
   ok(Math.abs(R.back - R.rest) <= 0.01 && R.backIn <= CLIMB_TUNE.freeCueIn + 0.05, `${words}, 'pull': W let go, the hips back down within ${(R.backIn).toFixed(2)} s (freeCueIn ${CLIMB_TUNE.freeCueIn} s) to ${((R.back - R.rest) * 100).toFixed(2)} cm of the plain hang's`);
-  ok(R.hopped === 'R1' && B.hopped === 'R1', `${words}: W and Space hop R0 to R1 under both (${R.hopped}, ${B.hopped})`);
-  let same = R.path.length === B.path.length;
-  for (let i = 0; same && i < R.path.length; i++) same = Object.is(R.path[i], B.path[i]);
-  ok(same, `${words}: the hop's body every frame as under 'arms' (the commit as before; ${R.path.length / 3} frames)`);
+  ok(R.hopped === 'R1', `${words}: W and Space hop R0 to R1 (${R.hopped})`);
   ok(R.commitSpeed <= 1, `${words}, 'pull': the hop starts from where the cue left the figure: its hips through the commit's first 0.3 s at most ${R.commitSpeed.toFixed(2)} m/s (no drop)`);
-  ok(B.riseFrames === 0 && Math.abs(B.risen) === 0, `${words}, 'arms': no rise at all, as before`);
   ok(R.kickFrames > 0 && R.kickMost >= 0.2 && R.swayMost > 0.01, `${words}, 'kick': the free hang climb's leg kick laid under the hop's arms (${R.kickFrames} frames, the feet carried ${(R.kickMost * 100).toFixed(1)} cm at most) and the hips' sway fed (${(R.swayMost * 100).toFixed(1)} cm of lag at most)`);
-  ok(B.kickFrames === 0 && B.swayMost === 0, `${words}, 'stiff': no legs laid and no sway (${B.kickFrames} frames, ${B.swayMost})`);
   kickMosts.push(R.kickMost);
   cueRows.push(`${fps}: risen ${(rise * 100).toFixed(1)} cm, hands ${(R.handsWorst * 100).toFixed(2)} cm, commit ${R.commitSpeed.toFixed(2)} m/s, kick ${(R.kickMost * 100).toFixed(1)} cm, sway ${(R.swayMost * 100).toFixed(1)} cm`);
 }
@@ -206,7 +199,6 @@ interface LadderRun {
 async function ladderRun(id: string, fps: number, mode: 'sway' | 'stiff' | 'zero'): Promise<LadderRun> {
   resetClimbTune();
   resetMoveTune();
-  if (mode === 'stiff') tuneClimb({ ladderSway: 'stiff' });
   if (mode === 'zero') tuneClimb({ swayAmount: 0 });
   const R: LadderRun = { seen: [], lagMost: 0, overshoot: false, settled: 0, legsFrames: 0, phaseOff: 0, ankles: [], pelvis: [], movedMost: 0 };
   let climbing = false;
@@ -267,12 +259,10 @@ for (const id of ['free-ladder-1', 'ladder-1']) {
   const settles: number[] = [];
   for (const fps of RATES) {
     const R = await ladderRun(id, fps, 'sway');
-    const S = await ladderRun(id, fps, 'stiff');
     const words = `${id} @${fps}`;
-    ok(R.seen.length > 4 && S.seen.length > 4, `${words}: up four rungs under both (${R.seen.join('>')})`);
+    ok(R.seen.length > 4, `${words}: up four rungs (${R.seen.join('>')})`);
     settles.push(R.settled);
     ok(R.lagMost > 0.01 && R.overshoot && R.settled < 2.5, `${words}, 'sway': the hips lag the climb (${(R.lagMost * 100).toFixed(1)} cm at most), overshoot at the stop and settle under a millimetre ${R.settled.toFixed(2)} s after the key is let go`);
-    ok(S.lagMost === 0 && S.movedMost === 0 && S.legsFrames === 0, `${words}, 'stiff': no lag, no legs laid (${S.lagMost}, ${S.movedMost})`);
     if (id === 'free-ladder-1') ok(R.legsFrames > 0 && R.phaseOff <= 0.002, `${words}: the free hang shimmy's legs laid one shimmy cycle a climb cycle, phase-locked to the hands' reaches (${R.legsFrames} frames, off by ${R.phaseOff.toFixed(4)} of a cycle at most)`);
     else {
       // The braced feet kept: the drawn ankles with the sway against the same climb with none drawn (`swayAmount` 0), the pelvis moving.

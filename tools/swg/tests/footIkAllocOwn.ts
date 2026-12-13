@@ -1,7 +1,7 @@
 // Wave 3's own frame (the feet's placement, the stairs' sampler and the drawn body's ease: `FootIk.step`,
 // `StairSense.step`, `DrawnHeight.step`, the three calls the player's update makes every frame a body is on its feet),
-// over a skeleton the game draws on the real Rapier: standing still on flat ground, walking over a staircase, and with every
-// rule at 'before'. What it makes is measured with no collection between and what it asks of the engine counted: the
+// over a skeleton the game draws on the real Rapier: standing still on flat ground and walking over a staircase (the rules'
+// 'before', measured here until the movement pass's wave 0e, went with their switches). What it makes is measured with no collection between and what it asks of the engine counted: the
 // engine's own answers are its cost, so the frame is held to asking as seldom as it says and making nothing else. Run
 // twelve at once by `footIkAlloc.test.ts`; prints one line of JSON.
 //
@@ -124,9 +124,7 @@ function run(n: number): void {
 eval('%NeverOptimizeFunction(run)');
 
 const WINDOW = 60000;
-async function measure(xs: Float64Array, ys: Float64Array, vx: number, rules: 'shipped' | 'before', window = WINDOW): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
-  LOCO_TUNE.ik.rule = rules === 'before' ? 'before' : 'placed';
-  LOCO_TUNE.stairs.rule = rules === 'before' ? 'before' : 'stairs';
+async function measure(xs: Float64Array, ys: Float64Array, vx: number, window = WINDOW): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
   st.xs = xs;
   st.ys = ys;
   st.n = xs.length;
@@ -157,7 +155,7 @@ async function measure(xs: Float64Array, ys: Float64Array, vx: number, rules: 's
   return best;
 }
 // Standing still on flat ground; walking 1 m/s along +x up the staircase and its landing, the capsule on the tread under it.
-const stand = await measure(new Float64Array(300).fill(-3), new Float64Array(300), 0, 'shipped');
+const stand = await measure(new Float64Array(300).fill(-3), new Float64Array(300), 0);
 const n = 360;
 const wx = new Float64Array(n);
 const wy = new Float64Array(n);
@@ -167,6 +165,5 @@ for (let k = 0; k < n; k++) {
   wy[k] = x < 2 ? 0 : x < 3.8 ? Math.min(6, Math.floor((x - 2) / 0.3) + 1) * 0.2 : 1.2;
 }
 // A walk casts the engine's own answers (about a kilobyte each), so its window is short enough to hold them with no collection.
-const walk = await measure(wx, wy, 1, 'shipped', 7200);
-const before = await measure(wx, wy, 1, 'before');
-console.log(JSON.stringify({ stand, walk, before, metres: (n / 60) * 1 }));
+const walk = await measure(wx, wy, 1, 7200);
+console.log(JSON.stringify({ stand, walk, metres: (n / 60) * 1 }));

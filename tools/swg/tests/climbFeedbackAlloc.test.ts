@@ -1,6 +1,7 @@
 // Climbing II, the feedback round: a grab under way under `climb.grabFree` 'share' asks every frame whether the hang takes the
 // keys yet, and that asking makes nothing and asks the engine nothing: `climbFeedbackAllocOwn.ts` holds a grab under way on the
-// real Rapier and measures its frame under 'whole' (today's) and under 'share' (the check every frame, nothing asked), twelve
+// real Rapier and measures its frame (the check every frame, nothing asked; the 'whole' rule it was once held against went with
+// `climb.grabFree` in the movement pass), twelve
 // processes at once and every one asserted. The climb up's room tests are an event (a press of W), never a frame, and are not
 // measured here.
 //
@@ -52,6 +53,5 @@ ok(answers.every((a) => a.whole.clean && a.share.clean), `in all ${PROCESSES}, e
 ok(answers.every((a) => a.whole.casts === 0 && a.share.casts === 0), 'a grab under way asks the engine nothing, under either rule');
 const worst = Math.max(...answers.map((a) => per(a.share)));
 const worstWhole = Math.max(...answers.map((a) => per(a.whole)));
-ok(answers.every((a) => per(a.whole) <= PER_FRAME), `today's grab frame makes nothing (worst ${worstWhole.toFixed(4)} bytes a frame over ${answers[0].whole.frames} frames)`);
 ok(answers.every((a) => per(a.share) <= PER_FRAME), `under 'share' the share's check every frame makes nothing either (worst ${worst.toFixed(4)} bytes a frame over ${answers[0].share.frames} frames, in every one of ${PROCESSES} processes)`);
 console.log(`climbFeedbackAlloc: ${checks} checks passed`);

@@ -182,14 +182,6 @@ for (const fps of RATES) {
     ok(r.vaulted === 1 && r.inside < 1e-3 && r.path.some((s) => s.crouched) && r.path.every((s) => s.camera), `@${fps}: the ${K.top} by ${K.depth} m piece: the capsule never inside it (${r3(r.inside)} m), crouched while kept off it, the camera's block passing it all the while`);
   }
 }
-{
-  // Under 'block' the camera's block passes nothing.
-  resetClimbTune();
-  CLIMB_TUNE.barCamera = 'block';
-  const r = await drive(VAULT, 60, 'sprint');
-  ok(r.vaulted === 1 && r.path.every((s) => !s.camera), "under `climb.barCamera` 'block' the obstacle blocks the camera as any wall does");
-  resetClimbTune();
-}
 
 // ---- item 4: the camera, through the follow itself and the body's place ---------------------------------------------------------
 {
@@ -349,7 +341,7 @@ for (const K of KINDS) {
   ok(pl.includes("    if (this.swimming || this.crouching || this.duck.crouch || this.prone || this.kneeling || this.mounted !== null || this.piloting !== null || this.noclip || this.eva || (this.handPlacing?.() ?? false)) vi.busy = true;\n    vi.self = this.body;"), "the player's sense refuses the placing hand, swimming, crouched (by the key or the duck), prone, kneeling, a vehicle ridden or flown, noclip and space, and hands the vault its own body to leave out of what moves");
   ok(pl.includes('  get climbHolds(): boolean {\n    // (Climbing II, phase 6, maker B:') && pl.includes('    if (this.vault.holding) return true;\n    // (Climbing II, phase 5: and on a pole.)'), "over an obstacle the hands are full (`climbHolds`): the fight's keys and the use key muted, the hook refused (`s.climbing = this.climbHolds;`), no emote");
   ok(pl.includes('    s.climbing = this.climbHolds;'), "the hook's refusal reads it");
-  ok(pl.includes("const climbing = CLIMB_TUNE.camera === 'eased' && this.climbHolds && !this.vault.holding;"), "and the chase camera's climbing ease never takes a vault");
+  ok(pl.includes("const climbing = this.climbHolds && !this.vault.holding;"), "and the chase camera's climbing ease never takes a vault");
   const gb = text('tools/swg/tests/grappleBody.ts');
   ok(gb.includes('if (this.swimming || crouching || this.duck.crouch || this.prone || this.kneeling || this.placingHand) vi.busy = true;\n      vi.self = this.body;') && gb.includes('|| this.pole.holding || this.vault.holding;'), "the harness refuses the same, and holds the use key off the climb while a vault holds the body");
   const main = text('src/main.ts');

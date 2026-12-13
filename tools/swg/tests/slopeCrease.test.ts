@@ -3,20 +3,20 @@
 // floor (42 of the 192 drops below, 0.08 to 0.32 m up, measured before the mend). Driven through the tests' own body
 // (grappleBody.ts: the player's controller, its slope rule and its syncing of the capsule's collider while a crease
 // settles), on terrain and on trimeshes, at 60 and 144 frames a second:
-//  - all 192 drops end on the floor under the crease's mend, and under 'before' some still hang (the fault the test sees);
+//  - all 192 drops end on the floor under the crease's mend, and under the rule before it some still hang (the fault the
+//    test sees);
 //  - what the mend must not touch is the rule before it frame for frame: a kerb walked onto plain and bevelled at 62 to 80
 //    degrees, the autostep up and down a staircase, a drop onto open ground and one beside a sheer wall, a jump's landing;
-//  - day one: 'before' is 23d7898's own harness and slope rule (read out of git) over every scene, drops included, and the
-//    unaffected scenes are under the mend as well; a recorded digest where git cannot answer;
-//  - mutations: the floor's crease reach not asked, the collider not synced, the crease never armed, each failing.
+//  - mutations: the floor's crease reach not asked, the crease never armed, each failing.
+// The rule before the mend is the slope rule of 70531b2 read out of git with its switch at 'before' (`slopeCrease`, which
+// went in the movement pass's wave 0e, as did the day one that held that switch and the step-up's 'before' to 23d7898's
+// harness, and the mutation of the crease's own sync, which only the step-up before its mend could show).
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RAPIER, TRIMESH_FLAGS, cleanTrimesh, Group, groups } from '../../../src/core/physics.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { REPO, oldTexts } from './oldModules.ts';
 
 let checks = 0;
@@ -27,14 +27,7 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-/** The commit wave 3 started from. */
-const PRE_WAVE = '23d7898';
-/**
- * The digest of the scenes' traces under 23d7898's own harness and slope rule (what a checkout with no history is held to).
- * Recorded again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD`
- * in oldModules.ts): the drops and the jump move at the frame's average speed in the air (it was '82f05dd065fa6bca').
- */
-const BEFORE_TRACE = '3578dca0d64a352a';
+
 
 type Harness = typeof import('./grappleBody.ts');
 type Physics = Awaited<ReturnType<Harness['makePhysics']>>;
@@ -280,9 +273,16 @@ async function bouncing(H: Harness, fps = 240): Promise<{ bad: number; worst: nu
   return { bad, worst };
 }
 
-const crease = (v: 'floor' | 'before') => {
-  LOCO_TUNE.slopeCrease = v;
-};
+/**
+ * The crease before its mend (`slopeCrease` 'before', whose switch went in the movement pass's wave 0e): the slope rule as it
+ * stood at 70531b2, read out of git with its slope limit on and that switch at 'before', in today's harness. Null where git
+ * cannot hand it over: what the rule before did is then left unchecked, and a note says so.
+ */
+const RULE_BEFORE = '70531b2';
+const ruleBefore = oldTexts(['src/player/slopeRule.ts'], RULE_BEFORE)?.get('src/player/slopeRule.ts');
+const beforeOf = (src: string): string => src.split("LOCO_TUNE.slopeRule === 'limit'").join('true').split("LOCO_TUNE.slopeCrease === 'floor'").join('false').split("LOCO_TUNE.slopeCrease !== 'floor'").join('true');
+const creaseBefore: Harness | null = ruleBefore ? await loadHarness(new Map([...textsNow()].map(([f, t]) => [f, f === 'src/player/slopeRule.ts' ? beforeOf(ruleBefore) : t] as [string, string]))) : null;
+if (!creaseBefore) note(`git cannot hand over ${RULE_BEFORE}'s slope rule here: what the crease before its mend did is left unchecked`);
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 const firstDiff = (a: number[], b: number[]) => {
   if (a.length !== b.length) return `${a.length / 7} frames against ${b.length / 7}`;
@@ -291,14 +291,11 @@ const firstDiff = (a: number[], b: number[]) => {
 };
 
 // ---- the drops ------------------------------------------------------------------------------------------------------------
-crease('floor');
 const mended = await hanging(now);
 ok(mended.hung.length === 0, `all ${DROPS.length} drops beside a face of 75, 85 or 89 degrees (terrain and trimesh, 60 and 144 frames a second) end on the floor (${mended.creases} creases met)${mended.hung.length ? `: ${mended.hung.join('; ')}` : ''}`);
-crease('before');
-const before = await hanging(now);
-note(`under 'before', ${before.hung.length} of the ${DROPS.length} hang over 0.08 m (${before.hung.slice(0, 4).join('; ')}${before.hung.length > 4 ? '; ...' : ''})`);
-ok(before.hung.length > 0 && before.creases === 0, `and under 'before' the fault is there to be seen (${before.hung.length} hang) and no crease is ever met`);
-crease('floor');
+const before = creaseBefore ? await hanging(creaseBefore) : null;
+if (before) note(`under 'before', ${before.hung.length} of the ${DROPS.length} hang over 0.08 m (${before.hung.slice(0, 4).join('; ')}${before.hung.length > 4 ? '; ...' : ''})`);
+if (before) ok(before.hung.length > 0 && before.creases === 0, `and under 'before' the fault is there to be seen (${before.hung.length} hang) and no crease is ever met`);
 {
   const b240 = await bouncing(now);
   ok(b240.bad === 0, `the same 96 drops at 240 frames a second come to rest in the crease (none bounce in their last 1.5 s; the most any moves ${b240.worst.toFixed(3)} m): the collider put where the body is while a crease settles`);
@@ -307,54 +304,11 @@ crease('floor');
 // ---- what the mend must not touch ------------------------------------------------------------------------------------------
 for (const s of scenes) {
   for (const fps of [30, 60, 144]) {
-    crease('before');
-    const a = await s.run(now, fps);
-    crease('floor');
+    if (!creaseBefore) continue;
+    const a = await s.run(creaseBefore, fps);
     const b2 = await s.run(now, fps);
     ok(same(a, b2), `${s.name}, at ${fps} frames a second: under the crease's mend it is the rule before frame for frame (${firstDiff(a, b2)})`);
   }
-}
-
-// ---- day one ----------------------------------------------------------------------------------------------------------------
-{
-  const old = oldTexts(HARNESS_FILES, PRE_WAVE);
-  const oldH = old ? await loadHarness(old) : null;
-  const traces: number[][] = [];
-  // Stairs II's step-up mend is a switch of its own with its own day one (playerStepUp.test.ts): 'before' here, since the harness
-  // this compares with has none (it moves the 144 fps scenes, whose collider stood a frame or two behind the body).
-  LOCO_TUNE.step.rule = 'before';
-  crease('before');
-  for (const s of scenes) {
-    const a = await s.run(now, 60);
-    traces.push(a);
-    if (oldH) {
-      const b2 = await s.run(oldH, 60);
-      ok(same(a, b2), `day one, ${s.name}: under 'before' the harness and slope rule are ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
-    }
-  }
-  for (const [kind, deg, gap, h, fps] of DROPS.filter((_d, i) => i % 16 === 0)) {
-    const a: number[] = [];
-    await drop(now, kind, deg, gap, h, fps, a);
-    traces.push(a);
-    if (oldH) {
-      const b2: number[] = [];
-      await drop(oldH, kind, deg, gap, h, fps, b2);
-      ok(same(a, b2), `day one, a drop beside a ${deg} degree ${kind} face at ${fps} fps: under 'before' it is ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
-    }
-  }
-  crease('floor');
-  if (oldH) {
-    for (const s of scenes) {
-      const a = await s.run(now, 144);
-      const b2 = await s.run(oldH, 144);
-      ok(same(a, b2), `day one, ${s.name} at 144 fps under the mend: ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
-    }
-  }
-  LOCO_TUNE.step.rule = 'mended';
-  const digest = createHash('sha1').update(traces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
-  if (oldH) note(`the 'before' traces' digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to)`);
-  else note(`git cannot hand over ${PRE_WAVE}'s harness here: the 'before' traces are held to the digest recorded from it`);
-  ok(digest === BEFORE_TRACE, `and their digest is the one recorded from ${PRE_WAVE}'s own harness (${digest})`);
 }
 
 // ---- mutations --------------------------------------------------------------------------------------------------------------
@@ -366,17 +320,14 @@ for (const s of scenes) {
     t.set(file, src.replace(from, to));
     return loadHarness(t);
   };
-  crease('floor');
-  const noReach = await mutant('src/player/slopeRule.ts', "LOCO_TUNE.slopeCrease === 'floor' && hit!.timeOfImpact * floorNy - r > CREASE_TOUCH", 'false');
+  const noReach = await mutant('src/player/slopeRule.ts', 'this.settle > 0 && hit!.timeOfImpact * floorNy - r > CREASE_TOUCH', 'this.settle > 0 && false');
   ok((await hanging(noReach)).hung.length > 0, 'mutation: the floor counted wherever the ray meets it while a crease settles: drops hang again');
   const noSync = await mutant('tools/swg/tests/grappleBody.ts', '} else if (this.slope.settling) this.collider.setTranslation(', '} else if (false) this.collider.setTranslation(');
-  // Under the step-up as it was (Stairs II's 'before'): the crease's own sync is the only one (under its mend the collider is
-  // put where the body is before every move, the crease's frames included, so this mutant settles as the crease does).
-  LOCO_TUNE.step.rule = 'before';
-  ok((await bouncing(noSync)).bad > 0, 'mutation: the capsule\'s collider not put where the body is while a crease settles: drops at 240 frames a second bounce over the floor');
-  LOCO_TUNE.step.rule = 'mended';
-  ok((await bouncing(noSync)).bad === 0, 'and under the step-up\'s mend (the collider put where the body is before every move) the same drops come to rest in the crease without it');
-  const noArm = await mutant('src/player/slopeRule.ts', "if (LOCO_TUNE.slopeCrease !== 'floor' || !(this.at.fall > CREASE_FALL)) return;", 'return;');
+  // Under the step-up's mend the collider is put where the body is before every move, the crease's frames included, so the
+  // crease's own sync is not what holds them (only the step-up before its mend, gone since the movement pass's wave 0e,
+  // showed a drop bouncing without it).
+  ok((await bouncing(noSync)).bad === 0, 'with the crease\'s own sync taken out, the step-up\'s mend (the collider put where the body is before every move) brings the same drops to rest in the crease');
+  const noArm = await mutant('src/player/slopeRule.ts', 'if (!(this.at.fall > CREASE_FALL)) return;', 'return;');
   ok((await hanging(noArm)).hung.length > 0, 'mutation: no landing ever a crease: drops hang again');
 }
 

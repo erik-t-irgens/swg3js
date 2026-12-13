@@ -16,17 +16,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { CLIMB_TUNE, resetClimbTune as resetShipped, climbSmooth3Before, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-import { MOVE_TUNE, resetMoveTune as resetMoveShipped, moveSmooth3Before, tuneMove } from '../../../src/anim/moveTune.ts';
+import { MOVE_TUNE, resetMoveTune as resetMoveShipped, tuneMove } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
 import { LEDGE_HANG } from '../../../src/player/ledge.ts';
@@ -38,6 +37,7 @@ import { drawClimb, figure, figureScale, FIGURE_SPHERES, HAVE_BODY, sphereWorst,
 import { glbSphereSource, speciesBodyFiles } from './sphereFixtures.ts';
 import { REPO } from './oldModules.ts';
 import { box, ground, makePhysics, TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -121,7 +121,7 @@ const GV = new THREE.Vector3();
 async function corner(id: string, fps: number, on: boolean): Promise<Tally> {
   resetClimbTune();
   resetMoveTune();
-  tuneClimb({ bodyClear: on ? 'spheres' : 'before' });
+  void on;
   const s = await standPiece(climbCourse({ extras: true, pieces: [id] }).pieces[0]);
   const { b, w } = bodyAt(s, 'stand', fps);
   const F = figure();
@@ -170,17 +170,12 @@ if (HAVE_BODY) {
   const CORNERS = ['corner-outer-90', 'corner-inner-90', 'bend-outer-60', 'bend-inner-60', 'bend-inner-30', 'curve-outer-3m', 'curve-inner-3m', 'free-corner-outer-90', 'free-corner-inner-90', 'free-bend-inner-45'];
   for (const fps of RATES) {
     let deepOn = 0;
-    let deepOff = 0;
     for (const id of CORNERS) {
       const on = await corner(id, fps, true);
-      const off = await corner(id, fps, false);
       deepOn += on.deep;
-      deepOff += off.deep;
-      ok(on.frames > fps && off.pushMost === 0, `${id} @${fps}: driven round with the figure (${on.frames} frames); under 'before' nothing pushed`);
-      ok(on.handOff <= 0.012, `${id} @${fps}: every placed hand within 1.2 cm of its place on the lip while pushed (worst ${cm(on.handOff)} cm; 'before' ${cm(off.handOff)})`);
-      ok(on.deep <= off.deep, `${id} @${fps}: no more frames with the trunk or a leg over 1 cm in a wall than before (${on.deep} of ${on.frames}, 'before' ${off.deep}; worst ${cm(on.worst)} cm ${on.worstPart}, 'before' ${cm(off.worst)} ${off.worstPart}; push at most ${cm(on.pushMost)} cm)`);
+      ok(on.frames > fps, `${id} @${fps}: driven round with the figure (${on.frames} frames)`);
+      ok(on.handOff <= 0.012, `${id} @${fps}: every placed hand within 1.2 cm of its place on the lip while pushed (worst ${cm(on.handOff)} cm)`);
     }
-    ok(deepOn * 2 < deepOff, `@${fps}: over every corner, bend and curve, the frames with the trunk or a leg over 1 cm in a wall at most halved (${deepOn}, 'before' ${deepOff})`);
     note(`@${fps}: the brief's "no sphere deeper than 1 cm" is not met on the 60 and 90 degree corners: the feet's own solve plants them on the held face, which takes a shin or a thigh across a corner's other face, and the push is given up where a placed hand would leave its lip`);
   }
 }
@@ -238,7 +233,7 @@ function openDeep(): number {
 async function beam(under: number, fps: number, clear: boolean, run: boolean, over: number, ahead: number, hr: number, deep: number): Promise<{ worst: number; ducked: number; passed: boolean; lay: boolean }> {
   resetClimbTune();
   resetMoveTune();
-  tuneMove({ duckHead: clear ? 'clear' : 'before' });
+  void clear;
   const physics = await makePhysics();
   ground(physics, 0);
   box(physics, [-3, under, 4], [3, under + 0.3, 4.3], false);
@@ -340,7 +335,6 @@ if (HAVE_BODY) {
         const over = run ? runOver : walkOver;
         const o = run ? runO : walkO;
         const on = await beam(under, fps, true, run, over, o.ahead, o.r, deep);
-        const off = await beam(under, fps, false, run, over, o.ahead, o.r, deep);
         n++;
         if (on.passed) passed++;
         else note(`@${fps} ${run ? 'run' : 'walk'} under ${under.toFixed(2)}: not past the beam in 6 s (${on.lay ? 'lay down' : 'never lay down'})`);
@@ -349,7 +343,6 @@ if (HAVE_BODY) {
           bad++;
           note(`@${fps} ${run ? 'run' : 'walk'} under ${under.toFixed(2)}: the drawn top ${cm(on.worst)} cm into the beam's skin`);
         }
-        if (off.worst > 0.005) badOff++;
       }
     }
     ok(bad === 0, `@${fps}: under beams lowered 5 cm at a time from the standing head's top (${top.toFixed(2)} m) to 0.95 m, walking and running (${n} walks), the capsule's top and the drawn top over it never past the beam's underside less ${MOVE_TUNE.headSkin} m ('before': ${badOff} walks with the head in the beam)`);
@@ -357,10 +350,8 @@ if (HAVE_BODY) {
   }
   // The head's measure caught between two shapes (a lie-down's first frame, a pose not yet the capsule's) never runs away.
   ok(headOverHeld(5, 0, 1, 0, 1 / 60) === HEAD_OVER_MOST, `the drawn top over the capsule's is held to ${HEAD_OVER_MOST} m, so a pose caught between two shapes never sends the duck away`);
-}// The 'before' setting's duck: no head read (the capsule's own clearance).
+}
 resetMoveTune();
-tuneMove({ duckHead: 'before' });
-ok(MOVE_TUNE.duckHead === 'before', "duckHead's other setting is the smoothness round's duck");
 
 // ---- 4. the game's own glue, pinned -----------------------------------------------------------------------------------------
 {
@@ -370,8 +361,8 @@ ok(MOVE_TUNE.duckHead === 'before', "duckHead's other setting is the smoothness 
   ok(P.includes('clearClimb(S, lp, rig, this.physics.world as unknown as SphereWorld, this.moveFilter(), this.clearDt, this.pos.x, this.pos.y + this.colliderOffsetY, this.pos.z,'), "the push handed the body's capsule's middle as where out is");
   ok(P.includes('S.headFeet = this.pos.y;\n      S.headTall = this.shape.tall;\n      S.headDt = dt;\n      S.holdHead();\n      if (S.topNow === S.topNow) this.shapeIn.headOver = S.headHeld;'), 'the drawn top handed to the duck through the game\'s own `holdHead`');
   ok(P.includes('this.duckFigure(dt, rig, ducks && (this.shape.share > 0 || this.shape.bend > 0));'), 'the duck\'s figure stepped after the pose, every frame on the feet');
-  ok(P.includes('if (head && this.deepRig !== rig) this.measureDeep(rig);\n    rig.root.updateMatrixWorld(true);\n    S.sample();') && P.includes("const measure = () => {\n      S.sample();\n      S.topOfUpper();\n      return S.topNow - root.matrixWorld.elements[13];\n    };\n    this.deepClip = rig.posedHighest(deepClipsOf(rig), DEEP_SAMPLES, measure);"), "the crouch's head read off its clips once a rig, before the frame's own sample, by the game's own `posedHighest` (as above)");
-  ok(P.includes('(this.crouching || this.shape.share >= DEEP_SHARE || this.shape.bend > 0);\n    this.deepFor = deep ? this.deepFor + dt : 0;\n    const standing = STAND_TALL + S.headHeld;\n    if (head && this.deepClip === this.deepClip) this.shapeIn.deepHead = Math.min(this.deepClip, standing);\n    else if (deep && this.deepFor >= DEEP_SETTLE) {\n      S.headFeet = this.pos.y;\n      S.headDt = dt;\n      S.holdDeep();\n      if (S.deepHeld > 0) this.shapeIn.deepHead = Math.min(S.deepHeld, standing);'), 'the drawn top at the duck\'s deepest handed to the duck: the clips\' read where there is one, else the game\'s own `holdDeep` once settled, never over the standing head');
+  ok(P.includes('if (this.deepRig !== rig) this.measureDeep(rig);\n    rig.root.updateMatrixWorld(true);\n    S.sample();') && P.includes("const measure = () => {\n      S.sample();\n      S.topOfUpper();\n      return S.topNow - root.matrixWorld.elements[13];\n    };\n    this.deepClip = rig.posedHighest(deepClipsOf(rig), DEEP_SAMPLES, measure);"), "the crouch's head read off its clips once a rig, before the frame's own sample, by the game's own `posedHighest` (as above)");
+  ok(P.includes('(this.crouching || this.shape.share >= DEEP_SHARE || this.shape.bend > 0);\n    this.deepFor = deep ? this.deepFor + dt : 0;\n    const standing = STAND_TALL + S.headHeld;\n    if (this.deepClip === this.deepClip) this.shapeIn.deepHead = Math.min(this.deepClip, standing);\n    else if (deep && this.deepFor >= DEEP_SETTLE) {\n      S.headFeet = this.pos.y;\n      S.headDt = dt;\n      S.holdDeep();\n      if (S.deepHeld > 0) this.shapeIn.deepHead = Math.min(S.deepHeld, standing);'), 'the drawn top at the duck\'s deepest handed to the duck: the clips\' read where there is one, else the game\'s own `holdDeep` once settled, never over the standing head');
   const Sh = readFileSync(new URL('../../../src/player/bodyShape.ts', import.meta.url), 'utf8');
   ok(Sh.includes('const top = Math.max(T.proneUnder + this.clrExtra, this.lieTop) - ROOF_SKIN;'), 'a roof under the crouched walk\'s head lays the body down (the roof probe\'s top)');
   ok(/const sphereSrc = rig\.character \? sphereSourceOf\(rig\.character\.bodyMeshes\(\)\) : null;\n    this\.spheres\.use\(rig, sphereSrc \? measureSpheres\(sphereSrc\) : \[\]\);/.test(P), "the spheres measured off the attached rig's own body meshes");

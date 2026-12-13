@@ -16,17 +16,16 @@
 // Run: node tools/swg/tests/smooth2Flight.test.ts
 import assert from 'node:assert/strict';
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
-import { CLIMB_TUNE, resetClimbTune as resetShipped, climbSmooth3Before, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-import { resetMoveTune as resetMoveShipped, moveSmooth3Before } from '../../../src/anim/moveTune.ts';
+import { resetMoveTune as resetMoveShipped } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { handMoment } from '../../../src/anim/handTimes.ts';
 import { LEDGE_FACTS, LEDGE_ROLES } from '../../../src/anim/ledgeClips.ts';
@@ -35,6 +34,7 @@ import { STILL_FLAGS } from '../../../src/player/stairSense.ts';
 import { RAPIER } from '../../../src/core/physics.ts';
 import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
 import { bodyAt, runUntil, shimmy, standPiece, tap } from './climbCourseBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {

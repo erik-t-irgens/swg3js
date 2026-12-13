@@ -449,8 +449,8 @@ await section(8, 'the thin post', async () => {
 
 // =============================================================================================================
 await section(9, 'the cliff', async () => {
-  // Stairs II: under the step-up's mend (`step.rule` 'mended') a body standing on the cliff's top stands at 20.04 m at every
-  // frame rate, as it always did at 30 and 60; under 'before' the collider a frame or two behind the body sank it 1 to 3 cm
+  // Stairs II: under the step-up's mend a body standing on the cliff's top stands at 20.04 m at every frame rate, as it
+  // always did at 30 and 60; before it (`step.rule` 'before', gone since the movement pass's wave 0e) the collider a frame or two behind the body sank it 1 to 3 cm
   // at 90 frames a second and over (20.02 at 144). The scene as it was written runs exactly along z 0, which is one of the
   // heightfield's own cell lines (its chunk starts at z -32, its cells 2 m), and there the rope's padded ray from the anchor
   // to the hand misses the plateau's edge (the ray rides the seam between two cells' triangles), so no bend is made at the
@@ -460,8 +460,7 @@ await section(9, 'the cliff', async () => {
   // scene as it was written was held under 'before'; under 'mended' it is run off the line. Since the jump's mend (wave 0b of
   // the movement pass: the walk off the top drops at the frame's average speed) the seam catches the rope under 'before' too, at
   // 60 frames a second (two bends, both on the ground), so 'before' is run off the line as well.
-  for (const [rule, z] of [['before', 0.37], ['mended', 0.37]] as const) {
-  LOCO_TUNE.step.rule = rule;
+  for (const [rule, z] of [['mended', 0.37]] as const) {
   for (const fps of FPS) {
     const { physics, b } = await scene((p) => {
       const h = (x: number) => (x <= -2 ? 20 : 0);
@@ -482,10 +481,9 @@ await section(9, 'the cliff', async () => {
       if (b.grapple.blocked(b) > 0) blockedFrames++;
       shape &&= shapeOk(r);
     });
-    ok(r.n === 1 && r.groundBends === 1 && blockedFrames === 0 && shape, `${fps} fps, step.rule '${rule}', z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`);
+    ok(r.n === 1 && r.groundBends === 1 && blockedFrames === 0 && shape, `${fps} fps, the step-up ${rule}, z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`);
   }
   }
-  LOCO_TUNE.step.rule = 'mended';
 });
 
 // =============================================================================================================

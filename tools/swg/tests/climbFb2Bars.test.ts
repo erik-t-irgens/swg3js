@@ -21,10 +21,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { drawBarFrame, figure, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER } = await import('../../../src/core/physics.ts');
 const { TestBody, ground, makePhysics } = await import('./grappleBody.ts');
-const { CLIMB_FB2_BEFORE, CLIMB_TUNE, CLIMB_TUNE_SHIPPED, climbFb2Before, climbRopesBefore, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, CLIMB_TUNE_SHIPPED, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { BAR_CLIP, BAR_CLIP_NAMES, measureBarTable } = await import('../../../src/anim/barClips.ts');
 const { BAR_FLY, BAR_GRAB, BAR_SWING, BAR_FREE_IDLE, BAR_FREE_LEFT, BAR_FREE_RIGHT } = await import('../../../src/player/barSwing.ts');
 const { LEDGE_FACTS, LEDGE_ROLES } = await import('../../../src/anim/ledgeClips.ts');
@@ -197,13 +198,6 @@ const PROBE = 4;
   ok(stoppedHeld === 0 && stoppedLet === 0, `under 'pass' not one of them was stopped by the bar held (${stoppedHeld}) or the bar let go (${stoppedLet})`);
   ok(wouldStop > 500, `and handed no bar to leave out (as under 'block'), ${wouldStop} of the same rays are stopped at it`);
   ok(wallStops > 100 && wallMiss === 0, `a wall beside the bar still stops the camera every time (${wallStops} rays stopped at it, ${wallMiss} not)`);
-  tuneClimb({ barCamera: 'block' });
-  const s = await standPiece(climbCourse({ pieces: ['bars-2'] }).pieces[0]);
-  const { b } = bodyAt(s, 'run', 60);
-  runJumpAtBar(s, b, 60);
-  ok(b.bar.holding && b.bar.cameraCollider() === null, 'under \'block\' the bar held hands the camera nothing to leave out (every bar a wall to it, as before)');
-  fresh();
-  ok(b.bar.cameraCollider() !== null && CLIMB_TUNE.barCamera === 'pass', 'the game ships \'pass\'');
 }
 
 // ---- 0b: a swing let alone settles in its swings ---------------------------------------------------------------------------------
@@ -268,10 +262,7 @@ async function settleSwings(fps: number, keepW = false, most = 12): Promise<{ sw
   ok(follows, `the slider's other numbers are kept to as well (asked swings: taken ${slider.join(', ')})`);
   const w = await settleSwings(60, true, 8);
   ok(w.swings === Infinity && w.last > 50, `W held after the pumping, the swing still builds and never settles (its last turn at ${w.last.toFixed(1)} degrees)`);
-  tuneClimb({ barSettle: 'damp' });
-  const d = await settleSwings(60);
   fresh();
-  ok(d.swings > 6, `under 'damp' the swing's own damping takes ${d.swings} swings to come under ${CLIMB_TUNE.barSettleTo} degrees (as before: slower)`);
 }
 
 // ---- 0c: the free hang on a bar --------------------------------------------------------------------------------------------------
@@ -384,34 +375,14 @@ const currentAction = (F: Figure) => (F.rig as unknown as { current: THREE.Anima
   ok(backOk, 'W crossfades back into the swing\'s clip (run_and_swing), put at the time the pendulum\'s angle asks, the free hang\'s share gone over barHangBlend, the swing building');
   ok(againOk, 'and let alone again it settles and the free hang comes back');
   ok(peersOk, 'in the free hang the rig\'s state is a hang state other players\' games draw (the wire\'s rig state: the free hang)');
-  // Under 'swing' the swing's clip, whatever the swing.
-  tuneClimb({ barHang: 'swing' });
-  const p = await barWorld(2.2);
-  const b = hangUnder(p, 60);
-  const F = figure();
-  const tab = measureBarTable(F.rig as never);
-  // (The grab's own frame hands the rig its start: drawn once before the frames after it.)
-  drawBarFrame(b, F, 1 / 60, tab);
-  let free = false;
-  for (let i = 0; i < 180; i++) {
-    b.frame(1 / 60);
-    drawBarFrame(b, F, 1 / 60, tab);
-    free ||= b.bar.free || b.bar.freeW > 0;
-  }
-  ok(!free && F.rig.overrideName === BAR_CLIP_NAMES[BAR_CLIP] && b.bar.phase === BAR_SWING && !F.lp.busy, 'under \'swing\' a still hang holds the swing\'s clip, the hands left as the clip has them (as before)');
+  fresh();
   fresh();
   void BAR_GRAB;
 }
 
 // ---- the switches' other settings, and the hand-overs ---------------------------------------------------------------------------
 {
-  climbRopesBefore();
-  const back = Object.entries(CLIMB_FB2_BEFORE).every(([k, v]) => (CLIMB_TUNE as unknown as Record<string, unknown>)[k] === v);
   fresh();
-  climbFb2Before();
-  const own = CLIMB_TUNE.barCamera === 'block' && CLIMB_TUNE.barSettle === 'damp' && CLIMB_TUNE.barHang === 'swing';
-  fresh();
-  ok(back && own && CLIMB_TUNE.barCamera === 'pass' && CLIMB_TUNE.barSettle === 'swings' && CLIMB_TUNE.barHang === 'free', 'the ropes\' put back (and so every older round\'s chain) puts the round\'s switches to their other settings, the round\'s own put back too; the game ships them on');
   const text = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const physics = text('src/core/physics.ts');
   const main = text('src/main.ts');
@@ -422,9 +393,8 @@ const currentAction = (F: Figure) => (F.rig as unknown as { current: THREE.Anima
   ok(player.includes('(a: THREE.Vector3, b: THREE.Vector3) => this.physics.cameraBlock(a, b, this.body, this.inside, this.barCamera()) !== null'), 'and the player\'s own use of the block (the thrown saber\'s) does too');
   ok(player.includes('    return this.bar.cameraCollider() as unknown as RAPIER.Collider | null;'), 'the player\'s bar for the camera is the swing\'s own answer');
   const frame = player.slice(player.indexOf('  private barFrame(dt: number, input: Input, cam: ThirdPersonCamera, world: World): void {'));
-  ok(/this\.animateBar\(dt\);\n    this\.placeVisual\(\);\n    \/\/ [^\n]*\n    if \(CLIMB_TUNE\.barHang === 'free' \|\| this\.barLimbs\) this\.placeBarLimbs\(\);\n    this\.body\.setNextKinematicTranslation/.test(frame), 'the player\'s bar frame puts the hands on the bar after the figure is drawn (as the tests\' figure does)');
+  ok(/this\.animateBar\(dt\);\n    this\.placeVisual\(\);\n    \/\/ [^\n]*\n    this\.placeBarLimbs\(\);\n    this\.body\.setNextKinematicTranslation/.test(frame), 'the player\'s bar frame puts the hands on the bar after the figure is drawn (as the tests\' figure does)');
   const limbs = player.slice(player.indexOf('  private placeBarLimbs(): void {'), player.indexOf('  barCamera(): RAPIER.Collider | null {'));
   ok(limbs.includes('const show = B.onBar && B.freeW > 0;') && limbs.includes('if (!show && !this.barLimbs) return;') && limbs.includes('this.group.updateMatrixWorld(true);') && limbs.includes('B.limbsFor(lp, rig, toPhys);') && limbs.includes('if (show) lp.place(rig, null, toPhys);') && limbs.includes('this.barLimbs = show;'), 'and the hands placed by the swing\'s own `limbsFor` and the limbs\' own solve, and let go of the frame after');
-  ok(/export function climbRopesBefore\(\): void \{\n[^\n]*\n  climbFb2Before\(\);/.test(tune), 'the ropes\' put back calls the round\'s first');
 }
 console.log(`climbFb2Bars: ${checks} checks passed`);

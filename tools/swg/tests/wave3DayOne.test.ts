@@ -2,8 +2,8 @@
 // peers' legs and the pack's fitted clips give is 23d7898's own to the bit, that commit's modules read out of git (a
 // recorded digest where git cannot answer):
 //  - the player's record (`BodyLoco`) and another player's (`PeerLoco`) over every way, class, gun and speed sweep at 30,
-//    60 and 144 frames a second, handed stairs under the body (up and down) with `stairs.rule` at 'before', and handed none
-//    under the rule as shipped;
+//    60 and 144 frames a second, handed no stairs under the rule as shipped (and with stairs handed under the body at
+//    `stairs.rule` 'before' the same, until that switch went in the movement pass's wave 0e);
 //  - the pack's fitted clips (`MixamoPack.clipsFor`) for the human male (or the tests' own skeleton): every clip the pack
 //    fitted at 23d7898, track by track, value by value; the stair clips are new and their own;
 //  - and the stairs under the body under the shipped rule do change the legs (the clip the stairs take), so the check
@@ -102,16 +102,9 @@ const today: Mods = { BodyLoco: BodyLoco as never, newLocoIn, PeerLoco, PeerIn }
 {
   const FILES = ['src/anim/bodyLoco.ts', 'src/anim/locoClass.ts', 'src/anim/locoTable.ts', 'src/anim/locoTune.ts', 'src/anim/peerLoco.ts'];
   const old = await loadOldMany(FILES, ['src/anim/bodyLoco.ts', 'src/anim/locoTune.ts', 'src/anim/peerLoco.ts'], PRE_WAVE);
-  const off = T();
-  off.stairs.rule = 'before';
-  off.ik.rule = 'before';
-  off.slopeCrease = 'before';
   const none = trace(today, T(), 0);
-  const up = trace(today, off, 1);
-  const down = trace(today, off, -1);
   const shipped = trace(today, T(), 1);
   const digest = createHash('sha1').update(none.join('\n')).digest('hex').slice(0, 16);
-  ok(up.join('\n') === none.join('\n') && down.join('\n') === none.join('\n'), `under 'before' stairs under the body, up or down, change nothing the records give (${none.length} rows)`);
   const first = shipped.findIndex((r, i) => r !== none[i]);
   ok(first >= 0 && /stairs/.test(shipped.join('\n')), `and under the shipped rule they do (from row ${first}: the stair clips), so the check is not blind`);
   if (old) {

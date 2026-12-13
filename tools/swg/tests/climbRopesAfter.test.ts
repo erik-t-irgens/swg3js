@@ -2,15 +2,16 @@
 // body run off its take-off edge at 30, 60, 144 and 240 frames a second, E tapped as it passes the rope, then on the rope: a
 // still hang, a climb up, A pumping a swing, let alone, D, a climb down, and Space letting go on the swing into the pit. Every
 // frame's numbers (the body's place and velocity, the rope's phase, mode, way down, give, angle, speed and drawn angle) hashed,
-// at the round's shipped settings, so maker B and the phases after hold their switches at their other setting to it; and the
-// same run with `climb.ropes` at 'off' (`CLIMB_ROPES_BEFORE`), where the rope piece is its column, which E never takes.
+// at the round's shipped settings, so maker B and the phases after hold their switches at their other setting to it. (The run
+// with `climb.ropes` at 'off' went with the switch in the movement pass's wave 0e.)
 //
 // Run: node tools/swg/tests/climbRopesAfter.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
-import { climbRopesBefore, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
 import { RATES, bodyAt, standPiece, tap } from './climbCourseBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -24,8 +25,6 @@ const ok = (cond: boolean, what: string) => {
 // and '9daff97ece88da4b…' (9051).)
 /** The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18). */
 const SHIPPED = { digest: '686df5e002367c8dbe08ee625d3b4b2baf967f3e015787776df832acc9e15571', frames: 8991 };
-/** `climb.ropes` 'off': the rope piece its column. */
-const OFF = { digest: 'ad04ef04b014f0c60dc6edc61073976e23bb8b6d38a180731f953334fef301fe', frames: 9053 };
 
 interface Run {
   frames: number;
@@ -116,10 +115,9 @@ async function session(fps: number, h: ReturnType<typeof createHash>): Promise<R
 
 // (Maker B: and with the let-go's landing at its other setting, 'plain', where this run's let-go into the pit, which meets no
 // lip, is the very same let-go: maker A's digest to the bit.)
-for (const [what, want, off] of [["at the round's shipped settings", SHIPPED, false], ["with `climb.ropeLand` at 'plain' (maker B's landings put back)", SHIPPED, false], ["with `climb.ropes` at 'off'", OFF, true]] as const) {
+for (const [what, want, off] of [["at the round's shipped settings", SHIPPED, false], ["with `climb.ropeLand` at 'plain' (maker B's landings put back)", SHIPPED, false]] as const) {
   resetClimbTune();
   if (what.includes("'plain'")) tuneClimb({ ropeLand: 'plain' });
-  if (off) climbRopesBefore();
   const h = createHash('sha256');
   const runs: Run[] = [];
   for (const fps of RATES) runs.push(await session(fps, h));

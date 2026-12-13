@@ -49,11 +49,6 @@ export class DrawnHeight {
   }
 
   step(f: DrawnIn, tune: LocoTune['stairs']): void {
-    if (tune.rule !== 'stairs') {
-      this.offset = 0;
-      this.popped = 0;
-      return;
-    }
     let pop = 0;
     if (f.grounded && f.ny > 0.05) {
       // What the controller added beyond the move asked for, less the plane's own rise over the ground gone.

@@ -9,11 +9,12 @@ import { PerformanceObserver } from 'node:perf_hooks';
 import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
 import { LedgeIn, LEDGE_HANG, LEDGE_MOVE, type LedgeWorld } from '../../../src/player/ledge.ts';
 import { Stamina } from '../../../src/anim/locoClass.ts';
-import { climbSmooth3Before, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { keptBefore } from './climbKept.ts';
 
 resetClimbTune();
 const MODE = process.env.S3_MODE === 'timed' ? 'timed' : 'arc';
-if (MODE === 'timed') climbSmooth3Before();
+if (MODE === 'timed') keptBefore('smooth3');
 let scavenges = 0;
 new PerformanceObserver((l) => {
   scavenges += l.getEntries().length;

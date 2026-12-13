@@ -79,7 +79,8 @@ ok(menu.includes("forward: 'Move forward (held into a steep face: climb it; on a
 resetClimbTune();
 const dialed = new Set(CLIMB_GROUPS.flatMap((g) => g.dials.map((d) => d.key.replace(/^tune\./, ''))));
 const mine = Object.keys(CLIMB_RANGES).filter((k) => /^(wall|brace)/.test(k));
-ok(mine.length >= 13 && mine.every((k) => dialed.has(k)), `every number of the wall climb and the bracing is a slider under \`climb\` (${mine.length})`);
+// (Twelve since the movement pass's wave 0e took `wallStart` with the climb's start on W.)
+ok(mine.length >= 12 && mine.every((k) => dialed.has(k)), `every number of the wall climb and the bracing is a slider under \`climb\` (${mine.length})`);
 ok(['wall', 'brace.rule', 'brace.people'].every((k) => dialed.has(k) && !!CLIMB_CHOICES[k]), 'and the switches: climb.wall, brace.rule, brace.people');
 ok(CLIMB_TUNE.wall === 'on' && CLIMB_TUNE.brace.rule === 'on' && CLIMB_TUNE.brace.people === 'on', "each ships 'on' (the brief's)");
 console.log(`wallWiring: ${checks} checks passed`);

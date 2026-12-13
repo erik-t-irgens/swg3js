@@ -118,7 +118,7 @@ export const figureScale = (F: Figure): number => figureScaleOf(F.rig as never);
 /** The player's `clearFigure`: its glue round the game's own `clearClimb` (the push, a reaching hand moved out), before the solves. */
 function clearFigure(b: TestBody, F: Figure, dt: number): void {
   const S = F.spheres;
-  if (CLIMB_TUNE.bodyClear !== 'spheres' || !S.ready) return;
+  if (!S.ready) return;
   if (!F.climbing) S.reset();
   F.climbing = true;
   const onWall = b.wall.holding && !b.ledge.holding;
@@ -147,7 +147,7 @@ export function drawHang(b: TestBody, F: Figure, dt: number): void {
 
 /** The player's `settleFigure`: the game's own `settleClimb`, after the solves. */
 function settleFigure(b: TestBody, F: Figure): void {
-  if (CLIMB_TUNE.bodyClear !== 'spheres' || !F.spheres.ready) return;
+  if (!F.spheres.ready) return;
   settleClimb(F.spheres, F.lp, F.rig as never, b.physics.world as never, b.filter);
 }
 
@@ -161,7 +161,7 @@ export function drawWall(b: TestBody, F: Figure, dt: number): void {
     else if (W.rigState === 'wallLeft' || W.rigState === 'wallRight') rig.prefer(W.rigState, WALL_CLIP_NAMES[W.rigClip] ?? wallClipName(W.rigClip));
     F.wallRate.rate = W.rate;
     F.wallRate.fade = CLIMB_TUNE.ease;
-    rig.nearestNext = CLIMB_TUNE.transitions === 'blend';
+    rig.nearestNext = true;
     rig.setState(W.rigState as never, 0, null, F.wallRate);
     rig.nearestNext = false;
   } else rig.setState(W.stood ? 'idle' : 'air', 0, null, F.hang.hangFade);
@@ -206,7 +206,7 @@ export function drawBarFrame(b: TestBody, F: Figure, dt: number, tab: unknown): 
   F.root.position.set(B.offX * c - B.offZ * s, B.offY, B.offX * s + B.offZ * c);
   F.root.quaternion.setFromAxisAngle(BAR_X, B.tilt);
   const show = B.onBar && B.freeW > 0;
-  if ((CLIMB_TUNE.barHang === 'free' || barLimbs.get(F)) && (show || barLimbs.get(F))) {
+  if (show || barLimbs.get(F)) {
     F.group.updateMatrixWorld(true);
     B.limbsFor(F.lp, F.rig as never, null);
     if (show) F.lp.place(F.rig as never, null, null);

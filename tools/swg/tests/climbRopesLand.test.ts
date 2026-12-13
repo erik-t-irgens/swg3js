@@ -29,9 +29,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { figure, HAVE_BODY, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER } = await import('../../../src/core/physics.ts');
-const { CLIMB_ROPES_BEFORE, CLIMB_TUNE, climbBarsBefore, climbRopesBefore, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { ROPE_BAND_CLIPS, ROPE_BAND_FROM, ROPE_BAND_NAMES, ROPE_CLIP_NAMES, ROPE_FACTS, ROPE_FLIGHT_CLIP, ROPE_LAND_FACTS, ROPE_SWING, ROPE_SWING_TWIN, ROPE_TIMES, measureRopeLandTables, measureRopeTables } = await import('../../../src/anim/ropeClips.ts');
 const { ROPE_FLY, ROPE_LAND, ROPE_NONE } = await import('../../../src/player/ropeSwing.ts');
 const { driveRopeClips } = await import('../../../src/player/hangClips.ts');
@@ -713,8 +714,6 @@ function intoBox(b: Body, lo: readonly number[], hi: readonly number[]): number 
 // at the frame's average speed; this file's checks of the bands, the ends and the stands hold as they were. They were
 // 'f39ac4a20346a14f…' and 'fcb21944ef884692…'.)
 const SHIPPED = { digest: '4756c33cd02b868b5ea0a60ca48bb15bfdafff964f5ad00c1fe4becbc23576bb', frames: 30925 };
-/** `CLIMB_ROPES_BEFORE`: the ropes 'off' (the rope its column, never grabbed) and the let-go 'plain'. */
-const BEFORE = { digest: '63319d55b09a0d0414371e01d9d1355c89725255212714a1ed84050a5b13e5d0', frames: 45070 };
 async function landingTrace(fps: number, id: string, h: ReturnType<typeof createHash>): Promise<{ frames: number; ended: string }> {
   const s = await standPiece(climbCourse({ ropeLands: true, pieces: [id] }).pieces[0]);
   const { b } = bodyAt(s, 'stand', fps);
@@ -758,9 +757,8 @@ async function landingTrace(fps: number, id: string, h: ReturnType<typeof create
   run(3 * fps);
   return { frames, ended: b.rope.flyEnd || (b.rope.plains ? 'plain' : 'held') };
 }
-for (const [what, want, before] of [["at the round's shipped settings", SHIPPED, false], ['with the round put back (`CLIMB_ROPES_BEFORE`)', BEFORE, true]] as const) {
+for (const [what, want, before] of [["at the round's shipped settings", SHIPPED, false]] as const) {
   fresh();
-  if (before) climbRopesBefore();
   const h = createHash('sha256');
   let frames = 0;
   const ends: string[] = [];
@@ -781,10 +779,8 @@ fresh();
 
 // ---- the switches' other settings, and the hand-overs ----------------------------------------------------------------------------
 {
-  climbBarsBefore();
-  const before = CLIMB_TUNE.ropeLand === CLIMB_ROPES_BEFORE.ropeLand && CLIMB_ROPES_BEFORE.ropeLand === 'plain' && CLIMB_TUNE.ropes === 'off';
   fresh();
-  ok(before && CLIMB_TUNE.ropeLand === 'lips', "phase 3's put back (and so every older round's chain) puts the let-go to 'plain' with the ropes 'off'; the game ships it 'lips'");
+  ok(CLIMB_TUNE.ropeLand === 'lips', "the game ships the let-go 'lips'");
   const text = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const player = text('src/player/player.ts');
   const harness = text('tools/swg/tests/grappleBody.ts');
@@ -801,7 +797,7 @@ fresh();
   ok(/if \(!s\.bar\) s\.bar = p\.rope\.promptWord\(\);/.test(main) && /if \(s\.climb !== '' && p\.reachRope\) s\.climbBar = true;/.test(main) && /this\.reachRope = this\.rope\.canGrab\(/.test(player), "the game gathers the rope's words for the action bar, and E's grab where a rope is in reach");
   ok(/const hung = p\.rope\.onRope && !g\.out && !p\.aboard && !p\.eva \? p\.rope\.rope : null;/.test(main) && /const gr = \[1, 0, n2\(hung\.ax\), n2\(hung\.ay\), n2\(hung\.az\), n2\(hung\.ax\), n2\(hung\.ay\), n2\(hung\.az\)\];/.test(main), "the game sends a hanging rope held as a held rope whose anchor comes twice");
   ok(/if \(r\.hung\) r\.dart!\.visible = false;/.test(remote) && /const hungNow = rope\.hung \|\| r\.hung;/.test(remote), "another player's game draws it with no dart, and hears no bite or let-go of it");
-  ok(/ropeLands\?: boolean/.test(main) && /climbCourse\(\{ pieces: o\.pieces, gap: o\.gap, extras, ropeLands, ropeScale, poleTops \}\)/.test(main) && main.includes("const ropeLands = o.ropeLands ?? CLIMB_TUNE.ropes === 'on';"), "the console's course stands the rope's landings (`climbTest({ ropeLands })`), unless said only while `climb.ropes` is 'on', so under 'off' the course is the one before them");
+  ok(/ropeLands\?: boolean/.test(main) && /climbCourse\(\{ pieces: o\.pieces, gap: o\.gap, extras, ropeLands, ropeScale, poleTops \}\)/.test(main) && main.includes('const ropeLands = o.ropeLands ?? true;'), "the console's course stands the rope's landings (`climbTest({ ropeLands })`), unless said only while `climb.ropes` is 'on', so under 'off' the course is the one before them");
   ok(main.includes('const ropeScale = this.player.ledgeScale();') && /climbCourse\(\{ pieces: o\.pieces, gap: o\.gap, floor, extras, ropeLands, ropeScale, poleTops \}\)/.test(main), "and lays them for the figure standing (the player's own ledge scale, which the rope's bands scale by)");
   // The fixer: the ropes nobody holds are swung once a frame, at the very top of the update ahead of every way out of it, in the
   // player and the harness alike, and nowhere else.

@@ -153,7 +153,6 @@ const LOCO_GROUPS: DialGroup[] = [
     title: 'Crouched',
     note: 'Crouched (Ctrl held): Alt held the slowest (the sneak walk), nothing held the middle (the crouched walk), Shift held the quickest (the game\'s own crouched walk); no sprint. Every way but back plays the class\'s forward clip with the body turned toward the travel (45 degrees on a diagonal, 90 sideways); backing up is Jedi Academy\'s crouched walk back, the body facing the view. Each clip plays at the rate that keeps its feet down, inside the band under Shift and the feet.',
     dials: [
-      choice('crouchRule', 'Crouched', LOCO_CHOICES.crouchRule, 'classes: the three crouched speeds and their clips. before: one clip, the game\'s own crouched walk at its own pace (halved with Alt), the body turned the way it goes, as before this choice.', (v) => String(v), (s) => s),
       speedDial('crouch.forward.slow', 'Crouched, Alt held (sneak walk)', 'Started at what Alt crouched moved at before (half the game\'s crouched walk). The sneak walk\'s own feet are made for about 2.6 m/s, so here it plays at the band\'s bottom and its feet slide.'),
       speedDial('crouch.forward.normal', 'Crouched, nothing held (crouched walk)', 'Started at what crouching moved at before (the game\'s crouched walk\'s written 1.63).'),
       speedDial('crouch.forward.fast', 'Crouched, Shift held (the game\'s crouch)', 'Started at the quickest round speed the game\'s own crouched walk keeps its feet at inside the band (1.6 times its measured 1.49).'),
@@ -171,7 +170,6 @@ const LOCO_GROUPS: DialGroup[] = [
     title: 'Prone',
     note: 'Prone (Z): Alt held the game\'s own crawl, nothing held the low crawl, Shift held the running crawl; no sprint. No crawl has a strafe, so the body turns the way it crawls. With a gun in hand the gun\'s own prone crawl plays at every speed.',
     dials: [
-      choice('proneRule', 'Prone', LOCO_CHOICES.proneRule, 'classes: the three prone speeds and their crawls. before: the game\'s crawl at its own pace, as before this choice.', (v) => String(v), (s) => s),
       choice('proneBack', 'Backing up prone', LOCO_CHOICES.proneBack, 'today: the body turns round and crawls the way it goes. reverse: the body keeps facing the view and the class\'s crawl plays backwards (the brief\'s experiment).', (v) => String(v), (s) => s),
       speedDial('prone.forward.slow', 'Prone, Alt held (the game\'s crawl)', 'Started at the game\'s crawl\'s own pace, as prone moved before.'),
       speedDial('prone.forward.normal', 'Prone, nothing held (low crawl)', 'Started as fast as the low crawl\'s feet keep up inside the band\'s top (0.61 times 1.6).'),
@@ -196,13 +194,10 @@ const LOCO_GROUPS: DialGroup[] = [
     title: 'The slope',
     note: 'A face steeper than the climb limit is never ground, on the terrain and on every model alike: the body cannot stand, walk or rest on it, and slides down it. The grappling rope, the water, a ride, a flight and noclip are as ever.',
     dials: [
-      choice('slopeRule', 'Faces too steep to stand on', LOCO_CHOICES.slopeRule, 'limit: past the climb limit the body slides off, landing on one slides, and the fall it slides into is paid for its speed into the ground. before: the controller called any face that points up at all ground, so the body stood on a face of any steepness.', (v) => String(v), (s) => s),
       dial('slope.climb', 'Climb limit', 1, '°', 'Steeper than this is never ground, and is not walked up: 55, the controller\'s own climb angle since the game had one.'),
       dial('slope.slide', 'Slides with this much gravity', 0.01, '', 'The share of the world\'s gravity along the face a body slides with: 1, Jedi Academy\'s own rule (a face too steep to walk on is air there, and gravity slides the body down it with no friction); less is a rougher face.', (v) => `${Math.round(v * 100)}%`),
       choice('slopeJump', 'Jumping off a steep face', LOCO_CHOICES.slopeJump, 'refused: no plain jump off a face too steep to stand on (jumping up such a face was how a body climbed it, the fault being mended). allowed: the plain jump off it, as from the ground. A Jedi\'s own moves off a wall in the air are the air\'s.', (v) => String(v), (s) => s),
       dial('slope.fade', 'Falling loop comes in over', 0.01, 's', 'How fast the falling loop takes the body as a slide begins: 0.18, the rig\'s own fade for any change of clip.'),
-      choice('slopeCrease', 'Falling into a steep face\'s foot', LOCO_CHOICES.slopeCrease, 'floor: a body that falls into the crease where a face too steep to stand on meets the floor ends on the floor (wave 3). before: it could rest leaning on the face 8 to 32 cm up.', (v) => String(v), (s) => s),
-      choice('step.rule', 'The step-up', LOCO_CHOICES['step.rule'], 'mended (Stairs II): every riser up to the step-up\'s 0.5 m is walked, jogged and run up at any frame rate (the capsule\'s collider put where the body is before each move, and where the controller cannot lift the capsule over a riser taller than its lower sphere\'s middle, the body stepped up onto it by its own casts), and a riser over 0.5 m is a wall at every rate. A fault mended, not a number of feel. before: the step-up as it was, which stalled at 144 frames a second and at a walk on risers of 0.42 m.', (v) => String(v), (s) => s),
       dial('step.height', 'Highest step', 0.01, 'm', 'The tallest riser a body steps up without a jump, the player\'s and the fighters\' alike (and the house bar\'s door step): 0.5, what the game always had. Over the stairs\' 0.422 a riser is walked with the plain classes and stepped as a kerb is; over this it is a wall.'),
       dial('step.tread', 'Least tread on top', 0.01, 'm', 'How much top a step needs to be stood on: 0.2, what the game always had.'),
     ],
@@ -211,7 +206,6 @@ const LOCO_GROUPS: DialGroup[] = [
     title: 'The feet on the ground',
     note: 'Each foot\'s ground found under where the clip puts it, the leg bent so the sole meets it, the foot turned to its slope, and the pelvis lowered by as much as the lower foot needs (never raised). On the player and other players near the camera; standing on feet on the ground only.',
     dials: [
-      choice('ik.rule', 'Feet on their ground', LOCO_CHOICES['ik.rule'], 'placed: each foot on what is under it. before: the clip\'s feet wherever they fall, as before this wave.', (v) => String(v), (s) => s),
       choice('ik.eye', 'First-person eye', LOCO_CHOICES['ik.eye'], 'steady: the view does not drop with the pelvis on a slope or stairs. follow: the eye on the drawn head, drop and all.', (v) => String(v), (s) => s),
       dial('ik.pitchMost', 'A foot pitches at most', 1, '°', 'How far a foot turns to its slope front to back: 35, a little over a walkable ramp\'s lean.'),
       dial('ik.rollMost', 'A foot rolls at most', 1, '°', 'How far a foot turns to its slope side to side: 20, less than its pitch, as an ankle\'s is.'),
@@ -239,7 +233,6 @@ const LOCO_GROUPS: DialGroup[] = [
     title: 'Stairs',
     note: 'Stairs found from the ground\'s heights along the travel (never a mesh\'s name), and walked up and down by the stair clips standing and going forward only; and the drawn body\'s height eased over a step\'s pop at any kerb (the capsule and what others are sent untouched).',
     dials: [
-      choice('stairs.rule', 'Stairs', LOCO_CHOICES['stairs.rule'], 'stairs: the rule, the stair clips and the drawn height\'s ease. before: none of it, as before this wave.', (v) => String(v), (s) => s),
       choice('stairs.ways', 'Which ways take the stair clips', LOCO_CHOICES['stairs.ways'], 'forward: straight ahead only (the brief\'s "ALWAYS forward"). forwardDiag: the forward diagonals too, the body turned 45 degrees as the walk diagonals turn it.', (v) => String(v), (s) => s),
       choice('stairs.camera', 'The chase camera follows', LOCO_CHOICES['stairs.camera'], 'smooth: the drawn body\'s eased height. capsule: the capsule\'s, its pop at each step and all.', (v) => String(v), (s) => s),
       dial('stairs.pace', 'Pace on stairs', 0.01, '', 'Under one step a stair: a share between the stair clip\'s own pace for stairs of this size (0: one clip step every n treads at its own rate) and the class\'s speed (1), then held to the rate band below: 0.25, toward the clips\' pace ("the animation speeds are good"). Under its before, the class\'s own speed.', (v) => `${Math.round(v * 100)}%`),

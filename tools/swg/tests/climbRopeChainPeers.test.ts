@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import * as THREE from 'three';
+import { keptBefore } from './climbKept.ts';
 
 const portalSrc = readFileSync(new URL('../../../src/world/portalRender.ts', import.meta.url), 'utf8');
 const ACTOR_LAYER = Number(/export const ACTOR_LAYER = (\d+);/.exec(portalSrc)?.[1]);
@@ -31,7 +32,7 @@ register('data:text/javascript,' + encodeURIComponent(hook));
 
 const { RemoteRopes, remoteRopes } = await import('../../../src/net/remoteRopes.ts');
 const { newPeerRope, readPeerRope } = await import('../../../src/net/peerRope.ts');
-const { climbRopeLookBefore, resetClimbTune } = await import('../../../src/anim/climbTune.ts');
+const { resetClimbTune } = await import('../../../src/anim/climbTune.ts');
 const { HangingRope } = await import('../../../src/player/hangingRope.ts');
 const { PEER_ANCHOR_NEAR, PIN_BODY, PIN_NONE, PIN_PEER, RopeChains } = await import('../../../src/player/ropeChain.ts');
 const { RopeCurve } = await import('../../../src/player/ropeCurve.ts');
@@ -202,9 +203,6 @@ for (const fps of [30, 60, 144, 240]) {
   for (let k = 0; k < 30; k++) F.step(1 / 60, [a]);
   ok(r.chain!.pinWho === PIN_BODY && peerLine(a)?.visible === true && !F.C.peers.drawnFor(3), 'the body holding the rope here wins: its hands pin it, the peer\'s line drawn as before');
   r.held = false;
-  climbRopeLookBefore();
-  for (let k = 0; k < 30; k++) F.step(1 / 60, [a]);
-  ok(!r.chain!.live && peerLine(a)?.visible === true && !F.C.peers.drawnFor(3) && !F.strip.mesh.visible, "with the round's switches at their other setting nothing is taken: no chain, no strip, the peer's line drawn as phase 4 drew it");
   F.ropes.dispose();
 }
 

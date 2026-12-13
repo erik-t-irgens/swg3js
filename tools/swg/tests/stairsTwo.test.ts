@@ -7,20 +7,18 @@
 //    held it on 1.3 m; and taken on `takeOn` before a flight's first riser, a landing longer than a tread included, with no
 //    planted foot sliding on it;
 //  - D, going down the whole body is mirrored by default (`stairs.mirror` 'whole'), the legs alone under 'legs';
-//  - day one: with every Stairs II switch and dial at 33d3e67's (`stairs.hold`, `riserMax`, `treadMax`, `look`, `mirror`,
-//    `step.rule`) the walker is 33d3e67's own, frame for frame at 30, 60, 144 and 240 frames a second (that commit's
-//    modules out of git; a recorded digest where git cannot answer);
+//  - (day one, every Stairs II switch and dial at 33d3e67's against that commit's walker, went with the step-up's
+//    `step.rule` 'before' in the movement pass's wave 0e: without it no walk at 144 and 240 frames a second is 33d3e67's);
 //  - mutations of each new rule, each failing.
 //
-// Run: node tools/swg/tests/stairsTwo.test.ts (SWG3JS_NO_OLD=1 holds day one to the recorded digest alone)
+// Run: node tools/swg/tests/stairsTwo.test.ts
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as H from './grappleBody.ts';
 import * as Today from './stairsWaveBody.ts';
 import { LOCO_TUNE, LOCO_TUNE_SHIPPED } from '../../../src/anim/locoTune.ts';
-import { REPO, loadOldMany, loadTexts } from './oldModules.ts';
+import { REPO, loadTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -30,13 +28,7 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-const PRE_WAVE = '33d3e67';
-/**
- * The digest of the day-one traces under 33d3e67's own walker (what a checkout with no history is held to). Recorded again at
- * the movement pass's jump mend (wave 0b), that walker handed the mend as every day-one harness is (`OLD` in oldModules.ts):
- * the short drops off each tread's nosing move at the frame's average speed (it was '92325a5f253b3b3c').
- */
-const WALK_TRACE = 'c75c4ac39d49c31e';
+
 type WaveBody = typeof import('./stairsWaveBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 const R0 = 0.2108;
@@ -46,7 +38,6 @@ const COUNT = 12;
 /** Stairs II's switches and dials at 33d3e67's, or (null) at their shipped values. */
 function twoAt(before: boolean): void {
   const s = LOCO_TUNE_SHIPPED.stairs;
-  LOCO_TUNE.step.rule = before ? 'before' : LOCO_TUNE_SHIPPED.step.rule;
   LOCO_TUNE.stairs.hold = before ? 'before' : s.hold;
   LOCO_TUNE.stairs.riserMax = before ? 0.5 : s.riserMax;
   LOCO_TUNE.stairs.treadMax = before ? 4 : s.treadMax;
@@ -230,32 +221,6 @@ for (const [name, bed] of [['treads three times (0.945 m, over treadMax)', { tre
   const legs = await walkBed(Today, made, { tread: T0, riser: R0 }, 60, 'walk', -1);
   ok([...legs.stairClips].some((c) => /~legs$/.test(c)), `  and under 'legs' the legs' alone (${[...legs.stairClips].join(', ')})`);
   twoAt(false);
-}
-
-// ---- day one ---------------------------------------------------------------------------------------------------------------
-{
-  const traceOf = async (W: WaveBody): Promise<string[]> => {
-    const m = await W.clipsAndCycles();
-    const rows: string[] = [];
-    for (const fps of FPS) for (const way of [1, -1]) for (const pace of ['walk', 'jog'] as const) rows.push(...(await walkBed(W, m, { tread: T0, riser: R0, landing: 1 }, fps, pace, way, true)).rows);
-    return rows;
-  };
-  twoAt(true);
-  const now = await traceOf(Today);
-  twoAt(false);
-  const shipped = await traceOf(Today);
-  const digest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
-  const first = shipped.findIndex((r, i) => r !== now[i]);
-  ok(first >= 0, `under the shipped tune the same walks change (from row ${first}), so the check is not blind`);
-  const FILES = ['tools/swg/tests/stairsWaveBody.ts', 'tools/swg/tests/grappleBody.ts', 'src/anim/bodyLoco.ts', 'src/anim/stairsRule.ts', 'src/player/stairSense.ts', 'src/anim/locoTune.ts'];
-  const old = await loadOldMany(FILES, ['tools/swg/tests/stairsWaveBody.ts'], PRE_WAVE);
-  if (old) {
-    const then = await traceOf(old[0] as unknown as WaveBody);
-    const at = now.findIndex((r, i) => r !== then[i]);
-    ok(now.length === then.length && at < 0, `day one: with Stairs II's switches and dials at ${PRE_WAVE}'s the walker is ${PRE_WAVE}'s own up and down a flight with a landing, walking and jogging (33d3e67's walker has no run), frame for frame at 30, 60, 144 and 240 frames a second (${now.length} rows: the place, the clip, the stairs read, the hips, the feet, by Object.is)${at >= 0 ? `: row ${at} is ${now[at].slice(0, 160)} against ${then[at].slice(0, 160)}` : ''}`);
-    note(`the walker's trace digest is ${digest} (WALK_TRACE)`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s walker here: its trace is held to the digest recorded from it`);
-  ok(digest === WALK_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own modules (${digest})`);
 }
 
 // ---- mutations -------------------------------------------------------------------------------------------------------------

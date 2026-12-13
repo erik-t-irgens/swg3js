@@ -54,13 +54,11 @@ export function isWallState(state: string): boolean {
 
 /**
  * The clip a climb state plays, by the clip's id (still keeps whichever was playing, for a peer the up clip): sideways the
- * up clip, or under `climb.wallSide` 'shimmy' (Climbing II, item 6) the braced shimmy clip of that way.
+ * braced shimmy clip of that way (Climbing II, item 6).
  */
 export function wallClipOf(state: string): string {
-  if (CLIMB_TUNE.wallSide === 'shimmy') {
-    if (state === 'wallLeft') return WALL_SIDE.left;
-    if (state === 'wallRight') return WALL_SIDE.right;
-  }
+  if (state === 'wallLeft') return WALL_SIDE.left;
+  if (state === 'wallRight') return WALL_SIDE.right;
   return state === 'wallDown' ? WALL_CLIPS.down : WALL_CLIPS.up;
 }
 
@@ -79,8 +77,7 @@ export function wallRateOf(state: string, s: number): number {
     case 'wallLeft':
     case 'wallRight':
       // Climbing II, item 6: the braced shimmy clips at the sideways speed over their own pace.
-      if (CLIMB_TUNE.wallSide === 'shimmy') return T.side / (SIDE_PACE * k);
-      return T.side / (WALL_FACTS[WALL_CLIPS.up].stride * k);
+      return T.side / (SIDE_PACE * k);
     default:
       return 0;
   }
@@ -344,8 +341,8 @@ export class WallClimb {
     this.casts++;
     const h = world.castRayAndGetNormal(ray, this.qlen, true, STILL_FLAGS, this.qflt);
     if (!h) return false;
-    // (Climbing II, phase 5: a pole, `climb.poles` 'on', is grabbed and climbed as a pole, never as a face. Under 'off' not asked.)
-    if (CLIMB_TUNE.poles === 'on' && isPoleCollider(h.collider as unknown as BarCollider)) return false;
+    // (Climbing II, phase 5: a pole is grabbed and climbed as a pole, never as a face.)
+    if (isPoleCollider(h.collider as unknown as BarCollider)) return false;
     const t = h.timeOfImpact;
     this.htoi = t;
     this.hx = this.qx + this.qdx * t;
@@ -582,17 +579,10 @@ export class WallClimb {
       this.press = 0;
       return false;
     }
-    // Climbing II, item 1: under 'use' the climb starts on the use key handed to the climb (held), at once and with no W or
-    // pressing into the face; rising it waits (a lip may yet come into the hands' reach, which the ledges take first: the
-    // jump's own first frames still read grounded); 'auto' is today's (W held into a face the move was cut short by, for
-    // `climb.wallStart`).
-    const use = T.grab === 'use';
-    if (use) {
-      if (i.busy || stam.tired || i.crouchHeld || !i.use || b.vel.y > 0) {
-        this.press = 0;
-        return false;
-      }
-    } else if (i.busy || stam.tired || i.crouchHeld || !i.forwardHeld || !i.blocked) {
+    // Climbing II, item 1: the climb starts on the use key handed to the climb (held), at once and with no W or pressing into
+    // the face; rising it waits (a lip may yet come into the hands' reach, which the ledges take first: the jump's own first
+    // frames still read grounded).
+    if (i.busy || stam.tired || i.crouchHeld || !i.use || b.vel.y > 0) {
       this.press = 0;
       return false;
     }
@@ -605,10 +595,6 @@ export class WallClimb {
     let dz = i.moveZ;
     let dl = Math.sqrt(dx * dx + dz * dz);
     if (!(dl > 1e-6)) {
-      if (!use) {
-        this.press = 0;
-        return false;
-      }
       // On the use key with no way pushed: the way the body faces.
       dx = Math.sin(i.heading);
       dz = Math.cos(i.heading);
@@ -646,10 +632,6 @@ export class WallClimb {
       this.press = 0;
       return false;
     }
-    if (!use) {
-      this.press += i.dt;
-      if (this.press < T.wallStart) return false;
-    }
     this.press = 0;
     // Onto the wall: held off the face, where a standing capsule fits.
     this.s = s;
@@ -663,10 +645,8 @@ export class WallClimb {
     this.qz = this.bz;
     if (!this.clear(world)) return false;
     // On the use key from a step off the face: the figure drawn on from where it stood, eased onto the wall.
-    if (use) {
-      this.offX = b.pos.x - this.bx;
-      this.offZ = b.pos.z - this.bz;
-    }
+    this.offX = b.pos.x - this.bx;
+    this.offZ = b.pos.z - this.bz;
     b.pos.x = this.bx;
     b.pos.z = this.bz;
     b.vel.x = 0;
@@ -857,17 +837,16 @@ export class WallClimb {
     }
     if (state !== 'wallStill' || !want) this.stalled = false;
     // The clip: up or down while moving that way, the up clip sideways; held still, whichever was playing stops where it is.
-    // Climbing II, item 6: sideways alone, under `climb.wallSide` 'shimmy', the braced shimmy clip of that way.
+    // Climbing II, item 6: sideways alone, the braced shimmy clip of that way.
     const clipWas = this.rigClip;
-    const shimmy = T.wallSide === 'shimmy';
     if (state === 'wallDown') this.rigClip = WALL_CLIPS.down;
-    else if (shimmy && state === 'wallLeft') this.rigClip = WALL_SIDE.left;
-    else if (shimmy && state === 'wallRight') this.rigClip = WALL_SIDE.right;
+    else if (state === 'wallLeft') this.rigClip = WALL_SIDE.left;
+    else if (state === 'wallRight') this.rigClip = WALL_SIDE.right;
     else if (state !== 'wallStill') this.rigClip = WALL_CLIPS.up;
     const was = this.rigState;
     this.rigState = state;
     this.rateFor(state);
-    if ((was !== state && (state === 'wallDown' || was === 'wallDown')) || (shimmy && clipWas !== this.rigClip)) this.beginFade();
+    if ((was !== state && (state === 'wallDown' || was === 'wallDown')) || clipWas !== this.rigClip) this.beginFade();
     this.dtNow = dt;
     this.drawOffset(b);
     // The hands and feet onto the face over the ease.
@@ -883,7 +862,7 @@ export class WallClimb {
     const k = s > 1e-6 ? s : 1;
     if (state === 'wallUp') this.rate = T.up / (UP_STRIDE * k);
     else if (state === 'wallDown') this.rate = T.down / (DOWN_STRIDE * k);
-    else if (state === 'wallLeft' || state === 'wallRight') this.rate = CLIMB_TUNE.wallSide === 'shimmy' ? T.side / (SIDE_PACE * k) : T.side / (UP_STRIDE * k);
+    else if (state === 'wallLeft' || state === 'wallRight') this.rate = T.side / (SIDE_PACE * k);
     else this.rate = 0;
   }
 
@@ -1048,21 +1027,19 @@ export class WallClimb {
     const palm = PALM_OFF * s;
     const hr = this.handRay;
     const handN = this.handN;
-    // Climbing II, item 6: under `climb.wallLimbs` 'held' each hand (and, through the limbs' solve, each foot) on its hold.
-    const H = CLIMB_TUNE.wallLimbs === 'held' ? this.holds : null;
-    if (H) {
-      H.dt = this.dtNow;
-      H.ease = CLIMB_TUNE.ease;
-      H.most = CLIMB_TUNE.holdMost * s;
-      // The hands take no reach test (the figure is drawn toward them); the feet's solve writes its own.
-      H.reach = 0;
-    }
+    // Climbing II, item 6: each hand (and, through the limbs' solve, each foot) on its hold.
+    const H = this.holds;
+    H.dt = this.dtNow;
+    H.ease = CLIMB_TUNE.ease;
+    H.most = CLIMB_TUNE.holdMost * s;
+    // The hands take no reach test (the figure is drawn toward them); the feet's solve writes its own.
+    H.reach = 0;
     lp.holds = H;
     for (let side = 0; side < 2; side++) {
       const g = this.hands > 0 ? lp.gripNow(rig, side, toPhys, gripV) : null;
       if (!g) {
         lp.handW[side] = 0;
-        if (H) H.drop(side);
+        H.drop(side);
         continue;
       }
       const o = side * 7;
@@ -1084,9 +1061,9 @@ export class WallClimb {
         hr[o + 2] = g.z;
         this.handOk[side] = this.cast(world);
         this.handSeek[side] = 0;
-        // Climbing II, Smoothness II, item 5 (`climb.wallHands` 'grip'): a hand with no face under it (over the top, past a side,
+        // Climbing II, Smoothness II, item 5: a hand with no face under it (over the top, past a side,
         // over a hole) takes the nearest real grip within `gripSeek`: down the face, sideways along it, or in over the top.
-        if (!this.handOk[side] && CLIMB_TUNE.wallHands === 'grip' && this.seekGrip(world, g.x, g.y, g.z, flt, s)) {
+        if (!this.handOk[side] && this.seekGrip(world, g.x, g.y, g.z, flt, s)) {
           this.handOk[side] = true;
           this.handSeek[side] = 1;
           this.seeks++;
@@ -1103,12 +1080,10 @@ export class WallClimb {
       }
       if (!this.handOk[side]) {
         lp.handW[side] = 0;
-        if (H) {
-          H.px = g.x;
-          H.py = g.y;
-          H.pz = g.z;
-          H.drop(side);
-        }
+        H.px = g.x;
+        H.py = g.y;
+        H.pz = g.z;
+        H.drop(side);
         continue;
       }
       const fnx = handN[side * 3];
@@ -1123,23 +1098,16 @@ export class WallClimb {
       const tx = seek ? hr[o + 3] + fnx * palm : g.x - fnx * d;
       const ty = seek ? hr[o + 4] + fny * palm : g.y - fny * d;
       const tz = seek ? hr[o + 5] + fnz * palm : g.z - fnz * d;
-      if (H) {
-        // On its hold until its next reach (where the clip has it on the face handed over, the hold's target and weight taken).
-        H.px = tx;
-        H.py = ty;
-        H.pz = tz;
-        H.plant = plant;
-        H.step(side);
-        lp.hand[side * 3] = H.tx;
-        lp.hand[side * 3 + 1] = H.ty;
-        lp.hand[side * 3 + 2] = H.tz;
-        lp.handW[side] = this.hands * H.w;
-      } else {
-        lp.hand[side * 3] = tx;
-        lp.hand[side * 3 + 1] = ty;
-        lp.hand[side * 3 + 2] = tz;
-        lp.handW[side] = this.hands * plant;
-      }
+      // On its hold until its next reach (where the clip has it on the face handed over, the hold's target and weight taken).
+      H.px = tx;
+      H.py = ty;
+      H.pz = tz;
+      H.plant = plant;
+      H.step(side);
+      lp.hand[side * 3] = H.tx;
+      lp.hand[side * 3 + 1] = H.ty;
+      lp.hand[side * 3 + 2] = H.tz;
+      lp.handW[side] = this.hands * H.w;
       lp.palmW[side] = 0;
     }
     // A hand the clip has at the top of its reach for its next hold may stand a few centimetres short of the face: the

@@ -44,12 +44,12 @@ import { StairSense } from './stairSense.ts';
 import { ClimbAsk, LedgeHang, LedgeIn, climbTakesUseFirst, type LedgeWorld } from './ledge.ts';
 import { LimbPlace } from './limbPlace.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
-import { MOVE_TUNE, shapeRulesOn } from '../anim/moveTune.ts';
+import { MOVE_TUNE } from '../anim/moveTune.ts';
 import { BodyShape, CROUCH_TALL, DEEP_SHARE, LYING, STAND_TALL, ShapeIn, type ShapeWorld } from './bodyShape.ts';
 import { BodySpheres, measureSpheres, sphereSourceOf, SPHERES_TRUNK, type SphereWorld } from './bodySpheres.ts';
 import { clearClimb, settleClimb } from './climbClear.ts';
 import { STILL_FLAGS } from './stairSense.ts';
-import { DuckPace, lieOn, paceOn } from './duckPace.ts';
+import { DuckPace } from './duckPace.ts';
 import { ledgeClipName } from '../anim/ledgeClips.ts';
 import { figureScaleOf } from './peerHang.ts';
 import { WallClimb } from './wallClimb.ts';
@@ -1328,12 +1328,12 @@ export class Player {
   /**
    * Smoothness II, item 7: a frame of the camera's follow while climbing (the game's, before it places the camera): toward the
    * place the chase would follow (`rawFollowAt`), critically damped over `climb.camEase` while a climb holds the body and, after
-   * it, until caught. Nothing at all under 'before' or with no climb (the follow stays off and the chase reads the body).
+   * it, until caught. Nothing at all with no climb (the follow stays off and the chase reads the body).
    */
   stepClimbCam(dt: number): void {
     // (Climbing II, phase 6, maker B: never over an obstacle. A vault's run goes on after it, and the eased follow trails a body
     // running on by its ease times its speed until the body stops; the chase follows the body through a vault as a run's does.)
-    const climbing = CLIMB_TUNE.camera === 'eased' && this.climbHolds && !this.vault.holding;
+    const climbing = this.climbHolds && !this.vault.holding;
     const p = this.rawFollowAt();
     const F = this.camFollow;
     // The followed place's own speed (the frame before), so a follow begun on a body flying at a lip goes on at its pace.
@@ -1366,7 +1366,7 @@ export class Player {
 
   /** Smoothness II, item 7: how long the camera, pulled in by a wall, takes to go back out this frame (seconds; nought: today's). */
   get climbCamOut(): number {
-    return CLIMB_TUNE.camera === 'eased' && this.camFollow.on ? CLIMB_TUNE.camOut : 0;
+    return this.camFollow.on ? CLIMB_TUNE.camOut : 0;
   }
 
   /**
@@ -1752,15 +1752,13 @@ export class Player {
     this.body.setEnabled(true);
     this.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
     this.group.position.copy(p);
-    // The feedback round, items 3 and 4: stood up fresh on its feet, standing (under 'lying' a prone body gets up, since its
-    // lying capsule was never asked for room here; with both switches off the shape never wrote the collider).
-    if (shapeRulesOn()) {
-      if (MOVE_TUNE.proneShape === 'lying') this.prone = false;
-      if (this.shape.kind === LYING || this.shape.tall !== STAND_TALL) this.shape.writeUpright(this.collider, p.x, p.y, p.z, STAND_TALL);
-      this.shape.reset();
-      this.colliderOffsetY = this.shape.offsetY;
-      this.colliderCrouched = null;
-    }
+    // The feedback round, items 3 and 4: stood up fresh on its feet, standing (a prone body gets up, since its lying capsule
+    // was never asked for room here).
+    this.prone = false;
+    if (this.shape.kind === LYING || this.shape.tall !== STAND_TALL) this.shape.writeUpright(this.collider, p.x, p.y, p.z, STAND_TALL);
+    this.shape.reset();
+    this.colliderOffsetY = this.shape.offsetY;
+    this.colliderCrouched = null;
     // Climbing II's smoothness round, item 4: nothing of the duck's pace carried to the new place.
     this.duck.reset();
   }
@@ -2036,7 +2034,7 @@ export class Player {
     if (this.kneeling) return 1.0;
     const posture = this.crouching || this.jka.rolling ? 1.05 : 1.5;
     // The feedback round, item 4: ducked under something, the view comes down with the capsule (first person reads the head).
-    return MOVE_TUNE.duck === 'on' ? this.shape.eyeFor(posture) : posture;
+    return this.shape.eyeFor(posture);
   }
 
   /**
@@ -3289,13 +3287,11 @@ export class Player {
     // body up, and a kneel also ends when you move or crouch. The game's own transitions play between them.
     const was = { prone: this.prone, kneel: this.kneeling, crouch: this.crouching || this.duck.crouch };
     const onGround = !this.mounted && !this.noclip && !this.swimming;
-    // The feedback round, item 3 (`proneShape` 'lying'): going prone asks for room for the lying capsule and getting up for
-    // room to stand (`proneAsk`); with the switch at 'crouch' both are today's toggles.
-    const lyingRule = MOVE_TUNE.proneShape === 'lying';
-    if (input.pressedAction('prone') && onGround) this.prone = lyingRule ? this.proneAsk(!this.prone, input) : !this.prone;
+    // The feedback round, item 3: going prone asks for room for the lying capsule and getting up for room to stand (`proneAsk`).
+    if (input.pressedAction('prone') && onGround) this.prone = this.proneAsk(!this.prone, input);
     if (input.pressedAction('kneel') && onGround) {
       this.kneeling = !this.kneeling;
-      if (this.kneeling) this.prone = lyingRule ? this.proneAsk(false, input) : false;
+      if (this.kneeling) this.prone = this.proneAsk(false, input);
     }
     if (this.prone) this.kneeling = false;
     // Getting up on the jump key is only that: the jump itself waits for the key to be let go and pressed again.
@@ -3304,22 +3300,19 @@ export class Player {
     const wasProne = this.jumpLatched;
     const getsUp = this.swimming || input.pressedAction('jump') || (this.classId === 'jedi' && (input.pressedAction('attack') || input.pressedAction('block')));
     // Lying, the water over the feet deeper than the body lies is water to stand up in, as the swim already stands it.
-    const lyingDrowns = lyingRule && this.prone && this.waterDepth > 2 * MOVE_TUNE.lyingRadius;
-    if (this.prone && (getsUp || lyingDrowns)) this.prone = lyingRule && !this.swimming ? this.proneAsk(false, input) : false;
+    const lyingDrowns = this.prone && this.waterDepth > 2 * MOVE_TUNE.lyingRadius;
+    if (this.prone && (getsUp || lyingDrowns)) this.prone = !this.swimming ? this.proneAsk(false, input) : false;
     // Climbing II's smoothness round, item 4: a body the duck laid down for a low roof gets up again into a crouch on its own
     // where the room over its feet comes back and no roof ahead along its way would lay it down again; a prone the key asked
     // for never does (`duck.lying` is only ever the duck's).
     if (!this.prone) this.duck.lying = false;
-    else if (this.duck.lying && this.grounded && lieOn()) this.riseFromDuck(moving, move);
+    else if (this.duck.lying && this.grounded) this.riseFromDuck(moving, move);
     if (this.kneeling && (getsUp || moving || input.held('crouch'))) this.kneeling = false;
     this.crouching = !this.swimming && !this.prone && !this.kneeling && (input.held('crouch') || (this.ledge.keepCrouched && !this.ledge.standRoom(this.physics.world as unknown as LedgeWorld, this, this.moveFilter())));
-    // The feedback round, items 3 and 4: either switch on, the body's shape decides the capsule (`stepShape`); both off,
-    // today's crouch rule, to the line.
-    if (shapeRulesOn()) this.stepShape(dt, moving, move);
-    else this.setCrouchCollider((this.crouching || this.prone || this.kneeling) && this.grounded);
+    // The feedback round, items 3 and 4: the body's shape decides the capsule (`stepShape`).
+    this.stepShape(dt, moving, move);
     // Item 4: what the height the shape wrote means for the pace and the clips (a body it laid down crouches no more).
-    if (paceOn()) this.stepDuckPace();
-    else if (this.duck.active) this.duck.step(STAND_TALL, false, false);
+    this.stepDuckPace();
     if (this.grounded && !this.swimming) this.postureTransition(was, moving);
     // `lavaPaceNow` is what a flow has left of the walk: 1 everywhere else, and it is a factor of its
     // own rather than a write to `speedMultiplier`, which Force Speed rewrites from scratch each
@@ -4032,7 +4025,7 @@ export class Player {
     fi.pivotR = stepping ? this.loco.step.pivotR : 0;
     // Nothing to place and nothing eased in: under 'before' (and off the feet) the frame asks nothing more, the figure's
     // matrices left for the draw to work out as ever.
-    if (!(fi.on && LOCO_TUNE.ik.rule === 'placed') && this.feet.weight === 0 && this.feet.drop === 0) return;
+    if (!fi.on && this.feet.weight === 0 && this.feet.drop === 0) return;
     this.group.updateMatrixWorld(true);
     const room = this.aboard;
     this.feet.step(rig, this.physics.world, room ? this.roomInverse.copy(roomFrame(room)).invert() : null);
@@ -4117,7 +4110,7 @@ export class Player {
    * (`climbTakesUseFirst`, the game's dispatch asks it).
    */
   get climbFalls(): boolean {
-    return climbTakesUseFirst(CLIMB_TUNE.grab, !this.mounted && !this.piloting && !this.aboard && !this.noclip && !this.swimming, this.grounded, this.vel.y);
+    return climbTakesUseFirst(!this.mounted && !this.piloting && !this.aboard && !this.noclip && !this.swimming, this.grounded, this.vel.y);
   }
 
   /**
@@ -4128,7 +4121,7 @@ export class Player {
     this.reachBar = false;
     this.reachRope = false;
     this.reachPole = false;
-    if (CLIMB_TUNE.grab !== 'use' || this.mounted || this.piloting || this.aboard || this.noclip || this.swimming || this.climbHolds || this.grapple.out || this.eva || this.hp <= 0) return false;
+    if (this.mounted || this.piloting || this.aboard || this.noclip || this.swimming || this.climbHolds || this.grapple.out || this.eva || this.hp <= 0) return false;
     const li = this.fillLedgeIn(0, null, null, false);
     li.busy = false;
     const w = this.physics.world as unknown as LedgeWorld;
@@ -4148,7 +4141,6 @@ export class Player {
    * the pole took the body.
    */
   private sensePole(dt: number, input: Input, move: THREE.Vector3, wasGrounded: boolean, atControls: boolean): boolean {
-    if (CLIMB_TUNE.poles !== 'on') return false;
     const li = this.fillLedgeIn(dt, input, move, wasGrounded);
     li.busy = this.swimming || this.grapple.out || this.grapple.released || this.flung || this.hp <= 0 || atControls || this.prone || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || (this.aboard !== null && isSurfaceRoom(this.aboard));
     this.pole.said = '';
@@ -4200,7 +4192,6 @@ export class Player {
 
   /** Phase 5 (maker B): a bar in reach of a pole's jump taken by the bars' own grab (`BarSwing.sense`), its refusal never said. */
   private poleCatchBar(): boolean {
-    if (CLIMB_TUNE.bars !== 'on') return false;
     const took = this.bar.sense(this.physics.world as unknown as BarWorld, this, this.poleCatchIn());
     this.bar.said = '';
     return took;
@@ -4435,7 +4426,7 @@ export class Player {
    * where the rope took the body.
    */
   private senseRope(dt: number, input: Input, move: THREE.Vector3, wasGrounded: boolean, atControls: boolean, cam: ThirdPersonCamera): boolean {
-    if (CLIMB_TUNE.ropes !== 'on' || this.rope.ropes.length === 0) return false;
+    if (this.rope.ropes.length === 0) return false;
     const li = this.fillLedgeIn(dt, input, move, wasGrounded);
     li.busy = this.swimming || this.grapple.out || this.grapple.released || this.flung || this.hp <= 0 || atControls || this.prone || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || (this.aboard !== null && isSurfaceRoom(this.aboard));
     // (Where the view looks: the swing's plane at a grab from a standstill.)
@@ -4600,13 +4591,12 @@ export class Player {
 
   /**
    * Phase 4: the ropes laid for this frame (beside `drawGrapple`): each rope's ribbon from its anchor through the hands (while held)
-   * to its end, straight, at the angle its swing is drawn at; hidden while `climb.ropes` is 'off'. Writes kept arrays only.
+   * to its end, straight, at the angle its swing is drawn at. Writes kept arrays only.
    */
   drawRopes(camera: THREE.PerspectiveCamera, screenH: number): void {
-    const on = CLIMB_TUNE.ropes === 'on';
     const list = this.rope.ropes;
     // The rope chain round: the chains stepped over the frame's physics steps and laid at the frame's own time, the held rope's at
-    // the drawn hands (nothing under 'straight', which draws each rope as phase 4 did below).
+    // the drawn hands.
     const chained = this.stepRopeChains();
     if (chained) followHookLook();
     for (let i = 0; i < list.length; i++) {
@@ -4614,11 +4604,6 @@ export class Player {
       const ribbon = this.ropeRibbons.get(r);
       if (!ribbon) continue;
       const strip = this.chainRibbons.get(r);
-      if (!on) {
-        if (ribbon.mesh.visible) ribbon.hide();
-        if (strip && strip.mesh.visible) strip.hide();
-        continue;
-      }
       ribbon.slack = 0;
       ribbon.screenH = screenH;
       // Maker B: the chain's drawn points laid as a smooth curve (each lying one lifted off its surface) and the strip turned to the
@@ -4642,7 +4627,6 @@ export class Player {
    */
   private stepRopeChains(): boolean {
     const C = this.ropeChains;
-    const on = CLIMB_TUNE.ropeLook === 'chain' && CLIMB_TUNE.ropes === 'on';
     C.behind = this.chainPhysics.behind;
     const W = C.wind;
     W.x = FLORA_WIND.x;
@@ -4651,7 +4635,7 @@ export class Player {
     const R = this.rope;
     const rig = this.rig;
     const held = R.rope;
-    if (on && rig && held && (R.phase === ROPE_GRAB || R.phase === ROPE_HANG)) {
+    if (rig && held && (R.phase === ROPE_GRAB || R.phase === ROPE_HANG)) {
       const a = rig.boneNamed('lWrist');
       const b = rig.boneNamed('lIndex01');
       const c = rig.boneNamed('rWrist');
@@ -4673,7 +4657,7 @@ export class Player {
       }
     }
     C.frame(R.ropes);
-    return on;
+    return true;
   }
 
   /**
@@ -4684,7 +4668,6 @@ export class Player {
   ropeDrawReport(): Record<string, unknown> {
     const n3 = (v: number) => +v.toFixed(3);
     return {
-      look: CLIMB_TUNE.ropeLook,
       width: CLIMB_TUNE.ropeWidth,
       lift: CLIMB_TUNE.ropeLift,
       lay: CLIMB_TUNE.ropeLay,
@@ -4718,7 +4701,6 @@ export class Player {
    * bar took the body.
    */
   private senseBar(dt: number, input: Input, move: THREE.Vector3, wasGrounded: boolean, atControls: boolean): boolean {
-    if (CLIMB_TUNE.bars !== 'on') return false;
     const li = this.fillLedgeIn(dt, input, move, wasGrounded);
     li.busy = this.swimming || this.grapple.out || this.grapple.released || this.flung || this.hp <= 0 || atControls || this.prone || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || (this.aboard !== null && isSurfaceRoom(this.aboard));
     // (A refusal the last frame's lip or wall took is never said: the update says one only once neither took the press.)
@@ -4796,8 +4778,8 @@ export class Player {
     this.updateBlades();
     this.animateBar(dt);
     this.placeVisual();
-    // Feedback round II, item 0c: the hands on the bar while the free hang shows (never under `climb.barHang` 'swing').
-    if (CLIMB_TUNE.barHang === 'free' || this.barLimbs) this.placeBarLimbs();
+    // Feedback round II, item 0c: the hands on the bar while the free hang shows.
+    this.placeBarLimbs();
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
   }
 
@@ -5050,12 +5032,12 @@ export class Player {
    * Climbing II, Smoothness II, item 3 (`climb.bodyClear` 'spheres'): after the hang or the wall has lined the figure up and
    * before the limbs' solves, the figure's spheres asked of what stands still and the figure pushed out of what they are in (a
    * hand or the feet planted on the lip or the face allowed their contact: their spheres are not asked). Never aboard a ship's
-   * rooms (their frame turns the push); nothing under 'before'.
+   * rooms (their frame turns the push).
    */
   private clearFigure(lp: LimbPlace, toPhys: THREE.Matrix4 | null): void {
     const S = this.spheres;
     const rig = this.rig;
-    if (CLIMB_TUNE.bodyClear !== 'spheres' || toPhys !== null || !S.ready || !rig) return;
+    if (toPhys !== null || !S.ready || !rig) return;
     if (!this.spheresClimb) S.reset();
     this.spheresClimb = true;
     // The held lip's outward way, or on a wall its face's (the limbs' own copy of it).
@@ -5067,7 +5049,7 @@ export class Player {
   private settleFigure(lp: LimbPlace, toPhys: THREE.Matrix4 | null): void {
     const S = this.spheres;
     const rig = this.rig;
-    if (CLIMB_TUNE.bodyClear !== 'spheres' || toPhys !== null || !S.ready || !rig) return;
+    if (toPhys !== null || !S.ready || !rig) return;
     settleClimb(S, lp, rig, this.physics.world as unknown as SphereWorld, this.moveFilter());
   }
 
@@ -5123,29 +5105,24 @@ export class Player {
   private duckFigure(dt: number, rig: CharacterRig, ducked: boolean): void {
     this.spheresClimb = false;
     const S = this.spheres;
-    const head = MOVE_TUNE.duckHead === 'clear' && MOVE_TUNE.duck === 'on';
-    const clear = CLIMB_TUNE.bodyClear === 'spheres' && MOVE_TUNE.duck === 'on' && (ducked || this.duckPushed);
+    const clear = ducked || this.duckPushed;
     // (The push laid across last frame taken back: on the feet the root stands at nought across.)
     if (this.duckPushed) {
       rig.root.position.set(0, rig.root.position.y, 0);
       this.duckPushed = false;
     }
-    if (!S.ready || this.aboard !== null || (!head && !clear)) {
+    if (!S.ready || this.aboard !== null) {
       if (S.push.x !== 0 || S.push.y !== 0 || S.push.z !== 0) S.reset();
-      if (!head) {
-        this.shapeIn.headOver = Number.NaN;
-        this.shapeIn.deepHead = Number.NaN;
-      }
       return;
     }
     // (The crouch's own head read off its clips once a rig, as soon as the rig has them: before the first deep duck, and never
     // from a pose still crossfading into the crouch, which once read 1.51 m and laid the body down under every beam past it.)
-    if (head && this.deepRig !== rig) this.measureDeep(rig);
+    if (this.deepRig !== rig) this.measureDeep(rig);
     rig.root.updateMatrixWorld(true);
     S.sample();
     // (Read only standing at full height on the feet, and held while ducked: the figure's head over its standing capsule is the
     // figure's own, and read while the capsule shrinks ahead of the pose's crouch it grew with the shrink and ran the duck down.)
-    if (head && this.shapeIn.feet && !this.prone && !this.kneeling && !this.crouching && this.shape.kind !== LYING && this.shape.tall >= STAND_TALL - 1e-3) {
+    if (this.shapeIn.feet && !this.prone && !this.kneeling && !this.crouching && this.shape.kind !== LYING && this.shape.tall >= STAND_TALL - 1e-3) {
       S.headFeet = this.pos.y;
       S.headTall = this.shape.tall;
       S.headDt = dt;
@@ -5156,10 +5133,10 @@ export class Player {
     // head, which the duck cannot lower and the body lies down for under a roof it cannot pass. Read off the crouch's clips
     // where the rig has them; else live, once the deepest has stood `DEEP_SETTLE` (the crossfade into the crouch done), and
     // never over the standing head.)
-    const deep = head && this.shapeIn.feet && !this.prone && !this.kneeling && this.shape.kind !== LYING && (this.crouching || this.shape.share >= DEEP_SHARE || this.shape.bend > 0);
+    const deep = this.shapeIn.feet && !this.prone && !this.kneeling && this.shape.kind !== LYING && (this.crouching || this.shape.share >= DEEP_SHARE || this.shape.bend > 0);
     this.deepFor = deep ? this.deepFor + dt : 0;
     const standing = STAND_TALL + S.headHeld;
-    if (head && this.deepClip === this.deepClip) this.shapeIn.deepHead = Math.min(this.deepClip, standing);
+    if (this.deepClip === this.deepClip) this.shapeIn.deepHead = Math.min(this.deepClip, standing);
     else if (deep && this.deepFor >= DEEP_SETTLE) {
       S.headFeet = this.pos.y;
       S.headDt = dt;
@@ -5280,8 +5257,8 @@ export class Player {
       else if (W.rigState === 'wallLeft' || W.rigState === 'wallRight') rig.prefer(W.rigState, WALL_CLIP_NAMES[W.rigClip] ?? wallClipName(W.rigClip));
       this.wallRate.rate = W.rate;
       this.wallRate.fade = CLIMB_TUNE.ease;
-      // Climbing II, Smoothness II, item 2: a clip of the climb taken up where its pose is nearest the one it fades from ('blend').
-      rig.nearestNext = CLIMB_TUNE.transitions === 'blend';
+      // Climbing II, Smoothness II, item 2: a clip of the climb taken up where its pose is nearest the one it fades from.
+      rig.nearestNext = true;
       rig.setState(W.rigState as RigState, 0, null, this.wallRate);
       rig.nearestNext = false;
     } else rig.setState(W.stood ? 'idle' : 'air', 0, null, this.hangFade);
@@ -5619,7 +5596,7 @@ export class Player {
       rig.setState(legs.state, speed, null, this.legOpts);
     } else rig.setState(running ? 'run' : 'walk', speed, null, fo);
     // The feedback round, item 4: ducked under something, the crouch's share of the pose, laid on by the mixer (`stepDuck`).
-    const ducks = MOVE_TUNE.duck === 'on' && this.shape.kind !== LYING;
+    const ducks = this.shape.kind !== LYING;
     if (ducks && this.shape.share > 0 && !this.duck.crouch) {
       rig.duckWant = this.shape.share;
       rig.duckMoving = moving;
@@ -5785,7 +5762,7 @@ export class Player {
       S.said = '';
       return false;
     }
-    const tall = MOVE_TUNE.duck === 'on' || input.held('crouch') || this.kneeling ? CROUCH_TALL : STAND_TALL;
+    const tall = CROUCH_TALL;
     if (S.mayRise(w, this.pos.x, this.pos.y, this.pos.z, tall, this.moveFilter())) return false;
     if (S.said) this.onLedgeWords?.(S.said);
     S.said = '';
@@ -5794,14 +5771,13 @@ export class Player {
 
   /**
    * The feedback round, items 3 and 4: the capsule as the body's shape decides it this frame (`src/player/bodyShape.ts`):
-   * lying along the heading while prone under 'lying', else upright, ducked under what stands over the body and ahead along
-   * its travel (on its feet with the duck on), crouched by the key, kneeling and (under 'crouch') prone on the ground, or
-   * standing. Written onto the collider, and its middle kept for everything that reads the worn capsule.
+   * lying along the heading while prone, else upright, ducked under what stands over the body and ahead along its travel
+   * (on its feet), crouched by the key, kneeling on the ground, or standing. Written onto the collider, and its middle kept for everything that reads the worn capsule.
    */
   private stepShape(dt: number, moving: boolean, move: THREE.Vector3): void {
     const S = this.shape;
     const w = this.physics.world as unknown as ShapeWorld;
-    const lying = this.prone && MOVE_TUNE.proneShape === 'lying';
+    const lying = this.prone;
     const f = this.shapeIn;
     f.dt = dt;
     f.x = this.pos.x;

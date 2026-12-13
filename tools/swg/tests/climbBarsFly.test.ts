@@ -23,10 +23,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { figure, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER, FIXED_DT } = await import('../../../src/core/physics.ts');
 const { TestBody, box, ground, makePhysics } = await import('./grappleBody.ts');
-const { CLIMB_BARS_BEFORE, CLIMB_TUNE, climbSmooth3Before, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { BAR_CLIP, BAR_CLIP_NAMES, BAR_FACTS, BAR_FLIGHT_NAME, BAR_TIMES, measureBarFlight, measureBarTable } = await import('../../../src/anim/barClips.ts');
 const { BAR_FLY, BAR_GRAB, BAR_NONE, BAR_SWING } = await import('../../../src/player/barSwing.ts');
 const { driveBarClips, BAR_LAND_FADE } = await import('../../../src/player/hangClips.ts');
@@ -584,10 +585,8 @@ function pumpAndPress(b: Body, fps: number, key: string, deg = 30): void {
 
 // ---- the switches' other settings, and the hand-overs ---------------------------------------------------------------------------
 {
-  climbSmooth3Before();
-  const before = CLIMB_TUNE.barFlight === CLIMB_BARS_BEFORE.barFlight && CLIMB_BARS_BEFORE.barFlight === 'plain' && CLIMB_TUNE.bars === 'off';
   fresh();
-  ok(before && CLIMB_TUNE.barFlight === 'fly', 'Smoothness III\'s put back (every older round\'s chain) puts the flight to \'plain\' with the bars \'off\'; the game ships it \'fly\'');
+  ok(CLIMB_TUNE.barFlight === 'fly', 'the game ships the flight \'fly\'');
   const text = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const player = text('src/player/player.ts');
   const harness = text('tools/swg/tests/grappleBody.ts');

@@ -147,7 +147,7 @@ import { IMPACT_MUTES } from './anim/animRules.ts';
 import { CLIMB_TUNE, LEDGE_MUTES, resetClimbTune, tuneClimb } from './anim/climbTune.ts';
 import { climbDialsFor } from './anim/climbDials.ts';
 import { moveDialsFor } from './anim/moveDials.ts';
-import { MOVE_TUNE, moveBefore, resetMoveTune, tuneMove } from './anim/moveTune.ts';
+import { MOVE_TUNE, resetMoveTune, tuneMove } from './anim/moveTune.ts';
 import { climbCourse, courseIds, extraIds, poleTopIds, ropeLandIds, type ClimbCourse } from './anim/climbCourse.ts';
 import { buildCourseColliders, courseToWorld, courseTriangles, courseWayToWorld, standCourseRopes, type CourseCollider, type CourseFrame } from './anim/climbCourseBuild.ts';
 import { HangingRope } from './player/hangingRope.ts';
@@ -7184,13 +7184,12 @@ class App {
         if (this.world.planet.space) return { cleared, error: 'a space zone has no ground to stand a course on' };
         // The owner's extra rows (the ladders and the vertical pieces) stand too unless `extras: false`.
         const extras = o.extras ?? true;
-        // (Climbing II, phase 4, maker B: and the rope's landings unless `ropeLands: false`; the fixer: only while `climb.ropes` is
-        // 'on' unless asked, so under 'off' the course is 472c90e's, its slabs' depth worked out over the same pieces.)
-        const ropeLands = o.ropeLands ?? CLIMB_TUNE.ropes === 'on';
+        // (Climbing II, phase 4, maker B: and the rope's landings unless `ropeLands: false`.)
+        const ropeLands = o.ropeLands ?? true;
         // (The fixer: and laid for the figure standing, its lips in the middle of each band for its size: `ropeLandTops`.)
         const ropeScale = this.player.ledgeScale();
-        // (Phase 5, maker B: and the poles' tops unless `poleTops: false`, only while `climb.poles` is 'on' unless asked.)
-        const poleTops = o.poleTops ?? CLIMB_TUNE.poles === 'on';
+        // (Phase 5, maker B: and the poles' tops unless `poleTops: false`.)
+        const poleTops = o.poleTops ?? true;
         const plan = climbCourse({ pieces: o.pieces, gap: o.gap, extras, ropeLands, ropeScale, poleTops });
         if (!plan.pieces.length) return { cleared, error: `no piece by those ids (${plan.unknown.join(', ')})`, ids: courseIds().concat(extras ? extraIds() : [], ropeLands ? ropeLandIds() : [], poleTops ? poleTopIds() : []) };
         const h = this.player.heading;
@@ -30098,7 +30097,7 @@ class App {
     if (o.letGo && p.pole.holding) p.pole.letGo(p as never);
     // The feedback round: the last climb up's room tests in full (which test, where, what it met and how far into it, and
     // what the rule made of it), and nothing else.
-    if (o.room) return { room: p.ledge.roomReport(), roomRule: CLIMB_TUNE.roomRule, roomSay: CLIMB_TUNE.roomSay, grabFree: CLIMB_TUNE.grabFree, grabsFreed: p.ledge.grabsFreed };
+    if (o.room) return { room: p.ledge.roomReport(), grabsFreed: p.ledge.grabsFreed };
     return {
       ...(words.length ? { words } : {}),
       ledges: CLIMB_TUNE.ledges,
@@ -30163,8 +30162,7 @@ class App {
     const r = new HangingRope(`the console's rope ${this.consoleRopes.length + 1}`, ax, ay, az, length);
     this.consoleRopes.push(r);
     this.player.addRope(r);
-    const off = CLIMB_TUNE.ropes === 'on' ? '' : " (ropes are off: climb({ tune: { ropes: 'on' } }) to see it)";
-    return `${r.name} stood from (${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}), ${len.toFixed(2)} m${off}`;
+    return `${r.name} stood from (${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}), ${len.toFixed(2)} m`;
   }
 
   /** Phase 4: the console's ropes taken down (let go of first where one is held); how many. */
@@ -30181,18 +30179,15 @@ class App {
    * and the bend in the pose, the lying heading, the last refusal in words, and the table. `tune` moves it; `reset` puts it
    * back as shipped; `before` puts both switches to their other setting (today's capsule).
    */
-  private moveDebug(o: { tune?: unknown; reset?: boolean; before?: boolean } = {}): unknown {
+  private moveDebug(o: { tune?: unknown; reset?: boolean } = {}): unknown {
     const words: string[] = [];
     const p = this.player;
     if (o.reset) resetMoveTune();
-    if (o.before) moveBefore();
     if (o.tune !== undefined) words.push(...tuneMove(o.tune));
     const S = p.shape;
     const n = (v: number) => (Number.isFinite(v) ? Number(v.toFixed(3)) : v);
     return {
       ...(words.length ? { words } : {}),
-      proneShape: MOVE_TUNE.proneShape,
-      duck: MOVE_TUNE.duck,
       prone: p.prone,
       crouching: p.crouching,
       shape: S.kind === 1 ? 'lying' : S.ducked ? 'ducked' : 'upright',
@@ -30213,7 +30208,7 @@ class App {
       last: S.last || null,
       // Climbing II's smoothness round, item 4: the pace by height (wearing the crouch's clips, the shares toward the crouch's
       // and the crawl's speeds), whether the duck laid the body down, the times it laid it down and got it up, the roof probe's words.
-      pace: { rule: MOVE_TUNE.duckPace, crouch: p.duck.crouch, toCrouch: n(p.duck.toCrouch), toCrawl: n(p.duck.toCrawl), lyingForRoof: p.duck.lying, laid: p.duck.laid, rose: p.duck.rose, roof: S.roofSaid || null },
+      pace: { crouch: p.duck.crouch, toCrouch: n(p.duck.toCrouch), toCrawl: n(p.duck.toCrawl), lyingForRoof: p.duck.lying, laid: p.duck.laid, rose: p.duck.rose, roof: S.roofSaid || null },
       // Climbing II, phase 6: the vault (`move.vault`): under way or not, its clip and clock, what the last obstacle met came to
       // (its verdict, its top over the feet, its depth, its face's distance), the last one taken, and the counts.
       vault: { rule: MOVE_TUNE.vault, ...p.vault.report(), wire: { state: p.vault.wireState(), at: this.vaultPeerAt(new THREE.Vector3())?.toArray().map((v) => Number(v.toFixed(3))) ?? null } },
@@ -30267,16 +30262,16 @@ class App {
       rig: rig ? { ...rig.describe(), stride: rig.strideNow(), ankles: rig.anklesNow() } : 'no rig',
       // The slope limit (wave 2b): the rule, and the feet's last verdict (sliding down a face too steep to stand on, the
       // faces met, the floor ray's face's upward share, and how many of the controller's "grounded" the rule overturned).
-      slope: { rule: LOCO_TUNE.slopeRule, jump: LOCO_TUNE.slopeJump, ...LOCO_TUNE.slope, sliding: p.slope.sliding, faces: p.slope.count, floorUp: Number.isNaN(p.slope.rayNy) ? null : n2(p.slope.rayNy), overturned: p.slope.overturned, casts: p.slope.casts, kept: p.slope.kept, edges: p.slope.edges },
-      // Stairs II (A): the step-up's rule, and its counts (moves synced, risers measured, steps taken, lifts onto a wall
+      slope: { jump: LOCO_TUNE.slopeJump, ...LOCO_TUNE.slope, sliding: p.slope.sliding, faces: p.slope.count, floorUp: Number.isNaN(p.slope.rayNy) ? null : n2(p.slope.rayNy), overturned: p.slope.overturned, casts: p.slope.casts, kept: p.slope.kept, edges: p.slope.edges },
+      // Stairs II (A): the step-up's dials, and its counts (moves synced, risers measured, steps taken, lifts onto a wall
       // undone, casts), the last riser it measured and why the last look took no step.
-      stepUp: { rule: LOCO_TUNE.step.rule, synced: p.stepUp.synced, looks: p.stepUp.looks, steps: p.stepUp.steps, walls: p.stepUp.walls, casts: p.stepUp.casts, lastRiserM: Number.isNaN(p.stepUp.riser) ? null : n3(p.stepUp.riser), lastWhy: p.stepUp.why || null },
+      stepUp: { height: LOCO_TUNE.step.height, tread: LOCO_TUNE.step.tread, synced: p.stepUp.synced, looks: p.stepUp.looks, steps: p.stepUp.steps, walls: p.stepUp.walls, casts: p.stepUp.casts, lastRiserM: Number.isNaN(p.stepUp.riser) ? null : n3(p.stepUp.riser), lastWhy: p.stepUp.why || null },
       // Wave 3: the feet's placement (each leg's planted share, its lift and pull, the foot's turn and the toe's bend, the
       // pelvis's drop, the rays cast), each planted sole's height over its ground, the stairs held, and the drawn body's
       // lag over a step (the crease's settling and how many creases were met beside it).
       feet: { ...p.feet.report(), soles, eyeLiftM: n3(p.eyeLift) },
-      stairs: { rule: LOCO_TUNE.stairs.rule, ways: LOCO_TUNE.stairs.ways, camera: LOCO_TUNE.stairs.camera, hold: LOCO_TUNE.stairs.hold, held: p.stairSense.way > 0 ? 'up' : p.stairSense.way < 0 ? 'down' : null, ending: p.stairSense.ending, aheadM: aheadReport(p.stairSense.ahead), refused: p.stairSense.found.refused ? `${REFUSED_WORDS[p.stairSense.found.refused]} (${n3(p.stairSense.found.refusedBy)} m)` : null, risers: p.stairSense.found.risers, measured: p.stairSense.known ? { treadM: n3(p.stairSense.tread), riserM: n3(p.stairSense.riser), nextM: Number.isNaN(p.stairSense.next) ? null : n3(p.stairSense.next) } : null, casts: p.stairSense.casts, reused: p.stairSense.reused, drawnLagM: n3(p.drawn.offset), lastPopM: n3(p.drawn.popped) },
-      crease: { rule: LOCO_TUNE.slopeCrease, settling: p.slope.settling, creases: p.slope.creases },
+      stairs: { ways: LOCO_TUNE.stairs.ways, camera: LOCO_TUNE.stairs.camera, hold: LOCO_TUNE.stairs.hold, held: p.stairSense.way > 0 ? 'up' : p.stairSense.way < 0 ? 'down' : null, ending: p.stairSense.ending, aheadM: aheadReport(p.stairSense.ahead), refused: p.stairSense.found.refused ? `${REFUSED_WORDS[p.stairSense.found.refused]} (${n3(p.stairSense.found.refusedBy)} m)` : null, risers: p.stairSense.found.risers, measured: p.stairSense.known ? { treadM: n3(p.stairSense.tread), riserM: n3(p.stairSense.riser), nextM: Number.isNaN(p.stairSense.next) ? null : n3(p.stairSense.next) } : null, casts: p.stairSense.casts, reused: p.stairSense.reused, drawnLagM: n3(p.drawn.offset), lastPopM: n3(p.drawn.popped) },
+      crease: { settling: p.slope.settling, creases: p.slope.creases },
       sideViewDeg: this.sideView,
       // The other players here: what each one's game sent and the clip their legs play on this screen.
       peers: this.remotes.legs(),

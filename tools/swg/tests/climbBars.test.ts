@@ -26,10 +26,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { figure, FIGURE_CLIPS, HAVE_BODY, type Figure } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { RAPIER, FIXED_DT } = await import('../../../src/core/physics.ts');
 const { TestBody, box, ground, makePhysics } = await import('./grappleBody.ts');
-const { CLIMB_TUNE, CLIMB_BARS_BEFORE, climbSmooth3Before, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
+const { CLIMB_TUNE, resetClimbTune, tuneClimb } = await import('../../../src/anim/climbTune.ts');
 const { BAR_CLIP, BAR_CLIP_NAMES, BAR_FACTS, BAR_IDS, BAR_TIMES, measureBarTable } = await import('../../../src/anim/barClips.ts');
 const { BarAxis, barAxisOf, isBarCollider, SHAPE_CAPSULE, SHAPE_CONVEX, SHAPE_CUBOID, SHAPE_CYLINDER, SHAPE_ROUND_CONVEX, SHAPE_ROUND_CUBOID, SHAPE_ROUND_CYLINDER, SHAPE_TRIMESH } = await import('../../../src/player/barShape.ts');
 const { BAR_GRAB, BAR_NONE, BAR_STEP, BAR_SWING } = await import('../../../src/player/barSwing.ts');
@@ -159,21 +160,18 @@ const table = T!;
   const li = (b as unknown as { fillLedgeIn(dt: number, m: null, g: boolean): InstanceType<typeof import('../../../src/player/ledge.ts').LedgeIn> }).fillLedgeIn(1 / 60, null, false);
   const found = () => (b.ledge as unknown as { found: { ey: number } }).found.ey;
   const on = b.ledge.canGrab(p.world as never, b, li) ? found() : Number.NaN;
-  tuneClimb({ bars: 'off' });
-  const off = b.ledge.canGrab(p.world as never, b, li) ? found() : Number.NaN;
   fresh();
-  ok(Math.abs(on - 2.25) < 0.02 && Math.abs(off - 1.985) < 0.02, `the ledges' band passes a bar to the lip behind it (found the lip at ${on.toFixed(3)} m, the wall's own), and under 'off' takes the bar's top for a lip as before (${off.toFixed(3)} m)`);
+  ok(Math.abs(on - 2.25) < 0.02, `the ledges' band passes a bar to the lip behind it (found the lip at ${on.toFixed(3)} m, the wall's own)`);
 }
 {
   // The fix round's: a rod along a wall's top (bar-shaped, but with no room under it for a hanging body: the wall is there) is no
-  // bar. A standing jump at the wall with E held grabs the same lip under 'on' as under 'off', and nothing is said about a bar.
+  // bar. A standing jump at the wall with E held grabs the wall's own lip, and nothing is said about a bar.
   const rows: string[] = [];
   let same = true;
   for (const rodZ of [0.55, 0.7]) {
     for (const fps of RATES) {
       const got: string[] = [];
-      for (const mode of ['on', 'off'] as const) {
-        tuneClimb({ bars: mode });
+      {
         const p = await makePhysics();
         ground(p, 0);
         box(p, [-3, 0, 0.5], [3, 2.3, 2.5]);
@@ -190,20 +188,11 @@ const table = T!;
         got.push(b.ledge.holding && !b.bar.holding && words === 0 ? `${b.ledge.lip.ey.toFixed(3)},${b.ledge.lip.ez.toFixed(3)}` : `ledge ${b.ledge.holding} bar ${b.bar.holding} words ${words}`);
         fresh();
       }
-      same &&= got[0] === got[1] && !got[0].startsWith('ledge');
-      if (fps === 60 || got[0] !== got[1]) rows.push(`rod at z ${rodZ}, ${fps} fps: on ${got[0]}, off ${got[1]}`);
+      same &&= !got[0].startsWith('ledge');
+      if (fps === 60) rows.push(`rod at z ${rodZ}, ${fps} fps: ${got[0]}`);
     }
   }
-  ok(same, `a rod along a wall's top, with no room under it, is no bar: the ledges grab the same lip under 'on' as under 'off' and no word is said of a bar, at every rate (${rows.join('; ')})`);
-}
-{
-  // The course's bars: a running jump with E held, under 'off' the ledges catch the first bar free (as phase 2 measured it).
-  tuneClimb({ bars: 'off' });
-  const s = await standPiece(climbCourse({ pieces: ['bars-2'] }).pieces[0]);
-  const { b } = bodyAt(s, 'run', 60);
-  runJump(s, b, 60);
-  ok(b.ledge.holding && !b.bar.holding && b.bar.casts === 0, `under 'off' the ledges catch bars-2's first bar as before (${b.ledge.braced ? 'braced' : 'free'}, the lip at ${b.ledge.lip.ey.toFixed(3)} m) and the bar asks nothing`);
-  fresh();
+  ok(same, `a rod along a wall's top, with no room under it, is no bar: the ledges grab the wall's lip and no word is said of a bar, at every rate (${rows.join('; ')})`);
 }
 
 /** A running jump at a course piece's first bar: W and E held from its run start, Space as the body nears the take-off edge. */
@@ -562,27 +551,22 @@ const gripOf = (Fg: Figure): THREE.Vector3 => {
   return G.multiplyScalar(0.25);
 };
 {
-  // (The swing window's own pose: the feedback round II's free hang, which a still hang and a swing let alone come to under its
-  // `climb.barHang` 'free', has its own suite, climbFb2Bars.test.ts; here the swing's clip is what is drawn whatever the swing.)
-  tuneClimb({ barHang: 'swing' });
+  // (The swing window's own pose while the swing is pumped: the free hang a still hang and a swing let alone come to has its own
+  // suite, climbFb2Bars.test.ts. The window's straight-down frame held still went with `climb.barHang` in the movement pass.)
   const rows: string[] = [];
   let poseOk = true;
   let dirOk = true;
-  let stillOk = true;
   for (const fps of RATES) {
     const Fg = figure();
     const tab = measureBarTable(Fg.rig as never);
     const b = await stillHang(fps);
     const dt = 1 / fps;
     drawBar(b, Fg, dt, tab);
-    // Held still for a second: the window's straight-down frame.
-    let stillT = 0;
+    // Held still for a second.
     for (let i = 0; i < fps; i++) {
       b.frame(dt);
       drawBar(b, Fg, dt, tab);
-      stillT = Math.max(stillT, Math.abs(Fg.rig.overrideAt() - tab!.still));
     }
-    stillOk &&= stillT < 0.01;
     // Pumped with W for eight seconds, then let alone for four.
     b.key('KeyW', true);
     let gripWorst = 0;
@@ -597,6 +581,11 @@ const gripOf = (Fg: Figure): THREE.Vector3 => {
       if (i === 8 * fps) b.key('KeyW', false);
       b.frame(dt);
       drawBar(b, Fg, dt, tab);
+      // (Measured from two seconds into the pumping, the free hang's hand-back to the swing's clip long done, until W is let go.)
+      if (i < 2 * fps || i >= 8 * fps) {
+        lastT = Fg.rig.overrideAt();
+        continue;
+      }
       const B = b.bar;
       const gx = B.bar.ax + B.bar.ux * B.s;
       const gy = B.bar.ay + B.bar.uy * B.s;
@@ -626,23 +615,12 @@ const gripOf = (Fg: Figure): THREE.Vector3 => {
     dirOk &&= fwd > 0 && back > 0 && fwdUp / fwd > 0.97 && backDown / back > 0.97;
     rows.push(`${fps}: hands ${(gripWorst * 1000).toFixed(1)} mm off the bar, hips ${(angWorst * DEG).toFixed(3)} degrees off the swing's angle; forward ${fwdUp}/${fwd} frames on, back ${backDown}/${back} back`);
   }
-  ok(stillOk, 'a still hang holds the clip at the window\'s straight-down frame (`climb.barHang` at \'swing\')');
   ok(poseOk, `swinging, every frame the drawn hands are on the bar within a centimetre and the drawn hips stand at the pendulum's own angle (the clip's time the swing asks put on the rig) (${rows.join('; ')})`);
   ok(dirOk, 'the clip plays forward while the swing goes forward and backward while it comes back');
   fresh();
 }
 
-// ---- 'off', the switch's other setting, and the hand-overs -------------------------------------------------------------------
-{
-  climbSmooth3Before();
-  const offAll = CLIMB_TUNE.bars === CLIMB_BARS_BEFORE.bars && CLIMB_BARS_BEFORE.bars === 'off';
-  fresh();
-  ok(offAll && CLIMB_TUNE.bars === 'on', 'Smoothness III\'s put back (and so every older round\'s chain) puts the bars to \'off\'; the game ships them \'on\'');
-  tuneClimb({ bars: 'off' });
-  const b = await stillHang(60);
-  ok(!b.bar.holding && b.bar.casts === 0 && b.bar.phase === BAR_NONE, 'under \'off\' E under a bar takes nothing and the bar asks the engine nothing');
-  fresh();
-}
+// ---- the hand-overs -----------------------------------------------------------------------------------------------------------
 {
   const text = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const player = text('src/player/player.ts');
@@ -657,7 +635,6 @@ const gripOf = (Fg: Figure): THREE.Vector3 => {
   ok(/rig\.root\.position\.x = B\.offX \* c - B\.offZ \* s;\n    rig\.root\.position\.y \+= B\.offY;\n    rig\.root\.position\.z = B\.offX \* s \+ B\.offZ \* c;\n    rig\.root\.quaternion\.setFromAxisAngle\(AXIS_X, B\.tilt\);/.test(player), 'and draws the figure where the swing says (`applyBarRoot`), as the tests\' figure does');
   ok(/releaseBarClip\(this\.rig, this\.bar\);\n    this\.bar\.tick\(dt\);/.test(player) && /this\.bar\.tick\(dt\);/.test(harness), 'off the bar, a let-go\'s clip let go of and the bar\'s clocks stepped, every frame of the movement');
   ok(/this\.bar\.reset\('stood elsewhere'\);/.test(player) && /if \(this\.bar\.holding\) this\.bar\.reset\('off the feet'\);/.test(player), 'stood elsewhere or off the feet, the bar lets go');
-  ok(/export function climbSmooth3Before\(\): void \{\n  \/\/ [^\n]*\n  climbBarsBefore\(\);/.test(tune), 'Smoothness III\'s put back calls phase 3\'s first');
   ok(/rig\.overrideSeekAt = B\.poseT;\n    rig\.overrideSeekNow\(B\.clipName\);/.test(clips) && !/driveBarClips[\s\S]*ledgeClipName\(/.test(clips.slice(clips.indexOf('export function driveBarClips'), clips.indexOf('export function releaseBarClip'))), 'the bar\'s clip is put at the swing\'s time through the rig\'s own field, by the name made once (no name made, no number handed across a call)');
   void BAR_GRAB;
 }

@@ -1,16 +1,15 @@
 // The capsule the body wears on foot (Climbing II's feedback round, items 3 and 4, the owner after playing: "Prone is too
-// tall", "Fit under overhangs, without asking"), under `MOVE_TUNE`'s two switches (src/anim/moveTune.ts). With both at their
-// other setting nothing here runs and the capsule is today's (`Player.setCrouchCollider`: standing, or the crouch's upright
-// shell crouched, kneeling and prone, on the ground).
+// tall", "Fit under overhangs, without asking"), by `MOVE_TUNE`'s numbers (src/anim/moveTune.ts; its two switches, whose
+// other setting left the capsule to `Player.setCrouchCollider`, went in the movement pass's wave 0e).
 //
-// - Lying (`proneShape` 'lying'): a prone body wears a capsule lying along it, `lyingRadius` round and as long as the body
+// - Lying: a prone body wears a capsule lying along it, `lyingRadius` round and as long as the body
 //   lies (the human male's `LYING_LENGTH` crown to soles, scaled by the figure), its middle over the feet point the body is
 //   placed by, turned with the heading and tipped along the ground's plane under the feet (so on a hillside it lies on the
 //   slope, not on its uphill end), put where the body is before every move (`syncLying`, the step-up's own sync for it).
 //   Going prone where it does not fit is refused in words; a turn that would put it into something still is slid out along
 //   what it met, tried by halves where the whole does not fit, else refused for that frame; getting up asks for room for the
 //   upright capsule the body gets up into and stays down where there is none.
-// - The duck (`duck` 'on'): on its feet, what stands still over the body and along its travel (its own front, `duckAhead`
+// - The duck: on its feet, what stands still over the body and along its travel (its own front, `duckAhead`
 //   past it, and as far again as the body covers while the capsule shrinks at `duckRate`) sets how tall the capsule may be,
 //   from standing down past the crouch to `duckMost`. The capsule eases toward that at `duckRate`, timed so that it is short
 //   enough by the time the body is under what is ahead, and is never taller than the room over its own feet, on its feet or
@@ -352,8 +351,6 @@ export class BodyShape {
   private roofR = 0.5;
   private roofBall: RAPIER.Shape | null = null;
   private roofOf = 0.5;
-  private lowBall: RAPIER.Shape | null = null;
-  private lowOf = 0.5;
   private riseCap: RAPIER.Shape | null = null;
   private riseOf = 0.5;
   /** Item 4: the crouched walk's own height as a capsule, asked over the feet before a laid-down body gets up (`riseClear`). */
@@ -401,7 +398,6 @@ export class BodyShape {
     this.wz = 0;
     this.roofR = BODY_CAPSULE.r;
     this.roofOf = -1;
-    this.lowOf = -1;
     this.riseOf = -1;
     this.headCapOf = -1;
     this.metNow = 0;
@@ -793,7 +789,7 @@ export class BodyShape {
     // And a roof the crouched walk's own head cannot pass under by `headSkin` lays the body down (where lying fits), in 2 cm
     // steps: ducking deeper than the crouch does not lower the drawn head (the walk's clip carries it over the capsule).
     this.lieTop = 0;
-    if (MOVE_TUNE.duckHead === 'clear' && f.headOver === f.headOver) {
+    if (f.headOver === f.headOver) {
       const c = Math.ceil((f.headOver + MOVE_TUNE.headSkin) / HEAD_STEP) * HEAD_STEP;
       if (c > DUCK_CLEAR) {
         this.clr = c;
@@ -803,30 +799,29 @@ export class BodyShape {
     // (After the round's review: only a roof low enough to duck the body into the crouch's own clips (`duckPace` 'height': at
     // `crouchAt` and its band, the room kept over the capsule on top) brings the crouch's head under it; a roof over that the
     // duck passes bent, its head the standing measure's, and laid down for it a tall figure crawled under a 1.5 m beam it walked.)
-    if (MOVE_TUNE.duckHead === 'clear' && f.deepHead === f.deepHead) {
+    if (f.deepHead === f.deepHead) {
       const deep = Math.ceil((f.deepHead + MOVE_TUNE.headSkin) / HEAD_STEP) * HEAD_STEP;
-      this.lieTop = MOVE_TUNE.duckPace === 'height' ? Math.min(deep, MOVE_TUNE.crouchAt + MOVE_TUNE.crouchBand + this.clr) : deep;
+      this.lieTop = Math.min(deep, MOVE_TUNE.crouchAt + MOVE_TUNE.crouchBand + this.clr);
     }
     // Smoothness III, item 3b (`move.duckClip` 'clearance', the crouched walks' heads known): the body lies down only under the
     // lowest of them (the sneak walk's) and `headSkin`; over it the duck wears the crouch that clears (`wearFor`).
     this.duckCls = 0;
     this.roofLow = Infinity;
     const H = f.clipHeads;
-    const clear3 = MOVE_TUNE.duckClip === 'clearance' && H[1] === H[1] && H[2] === H[2] && H[3] === H[3];
+    const clear3 = H[1] === H[1] && H[2] === H[2] && H[3] === H[3];
     if (clear3) {
       this.leastHead = H[1] < H[2] ? (H[1] < H[3] ? H[1] : H[3]) : H[2] < H[3] ? H[2] : H[3];
       this.lieTop = Math.ceil((this.leastHead + MOVE_TUNE.headSkin) / HEAD_STEP) * HEAD_STEP;
     }
     const crouchKey = f.crouch;
-    const rule = MOVE_TUNE.duck === 'on';
-    const duck = rule && f.feet;
+    const duck = f.feet;
     this.wantNow = crouchKey ? CROUCH_TALL : STAND_TALL;
     this.ownNow = 1e9;
     // Off its feet with the duck on (a jump, a step off an edge, the placing hand, the water), a capsule shorter than it wants
     // (ducked, or crouched by the key) grows only into the room over its own feet and never shrinks: nothing ducks there, and
     // nothing may stand it up into what is over it (the review of the round: a jump under a slab stood the capsule up inside
     // it and the body sank under the floor). The room is one column over the feet, asked only while it is shorter.
-    const held = rule && !f.feet && this.kind === UPRIGHT && this.tall < this.wantNow - 1e-6;
+    const held = !f.feet && this.kind === UPRIGHT && this.tall < this.wantNow - 1e-6;
     if (duck) {
       this.roomAlong(world, f);
       this.ownNow = this.room - this.clr;
@@ -905,14 +900,13 @@ export class BodyShape {
 
   /**
    * Before the move, a lying body's collider put where the body is (`a`: the feet and the collider's offset over them), by the
-   * engine's own single-precision sums as `StepUp.sync` puts an upright one, under the same rule (`LOCO_TUNE.step.rule`
-   * 'mended'): Rapier moves a kinematic body's collider only at its own 60 Hz step, so at 240 frames a second three moves in
+   * engine's own single-precision sums as `StepUp.sync` puts an upright one: Rapier moves a kinematic body's collider only at its own 60 Hz step, so at 240 frames a second three moves in
    * four were worked out from where the body lay a frame or more before (the review of the round: a lying crawl onto a
    * 0.1 m step sank 14 cm under the floor and crawled on inside the step at 240 alone). The caller asks it only on the ground
    * where the step's own sync would reach an upright body.
    */
   syncLying(col: ShapeCollider, a: { x: number; y: number; z: number; localY: number }): void {
-    if (LOCO_TUNE.step.rule !== 'mended' || this.kind !== LYING) return;
+    if (this.kind !== LYING) return;
     const p = this.at;
     p.x = Math.fround(a.x);
     p.y = Math.fround(Math.fround(a.y) + Math.fround(a.localY));
@@ -976,7 +970,7 @@ export class BodyShape {
     // 30 frames a second was 0.3 m further on than at 240).
     this.lookNow = ahead;
     this.roofLead = 0;
-    if (moving && MOVE_TUNE.duckPace === 'height' && MOVE_TUNE.proneShape === 'lying') {
+    if (moving) {
       this.roofLead = Math.sqrt(f.vx * f.vx + f.vz * f.vz) * f.dt;
       this.probeNow = MOVE_TUNE.proneAhead + BALL_R + this.roofLead;
       if (this.probeNow > this.lookNow) this.lookNow = this.probeNow;
@@ -1104,7 +1098,7 @@ export class BodyShape {
     // Climbing II's smoothness round, item 4 (`duckPace` 'height'): moving toward something lower than `proneUnder` (a roof,
     // the way under it open at a lying body's height) within `proneAhead`, and a lying body fits here along the heading: the
     // caller lays the body down. Asked only where the path box met something, so walking in the open asks nothing more.
-    if (moving && MOVE_TUNE.duckPace === 'height' && MOVE_TUNE.proneShape === 'lying') {
+    if (moving) {
       this.wx = ux;
       this.wz = uz;
       if (this.roofAhead(world, f)) {
@@ -1145,14 +1139,11 @@ export class BodyShape {
     at.z = f.z;
     // Smoothness III, item 3 (`move.proneMin` 'opening'): a cast begun inside something is no answer (a ball inside the ground's
     // own seam, a slab's edge or a piece standing into the floor is cast on as if it were not there): said, and the body stands.
-    const opening = T.proneMin === 'opening';
-    if (opening) {
-      this.asks++;
-      if (world.intersectionWithShape(at, this.still, this.roofBall, STILL_FLAGS, f.filter) !== null) {
-        this.roofSaid = 'the roof probe began inside something: no answer, standing';
-        this.inside++;
-        return false;
-      }
+    this.asks++;
+    if (world.intersectionWithShape(at, this.still, this.roofBall, STILL_FLAGS, f.filter) !== null) {
+      this.roofSaid = 'the roof probe began inside something: no answer, standing';
+      this.inside++;
+      return false;
     }
     this.asks++;
     const a = world.castShape(at, this.still, dir, this.roofBall, 0, AHEAD_MOST, false, STILL_FLAGS, f.filter);
@@ -1161,23 +1152,7 @@ export class BodyShape {
       return false;
     }
     this.metNow = a.time_of_impact + this.roofR;
-    if (opening) return this.openingAhead(world, f);
-    const lr = T.lyingRadius;
-    if (this.lowBall === null || this.lowOf !== lr) {
-      this.lowBall = this.makers.ball(lr);
-      this.lowOf = lr;
-    }
-    at.x = f.x;
-    at.y = f.y + LIFT + lr + ROOF_GAP;
-    at.z = f.z;
-    this.asks++;
-    const b = world.castShape(at, this.still, dir, this.lowBall, 0, AHEAD_MOST, false, STILL_FLAGS, f.filter);
-    if (b !== null && b.time_of_impact + lr < this.metNow + LYING_LENGTH * (f.scale > 0.2 ? f.scale : 1)) {
-      this.roofSaid = 'a wall or a step ahead, not a roof';
-      return false;
-    }
-    this.roofSaid = 'a roof under proneUnder ahead';
-    return true;
+    return this.openingAhead(world, f);
   }
 
   /**

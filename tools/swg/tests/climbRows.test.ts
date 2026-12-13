@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { climbCourse, extraIds } from '../../../src/anim/climbCourse.ts';
 import { courseToWorld, courseWayToWorld, worldToCourse } from '../../../src/anim/climbCourseBuild.ts';
-import { resetClimbTune as resetShipped, tuneClimb, climbSmooth2Before, climbSmooth3Before } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 // Smoothness II: these drives hold the smoothness round's extra rows (its digest below), so Smoothness II's switches go to
 // their 'before' at every reset.
 // Smoothness II's item 9 drives these rows again with every switch of that round on (tools/swg/tests/smooth2Rows.test.ts sets
@@ -29,19 +29,19 @@ import { resetClimbTune as resetShipped, tuneClimb, climbSmooth2Before, climbSmo
 const ROWS_AFTER = process.env.SWG3JS_ROWS_AFTER === '1';
 const resetClimbTune = (): void => {
   resetShipped();
-  if (!ROWS_AFTER) climbSmooth2Before();
-  else climbSmooth3Before();
+  if (!ROWS_AFTER) keptBefore('smooth2');
+  else keptBefore('smooth3');
 };
-import { resetMoveTune as resetMoveShipped, moveSmooth3Before } from '../../../src/anim/moveTune.ts';
+import { resetMoveTune as resetMoveShipped } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { LEDGE_HANG, WAYK_DROP, WAYK_HOP } from '../../../src/player/ledge.ts';
 import { LYING, STAND_TALL } from '../../../src/player/bodyShape.ts';
 import { bodyAt, nearestLip, runUntil, standPiece, tap, type Stood, type Watch } from './climbCourseBody.ts';
 import type { TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -56,7 +56,11 @@ const RATES = [30, 60, 144, 240] as const;
  * speed, and the zigzags' A alone takes R2 where it took R0 at 144 and 240 (the tie above), which adds the drive back down (they
  * were '50f082fe9fee8e20â€¦' after, '22b33037449c98baâ€¦' before).
  */
-const RECORDED = ROWS_AFTER ? '305b2c75d1abb9265f0bc73e613713cc7a7a585c58e963564ce7d5385fc191c8' : '81c28b6adacdfd30502cd05dfb2053d09549d197d2e3e2297f1fea379f4b926e';
+// Recorded again at the movement pass's switch purge (wave 0e): the rounds' put-backs of every purged switch are gone, so the
+// rows are driven with those at their shipped words and only the kept ones (`keptBefore`) at the older round's. The code before
+// the purge driven so gives these same two digests to the bit (they were '305b2c75d1abb926…' after, '81c28b6adacdfd30…'
+// before), so the change is the put-backs' alone.
+const RECORDED = ROWS_AFTER ? '0b247aceec030a9eec9247b7c15b17d65fb292d0d62d981f391b35f47ad4966e' : '614a8415d7f50d68ad5c6a21f9a1d86b2a4bc7cadcf94d36ec56990f846f23f6';
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];
 const hangs = (b: TestBody) => b.ledge.phase === LEDGE_HANG;
 const nameOf = (s: Stood, b: TestBody) => (b.ledge.holding ? nearestLip(s, b.ledge.lip.ex, b.ledge.lip.ey, b.ledge.lip.ez).name : '-');

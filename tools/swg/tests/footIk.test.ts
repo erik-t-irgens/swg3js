@@ -18,8 +18,8 @@
 //  - aboard a ship's rooms (their own physics, a hull turned and moved in the world): the same, in the rooms' frame;
 //  - the placement and the pelvis eased in and out alike at 30, 60 and 144 frames a second (sampled every sixth of a second);
 //  - standing still casts no ray after the first, nor with an idle swaying the feet after its first sway; the clip's pose
-//    put back whole by `restore`; under 'before' nothing is written to a bone or the root and nothing is cast (the clip's
-//    pose to the bit);
+//    put back whole by `restore` (and under `ik.rule` 'before' nothing written or cast, until that switch went in the
+//    movement pass's wave 0e);
 //  - the game's hand-overs as text: the rig's hook before its mixer, the player's and the peers' passes.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -973,7 +973,7 @@ async function easeApart(Cls: typeof FootIk): Promise<{ w: number; d: number; n:
   const { w, d, n } = await easeApart(FootIk);
   ok(n === 36 && w < 1e-9 && d < 1e-4, `the placement eases in and out and the pelvis down and back up alike at 30, 60 and 144 frames a second, sampled every sixth of a second (the weight to ${w.toExponential(1)}, the pelvis to ${(d * 1000).toFixed(3)} mm)`);
 }
-// ---- restore, and 'before' -------------------------------------------------------------------------------------------------
+// ---- restore ---------------------------------------------------------------------------------------------------------------
 {
   const p = await Physics.create();
   flat(p);
@@ -1000,22 +1000,7 @@ async function easeApart(Cls: typeof FootIk): Promise<{ w: number; d: number; n:
     // Placed again for the next frame (restore is asked again at its top, writing nothing a second time).
   }
   ok(restored, 'the rig\'s hook (`restore`) puts the clip\'s own pose back on every leg bone to the bit before the mixer runs again');
-  const t = tuneNow();
-  t.rule = 'before';
-  const off = new FootIk(t, makeRay);
-  const offFig = figure();
-  offFig.mixer.clipAction(walk).play();
-  const bare2 = figure();
-  bare2.mixer.clipAction(walk).play();
-  let same = true;
-  for (let i = 0; i < 30; i++) {
-    bare2.mixer.update(1 / 60);
-    frame(offFig, off, p.world, at, 1 / 60, false, null);
-    const a = quats(bare2);
-    const b = quats(offFig);
-    if (!a.every((v, k) => Object.is(v, b[k])) || !Object.is(offFig.root.position.y, 0.25)) same = false;
-  }
-  ok(same && off.casts === 0 && off.weight === 0 && off.drop === 0, 'under \'before\' no leg bone and no root is written and no ray cast: the clip\'s pose to the bit');
+
   p.world.free();
 }
 

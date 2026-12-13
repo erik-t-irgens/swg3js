@@ -13,9 +13,10 @@
 import v8 from 'node:v8';
 import { PerformanceObserver } from 'node:perf_hooks';
 import { figure, figureScale, drawHang } from './climbFigure.ts';
+import { keptBefore } from './climbKept.ts';
 
 const { climbCourse } = await import('../../../src/anim/climbCourse.ts');
-const { climbFb2Before, resetClimbTune, FREE_CUE_PARTS } = await import('../../../src/anim/climbTune.ts');
+const { resetClimbTune, FREE_CUE_PARTS } = await import('../../../src/anim/climbTune.ts');
 const { LEDGE_HANG, LEDGE_MOVE, LedgeIn } = await import('../../../src/player/ledge.ts');
 const { bodyAt, runUntil, standPiece, tap } = await import('./climbCourseBody.ts');
 
@@ -44,7 +45,7 @@ runUntil(b, 60, 2.5, () => b.ledge.phase === LEDGE_HANG);
 b.key('KeyE', false);
 runUntil(b, 60, 0.5, () => false);
 const hanging = b.ledge.phase === LEDGE_HANG;
-if (BEFORE) climbFb2Before();
+if (BEFORE) keptBefore('fb2');
 /** The hop scene: the free cue's pull held a second, Space, run on until the hop up carries the cue's lift (`carry`). */
 type HopLedge = { heading: number; phase: number; carry: number; carryLeave: number; move: { kind: string; upper: boolean; arc: unknown; time: number } };
 const HL = b.ledge as unknown as HopLedge;

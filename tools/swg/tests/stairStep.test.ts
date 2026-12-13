@@ -165,10 +165,10 @@ async function walkFlight(tread: number, riser: number, way: number, gait: 'walk
   p.stepOnce();
   const LT = (await import('../../../src/anim/locoTune.ts')).LOCO_TUNE;
   const was0 = [LT.stairs.pin, LT.ik.hips, LT.stairs.cycle, LT.stairs.stepRule] as const;
-  // Stairs II's switches and dials, at 33d3e67's with `twoBefore`.
-  const two0 = [LT.step.rule, LT.stairs.hold, LT.stairs.riserMax, LT.stairs.treadMax, LT.stairs.look, LT.stairs.mirror] as const;
+  // Stairs II's switches and dials, at 33d3e67's with `twoBefore` (but the step-up's mend, whose 'before' went in the
+  // movement pass's wave 0e).
+  const two0 = [LT.stairs.hold, LT.stairs.riserMax, LT.stairs.treadMax, LT.stairs.look, LT.stairs.mirror] as const;
   if (opt.twoBefore) {
-    LT.step.rule = 'before';
     LT.stairs.hold = 'before';
     LT.stairs.riserMax = 0.5;
     LT.stairs.treadMax = 4;
@@ -285,7 +285,7 @@ async function walkFlight(tread: number, riser: number, way: number, gait: 'walk
   r.knownOff = !w.sense.known;
   r.strideAfter = w.loco.step.stride;
   [LT.stairs.pin, LT.ik.hips, LT.stairs.cycle, LT.stairs.stepRule] = was0 as unknown as [typeof LT.stairs.pin, typeof LT.ik.hips, typeof LT.stairs.cycle, typeof LT.stairs.stepRule];
-  [LT.step.rule, LT.stairs.hold, LT.stairs.riserMax, LT.stairs.treadMax, LT.stairs.look, LT.stairs.mirror] = two0 as unknown as [typeof LT.step.rule, typeof LT.stairs.hold, number, number, number, typeof LT.stairs.mirror];
+  [LT.stairs.hold, LT.stairs.riserMax, LT.stairs.treadMax, LT.stairs.look, LT.stairs.mirror] = two0 as unknown as [typeof LT.stairs.hold, number, number, number, typeof LT.stairs.mirror];
   return r;
 }
 const say = (r: Run) => `n ${r.n}, ${r.speed.toFixed(2)} m/s (the step asks ${r.asked.toFixed(2)}), rate ${r.rate.toFixed(2)}; ${r.planted} planted frames, ${r.off} off their tread by over 1 cm (worst ${(r.worst * 1000).toFixed(0)} mm), ${r.over} over a nosing; ${r.falls} footfalls over ${r.crossed.toFixed(1)} treads; ${r.stances} stances, ${r.slides} sliding over 2 cm (worst ${(r.slide * 1000).toFixed(0)} mm)`;

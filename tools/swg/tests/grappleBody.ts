@@ -33,9 +33,9 @@ import type { CharacterRig } from '../../../src/player/rig.ts';
 import { Stamina } from '../../../src/anim/locoClass.ts';
 import { CLIMB_TUNE } from '../../../src/anim/climbTune.ts';
 import { WallClimb } from '../../../src/player/wallClimb.ts';
-import { MOVE_TUNE, shapeRulesOn } from '../../../src/anim/moveTune.ts';
+import { MOVE_TUNE } from '../../../src/anim/moveTune.ts';
 import { BodyShape, CROUCH_TALL, LYING, STAND_TALL, ShapeIn, type ShapeWorld } from '../../../src/player/bodyShape.ts';
-import { DuckPace, lieOn, paceOn } from '../../../src/player/duckPace.ts';
+import { DuckPace } from '../../../src/player/duckPace.ts';
 import { JKA, UNIT } from '../../../src/player/jkaMove.ts';
 
 /** `DIVE_DEPTH` in player.ts: the head is under and looking down dives (the wiring test reads the two equal). */
@@ -212,9 +212,9 @@ export class TestBody implements GrappleBody {
   forceSlide = false;
   /** The swim holds the fall's apex every frame (the day-one change); off, the water's control case, the old game. */
   swimHoldsApex = true;
-  /** The slope limit (wave 2b): the very rule the player's update steps, in the same places (`LOCO_TUNE.slopeRule`). */
+  /** The slope limit (wave 2b): the very rule the player's update steps, in the same places. */
   readonly slope = new SlopeRule();
-  /** Stairs II (A): the step-up's mend, the very one the player's update steps, in the same places (`LOCO_TUNE.step.rule`). */
+  /** Stairs II (A): the step-up's mend, the very one the player's update steps, in the same places. */
   readonly stepUp = new StepUp((h, r) => new RAPIER.Capsule(h, r));
   /** Wave 4: the ledges (`climb.ledges`), stepped in the player's own places: the hang in place of the movement, the grab after the move, the haul's hand-over after the rope's step. */
   readonly ledge = new LedgeHang({ ray: () => new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), capsule: (h, r) => new RAPIER.Capsule(h, r), cuboid: (x, y, z) => new RAPIER.Cuboid(x, y, z) });
@@ -277,7 +277,7 @@ export class TestBody implements GrappleBody {
   readonly shape = new BodyShape({ capsule: (h, r) => new RAPIER.Capsule(h, r), ball: (r) => new RAPIER.Ball(r), cuboid: (x, y, z) => new RAPIER.Cuboid(x, y, z) });
   /** (Readable: Smoothness II's item 4 tests hand it the posed figure's top, as the player's `duckFigure` does.) */
   readonly shapeIn = new ShapeIn();
-  /** Climbing II's smoothness round, item 4 (`MOVE_TUNE.duckPace`): the player's own `duck`, stepped in its places (the pace without the speed classes, as this body has none). */
+  /** Climbing II's smoothness round, item 4: the player's own `duck`, stepped in its places (the pace without the speed classes, as this body has none). */
   readonly duck = new DuckPace();
   /** The prone key's jump latch (the player's `jumpLatched`): getting up on the jump key does not also jump. */
   private jumpLatched = false;
@@ -400,7 +400,7 @@ export class TestBody implements GrappleBody {
     // (Maker B: and, given a camera, each rope's strip laid through its chain's curve as the player lays it: `drawChained`.)
     const cam = this.chainCamera;
     if (!cam) return;
-    const chained = CLIMB_TUNE.ropeLook === 'chain' && CLIMB_TUNE.ropes === 'on';
+    const chained = true;
     const list = this.rope.ropes;
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
@@ -460,13 +460,11 @@ export class TestBody implements GrappleBody {
     this.body.setTranslation({ x, y, z }, true);
     this.body.setNextKinematicTranslation({ x, y, z });
     // The feedback round, items 3 and 4: stood up fresh, standing (the player's `reset`).
-    if (shapeRulesOn()) {
-      if (MOVE_TUNE.proneShape === 'lying') this.prone = false;
-      if (this.shape.kind === LYING || this.shape.tall !== STAND_TALL) this.shape.writeUpright(this.collider, x, y, z, STAND_TALL);
-      this.shape.reset();
-      this.colliderOffsetY = this.shape.offsetY;
-      this.colliderCrouched = null;
-    }
+    this.prone = false;
+    if (this.shape.kind === LYING || this.shape.tall !== STAND_TALL) this.shape.writeUpright(this.collider, x, y, z, STAND_TALL);
+    this.shape.reset();
+    this.colliderOffsetY = this.shape.offsetY;
+    this.colliderCrouched = null;
     // Climbing II's smoothness round, item 4 (the player's `reset`): nothing of the duck's pace carried to the new place.
     this.duck.reset();
     this.collider.setTranslation({ x, y: y + this.colliderOffsetY, z });
@@ -541,18 +539,18 @@ export class TestBody implements GrappleBody {
       S.said = '';
       return false;
     }
-    const tall = MOVE_TUNE.duck === 'on' || input.held('crouch') || this.kneeling ? CROUCH_TALL : STAND_TALL;
+    const tall = CROUCH_TALL;
     if (S.mayRise(w, this.pos.x, this.pos.y, this.pos.z, tall, this.filter)) return false;
     if (S.said) this.ledgeWords.push(S.said);
     S.said = '';
     return true;
   }
 
-  /** The player's `stepShape`: lying while prone under 'lying', else upright (ducked on its feet with the duck on, crouched, standing). */
+  /** The player's `stepShape`: lying while prone, else upright (ducked on its feet, crouched, standing). */
   private stepShape(dt: number, moving: boolean, move: THREE.Vector3, crouching: boolean): void {
     const S = this.shape;
     const w = this.physics.world as unknown as ShapeWorld;
-    const lying = this.prone && MOVE_TUNE.proneShape === 'lying';
+    const lying = this.prone;
     const f = this.shapeIn;
     f.dt = dt;
     f.x = this.pos.x;
@@ -705,30 +703,22 @@ export class TestBody implements GrappleBody {
     // The speed keys as the player's record answers them for a body without the speed classes (this one has no rig, so
     // none): Shift walks, as it did before them, and so does the walk key held (`BodyLoco.keys`).
     const walking = input.held('speedUp') || input.held('walk');
-    // The feedback round, items 3 and 4 (the player's own posture lines, under `MOVE_TUNE`): Z toggles prone on the ground,
-    // under 'lying' asking for room to lie and to get up; the jump key gets up and is latched until let go.
-    const rules = shapeRulesOn();
-    let wasProne = false;
-    if (rules) {
-      const lyingRule = MOVE_TUNE.proneShape === 'lying';
-      if (input.pressedAction('prone') && !this.swimming) this.prone = lyingRule ? this.proneAsk(!this.prone, input) : !this.prone;
-      if (this.prone && input.pressedAction('jump')) this.jumpLatched = true;
-      if (!input.held('jump')) this.jumpLatched = false;
-      wasProne = this.jumpLatched;
-      const lyingDrowns = lyingRule && this.prone && this.depth > 2 * MOVE_TUNE.lyingRadius;
-      if (this.prone && (this.swimming || input.pressedAction('jump') || lyingDrowns)) this.prone = lyingRule && !this.swimming ? this.proneAsk(false, input) : false;
-      // Climbing II's smoothness round, item 4 (the player's own lines): a body the duck laid down gets up on its own where the room comes back.
-      if (!this.prone) this.duck.lying = false;
-      else if (this.duck.lying && this.grounded && lieOn()) this.riseFromDuck(moving, move);
-    }
-    let crouching = !this.swimming && !(rules && this.prone) && (input.held('crouch') || this.crouchHeld || (this.ledge.keepCrouched && !this.ledge.standRoom(this.physics.world as unknown as LedgeWorld, this, this.filter)));
-    if (rules) this.stepShape(dt, moving, move, crouching);
-    else this.setCrouchCollider(crouching && this.grounded);
+    // The feedback round, items 3 and 4 (the player's own posture lines): Z toggles prone on the ground, asking for room to
+    // lie and to get up; the jump key gets up and is latched until let go.
+    if (input.pressedAction('prone') && !this.swimming) this.prone = this.proneAsk(!this.prone, input);
+    if (this.prone && input.pressedAction('jump')) this.jumpLatched = true;
+    if (!input.held('jump')) this.jumpLatched = false;
+    const wasProne = this.jumpLatched;
+    const lyingDrowns = this.prone && this.depth > 2 * MOVE_TUNE.lyingRadius;
+    if (this.prone && (this.swimming || input.pressedAction('jump') || lyingDrowns)) this.prone = !this.swimming ? this.proneAsk(false, input) : false;
+    // Climbing II's smoothness round, item 4 (the player's own lines): a body the duck laid down gets up on its own where the room comes back.
+    if (!this.prone) this.duck.lying = false;
+    else if (this.duck.lying && this.grounded) this.riseFromDuck(moving, move);
+    let crouching = !this.swimming && !this.prone && (input.held('crouch') || this.crouchHeld || (this.ledge.keepCrouched && !this.ledge.standRoom(this.physics.world as unknown as LedgeWorld, this, this.filter)));
+    this.stepShape(dt, moving, move, crouching);
     // Item 4 (the player's `stepDuckPace`): a body the duck laid down crouches no more; the pace and the clips from the height.
-    if (paceOn()) {
-      if (this.prone) crouching = false;
-      this.duck.step(this.shape.tall, !this.prone && this.shape.kind !== LYING && this.shapeIn.feet, crouching, this.shape.duckCls);
-    } else if (this.duck.active) this.duck.step(STAND_TALL, false, false);
+    if (this.prone) crouching = false;
+    this.duck.step(this.shape.tall, !this.prone && this.shape.kind !== LYING && this.shapeIn.feet, crouching, this.shape.duckCls);
     let speed = (walking ? WALK_SPEED : RUN_SPEED) * (crouching && this.grounded ? 0.5 : 1);
     // Item 4, as the player's without the speed classes (this body has none).
     if (this.duck.active) speed *= (this.duck.crouch && !crouching && this.grounded ? 0.5 : 1) * this.duck.share;
@@ -778,7 +768,7 @@ export class TestBody implements GrappleBody {
       c.crouch = crouching || this.duck.crouch;
       // Prone (the feedback round's postures): no roll and no jump, and the crawl's pace (the speed classes' own prone crawl,
       // `LOCO_TUNE.prone`, walked or not, on Jedi Academy's own run or walk, as the player's classes put it on the movement).
-      const lies = rules && this.prone;
+      const lies = this.prone;
       c.roll = input.pressedAction('crouch') && moving && !lies;
       c.jump = input.held('jump') && !lies && !wasProne;
       c.jumpPressed = input.pressedAction('jump') && !lies && !wasProne;
@@ -903,7 +893,7 @@ export class TestBody implements GrappleBody {
     const askH = moveX * moveX + moveZ * moveZ;
     this.wallBlocked = askH > 1e-8 && mv.x * mv.x + mv.z * mv.z < askH * 0.36;
     // Climbing II, phase 3: a bar grabbed with the use key, before the ledges (the player's `senseBar`).
-    if (CLIMB_TUNE.bars === 'on') {
+    {
       const li = this.fillLedgeIn(dt, move, wasGrounded);
       li.busy = this.swimming || (this.hooks && (g.out || g.released)) || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || this.prone;
       // (A refusal the last frame's lip or wall took is never said: said below only once neither took the press.)
@@ -916,7 +906,7 @@ export class TestBody implements GrappleBody {
       }
     }
     // Climbing II, phase 4: a rope grabbed with the use key, after the bars (the player's `senseRope`).
-    if (CLIMB_TUNE.ropes === 'on' && this.rope.ropes.length > 0) {
+    if (this.rope.ropes.length > 0) {
       const li = this.fillLedgeIn(dt, move, wasGrounded);
       li.busy = this.swimming || (this.hooks && (g.out || g.released)) || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || this.prone;
       this.rope.said = '';
@@ -927,7 +917,7 @@ export class TestBody implements GrappleBody {
       }
     }
     // Climbing II, phase 5: a pole grabbed with the use key, after the ropes and before the ledges (the player's `sensePole`).
-    if (CLIMB_TUNE.poles === 'on') {
+    {
       const li = this.fillLedgeIn(dt, move, wasGrounded);
       li.busy = this.swimming || (this.hooks && (g.out || g.released)) || this.jka.inSpecialJump || (this.jka.isForceJumping && this.vel.y > 0) || this.prone;
       this.pole.said = '';
@@ -1010,7 +1000,7 @@ export class TestBody implements GrappleBody {
     if (g.attached && g.lastImpact > 0.5) this.impacts.push(g.lastImpact);
     // The feedback round, item 3: a lying body's heading (a test's, else toward its crawl, the player's own rule with no
     // fight and no gun up), then the lying capsule's turn, slid or refused (the player's `turnLying`, after its heading).
-    if (rules && this.shape.kind === LYING) {
+    if (this.shape.kind === LYING) {
       const want = this.headingWanted ?? (moving ? Math.atan2(move.x, move.z) : this.heading);
       let diff = want - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -1192,7 +1182,6 @@ export class TestBody implements GrappleBody {
     return li;
   }
   private poleCatchBar(): boolean {
-    if (CLIMB_TUNE.bars !== 'on') return false;
     const li = this.poleCatchIn();
     const took = this.bar.sense(this.physics.world as unknown as BarWorld, this, li);
     this.bar.said = '';

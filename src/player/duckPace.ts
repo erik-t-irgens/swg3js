@@ -1,8 +1,7 @@
 // Climbing II's smoothness round, item 4 (the owner, 2026-11-17: "When automatically going under things and ducking, we
 // need to dynamically slow down movement speed depending on height of the crouch so it matches our various crouch and
 // prone heights the closer we get to them, and dynamically switch to their animations if we get to their heights"), under
-// `MOVE_TUNE.duckPace` ('height' new, 'before' the feedback round's duck at the walk's own speeds and clips) and only with
-// the feedback round's duck on.
+// with the feedback round's duck (its switch, `MOVE_TUNE.duckPace`, went in the movement pass's wave 0e).
 //
 // What the frame's ducked height means for the pace and the clips (`DuckPace.step`, after the body's shape has written its
 // capsule): standing down to `crouchAt` the standing class's speed eases toward the crouch's at the same class by how far down
@@ -17,16 +16,6 @@ import { MOVE_TUNE } from '../anim/moveTune.ts';
 import { LOCO_TUNE } from '../anim/locoTune.ts';
 import { CROUCH_TALL, DUCK_CLEAR, STAND_TALL } from './bodyShape.ts';
 import { JKA } from './jkaMove.ts';
-
-/** Whether the pace rules this frame: the switch at 'height' and the feedback round's duck on. */
-export function paceOn(): boolean {
-  return MOVE_TUNE.duckPace === 'height' && MOVE_TUNE.duck === 'on';
-}
-
-/** Whether the duck may lay the body down: the pace on and prone lying along the body (a crouch's upright shell fits nowhere a crouch does not). */
-export function lieOn(): boolean {
-  return paceOn() && MOVE_TUNE.proneShape === 'lying';
-}
 
 /** The ducked height a body lies down under, metres: the room `proneUnder` less the duck's clearance, never under the deepest duck. */
 export function lieTall(): number {
@@ -84,7 +73,7 @@ export class DuckPace {
     this.toCrouch = 0;
     this.toCrawl = 0;
     this.share = 1;
-    if (!feet || !paceOn()) return;
+    if (!feet) return;
     const T = MOVE_TUNE;
     const at = T.crouchAt;
     const curve = T.paceCurve;

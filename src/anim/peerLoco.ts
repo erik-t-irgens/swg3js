@@ -104,7 +104,7 @@ export class PeerLoco {
   resolve(tune: LocoTune, rig: LocoRig, state: string, f: PeerIn): LocoPick | null {
     // Crouched or prone (wave 2b): the states every build sends there, worked out under this side's own rules.
     const posture = state === 'crouchWalk' || state === 'crouchWalkBack' ? CROUCH : state === 'proneMove' ? PRONE : STAND;
-    const postureOn = posture === CROUCH ? tune.crouchRule === 'classes' : posture === PRONE && tune.proneRule === 'classes';
+    const postureOn = posture === CROUCH || posture === PRONE;
     if ((!postureOn && !peerLocoState(state)) || !(f.speed > 0.05)) {
       this.rel = 0;
       return this.drop();
@@ -151,7 +151,7 @@ export class PeerLoco {
     // its next footfall.
     this.stairEnd.foot(f.stairLead);
     const stairsNow = this.stairEnd.plays(f.stairs, f.stairEnding) ? f.stairs : 0;
-    if (stairsNow !== 0 && tune.stairs.rule === 'stairs' && found.posture === STAND && stairWay(found.dir, tune.stairs.ways)) {
+    if (stairsNow !== 0 && found.posture === STAND && stairWay(found.dir, tune.stairs.ways)) {
       const up = stairPick(found, f.stairs);
       if (rig.has(up.clip)) found = up;
       // The stairs wave: the same cycle this side plays its own on (`stairs.cycle`, `stairs.mirror`).

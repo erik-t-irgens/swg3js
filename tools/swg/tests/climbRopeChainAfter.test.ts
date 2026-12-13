@@ -8,7 +8,8 @@
 //  - With every switch of the round at its other setting (`climbRopeLookBefore`, phase 5's rope): every frame's body (its place,
 //    velocity, the rope's phase, mode, way down, give, angle, speed and drawn angle) and the rope as it is drawn ('straight': the
 //    anchor, the hands, the end) are `6e59ce8`'s to the bit, both digests recorded from that commit's own code (a git archive of
-//    it in the maker's scratch folder) before the round's code ran a frame.
+//    it in the maker's scratch folder) before the round's code ran a frame. (The movement pass's wave 0e took the switch away, and
+//    with it this run; the body's digest is still what the shipped run is held to.)
 //  - At the round's shipped settings ('chain'): the body is the very same to the bit (nothing of the chain feeds back), and the
 //    drawn chain (its points as laid, the hands' places in them) is as recorded from this run; and every frame, at every rate, no
 //    point of the chain stands under the ground or inside any of the piece's solids, a held rope's drawn line passes through its
@@ -28,11 +29,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
-import { CLIMB_TUNE, climbRopeLookBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { CHAIN_RADIUS } from '../../../src/player/ropeChain.ts';
 import { CURVE_STEPS } from '../../../src/player/ropeCurve.ts';
 import { RATES, SLAB_LIFT } from './climbCourseBody.ts';
 import { bodyRow, chainRow, chainSession, ropeSolids, straightRow, type ChainScene } from './climbRopeChainBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -103,10 +105,9 @@ const at3 = [0, 0, 0];
 /** Maker B: the free rope's strip at each whole second, by rate (its rings' middles), to hold 30 against 240. */
 const freeSeconds = new Map<number, Map<number, Float64Array>>();
 for (const scene of ['free', 'lying', 'held'] as ChainScene[]) {
-  for (const off of [true, false]) {
+  for (const off of [false]) {
     resetClimbTune();
-    if (off) climbRopeLookBefore();
-    const hb = createHash('sha256');
+      const hb = createHash('sha256');
     const hd = createHash('sha256');
     const hs = createHash('sha256');
     let frames = 0;

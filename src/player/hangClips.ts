@@ -1,7 +1,7 @@
 // The hang's clips on the rig (the player's `animateHang`, moved here whole so the climbing's tests drive the game's own
 // hand-over on the real rig, never a copy of it): a one-off begun, a held one let go into the loop, the reach-back pose
 // held while looking away, the loop itself, and Climbing II, Smoothness II's two additions: a one-off crossfaded straight
-// into what follows before its own end (`climb.transitions` 'blend', item 2) and a timed move's one-off kept on the move's
+// into what follows before its own end (item 2) and a timed move's one-off kept on the move's
 // clock (`climb.hopFlight` 'timed', item 1), a drop held to its own end. With every switch of Smoothness II at 'before' this
 // is the smoothness round's `animateHang` to the call.
 //
@@ -40,13 +40,13 @@ export interface HangClipState {
 /** The hang's clips put on the rig for this frame and the rig stepped by `dt` (the caller then turns the spine). */
 export function driveHangClips(rig: CharacterRig, L: LedgeHang, dt: number, st: HangClipState): void {
   st.hangFade.fade = CLIMB_TUNE.ease;
-  // Climbing II, Smoothness II, item 2 (`climb.transitions` 'blend'): a one-off near its end, or ended, crossfaded straight
-  // into what follows (a climb up's crouch named first), the loop from its nearest pose; never under 'before'.
-  if (CLIMB_TUNE.transitions === 'blend' && (L.blendNow || L.ended)) {
+  // Climbing II, Smoothness II, item 2: a one-off near its end, or ended, crossfaded straight into what follows (a climb up's
+  // crouch named first), the loop from its nearest pose.
+  if (L.blendNow || L.ended) {
     if (L.stood || L.blendStand) rig.setState('crouch', 0, null, st.hangFade);
     rig.blendOut(CLIMB_TUNE.transitionBlend);
   }
-  if (L.startClip) rig.play(ledgeClipName(L.startClip), { from: L.startFrom, fadeIn: L.startFade, hold: L.holding, keepWeight: CLIMB_TUNE.transitions === 'blend' });
+  if (L.startClip) rig.play(ledgeClipName(L.startClip), { from: L.startFrom, fadeIn: L.startFade, hold: L.holding, keepWeight: true });
   else if (L.ended) rig.stopOverride(CLIMB_TUNE.ease);
   // Climbing II, item 7: the reach-back pose held from the leading side's hop clip while looking away, and let go of.
   else if (L.poseClip !== st.posePlaying) {
@@ -103,20 +103,19 @@ export function driveHangClips(rig: CharacterRig, L: LedgeHang, dt: number, st: 
  * Climbing II, phase 3 (`climb.bars` 'on'): the bar's clip on the rig for this frame and the rig stepped by `dt`, as the hang's
  * are: the bar's clip (`run_and_swing`) begun held at its start's time (still, its rate nought), put each frame at the time the
  * swing's pendulum asks (`BarSwing.poseT`, through the rig's own `overrideSeekAt`: no number handed across a call), the body's
- * own falling loop under it; and on the let-go crossfaded into that loop ('blend') or let go over the hang's ease ('before').
+ * own falling loop under it; and on the let-go crossfaded into that loop.
  * The clip's name is the bar's own, made once (`BarSwing.clipName`).
  */
 export function driveBarClips(rig: CharacterRig, B: BarSwing, dt: number, st: HangClipState): void {
   st.hangFade.fade = CLIMB_TUNE.ease;
-  if (B.startClip) rig.play(B.clipName, { from: B.startFrom, fadeIn: B.startFade, hold: true, timeScale: 0, keepWeight: CLIMB_TUNE.transitions === 'blend' });
+  if (B.startClip) rig.play(B.clipName, { from: B.startFrom, fadeIn: B.startFade, hold: true, timeScale: 0, keepWeight: true });
   // Maker B (`climb.barFlight` 'fly'): a flight landed, the clip's landing (2.10 s on) played at its own rate to its end, a
   // one-off the rig ends by itself (or the body's own landing takes its place, as a drop's), on the flight's twin.
-  else if (B.landNow) rig.play(B.clipName, { from: BAR_TIMES.land, fadeIn: BAR_LAND_FADE, hold: false, timeScale: 1, keepWeight: CLIMB_TUNE.transitions === 'blend' });
+  else if (B.landNow) rig.play(B.clipName, { from: BAR_TIMES.land, fadeIn: BAR_LAND_FADE, hold: false, timeScale: 1, keepWeight: true });
   else if (B.ended) {
     // (Maker B: the falling loop remembered first, since the hands on the bar remember the free hang's.)
     rig.setState('air', 0, null, st.hangFade);
-    if (CLIMB_TUNE.transitions === 'blend') rig.blendOut(CLIMB_TUNE.transitionBlend);
-    else rig.stopOverride(CLIMB_TUNE.ease);
+    rig.blendOut(CLIMB_TUNE.transitionBlend);
   }
   // Maker B: with the hands on the bar the rig's state is the free hang's (under the bar's clip, never seen), which is what the
   // wire carries to other players' games: the nearest pose they have; in the flight and after it, the falling loop's.
@@ -143,8 +142,7 @@ export function driveBarClips(rig: CharacterRig, B: BarSwing, dt: number, st: Ha
  */
 export function releaseBarClip(rig: CharacterRig | null, B: BarSwing): void {
   if (!B.ended || !rig || rig.overrideName !== B.clipName) return;
-  if (CLIMB_TUNE.transitions === 'blend') rig.blendOut(CLIMB_TUNE.transitionBlend);
-  else rig.stopOverride(CLIMB_TUNE.ease);
+  rig.blendOut(CLIMB_TUNE.transitionBlend);
 }
 
 /**
@@ -154,21 +152,17 @@ export function releaseBarClip(rig: CharacterRig | null, B: BarSwing): void {
  * at (`RopeSwing.loopT`: the hang's own clock, the climb's phase by the way climbed; through the rig's own `timeAt`, no number
  * handed across a call), so the pose is the one the figure is placed by; while it swings `start_swinging` (or its
  * twin, in turn) held over it at the time the pendulum asks (`RopeSwing.poseT`, through `overrideSeekAt`), begun as the swing
- * begins and crossfaded into the hang or the climb as it ends ('blend'; let go over the hang's ease, 'before'). On the let-go the
+ * begins and crossfaded into the hang or the climb as it ends. On the let-go the
  * rope's preference taken off and the falling loop taken up. Every clip's name is the rope's own, made once.
  */
 export function driveRopeClips(rig: CharacterRig, R: RopeSwing, dt: number, st: HangClipState): void {
   st.hangFade.fade = CLIMB_TUNE.ease;
-  const blend = CLIMB_TUNE.transitions === 'blend';
   if (R.ended) {
     rig.prefer('hangFree', null);
     // (Maker B, item 4: a landing ends in the crouch its clip ends in, every other let-go in the falling loop; the flight's or
     // the landing's clip let go of as the swing's is.)
     rig.setState(R.landedNow ? 'crouch' : 'air', 0, null, st.hangFade);
-    if (rig.overrideName === R.swingName || rig.overrideName === R.airClip) {
-      if (blend) rig.blendOut(CLIMB_TUNE.transitionBlend);
-      else rig.stopOverride(CLIMB_TUNE.ease);
-    }
+    if (rig.overrideName === R.swingName || rig.overrideName === R.airClip) rig.blendOut(CLIMB_TUNE.transitionBlend);
   }
   // Maker B, item 4 (`climb.ropeLand` 'lips'): the flight off the rope plays the level clip from its let-go (crossfaded from the
   // swing's pose, the rope's preference taken off), a landing on a face its band's clip from the owner's second (crossfaded from
@@ -176,8 +170,8 @@ export function driveRopeClips(rig: CharacterRig, R: RopeSwing, dt: number, st: 
   // (`RopeSwing.airT`, through the rig's own `overrideSeekAt`), the falling loop under it.
   if (R.startFly) {
     rig.prefer('hangFree', null);
-    rig.play(R.airClip, { from: R.airT === R.airT ? R.airT : ROPE_TIMES.landLevel, fadeIn: CLIMB_TUNE.ease, hold: true, timeScale: 0, keepWeight: blend });
-  } else if (R.startLand) rig.play(R.airClip, { from: R.airT === R.airT ? R.airT : 0, fadeIn: blend ? CLIMB_TUNE.transitionBlend : CLIMB_TUNE.ease, hold: true, timeScale: 0, keepWeight: blend });
+    rig.play(R.airClip, { from: R.airT === R.airT ? R.airT : ROPE_TIMES.landLevel, fadeIn: CLIMB_TUNE.ease, hold: true, timeScale: 0, keepWeight: true });
+  } else if (R.startLand) rig.play(R.airClip, { from: R.airT === R.airT ? R.airT : 0, fadeIn: CLIMB_TUNE.transitionBlend, hold: true, timeScale: 0, keepWeight: true });
   if (R.flying) {
     rig.setState('air', 0, null, st.hangFade);
     if (R.airT === R.airT) {
@@ -190,11 +184,8 @@ export function driveRopeClips(rig: CharacterRig, R: RopeSwing, dt: number, st: 
     rig.prefer('hangFree', climbing ? ROPE_CLIP_NAMES[ROPE_CLIMB] : ROPE_CLIP_NAMES[ROPE_HANG]);
     // The swing begun, or ended into what follows.
     if (R.mode !== R.lastMode || R.startClip) {
-      if (R.mode === MODE_SWING) rig.play(R.swingName, { from: R.poseT === R.poseT ? R.poseT : ROPE_TIMES.swingFrom, fadeIn: CLIMB_TUNE.ease, hold: true, timeScale: 0, keepWeight: blend });
-      else if (R.lastMode === MODE_SWING && rig.overrideName === R.swingName) {
-        if (blend) rig.blendOut(CLIMB_TUNE.ease);
-        else rig.stopOverride(CLIMB_TUNE.ease);
-      }
+      if (R.mode === MODE_SWING) rig.play(R.swingName, { from: R.poseT === R.poseT ? R.poseT : ROPE_TIMES.swingFrom, fadeIn: CLIMB_TUNE.ease, hold: true, timeScale: 0, keepWeight: true });
+      else if (R.lastMode === MODE_SWING && rig.overrideName === R.swingName) rig.blendOut(CLIMB_TUNE.ease);
     }
     // The loop (the hang's or the climb's) held (its rate nought) and put at the time the rope has it at, so its pose and the
     // figure's placement are one.
@@ -223,8 +214,7 @@ export function releaseRopeClip(rig: CharacterRig | null, R: RopeSwing): void {
   rig.prefer('hangFree', null);
   // (Maker B: and the flight's or the landing's clip, as the swing's.)
   if (rig.overrideName !== R.swingName && rig.overrideName !== R.airClip) return;
-  if (CLIMB_TUNE.transitions === 'blend') rig.blendOut(CLIMB_TUNE.transitionBlend);
-  else rig.stopOverride(CLIMB_TUNE.ease);
+  rig.blendOut(CLIMB_TUNE.transitionBlend);
 }
 
 /**
@@ -308,7 +298,7 @@ export const DROP_LEASE = 0.25;
  * clocks run (`LedgeHang.dropClocks`: `falling` false, in the water or on the rope, ends the drop at once), its clip is put at
  * the clock and run at the frame's rate, its hold renewed for `DROP_LEASE`; a drop whose clip another one-off has taken the
  * place of is over, and nothing of it is handed over; and a one-off the drop's end or the let-go's cut ends is crossfaded into
- * the loop that follows ('blend') or let go over the hang's ease ('before'). Nothing at all while no drop runs and nothing is
+ * the loop that follows. Nothing at all while no drop runs and nothing is
  * cut. `rig` null: the clocks alone (the harness's frame).
  */
 export function driveDropClip(rig: CharacterRig | null, L: LedgeHang, dt: number, grounded: boolean, falling: boolean): void {
@@ -327,8 +317,7 @@ export function driveDropClip(rig: CharacterRig | null, L: LedgeHang, dt: number
     }
   }
   if (L.cutNow && rig) {
-    // Item 2: crossfaded into the loop that follows from its nearest pose ('blend'), as ever otherwise.
-    if (CLIMB_TUNE.transitions === 'blend') rig.blendOut(CLIMB_TUNE.transitionBlend);
-    else rig.yieldOverride(CLIMB_TUNE.ease);
+    // Item 2: crossfaded into the loop that follows from its nearest pose.
+    rig.blendOut(CLIMB_TUNE.transitionBlend);
   }
 }

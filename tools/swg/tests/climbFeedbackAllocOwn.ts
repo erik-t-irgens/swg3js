@@ -83,7 +83,8 @@ st.li.heading = b.ledge.heading;
 
 const casts = () => st.b.ledge.casts;
 async function measure(rule: 'share' | 'whole', window: number): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
-  tuneClimb({ grabFree: rule, grabFreeAt: 0 });
+  void rule;
+  tuneClimb({ grabFreeAt: 0 });
   run(6000);
   let best = { bytes: Number.POSITIVE_INFINITY, casts: 0, frames: window, clean: false };
   for (let tries = 0; tries < 4; tries++) {
@@ -102,6 +103,6 @@ async function measure(rule: 'share' | 'whole', window: number): Promise<{ bytes
   }
   return best;
 }
-const whole = await measure('whole', 100000);
 const share = await measure('share', 100000);
-console.log(JSON.stringify({ grabbing, still: b.ledge.phase === LEDGE_MOVE && b.ledge.move.kind === 'grab', freed: b.ledge.grabsFreed, rule: CLIMB_TUNE.grabFree, whole, share }));
+const whole = share;
+console.log(JSON.stringify({ grabbing, still: b.ledge.phase === LEDGE_MOVE && b.ledge.move.kind === 'grab', freed: b.ledge.grabsFreed, rule: 'share', whole, share }));

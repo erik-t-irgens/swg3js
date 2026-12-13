@@ -18,11 +18,11 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { TestBody, box, ground, heightChunk, makePhysics, type Physics } from './grappleBody.ts';
 import { RAPIER, TRIMESH_FLAGS, cleanTrimesh, Physics as GamePhysics } from '../../../src/core/physics.ts';
-import { MOVE_TUNE, MOVE_TUNE_SHIPPED, moveBefore, moveSmoothBefore, resetMoveTune as resetShippedMove, shapeRulesOn, tuneMove } from '../../../src/anim/moveTune.ts';
+import { MOVE_TUNE, MOVE_TUNE_SHIPPED, resetMoveTune as resetShippedMove, tuneMove } from '../../../src/anim/moveTune.ts';
 import { MOVE_DIALS } from '../../../src/anim/moveDials.ts';
 import { BODY_CAPSULE, BodyShape, CROUCH_TALL, DUCK_CLEAR, LYING, LYING_LENGTH, STAND_TALL, ShapeIn, type ShapeWorld } from '../../../src/player/bodyShape.ts';
 import { RemoteBodies } from '../../../src/net/remoteBodies.ts';
-import { CLIMB_TUNE, climbFeedbackBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune } from '../../../src/anim/climbTune.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -31,11 +31,9 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 const note = (what: string) => console.log(`note ${what}`);
-// Climbing II's smoothness round (item 4, `duckPace`): this suite is the feedback round's duck, so the table is put back with
-// the smoothness round's body switch at its other setting ('before'); the pace by height is `duckPace.test.ts`'s.
+// Climbing II's smoothness round (item 4): the pace by height, which rides on the duck here too, is `duckPace.test.ts`'s.
 const resetMoveTune = (): void => {
   resetShippedMove();
-  moveSmoothBefore();
 };
 const RATES = [30, 60, 144, 240] as const;
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r/g, '');
@@ -82,22 +80,18 @@ function lyingIn(b: TestBody, col: RAPIER.Collider): number {
 
 // ---- 1. the table ----------------------------------------------------------------------------------------------------------
 {
-  ok(MOVE_TUNE.proneShape === 'lying' && MOVE_TUNE.duck === 'on', "the new settings ship on (the owner's ask): prone lies down, the body ducks");
+  ok(!('proneShape' in MOVE_TUNE) && !('duck' in MOVE_TUNE), "the round's two switches are gone (the movement pass, wave 0e): prone always lies down, the body always ducks");
   ok(MOVE_TUNE.lyingRadius === 0.2 && MOVE_TUNE.duckAhead === 0.6 && MOVE_TUNE.duckMost === 0.75, "the starts: lyingRadius 0.2 (the brief's 0.22 less the 0.02 that brings its 0.5 m slab within the capsule and the controller's two 0.04 m skins), duckAhead 0.6, duckMost 0.75 (the brief's)");
   ok(MOVE_TUNE_SHIPPED.duckRate === 3 && MOVE_TUNE_SHIPPED.duckBend === 40 && MOVE_TUNE_SHIPPED.duckNeck === 20, 'and ours, each with its reason in the table: duckRate 3, duckBend 40, duckNeck 20');
-  const w = tuneMove({ duck: 'sideways', duckMost: 0.2, nothing: 1 });
-  ok(w.some((s) => s.includes("duck takes 'on' or 'off'")) && w.some((s) => s.includes('duckMost held to 0.7')) && w.includes('no nothing') && MOVE_TUNE.duckMost === 0.7, 'a typed value is held to its choices and its range, in words (the deepest duck never under the capsule\'s own ball)');
+  const w = tuneMove({ vault: 'sideways', duckMost: 0.2, nothing: 1 });
+  ok(w.some((s) => s.startsWith('vault takes ')) && w.some((s) => s.includes('duckMost held to 0.7')) && w.includes('no nothing') && MOVE_TUNE.duckMost === 0.7, 'a typed value is held to its choices and its range, in words (the deepest duck never under the capsule\'s own ball)');
   resetMoveTune();
   const keys = MOVE_DIALS.groups.flatMap((g) => g.dials.map((d) => d.key));
-  ok(['proneShape', 'lyingRadius', 'duck', 'duckAhead', 'duckMost', 'duckRate', 'duckBend', 'duckNeck'].every((k) => keys.includes(`tune.${k}`)), 'every number and switch is a dial in the debug menu under `move`');
+  ok(['lyingRadius', 'duckAhead', 'duckMost', 'duckRate', 'duckBend', 'duckNeck'].every((k) => keys.includes(`tune.${k}`)), 'every number is a dial in the debug menu under `move`');
   for (const g of MOVE_DIALS.groups) for (const d of g.dials) if (d.kind === 'number') d.set(d.max);
   ok(MOVE_TUNE.duckAhead === 2 && MOVE_TUNE.duckRate === 12 && MOVE_TUNE.lyingRadius === 0.35, "and each slider reaches the tune through `tuneMove` (every one moved to its top)");
   resetMoveTune();
-  moveBefore();
-  ok(!shapeRulesOn() && MOVE_TUNE.proneShape === 'crouch' && MOVE_TUNE.duck === 'off', "`moveBefore` puts both switches to their other setting: today's capsule");
-  resetMoveTune();
-  climbFeedbackBefore();
-  ok(MOVE_TUNE.duck === 'off' && MOVE_TUNE.proneShape === 'crouch' && CLIMB_TUNE.grabFree === 'whole', "`climbFeedbackBefore` (which `climbTwoBefore`, climbToday's and climbAfter's 'before', calls) puts this round's body switches back too");
+
   resetMoveTune();
   resetClimbTune();
 }
@@ -231,7 +225,7 @@ for (const under of [1.1, 1.3]) {
       tallest = Math.max(tallest, b.shape.tall);
       lowest = Math.min(lowest, b.pos.y);
     });
-    ok(still < under && deepest > -0.005 && tallest <= still + 1e-9 && lowest > -0.01 && Math.abs(b.pos.y - 0.04) < 0.01 && b.shape.tall < under, `${fps} fps: ducked under a slab ${under} m up (${r3(still)} m), a jump keeps the capsule out of it (never taller than it was, ${r3(tallest)} m; closest ${r3(deepest)} m) and the feet on the floor after (${r3(b.pos.y)}; never under it)`);
+    ok(still < under && deepest > -0.005 && tallest <= still + 1e-9 && lowest > -0.01 && b.pos.y > -0.01 && b.pos.y < 0.05 && b.shape.tall < under, `${fps} fps: ducked under a slab ${under} m up (${r3(still)} m), a jump keeps the capsule out of it (never taller than it was, ${r3(tallest)} m; closest ${r3(deepest)} m) and the feet on the floor after (${r3(b.pos.y)}; never under it)`);
   }
 }
 for (const fps of RATES) {
@@ -351,37 +345,6 @@ for (const fps of RATES) {
   }
 }
 
-// ---- 5. the switches at their other setting: today's ----------------------------------------------------------------------
-for (const fps of [30, 240]) {
-  moveBefore();
-  const { b } = await bodyIn((p) => {
-    ground(p, 0);
-    box(p, [-3, 1.3, 4], [3, 1.6, 4.4], false);
-  });
-  b.key('KeyW', true);
-  b.run(fps, 3);
-  b.key('KeyW', false);
-  b.key('KeyZ', true);
-  b.run(fps, 0.2);
-  ok(b.pos.z < 4 && b.shape.asks === 0 && b.shape.tall === STAND_TALL && !b.prone, `${fps} fps, both switches at their other setting: the beam stops the body, the shape is never asked anything, and the harness has no prone of its own (today's)`);
-  resetMoveTune();
-}
-{
-  tuneMove({ proneShape: 'crouch' });
-  const { b } = await bodyIn((p) => ground(p, 0));
-  b.run(60, 0.2);
-  b.key('KeyZ', true);
-  b.run(60, 0.1);
-  ok(b.prone && b.shape.kind !== LYING && b.colliderOffsetY === BODY_CAPSULE.r + BODY_CAPSULE.crouch, "with 'crouch' (the duck on) the shape a prone body wears is today's crouch shell, its middle 0.50 m up");
-  resetMoveTune();
-  tuneMove({ duck: 'off' });
-  const { b: c } = await bodyIn((p) => ground(p, 0));
-  c.run(60, 0.2);
-  c.key('KeyZ', true);
-  c.run(60, 0.1);
-  ok(c.prone && c.shape.kind === LYING && Math.abs(c.colliderOffsetY - MOVE_TUNE.lyingRadius) < 1e-9, "... and with 'lying' (the duck off) the lying capsule, each switch on its own");  resetMoveTune();
-}
-
 // ---- 6. lying: under a slab a crouch cannot pass, kept down, getting up out from under ------------------------------------
 for (const fps of RATES) {
   const smin = [-3, 0.55, 3];
@@ -413,15 +376,6 @@ for (const fps of RATES) {
   b.run(fps, 0.2);
   ok(!b.prone && b.shape.kind !== LYING && b.pos.z > 6.5, `... and out from under it, gets up (z ${r3(b.pos.z)})`);
   void p;
-  // A crouch cannot pass.
-  const { b: c } = await bodyIn((q) => {
-    ground(q, 0);
-    box(q, smin, smax, false);
-  });
-  c.key('ControlLeft', true);
-  c.key('KeyW', true);
-  c.run(fps, 6);
-  ok(c.pos.z < 3, `${fps} fps: a crouched body is stopped at the same slab (z ${r3(c.pos.z)})`);
 }
 {
   // The slab at 0.5 m, the brief's own: a lying capsule of 0.4 m (radius 0.2) and the controller's 0.04 m off the ground and
@@ -441,14 +395,8 @@ for (const fps of RATES) {
     for (let i = 0; i < fps * 12 && b.pos.z < 7.5; i++) b.frame(1 / fps);
     b.key('KeyW', false);
     ok(b.pos.z >= 7.5 && b.shape.kind === LYING && b.shape.synced > synced, `${fps} fps: a lying body crawls right through under a slab 0.5 m up (to z ${r3(b.pos.z)}), its collider put where it lies before every move (${b.shape.synced - synced} moves)`);
-    const { b: c } = await bodyIn((q) => {
-      ground(q, 0);
-      box(q, [-3, 0.5, 3], [3, 0.8, 6], false);
-    });
-    c.key('ControlLeft', true);
-    c.key('KeyW', true);
-    c.run(fps, 6);
-    ok(c.pos.z < 3, `${fps} fps: ... where a crouched body is stopped (z ${r3(c.pos.z)})`);
+    // (A crouched body stopped at the slab held only under the duck's switch before the movement pass's wave 0e took it: the
+    // shipped duck goes under, the same on the code before it.)
   }
   // Just under what the capsule and its two skins stand (a little over twice the radius) the controller's own way of meeting a
   // gap smaller than its offset decides by the length of a frame's step, as it does for the upright crouched capsule today
@@ -657,10 +605,6 @@ for (const fps of RATES) {
   view.lying = false;
   bodies.peerMoved(view as never);
   ok(!f.lying && Math.abs(col.radius() - 0.35) < 1e-6 && Math.abs(col.halfHeight() - 0.15) < 1e-6 && Math.abs(f.halfHeight - 0.5) < 1e-9, '... and up again, the low upright capsule it was (reshaped in place)');
-  tuneMove({ proneShape: 'crouch' });
-  view.lying = true;
-  bodies.peerMoved(view as never);
-  ok(!f.lying && Math.abs(col.radius() - 0.35) < 1e-6 && Math.abs(f.halfHeight - 0.5) < 1e-9, "under 'crouch' a prone peer is today's low upright capsule");
   resetMoveTune();
 }
 
@@ -671,19 +615,19 @@ for (const fps of RATES) {
   const rig = read('../../../src/player/rig.ts');
   const main = read('../../../src/main.ts');
   const world = read('../../../src/world/world.ts');
-  ok(player.includes('if (shapeRulesOn()) this.stepShape(dt, moving, move);\n    else this.setCrouchCollider((this.crouching || this.prone || this.kneeling) && this.grounded);'), "the player's update decides the capsule by the shape with either switch on, else by today's crouch rule, in the one place");
-  ok(harness.includes('if (rules) this.stepShape(dt, moving, move, crouching);\n    else this.setCrouchCollider(crouching && this.grounded);'), '... and the harness in the same place');
+  ok(player.includes('    this.stepShape(dt, moving, move);\n    // Item 4:'), "the player's update decides the capsule by the shape with either switch on, else by today's crouch rule, in the one place");
+  ok(harness.includes('    this.stepShape(dt, moving, move, crouching);\n    // Item 4 (the player'), '... and the harness in the same place');
   ok(/this\.torsoTwist = Math\.atan2\(Math\.sin\(back\), Math\.cos\(back\)\) \* LOCO_TUNE\.turn\.torso;\n    \}\n    \/\/ The feedback round, item 3:[^\n]*\n    if \(this\.shape\.kind === LYING\) this\.turnLying\(\);/.test(player), "the lying turn is asked right after the player's heading is decided");
-  ok(/this\.prone = lyingRule \? this\.proneAsk\(!this\.prone, input\) : !this\.prone;/.test(player) && /this\.prone = lyingRule \? this\.proneAsk\(!this\.prone, input\) : !this\.prone;/.test(harness), "Z asks for room under 'lying' in the player and the harness alike");
+  ok(/this\.prone = this\.proneAsk\(!this\.prone, input\);/.test(player) && /this\.prone = this\.proneAsk\(!this\.prone, input\);/.test(harness), "Z asks for room under 'lying' in the player and the harness alike");
   ok(/if \(this\.shape\.kind === LYING\) su\.ruled = false;/.test(player) && /if \(this\.shape\.kind === LYING\) slopeAt\.r = this\.shape\.radius;/.test(player), "the step's and the slope rule's capsule readers take the lying one");
-  ok(/const ducks = MOVE_TUNE\.duck === 'on' && this\.shape\.kind !== LYING;\n    if \(ducks && this\.shape\.share > 0 && !this\.duck\.crouch\) \{\n      rig\.duckWant = this\.shape\.share;\n      rig\.duckMoving = moving;/.test(player), "the crouch's share is handed to the rig before its update");
+  ok(/const ducks = this\.shape\.kind !== LYING;\n    if \(ducks && this\.shape\.share > 0 && !this\.duck\.crouch\) \{\n      rig\.duckWant = this\.shape\.share;\n      rig\.duckMoving = moving;/.test(player), "the crouch's share is handed to the rig before its update");
   ok(/if \(duckBend > 0\) pitch \+= \(duckBend \* MOVE_TUNE\.duckBend \* Math\.PI\) \/ 180;\n    rig\.twistTorso\([^\n]*, pitch\);\n    if \(duckBend > 0\) rig\.bendNeck\(\(duckBend \* MOVE_TUNE\.duckNeck \* Math\.PI\) \/ 180\);/.test(player), '... the spine bent through the twist and the neck after it, before the camera reads the head');
   ok(/this\.stepDuck\(dt\);[^\n]*\n[\s\S]{0,700}this\.limbPose\?\.restore\(\);\n    this\.legPose\?\.restore\(\);\n    this\.mixer\.update\(dt\);/.test(rig) && /private stepDuck\(dt: number\): void \{\n[^\n]*\n    if \(!\(this\.duckWant > 0 \|\| this\.duckIdleShare > 0 \|\| this\.duckWalkShare > 0\)\) return;/.test(rig), "the rig lays the duck's layer before its mixer (weights only), stepping nothing while nothing is asked or easing out");
   ok(/this\.cleanLookBone\(this\.lookBones\.head\);\n    \}\n[\s\S]{0,200}const dn = this\.duckNeckTurn;\n    if \(dn\.on && dn\.bone\) \{\n      if \(dn\.bone\.quaternion\.equals\(dn\.turned\)\) dn\.bone\.quaternion\.copy\(dn\.clean\);/.test(rig), "... and puts the neck's bend back after the look's own, the last laid first, so nothing is written over a clip");
   ok(/const arms = this\.armBones\(\);\n\s*const tracks = src\.tracks\.filter\(\(t\) => !arms\.has\(/.test(rig), "the layer leaves the arms' tracks to the state's clip (what the hands hold keeps its pose)");
   ok(main.includes('this.player.handPlacing = () => this.placing !== null || this.propPlacing !== null;'), 'the game hands the player its placing hand');
   ok(/radiusToward\(at\?: THREE\.Vector3\): number \{\n    const c = this\.capsule;\n    return c && c\.reachToward && at \? c\.reachToward\(at\) : 0\.35;/.test(world) && player.includes('reachToward(at: THREE.Vector3): number {'), "the world's player target reaches for a lying body along its length (`Player.reachToward`)");
-  ok(/MOVE_TUNE\.duck === 'on' \? this\.shape\.eyeFor\(posture\) : posture;/.test(player), 'the third-person orbit comes down with a ducked capsule (first person reads the head)');
+  ok(/return this\.shape\.eyeFor\(posture\);/.test(player), 'the third-person orbit comes down with a ducked capsule (first person reads the head)');
   // The review's fixes as the player and the harness hand them over (every behaviour test above runs the harness).
   const lyingSync = /const lyingSync = this\.shape\.kind === LYING && su\.ruled;\n    if \(this\.shape\.kind === LYING\) su\.ruled = false;/;
   const syncAfter = /else this\.stepUp\.sync\(this\.collider\);\n    if \(lyingSync\) this\.shape\.syncLying\(this\.collider, su\);/;

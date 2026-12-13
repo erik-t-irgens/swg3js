@@ -31,6 +31,11 @@ const RATES = [20, 30, 60, 144, 240] as const;
 const APEX = ((JKA.jumpVelocity * JKA.jumpVelocity) / (2 * JKA.gravity)) * UNIT;
 
 type Harness = typeof H;
+/**
+ * The harness and the modules of the body's shape, climbing and walk it reads, all as they stood at a commit: since the movement
+ * pass's wave 0e took the 'before' switches out of the modules, an older harness reads names today's no longer have.
+ */
+const HARNESS_AS_IT_STOOD = ['tools/swg/tests/grappleBody.ts', 'src/anim/bodyLoco.ts', 'src/anim/climbTune.ts', 'src/anim/drawnHeight.ts', 'src/anim/locoTune.ts', 'src/anim/moveTune.ts', 'src/anim/peerLoco.ts', 'src/player/barSwing.ts', 'src/player/bodyShape.ts', 'src/player/duckPace.ts', 'src/player/footIk.ts', 'src/player/hangClips.ts', 'src/player/hangingRope.ts', 'src/player/ledge.ts', 'src/player/poleClimb.ts', 'src/player/ropeChain.ts', 'src/player/ropeSwing.ts', 'src/player/slopeRule.ts', 'src/player/stairSense.ts', 'src/player/stepUp.ts', 'src/player/vault.ts', 'src/player/wallClimb.ts'];
 
 /** The plain jump through a harness at one rate: the rise from where the last jump began (the frame the movement said so) to the top. */
 async function peak(h: Harness, fps: number): Promise<number> {
@@ -71,7 +76,7 @@ const today: number[] = [];
 for (const fps of RATES) today.push(await peak(H, fps));
 // (The harness as it stood, not handed the mend as every other day-one check's is: `OLD`.)
 OLD.mendJump = false;
-const old = await loadOld<Harness>(['tools/swg/tests/grappleBody.ts', 'src/player/jkaMove.ts'], 'tools/swg/tests/grappleBody.ts', BEFORE);
+const old = await loadOld<Harness>([...HARNESS_AS_IT_STOOD, 'src/player/jkaMove.ts'], 'tools/swg/tests/grappleBody.ts', BEFORE);
 OLD.mendJump = true;
 const before: number[] = [];
 if (old) for (const fps of RATES) before.push(await peak(old, fps));
@@ -97,7 +102,7 @@ if (before.length) {
   const texts = oldTexts(['tools/swg/tests/grappleBody.ts'], BEFORE);
   if (texts) {
     ok(texts.get('tools/swg/tests/grappleBody.ts')!.includes('mendLead') && mendJump(texts.get('tools/swg/tests/grappleBody.ts')!) === texts.get('tools/swg/tests/grappleBody.ts'), "2b: an old harness read out of git comes with the mend in it, once");
-    const mended = await loadOld<Harness>(['tools/swg/tests/grappleBody.ts'], 'tools/swg/tests/grappleBody.ts', BEFORE);
+    const mended = await loadOld<Harness>(HARNESS_AS_IT_STOOD, 'tools/swg/tests/grappleBody.ts', BEFORE);
     const again: number[] = [];
     for (const fps of RATES) again.push(await peak(mended!, fps));
     ok(again.every((v, i) => Object.is(v, today[i])), `2b: and ${BEFORE}'s harness so handed jumps as today's does, to the bit at every rate (${again.map((v) => v.toFixed(4)).join(', ')} m)`);

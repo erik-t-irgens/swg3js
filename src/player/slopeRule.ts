@@ -286,7 +286,7 @@ export class SlopeRule {
 
   /** Whether the crease's settling is on this frame: the caller puts the capsule's collider where the body is before the move. */
   get settling(): boolean {
-    return this.settle > 0 && this.on && LOCO_TUNE.slopeCrease === 'floor';
+    return this.settle > 0;
   }
 
   /** A face met this frame, kept once (a face two rays meet is one face) while there is room. */
@@ -300,11 +300,6 @@ export class SlopeRule {
     this.count = n + 1;
   }
 
-  /** Whether the rule is in force (the tune's switch). */
-  get on(): boolean {
-    return LOCO_TUNE.slopeRule === 'limit';
-  }
-
   /**
    * Before the move: the controller's climb angle the tune's limit, so it will not walk a body up the faces the verdict
    * will not let it stand on. Written only when it changes; under 'before' the controller is the one it was made (55).
@@ -316,16 +311,10 @@ export class SlopeRule {
       this.controller = c;
       this.climbSet = MADE_CLIMB;
     }
-    // Two branches and no ternary: a ternary of a worked number and a constant boxes the number, every frame.
-    if (this.on) {
-      const climb = (LOCO_TUNE.slope.climb * Math.PI) / 180;
-      if (climb !== this.climbSet) {
-        c.setMaxSlopeClimbAngle(climb);
-        this.climbSet = climb;
-      }
-    } else if (this.climbSet !== MADE_CLIMB) {
-      c.setMaxSlopeClimbAngle(MADE_CLIMB);
-      this.climbSet = MADE_CLIMB;
+    const climb = (LOCO_TUNE.slope.climb * Math.PI) / 180;
+    if (climb !== this.climbSet) {
+      c.setMaxSlopeClimbAngle(climb);
+      this.climbSet = climb;
     }
   }
 
@@ -348,7 +337,7 @@ export class SlopeRule {
    * jumped; the caller marks the jump's start and plays it as one. Refused by default, and never under 'before'.
    */
   jumpOff(vel: SlopeVel, pressed: boolean): boolean {
-    if (!pressed || !this.sliding || !this.on || LOCO_TUNE.slopeJump !== 'allowed') return false;
+    if (!pressed || !this.sliding || LOCO_TUNE.slopeJump !== 'allowed') return false;
     const up = JKA.jumpVelocity * UNIT;
     if (vel.y < up) vel.y = up;
     return true;
@@ -372,7 +361,7 @@ export class SlopeRule {
     this.planeNx = Number.NaN;
     this.planeNy = Number.NaN;
     this.planeNz = Number.NaN;
-    if (!grounded || !ruled || !this.on) {
+    if (!grounded || !ruled) {
       this.count = 0;
       this.rayNy = Number.NaN;
       this.slid = 0;
@@ -445,7 +434,7 @@ export class SlopeRule {
     this.lowNow = low;
     let floorNy = this.rayNy;
     if (floorNy >= cosLimit && this.slid > 0 && hit!.timeOfImpact * floorNy - r > FLOOR_TOUCH) floorNy = Number.NaN;
-    if (floorNy >= cosLimit && this.settle > 0 && LOCO_TUNE.slopeCrease === 'floor' && hit!.timeOfImpact * floorNy - r > CREASE_TOUCH) floorNy = Number.NaN;
+    if (floorNy >= cosLimit && this.settle > 0 && hit!.timeOfImpact * floorNy - r > CREASE_TOUCH) floorNy = Number.NaN;
     if (floorNy >= cosLimit) {
       this.slid = 0;
       // Kept on that plane until the body leaves it (`PLANE_HOLD`, `PLANE_REACH`).
@@ -519,7 +508,7 @@ export class SlopeRule {
    * `CREASE_TOUCH`, else held up by the face, and so sliding).
    */
   private armCrease(world: SlopeWorld, body: RAPIER.RigidBody, pass: (c: RAPIER.Collider) => boolean, cosLimit: number): void {
-    if (LOCO_TUNE.slopeCrease !== 'floor' || !(this.at.fall > CREASE_FALL)) return;
+    if (!(this.at.fall > CREASE_FALL)) return;
     if (!this.creaseFan(world, body, pass, cosLimit)) return;
     this.settle = CREASE_SETTLE;
     this.creases++;

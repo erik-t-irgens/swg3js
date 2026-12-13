@@ -6,7 +6,6 @@
 // could be said for it, with the reason beside it.
 //
 // Pure: no three.js and nothing of the page, so the node tests move it as the console does.
-import { MOVE_TUNE, moveBefore, moveSmoothBefore, moveSmooth2Before, moveSmooth3Before } from './moveTune.ts';
 
 export interface ClimbTune {
   /**
@@ -75,28 +74,16 @@ export interface ClimbTune {
   ease: number;
   /**
    * Wall climbing (maker B, the brief's item B; the owner's line 159: "a Breath of the Wild-like wall climbing system that
-   * takes stamina"): 'on' climbs a face steeper than the climb limit and no steeper than upright after moving into it for
-   * `wallStart`; 'before' is the wave 3 commit's body to the bit (nothing is felt for, nothing climbed).
+   * takes stamina"): 'on' climbs a face steeper than the climb limit and no steeper than upright on the use key; 'before' is
+   * the wave 3 commit's body to the bit (nothing is felt for, nothing climbed).
    */
   wall: 'on' | 'before';
-  /** How long W held into a climbable face starts the climb, seconds (the brief's start): a brush along a wall never does. */
-  wallStart: number;
   /** The climb's speeds along the face, m/s (the brief's starts): up, down and sideways. The clips play at the rate that keeps their hands where they are. */
   wallSpeed: { up: number; down: number; side: number };
   /** Stamina on the wall a second (the brief's starts): climbing, and holding still. */
   wallStamina: { climb: number; still: number };
   /** The hands' bracing (the owner's brief's line 19), every number of its feel. */
   brace: BraceTune;
-  /**
-   * Climbing II, phase 2, item 1 (the owner's: "pressing or holding E/Use will actively try to grab the closest ledge if
-   * it's close enough, and will also activate wall grabbing for climbing up/down walls so walking up to a wall doesn't make
-   * you climb it automatically"). 'use': a lip is grabbed and a wall climb started only while the use key, handed to the
-   * climb by the game's one use-key dispatch (`climbTakesUse`), is held: the first lip in the hands' reach (on the ground as
-   * well as in the air), else a climbable face ahead within the start's reach, at once; walking into a wall or falling past
-   * a lip does neither. 'auto': today's (a lip grabbed in the air by moving at it, a wall started by W pressed into it for
-   * `wallStart`).
-   */
-  grab: 'use' | 'auto';
   /** Item 2: 'hop' W at a ledge hops up to a lip above (searched as `hops` says) where there is one, else climbs onto the top; 'before' W climbs onto the top. */
   wUp: 'hop' | 'before';
   /**
@@ -113,8 +100,6 @@ export interface ClimbTune {
    * line, `hopSide` from the body; up straight over it).
    */
   hops: 'band' | 'before';
-  /** Item 5: 'hands' a step up or down along a lip of at most `stepMax` is crossed hand by hand; 'before' a step is the lip's end (or a corner round its side). */
-  steps: 'hands' | 'before';
   /**
    * The small jump off the wall (item 3), as a small jump from the ground: how high it rises, metres (ours: half a plain
    * jump's 0.8 m apex), and how hard it pushes off the face, m/s (the free hang's own push back, `freePush`'s start).
@@ -138,18 +123,6 @@ export interface ClimbTune {
    */
   useReach: number;
   /**
-   * Climbing II, item 6 (maker B): 'shimmy' A or D alone on a wall plays the braced hang's shimmy clips (left and right), at
-   * the rate that keeps their hands where they are at the sideways speed; 'before' the up clip slowed to the sideways share.
-   */
-  wallSide: 'shimmy' | 'before';
-  /**
-   * Item 6: 'held' every hand and foot the clip plants on the face is held where it was planted (its hold, in the world) until
-   * that limb's next reach, and only one limb reaches at a time (one lifted while another is still reaching stays held until
-   * that one is planted again); a limb whose hold the body has moved `holdMost` from where its clip has it reaches anyway.
-   * 'before' each limb is put on the face where the clip has it, frame by frame.
-   */
-  wallLimbs: 'held' | 'before';
-  /**
    * Item 7: 'reach' braced and still, the view turned more than `lookStart` from the wall turns the spine toward it by
    * `lookTwist`; the leading hand (the side looked to) leaves the lip into a reach-back pose held from its hop clip's start
    * (`lookPose` seconds in), reaching `lookArm` of the way toward the view, the trailing hand staying; Space then hops to a lip
@@ -157,19 +130,6 @@ export interface ClimbTune {
    * the hang holds the view free.
    */
   lookAway: 'reach' | 'before';
-  /**
-   * The faults phase 1 found (CLIMB1-notes), each mended behind its own switch. 'ramp': every corner along a lip turns the
-   * hands' faces over the same span either side of it (`CORNER_RAMP`), found to under a millimetre, so the body's heading at a
-   * place on a corner's lip is the place's and never the rail's history (the extra turn at a lip's end differed by frame
-   * rate); 'before' as the rail's sampling put it.
-   */
-  corners: 'ramp' | 'before';
-  /** 'hang': a top shallower than `topMin` behind its lip is no top to stand on (the climb up is refused in words and the body hangs, a wall climb's hang included); 'before': a top the crouched capsule fits on is climbed onto however thin. */
-  thinTop: 'hang' | 'before';
-  /** 'inclusive': a lip exactly as steep as `lipSlope` is shimmied along (a millimetre over a rail step for the rays' own rounding); 'before': refused at its foot. */
-  slopeLimit: 'inclusive' | 'before';
-  /** 'swept': a lip is grabbed where the hands' reach band passed it at any point of the frame's rise or fall, not only where the frame ended (the same grab at any frame rate); 'before': where the frame ended. */
-  grabSweep: 'swept' | 'before';
   /** Item 6: how far a held limb may stand from where its clip has it before it reaches anyway, metres (ours: a forearm, 0.3). */
   holdMost: number;
   /** Item 7: how far the view turns from the wall before the look-away begins, degrees (ours: 100, a little past square to the wall, so a glance along it never lets go). */
@@ -182,48 +142,14 @@ export interface ClimbTune {
   lookArm: number;
   /** Item 7: how far behind a hop reaches, metres (ours: 3, twice the side hop's start, a leap with the whole body behind it). */
   hopBehind: number;
-  /** The least depth behind a lip a top must have to be stood on (`thinTop`), metres (ours: 0.35, the body's own capsule radius). */
+  /** The least depth behind a lip a top must have to be stood on, metres (ours: 0.35, the body's own capsule radius). */
   topMin: number;
-  /**
-   * Climbing II, the feedback round, item 1 (the owner, after playing: "The grab holds you too long"): 'share' a grab (the
-   * jump's, E's from the ground, the grapple haul's hand-over) still starts its clip, but from `grabFreeAt` of its length on
-   * the hang takes the keys: a shimmy, W, a hop, Space, the crouch's let-go and the look-away begin there, the body put on the
-   * hang place and the grab blended into what was asked over the move's own blend (`ease`); a press made earlier in the grab
-   * is kept until then. Nothing asked, the grab plays out as ever. 'whole': today's (the whole grab before any key).
-   */
-  grabFree: 'share' | 'whole';
   /** Item 1: the share of a grab's length after which the hang takes the keys (the round's start, 0.35: the hands are on the lip by then in the braced and free grabs). */
   grabFreeAt: number;
-  /**
-   * Item 2: 'why' a climb up refused says which test failed (the top's room for a crouched body at a depth in from the lip,
-   * or the climb's own way out, up and in) and what it met (a placed thing's template, the course's solid, the ground, a
-   * planting, a building's shell or room) and how far into it, on the message line, and in full on
-   * `__debug.climb({ room: true })`. 'before': today's words ("No room to climb up here.").
-   */
-  roomSay: 'why' | 'before';
-  /**
-   * Item 2 (the owner's idea): 'fit' where today's climb up does not fit, a shorter one is tried before it is refused: its
-   * end nearer the lip (down to half the capsule's radius in), the body tucked crouched where standing would meet something
-   * on the way up (it stays crouched on the top until there is room, as after every climb), a lower way in over the lip (the
-   * lift over it down to `liftLeast`), and all of them again with a brush of `roomBrush` allowed; a climb ending nearer or
-   * tucked has its clip cut where its figure crouches on the top, the rest blended out. 'strict': today's (refused where the
-   * whole climb does not fit).
-   */
-  roomRule: 'fit' | 'strict';
   /** Item 2: how far the body may brush what stands still on a short climb, metres (the round's start, 0.04: under a hand's thickness). */
   roomBrush: number;
   /** Item 2: the least lift over the lip a lower way in is tried down to, metres (ours: nought, the climb's own skin of 0.02 still under the feet; today's lift is 0.05). */
   liftLeast: number;
-  /**
-   * Climbing II, the smoothness round, item 1 (the owner: "I can't grab any of the ledges in the chimney section you made or
-   * any ledges that are that shallow but I should be able to"): 'grab' a lip is the top edge of a face whose top runs back at
-   * least `shelfMin` before anything rises behind it, with `handRoom` clear over it at the hands, whatever stands over or
-   * behind it beyond that (a ladder's rung, a shelf with its next tier behind it, a window sill): the grab looks up a column
-   * of the face for every such edge in its reach band and takes the one nearest the hands' own height, and a hop's probe
-   * looks down a column through every top it passes and takes the one nearest the height it asks about. 'before': phase 2's
-   * (a lip with anything over its band's head is no lip; a hop's probe takes the topmost top in its column).
-   */
-  shelves: 'grab' | 'before';
   /** Item 1: how far a top must run back from its edge before anything rises behind it, metres (the round's start, 0.12: the fingers' and a knuckle's depth). */
   shelfMin: number;
   /** Item 1: how much room over a top at the hands it must have, metres (the round's start, 0.15: a hand's thickness curled over it, and a little). */
@@ -293,16 +219,6 @@ export interface ClimbTune {
   /** Item 1: how long the clip eases into and out of a held frame while it waits for the hands' contact, seconds (ours: 0.1, about three of the clip's own frames at 30 a second). */
   holdEase: number;
   /**
-   * Smoothness III, item 2 (the owner: "the ledge checker doesn't check to see if my body will fit from the ledge to whatever is
-   * beneath it. I clipped through the world by accidentally hopping down to one of the test track's base cubes"): 'fit' every
-   * lip a grab, a hop, a cued hop, a drop and a step along a lip would take is tested for the body that will hang there: the
-   * ground (the terrain's heightfield, which a shape test cannot find a body wholly under) and anything still under the hang,
-   * felt for with one ray from over the lip down past the hanging feet in front of its face, and the move's way checked for the
-   * ground as well as for solids; a lip whose hang meets the ground is no target (a lip within a body's hang of the ground is
-   * stood on or dropped to, never hung from). 'none': Smoothness II's (only what a shape test finds).
-   */
-  targetRoom: 'fit' | 'none';
-  /**
    * Smoothness III, item 4b (Smoothness II's 6b; the owner: "the animation for dropping down to a lower ledge while already on a
    * ledge seems to be repeating the left or right ledge jump animation"): 'drop' a drop to a lower lip (the crouch's tap, a cued
    * drop, S with Space down) plays a move of its own made of two parts of the owner's table (`DROP_PARTS`): the held kind's drop
@@ -333,17 +249,6 @@ export interface ClimbTune {
   freeHops: 'on' | 'off';
   /** Item 4: the free hop up's part of its clip, seconds (the owner's table, `FREE_HOP_PARTS`, names the clip). */
   freeHopParts: { from: number; to: number };
-  /**
-   * Smoothness III, item 4b (Smoothness II's 5b; the owner: "ladder climbing uses the wall climbing animation which is good but it
-   * has a weird repeating hitch where it's not using the whole animation and hands don't take turns grabbing the next rung or
-   * grip"): 'cycle' a ladder's climb plays the wall clip's whole cycle laid over two rungs, one hand reaching per rung in turn,
-   * its phase driven by how far the body has climbed and never restarted per rung (held where it stands between two rungs while
-   * the key is held), the clip's rate held within `ladderStretch` of its own (the body's pace from rung to rung follows from
-   * it, so a near or far rung stretches the reach rather than snapping the clip); each reaching hand eased from where the clip
-   * carries it onto its rung over the reach and held there while the other reaches. 'rung': Smoothness II's (the clip from its
-   * start at every rung).
-   */
-  ladderCycle: 'cycle' | 'rung';
   /** Item 4b: how far a ladder's clip may be played off its own rate, a share either way (the brief's start, 0.2: ±20%). */
   ladderStretch: number;
   /** Item 4b: how far a free ladder's reaching hand is led out round the rungs' front at its reach's middle, metres (ours: 0.2). */
@@ -359,54 +264,20 @@ export interface ClimbTune {
   grabLead: number;
   /** Item 1, the owner's drops' rule: the slowest a drop's stretch between the hands' release and the feet's touch is played, of its own rate (ours: 0.35); a longer fall holds the stretch's last frame until the feet meet the ground. */
   dropRateLeast: number;
-  /**
-   * Item 2 (the owner: "there's a freeze then a jump in the animation before going to the idle"): 'blend' every one-off into or
-   * out of a hang or a wall climb crossfades straight into what follows, `transitionBlend` before its own end, the loop that
-   * follows started at the phase whose pose is nearest the one-off's last; never through the clip that played before it.
-   * 'before': the smoothness round's (the one-off's last frame held, then faded through the clip before it).
-   */
-  transitions: 'blend' | 'before';
   /** Item 2: how long a transition's crossfade is, seconds (ours: 0.25, a little more than the hang's own ease, so the loop is well under way as the one-off ends). */
   transitionBlend: number;
   /** Item 2's measure (`climb({ transitions: true })` and the tests): a bone faster than this many times the faster clip's own fastest is a jump (ours: 2). */
   poseJump: number;
-  /**
-   * Item 7 (the owner: "my camera can snap around and jump quickly in some movements while climbing or shimmying around
-   * corners"): 'eased' while hanging, shimmying, hopping, climbing a wall or topping out, the camera follows the body through a
-   * critically damped follow of `camEase`, and a pull-in at a wall is let out again eased; 'before' the body's own place.
-   */
-  camera: 'eased' | 'before';
   /** Item 7: how quickly the camera's follow catches the body, seconds (ours: 0.12, the follow settling in about a third of a second, never snapping). */
   camEase: number;
   /** Item 7: how long the camera, pulled in at once by a wall while climbing, takes to go back out, seconds (the race view's own 0.5). */
   camOut: number;
   /** Item 7's measure: a frame's change of the camera's place more than this many times the eased follow's own is a snap (ours: 3). */
   camJump: number;
-  /**
-   * Item 8 (the owner: "when grabbing a ledge that is already at an incline or decline, my hands should grab appropriately"):
-   * 'each' each hand's target is the lip at that hand's own place along it from the grab's touch frame on, and where the lower
-   * hand cannot reach its point the body hangs lower; 'before' the grab's hands on the line through the lip's middle.
-   */
-  slopeHands: 'each' | 'before';
-  /**
-   * Item 3 (the owner: "when shimmying takes me around a corner, even a sharp corner, my body tends to phase through the wall
-   * ... using the mesh as either a collider or a guide"): 'spheres' the posed figure's sixteen spheres (src/player/bodySpheres.ts,
-   * measured off the rest mesh at load) are asked of what stands still every frame it hangs, shimmies, hops, climbs a wall or
-   * ducks, and the figure is pushed out of what they are in along its own face (a hand or a foot planted on its lip or face
-   * allowed its contact); 'before' the smoothness round's (nothing asked).
-   */
-  bodyClear: 'spheres' | 'before';
   /** Item 3: how quickly the push eases back in once the need for it falls away, seconds (ours, 0.08: a few frames, so a corner rounded is let go of smoothly; it goes out at once). */
   clearEase: number;
   /** Item 3: the furthest the figure is pushed out, metres (ours, 0.3: about a forearm, past which the hands would leave the lip; a body deeper than that is the hang's own place at fault). */
   clearMost: number;
-  /**
-   * Item 5 (the owner: "when I reach the top, my hand in the animation sometimes can reach above the topmost ledge and grab air
-   * ... dynamically grab lower or deeper in to make it grab actual wall"): 'grip' a wall climb's hand whose hold stands in air
-   * (over the top, past a side, over a hole) is moved to the nearest real grip, down the face under the top or in over the top
-   * onto its edge; 'before' the smoothness round's (a hand with no face under it left as the clip has it).
-   */
-  wallHands: 'grip' | 'before';
   /** Item 5: how far a hand in the air may be moved to find a grip, metres (ours, 0.9: a whole arm's reach and a hand, so a climb clip's hand stretched high over a wall's top still finds the lip under it, and no further). */
   gripSeek: number;
   /**
@@ -421,14 +292,6 @@ export interface ClimbTune {
   pushBack: number;
   /** Item 6: the lift with it, a share of Jedi Academy's own (ours, 1: Jedi Academy's 8.53 m/s). */
   pushUp: number;
-  /**
-   * Climbing II, phase 3 (the owner's "a pole for swinging - swinging between perpendicular poles across a chasm like tomb
-   * raider"): 'on' a still collider that is long, level and thin (`barThin`, `barLength`) with room under it for a hanging body
-   * is a bar (src/player/barShape.ts), never a lip (the ledges' rays pass it), grabbed with E (src/player/barSwing.ts) and swung
-   * on as a pendulum; 'off' phase 3's before, where a bar is whatever the ledge search makes of a thin box (the course's bars
-   * caught free as a lip).
-   */
-  bars: 'on' | 'off';
   /** Phase 3: a bar's cross-section is under this, metres (the brief's start, 0.12: a hand's grip round it; the course's bars are 0.07 and its free beams, 0.2 by 0.3, stay lips). */
   barThin: number;
   /** Phase 3: and its length at least this, metres (the brief's start, 0.8: room for both hands and a shift along it; the course's bars are 4). */
@@ -463,13 +326,6 @@ export interface ClimbTune {
   catchSlack: number;
   /** Phase 3: a blow of at least this much health knocks the body off the bar, straight down (ours, 25: a quarter of a whole health bar; the ledges have no such rule). */
   barKnock: number;
-  /**
-   * Climbing II, phase 4 (the owner's "rope climbing and swinging"): 'on' a rope hangs from its anchor (src/player/hangingRope.ts:
-   * no collider, drawn as the grappling hook's ribbon, free to swing), the course's `rope` piece is one, and E in reach grabs it at
-   * the height met and swings it as a pendulum from the anchor at the body's place along it (src/player/ropeSwing.ts); 'off'
-   * phase 4's before, the course's rope a still column (and nothing hangs).
-   */
-  ropes: 'on' | 'off';
   /**
    * Phase 4: which keys pump the swing (the owner's to choose): 'ad' A toward the view's way and D away from it, W and S climbing
    * up and down; 'ws' the same, and W and S pump as well while the rope swings (past `ropeSwingFrom`), climbing only while it
@@ -518,45 +374,14 @@ export interface ClimbTune {
   ropeLandIn: number;
   /** Phase 4, item 4: and goes in over the top at no more than this, m/s (ours, 2: about the let-go clips' own travel, 4.9 to 6 m over their 2 to 3 s, which the importer takes out). */
   ropeLandWalk: number;
-  /**
-   * Feedback round II, item 0a (the owner: "When on a bar, I think that bar's geometry should not make the camera collide"):
-   * 'pass' the camera's block (`Physics.cameraBlock`, the camera's own call and the thrown saber's) leaves out the bar the hands
-   * hold, the bar just let go of for the length of the flight off it, and the bar a catch reaches for (handed to the engine's ray
-   * as its excluded collider); 'block' the ropes commit's, every bar a wall to the camera.
-   */
-  barCamera: 'pass' | 'block';
-  /**
-   * Item 0b (the owner: "it should settle into a hang much faster if I do nothing. 2-3 swings total"): 'swings' with no pump key
-   * held the swing's damping is worked out from the pendulum's own period at the body's radius on that bar, so its angle falls
-   * from where it was to under `barSettleTo` over `barSettleSwings` swings out and back (W or S held: `swingDamp`, so a swing still
-   * builds); 'damp' the ropes commit's, `swingDamp` whatever is held.
-   */
-  barSettle: 'swings' | 'damp';
   /** Item 0b: a swing let alone settles to under this, degrees either side of straight down (the brief's start, 3: a sway too small to read as a swing). */
   barSettleTo: number;
   /** Item 0b: over this many swings out and back (the owner's "2-3 swings total": the brief's start, 2.5, the middle of his two to three). */
   barSettleSwings: number;
-  /**
-   * Item 0c (the owner: "When we get to just hanging we should use the free hang animation with its shimmying and then switch back
-   * when swinging commences"): 'free' once the swing is under `barHangFrom` with no pump key held, the pose crossfades over
-   * `barHangBlend` from `run_and_swing`'s swing to the ledges' own free-hang loop, the hands on the bar by the ledges' limb solve,
-   * A and D playing the free-hang shimmy clips at the shift's own speed; a pump key, or the swing past `barHangFrom`, crossfades
-   * back to the swing played by its angle; 'swing' the ropes commit's, the swing's clip whatever the swing.
-   */
-  barHang: 'free' | 'swing';
   /** Item 0c: the still hang's loop from a swing under this, degrees either side (the brief's start, 4: a little over where a swing let alone settles, so the loop comes in as it settles). */
   barHangFrom: number;
   /** Item 0c: and the crossfade between the swing's pose and the loop's (either way) over this, seconds (the brief's start, 0.3: a little more than the hang's own ease). */
   barHangBlend: number;
-  /**
-   * Maker B, item 0d (the owner: "The cue for free hang jumping up [is] bad. It should be a very small pull up. Right now both hands
-   * move through and off what I'm grabbing and my body doesn't move up"): 'pull' while the up cue is held on a free hang the hands
-   * stay on the grip (the limbs' solve holding them), the arms bend and the body rises `freeCueRise`, eased in over `freeCueIn`
-   * and back down when the key is let go before the commit; its pose a part of the owner's table (`FREE_CUE_PARTS`, its seconds
-   * `freeCueParts`); the commit as now, from where the cue left the body. 'arms' the ropes commit's (the braced hop's arms,
-   * `FREE_HOP_PARTS.upper`, through and off the grip).
-   */
-  freeCue: 'pull' | 'arms';
   /** Item 0d: how far the body rises in the free hang's up cue, metres on the human male (the brief's start, 0.08: "a very small pull up"). */
   freeCueRise: number;
   /** Item 0d: how long the rise takes to come in (and as long to go back down), seconds (the brief's start, 0.25: a slow, held pull). */
@@ -566,21 +391,6 @@ export interface ClimbTune {
    * held at the rise's share) and the free hop's leg kick (`kickFrom` to `kickTo`, timed to the hop's pull up to its hands' leave).
    */
   freeCueParts: { pullFrom: number; pullTo: number; kickFrom: number; kickTo: number };
-  /**
-   * Item 0e (the owner: "It seems like my body is fully stiff when I do the free hang hop up"): 'kick' under the free hop's arms,
-   * below the spine, the free hang climb's own leg kick (`FREE_CUE_PARTS.kick`, its seconds `freeCueParts.kickFrom` to `kickTo`)
-   * timed to the pull and let go of by the catch, and the sway of item 0f (`swayAmount`) on the hips and legs; 'stiff' the ropes
-   * commit's (the free hang's own legs, held as they hang).
-   */
-  freeHopLegs: 'kick' | 'stiff';
-  /**
-   * Item 0f (the owner: "and also while climbing ladders. Maybe mix in shimmying animations from free hang to give the illusion of
-   * sway"): 'sway' on a free ladder the free hang shimmy's hips and legs laid under the climb's arms, one shimmy step a reach (the
-   * ladder's cycle, `climb.ladderCycle` 'cycle'); on both ladders a lag of the hips and legs driven by the body's own acceleration,
-   * a damped pendulum on the physics' own steps (`swayAmount`, `swayHz`, `swayDamp`), a braced ladder's feet kept on the rungs;
-   * 'stiff' the ropes commit's.
-   */
-  ladderSway: 'sway' | 'stiff';
   /** Item 0f: how much of the hips' lag is drawn (the brief's start, 1: the pendulum's own; 0 draws none, today's). */
   swayAmount: number;
   /** Item 0f: the lag's own swing, swings a second (the brief's start, 1.2: about a hanging body's legs). */
@@ -598,15 +408,6 @@ export interface ClimbTune {
   freeBehind: 'reach' | 'side';
   /** Item 0g: the free look-away's held pose and the hop's start, seconds into its clip (ours, 0.3: the braced look-away's own `lookPose`). */
   freeBehindParts: { pose: number };
-  /**
-   * Climbing II, phase 5 (poles, the owner's "Pole climbing as well would be nice"): 'on' a still collider long, upright and thin
-   * (its cross-section under `poleThin` over a length of at least `poleLength`, src/player/barShape.ts's `poleAxisOf`: the course's
-   * `poles`) is a pole: E in reach grabs it facing it, W and S climb it up and down on `climbing_a_rope_1` (the feet on it, played
-   * backward for down) and stop at its top and its bottom, A and D turn the body round it, the view free (src/player/poleClimb.ts);
-   * the wall climb never takes one for a face. 'off' phase 5's before (the feedback round II's `5421344`), where a pole is whatever
-   * the wall climb and the ledges make of it.
-   */
-  poles: 'on' | 'off';
   /** Phase 5: a pole is no thicker than this across, metres (the brief's start, 0.15: a thick pole or a sapling a fist can still close round; a lamp post's 0.2 is a wall). */
   poleThin: number;
   /** Phase 5: and at least this long, metres (the brief's start, 1.5: a pole a body hangs its whole length on, hands to feet; a short post is not climbed). */
@@ -622,36 +423,15 @@ export interface ClimbTune {
   /**
    * Phase 5 (maker B, item 3): 'fly' Space jumps off the pole along the view (`polePush` across the ground, `poleJumpUp` up) in a
    * flight on the physics' own steps that catches another pole, a bar or a lip in reach on the way as a hop does (src/player/
-   * poleClimb.ts); 'plain' maker A's let-go, straight down (which `climb.poles` 'off' never reaches either).
+   * poleClimb.ts); 'plain' maker A's let-go, straight down.
    */
   poleJump: 'fly' | 'plain';
   /** Phase 5 (maker B): the jump off's push along the view, m/s (ours, 3: a strong shove off with the arms and the feet, about a standing long jump's carry over the flight, enough to reach a pole 2 m off, the course's). */
   polePush: number;
   /** Phase 5 (maker B): how high the jump off rises, metres (ours, 0.5: a small jump's, under the movement's own plain jump of 0.8, the body pushing off from a hold rather than the ground). */
   poleJumpUp: number;
-  /**
-   * Phase 5 (maker B, item 3): 'slide' the crouch slides the body down the pole at `poleSlide`, the hands and feet sliding on it, to
-   * the ground (stood) or the pole's foot (dropped off it), the crouch again letting go at once and W stopping the slide; 'drop'
-   * maker A's let-go, straight down.
-   */
-  poleCrouch: 'slide' | 'drop';
   /** Phase 5 (maker B): the slide down's speed, m/s (ours, 3: a fireman's slide, six times the climb's own and well under a fall's from a few metres). */
   poleSlide: number;
-  /**
-   * Phase 5 (maker B, item 3): 'climb' W at the pole's top with a lip or a floor's edge in reach (behind the body first, then
-   * ahead, then either side) climbs onto it by the ledges' own climb up (src/player/ledge.ts's `climbFrom`); 'stop' maker A's, the
-   * climb stops at the top and nothing more.
-   */
-  poleTop: 'climb' | 'stop';
-  /**
-   * The rope chain round (the owner's ask of 2026-11-18: "the rope in our climbing pass right now is quite lackluster and is just a
-   * straight pipe on a pendulum with no physics or bend"): 'chain' each rope's drawn shape is a chain of points stepped on the
-   * physics' own steps (src/player/ropeChain.ts: pinned at its anchor, its links held to the rope's length, a gentle bend, gravity,
-   * a damping and the weather's wind as a drag, held over the ground and out of what stands still), and with a body on it the
-   * hands a moving pin, the tail swinging after the body; nothing of it feeds back into the body. 'straight' phase 5's (`6e59ce8`):
-   * drawn from the anchor through the hands to its end in a straight line at the swing's angle, as phase 4 drew it.
-   */
-  ropeLook: 'chain' | 'straight';
   /** The rope chain: how many points a rope's chain is laid with (the brief's start, 24: a link of a third of a metre on the course's 8 m rope, a curve that reads as a curve; a whole number from 4 to 64). */
   ropePoints: number;
   /** The rope chain: each of the physics' steps solved in this many substeps (ours, 8: a 480th of a second, so the course's 8 m rope of 24 points hangs 1.2 cm longer than itself, where 4 hang it 4.9 cm long and 2 19 cm: each doubling a quarter of the stretch; a whole number from 1 to 16). */
@@ -675,286 +455,6 @@ export interface ClimbTune {
   ropeLift: number;
   /** The rope chain round, item 3: the drawn twist's lay, metres (ours, 0.14: one turn of a three-strand rope's strands in three and a half times its 4 cm thickness, a hawser's lay: a strand's band every 4.7 cm along it). */
   ropeLay: number;
-}
-
-/**
- * Climbing II, phase 2: every switch the phase adds, at its 'before' setting (what each switch's other word is: today's
- * climbing, `1e7f577`). The course's digest of today (`climbToday.test.ts`) and the wave 4 suites, which test today's rules,
- * set them so; a later maker's switches join this table.
- */
-export const CLIMB_TWO_BEFORE: Readonly<Record<string, string>> = {
-  grab: 'auto',
-  wUp: 'before',
-  spaceOff: 'before',
-  hops: 'before',
-  steps: 'before',
-  // Maker B's: items 6 and 7, and the faults phase 1 found.
-  wallSide: 'before',
-  wallLimbs: 'before',
-  lookAway: 'before',
-  corners: 'before',
-  thinTop: 'before',
-  slopeLimit: 'before',
-  grabSweep: 'before',
-};
-
-/**
- * Every phase 2 switch put to its 'before' setting (today's climbing). Phase 1's climbing also had none of the feedback
- * round's (`CLIMB_FEEDBACK_BEFORE`), so those are put to theirs too: the wave 4 suites and `climbToday.test.ts`, which hold
- * phase 1's rules, ask this one call.
- */
-export function climbTwoBefore(): void {
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_TWO_BEFORE)) t[k] = v;
-  climbFeedbackBefore();
-}
-
-/**
- * Climbing II, the feedback round (after phase 2, the owner's notes from playing): every switch it adds to the climbing, at
- * its other setting (the climbing as `12ae8ad` shipped it). `climbAfter.test.ts` holds phase 2's course with these so.
- */
-export const CLIMB_FEEDBACK_BEFORE: Readonly<Record<string, string>> = {
-  grabFree: 'whole',
-  roomSay: 'before',
-  roomRule: 'strict',
-};
-
-/**
- * The feedback round's switches at their other setting (`12ae8ad`'s climbing and body): the climbing's (`CLIMB_FEEDBACK_BEFORE`)
- * and the body's shape on foot (items 3 and 4, `MOVE_BEFORE` in `moveTune.ts`: prone the crouch's upright capsule, no duck).
- */
-export function climbFeedbackBefore(): void {
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_FEEDBACK_BEFORE)) t[k] = v;
-  moveBefore();
-  // `12ae8ad` had none of the smoothness round's either.
-  climbSmoothBefore();
-}
-
-/**
- * Climbing II, the smoothness round: every switch it adds to the climbing, at its other setting (the climbing as `d2d5bc4`
- * shipped it, the feedback round's). A later maker of the round adds its own switches here (the body's beside them in
- * `moveTune.ts`'s `MOVE_SMOOTH_BEFORE`), so one call puts the whole round back.
- */
-export const CLIMB_SMOOTH_BEFORE: Readonly<Record<string, string>> = {
-  shelves: 'before',
-  hangKeys: 'before',
-  // Maker B's: item 6.
-  diagonals: 'before',
-};
-
-/** The smoothness round's switches at their other setting (the feedback round's climbing and body, `d2d5bc4`). */
-export function climbSmoothBefore(): void {
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_SMOOTH_BEFORE)) t[k] = v;
-  moveSmoothBefore();
-  // `d2d5bc4` had none of Smoothness II's either.
-  climbSmooth2Before();
-}
-
-/**
- * Climbing II, Smoothness II: every switch it adds to the climbing, at its other setting (the climbing as the smoothness
- * round shipped it, `dd88180`). A later maker of the round adds its own here (the body's beside them in `moveTune.ts`), so one
- * call puts the whole round back.
- */
-export const CLIMB_SMOOTH2_BEFORE: Readonly<Record<string, string>> = {
-  hopFlight: 'before',
-  transitions: 'before',
-  camera: 'before',
-  slopeHands: 'before',
-  bodyClear: 'before',
-  wallHands: 'before',
-  pushOff: 'before',
-};
-
-/** Smoothness II's switches at their other setting (the smoothness round's climbing, `dd88180`), the body's (`moveTune.ts`) with them. */
-export function climbSmooth2Before(): void {
-  // (`dd88180` had none of Smoothness III's either: put back first, so Smoothness II's own words below win where a switch is shared.)
-  climbSmooth3Before();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_SMOOTH2_BEFORE)) t[k] = v;
-  moveSmooth2Before();
-}
-
-/**
- * Climbing II, Smoothness III: every switch it adds to the climbing, at its other setting (the climbing as Smoothness II shipped
- * it, `c57c0a5`). A later maker of the round adds its own here (the body's beside them in `moveTune.ts`), so one call puts the
- * whole round back. Item 0 (no drop after topping out) is a fault mended with no switch.
- */
-export const CLIMB_SMOOTH3_BEFORE: Record<string, string> = {
-  hopFlight: 'timed',
-  targetRoom: 'none',
-  dropMove: 'hop',
-  // Maker B's: items 4 and 4b (the free hops; the ladder's whole cycle).
-  freeHops: 'off',
-  ladderCycle: 'rung',
-};
-
-/** A later maker's own puts back (the body's switches, `moveTune.ts`), run after this round's climbing ones. */
-export const CLIMB_SMOOTH3_ALSO: (() => void)[] = [];
-// Maker B's: items 3 and 3b on the body (`move.proneMin`, `move.duckClip`).
-CLIMB_SMOOTH3_ALSO.push(moveSmooth3Before);
-
-/** Smoothness III's switches at their other setting (Smoothness II's climbing, `c57c0a5`). */
-export function climbSmooth3Before(): void {
-  // (`c57c0a5` had none of phase 3's either: put back first, so Smoothness III's own words below win where a switch is shared.)
-  climbBarsBefore();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_SMOOTH3_BEFORE)) t[k] = v;
-  for (const f of CLIMB_SMOOTH3_ALSO) f();
-}
-
-/**
- * Climbing II, phase 3 (bars): every switch it adds, at its other setting (the climbing as Smoothness III shipped it, `955fb04`).
- * A later maker of the round adds its own here (`CLIMB_BARS_ALSO` for one beside the climbing's), so one call puts the whole
- * round back; `climbSmooth3Before` calls it first, so every older round's chain of puts back holds.
- */
-export const CLIMB_BARS_BEFORE: Record<string, string> = {
-  bars: 'off',
-  // (Maker B: the flight off a bar, the catch and the landing; 'plain' maker A's let-go, which 'off' never reaches either.)
-  barFlight: 'plain',
-};
-
-/** A later maker's own puts back (a switch outside the climbing's table), run after the phase's climbing ones. */
-export const CLIMB_BARS_ALSO: (() => void)[] = [];
-
-/** Phase 3's switches at their other setting (Smoothness III's climbing, `955fb04`). */
-export function climbBarsBefore(): void {
-  // (`955fb04` had none of phase 4's either: put back first, so phase 3's own words below win where a switch is shared.)
-  climbRopesBefore();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_BARS_BEFORE)) t[k] = v;
-  for (const f of CLIMB_BARS_ALSO) f();
-}
-
-/**
- * Climbing II, phase 4 (ropes): every switch it adds, at its other setting (the climbing as phase 3 shipped it, `472c90e`). A later
- * maker of the round adds its own here (`CLIMB_ROPES_ALSO` for one beside the climbing's), so one call puts the whole round back;
- * `climbBarsBefore` calls it first, so every older round's chain of puts back holds. (`ropeKeys` is a choice of the round's own,
- * not a before: under 'off' nothing reads it.)
- */
-export const CLIMB_ROPES_BEFORE: Record<string, string> = {
-  ropes: 'off',
-  // (Maker B: the let-go maker A built, the swing's velocity handed to the movement: under 'off' nothing reads it.)
-  ropeLand: 'plain',
-};
-
-/** A later maker's own puts back (a switch outside the climbing's table), run after the phase's climbing ones. */
-export const CLIMB_ROPES_ALSO: (() => void)[] = [];
-
-/** Phase 4's switches at their other setting (phase 3's climbing, `472c90e`). */
-export function climbRopesBefore(): void {
-  // (`472c90e` had none of the feedback round II's either: put back first, so phase 4's own words below win where a switch is shared.)
-  climbFb2Before();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_ROPES_BEFORE)) t[k] = v;
-  for (const f of CLIMB_ROPES_ALSO) f();
-}
-
-/**
- * Climbing II, the feedback round II (the owner's notes after playing the bars, 2026-11-18): every switch it adds, at its other
- * setting (the climbing as phase 4 shipped it, `5e8f23b`). A later maker of the round adds its own here (`CLIMB_FB2_ALSO` for one
- * beside the climbing's), so one call puts the whole round back; `climbRopesBefore` calls it first, so every older round's chain
- * of puts back holds.
- */
-export const CLIMB_FB2_BEFORE: Record<string, string> = {
-  // Maker A's: items 0a to 0c (the bar and the camera, a swing that settles, the free hang on a bar).
-  barCamera: 'block',
-  barSettle: 'damp',
-  barHang: 'swing',
-  // Maker B's: items 0d to 0g (the free hang's up cue, the free hop's legs, the ladders' sway, the free hang's jump behind).
-  freeCue: 'arms',
-  freeHopLegs: 'stiff',
-  ladderSway: 'stiff',
-  freeBehind: 'side',
-};
-
-/** A later maker's own puts back (a switch outside the climbing's table), run after the round's climbing ones. */
-export const CLIMB_FB2_ALSO: (() => void)[] = [];
-
-/** The feedback round II's switches at their other setting (phase 4's climbing, `5e8f23b`). */
-export function climbFb2Before(): void {
-  // (`5e8f23b` had none of phase 5's either: put back first, so the round's own words below win where a switch is shared.)
-  climbPolesBefore();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_FB2_BEFORE)) t[k] = v;
-  for (const f of CLIMB_FB2_ALSO) f();
-}
-
-/**
- * Climbing II, phase 5 (poles): every switch it adds, at its other setting (the climbing as the feedback round II shipped it,
- * `5421344`). A later maker of the round adds its own here (`CLIMB_POLES_ALSO` for one beside the climbing's), so one call puts the
- * whole round back; `climbFb2Before` calls it first, so every older round's chain of puts back holds.
- */
-export const CLIMB_POLES_BEFORE: Record<string, string> = {
-  // Maker A's: items 1 and 2 (what a pole is; on the pole: the grab, the climb up and down, the turn round it).
-  poles: 'off',
-  // Maker B's: items 3 and 4 (off the pole: the jump off and its catch, the slide down, the climb onto the top). Their other
-  // settings are maker A's let-go and stop, which `poles` 'off' never reaches either.
-  poleJump: 'plain',
-  poleCrouch: 'drop',
-  poleTop: 'stop',
-};
-
-/** A later maker's own puts back (a switch outside the climbing's table), run after the round's climbing ones. */
-export const CLIMB_POLES_ALSO: (() => void)[] = [];
-
-/** Phase 5's switches at their other setting (the feedback round II's climbing, `5421344`). */
-export function climbPolesBefore(): void {
-  // (`5421344` had none of the rope chain round's either: put back first, so phase 5's own words below win where a switch is shared.)
-  climbRopeLookBefore();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_POLES_BEFORE)) t[k] = v;
-  for (const f of CLIMB_POLES_ALSO) f();
-}
-
-/**
- * The rope chain round (the owner's ask of 2026-11-18): every switch it adds, at its other setting (the rope as phase 5 drew it,
- * `6e59ce8`: straight from its anchor through the hands to its end). Drawing only: the body is the same under either. A later maker
- * of the round adds its own here (`CLIMB_ROPELOOK_ALSO` for one beside the climbing's), so one call puts the whole round back;
- * `climbPolesBefore` calls it first, so every older round's chain of puts back holds.
- */
-export const CLIMB_ROPELOOK_BEFORE: Record<string, string> = {
-  // Maker A's: items 1 and 2 (the chain, and a body on it).
-  ropeLook: 'straight',
-};
-
-/** A later maker's own puts back (a switch outside the climbing's table), run after the round's climbing ones. */
-export const CLIMB_ROPELOOK_ALSO: (() => void)[] = [];
-
-/** The rope chain round's switches at their other setting (phase 5's rope, `6e59ce8`). */
-export function climbRopeLookBefore(): void {
-  // (`6e59ce8` had none of phase 6's either: put back first, so the round's own words below win where a switch is shared.)
-  climbVaultsBefore();
-  const t = CLIMB_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_ROPELOOK_BEFORE)) t[k] = v;
-  for (const f of CLIMB_ROPELOOK_ALSO) f();
-}
-
-/**
- * Climbing II, phase 6 (vaults and clambers): every switch it adds, at its other setting (the climbing and the body as the rope chain
- * round shipped them, `5333b88`: a run meets an obstacle as it always did). Each key names its table, `move.` the body's
- * (`MOVE_TUNE`, src/anim/moveTune.ts, where the vault lives) and `climb.` the climbing's; a later maker of the round adds its own here
- * (`CLIMB_VAULTS_ALSO` for one outside both), so one call puts the whole round back; `climbRopeLookBefore` calls it first, so every
- * older round's chain of puts back holds.
- */
-export const CLIMB_VAULTS_BEFORE: Record<string, string> = {
-  // Maker A's: items 1 and 2 (what is vaulted, what is clambered).
-  'move.vault': 'off',
-};
-
-/** A later maker's own puts back (a switch outside both tables), run after the round's own. */
-export const CLIMB_VAULTS_ALSO: (() => void)[] = [];
-
-/** Phase 6's switches at their other setting (the rope chain round's climbing and body, `5333b88`). */
-export function climbVaultsBefore(): void {
-  const climb = CLIMB_TUNE as unknown as Record<string, unknown>;
-  const move = MOVE_TUNE as unknown as Record<string, unknown>;
-  for (const [k, v] of Object.entries(CLIMB_VAULTS_BEFORE)) {
-    if (k.startsWith('move.')) move[k.slice(5)] = v;
-    else if (k.startsWith('climb.')) climb[k.slice(6)] = v;
-  }
-  for (const f of CLIMB_VAULTS_ALSO) f();
 }
 
 /**
@@ -1063,15 +563,12 @@ export const CLIMB_TUNE: ClimbTune = {
   regrab: 0.4,
   ease: 0.15,
   wall: 'on',
-  wallStart: 0.25,
   wallSpeed: { up: 1, down: 1.2, side: 0.8 },
   wallStamina: { climb: 8, still: 4 },
   brace: { rule: 'on', tight: 1.4, people: 'on', spaceReach: 1.2, ease: 0.2, reach: 0.7, press: 0.35, moving: 0.4, height: 1.3 },
-  grab: 'use',
   wUp: 'hop',
   spaceOff: 'jump',
   hops: 'band',
-  steps: 'hands',
   offUp: 0.4,
   offPush: 1.5,
   hopDown: 1.5,
@@ -1080,13 +577,7 @@ export const CLIMB_TUNE: ClimbTune = {
   hopArc: 0.1,
   stepMax: 0.5,
   useReach: 0.95,
-  wallSide: 'shimmy',
-  wallLimbs: 'held',
   lookAway: 'reach',
-  corners: 'ramp',
-  thinTop: 'hang',
-  slopeLimit: 'inclusive',
-  grabSweep: 'swept',
   holdMost: 0.3,
   lookStart: 100,
   lookTwist: 40,
@@ -1094,13 +585,9 @@ export const CLIMB_TUNE: ClimbTune = {
   lookArm: 0.6,
   hopBehind: 3,
   topMin: 0.35,
-  grabFree: 'share',
   grabFreeAt: 0.35,
-  roomSay: 'why',
-  roomRule: 'fit',
   roomBrush: 0.04,
   liftLeast: 0,
-  shelves: 'grab',
   shelfMin: 0.12,
   handRoom: 0.15,
   hangKeys: 'cue',
@@ -1118,7 +605,6 @@ export const CLIMB_TUNE: ClimbTune = {
   flightGravity: 20.32,
   arcRise: 0.5,
   holdEase: 0.1,
-  targetRoom: 'fit',
   dropMove: 'drop',
   // The owner's drops' parts (item 4b): the braced release from its start on a quarter second past its hands' release (his 0.35
   // s), well before its feet would meet its own ground (his 0.81); the free release likewise past its measured release (0.233)
@@ -1127,7 +613,6 @@ export const CLIMB_TUNE: ClimbTune = {
   freeHops: 'on',
   // The free hop up's part (item 4): the braced hop up whole, its arms' coil, reach, pull and catch.
   freeHopParts: { from: 0, to: 1.667 },
-  ladderCycle: 'cycle',
   ladderStretch: 0.2,
   ladderArc: 0.2,
   ladderLead: 0.5,
@@ -1136,23 +621,17 @@ export const CLIMB_TUNE: ClimbTune = {
   flightLift: 0.1,
   grabLead: 0.2,
   dropRateLeast: 0.35,
-  transitions: 'blend',
   transitionBlend: 0.25,
   poseJump: 2,
-  camera: 'eased',
   camEase: 0.12,
   camOut: 0.5,
   camJump: 3,
-  slopeHands: 'each',
-  bodyClear: 'spheres',
   clearEase: 0.08,
   clearMost: 0.3,
-  wallHands: 'grip',
   gripSeek: 0.9,
   pushOff: 'jka',
   pushBack: 1,
   pushUp: 1,
-  bars: 'on',
   barThin: 0.12,
   barLength: 0.8,
   swingGravity: 20.32,
@@ -1167,7 +646,6 @@ export const CLIMB_TUNE: ClimbTune = {
   catchReach: 0.6,
   catchSlack: 0.35,
   barKnock: 25,
-  ropes: 'on',
   ropeKeys: 'ad',
   ropeLength: 8,
   ropeGive: 0.15,
@@ -1187,25 +665,18 @@ export const CLIMB_TUNE: ClimbTune = {
   ropeLandBelow: 0.5,
   ropeLandIn: 0.3,
   ropeLandWalk: 2,
-  barCamera: 'pass',
-  barSettle: 'swings',
   barSettleTo: 3,
   barSettleSwings: 2.5,
-  barHang: 'free',
   barHangFrom: 4,
   barHangBlend: 0.3,
-  freeCue: 'pull',
   freeCueRise: 0.08,
   freeCueIn: 0.25,
   freeCueParts: { pullFrom: 0, pullTo: 0.2, kickFrom: 0.15, kickTo: 0.7 },
-  freeHopLegs: 'kick',
-  ladderSway: 'sway',
   swayAmount: 1,
   swayHz: 1.2,
   swayDamp: 0.5,
   freeBehind: 'reach',
   freeBehindParts: { pose: 0.3 },
-  poles: 'on',
   poleThin: 0.15,
   poleLength: 1.5,
   poleClimb: 0.5,
@@ -1215,10 +686,7 @@ export const CLIMB_TUNE: ClimbTune = {
   poleJump: 'fly',
   polePush: 3,
   poleJumpUp: 0.5,
-  poleCrouch: 'slide',
   poleSlide: 3,
-  poleTop: 'climb',
-  ropeLook: 'chain',
   ropePoints: 24,
   ropeSubsteps: 8,
   ropeBend: 0.1,
@@ -1256,7 +724,6 @@ export const CLIMB_RANGES: Record<string, { min: number; max: number }> = {
   freePush: { min: 0, max: 8 },
   regrab: { min: 0, max: 3 },
   ease: { min: 0, max: 1 },
-  wallStart: { min: 0, max: 2 },
   'wallSpeed.up': { min: 0.1, max: 4 },
   'wallSpeed.down': { min: 0.1, max: 4 },
   'wallSpeed.side': { min: 0.1, max: 4 },
@@ -1399,52 +866,21 @@ export const CLIMB_CHOICES: Readonly<Record<string, readonly string[]>> = {
   wall: ['on', 'before'],
   'brace.rule': ['on', 'before'],
   'brace.people': ['on', 'off'],
-  grab: ['use', 'auto'],
   wUp: ['hop', 'before'],
   spaceOff: ['jump', 'before'],
   hops: ['band', 'before'],
-  steps: ['hands', 'before'],
-  wallSide: ['shimmy', 'before'],
-  wallLimbs: ['held', 'before'],
   lookAway: ['reach', 'before'],
-  corners: ['ramp', 'before'],
-  thinTop: ['hang', 'before'],
-  slopeLimit: ['inclusive', 'before'],
-  grabSweep: ['swept', 'before'],
-  grabFree: ['share', 'whole'],
-  roomSay: ['why', 'before'],
-  roomRule: ['fit', 'strict'],
-  shelves: ['grab', 'before'],
   hangKeys: ['cue', 'before'],
   diagonals: ['below', 'before'],
   hopFlight: ['arc', 'timed', 'before'],
-  targetRoom: ['fit', 'none'],
   dropMove: ['drop', 'reverse', 'hop'],
   freeHops: ['on', 'off'],
-  ladderCycle: ['cycle', 'rung'],
-  transitions: ['blend', 'before'],
-  camera: ['eased', 'before'],
-  slopeHands: ['each', 'before'],
-  bodyClear: ['spheres', 'before'],
-  wallHands: ['grip', 'before'],
   pushOff: ['jka', 'before'],
-  bars: ['on', 'off'],
   barFlight: ['fly', 'plain'],
-  ropes: ['on', 'off'],
   ropeKeys: ['ad', 'ws'],
   ropeLand: ['lips', 'plain'],
-  barCamera: ['pass', 'block'],
-  barSettle: ['swings', 'damp'],
-  barHang: ['free', 'swing'],
-  freeCue: ['pull', 'arms'],
-  freeHopLegs: ['kick', 'stiff'],
-  ladderSway: ['sway', 'stiff'],
   freeBehind: ['reach', 'side'],
-  poles: ['on', 'off'],
   poleJump: ['fly', 'plain'],
-  poleCrouch: ['slide', 'drop'],
-  poleTop: ['climb', 'stop'],
-  ropeLook: ['chain', 'straight'],
 };
 
 /**

@@ -1,6 +1,6 @@
 // The slope limit's own frame (wave 2b's review round): `SlopeRule.controllerFor` and `judge`, the two calls the player's
 // update makes every frame a body is on its feet, replayed over walks the grapple's harness records on the real Rapier
-// (standing on flat ground, walking on it, walking over rolling terrain), and under the rule 'before'. What it makes is
+// (standing on flat ground, walking on it, walking over rolling terrain). What it makes is
 // measured with no collection between, and what it asks of the engine counted: the engine's own answers are its cost
 // (about 800 bytes a ray that meets something), so the rule is held to asking as seldom as it says and making nothing
 // else. Run twelve at once by `slopeAlloc.test.ts`; prints one line of JSON.
@@ -33,7 +33,6 @@ interface Recorded {
   filter: number;
 }
 async function record(p: Physics, x: number, y: number, z: number, settle: number, walk: number): Promise<{ rec: Recorded; b: InstanceType<typeof harness.TestBody> }> {
-  LOCO_TUNE.slopeRule = 'limit';
   const b = new harness.TestBody(p);
   b.forward.set(1, 0, 0);
   b.right.set(0, 0, 1);
@@ -89,8 +88,7 @@ function run(n: number): void {
 eval('%NeverOptimizeFunction(run)');
 
 /** Replays a recording through the rule over and over (30,000 frames to warm it), then measures enough passes for `WINDOW` frames with no collection. */
-async function measure(rec: Recorded, b: InstanceType<typeof harness.TestBody>, rule: 'limit' | 'before'): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
-  LOCO_TUNE.slopeRule = rule;
+async function measure(rec: Recorded, b: InstanceType<typeof harness.TestBody>): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
   st.rec = rec;
   st.n = rec.px.length;
   st.i = 0;
@@ -120,7 +118,7 @@ async function measure(rec: Recorded, b: InstanceType<typeof harness.TestBody>, 
   return best;
 }
 
-/** Frames measured at once, at the least: the measure's own few kilobytes a window (the 'before' replay's) are then under 0.05 a frame. */
+/** Frames measured at once, at the least: the measure's own few kilobytes a window are then under 0.05 a frame. */
 const WINDOW = 60000;
 const flat = await makePhysics();
 ground(flat, 0);
@@ -135,16 +133,14 @@ heightChunk(rolling, 0, -32, (x, z) => 3 + 2 * Math.sin(x / 7) * Math.cos(z / 9)
 rolling.stepOnce();
 const roll = await record(rolling, 6, 8, 3.3, 1.5, 8);
 
-const s = await measure(stand.rec, stand.b, 'limit');
-const w = await measure(walk.rec, walk.b, 'limit');
-const r = await measure(roll.rec, roll.b, 'limit');
-const before = await measure(walk.rec, walk.b, 'before');
+const s = await measure(stand.rec, stand.b);
+const w = await measure(walk.rec, walk.b);
+const r = await measure(roll.rec, roll.b);
 console.log(
   JSON.stringify({
     standFrames: s.frames, standBytes: s.bytes, standCasts: s.casts, standClean: s.clean,
     walkFrames: w.frames, walkBytes: w.bytes, walkCasts: w.casts, walkClean: w.clean, walkMetres: walk.rec.metres, walkPasses: w.frames / walk.rec.px.length,
     rollFrames: r.frames, rollBytes: r.bytes, rollCasts: r.casts, rollClean: r.clean, rollMetres: roll.rec.metres, rollPasses: r.frames / roll.rec.px.length, rollGrounded: roll.rec.pg.reduce((a, v) => a + v, 0),
-    beforeFrames: before.frames, beforeBytes: before.bytes, beforeCasts: before.casts, beforeClean: before.clean,
   }),
 );
 flat.world.free();

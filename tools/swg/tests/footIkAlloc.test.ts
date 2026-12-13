@@ -2,7 +2,8 @@
 // `footIkAllocOwn.ts` runs the feet's placement, the stairs' sampler and the drawn body's ease over a skeleton the game
 // draws on the real Rapier, twelve processes at once and every one asserted: standing still on flat ground casts nothing
 // and makes nothing; walking over a staircase casts what the walk's moving feet and the sampler's lattice ask, each cast
-// the engine's own bytes and nothing more; and with every rule at 'before' it asks nothing and makes nothing.
+// the engine's own bytes and nothing more. (Every rule at 'before', which asked nothing and made nothing, went with those
+// switches in the movement pass's wave 0e.)
 //
 // Run: node tools/swg/tests/footIkAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -28,7 +29,6 @@ interface Part {
 interface Answer {
   stand: Part;
   walk: Part;
-  before: Part;
   metres: number;
 }
 const run = () =>
@@ -59,7 +59,6 @@ for (let i = 0; i < all.length; i++) {
   const tag = `process ${i + 1} of 12`;
   ok(a.stand.clean && a.stand.casts === 0 && a.stand.bytes < 0.05 * a.stand.frames, `${tag}: standing still on flat ground the feet and the sampler ask the engine nothing and make ${a.stand.bytes} bytes over ${a.stand.frames} frames (${per(a.stand.bytes, a.stand.frames)} a frame)`);
   ok(a.walk.clean && a.walk.casts > 0 && a.walk.bytes <= a.walk.casts * CAST_MOST + 0.05 * a.walk.frames, `${tag}: walking over a staircase they cast ${(a.walk.casts / a.walk.frames).toFixed(2)} rays a frame and made ${a.walk.bytes} bytes over ${a.walk.frames} frames, ${a.walk.casts ? Math.round(a.walk.bytes / a.walk.casts) : 0} a cast: the engine's answers and nothing more`);
-  ok(a.before.clean && a.before.casts === 0 && a.before.bytes < 0.05 * a.before.frames, `${tag}: under 'before' they ask nothing and make ${a.before.bytes} bytes over ${a.before.frames} frames (${per(a.before.bytes, a.before.frames)} a frame)`);
 }
 const a = all[0];
 note(`walking a figure in its rest pose over the staircase (its feet sliding with the body, the most a walk asks: a clip's planted foot held still asks none): ${(a.walk.casts / a.walk.frames).toFixed(2)} rays a frame at 60 frames a second, about ${Math.round((a.walk.bytes / a.walk.frames))} bytes a frame, all of them the engine's`);

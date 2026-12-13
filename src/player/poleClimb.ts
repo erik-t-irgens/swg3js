@@ -355,11 +355,10 @@ export class PoleClimb {
   }
 
   /**
-   * Feedback round II, item 0a's rule for the pole (`climb.barCamera` 'pass'): the pole the hands hold or are carried onto, which
-   * the camera's block leaves out (the engine's ray handed it as its excluded collider); null otherwise, and always under 'block'.
+   * Feedback round II, item 0a's rule for the pole: the pole the hands hold or are carried onto, which the camera's block leaves
+   * out (the engine's ray handed it as its excluded collider); null otherwise.
    */
   cameraCollider(): BarCollider | null {
-    if (CLIMB_TUNE.barCamera !== 'pass') return null;
     // (Maker B: and the pole jumped off, for the length of the jump's flight, as the bar let go of is.)
     if (this.phase === POLE_FLY) return this.flyCol;
     return this.onPole ? this.pole.col : null;
@@ -383,9 +382,7 @@ export class PoleClimb {
   promptWord(): '' | 'hang' | 'fly' | 'pole' | 'poleDrop' | 'poleSlide' {
     if (this.phase === POLE_NONE) return '';
     if (this.phase === POLE_FLY) return 'fly';
-    const jump = CLIMB_TUNE.poleJump === 'fly';
-    const slide = CLIMB_TUNE.poleCrouch === 'slide';
-    return jump ? (slide ? 'pole' : 'poleDrop') : slide ? 'poleSlide' : 'hang';
+    return CLIMB_TUNE.poleJump === 'fly' ? 'pole' : 'poleSlide';
   }
 
   /** Maker B: a blow of `amount` health taken since the last frame on the pole (the caller measures it): one of `climb.barKnock` or more knocks the body off at the next step, as off a bar. */
@@ -541,7 +538,7 @@ export class PoleClimb {
 
   /** Whether the use key would grab a pole here (the action bar's "climb": in reach, with room on it). */
   canGrab(world: PoleWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.poles !== 'on' || this.holding || li.busy) return false;
+    if (this.holding || li.busy) return false;
     this.qdt = li.dt;
     this.qvy = body.vel.y;
     if (!this.search(world, body.pos, li)) return false;
@@ -553,7 +550,7 @@ export class PoleClimb {
    * are written; the caller zeroes the movement's memories and hands its rig the pole's clip).
    */
   sense(world: PoleWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.poles !== 'on' || this.holding) return false;
+    if (this.holding) return false;
     if (!li.use) this.saidCol = null;
     if (!li.use || li.busy) return false;
     const vy = body.vel.y;
@@ -655,10 +652,10 @@ export class PoleClimb {
         return;
       }
       // Space: under `climb.poleJump` 'fly' the jump off (on the pole, never while still carried onto it), its flight held here on
-      // the steps below; else (and the crouch under `climb.poleCrouch` 'drop', or the crouch again while sliding) let go straight
-      // down, the plain let-go. The crouch under 'slide' begins the slide down, and W stops it.
+      // the steps below; else (and the crouch again while sliding) let go straight down, the plain let-go. The crouch begins the
+      // slide down, and W stops it.
       if (li.jumpPressed && T.poleJump === 'fly' && this.phase === POLE_ON) this.jumpOff(body, li);
-      else if (li.jumpPressed || (li.crouchPressed && (T.poleCrouch !== 'slide' || this.sliding || this.phase !== POLE_ON))) {
+      else if (li.jumpPressed || (li.crouchPressed && (this.sliding || this.phase !== POLE_ON))) {
         this.letGo(body);
         return;
       } else if (li.crouchPressed) {
@@ -793,7 +790,7 @@ export class PoleClimb {
       return;
     }
     if (!fwdHeld || this.stop !== 'top') this.topAsked = false;
-    else if (!this.topAsked && this.phase === POLE_ON && T.poleTop === 'climb' && this.catcher) {
+    else if (!this.topAsked && this.phase === POLE_ON && this.catcher) {
       this.topAsked = true;
       this.climbTop(body);
     }
@@ -1235,12 +1232,9 @@ export class PoleClimb {
     const deg = 180 / Math.PI;
     const A = this.pole;
     return {
-      on: CLIMB_TUNE.poles,
       phase: this.phase === POLE_NONE ? 'none' : this.phase === POLE_GRAB ? 'grab' : this.phase === POLE_FLY ? 'fly' : this.sliding ? 'slide' : 'on',
-      // Maker B: off the pole (the switches, the flight, why the last flight or let-go ended, and the counts).
+      // Maker B: off the pole (the jump's switch, the flight, why the last flight or let-go ended, and the counts).
       jump: CLIMB_TUNE.poleJump,
-      crouch: CLIMB_TUNE.poleCrouch,
-      top: CLIMB_TUNE.poleTop,
       fly: this.phase === POLE_FLY ? { v: [+this.vx.toFixed(2), +this.vy.toFixed(2), +this.vz.toFixed(2)], t: +this.flyT.toFixed(3), top: +this.flyTop.toFixed(3) } : null,
       end: this.end,
       flights: this.flights,

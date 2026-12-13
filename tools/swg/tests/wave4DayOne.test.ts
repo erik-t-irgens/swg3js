@@ -1,30 +1,19 @@
-// Wave 4 of the animations, day one: with `climb.ledges` at 'before', the body is e2b9776's own to the bit, that commit's
-// grapple harness and grapple read out of git (a recorded digest where git cannot answer):
-//  - the harness's body (the player's own movement, slope rule, grapple and controller, frame for frame) over scenes made
-//    for the ledges -- a standing jump with W held at a 2.6 m wall's lip, a running jump at it, a fall past a lip, a crouch
-//    walked off a 3 m top, a shimmy's keys held against a wall, and the grapple hauled up a face to a lip too steep to stand
-//    on -- at 30, 60 and 144 frames a second, every place, velocity and verdict by `Object.is`;
-//  - and under 'on' the same scenes do change (the ledges take the body), so the check above is not blind;
-//  - the pack's fitted clips for the human male (or the tests' own skeleton): every clip the pack fitted at e2b9776, track
-//    by track, value by value; the ledge clips are new and their own.
+// Wave 4 of the animations, day one: the pack's fitted clips for the human male (or the tests' own skeleton) are e2b9776's
+// own to the bit, that commit's pack read out of git (a recorded digest where git cannot answer): every clip the pack fitted
+// at e2b9776, track by track, value by value; the ledge clips are new and their own. (The body's day one, the harness under
+// `climb.ledges` 'before' held to e2b9776's, went in the movement pass's wave 0e with the 'before' records and the step-up's
+// 'before' it needed.)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as Today from './grappleBody.ts';
-import { CLIMB_TUNE, resetClimbTune, climbTwoBefore } from '../../../src/anim/climbTune.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { LEDGE_IDS } from '../../../src/anim/ledgeClips.ts';
 import { STAIR_IDS, moreClips } from '../../../src/anim/locoTable.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
-import { Group, RAPIER, TRIMESH_FLAGS, cleanTrimesh, groups } from '../../../src/core/physics.ts';
 import { loadOldMany } from './oldModules.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
 
-// Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
-// into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
-// controls are climbControls.test.ts's).
-climbTwoBefore();
+
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -35,142 +24,8 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 
 const PRE_WAVE = 'e2b9776';
-/**
- * The digests of the day-one traces under e2b9776's own modules (what a checkout with no history is held to). The body's
- * recorded again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in
- * oldModules.ts): its jumps and drops move at the frame's average speed (it was 'fe635578ea670ea8').
- */
-const BODY_TRACE = '3cb888e4a3b7afba';
+/** The digest of the pack's day-one trace under e2b9776's own modules (what a checkout with no history is held to). */
 const PACK_TRACE = 'a92777031e8f7876';
-
-type Harness = typeof Today;
-type Body = InstanceType<Harness['TestBody']>;
-
-/** Every frame of a body over the scenes, each number written by `Object.is`'s spelling. */
-async function trace(H: Harness): Promise<string[]> {
-  const rows: string[] = [];
-  const n = (v: number) => (Object.is(v, -0) ? '-0' : String(v));
-  const row = (b: Body, tag: string) => rows.push([tag, n(b.pos.x), n(b.pos.y), n(b.pos.z), n(b.vel.x), n(b.vel.y), n(b.vel.z), String(b.grounded), n(b.hp), String(b.grapple.attached), b.grapple.lastLetGo].join(' '));
-  const scene = async (extra?: (p: Today.Physics) => RAPIER.Collider | null) => {
-    const p = await H.makePhysics();
-    H.ground(p, 0);
-    H.box(p, [-3, 0, 2], [3, 2.6, 3], false);
-    const c = extra ? extra(p) : null;
-    p.stepOnce();
-    return { p, c };
-  };
-  const body = (p: Today.Physics, x: number, y: number, z: number) => {
-    const b = new H.TestBody(p) as Body;
-    b.jka.forceLevel = 0;
-    b.place(x, y, z);
-    b.forward.set(0, 0, 1);
-    b.right.set(-1, 0, 0);
-    return b;
-  };
-  for (const fps of [30, 60, 144]) {
-    const dt = 1 / fps;
-    const run = (b: Body, tag: string, seconds: number, each?: (i: number) => void) => {
-      for (let i = 0; i < Math.round(seconds * fps); i++) {
-        each?.(i);
-        b.frame(dt);
-        row(b, tag);
-      }
-    };
-    // A standing jump with W held at the lip.
-    {
-      const { p } = await scene();
-      const b = body(p, 0, 0, 1.2);
-      run(b, `${fps} stand`, 0.3);
-      b.key('KeyW', true);
-      b.key('Space', true);
-      run(b, `${fps} stand`, 2.5, (i) => i === 1 && b.key('Space', false));
-      b.key('KeyW', false);
-    }
-    // A running jump at it.
-    {
-      const { p } = await scene();
-      const b = body(p, 0, 0, -4);
-      run(b, `${fps} run`, 0.3);
-      b.key('KeyW', true);
-      b.key('ShiftLeft', true);
-      run(b, `${fps} run`, 3, (i) => {
-        if (i === Math.round(0.7 * fps)) b.key('Space', true);
-        if (i === Math.round(0.7 * fps) + 1) b.key('Space', false);
-      });
-      b.key('KeyW', false);
-      b.key('ShiftLeft', false);
-    }
-    // A fall past a lip, close in front of the face.
-    {
-      const { p } = await scene();
-      const b = body(p, 0, 4.5, 1.5);
-      run(b, `${fps} fall`, 2);
-    }
-    // A crouch walked off a 3 m top, and A and D held against the wall below.
-    {
-      const p = await H.makePhysics();
-      H.ground(p, 0);
-      H.box(p, [-3, 0, -3], [3, 3, 0], false);
-      p.stepOnce();
-      const b = body(p, 0, 3, -1);
-      run(b, `${fps} crouch`, 0.3);
-      // The crouch key (the game's default bindings: Ctrl or X; C is the class switch).
-      b.key('ControlLeft', true);
-      b.key('KeyW', true);
-      run(b, `${fps} crouch`, 2.5);
-      b.key('KeyW', false);
-      b.key('ControlLeft', false);
-      b.key('KeyA', true);
-      run(b, `${fps} side`, 1);
-      b.key('KeyA', false);
-    }
-    // The grapple hauled up a face to a lip too steep to stand on.
-    {
-      const top = 2.6;
-      const rise = Math.tan((60 * Math.PI) / 180);
-      const { p, c } = await scene((p) => {
-        const v = [-3, 0, 6, 3, 0, 6, 3, top, 6, -3, top, 6, -3, top + rise, 7, 3, top + rise, 7, -3, 0, 7, 3, 0, 7];
-        const idx = [0, 2, 1, 0, 3, 2, 3, 5, 2, 3, 4, 5, 6, 5, 4, 6, 7, 5, 0, 1, 7, 0, 7, 6, 0, 6, 4, 0, 4, 3, 1, 2, 5, 1, 5, 7];
-        const clean = cleanTrimesh(new Float32Array(v), new Uint32Array(idx))!;
-        const d = RAPIER.ColliderDesc.trimesh(clean.vertices, clean.indices, TRIMESH_FLAGS);
-        d.setCollisionGroups(groups(Group.exterior, Group.all));
-        return p.world.createCollider(d);
-      });
-      const b = body(p, 0, 0, 5.2);
-      run(b, `${fps} haul`, 0.3);
-      b.hook(0, top + rise * 0.3, 6.3, 0, 0.5, -Math.sqrt(0.75), c, 4);
-      b.key('KeyF', true);
-      run(b, `${fps} haul`, 3);
-      b.key('KeyF', false);
-    }
-  }
-  return rows;
-}
-
-{
-  CLIMB_TUNE.ledges = 'before';
-  // (And the wall climb's, item B: these scenes press into faces the climb would take.)
-  CLIMB_TUNE.wall = 'before';
-  // (And Stairs II's step-up mend, held to its own day one in playerStepUp.test.ts: at 144 frames a second it puts the collider where
-  // the body is before every move, which these scenes would show.)
-  LOCO_TUNE.step.rule = 'before';
-  const before = await trace(Today);
-  LOCO_TUNE.step.rule = 'mended';
-  resetClimbTune();
-  climbTwoBefore();
-  const on = await trace(Today);
-  const digest = createHash('sha1').update(before.join('\n')).digest('hex').slice(0, 16);
-  const first = on.findIndex((r, i) => r !== before[i]);
-  ok(first >= 0 && on.length === before.length, `under 'on' the same scenes change (from row ${first}: ${on[first]?.split(' ')[0]} ${on[first]?.split(' ')[1]}), so the check is not blind`);
-  const old = await loadOldMany(['tools/swg/tests/grappleBody.ts', 'src/player/grapple.ts'], ['tools/swg/tests/grappleBody.ts'], PRE_WAVE);
-  if (old) {
-    const then = await trace(old[0] as unknown as Harness);
-    const at = before.findIndex((r, i) => r !== then[i]);
-    ok(before.length === then.length && at < 0, `day one: under 'before' the body is ${PRE_WAVE}'s own, frame for frame at 30, 60 and 144 frames a second (${before.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${before[at]} against ${then[at]}` : ''}`);
-    note(`the body's trace digest is ${digest} (BODY_TRACE)`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's trace is held to the digest recorded from it`);
-  ok(digest === BODY_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own modules (${digest})`);
-}
 
 // ---- the pack's fitted clips --------------------------------------------------------------------------------------------------
 {

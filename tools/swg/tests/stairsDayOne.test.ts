@@ -21,7 +21,7 @@ import { FootIk } from '../../../src/player/footIk.ts';
 import { StairSense } from '../../../src/player/stairSense.ts';
 import type { StairCycleFacts } from '../../../src/anim/stairCycle.ts';
 import { Physics, RAPIER, TRIMESH_FLAGS, cleanTrimesh, Group, groups } from '../../../src/core/physics.ts';
-import { loadOldMany } from './oldModules.ts';
+import { goneWords, loadOldMany } from './oldModules.ts';
 import { figure } from './stairsWaveBody.ts';
 
 let checks = 0;
@@ -44,14 +44,13 @@ const before = (): LocoTune => {
   t.stairs.cycle = 'before';
   t.stairs.stepRule = 'before';
   t.stairs.pin = 'off';
-  // And Stairs II's switches and dials at 33d3e67's (which were 9c18665's): the hold, the longest riser and tread, the window,
-  // the mirror and the step-up. Their own day one is stairsTwo.test.ts.
+  // And Stairs II's switches and dials at 33d3e67's (which were 9c18665's): the hold, the longest riser and tread, the window
+  // and the mirror (the step-up's 'before', which none of these traces steps, went in the movement pass's wave 0e).
   t.stairs.hold = 'before';
   t.stairs.riserMax = 0.5;
   t.stairs.treadMax = 4;
   t.stairs.look = 1.6;
   t.stairs.mirror = 'legs';
-  t.step.rule = 'before';
   return t;
 };
 const n = (v: unknown) => (typeof v === 'number' ? (Object.is(v, -0) ? '-0' : String(v)) : String(v));
@@ -120,7 +119,7 @@ function locoTrace(mods: Mods, tune: unknown): string[] {
     const [ob, op] = old as [{ BodyLoco: new (t: never) => Loco; newLocoIn: () => LocoIn }, { PeerLoco: new () => InstanceType<typeof PeerLoco>; PeerIn: new () => PeerIn }];
     // `stairs.pace` changed its meaning in the wave (the share of the class's speed over the clip's own pace, 0.25): 9c18665's
     // was a factor on the class's speed, shipped at 1, which is what 'before' plays.
-    const thenTune = before();
+    const thenTune = goneWords(before());
     thenTune.stairs.pace = 1;
     const then = locoTrace({ BodyLoco: ob.BodyLoco, newLocoIn: ob.newLocoIn, PeerLoco: op.PeerLoco, PeerIn: op.PeerIn }, thenTune);
     const a = off;
@@ -197,7 +196,7 @@ async function feetTrace(mods: FeetMods, tune: LocoTune): Promise<string[]> {
   const d = digest(off);
   if (old) {
     const [of, os] = old as [{ FootIk: typeof FootIk }, { StairSense: typeof StairSense }];
-    const thenTune = before();
+    const thenTune = goneWords(before());
     const then = await feetTrace({ FootIk: of.FootIk, StairSense: os.StairSense }, thenTune);
     const at = off.findIndex((r, i) => r !== then[i]);
     ok(off.length === then.length && at < 0, `day one: with the hips at 'before' (the stride whole, no clearance, no hold) the feet and the stairs' sampler over a figure walked up a staircase and its landing are ${PRE_WAVE}'s at 30, 60 and 144 frames a second (${off.length} rows: every leg bone's turn, the root, the drop, the weight, the sampler's way and casts, by Object.is)${at >= 0 ? `: row ${at} is ${off[at]} against ${then[at]}` : ''}`);

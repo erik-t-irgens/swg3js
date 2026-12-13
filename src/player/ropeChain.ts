@@ -1335,28 +1335,11 @@ export class RopeChains {
     this.drawnBehind = 0;
   }
 
-  /** The frame (see the class): every rope's chain stepped and laid; nothing under 'straight'. */
+  /** The frame (see the class): every rope's chain stepped and laid. */
   frame(ropes: readonly HangingRope[]): void {
-    const on = CLIMB_TUNE.ropeLook === 'chain' && CLIMB_TUNE.ropes === 'on';
     const P = this.peers;
     if (this.updated) this.drawnBehind = this.behind;
     this.updated = false;
-    if (!on) {
-      for (let i = 0; i < ropes.length; i++) {
-        const r = ropes[i];
-        const c = r.chain;
-        if (c) c.live = false;
-        // (The swing's record read by nobody: put back, so a chain made later never takes an old frame's steps.)
-        r.swingSteps = -1;
-      }
-      this.stepsNow = 0;
-      this.hands = 0;
-      this.handsRope = null;
-      // (Nobody's rope taken: their own straight line to the anchor drawn as it always was.)
-      for (let k = 0; k < P.count; k++) P.taken[k] = 0;
-      P.filled = false;
-      return;
-    }
     this.frames++;
     for (let i = 0; i < ropes.length; i++) {
       const r = ropes[i];
@@ -1395,7 +1378,6 @@ export class RopeChains {
   report(ropes: readonly HangingRope[]): Record<string, unknown> {
     const n3 = (v: number) => +v.toFixed(3);
     return {
-      look: CLIMB_TUNE.ropeLook,
       points: pointsWanted(),
       substeps: Math.max(1, Math.round(CLIMB_TUNE.ropeSubsteps)),
       frames: this.frames,

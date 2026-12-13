@@ -161,11 +161,11 @@ export function peerLying(state: string): boolean {
 }
 
 /**
- * Whether a peer's body here lies along them (the feedback round, item 3): the state they sent is a prone one and this
- * browser's own `proneShape` is 'lying', as the player's own capsule then is; `AI_FIX.posture` off stands them as before.
+ * Whether a peer's body here lies along them (the feedback round, item 3): the state they sent is a prone one and the
+ * player's own capsule lies the same way; `AI_FIX.posture` off stands them as before.
  */
 export function peerLiesDown(p: { readonly lying?: boolean }): boolean {
-  return AI_FIX.posture && MOVE_TUNE.proneShape === 'lying' && p.lying === true;
+  return AI_FIX.posture && p.lying === true;
 }
 
 /** A quarter turn about the figure's right axis: a capsule's own up laid along the figure's front (a lying sensor's turn in their frame). */

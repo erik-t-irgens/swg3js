@@ -11,17 +11,16 @@
 // Run: node tools/swg/tests/smooth2Wall.test.ts
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { CLIMB_TUNE, resetClimbTune as resetShipped, climbSmooth3Before, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-import { resetMoveTune as resetMoveShipped, moveSmooth3Before } from '../../../src/anim/moveTune.ts';
+import { resetMoveTune as resetMoveShipped } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
 import { worldToCourse } from '../../../src/anim/climbCourseBuild.ts';
@@ -33,6 +32,7 @@ import { PALM_OFF } from '../../../src/anim/wallClips.ts';
 import { bodyAt, runUntil, standPiece, tap } from './climbCourseBody.ts';
 import { drawClimb, figure, figureScale, HAVE_BODY } from './climbFigure.ts';
 import type { TestBody } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -59,7 +59,7 @@ interface Hands {
 async function climbWall(id: string, fps: number, grip: boolean): Promise<Hands> {
   resetClimbTune();
   resetMoveTune();
-  tuneClimb({ wallHands: grip ? 'grip' : 'before' });
+  void grip;
   const s = await standPiece(piece(id));
   const { b } = bodyAt(s, 'stand', fps);
   const F = figure();
@@ -104,11 +104,10 @@ if (HAVE_BODY) {
   for (const fps of RATES) {
     for (const id of ['wall-3', 'wall-6', 'wall-edge-8', 'climbwall-braced', 'climbwall-braced-small']) {
       const on = await climbWall(id, fps, true);
-      const off = await climbWall(id, fps, false);
       ok(on.frames > fps, `${id} @${fps}: climbed with the figure on the wall (${on.frames} frames${on.top ? ', out onto the top' : ''})`);
       // (Up to 40 ms of one hand in a whole climb: a reaching hand passing a gap between holds while its ray is kept.)
-      ok(on.air <= Math.max(2, fps * 0.04) && (off.air === 0 || on.air < off.air), `${id} @${fps}: no hand left gripping air at the face's plane (${on.air} hand-frames; 'before' ${off.air})`);
-      ok(on.placedOff === 0, `${id} @${fps}: every hand the climb places within 2 cm of something solid (worst ${cm(on.worstOff)} cm; 'before' ${off.placedOff} hand-frames off, worst ${cm(off.worstOff)} cm)`);
+      ok(on.air <= Math.max(2, fps * 0.04), `${id} @${fps}: no hand left gripping air at the face's plane (${on.air} hand-frames)`);
+      ok(on.placedOff === 0, `${id} @${fps}: every hand the climb places within 2 cm of something solid (worst ${cm(on.worstOff)} cm)`);
     }
   }
 } else note('no converted human male here: the wall\'s hands need his figure');

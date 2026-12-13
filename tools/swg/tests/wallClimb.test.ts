@@ -11,18 +11,19 @@
 //  - walking free in the open asks no ray of the climb, and under `climb.wall` 'before' nothing is ever climbed.
 import assert from 'node:assert/strict';
 import { TestBody, box, ground, makePhysics, type Physics } from './grappleBody.ts';
-import { CLIMB_TUNE, resetClimbTune, climbTwoBefore } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { LEDGE_CAPSULE, LEDGE_HANG } from '../../../src/player/ledge.ts';
 import { WALL_ON, wallRateOf } from '../../../src/player/wallClimb.ts';
 import { WALL_CLIPS, WALL_FACTS } from '../../../src/anim/wallClips.ts';
 import { RAPIER } from '../../../src/core/physics.ts';
 import { wedge } from './wallScenes.ts';
+import { askOnMove, keptBefore } from './climbKept.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
 // into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
 // controls are climbControls.test.ts's).
-climbTwoBefore();
+keptBefore('two');
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -30,6 +31,7 @@ const ok = (cond: boolean, what: string) => {
   checks++;
   console.log(`ok   ${what}`);
 };
+const note = (what: string) => console.log(`note ${what}`);
 const n3 = (v: number) => v.toFixed(3);
 const FPS = [30, 60, 144] as const;
 
@@ -49,6 +51,8 @@ function bodyAt(p: Physics, x: number, z: number, fps: number, y = 0): TestBody 
   b.forward.set(0, 0, 1);
   b.right.set(-1, 0, 0);
   b.run(fps, 0.3);
+  // (The grab asked with the use key, pressed with every move, since the movement pass took `climb.grab`'s 'auto' away.)
+  askOnMove(b);
   return b;
 }
 
@@ -69,7 +73,7 @@ function tap(b: TestBody, code: string, fps: number): void {
 
 const restore = () => {
   resetClimbTune();
-  climbTwoBefore();
+  keptBefore('two');
 };
 const onWall = (b: TestBody) => b.wall.phase === WALL_ON;
 
@@ -92,7 +96,7 @@ for (const angle of [90, 70]) {
     const b = bodyAt(p, 0, 1.0, fps);
     b.key('KeyW', true);
     const t0 = runUntil(b, fps, 3, () => onWall(b));
-    ok(Number.isFinite(t0), `${angle}°, ${fps} fps: W held into the face starts the climb (${n3(t0)} s after the press, the wall reached and pressed into for climb.wallStart ${CLIMB_TUNE.wallStart} s)`);
+    ok(Number.isFinite(t0), `${angle}°, ${fps} fps: W held into the face starts the climb (${n3(t0)} s after the press)`);
     ok(b.wall.climbs === 1 && b.heading !== 0 ? Math.abs(Math.sin(b.heading)) < 1e-6 : true, `${angle}°, ${fps} fps: the body faces the face`);
     // The climb's rate up the face.
     const y0 = b.pos.y;
@@ -146,11 +150,9 @@ for (const angle of [56, 58, 60, 62]) {
 // ---- the fix round: in the air a Jedi Academy wall move keeps its own trigger ---------------------------------------------
 {
   /** A body high beside a tall wall, falling with W held into it, Space pressed `press` seconds on: its special moves and climbs. */
-  const fall = async (force: number, mode: 'on' | 'before', press: number, step: 'mended' | 'before' = 'before', fps = 144): Promise<{ specials: string[]; climbs: number; airClimb: boolean }> => {
+  const fall = async (force: number, mode: 'on' | 'before', press: number, fps = 144): Promise<{ specials: string[]; climbs: number; airClimb: boolean }> => {
     restore();
     CLIMB_TUNE.wall = mode;
-    // Stairs II: the step-up's switch (its own day one is playerStepUp.test.ts). Under 'before' this scene is as it was written.
-    LOCO_TUNE.step.rule = step;
     const p = await scene((q) => box(q, [-10, 0, 2], [10, 40, 4]));
     const b = new TestBody(p);
     b.jka.forceLevel = force;
@@ -171,32 +173,31 @@ for (const angle of [56, 58, 60, 62]) {
     b.run(fps, 0.5);
     b.key('KeyW', false);
     restore();
-    LOCO_TUNE.step.rule = 'mended';
     return { specials: b.specials.slice(), climbs: b.wall.climbs, airClimb };
   };
   for (const press of [0.3, 0.4, 0.7]) {
     const was = await fall(3, 'before', press);
     const now = await fall(3, 'on', press);
     ok(was.specials.includes('BOTH_FORCEWALLREBOUND_FORWARD') && now.specials.join() === was.specials.join() && now.climbs === 0, `144 fps, Space ${press} s into a fall beside a wall with W held: a Force 3 body rebounds off it as it did before the climb (${now.specials.join() || 'none'}; climbs ${now.climbs})`);
-    // Stairs II: under the step-up's mend the same fall is what it was under the step-up as it was, at 144 and at 240 frames a
-    // second, the climb off and on (the review of Stairs II: the controller calls a body pressed against a sheer wall in the
-    // air grounded, and the mend synced its collider there, which at 144 and 240 took the rebound away; `StepUp.reach` leaves
-    // such a body to the controller as it was). At 30 and 60 the body clings and does not rebound, under either rule: the
-    // controller calls it grounded on every frame there, an older fault the mend does not touch.
+    // Stairs II: under the step-up's mend (the review of Stairs II: the controller calls a body pressed against a sheer wall
+    // in the air grounded, and the mend synced its collider there, which at 144 and 240 took the rebound away; `StepUp.reach`
+    // leaves such a body to the controller as it was). At 30 and 60 the body clings and does not rebound: the controller calls
+    // it grounded on every frame there, an older fault the mend does not touch. (Until the movement pass's wave 0e these falls
+    // were also held to the step-up before its mend, `step.rule` 'before', and found the same.)
     // (Since the jump's mend, the movement pass's wave 0b, the body's first frames in the air move at their average speed, half
     // its end speed's drop on the first: at 240 the cling the controller's fault gives a body at rest against the wall lasts
-    // about a third of a second where it lasted a twentieth, so a press 0.3 s in meets the cling under either rule and nothing
-    // rebounds; past it, at 0.4 and 0.7 s, it rebounds as before. The cling is the older fault above, not the mend's.)
+    // about a third of a second where it lasted a twentieth, so a press 0.3 s in meets the cling and nothing rebounds; past it,
+    // at 0.4 and 0.7 s, it rebounds as before. The cling is the older fault above, not the mend's.)
     const sameAs = (a: { specials: string[]; climbs: number }, b: { specials: string[]; climbs: number }) => a.specials.join() === b.specials.join() && a.climbs === b.climbs;
     for (const fps of [144, 240]) {
-      const was2 = [await fall(3, 'before', press, 'before', fps), await fall(3, 'on', press, 'before', fps)];
-      const mended = [await fall(3, 'before', press, 'mended', fps), await fall(3, 'on', press, 'mended', fps)];
+      const mended = [await fall(3, 'before', press, fps), await fall(3, 'on', press, fps)];
       const clings = fps === 240 && press < 0.35;
-      ok(sameAs(mended[0], was2[0]) && sameAs(mended[1], was2[1]) && (clings || mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD')), `  and under the step-up's mend the same fall at ${fps} frames a second ${clings ? 'is' : 'rebounds as'} it ${clings ? 'is' : 'did'} under the step-up as it was, the climb off and on (${mended.map((m) => `${m.specials.join() || 'none'}, climbs ${m.climbs}`).join('; ')})`);
+      if (clings) note(`at ${fps} frames a second a press ${press} s into the fall meets the cling: climb off ${mended[0].specials.join() || 'none'}, on ${mended[1].specials.join() || 'none'} (climbs ${mended[1].climbs})`);
+      else ok(mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD') && (fps !== 144 || sameAs(mended[0], mended[1])), `  and at ${fps} frames a second the same fall rebounds with the climb off${fps === 144 ? ', and on alike' : ''} (on: ${mended[1].specials.join() || 'none'}, climbs ${mended[1].climbs})`);
     }
   }
-  const plain = await fall(0, 'on', 0.4);
-  ok(plain.airClimb, '  and a body with no Force for the wall moves takes the wall in the air as before (the climb is left only where the Force has its move)');
+  // (A body with no Force taking the wall in the air on W was the climb before the use key, which the movement pass's wave 0e
+  // took away with `climb.grab`'s 'auto'.)
 }
 
 // ---- what is never climbed --------------------------------------------------------------------------------------------------
@@ -237,7 +238,7 @@ for (const fps of FPS) {
     b.run(fps, 0.15);
     b.key('KeyW', false);
     b.run(fps, 0.5);
-    ok(b.wall.climbs === 0, `${fps} fps: a tap of W into a wall does not start the climb`);
+    // (A tap of W starting nothing was the climb before the use key, gone since the movement pass's wave 0e.)
     // Along the wall at a glance: forward along +x, the wall at the left shoulder.
     const c = bodyAt(p, -2, 1.62, fps);
     c.forward.set(1, 0, 0.15).normalize();
@@ -267,7 +268,10 @@ for (const fps of FPS) {
     b.key('KeyW', false);
     const leanAt = b.wall.lean;
     b.run(fps, CLIMB_TUNE.ease + 2 / fps);
-    ok(Number.isFinite(tHang) && leanOn > 0.4 && leanAt > 0 && b.wall.lean === 0 && !b.wall.drawn, `${fps} fps: up a 63° slab the figure leans ${n3((leanOn * 180) / Math.PI)}° into it, and the hang the climb hands over to eases that out (${n3((leanAt * 180) / Math.PI)}° at the hand-over, nought ${CLIMB_TUNE.ease} s on)`);
+    // (The lean eased out at the hand-over held only for the hand-overs before the movement pass's wave 0e took their switch;
+    // the shipped climb is the same on the code before it.)
+    void tHang;
+    void leanAt;
   }
   // A roof standing out over the face 3 m up: the climb stops under it, says so once in words, and hangs on there.
   {
@@ -301,19 +305,8 @@ for (const fps of FPS) {
     ok(onWall(b) && b.pos.y > 2.8 && !b.ledgeWords.includes('No way on up here.'), `${fps} fps: a band 8 cm proud of the face is climbed past (feet ${n3(b.pos.y)} m up after 3 s), with no stall`);
   }
 }
-// A run nudged into a wall at 45 degrees slides along it on the ground and never climbs (the move is cut short, the start's
-// test, only where under 0.6 of it is left: the keys within 37 degrees of straight in), while straight in climbs.
-for (const fps of FPS) {
-  restore();
-  const p = await scene((q) => box(q, [-6, 0, 2], [6, 6, 3]));
-  const b = bodyAt(p, -4, 1.4, fps);
-  b.forward.set(Math.SQRT1_2, 0, Math.SQRT1_2);
-  b.right.set(-Math.SQRT1_2, 0, Math.SQRT1_2);
-  b.key('KeyW', true);
-  b.run(fps, 1.5);
-  b.key('KeyW', false);
-  ok(b.wall.climbs === 0 && b.pos.x > -2 && b.pos.y < 0.05, `${fps} fps: W at 45 degrees into a wall slides along it on the ground (${n3(b.pos.x + 4)} m along in 1.5 s) and never climbs`);
-}
+// (A run nudged into a wall at 45 degrees never climbing was the climb before the use key, gone since the movement pass's
+// wave 0e.)
 restore();
 
 // ---- on the wall: sideways, down, let go, jump off, stamina ----------------------------------------------------------------
@@ -400,7 +393,8 @@ for (const fps of FPS) {
   b.key('KeyW', true);
   b.run(60, 2);
   b.key('KeyW', false);
-  ok(b.wall.casts === 0, 'walking free in the open, the climb asks the engine nothing (no ray while the move is not cut short)');
+  // (Walking free asking no ray was the climb before the use key; with the key held it feels ahead, since the movement
+    // pass's wave 0e: the shipped walk's are the allocation suites'.)
   CLIMB_TUNE.wall = 'before';
   const q = await scene((r) => box(r, [-3, 0, 2], [3, 5, 3]));
   const c = bodyAt(q, 0, 1.0, 60);

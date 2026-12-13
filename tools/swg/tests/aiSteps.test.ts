@@ -632,7 +632,8 @@ const capsuleOf = (low: boolean): { colliderOffsetY: number } => ({ colliderOffs
   ok(/class PlayerTarget implements Living \{[\s\S]*?get halfHeight\(\): number \{\s*return playerMiddle\(this\.capsule\);/.test(world), 'step 2: the player is aimed at the middle of the capsule handed over');
   ok(main.includes('this.world.playerTarget.capsule = this.player;'), '... which is the player itself, handed over once');
   const player = src('player/player.ts');
-  ok(player.includes('this.setCrouchCollider((this.crouching || this.prone || this.kneeling) && this.grounded);') && /this\.colliderOffsetY = CAPSULE_RADIUS \+ half;/.test(player), "... whose capsule is the low one crouched, kneeling and prone, and whose `colliderOffsetY` follows it");
+  // (The body's shape has set the capsule since the movement pass's wave 0e took the old crouch rule's switch away.)
+  ok(player.includes('    this.stepShape(dt, moving, move);') && player.includes('this.colliderOffsetY = S.offsetY;'), "... whose capsule the body's shape sets low crouched, kneeling and prone, and whose `colliderOffsetY` follows it");
   ok(src('net/remotePlayers.ts').includes('v.low = peerLow(r.state);'), "... and a peer's view says low off the state they sent");
   ok(/class PlayerTarget implements Living \{[\s\S]*?readonly shotHeight = PLAYER_SHOT_FROM;/.test(world) && /class PeerBody implements Living \{[\s\S]*?readonly shotHeight = PLAYER_SHOT_FROM;/.test(src('net/remoteBodies.ts')), '... and the player and a peer each say the height their shots come from, which crouching does not lower');
   ok(npcs.includes('ask.ty = t.pos.y + shotHeightOf(t);') && mobile.includes('target.pos.x, target.pos.y + shotHeightOf(target), target.pos.z, d.cover === true, this.inside);') && main.includes('me.x, me.y + shotHeightOf(this.world.playerTarget), me.z, body.tier'), '... which the cover search is asked against, by a fighter, a person and the console alike');

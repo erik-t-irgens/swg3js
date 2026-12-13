@@ -7,6 +7,8 @@
 //    pole and the ledges then hang from its top);
 //  - at the round's shipped settings, with the round's own numbers of each frame beside them (the pole's phase, where the hands are
 //    up it and round it, drawn and stepped, the way climbed and turned, where it last stopped), its digest recorded from this run.
+// (The movement pass's wave 0e took the round's switches away, and with them the runs at their other setting; the shipped runs
+// remain, held to the digests recorded before.)
 // Maker B adds the round's other scenes to it (off the pole), each recorded at `5421344`'s own code before a line of maker B's was
 // written (its climbing, its harness; only the course's layout file, which stands the poles' tops' row, and the scenes' script
 // copied in), and at the shipped settings with maker B's own numbers of each frame beside maker A's:
@@ -18,11 +20,12 @@
 // Run: node tools/swg/tests/climbPolesAfter.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { climbPolesBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { RATES } from './climbCourseBody.ts';
 import { poleSession, type PoleRun, type PoleScene } from './climbPolesBody.ts';
 import type { TestBody } from './grappleBody.ts';
 import { POLE_TOP_FLOOR, POLE_TOP_LIP } from '../../../src/anim/climbCourse.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -112,10 +115,9 @@ const WHAT: Record<PoleScene, string> = {
 };
 
 for (const scene of ['climb', 'jump', 'top', 'floor'] as const) {
-  for (const off of [true, false]) {
+  for (const off of [false]) {
     resetClimbTune();
-    if (off) climbPolesBefore();
-    const h = createHash('sha256');
+      const h = createHash('sha256');
     const h2 = createHash('sha256');
     const runs: PoleRun[] = [];
     const ends: { held: boolean; s: number; stop: string }[][] = [];

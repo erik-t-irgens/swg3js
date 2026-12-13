@@ -222,8 +222,8 @@ export function tap(b: TestBody, code: string, fps: number): void {
 }
 
 const hangs = (b: TestBody) => b.ledge.phase === LEDGE_HANG;
-/** Climbing II, phase 2: the climb takes the use key (`climb.grab` 'use'), so a script presses E where it grabs or climbs. */
-const useGrab = (): boolean => CLIMB_TUNE.grab === 'use';
+/** Climbing II, phase 2: the climb takes the use key, so a script presses E where it grabs or climbs. */
+const useGrab = (): boolean => true;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const here = (s: Stood, b: TestBody) => worldToCourse(s.frame, s.piece, b.pos.x, b.pos.y, b.pos.z, { x: 0, y: 0, z: 0 });
 const lipNow = (s: Stood, b: TestBody) => nearestLip(s, b.ledge.lip.ex, b.ledge.lip.ey, b.ledge.lip.ez);
@@ -887,7 +887,7 @@ async function roomScript(p: CoursePiece, fps: number, trace: Hash): Promise<Pie
     // How far in from the lip (the piece's own z) the feet stand.
     const lipZ = p.lips[0].a[2];
     run.climb = !b.ledge.holding && b.grounded ? `stood ${r3(c.z - lipZ)} m in at y ${r3(c.y)}` : b.ledgeWords.slice(words0).join(' ') || (b.ledge.holding ? 'still hanging' : `fell to y ${r3(c.y)}`);
-    run.stages.push(`room ${R.rule}: ${R.result || '-'}${R.test ? ` (${R.test}${R.leg ? ` ${R.leg}` : ''}${R.depth === R.depth ? ` ${r3(R.depth)} m in` : ''}${R.met ? `, met ${R.met}` : ''}${R.past === R.past ? ` ${r3(R.past)} m` : ''})` : ''}${R.cut ? ', cut' : ''}`);
+    run.stages.push(`room fit: ${R.result || '-'}${R.test ? ` (${R.test}${R.leg ? ` ${R.leg}` : ''}${R.depth === R.depth ? ` ${r3(R.depth)} m in` : ''}${R.met ? `, met ${R.met}` : ''}${R.past === R.past ? ` ${r3(R.past)} m` : ''})` : ''}${R.cut ? ', cut' : ''}`);
     if (Number.isFinite(took)) run.stages.push(`the climb took ${r3(took)} s`);
     if (!b.ledge.holding) run.stages.push(b.ledge.keepCrouched ? 'kept crouched' : 'standing');
   }

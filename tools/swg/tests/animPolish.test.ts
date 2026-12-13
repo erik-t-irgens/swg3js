@@ -265,7 +265,7 @@ function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floo
   // Wave 3 adds four writers, each by its own line: the drawn body's lag and the feet's drop laid on the root after the
   // sink's write in the same frame (so the sink never puts their work back), the drop taken off a peer's root before its
   // own frame writes it, and a frame off the feet putting the root back where the sink stood it. Each writes only what is
-  // not nought, and under 'before' (`ik.rule`, `stairs.rule`) nothing makes one.
+  // not nought.
   const WAVE3_ROOT = [
     'if (rig && this.drawn.offset !== 0) rig.root.position.y += this.drawn.offset;',
     'if (rig && rig.root.position.y !== this.rootBase) rig.root.position.y = this.rootBase;',

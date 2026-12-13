@@ -19,21 +19,21 @@ import * as THREE from 'three';
 import { ClimbCamFollow } from '../../../src/player/climbCam.ts';
 import { ThirdPersonCamera } from '../../../src/core/camera.ts';
 import { climbCourse } from '../../../src/anim/climbCourse.ts';
-import { CLIMB_TUNE, resetClimbTune as resetShipped, climbSmooth3Before } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped } from '../../../src/anim/climbTune.ts';
 // (Smoothness III's switches at their other setting too: this suite holds Smoothness II's climbing.)
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmooth3Before();
+  keptBefore('smooth3');
 };
-import { resetMoveTune as resetMoveShipped, moveSmooth3Before } from '../../../src/anim/moveTune.ts';
+import { resetMoveTune as resetMoveShipped } from '../../../src/anim/moveTune.ts';
 // (Smoothness III's body switches at their other setting too: this suite holds the body before it.)
 const resetMoveTune = (): void => {
   resetMoveShipped();
-  moveSmooth3Before();
 };
 import { LEDGE_HANG } from '../../../src/player/ledge.ts';
 import type { TestBody } from './grappleBody.ts';
 import { bodyAt, runUntil, shimmy, standPiece, tap } from './climbCourseBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -56,7 +56,7 @@ const input = { locked: false, mouseDX: 0, mouseDY: 0, wheel: 0 } as never;
 
 resetClimbTune();
 resetMoveTune();
-ok(CLIMB_TUNE.camera === 'eased', 'the round ships the climbing camera eased');
+ok(!('camera' in CLIMB_TUNE), 'the climbing camera is always eased (its switch went in the movement pass)');
 
 // ---- 1. the follow alone: the same at every rate ----------------------------------------------------------------------------
 {
@@ -262,7 +262,7 @@ for (const d of DRIVES) {
   const step = main.indexOf('player.stepClimbCam(dt);\n      this.cam.blockOut = player.climbCamOut;');
   const orbit = main.indexOf('this.cam.update(input, player.followAt, blocked, dt, eyes, player.grapple.camScaleNow, player.eyeHeight);');
   ok(step > 0 && orbit > step && orbit - step < 400, 'the frame steps the follow and hands the camera its letting out just before the orbit is placed');
-  ok(player.includes('if (this.camFollow.on && this.camStepped === this.frameNo) return this.followEased.set(this.camFollow.x, this.camFollow.y, this.camFollow.z);') && player.includes('    this.frameNo++;') && player.includes("const climbing = CLIMB_TUNE.camera === 'eased' && this.climbHolds && !this.vault.holding;"), 'the chase follows the eased point only on a frame it was stepped, and only while a climb holds the body (never a vault, phase 6) or after until caught');
+  ok(player.includes('if (this.camFollow.on && this.camStepped === this.frameNo) return this.followEased.set(this.camFollow.x, this.camFollow.y, this.camFollow.z);') && player.includes('    this.frameNo++;') && player.includes("const climbing = this.climbHolds && !this.vault.holding;"), 'the chase follows the eased point only on a frame it was stepped, and only while a climb holds the body (never a vault, phase 6) or after until caught');
   ok(player.includes('    this.camFollow.reset();\n    this.camLastOk = false;'), 'a body stood somewhere fresh starts the follow afresh');
 }
 resetClimbTune();

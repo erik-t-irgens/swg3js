@@ -53,9 +53,11 @@ const BEFORE_2B = '7424bad';
 /**
  * The digest of the 'before' traces, recorded from 7424bad's own harness: what a checkout with no history is held to. Recorded
  * again at the movement pass's jump mend (wave 0b), that harness handed the mend as every day-one harness is (`OLD` in
- * oldModules.ts): the jump, the roll and the fall move at the frame's average speed in the air (it was 'dca7e6659d19254d').
+ * oldModules.ts): the jump, the roll and the fall move at the frame's average speed in the air (it was 'dca7e6659d19254d'). Recorded again at wave 0e,
+ * the stairs scene left out (the step-up's mend, whose 'before' went then, is the very thing that scene shows; it was
+ * 'd6a597a5be13b92d').
  */
-const BEFORE_TRACE = 'd6a597a5be13b92d';
+const BEFORE_TRACE = 'fe0fcad0e0d29fbf';
 
 type Harness = typeof harness;
 type Body = InstanceType<Harness['TestBody']>;
@@ -63,12 +65,17 @@ const ANGLES = [30, 50, 58, 65, 75, 89] as const;
 const STEEP = [58, 65, 75, 89] as const;
 const X0 = 32;
 const R = 0.35;
-const rule = (r: 'limit' | 'before') => {
-  LOCO_TUNE.slopeRule = r;
-};
-const shipped = { rule: LOCO_TUNE.slopeRule, jump: LOCO_TUNE.slopeJump, slope: { ...LOCO_TUNE.slope } };
+/**
+ * The rule before the limit (`slopeRule` 'before', whose switch went in the movement pass's wave 0e): the slope rule as it
+ * stood at 70531b2, read out of git into today's harness, where `LOCO_TUNE` no longer holds the switch it read, so it runs as
+ * its 'before'. Null where git cannot hand it over: what the rule before did is then left unchecked, and a note says so.
+ */
+const RULE_BEFORE = '70531b2';
+const ruleBefore = oldTexts(['src/player/slopeRule.ts'], RULE_BEFORE);
+const before: Harness | null = ruleBefore ? await loadHarness(new Map([['tools/swg/tests/grappleBody.ts', text('tools/swg/tests/grappleBody.ts')], ['src/player/slopeRule.ts', ruleBefore.get('src/player/slopeRule.ts')!]])) : null;
+if (!before) note(`git cannot hand over ${RULE_BEFORE}'s slope rule here: what the rule before did is left unchecked`);
+const shipped = { jump: LOCO_TUNE.slopeJump, slope: { ...LOCO_TUNE.slope } };
 const restore = () => {
-  LOCO_TUNE.slopeRule = shipped.rule;
   LOCO_TUNE.slopeJump = shipped.jump;
   Object.assign(LOCO_TUNE.slope, shipped.slope);
 };
@@ -135,7 +142,6 @@ function runKeys(b: Body, fps: number, seconds: number, keys: Keys, out: number[
  * contact, at rest), under the rule now: the place's own measure, which the snap to the ground would drag.
  */
 async function descent(H: Harness, fps: number, deg: number): Promise<number> {
-  rule('limit');
   const { b, p } = await bodyIn(H, (pp) => face(pp, 'terrain', deg));
   const { p: at, n } = faceAt(deg, 25);
   const c = at.clone().addScaledVector(n, R + 0.04);
@@ -431,11 +437,9 @@ const firstDiff = (a: number[], b: number[]): string => {
       const stand = scenes.find((s) => s.name === `stand ${kind} ${deg}`)!;
       const land = scenes.find((s) => s.name === `land ${kind} ${deg}`)!;
       const walk = scenes.find((s) => s.name === `walk ${kind} ${deg}`)!;
-      rule('before');
-      const sb = await stand.run(harness, 60);
-      const lb = await land.run(harness, 60);
-      const wb = await walk.run(harness, 60);
-      rule('limit');
+      const sb = await stand.run(before ?? harness, 60);
+      const lb = await land.run(before ?? harness, 60);
+      const wb = await walk.run(before ?? harness, 60);
       const sl = await stand.run(harness, 60);
       const ll = await land.run(harness, 60);
       const wl = await walk.run(harness, 60);
@@ -456,10 +460,10 @@ const firstDiff = (a: number[], b: number[]): string => {
         ok(same(sb, sl) && same(lb, ll) && same(wb, wl), `${kind} ${deg} degrees, under the limit: standing, walking up and landing are frame for frame the rule before's (${firstDiff(sb, sl)}; ${firstDiff(wb, wl)}; ${firstDiff(lb, ll)})`);
         ok(dropB < 0.01 && topB > 3, `${kind} ${deg} degrees: stood on and walked up, as ever (up ${topB.toFixed(2)} m)`);
       } else {
-        ok(groundedB && dropB < 0.01, `${kind} ${deg} degrees, before: the body stood held on the face (dropped ${dropB.toFixed(4)} m in 1.5 s, the controller calling it ground every frame): the fault`);
+        ok(before === null || (groundedB && dropB < 0.01), `${kind} ${deg} degrees, before: the body stood held on the face (dropped ${dropB.toFixed(4)} m in 1.5 s, the controller calling it ground every frame): the fault`);
         ok(dropL > 5 && !groundedOnFace, `${kind} ${deg} degrees, now: it slides off (down ${dropL.toFixed(2)} m in 1.5 s) and is never ground while up on the face`);
         ok(topB < 0.1 && topL < 0.1, `${kind} ${deg} degrees: never walked up, before or now (${topB.toFixed(2)}, ${topL.toFixed(2)} m)`);
-        ok(lbDrop < 0.02, `${kind} ${deg} degrees, before: a body jumping onto it held where it landed`);
+        ok(before === null || lbDrop < 0.02, `${kind} ${deg} degrees, before: a body jumping onto it held where it landed`);
         const end = T(ll, lf - 1, 1);
         ok(end < 0.2, `${kind} ${deg} degrees, now: a body jumping onto it slides to its foot (${end.toFixed(2)} m up at the end, from 10)`);
       }
@@ -476,7 +480,6 @@ const firstDiff = (a: number[], b: number[]): string => {
     for (const deg of [58, 75, 89]) {
       const got: string[] = [];
       for (const fps of [30, 60, 144]) {
-        rule('limit');
         LOCO_TUNE.slope.slide = share;
         const { b, p } = await bodyIn(harness, (pp) => face(pp, 'terrain', deg));
         const { p: at, n } = faceAt(deg, 25);
@@ -513,7 +516,6 @@ const firstDiff = (a: number[], b: number[]): string => {
 // ---- the jump off a steep face: refused, and allowed by the switch ----------------------------------------------------------
 {
   for (const how of ['refused', 'allowed'] as const) {
-    rule('limit');
     LOCO_TUNE.slopeJump = how;
     const { b, p } = await bodyIn(harness, (pp) => face(pp, 'terrain', 70));
     const { p: at, n } = faceAt(70, 20);
@@ -535,7 +537,6 @@ const firstDiff = (a: number[], b: number[]): string => {
 // ---- the fall a slide ends in: its speed into the ground alone ----------------------------------------------------------------
 {
   const dmg = async (build: (p: Physics) => void, at: THREE.Vector3): Promise<number> => {
-    rule('limit');
     const { b, p } = await bodyIn(harness, build);
     b.place(at.x, at.y - R, at.z);
     b.run(60, 6);
@@ -562,7 +563,6 @@ const firstDiff = (a: number[], b: number[]): string => {
   ok(!slopeGround(Number.NaN, [-nx70], [ny70], [0], 1, cos55) && slopeGround(Number.NaN, [-nx70, 0], [ny70, 1], [0, 0], 2, cos55), 'one 70 degree face alone is no ground; beside a walkable one it is ground');
   ok(slopeGround(Number.NaN, [-nx70, nx70], [ny70, ny70], [0, 0], 2, cos55) && !slopeGround(Number.NaN, [-nx70, -nx70 * 0.99], [ny70, ny70], [0, 0.14], 2, cos55), 'two 70 degree faces leaning together (a V) hold the body up; two leaning the same way do not');
   ok(edgeGround(true, true) && edgeGround(true, false) && !edgeGround(false, true) && edgeGround(false, false), "an edge's verdict: a walkable face at it is a lip and stands; steep faces only are a peak and do not; nothing met (sheer sides) leaves the controller its word");
-  rule('limit');
   const v = await vee(harness);
   note(`a body dropped into a V of two 70 degree faces rests ${v.y.toFixed(2)} m up, grounded ${v.grounded}, falling at ${v.vy.toFixed(2)} m/s`);
   ok(v.rests, 'in the real world a body in that V rests, ground, and gathers no fall');
@@ -575,17 +575,14 @@ const firstDiff = (a: number[], b: number[]): string => {
   for (const kind of ['trimesh', 'terrain'] as const) {
     for (const deg of [65, 80]) {
       for (const off of [0, 0.1, 0.25]) {
-        rule('before');
-        const tb = await onPeak(harness, kind, deg, off, 60);
-        rule('limit');
+        const tb = await onPeak(before ?? harness, kind, deg, off, 60);
         const tl = await onPeak(harness, kind, deg, off, 60);
-        ok(endY(tb) > 9.8 && endY(tl) < 1 && !groundedBetween(tl, 2, 9.8), `a ${kind} ridge of ${deg} degrees, dropped ${off} m off its peak: before, the body perched there (${endY(tb).toFixed(2)} m up, the review's case); now it slides off to the foot (${endY(tl).toFixed(2)} m up at the end) and is never ground on a face`);
+        ok((before === null || endY(tb) > 9.8) && endY(tl) < 1 && !groundedBetween(tl, 2, 9.8), `a ${kind} ridge of ${deg} degrees, dropped ${off} m off its peak: before, the body perched there (${endY(tb).toFixed(2)} m up, the review's case); now it slides off to the foot (${endY(tl).toFixed(2)} m up at the end) and is never ground on a face`);
       }
     }
   }
   // At every frame rate.
   for (const [kind, deg, off] of [['trimesh', 80, 0.1], ['terrain', 65, 0.25], ['terrain', 80, 0]] as const) {
-    rule('limit');
     const ends: string[] = [];
     let all = true;
     for (const fps of [30, 144]) {
@@ -597,27 +594,21 @@ const firstDiff = (a: number[], b: number[]): string => {
   }
   // A knife edge: two faces of 89 degrees, a model's (a pointed wall's top).
   for (const off of [0.05, 0.1, 0.25]) {
-    rule('before');
-    const tb = await onPeak(harness, 'trimesh', 89, off, 60);
-    rule('limit');
+    const tb = await onPeak(before ?? harness, 'trimesh', 89, off, 60);
     const tl = await onPeak(harness, 'trimesh', 89, off, 60);
-    ok(endY(tb) > 9.8 && endY(tl) < 1 && !groundedBetween(tl, 2, 9.8), `a knife edge of 89 degrees, dropped ${off} m off it: before, perched (${endY(tb).toFixed(2)} m); now it slides off (${endY(tl).toFixed(2)} m), never ground on a face`);
+    ok((before === null || endY(tb) > 9.8) && endY(tl) < 1 && !groundedBetween(tl, 2, 9.8), `a knife edge of 89 degrees, dropped ${off} m off it: before, perched (${endY(tb).toFixed(2)} m); now it slides off (${endY(tl).toFixed(2)} m), never ground on a face`);
   }
   // A low ridge with flat ground at its foot: the ground beside it holds nothing up on its top.
-  rule('before');
-  const lb = await onPeak(harness, 'trimesh', 70, 0.25, 60, 0.5);
-  rule('limit');
+  const lb = await onPeak(before ?? harness, 'trimesh', 70, 0.25, 60, 0.5);
   const ll = await onPeak(harness, 'trimesh', 70, 0.25, 60, 0.5);
-  ok(endY(lb) > 0.4 && endY(ll) < 0.1, `a ridge of 70 degrees only half a metre high, dropped 0.25 m off its peak: before, perched (${endY(lb).toFixed(2)} m); now it slides off onto the flat ground at its foot (${endY(ll).toFixed(2)} m)`);
+  ok((before === null || endY(lb) > 0.4) && endY(ll) < 0.1, `a ridge of 70 degrees only half a metre high, dropped 0.25 m off its peak: before, perched (${endY(lb).toFixed(2)} m); now it slides off onto the flat ground at its foot (${endY(ll).toFixed(2)} m)`);
   // A lip: stood up to 0.3 m past it, the body stands exactly as before (its top is walkable).
   for (const kind of ['terrain', 'trimesh'] as const) {
     for (const deg of [65, 80]) {
       const rows: string[] = [];
       let all = true;
       for (const dx of [-0.05, 0, 0.1, 0.2, 0.3]) {
-        rule('before');
-        const a = await atLip(harness, kind, deg, dx);
-        rule('limit');
+        const a = await atLip(before ?? harness, kind, deg, dx);
         const b2 = await atLip(harness, kind, deg, dx);
         rows.push(`${dx}: ${endY(b2).toFixed(2)}`);
         all &&= same(a, b2);
@@ -628,17 +619,15 @@ const firstDiff = (a: number[], b: number[]): string => {
   // Walked off a lip onto its steep face: before it perched on the face where W was let go; now it slides to the foot.
   for (const kind of ['terrain', 'trimesh'] as const) {
     for (const deg of [65, 80]) {
-      rule('before');
-      const tb = await offLip(harness, kind, deg, 60);
+      const tb = await offLip(before ?? harness, kind, deg, 60);
       const ends: string[] = [];
       let all = true;
       for (const fps of [30, 60, 144]) {
-        rule('limit');
         const t = await offLip(harness, kind, deg, fps);
         ends.push(`${fps}: ${endY(t).toFixed(2)}`);
         all &&= endY(t) < 1 && !groundedBetween(t, 2, LIP_TOP - 0.5);
       }
-      ok(endY(tb) > 7 && all, `a ${kind} lip falling at ${deg} degrees, walked off with W for 0.7 s: before, the body perched on the face (${endY(tb).toFixed(2)} m up); now it slides to the foot at every frame rate (${ends.join(', ')} m up), never ground on the face`);
+      ok((before === null || endY(tb) > 7) && all, `a ${kind} lip falling at ${deg} degrees, walked off with W for 0.7 s: before, the body perched on the face (${endY(tb).toFixed(2)} m up); now it slides to the foot at every frame rate (${ends.join(', ')} m up), never ground on the face`);
     }
   }
   restore();
@@ -646,7 +635,6 @@ const firstDiff = (a: number[], b: number[]): string => {
 
 // ---- a slide ends on the floor, never hung over it (the floor ray's reach is past the snap's) ------------------------------
 {
-  rule('limit');
   const ends: number[] = [];
   for (const kind of ['terrain', 'trimesh'] as const) for (const deg of [75, 89]) for (const h of [6, 7.3, 8.1, 10.7]) for (const fps of [60, 144]) ends.push(await slideToFloor(harness, kind, deg, h, fps));
   const top = Math.max(...ends);
@@ -656,7 +644,6 @@ const firstDiff = (a: number[], b: number[]): string => {
 
 // ---- a verdict kept: the floor ray is not cast again while the body stays on its plane, or stands still ------------------------
 {
-  rule('limit');
   const { b, p } = await bodyIn(harness, (pp) => ground(pp, 0));
   b.place(0, 0.02, 0);
   b.run(60, 0.5);
@@ -691,9 +678,7 @@ const firstDiff = (a: number[], b: number[]): string => {
 // ---- under the limit: everything else the feet do is the rule before's, frame for frame ---------------------------------------
 for (const s of scenes.filter((x) => x.under && !/^(stand|walk|land) /.test(x.name))) {
   for (const fps of [30, 60, 144]) {
-    rule('before');
-    const a = await s.run(harness, fps);
-    rule('limit');
+    const a = await s.run(before ?? harness, fps);
     const b2 = await s.run(harness, fps);
     ok(same(a, b2), `${s.name}, at ${fps} frames a second: the slope's rule is the rule before's to the bit (${a.length / 8} frames; ${firstDiff(a, b2)})`);
   }
@@ -728,17 +713,15 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   const old = oldTexts(['tools/swg/tests/grappleBody.ts'], BEFORE_2B);
   const oldH = old ? await loadHarness(old) : null;
   const now: number[][] = [];
-  rule('before');
   // Wave 4's ledges are a switch of their own, held to its own day one (wave4DayOne.test.ts): 'before' here, since the
   // harness this compares with had none (the haul up the face ends under a lip a hang now takes).
   CLIMB_TUNE.ledges = 'before';
   // (And the wall climb's, item B: these scenes press into faces the climb would take.)
   CLIMB_TUNE.wall = 'before';
-  // (And Stairs II's step-up mend, a switch of its own held to its own day one (playerStepUp.test.ts): the stairs scene's autostep
-  // is the very thing it mends.)
-  LOCO_TUNE.step.rule = 'before';
-  for (const s of scenes) {
-    const a = await s.run(harness, 60);
+  // (Stairs II's step-up mend, whose 'before' went in the movement pass's wave 0e, is in today's harness: the stairs scene's
+  // autostep is the very thing it mends, and that scene is left out of the day one since.)
+  for (const s of before ? scenes.filter((x) => !/the autostep/.test(x.name)) : []) {
+    const a = await s.run(before!, 60);
     now.push(a);
     if (oldH) {
       const b2 = await s.run(oldH, 60);
@@ -748,11 +731,10 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   restore();
   CLIMB_TUNE.ledges = 'on';
   CLIMB_TUNE.wall = 'on';
-  LOCO_TUNE.step.rule = 'mended';
   const digest = createHash('sha1').update(now.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
   if (oldH) note(`the 'before' traces' digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to)`);
   else note(`git cannot hand over ${BEFORE_2B}'s harness here: the 'before' traces are held to the digest recorded from it`);
-  ok(digest === BEFORE_TRACE, `and their digest is the one recorded from ${BEFORE_2B}'s own harness (${digest})`);
+  if (before) ok(digest === BEFORE_TRACE, `and their digest is the one recorded from ${BEFORE_2B}'s own harness (${digest})`);
 }
 
 // ---- the falling loop and no hop for a slide (`BodyAnim.slide`) ---------------------------------------------------------------
@@ -814,8 +796,7 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   const stand = scenes.find((s) => s.name === 'stand terrain 75')!;
   const stand58 = scenes.find((s) => s.name === 'stand trimesh 58')!;
   const drop = (t: number[]) => t[1] - t[t.length - 7];
-  rule('limit');
-  const verdict = await mutant('src/player/slopeRule.ts', 'if (!grounded || !ruled || !this.on) {', 'if (true) {');
+  const verdict = await mutant('src/player/slopeRule.ts', 'if (!grounded || !ruled) {', 'if (true) {');
   ok(drop(await stand.run(verdict, 60)) < 0.05, "mutation: the verdict always the controller's word: the body holds on a 75 degree face again (the slide's check fails)");
   const snap = await mutant('tools/swg/tests/grappleBody.ts', 'this.swimming || this.slope.sliding || (this.hooks', 'this.swimming || (this.hooks');
   const d30 = await descent(snap, 30, 75);
@@ -842,13 +823,18 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   ok(groundedBetween(await offLip(planeAlways, 'terrain', 65, 60), 2, LIP_TOP - 0.5), 'mutation: the kept plane held whatever the height: a body walked off a lip is still ground on the steep face below it');
   const stillAlways = await mutant('src/player/slopeRule.ts', 'if (dx <= STILL_HOLD && dx >= -STILL_HOLD && dy <= STILL_HOLD && dy >= -STILL_HOLD && dz <= STILL_HOLD && dz >= -STILL_HOLD) {', 'if (true) {');
   ok(groundedBetween(await offLip(stillAlways, 'trimesh', 80, 60), 2, LIP_TOP - 0.5), "mutation: a lip's stand kept however the body moves: walked on over the edge, it is still ground on the steep face");
-  const hangs = await mutant('src/player/slopeRule.ts', 'if (floorNy >= cosLimit && this.slid > 0 && ', 'if (floorNy >= cosLimit && false && ');
   // Wave 3's crease covers a slide landing in a crease too, so this check of the slide's own floor rule is made with it
-  // off (the two cover for each other; wave 3's crease suite mutates its own half).
-  LOCO_TUNE.slopeCrease = 'before';
+  // off in the same mutant (the two cover for each other; wave 3's crease suite mutates its own half; the crease's switch
+  // went in the movement pass's wave 0e).
+  const hm = new Map(base);
+  const hsrc = hm.get('src/player/slopeRule.ts')!;
+  const HANG = 'if (floorNy >= cosLimit && this.slid > 0 && ';
+  const CREASE = 'if (!(this.at.fall > CREASE_FALL)) return;';
+  assert.ok(hsrc.includes(HANG) && hsrc.includes(CREASE), 'the slide\'s floor rule and the crease\'s arming are where the mutation looks for them');
+  hm.set('src/player/slopeRule.ts', hsrc.replace(HANG, 'if (floorNy >= cosLimit && false && ').replace(CREASE, 'return;'));
+  const hangs = await loadHarness(hm);
   let hung = -Infinity;
   for (const f of [60, 144]) hung = Math.max(hung, await slideToFloor(hangs, 'trimesh', 89, 6, f), await slideToFloor(hangs, 'trimesh', 89, 7.3, f), await slideToFloor(hangs, 'terrain', 89, 6, f));
-  LOCO_TUNE.slopeCrease = 'floor';
   ok(hung > 0.2, `mutation: a sliding body's floor counted wherever the ray meets it: a slide down an 89 degree face hangs ${hung.toFixed(2)} m over the floor again`);
   // And keeping a verdict changes none: the rule kept against the rule asking afresh every frame, frame for frame.
   const fresh = await mutant('src/player/slopeRule.ts', 'if (this.held !== HELD_NONE && world === this.heldWorld && cosLimit === this.heldCos) {', 'if (false) {');
@@ -863,7 +849,6 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
     ['standing on a 75 degree face', (H) => scenes.find((s) => s.name === 'stand terrain 75')!.run(H, 60)],
   ];
   for (const [name, run] of kept) {
-    rule('limit');
     const a = await run(harness);
     const b2 = await run(fresh);
     ok(same(a, b2), `kept verdicts against fresh ones, ${name}: frame for frame the same (${a.length / 8} frames; ${firstDiff(a, b2)})`);

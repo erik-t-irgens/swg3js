@@ -13,18 +13,20 @@
 //     set to; down to a lower lip with S and Space; diagonally; the nearest of two lips taken; the way there arced by `hopArc`;
 //  5. stepped lips crossed hand by hand up to `stepMax`, the hands on their lips throughout; past it the end, as before
 //     (`climb.steps`);
-// and each switch's other word is today's (the course's digest of today with every one at 'before', `climbToday.test.ts`).
+// and each kept switch's other word is today's (`climb.wUp`, `spaceOff` and `hops` set a hop's or a jump's distance and stayed
+// switches in the movement pass; `grab` and `steps` went, the use key and the hands' steps the only way).
 import assert from 'node:assert/strict';
-import { CLIMB_TUNE, climbSmoothBefore, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune as resetShipped, tuneClimb } from '../../../src/anim/climbTune.ts';
 /** The smoothness round's switches at their other setting throughout: this suite holds the climbing as it stood before that round (`climbSmoothBefore`). */
 const resetClimbTune = (): void => {
   resetShipped();
-  climbSmoothBefore();
+  keptBefore('smooth');
 };
 import { climbCourse, lipPiece, type CoursePiece } from '../../../src/anim/climbCourse.ts';
 import { climbTakesUseFirst, LEDGE_HANG, LEDGE_MOVE } from '../../../src/player/ledge.ts';
 import { bodyAt, hop, jump, nearestLip, runCourse, runUntil, shimmy, standPiece, tap, type Stood } from './climbCourseBody.ts';
 import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -40,7 +42,7 @@ const hangs = (b: TestBody) => b.ledge.phase === LEDGE_HANG;
 const G = 800 * 0.0254;
 
 resetClimbTune();
-ok(CLIMB_TUNE.grab === 'use' && CLIMB_TUNE.wUp === 'hop' && CLIMB_TUNE.spaceOff === 'jump' && CLIMB_TUNE.hops === 'band' && CLIMB_TUNE.steps === 'hands', 'the new controls ship on (the owner asked for them): grab use, W hops, Space jumps off, hops in a band, steps by hand');
+ok(CLIMB_TUNE.wUp === 'hop' && CLIMB_TUNE.spaceOff === 'jump' && CLIMB_TUNE.hops === 'band' && !('grab' in CLIMB_TUNE) && !('steps' in CLIMB_TUNE), 'the new controls ship on (the owner asked for them): W hops, Space jumps off, hops in a band, and the use key grabs and the hands step, always');
 
 /** A body at a piece's start, grabbed onto its lip by a standing jump with E held after it (null where it was not). */
 async function grabbed(id: string | CoursePiece, start: string, fps: number): Promise<{ s: Stood; b: TestBody; w: ReturnType<typeof bodyAt>['w'] } | null> {
@@ -121,17 +123,7 @@ const lipOf = (s: Stood, b: TestBody) => nearestLip(s, b.ledge.lip.ex, b.ledge.l
     ok(no.ledge.grabs === 0 && yes.ledge.grabs === 1 && hangs(yes), `${fps} fps: falling past a 2.6 m lip moving at it, no E passes it and E held grabs it`);
   }
   // The dispatch's rule: falling on foot the climb has the key first; standing, rising or carried, never.
-  ok(climbTakesUseFirst('use', true, false, -1) && !climbTakesUseFirst('use', true, true, 0) && !climbTakesUseFirst('use', true, false, 2) && !climbTakesUseFirst('use', false, false, -1) && !climbTakesUseFirst('auto', true, false, -1), "the use key goes to the climb first only on foot and falling, under 'use' (standing, rising, riding, or under 'auto': the dispatch's own chain first)");
-  // Today's: under 'auto' W held into the wall climbs it (after `wallStart`), with no E.
-  tuneClimb({ grab: 'auto' });
-  for (const fps of RATES) {
-    const s = await standPiece(piece('wall-3'));
-    const { b } = bodyAt(s, 'stand', fps);
-    b.key('KeyW', true);
-    const t = runUntil(b, fps, 2, () => b.wall.holding);
-    b.key('KeyW', false);
-    ok(Number.isFinite(t) && t >= CLIMB_TUNE.wallStart, `${fps} fps: under grab 'auto' W held into the wall climbs it with no E, after pressing in for wallStart (${n3(t)} s)`);
-  }
+  ok(climbTakesUseFirst(true, false, -1) && !climbTakesUseFirst(true, true, 0) && !climbTakesUseFirst(true, false, 2) && !climbTakesUseFirst(false, false, -1), 'the use key goes to the climb first only on foot and falling');
   resetClimbTune();
 }
 

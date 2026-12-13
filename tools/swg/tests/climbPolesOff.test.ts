@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CLIMB_POLES_BEFORE, CLIMB_TUNE, climbPolesBefore, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune, tuneClimb } from '../../../src/anim/climbTune.ts';
 import { climbCourse, POLE_TOP_FLOOR, POLE_TOP_LIP } from '../../../src/anim/climbCourse.ts';
 import { pieceLabel } from '../../../src/anim/climbLabels.ts';
 import { courseWayToWorld } from '../../../src/anim/climbCourseBuild.ts';
@@ -26,6 +26,7 @@ import { LEDGE_FACTS, LEDGE_REST, LEDGE_ROLES } from '../../../src/anim/ledgeCli
 import { fillActions, newPromptActions, newPromptState, PROMPT_WORDS } from '../../../src/ui/promptRules.ts';
 import { TestBody, box, ground, makePhysics } from './grappleBody.ts';
 import { RATES, bodyAt, standPiece } from './climbCourseBody.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -301,16 +302,12 @@ function look(b: TestBody, x: number, z: number): void {
   ok(all, `a pole caught in a jump's flight begins its drawn carry on the frame's own step at every rate (${rows.join('; ')})`);
 }
 
-// ---- the fixer: the course's pole label follows `climb.poles` (its other setting the base commit's words) --------------------------
+// ---- the course's pole label ------------------------------------------------------------------------------------------------------
 {
   const poles = climbCourse({ pieces: ['poles'] }).pieces[0];
   resetClimbTune();
-  tuneClimb({ poles: 'off' });
-  const off = pieceLabel(poles);
-  resetClimbTune();
   const on = pieceLabel(poles);
-  ok(off.title === 'Poles (phase 5)' && off.what === 'Poles come with phase 5', `under \`climb.poles\` 'off' the course's poles say what \`5421344\` said ("${off.title}" / "${off.what}"), the wall climb taking them`);
-  ok(/^Poles \d/.test(on.title) && on.what.startsWith('E grabs a pole'), `and under 'on' what to try on them ("${on.title}")`);
+  ok(/^Poles \d/.test(on.title) && on.what.startsWith('E grabs a pole'), `the course's poles say what to try on them ("${on.title}")`);
 }
 
 // ---- a wall in the way, a bar in reach, a lip in reach ---------------------------------------------------------------------------
@@ -502,37 +499,21 @@ function look(b: TestBody, x: number, z: number): void {
   j.b.physics.world.removeRigidBody(j.b.body);
 }
 
-// ---- the other settings: maker A's let-go and stop ---------------------------------------------------------------------------------
+// ---- the other setting of the jump: maker A's let-go -------------------------------------------------------------------------------
 {
+  // (`climb.poleJump` sets a jump's distance and stays a switch; the crouch's drop and the stop at the top went with `poleCrouch` and
+  // `poleTop` in the movement pass.)
   resetClimbTune();
-  climbPolesBefore();
-  const own = CLIMB_POLES_BEFORE.poleJump === 'plain' && CLIMB_POLES_BEFORE.poleCrouch === 'drop' && CLIMB_POLES_BEFORE.poleTop === 'stop' && CLIMB_TUNE.poleJump === 'plain' && CLIMB_TUNE.poleCrouch === 'drop' && CLIMB_TUNE.poleTop === 'stop';
-  resetClimbTune();
-  ok(own && CLIMB_TUNE.poleJump === 'fly' && CLIMB_TUNE.poleCrouch === 'slide' && CLIMB_TUNE.poleTop === 'climb', "the round's put back sets maker B's three switches to maker A's let-go and stop ('plain', 'drop', 'stop'); the game ships 'fly', 'slide' and 'climb'");
-  tuneClimb({ poleJump: 'plain', poleCrouch: 'drop', poleTop: 'stop' });
+  ok(CLIMB_TUNE.poleJump === 'fly' && !('poleCrouch' in CLIMB_TUNE) && !('poleTop' in CLIMB_TUNE), "the game ships `climb.poleJump` 'fly'");
+  tuneClimb({ poleJump: 'plain' });
   const { b } = await poleWorld(60);
   grabAndClimb(b, 60, 1);
   look(b, 0, -1);
   tapKey(b, 'Space', 60);
   const plain = !b.pole.holding && b.pole.flights === 0;
   b.physics.world.removeRigidBody(b.body);
-  const c = await poleWorld(60);
-  grabAndClimb(c.b, 60, 1);
-  tapKey(c.b, 'KeyX', 60);
-  const drop = !c.b.pole.holding && c.b.pole.slides === 0;
-  c.b.physics.world.removeRigidBody(c.b.body);
-  const s = await standPiece(climbCourse({ pieces: ['pole-top-lip'], poleTops: true }).pieces[0]);
-  const t = bodyAt(s, 'stand', 60).b;
-  t.key('KeyW', true);
-  t.key('KeyE', true);
-  run(t, 60, 1);
-  t.key('KeyE', false);
-  run(t, 60, 6);
-  t.key('KeyW', false);
-  const stop = t.pole.holding && t.pole.stop === 'top' && t.ledge.climbsFrom === 0;
-  t.physics.world.removeRigidBody(t.body);
   resetClimbTune();
-  ok(plain && drop && stop, `under the other settings Space lets go straight down (${plain}), the crouch drops (${drop}) and W at the top stops there (${stop}), maker A's`);
+  ok(plain, `under 'plain' Space lets go straight down (${plain}), maker A's`);
 }
 
 // ---- other players, the action bar ---------------------------------------------------------------------------------------------------
@@ -565,7 +546,7 @@ function look(b: TestBody, x: number, z: number): void {
   const P2 = (await poleWorld(60)).b.pole;
   const wordsOf = () => P2.promptWord();
   const w0 = wordsOf();
-  tuneClimb({ poleJump: 'plain', poleCrouch: 'drop' });
+  tuneClimb({ poleJump: 'plain' });
   ok(w0 === '' && P2.promptWord() === '', 'off the pole it says nothing');
   resetClimbTune();
 }

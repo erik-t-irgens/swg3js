@@ -20,16 +20,17 @@ import { WALL_ON, type WallClimb } from '../../../src/player/wallClimb.ts';
 import { LimbPlace } from '../../../src/player/limbPlace.ts';
 import { BraceIn, HandBrace } from '../../../src/player/brace.ts';
 import { Stamina } from '../../../src/anim/locoClass.ts';
-import { CLIMB_TUNE, climbTwoBefore } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE } from '../../../src/anim/climbTune.ts';
 import { WALL_IDS, wallClipName } from '../../../src/anim/wallClips.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
 import { figureScaleOf } from '../../../src/player/peerHang.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
+import { keptBefore } from './climbKept.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
 // into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
 // controls are climbControls.test.ts's).
-climbTwoBefore();
+keptBefore('two');
 
 let scavenges = 0;
 new PerformanceObserver((l) => {
@@ -263,6 +264,7 @@ b.place(0, 0, 1);
 b.forward.set(0, 0, 1);
 b.right.set(-1, 0, 0);
 b.run(60, 0.3);
+b.key('KeyE', true);
 b.key('KeyW', true);
 for (let i = 0; i < 240 && st.wall.phase !== WALL_ON; i++) b.frame(1 / 60);
 for (let i = 0; i < 600; i++) b.frame(1 / 60);

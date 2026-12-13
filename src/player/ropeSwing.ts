@@ -585,7 +585,7 @@ export class RopeSwing {
 
   /** Whether the use key would grab a rope here (the action bar's: in reach, with room under it). */
   canGrab(world: RopeWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.ropes !== 'on' || this.holding || li.busy) return false;
+    if (this.holding || li.busy) return false;
     if (!this.search(body.pos, body.vel.y, li)) return false;
     return this.roomFor(world, body, li);
   }
@@ -633,7 +633,7 @@ export class RopeSwing {
    * are written; the caller zeroes the movement's memories and hands its rig the rope's clips).
    */
   sense(world: RopeWorld, body: LedgeBody, li: LedgeIn): boolean {
-    if (CLIMB_TUNE.ropes !== 'on' || this.holding) return false;
+    if (this.holding) return false;
     if (!li.use) this.saidRope = null;
     if (!li.use || li.busy) return false;
     const vy = body.vel.y;
@@ -1569,7 +1569,7 @@ export class RopeSwing {
     this.phase = ROPE_NONE;
     this.ended = true;
     this.landedNow = landed;
-    this.outDur = CLIMB_TUNE.transitions === 'blend' ? CLIMB_TUNE.transitionBlend : CLIMB_TUNE.ease;
+    this.outDur = CLIMB_TUNE.transitionBlend;
     this.outT = this.outDur;
     this.regrabT = CLIMB_TUNE.regrab;
     this.airT = Number.NaN;
@@ -1669,7 +1669,7 @@ export class RopeSwing {
       ty = o0y + (o1y - o0y) * w - pos.y;
       tz = o0z + (o1z - o0z) * w - pos.z;
     }
-    const blend = CLIMB_TUNE.transitions === 'blend' ? CLIMB_TUNE.transitionBlend : CLIMB_TUNE.ease;
+    const blend = CLIMB_TUNE.transitionBlend;
     if (this.landFrame < blend) {
       // (Linear, as the rig's own crossfade of the flight's clip into the landing's is.)
       const v = this.landFrame / blend;
@@ -1693,14 +1693,13 @@ export class RopeSwing {
     if (lift > 0) this.offY += lift;
   }
 
-  /** Every rope's column switched as `climb.ropes` says, and the ropes nobody holds swung by themselves over the frame's time (`dtNow`, a field: no number crosses the call). */
+  /** Every rope's column kept off, and the ropes nobody holds swung by themselves over the frame's time (`dtNow`, a field: no number crosses the call). */
   freeRopes(): void {
     const list = this.ropes;
-    const on = CLIMB_TUNE.ropes === 'on';
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
       r.sync();
-      if (on && !r.held) {
+      if (!r.held) {
         r.dt = this.dtNow;
         r.stepFree();
       }
@@ -1710,7 +1709,7 @@ export class RopeSwing {
   /**
    * The fixer: once a frame, at the very top of the caller's update, before anything has the body (so on a frame the rope's own
    * flight or landing has it, and a bar's, a ledge's, a wall's, a ride's, as on a frame of the movement): every rope's column
-   * switched as `climb.ropes` says and the ropes nobody holds swung by themselves over the frame's time. It was stepped from the
+   * kept off and the ropes nobody holds swung by themselves over the frame's time. It was stepped from the
    * hang's own frame and from `tick` (the movement's) alone, so a rope let go of into a landing hung still at its let-go angle for
    * the whole flight and landing, and every rope stood still while the body was on a bar or a ledge; a grab's frame stepped the
    * others twice.
@@ -1863,7 +1862,6 @@ export class RopeSwing {
     const deg = 180 / Math.PI;
     const r = this.rope;
     return {
-      on: CLIMB_TUNE.ropes,
       keys: CLIMB_TUNE.ropeKeys,
       phase: this.phase === ROPE_NONE ? 'none' : this.phase === ROPE_GRAB ? 'grab' : this.phase === ROPE_FLY ? 'fly' : this.phase === ROPE_LAND ? 'land' : 'hang',
       // Maker B, item 4: the let-go's flight and landing (the band foreseen or met, the top over the feet, the stand, why the last flight ended).

@@ -11,14 +11,15 @@
 //  - The player's chains query the planet's world with a ray and a box made once, every group but the terrain's, their ground the
 //    terrain's cached heights (`nearHeightIfCached`: never a read that makes a block).
 //  - The frame loop and `__debug.advance` both call `drawRopes` after the physics' step; the console's climb report says the chains.
-//  - The round's other setting puts back through `climbPolesBefore` (so every older digest's chain of puts back holds).
+//  - The rope is always drawn as the chain: its switch went in the movement pass.
 //
 // Run: node tools/swg/tests/climbRopeChainWiring.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CLIMB_ROPELOOK_BEFORE, CLIMB_TUNE, climbPolesBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { CLIMB_TUNE, resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { ROPE_JOINTS } from '../../../src/anim/ropeClips.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -66,8 +67,5 @@ ok(frameDraws === 1 && advanceDraws === 1, 'the frame loop and `__debug.advance`
 ok(/this\.physics\.step\(dt\);[\s\S]{0,1200}this\.player\.drawRopes\(this\.cam\.camera, window\.innerHeight\);/.test(main), '... `__debug.advance` after its physics step');
 ok(main.includes('ropeChain: p.ropeChains.report(p.rope.ropes),'), "the console's climb report says the chains");
 resetClimbTune();
-climbPolesBefore();
-ok(Object.entries(CLIMB_ROPELOOK_BEFORE).every(([k, v]) => (CLIMB_TUNE as unknown as Record<string, unknown>)[k] === v), "`climbPolesBefore` puts the round's switches back to their other settings (so every older digest's chain holds)");
-resetClimbTune();
-ok(CLIMB_TUNE.ropeLook === 'chain', "and the round ships 'chain'");
+ok(!('ropeLook' in CLIMB_TUNE), 'the rope is always drawn as the chain (its switch went in the movement pass)');
 console.log(`climbRopeChainWiring: ${checks} checks passed`);

@@ -146,10 +146,6 @@ export class StairSense {
     const moved = Math.sqrt((at.x - this.px) * (at.x - this.px) + (at.z - this.pz) * (at.z - this.pz));
     this.px = at.x;
     this.pz = at.z;
-    if (tune.rule !== 'stairs') {
-      this.reset();
-      return 0;
-    }
     if (!at.measure) this.known = false;
     if (!at.reads) return this.way;
     const sp = Math.sqrt(at.vx * at.vx + at.vz * at.vz);

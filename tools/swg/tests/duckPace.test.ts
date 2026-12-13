@@ -19,13 +19,14 @@ import { readFileSync } from 'node:fs';
 import { TestBody, box, ground, heightChunk, makePhysics, type Physics } from './grappleBody.ts';
 import { RAPIER, TRIMESH_FLAGS, cleanTrimesh } from '../../../src/core/physics.ts';
 import { MOVE_DIALS } from '../../../src/anim/moveDials.ts';
-import { MOVE_SMOOTH_BEFORE, MOVE_TUNE, MOVE_TUNE_SHIPPED, resetMoveTune, tuneMove } from '../../../src/anim/moveTune.ts';
-import { climbSmoothBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { MOVE_TUNE, MOVE_TUNE_SHIPPED, resetMoveTune, tuneMove } from '../../../src/anim/moveTune.ts';
+import { resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { BodyLoco, newLocoIn, type LocoRig } from '../../../src/anim/bodyLoco.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { BODY_CAPSULE, CROUCH_TALL, DUCK_CLEAR, LYING, STAND_TALL } from '../../../src/player/bodyShape.ts';
 import { DuckPace, lieTall } from '../../../src/player/duckPace.ts';
 import { JKA, UNIT } from '../../../src/player/jkaMove.ts';
+import { keptBefore } from './climbKept.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -41,17 +42,14 @@ resetClimbTune();
 
 // ---- 1. the table ------------------------------------------------------------------------------------------------------------
 {
-  ok(MOVE_TUNE.duckPace === 'height' && MOVE_SMOOTH_BEFORE.duckPace === 'before', "the pace by height ships on (the owner's ask), its other setting 'before' in MOVE_SMOOTH_BEFORE");
+  ok(!('duckPace' in MOVE_TUNE), "the pace by height is always on (its switch went in the movement pass's wave 0e)");
   ok(MOVE_TUNE_SHIPPED.crouchAt === 1.05 && MOVE_TUNE_SHIPPED.crouchBand === 0.05 && MOVE_TUNE_SHIPPED.paceCurve === 1 && MOVE_TUNE_SHIPPED.proneUnder === 0.8 && MOVE_TUNE_SHIPPED.proneAhead === 1.2 && MOVE_TUNE_SHIPPED.riseAt === 1, 'the starts, each with its reason in the table: crouchAt 1.05, crouchBand 0.05, paceCurve 1, proneUnder 0.8, proneAhead 1.2, riseAt 1.0');
-  climbSmoothBefore();
-  ok(MOVE_TUNE.duckPace === 'before', "`climbSmoothBefore` puts the pace back with the round's climbing");
-  resetMoveTune();
-  const w = tuneMove({ duckPace: 'fast', proneUnder: 0.1, riseAt: 5 });
-  ok(w.some((s) => s.includes("duckPace takes 'height' or 'before'")) && MOVE_TUNE.proneUnder === 0.45 && MOVE_TUNE.riseAt === 1.6, 'a typed value is held to its choices and its range, in words (a room under 0.45 fits no lying body)');
+  tuneMove({ proneUnder: 0.1, riseAt: 5 });
+  ok(MOVE_TUNE.proneUnder === 0.45 && MOVE_TUNE.riseAt === 1.6, 'a typed value is held to its range (a room under 0.45 fits no lying body)');
   resetMoveTune();
   const dials = MOVE_DIALS.groups.flatMap((g) => g.dials);
   const keys = dials.map((d) => d.key);
-  ok(['duckPace', 'crouchAt', 'crouchBand', 'paceCurve', 'proneUnder', 'proneAhead', 'riseAt'].every((k) => keys.includes(`tune.${k}`)), "every number and the switch is a dial in the debug menu under `move` (\"Ducking's pace\")");
+  ok(['crouchAt', 'crouchBand', 'paceCurve', 'proneUnder', 'proneAhead', 'riseAt'].every((k) => keys.includes(`tune.${k}`)), "every number is a dial in the debug menu under `move` (\"Ducking's pace\")");
   for (const d of dials) if (d.kind === 'number' && /crouchAt|crouchBand|paceCurve|proneUnder|proneAhead|riseAt/.test(d.key)) d.set(d.max);
   ok(MOVE_TUNE.crouchAt === 1.6 && MOVE_TUNE.paceCurve === 4 && MOVE_TUNE.proneAhead === 3, 'and each slider reaches the tune through `tuneMove`');
   resetMoveTune();
@@ -80,14 +78,6 @@ resetClimbTune();
   ok(!d.crouch && Math.abs(d.toCrawl - 0.5) < 1e-12, 'crouched by the key in a tunnel, eased on toward the crawl as deep as it ducks (the key\'s own clips)');
   d.step(0.9, false, false);
   ok(!d.active && d.share === 1, 'off its feet (the air, the water, climbing, riding, prone): nothing');
-  tuneMove({ duckPace: 'before' });
-  d.step(0.9, true, false);
-  ok(!d.active, "under 'before': nothing");
-  resetMoveTune();
-  tuneMove({ duck: 'off' });
-  d.step(0.9, true, false);
-  ok(!d.active, 'with the duck off: nothing');
-  resetMoveTune();
   ok(Math.abs(lieTall() - (MOVE_TUNE.proneUnder - DUCK_CLEAR)) < 1e-12 && lieTall() >= MOVE_TUNE.duckMost, 'the lying height is the room it lies down under less the clearance, never under the deepest duck');
 }
 
@@ -203,21 +193,6 @@ for (const run of [true, false]) {
 for (const k of ['run', 'walk']) {
   const zs = laidAt[k];
   ok(Math.max(...zs) - Math.min(...zs) < 0.2, `${k}: it lies down at the same place at every rate (z ${zs.map(r2).join(', ')})`);
-}
-
-// ---- 5. under 'before' the feedback round's duck: stopped at the slab ------------------------------------------------------
-for (const fps of RATES) {
-  resetMoveTune();
-  tuneMove({ duckPace: 'before' });
-  const b = await bodyIn(lowering);
-  b.run(fps, 0.3);
-  b.key('KeyW', true);
-  const sp: number[] = [];
-  b.run(fps, 6, () => {
-    if (b.pos.z > 3.9 && b.pos.z < 4.4) sp.push(Math.hypot(b.vel.x, b.vel.z));
-    return false;
-  });
-  ok(b.duck.laid === 0 && !b.prone && b.pos.z < SLAB_AT && b.pos.z > SLAB_AT - 1 && !b.duck.active && sp.every((s) => Math.abs(s - JKA.speed * UNIT) < 0.05), `before @${fps}: the walk's own speed under the steps and stopped at the slab (z ${r2(b.pos.z)}), never lying down`);
 }
 resetMoveTune();
 
@@ -338,9 +313,9 @@ resetMoveTune();
   const player = read('../../../src/player/player.ts');
   const harness = read('./grappleBody.ts');
   ok(player.includes('const was = { prone: this.prone, kneel: this.kneeling, crouch: this.crouching || this.duck.crouch };') && player.includes("const to = this.prone ? 'prone' : this.kneeling ? 'kneeling' : this.crouching || this.duck.crouch ? 'crouched' : 'standing';"), "the posture's one-shots read a crouch the duck wears as a crouch (none plays crouching on the move)");
-  const rise = 'if (!this.prone) this.duck.lying = false;\n    else if (this.duck.lying && this.grounded && lieOn()) this.riseFromDuck(moving, move);';
-  ok(player.includes(rise) && harness.includes(rise.replace(/\n {4}/, '\n      ')), 'a body the duck laid down gets up on its own, in the player and the harness alike, before the crouch is read');
-  ok(player.includes('if (shapeRulesOn()) this.stepShape(dt, moving, move);\n    else this.setCrouchCollider((this.crouching || this.prone || this.kneeling) && this.grounded);\n    // Item 4: what the height the shape wrote means for the pace and the clips (a body it laid down crouches no more).\n    if (paceOn()) this.stepDuckPace();\n    else if (this.duck.active) this.duck.step(STAND_TALL, false, false);'), "the pace is stepped right after the shape wrote the capsule, and put down under 'before'");
+  const rise = 'if (!this.prone) this.duck.lying = false;\n    else if (this.duck.lying && this.grounded) this.riseFromDuck(moving, move);';
+  ok(player.includes(rise) && harness.includes(rise), 'a body the duck laid down gets up on its own, in the player and the harness alike, before the crouch is read');
+  ok(player.includes('    this.stepShape(dt, moving, move);\n    // Item 4: what the height the shape wrote means for the pace and the clips (a body it laid down crouches no more).\n    this.stepDuckPace();'), 'the pace is stepped right after the shape wrote the capsule');
   const lie = ') {\n        this.prone = true;\n        this.kneeling = false;\n        this.duck.lying = true;\n        this.duck.laid++;\n        S.holdLying(f, this.collider);\n      }';
   // (The round's review: never where Z would refuse it, with the rope out or in water deeper than the body lies.)
   ok(player.includes('if (S.lieAhead && !this.prone && !this.grapple.out && !this.grapple.released && !(this.waterDepth > 2 * MOVE_TUNE.lyingRadius)' + lie) && harness.includes('if (S.lieAhead && !this.prone && !this.grapple.out && !this.grapple.released && !(this.depth > 2 * MOVE_TUNE.lyingRadius)' + lie), "the shape's roof probe lays the body down where it wrote the upright capsule, in both, never with the rope out or in water deeper than it lies");

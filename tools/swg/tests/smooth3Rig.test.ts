@@ -312,7 +312,7 @@ for (const id of ['lip-braced-2.4', 'lip-free-2.4', 'shelves-1']) {
     ok(r.offEnd < 1e-9, `${id} @${fps}: the climb's line-up all gone 2 s after the top-out (${r.offEnd.toExponential(1)} m)`);
     // The review's: the spheres' push the climb laid on the figure (its feet's spheres in the top it stands on) goes out with the
     // crossfade (`LimbPlace.pushKeep`), never dropped at the hand-back (held whole, the hips fell 14 to 17 cm in that one frame).
-    ok(CLIMB_TUNE.bodyClear === 'spheres' && Math.abs(r.step) <= r.around + 0.01, `${id} @${fps}: the hips at the hand-back's frame move ${(r.step * 100).toFixed(1)} cm, no more than the frames either side (${(r.around * 100).toFixed(1)} cm) and a centimetre (bodyClear 'spheres')`);
+    ok(Math.abs(r.step) <= r.around + 0.01, `${id} @${fps}: the hips at the hand-back's frame move ${(r.step * 100).toFixed(1)} cm, no more than the frames either side (${(r.around * 100).toFixed(1)} cm) and a centimetre (bodyClear 'spheres')`);
   }
 }
 
