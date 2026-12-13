@@ -322,6 +322,9 @@ function frame(mix: number, move: boolean): number {
       if (/^(b\.group|blade\.group)/.test(target)) continue;
       // The manager's container takes a body's root and a blade's group; it is no node of a body.
       if (f === 'manager.ts' && target === 'this.group.add') continue;
+      // The slope tilt (the movement pass's wave 0f) turns the group it is handed, and a mobile hands it only its root, after
+      // placing it: a root's own writes, compared as the walk reaches it (held below).
+      if (f === 'slopeTilt.ts' && /^group\.(position|quaternion)$/.test(target)) continue;
       const m = methodAt(lines, i);
       found.push(`${f} ${m.name} ${target}`);
       if (f === 'spineFold.ts') continue;
@@ -352,6 +355,8 @@ function frame(mix: number, move: boolean): number {
   ok(sorted(found) === sorted(expected), `every writer of a position, a turn or a scale of a node under a body in src/world/mobiles/, and every add of a node under one, is a listed site (found:\n${sorted(found)})`);
   ok(unmarked.length === 0, `and every one of them is in a method that calls posed() (${unmarked.join('; ') || 'all marked'})`);
   ok(runaway.length === 0, `and every method the audit read ends where it ends, not at the end of its file (${runaway.join(', ') || 'none ran away'}), whatever the files' line ends`);
+  const tilts = src('mobile.ts').match(/\.apply\([^)]*\)/g) ?? [];
+  ok(tilts.length === 1 && tilts[0] === '.apply(this.group)', `and the slope tilt is handed the body's root alone, so its writes are the root's (${tilts.join(', ')})`);
   // The spine fold writes bones in a function of its own: every call of it is in a method that calls posed().
   const mobile = src('mobile.ts');
   const mlines = mobile.split(/\r?\n/);
