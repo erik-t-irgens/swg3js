@@ -73,6 +73,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   turnFull: 'the turn a frame, radians, at which that is whole',
   windFull: 'the wind, metres a second, at which the wind share is whole (the share the root of the wind over this)',
   depthMatch: "how near a trace texel's depth must be a pixel's, a share of its distance",
+  surfaceMatch: "how near the surface a pixel's history was marched against must be the one its ray meets now, a share of its distance (else the history is not used there: no ghost over a character or a hull, no hole where one stood)",
+  surfaceMatchM: '...plus this many metres (and the camera\'s own move that frame)',
   // Pass 3, wave 2 (maker T): the tier's steps, the fill-in, flight mode, the storm reach and the fade.
   stepsHorizon: 'the most steps a ray along the horizon takes (the tier sets it)',
   lightExtra: "Ultra's eighth light step on (1) or off (0) (the tier sets it)",
@@ -880,6 +882,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   turnFull: 'Turn for the whole lean',
   windFull: 'Wind for the whole share',
   depthMatch: 'Depth match',
+  surfaceMatch: 'History kept on the same surface within',
+  surfaceMatchM: 'History kept on the same surface, plus',
   stepsHorizon: 'Most steps along the horizon',
   lightExtra: 'Extra light step',
   reuse: 'Fill-in over frames',
@@ -909,7 +913,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'startOffset', 'fadeBase']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'startOffset', 'fadeBase', 'surfaceMatchM']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);

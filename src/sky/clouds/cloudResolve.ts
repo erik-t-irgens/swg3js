@@ -11,8 +11,10 @@
 //      reprojection point's distance, the march's second distance, moved back by its drift and the camera's own move, seen by last
 //      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), fetched by
 //      the four by four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray, every other pixel
-//      leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No clamp, no distance or surface
-//      test (his).
+//      leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No clamp and no distance test
+//      (his). The versions 2b and 2c's base carries in C3's surface test alone (with its same-surface rule): a history marched
+//      against another surface than this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near
+//      their ray ends are to this pixel's.
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
@@ -148,8 +150,8 @@ export interface CloudReuseUniforms {
   /** Last frame's camera turn (its world matrix's upper three rows and columns). */
   prevTurn: THREE.Matrix3;
   /**
-   * The 2016 version: (`freshWind`, `staleCalm`, `staleWind`, `staleMost`), (free, free, reactive, depth match), (the turn's term
-   * this frame, `windFull`, the clouds' scale, free).
+   * The 2016 version: (`freshWind`, `staleCalm`, `staleWind`, `staleMost`), (C3's surface match: `surfaceMatch`, `surfaceMatchM` in
+   * kilometres; reactive, depth match), (the turn's term this frame, `windFull`, the clouds' scale, free).
    */
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
@@ -175,6 +177,8 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   a.z = T.staleWind;
   a.w = T.staleMost;
   const b = u.rd1;
+  b.x = T.surfaceMatch;
+  b.y = T.surfaceMatchM * DIST_UNIT;
   b.z = T.reactive;
   b.w = T.depthMatch;
   u.rd2.y = T.windFull;
@@ -380,16 +384,44 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const f = c.sub(c0).toVar('swgCloudRF');
     const fresh = f.x.lessThan(0.125).and(f.y.lessThan(0.125));
     const qMax = R.qs.xy.sub(1);
+    // The versions 2b and 2c's base (C3's way with this frame's rays, carried with its history test below): each of the four rays
+    // weighed by its bilinear weight times how near its own ray end (worked from the scene's depth at the pixel it was marched for,
+    // the march's own rule) is to this pixel's, the composite's rule (`traceTapsOf`), and where none is near, the nearest in distance
+    // whole. In open sky every ray ends at the reach and this is his bilinear to the bit; at a solid's edge a pixel takes the rays of
+    // its own surface, so a pixel whose history is refused on his character does not take the sky's cloud from across the edge.
+    const tolN = re.mul(R.rd1.w).add(2 * DIST_UNIT).toVar('swgCloudRTolN');
     const C = vec4(0).toVar('swgCloudRNew');
     const CB = vec4(0).toVar('swgCloudRNewD');
+    const ws = float(0).toVar('swgCloudRWs');
+    const best = float(1e30).toVar('swgCloudRBest');
+    const bestC = vec4(0, 0, 0, 1).toVar('swgCloudRBestC');
+    const bestCB = vec4(0).toVar('swgCloudRBestCB');
     for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= 1; i++) {
-        const at = ivec2(clamp(c0.add(vec2(i, j)), vec2(0), qMax));
-        const w = (i === 0 ? float(1).sub(f.x) : f.x).mul(j === 0 ? float(1).sub(f.y) : f.y).toVar(`swgCloudRW${i}${j}`);
-        C.addAssign(vec4(ql.load(at)).mul(w));
-        CB.addAssign(vec4(qd.load(at)).mul(w));
+        const qn = clamp(c0.add(vec2(i, j)), vec2(0), qMax).toVar(`swgCloudRQ${i}${j}`);
+        const at = ivec2(qn);
+        const a = vec4(ql.load(at)).toVar(`swgCloudRA${i}${j}`);
+        const b = vec4(qd.load(at)).toVar(`swgCloudRB${i}${j}`);
+        // The trace pixel that ray was marched for (its lattice point times four plus the frame's place) and its ray end there.
+        const stQ = qn.mul(4).add(R.qs.zw).add(0.5).div(size).toVar(`swgCloudRSq${i}${j}`);
+        const reQ = traceRayEndOf(depth, stQ, ndcAt(stQ), m0.p0, m0.p1, m0.t1, s.reversed, `R${i}${j}`).mul(DIST_UNIT);
+        const gap = abs(reQ.sub(re)).toVar(`swgCloudRG${i}${j}`);
+        const k = gap.div(tolN);
+        const bw = (i === 0 ? float(1).sub(f.x) : f.x).mul(j === 0 ? float(1).sub(f.y) : f.y);
+        const w = bw.div(float(1).add(k.mul(k).mul(16))).toVar(`swgCloudRW${i}${j}`);
+        C.addAssign(a.mul(w));
+        CB.addAssign(b.mul(w));
+        ws.addAssign(w);
+        If(gap.lessThan(best), () => {
+          best.assign(gap);
+          bestC.assign(a);
+          bestCB.assign(b);
+        });
       }
     }
+    const near = ws.greaterThan(1e-3);
+    C.assign(select(near, C.div(max(ws, 1e-9)), bestC));
+    CB.assign(select(near, CB.div(max(ws, 1e-9)), bestCB));
     // Where its cloud stood last frame (ours, part 12): its point at the new value's distance, moved back by its drift and the
     // camera's move, seen by last frame's camera. The distance is his reprojection point (part 11, the march's y under the fill-in, after
     // the round's check); the haze's own mean (x) is carried through the history for the composite and the motion, as before.
@@ -412,17 +444,51 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     }
     const HD = vec4(hd.sample(huv).level(0)).toVar('swgCloudRHD');
     const onPic = huv.greaterThanEqual(vec2(0)).all().and(huv.lessThanEqual(vec2(1)).all());
+    // The versions 2b and 2c's base: C3's history test, the one thing his history lacked (method-2016 part 14). The history is used only
+    // where its ray ended at the surface this pixel's ray ends at now (the history's y, its own ray end then, against `re`), within
+    // `surfaceMatch` of it (rd1.x) plus `surfaceMatchM` (rd1.y) and the camera's move: where his character, a hull or a roof now stands
+    // nearer than the ray the history holds went, or the solid its ray stopped at has gone, the pixel takes this frame's rays (the new
+    // value above, its own surface's), not the ghost or the hole. C3's same-surface rule with it, since without it the test cannot
+    // stand at rest: the edge smoothing's sub-pixel jitter moves every silhouette (a roof line, the horizon) by a part of a pixel each
+    // frame, so a pixel on it meets the other surface's ray end every other frame and would refuse its history then, a flicker; the
+    // nearest of the four history texels round its place whose ray ended at this pixel's surface is taken whole instead. Not taken:
+    // C3's clamp to the new rays round it, its cloud-distance box, its young mean, its held keep and held filter, its Catmull-Rom.
+    const endTol = re.mul(R.rd1.x).add(length(R.dc.xyz).mul(DIST_UNIT)).add(R.rd1.y).toVar('swgCloudREt');
+    const ok = select(abs(HD.y.sub(re)).lessThan(endTol), float(1), float(0)).toVar('swgCloudROk');
+    If(ok.lessThan(0.5).and(onPic).and(h.front), () => {
+      const hb = floor(huv.mul(size).sub(0.5));
+      const bestDev = float(1e30).toVar('swgCloudRSdev');
+      const bestQ = vec2(0).toVar('swgCloudRSq');
+      for (let j = 0; j <= 1; j++) {
+        for (let i = 0; i <= 1; i++) {
+          const qh = clamp(hb.add(vec2(i, j)), vec2(0), size.sub(1));
+          const dq = vec4(hd.load(ivec2(qh))).toVar(`swgCloudRSd${i}${j}`);
+          const dev = abs(dq.y.sub(re));
+          If(dev.lessThan(bestDev), () => {
+            bestDev.assign(dev);
+            bestQ.assign(qh);
+          });
+        }
+      }
+      If(bestDev.lessThan(endTol), () => {
+        const at = ivec2(bestQ);
+        H.assign(vec4(hl.load(at)));
+        HD.assign(vec4(hd.load(at)));
+        ok.assign(1);
+      });
+    });
     // Last frame's light was stored at last frame's pre-exposure: brought to this frame's (the edge smoothing's own way).
     const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0)).toVar('swgCloudRHn');
-    // Off the picture, behind last frame's camera or after a reset, the new value stands in for the history (his part 2.2's rule).
-    const held = onPic.and(h.front).and(R.ru.z.lessThan(0.5));
+    // Off the picture, behind last frame's camera, on another surface or after a reset, the new value stands in for the history (his
+    // part 2.2's rule, with the base's test).
+    const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));
     // His weights (parts 9 and 10): the wind's share by this pixel's own drift (the trace's, cloud space, times the scale: m/s), the
     // turn's term the frame's (`rd2.x`, worked on the main thread).
     const sw = float(windShareOf(o, length(CB.zw).mul(R.rd2.z), R.rd2.y)).toVar('swgCloudRS');
     const wFresh = freshShareOf(o, sw, R.rd0.x);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
     const w = select(held, select(fresh, wFresh, wStale), float(1)).toVar('swgCloudRWn');
-    // No clamp, no distance or surface test (his part 14).
+    // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
     const meanK = select(held, mix(HD.x, CB.x, w), CB.x);
     return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w));

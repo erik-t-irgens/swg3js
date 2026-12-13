@@ -97,11 +97,12 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 
 // ------------------------------------------------------------------------------------------------ the history's weight
 
-// (The 2016 version: the history's weight is his, by the wind and the turn, with no clamp and no distance, ray-end or surface test;
-// `cloud2016.test.ts` holds the weights. What stays ours: the history dropped whole where it cannot stand, and its exposure.)
+// (The 2016 version: the history's weight is his, by the wind and the turn, with no clamp and no distance test; the versions 2b and
+// 2c's base carries in C3's ray-end test; `cloud2016.test.ts` holds the weights and the test. What stays ours: the history dropped
+// whole where it cannot stand, and its exposure.)
 {
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(res.includes('const held = onPic.and(h.front).and(R.ru.z.lessThan(0.5));'), "the history is dropped whole at a reset, off the picture or behind last frame's camera");
+  ok(res.includes('const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), "the history is dropped whole at a reset, off the picture, behind last frame's camera or marched against another surface");
   ok(res.includes('const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0))'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
 }
 

@@ -84,6 +84,16 @@ export const CLOUD_TUNE = {
   windFull: 500,
   /** How far apart (a share of a pixel's distance) two depths still count as one surface when the trace is laid on the picture: 0.08. */
   depthMatch: 0.08,
+  /**
+   * The lean experiment's versions 2b and 2c, their shared base (C3's history test, carried into his history): a pixel's history is
+   * used only where its ray ended at the surface this pixel's ray ends at now, within this share of the pixel's own ray end: 0.12,
+   * C3's (the open game's), so his character, a hull or a roof standing where the history held sky, or gone from where it held them,
+   * takes this frame's rays and not the ghost or the hole. Tighter refuses more history at a slope's edge; looser keeps a ghost
+   * over a solid nearly as far off as the sky behind it.
+   */
+  surfaceMatch: 0.12,
+  /** ...plus this many metres, and the camera's own move that frame: 4, C3's, so a surface a few metres off still matches itself. */
+  surfaceMatchM: 4,
   // ---- wave 2 (maker T): the fill-in, flight, the storm reach and the fade (the design's 2.2; the plan's ranks 3 and 5)
   /**
    * The fill-in (1): the 2016 version's, one pixel of each four by four of the trace marched a frame in the Bayer order, the rest from
@@ -281,6 +291,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   turnFull: [0.001, 0.1],
   windFull: [10, 5000],
   depthMatch: [0.005, 1],
+  surfaceMatch: [0.005, 1],
+  surfaceMatchM: [0, 100],
   stepsHorizon: [8, 256],
   lightExtra: [0, 1],
   reuse: [0, 1],
