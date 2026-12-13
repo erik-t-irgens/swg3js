@@ -537,9 +537,10 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         }
         // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and
         // the cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is.
-        // (The 2016 version: t0.y and t0.z hold his march's most in-band length and his start offset's span, each the scale times its own; the
-        // far step's, the lens's, the stride's and the fine step's lanes are out with their rules.)
-        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.z', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pn.w', 'u.t11.x'];
+        // (The 2016 version: t0.y holds his march's most in-band length, the scale times its own; the versions 2b and 2c's base's start
+        // share in t0.z is a share of a step, as it is; the far step's, the lens's, the stride's and the fine step's lanes are out with
+        // their rules.)
+        const LEN = ['u.t0.y', 'u.t1.z', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pn.w', 'u.t11.x'];
         const SAME_FRAME = /^u\.(off|off2|streak|poff|rch|pn\.[xyz]|t5\.w)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
           // (The lean round: a lane the patches out on this branch wrote holds its first value at every scale, `leanLanes.ts`.)
