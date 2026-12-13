@@ -12,11 +12,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, WAY_RAISED, WAY_SKIP, bayerPlaceInto, fadeSineOf, farStepOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
-import { CLOUD_U, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_U, FAR_PHASE_STEP, writeDials, writeFarPhase } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
-import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
@@ -63,7 +63,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = float\(ds\)\.toVar\('swgCloudLen'\);\n\s*If\(far, \(\) => \{\n\s*len\.assign\(farStepOf\(JUMP_NODE, t\.add\(rest\), T0\.w, T14\.y, T14\.z, dsNow, T14\.w, endT, float\(steps\.add\(farN\)\.sub\(cs\)\)\)\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the far rule (`farStepOf`, the tests' own below: from where the step starts, the step before it and the far steps left), its held fraction; the advance the last step's rest and this one's lead");
   ok(/const endT = min\(maxT, iv\.reduce\(\(a: Any, v: Any\) => max\(a, v\.y\), float\(0\)\)\)\.toVar\('swgCloudEndT'\);/.test(graph) && /u\.t14\.w = T\.stepGrowth;/.test(march) && CLOUD_TUNE.stepGrowth === 0.1 && CLOUD_TUNE_RANGE.stepGrowth[0] > 0, "the ray's end the far rule reaches for is its last band's end within the reach or the scene's surface; the step's growth (0.1 to start) goes to the card in t14.w");
   ok(/Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST \+ FAR_STEPS_MOST\)/.test(graph) && /If\(cs\.greaterThanEqual\(steps\.add\(farN\)\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop) && /const farN = int\(T1\.x\);/.test(graph), 'the loop has room for the far steps past the even ones, and stops at the ray\'s steps and `farSteps`, or under the exit');
-  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, shape, curl, blue, composite \}/.test(graph), "the far steps' jitter is the lean march's: the pixel's held blue-noise fraction (the step's middle with `jitter` off), its mask a picture of the program's");
+  // Version 3a (re-pinned from 2b's held fraction): the pixel's blue-noise value plus the march's phase (`tr.z`), wrapped to one.
+  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), fract\(float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.add\(TR\.z\)\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, shape, curl, blue, composite \}/.test(graph), "the far steps' fraction is the pixel's blue-noise value (the lean march's mask, a picture of the program's) moved on by the march's phase, wrapped to one (the step's middle with `jitter` off)");
   ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale, as the lean march did");
   ok(CLOUD_TUNE.grow === 0.025 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts are the lean march's (2.5%, 30 m, 900 m), 128 of them at most, all the loop is built for");
   {
@@ -181,9 +182,45 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   }
   ok(same && new Set(BAYER_SHARE).size === 16, "each place's own share is the one the fill-in gives it (every place, sixteen values)");
   ok(/const BAYER_K = array\(BAYER_SHARE\.map\(\(v\) => float\(v\)\)\)\.toConst\('swgCloudBayer'\);/.test(graph) && /const placeIn = fract\(tp\.mul\(0\.25\)\)\.mul\(4\);/.test(graph) && /const ownShare = float\(BAYER_K\.element\(int\(placeIn\.y\.mul\(4\)\.add\(placeIn\.x\)\)\)\);/.test(graph) && /const tp = select\(quarter, tq\.mul\(4\)\.add\(QS\.zw\), tq\);/.test(graph), "with the fill-in off the card reads its own pixel's place in its tile (row by row) from that table: nothing cycles");
-  // Version 2b: the far steps' held blue-noise fraction is the one other jitter (above); no hash, no walked phase, no Halton.
-  ok(!/interleavedGradientNoise|pcg3Node|halton|jitOn|bln\b|frameIndex|golden/i.test(code) && (code.match(/blue\.load\(/g) ?? []).length === 1, 'no hash, walked phase or Halton: the held offset and the far steps\' held fraction are the only jitters');
+  // Version 2b: the far steps' blue-noise fraction is the one other jitter (above); no hash, no Halton. Version 3a (re-pinned): the far
+  // fraction moves on by the march's phase (`tr.z`, read there alone); the even steps' share stays held.
+  ok(!/interleavedGradientNoise|pcg3Node|halton|jitOn|bln\b|frameIndex|golden/i.test(code) && (code.match(/blue\.load\(/g) ?? []).length === 1 && (code.match(/TR\.z/g) ?? []).length === 1 && !/startAt[^\n]*TR\.z/.test(code), "no hash or Halton: the held offset and the far steps' fraction are the only jitters, and the march's phase moves the far fraction alone");
   ok(/bayerPlaceInto\(this\.frameNo, pl\);/.test(march) && /ru\.y = pl\[2\];/.test(march), "the pass writes the frame's share from the frame's place");
+  // Version 3a: the far phase (`writeFarPhase`, the pass's own writer, over the game's lane). Under the fill-in a pixel is marched on
+  // the frames 16n plus its place, and the phase it is marched with moves on by 1/phi at each of them; with the fill-in off every frame.
+  const was = CLOUD_U.tr.z;
+  const phaseAt = (f: number, whole: boolean): number => {
+    writeFarPhase(CLOUD_U, f, whole);
+    return CLOUD_U.tr.z;
+  };
+  const wrap = (x: number): number => x - Math.floor(x);
+  let held = true;
+  let steps = true;
+  let wholeSteps = true;
+  for (let f = 0; f < 4096; f++) {
+    const z = phaseAt(f, false);
+    held = held && z >= 0 && z < 1 && (f & 15 ? z === phaseAt(f - 1, false) : true);
+    const zNext = phaseAt(f + 16, false);
+    steps = steps && near(Math.min(wrap(zNext - z - FAR_PHASE_STEP), 1 - wrap(zNext - z - FAR_PHASE_STEP)), 0, 1e-9);
+    const w0 = phaseAt(f, true);
+    const w1 = phaseAt(f + 1, true);
+    wholeSteps = wholeSteps && w0 >= 0 && w0 < 1 && near(Math.min(wrap(w1 - w0 - FAR_PHASE_STEP), 1 - wrap(w1 - w0 - FAR_PHASE_STEP)), 0, 1e-9);
+  }
+  ok(FAR_PHASE_STEP === (Math.sqrt(5) - 1) / 2 && held && steps && wholeSteps, "the far phase holds through a pixel's sixteen frames under the fill-in and moves on by 1/phi at each of its marches (every frame with the fill-in off), wrapped to one");
+  // Any eight of a pixel's marches running (from any start, here the first 512) sample its far step's fraction with no gap wider than
+  // 0.146 between them (R1's three gaps), where eight at random leave gaps near a third.
+  let widest = 0;
+  for (let s = 0; s < 512; s++) {
+    const xs: number[] = [];
+    for (let n = 0; n < 8; n++) xs.push(phaseAt((s + n) * 16 + 5, false));
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i < 8; i++) widest = Math.max(widest, i < 7 ? xs[i + 1] - xs[i] : xs[0] + 1 - xs[7]);
+  }
+  ok(widest < 0.147, `eight marches running leave no gap in the step wider than ${widest.toFixed(3)}`);
+  // A far phase of 2^24 frames in (some three days at 60 a second) is still a fraction worked from the count, not a drifted sum.
+  ok(near(phaseAt(16 * (1 << 20), false), wrap((1 << 20) * FAR_PHASE_STEP), 1e-12), 'the phase is worked from the frame, not summed');
+  CLOUD_U.tr.z = was;
+  ok(/this\.frameNo\+\+;[\s\S]{0,600}writeFarPhase\(u, this\.frameNo, CLOUD_TUNE\.reuse < 0\.5\);/.test(march), "the pass writes the frame's far phase after its count moves on, by the fill-in's switch (the place's frame the same: `bayerPlaceInto(this.frameNo)`)");
 }
 
 // ------------------------------------------------------------------------------------------------ 3. his picture: one in sixteen in the Bayer order
@@ -251,8 +288,32 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const u = newReuseUniforms();
   writeReuseDials(u);
   ok(u.rd0.x === 0.75 && u.rd0.y === 1 / 64 && u.rd0.z === 0.5 && u.rd0.w === 0.75 && u.rd2.y === 500, 'the dials go to the card field by field');
-  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = select\(held, select\(fresh, wFresh, wStale\), float\(1\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
+  // (Version 3a re-pins the weight's line: a marched pixel's share is `farFreshOf`'s, his `wFresh` nearer than the join.)
+  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = select\(held, select\(fresh, wFar, wStale\), float\(1\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
   ok(/const light = max\(mix\(Hn, C, w\), vec4\(0\)\);/.test(resolveBody), 'the resolved light is mix(history, new, weight), never under nought');
+  // Version 3a: past the join a marched pixel takes at most `freshFar` of its new ray (the far fraction moves on each march, so the far
+  // clouds are a blend of marches); nearer, his share as it was.
+  ok(T.freshFar === 0.25 && TUNE_MOD.CLOUD_TUNE_RANGE.freshFar[0] > 0 && TUNE_MOD.CLOUD_TUNE_RANGE.freshFar[1] === 1, 'the far share starts at a quarter, its range up to 1 (2b\'s weights)');
+  const ff = (fresh: number, d: number): number => farFreshOf(SHAPE_NUM, fresh, 0.25, d, 12);
+  ok(ff(1, 3) === 1 && ff(1, 6) === 1 && ff(1, 12) === 0.25 && ff(1, 50) === 0.25 && ff(0.75, 80) === 0.25 && ff(0.2, 50) === 0.2 && ff(1, 9) > 0.25 && ff(1, 9) < 1 && near(ff(1, 9), 1 - 0.75 * 0.5, 1e-12), 'his share nearer than half the join, the lesser of it and `freshFar` from the join on, eased between');
+  ok(u.rf.x === 0.25 &&/const wFar = farFreshOf\(o, wFresh, R\.rf\.x, CB\.y, R\.rf\.y\);/.test(resolveBody) && /R\.rf\.y = TT2\.evenReach \* sc \* DIST_UNIT;/.test(march), "the card's far share: `freshFar` from the dials (`rf.x`), the join the even reach times the scale in kilometres (`rf.y`, the frame's), against the new value's reprojection point");
+  // How many of a pixel's marches its history needs to settle at rest in calm air, by the game's own weights: a far pixel whose cloud
+  // changed takes `farFreshOf`'s share on its marched frame and leans `staleShareOf`'s toward this frame's rays on the fifteen others.
+  {
+    const calm = windShareOf(SHAPE_NUM, 0, T.windFull);
+    const wF = farFreshOf(SHAPE_NUM, freshShareOf(SHAPE_NUM, calm, T.freshWind), T.freshFar, 50, 12);
+    const wS = staleShareOf(SHAPE_NUM, 0, calm, T.staleCalm, T.staleWind, T.staleMost);
+    let left = 1;
+    const by: number[] = [];
+    for (let n = 1; n <= 12; n++) {
+      left *= 1 - wF;
+      for (let k = 0; k < 15; k++) left *= 1 - wS;
+      by.push(left);
+    }
+    const tenth = by.findIndex((x) => x < 0.1) + 1;
+    const hundredth = by.findIndex((x) => x < 0.01) + 1;
+    ok(near(by[0], 0.75 * (63 / 64) ** 15, 1e-4) && tenth === 5 && hundredth === 9, `at rest a far pixel keeps ${by[0].toFixed(3)} of its history a march: a change within a tenth after ${tenth} of its marches (${tenth * 16} frames) and a hundredth after ${hundredth}`);
+  }
   // The Lagrange cubic: through its four texels, so a cubic is drawn back exactly, and its weights sum to one.
   const f = (x: number): number => 0.3 * x * x * x - 1.2 * x * x + 0.7 * x + 2;
   let exact = true;

@@ -110,6 +110,16 @@ export function freshShareOf<N>(o: ShapeOps<N>, s: N, freshWind: N): N {
 }
 
 /**
+ * Version 3a: that share where the pixel's cloud stands far off, `fresh` the share above, `freshFar` its most there, `d` the new
+ * value's reprojection point and `join` `evenReach` times the scale (both kilometres): the lesser of the two from the join on, eased in
+ * from half the join (no far step stands nearer than the join: its in-band length is no more than its distance), his share nearer. One
+ * rule for the card and the tests.
+ */
+export function farFreshOf<N>(o: ShapeOps<N>, fresh: N, freshFar: N, d: N, join: N): N {
+  return o.mix(fresh, o.min(fresh, freshFar), o.smoothstep(o.mul(join, o.k(0.5)), join, d));
+}
+
+/**
  * The 2016 version (part 10): how far a pixel not marched this frame leans toward the new value, `turn` the camera's turn's term
  * this frame (`turnTermOf`), `s` the wind's share: clamp(turn + mix(`calm`, `wind`, s), `calm`, `most`), his.
  */
@@ -175,13 +185,15 @@ export interface CloudReuseUniforms {
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
   rd2: THREE.Vector4;
+  /** Version 3a: (`freshFar`, `evenReach` times the clouds' scale in kilometres, free, free): `farFreshOf`'s. */
+  rf: THREE.Vector4;
   /** The picture the composite and the motion read: (its width, its height, 0, 0). */
   ct: THREE.Vector4;
 }
 
 export function newReuseUniforms(): CloudReuseUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
-  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), ct: v() };
+  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), rf: v(), ct: v() };
 }
 
 /** The session's one set (every chain's pass reads the same objects). */
@@ -201,6 +213,8 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   b.z = T.reactive;
   b.w = T.depthMatch;
   u.rd2.y = T.windFull;
+  // Version 3a: the far share's most (its join, `rf.y`, is the frame's: `prepareReuse` writes it with the scale).
+  u.rf.x = T.freshFar;
   // The versions 2b and 2c's base: where a ray end counts as the frame's reach for the history test (the reach flips between the two
   // as storms come and go; a ray end at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
@@ -378,9 +392,9 @@ function halfFallback(): THREE.DataTexture {
 }
 
 /** The reuse's vectors as nodes, made once a graph. */
-export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; ct: Any } {
+export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rf: Any; ct: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
-  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), ct: g(u.ct) };
+  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), rf: g(u.rf), ct: g(u.ct) };
 }
 
 /**
@@ -531,8 +545,11 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // turn's term the frame's (`rd2.x`, worked on the main thread).
     const sw = float(windShareOf(o, length(CB.zw).mul(R.rd2.z), R.rd2.y)).toVar('swgCloudRS');
     const wFresh = freshShareOf(o, sw, R.rd0.x);
+    // Version 3a: past the even part a marched pixel takes at most `freshFar` of its new ray (`rf.x`), by its new value's reprojection
+    // point against the join (`rf.y`): its far steps' fraction moves on each march, so its history is what blends the marches.
+    const wFar = farFreshOf(o, wFresh, R.rf.x, CB.y, R.rf.y);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
-    const w = select(held, select(fresh, wFresh, wStale), float(1)).toVar('swgCloudRWn');
+    const w = select(held, select(fresh, wFar, wStale), float(1)).toVar('swgCloudRWn');
     // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
     const meanK = select(held, mix(HD.x, CB.x, w), CB.x);

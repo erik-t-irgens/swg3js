@@ -110,6 +110,17 @@ export const CLOUD_TUNE = {
   fadeBase: 1_500,
   /** The 2016 version (part 9): the new ray's share in a marched pixel at full wind (calm air takes it whole): 0.75, his. */
   freshWind: 0.75,
+  /**
+   * Version 3a: the most of its new ray a marched pixel takes where its cloud stands past the even part (its reprojection point past
+   * `evenReach` times the scale, eased in from half that), the share above when it is less: 0.25 to start. The far steps' fraction
+   * now moves on each time a pixel is marched (`writeFarPhase`), so the far clouds are right only as a blend of marches; his calm air
+   * takes the new ray whole, which would show each march's fraction whole, the grit renewed every sixteen frames. At a quarter, with
+   * the fifteen unmarched frames' lean (`staleCalm`), the history keeps 0.75 times 0.79, some 0.59, of itself a march: a change is
+   * within a tenth in about four and a half of the pixel's marches (some 70 frames, a little over a second at 60 a second) and within
+   * a hundredth in about nine, each march's fraction the golden ratio on from the last so those few spread through the step. Less is
+   * smoother at rest and slower to follow what changes far off; 1 is 2b's weights, the new ray whole in calm air.
+   */
+  freshFar: 0.25,
   /** The 2016 version (part 10): an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least: 1/64, his. */
   staleCalm: 0.015625,
   /** ...at full wind: 0.5, his. */
@@ -329,6 +340,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
   freshWind: [0, 1],
+  freshFar: [0.02, 1],
   staleCalm: [0, 0.5],
   staleWind: [0, 1],
   staleMost: [0, 1],

@@ -175,7 +175,7 @@ export interface CloudMarchUniforms {
   p1: THREE.Vector4;
   /** The frame camera's turn (its world matrix's upper three rows and columns). */
   turn: THREE.Matrix3;
-  /** (the trace's width, its height, free, the start offset on). */
+  /** (the trace's width, its height, version 3a's far phase (`writeFarPhase`), the start offset on). */
   tr: THREE.Vector4;
   /**
    * (steps, the even steps' most in-band length, the start share, the far steps' share of their distance), (the most far steps,
@@ -598,6 +598,23 @@ export function writeDials(u: CloudMarchUniforms): void {
 // distance.)
 
 // (The lean round: the straddle's length and its cut-off, `straddleLengthOf` and `STRADDLE_FROM`, are out on this branch with it.)
+
+/** Version 3a: the golden ratio's fraction, 1/phi, the R1 sequence's one-dimensional step. */
+export const FAR_PHASE_STEP = 0.6180339887498949;
+
+/**
+ * Version 3a: the far steps' phase this frame, `tr.z`, which every far sample's fraction into its step adds to its pixel's blue-noise
+ * value (`marchGraph`'s `jit`): the R1 sequence on the count of a pixel's marches, frac(n / phi). Under the fill-in a pixel is marched
+ * once in sixteen frames (`frameNo` 16n plus its place in the Bayer order), so its n is the frame over sixteen; with the fill-in off
+ * (`whole`) every pixel is marched every frame, so n is the frame. Each march thus samples a fraction the golden ratio on from the last,
+ * the sequence that spreads any run of them most evenly through the step, so the history's blend of a pixel's marches covers the step
+ * evenly within a few of them. Worked in doubles from the frame's count (no sum carried, so no drift), written in place.
+ */
+export function writeFarPhase(u: CloudMarchUniforms, frameNo: number, whole: boolean): void {
+  const n = whole ? frameNo : frameNo >> 4;
+  const x = n * FAR_PHASE_STEP;
+  u.tr.z = x - Math.floor(x);
+}
 
 /** The types whose layers reach the storm reach (pass 3, wave 2, maker T): towering cumulus and cumulonimbus, by index. */
 export const STORM_TYPES: readonly number[] = [CLOUD_TYPES.indexOf('towering'), CLOUD_TYPES.indexOf('cumulonimbus')];
@@ -2365,14 +2382,19 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // The 2016 version 2b: past the even part (the ray's first `evenReach` of in-band length, his 256 steps over it), the same ray goes
     // on through its bands to their reach (`reach`, a storm layer's `stormReach`) in the lean march's own steps (`lean/1b`'s `stepOfT`
     // past its first kilometre): `grow` (T0.w) of the step's distance from the lens, never under `nearStep` (T14.y) nor over `farStep`
-    // (T14.z), each times the scale but the share; at most `farSteps` (T1.x) of them. Each far sample sits the pixel's held blue-noise
-    // fraction (the lean march's jitter, its own mask, `jitter` 0: the step's middle) into its own step. The far part starts where the
+    // (T14.z), each times the scale but the share; at most `farSteps` (T1.x) of them. Each far sample sits a fraction of its own step
+    // into it (`jitter` 0: the step's middle). The far part starts where the
     // even part's last step ended (the even length, carried past the gaps), so no stretch of band is marched twice or skipped. (The
     // lean step's first kilometre, its lens steps and `nearReach`, never applies past 12 km of band; the sun's glow is out with 2a.)
     // The far steps' rule is `farStepOf`: raised where the steps left would not reach the ray's end (`endT`, its last band's end within
     // the reach or the scene's surface), so the clouds are never cut short of it, and held to `stepGrowth` (T14.w) over the step before,
     // so the join with the even steps eases in.
-    const jit = select(TR.w.greaterThan(0.5), float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x), float(0.5)).toVar('swgCloudJit');
+    // Version 3a: the far fraction is the pixel's blue-noise value (the lean march's mask) plus the march's own phase (`tr.z`, the
+    // golden ratio's R1 step on the count of this pixel's marches, `writeFarPhase`), wrapped to one. 2b held the blue-noise value alone,
+    // so each pixel sampled the far clouds at the same place in every step for good: a fixed grit the history could not average (the
+    // cause tests' a). Every pixel moves on by the same phase each time it is marched, so neighbours still differ by their mask's values,
+    // and each pixel's history (its far share, `freshFar`) blends offsets spread evenly through the step.
+    const jit = select(TR.w.greaterThan(0.5), fract(float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x).add(TR.z)), float(0.5)).toVar('swgCloudJit');
     const farN = int(T1.x);
     const endT = min(maxT, iv.reduce((a: Any, v: Any) => max(a, v.y), float(0))).toVar('swgCloudEndT');
     // The sample along the ray (the entry to start), the rest of its step past it (in-band metres: the next step starts there), and
@@ -3589,8 +3611,10 @@ export class GpuCloudPass implements FxPass {
     u.t11.x = CLOUD_FEED.baseScale;
     this.frameNo++;
     // The jitter's switch. (The lean round: the golden-ratio walk of its phase frame by frame, `tr.z`, read nearer than `holdFrom`, is out
-    // on this branch with the walked jitter: every pixel holds its own fraction.)
+    // on this branch with the walked jitter.) Version 3a: the far steps' phase, moved on once each time a pixel is marched (the frame
+    // over sixteen under the fill-in, every frame with it off), the even steps' share untouched (`writeFarPhase`).
     u.tr.w = CLOUD_TUNE.jitter;
+    writeFarPhase(u, this.frameNo, CLOUD_TUNE.reuse < 0.5);
     const F = CLOUD_FEED;
     if (F.stack) {
       if (F.version !== this.streakVersion) {
@@ -3687,8 +3711,10 @@ export class GpuCloudPass implements FxPass {
     const TT2 = CLOUD_TUNE;
     const turnX = reset ? 0 : Math.sqrt(dot < 3 ? 3 - dot : 0) / (TT2.turnFull > 1e-6 ? TT2.turnFull : 1e-6);
     R.rd2.x = TT2.turnShare * (turnX < 1 ? turnX : 1);
-    // ...and the scale the trace's drift is times for his wind's share.
+    // ...and the scale the trace's drift is times for his wind's share. Version 3a: the join of the even and far parts in kilometres,
+    // past which a marched pixel takes at most `freshFar` of its new ray (`farFreshOf`).
     R.rd2.z = sc;
+    R.rf.y = TT2.evenReach * sc * DIST_UNIT;
     if (reset) {
       dc.x = 0;
       dc.y = 0;
