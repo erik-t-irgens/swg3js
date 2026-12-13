@@ -34,6 +34,7 @@ import { BodyAnim } from '../anim/bodyAnim.ts';
 import { BodyLoco, CARRY_FULL, FadeOpts, LegOpts, fightKeysDown, gunClassIndex, newLocoIn } from '../anim/bodyLoco.ts';
 import { SlopeRule } from './slopeRule.ts';
 import { StepUp } from './stepUp.ts';
+import { AIR, airDragSet, dragStep } from './airDrag.ts';
 import { SwimSink } from '../anim/swimSink.ts';
 import { LOCO_TUNE } from '../anim/locoTune.ts';
 import { CROUCH, CROUCH_BACK, CROUCH_CLIPS, STAND, clipOfId, isStairPick } from '../anim/locoTable.ts';
@@ -3562,9 +3563,20 @@ export class Player {
     const lead = this.airLead;
     lead.set(0, 0, 0);
     if (!this.swimming && this.moveProfile !== 'jka') {
+      const x0 = this.vel.x;
       const y0 = this.vel.y;
-      this.vel.y -= g * dt;
-      if (!this.grounded) lead.y = 0.5 * (y0 - this.vel.y);
+      const z0 = this.vel.z;
+      // The air's drag in the air (wave 0b): at nought gravity taken whole, as before; else by halves about the drag's step.
+      AIR.g = g;
+      airDragSet();
+      if (!this.grounded && AIR.k > 0) {
+        AIR.dt = dt;
+        dragStep(this.vel);
+        lead.set(0.5 * (x0 - this.vel.x), 0.5 * (y0 - this.vel.y), 0.5 * (z0 - this.vel.z));
+      } else {
+        this.vel.y -= g * dt;
+        if (!this.grounded) lead.y = 0.5 * (y0 - this.vel.y);
+      }
     } else if (!this.swimming) lead.copy(this.jka.lead);
     // Falling into deep water: the plunge slows quickly.
     if (depth > 0 && !this.swimming && this.vel.y < -4) this.vel.y += (-4 - this.vel.y) * (1 - Math.exp(-dt * 8));

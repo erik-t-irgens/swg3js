@@ -33,6 +33,7 @@
 import type { RAPIER } from '../core/physics.ts';
 import { STILL_FLAGS } from './stairSense.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
+import { AIR, FLIGHT, airDragSet, flightStep } from './airDrag.ts';
 import { ROPE_CLIP_NAMES, ROPE_FACTS, ROPE_MODE_CLIMB, ROPE_MODE_HANG, ROPE_MODE_SWING, ROPE_SWING, ROPE_SWING_TWIN, RopePose, type RopeTables } from '../anim/ropeClips.ts';
 import { ROPE_BAND_BETWEEN, ROPE_BAND_CLIPS, ROPE_BAND_FROM, ROPE_BAND_KNEE, ROPE_BAND_LEVEL, ROPE_BAND_NAMES, ROPE_BAND_WAIST, ROPE_FLIGHT_CLIP, ROPE_LAND_FACTS, ROPE_TIMES, RopeLandPose, type RopeLandTables } from '../anim/ropeClips.ts';
 import { LEDGE_CAPSULE, type LedgeBody, type LedgeIn } from './ledge.ts';
@@ -1119,17 +1120,31 @@ export class RopeSwing {
     let px = body.pos.x;
     let py = body.pos.y;
     let pz = body.pos.z;
-    const vx = this.vx;
+    let vx = this.vx;
     let vy = this.vy;
-    const vz = this.vz;
+    let vz = this.vz;
     const floor = this.relY - (CLIMB_TUNE.ropeLandBelow + CLIMB_TUNE.ropeLandTop) * sc;
     let cap = this.flyCap;
     if (!cap) cap = this.flyCap = this.makers.capsule(LEDGE_CAPSULE.stand, LEDGE_CAPSULE.r);
     const most = Math.ceil(FLY_MOST / h);
+    // The air's drag (the movement pass, wave 0b): the very steps `flyStep` takes, so with it too.
+    AIR.g = g;
+    airDragSet();
+    const drag = AIR.k > 0;
+    AIR.dt = h;
     for (let k = 1; k <= most; k++) {
-      const dx = vx * h;
-      const dy = vy * h - 0.5 * g * h * h;
-      const dz = vz * h;
+      let dx = vx * h;
+      let dy = vy * h - 0.5 * g * h * h;
+      let dz = vz * h;
+      if (drag) {
+        FLIGHT.vx = vx;
+        FLIGHT.vy = vy;
+        FLIGHT.vz = vz;
+        flightStep();
+        dx = FLIGHT.dx;
+        dy = FLIGHT.dy;
+        dz = FLIGHT.dz;
+      }
       this.at.x = px;
       this.at.y = py + ROPE_MID;
       this.at.z = pz;
@@ -1155,7 +1170,11 @@ export class RopeSwing {
       px += dx;
       py += dy;
       pz += dz;
-      vy -= g * h;
+      if (drag) {
+        vx = FLIGHT.vx;
+        vy = FLIGHT.vy;
+        vz = FLIGHT.vz;
+      } else vy -= g * h;
       if (py < floor || py < this.swimLine) return false;
     }
     return false;
@@ -1178,7 +1197,14 @@ export class RopeSwing {
     let px = body.pos.x;
     let py = body.pos.y;
     let pz = body.pos.z;
+    let vx = this.vx;
     let vy = this.vy;
+    let vz = this.vz;
+    // (With the air's drag, wave 0b, the very steps `flyStep` takes with it.)
+    AIR.g = g;
+    airDragSet();
+    const drag = AIR.k > 0;
+    AIR.dt = h;
     for (let j = 1; j <= k; j++) {
       if ((px - this.fpx) * this.fnx + (pz - this.fpz) * this.fnz <= reach) {
         this.cx = px;
@@ -1187,10 +1213,23 @@ export class RopeSwing {
         return;
       }
       if (j === k) return;
-      px += this.vx * h;
-      py += vy * h - 0.5 * g * h * h;
-      pz += this.vz * h;
-      vy -= g * h;
+      if (drag) {
+        FLIGHT.vx = vx;
+        FLIGHT.vy = vy;
+        FLIGHT.vz = vz;
+        flightStep();
+        px += FLIGHT.dx;
+        py += FLIGHT.dy;
+        pz += FLIGHT.dz;
+        vx = FLIGHT.vx;
+        vy = FLIGHT.vy;
+        vz = FLIGHT.vz;
+      } else {
+        px += vx * h;
+        py += vy * h - 0.5 * g * h * h;
+        pz += vz * h;
+        vy -= g * h;
+      }
     }
   }
 
@@ -1404,9 +1443,23 @@ export class RopeSwing {
         return;
       }
     }
-    const dx = this.vx * h;
-    const dy = this.vy * h - 0.5 * g * h * h;
-    const dz = this.vz * h;
+    let dx = this.vx * h;
+    let dy = this.vy * h - 0.5 * g * h * h;
+    let dz = this.vz * h;
+    // The air's drag (the movement pass, wave 0b): at nought the parabola's own step, as before; else the drag's.
+    AIR.g = g;
+    airDragSet();
+    const drag = AIR.k > 0;
+    if (drag) {
+      AIR.dt = h;
+      FLIGHT.vx = this.vx;
+      FLIGHT.vy = this.vy;
+      FLIGHT.vz = this.vz;
+      flightStep();
+      dx = FLIGHT.dx;
+      dy = FLIGHT.dy;
+      dz = FLIGHT.dz;
+    }
     let cap = this.flyCap;
     if (!cap) cap = this.flyCap = this.makers.capsule(LEDGE_CAPSULE.stand, LEDGE_CAPSULE.r);
     this.at.x = body.pos.x;
@@ -1422,7 +1475,11 @@ export class RopeSwing {
       body.pos.x += dx * u;
       body.pos.y += dy * u;
       body.pos.z += dz * u;
-      this.vy -= g * h * u;
+      if (drag) {
+        this.vx += (FLIGHT.vx - this.vx) * u;
+        this.vy += (FLIGHT.vy - this.vy) * u;
+        this.vz += (FLIGHT.vz - this.vz) * u;
+      } else this.vy -= g * h * u;
       this.flyT += h * u;
       // (The fixer: and the carry from here has room all the way, as at the let-go.)
       if (this.classify(world, hit, body.pos.x, body.pos.y, body.pos.z, this.vx, this.vz, li) && this.carryClear(world, body.pos.x, body.pos.y, body.pos.z, li)) this.beginLand(body);
@@ -1432,7 +1489,11 @@ export class RopeSwing {
     body.pos.x += dx;
     body.pos.y += dy;
     body.pos.z += dz;
-    this.vy -= g * h;
+    if (drag) {
+      this.vx = FLIGHT.vx;
+      this.vy = FLIGHT.vy;
+      this.vz = FLIGHT.vz;
+    } else this.vy -= g * h;
     this.flyT += h;
     if (body.pos.y > this.flyTop) this.flyTop = body.pos.y;
     if (body.pos.y < this.swimLine) this.endAir(body, 'water');

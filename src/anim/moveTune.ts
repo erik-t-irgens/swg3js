@@ -131,6 +131,15 @@ export interface MoveTune {
   vaultRoom: number;
   /** The ground beyond a vault may stand this far under the feet; deeper is a drop, not a vault (ours, 1.0 m). */
   vaultDrop: number;
+  /**
+   * The movement pass, wave 0b (his Q29 and Q30): the air's drag on a body in flight, quadratic, as a share of what would hold a
+   * fall to `airTerminal` (src/player/airDrag.ts): 0 is none, today exactly (his answer: the mend first, the drag at nought); 1
+   * tops a fall out at `airTerminal`; s at `airTerminal` over the root of s. Falls, the grapple's swing and let-go, jumps and the
+   * climbing's let-go flights take it.
+   */
+  airDrag: number;
+  /** The speed a fall tops out at with `airDrag` 1, metres a second (his answer's proposal, 55: about a body falling spread out). */
+  airTerminal: number;
 }
 
 export const MOVE_TUNE: MoveTune = {
@@ -171,6 +180,8 @@ export const MOVE_TUNE: MoveTune = {
   vaultAngle: 40,
   vaultRoom: 0.9,
   vaultDrop: 1,
+  airDrag: 0,
+  airTerminal: 55,
 };
 
 /** What the game shipped with: what a reset puts back. */
@@ -213,6 +224,8 @@ export const MOVE_RANGES: Record<string, { min: number; max: number }> = {
   vaultAngle: { min: 5, max: 85 },
   vaultRoom: { min: 0.3, max: 2 },
   vaultDrop: { min: 0, max: 4 },
+  airDrag: { min: 0, max: 4 },
+  airTerminal: { min: 10, max: 120 },
 };
 
 /** The table's choices and the words each takes. */

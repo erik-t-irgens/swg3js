@@ -46,6 +46,7 @@ import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
 import { STILL_FLAGS } from './stairSense.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
+import { AIR, FLIGHT, airDragSet, flightStep } from './airDrag.ts';
 import { POLE_FACTS } from '../anim/poleClips.ts';
 import { RopePose, type RopeTable } from '../anim/ropeClips.ts';
 import { LEDGE_CAPSULE, type LedgeBody, type LedgeIn } from './ledge.ts';
@@ -891,9 +892,23 @@ export class PoleClimb {
   private flyStep(world: PoleWorld, body: LedgeBody, li: LedgeIn): void {
     const g = CLIMB_TUNE.swingGravity;
     const h = POLE_STEP;
-    const dx = this.vx * h;
-    const dy = this.vy * h - 0.5 * g * h * h;
-    const dz = this.vz * h;
+    let dx = this.vx * h;
+    let dy = this.vy * h - 0.5 * g * h * h;
+    let dz = this.vz * h;
+    // The air's drag (the movement pass, wave 0b): at nought the parabola's own step, as before; else the drag's.
+    AIR.g = g;
+    airDragSet();
+    const drag = AIR.k > 0;
+    if (drag) {
+      AIR.dt = h;
+      FLIGHT.vx = this.vx;
+      FLIGHT.vy = this.vy;
+      FLIGHT.vz = this.vz;
+      flightStep();
+      dx = FLIGHT.dx;
+      dy = FLIGHT.dy;
+      dz = FLIGHT.dz;
+    }
     let cap = this.flyCap;
     if (!cap) cap = this.flyCap = this.makers.capsule(LEDGE_CAPSULE.stand, LEDGE_CAPSULE.r);
     const at = this.at;
@@ -915,7 +930,11 @@ export class PoleClimb {
       body.pos.x += dx * u;
       body.pos.y += dy * u;
       body.pos.z += dz * u;
-      this.vy -= g * h * u;
+      if (drag) {
+        this.vx += (FLIGHT.vx - this.vx) * u;
+        this.vy += (FLIGHT.vy - this.vy) * u;
+        this.vz += (FLIGHT.vz - this.vz) * u;
+      } else this.vy -= g * h * u;
       this.flyT += h * u;
       if (this.catchOn(world, body, li)) return;
       this.endFlight(body, hit.normal1.y >= FLY_GROUND ? 'land' : 'wall');
@@ -924,7 +943,11 @@ export class PoleClimb {
     body.pos.x += dx;
     body.pos.y += dy;
     body.pos.z += dz;
-    this.vy -= g * h;
+    if (drag) {
+      this.vx = FLIGHT.vx;
+      this.vy = FLIGHT.vy;
+      this.vz = FLIGHT.vz;
+    } else this.vy -= g * h;
     this.flyT += h;
     if (body.pos.y > this.flyTop) this.flyTop = body.pos.y;
     if (this.catchOn(world, body, li)) return;

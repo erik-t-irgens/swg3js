@@ -98,6 +98,14 @@ export const MOVE_GROUPS: DialGroup[] = [
       dial('vaultDrop', 'Ground beyond no deeper than', 0.05, 'm', "Ours: 1.0; deeper is a drop, not a vault."),
     ],
   },
+  {
+    title: 'Air drag (movement pass, wave 0)',
+    note: "The air's drag on a body in flight, by the square of its speed: falls, jumps, the grapple's swing and its let-go, and the climbing's let-go flights. Its strength is a share of what holds a fall to the top speed: 0 is none (today), 1 tops a fall out at the top speed, more or less in between. The same at every frame rate. The ledges' aimed hops keep their arcs.",
+    dials: [
+      dial('airDrag', 'Drag strength', 0.05, 'x', "0: none, today exactly (his answer: the jump's mend first, the drag at nought). 1 holds a long fall to the top speed below; a plain jump then tops out about 4 mm lower."),
+      dial('airTerminal', 'Top fall speed at strength 1', 1, 'm/s', "55: his answer's proposal, about a body falling spread out; 90% of it is reached after about 4 s and 124 m."),
+    ],
+  },
 ];
 
 export const MOVE_DIALS: DialSet = { helper: 'move', groups: MOVE_GROUPS, shipped: readDials(MOVE_GROUPS) };

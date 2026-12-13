@@ -40,6 +40,7 @@ import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
 import { STILL_FLAGS } from './stairSense.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
+import { AIR, FLIGHT, airDragSet, flightStep } from './airDrag.ts';
 import { BAR_CLIP, BAR_CLIP_NAMES, BAR_FACTS, BAR_FLIGHT_NAME, BAR_TIMES, BarPose, type BarFlightTable, type BarSwingTable } from '../anim/barClips.ts';
 import { BAR_HALF_SPAN, BarAxis, BarRoomAsk, barAxisOf, roomUnderBar, type BarCollider, type BarRoomWorld } from './barShape.ts';
 import { LEDGE_CAPSULE, type LedgeBody, type LedgeIn } from './ledge.ts';
@@ -1135,9 +1136,23 @@ export class BarSwing {
   private flyStep(world: BarWorld, body: LedgeBody, li: LedgeIn): void {
     const g = CLIMB_TUNE.swingGravity;
     const h = BAR_STEP;
-    const dx = this.vx * h;
-    const dy = this.vy * h - 0.5 * g * h * h;
-    const dz = this.vz * h;
+    let dx = this.vx * h;
+    let dy = this.vy * h - 0.5 * g * h * h;
+    let dz = this.vz * h;
+    // The air's drag (the movement pass, wave 0b): at nought the parabola's own step, as before; else the drag's.
+    AIR.g = g;
+    airDragSet();
+    const drag = AIR.k > 0;
+    if (drag) {
+      AIR.dt = h;
+      FLIGHT.vx = this.vx;
+      FLIGHT.vy = this.vy;
+      FLIGHT.vz = this.vz;
+      flightStep();
+      dx = FLIGHT.dx;
+      dy = FLIGHT.dy;
+      dz = FLIGHT.dz;
+    }
     let cap = this.cap;
     if (!cap) cap = this.cap = this.makers.capsule(LEDGE_CAPSULE.stand, LEDGE_CAPSULE.r);
     const at = this.at;
@@ -1159,7 +1174,11 @@ export class BarSwing {
       body.pos.x += dx * u;
       body.pos.y += dy * u;
       body.pos.z += dz * u;
-      this.vy -= g * h * u;
+      if (drag) {
+        this.vx += (FLIGHT.vx - this.vx) * u;
+        this.vy += (FLIGHT.vy - this.vy) * u;
+        this.vz += (FLIGHT.vz - this.vz) * u;
+      } else this.vy -= g * h * u;
       this.flyT += h * u;
       // (The fix round's: a bar the body has flown into with the hands over it, at the head's and the arms' height above the
       // capsule's upper end, is caught where it was met, as the hands would come down onto it: a bar met lower is a wall.)
@@ -1173,7 +1192,11 @@ export class BarSwing {
     body.pos.x += dx;
     body.pos.y += dy;
     body.pos.z += dz;
-    this.vy -= g * h;
+    if (drag) {
+      this.vx = FLIGHT.vx;
+      this.vy = FLIGHT.vy;
+      this.vz = FLIGHT.vz;
+    } else this.vy -= g * h;
     this.flyT += h;
     if (body.pos.y > this.flyTop) this.flyTop = body.pos.y;
     if (this.tryCatch(world, body, li)) return;

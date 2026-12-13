@@ -9,6 +9,7 @@
 // Activision, (C) 2013 OpenJK contributors, and is used under the GNU General Public License
 // version 2 (see LICENSES/OpenJK-GPL-2.0.txt).
 import * as THREE from 'three';
+import { AIR, airDragSet, dragStep } from './airDrag.ts';
 
 /** Metres per Quake unit. */
 export const UNIT = 0.0254;
@@ -256,7 +257,16 @@ export class JkaMovement {
     const x0 = air.x;
     const y0 = air.y;
     const z0 = air.z;
-    air.y -= JKA.gravity * dt;
+    // The air's drag (wave 0b, his Q29): at nought gravity is taken whole, as before; else by halves about the drag's own
+    // step (`airDrag.ts`), its strength per metre carried into units (a speed in units is one in metres over UNIT).
+    AIR.g = JKA.gravity * UNIT;
+    airDragSet();
+    if (AIR.k > 0) {
+      AIR.k *= UNIT;
+      AIR.g = JKA.gravity;
+      AIR.dt = dt;
+      dragStep(air);
+    } else air.y -= JKA.gravity * dt;
     this.lead.set(0.5 * (x0 - air.x) * UNIT, 0.5 * (y0 - air.y) * UNIT, 0.5 * (z0 - air.z) * UNIT);
   }
 
