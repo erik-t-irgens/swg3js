@@ -1110,9 +1110,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   setCloudsOn(true);
   const built0 = M.CLOUD_MARCH_STATS.built;
   const items = pass.materials();
-  // (The empty-air jump, 3 December, built the march with the jump written in and without it: the lean round's one march, the jump out
-  // on this branch.)
-  ok(items.length === 5 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (no second density model) against both its targets, the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
+  // (The empty-air jump, 3 December: the march with the jump written in and without it, each against both targets. The lean round's
+  // one march; carried back onto 2b on 13 December, 2b's march and its twin with the jump, as 4240701 had them.)
+  ok(items.length === 7 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model) against both its targets, the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
   await frames(2);
   await frames(40);
   // (Row 24a's item 7: the calm twins made from a timer, so frames with a timer's turn between them until it draws.)
@@ -1126,7 +1126,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // (Row 24a's item 7: and each march's calm twin, made from a timer outside the frame.)
   // (After C3, 8 December: node stands for a device held to WebGPU's default textures, which now draws the light bake too, so
   // the bake's march with the jump and without, and their calm twins, are built beside today's.)
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 5, `the pass builds its graphs once (the march, the same with the light bake, the two's calm twins, and the composite: the lean round's, the jump's twins out, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
+  // (The lean round built 5, the jump's twins out; carried back onto 2b on 13 December, 2b's four and each one's twin with the jump.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 9, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');
@@ -1182,7 +1183,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k, run\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`. Row 24a's item 3: the light bake's pair is the same
   // march with its far light read from the bake, drawn in place of today's while its grids are whole: still one march a frame.)
-  ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
+  // (The empty-air jump carried back onto 2b on 13 December: 2b's choice, each program's twin with the jump in its place while the
+  // jump's lane is on, as 4240701 chose between the pair.)
+  ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;\s*const marchJ = jumping \? [^\n]*\n\s*const drawn = marchJ \? marchJ\.mesh : march;[\s\S]{0,600}?this\.marchInBands\(r, into, drawn, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.
   const rec = src('sky/clouds/cloudRecipe.ts');
   ok(!/fadeFrom|fadeSpan|farReach|weatherSquare|stormCover/.test(rec + march) && !('on' in RECIPE_TUNE) && !('coverage' in RECIPE_TUNE) && !('storm' in RECIPE_TUNE), "the camera terms (his distance fade and far bottoms' extra), his weather map, the switch, the global storm and the coverage, type and wetness dials are gone from the maths and the dials");

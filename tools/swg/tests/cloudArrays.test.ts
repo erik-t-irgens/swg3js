@@ -88,8 +88,8 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   ok(bakeAt > 0 && bakeEnd > bakeAt, "the light bake's section stands before the march's graph");
   const rn = reads(now.slice(0, bakeAt) + now.slice(bakeEnd));
   // (The lean round: the empty-air jump's walk's reach and `before`'s band reach worked a pixel, both reads of patches out on this
-  // branch, are gone; every other is held.)
-  const GONE = ["const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');", 'const rl = vec4(RCH.element(l));'];
+  // branch, are gone; every other is held. The empty-air jump carried back onto 2b on 13 December brings its walk's read back, as it was.)
+  const GONE = ['const rl = vec4(RCH.element(l));'];
   const rw = reads(was).filter((l) => !GONE.includes(l));
   ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
   // (Row 24a's item 3: the bake's computes read the one array and their lines' array, in their own section.)

@@ -348,17 +348,23 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 // ------------------------------------------------------------------------------------------------ what of round 1's floor still holds
 {
   ok(!/\bsfOn\b|\bsfLeft\b|\bsfIn\b|\bsfMore\b|\bsfDs\b|\bclMiss\b|\bclMarg\b|clApp|clEase|straddl|growSearch|T10\b/.test(code), 'the surface walk, the approach and the straddle stay gone');
-  ok(!/jumpWalkFn|jumpAt|swgCloudJumpWalk|JUMP_EVERY|stormGateAt|R\.gate|ungated|MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES/.test(bare('sky/clouds/cloudMarch.ts')), 'the empty-air jump, the storm light gate and the debugging builds stay gone');
+  // (The empty-air jump carried back onto 2b on 13 December, as its own version: its walk and its test are written into the twins with
+  // the jump alone, `cloudJump.test.ts`; 2b's own programs build none of it.)
+  ok(!/stormGateAt|R\.gate|ungated|MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES/.test(bare('sky/clouds/cloudMarch.ts')), 'the storm light gate and the debugging builds stay gone');
   ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance stays gone");
   ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin');
   const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
   ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
   ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.footWay === WAY_RAISED, 'the march on the raised budget, his 256');
   const said = tuneMarch({ footWay: 1 });
-  ok(said.length === 1 && /the skip is out/.test(said[0]) && CLOUD_TUNE.footWay === WAY_RAISED, 'the skip is refused in words');
-  const FLIGHT_ONLY = ['flightTrace', 'flightHistory', 'flightNear', 'flightClimb', 'flightHold', 'cloudStepFlight', 'clearMostFlight', 'flightWay'];
-  ok(FLIGHT_ONLY.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)) && !('inFlight' in DYN_TUNE) && !CLOUD_TIER_KEYS.some((k) => (k as string) === 'flightTrace'), 'flying is drawn as on foot: no flight-only setting (the brief\'s part 8)');
-  ok(!('CLOUD_FLIGHT' in TUNE_MOD) && !('flightStep' in RESOLVE_MOD) && !('flightFrames' in CLOUD_REUSE_STATS), 'no flight word from the app, no flight rule, no flight counts');
+  // (The empty-air jump carried back onto 2b: the skip is flight's alone, refused on foot in words that say so.)
+  ok(said.length === 1 && /the skip is flight's alone/.test(said[0]) && CLOUD_TUNE.footWay === WAY_RAISED, 'the skip is refused on foot in words');
+  // (The empty-air jump carried back onto 2b brings back flight mode's rule and flight's way with it, `cloudFlightFlip.test.ts`: the three
+  // numbers of the rule and the way. Everything else flight mode moved stays gone: flying is drawn as on foot but for the jump.)
+  const FLIGHT_ONLY = ['flightTrace', 'flightHistory', 'cloudStepFlight', 'clearMostFlight'];
+  const FLIGHT_JUMP = ['flightNear', 'flightClimb', 'flightHold', 'flightWay'];
+  ok(FLIGHT_ONLY.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)) && FLIGHT_JUMP.every((k) => k in CLOUD_TUNE && k in CLOUD_TUNE_RANGE) && !('inFlight' in DYN_TUNE) && !CLOUD_TIER_KEYS.some((k) => (k as string) === 'flightTrace' || (k as string) === 'flightWay'), "flying is drawn as on foot but for the jump: no flight-only setting but flight mode's rule and flight's way (the brief's part 8)");
+  ok('CLOUD_FLIGHT' in TUNE_MOD && 'flightStep' in RESOLVE_MOD && !('flightFrames' in CLOUD_REUSE_STATS), "the app's flight word and flight mode's rule back with the jump, no flight counts");
   const res = resolve.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   ok(/const react = cover\.mul\(R\.rd1\.z\)\.mul\(float\(1\)\.sub\(R\.ru\.x\)\);/.test(res) && CLOUD_TUNE.reactive === 0.05, "the reactive mark stays (the fill-in off's)");
 }

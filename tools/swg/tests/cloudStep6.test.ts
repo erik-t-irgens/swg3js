@@ -78,9 +78,11 @@ const START = { ...T };
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const build = now.slice(now.indexOf('  private build(): void {'), now.indexOf('  private followReads()'));
-  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(build) && (build.match(/marchGraph\(/g) ?? []).length === 2, "the pass builds its program at the tier's light reads, and the bake's beside it where asked (the lean round: one program where the pair with the jump and without stood)");
+  // (The lean round built one program where the pair with the jump and without stood; the empty-air jump carried back onto 2b on
+  // 13 December builds 2b's and its twin with the jump, as 4240701 built the pair, and the bake's two beside them.)
+  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(build) && /recipe: this\.rn \}, this\.reads, jumpOf\(MARCH_PLAIN\)\);/.test(build) && (build.match(/marchGraph\(/g) ?? []).length === 4, "the pass builds both its programs (with the jump and without) at the tier's light reads, and the bake's two beside them where asked");
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
-  ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.reads = next\.reads;/.test(follow) && !/marchOff/.test(follow), 'a program built for another count is swapped in only once it has landed, the one before disposed');
+  ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.reads = next\.reads;/.test(follow) && /if \(next\.jon !== this\.marchJump\) this\.marchJump\?\.material\.dispose\(\);[\s\S]*?this\.marchJump = next\.jon;/.test(follow) && !/marchOff/.test(follow), 'a pair built for another count (the program and its twin with the empty-air jump) is swapped in only once it has landed, the pair before disposed');
   const perFrame = follow.slice(0, follow.indexOf('  private readsQueued'));
   ok(!/marchGraph\(/.test(perFrame) && /setTimeout\(this\.startReadsLater, 0\);/.test(perFrame), "the frame only queues a new pair; it is built from a timer, outside the frame's calls (built inside them, the frame was left making 48 bytes ever after)");
   ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /for \(const into of \[this\.quarter, this\.whole\]\) \{/.test(follow) && /if \(!plainSame\) jobs\.push\(\.\.\.this\.compileBoth\(on\)\);/.test(follow) && /made\.landed = true;/.test(follow), 'the new program is compiled off the frame against both targets, as the first build does');

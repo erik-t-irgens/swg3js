@@ -1085,7 +1085,10 @@ const ok = (what: string) => {
   assert.ok(/private loadCloudLab\(\)[^{]*\{\s*if \(!import\.meta\.env\.DEV\) return Promise\.resolve\(null\);/.test(main), 'the lab is loaded only on the dev server');
   assert.ok(main.includes("import('./lab/cloudLab.ts')"), 'loaded at its first ask, never imported at the top');
   assert.ok(!/^import [^;]*'\.\/lab\//m.test(main), 'no static import of the lab');
-  assert.ok(!main.includes('CLOUD_FLIGHT'), "the app tells the clouds no flight word, and the lab asks none (`lean/1b`: flight mode is out)");
+  // (`lean/1b` took flight mode out; the empty-air jump carried back onto 2b on 13 December brings the app's flight word back as
+  // 4240701 had it. The lab's own stand in a ship, which asked for flight mode, is not carried back: nothing in the lab asks.)
+  assert.ok(main.includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked ||'), "the app's flight word reads the ship flown, or the lab's ask");
+  assert.ok(!lab.includes('CLOUD_FLIGHT'), 'the lab asks for no flight mode (its stand in a ship not carried back onto 2b)');
   assert.ok(read('vite.config.ts').includes("apply: 'serve',\n    configureServer(server) {\n      const env = { ...loadEnv('development', ROOT, ''), ...process.env } as Record<string, string | undefined>;\n      server.middlewares.use(labPhotosMiddleware(env));"), "the pictures are served by the dev server alone");
   const readme = read('README.md');
   assert.ok(readme.includes('__debug.lab('), 'the README says how to open the lab');

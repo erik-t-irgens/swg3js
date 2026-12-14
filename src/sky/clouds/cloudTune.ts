@@ -150,8 +150,15 @@ export const CLOUD_TUNE = {
    * Under the fill-in no mark is laid (a mark there stopped the smoothing gathering what the fill-in left).
    */
   reactive: 0.05,
-  // (The lean round, `lean/1b`: flight mode is out on this branch, flying drawn as on foot, and with it its own dials: its trace,
-  // `flightTrace`; its history, `flightHistory`; and the rule's `flightNear`, `flightClimb` and `flightHold`.)
+  // (The lean round, `lean/1b`: flight mode's own trace, `flightTrace`, and its history, `flightHistory`, are out on this branch,
+  // flying drawn as on foot. The empty-air jump carried back onto 2b, 13 December: flight mode is back to pick the jump's way alone,
+  // `flightWay`, by its rule's three dials below.)
+  /** Flight mode within this many metres of a deck's band while climbing or falling fast (the design's 300): 300. */
+  flightNear: 300,
+  /** ...faster than this many metres a second up or down (the design's 30): 30. */
+  flightClimb: 30,
+  /** Seconds flight mode holds after its reason has gone, so a climb that pauses at a band's edge does not flip the trace back and forth: 1. */
+  flightHold: 1,
   /**
    * The reach of a layer holding storm towers (towering cumulus or cumulonimbus at the level now), metres: 80 km, the owner's
    * start (24 November), since storms are mostly seen from far away; every other layer reaches `reach`.
@@ -196,18 +203,26 @@ export const CLOUD_TUNE = {
    * The flight flip (4 December, his answer to the empty-air jump's numbers: "skip on when in flight, more steps on ground. Flip it when
    * you fly or get out?"): how the march spends its rays (on foot until the lean round's `lean/1b` took flight mode out; now flying
    * too), one of `MARCH_WAYS`: 0 today's budget (`steps`, `stepsHorizon`, the march exactly
-   * as before the jump), 2 the raised budget (`raisedSteps`, `raisedStepsHorizon`, with no skip). (The lean round: 1, the skip, today's
-   * budget crossing the air the map proves empty with no step spent, the empty-air jump of 3 December, is out on this branch; its number
-   * is kept unused so the others keep theirs.) 2 to start, his "more steps on
+   * as before the jump), 2 the raised budget (`raisedSteps`, `raisedStepsHorizon`, with no skip). (1, the skip, the empty-air jump of 3
+   * December, is out on foot on this branch and refused here: carried back onto 2b on 13 December, it is flight's alone, `flightWay`.)
+   * 2 to start, his "more steps on
    * ground": the jump's check (4 December, both orders, against the build before it) found the raised budget the cheaper of the two on
    * the ground for the same picture everywhere (the street +0.01 ms against the skip's +0.11, the open view at dusk +0.48 against +0.76,
    * Kashyyyk's storms 45 and 65 km off from 4 km +0.23 and +0.26 against +0.89 and +0.84, both drawing them to their tops), and with no
-   * skip the march draws the build before the jump's own program. (The lean round, `lean/1b`: with flight mode out, this way is the
-   * march's flying too.)
+   * skip the march draws the build before the jump's own program. (The lean round, `lean/1b`: with flight mode out, this way was the
+   * march's flying too; with flight mode back for the jump, flying takes `flightWay`.)
    */
   footWay: 2,
-  // (The lean round, `lean/1b`: flight mode's own way, `flightWay` (`lean/1a` started it at the raised budget), is out with flight
-  // mode: flying takes `footWay`.)
+  /**
+   * The same in flight mode (a ship flown or boarded, the camera inside a drawn band): 1, the skip, to start (his answer of 4 December).
+   * The three are here so he can compare them in play; the check found the skip the cheaper in flight (+0.30 to +0.43 ms against the
+   * raised budget's +1.06 to +1.18) but drawing only part of what the raised budget draws, or none of it: flying at 3 km over Dantooine
+   * the budget leaves 37% of the frame undrawn and the skip recovers none, every cell there holding cover. Which stays is his to decide,
+   * once he and a Mac bench have compared. (The empty-air jump carried back onto 2b, 13 December: 2b flies at the raised budget, so the
+   * skip here crosses the proven air within the raised budget's steps, `writeWayInto`, and draws 2b's picture to the byte; the skip
+   * stays flight's alone, `footWay` refusing it, so on foot the march is 2b's own program.)
+   */
+  flightWay: 1,
   /**
    * The raised budget's steps for a ray looking straight up: 256, the jump's build's own measured option (from 4 km over Kashyyyk at
    * level 3 a storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at
@@ -351,7 +366,11 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cutZoom: [1.01, 10],
   noiseMip: [-8, 4],
   lightMip: [-8, 4],
+  flightNear: [0, 3000],
+  flightClimb: [0, 400],
+  flightHold: [0, 10],
   footWay: [0, 2],
+  flightWay: [0, 2],
   raisedSteps: [8, 256],
   raisedStepsHorizon: [8, 256],
   clockSpeed: [1, 60],
@@ -401,16 +420,28 @@ export function lightReadsOf(v: number): number {
 }
 
 /**
- * The ways by number (`footWay`; `flightWay` beside it until the lean round's `lean/1b` took flight mode out): how the march spends its
- * rays. The console takes the number or the words; the menu's and the lab's buttons show the words.
+ * The flight flip's ways by number (`footWay`, `flightWay`): what the march does while flight mode is off and on. The console takes the
+ * number or the words; the menu's and the lab's buttons show the words. (The empty-air jump carried back onto 2b, 13 December: the skip is
+ * flight's alone, `footWay` refuses it.)
  */
-export const MARCH_WAYS = ["today's budget", 'the skip (out on this branch)', 'the raised budget'] as const;
-/** The way that skipped empty air (`MARCH_WAYS`' index), out on this branch: refused by the console, read as today's budget. */
+export const MARCH_WAYS = ["today's budget", 'the skip', 'the raised budget'] as const;
+/** The way that skips empty air (`MARCH_WAYS`' index). */
 export const WAY_SKIP = 1;
 /** The way that raises the budget. */
 export const WAY_RAISED = 2;
-const WAY_KEYS: ReadonlySet<string> = new Set(['footWay']);
-// (The lean round: whether the map gathers the empty-air jump's bound, `jumpGathers`, is out with the jump: no way skips.)
+const WAY_KEYS: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+
+/**
+ * Whether the map gathers what the empty-air jump reads (its slots and its bound, `cloudMapGpu.ts`' `compute`): wherever a way could take
+ * the skip now, so the march finds the bound ready the frame its flight mode flips: in flight mode, which needs a ship flown or boarded
+ * (`CLOUD_FLIGHT.ship`, the lab's "game, in a ship" too), so with no ship nothing is gathered and the map's computes are 2b's own. A ship
+ * boarded is long before its camera stands in a band: the first dispatch that gathers writes the rings whole and the slots are valid from
+ * the next frame. (4240701 gathered for "the skip" chosen on foot too; on 2b the skip is flight's alone.)
+ */
+export function jumpGathers(): boolean {
+  const T = CLOUD_TUNE;
+  return T.flightWay > WAY_SKIP - 0.5 && T.flightWay < WAY_SKIP + 0.5 && CLOUD_FLIGHT.ship;
+}
 
 /** The loop bound the card's march is built with: `CLOUD_TUNE.steps` moves under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
@@ -459,8 +490,22 @@ export function setCloudTier(name: string): string {
   return CLOUD_TIER.name;
 }
 
-// (The lean round, `lean/1b`: what the app told the clouds of a ship flown each frame, `CLOUD_FLIGHT`, and the cloud lab's ask for it
-// are out on this branch with flight mode: flying draws as on foot.)
+/**
+ * What the app tells the clouds of the flight each frame (`main.ts`, beside the effects' input): whether the player is flying a
+ * ship or aboard one (a pod or a speeder never is: pods never enter flight mode), and what the pass decided (the report's).
+ * (Carried back onto 2b with the empty-air jump, 13 December: flight mode picks the way, `flightWay`, and moves nothing else.)
+ */
+export const CLOUD_FLIGHT = {
+  ship: false,
+  on: false,
+  why: 'not flying' as string,
+  /**
+   * The cloud lab's "game, in a ship" (pass 3, the shape rebuild's wave 1, `src/lab/cloudLab.ts`): the app counts a ship as flown
+   * while this is true, so the march takes flight mode by its own rule (the camera inside a drawn band) with no ship spawned.
+   * False everywhere else; nothing but the lab sets it.
+   */
+  asked: false,
+};
 
 /**
  * The switch's draw side: whether the clouds are wanted (the console's `on`), whether everything they need has landed
@@ -595,9 +640,13 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
     // The flight flip's ways: a whole number of `MARCH_WAYS`, or its words (the menu's line writes the words).
     if (WAY_KEYS.has(k)) {
       const at = typeof v === 'string' ? (MARCH_WAYS as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : -1;
-      // (The lean round: the skip, way 1, is out on this branch: refused in words.)
-      if (at < 0 || at >= MARCH_WAYS.length || at === WAY_SKIP) {
-        said.push(`${k} wants 0 or '${MARCH_WAYS[0]}', or 2 or '${MARCH_WAYS[WAY_RAISED]}' (the skip is out on this branch)`);
+      // (The empty-air jump carried back onto 2b: the skip, way 1, is flight's alone; on foot it is refused in words.)
+      if (at < 0 || at >= MARCH_WAYS.length) {
+        said.push(`${k} wants one of ${MARCH_WAYS.map((w, i) => `${i} or '${w}'`).join(', ')}`);
+        continue;
+      }
+      if (k === 'footWay' && at === WAY_SKIP) {
+        said.push(`${k} wants 0 or '${MARCH_WAYS[0]}', or 2 or '${MARCH_WAYS[WAY_RAISED]}' (the skip is flight's alone: \`flightWay\`)`);
         continue;
       }
       (CLOUD_TUNE as Record<string, number>)[k] = at;

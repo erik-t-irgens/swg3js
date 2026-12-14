@@ -110,7 +110,8 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // are out, his Lagrange cubic and his weights in their place, `cloud2016.test.ts`.)
   const m = src('sky/clouds/cloudMarch.ts');
   // W2a's fixer: the pass's frame hands the flight step and the reach no number across a call (the allocation suite's 24 bytes).
-  ok(!/flightStepKept\(|fs\.inY/.test(m) && /\n    writeReachInto\(u, F\.stack, F\.count\);/.test(m), 'the reach is written, not answered (`lean/1b`: the flight step and its record, which carried the camera height and seconds, are out with flight mode)');
+  // (`lean/1b` took the flight step out; the empty-air jump carried back onto 2b on 13 December brings it back as 4240701 had it.)
+  ok(/fs\.inY = cam\.y;/.test(m) && /const flying = flightStepKept\(fs, CLOUD_FLIGHT\.ship, F\.stack, F\.count\);/.test(m) && /\n    writeReachInto\(u, F\.stack, F\.count\);/.test(m), 'the frame carries the camera height and seconds to the flight step in its record, and the reach is written, not answered');
   ok(/const jumped = this\.hasPrev && \(mx \* mx \+ my \* my \+ mz \* mz > ci\[0\]/.test(m) && /const reset = cut \|\| jumped \|\| missed/.test(m), 'the pass resets the history at such a jump');
 }
 

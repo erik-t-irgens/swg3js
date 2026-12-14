@@ -7,6 +7,8 @@
 // The frame's path (`CloudRun.frame`, `dispatch`) allocates nothing: the world writes `CLOUD_IN`'s fields, the run writes
 // its kept typed arrays and the march's feed in place.
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
+// Clouds step A, P2's map gate: whether the map gathers now (its probe is asked only then).
+import { jumpGathers } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
@@ -1466,6 +1468,9 @@ export function cloudsDebug(o: unknown): unknown {
   // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { calm: true }, b: {} } }`; any field
   // or value it does not know is refused before anything is built).
   if (a.programs !== undefined) return cloudProgramsProbe((a.programs ?? {}) as Record<string, unknown>);
+  // Clouds step A, P2's map gate (debugging's): over the next dispatches that gather, the rings and the storm slice written by 2b's plain
+  // computes and by the twins from the same numbers, every page each writes read back and held byte for byte (`{ mapProbe: { most, waitS } }`).
+  if (a.mapProbe !== undefined) return mapProbe(r, a.mapProbe);
   // (The lean round: the ceiling's march, `{ ceiling }`, and the light probes, `{ lightProbe }`, debugging's alone, are out on this branch
   // with their programs.)
   // (The lean round: row 24a's item 7's `{ gate }`, the storm light gate's two mutations, debugging's, is out on this branch with the gate.)
@@ -1595,6 +1600,39 @@ function snapshot(r: CloudRun): { stack: Float32Array; types: Float32Array; plan
   // that read none: 194/255 in the rain on Yavin 4 while every other channel agreed within 1/255).
   mf.rowsWet.set(r.mf.rowsWet);
   return { stack: r.stackF.slice(), types: r.typesF.slice(), plan: r.planF.slice(), mf, tune: { ...CLOUD_MAP_TUNE } };
+}
+
+/**
+ * Clouds step A, P2's map gate (`{ mapProbe: { most, waitS } }`, debugging's alone): with the map gathering (flight's way the skip, a ship
+ * flown), the next dispatches probed (`CloudMapGpu.startRingProbe`): the first asked whole, then the frame's own parts, until a whole and
+ * every part turn have been held or `most` dispatches (9 to 64, 24 unless asked), within `waitS` seconds (10 to 600, 120 unless asked). At
+ * each, the rows its computes write laid with a poison, 2b's plain computes run at the frame's numbers, every page read back, the rows laid
+ * with a second poison, the twins run as the frame runs them, every page read back again, and the two held byte for byte (`cloudMapProbe.ts`'
+ * `probeAnswer`). Any field it does not know is refused before anything is asked. Asynchronous.
+ */
+async function mapProbe(r: CloudRun, spec: unknown): Promise<unknown> {
+  const map = r.map;
+  if (!map || !map.warmed || !r.renderer) return { mapProbe: 'refused', why: 'the map has not landed: turn the clouds on first ({ on: true })' };
+  const o = spec && typeof spec === 'object' ? (spec as Record<string, unknown>) : {};
+  const unknownKeys = Object.keys(o).filter((k) => k !== 'most' && k !== 'waitS');
+  if (unknownKeys.length) return { mapProbe: 'refused', why: `no such field ${JSON.stringify(unknownKeys)} (most, waitS)` };
+  if (map.ringProbe !== null) return { mapProbe: 'refused', why: 'a probe stands already' };
+  if (r.held) return { mapProbe: 'refused', why: 'the map is held by a check: ask again when it is done' };
+  if (!jumpGathers()) return { mapProbe: 'refused', why: "the map does not gather now (flight's way the skip, a ship flown): no twin runs, nothing to hold" };
+  const most = Math.max(9, Math.min(64, Math.round(Number(o.most ?? 24)) || 24));
+  const waitS = Math.max(10, Math.min(600, Number(o.waitS ?? 120) || 120));
+  const answer = map.startRingProbe(most);
+  r.fullWant = true;
+  let stop = (): void => undefined;
+  const timedOut = new Promise<null>((res) => {
+    const id = setTimeout(() => res(null), waitS * 1000);
+    stop = () => clearTimeout(id);
+  });
+  const got = await Promise.race([answer, timedOut]);
+  stop();
+  if (got !== null) return got;
+  // The wait ran out: the probe let go, its comparisons so far answered (a dispatch's reads raced against 20 s each).
+  return (await map.endRingProbe(`timed out after ${waitS} s`)) ?? (await answer);
 }
 
 /**

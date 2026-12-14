@@ -37,7 +37,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, MARCH_WAYS, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, horizonFadeOf, cloudsWouldDraw, jumpGathers, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf, WAY_RAISED, WAY_SKIP } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, DYN_TUNE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -59,7 +59,7 @@ import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, type 
 // The shape proof: the density (the one model since the shape rebuild's step 2), its light terms and its dials.
 import { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, PROFILE_TYPE_VEC4, ambientDepthOf, baseShapeOf, depthGlowOf, liftGradeOf, packDimHwOf, packProfileTypes, profileAt, type ProfileAt, type ProfileIn, type ProfileLook, type ProfileType } from './cloudProfile.ts';
 // Pass 3, wave 2 (maker T): the fill-in over frames, the flight mode and the clouds' motion.
-import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, flightForget, flightStepKept, motionGraph, newFlightState, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
 import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
@@ -74,7 +74,7 @@ import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
 // (The lean clouds experiment, round 1: the empty-air jump is out on this branch, drawn in flight alone, where the raised budget stands
 // in its place; the bake's operations kept its form, `JumpOps`.)
-import { type JumpOps } from './cloudJump.ts';
+import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -106,7 +106,7 @@ function blueNoiseTexture(): THREE.DataTexture {
 const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, bandFrames: 0 };
+export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
 
 /** Step 6b: the march's bands for a `marchBands` of `v`: whole, 1 to 8 (1 for anything not a number). */
 export function bandsOf(v: number): number {
@@ -670,23 +670,30 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
 }
 
 /**
- * The march's budget by its way (`footWay`, `MARCH_WAYS`): today's budget (the tier's `steps` and `stepsHorizon`) or the raised budget
- * (`raisedSteps` and `raisedStepsHorizon`). The steps go in both lanes that carry them (`t0.x` as `writeDials` writes it, `st` as
- * `writeReachInto` does), written by plain branches. (The lean round: the skip, the empty-air jump's way, is out on this branch; and
- * `lean/1b` took out flight mode, so the flight flip of 4 December, `flightWay` by flight mode, is gone: flying takes this way too.)
- * Allocates nothing.
+ * The flight flip (4 December, his answer: "skip on when in flight, more steps on ground. Flip it when you fly or get out?"; carried back
+ * onto 2b for the empty-air jump alone, 13 December): the march's budget and whether it skips empty air, by the clouds' own flight mode
+ * (`flying`, `CLOUD_FLIGHT.on` as the frame's `prepareReuse` has just decided it), so the two flip on the very frame flight mode changes.
+ * On 2b flight mode moves nothing else (`lean/1b` drew flying as on foot: the same trace, fill-in, history and reaches). The way is
+ * `footWay` or `flightWay` (`MARCH_WAYS`): today's budget (the tier's `steps` and `stepsHorizon`, no skip), the skip (on 2b the raised
+ * budget, `raisedSteps` and `raisedStepsHorizon`, with the jump's lane on where the map's slots hold its rings and the read's warp stays
+ * within the borders: 2b flies on the raised budget, and the jump must not move the picture by the budget) or the raised budget (no
+ * skip: 2b's own way, on foot and in flight). The steps go in both lanes that carry them (`t0.x` as `writeDials` writes it, `st` as
+ * `writeReachInto` does), written by plain branches; the jump's lane, `l12.x` (a lane of a uniform the march already binds, nothing else
+ * reads or writes it: 2b's own 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing.
  */
-export function writeWayInto(u: CloudMarchUniforms): void {
+export function writeWayInto(u: CloudMarchUniforms, flying = false): void {
   const T = CLOUD_TUNE;
-  const way = T.footWay;
+  const way = flying ? T.flightWay : T.footWay;
   const t0 = u.t0;
   const st = u.st;
   // Step 6b: the budget as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as it was), down to the tier's row, or
-  // under it by C1.5(a)'s floor (at 1 the row, so a way at the row moves nothing).
+  // under it by C1.5(a)'s floor (at 1 the row, so a way at the row moves nothing). (`lean/1b`: in flight too, as 2b gives way.)
   const lv = DYN_STATE.level;
   const lo = dynFloorOf(T.steps);
   const loH = dynFloorOf(T.stepsHorizon);
-  if (way > WAY_RAISED - 0.5) {
+  // (The skip marches the raised budget in flight alone, where 2b flies on it; on foot its number, which the dials refuse there, reads
+  // as 2b reads it, today's budget, so the steps on foot are 2b's whatever the number.)
+  if (way > WAY_RAISED - 0.5 || (flying && way > WAY_SKIP - 0.5)) {
     const s = dynStepsOf(T.raisedSteps, lo, lv);
     t0.x = s;
     st.x = s;
@@ -697,19 +704,22 @@ export function writeWayInto(u: CloudMarchUniforms): void {
     st.x = s;
     st.y = dynStepsOf(T.stepsHorizon, loH, lv);
   }
+  // (In flight alone: on foot the lane is 2b's 0.5 whatever the way, so the program drawn on foot is 2b's own.)
+  u.l12.x = flying && way > WAY_SKIP - 0.5 && way < WAY_SKIP + 0.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
 /**
  * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): never
- * on a cut, and only on a way with steps to give, the raised budget (`WAY_RAISED`) or, with `DYN_TUNE.floor` under 1, any way. At the
- * starts (the floor 1) it is the build before's `!cut && footWay > 1.5` on foot. (`lean/1b`: flight's own rule, C1.5(b)'s switch, is out
- * with flight mode.) Allocates nothing.
+ * on a cut, and only on a way with steps to give, the raised budget (`WAY_RAISED`'s, or the skip's in flight on 2b) or, with `DYN_TUNE.floor` under
+ * 1, any way. At the starts (the floor 1, `footWay` the raised budget, `flightWay` the skip) it acts on foot and in flight, as 2b's
+ * `!cut && footWay > 1.5` does. (`lean/1b`: flight's own switch, C1.5(b)'s, is out.) `flying` last, so 2b's callers (`giveWayActs(cut)`) read
+ * the foot's way as before. Allocates nothing.
  */
-export function giveWayActs(cut: boolean): boolean {
+export function giveWayActs(cut: boolean, flying = false): boolean {
   if (cut) return false;
-  return CLOUD_TUNE.footWay > WAY_RAISED - 0.5 || DYN_TUNE.floor < 1;
+  const way = flying ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay;
+  return way > WAY_RAISED - 0.5 || (flying && way > WAY_SKIP - 0.5) || DYN_TUNE.floor < 1;
 }
-
 /**
  * A layer's streak (its types' `stretch` weighed by their shares) and its axis (radians: a fixed angle of its own from its
  * seed and its `turn`, never the wind's heading, which wanders: an axis that turned would sweep the whole field about the
@@ -2086,6 +2096,13 @@ export interface MarchVariant {
    * anvil's code built, as every program before it.
    */
   readonly calm?: boolean;
+  /**
+   * The empty-air jump (3 December; carried back onto 2b, 13 December): the program with the jump written in (`jumpWalkFn` and its dry
+   * landing), drawn in place of its twin without it while the jump's lane is on (`CLOUD_U.l12.x` over 1.5, `writeWayInto`'s). Absent or
+   * false: 2b's own program, to the text. (4240701 handed the jump to `marchGraph` before the reads; here it rides the variant as `calm`
+   * does, so 2b's callers and their pinned call keep their form.)
+   */
+  readonly jump?: boolean;
 }
 
 /**
@@ -2144,6 +2161,8 @@ export const MARCH_PLAIN: MarchVariant = { bake: 0, long: false };
 export const MARCH_ASK = { calm: true };
 /** Row 24a's item 7: a variant's calm twin (its program without the storm anvil's code). */
 const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
+/** The empty-air jump: a variant's twin with the jump written in. */
+const jumpOf = (v: MarchVariant): MarchVariant => ({ ...v, jump: true });
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -2246,8 +2265,93 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const L13 = g(u.l13);
   const G0 = g(u.g0);
   const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
-  // (The lean round: the empty-air jump's walk, `swgCloudJumpWalk`, and its dry landing are out on this branch: drawn in flight alone,
-  // where the raised budget stands in its place, critique 8.1's; the jump is the second add-back if flight's cost is wanted back.)
+  // The empty-air jump (3 December, `cloudJump.ts`; carried back onto 2b, 13 December), a function of the program with the jump written in
+  // (`MarchVariant.jump`), called only where its lane says so (L12.x over 1.5). The walk across empty air: from `t0`, never past `tLim`,
+  // cell after cell of each layer's grid along the ray's read place (leaned as every map read is), each layer proving its stretch empty
+  // from its cell's bound (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), at most `JUMP_CELLS_MOST` cells: vec4(how far the air
+  // is proven empty, where a test that failed could next pass, 0, 0). Built only in the program with the jump: the other is 2b's own.
+  const jump = v.jump === true;
+  const jumpWalkFn = !jump
+    ? null
+    : Fn((args: Any[]) => {
+        const [t0, tLim, dirJ, dyJ] = [...args];
+        const camYJ = P0.z;
+        const tA = float(t0).toVar('swgJumpTA');
+        const block = float(t0).toVar('swgJumpBlock');
+        const done = float(0).toVar('swgJumpDone');
+        Loop({ start: int(0), end: int(JUMP_CELLS_MOST), type: 'int', condition: '<', name: 'jk' }, () => {
+          If(done.greaterThan(0.5), () => {
+            Break();
+          });
+          const e = float(JUMP_BIG).toVar('swgJumpE');
+          const blk = float(tA).toVar('swgJumpBlk');
+          Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'jl' }, ({ jl }: Any) => {
+            const s0 = vec4(face.slot(jl, 0)).toVar('swgJumpS0');
+            const on = select(float(vec4(face.slot(jl, 1)).w).greaterThan(0.5), float(1), float(0)).toVar('swgJumpOn');
+            const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');
+            const bandLo = s0.x.sub(T11.x).toVar('swgJumpBandLo');
+            If(float(jumpFreeOf(JUMP_NODE, tA, camYJ, dyJ, bandLo, s0.y, reach, on)).lessThan(0.5), () => {
+              // The read's place unwarped (the density's lean: downwind by the height over the layer's base), and how it moves a metre on.
+              const wv = vec4(face.slot(jl, 3)).zw;
+              const wl = length(wv);
+              const wd = wv.div(max(wl, 1e-3)).toVar('swgJumpWd');
+              const lk = L9.x.mul(min(wl.mul(0.1), 2)).toVar('swgJumpLk');
+              const yA = camYJ.add(dyJ.mul(tA));
+              const lean = lk.mul(yA.sub(s0.x));
+              const mx = dirJ.x.mul(tA).sub(wd.x.mul(lean)).toVar('swgJumpMx');
+              const mz = dirJ.z.mul(tA).sub(wd.y.mul(lean)).toVar('swgJumpMz');
+              const vx = dirJ.x.sub(wd.x.mul(lk).mul(dyJ)).toVar('swgJumpVx');
+              const vz = dirJ.z.sub(wd.y.mul(lk).mul(dyJ)).toVar('swgJumpVz');
+              const ro = vec4(face.ringOff(jl)).toVar('swgJumpRo');
+              const stormL = select(float(vec4(face.slot(jl, 6)).w).lessThan(-0.5), float(1), float(0));
+              const zone = jumpZoneOf(JUMP_NODE, max(abs(mx), abs(mz)), stormL, { near: null, far: null } as Any);
+              const lo = float(JUMP_BIG).toVar('swgJumpLo');
+              const hi = float(-JUMP_BIG).toVar('swgJumpHi');
+              const tX = float(JUMP_BIG).toVar('swgJumpTX');
+              const ring = (nearRing: boolean): void => {
+                const G = nearRing ? JUMP_GRID.near : JUMP_GRID.far;
+                const k = G.size / (nearRing ? CLOUD_MAP_RINGS.near.span : CLOUD_MAP_RINGS.far.span);
+                const cx = mx.add(nearRing ? ro.x : ro.z).mul(k).add(G.size / 2 - 0.5);
+                const cz = mz.add(nearRing ? ro.y : ro.w).mul(k).add(G.size / 2 - 0.5);
+                const c = jumpCellOf(JUMP_NODE, cx, cz, vx.mul(k), vz.mul(k), G.cell, G.cells, { idx: null, exit: null } as Any);
+                const b = vec4(face.jumpBound(jl, int(c.idx).add(nearRing ? JUMP_FAR_CELLS : 0)));
+                lo.assign(min(lo, b.x));
+                hi.assign(max(hi, b.y));
+                tX.assign(min(tX, tA.add(c.exit)));
+              };
+              If(float(zone.near).greaterThan(0.5), () => ring(true));
+              If(float(zone.far).greaterThan(0.5), () => ring(false));
+              const r = jumpLayerOf(JUMP_NODE, tA, tX, camYJ, dyJ, lo, hi, bandLo, s0.y, reach, on, { e: null, block: null } as Any);
+              const re = float(r.e).toVar('swgJumpRe');
+              e.assign(min(e, re));
+              If(re.lessThanEqual(tA), () => {
+                blk.assign(max(blk, r.block));
+              });
+            });
+          });
+          e.assign(min(e, tLim));
+          If(e.lessThanEqual(tA.add(0.5)), () => {
+            block.assign(blk);
+            done.assign(1);
+          }).Else(() => {
+            tA.assign(e);
+            block.assign(e);
+            If(tA.greaterThanEqual(tLim), () => {
+              done.assign(1);
+            });
+          });
+        });
+        return vec4(tA, block, 0, 0);
+      }).setLayout({
+        name: 'swgCloudJumpWalk',
+        type: 'vec4',
+        inputs: [
+          { name: 't0', type: 'float' },
+          { name: 'tLim', type: 'float' },
+          { name: 'dirJ', type: 'vec3' },
+          { name: 'dyJ', type: 'float' },
+        ],
+      });
   const out = Fn(() => {
     // The 2016 version (part 8): which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter target is
     // a four by four of the trace and marches the frame's place in it (`QS.zw`, the same in every tile, walked in the Bayer order:
@@ -2386,8 +2490,52 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         bandEnd.assign(v.y);
       });
     }
+    // The empty-air jump (in the program with it written in alone: the other is 2b's own to the text): the distance from which the next
+    // test of the air ahead may pass (a test that fails says where), and the steps the dry landing has taken (each one of the ray's own,
+    // counted as 2b counts it: the step's index along the ray is the loop's plus these).
+    const jumpAt = jump ? float(0).toVar('swgCloudJumpAt') : null;
+    const skipped = jump ? int(0).toVar('swgCloudSkipped') : null;
     If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)), () => {
-      Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs }: Any) => {
+      Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
+        // The empty-air jump (3 December, `cloudJump.ts`; on 2b, 13 December; in the program with it written in alone): where the map's
+        // bound proves the air ahead empty in every layer, the ray takes its own steps dry over it (no density read: the steps it skips
+        // held empty samples, which change nothing but the ray's place), each by the very expressions its step takes below (the even step,
+        // or `farStepOf` by the steps left, the sample's share into it), up to the last whose sample stands in the proven air; so the ray
+        // stands on the very step 2b's march reaches. A test that fails says where the next may pass. Only on every `JUMP_EVERY`-th step of
+        // the loop, the same step for every ray: a test that one lane of a workgroup takes costs every lane its time (`cloudJump.ts`' note);
+        // and only on a step the ray still takes (the step's own end below). (4240701's dry steps spent none of the budget and took its
+        // walk's stride and growth over clear air; 2b's steps are its even ones and its far ones sized by the steps left, so each dry step
+        // is counted; and 4240701 tested outside its fine walks, which 2b has not.)
+        if (jump)
+          If(L12.x.greaterThan(1.5).and(t.greaterThanEqual(jumpAt)).and(csL.mod(int(JUMP_EVERY)).equal(int(0))).and(csL.add(skipped).lessThan(steps.add(farN))).and(T.greaterThanEqual(T1.w)), () => {
+            const jr = vec4(jumpWalkFn!(t, min(bandEnd, maxT).sub(1), dir, dy)).toVar('swgCloudJr');
+            jumpAt!.assign(jr.y);
+            Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'jd' }, () => {
+              const k = int(csL.add(skipped)).toVar('swgCloudDryK');
+              If(k.greaterThanEqual(steps.add(farN)), () => {
+                Break();
+              });
+              const farD = k.greaterThanEqual(steps);
+              const lenD = float(ds).toVar('swgCloudDryLen');
+              If(farD, () => {
+                lenD.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(k))));
+              });
+              const leadD = lenD.mul(select(farD, jit, startAt)).toVar('swgCloudDryLead');
+              const tn = t.add(rest.add(leadD)).toVar('swgCloudDryT');
+              // (The walk's limit stands a metre short of the band's end and the ray's: a dry step is never carried past its band and
+              // never ends the ray. Past the proven end, 4240701's own test: the step whose sample stands beyond it is marched.)
+              If(tn.greaterThan(jr.x), () => {
+                Break();
+              });
+              t.assign(tn);
+              rest.assign(lenD.sub(leadD));
+              dsNow.assign(lenD);
+              skipped!.addAssign(1);
+            });
+          });
+        // The step's index along the ray: the loop's, plus the dry steps the jump took (the jump's program alone, a variable worked after
+        // them; 2b's own program reads the loop's index itself).
+        const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;
         // The ray's steps, the even ones and the far ones, and its end once it lets through under `minTransmittance` (0.001, his).
         If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {
           Break();
@@ -2906,7 +3054,11 @@ export class GpuCloudPass implements FxPass {
   private lastFrame = -10;
   private layersVersion = -1;
   private wholeNow = false;
-  // (`lean/1b`: flight mode's record, `flight`, is out on this branch with flight mode.)
+  /**
+   * The empty-air jump's flight mode (`flightStep`'s record, 4 December; carried back onto 2b for the jump's way alone, 13 December: on 2b
+   * flight mode picks the way, `flightWay`, and moves nothing else).
+   */
+  private readonly flight = newFlightState();
   /** Last drawn frame's camera: its place (metres, doubles), its tangents and its turn's nine elements. */
   private readonly pc = new Float64Array(14);
   private hasPrev = false;
@@ -2916,11 +3068,22 @@ export class GpuCloudPass implements FxPass {
    */
   private marchG: ChainGraph | null = null;
   /**
+   * The empty-air jump (carried back onto 2b, 13 December): each program's twin with the jump written in (`MarchVariant.jump`), built and
+   * compiled beside it behind the loading screen, swapped and let go with it, and drawn in its place while the jump's lane is on
+   * (`CLOUD_U.l12.x` over 1.5: in flight, the skip asked, the map's bound whole, the warp within its borders). (4240701's pair named the
+   * jump's program `marchG` and gave the program without it a name of its own; on 2b its programs keep 2b's names and the jump's are their
+   * twins, so on foot the very programs 2b draws are drawn.)
+   */
+  private marchJump: ChainGraph | null = null;
+  private calmJump: ChainGraph | null = null;
+  private bakeJump: ChainGraph | null = null;
+  private bakeCalmJump: ChainGraph | null = null;
+  /**
    * Step 6 (the clouds cost less): the cone reads `marchG` is built with (`lightReadsOf(CLOUD_TUNE.lightCone)`, the tier's light reads),
    * and the set for another count while it compiles off the frame (`followReads`), the set before drawn until it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  private readsNext: { reads: number; bake: number; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  private readsNext: { reads: number; bake: number; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
   /**
    * Row 24a's item 7 (his decision of 6 December): each program's calm twin (`MarchVariant.calm`, no storm anvil's code), built and
    * compiled with it and drawn in its place while no storm layer stands (`STORM_COUNT` nought) and `MARCH_ASK.calm` holds.
@@ -3001,7 +3164,7 @@ export class GpuCloudPass implements FxPass {
 
   /** Whether the graphs are made (a warm-up item there to hand). */
   get built(): boolean {
-    return this.marchG !== null && this.compG !== null && this.resolveG !== null && this.motionG !== null;
+    return this.marchG !== null && this.marchJump !== null && this.compG !== null && this.resolveG !== null && this.motionG !== null;
   }
 
   /**
@@ -3020,11 +3183,14 @@ export class GpuCloudPass implements FxPass {
     // Step 6: the tier's light reads (every one at High and Ultra).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
     this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
+    // The empty-air jump: the same march with the jump written in, drawn while its lane is on.
+    this.marchJump = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
       const bs = { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
       this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
+      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
@@ -3044,6 +3210,8 @@ export class GpuCloudPass implements FxPass {
       for (const [into, g] of [
         [this.quarter, this.marchG],
         [this.whole, this.marchG],
+        [this.quarter, this.marchJump],
+        [this.whole, this.marchJump],
         [this.hist[0], this.resolveG],
         [WARM_BUFFER, this.motionG],
         [WARM_BUFFER, this.compG],
@@ -3052,6 +3220,7 @@ export class GpuCloudPass implements FxPass {
         jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
       }
       if (this.bakeG) jobs.push(...this.compileBoth(this.bakeG));
+      if (this.bakeJump) jobs.push(...this.compileBoth(this.bakeJump));
     } finally {
       r.setRenderTarget(prev);
     }
@@ -3066,6 +3235,8 @@ export class GpuCloudPass implements FxPass {
           const twins = this.calmTwinsOf(this.reads, key);
           this.calmG = twins.on;
           this.bakeCalmG = twins.bon;
+          this.calmJump = twins.jon;
+          this.bakeCalmJump = twins.bjon;
           void Promise.all(twins.jobs).then(() => done());
         }, 0);
       }),
@@ -3100,6 +3271,15 @@ export class GpuCloudPass implements FxPass {
       if (next.bcon !== this.bakeCalmG) this.bakeCalmG?.material.dispose();
       this.calmG = next.con;
       this.bakeCalmG = next.bcon;
+      // (The empty-air jump: each twin with the jump swapped with its program, the same rule.)
+      if (next.jon !== this.marchJump) this.marchJump?.material.dispose();
+      if (next.bjon !== this.bakeJump) this.bakeJump?.material.dispose();
+      if (next.cjon !== this.calmJump) this.calmJump?.material.dispose();
+      if (next.bcjon !== this.bakeCalmJump) this.bakeCalmJump?.material.dispose();
+      this.marchJump = next.jon;
+      this.bakeJump = next.bjon;
+      this.calmJump = next.cjon;
+      this.bakeCalmJump = next.bcjon;
       this.readsNext = null;
     }
     // A set to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
@@ -3303,35 +3483,46 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const jobs: Promise<unknown>[] = [];
     // Row 24a: only the programs that change are built (the bake moved alone keeps today's program, and the other way round).
-    const plainSame = want === this.reads && this.marchG !== null;
+    const plainSame = want === this.reads && this.marchG !== null && this.marchJump !== null;
     const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
+    // (The empty-air jump: its twin made again with its program, the same rule.)
+    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
     // (A bake program takes its live steps from the bake's number alone: the tier's light reads build nothing of it.)
-    const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || this.bakeG !== null);
+    const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
+    let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
       const bs = { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
       bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
+      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
       jobs.push(this.bakeComputesReady());
     }
     const prev = r.getRenderTarget();
     try {
       if (!plainSame) jobs.push(...this.compileBoth(on));
       if (!bakeSame && bon) jobs.push(...this.compileBoth(bon));
+      // (The empty-air jump: and each one's twin with the jump.)
+      if (!plainSame) jobs.push(...this.compileBoth(jon));
+      if (!bakeSame && bjon) jobs.push(...this.compileBoth(bjon));
     } finally {
       r.setRenderTarget(prev);
     }
     // Row 24a's item 7: the calm twins made again with either program, here outside the frame already.
-    const twinsSame = plainSame && bakeSame && this.calmG !== null;
+    const twinsSame = plainSame && bakeSame && this.calmG !== null && this.calmJump !== null;
     let con: ChainGraph | null = twinsSame ? this.calmG : null;
     let bcon: ChainGraph | null = twinsSame ? this.bakeCalmG : null;
+    let cjon: ChainGraph | null = twinsSame ? this.calmJump : null;
+    let bcjon: ChainGraph | null = twinsSame ? this.bakeCalmJump : null;
     if (!twinsSame) {
       const t = this.calmTwinsOf(want, wantBake);
       con = t.on;
       bcon = t.bon;
+      cjon = t.jon;
+      bcjon = t.bjon;
       jobs.push(...t.jobs);
     }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, bake: wantBake, on, bon, con, bcon, landed: false, done: Promise.resolve() };
+    const made = { reads: want, bake: wantBake, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
       censusNow(this.renderer);
@@ -3344,22 +3535,28 @@ export class GpuCloudPass implements FxPass {
    * Row 24a's item 7: the calm twins (`MarchVariant.calm`) of today's program at `reads`, and of the bake's where `bake` names one, made
    * and their compiles asked against both targets (the target put back). Called outside the frame alone (a timer).
    */
-  private calmTwinsOf(reads: number, bake: number): { on: ChainGraph; bon: ChainGraph | null; jobs: Promise<unknown>[] } {
+  private calmTwinsOf(reads: number, bake: number): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const s = { depth, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
     const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
     const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES.depths }, reads, calmOf(bakeVariantOf(bake))) : null;
+    // (The empty-air jump: each calm twin's own twin with the jump.)
+    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
+    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES.depths }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
     const prev = r.getRenderTarget();
     const jobs: Promise<unknown>[] = [];
     try {
       jobs.push(...this.compileBoth(on));
       if (bon) jobs.push(...this.compileBoth(bon));
+      // (The empty-air jump: and each twin's with the jump.)
+      jobs.push(...this.compileBoth(jon));
+      if (bjon) jobs.push(...this.compileBoth(bjon));
     } finally {
       r.setRenderTarget(prev);
     }
-    return { on, bon, jobs };
+    return { on, bon, jon, bjon, jobs };
   }
 
   /**
@@ -3610,7 +3807,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Pass 3, wave 2 (maker T): the tier's steps and each layer's reach (the ray's end the farthest a drawn layer reaches); whether this
-   * frame resets the history (a cut, a frame not drawn, the layers changed); (`lean/1b`: flight mode, `flightStep`, out on this branch);
+   * frame resets the history (a cut, a frame not drawn, the layers changed); flight mode (`flightStep`: on 2b, carried back with the
+   * empty-air jump, it picks the way alone);
    * last frame's camera against this one's (the move in doubles, its turn and tangents); the fill-in's dials. Allocates nothing.
    */
   private prepareReuse(ctx: FxFrameContext): void {
@@ -3619,15 +3817,23 @@ export class GpuCloudPass implements FxPass {
     const F = CLOUD_FEED;
     const cam = ctx.camera.position;
     writeReachInto(u, F.stack, F.count);
-    // (The lean round, `lean/1b`: flight mode, `flightStepKept` over its record, is out on this branch: flying draws as on foot, the same
-    // trace, fill-in, history, steps and budget.)
+    // The empty-air jump's flight mode (`flightStepKept`, the flight flip of 4 December): on 2b it picks the way alone (`flightWay`, the
+    // skip), so flying draws as on foot but for the jump. Pass 3, W2a's fixer: the camera's height and the frame's seconds carried to the
+    // flight step in its record, never handed across the call (the march's allocation suite's 24 bytes a frame).
+    const fs = this.flight;
+    fs.inY = cam.y;
+    fs.inDt = ctx.dt > 0 ? ctx.dt : 0;
     const cut = ctx.cameraCut === true;
+    if (cut) flightForget(fs);
+    const flying = flightStepKept(fs, CLOUD_FLIGHT.ship, F.stack, F.count);
     // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the raised budget, which `writeWayInto`
     // below writes.
     const TT = CLOUD_TUNE;
     // (C1.5: down to its floor; `giveWayActs`.)
-    dynStep(DYN_STATE, giveWayActs(cut), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
-    writeWayInto(u);
+    dynStep(DYN_STATE, giveWayActs(cut, flying), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
+    CLOUD_FLIGHT.on = flying;
+    // The flight flip (4 December): the budget and the skip by flight mode, on this very frame.
+    writeWayInto(u, flying);
     // Step 2's part A: the clouds' one scale, which the history's drift below is multiplied by. (The lean round: the surface walk's and
     // the straddle's reaches are out on this branch with them, `lean/1b`'s flight reaches, `cloudStepFlight` and `clearMostFlight`, with
     // flight mode, and after them the fine walk's reach, "everywhere", and the longest stride over clear map written here again, the
@@ -3822,11 +4028,26 @@ export class GpuCloudPass implements FxPass {
     const reads: Promise<ArrayBufferView>[][] = [];
     const sizes: number[][] = [];
     const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
+    // The empty-air jump (carried back onto 2b, 13 December): a side built with the jump (`jump: true`) is drawn with the jump's lane on
+    // (`l12.x` 2, put back after, put back too if the draw throws) wherever the map's bound is whole and the warp within its borders, as
+    // `writeWayInto` sets it in flight with the skip asked, so the jump is shown against 2b's program within one frame's numbers whatever
+    // the frame's own way; where the bound is not whole the lane is the frame's (the answer says which). As C3.1's `edgeSearch` did on
+    // 4240701 (a side's own uniform for its draw alone). The program without the jump reads no lane but `l12.w`.
+    const lane = CLOUD_U.l12.x;
+    const warpWithin = CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST;
+    const canJump = JUMP_STATE.valid && warpWithin;
+    const forced = canJump && (p.spec.a.variant.jump === true || p.spec.b.variant.jump === true);
     for (const into of targets) {
       for (const g of [p.a, p.b]) {
         r.setRenderTarget(into);
         // (The 2016 version: a side's own `edgeSearch`, C3.1's, is out on this branch with the search.)
-        r.render(g.mesh, FX_CAMERA);
+        const jumpSide = (g === p.a ? p.spec.a : p.spec.b).variant.jump === true;
+        if (jumpSide && canJump) CLOUD_U.l12.x = 2;
+        try {
+          r.render(g.mesh, FX_CAMERA);
+        } finally {
+          CLOUD_U.l12.x = lane;
+        }
         const out: Promise<ArrayBufferView>[] = [];
         for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
         reads.push(out);
@@ -3868,7 +4089,8 @@ export class GpuCloudPass implements FxPass {
           p.a.material.dispose();
           p.b.material.dispose();
         }
-        p.done({ programs: p.spec, targets: per, same: all === 0 });
+        // (The jump's lane as the frame had it, whether a side was drawn with it on, and why it could be: the bound whole, the warp within.)
+        p.done({ programs: p.spec, targets: per, same: all === 0, jump: { frameLane: lane > 1.5, forced, valid: JUMP_STATE.valid, warpWithin } });
       },
       (err) => p.done({ programs: p.spec, error: String(err) }),
     );
@@ -3950,19 +4172,24 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (the fill-in off).
     const into = whole ? this.whole : this.quarter;
     r.setRenderTarget(into);
-    // (The lean round: the empty-air jump's program, drawn while its lane was on, is out on this branch with the jump.)
+    // The empty-air jump: its program only while its lane is on (in flight, the way the skip, the map's slots valid, the warp within the
+    // borders), each program's twin with the jump in its place.
+    const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
+    if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const baking = this.bakeValid && this.bakeG !== null;
     // Row 24a's item 7: the calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and
     // compiled with its program.
     const calm = MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
     this.calmLast = calm;
     const march = (calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
+    const marchJ = jumping ? (calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump) : null;
+    const drawn = marchJ ? marchJ.mesh : march;
     // Row 24a: the program probe's two programs drawn and read back first, where asked and built (debugging's alone).
     if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
     // Step 6b: the march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
     // the slowest rays' wait again); the probe's check of them first where asked.
-    if (this.probe !== null) this.probeBands(r, into, march);
-    else this.marchInBands(r, into, march, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
+    if (this.probe !== null) this.probeBands(r, into, drawn);
+    else this.marchInBands(r, into, drawn, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -4088,6 +4315,11 @@ export class GpuCloudPass implements FxPass {
     const calmG = this.calmG;
     if (calmG) out.push({ material: calmG.material, object: calmG.mesh, where: 'target', into: this.quarter });
     if (calmG) out.push({ material: calmG.material, object: calmG.mesh, where: 'target', into: this.whole });
+    // The empty-air jump: each twin with the jump (entering flight builds nothing).
+    for (const g of [this.marchJump, this.calmJump]) {
+      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.quarter });
+      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.whole });
+    }
     if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
@@ -4108,6 +4340,9 @@ export class GpuCloudPass implements FxPass {
         mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: one pixel in sixteen a frame',
         quarter: [this.quarter.width, this.quarter.height],
         whole: [this.whole.width, this.whole.height],
+        // (The empty-air jump carried back onto 2b, 13 December: flight mode's word as 4240701 gave it, which the cloud bench reads at each
+        // shot; on 2b it picks the way alone.)
+        flight: { on: CLOUD_FLIGHT.on, ship: CLOUD_FLIGHT.ship, climb: +this.flight.vy.toFixed(1) },
         tier: CLOUD_TIER.name,
         // Step 6b: the march's bands a frame (each its own submission) at this tier, drawn only while the frame runs long (`give.bands`).
         bands: bandsOf(CLOUD_TUNE.marchBands),
@@ -4156,7 +4391,7 @@ export class GpuCloudPass implements FxPass {
     if (n && n.bon !== this.bakeG) n.bon?.material.dispose();
     this.bakeG?.material.dispose();
     // (Row 24a's item 7: the calm twins and any waiting.)
-    for (const [g, w] of [[this.calmG, n?.con], [this.bakeCalmG, n?.bcon]] as const) {
+    for (const [g, w] of [[this.calmG, n?.con], [this.bakeCalmG, n?.bcon], [this.marchJump, n?.jon], [this.bakeJump, n?.bjon], [this.calmJump, n?.cjon], [this.bakeCalmJump, n?.bcjon]] as const) {
       g?.material.dispose();
       if (w && w !== g) w.material.dispose();
     }
@@ -4198,24 +4433,27 @@ export interface MarchProgramSpec {
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
  * into both targets and read back, every byte compared. Each side names `reads` (the tier's) and the variant's fields (`bake`, `long`,
- * `calm`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
- * refused in words before anything is built. (The lean round: the jump, the six arrays, the ceiling, the ungated storm program and
- * `before`'s earlier tips are out on this branch, their gates run.)
+ * `calm`, `jump`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
+ * refused in words before anything is built. (The lean round: the six arrays, the ceiling, the ungated storm program and `before`'s
+ * earlier tips are out on this branch, their gates run. The empty-air jump carried back onto 2b, 13 December: `jump` true builds the side
+ * with the jump written in and draws it with the jump's lane on where the bound is whole; absent or false, 2b's program, the game's on
+ * foot. 4240701's sides took the jump unless told otherwise, its game's program then; here the default is 2b's.)
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, long, calm }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, long, calm, jump }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
     // (The 2016 version: C3.1's `edgeSearch` field is out on this branch with the search.)
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'long' && k !== 'calm') return `${side}.${k}: no such field (reads, bake, long, calm)`;
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'jump') return `${side}.${k}: no such field (reads, bake, long, calm, jump)`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
+    if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
     if (s.reads !== undefined && !Number.isFinite(s.reads)) return `${side}.reads: a number of light reads, not ${JSON.stringify(s.reads)}`;
     // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3) and the long shadows (with a bake alone).
     if (s.bake !== undefined && s.bake !== 0 && s.bake !== 1 && s.bake !== 2 && s.bake !== 3) return `${side}.bake: 0 (no bake) or its live steps 1, 2 or 3, not ${JSON.stringify(s.bake)}`;
     if (s.long !== undefined && typeof s.long !== 'boolean') return `${side}.long: true or false, not ${JSON.stringify(s.long)}`;
     if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true };
+    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, jump: s.jump === true };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     return out;
   };
@@ -4242,9 +4480,11 @@ export function cloudMarchReport(): Record<string, unknown> {
     recipe: { ...RECIPE_TUNE },
     // Step 6b: the clouds giving way under load (`cloudDyn.ts`): where the controller stands, its medians and its last word.
     give: dynReport(),
-    // The way the march takes and the steps it marches. (The lean round: the empty-air jump's row is out with it, and `lean/1b`'s flight
-    // flip with flight mode.)
-    way: { now: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
+    // The empty-air jump (carried back onto 2b, 13 December): whether the map gathers its bound, whether the slots are valid, whether the
+    // march draws its program now (the lane), the warp's borders, and the map's dispatches and whole rewrites.
+    jump: { gathers: jumpGathers(), valid: JUMP_STATE.valid, marching: CLOUD_U.l12.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
+    // The flight flip: the way on foot and in flight, the one now (by the clouds' own flight mode), and the steps it marches.
+    way: { onFoot: MARCH_WAYS[CLOUD_TUNE.footWay] ?? null, inFlight: MARCH_WAYS[CLOUD_TUNE.flightWay] ?? null, now: MARCH_WAYS[CLOUD_FLIGHT.on ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay] ?? null, flight: CLOUD_FLIGHT.on, steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
   };
 }
 

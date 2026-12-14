@@ -87,16 +87,19 @@ const rnd = (): number => {
 {
   // (The one model, 3 December: the march's sources carry his noise, which the cut reads in the same program.)
   // (Step 6, the clouds cost less: both at the tier's light reads, `this.reads`. Row 24a: and the variant, `mv`.)
-  // (The lean round: the march built once, the empty-air jump's twin out on this branch with the jump.)
-  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(march) && !/marchOff/.test(march) && !/marchP|marchR|swgCloudModel|modelLast/.test(march), 'the pass builds the march once (no second density model, no model on its material, no model remembered, no jump\'s twin)');
-  ok(/\[this\.quarter, this\.marchG\],\s*\[this\.whole, this\.marchG\],\s*\[this\.hist\[0\], this\.resolveG\],/.test(march), "it is compiled off the frame against both of the march's targets (the fill-in's quarter and the whole trace)");
+  // (The lean round: the march built once, the empty-air jump's twin out with the jump. Carried back onto 2b on 13 December as
+  // 4240701 built it, a second march with the jump written in, `marchJump`; 2b's own, `marchG`, is built as 2b builds it, to the letter.)
+  ok(/this\.marchG = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(march) && /this\.marchJump = marchGraph\(CLOUD_U, \{ depth, reversed, noise: this\.noise, face: CLOUD_FACE\.face, recipe: this\.rn \}, this\.reads, jumpOf\(MARCH_PLAIN\)\);/.test(march) && !/marchOff/.test(march) && !/marchP|marchR|swgCloudModel|modelLast/.test(march), 'the pass builds the march once a model (no second density model, no model on its material, no model remembered): 2b\'s own and its twin with the empty-air jump written in');
+  ok(/\[this\.quarter, this\.marchG\],\s*\[this\.whole, this\.marchG\],\s*\[this\.quarter, this\.marchJump\],\s*\[this\.whole, this\.marchJump\],\s*\[this\.hist\[0\], this\.resolveG\],/.test(march), "it is compiled off the frame against both of the march's targets (the fill-in's quarter and the whole trace)");
   ok(/out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.quarter \}\);/.test(march) && /out\.push\(\{ material: this\.marchG\.material, object: this\.marchG\.mesh, where: 'target', into: this\.whole \}\);/.test(march), 'and handed to the warm-up against both behind the loading screen (no frame waits on a program)');
   // (The one model, 3 December: his recipe's own program and its switch went; the one march draws every layer, ours' profile a
   // high layer and the cut every other. `cloudRecipe.test.ts`.)
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`.)
   // (Row 24a: the program probe's line stands between, debugging's alone; its item 3, the light bake's pair in place of today's
   // while its grids are whole, the jump's choice the same in either pair; item 7, each pair's calm twin while no storm layer stands.)
-  ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model); a change of layers resets the history');
+  // (The empty-air jump carried back onto 2b: 2b's choice to the letter, each program's twin with the jump in its place only while
+  // the jump's lane is on.)
+  ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;\s*const marchJ = jumping \? \(calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump\) : null;\s*const drawn = marchJ \? marchJ\.mesh : march;[\s\S]{0,600}?this\.marchInBands\(r, into, drawn, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && /const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(march) && /const moved = F\.version !== this\.layersVersion;/.test(march), 'the frame draws it (the one model, with the empty-air jump only while its lane is on); a change of layers resets the history');
   // (The graph reads his noise for the cut, from its sources; the density chooses by layer.)
   // (The empty-air jump, 3 December: the march's one switch is whether the jump is written in, `jump`; no density model is chosen.)
 // (Step 6, the clouds cost less: and the light reads the program is built with, `reads`, all six by default.)

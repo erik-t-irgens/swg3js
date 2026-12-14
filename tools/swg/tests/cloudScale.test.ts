@@ -666,8 +666,9 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   // (Row 24a's item 7's `stormGateReachKept`, the storm light gate's reach at the scale, is out on the lean branch with the gate.)
   // (Row 24a's item 8: the clouds' shadow's check, `sunCheck`, which hands the scale to its reach: the clouds' consolidation, C2.5, read it
   // there on asking, where the shadow's frame, `sunStep`, kept it a frame for the check before.)
-  // (The lean round: `writeWayInto` no longer reads it, the empty-air jump's lane it scaled out on this branch with the jump.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'bakeStep', 'sunCheck'];
+  // (The lean round took `writeWayInto`'s read out with the empty-air jump's lane it scaled; carried back onto 2b on 13 December as
+  // 4240701 had it, with the program probe's, debugging's alone, which reads it once a probe to draw the jump where the lane could be on.)
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'sunCheck', 'probePrograms'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();

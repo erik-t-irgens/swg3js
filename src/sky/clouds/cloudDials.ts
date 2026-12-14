@@ -85,7 +85,11 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   lightExtra: "Ultra's eighth light step on (1) or off (0) (the tier sets it)",
   reuse: 'the fill-in: one pixel of each four by four marched a frame, the rest from history (1), or every pixel every frame (0)',
   reactive: 'how hard a cloud tells the edge smoothing to trust the new frame',
-  // (The lean round, `lean/1b`: flight mode's five dials are out on this branch with flight mode.)
+  // (The lean round, `lean/1b`: flight mode's trace and history are out on this branch. The empty-air jump carried back onto 2b, 13
+  // December: flight mode's rule is back, to pick the way in flight alone.)
+  flightNear: 'metres from a deck within which a fast climb enters flight mode',
+  flightClimb: 'metres a second up or down that counts as a fast climb',
+  flightHold: 'seconds flight mode holds after its reason has gone',
   stormReach: 'metres a layer holding towers or storms reaches',
   towerReach: "1: a heap deck whose towers the map's tower factor raises reaches as far as a storm's; 0: storm types alone",
   fade: "the share of each layer's reach over which its clouds fade out",
@@ -101,9 +105,9 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
   // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
-  // (The lean round: the skip, the jump's way, is out on this branch, so each row holds the two ways left.)
-  // (`lean/1b`: flight mode out, the one way is the march's on foot and flying alike.)
-  footWay: "how the march spends its rays, on foot and flying alike: today's budget (the march as before the jump) or the raised budget (more steps; today's reaches some 10 km looking up, so a thick deck flown through is drawn only in part)",
+  // (The empty-air jump carried back onto 2b, 13 December: the skip is flight's alone, so the foot's row holds the two ways left.)
+  footWay: "how the march spends its rays out of flight mode (on foot, a ship under every band): today's budget (the march as before the jump) or the raised budget (more steps; today's reaches some 10 km looking up); flips the frame flight mode changes",
+  flightWay: "the same in flight mode (a ship's camera inside a band): today's budget, the skip (the raised budget, the empty air the map proves empty crossed with no density read: the same picture) or the raised budget",
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
@@ -898,6 +902,9 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   lightExtra: 'Extra light step',
   reuse: 'Fill-in over frames',
   reactive: 'Edge smoothing trusts the new frame',
+  flightNear: 'Flight mode near a deck',
+  flightClimb: 'Flight mode climb speed',
+  flightHold: 'Flight mode holds for',
   stormReach: 'Storm layer reach',
   towerReach: 'Towers reach as far as storms',
   fade: 'Fade at the reach',
@@ -906,7 +913,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   cutZoom: 'History resets past a zoom of',
   noiseMip: "Noise's level against the pixel",
   lightMip: "Light march noise's level",
-  footWay: 'Rays',
+  footWay: 'Rays on foot',
+  flightWay: 'Rays in flight',
   raisedSteps: 'Raised budget looking up',
   raisedStepsHorizon: 'Raised budget along the horizon',
   clockSpeed: 'Cloud clock speed',
@@ -923,11 +931,11 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep']);
-const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
-/** The way's choice (4 December's flight flip had two, on foot and in flight; `lean/1b` took flight mode out), by `MARCH_WAYS`' words. */
-const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay']);
-/** The ways a row offers: today's budget and the raised budget (the lean round: the skip, `WAY_SKIP`, out on this branch). */
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep', 'flightNear']);
+const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
+/** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
+const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
+/** The ways the foot's row offers: today's budget and the raised budget (the skip, `WAY_SKIP`, flight's alone on 2b). */
 const MARCH_WAYS_LEFT: readonly string[] = [MARCH_WAYS[0], MARCH_WAYS[WAY_RAISED]];
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
@@ -1024,9 +1032,9 @@ const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
   const dialOf = (k: keyof typeof CLOUD_TUNE): Dial => {
-    // The flight flip's ways (4 December): a row of buttons each, on foot and in flight, the console's words their values. (The lean round:
-    // two buttons, the skip out on this branch.)
-    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS_LEFT, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
+    // The flight flip's ways (4 December): a row of buttons each, on foot and in flight, the console's words their values. (The empty-air
+    // jump carried back onto 2b: three in flight, two on foot, the skip flight's alone.)
+    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: k === 'flightWay' ? MARCH_WAYS : MARCH_WAYS_LEFT, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.

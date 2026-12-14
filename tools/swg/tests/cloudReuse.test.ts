@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_REUSE_STATS, CLOUD_RU, historyUvInto, turnTermOf } from '../../../src/sky/clouds/cloudResolve.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, flightStep, historyUvInto, newFlightState, turnTermOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
@@ -39,12 +39,52 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 // the two by two's checkerboard and its depth-edge rule are out with it, and their checks here. `cloud2016.test.ts` holds the order
 // and the graph's pick.)
 
-// ------------------------------------------------------------------------------------------------ flying draws as on foot
+// ------------------------------------------------------------------------------------------------ flight mode
 
-// (The lean round, `lean/1b`: flight mode, `flightStep`'s rule of a ship inside a deck's band or climbing fast near one, is out on
-// this branch with its checks here; flying draws as on foot, which the frame's check below holds.)
+// (The lean round, `lean/1b`, took flight mode out; the empty-air jump carried back onto 2b on 13 December brings its rule back,
+// `flightStep`'s, as 4240701 had it, with these checks of it. On 2b it picks the march's way alone, the skip in flight
+// (`cloudFlightFlip.test.ts`): the trace, the history and the fill-in draw flying as on foot, which the frame's check below holds.)
 {
-  ok(!src('main.ts').includes('CLOUD_FLIGHT'), 'the app tells the clouds nothing of a ship flown: they draw flying as on foot');
+  const layers = [newCloudLayer('cumulus')];
+  const f = newStackFrame();
+  f.level = 2;
+  f.groundY = 0;
+  const stack = new Float32Array(CLOUD_STACK_FLOATS);
+  const n = packStack(layers, f, stack);
+  const lo = stack[0];
+  const hi = stack[1];
+  const s = newFlightState();
+  const dt = 1 / 60;
+  flightStep(s, true, (lo + hi) / 2, dt, stack, n);
+  ok(flightStep(s, true, (lo + hi) / 2, dt, stack, n), `a ship inside a deck's band (${lo} to ${hi} m) is in flight mode`);
+  const p = newFlightState();
+  flightStep(p, false, (lo + hi) / 2, dt, stack, n);
+  ok(!flightStep(p, false, (lo + hi) / 2, dt, stack, n), 'a pod or a speeder inside it never is');
+  const c = newFlightState();
+  const y0 = lo - 200;
+  flightStep(c, true, y0, dt, stack, n);
+  ok(flightStep(c, true, y0 + 40 * dt, dt, stack, n) && near(c.vy, 40, 1e-6), 'a ship 200 m under it climbing 40 m/s is (within 300 m, over 30 m/s)');
+  const slow = newFlightState();
+  flightStep(slow, true, y0, dt, stack, n);
+  ok(!flightStep(slow, true, y0 + 20 * dt, dt, stack, n), 'climbing 20 m/s it is not');
+  const far = newFlightState();
+  flightStep(far, true, lo - 400, dt, stack, n);
+  ok(!flightStep(far, true, lo - 400 + 40 * dt, dt, stack, n), '400 m under it, even fast, it is not');
+  // Left: held `flightHold` seconds, then off.
+  const h = newFlightState();
+  flightStep(h, true, (lo + hi) / 2, dt, stack, n);
+  let frames = 0;
+  while (flightStep(h, true, lo - 1000, dt, stack, n) && frames < 1000) {
+    frames++;
+    h.lastY = lo - 1000;
+  }
+  ok(near(frames * dt, CLOUD_TUNE.flightHold, 2 * dt), `after its reason has gone it holds ${CLOUD_TUNE.flightHold} s (${frames} frames), then lets go`);
+  layers[0].cover = [0, 0, 0, 0, 0];
+  const clear = new Float32Array(CLOUD_STACK_FLOATS);
+  const n2 = packStack(layers, f, clear);
+  const e = newFlightState();
+  ok(!flightStep(e, true, (lo + hi) / 2, dt, clear, n2), 'a deck clear at the level now is no deck to fly in');
+  ok(src('main.ts').includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked || !!(this.player.mounted ?? this.player.piloting)?.spec.ship || !!this.player.aboard;'), "the app says a ship is flown or boarded from the ship's own spec (a pod's is no ship), or the cloud lab asks for one");
 }
 
 // ------------------------------------------------------------------------------------------------ where a cloud stood last frame
@@ -233,10 +273,10 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
   const items = pass.materials();
   // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
-  // (The empty-air jump, 3 December, built the march twice, with the jump written in and without it: the lean round's program set is one
-  // march and its calm twin, the jump out on this branch.)
-// (Row 24a's item 7: each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
-ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 2 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march and its calm twin against both its targets, the resolve against a history and the motion and composite against a chain buffer");
+  // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets. The
+  // lean round took the jump out; carried back onto 2b on 13 December, 2b's march and its twin with the jump, as 4240701 had them.)
+// (Row 24a's item 7: and each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
+ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 8 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) against both its targets, the resolve against a history and the motion and composite against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
@@ -307,8 +347,10 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   frame();
   ok(CLOUD_RU.ru.z === 1, 'a frame the clouds did not draw resets it too');
   // Inside the deck, where a ship flown through it was in flight mode until the lean round's `lean/1b`: nothing is compiled and the
-  // clouds draw as on foot, a quarter marched and resolved into the history at the trace's own size.
+  // clouds draw as on foot, a quarter marched and resolved into the history at the trace's own size. (The empty-air jump carried back
+  // onto 2b on 13 December brings flight mode back to pick the way alone: a ship flown in enters it, and the clouds still draw as on foot.)
   const before = compiles;
+  CLOUD_FLIGHT.ship = true;
   camera.position.y = (stack[0] + stack[1]) / 2;
   camera.updateMatrixWorld(true);
   log.length = 0;
@@ -322,7 +364,9 @@ ok(items.length === 7 && items.filter((x) => x.material.name === 'fx.gpu.clouds.
   traceSizeAt(64, 36, CLOUD_TUNE.trace, ws);
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 0, `inside the deck a quarter is marched and resolved, the history kept, as on foot (${log.join('; ')})`);
   ok(pass.report().trace[0] === ws[0] && pass.report().trace[1] === ws[1] && CLOUD_RU.ct.x === ws[0] && compiles === before, `at the trace's own size (${ws[0]} by ${ws[1]}), and nothing compiled`);
-  ok(!('flightTrace' in CLOUD_TUNE) && !('flightHistory' in CLOUD_TUNE) && !('flightEntered' in CLOUD_REUSE_STATS) && !('flight' in (pass.report().reuse ?? {})), "flight mode's trace, history, count and report are gone");
+  ok(CLOUD_FLIGHT.on && (pass.report().reuse as Any)?.flight?.on === true, 'a ship flown into the deck is in flight mode, and the report says so (4240701\'s word, which the cloud bench reads)');
+  ok(!('flightTrace' in CLOUD_TUNE) && !('flightHistory' in CLOUD_TUNE) && !('flightEntered' in CLOUD_REUSE_STATS), "flight mode's trace, history and count are gone (on 2b it moves the way alone)");
+  CLOUD_FLIGHT.ship = false;
   camera.position.y = 40;
   camera.updateMatrixWorld(true);
   frame();

@@ -34,6 +34,7 @@ import * as TSL from 'three/tsl';
 import { chainMaterial, graph, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { preRatioNode } from '../exposure/preExpose.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 
@@ -64,6 +65,89 @@ export const SAME_SURFACE_ORDER: readonly (readonly [number, number])[] = [
 ];
 
 // ---------------------------------------------------------------- the rules as numbers (the node tests' twins of the graphs)
+
+/**
+ * What flight mode keeps between frames (made once by the pass; `flightStep` writes it in place). (The empty-air jump carried back onto
+ * 2b, 13 December: flight mode is back for the jump's way alone, `flightWay`, and moves nothing else of the fill-in: no whole trace, no
+ * smaller trace, no history of its own, as `lean/1b` left the fill-in.)
+ */
+export interface FlightState {
+  on: boolean;
+  /** Seconds its reason has been gone while still on. */
+  gone: number;
+  /** The camera's height last frame, metres, and whether there was one. */
+  lastY: number;
+  has: boolean;
+  /** Metres a second up (+) or down, last worked. */
+  vy: number;
+  /** This frame's camera height, metres, and its seconds, as `flightStepKept` reads them (the caller's, written in place). */
+  inY: number;
+  inDt: number;
+}
+
+export function newFlightState(): FlightState {
+  return { on: false, gone: 0.5, lastY: 0.5, has: false, vy: 0.5, inY: 0.5, inDt: 0.5 };
+}
+
+/**
+ * Flight mode this frame (the design's 2.2): a ship flown or boarded (`ship`; a pod or a speeder never) whose camera stands inside
+ * a drawn layer's band, or within `flightNear` of one while climbing or falling faster than `flightClimb`; held `flightHold`
+ * seconds after its reason has gone. `stack` the packed stack (`count` slots). Writes `s` in place; answers whether it is on.
+ */
+export function flightStep(s: FlightState, ship: boolean, camY: number, dt: number, stack: Float32Array | null, count: number): boolean {
+  s.inY = camY;
+  s.inDt = dt;
+  return flightStepKept(s, ship, stack, count);
+}
+
+/**
+ * `flightStep` with this frame's camera height and seconds read from the record (`s.inY`, `s.inDt`, the caller's), so the pass's
+ * frame hands the call no number. Pass 3, W2a's fixer: a number handed to a call the compiler does not build in is a number
+ * made, and whether this call was built into the pass's frame changed from process to process with the frame's size (the
+ * march's allocation suite's 24 bytes a frame, in about one process in thirty, so half the suite's runs failed; the cut's rule
+ * the wave first blamed was innocent: without it the suite failed as often).
+ */
+export function flightStepKept(s: FlightState, ship: boolean, stack: Float32Array | null, count: number): boolean {
+  const T = CLOUD_TUNE;
+  const camY = s.inY;
+  const dt = s.inDt;
+  if (s.has && dt > 1e-4) s.vy = (camY - s.lastY) / dt;
+  else s.vy = 0;
+  s.lastY = camY;
+  s.has = true;
+  let reason = false;
+  if (ship && stack) {
+    const V = CLOUD_LAYER_VEC4 * 4;
+    const fast = s.vy > T.flightClimb || s.vy < -T.flightClimb;
+    for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
+      const o = i * V;
+      // A drawn layer: on with a type and a density, laying cloud somewhere (the contract's s1.w and s0.z). Pass 3, W2b part D
+      // (part B's checker, item 7): the count, not the cover now, since the weather field lays a layer clear now elsewhere.
+      if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
+      const lo = stack[o];
+      const hi = stack[o + 1];
+      if (camY >= lo && camY <= hi) reason = true;
+      else if (fast && camY >= lo - T.flightNear && camY <= hi + T.flightNear) reason = true;
+    }
+  }
+  if (!ship) {
+    s.on = false;
+    s.gone = 0;
+  } else if (reason) {
+    s.on = true;
+    s.gone = 0;
+  } else if (s.on) {
+    s.gone += dt > 0 ? dt : 0;
+    if (s.gone > T.flightHold) s.on = false;
+  }
+  return s.on;
+}
+
+/** Forget the last height (a cut, a travel): the next frame's climb is not worked across it. */
+export function flightForget(s: FlightState): void {
+  s.has = false;
+  s.vy = 0;
+}
 
 /**
  * Where a trace pixel's cloud stood on last frame's screen (the resolve's and the motion's rule, in numbers): the pixel at `ndc`
