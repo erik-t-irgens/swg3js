@@ -9,6 +9,7 @@
 // Activision, (C) 2013 OpenJK contributors, and is used under the GNU General Public License
 // version 2 (see LICENSES/OpenJK-GPL-2.0.txt).
 import * as THREE from 'three';
+import { AIR_DRAG_INV, AirSplit } from './airDrag.ts';
 
 /** Metres per Quake unit. */
 export const UNIT = 0.0254;
@@ -153,8 +154,10 @@ export class JkaMovement {
   clipDuration: (anim: string) => number | null = () => null;
   /**
    * What this step's move adds to `vel.y * dt`, in metres, so the body moves at the frame's average speed rather than its
-   * end speed (movement wave 0, part 0b1): half the gravity the step took, times the frame's seconds squared, upward, on a
-   * step that took gravity, and nought on one that took none. The velocity stays the end speed; moving by it alone, a plain
+   * end speed (movement wave 0, part 0b1): with the air's drag off, half the gravity the step took, times the frame's seconds
+   * squared, upward, on a step that took gravity, and nought on one that took none; with it on (part 0b2), the vertical part
+   * of half the velocity the frame lost to gravity and the drag together, times its seconds (½·(v0 − v1)·dt, `airEnd`),
+   * beside its level parts `moveAddX` and `moveAddZ`. The velocity stays the end speed; moving by it alone, a plain
    * jump peaked ½·v·dt short of its height (4.8 cm at 60 fps, 14 at 20), where with this it peaks at 0.80 m within
    * g·dt²/8 at every frame rate, as the climbing's own flights already move (`barSwing.ts`'s exact parabola), and as Jedi
    * Academy's own slide move does (it moves at the mean of the frame's first and last upward speed). Written on every frame
@@ -165,6 +168,24 @@ export class JkaMovement {
    * as one), so nothing is lifted before a step says so.
    */
   moveLift = -0;
+  /**
+   * The level parts of the move's offset, beside `moveLift` (movement wave 0, part 0b2): with the air's drag on, a step in the
+   * air loses speed along its way as well as to gravity, so the move at the frame's average speed adds half the level speed
+   * the frame lost, times its seconds, in metres along x and along z. Nought on every step with the drag off, so with the
+   * dial at nought every move is the velocity's and the lift's as before, to the bit; written by every step, and nought by
+   * the swim and the 'swg' profile's own line, as `moveLift` is (`clearOffset`). Begun at -0, as fractions.
+   */
+  moveAddX = -0;
+  moveAddZ = -0;
+  /**
+   * Whether the air drags this body this frame (part 0b2, `airDrag.ts`), written by the caller before every step: the player
+   * says no in water (its feet wet) and on a surface room's boots in space, where there is no air (the body adrift in a suit
+   * takes no step at all). The step then takes the drag wherever it takes gravity, when the dial is not off. Begun false: a
+   * body nobody tells is in the air takes none.
+   */
+  airDrags = false;
+  /** The step's one kept record of a frame of gravity and drag (`AirSplit`), run in the step's own units. */
+  private readonly air = new AirSplit();
   /**
    * The step's report: one record a body, written afresh by every step and read before the next (a record made a step was
    * 144 bytes a frame, `jumpAlloc.test.ts`). Its three fields that hold fractions begin as fractions (`landed` below nought,
@@ -210,6 +231,8 @@ export class JkaMovement {
     this.apexY = Number.NaN;
     this.wasGrounded = true;
     this.moveLift = 0;
+    this.moveAddX = 0;
+    this.moveAddZ = 0;
     this.endSpecial();
   }
 
@@ -264,6 +287,17 @@ export class JkaMovement {
   /** Hold the highest point of a fall at this height: a body on a taut rope, on the ground or in water is falling from here, not from above. */
   holdApex(y: number): void { this.apexY = y; }
 
+  /**
+   * No offset for this frame's move: its lift and its level parts nought (parts 0b1 and 0b2), so the body moves by its
+   * velocity alone. Written by a frame that takes no step (the swim) and by what writes the velocity whole or holds the body
+   * up (the hook's haul and its arrival, a rope that bore the body's weight), the one place each of them says it.
+   */
+  clearOffset(): void {
+    this.moveLift = 0;
+    this.moveAddX = 0;
+    this.moveAddZ = 0;
+  }
+
   private startSpecial(anim: string, ev: MoveEvents): void {
     this.special = anim;
     this.specialLeft = this.clipDuration(anim) ?? CLIP_SECONDS[anim] ?? 1;
@@ -283,7 +317,8 @@ export class JkaMovement {
    * One step. `vel` and `pos` are in metres; `grounded` is the character controller's verdict
    * from the previous step. `force` reports the pool and spends from it. Answers the movement's one kept report
    * (part 0b1), written afresh by this step and overwritten by the next: read it before stepping again, and keep none of it.
-   * `moveLift` says what this step's move adds to the velocity's.
+   * `moveLift`, `moveAddX` and `moveAddZ` say what this step's move adds to the velocity's (the level two nought while the
+   * air's drag is off, part 0b2). `airDrags` is the caller's, written before the step.
    */
   step(dt: number, vel: THREE.Vector3, pos: THREE.Vector3, grounded: boolean, cmd: MoveCommand, force: { value: number; spend: (n: number) => void }): MoveEvents {
     const ev = this.ev;
@@ -302,9 +337,22 @@ export class JkaMovement {
     // for this frame's move (each branch that takes gravity below says its own).
     const liftWas = this.moveLift;
     this.moveLift = 0;
+    this.moveAddX = 0;
+    this.moveAddZ = 0;
     // The lift of a step that takes the frame's gravity (`moveLift`): half of it, over the frame, in metres. Each of the four
     // places below that takes gravity writes it.
     const airLift = 0.5 * JKA.gravity * UNIT * dt * dt;
+    // The air's drag (part 0b2, `airDrag.ts`): where the caller says the body is in the air and the dial is not off, each of
+    // the four places that takes gravity takes it and the drag together (`airEnd`), and writes the move's offset whole;
+    // elsewhere they take the lines they took before, to the bit. Its strength per unit of length in the step's units is
+    // g / Vt² per metre, times the unit, worked out only where the drag is on.
+    const drag = this.airDrags && AIR_DRAG_INV[0] > 0;
+    if (drag) {
+      const a = this.air;
+      a.g = JKA.gravity;
+      a.k = JKA.gravity * UNIT * UNIT * AIR_DRAG_INV[0];
+      a.dt = dt;
+    }
     // Metres to units for the client's arithmetic.
     let vx = vel.x / UNIT;
     let vy = vel.y / UNIT;
@@ -325,7 +373,10 @@ export class JkaMovement {
       // ground. Ours, since the move is at the frame's average speed (part 0b1): the frame's end speed overshot the touch by up
       // to a frame's gravity, a hop reading 5.8 to 6.5 m/s where it came down at 5.7. A frame whose move took the lift moved
       // on the parabola, so the same sum is solved from where that frame began (`lastY`) and how fast (vs, the end speed less
-      // the frame's gravity, 2·lift/dt), g the lift's own (2·lift/dt²). Three parts of it are ours, not the client's: the
+      // the frame's gravity, 2·lift/dt), g the lift's own (2·lift/dt²). With the air's drag on (part 0b2) the lift is half
+      // the frame's whole vertical change, gravity's and the drag's together (a fall: gravity less the drag's lift), so that
+      // g is the frame's own mean pull down and vs its own start speed: the frame's curve read as a parabola, which is exact
+      // with gravity alone and the drag's frame read with its mean pull. Three parts of it are ours, not the client's: the
       // drop held at nought for a body already coming down as the frame began that the controller stood higher than it began
       // (a step up: it cannot have touched above where it began, so the speed it began the frame with); the answer never
       // faster than the end speed; and where the sum is not above nought (den ≤ 0) the end speed, where the client's returns
@@ -384,6 +435,13 @@ export class JkaMovement {
       this.rollLeft -= dt;
       vx = this.rollVel.x;
       vz = this.rollVel.z;
+      if (!grounded && drag) {
+        const a = this.air;
+        a.vx = vx;
+        a.vy = vy;
+        a.vz = vz;
+        return this.airEnd(vel, grounded);
+      }
       if (!grounded) {
         vy -= JKA.gravity * dt;
         // The move at the frame's average speed (`moveLift`): half the gravity taken, over the frame, in metres.
@@ -438,6 +496,13 @@ export class JkaMovement {
       this.jumpHeld = true;
       if (!(pos.y >= this.jumpStartY)) this.jumpStartY = pos.y;
       this.startSpecial(release, ev);
+      if (drag) {
+        const a = this.air;
+        a.vx = vx;
+        a.vy = vy;
+        a.vz = vz;
+        return this.airEnd(vel, grounded);
+      }
       vy -= JKA.gravity * dt;
       this.moveLift = airLift;
       vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
@@ -466,6 +531,13 @@ export class JkaMovement {
           this.wallSide = null;
           this.startSpecial(flip, ev);
           this.jumpHeld = true;
+        }
+        if (drag) {
+          const a = this.air;
+          a.vx = vx;
+          a.vy = vy;
+          a.vz = vz;
+          return this.airEnd(vel, grounded);
         }
         vy -= JKA.gravity * dt;
         this.moveLift = airLift;
@@ -634,8 +706,13 @@ export class JkaMovement {
         } else if (vy > JKA.jumpVelocity) vy = JKA.jumpVelocity;
       }
       if (!cmd.jump) this.jumpHeld = false;
-      vy -= JKA.gravity * dt;
-      this.moveLift = airLift;
+      // With the air's drag on, gravity is taken with it after the air's acceleration, below, as the client's air move takes
+      // its gravity in the slide move after `PM_Accelerate` (the order is the same thing with no drag: the acceleration is
+      // level and gravity straight down).
+      if (!drag) {
+        vy -= JKA.gravity * dt;
+        this.moveLift = airLift;
+      }
     } else if (!cmd.jump) this.jumpHeld = false;
 
     // PM_Accelerate: ground and air share the rule, the air just gets less of it.
@@ -649,10 +726,40 @@ export class JkaMovement {
         vz += a * wishDir.z;
       }
     }
+    if (!grounded && drag) {
+      const a = this.air;
+      a.vx = vx;
+      a.vy = vy;
+      a.vz = vz;
+      return this.airEnd(vel, grounded);
+    }
 
     vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
     this.lastVy = vy;
     this.wasGrounded = grounded;
     return ev;
+  }
+
+  /**
+   * The step's end in the air with the air's drag on (part 0b2), at each of the four places that take gravity: a frame of
+   * gravity and the drag on the velocity the step wrote into its record (`AirSplit.run`, in units), the move's offset whole
+   * from it (`moveLift` up and `moveAddX`, `moveAddZ` along, in metres, so the body moves at the average of the frame's
+   * first and last velocity), and the end the step's own lines write: the velocity in metres, the last upward speed (in
+   * units) for the next step's landing, and the footing. Nothing crosses the call but the vector and the footing: every
+   * number is the record's, and the vector's parts are written, never handed to its setter. The landing's read of the next
+   * step finds the frame's own: the lift over the frame is half the vertical speed it lost, as with gravity alone.
+   */
+  private airEnd(vel: THREE.Vector3, grounded: boolean): MoveEvents {
+    const a = this.air;
+    a.run();
+    this.moveLift = a.offY * UNIT;
+    this.moveAddX = a.offX * UNIT;
+    this.moveAddZ = a.offZ * UNIT;
+    vel.x = a.vx * UNIT;
+    vel.y = a.vy * UNIT;
+    vel.z = a.vz * UNIT;
+    this.lastVy = a.vy;
+    this.wasGrounded = grounded;
+    return this.ev;
   }
 }

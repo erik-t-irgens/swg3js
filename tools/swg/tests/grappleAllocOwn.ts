@@ -177,8 +177,23 @@ const body: GrappleBody = {
   colliderOffsetY: 0.8,
   filter: 0x7fff7fff,
   // (The move's lift, part 0b1: written by every scene's frame as the movement's step writes it every frame, `LIFT` in the
-  // air and nought on the ground, and read by the hook's constraint, which takes it off a move the rope holds up.)
-  jka: { holdApex: (_y: number) => {}, rolling: false, inSpecialJump: false, moveLift: 0.5 },
+  // air and nought on the ground, and read by the hook's constraint, which takes it off a move the rope holds up. Beside it
+  // the level parts of the move's offset, part 0b2's: nought with the air's drag off, as every scene runs, but for the
+  // drag's own run of the hand over the pivot, `above drag`, which writes them as a step in the air with the drag on would;
+  // and the one call that writes all three nought, as `JkaMovement.clearOffset` does.)
+  jka: {
+    holdApex: (_y: number) => {},
+    rolling: false,
+    inSpecialJump: false,
+    moveLift: 0.5,
+    moveAddX: -0,
+    moveAddZ: -0,
+    clearOffset(): void {
+      this.moveLift = 0;
+      this.moveAddX = 0;
+      this.moveAddZ = 0;
+    },
+  },
   hp: 100,
   takeDamage: (_amount: number, _force: boolean, _kind: string) => false,
   vehicles: [],
@@ -799,6 +814,10 @@ if (process.argv.includes('prop')) {
 // rope holds nothing up and the constraint keeps the move's lift and takes its share out past the rope off the correction
 // (`RopeConstraint.apply`'s cut), which the scene below, its hand always under its bend, never reaches.
 if (process.argv.includes('above')) {
+  // Part 0b2 (`above drag`, run by `airDragAlloc.test.ts`): the move's offset with level parts, as a step in the air writes it
+  // with the air's drag on (half the level speed the drag took, over the frame: a tenth of a millimetre or so at 60 fps), so
+  // the constraint weighs the whole offset's share out along the rope.
+  const dragged = process.argv.includes('drag');
   useNear();
   pos.x = -4;
   pos.y = 20.6 - GRAPPLE_TUNE.ropeY;
@@ -811,6 +830,10 @@ if (process.argv.includes('above')) {
     af++;
     frame++;
     jka.moveLift = LIFT;
+    if (dragged) {
+      jka.moveAddX = 1.3e-4 * Math.cos(a);
+      jka.moveAddZ = 0.7e-4;
+    }
     pos.x = -4 + 0.15 * Math.sin(a);
     pos.y = 20.6 + 0.04 * Math.sin(0.7 * a) - GRAPPLE_TUNE.ropeY;
     pos.z = 0.15 * Math.sin(1.3 * a);

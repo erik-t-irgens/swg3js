@@ -36,6 +36,7 @@ import { CLIMB_TUNE, DROP_PARTS, FREE_BEHIND_PARTS, FREE_CUE_PARTS, FREE_HOP_PAR
 import { LOCO_TUNE } from '../anim/locoTune.ts';
 import { LEDGE_CLIMB_CUT, LEDGE_CLIP_NAMES, LEDGE_FACTS, LEDGE_JUMP_OFF, LEDGE_PUSH_OFF, LEDGE_REST, LEDGE_ROLES, LEDGE_STEP_DOWN, type LedgeClipFacts, type LedgeRoles } from '../anim/ledgeClips.ts';
 import { JKA, UNIT } from './jkaMove.ts';
+import { AIR_DRAG_INV, fallTime, riseSpeed } from './airDrag.ts';
 import { WALL_CLIPS, WALL_FACTS, clipWall } from '../anim/wallClips.ts';
 import { handMoment } from '../anim/handTimes.ts';
 import { BarAxis, BarRoomAsk, barAxisOf, barGripNear, roomUnderBar, type BarCollider, type BarRoomWorld } from './barShape.ts';
@@ -4054,7 +4055,10 @@ export class LedgeHang {
     this.qdz = 0;
     this.qlen = 60;
     const h = this.cast(this.worldNow) ? this.hit.toi - 0.05 : 60;
-    const fall = h > 0 ? Math.sqrt((2 * h) / GRAVITY) : 0;
+    // The fall's seconds from rest, through the air's drag where it is on (movement wave 0, part 0b2: the free fall after the
+    // let-go takes it, so the clip's touch is timed to the fall the body will make); with it off, the line as it was.
+    const kAir = GRAVITY * AIR_DRAG_INV[0];
+    const fall = kAir > 0 ? fallTime(h, GRAVITY, kAir) : h > 0 ? Math.sqrt((2 * h) / GRAVITY) : 0;
     let r = fall > tL ? (tT - tL) / (fall - tL) : 1;
     if (r > 1) r = 1;
     if (r < T.dropRateLeast) r = T.dropRateLeast;
@@ -5393,7 +5397,12 @@ export class LedgeHang {
   private jumpOffSmall(b: LedgeBody): void {
     const T = CLIMB_TUNE;
     const L = this.lip;
-    const up = T.offUp > 0 ? Math.sqrt(2 * GRAVITY * T.offUp) : 0;
+    // Aimed through the air's drag where it is on (movement wave 0, part 0b2, his answer to Q30: hops take the drag, and the
+    // hop's solve takes it too, so it still rises `offUp`): the launch straight up that rises that high under the drag, its
+    // level push's share of the drag left out (at the push's 1.5 m/s and the proposed 55 m/s it costs 0.10 to 0.14 mm of the
+    // rise, measured at five frame rates in `tools/swg/tests/airDrag.test.ts`, section 4). With the drag off, the line as it was.
+    const kAir = GRAVITY * AIR_DRAG_INV[0];
+    const up = kAir > 0 ? riseSpeed(T.offUp, GRAVITY, kAir) : T.offUp > 0 ? Math.sqrt(2 * GRAVITY * T.offUp) : 0;
     this.letGo(b, 'jumped off a little', L.nx * T.offPush, up, L.nz * T.offPush);
   }
 

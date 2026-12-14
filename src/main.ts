@@ -148,6 +148,8 @@ import { CLIMB_TUNE, LEDGE_MUTES, resetClimbTune, tuneClimb } from './anim/climb
 import { climbDialsFor } from './anim/climbDials.ts';
 import { moveDialsFor } from './anim/moveDials.ts';
 import { MOVE_TUNE, moveBefore, resetMoveTune, tuneMove } from './anim/moveTune.ts';
+import { airDragDialsFor } from './player/airDragDials.ts';
+import { AIR_DRAG, airDragK, resetAirDrag, tuneAirDrag } from './player/airDrag.ts';
 import { climbCourse, courseIds, extraIds, poleTopIds, ropeLandIds, type ClimbCourse } from './anim/climbCourse.ts';
 import { buildCourseColliders, courseToWorld, courseTriangles, courseWayToWorld, standCourseRopes, type CourseCollider, type CourseFrame } from './anim/climbCourseBuild.ts';
 import { HangingRope } from './player/hangingRope.ts';
@@ -8515,6 +8517,13 @@ class App {
       loco: (o: LocoDebugOptions = {}) => this.locoDebug(o),
       climb: (o: ClimbDebugOptions = {}) => this.climbDebug(o),
       move: (o: { tune?: unknown; reset?: boolean; before?: boolean } = {}) => this.moveDebug(o),
+      /**
+       * The air's drag on a body in flight (movement wave 0, part 0b2, src/player/airDrag.ts): `airDrag()` says the fastest a
+       * fall may go (`terminal`, m/s; 0 is off, as shipped), its strength per metre, and whether the air drags the body this
+       * frame and what the last move took of it; `airDrag({ tune: { terminal: 55 } })` turns it on (the debug menu has it as a
+       * slider; nothing is saved), `airDrag({ reset: true })` puts it back off.
+       */
+      airDrag: (o: { tune?: unknown; reset?: boolean } = {}) => this.airDragDebug(o),
       /** Mount the nearest vehicle, or dismount, as E does. */
       mount: () => {
         this.handleMount();
@@ -12933,7 +12942,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? airDragDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
     });
@@ -30173,6 +30182,29 @@ class App {
     for (const r of this.consoleRopes) this.player.removeRope(r);
     this.consoleRopes = [];
     return n;
+  }
+
+  /**
+   * `__debug.airDrag` (movement wave 0, part 0b2): the air's drag as set (the fastest fall, m/s, nought off; its strength per
+   * metre at Jedi Academy's gravity), whether the air drags the body this frame (not in water, not on a surface room's boots
+   * in space) and the move's offset the last step wrote (its lift, and with the drag on its level parts), in metres.
+   * `tune` moves it; `reset` puts it back off, as shipped.
+   */
+  private airDragDebug(o: { tune?: unknown; reset?: boolean } = {}): unknown {
+    const words: string[] = [];
+    if (o.reset) resetAirDrag();
+    if (o.tune !== undefined) words.push(...tuneAirDrag(o.tune));
+    const j = this.player.jka;
+    const n = (v: number) => Number(v.toFixed(6));
+    return {
+      ...(words.length ? { words } : {}),
+      terminal: AIR_DRAG.terminal,
+      on: AIR_DRAG.terminal > 0,
+      perMetre: n(airDragK(j.gravity)),
+      dragsHere: j.airDrags,
+      move: { lift: n(j.moveLift), x: n(j.moveAddX), z: n(j.moveAddZ) },
+      fallSpeed: n(-this.player.vel.y),
+    };
   }
 
   /**

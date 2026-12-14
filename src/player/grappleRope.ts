@@ -2105,6 +2105,13 @@ export class RopeConstraint {
    */
   lift = -0;
   /**
+   * The level parts of the move's offset beside `lift` (`JkaMovement.moveAddX`, `moveAddZ`, movement wave 0, part 0b2: half
+   * the level speed the air's drag took this frame, over the frame), written by the caller with it; nought while the drag is
+   * off. The share out along the rope past what it allows is then the whole offset's. Begun at -0, as `lift`.
+   */
+  addX = -0;
+  addZ = -0;
+  /**
    * The rope held the body up this frame (part 0b1): it took outward speed off it with the hand under the pivot, so it bore
    * the body's weight. The caller then takes the lift off the move, and the frame moves by its velocity alone, the swing's
    * own step as it always was. A swing is no free flight: the lift's share of gravity, taken where the frame began, gained
@@ -2179,8 +2186,10 @@ export class RopeConstraint {
       corr.z = -rz * back;
     }
     // Not held up, the move keeps its lift, less the share of it that would carry the rope point out past what the rope
-    // allows (part 0b1): the constraint lets no move out past it, the lift's no more than the velocity's.
-    const out = this.lift * ry;
+    // allows (part 0b1): the constraint lets no move out past it, the lift's no more than the velocity's. With the air's drag
+    // on (part 0b2) the offset has level parts, and the share is the whole offset's; with it off they are nought, and the
+    // share is the lift's to the bit wherever it is above nought.
+    const out = this.lift * ry + this.addX * rx + this.addZ * rz;
     if (!this.held && out > 0) {
       // The outward speed the catch left (`pv` is never handed in: `beforeMoveOnHull` keeps its own constraint, and the
       // still rope's pivot has no speed).

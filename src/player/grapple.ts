@@ -616,9 +616,10 @@ export interface GrappleBody {
   /**
    * The movement: the fall's memory held, whether a roll or a special move is writing the velocity of its own, and the
    * move's lift this frame (`JkaMovement.moveLift`, part 0b1), a free flight's, which the hook takes off a move the rope
-   * holds and a haul, writing the velocity whole.
+   * holds and a haul, writing the velocity whole; and the level parts of the move's offset beside it (`moveAddX`,
+   * `moveAddZ`, part 0b2: the air's drag's, nought while it is off), taken off with it in one call (`clearOffset`).
    */
-  readonly jka: { holdApex(y: number): void; readonly rolling: boolean; readonly inSpecialJump: boolean; moveLift: number };
+  readonly jka: { holdApex(y: number): void; readonly rolling: boolean; readonly inSpecialJump: boolean; moveLift: number; moveAddX: number; moveAddZ: number; clearOffset(): void };
   /** Health now: a slam past `slamKill` takes the whole of it. */
   readonly hp: number;
   /** A loss of health of a kind, as `Player.takeDamage` takes one; false when it was refused (god mode). */
@@ -1998,8 +1999,9 @@ export class Grapple {
     pv.x = (piv.x - piv0.x) / dt;
     pv.y = (piv.y - piv0.y) / dt;
     pv.z = (piv.z - piv0.z) / dt;
-    // The knob's add-back, as in `beforeMove`; and the move's lift (part 0b1), half the frame's gravity over the frame,
-    // takes the same scale.
+    // The knob's add-back, as in `beforeMove`; and the move's lift (part 0b1), half the frame's gravity over the frame with
+    // the air's drag off, takes the same scale (with the drag on its share of the lift is scaled too and the level parts are
+    // not, as `beforeMove` says).
     if (T.gravity !== 1 && m.swinging) {
       vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);
       b.jka.moveLift *= T.gravity;
@@ -2138,8 +2140,9 @@ export class Grapple {
       vel.y = pv.y;
       vel.z = pv.z;
     }
-    // The haul and its arrival write the velocity whole: no lift of the movement's in the move (part 0b1, as in `beforeMove`).
-    if (this.hauling || arrived) b.jka.moveLift = 0;
+    // The haul and its arrival write the velocity whole: no offset of the movement's in the move, neither its lift (part
+    // 0b1) nor the air's drag's level parts (part 0b2), as in `beforeMove`.
+    if (this.hauling || arrived) b.jka.clearOffset();
     // The swing's drag across the rope in the air, and the wall's friction, relative to the pivot.
     if (m.hanging && T.swingDrag > 0 && dist > 1e-6 && !this.hauling) {
       const ux = vel.x - pv.x;
@@ -2244,7 +2247,7 @@ export class Grapple {
     // (part 0b1, `RopeConstraint.held`'s rule, written here as `apply` writes it: on a swing, the lift gained the swing energy
     // by the frame rate).
     con.held = con.caught > 0 && ry < 0;
-    if (con.held) b.jka.moveLift = 0;
+    if (con.held) b.jka.clearOffset();
     const slackNow = rope.length - spentEnd - dist;
     if (slackNow < 0) {
       let back = -slackNow;
@@ -2258,8 +2261,10 @@ export class Grapple {
       corr.z = -rz * back;
     }
     // Not held up, the move keeps its lift (nought from the swim, which takes no step), less the share of it that would carry
-    // the hand out past what the rope allows, as `RopeConstraint.apply` takes it off in `beforeMove` (part 0b1).
-    const out = !(dist > 1e-6) ? 0 : b.jka.moveLift * ry;
+    // the hand out past what the rope allows, as `RopeConstraint.apply` takes it off in `beforeMove` (part 0b1); with the air's
+    // drag on the offset has level parts too (part 0b2), and its share out along the rope is the whole offset's (with the
+    // drag off they are nought, and the share is the lift's to the bit wherever it is above nought).
+    const out = !(dist > 1e-6) ? 0 : b.jka.moveLift * ry + b.jka.moveAddX * rx + b.jka.moveAddZ * rz;
     if (out > 0) {
       const over = ((vel.x - pv.x) * rx + (vel.y - pv.y) * ry + (vel.z - pv.z) * rz - allowed) * dt + out;
       if (over > 0) {
@@ -2492,8 +2497,10 @@ export class Grapple {
     const m = this.modes;
     // The knob's add-back, skipped outright at 1 (a `+= 0` turns −0 into +0): any other value is a plain
     // scale on gravity while swinging, never afloat, never on the ground and never off the rope. The move's lift (part
-    // 0b1) is half the frame's gravity over the frame, so it takes the same scale (kept on a frame the rope does not hold
-    // the body up: below, a held move drops it).
+    // 0b1) is, with the air's drag off, half the frame's gravity over the frame, so it takes the same scale (kept on a frame
+    // the rope does not hold the body up: below, a held move drops it). With the drag on (part 0b2) the lift carries the
+    // drag's vertical share as well, which the scale then takes too, and the level parts of the offset take none: only with
+    // both the knob off 1 and the drag on, booked in the movement's ledger (`ledger-w0.md`, 0b2), a mend for the knob's own.
     if (T.gravity !== 1 && m.swinging) {
       vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);
       b.jka.moveLift *= T.gravity;
@@ -2578,12 +2585,15 @@ export class Grapple {
       vel.y = 0;
       vel.z = 0;
     }
-    // The haul, and its arrival, write the velocity whole: no gravity of the frame is left in it, so the move has no lift
-    // of the movement's either (part 0b1), and a haul moves by its own speed as it always has.
-    if (this.hauling || arrived) b.jka.moveLift = 0;
+    // The haul, and its arrival, write the velocity whole: no gravity or drag of the frame is left in it, so the move has no
+    // offset of the movement's either, neither its lift (part 0b1) nor the drag's level parts (part 0b2), and a haul moves by
+    // its own speed as it always has.
+    if (this.hauling || arrived) b.jka.clearOffset();
     // The constraint below is told the lift (nought from the swim, which takes no step), to take off its share out along the
-    // rope past what the rope allows.
+    // rope past what the rope allows; and the offset's level parts beside it (part 0b2, nought with the drag off).
     this.con.lift = b.jka.moveLift;
+    this.con.addX = b.jka.moveAddX;
+    this.con.addZ = b.jka.moveAddZ;
     // The swing's drag across the rope, in the air.
     if (m.hanging && T.swingDrag > 0 && dist > 1e-6 && !this.hauling) {
       const radial = vel.x * rx + vel.y * ry + vel.z * rz;
@@ -2633,8 +2643,8 @@ export class Grapple {
     this.con.reel = reel;
     this.con.apply(vel, hand, piv, dt, corr, T);
     // A body the rope held up moves by its velocity alone, the swing's own step (part 0b1, `RopeConstraint.held`): the lift
-    // is a free flight's, and on a swing it would gain the swing energy by the frame rate.
-    if (this.con.held) b.jka.moveLift = 0;
+    // is a free flight's, and on a swing it would gain the swing energy by the frame rate; so are the drag's level parts.
+    if (this.con.held) b.jka.clearOffset();
     // The haul's last step stops at the shortest: its shortfall goes on the move, beside the constraint's correction.
     corr.x -= cut.x;
     corr.y -= cut.y;

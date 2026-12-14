@@ -86,20 +86,52 @@ ok(
   inOrder(update, ['let moveY = this.vel.y * dt;', MEND_BLOCK, 'moveY += gc.y;', 'computeColliderMovement(']).ok && inOrder(frame, ['let moveY = this.vel.y * dt;', MEND_BLOCK, 'moveY += g.corr.y;', 'computeColliderMovement(']).ok,
   "the move's lift is added to the move after the velocity's and before the rope's correction and the controller, by the very line in both",
 );
+// (Since part 0b2 the move's offset is written nought in one call, `JkaMovement.clearOffset`: the lift and the drag's level
+// parts together.)
 ok(
-  inOrder(update, ['const swum = swimStep(sw, this.swimProbe, this.swimOut);', 'this.jka.moveLift = 0;', "} else if (this.moveProfile === 'jka') {"]).ok && inOrder(frame, ['const swum = swimStep(sw, this.swimProbe, this.swimOut);', 'this.jka.moveLift = 0;', '} else {']).ok && !update.includes('if (!this.swimming) {\n      if (this.jka.moveLift') && !frame.includes('if (!this.swimming) {\n      if (this.jka.moveLift'),
-  'the swim writes the lift nought in both (it takes no step), and the move reads it unguarded',
+  inOrder(update, ['const swum = swimStep(sw, this.swimProbe, this.swimOut);', 'this.jka.clearOffset();', "} else if (this.moveProfile === 'jka') {"]).ok && inOrder(frame, ['const swum = swimStep(sw, this.swimProbe, this.swimOut);', 'this.jka.clearOffset();', '} else {']).ok && !update.includes('if (!this.swimming) {\n      if (this.jka.moveLift') && !frame.includes('if (!this.swimming) {\n      if (this.jka.moveLift'),
+  'the swim writes the move\'s offset nought in both (it takes no step: no lift, no level part), and the move reads it unguarded',
+);
+const jkaText = read('../../../src/player/jkaMove.ts');
+ok(
+  /\n {2}clearOffset\(\): void \{\n {4}this\.moveLift = 0;\n {4}this\.moveAddX = 0;\n {4}this\.moveAddZ = 0;\n {2}\}/.test(jkaText),
+  "the one call that writes the move's offset nought writes its lift and both level parts",
 );
 ok(
-  inOrder(update, ["if (!this.swimming && this.moveProfile !== 'jka') {\n      this.vel.y -= g * dt;", 'this.jka.moveLift = 0;\n      if (!this.grounded) this.jka.moveLift = 0.5 * g * dt * dt;\n    }', 'this.grapple.beforeMove(']).ok,
+  inOrder(update, ["if (!this.swimming && this.moveProfile !== 'jka') {", 'this.jka.clearOffset();', '} else {\n        this.vel.y -= g * dt;', 'if (!this.grounded) this.jka.moveLift = 0.5 * g * dt * dt;\n      }\n    }', 'this.grapple.beforeMove(']).ok,
   "the 'swg' profile writes its own lift in the air beside its gravity, in the one block, before the rope's step reads it",
 );
+// Part 0b2, the air's drag: whether the air drags the body is written before the step in both, after the water's depth (the
+// player's leaving out a surface room's boots, which the harness never stands in); the move adds the drag's level parts of
+// its offset beside the lift, the same way, in both; the swim writes them nought in both (above), and so does the 'swg'
+// profile, which takes the drag with its own gravity in the air where it is on, its lines of before where it is not.
+ok(
+  inOrder(update, ['this.waterDepth = depth;', 'this.jka.airDrags = (this.inside || !(depth > 0)) && !(this.aboard !== null && isSurfaceRoom(this.aboard));', 'const ev = this.jka.step(']).ok && inOrder(frame, ['this.depth = depth;', 'this.jka.airDrags = this.inside || !(depth > 0);', 'const ev = this.jka.step(']).ok,
+  "whether the air drags the body is written before the step, after the water's depth, in both",
+);
+const ADD_BLOCK = 'if (this.jka.moveAddX !== 0) moveX += this.jka.moveAddX;\n    if (this.jka.moveAddZ !== 0) moveZ += this.jka.moveAddZ;';
+ok(
+  inOrder(update, ['let moveX = this.vel.x * dt;', MEND_BLOCK, ADD_BLOCK, 'moveX += gc.x;', 'computeColliderMovement(']).ok && inOrder(frame, ['let moveX = this.vel.x * dt;', MEND_BLOCK, ADD_BLOCK, 'moveX += g.corr.x;', 'computeColliderMovement(']).ok,
+  "the drag's level parts of the move's offset are added beside the lift, before the rope's correction and the controller, by the very lines in both",
+);
+ok(
+  inOrder(update, ["if (!this.swimming && this.moveProfile !== 'jka') {", 'const dragged = !this.grounded && this.jka.airDrags && AIR_DRAG_INV[0] > 0;', 'this.jka.clearOffset();', 'if (dragged) {', 'air.run();', 'this.jka.moveLift = air.offY;', 'this.jka.moveAddX = air.offX;', 'this.jka.moveAddZ = air.offZ;', '} else {\n        this.vel.y -= g * dt;', 'this.grapple.beforeMove(']).ok,
+  "the 'swg' profile writes the move's offset nought, and in the air with the drag on takes its gravity with the drag and writes the offset whole",
+);
 const beforeMoveText = method(grapple, '  beforeMove(b: GrappleBody, dt: number): void {');
-ok(inOrder(beforeMoveText, ['if (T.gravity !== 1 && m.swinging) {\n      vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);\n      b.jka.moveLift *= T.gravity;\n    }', 'if (this.hauling || arrived) b.jka.moveLift = 0;', 'this.con.lift = b.jka.moveLift;', 'this.con.apply(vel, hand, piv, dt, corr, T);', 'if (this.con.held) b.jka.moveLift = 0;']).ok, "the rope's constraint is shown the lift (scaled by the knob, none on a haul), and a body it held up is left with none");
+ok(inOrder(beforeMoveText, ['if (T.gravity !== 1 && m.swinging) {\n      vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);\n      b.jka.moveLift *= T.gravity;\n    }', 'if (this.hauling || arrived) b.jka.clearOffset();', 'this.con.lift = b.jka.moveLift;', 'this.con.apply(vel, hand, piv, dt, corr, T);', 'if (this.con.held) b.jka.clearOffset();']).ok, "the rope's constraint is shown the lift (scaled by the knob, none on a haul), and a body it held up is left with none");
 const onHullText = method(grapple, '  private beforeMoveOnHull(b: GrappleBody, dt: number): void {');
-ok(inOrder(onHullText, ['if (T.gravity !== 1 && m.swinging) {\n      vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);\n      b.jka.moveLift *= T.gravity;\n    }', 'if (this.hauling || arrived) b.jka.moveLift = 0;', 'if (vr > allowed && dist > 1e-6) {', 'const take = vr - allowed;', 'con.taut = slack <= T.tautEps || con.caught > 0;', 'con.held = con.caught > 0 && ry < 0;', 'if (con.held) b.jka.moveLift = 0;', 'const out = !(dist > 1e-6) ? 0 : b.jka.moveLift * ry;', 'const over = ((vel.x - pv.x) * rx + (vel.y - pv.y) * ry + (vel.z - pv.z) * rz - allowed) * dt + out;', 'corr.y -= ry * c;', 'corr.y -= cut.y;']).ok && !/vr \+= /.test(onHullText), "and so on a hull, by the hook's own constraint, whose take is the velocity's as it was, writing `held` as the rope's constraint does");
+ok(inOrder(onHullText, ['if (T.gravity !== 1 && m.swinging) {\n      vel.y += gravityAddBack(T.gravity, GRAPPLE_GRAVITY, dt);\n      b.jka.moveLift *= T.gravity;\n    }', 'if (this.hauling || arrived) b.jka.clearOffset();', 'if (vr > allowed && dist > 1e-6) {', 'const take = vr - allowed;', 'con.taut = slack <= T.tautEps || con.caught > 0;', 'con.held = con.caught > 0 && ry < 0;', 'if (con.held) b.jka.clearOffset();', 'const out = !(dist > 1e-6) ? 0 : b.jka.moveLift * ry + b.jka.moveAddX * rx + b.jka.moveAddZ * rz;', 'const over = ((vel.x - pv.x) * rx + (vel.y - pv.y) * ry + (vel.z - pv.z) * rz - allowed) * dt + out;', 'corr.y -= ry * c;', 'corr.y -= cut.y;']).ok && !/vr \+= /.test(onHullText), "and so on a hull, by the hook's own constraint, whose take is the velocity's as it was, writing `held` as the rope's constraint does");
+// Part 0b2: the drag's level parts of the move's offset go where the lift goes on the rope: none on a haul or its arrival
+// (the one call, above), shown to the constraint beside the lift, and none on a move the rope held up (the one call), on
+// the still rope and on a hull alike; and no writer of the offset is left beside the one call on the rope.
+ok(
+  inOrder(beforeMoveText, ['if (this.hauling || arrived) b.jka.clearOffset();', 'this.con.lift = b.jka.moveLift;\n    this.con.addX = b.jka.moveAddX;\n    this.con.addZ = b.jka.moveAddZ;', 'this.con.apply(vel, hand, piv, dt, corr, T);', 'if (this.con.held) b.jka.clearOffset();']).ok &&
+    !/b\.jka\.move(Lift|AddX|AddZ) = 0/.test(beforeMoveText) && !/b\.jka\.move(Lift|AddX|AddZ) = 0/.test(onHullText),
+  "the drag's level parts of the move's offset go where the lift goes: none on a haul, shown to the constraint, none on a move the rope held up, on the still rope and on a hull, each by the one call",
+);
 const conText = method(read('../../../src/player/grappleRope.ts'), '  apply(\n');
-ok(inOrder(conText, ['if (vr > allowed) {', 'this.taut = slack <= tune.tautEps || this.caught > 0;', 'this.held = this.caught > 0 && ry < 0;', 'const out = this.lift * ry;', 'if (!this.held && out > 0) {', 'const vrNow = vel.x * rx + vel.y * ry + vel.z * rz;', 'const over = (vrNow - allowed) * dt + out;', 'corr.y -= ry * cut;', 'return this.taut;']).ok && !/vr \+= /.test(conText), "the rope's own constraint takes by the velocity as it did, says it held the body up on a catch under the pivot, and else takes off the lift's share out past the rope in its correction");
+ok(inOrder(conText, ['if (vr > allowed) {', 'this.taut = slack <= tune.tautEps || this.caught > 0;', 'this.held = this.caught > 0 && ry < 0;', 'const out = this.lift * ry + this.addX * rx + this.addZ * rz;', 'if (!this.held && out > 0) {', 'const vrNow = vel.x * rx + vel.y * ry + vel.z * rz;', 'const over = (vrNow - allowed) * dt + out;', 'corr.y -= ry * cut;', 'return this.taut;']).ok && !/vr \+= /.test(conText), "the rope's own constraint takes by the velocity as it did, says it held the body up on a catch under the pivot, and else takes off the lift's share out past the rope in its correction");
 ok(update.includes('const ev = this.jka.step(dt, this.vel, this.pos, stepGrounded, c, fs);') && !/this\.jka\.step\([^;]*\{ value:/.test(update) && /private readonly forceStep = \{\n    value: 0\.5,/.test(player), "the player hands the step its one kept record of the Force pool (`forceStep`), never a record made a frame");
 const sync = update.slice(update.indexOf('if (this.grapple.attached || this.grapple.released) {\n      // On the rope'));
 ok(inOrder(sync, ['this.grapple.syncCollider(this.gview);', 'moveX += gc.x;', 'moveY += gc.y;', 'moveZ += gc.z;', 'computeColliderMovement(']).ok, "inside that guard the collider is synced and the rope's correction added to the move, before the controller");

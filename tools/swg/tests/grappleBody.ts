@@ -738,6 +738,8 @@ export class TestBody implements GrappleBody {
     this.submerged = this.swimming && depth > DIVE_DEPTH_FOR_TESTS;
     if (wasSwimming !== this.swimming) this.swimToggles++;
     this.depth = depth;
+    // Part 0b2: whether the air drags the body (the player's own line, less the surface room this harness never stands in).
+    this.jka.airDrags = this.inside || !(depth > 0);
     if (this.hooks && g.out) {
       g.refreshModes(this);
       g.keys.swayX = moving ? move.x : 0;
@@ -765,8 +767,8 @@ export class TestBody implements GrappleBody {
       speed = swum.speed;
       this.grounded = swum.grounded;
       if (this.swimHoldsApex) this.jka.holdApex(this.pos.y);
-      // The swim takes no step, so its move has no lift (the player's own line, part 0b1).
-      this.jka.moveLift = 0;
+      // The swim takes no step, so its move has no offset: no lift (part 0b1) and no level part (part 0b2), the player's own line.
+      this.jka.clearOffset();
     } else {
       const c = this.cmd;
       c.forward.copy(this.forward);
@@ -819,6 +821,9 @@ export class TestBody implements GrappleBody {
     // Movement wave 0, part 0b1: the move at the frame's average speed, the step's lift (nought from the swim; the player's
     // own line; the harness steps Jedi Academy's profile alone).
     if (this.jka.moveLift !== 0) moveY += this.jka.moveLift;
+    // Part 0b2: the drag's level parts of the offset (the player's own lines).
+    if (this.jka.moveAddX !== 0) moveX += this.jka.moveAddX;
+    if (this.jka.moveAddZ !== 0) moveZ += this.jka.moveAddZ;
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (the player's own lines).
     const su = this.stepUp.at;
     su.x = this.pos.x;

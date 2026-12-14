@@ -13,6 +13,7 @@ import { SaberThrow, THROW } from '../combat/saberThrow';
 import { Ragdoll } from '../combat/ragdoll';
 import { canBlock, inFront, parryClip, parryZone, reflectDirection } from '../combat/deflect';
 import { JKA, JkaMovement, UNIT, type MoveCommand } from './jkaMove';
+import { AIR_DRAG_INV, AirSplit } from './airDrag.ts';
 import type { CharacterRig, RigState } from './rig';
 import { FIGHTS, OFF_HAND, gunKindOf, isSaber, type WeaponClass, type WeaponDef } from './weapons';
 import { STYLES, type SaberStyle } from '../combat/saber';
@@ -438,6 +439,11 @@ export class Player {
   /** Ground and air movement: the original game's numbers, or Jedi Academy's (see jkaMove.ts). */
   moveProfile: 'swg' | 'jka' = 'jka';
   readonly jka = new JkaMovement();
+  /**
+   * The 'swg' profile's own frame of gravity and the air's drag in the air (movement wave 0, part 0b2, `airDrag.ts`), in
+   * metres under the world's gravity: one kept record, as Jedi Academy's step keeps its own.
+   */
+  private readonly swgAir = new AirSplit();
   /** The lightsaber move system (Jedi Academy's styles, swings and chains). */
   readonly saber = new SaberCombat();
   /**
@@ -3363,6 +3369,10 @@ export class Player {
     this.swimming = !this.inside && depth > (this.swimming ? SWIM_DEPTH - 0.3 : SWIM_DEPTH);
     this.submerged = this.swimming && depth > DIVE_DEPTH;
     this.waterDepth = depth;
+    // Movement wave 0, part 0b2: whether the air drags the body this frame (`airDrag.ts`, nothing at all while its dial is
+    // off): not in water, from the feet's first wetting (an interior is never water), and not on a surface room's boots in
+    // space, where there is no air; aboard a ship's rooms the body moves in the room's own frame, so the room's still air.
+    this.jka.airDrags = (this.inside || !(depth > 0)) && !(this.aboard !== null && isSurfaceRoom(this.aboard));
     // The speed classes: the frame's class, its clip and its speed, and the stamina's step (`BodyLoco.plan`). Where
     // the class rules the body (on its feet, out of the water) its speed is the body's, under whatever multiplies it;
     // crouched, prone, kneeling and swimming keep the speeds they always had, and so does everything with the classes off.
@@ -3455,9 +3465,10 @@ export class Player {
       // step out was paid as a landing roll too). The fall's memory is held here on every swimming frame, for
       // everyone: the owner's call, and the one change to what a player who never fires meets in play.
       this.jka.holdApex(this.pos.y);
-      // The swim takes no step of the movement's, so its move has no lift (movement wave 0, part 0b1): written here, so the
-      // move and the rope's constraint read this frame's nought and never the last step's.
-      this.jka.moveLift = 0;
+      // The swim takes no step of the movement's, so its move has no offset (movement wave 0: no lift, part 0b1, and no level
+      // part of the air's drag's, part 0b2): written here, so the move and the rope's constraint read this frame's nought and
+      // never the last step's.
+      this.jka.clearOffset();
     } else if (this.moveProfile === 'jka') {
       // Jedi Academy's ground and air rules: friction, acceleration, air control, and jumps
       // that keep lifting while the key is held, as far as the Force Jump level allows.
@@ -3572,12 +3583,33 @@ export class Player {
     }
 
     if (!this.swimming && this.moveProfile !== 'jka') {
-      this.vel.y -= g * dt;
-      // Movement wave 0, part 0b1: the 'swg' profile's own lift for the move in the air (half the world's gravity just taken,
-      // over the frame), written where Jedi Academy's step writes its own, so the move below and the rope's constraint read
-      // one lift whichever profile moves the body; on the ground none, so its walk is the velocity's to the bit, as before.
-      this.jka.moveLift = 0;
-      if (!this.grounded) this.jka.moveLift = 0.5 * g * dt * dt;
+      // Part 0b2: in the air with the air's drag on (`airDrag.ts`), the world's gravity is taken with the drag, as Jedi
+      // Academy's step takes its own (`AirSplit`, here in metres), and the move's offset written whole from it; otherwise
+      // the offset is nought but for the lift of the gravity taken in the air (part 0b1).
+      const air = this.swgAir;
+      const dragged = !this.grounded && this.jka.airDrags && AIR_DRAG_INV[0] > 0;
+      this.jka.clearOffset();
+      if (dragged) {
+        air.vx = this.vel.x;
+        air.vy = this.vel.y;
+        air.vz = this.vel.z;
+        air.g = g;
+        air.k = g * AIR_DRAG_INV[0];
+        air.dt = dt;
+        air.run();
+        this.vel.x = air.vx;
+        this.vel.y = air.vy;
+        this.vel.z = air.vz;
+        this.jka.moveLift = air.offY;
+        this.jka.moveAddX = air.offX;
+        this.jka.moveAddZ = air.offZ;
+      } else {
+        this.vel.y -= g * dt;
+        // Movement wave 0, part 0b1: the 'swg' profile's own lift for the move in the air (half the world's gravity just taken,
+        // over the frame), written where Jedi Academy's step writes its own, so the move below and the rope's constraint read
+        // one lift whichever profile moves the body; on the ground none, so its walk is the velocity's to the bit, as before.
+        if (!this.grounded) this.jka.moveLift = 0.5 * g * dt * dt;
+      }
     }
     // Falling into deep water: the plunge slows quickly.
     if (depth > 0 && !this.swimming && this.vel.y < -4) this.vel.y += (-4 - this.vel.y) * (1 - Math.exp(-dt * 8));
@@ -3601,6 +3633,10 @@ export class Player {
     // above or nought by the swim, as the grapple left it). Added only where there is one, so every other move is the
     // velocity's to the bit (a `+= 0` would turn a -0 into +0).
     if (this.jka.moveLift !== 0) moveY += this.jka.moveLift;
+    // Part 0b2: and with the air's drag on, the level parts of that offset (half the level speed the frame lost to the air,
+    // over the frame), added the same way, so with the drag off the move is as before to the bit.
+    if (this.jka.moveAddX !== 0) moveX += this.jka.moveAddX;
+    if (this.jka.moveAddZ !== 0) moveZ += this.jka.moveAddZ;
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (`StepUp`).
     const su = this.stepUp.at;
     su.x = this.pos.x;

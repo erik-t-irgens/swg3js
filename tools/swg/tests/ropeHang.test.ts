@@ -63,8 +63,10 @@ function swap(text: string, line: string, put: string, what: string): string {
 }
 const grappleToday = read('src/player/grapple.ts');
 const ropeToday = read('src/player/grappleRope.ts');
-const DROP = '    if (this.con.held) b.jka.moveLift = 0;\n';
-const DROP_HULL = '    if (con.held) b.jka.moveLift = 0;\n';
+// (Since part 0b2 the held move drops the move's whole offset in one call, its lift and the air's drag's level parts: with
+// the drag off, as these runs are, the level parts are nought and the call is the lift's drop.)
+const DROP = '    if (this.con.held) b.jka.clearOffset();\n';
+const DROP_HULL = '    if (con.held) b.jka.clearOffset();\n';
 const grappleKeeps = swap(swap(grappleToday, DROP, '', "held move's drop"), DROP_HULL, '', "hull's held move's drop");
 // The cause: the lift kept on a move the rope holds, the constraint shown the velocity alone.
 const blind = (await loadTexts(new Map([[HARNESS, read(HARNESS)], ['src/player/grapple.ts', grappleKeeps]]), [HARNESS]))[0] as unknown as Harness;
