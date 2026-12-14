@@ -4,20 +4,24 @@
 // onto, 13 December).
 //   1. the rule: `writeWayInto` writes the steps into both lanes that carry them and the jump's lane by the way flight mode takes, for
 //      every way on foot and in flight; the map gathers the jump's bound exactly where a way could take the skip now (`jumpGathers`);
-//   2. on foot, at every way, every uniform the march's dials, reach and way write is 2b's at that way, to the bit, the map's slots valid
-//      or not (the skip is flight's alone: on foot the program and its numbers are 2b's own);
+//   2. on foot, at the start (the skip, P2 on foot) with the map's slots not yet valid, every uniform the march's dials, reach and way
+//      write is 2b's on its raised budget, to the bit; with them valid, 2b's but the jump's lane alone; at today's budget and the raised
+//      budget, 2b's at that way, the slots valid or not;
 //   3. in flight, at the start (the skip) with the map's slots valid, every uniform is 2b's on its raised budget (2b flies on the raised
 //      budget) to the bit but the jump's lane alone; with the slots not yet valid, 2b's whole; at the raised budget and today's budget, 2b's;
 //   4. the pass's own frame (the game's `GpuCloudPass` over a stand-in renderer, as the march's allocation suite drives it): a ship's
 //      camera climbing into a band and coming back out, the jump's lane flips on the very frame flight mode does, the steps 2b's raised
 //      budget throughout, and the frame draws the program with the jump only on those frames; the call stands straight after flight mode
 //      is decided;
-//   5. the dials: the two ways on the march's shelf beside the raised budget's two, where the jump's switch stood, three buttons in
-//      flight and two on foot; the copied line read back by the console's own setter; the old switch refused.
+//   5. the dials: the two ways on the march's shelf beside the raised budget's two, where the jump's switch stood, three buttons each
+//      (P2 on foot); the copied line read back by the console's own setter; the old switch refused.
 // (Carried back onto 2b, 13 December, from 4240701's suite of the same name, which the lean round renamed `cloudWay.test.ts` with flight
 // mode out. What 2b changed: 4240701's skip marched today's budget and its comparisons were with d448e4a and 76d15d8; on 2b the skip
 // marches the raised budget, flight's own on 2b, so the picture is 2b's to the byte, and the one comparison is with 2b itself; the skip
-// is refused on foot.)
+// was refused on foot.)
+// (Clouds step A, P2 on foot, 14 December, a throwaway version: the flight-only rule lifted. The skip is taken on foot and starts there,
+// marching 2b's raised budget with its lane on where the slots are valid, and the map gathers on foot while it is asked. Each pin of the
+// flight-only rule is widened to the foot's way, with its reason where it stands.)
 //
 // Run: node tools/swg/tests/cloudFlightFlip.test.ts
 import assert from 'node:assert/strict';
@@ -108,7 +112,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   let rows = 0;
   let bad = '';
   for (const flying of [false, true]) {
-    // (The foot's way 1, the skip, which the console refuses on foot, set here by hand: the lane stays off on foot whatever the way.)
+    // (P2 on foot: the foot's way 1, the skip, taken on foot as in flight: its raised budget, its lane on where the slots are valid.)
     for (let foot = 0; foot < 3; foot++) {
       for (let flight = 0; flight < 3; flight++) {
         for (const valid of [false, true]) {
@@ -121,24 +125,26 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
           U.l12.x = -1;
           MA.writeWayInto(U, flying);
           const way = flying ? flight : foot;
-          // (2b: the skip marches the raised budget in flight, as 2b flies; on foot its number reads as 2b reads it, today's budget.)
-          const raised = way === 2 || (flying && way === 1);
+          // (2b: the skip marches the raised budget in flight, as 2b flies. P2 on foot: on foot too, where it read as today's budget
+          // while the dials refused it there, and its lane on foot as in flight.)
+          const raised = way === 2 || way === 1;
           const wantUp = raised ? 240 : 64;
           const wantH = raised ? 250 : 128;
-          const wantLane = flying && way === 1 && valid ? 2 : 0.5;
+          const wantLane = way === 1 && valid ? 2 : 0.5;
           rows++;
           if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH || U.l12.x !== wantLane) bad ||= `flying ${flying}, foot ${foot}, flight ${flight}, valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y} ${U.l12.x}`;
         }
       }
     }
   }
-  ok(rows === 36 && bad === '', `the way flight mode takes writes the steps into both lanes and the jump's lane, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own and so the skip in flight, the skip's number on foot today's budget as 2b reads it, the lane on only in flight for the skip with its slots valid)${bad ? `: ${bad}` : ''}`);
+  ok(rows === 36 && bad === '', `the way flight mode takes writes the steps into both lanes and the jump's lane, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own and so the skip, on foot and in flight, the lane on for the skip with its slots valid, on foot as in flight)${bad ? `: ${bad}` : ''}`);
   T.flightWay = 1;
   SH.CLOUD_LOOK.warp = J.JUMP_WARP_MOST + 1;
   MA.writeWayInto(U, true);
   ok(U.l12.x === 0.5, `the skip with the map read's warp past ${J.JUMP_WARP_MOST} m does not jump (the jump's own rule, kept)`);
   SH.CLOUD_LOOK.warp = warp0;
-  // The map gathers where a way could take the skip now: in flight mode, by a ship flown or boarded (on 2b the skip is flight's alone).
+  // The map gathers where a way could take the skip now: on foot where the foot's way is the skip (P2 on foot, 4240701's line), and in
+  // flight mode, by a ship flown or boarded.
   const F = TU.CLOUD_FLIGHT;
   let gat = '';
   for (let foot = 0; foot < 3; foot++) {
@@ -147,16 +153,16 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
         T.footWay = foot;
         T.flightWay = flight;
         F.ship = ship;
-        const want = flight === 1 && ship;
+        const want = foot === 1 || (flight === 1 && ship);
         if (TU.jumpGathers() !== want) gat ||= `foot ${foot}, flight ${flight}, ship ${ship}`;
       }
     }
   }
   F.ship = false;
-  ok(gat === '', `the map gathers the jump's bound exactly where a way could take the skip now: in flight's, by a ship flown or boarded${gat ? `: not at ${gat}` : ''}`);
+  ok(gat === '', `the map gathers the jump's bound exactly where a way could take the skip now: the foot's, ship or none, and flight's, by a ship flown or boarded${gat ? `: not at ${gat}` : ''}`);
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   ok(/const jump = jumpGathers\(\);[\s\S]{0,300}const full = jumpGatherBefore\(this\.gather, jump, fullAsked, CLOUD_MAP_PARTS\.far\);/.test(g) && /JUMP_STATE\.valid = jumpGatherAfter\(this\.gather, jump, full\);/.test(g), "the map's dispatch gathers by that rule, and the march jumps only once the slots hold the rings (`cloudJump.test.ts` runs the two)");
-  ok(/export function jumpGathers\(\): boolean \{\s*const T = CLOUD_TUNE;\s*return T\.flightWay > WAY_SKIP - 0\.5 && T\.flightWay < WAY_SKIP \+ 0\.5 && CLOUD_FLIGHT\.ship;\s*\}/.test(src('src/sky/clouds/cloudTune.ts')), "and the rule reads flight's way and the ship alone");
+  ok(/export function jumpGathers\(\): boolean \{\s*const T = CLOUD_TUNE;\s*if \(T\.footWay > WAY_SKIP - 0\.5 && T\.footWay < WAY_SKIP \+ 0\.5\) return true;\s*return T\.flightWay > WAY_SKIP - 0\.5 && T\.flightWay < WAY_SKIP \+ 0\.5 && CLOUD_FLIGHT\.ship;\s*\}/.test(src('src/sky/clouds/cloudTune.ts')), "and the rule reads the foot's way, then flight's way and the ship (4240701's two lines)");
   Object.assign(T, START);
   J.JUMP_STATE.valid = false;
 }
@@ -184,13 +190,17 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     OT.CLOUD_TUNE.footWay = 2;
     return numbersOf(OM.CLOUD_U);
   };
-  // 2. On foot.
+  // 2. On foot. (P2 on foot: the start is the skip, on 2b's raised budget, and its slots valid move the jump's lane alone, as in flight;
+  // the raised budget and today's budget move nothing, the slots valid or not.)
   const footStart = tree(false);
   const b2 = base(2);
   const footNow = differing(footStart, b2);
-  ok(T.footWay === 2 && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && footNow.length === 0, `on foot at the start (the raised budget, 256 and 256) every uniform the march's dials, reach and way write is ${BASE}'s, to the bit by name (${footStart.length} numbers, the jump's lane 2b's 0.5)${footNow.length ? `: ${footNow.join(', ')}` : ''}`);
+  ok(T.footWay === 1 && J.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && footNow.length === 0, `on foot at the start (the skip, P2 on foot), the map's slots not yet valid, every uniform the march's dials, reach and way write is ${BASE}'s on its raised budget (256 and 256), to the bit by name (${footStart.length} numbers, the jump's lane 2b's 0.5)${footNow.length ? `: ${footNow.join(', ')}` : ''}`);
   J.JUMP_STATE.valid = true;
-  ok(differing(tree(false), b2).length === 0, "the map's slots valid change nothing on foot (no skip there)");
+  const footSkip = differing(tree(false), b2);
+  ok(footSkip.length === 1 && footSkip[0] === 'u.l12.x' && U.l12.x === 2, `on foot at the start with the map's slots valid, ${BASE}'s on its raised budget to the bit but the jump's lane, l12.x, 2 (${footSkip.join(', ')})`);
+  T.footWay = 2;
+  ok(differing(tree(false), b2).length === 0, `on foot at the raised budget, the slots valid, ${BASE}'s (no skip there)`);
   T.footWay = 0;
   ok(differing(tree(false), base(0)).length === 0, `on foot at today's budget every uniform is ${BASE}'s at today's budget to the bit`);
   T.footWay = START.footWay;
@@ -270,6 +280,9 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   // The map's slots valid from the dispatch after the ship was boarded (its gathering on: the start's flight way is the skip).
   ok(TU.jumpGathers() === true, 'with a ship boarded and the skip for flight, the map gathers');
   J.JUMP_STATE.valid = true;
+  // (P2 on foot: at the start both ways are the skip, so flight mode flips nothing of the march; the flip itself is held below with the
+  // foot's way at the raised budget, 2b's own on foot, and the start's take-off after it.)
+  T.footWay = 2;
   // Take-off: from 600 m under the band's base to its middle, 30 m a frame (a fast climb: flight mode may come a little before the
   // base, within `flightNear`), then a landing: back down to 600 m under, the hold run out (`flightHold`).
   const ys: number[] = [];
@@ -301,6 +314,29 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     if (s.flying || s.up !== T.raisedSteps || s.program !== '2b') foot ||= `at ${y.toFixed(0)} m`;
   }
   ok(foot === '' && TU.jumpGathers() === false, `with no ship the same climb stays out of flight mode at the raised budget, 2b's program, the map gathering nothing${foot ? `: ${foot}` : ''}`);
+  // P2 on foot: at the start (both ways the skip) the same take-off and landing in a ship draws the program with the jump at the raised
+  // budget on every frame, in flight mode and out of it; with no ship the climb stays out of flight mode and still jumps, the map
+  // gathering for the foot's way.
+  T.footWay = START.footWay;
+  TU.CLOUD_FLIGHT.ship = true;
+  for (let i = 0; i < 120; i++) step(lo - 600);
+  let start = '';
+  let startFlips = 0;
+  let startLast: boolean | null = null;
+  for (const y of [...ys, ...down]) {
+    const s = step(y);
+    if (startLast !== null && s.flying !== startLast) startFlips++;
+    startLast = s.flying;
+    if (s.up !== T.raisedSteps || s.t0 !== T.raisedSteps || s.horizon !== T.raisedStepsHorizon || s.lane !== 2 || s.program !== 'jump') start ||= `at ${y.toFixed(0)} m (flight ${s.flying}): steps ${s.up}/${s.horizon}, t0 ${s.t0}, lane ${s.lane}, program ${s.program}`;
+  }
+  ok(T.footWay === 1 && T.flightWay === 1 && startFlips === 2 && start === '', `at the start (the skip on foot and in flight) a take-off and a landing draw the program with the jump at the raised budget on every frame, flight mode entered and left once each${start ? `: ${start}` : ''}`);
+  TU.CLOUD_FLIGHT.ship = false;
+  let footStart = '';
+  for (const y of ys) {
+    const s = step(y);
+    if (s.flying || s.up !== T.raisedSteps || s.lane !== 2 || s.program !== 'jump') footStart ||= `at ${y.toFixed(0)} m`;
+  }
+  ok(footStart === '' && TU.jumpGathers() === true, `at the start with no ship the climb stays out of flight mode, at the raised budget, with the jump, the map gathering for the foot's way${footStart ? `: ${footStart}` : ''}`);
   TU.setCloudsOn(false);
   J.JUMP_STATE.valid = false;
   pass.dispose();
@@ -321,7 +357,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump'), "on the march's shelf the two ways and the raised budget's two stand together where the jump's switch stood, in that order, the switch gone");
   const foot = march.dials[at('footWay')];
   const flight = march.dials[at('flightWay')];
-  ok(foot.kind === 'choice' && flight.kind === 'choice' && flight.choices.join('|') === "today's budget|the skip|the raised budget" && foot.choices.join('|') === "today's budget|the raised budget" && foot.get() === 'the raised budget' && flight.get() === 'the skip', "in flight a row of three buttons, today's budget, the skip and the raised budget, on foot two (the skip flight's alone), starting at the raised budget on foot and the skip in flight");
+  // (P2 on foot: the foot's row three buttons too, 4240701's, starting at the skip.)
+  ok(foot.kind === 'choice' && flight.kind === 'choice' && flight.choices.join('|') === "today's budget|the skip|the raised budget" && foot.choices.join('|') === "today's budget|the skip|the raised budget" && foot.get() === 'the skip' && flight.get() === 'the skip', "on foot and in flight a row of three buttons each, today's budget, the skip and the raised budget, both starting at the skip (P2 on foot)");
   const raised = march.dials[at('raisedSteps')];
   ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the raised budget's steps are whole, 8 to 256, from 256 and 256");
   const set = { helper: 'clouds', groups, shipped: UI.readDials(groups) };
@@ -334,7 +371,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const said = TU.tuneMarch({ flightWay: 'the raised budget', raisedSteps: 192 });
   ok(said.length === 0 && T.flightWay === 2 && T.raisedSteps === 192, 'and the console reads that line back');
   ok(TU.tuneMarch({ flightWay: 1 }).length === 0 && T.flightWay === 1 && TU.tuneMarch({ flightWay: 'the jump' }).length === 1 && TU.tuneMarch({ flightWay: 3 }).length === 1 && T.flightWay === 1, 'a way takes its number too, and refuses a word or a number it does not know');
-  ok(TU.tuneMarch({ footWay: 1 }).length === 1 && TU.tuneMarch({ footWay: 'the skip' }).length === 1 && T.footWay === START.footWay && TU.tuneMarch({ footWay: 0 }).length === 0 && T.footWay === 0, "on foot the skip is refused, in number and in words (2b's own program on foot), the other two taken");
+  // (P2 on foot: the skip taken on foot, in number and in words, where the jump carried back onto 2b refused it.)
+  ok(TU.tuneMarch({ footWay: 2 }).length === 0 && T.footWay === 2 && TU.tuneMarch({ footWay: 1 }).length === 0 && T.footWay === 1 && TU.tuneMarch({ footWay: 0 }).length === 0 && T.footWay === 0 && TU.tuneMarch({ footWay: 'the skip' }).length === 0 && T.footWay === 1, "on foot the skip is taken, in number and in words, as are the other two (P2 on foot)");
   ok(TU.tuneMarch({ jump: 0 }).length === 1, "the jump's old switch is refused by name (no way of it is left)");
   UI.resetDials(set);
   ok(T.footWay === START.footWay && T.flightWay === START.flightWay && T.raisedSteps === START.raisedSteps, 'Reset all puts both ways and the raised budget back');

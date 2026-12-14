@@ -294,7 +294,10 @@ const allZero = (p: Pic, page: number): boolean => {
   ok(a.same === false && a.bytesApart === 0 && t.outsideApart > 0 && t.outsideFirst.i === 7 && t.outsideFirst.j === 2 && t.outsideFirst.full === false, `a twin writing where the schedule does not is found apart outside the rows written (near first, layer 0: ${t.outsideApart} bytes, ${J({ i: t.outsideFirst.i, j: t.outsideFirst.j, turn: t.outsideFirst.turn })})`);
 }
 {
-  // With the map not gathering (no ship): no twin runs, so nothing is probed; the dispatch is 2b's own.
+  // With the map not gathering (no ship): no twin runs, so nothing is probed; the dispatch is 2b's own. (P2 on foot, 14 December: the
+  // foot's way at the raised budget too, as the map gathers on foot while the skip is asked there.)
+  const footWas = CLOUD_TUNE.footWay;
+  CLOUD_TUNE.footWay = 2;
   CLOUD_FLIGHT.ship = false;
   log.length = 0;
   const answer = map.startRingProbe(24);
@@ -303,6 +306,7 @@ const allZero = (p: Pic, page: number): boolean => {
   const skipped = M.ringProbe?.S?.skipped;
   const a = (await map.endRingProbe('let go by the test')) as Any;
   CLOUD_FLIGHT.ship = true;
+  CLOUD_TUNE.footWay = footWas;
   ok(skipped === 2 && a === (await answer) && a.probed === 0 && a.notGathering === 2 && a.same === false && a.complete === false && J(log) === J(['compute plain part storms']), `a dispatch that does not gather is not probed (counted, ${a.notGathering}) and is 2b's own (${J(log)}); a probe with nothing held is neither the same nor complete`);
 }
 {

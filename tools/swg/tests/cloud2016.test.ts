@@ -49,7 +49,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 
 // ------------------------------------------------------------------------------------------------ 1. his march: 256 even steps within L
 {
-  ok(CLOUD_TUNE.footWay === WAY_RAISED && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the raised budget, the march's way), within 12 km, the ray ended under a thousandth through, his");
+  // (Clouds step A, P2 on foot, 14 December: the foot's way starts at the skip, which marches the raised budget's 256 on foot.)
+  ok(CLOUD_TUNE.footWay === WAY_SKIP && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the raised budget, which the march's way, the skip, marches), within 12 km, the ray ended under a thousandth through, his");
   // (The steps' arithmetic is the card's alone: `evenSampleAt`, a copy of it in numbers that the game never called, is out, so these
   // checks hold the march's own text. A ray through 1500 m of deck takes 256 steps of 5.9 m; one longer in its bands than 12 km its 256
   // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
@@ -355,10 +356,12 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin');
   const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
   ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
-  ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.footWay === WAY_RAISED, 'the march on the raised budget, his 256');
-  const said = tuneMarch({ footWay: 1 });
-  // (The empty-air jump carried back onto 2b: the skip is flight's alone, refused on foot in words that say so.)
-  ok(said.length === 1 && /the skip is flight's alone/.test(said[0]) && CLOUD_TUNE.footWay === WAY_RAISED, 'the skip is refused on foot in words');
+  // (P2 on foot, 14 December: the foot's way the skip, on the raised budget, his 256.)
+  ok(MARCH_WAYS.length === 3 && WAY_SKIP === 1 && WAY_RAISED === 2 && CLOUD_TUNE.footWay === WAY_SKIP, 'the march on the raised budget, his 256, by the skip');
+  // (The empty-air jump carried back onto 2b refused the skip on foot in words; P2 on foot takes it there, and the raised budget too.)
+  const said = tuneMarch({ footWay: WAY_RAISED });
+  const back = tuneMarch({ footWay: 1 });
+  ok(said.length === 0 && back.length === 0 && CLOUD_TUNE.footWay === WAY_SKIP, 'the skip is taken on foot (P2 on foot), as the raised budget is');
   // (The empty-air jump carried back onto 2b brings back flight mode's rule and flight's way with it, `cloudFlightFlip.test.ts`: the three
   // numbers of the rule and the way. Everything else flight mode moved stays gone: flying is drawn as on foot but for the jump.)
   const FLIGHT_ONLY = ['flightTrace', 'flightHistory', 'cloudStepFlight', 'clearMostFlight'];

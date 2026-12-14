@@ -679,7 +679,8 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
  * within the borders: 2b flies on the raised budget, and the jump must not move the picture by the budget) or the raised budget (no
  * skip: 2b's own way, on foot and in flight). The steps go in both lanes that carry them (`t0.x` as `writeDials` writes it, `st` as
  * `writeReachInto` does), written by plain branches; the jump's lane, `l12.x` (a lane of a uniform the march already binds, nothing else
- * reads or writes it: 2b's own 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing.
+ * reads or writes it: 2b's own 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing. (P2 on foot, 14
+ * December: the skip, its raised budget and its lane, on foot as in flight.)
  */
 export function writeWayInto(u: CloudMarchUniforms, flying = false): void {
   const T = CLOUD_TUNE;
@@ -691,9 +692,9 @@ export function writeWayInto(u: CloudMarchUniforms, flying = false): void {
   const lv = DYN_STATE.level;
   const lo = dynFloorOf(T.steps);
   const loH = dynFloorOf(T.stepsHorizon);
-  // (The skip marches the raised budget in flight alone, where 2b flies on it; on foot its number, which the dials refuse there, reads
-  // as 2b reads it, today's budget, so the steps on foot are 2b's whatever the number.)
-  if (way > WAY_RAISED - 0.5 || (flying && way > WAY_SKIP - 0.5)) {
+  // (The skip marches the raised budget, where 2b flies and stands on it. P2 on foot, 14 December: on foot too, where it was today's
+  // budget while the dials refused it there, so every ray on foot takes 2b's steps at its start.)
+  if (way > WAY_RAISED - 0.5 || way > WAY_SKIP - 0.5) {
     const s = dynStepsOf(T.raisedSteps, lo, lv);
     t0.x = s;
     st.x = s;
@@ -704,21 +705,22 @@ export function writeWayInto(u: CloudMarchUniforms, flying = false): void {
     st.x = s;
     st.y = dynStepsOf(T.stepsHorizon, loH, lv);
   }
-  // (In flight alone: on foot the lane is 2b's 0.5 whatever the way, so the program drawn on foot is 2b's own.)
-  u.l12.x = flying && way > WAY_SKIP - 0.5 && way < WAY_SKIP + 0.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
+  // (P2 on foot, 14 December: on foot and in flight alike, wherever the way flight mode takes is the skip: 4240701's rule, on 2b's lane.)
+  u.l12.x = way > WAY_SKIP - 0.5 && way < WAY_SKIP + 0.5 && JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
 /**
  * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): never
- * on a cut, and only on a way with steps to give, the raised budget (`WAY_RAISED`'s, or the skip's in flight on 2b) or, with `DYN_TUNE.floor` under
- * 1, any way. At the starts (the floor 1, `footWay` the raised budget, `flightWay` the skip) it acts on foot and in flight, as 2b's
+ * on a cut, and only on a way with steps to give, the raised budget (`WAY_RAISED`'s, or the skip's: in flight on 2b, and on foot too in P2 on
+ * foot) or, with `DYN_TUNE.floor` under 1, any way. At the starts (the floor 1, both ways the skip) it acts on foot and in flight, as 2b's
  * `!cut && footWay > 1.5` does. (`lean/1b`: flight's own switch, C1.5(b)'s, is out.) `flying` last, so 2b's callers (`giveWayActs(cut)`) read
  * the foot's way as before. Allocates nothing.
  */
 export function giveWayActs(cut: boolean, flying = false): boolean {
   if (cut) return false;
   const way = flying ? CLOUD_TUNE.flightWay : CLOUD_TUNE.footWay;
-  return way > WAY_RAISED - 0.5 || (flying && way > WAY_SKIP - 0.5) || DYN_TUNE.floor < 1;
+  // (P2 on foot, 14 December: the skip's raised budget gives way on foot too, as 2b's raised budget does there.)
+  return way > WAY_RAISED - 0.5 || way > WAY_SKIP - 0.5 || DYN_TUNE.floor < 1;
 }
 /**
  * A layer's streak (its types' `stretch` weighed by their shares) and its axis (radians: a fixed angle of its own from its
@@ -3070,9 +3072,9 @@ export class GpuCloudPass implements FxPass {
   /**
    * The empty-air jump (carried back onto 2b, 13 December): each program's twin with the jump written in (`MarchVariant.jump`), built and
    * compiled beside it behind the loading screen, swapped and let go with it, and drawn in its place while the jump's lane is on
-   * (`CLOUD_U.l12.x` over 1.5: in flight, the skip asked, the map's bound whole, the warp within its borders). (4240701's pair named the
+   * (`CLOUD_U.l12.x` over 1.5: the skip asked, in flight or, P2 on foot, on foot, the map's bound whole, the warp within its borders). (4240701's pair named the
    * jump's program `marchG` and gave the program without it a name of its own; on 2b its programs keep 2b's names and the jump's are their
-   * twins, so on foot the very programs 2b draws are drawn.)
+   * twins, so with the lane off the very programs 2b draws are drawn.)
    */
   private marchJump: ChainGraph | null = null;
   private calmJump: ChainGraph | null = null;
@@ -4030,7 +4032,7 @@ export class GpuCloudPass implements FxPass {
     const targets = [frameInto, frameInto === this.quarter ? this.whole : this.quarter];
     // The empty-air jump (carried back onto 2b, 13 December): a side built with the jump (`jump: true`) is drawn with the jump's lane on
     // (`l12.x` 2, put back after, put back too if the draw throws) wherever the map's bound is whole and the warp within its borders, as
-    // `writeWayInto` sets it in flight with the skip asked, so the jump is shown against 2b's program within one frame's numbers whatever
+    // `writeWayInto` sets it where the skip is asked (in flight; P2 on foot, on foot too), so the jump is shown against 2b's program within one frame's numbers whatever
     // the frame's own way; where the bound is not whole the lane is the frame's (the answer says which). As C3.1's `edgeSearch` did on
     // 4240701 (a side's own uniform for its draw alone). The program without the jump reads no lane but `l12.w`.
     const lane = CLOUD_U.l12.x;
@@ -4172,8 +4174,8 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (the fill-in off).
     const into = whole ? this.whole : this.quarter;
     r.setRenderTarget(into);
-    // The empty-air jump: its program only while its lane is on (in flight, the way the skip, the map's slots valid, the warp within the
-    // borders), each program's twin with the jump in its place.
+    // The empty-air jump: its program only while its lane is on (the way the skip, in flight or, P2 on foot, on foot, the map's slots
+    // valid, the warp within the borders), each program's twin with the jump in its place.
     const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const baking = this.bakeValid && this.bakeG !== null;

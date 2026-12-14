@@ -26,6 +26,10 @@
 // what stands on foot, 2b's own to the bit: 1 the rule on foot (the jump's lane 2b's 0.5 at every way and whatever the map's slots, the
 // map gathering nothing with no ship flown), 2 the uniforms on foot, 4 the climb with no ship flown (no flight mode, the raised budget
 // and 2b's programs throughout), 5 the foot's row of two beside flight's own way.)
+// (Clouds step A, P2 on foot, 14 December, a throwaway version: the skip taken on foot and its start. Widened here: 1 the skip's number
+// on foot marches the raised budget and its lane comes on where the slots are valid, the map gathering for it with no ship; 2 the start
+// is the skip, its slots not yet valid, so its numbers are those of the raised budget; 5 the foot's row of three, the skip taken. The
+// climb of 4 runs with the slots not valid, so its frames are still 2b's programs.)
 //
 // Run: node tools/swg/tests/cloudWay.test.ts
 import assert from 'node:assert/strict';
@@ -128,14 +132,16 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       U.st.y = -1;
       U.l12.x = -1;
       MA.writeWayInto(U);
-      const wantUp = foot === 2 ? 240 : 64;
-      const wantH = foot === 2 ? 250 : 128;
+      // (P2 on foot: the skip's number marches the raised budget on foot, and its lane comes on where the slots are valid.)
+      const wantUp = foot >= 1 ? 240 : 64;
+      const wantH = foot >= 1 ? 250 : 128;
+      const wantLane = foot === 1 && valid ? 2 : 0.5;
       rows++;
-      if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH || U.l12.x !== 0.5) bad ||= `foot ${foot}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
+      if (U.t0.x !== wantUp || U.st.x !== wantUp || U.st.y !== wantH || U.l12.x !== wantLane) bad ||= `foot ${foot}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
     }
   }
   JU.JUMP_STATE.valid = false;
-  ok(rows === 6 && bad === '' && !('t10' in U), `on foot the way writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; the lean round: the skip's number read as today's budget whatever the map's slots; the empty-air jump carried back onto 2b: its lane 2b's 0.5 on foot at every way, the program on foot 2b's own)${bad ? `: ${bad}` : ''}`);
+  ok(rows === 6 && bad === '' && !('t10' in U), `on foot the way writes the steps into both lanes, in each of ${rows} cases (today's budget the tier's steps, the raised budget its own; P2 on foot: the skip the raised budget's too, its lane on with the map's slots valid and 2b's 0.5 at every other way)${bad ? `: ${bad}` : ''}`);
   SH.CLOUD_LOOK.warp = warp0;
   // (The lean round: the map gathered the jump's bound nowhere, its rule `jumpGathers` out with the skip. Carried back onto 2b on
   // 13 December, it gathers in flight alone, in a ship with flight's way the skip, `cloudFlightFlip.test.ts`: with no ship flown, at
@@ -149,7 +155,16 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       if (TU.jumpGathers()) gathers = true;
     }
   }
-  ok(!gathers, "with no ship flown the map gathers nothing of the jump's bound at any way, on foot or in flight's (so on foot it dispatches nothing of it)");
+  ok(!gathers, "with no ship flown the map gathers nothing of the jump's bound at today's budget or the raised budget on foot, whatever flight's way (so on foot it dispatches nothing of it there)");
+  // (P2 on foot: with the foot's way the skip the map gathers on foot, ship or none, 4240701's foot line.)
+  let footGathers = true;
+  for (const flight of [0, 1, 2]) {
+    T.footWay = 1;
+    T.flightWay = flight;
+    TU.CLOUD_FLIGHT.ship = false;
+    if (!TU.jumpGathers()) footGathers = false;
+  }
+  ok(footGathers, "with the foot's way the skip the map gathers the jump's bound on foot with no ship flown, whatever flight's way (P2 on foot)");
   Object.assign(T, START);
 }
 
@@ -182,7 +197,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   // 2. On foot.
   const footStart = tree();
   const b256 = before(256, 256);
-  ok(T.footWay === 2 && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `on foot at the start (the raised budget, 256 and 256) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
+  // (P2 on foot: the start is the skip, its slots not yet valid here, which writes the raised budget's numbers to the bit.)
+  ok(T.footWay === 1 && JU.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `on foot at the start (the skip on the raised budget, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
   ok(differ(footStart, before(64, 128)) === 3, `and differs from ${BEFORE}'s own frame in the three lanes that carry the budget alone`);
   T.footWay = 0;
   ok(differ(tree(), before(64, 128)) === 0, `on foot at today's budget every uniform is ${BEFORE}'s to the bit`);
@@ -293,7 +309,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump'), "on the march's shelf the ways and the raised budget's two stand together where the jump's switch stood, in that order, the switch gone");
   // (The lean round: two buttons a row, the skip out on this branch; both start at the raised budget.)
   const foot = march.dials[at('footWay')];
-  ok(foot.kind === 'choice' && foot.choices.join('|') === "today's budget|the raised budget" && foot.get() === 'the raised budget', 'the way is a row of two buttons, today\'s budget and the raised budget, starting at the raised budget');
+  // (P2 on foot: three buttons, the skip among them, starting at the skip.)
+  ok(foot.kind === 'choice' && foot.choices.join('|') === "today's budget|the skip|the raised budget" && foot.get() === 'the skip', 'the way is a row of three buttons, today\'s budget, the skip and the raised budget, starting at the skip (P2 on foot)');
   const raised = march.dials[at('raisedSteps')];
   ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the raised budget's steps are whole, 8 to 256, from 256 and 256");
   const set = { helper: 'clouds', groups, shipped: UI.readDials(groups) };
@@ -305,7 +322,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   Object.assign(T, START);
   const said = TU.tuneMarch({ footWay: "today's budget", raisedSteps: 192 });
   ok(said.length === 0 && T.footWay === 0 && T.raisedSteps === 192, 'and the console reads that line back');
-  ok(TU.tuneMarch({ footWay: 0 }).length === 0 && T.footWay === 0 && TU.tuneMarch({ footWay: 1 }).length === 1 && TU.tuneMarch({ footWay: 'the skip' }).length === 1 && TU.tuneMarch({ footWay: 'the jump' }).length === 1 && TU.tuneMarch({ footWay: 3 }).length === 1 && T.footWay === 0, 'a way takes its number too, and refuses a word or a number it does not know, the skip among them (the lean round)');
+  // (P2 on foot: the skip taken, in number and in words; the lean round refused it.)
+  ok(TU.tuneMarch({ footWay: 1 }).length === 0 && T.footWay === 1 && TU.tuneMarch({ footWay: 0 }).length === 0 && T.footWay === 0 && TU.tuneMarch({ footWay: 'the skip' }).length === 0 && T.footWay === 1 && TU.tuneMarch({ footWay: 0 }).length === 0 && TU.tuneMarch({ footWay: 'the jump' }).length === 1 && TU.tuneMarch({ footWay: 3 }).length === 1 && T.footWay === 0, 'a way takes its number too, the skip among them (P2 on foot), and refuses a word or a number it does not know');
   ok(TU.tuneMarch({ jump: 0 }).length === 1, "the jump's old switch is refused by name (no way of it is left)");
   // (`lean/1b` refused flight's way by name; the empty-air jump carried back onto 2b brings it back, its own dial, which moves nothing on foot.)
   const footNow = (): string => {

@@ -1572,9 +1572,9 @@ export class CloudMapGpu {
     const part = this.timePart;
     if (timing) this.timer ??= new GPUTimer(renderer);
     // The empty-air jump: its computes beside the rings (the slots' reset, the rings and the slice gathering, the bound) wherever a way
-    // could take the skip now (`jumpGathers`: the flight flip of 4 December, so on foot with no ship the map's computes are the build
-    // before the jump's), and the rings written whole on the first dispatch that gathers after one that did not, so every slot holds its
-    // rows.
+    // could take the skip now (`jumpGathers`: the flight flip of 4 December, so with no way at the skip, on foot or in a ship, the map's
+    // computes are the build before the jump's; P2 on foot gathers on foot while the skip is asked there), and the rings written whole on
+    // the first dispatch that gathers after one that did not, so every slot holds its rows.
     const jump = jumpGathers();
     // Step 6b: at boarding the rings gathered in their parts over a whole turn of them (`JUMP_SPREAD`), the march jumping from its end.
     const full = jumpGatherBefore(this.gather, jump, fullAsked, CLOUD_MAP_PARTS.far);

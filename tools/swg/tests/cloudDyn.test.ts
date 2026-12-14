@@ -554,7 +554,9 @@ const ok = (cond: boolean, what: string) => {
     OT.setCloudTier(tier);
     for (let foot = 0; foot <= 2; foot++) {
       T.footWay = foot;
-      OT.CLOUD_TUNE.footWay = foot;
+      // (P2 on foot, 14 December: the skip's number on foot marches the raised budget, so it is held to 85b8ff2's raised budget, where
+      // 85b8ff2's own skip marched today's budget.)
+      OT.CLOUD_TUNE.footWay = foot === 1 ? 2 : foot;
       for (const level of [0, 0.125, 0.25, 0.5, 0.75, 1]) {
         DYN_STATE.level = level;
         OD.DYN_STATE.level = level;
@@ -565,17 +567,19 @@ const ok = (cond: boolean, what: string) => {
       }
     }
   }
-  ok(DYN_TUNE.floor === 1 && !('inFlight' in DYN_TUNE) && differ === 0 && cases === 72, `at its starts (fewest steps 1) the march's steps are 85b8ff2's on foot in all ${cases} cases (four tiers, three ways, six levels; the lean round: the jump's lane out, the skip's number today's budget; \`lean/1b\`: no flight's switch)`);
-  // The lever's reach, as a table: at the starts, on the raised budget alone, never on a cut; flying as on foot (`lean/1b`).
+  ok(DYN_TUNE.floor === 1 && !('inFlight' in DYN_TUNE) && differ === 0 && cases === 72, `at its starts (fewest steps 1) the march's steps are 85b8ff2's on foot in all ${cases} cases (four tiers, three ways, six levels; the lean round: the jump's lane out; P2 on foot: the skip's number on foot 85b8ff2's raised budget; \`lean/1b\`: no flight's switch)`);
+  // The lever's reach, as a table: at the starts, on the raised budget and (P2 on foot) the skip's, never on a cut; flying as on foot
+  // (`lean/1b`).
   const acts = (cut: boolean, way: number): boolean => {
     T.footWay = way;
     return giveWayActs(cut);
   };
   const table = [0, 1, 2].map((w) => `${acts(false, w)}/${acts(true, w)}`).join(' ');
-  ok(table === 'false/false false/false true/false', `at the starts the lever reaches the march on the raised budget alone, never on a cut, flying as on foot (${table})`);
+  ok(table === 'false/false true/false true/false', `at the starts the lever reaches the march on the raised budget and the skip's (P2 on foot: the skip marches it on foot), never on a cut, flying as on foot (${table})`);
   setCloudTier('high');
   // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row on foot, also on the skip's
-  // number (today's budget on this branch, the lean round).
+  // number (today's budget on this branch, the lean round; P2 on foot, 14 December: the raised budget, so at nought the raised budget's
+  // own).
   DYN_TUNE.floor = 0.5;
   DYN_STATE.level = 1;
   T.footWay = 2;
@@ -586,8 +590,8 @@ const ok = (cond: boolean, what: string) => {
   const halfSkip = U.st.x === Math.round(T.steps * 0.5) && giveWayActs(false);
   DYN_STATE.level = 0;
   writeWayInto(U);
-  const skipTop = U.st.x === T.steps;
-  ok(halfRaised && halfSkip && skipTop && dynFloorOf(1) === 1, `the fewest steps at 0.5: at the bottom ${Math.round(T.steps * 0.5)} of the tier's ${T.steps} (and ${Math.round(T.stepsHorizon * 0.5)} of ${T.stepsHorizon}), the skip lowered too, and at nought the tier's own`);
+  const skipTop = U.st.x === T.raisedSteps;
+  ok(halfRaised && halfSkip && skipTop && dynFloorOf(1) === 1, `the fewest steps at 0.5: at the bottom ${Math.round(T.steps * 0.5)} of the tier's ${T.steps} (and ${Math.round(T.stepsHorizon * 0.5)} of ${T.stepsHorizon}), the skip lowered too, and at nought the raised budget's own (P2 on foot)`);
   DYN_TUNE.floor = 1;
   // (`lean/1b`: C1.5(b)'s switch for giving way in flight, and its check here, are out with flight mode: flying gives way as on foot.)
   T.footWay = keep.foot;

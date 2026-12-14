@@ -1604,7 +1604,7 @@ function snapshot(r: CloudRun): { stack: Float32Array; types: Float32Array; plan
 
 /**
  * Clouds step A, P2's map gate (`{ mapProbe: { most, waitS } }`, debugging's alone): with the map gathering (flight's way the skip, a ship
- * flown), the next dispatches probed (`CloudMapGpu.startRingProbe`): the first asked whole, then the frame's own parts, until a whole and
+ * flown; P2 on foot, the foot's way the skip), the next dispatches probed (`CloudMapGpu.startRingProbe`): the first asked whole, then the frame's own parts, until a whole and
  * every part turn have been held or `most` dispatches (9 to 64, 24 unless asked), within `waitS` seconds (10 to 600, 120 unless asked). At
  * each, the rows its computes write laid with a poison, 2b's plain computes run at the frame's numbers, every page read back, the rows laid
  * with a second poison, the twins run as the frame runs them, every page read back again, and the two held byte for byte (`cloudMapProbe.ts`'
@@ -1618,7 +1618,7 @@ async function mapProbe(r: CloudRun, spec: unknown): Promise<unknown> {
   if (unknownKeys.length) return { mapProbe: 'refused', why: `no such field ${JSON.stringify(unknownKeys)} (most, waitS)` };
   if (map.ringProbe !== null) return { mapProbe: 'refused', why: 'a probe stands already' };
   if (r.held) return { mapProbe: 'refused', why: 'the map is held by a check: ask again when it is done' };
-  if (!jumpGathers()) return { mapProbe: 'refused', why: "the map does not gather now (flight's way the skip, a ship flown): no twin runs, nothing to hold" };
+  if (!jumpGathers()) return { mapProbe: 'refused', why: "the map does not gather now (the foot's way the skip, or flight's with a ship flown): no twin runs, nothing to hold" };
   const most = Math.max(9, Math.min(64, Math.round(Number(o.most ?? 24)) || 24));
   const waitS = Math.max(10, Math.min(600, Number(o.waitS ?? 120) || 120));
   const answer = map.startRingProbe(most);

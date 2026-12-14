@@ -10,7 +10,7 @@
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
-import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch, WAY_RAISED } from './cloudTune.ts';
+import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch } from './cloudTune.ts';
 // Row 24a's item 8: the clouds' shadow's dials.
 import { CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
@@ -105,8 +105,9 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
   lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
   // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
-  // (The empty-air jump carried back onto 2b, 13 December: the skip is flight's alone, so the foot's row holds the two ways left.)
-  footWay: "how the march spends its rays out of flight mode (on foot, a ship under every band): today's budget (the march as before the jump) or the raised budget (more steps; today's reaches some 10 km looking up); flips the frame flight mode changes",
+  // (The empty-air jump carried back onto 2b, 13 December: the skip is flight's alone, so the foot's row holds the two ways left. P2 on
+  // foot, 14 December: the skip on foot too, three ways.)
+  footWay: "how the march spends its rays out of flight mode (on foot, a ship under every band): today's budget (the march as before the jump), the skip (the raised budget, the empty air the map proves empty crossed with no density read: the same picture) or the raised budget (more steps; today's reaches some 10 km looking up); flips the frame flight mode changes",
   flightWay: "the same in flight mode (a ship's camera inside a band): today's budget, the skip (the raised budget, the empty air the map proves empty crossed with no density read: the same picture) or the raised budget",
   raisedSteps: 'the raised budget: the most steps a ray looking straight up takes (where a way is the raised budget)',
   raisedStepsHorizon: 'the raised budget: the most steps a ray along the horizon takes',
@@ -935,8 +936,6 @@ const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'storm
 const MARCH_UNITS: Readonly<Record<string, string>> = { flightClimb: 'm/s', flightHold: 's', cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The flight flip's two choices (4 December): a way each, by `MARCH_WAYS`' words. */
 const MARCH_CHOICES: ReadonlySet<string> = new Set(['footWay', 'flightWay']);
-/** The ways the foot's row offers: today's budget and the raised budget (the skip, `WAY_SKIP`, flight's alone on 2b). */
-const MARCH_WAYS_LEFT: readonly string[] = [MARCH_WAYS[0], MARCH_WAYS[WAY_RAISED]];
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
 
@@ -1033,8 +1032,8 @@ const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the 
 export function marchDialGroups(): DialGroup[] {
   const dialOf = (k: keyof typeof CLOUD_TUNE): Dial => {
     // The flight flip's ways (4 December): a row of buttons each, on foot and in flight, the console's words their values. (The empty-air
-    // jump carried back onto 2b: three in flight, two on foot, the skip flight's alone.)
-    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: k === 'flightWay' ? MARCH_WAYS : MARCH_WAYS_LEFT, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
+    // jump carried back onto 2b: three in flight, two on foot, the skip flight's alone. P2 on foot, 14 December: three each, 4240701's.)
+    if (MARCH_CHOICES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: MARCH_WAYS, get: () => MARCH_WAYS[CLOUD_TUNE[k]] ?? MARCH_WAYS[0], set: (v: string) => tuneMarch({ [k]: v }) };
     if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The raised budget's steps are whole (the march's loop counts them); every other dial takes its range's step.

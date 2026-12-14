@@ -13,9 +13,10 @@
 //      crosses, sampled every 25 m with the reads' own weights and a random warp, holds no cloud and no cover met: the cut's threshold one
 //      through the game's own place wiring (`recipePlaceWiredOf` with a storm's core, `recipeCutWiredOf`), ours' column clear (2b counts
 //      no cover over a high layer's tops, so its bound is the column: `overTops` 1);
-//   4. off is the build before's: on foot at every way, in flight with the slots not yet valid or the warp past the borders, every uniform
-//      `writeDials`, the reach and the flight flip's `writeWayInto` write is 2b's to the bit (the jump's lane 2b's 0.5); the skip in flight
-//      with its slots valid moves the jump's lane alone;
+//   4. off is the build before's: on foot at today's budget and the raised budget, on foot or in flight at the skip with the slots not yet
+//      valid or the warp past the borders, every uniform `writeDials`, the reach and the flight flip's `writeWayInto` write is 2b's to the
+//      bit (the jump's lane 2b's 0.5; the skip's on 2b's raised budget); the skip with its slots valid moves the jump's lane alone, on foot
+//      (P2 on foot, 14 December) as in flight;
 //   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
 //      step's own end and its rule, under its lane, in the program with the jump alone (2b's program has none of it); the walk and the
 //      landing call the shared functions; the map's computes gather, reset and bound with them, and are warmed with the map's; the
@@ -892,7 +893,16 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     }
   }
   const base = theirs(2);
-  ok(foot === '', `on foot, at both ways and the map's slots valid or not, every uniform writeDials, the reach and the way write is ${BASE}'s to the bit (${base.length} numbers, the jump's lane 2b's 0.5)${foot ? `: ${foot}` : ''}`);
+  ok(foot === '', `on foot, at today's budget and the raised budget and the map's slots valid or not, every uniform writeDials, the reach and the way write is ${BASE}'s to the bit (${base.length} numbers, the jump's lane 2b's 0.5)${foot ? `: ${foot}` : ''}`);
+  // P2 on foot (14 December): the skip on foot, as in flight: before its slots hold the rings, 2b's on its raised budget whole; with them,
+  // the jump's lane alone moves.
+  T.footWay = 1;
+  J.JUMP_STATE.valid = false;
+  const footBefore = apart(ours(false), base);
+  J.JUMP_STATE.valid = true;
+  const footOn = apart(ours(false), base);
+  ok(footBefore.length === 0 && footOn.length === 1 && footOn[0] === 'u.l12.x' && MA.CLOUD_U.l12.x === 2, `the skip on foot: before the map's slots hold its rings every uniform is ${BASE}'s on its raised budget to the bit, and with them valid the jump's lane is 2 and nothing else moves (${footBefore.join(', ')} / ${footOn.join(', ')})`);
+  J.JUMP_STATE.valid = false;
   T.footWay = 2;
   T.flightWay = 1;
   J.JUMP_STATE.valid = false;
@@ -927,8 +937,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const walk = m.slice(m.indexOf('const jumpWalkFn = !jump'), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk) && /const lk = L9\.x\.mul\(min\(wl\.mul\(0\.1\), 2\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit, its lean the density's");
-  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; on 2b in flight alone.)
-  ok(/u\.l12\.x = flying && way > WAY_SKIP - 0\.5 && way < WAY_SKIP \+ 0\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && TU.WAY_SKIP === 1, "the jump's lane is on only in flight, where the way is the skip, the map's slots valid and the warp within the borders");
+  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; on 2b in flight alone, and
+  // P2 on foot, 14 December, on foot and in flight alike, 4240701's rule without its flight guard.)
+  ok(/u\.l12\.x = way > WAY_SKIP - 0\.5 && way < WAY_SKIP \+ 0\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && TU.WAY_SKIP === 1, "the jump's lane is on, on foot and in flight, where the way is the skip, the map's slots valid and the warp within the borders");
   ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = jumping \? \(calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump\) : null;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
