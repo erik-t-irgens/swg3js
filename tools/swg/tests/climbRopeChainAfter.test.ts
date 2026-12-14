@@ -41,25 +41,31 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
-/** `6e59ce8`'s own (recorded 2026-11-18 at that commit's code, nothing of the round yet written): the body, and the rope drawn straight. */
+/**
+ * `6e59ce8`'s own (recorded 2026-11-18 at that commit's code, nothing of the round yet written): the body, and the rope drawn straight.
+ * Movement wave 0, part 0b1 recorded the held scene again here and below with the jump mend (the body moved over a frame the step took
+ * gravity in at the frame's average speed; every body is 59f8acc's frame for frame up to a frame whose move took the lift,
+ * `mendDigests.test.ts`): its body jumps to the rope, so `6e59ce8`'s is given with the mend. The free and lying scenes took no lift.
+ * What the held scene's were is kept beside each.
+ */
 const BEFORE: Record<ChainScene, { frames: number; body: string; drawn: string }> = {
   free: { frames: 18960, body: '1f5562a535d839e66c0b46706a3044e31f028a1871e457e926c75a1401a12bab', drawn: '7f20e0221d1fc97e0ce237e16c98c88e2d3e7bb1defa57efb65c6745293511db' },
   lying: { frames: 14220, body: 'f86ec0523f3992badc7195df5eb0fb6dd6d54a7f524b1afa0c9d56794a58c4ca', drawn: '9b7825df962d743fe025c4f54702f22a048be17aa961e601a1796cc191b9c4b3' },
-  held: { frames: 11124, body: '11cc4dcbdbf26929a5fb94fd7f4d51133d94230d501925521a7fd0495df03c26', drawn: '4b691b1c4893fc68fb4d8724d48e068c860e6a6d29a6e8f40a5c2f5c8005e07e' },
+  held: { frames: 11124, body: 'f243eb897fb687a02fb50d5382a3ffb4fdbda291eef9d88ad18e3f25d743f0e1', drawn: '6fa8a4c8885db05ae61fdc9dc6702b320c2bc219b31ecb30a1d62bdaded067de' }, // was body 11cc4dcbdbf26929a5fb94fd7f4d51133d94230d501925521a7fd0495df03c26, drawn 4b691b1c4893fc68fb4d8724d48e068c860e6a6d29a6e8f40a5c2f5c8005e07e
 };
 /** The round's shipped settings, maker A's: the drawn chain (recorded from this run's first pass, 2026-11-18). */
 const CHAIN: Record<ChainScene, string> = {
   free: '04c4d4e60dc27aa676a1b731e2a230abc38be662f3ab99187156b3dd7a7b08be',
   lying: '2cdb736b6fd5644dc191c793afc6decd482bbc8e443417438471bf3e4729d1ba',
   // (The fixer's: each step pinned on the swing's own and the pin begun only between steps; maker A's first was ef06352097112c45.)
-  held: '58e1d0844fbd302a5279f4254fb08c925713c1681428b7dafbcc2a91f91df4ff',
+  held: '31c217f163ad6de012d1724dad6e74917dced8efedcb02e9c47530c0d36ca692', // was 58e1d0844fbd302a5279f4254fb08c925713c1681428b7dafbcc2a91f91df4ff
 };
 /** Maker B's: the drawn strip at the shipped settings (its rings' middles as uploaded, and the twist's places along), recorded from this run's first pass, 2026-11-18. */
 const STRIP: Record<ChainScene, string> = {
   free: 'e251a689f6a3ab69b77caa5bee25654e779a0d85aea237ae96b8da4a50fca38a',
   lying: '4c35417e750402d287ef0c6fc712453d96deab6a357bee8ca49d13864044582e',
   // (The fixer's: each step pinned on the swing's own and the pin begun only between steps; maker B's first was 8cda82544a7881b3.)
-  held: 'c6d4fe48d011c5741c84f156b4c5d53b1643d7c68bc44c53a71ed994295d443f',
+  held: '8155899f0a077e87bbbf8bdb6cdd77a7ecebaf2af3feaf3ee08969f9969ad88d', // was c6d4fe48d011c5741c84f156b4c5d53b1643d7c68bc44c53a71ed994295d443f
 };
 
 /** Maker B: how far a point stands inside the piece's solids or under the ground's top, metres (nought outside all). */
@@ -260,8 +266,8 @@ for (const scene of ['free', 'lying', 'held'] as ChainScene[]) {
     const want = BEFORE[scene];
     if (off) {
       console.log(`     ${scene}, the round's switches at their other settings: ${frames} frames, body ${body}, drawn ${drawn}`);
-      ok(frames === want.frames && body === want.body, `${scene}: with the round's switches at their other settings every frame of the body is 6e59ce8's to the bit (${frames} frames, ${body.slice(0, 16)})`);
-      ok(drawn === want.drawn, `${scene}: ... and the rope is drawn straight as 6e59ce8 drew it, to the bit (${drawn.slice(0, 16)})`);
+      ok(frames === want.frames && body === want.body, `${scene}: with the round's switches at their other settings every frame of the body is 6e59ce8's, with the jump mend, to the bit (${frames} frames, ${body.slice(0, 16)})`);
+      ok(drawn === want.drawn, `${scene}: ... and the rope is drawn straight as 6e59ce8 drew it, with the jump mend, to the bit (${drawn.slice(0, 16)})`);
       ok(stripShown === 0, `${scene}: ... and no strip of the chained look is ever shown (${stripShown} frames)`);
       continue;
     }
@@ -287,7 +293,7 @@ for (const scene of ['free', 'lying', 'held'] as ChainScene[]) {
     if (STRIP[scene]) ok(strip === STRIP[scene], `${scene}: ... and every frame of the drawn strip is as it was to the bit (${strip.slice(0, 16)})`);
     else console.log(`     (no strip digest recorded for ${scene} yet)`);
     console.log(`     ${scene}, at the shipped settings: ${frames} frames, body ${body}, drawn chain ${drawn}`);
-    ok(frames === want.frames && body === want.body, `${scene}: at the shipped settings ('chain') every frame of the body is still 6e59ce8's to the bit: nothing of the chain feeds back (${frames} frames, ${body.slice(0, 16)})`);
+    ok(frames === want.frames && body === want.body, `${scene}: at the shipped settings ('chain') every frame of the body is still 6e59ce8's, with the jump mend, to the bit: nothing of the chain feeds back (${frames} frames, ${body.slice(0, 16)})`);
     ok(ins === 0, `${scene}: no point of the chain stands under the ground or inside any of the piece's solids by more than a millimetre at any frame of any rate${ins ? ` (${ins}: first ${worstIn})` : ''}`);
     ok(drawnIns === 0, `${scene}: ... nor any point of it as drawn by more than its radius (${drawnIns})`);
     if (scene === 'held') {

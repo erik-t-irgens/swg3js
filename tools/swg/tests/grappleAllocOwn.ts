@@ -9,9 +9,11 @@
 // drags, the constraint and its correction, the collider sync, the clip and the wall it finds, the carry, the wrap's
 // sweep and fan, the bend made at the lip, the anchor's check, the mark shown and held, and wave 2's `look` (the
 // clocks, the camera's pull, the lean toward the rope and the arm's weight and way). It never touches the
-// real engine's world, but Rapier is loaded for the kept ray, triangle and contact record the hook makes once.
+// real engine's world, but Rapier is loaded for the kept ray, triangle and contact record the hook makes once. Every
+// scene's frame writes the move's lift as the movement's step does (movement wave 0, part 0b1), and two run the hand over
+// the rope's pivot, where the constraint weighs the lift's share past the rope (`above`, and `hull above`).
 //
-// Run: node --expose-gc --allow-natives-syntax tools/swg/tests/grappleAllocOwn.ts
+// Run: node --expose-gc --allow-natives-syntax tools/swg/tests/grappleAllocOwn.ts [above | hull [hang | above] | peer ... | prop]
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { GRAPPLE_TUNE, Grapple, type GrappleBody } from '../../../src/player/grapple.ts';
@@ -174,7 +176,9 @@ const body: GrappleBody = {
   controller: controller as unknown as RAPIER.KinematicCharacterController,
   colliderOffsetY: 0.8,
   filter: 0x7fff7fff,
-  jka: { holdApex: (_y: number) => {}, rolling: false, inSpecialJump: false },
+  // (The move's lift, part 0b1: written by every scene's frame as the movement's step writes it every frame, `LIFT` in the
+  // air and nought on the ground, and read by the hook's constraint, which takes it off a move the rope holds up.)
+  jka: { holdApex: (_y: number) => {}, rolling: false, inSpecialJump: false, moveLift: 0.5 },
   hp: 100,
   takeDamage: (_amount: number, _force: boolean, _kind: string) => false,
   vehicles: [],
@@ -183,6 +187,9 @@ const body: GrappleBody = {
 };
 const g = new Grapple(RAPIER, physics);
 const DT = 1 / 60;
+/** The move's lift a step in the air writes at 60 fps (half the movement's gravity over the frame, `JkaMovement.moveLift`). */
+const LIFT = 0.5 * 20.32 * DT * DT;
+const jka = body.jka;
 const pos = body.pos;
 const vel = body.vel;
 const keys = g.keys;
@@ -249,9 +256,15 @@ async function measure(step: (counting: boolean) => void): Promise<{ made: numbe
 // it and lost (the game's `stepGrappleMark` runs it every frame on foot with a vehicle about). The hull's place and the
 // physics' step count rise a frame at a time as a 60 Hz step would move them, and the body moves with the hull, so the
 // rope's whole state is steady.
+//
+// Movement wave 0, part 0b1 (`hull above`): the rope fastened on the pod's top and the hand 0.6 m over it, riding with the
+// pod, the rope at the hand's mean reach so it is slack on some frames and catches on others with the hand over the pivot:
+// a rope bounding the move and holding nothing up, so the hull's constraint keeps the move's lift and takes its share out
+// past the rope off the correction (`beforeMoveOnHull`'s cut), which no other scene reaches.
 if (process.argv.includes('hull')) {
   useNear();
   const hang = process.argv.includes('hang');
+  const above = process.argv.includes('above');
   const V = 40;
   const tr = { x: 0, y: 1.4, z: 0 };
   const rot = { x: 0, y: 0, z: 0, w: 1 };
@@ -422,8 +435,8 @@ if (process.argv.includes('hull')) {
   ph.behind = 0.004;
   ph.steps = 1;
   // The body's place behind the hull's rear face (z -8 in its frame), its feet's height, and the rope's anchor there.
-  const back = hang ? 8 + GRAPPLE_TUNE.minFree + 0.35 : 8 + 12;
-  const feetY = hang ? 1.4 + 1.25 - 0.6 - GRAPPLE_TUNE.ropeY : 0.05;
+  const back = above ? 0 : hang ? 8 + GRAPPLE_TUNE.minFree + 0.35 : 8 + 12;
+  const feetY = above ? 1.4 + 2.5 + 0.6 - GRAPPLE_TUNE.ropeY : hang ? 1.4 + 1.25 - 0.6 - GRAPPLE_TUNE.ropeY : 0.05;
   const lead = () => tr.z + V * ph.behind;
   pos.x = 0;
   pos.y = feetY;
@@ -431,9 +444,9 @@ if (process.argv.includes('hull')) {
   vel.x = 0;
   vel.y = 0;
   vel.z = V;
-  hb.grounded = !hang;
-  const hooked = g.attachHull(body, vehicle as never, 0, 1.4 + 1.25, -8, 0, 0, -1, hullCol as unknown as RAPIER.Collider);
-  if (!hang) g.latch = true;
+  hb.grounded = !hang && !above;
+  const hooked = above ? g.attachHull(body, vehicle as never, 0, 1.4 + 2.5, 0, 0, 1, 0, hullCol as unknown as RAPIER.Collider) : g.attachHull(body, vehicle as never, 0, 1.4 + 1.25, -8, 0, 0, -1, hullCol as unknown as RAPIER.Collider);
+  if (!hang && !above) g.latch = true;
   hullAnswer.collider = hullCol;
   reachOf.rule = hullRule;
   // The mark's view, written as the game's `stepGrappleMark` writes it, with the world's vehicles handed over.
@@ -442,7 +455,7 @@ if (process.argv.includes('hull')) {
   const noWaterHull = (_p: { x: number; y: number; z: number }): boolean => false;
   hv.vehicles = hb.vehicles as never;
   const mv = { x: 0, y: 0, z: 0 };
-  const seenHull = { attached: 0, onHull: 0, marked: 0, towed: 0, taut: 0, pulled: 0, markOn: 0, markHeld: 0, markOff: 0, looked: 0 };
+  const seenHull = { attached: 0, onHull: 0, marked: 0, towed: 0, taut: 0, pulled: 0, markOn: 0, markHeld: 0, markOff: 0, looked: 0, cut: 0 };
   const hstep = (counting: boolean) => {
     frame++;
     // A 60 Hz step a frame: the hull's place moves on, the body's with it.
@@ -450,13 +463,19 @@ if (process.argv.includes('hull')) {
     vpos.z = tr.z;
     ph.steps++;
     const a = frame * 0.05;
-    pos.x = 0.03 * Math.sin(a);
-    pos.y = feetY + 0.02 * Math.sin(0.7 * a);
-    pos.z = lead() - back + 0.03 * Math.sin(1.3 * a);
+    // The move's lift as the movement writes it this frame: nought on the ground (the tow), half its gravity in the air.
+    jka.moveLift = hb.grounded ? 0 : LIFT;
+    // Over the pod's top the hand circles 15 cm about its mean reach, rising and falling, so the rope is slack and catches.
+    const wide = above ? 0.15 : 0.03;
+    pos.x = wide * Math.sin(a);
+    pos.y = feetY + (above ? 0.04 : 0.02) * Math.sin(0.7 * a);
+    pos.z = lead() - back + wide * Math.sin(1.3 * a);
     vel.x = 0.1 * Math.cos(a);
-    vel.y = 0;
+    vel.y = above ? 1.5 * Math.sin(0.7 * a) : 0;
     vel.z = V;
-    if (g.rope.length > back + 2) g.rope.length = back + 1;
+    if (above) {
+      if (g.rope.length > 0.7) g.rope.length = 0.6;
+    } else if (g.rope.length > back + 2) g.rope.length = back + 1;
     const pulls = done.pulls;
     g.refreshModes(body);
     g.beforeMove(body, DT);
@@ -498,6 +517,8 @@ if (process.argv.includes('hull')) {
       if (g.taut) seenHull.taut++;
       if (done.pulls > pulls) seenHull.pulled++;
       if (lively) seenHull.looked++;
+      // A catch with the hand over the pivot: not held up, so the cut of the lift ran.
+      if (g.con.caught > 0 && !g.con.held) seenHull.cut++;
       if (g.mark.vehicle && g.mark.shows && !g.mark.held) seenHull.markOn++;
       else if (g.mark.vehicle && g.mark.held) seenHull.markHeld++;
       else seenHull.markOff++;
@@ -595,6 +616,8 @@ if (process.argv.includes('peer')) {
   const pstep = (counting: boolean) => {
     frame++;
     const a = frame * 0.05;
+    // The move's lift as the movement writes it this frame: nought on the ground (the tow), half its gravity in the air.
+    jka.moveLift = pb.grounded ? 0 : LIFT;
     const faceZ = pf ? pf.np[2] - 8 : obj.position.z - 8;
     pos.x = 0.03 * Math.sin(a);
     pos.y = feetY + (hang ? 0.02 * Math.sin(0.7 * a) : 0);
@@ -726,6 +749,8 @@ if (process.argv.includes('prop')) {
     const a = pframe * 0.03;
     const phase = pframe % 160;
     pframe++;
+    // The move's lift as the movement writes it a frame in the air (the stand-in body is never grounded).
+    jka.moveLift = LIFT;
     pos.x = 6 + 2 * Math.sin(a);
     pos.z = 0.5 * Math.sin(0.5 * a);
     vel.x = 0.06 * Math.cos(a);
@@ -768,6 +793,49 @@ if (process.argv.includes('prop')) {
   process.exit(0);
 }
 
+// Movement wave 0, part 0b1 (`grappleAllocOwn.ts above`), run alone: the still rope bounding a body over its pivot, a jump
+// with the line in. Fastened on the roof 4 m in from the lip, the hand circling 15 cm about a point 0.6 m over the anchor,
+// rising and falling, the rope at that reach: slack on some frames, catching on others with the hand over the pivot, so the
+// rope holds nothing up and the constraint keeps the move's lift and takes its share out past the rope off the correction
+// (`RopeConstraint.apply`'s cut), which the scene below, its hand always under its bend, never reaches.
+if (process.argv.includes('above')) {
+  useNear();
+  pos.x = -4;
+  pos.y = 20.6 - GRAPPLE_TUNE.ropeY;
+  pos.z = 0;
+  g.attachNow(body, -4, 20, 0, 0, 1, 0, stubCol as unknown as RAPIER.Collider);
+  const seenAbove = { cut: 0, held: 0, slack: 0 };
+  let af = 0;
+  const astep = (counting: boolean) => {
+    const a = af * 0.05;
+    af++;
+    frame++;
+    jka.moveLift = LIFT;
+    pos.x = -4 + 0.15 * Math.sin(a);
+    pos.y = 20.6 + 0.04 * Math.sin(0.7 * a) - GRAPPLE_TUNE.ropeY;
+    pos.z = 0.15 * Math.sin(1.3 * a);
+    vel.x = 0.4 * Math.cos(a);
+    vel.y = 1.5 * Math.sin(0.7 * a);
+    vel.z = 0.2;
+    if (g.rope.length > 0.7) g.rope.length = 0.6;
+    g.refreshModes(body);
+    g.beforeMove(body, DT);
+    g.syncCollider(body);
+    g.clip(body);
+    g.afterMove(body, DT);
+    g.look(body, DT);
+    if (counting) {
+      if (g.con.caught > 0 && !g.con.held) seenAbove.cut++;
+      else if (g.con.held) seenAbove.held++;
+      else seenAbove.slack++;
+    }
+  };
+  for (let k = 0; k < 6 * 128; k++) astep(true);
+  const abest = await measure(astep);
+  console.log(JSON.stringify({ frames: FRAMES, made: abest.made, scavenges: abest.scavenges, seen: seenAbove, attached: g.attached, why: g.lastLetGo, length: g.rope.length }));
+  process.exit(0);
+}
+
 // Fastened 4 m back on the roof, then let down over the lip a frame at a time: the bend at the lip is made by the
 // hook's own sweep against the box, as a walk off a roof makes it.
 g.attachNow(body, -4, 20, 0, 0, 1, 0, stubCol as unknown as RAPIER.Collider, 12);
@@ -799,6 +867,8 @@ const step = (counting: boolean) => {
   const a = frame * 0.05;
   const phase = (frame >> 7) % 6;
   frame++;
+  // The move's lift as the movement writes it a frame in the air: the constraint takes it off a frame it holds the body up.
+  jka.moveLift = LIFT;
   pos.x = 0.45 + 0.1 * Math.sin(a);
   pos.y = 18.6 + 0.9 * Math.sin(0.7 * a) - GRAPPLE_TUNE.ropeY;
   pos.z = 0.4 * Math.sin(1.3 * a);

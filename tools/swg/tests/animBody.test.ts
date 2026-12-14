@@ -155,8 +155,10 @@ const DT = 1 / 60;
       const ev = jka.step(dt, vel, pos, grounded, cmd(t < held - 1e-9, i === 0), force);
       if (ev.jumped) grounded = false;
       if (ev.forceJumpStarted) forceJump = true;
-      if (ev.landed !== null && i > 0) return { delta: ev.landed, harm: ev.damage, forceLanded: ev.forceLanded, forceJump };
+      if (ev.landed >= 0 && i > 0) return { delta: ev.landed, harm: ev.damage, forceLanded: ev.forceLanded, forceJump };
+      // Moved as the player's update moves the body: the velocity over the frame and the step's lift (part 0b1).
       pos.addScaledVector(vel, dt);
+      if (jka.moveLift !== 0) pos.y += jka.moveLift;
       if (!grounded && pos.y <= 0 && vel.y < 0) {
         pos.y = 0;
         grounded = true;
@@ -189,8 +191,9 @@ const DT = 1 / 60;
     let grounded = false;
     for (let i = 0; i < 6000; i++) {
       const ev = jka.step(DT, vel, pos, grounded, cmd(false, false), force);
-      if (ev.landed !== null) return { speed: landingSpeed(ev.landed, UNIT), harm: ev.damage };
+      if (ev.landed >= 0) return { speed: landingSpeed(ev.landed, UNIT), harm: ev.damage };
       pos.addScaledVector(vel, DT);
+      if (jka.moveLift !== 0) pos.y += jka.moveLift;
       if (!grounded && pos.y <= 0) {
         pos.y = 0;
         grounded = true;

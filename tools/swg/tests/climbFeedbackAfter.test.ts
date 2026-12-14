@@ -27,17 +27,25 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
-/** The round's shipped settings (both makers' items). */
+/**
+ * The round's shipped settings (both makers' items). Movement wave 0, part 0b1 recorded both of these again with the jump
+ * mend (the body moved over a frame the step took gravity in at the frame's average speed; every body is 59f8acc's frame
+ * for frame up to a frame whose move took the lift, `mendDigests.test.ts`). The shipped settings' were digest
+ * 0bd3af6f8e1e42d4d8a9ffbb29b726780ffd68d46d0f9ff9442e4f799b8e8fb5, summaries
+ * 4170715a5e7c36782bc49125e1897d3c308c4e9e7211f31367d9cfb5aa3584be, 748417 frames; the body's switches off digest
+ * b5b508068c701bb9988449a8f197838a48dfa1e436e86595c20f72e3ca9fbef2, summaries
+ * ca0b950d832a2bbb3fe4f66d7d0d32fab0aecfddf300ae97e9ba044a78ab09de, 748410 frames.
+ */
 const SHIPPED = {
-  digest: '0bd3af6f8e1e42d4d8a9ffbb29b726780ffd68d46d0f9ff9442e4f799b8e8fb5',
-  summaries: '4170715a5e7c36782bc49125e1897d3c308c4e9e7211f31367d9cfb5aa3584be',
-  frames: 748417,
+  digest: '366d8c1ff46e4c2e7dd37e2e39bd03236020993210fc359bdd162695579b1e16',
+  summaries: 'bf136cc12611ac9c166ca27776682128734d8474d1b358b486257bf3d568eb87',
+  frames: 748149,
 };
 /** The body's switches at their other setting: maker A's climbing alone. */
 const BODY_OFF = {
-  digest: 'b5b508068c701bb9988449a8f197838a48dfa1e436e86595c20f72e3ca9fbef2',
-  summaries: 'ca0b950d832a2bbb3fe4f66d7d0d32fab0aecfddf300ae97e9ba044a78ab09de',
-  frames: 748410,
+  digest: '3e01b5845661aebec1e1341dd3857a0a90bc42d7c50323b899c8f3de92b346e8',
+  summaries: '26b229162549bc176889bd4ce632d48de3ac316af786a403acb8b155003a10c1',
+  frames: 748150,
 };
 
 const pieces = climbCourse().pieces;

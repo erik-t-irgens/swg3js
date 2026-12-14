@@ -28,12 +28,20 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-/** The commit today's numbers were taken at, and what they were. */
+/**
+ * The commit today's numbers were taken at, and what they were. Movement wave 0, part 0b1 recorded them again with the jump
+ * mend (the body moved over a frame the step took gravity in at the frame's average speed): every body of the course is
+ * 59f8acc's frame for frame up to a frame whose move took the lift (`mendDigests.test.ts`), and nothing else moved. At
+ * c88f890 and up to 59f8acc they were: the reaches standing 3.1, 3.24, 3.25, 3.25 and running 3.1, 3.15, 3.25, 3.26 (`BASE_REACH`,
+ * the course's lips still), the digest 76f8ccb2d791a9564815226196fa805378787f1693e3f63b11ce6d5d85025bf0 and the summaries
+ * 7f372e35fd9dcf56a49b2d8435316be2266625c4b03f16642c67464885d60909.
+ */
 const BASE = 'c88f890';
+const BASE_REACH = { stand: [3.1, 3.24, 3.25, 3.25], run: [3.1, 3.15, 3.25, 3.26] };
 const TODAY = {
-  reach: { stand: [3.1, 3.24, 3.25, 3.25], run: [3.1, 3.15, 3.25, 3.26] },
-  digest: '76f8ccb2d791a9564815226196fa805378787f1693e3f63b11ce6d5d85025bf0',
-  summaries: '7f372e35fd9dcf56a49b2d8435316be2266625c4b03f16642c67464885d60909',
+  reach: { stand: [3.19, 3.19, 3.27, 3.26], run: [3.19, 3.19, 3.27, 3.27] },
+  digest: '8c7a4522b9c018d782225abf758aa8d3fb072847749d1ca50ebaf0aa7e357847',
+  summaries: '2f2fc7d7614b50b9968b4b932d92df9e4cb2a8b87b7945450ac0ad96a376bb33',
 };
 
 // ---- 1. the whole course at every rate ---------------------------------------------------------------------------------------
@@ -52,7 +60,7 @@ const TODAY = {
     for (const l of lines) console.log(`run  ${l}`);
     console.log(`now  digest ${digest} summaries ${sumDigest}`);
   }
-  ok(sumDigest === TODAY.summaries, `today's runs say what they said at ${BASE} (their one-line summaries' digest ${sumDigest.slice(0, 16)})`);
+  ok(sumDigest === TODAY.summaries, `today's runs say what they said at ${BASE}, with the jump mend (their one-line summaries' digest ${sumDigest.slice(0, 16)})`);
   ok(digest === TODAY.digest, `and every frame of them is today's to the bit (the trace's digest ${digest.slice(0, 16)})`);
 }
 
@@ -65,7 +73,10 @@ const TODAY = {
     run.push(await reachAt('run', fps));
   }
   ok(JSON.stringify(stand) === JSON.stringify(TODAY.reach.stand) && JSON.stringify(run) === JSON.stringify(TODAY.reach.run), `today's jump reaches on the layout's braced lip on its floor slab, at ${RATES.join(', ')} fps: standing ${stand.join(', ')} m, running ${run.join(', ')} m (they differ by frame rate today)`);
-  ok(TODAY_REACH.standing === stand[1] && TODAY_REACH.running === run[1], `the course's two reach lips are the 60 fps ones (${TODAY_REACH.standing}, ${TODAY_REACH.running})`);
+  // The course's lips stand where c88f890's 60 fps reaches put them: moving them would move every course digest of every
+  // round, which is a change of the course, not of the jump. Part 0b1 left them, and says where today's reaches are.
+  ok(TODAY_REACH.standing === BASE_REACH.stand[1] && TODAY_REACH.running === BASE_REACH.run[1], `the course's two reach lips are ${BASE}'s 60 fps reaches (${TODAY_REACH.standing}, ${TODAY_REACH.running})`);
+  note(`with the jump mend the 60 fps reaches are ${stand[1]} standing and ${run[1]} running, where the course's lips stand at ${TODAY_REACH.standing} and ${TODAY_REACH.running}`);
 }
 
 // ---- 3. day one ---------------------------------------------------------------------------------------------------------------

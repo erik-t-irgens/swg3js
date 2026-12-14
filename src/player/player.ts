@@ -451,6 +451,19 @@ export class Player {
   };
   /** The Force pool the kit exposes, spent by force jumps. */
   force: { value: number } | null = null;
+  /**
+   * The pool as the movement's step reads and spends it (movement wave 0, part 0b1): one record for the life of the player,
+   * its `value` written from the pool before each step and its `spend` taking from the pool itself, where a record and a
+   * closure were made every frame (136 bytes a frame, `jumpAlloc.test.ts`). Begun at a fraction, as every field that holds
+   * one.
+   */
+  private readonly forceStep = {
+    value: 0.5,
+    spend: (n: number): void => {
+      const f = this.force;
+      if (f) f.value = Math.max(0, f.value - n);
+    },
+  };
   /** Whether the rig carries Jedi Academy's clips (set when a rig attaches). */
   hasJkaClips = false;
   /** The saber's flight when thrown (right mouse). */
@@ -3442,6 +3455,9 @@ export class Player {
       // step out was paid as a landing roll too). The fall's memory is held here on every swimming frame, for
       // everyone: the owner's call, and the one change to what a player who never fires meets in play.
       this.jka.holdApex(this.pos.y);
+      // The swim takes no step of the movement's, so its move has no lift (movement wave 0, part 0b1): written here, so the
+      // move and the rope's constraint read this frame's nought and never the last step's.
+      this.jka.moveLift = 0;
     } else if (this.moveProfile === 'jka') {
       // Jedi Academy's ground and air rules: friction, acceleration, air control, and jumps
       // that keep lifting while the key is held, as far as the Force Jump level allows.
@@ -3499,8 +3515,12 @@ export class Player {
       // jump, as from the ground; refused by default, when the movement (which jumps only off the ground) never sees one.
       const slopeJumped = this.slope.jumpOff(this.vel, c.jumpPressed);
       if (slopeJumped) this.jka.markJumpStart(this.pos.y);
-      const force = this.force;
-      const ev = this.jka.step(dt, this.vel, this.pos, stepGrounded, c, { value: force?.value ?? 100, spend: (n) => { if (force) force.value = Math.max(0, force.value - n); } });
+      // The pool as the step reads it (a full one with no kit), in the one record the step is handed (`forceStep`).
+      const fs = this.forceStep;
+      const pool = this.force;
+      if (pool) fs.value = pool.value;
+      else fs.value = 100;
+      const ev = this.jka.step(dt, this.vel, this.pos, stepGrounded, c, fs);
       if (slopeJumped) ev.jumped = true;
       const rig = this.rig;
       // The imported clips' memory of the air (src/anim/bodyAnim.ts): a step in the air is a fall begun here.
@@ -3524,7 +3544,7 @@ export class Player {
       this.lockedHeading = ev.heading;
       if (ev.rolled) this.playOnce(`BOTH_ROLL_${ev.rolled}`, 0.05);
       if (this.jka.rolling) this.crouching = false;
-      if (ev.landed !== null) {
+      if (ev.landed >= 0) {
         // The landing: the imported one by how fast and how hard it was, none for a gentle one, and "before" for the
         // game's own by its own rule. A thrown fall's landing, reported here a frame after its impact began, is the impact's.
         const how = this.anim.land(rig, ev.landed, ev.damage, ev.forceLanded, ev.rolled !== null, this.saber.busy || this.jkaActing);
@@ -3551,7 +3571,14 @@ export class Player {
       this.vel.z += (move.z * speed - this.vel.z) * k;
     }
 
-    if (!this.swimming && this.moveProfile !== 'jka') this.vel.y -= g * dt;
+    if (!this.swimming && this.moveProfile !== 'jka') {
+      this.vel.y -= g * dt;
+      // Movement wave 0, part 0b1: the 'swg' profile's own lift for the move in the air (half the world's gravity just taken,
+      // over the frame), written where Jedi Academy's step writes its own, so the move below and the rope's constraint read
+      // one lift whichever profile moves the body; on the ground none, so its walk is the velocity's to the bit, as before.
+      this.jka.moveLift = 0;
+      if (!this.grounded) this.jka.moveLift = 0.5 * g * dt * dt;
+    }
     // Falling into deep water: the plunge slows quickly.
     if (depth > 0 && !this.swimming && this.vel.y < -4) this.vel.y += (-4 - this.vel.y) * (1 - Math.exp(-dt * 8));
     // Sliding down a face too steep to stand on (wave 2b's slope limit): gravity's share along it, before the move.
@@ -3569,6 +3596,11 @@ export class Player {
     let moveX = this.vel.x * dt;
     let moveY = this.vel.y * dt;
     let moveZ = this.vel.z * dt;
+    // Movement wave 0, part 0b1: the move at the frame's average speed, not its end speed: the lift of the gravity this frame
+    // took (`JkaMovement.moveLift`, half of it over the frame, written by Jedi Academy's step, by the 'swg' profile's line
+    // above or nought by the swim, as the grapple left it). Added only where there is one, so every other move is the
+    // velocity's to the bit (a `+= 0` would turn a -0 into +0).
+    if (this.jka.moveLift !== 0) moveY += this.jka.moveLift;
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (`StepUp`).
     const su = this.stepUp.at;
     su.x = this.pos.x;

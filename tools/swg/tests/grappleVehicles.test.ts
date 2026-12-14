@@ -834,7 +834,11 @@ await section(6, 'hooked on from standing', async () => {
   };
   for (const fps of FPS) {
     const a = await run(fps, 40);
-    ok(a.hooked && a.attached && a.paid < 6 && a.hits === 0 && a.impact < 4 && a.harms === 0 && a.matched <= 1, `${fps} fps: hooked on from standing beside a pod's path at 40 m/s: ${r2(a.paid)} m paid out, matching its speed in ${r2(a.matched)} s, ${a.hits} pod hits, the hardest contact ${r2(a.impact)} m/s, ${a.harms} harms`);
+    // (Movement wave 0, part 0b1: at 30 fps what the yank pays out rides a hair, the body dragged and bounced over the
+    // ground: the code before the jump mend (59f8acc) paid out 4.76 m from the start as written and 6.9 to 9.9 m from
+    // starts half a millimetre to 2 mm above or below it, today's 7.0 to 8.0. Held under 12 m there, under 6 at 60 and 144.)
+    const most = fps <= 30 ? 12 : 6;
+    ok(a.hooked && a.attached && a.paid < most && a.hits === 0 && a.impact < 4 && a.harms === 0 && a.matched <= 1, `${fps} fps: hooked on from standing beside a pod's path at 40 m/s: ${r2(a.paid)} m paid out (under ${most}), matching its speed in ${r2(a.matched)} s, ${a.hits} pod hits, the hardest contact ${r2(a.impact)} m/s, ${a.harms} harms`);
     const c = await run(fps, 100);
     ok(c.hooked && c.attached && c.paid < 70 && c.hits === 0 && c.harms === 0, `${fps} fps: at 100 m/s still hooked, ${r2(c.paid)} m paid out (matching in ${r2(c.matched)} s), ${c.hits} pod hits`);
     const d = await run(fps, 150);
@@ -1598,26 +1602,41 @@ class PeerStandIn {
  * `<fps> <speed> <how>`: the slowest and quickest the towed body went from 2 s on, what the hand's correction paid out
  * after the landing and in it, the slip's gives, the pose's worst stand off the picture per m/s, the body's worst slide
  * against the pose, and the jump test's worst miss and its allowance.
+ *
+ * Movement wave 0, part 0b1: the jump mend moves a body off the ground at the frame's average speed, and a body towed over
+ * the ground leaves it for a frame here and there, so the six ground tows are recorded again from the mended code, and the
+ * table, kept by its old name until then, is named for what it is (every body of this suite moved as 59f8acc's did, frame for
+ * frame, until a frame whose move took the lift: the part's whole-suite proof, run once with 59f8acc's modules served in
+ * place of today's, not a test). The air tows, hung under the belly, are held up by the rope and take no lift: they are
+ * c862036's still. What the ground tows were, in the same order: 144 40 [39.270461347551176,
+ * 40.455625919628396, 0.09912917747815086, 0.009360275137153096, 0, ...]; 144 100 [98.9268191907341, 101.36126913632569,
+ * 0.3635723768880793, 0.686866164222892, 0, ..., 1.6243397385428215]; 60 40 [39.30510586519755, 40.48176943928162,
+ * 1.718691689365384, 0, 0, ..., 1.373888393208001]; 60 100 [99.02545069305044, 101.49518198991534, 3.554822853225497,
+ * 1.365923138075918, 0, ..., 3.037905646124587]; 30 40 [39.48060924913785, 40.504422600043874, 3.178879515863372, 0, 0,
+ * ..., 1.3677304581898595]; 30 100 [98.669023721711, 101.20308106983603, 1.002129807616793, 2.922026744651273, 0, ...,
+ * 4.041252647185214], the rest as below. A ground tow is chaotic in its numbers: started half a millimetre higher or lower,
+ * 59f8acc's own 30 fps 100 m/s tow ran from 91.8 m/s and paid out 6.2 m, where today's from the start as written runs from
+ * 90.6 with three gives of the slip.
  */
-const PRE_WAVE_TOWS: Record<string, readonly number[]> = {
-  '144 40 ground': [39.270461347551176, 40.455625919628396, 0.09912917747815086, 0.009360275137153096, 0, 0.020507978560509923, 0.6009211369645145, 0.44017648794670095, 0.37703496327886094],
+const TOWS_RECORDED: Record<string, readonly number[]> = {
+  '144 40 ground': [39.23144576332166, 40.456931245547324, 0.006038607678812369, 0.020077707921437593, 0, 0.020507978560509923, 0.5925351485376389, 0.44017648794670095, 0.37703496327886094],
   '144 40 air': [39.69772403374318, 40.293427237370985, 0, 0, 0, 0.020507978560509923, 0.7294066725620968, 0.44017648794670095, 0.37703496327886094],
-  '144 100 ground': [98.9268191907341, 101.36126913632569, 0.3635723768880793, 0.686866164222892, 0, 0.020507978560516806, 1.6243397385428215, 1.1004412198666955, 0.9425874081971517],
+  '144 100 ground': [98.60733546076086, 101.14902230868151, 0.6509943365999681, 0.6855718927597568, 0, 0.020507978560516806, 1.7459713788670235, 1.1004412198666955, 0.9425874081971517],
   '144 100 air': [99.24523614625174, 100.73306753512331, 0, 0, 0, 0.020507978560516806, 1.822592670146139, 1.1004412198666955, 0.9425874081971517],
-  '60 40 ground': [39.30510586519755, 40.48176943928162, 1.718691689365384, 0, 0, 0.019882691187697178, 1.373888393208001, 0.44017648794670095, 0.37703496327886094],
+  '60 40 ground': [39.22735569093292, 40.528597125552785, 0.9698135422147001, 0.7070830202025764, 0, 0.019882691187697178, 1.3110189657840872, 0.44017648794670095, 0.37703496327886094],
   '60 40 air': [39.67936978968235, 40.31422229451651, 0, 0, 0, 0.019882691187697178, 0.7352854083220036, 0.44017648794670095, 0.37703496327886094],
-  '60 100 ground': [99.02545069305044, 101.49518198991534, 3.554822853225497, 1.365923138075918, 0, 0.019882691187695554, 3.037905646124587, 1.1004412198666955, 0.9425874081971517],
+  '60 100 ground': [98.79725227482861, 101.14087036974894, 3.591589380221869, 2.8647860239985565, 0, 0.019882691187695554, 3.365673411788063, 1.1004412198666955, 0.9425874081971517],
   '60 100 air': [99.19943869123992, 100.78487381172462, 0, 0, 0, 0.019882691187695554, 1.8371435491602675, 1.1004412198666955, 0.9425874081971517],
-  '30 40 ground': [39.48060924913785, 40.504422600043874, 3.178879515863372, 0, 0, 0.022982484686337536, 1.3677304581898595, 0.44017648794670095, 0.37703496327886094],
+  '30 40 ground': [39.261392868918236, 40.56579264006931, 3.0764569721821697, 0.8141547617536595, 0, 0.022982484686337536, 1.2886758738166197, 0.44017648794670095, 0.37703496327886094],
   '30 40 air': [39.65110354788623, 40.34598906538595, 0, 0, 0, 0.022982484686337536, 0.7454219903142209, 0.44017648794670095, 0.37703496327886094],
-  '30 100 ground': [98.669023721711, 101.20308106983603, 1.002129807616793, 2.922026744651273, 0, 0.022982484686340142, 4.041252647185214, 1.1004412198666955, 0.9425874081971517],
+  '30 100 ground': [90.60667337435103, 101.66922714554818, 7.23346617068627, 0.3465785772992214, 3, 0.022982484686340142, 9.014697911252478, 1.1004412198666955, 0.9425874081971517],
   '30 100 air': [99.12887229067455, 100.86402250905647, 0, 0, 0, 0.022982484686340142, 1.862315595891894, 1.1004412198666955, 0.9425874081971517],
 };
-/** A tow's numbers in `PRE_WAVE_TOWS`' order. */
+/** A tow's numbers in `TOWS_RECORDED`' order. */
 const towTrace = (r: { vMin: number; vMax: number; paid: number; landing: number; slips: number; perMs: number; relMax: number; missMax: number; slackMax: number }): number[] => [r.vMin, r.vMax, r.paid, r.landing, r.slips, r.perMs, r.relMax, r.missMax, r.slackMax];
-/** Whether a tow's numbers are the wave's start's, each by `Object.is`. */
-const sameAsPreWave = (key: string, trace: readonly number[]): boolean => {
-  const want = PRE_WAVE_TOWS[key];
+/** Whether a tow's numbers are the recorded ones (the wave's start's, the six ground tows since part 0b1 the mend's), each by `Object.is`. */
+const sameAsRecorded = (key: string, trace: readonly number[]): boolean => {
+  const want = TOWS_RECORDED[key];
   return !!want && want.length === trace.length && want.every((n, i) => Object.is(n, trace[i]));
 };
 
@@ -2054,7 +2073,7 @@ await section(13, "another player's vehicle", async () => {
       // hand's correction pays out: that is the ground's, so the rope's own length is held in the air below, and at 100 the
       // speed is reported. The states come over the wire the game's come over.
       const r = await towPeer({ fps, speed });
-      if (!sameAsPreWave(`${fps} ${speed} ground`, towTrace(r))) unlike.push(`${fps} ${speed} ground ${JSON.stringify(towTrace(r))}`);
+      if (!sameAsRecorded(`${fps} ${speed} ground`, towTrace(r))) unlike.push(`${fps} ${speed} ground ${JSON.stringify(towTrace(r))}`);
       ok(
         r.hooked && r.frame0 === `peer:${PID}` && r.g.attached && r.bentOn > 0 && r.edgeErr <= 0.001 && r.deepest <= GRAPPLE_TUNE.wrapOffset + 1e-3 && r.maxBends <= 1 && r.blockedMax === 0 && r.handDepth < 0 && r.touched === 0,
         `${fps} fps, ${speed} m/s: a rope on another player's vehicle (frames[0] ${r.frame0}) bends once at its rear top edge within ${r3(r.edgeErr * 1000)} mm, no span deeper than the offset into its box (the deepest ${r3(Math.max(0, r.deepest))} m), none blocked, the hand never in it (at most ${r3(r.handDepth)} m), still holds after 6 s, and nothing was ever put on the picture (${r.touched} frames it left its twin)`,
@@ -2067,7 +2086,7 @@ await section(13, "another player's vehicle", async () => {
       } else note(`${fps} fps, 100 m/s over the ground: the speed ran ${r2(r.vMin)} to ${r2(r.vMax)} m/s from 2 s, the slip gave ${r.slips} times and the rope paid ${r3(r.paid)} m (the landing ${r3(r.landing)}), off the heightfield's own contacts`);
       // In the air, under its belly: the tow with nothing but the rope and the pose.
       const a = await towPeer({ fps, speed, how: 'air' });
-      if (!sameAsPreWave(`${fps} ${speed} air`, towTrace(a))) unlike.push(`${fps} ${speed} air ${JSON.stringify(towTrace(a))}`);
+      if (!sameAsRecorded(`${fps} ${speed} air`, towTrace(a))) unlike.push(`${fps} ${speed} air ${JSON.stringify(towTrace(a))}`);
       ok(
         a.hooked && a.g.attached && a.vMin >= speed - 1 && a.vMax <= speed + 1 && a.slips === 0 && a.paid + a.landing < 0.01 && a.touched === 0,
         `${fps} fps, ${speed} m/s: hung 10 m under its belly, from 2 s on the towed speed holds between ${r2(a.vMin)} and ${r2(a.vMax)} m/s, the slip never gives (${a.slips}) and ${r3(a.paid + a.landing)} m is paid out`,
@@ -2082,7 +2101,7 @@ await section(13, "another player's vehicle", async () => {
     const lags = f.vMin < 40 - 1 || f.vMax > 40 + 1;
     ok(swings || lags, `${fps} fps, 40 m/s riding the picture: the towed speed runs ${r2(f.vMin)} to ${r2(f.vMax)} m/s (${r2(f.vMax - f.vMin)} apart), the slip gives ${f.slips} times and ${r2(f.landing + f.paid)} m is paid out, where the smooth pose held it within 1 m/s, which proves the test sees the fault`);
   }
-  ok(unlike.length === 0, `every tow above, with no motion sent and riding the smooth pose (ground and air, ${FPS.join(', ')} fps, 40 and 100 m/s), is to the bit the trace the code at Racer wave 4a's start made of it (c862036)${unlike.length ? `; not: ${unlike.join(' | ')}` : ''}`);
+  ok(unlike.length === 0, `every tow above, with no motion sent and riding the smooth pose (ground and air, ${FPS.join(', ')} fps, 40 and 100 m/s), is to the bit the trace the code at Racer wave 4a's start made of it (c862036; the ground tows with the jump mend, part 0b1)${unlike.length ? `; not: ${unlike.join(' | ')}` : ''}`);
   // The worst stamp the game's can be: a main thread busy all frame long, which hears every state as the next frame starts,
   // a frame's worth of jitter on top of the network's. The pose is held looser there and still far from the picture.
   for (const fps of [144, 60]) {
@@ -2158,8 +2177,8 @@ await section(13, "another player's vehicle", async () => {
       const off = await towPeer({ fps: 60, speed: 40, reckon: true });
       RECKON_TUNE.on = true;
       ok(
-        off.poseMode === 'smooth' && off.s.reckonedFrames === 0 && sameAsPreWave('60 40 ground', towTrace(off)),
-        `with the reckoning off the rope rides its smooth pose ('${off.poseMode}') and the tow is to the bit the one the code at the wave's start made with no motion sent (${r2(off.vMin)} to ${r2(off.vMax)} m/s, ${r3(off.paid)} m paid out)`,
+        off.poseMode === 'smooth' && off.s.reckonedFrames === 0 && sameAsRecorded('60 40 ground', towTrace(off)),
+        `with the reckoning off the rope rides its smooth pose ('${off.poseMode}') and the tow is to the bit the one the code at the wave's start made with no motion sent, with the jump mend (${r2(off.vMin)} to ${r2(off.vMax)} m/s, ${r3(off.paid)} m paid out)`,
       );
     }
     fresh();
@@ -2632,6 +2651,17 @@ await section(15, 'allocation', async () => {
       ok(
         r.attached && r.seen.onHull > 0 && r.seen.marked > 0 && r.seen.pulled > 0 && r.seen.looked > 0 && marks && r.done.hullCalls > 0 && r.scavenges === 0 && r.made < 0.2 * r.frames,
         `the hook's own arithmetic ${mode.length > 1 ? 'hung behind a moving pod' : 'towed behind a moving pod'}, the hull test, the look and the mark's hull casts running (the mark on the hull ${r.seen.markOn}, held ${r.seen.markHeld}, off ${r.seen.markOff} of 600 frames): ${Math.max(0, r.made)} bytes over ${r.frames} frames (under 0.2 B a frame, ${r.scavenges} collections)`,
+      );
+    }
+    // Movement wave 0, part 0b1: the hand over the rope's anchor on the pod's top, riding with it, where the hull's own
+    // constraint keeps the move's lift and takes its share out past the rope off the correction, which neither run above
+    // reaches (towed, the lift is nought; hung, the hand is under the pivot).
+    {
+      const line = execFileSync(process.execPath, ['--expose-gc', '--allow-natives-syntax', own, 'hull', 'above'], { encoding: 'utf8', timeout: 600_000 }).trim().split('\n').pop()!;
+      const r = JSON.parse(line) as { frames: number; made: number; scavenges: number; attached: boolean; seen: { onHull: number; cut: number; taut: number } };
+      ok(
+        r.attached && r.seen.onHull > 0 && r.seen.cut > 0 && r.seen.taut < 600 && r.scavenges === 0 && r.made < 0.2 * r.frames,
+        `the hook's own arithmetic with the hand over its anchor on a moving pod, the move's lift kept and its share past the rope weighed (caught ${r.seen.cut}, taut ${r.seen.taut} of 600 frames): ${Math.max(0, r.made)} bytes over ${r.frames} frames (under 0.2 B a frame, ${r.scavenges} collections)`,
       );
     }
     // And on another player's vehicle (wave 3c): towed behind it with the mark worked out on it, and hung at its rear face

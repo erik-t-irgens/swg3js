@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import * as H from './grappleBody.ts';
 import * as Today from './stairsWaveBody.ts';
 import { LOCO_TUNE, LOCO_TUNE_SHIPPED } from '../../../src/anim/locoTune.ts';
-import { REPO, loadOldMany, loadTexts } from './oldModules.ts';
+import { REPO, loadOldMany, loadTexts, loadUnmended } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -31,8 +31,14 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 
 const PRE_WAVE = '33d3e67';
-/** The digest of the day-one traces under 33d3e67's own walker (what a checkout with no history is held to). */
+/**
+ * The digest of the day-one traces recorded from 33d3e67's own walker (what a checkout with no history is held to): since
+ * movement wave 0's part 0b1, the traces of today's walker over today's harness with the jump mend taken out
+ * (`unmendedTexts`), which are 33d3e67's own frame for frame where git can hand it over.
+ */
 const WALK_TRACE = '92325a5f253b3b3c';
+/** The digest of today's walker's traces, the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
+const MENDED_WALK_TRACE = 'c75c4ac39d49c31e';
 type WaveBody = typeof import('./stairsWaveBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 const R0 = 0.2108;
@@ -238,20 +244,28 @@ for (const [name, bed] of [['treads three times (0.945 m, over treadMax)', { tre
   };
   twoAt(true);
   const now = await traceOf(Today);
+  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every frame the controller leaves in the air, so the
+  // day one is held on today's walker over today's harness with the mend taken out (`unmendedTexts`, the harness before the
+  // mend to the bit), by 33d3e67's own walker where git hands it over and by the digest recorded from it (WALK_TRACE) where
+  // it cannot; today's own traces by their digest (MENDED_WALK_TRACE).
+  const [unmended] = await loadUnmended<WaveBody>(new Map([['tools/swg/tests/stairsWaveBody.ts', readFileSync(join(REPO, 'tools/swg/tests/stairsWaveBody.ts'), 'utf8').replace(/\r\n/g, '\n')]]), ['tools/swg/tests/stairsWaveBody.ts']);
+  const un = await traceOf(unmended);
   twoAt(false);
   const shipped = await traceOf(Today);
-  const digest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
+  const digest = createHash('sha1').update(un.join('\n')).digest('hex').slice(0, 16);
+  const nowDigest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
   const first = shipped.findIndex((r, i) => r !== now[i]);
   ok(first >= 0, `under the shipped tune the same walks change (from row ${first}), so the check is not blind`);
   const FILES = ['tools/swg/tests/stairsWaveBody.ts', 'tools/swg/tests/grappleBody.ts', 'src/anim/bodyLoco.ts', 'src/anim/stairsRule.ts', 'src/player/stairSense.ts', 'src/anim/locoTune.ts'];
   const old = await loadOldMany(FILES, ['tools/swg/tests/stairsWaveBody.ts'], PRE_WAVE);
   if (old) {
     const then = await traceOf(old[0] as unknown as WaveBody);
-    const at = now.findIndex((r, i) => r !== then[i]);
-    ok(now.length === then.length && at < 0, `day one: with Stairs II's switches and dials at ${PRE_WAVE}'s the walker is ${PRE_WAVE}'s own up and down a flight with a landing, walking and jogging (33d3e67's walker has no run), frame for frame at 30, 60, 144 and 240 frames a second (${now.length} rows: the place, the clip, the stairs read, the hips, the feet, by Object.is)${at >= 0 ? `: row ${at} is ${now[at].slice(0, 160)} against ${then[at].slice(0, 160)}` : ''}`);
-    note(`the walker's trace digest is ${digest} (WALK_TRACE)`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s walker here: its trace is held to the digest recorded from it`);
-  ok(digest === WALK_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own modules (${digest})`);
+    const at = un.findIndex((r, i) => r !== then[i]);
+    ok(un.length === then.length && at < 0, `day one: with Stairs II's switches and dials at ${PRE_WAVE}'s the walker (the jump mend taken out) is ${PRE_WAVE}'s own up and down a flight with a landing, walking and jogging (33d3e67's walker has no run), frame for frame at 30, 60, 144 and 240 frames a second (${un.length} rows: the place, the clip, the stairs read, the hips, the feet, by Object.is)${at >= 0 ? `: row ${at} is ${un[at].slice(0, 160)} against ${then[at].slice(0, 160)}` : ''}`);
+    note(`the walker's traces with the mend taken out have the digest ${digest} (WALK_TRACE); with the mend, ${nowDigest} (MENDED_WALK_TRACE), their first row apart from the mend taken out ${now.findIndex((r, i) => r !== un[i])}`);
+  } else note(`git cannot hand over ${PRE_WAVE}'s walker here: its traces with the mend taken out are held to the digest recorded from it`);
+  ok(digest === WALK_TRACE, `and the walker's traces with the mend taken out have the digest recorded from ${PRE_WAVE}'s own modules (${digest})`);
+  ok(nowDigest === MENDED_WALK_TRACE, `and today's walker's traces, the mend in, the digest recorded from today's code (${nowDigest})`);
 }
 
 // ---- mutations -------------------------------------------------------------------------------------------------------------

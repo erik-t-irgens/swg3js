@@ -174,10 +174,9 @@ for (const [up, push] of [[CLIMB_TUNE.offUp, CLIMB_TUNE.offPush], [0.8, 3]] as c
         top = Math.max(top, b.pos.y);
         return b.grounded;
       });
-      // How high it rises is the movement's own flight: velocity first, then the place, so a frame of `dt` falls short of
-      // v^2/2g by v dt / 2 (the same on every jump from the ground: the jump's height by frame rate, the movement's, not this).
-      const rise = up - (vy / fps) * 0.5;
-      ok(b.ledge.lastLetGo === 'jumped off a little' && Math.abs(vy - Math.sqrt(2 * G * up)) < 1e-9 && Math.abs(out - push) < 1e-9 && Math.abs(top - y0 - rise) < 0.01 && b.grounded, `${fps} fps, Space${key ? ` with ${key.slice(3)}` : ''} at a lone lip: a small jump off the wall, up at ${n3(vy)} m/s (offUp ${up}) and out at ${n3(out)} m/s (offPush ${push}), rising ${n3(top - y0)} m (the movement's own flight at ${fps} fps: ${n3(rise)}), and down on the ground`);
+      // How high it rises is the movement's own flight, moved at the frame's average speed since movement wave 0's part 0b1
+      // (before it, a frame of `dt` fell short of v^2/2g by v dt / 2): `offUp` itself, within g dt^2 / 8.
+      ok(b.ledge.lastLetGo === 'jumped off a little' && Math.abs(vy - Math.sqrt(2 * G * up)) < 1e-9 && Math.abs(out - push) < 1e-9 && Math.abs(top - y0 - up) < 0.01 && b.grounded, `${fps} fps, Space${key ? ` with ${key.slice(3)}` : ''} at a lone lip: a small jump off the wall, up at ${n3(vy)} m/s and out at ${n3(out)} m/s (offPush ${push}), rising ${n3(top - y0)} m (offUp ${up}, the movement's own flight at every rate), and down on the ground`);
     }
   }
   resetClimbTune();

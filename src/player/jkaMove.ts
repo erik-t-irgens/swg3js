@@ -94,8 +94,13 @@ export interface MoveEvents {
   flip: Dir | null;
   /** A roll began: which way, relative to the command (forward, back, left, right). */
   rolled: Dir | null;
-  /** Set on the frame the feet touch down: the client's landing "delta" (fall energy in its units). */
-  landed: number | null;
+  /**
+   * On the frame the feet touch down, the client's landing "delta" (fall energy in its units, nought or more); below nought
+   * (-1) on every other frame. A number on every frame, never null (movement wave 0, part 0b1): the step's report is one
+   * kept record, and a field that held null and then a fraction made a fresh number at every landing (16 bytes,
+   * `jumpAlloc.test.ts`), where one that only ever holds numbers is written in place.
+   */
+  landed: number;
   /** The landing ended a force jump (or fell far): the absorbing landing rather than the hop. */
   forceLanded: boolean;
   damage: number;
@@ -146,12 +151,38 @@ export class JkaMovement {
   forceLevel = 3;
   /** Answers a clip's length in seconds, so the special jumps know when they end. */
   clipDuration: (anim: string) => number | null = () => null;
+  /**
+   * What this step's move adds to `vel.y * dt`, in metres, so the body moves at the frame's average speed rather than its
+   * end speed (movement wave 0, part 0b1): half the gravity the step took, times the frame's seconds squared, upward, on a
+   * step that took gravity, and nought on one that took none. The velocity stays the end speed; moving by it alone, a plain
+   * jump peaked ½·v·dt short of its height (4.8 cm at 60 fps, 14 at 20), where with this it peaks at 0.80 m within
+   * g·dt²/8 at every frame rate, as the climbing's own flights already move (`barSwing.ts`'s exact parabola), and as Jedi
+   * Academy's own slide move does (it moves at the mean of the frame's first and last upward speed). Written on every frame
+   * of the body: by every step, by the 'swg' profile's own line, and nought by the swim, which takes no step (`Player.update`
+   * and the harness's frame), so the move that adds it never reads a stale one. The player's and the harness's move add it;
+   * the grapple takes it off a move the rope holds up, `RopeConstraint.held`, whose swing it would wind up, and off a haul,
+   * which writes the velocity whole. Begun at -0, a nought held as a fraction is (a field that will hold a fraction begins
+   * as one), so nothing is lifted before a step says so.
+   */
+  moveLift = -0;
+  /**
+   * The step's report: one record a body, written afresh by every step and read before the next (a record made a step was
+   * 144 bytes a frame, `jumpAlloc.test.ts`). Its three fields that hold fractions begin as fractions (`landed` below nought,
+   * none); every step writes them before anything reads.
+   */
+  private readonly ev: MoveEvents = { jumped: false, forceJumpStarted: false, flip: null, rolled: null, landed: -0.5, forceLanded: false, damage: 0, special: null, heading: null, rollSaved: 0.5, fell: 0.5 };
   private jumpHeld = false;
   private forceJumping = false;
   private jumpStartY = Number.NaN;
   private apexY = Number.NaN;
   private wasGrounded = true;
   private lastVy = 0;
+  /**
+   * Where the last step began, metres up, and its seconds (part 0b1): with the lift its move took, the frame that came down
+   * onto the ground, for the speed at the touch (`PM_CrashLand`'s own sum, in `step`). Begun at -0, as fractions.
+   */
+  private lastY = -0;
+  private lastDt = -0;
   /** Seconds left in a roll; the roll's direction, in units a second. */
   private rollLeft = 0;
   private rollDir: Dir | null = null;
@@ -178,6 +209,7 @@ export class JkaMovement {
     this.jumpStartY = Number.NaN;
     this.apexY = Number.NaN;
     this.wasGrounded = true;
+    this.moveLift = 0;
     this.endSpecial();
   }
 
@@ -249,10 +281,30 @@ export class JkaMovement {
 
   /**
    * One step. `vel` and `pos` are in metres; `grounded` is the character controller's verdict
-   * from the previous step. `force` reports the pool and spends from it.
+   * from the previous step. `force` reports the pool and spends from it. Answers the movement's one kept report
+   * (part 0b1), written afresh by this step and overwritten by the next: read it before stepping again, and keep none of it.
+   * `moveLift` says what this step's move adds to the velocity's.
    */
   step(dt: number, vel: THREE.Vector3, pos: THREE.Vector3, grounded: boolean, cmd: MoveCommand, force: { value: number; spend: (n: number) => void }): MoveEvents {
-    const ev: MoveEvents = { jumped: false, forceJumpStarted: false, flip: null, rolled: null, landed: null, forceLanded: false, damage: 0, special: null, heading: null, rollSaved: 0, fell: 0 };
+    const ev = this.ev;
+    ev.jumped = false;
+    ev.forceJumpStarted = false;
+    ev.flip = null;
+    ev.rolled = null;
+    ev.landed = -1;
+    ev.forceLanded = false;
+    ev.damage = 0;
+    ev.special = null;
+    ev.heading = null;
+    ev.rollSaved = 0;
+    ev.fell = 0;
+    // The lift the last frame's move took, as the hook left it (the landing below reads it); then none taken yet, so no lift
+    // for this frame's move (each branch that takes gravity below says its own).
+    const liftWas = this.moveLift;
+    this.moveLift = 0;
+    // The lift of a step that takes the frame's gravity (`moveLift`): half of it, over the frame, in metres. Each of the four
+    // places below that takes gravity writes it.
+    const airLift = 0.5 * JKA.gravity * UNIT * dt * dt;
     // Metres to units for the client's arithmetic.
     let vx = vel.x / UNIT;
     let vy = vel.y / UNIT;
@@ -267,8 +319,26 @@ export class JkaMovement {
     // How far this landing came down, in units, for the landing roll below.
     let fellUnits = 0;
     if (grounded && !this.wasGrounded) {
-      // PM_CrashLand: the landing speed squared, scaled, decides the animation and any damage.
-      const landing = Math.min(0, this.lastVy);
+      // PM_CrashLand: the landing speed squared, scaled, picks the landing's animation and whether a crouched landing rolls
+      // (`landingRoll`, below); the damage goes by the height fallen past your reach (`fell`, below), not by this. The
+      // client's speed is the one at the touch: it solves √(vs² + 2·g·drop) from the frame's start speed and its drop to the
+      // ground. Ours, since the move is at the frame's average speed (part 0b1): the frame's end speed overshot the touch by up
+      // to a frame's gravity, a hop reading 5.8 to 6.5 m/s where it came down at 5.7. A frame whose move took the lift moved
+      // on the parabola, so the same sum is solved from where that frame began (`lastY`) and how fast (vs, the end speed less
+      // the frame's gravity, 2·lift/dt), g the lift's own (2·lift/dt²). Three parts of it are ours, not the client's: the
+      // drop held at nought for a body already coming down as the frame began that the controller stood higher than it began
+      // (a step up: it cannot have touched above where it began, so the speed it began the frame with); the answer never
+      // faster than the end speed; and where the sum is not above nought (den ≤ 0) the end speed, where the client's returns
+      // with no landing at all (below nought).
+      let landing = Math.min(0, this.lastVy);
+      if (liftWas !== 0 && landing < 0 && this.lastDt > 0) {
+        const g = (2 * liftWas) / (this.lastDt * this.lastDt);
+        const vs = this.lastVy * UNIT + g * this.lastDt;
+        let drop = this.lastY - pos.y;
+        if (vs <= 0 && drop < 0) drop = 0;
+        const den = vs * vs + 2 * g * drop;
+        if (den > 0) landing = Math.max(landing, -Math.sqrt(den) / UNIT);
+      }
       let delta = landing * landing * 0.0001;
       ev.landed = delta;
       const fell = Number.isFinite(this.apexY) ? (this.apexY - pos.y) / UNIT : 0;
@@ -287,15 +357,24 @@ export class JkaMovement {
       // A wall run or a flip ends on touching down (its stop and landing clips play out on the ground).
       if (this.special && !/_STOP$|RELEASE/.test(this.special)) this.endSpecial();
     }
+    // Where this frame begins and its seconds, for the next step's landing.
+    this.lastY = pos.y;
+    this.lastDt = dt;
     if (!grounded) this.apexY = Number.isFinite(this.apexY) ? Math.max(this.apexY, pos.y) : pos.y;
 
     const speed = JKA.speed * (cmd.walk ? JKA.walkScale : 1) * (cmd.crouch && grounded ? JKA.duckScale : 1) * cmd.speedScale;
     wish.set(0, 0, 0).addScaledVector(cmd.forward, cmd.fmove).addScaledVector(cmd.right, cmd.smove);
     wish.y = 0;
-    // PM_CmdScale: a diagonal command is not faster than a straight one.
+    // PM_CmdScale: a diagonal command is not faster than a straight one. (The command's length is V8's own `Math.hypot`
+    // written out, each part over the larger, squared and summed, the root times the larger: the same to the bit for every
+    // finite command, where the builtin made a fresh array and number a call. `jumpMend.test.ts` holds the two equal.)
     const max = Math.max(Math.abs(cmd.fmove), Math.abs(cmd.smove));
-    const total = Math.hypot(cmd.fmove, cmd.smove);
-    const scale = max > 0 ? (speed * max) / total : 0;
+    let scale = 0;
+    if (max > 0) {
+      const f = Math.abs(cmd.fmove) / max;
+      const s = Math.abs(cmd.smove) / max;
+      scale = (speed * max) / (Math.sqrt(f * f + s * s) * max);
+    }
     const wishSpeed = wish.length() * scale;
     if (wishSpeed > 0) wishDir.copy(wish).normalize();
     else wishDir.set(0, 0, 0);
@@ -305,7 +384,11 @@ export class JkaMovement {
       this.rollLeft -= dt;
       vx = this.rollVel.x;
       vz = this.rollVel.z;
-      if (!grounded) vy -= JKA.gravity * dt;
+      if (!grounded) {
+        vy -= JKA.gravity * dt;
+        // The move at the frame's average speed (`moveLift`): half the gravity taken, over the frame, in metres.
+        this.moveLift = airLift;
+      }
       vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
       this.lastVy = vy;
       this.wasGrounded = grounded;
@@ -314,7 +397,7 @@ export class JkaMovement {
     // Touching down crouched while moving rolls out of the landing and absorbs some of it: a third of it
     // stays (`rollDivisor`, 3 until progress raises it), and none at all from no higher than `rollFree`
     // metres (nought until Acrobatics reaches it). What the roll took off is said (`rollSaved`).
-    const landingRoll = ev.landed !== null && ev.landed >= 2 && cmd.crouch && wishSpeed > 0;
+    const landingRoll = ev.landed >= 2 && cmd.crouch && wishSpeed > 0;
     if (landingRoll) {
       const before = ev.damage;
       ev.damage = Math.round(ev.damage / (cmd.rollDivisor ?? 3));
@@ -356,6 +439,7 @@ export class JkaMovement {
       if (!(pos.y >= this.jumpStartY)) this.jumpStartY = pos.y;
       this.startSpecial(release, ev);
       vy -= JKA.gravity * dt;
+      this.moveLift = airLift;
       vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
       this.lastVy = vy;
       this.wasGrounded = grounded;
@@ -384,6 +468,7 @@ export class JkaMovement {
           this.jumpHeld = true;
         }
         vy -= JKA.gravity * dt;
+        this.moveLift = airLift;
         vel.set(vx * UNIT, vy * UNIT, vz * UNIT);
         this.lastVy = vy;
         this.wasGrounded = grounded;
@@ -396,8 +481,16 @@ export class JkaMovement {
     }
 
     if (grounded) {
-      // PM_Friction on the ground plane.
-      const s = Math.hypot(vx, vz);
+      // PM_Friction on the ground plane. (The speed is V8's own `Math.hypot` written out, as the command's length above.)
+      const ax = Math.abs(vx);
+      const az = Math.abs(vz);
+      const top = ax > az ? ax : az;
+      let s = 0;
+      if (top > 0) {
+        const nx = ax / top;
+        const nz = az / top;
+        s = Math.sqrt(nx * nx + nz * nz) * top;
+      }
       if (s < 1) {
         vx = 0;
         vz = 0;
@@ -542,6 +635,7 @@ export class JkaMovement {
       }
       if (!cmd.jump) this.jumpHeld = false;
       vy -= JKA.gravity * dt;
+      this.moveLift = airLift;
     } else if (!cmd.jump) this.jumpHeld = false;
 
     // PM_Accelerate: ground and air share the rule, the air just gets less of it.

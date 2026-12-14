@@ -36,7 +36,7 @@ import { edgeGround, PLANE_REACH, slopeGround, SlopeRule } from '../../../src/pl
 import { BodyAnim } from '../../../src/anim/bodyAnim.ts';
 import { ANIM_TUNE_SHIPPED, type AnimTune } from '../../../src/anim/animTune.ts';
 import { MX } from '../../../src/anim/animRules.ts';
-import { oldTexts, REPO } from './oldModules.ts';
+import { oldTexts, REPO, unmendedTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -50,8 +50,14 @@ const { THREE, makePhysics, heightChunk, ground, box } = harness;
 
 /** The commit wave 2b was built on (the polish round), whose own harness the day-one trace is held to. */
 const BEFORE_2B = '7424bad';
-/** The digest of the 'before' traces, recorded from 7424bad's own harness: what a checkout with no history is held to. */
+/**
+ * The digest of the 'before' traces recorded from 7424bad's own harness, what a checkout with no history is held to: since
+ * movement wave 0's part 0b1, the traces of today's harness with the jump mend taken out (`unmendedTexts`), which are
+ * 7424bad's own frame for frame where git can hand it over.
+ */
 const BEFORE_TRACE = 'dca7e6659d19254d';
+/** The digest of today's 'before' traces, the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
+const MENDED_TRACE = 'd6a597a5be13b92d';
 
 type Harness = typeof harness;
 type Body = InstanceType<Harness['TestBody']>;
@@ -723,7 +729,13 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
 {
   const old = oldTexts(['tools/swg/tests/grappleBody.ts'], BEFORE_2B);
   const oldH = old ? await loadHarness(old) : null;
+  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on today's
+  // harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by 7424bad's own traces where
+  // git hands them over and by the digest recorded from them (BEFORE_TRACE) where it cannot; today's own traces by their
+  // digest (MENDED_TRACE).
+  const un = await loadHarness(unmendedTexts());
   const now: number[][] = [];
+  const unTraces: number[][] = [];
   rule('before');
   // Wave 4's ledges are a switch of their own, held to its own day one (wave4DayOne.test.ts): 'before' here, since the
   // harness this compares with had none (the haul up the face ends under a lip a hang now takes).
@@ -734,21 +746,24 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   // is the very thing it mends.)
   LOCO_TUNE.step.rule = 'before';
   for (const s of scenes) {
-    const a = await s.run(harness, 60);
-    now.push(a);
+    now.push(await s.run(harness, 60));
+    const a = await s.run(un, 60);
+    unTraces.push(a);
     if (oldH) {
       const b2 = await s.run(oldH, 60);
-      ok(same(a, b2), `day one, ${s.name}: the harness at 'before' is ${BEFORE_2B}'s own, frame for frame (${firstDiff(a, b2)})`);
+      ok(same(a, b2), `day one, ${s.name}: the harness at 'before' (the jump mend taken out) is ${BEFORE_2B}'s own, frame for frame (${firstDiff(a, b2)})`);
     }
   }
   restore();
   CLIMB_TUNE.ledges = 'on';
   CLIMB_TUNE.wall = 'on';
   LOCO_TUNE.step.rule = 'mended';
-  const digest = createHash('sha1').update(now.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
-  if (oldH) note(`the 'before' traces' digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to)`);
-  else note(`git cannot hand over ${BEFORE_2B}'s harness here: the 'before' traces are held to the digest recorded from it`);
-  ok(digest === BEFORE_TRACE, `and their digest is the one recorded from ${BEFORE_2B}'s own harness (${digest})`);
+  const digest = createHash('sha1').update(unTraces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
+  const mended = createHash('sha1').update(now.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
+  if (oldH) note(`the 'before' traces with the mend taken out have the digest ${digest} (BEFORE_TRACE, which a checkout with no history is held to); with the mend, ${mended} (MENDED_TRACE)`);
+  else note(`git cannot hand over ${BEFORE_2B}'s harness here: the 'before' traces with the mend taken out are held to the digest recorded from it`);
+  ok(digest === BEFORE_TRACE, `and the 'before' traces with the mend taken out have the digest recorded from ${BEFORE_2B}'s own harness (${digest})`);
+  ok(mended === MENDED_TRACE, `and today's 'before' traces, the mend in, the digest recorded from today's code (${mended})`);
 }
 
 // ---- the falling loop and no hop for a slide (`BodyAnim.slide`) ---------------------------------------------------------------
@@ -822,10 +837,26 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   ok(!(await vee(fan)).rests, 'mutation: the fan keeping no face: a body in the V no longer rests (two faces hold it up only where the capsule touches both, which the fan alone finds; the edge probe, finding the faces at the V\'s crease, slides it)');
   const edgeWord = await mutant('src/player/slopeRule.ts', 'return walkable || !steep;', 'return true;');
   ok(endY(await onPeak(edgeWord, 'trimesh', 80, 0.1, 60)) > 9.5, "mutation: an edge always the controller's word: the body perches on the ridge again (the review's finding)");
+  // (Movement wave 0, part 0b1: the next two were each held by one drop on the ridge's very top at 60 frames a second, and
+  // where a drop balanced on the edge itself comes to rest rides a hair: under the code before the jump mend (59f8acc) as
+  // under today's, a drop a millimetre to one side or a millimetre higher perches or slides the other way, either mutant.
+  // Each is now held over a grid of drops, its very top and 0.5 mm to 2 cm off it at 30, 60 and 144: the rule as shipped
+  // slides off from every one of them and the mutant perches on some.)
+  const PEAK_OFFS = [0, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02];
+  const perches = async (H: Harness, kind: 'terrain' | 'trimesh'): Promise<number> => {
+    let n = 0;
+    for (const fps of [30, 60, 144]) for (const off of PEAK_OFFS) if (endY(await onPeak(H, kind, 80, off, fps)) > 9.5) n++;
+    return n;
+  };
+  const drops = 3 * PEAK_OFFS.length;
+  const shippedTrimesh = await perches(harness, 'trimesh');
+  const shippedTerrain = await perches(harness, 'terrain');
   const noClipFace = await mutant('src/player/slopeRule.ts', 'if (!steep) this.keep(n.x, n.y, n.z);', 'if (false) this.keep(n.x, n.y, n.z);');
-  ok(endY(await onPeak(noClipFace, 'trimesh', 80, 0, 60)) > 9.5, "mutation: the edge's face on the body's side not kept for the clip: a body on the ridge's very top is held there, its fall piling up against the edge");
+  const clipPerched = await perches(noClipFace, 'trimesh');
+  ok(shippedTrimesh === 0 && clipPerched > 0, `mutation: the edge's face on the body's side not kept for the clip: a body on the ridge's very top is held there, its fall piling up against the edge (${clipPerched} of ${drops} drops on and beside a model's 80 degree ridge top perch, against ${shippedTrimesh} under the rule as shipped)`);
   const noSkew = await mutant('src/player/slopeRule.ts', 'const s = Math.sin(EDGE_SKEW);', 'const s = 0;');
-  ok(endY(await onPeak(noSkew, 'terrain', 80, 0, 60)) > 9.5, "mutation: the edge probe's rays parallel to an axis: on the terrain's ridge top the heightfield misses them once the body is a hair off its grid line, and the body perches again");
+  const skewPerched = await perches(noSkew, 'terrain');
+  ok(shippedTerrain === 0 && skewPerched > 0, `mutation: the edge probe's rays parallel to an axis: on the terrain's ridge top the heightfield misses them once the body is a hair off its grid line, and the body perches again (${skewPerched} of ${drops} drops on and beside the terrain's 80 degree ridge top, against ${shippedTerrain} as shipped)`);
   const planeAlways = await mutant('src/player/slopeRule.ts', 'if (d <= PLANE_HOLD && d >= -PLANE_HOLD) {', 'if (true) {');
   ok(groundedBetween(await offLip(planeAlways, 'terrain', 65, 60), 2, LIP_TOP - 0.5), 'mutation: the kept plane held whatever the height: a body walked off a lip is still ground on the steep face below it');
   const stillAlways = await mutant('src/player/slopeRule.ts', 'if (dx <= STILL_HOLD && dx >= -STILL_HOLD && dy <= STILL_HOLD && dy >= -STILL_HOLD && dz <= STILL_HOLD && dz >= -STILL_HOLD) {', 'if (true) {');
@@ -833,8 +864,12 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   const hangs = await mutant('src/player/slopeRule.ts', 'if (floorNy >= cosLimit && this.slid > 0 && ', 'if (floorNy >= cosLimit && false && ');
   // Wave 3's crease covers a slide landing in a crease too, so this check of the slide's own floor rule is made with it
   // off (the two cover for each other; wave 3's crease suite mutates its own half).
+  // (Part 0b1: which slide hangs, and how high, turns on where a frame's step leaves the body as it comes to the floor, and
+  // so on the rate and its jump mend: the three slides once held at 60 alone are held at 60 and 144, the shipped check's
+  // own rates.)
   LOCO_TUNE.slopeCrease = 'before';
-  const hung = Math.max(await slideToFloor(hangs, 'trimesh', 89, 6, 60), await slideToFloor(hangs, 'trimesh', 89, 7.3, 60), await slideToFloor(hangs, 'terrain', 89, 6, 60));
+  let hung = 0;
+  for (const fps of [60, 144]) hung = Math.max(hung, await slideToFloor(hangs, 'trimesh', 89, 6, fps), await slideToFloor(hangs, 'trimesh', 89, 7.3, fps), await slideToFloor(hangs, 'terrain', 89, 6, fps));
   LOCO_TUNE.slopeCrease = 'floor';
   ok(hung > 0.2, `mutation: a sliding body's floor counted wherever the ray meets it: a slide down an 89 degree face hangs ${hung.toFixed(2)} m over the floor again`);
   // And keeping a verdict changes none: the rule kept against the rule asking afresh every frame, frame for frame.

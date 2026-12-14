@@ -35,8 +35,15 @@ const note = (what: string) => console.log(`note ${what}`);
 const root = repoRoot(import.meta.url);
 const text = (rel: string) => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const tune = (): AnimTune => JSON.parse(JSON.stringify(ANIM_TUNE_SHIPPED)) as AnimTune;
-/** The digest of the 'before' trace, recorded from 62143fe's own modules: what a checkout with no history is held to. */
-const BEFORE_TRACE = '65310a9dbe121054';
+/**
+ * The digest of the 'before' trace, recorded from 62143fe's own modules: what a checkout with no history is held to. Since
+ * movement wave 0's part 0b1 with the jump mend (the body moved at the frame's average speed); `BEFORE_MEND_TRACE` was it
+ * before, and `BEFORE_MEND`'s movement out of git gives that again below.
+ */
+const BEFORE_TRACE = '09ed9166cdeda59e';
+/** The commit before the jump mend, and the trace's digest under its movement (moved by the velocity alone). */
+const BEFORE_MEND = '59f8acc';
+const BEFORE_MEND_TRACE = '65310a9dbe121054';
 
 /** A rig that has the clips it is given and records what it is asked to play. */
 class Recorder implements AnimRig {
@@ -65,11 +72,11 @@ type BodyCls = new (t: AnimTune, unit: number) => BodyAnim;
  * Force jump's `forceMove`, the landing; each frame in the air `vy` written and the loop asked. The ground is level at
  * nought until the feet leave it, then `floor` metres (a jump off something). The air's loop each frame, and when it is.
  */
-function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floor: number, Cls: BodyCls = BodyAnim) {
+function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floor: number, Cls: BodyCls = BodyAnim, J: typeof JkaMovement = JkaMovement, mend = true) {
   const dt = 1 / fps;
   const rig = new Recorder();
   const body = new Cls(t, UNIT);
-  const jka = new JkaMovement();
+  const jka = new J();
   jka.forceLevel = level;
   jka.reset();
   const pos = new THREE.Vector3(), vel = new THREE.Vector3();
@@ -88,8 +95,12 @@ function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floo
       forced = true;
       body.forceMove();
     }
-    if (ev.landed !== null && i > 0) return { air, rig, body, jumped, forced, landed: ev.landed };
+    // A landing: a number of nought or more (below nought for none since part 0b1; null for none in the movement before it).
+    if (ev.landed !== null && ev.landed >= 0 && i > 0) return { air, rig, body, jumped, forced, landed: ev.landed };
+    // Moved as the player's update moves the body: the velocity over the frame and the step's lift (movement wave 0, part
+    // 0b1; `mend` false is the movement before it, an older `JkaMovement` that has no lift).
     pos.addScaledVector(vel, dt);
+    if (mend && jka.moveLift !== 0) pos.y += jka.moveLift;
     if (!grounded && pos.y <= ground && vel.y < 0) {
       pos.y = ground;
       grounded = true;
@@ -363,11 +374,11 @@ function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floo
 {
   const FILES = ['src/anim/bodyAnim.ts', 'src/anim/animRules.ts', 'src/anim/animTune.ts'];
   const old = await loadOldMany(FILES, ['src/anim/bodyAnim.ts', 'src/anim/animTune.ts'], BEFORE_POLISH);
-  const trace = (Cls: BodyCls, t: AnimTune): string[] => {
+  const trace = (Cls: BodyCls, t: AnimTune, J: typeof JkaMovement = JkaMovement, mend = true): string[] => {
     const rows: string[] = [];
     for (const fps of [30, 60, 144]) {
       for (const [level, held, floor] of [[0, 0.05, 0], [0, 0.05, -8], [3, 0.08, 0], [3, 0.6, -8], [0, 0.05, -30]] as const) {
-        const j = jumpThrough(t, fps, level, held, floor, Cls);
+        const j = jumpThrough(t, fps, level, held, floor, Cls, J, mend);
         rows.push(`${fps} ${level} ${held} ${floor} ${j.jumped} ${j.forced} ${j.landed} ${j.air.map((a) => a.loop ?? '-').join(',')} ${j.rig.played.map((p) => `${p.clip}@${p.from}/${p.fadeIn}`).join(',')} ${j.body.landing} ${j.body.forceAir}`);
         // The landing it makes.
         const rig = new Recorder();
@@ -401,6 +412,20 @@ function jumpThrough(t: AnimTune, fps: number, level: number, held: number, floo
   } else note(`git cannot hand over ${BEFORE_POLISH}'s modules here: the 'before' trace is held to the digest recorded from them`);
   if (BEFORE_TRACE) ok(digest === BEFORE_TRACE, `and its digest is the one recorded from ${BEFORE_POLISH}'s own modules (${digest})`);
   else assert.ok(old, 'a recorded digest, or git');
+  // Movement wave 0, part 0b1: the jump mend moves the body over the frame at its average speed, which moves this trace's
+  // heights and landing speeds. Its digest is recorded again (BEFORE_TRACE), and held here: the movement before the mend
+  // (59f8acc's `JkaMovement` out of git, moved by its velocity alone) gives the digest recorded before it, and every row
+  // that moved is a jump's (the throw, the swim and the drop below them, which no jump moves, do not).
+  const mendOld = await loadOldMany(['src/player/jkaMove.ts'], ['src/player/jkaMove.ts'], BEFORE_MEND);
+  if (mendOld) {
+    const [oj] = mendOld as [{ JkaMovement: typeof JkaMovement }];
+    const un = trace(BodyAnim, beforeAnimTune(), oj.JkaMovement, false);
+    const was = createHash('sha1').update(un.join('\n')).digest('hex').slice(0, 16);
+    ok(was === BEFORE_MEND_TRACE, `before the jump mend (${BEFORE_MEND}'s movement out of git, moved by its velocity alone) the trace is the one recorded before it (${was})`);
+    const moved = now.map((r, i) => (r !== un[i] ? i : -1)).filter((i) => i >= 0);
+    const jumps = 3 * 5 * 2;
+    ok(now.length === un.length && moved.length > 0 && moved.every((i) => i < jumps), `and with the mend only the jumps' rows moved (${moved.length} of ${jumps}: ${moved.join(', ')}), the throw, the swim and the drop alike`);
+  } else note(`git cannot hand over ${BEFORE_MEND}'s movement here: the trace before the jump mend is not asked`);
   // The new fields, written under 'before', move nothing.
   const b = new BodyAnim(beforeAnimTune(), UNIT);
   const r = new Recorder();

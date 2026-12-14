@@ -52,8 +52,13 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 const RATES = [30, 60, 144, 240] as const;
 const FREE_PIECES = extraIds().slice(18);
-/** The digest of every frame of every drive of the owner's pieces, at every rate. */
-const RECORDED = 'c3f1f0372b9286274d099d980566c1086830c6889822b2454257059616c331ad';
+/**
+ * The digest of every frame of every drive of the owner's pieces, at every rate. Movement wave 0, part 0b1 recorded it again with
+ * the jump mend (the body moved over a frame the step took gravity in at the frame's average speed; every body is 59f8acc's frame
+ * for frame up to a frame whose move took the lift, `mendDigests.test.ts`): it was
+ * c3f1f0372b9286274d099d980566c1086830c6889822b2454257059616c331ad.
+ */
+const RECORDED = '6bf3e2642450b010f2884210486a93d786e9125c8bac5633559d10f1dfa40007';
 const trace = createHash('sha256');
 let frames = 0;
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];

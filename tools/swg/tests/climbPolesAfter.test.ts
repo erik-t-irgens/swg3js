@@ -31,24 +31,30 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
-/** `5421344`'s own session (recorded at that commit, nothing of the round yet written): the switches' other settings must give it to the bit. */
+/**
+ * `5421344`'s own session (recorded at that commit, nothing of the round yet written): the switches' other settings must give it to
+ * the bit. Movement wave 0, part 0b1 recorded the climb, the jump and the floor again here and below with the jump mend (the body moved
+ * over a frame the step took gravity in at the frame's average speed; every body is 59f8acc's frame for frame up to a frame whose
+ * move took the lift, `mendDigests.test.ts`), so the other settings give `5421344`'s with the mend; the top took no lift. What
+ * they were is kept beside each.
+ */
 const BEFORE: Record<PoleScene, { digest: string; frames: number }> = {
-  climb: { digest: 'dce2c8d83f0ef800b231108b1e36cc08e80808d5979bc4247558b524cee11462', frames: 14457 },
+  climb: { digest: 'a106377281920de119f7682f7f13a6a0227e86dec1c58b74e24ee14db3fd147f', frames: 14457 }, // was dce2c8d83f0ef800b231108b1e36cc08e80808d5979bc4247558b524cee11462
   // (Maker B's, recorded 2026-11-18 at `5421344`'s own code in a scratch copy of that commit.)
-  jump: { digest: 'bb63d2c9198b7b0147dde97f0707d797c9bad6616c372817554fd3338fb944ce', frames: 9433 },
+  jump: { digest: '29da661066a82da87f150b8aa692cc34690a49263e64734d4cb7f4b0d8dc1c46', frames: 9433 }, // was bb63d2c9198b7b0147dde97f0707d797c9bad6616c372817554fd3338fb944ce
   top: { digest: 'cc2a4f60efaa2f78bd0cb2da18459f3d2ee99184f2b9b9e378b5c06bc78e4e1b', frames: 3271 },
-  floor: { digest: 'f6ac63556eacc38d7ed8fffced72ca8745ae3ef726b2cd23c6be24a663954a4b', frames: 3508 },
+  floor: { digest: 'b88bebd931113447a6c437be9b33cf3d89dc5a0b04a07bedd04973354e65eb0e', frames: 3508 }, // was f6ac63556eacc38d7ed8fffced72ca8745ae3ef726b2cd23c6be24a663954a4b
 };
 /** The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18); maker B's from his first pass. */
 const SHIPPED: Record<PoleScene, { digest: string; frames: number }> = {
-  climb: { digest: 'e9a36c2c797eb301bed6691129018325418b6e7250ef2b6da6f276090ddb8a52', frames: 14457 },
+  climb: { digest: 'c4c8d1ee5ed355b4465b6cc61e143640605b763c1ffaefa5f4e22eeb49d9ec3a', frames: 14457 }, // was e9a36c2c797eb301bed6691129018325418b6e7250ef2b6da6f276090ddb8a52
   // (The fixer's, 2026-11-18: maker B's own was 64ada0a7…, which the makers' code still gives. Two mends moved it: the flight's
   // turn and ease on the frame's own step at 30, 144 and 240 (the catcher had written the shared frame record a physics step's
   // time), and the jump's way never toward the pole (the body grabs a few micrometres off the line the scene lays, so the view to
   // the right pole runs a hair toward the held one and is mirrored by about 1e-5).)
-  jump: { digest: 'c61d7276692598360945dd048db95af55c424063055c01702265f2aabe6985d8', frames: 9433 },
+  jump: { digest: '6b23ec073388a3495de2f9efecf04474a834c4fd5929e60598e41a629a957eb8', frames: 9433 }, // was c61d7276692598360945dd048db95af55c424063055c01702265f2aabe6985d8
   top: { digest: '0c1cc050fd7217e42bcf6ac8303e7b2a1c54ed9915bff3eea458b1bafaa6b99d', frames: 3271 },
-  floor: { digest: '8aa4999678035f9548ebb05295e16fcf5b933b1de9667e86cba19ac927872447', frames: 3508 },
+  floor: { digest: 'c65cdb505238c994fe1737890b38053e3f3d31846887e528b2f53c98d01d2490', frames: 3508 }, // was 8aa4999678035f9548ebb05295e16fcf5b933b1de9667e86cba19ac927872447
 };
 
 const MORE = new Float64Array(11);
@@ -136,7 +142,7 @@ for (const scene of ['climb', 'jump', 'top', 'floor'] as const) {
       // (Maker A's scene tops out onto a hang from the pole's top; maker B's take the pole by the wall climb too, whatever then follows.)
       const offOk = scene === 'climb' ? runs.every((r) => r.held[0] === 'wall' && r.held[r.held.length - 1] === 'ledge') : runs.every((r) => r.held[0] === 'wall');
       ok(offOk, `${scene}: with the round's switches at their other settings every rate's E and W take the pole by the wall climb${scene === 'climb' ? ', which tops out onto a hang from its top' : ''} (${rows})`);
-      ok(frames === BEFORE[scene].frames && base === BEFORE[scene].digest, `${scene}: ... and every frame of it is the feedback round II commit's to the bit (${frames} frames, the trace's digest ${base.slice(0, 16)})`);
+      ok(frames === BEFORE[scene].frames && base === BEFORE[scene].digest, `${scene}: ... and every frame of it is the feedback round II commit's, with the jump mend, to the bit (${frames} frames, the trace's digest ${base.slice(0, 16)})`);
     } else {
       console.log(`     ${scene}, at the round's shipped settings: ${frames} frames, digest ${own}`);
       const told = scene === 'climb' ? '' : `; ${counts.map((c, i) => `${RATES[i]}: ${c.flights} jump, ${c.catches} caught, ${c.slides} slid, ${c.tops} topped, ends '${c.end}'`).join('; ')}`;

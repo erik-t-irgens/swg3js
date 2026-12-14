@@ -2097,16 +2097,38 @@ export class RopeConstraint {
    */
   free = 0.5;
   reel = 0.5;
+  /**
+   * The move's lift this frame, metres straight up (`JkaMovement.moveLift`, written by the caller; nought for none): off
+   * the rope the body moves at the frame's average speed, the velocity plus this over the frame (movement wave 0, part
+   * 0b1). Begun at -0, a nought held as a fraction is (a field that will hold a fraction begins as one), so a caller that
+   * never writes it lifts nothing.
+   */
+  lift = -0;
+  /**
+   * The rope held the body up this frame (part 0b1): it took outward speed off it with the hand under the pivot, so it bore
+   * the body's weight. The caller then takes the lift off the move, and the frame moves by its velocity alone, the swing's
+   * own step as it always was. A swing is no free flight: the lift's share of gravity, taken where the frame began, gained
+   * a 20 m pendulum 6 % of its energy in 20 s at 144 fps, 15 % at 60 and 51 % at 20, where the velocity alone keeps it to
+   * 0.2 %; and a still hang moved by the velocity and the lift sat ½·g·dt² inside its length, 2.5 cm at 20 fps and 2.8 mm
+   * at 60 (`ropeHang.test.ts`). Elsewhere, the rope only bounding the move (the hand above the pivot, a body jumping beside
+   * the wall its line is in), the lift stays, less its share out along the rope past what the rope allows, which `apply`
+   * takes off in its correction: so a jump with the line in is the plain jump at every rate (`ropeHang.test.ts`, on
+   * `grapple.test.ts`'s scene).
+   */
+  held = false;
 
   reset(): void {
     this.taut = false;
     this.caught = 0;
+    this.held = false;
   }
 
   /**
    * Before the move: cap the outward speed of the rope point `p` from the pivot `w`, and say how far to put it
    * back (`corr`). `bounce` is the catch's restitution, `beta` the share of a drift put back, `tautEps` the
-   * slack under which the rope is taut. Answers whether it is taut.
+   * slack under which the rope is taut. Answers whether it is taut. Since movement wave 0's part 0b1 it also writes
+   * `held` (the catch bore the body up, the hand under the pivot: the caller drops the move's lift), and, not held, takes
+   * off `corr` the share of `lift` that would carry the rope point out past what the rope allows.
    */
   apply(
     vel: { x: number; y: number; z: number },
@@ -2127,6 +2149,7 @@ export class RopeConstraint {
     const dist = len3(rx, ry, rz);
     if (!(dist > 1e-6)) {
       this.taut = false;
+      this.held = false;
       return false;
     }
     rx /= dist;
@@ -2146,12 +2169,29 @@ export class RopeConstraint {
     }
     // Taut: at the length (or past it), or caught this frame.
     this.taut = slack <= tune.tautEps || this.caught > 0;
+    // Held up (part 0b1): a catch with the hand under the pivot bore the body's weight. The caller takes the lift off.
+    this.held = this.caught > 0 && ry < 0;
     // The drift past the length, put back in place and not in the velocity.
     if (slack < 0) {
       const back = -slack * tune.beta;
       corr.x = -rx * back;
       corr.y = -ry * back;
       corr.z = -rz * back;
+    }
+    // Not held up, the move keeps its lift, less the share of it that would carry the rope point out past what the rope
+    // allows (part 0b1): the constraint lets no move out past it, the lift's no more than the velocity's.
+    const out = this.lift * ry;
+    if (!this.held && out > 0) {
+      // The outward speed the catch left (`pv` is never handed in: `beforeMoveOnHull` keeps its own constraint, and the
+      // still rope's pivot has no speed).
+      const vrNow = vel.x * rx + vel.y * ry + vel.z * rz;
+      const over = (vrNow - allowed) * dt + out;
+      if (over > 0) {
+        const cut = over < out ? over : out;
+        corr.x -= rx * cut;
+        corr.y -= ry * cut;
+        corr.z -= rz * cut;
+      }
     }
     return this.taut;
   }

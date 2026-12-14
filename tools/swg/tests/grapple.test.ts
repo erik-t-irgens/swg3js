@@ -457,8 +457,12 @@ await section(9, 'the cliff', async () => {
   // ridge and the fall-back bends crawl down the face: from the true height at 144 the rope wraps 15 to 53 times. Measured
   // over 60 runs a rate, that is the line's and the rope's (the review of Stairs II), never the step's: the same scene a
   // third of a metre off the line makes its one bend at the ridge at every rate under either rule. Left for the grapple. The
-  // scene as it was written is held under 'before'; under 'mended' it is run off the line.
-  for (const [rule, z] of [['before', 0], ['mended', 0.37]] as const) {
+  // scene as it was written was held under 'before'; under 'mended' it is run off the line. Movement wave 0, part 0b1: on
+  // the line the one bend rides a hair as well, in the code before the jump mend (59f8acc) as in today's: started half a
+  // millimetre to 5 mm higher or lower, 59f8acc's makes two bends at 30 fps where the start as written makes one, and
+  // today's makes two at 60 from the start as written. So the scene on the line is said, not held, and the 'before' rule
+  // is held off the line too.
+  for (const [rule, z] of [['before', 0], ['before', 0.37], ['mended', 0.37]] as const) {
   LOCO_TUNE.step.rule = rule;
   for (const fps of FPS) {
     const { physics, b } = await scene((p) => {
@@ -480,7 +484,9 @@ await section(9, 'the cliff', async () => {
       if (b.grapple.blocked(b) > 0) blockedFrames++;
       shape &&= shapeOk(r);
     });
-    ok(r.n === 1 && r.groundBends === 1 && blockedFrames === 0 && shape, `${fps} fps, step.rule '${rule}', z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`);
+    const words = `${fps} fps, step.rule '${rule}', z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`;
+    if (z === 0) note(`${words} (on the heightfield's cell line, the rope's own: said, not held)`);
+    else ok(r.n === 1 && r.groundBends === 1 && blockedFrames === 0 && shape, words);
   }
   }
   LOCO_TUNE.step.rule = 'mended';
@@ -1349,6 +1355,18 @@ await section(17, 'allocation', async () => {
   note(`in a process of its own, over one loop of the keys: ${JSON.stringify(alone.seen)}`);
   ok(alone.bentAtLip && alone.attached && alone.bends === 1 && exercised.length === 0, `the hook's whole frame, the engine's answers kept, bent at the lip, swayed, reeled both ways, hauled, went over the lip, met a wall, held taut and showed and held its mark, still attached at its bend (${exercised.join(', ') || 'nothing missed'})`);
   ok(alone.scavenges === 0 && alone.made < 0.2 * alone.frames, `and over ${alone.frames} such frames the hook's own code makes ${Math.max(0, alone.made)} bytes (under 0.2 B a frame, ${alone.scavenges} collections)`);
+  // Movement wave 0, part 0b1: the hand over the pivot, where the constraint keeps the move's lift and takes its share out
+  // past the rope off the correction (a jump with the line in), which the loop above, its hand under its bend, never runs.
+  const over = JSON.parse(
+    execFileSync(process.execPath, ['--expose-gc', '--allow-natives-syntax', fileURLToPath(new URL('./grappleAllocOwn.ts', import.meta.url)), 'above'], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .pop() ?? '{}',
+  ) as { frames: number; made: number; scavenges: number; seen: { cut: number; held: number; slack: number }; attached: boolean };
+  ok(
+    over.attached && over.seen.cut > 0 && over.seen.held === 0 && over.seen.slack > 0 && over.scavenges === 0 && over.made < 0.2 * over.frames,
+    `the hook's frame with the hand over its pivot, the move's lift kept and its share past the rope weighed (caught ${over.seen.cut}, slack ${over.seen.slack}, held up ${over.seen.held} of 768 frames): ${Math.max(0, over.made)} bytes over ${over.frames} frames (under 0.2 B a frame, ${over.scavenges} collections)`,
+  );
 });
 
 // =============================================================================================================

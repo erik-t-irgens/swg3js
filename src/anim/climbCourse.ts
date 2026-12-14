@@ -129,16 +129,19 @@ export interface CourseOptions {
 }
 
 /**
- * Today's reaches (`c88f890`), measured by `tools/swg/tests/climbCourseBody.ts`'s `reachAt` on this very layout's braced lip
+ * The reaches at `c88f890`, measured by `tools/swg/tests/climbCourseBody.ts`'s `reachAt` on this very layout's braced lip
  * (a 1 m deep wall, 6 m of lip) with the body on the piece's own floor slab, the human male's size, no Force: the highest
  * lip, to the centimetre, that the ledges grab in a jump's flight (a standing jump 0.8 m from the face, W held, Space tapped;
- * a running jump from 4.2 m back, W held 0.45 s before Space). It is not one number: standing 3.10 m at 30 frames a second,
- * 3.24 at 60, 3.25 at 144 and 240; running 3.10, 3.15, 3.25 and 3.26 (a fault of today's, by frame rate, which
- * `climbToday.test.ts` holds as it stands). They are the reaches off the course's slab: off the terrain with no slab under
- * the body the standing ones are the same and the running ones at 30 and 144 a centimetre higher (3.11, 3.15, 3.26, 3.26),
- * so a centimetre between the two grounds is the ground's, never a change. The course takes the physics' own rate's (60):
- * two lips from each, it and 0.25 m past it, so the lips at the two reaches straddle every rate's edge (30 grabs neither,
- * 144 and 240 both, none grabs either past it).
+ * a running jump from 4.2 m back, W held 0.45 s before Space). It was not one number: standing 3.10 m at 30 frames a second,
+ * 3.24 at 60, 3.25 at 144 and 240; running 3.10, 3.15, 3.25 and 3.26 (a fault by frame rate, the jump moved at its end speed).
+ * They were the reaches off the course's slab: off the terrain with no slab under the body the standing ones were the same and
+ * the running ones at 30 and 144 a centimetre higher (3.11, 3.15, 3.26, 3.26), so a centimetre between the two grounds is the
+ * ground's, never a change. The course takes the physics' own rate's (60): two lips from each, it and 0.25 m past it, so at
+ * `c88f890` the lips at the two reaches straddled every rate's edge (30 grabbed neither, 144 and 240 both, none either past it).
+ * Since movement wave 0's part 0b1 (the jump moved at the frame's average speed) the reaches are standing 3.19, 3.19, 3.27 and
+ * 3.26 m at 30, 60, 144 and 240, running 3.19, 3.19, 3.27 and 3.27 (`climbToday.test.ts` holds them as they stand): so at 60 the
+ * standing lip (3.24) is past the reach and at 30 the running lip (3.15) within it. The lips stay where `c88f890`'s reaches laid
+ * them, for the owner to say (moving them moves every digest of the course).
  */
 export const TODAY_REACH = { standing: 3.24, running: 3.15 } as const;
 

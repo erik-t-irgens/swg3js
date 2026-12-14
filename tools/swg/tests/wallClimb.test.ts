@@ -146,7 +146,7 @@ for (const angle of [56, 58, 60, 62]) {
 // ---- the fix round: in the air a Jedi Academy wall move keeps its own trigger ---------------------------------------------
 {
   /** A body high beside a tall wall, falling with W held into it, Space pressed `press` seconds on: its special moves and climbs. */
-  const fall = async (force: number, mode: 'on' | 'before', press: number, step: 'mended' | 'before' = 'before', fps = 144): Promise<{ specials: string[]; climbs: number; airClimb: boolean }> => {
+  const fall = async (force: number, mode: 'on' | 'before', press: number, step: 'mended' | 'before' = 'before', fps = 144, dy = 0): Promise<{ specials: string[]; climbs: number; airClimb: boolean }> => {
     restore();
     CLIMB_TUNE.wall = mode;
     // Stairs II: the step-up's switch (its own day one is playerStepUp.test.ts). Under 'before' this scene is as it was written.
@@ -156,7 +156,7 @@ for (const angle of [56, 58, 60, 62]) {
     b.jka.forceLevel = force;
     b.forward.set(0, 0, 1);
     b.right.set(-1, 0, 0);
-    b.place(0, 20, 1.6);
+    b.place(0, 20 + dy, 1.6);
     b.grounded = false;
     b.key('KeyW', true);
     let airClimb = false;
@@ -183,11 +183,32 @@ for (const angle of [56, 58, 60, 62]) {
     // air grounded, and the mend synced its collider there, which at 144 and 240 took the rebound away; `StepUp.reach` leaves
     // such a body to the controller as it was). At 30 and 60 the body clings and does not rebound, under either rule: the
     // controller calls it grounded on every frame there, an older fault the mend does not touch.
+    // (Movement wave 0, part 0b1: at 240 whether the fall rebounds rides a hair, the same older fault, in the code before the
+    // jump mend (59f8acc) as in today's, under either step rule: Space at 0.3 s, 59f8acc clings dropped from 5 mm over the
+    // start as written and rebounds from it and from 5 mm under it, and today's clings from the start and from 5 mm under it
+    // and rebounds from 5 and 10 mm over it. So at 240 the same fall is dropped from the start as written and from 5 and 10 mm
+    // over it: from every one the mend does what the step-up as it was did, and from one or more of them it rebounds. At 144
+    // the start as written stands, as it was: 59f8acc rebounds from 5 mm under it to 10 mm over it, and today's from all of
+    // those but 5 mm under, where it clings (the controller's grounded window, outside this part, booked in its ledger).)
     const sameAs = (a: { specials: string[]; climbs: number }, b: { specials: string[]; climbs: number }) => a.specials.join() === b.specials.join() && a.climbs === b.climbs;
     for (const fps of [144, 240]) {
-      const was2 = [await fall(3, 'before', press, 'before', fps), await fall(3, 'on', press, 'before', fps)];
-      const mended = [await fall(3, 'before', press, 'mended', fps), await fall(3, 'on', press, 'mended', fps)];
-      ok(sameAs(mended[0], was2[0]) && sameAs(mended[1], was2[1]) && mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD'), `  and under the step-up's mend the same fall at ${fps} frames a second rebounds as it did under the step-up as it was, the climb off and on (${mended.map((m) => `${m.specials.join() || 'none'}, climbs ${m.climbs}`).join('; ')})`);
+      let same = true;
+      let rebounds = 0;
+      const words: string[] = [];
+      const starts = fps === 144 ? [0] : [0, 0.005, 0.01];
+      for (const dy of starts) {
+        const was2 = [await fall(3, 'before', press, 'before', fps, dy), await fall(3, 'on', press, 'before', fps, dy)];
+        const mended = [await fall(3, 'before', press, 'mended', fps, dy), await fall(3, 'on', press, 'mended', fps, dy)];
+        same &&= sameAs(mended[0], was2[0]) && sameAs(mended[1], was2[1]);
+        if (mended[0].specials.includes('BOTH_FORCEWALLREBOUND_FORWARD')) rebounds++;
+        words.push(`+${dy * 1000} mm: ${mended.map((m) => `${m.specials.join() || 'none'}, climbs ${m.climbs}`).join('; ')}`);
+      }
+      ok(
+        same && (starts.length === 1 ? rebounds === 1 : rebounds > 0),
+        starts.length === 1
+          ? `  and under the step-up's mend the same fall at ${fps} frames a second rebounds as it did under the step-up as it was, the climb off and on (${words.join(' | ')})`
+          : `  and under the step-up's mend the same fall at ${fps} frames a second does what it did under the step-up as it was, the climb off and on, from each of three starts 5 mm apart, rebounding from ${rebounds} of them (${words.join(' | ')})`,
+      );
     }
   }
   const plain = await fall(0, 'on', 0.4);

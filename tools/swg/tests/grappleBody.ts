@@ -765,6 +765,8 @@ export class TestBody implements GrappleBody {
       speed = swum.speed;
       this.grounded = swum.grounded;
       if (this.swimHoldsApex) this.jka.holdApex(this.pos.y);
+      // The swim takes no step, so its move has no lift (the player's own line, part 0b1).
+      this.jka.moveLift = 0;
     } else {
       const c = this.cmd;
       c.forward.copy(this.forward);
@@ -814,6 +816,9 @@ export class TestBody implements GrappleBody {
     let moveX = this.vel.x * dt;
     let moveY = this.vel.y * dt;
     let moveZ = this.vel.z * dt;
+    // Movement wave 0, part 0b1: the move at the frame's average speed, the step's lift (nought from the swim; the player's
+    // own line; the harness steps Jedi Academy's profile alone).
+    if (this.jka.moveLift !== 0) moveY += this.jka.moveLift;
     // Stairs II (A): where the body stands before the move, for the collider's sync and the step (the player's own lines).
     const su = this.stepUp.at;
     su.x = this.pos.x;

@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RAPIER, TRIMESH_FLAGS, cleanTrimesh, Group, groups } from '../../../src/core/physics.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
-import { REPO, oldTexts } from './oldModules.ts';
+import { REPO, oldTexts, unmendedTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -29,8 +29,14 @@ const note = (what: string) => console.log(`note ${what}`);
 
 /** The commit wave 3 started from. */
 const PRE_WAVE = '23d7898';
-/** The digest of the scenes' traces under 23d7898's own harness and slope rule (what a checkout with no history is held to). */
+/**
+ * The digest of the scenes' traces under 'before' recorded from 23d7898's own harness and slope rule (what a checkout with
+ * no history is held to): since movement wave 0's part 0b1, the traces of today's harness with the jump mend taken out
+ * (`unmendedTexts`), which are 23d7898's own frame for frame where git can hand it over.
+ */
 const BEFORE_TRACE = '82f05dd065fa6bca';
+/** The digest of today's traces under 'before', the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
+const MENDED_TRACE = '3578dca0d64a352a';
 
 type Harness = typeof import('./grappleBody.ts');
 type Physics = Awaited<ReturnType<Harness['makePhysics']>>;
@@ -315,42 +321,54 @@ for (const s of scenes) {
 {
   const old = oldTexts(HARNESS_FILES, PRE_WAVE);
   const oldH = old ? await loadHarness(old) : null;
+  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on today's
+  // harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by 23d7898's own traces where
+  // git hands them over and by the digest recorded from them (BEFORE_TRACE) where it cannot; today's own traces by their
+  // digest (MENDED_TRACE).
+  const un = await loadHarness(unmendedTexts());
   const traces: number[][] = [];
+  const unTraces: number[][] = [];
   // Stairs II's step-up mend is a switch of its own with its own day one (playerStepUp.test.ts): 'before' here, since the harness
   // this compares with has none (it moves the 144 fps scenes, whose collider stood a frame or two behind the body).
   LOCO_TUNE.step.rule = 'before';
   crease('before');
   for (const s of scenes) {
-    const a = await s.run(now, 60);
-    traces.push(a);
+    traces.push(await s.run(now, 60));
+    const a = await s.run(un, 60);
+    unTraces.push(a);
     if (oldH) {
       const b2 = await s.run(oldH, 60);
-      ok(same(a, b2), `day one, ${s.name}: under 'before' the harness and slope rule are ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
+      ok(same(a, b2), `day one, ${s.name}: under 'before' the harness (the jump mend taken out) and slope rule are ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
     }
   }
   for (const [kind, deg, gap, h, fps] of DROPS.filter((_d, i) => i % 16 === 0)) {
+    const t: number[] = [];
+    await drop(now, kind, deg, gap, h, fps, t);
+    traces.push(t);
     const a: number[] = [];
-    await drop(now, kind, deg, gap, h, fps, a);
-    traces.push(a);
+    await drop(un, kind, deg, gap, h, fps, a);
+    unTraces.push(a);
     if (oldH) {
       const b2: number[] = [];
       await drop(oldH, kind, deg, gap, h, fps, b2);
-      ok(same(a, b2), `day one, a drop beside a ${deg} degree ${kind} face at ${fps} fps: under 'before' it is ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
+      ok(same(a, b2), `day one, a drop beside a ${deg} degree ${kind} face at ${fps} fps: under 'before' (the jump mend taken out) it is ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
     }
   }
   crease('floor');
   if (oldH) {
     for (const s of scenes) {
-      const a = await s.run(now, 144);
+      const a = await s.run(un, 144);
       const b2 = await s.run(oldH, 144);
-      ok(same(a, b2), `day one, ${s.name} at 144 fps under the mend: ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
+      ok(same(a, b2), `day one, ${s.name} at 144 fps under the mend (the jump mend taken out): ${PRE_WAVE}'s own, frame for frame (${firstDiff(a, b2)})`);
     }
   }
   LOCO_TUNE.step.rule = 'mended';
-  const digest = createHash('sha1').update(traces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
-  if (oldH) note(`the 'before' traces' digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to)`);
-  else note(`git cannot hand over ${PRE_WAVE}'s harness here: the 'before' traces are held to the digest recorded from it`);
-  ok(digest === BEFORE_TRACE, `and their digest is the one recorded from ${PRE_WAVE}'s own harness (${digest})`);
+  const digest = createHash('sha1').update(unTraces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
+  const mended = createHash('sha1').update(traces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
+  if (oldH) note(`the 'before' traces with the mend taken out have the digest ${digest} (BEFORE_TRACE, which a checkout with no history is held to); with the mend, ${mended} (MENDED_TRACE)`);
+  else note(`git cannot hand over ${PRE_WAVE}'s harness here: the 'before' traces with the mend taken out are held to the digest recorded from it`);
+  ok(digest === BEFORE_TRACE, `and the 'before' traces with the mend taken out have the digest recorded from ${PRE_WAVE}'s own harness (${digest})`);
+  ok(mended === MENDED_TRACE, `and today's 'before' traces, the mend in, the digest recorded from today's code (${mended})`);
 }
 
 // ---- mutations --------------------------------------------------------------------------------------------------------------

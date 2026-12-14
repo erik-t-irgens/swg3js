@@ -19,7 +19,7 @@ import * as Today from './grappleBody.ts';
 import { JKA_RUN, flight } from './stairsWaveBody.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { STEP_HEIGHT } from '../../../src/player/stepUp.ts';
-import { REPO, loadOldMany, loadTexts } from './oldModules.ts';
+import { REPO, loadOldMany, loadTexts, loadUnmended } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -31,8 +31,14 @@ const note = (what: string) => console.log(`note ${what}`);
 
 /** The commit Stairs II started from. */
 const PRE_WAVE = '33d3e67';
-/** The digest of the day-one traces under 33d3e67's own harness (what a checkout with no history is held to). */
+/**
+ * The digest of the day-one traces recorded from 33d3e67's own harness (what a checkout with no history is held to): since
+ * movement wave 0's part 0b1, the traces of today's harness with the jump mend taken out (`unmendedTexts`), which are
+ * 33d3e67's own frame for frame where git can hand it over.
+ */
 const BODY_TRACE = '9365566b62d18429';
+/** The digest of today's traces under 'before', the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
+const MENDED_TRACE = '5118454456f2eae7';
 type Harness = typeof import('./grappleBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 /** Walking, jogging and running up stairs, metres a second (the stair clips' own paces, about). */
@@ -47,7 +53,7 @@ for (const f of ['src/player/player.ts', 'tools/swg/tests/grappleBody.ts']) {
 
 /** A flight of `count` risers along +x from x 2, climbed (or gone down) with W held at `speed`: whether it got across, its longest stall, how long it took, and the step-up's counts. */
 interface Climb { through: boolean; stall: number; time: number; at: number; steps: number; walls: number; trace: number[] }
-async function climb(H: Harness, fps: number, riser: number, tread: number, speed: number, way = 1, count = 6, keep = false): Promise<Climb> {
+async function climb(H: Harness, fps: number, riser: number, tread: number, speed: number, way = 1, count = 6, keep = false, x0 = 0.8): Promise<Climb> {
   const p = await H.makePhysics();
   // (A riser of nought: the floor alone, the movement's own pace at the rate.)
   if (riser > 0) flight(p as never, { tread, riser, count, x0: 2, way });
@@ -56,7 +62,7 @@ async function climb(H: Harness, fps: number, riser: number, tread: number, spee
   b.jka.forceLevel = 0;
   b.forward.set(1, 0, 0);
   b.right.set(0, 0, 1);
-  b.place(0.8, way > 0 ? 0.02 : count * riser + 0.02, 0);
+  b.place(x0, way > 0 ? 0.02 : count * riser + 0.02, 0);
   b.speedScale = speed / JKA_RUN;
   b.key('KeyW', true);
   const dt = 1 / fps;
@@ -67,7 +73,7 @@ async function climb(H: Harness, fps: number, riser: number, tread: number, spee
   let t = 0;
   let through = false;
   const trace: number[] = [];
-  const most = Math.ceil(((end - 0.8) / speed) * 4 + 3) * fps;
+  const most = Math.ceil(((end - x0) / speed) * 4 + 3) * fps;
   for (let i = 0; i < most; i++) {
     b.frame(dt);
     t += dt;
@@ -191,9 +197,16 @@ LOCO_TUNE.step.rule = 'before';
   };
   LOCO_TUNE.step.rule = 'before';
   const now = await traceOf(Today);
+  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on
+  // today's harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by 33d3e67's own
+  // traces where git hands them over and by the digest recorded from them (BODY_TRACE) where it cannot; today's own traces
+  // by their digest (MENDED_TRACE).
+  const [unmended] = await loadUnmended<Harness>();
+  const un = await traceOf(unmended);
   LOCO_TUNE.step.rule = 'mended';
   const mended = await traceOf(Today);
-  const digest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
+  const digest = createHash('sha1').update(un.join('\n')).digest('hex').slice(0, 16);
+  const nowDigest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
   const first = mended.findIndex((r, i) => r !== now[i]);
   ok(first >= 0, `under 'mended' the same scenes change (from row ${first}: ${mended[first]?.split(' ').slice(0, 3).join(' ')}), so the check is not blind`);
   const old = await loadOldMany(['tools/swg/tests/grappleBody.ts'], ['tools/swg/tests/grappleBody.ts'], PRE_WAVE);
@@ -201,11 +214,12 @@ LOCO_TUNE.step.rule = 'before';
     LOCO_TUNE.step.rule = 'before';
     const then = await traceOf(old[0] as unknown as Harness);
     LOCO_TUNE.step.rule = 'mended';
-    const at = now.findIndex((r, i) => r !== then[i]);
-    ok(now.length === then.length && at < 0, `day one: under step.rule 'before' the body is ${PRE_WAVE}'s own up and down stairs, frame for frame at 30, 60, 144 and 240 frames a second (${now.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${now[at]} against ${then[at]}` : ''}`);
-    note(`the body's trace digest is ${digest} (BODY_TRACE)`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's trace is held to the digest recorded from it`);
-  ok(digest === BODY_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own harness (${digest})`);
+    const at = un.findIndex((r, i) => r !== then[i]);
+    ok(un.length === then.length && at < 0, `day one: under step.rule 'before' the body (the jump mend taken out) is ${PRE_WAVE}'s own up and down stairs, frame for frame at 30, 60, 144 and 240 frames a second (${un.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${un[at]} against ${then[at]}` : ''}`);
+    note(`the body's traces with the mend taken out have the digest ${digest} (BODY_TRACE); with the mend, ${nowDigest} (MENDED_TRACE), their first row apart from the mend taken out ${now.findIndex((r, i) => r !== un[i])}`);
+  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's traces with the mend taken out are held to the digest recorded from it`);
+  ok(digest === BODY_TRACE, `and the traces with the mend taken out have the digest recorded from ${PRE_WAVE}'s own harness (${digest})`);
+  ok(nowDigest === MENDED_TRACE, `and today's traces under 'before', the mend in, the digest recorded from today's code (${nowDigest})`);
 }
 
 // ---- mutations -------------------------------------------------------------------------------------------------------------
@@ -224,8 +238,19 @@ LOCO_TUNE.step.rule = 'before';
   // (The cast step alone climbs most of it: what the collider a frame or two behind the body still costs is stalls on the
   // tallest risers at 144 and 240 frames a second, and a body stuck for good on a long flight's way down at 240.)
   const s = await climb(noSync, 144, 0.48, 0.315, 0.65);
-  const d = await climb(noSync, 240, 0.42, 0.79, 2, -1);
-  ok((!s.through || s.stall >= 0.1) && (!d.through || d.stall >= 0.5), `mutation: the collider not put where the body is: a walk up 0.48 m risers at 144 frames a second stalls again (${s.through ? `${n2(s.stall)} s` : `stopped at x ${n2(s.at)}`}), and a jog down 0.42 m risers on 0.79 m treads at 240 sticks (${d.through ? `${n2(d.stall)} s` : `stopped at x ${n2(d.at)}`})`);
+  // (Movement wave 0, part 0b1: the jog down, once held from the one start, sticks or crosses by a hair: from a start a
+  // millimetre on or back, the code before the jump mend (59f8acc) crosses where it stuck and sticks where it crossed, and
+  // today's likewise. It is held from five starts a millimetre or so apart, the step as shipped crossing from all of them.)
+  const STARTS = [0.799, 0.8, 0.801, 0.803, 0.81];
+  const stuck: string[] = [];
+  let shippedStuck = 0;
+  for (const x0 of STARTS) {
+    const m = await climb(noSync, 240, 0.42, 0.79, 2, -1, 6, false, x0);
+    if (!m.through || m.stall >= 0.5) stuck.push(`${x0}: ${m.through ? `${n2(m.stall)} s` : `stopped at x ${n2(m.at)}`}`);
+    const h = await climb(Today, 240, 0.42, 0.79, 2, -1, 6, false, x0);
+    if (!h.through || h.stall >= 0.5) shippedStuck++;
+  }
+  ok((!s.through || s.stall >= 0.1) && stuck.length > 0 && shippedStuck === 0, `mutation: the collider not put where the body is: a walk up 0.48 m risers at 144 frames a second stalls again (${s.through ? `${n2(s.stall)} s` : `stopped at x ${n2(s.at)}`}), and a jog down 0.42 m risers on 0.79 m treads at 240 sticks from ${stuck.length} of ${STARTS.length} starts a millimetre or so apart (${stuck.join(', ')}), where the step as shipped sticks from ${shippedStuck}`);
   const noStep = await mutant('    mv.x = ux * across;\n    mv.y = up - downHit.time_of_impact;\n    mv.z = uz * across;\n    this.took = true;', '    this.took = false;');
   const k = await climb(noStep, 60, 0.48, 0.315, 0.65);
   ok(!k.through || k.stall > 0.5, `mutation: no step taken: a walk up 0.48 m risers at 60 frames a second stalls (${k.through ? `${n2(k.stall)} s` : `stopped at x ${n2(k.at)}`})`);

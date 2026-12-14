@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { createHash, type Hash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as Today from './grappleBody.ts';
-import { loadOld, oldTexts } from './oldModules.ts';
+import { loadOld, loadUnmended, oldTexts } from './oldModules.ts';
 import { climbFeedbackBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
 import { resetMoveTune } from '../../../src/anim/moveTune.ts';
 
@@ -32,6 +32,8 @@ const note = (what: string) => console.log(`note ${what}`);
 /** The commit, the digest of its own harness over the scenes below, and how many frames that was. */
 const BASE = '12ae8ad';
 const RECORDED = { digest: '996f0a7ac182669631d7b363e54c81c00b140772108b7b7fae6c64fca73c7768', frames: 7777 };
+/** Today's, with the jump mend (movement wave 0, part 0b1), recorded again. */
+const MENDED = { digest: '721568756c9449450b658640fefdb7ec190f71f87a86cf50ab9fb185fe06ebdf', frames: 7777 };
 
 type Harness = Pick<typeof Today, 'TestBody' | 'box' | 'ground' | 'makePhysics'>;
 type Body = InstanceType<typeof Today.TestBody>;
@@ -136,11 +138,17 @@ resetMoveTune();
 resetClimbTune();
 climbFeedbackBefore();
 const today = await scenes(Today);
+// Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so 12ae8ad's digest is held on
+// today's harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), and today's own by the
+// digest recorded again (`MENDED`, its proof in `mendDigests.test.ts`).
+const [unmended] = await loadUnmended<Harness>();
+const un = await scenes(unmended);
 resetMoveTune();
 resetClimbTune();
-if (today.digest !== RECORDED.digest) for (const e of today.ends) console.log(`end  ${e}`);
-console.log(`now  digest ${today.digest} over ${today.frames} frames`);
-ok(today.digest === RECORDED.digest && today.frames === RECORDED.frames, `with every switch of the round at its other setting, today's crouching, stairs, beams and a crouched jump are ${BASE}'s to the bit (${today.frames} frames, digest ${today.digest.slice(0, 16)}, recorded from ${BASE}'s own harness)`);
+if (un.digest !== RECORDED.digest) for (const e of un.ends) console.log(`end  ${e}`);
+console.log(`now  digest ${today.digest} over ${today.frames} frames; the mend taken out ${un.digest} over ${un.frames}`);
+ok(un.digest === RECORDED.digest && un.frames === RECORDED.frames, `with every switch of the round at its other setting, today's crouching, stairs, beams and a crouched jump (the jump mend taken out) are ${BASE}'s to the bit (${un.frames} frames, digest ${un.digest.slice(0, 16)}, recorded from ${BASE}'s own harness)`);
+ok(today.digest === MENDED.digest && today.frames === MENDED.frames, `and with the mend, the digest recorded again (${today.frames} frames, ${today.digest.slice(0, 16)})`);
 
 // ---- 2. that commit's own harness, where git can hand it over --------------------------------------------------------------
 {

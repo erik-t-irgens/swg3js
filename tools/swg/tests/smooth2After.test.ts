@@ -24,10 +24,16 @@ const ok = (cond: boolean, what: string) => {
   checks++;
   console.log(`ok   ${what}`);
 };
+/**
+ * Movement wave 0, part 0b1 recorded these again with the jump mend (the body moved over a frame the step took gravity in
+ * at the frame's average speed; every body is 59f8acc's frame for frame up to a frame whose move took the lift,
+ * `mendDigests.test.ts`). They were digest cb23818f37df1e47bf92e8d26a24bd453343022a549e72998cade0e0e72b8073, summaries
+ * 167f51d98054de31f4ce4f1cd86b38512b147e2cd4ec07b52a69002d476edc5c, 811554 frames.
+ */
 const SHIPPED = {
-  digest: 'cb23818f37df1e47bf92e8d26a24bd453343022a549e72998cade0e0e72b8073',
-  summaries: '167f51d98054de31f4ce4f1cd86b38512b147e2cd4ec07b52a69002d476edc5c',
-  frames: 811554,
+  digest: 'b59bd207ff9768a37b82423faf58852302028dc25051aecdd609aa50434a7570',
+  summaries: '883a3feb36ca44ca7c37df8a705e44b3053167907d2458ef57a7128bf71937a0',
+  frames: 809394,
 };
 resetClimbTune();
 resetMoveTune();

@@ -259,10 +259,11 @@ const rand = () => {
 
 // The gravity knob, read as text: the add-back sits behind `gravity !== 1` and inside the swinging test.
 {
-  const src = readFileSync(new URL('../../../src/player/grapple.ts', import.meta.url), 'utf8');
-  const calls = src.split('\n').filter((l) => l.includes('gravityAddBack(') && !l.includes('import'));
-  // Two calls from wave 3: the still rope's step and the step of a rope on a hull, each behind the very same guard.
-  ok(calls.length === 2 && calls.every((c) => /if \(T\.gravity !== 1 && m\.swinging\) vel\.y \+= gravityAddBack\(/.test(c)), `nothing calls gravityAddBack at a scale of 1, nor off the rope: each of its calls (the still rope's and a hull's) is behind gravity !== 1 and swinging (${calls.length} calls)`);
+  const lines = readFileSync(new URL('../../../src/player/grapple.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n').split('\n');
+  const calls = lines.map((l, i) => (l.includes('gravityAddBack(') && !l.includes('import') ? i : -1)).filter((i) => i >= 0);
+  // Two calls from wave 3: the still rope's step and the step of a rope on a hull, each behind the very same guard (since
+  // movement wave 0's part 0b1 the first line of a block under it, the move's lift scaled beside it).
+  ok(calls.length === 2 && calls.every((i) => /^\s+vel\.y \+= gravityAddBack\(/.test(lines[i]) && /^\s+if \(T\.gravity !== 1 && m\.swinging\) \{$/.test(lines[i - 1])), `nothing calls gravityAddBack at a scale of 1, nor off the rope: each of its calls (the still rope's and a hull's) is behind gravity !== 1 and swinging (${calls.length} calls)`);
   ok(gravityAddBack(1, 9.8, 1 / 60) === 0 && Math.abs(gravityAddBack(0.6, 20.32, 1 / 60) - 0.4 * 20.32 / 60) < 1e-12, 'the add-back is (1 - scale) g dt');
 }
 

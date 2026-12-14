@@ -19,10 +19,16 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 
-/** The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18). */
-const SHIPPED = { digest: 'b7e362af52acf65eb54cf9138d724e8a4514cb6139d2c7c21b9555828186956a', frames: 8991 };
+/**
+ * The round's shipped settings, maker A's (recorded from this run's first pass, 2026-11-18). Movement wave 0, part 0b1 recorded both
+ * again with the jump mend (the body moved over a frame the step took gravity in at the frame's average speed; every body is 59f8acc's
+ * frame for frame up to a frame whose move took the lift, `mendDigests.test.ts`). They were
+ * b7e362af52acf65eb54cf9138d724e8a4514cb6139d2c7c21b9555828186956a, 8991 frames, and 'off'
+ * 9daff97ece88da4b8c9746a452bc2730f07bfbe42b1d3faecce7ecfd8dcb193a, 9051 frames.
+ */
+const SHIPPED = { digest: '686df5e002367c8dbe08ee625d3b4b2baf967f3e015787776df832acc9e15571', frames: 8991 };
 /** `climb.ropes` 'off': the rope piece its column. */
-const OFF = { digest: '9daff97ece88da4b8c9746a452bc2730f07bfbe42b1d3faecce7ecfd8dcb193a', frames: 9051 };
+const OFF = { digest: 'ad04ef04b014f0c60dc6edc61073976e23bb8b6d38a180731f953334fef301fe', frames: 9053 };
 
 interface Run {
   frames: number;

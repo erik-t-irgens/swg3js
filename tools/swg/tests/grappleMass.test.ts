@@ -29,6 +29,8 @@ import { xpCap } from '../../../src/progress/core.ts';
 import { PROGRESS_RULES } from '../../../src/progress/tune.ts';
 import type { StatId } from '../../../src/progress/stats.ts';
 import { RAPIER, TestBody, THREE, box, ground, makePhysics } from './grappleBody.ts';
+import * as harnessToday from './grappleBody.ts';
+import { loadOldMany, loadUnmended } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -598,27 +600,39 @@ for (const fps of FPS) {
   // Comparing the new code with itself (no stats against the empty record) shows only that an empty record is no
   // stats; this shows that both are what the game did before the table was read at all. A deliberate change to the
   // swing moves it, and the line below prints the new one.
+  //
+  // Movement wave 0, part 0b1: the jump mend moves a frame the rope does not hold the body up (the reel out paying the rope
+  // out faster than the body falls) at the frame's average speed, its step's lift on the velocity's move. So wave 2's own
+  // prints (`WAVE2_SWING`) are held on today's harness with the mend taken out (`unmendedTexts`), with no history needed,
+  // and on the code at 59f8acc out of git where git hands it over; today's trace, the mend in, by its own prints
+  // (`MENDED_SWING`, a record and no proof), and to the trace with the mend taken out frame for frame up to its first
+  // changed row, whose move took the lift.
   const WAVE2_SWING: Record<number, string> = { 144: '11572033', 60: '3b53723e', 30: '3f4a88f5' };
+  const MENDED_SWING: Record<number, string> = { 144: 'aafa6c58', 60: 'e6c44186', 30: 'd0a4722a' };
   const traceText = (t: number[]) => t.map((v) => (Object.is(v, -0) ? '-0' : String(v))).join(',');
-  const swingTrace = async (fps: number, stats: GrappleStats | null) => {
+  type Harness = typeof harnessToday;
+  const swingTrace = async (fps: number, stats: GrappleStats | null, H: Harness = harnessToday) => {
     fresh();
-    const physics = await makePhysics();
+    const physics = await H.makePhysics();
     let top: RAPIER.Collider | null = null;
-    top = box(physics, [-0.5, 40, -0.5], [0.5, 41, 0.5], false);
+    top = H.box(physics, [-0.5, 40, -0.5], [0.5, 41, 0.5], false);
     physics.stepOnce();
-    const b = new TestBody(physics);
+    const b = new H.TestBody(physics);
     if (stats) b.grapple.stats = stats;
-    b.place(0, 40 - 0.05 - 15 - GRAPPLE_TUNE.ropeY, 0);
+    b.place(0, 40 - 0.05 - 15 - H.GRAPPLE_TUNE.ropeY, 0);
     physics.stepOnce();
     b.hook(0, 40, 0, 0, -1, 0, top, 15);
     b.forward.set(1, 0, 0);
     b.right.set(0, 0, 1);
     const trace: number[] = [];
+    // Each row's move: whether it took the step's lift (none before the mend, which had none).
+    const lifted: boolean[] = [];
     let top2 = 0;
     const phase = (keys: string[], seconds: number) => {
       for (const k of keys) b.key(k, true);
-      run(b, fps, seconds, () => {
+      run(b as unknown as TestBody, fps, seconds, () => {
         trace.push(b.pos.x, b.pos.y, b.pos.z, b.vel.x, b.vel.y, b.vel.z, b.grapple.rope.length);
+        lifted.push(((b.jka as unknown as { moveLift?: number }).moveLift ?? 0) !== 0);
         top2 = Math.max(top2, Math.hypot(b.vel.x, b.vel.y, b.vel.z));
       });
       for (const k of keys) b.key(k, false);
@@ -628,8 +642,10 @@ for (const fps of FPS) {
     phase(['ShiftLeft'], 0.5);
     phase(['KeyX'], 0.5);
     phase(['KeyF'], 0.6);
-    return { trace, swung, b };
+    return { trace, lifted, swung, b };
   };
+  const OLD_SWING = await loadOldMany(['tools/swg/tests/grappleBody.ts', 'src/player/jkaMove.ts', 'src/player/grapple.ts', 'src/player/grappleRope.ts'], ['tools/swg/tests/grappleBody.ts'], '59f8acc');
+  const [UNMENDED] = await loadUnmended<Harness>();
   for (const fps of FPS) {
     const none = await swingTrace(fps, null);
     const empty = await swingTrace(fps, new PlayerStats());
@@ -637,7 +653,17 @@ for (const fps of FPS) {
     for (let i = 0; same && i < none.trace.length; i++) if (!Object.is(none.trace[i], empty.trace[i])) same = false;
     ok(same && none.swung > 3, `${fps} fps: a swing swayed, reeled in, reeled out and hauled through the player's empty stats is the swing with none, by Object.is (${none.trace.length / 7} frames)`);
     const print = fnv32(traceText(empty.trace));
-    ok(print === WAVE2_SWING[fps] && fnv32(traceText(none.trace)) === WAVE2_SWING[fps], `${fps} fps: and both are wave 2's swing to the bit (${print}, wave 2 ${WAVE2_SWING[fps]})`);
+    ok(print === MENDED_SWING[fps] && fnv32(traceText(none.trace)) === MENDED_SWING[fps], `${fps} fps: and both are the swing recorded with the jump mend in (${print}, recorded ${MENDED_SWING[fps]})`);
+    const un = await swingTrace(fps, null, UNMENDED);
+    const rows = Math.min(un.trace.length, none.trace.length) / 7;
+    let first = -1;
+    for (let r = 0; r < rows && first < 0; r++) for (let k = 0; k < 7; k++) if (!Object.is(un.trace[7 * r + k], none.trace[7 * r + k])) first = r;
+    const lifts = none.lifted.filter((x) => x).length;
+    ok(fnv32(traceText(un.trace)) === WAVE2_SWING[fps] && first >= 0 && none.lifted[first] && !none.lifted.slice(0, first).some((x) => x), `${fps} fps: with the jump mend taken out the swing is wave 2's to the bit (${WAVE2_SWING[fps]}), and today's is its trace frame for frame up to row ${first}, the first whose move took the lift of a frame the rope did not hold the body up (${lifts} of ${none.lifted.length} such)`);
+    if (OLD_SWING) {
+      const was = await swingTrace(fps, null, OLD_SWING[0] as unknown as Harness);
+      ok(fnv32(traceText(was.trace)) === WAVE2_SWING[fps], `${fps} fps: and the code at 59f8acc out of git steps wave 2's swing too (${WAVE2_SWING[fps]})`);
+    }
     const acro = new PlayerStats();
     const rec = emptyRecord('cgrapple');
     rec.core.acrobatics = xpCap(PROGRESS_RULES);

@@ -18,7 +18,7 @@ import { LEDGE_IDS } from '../../../src/anim/ledgeClips.ts';
 import { STAIR_IDS, moreClips } from '../../../src/anim/locoTable.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
 import { Group, RAPIER, TRIMESH_FLAGS, cleanTrimesh, groups } from '../../../src/core/physics.ts';
-import { loadOldMany } from './oldModules.ts';
+import { loadOldMany, loadUnmended } from './oldModules.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
@@ -35,9 +35,15 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 
 const PRE_WAVE = 'e2b9776';
-/** The digests of the day-one traces under e2b9776's own modules (what a checkout with no history is held to). */
+/**
+ * The digests of the day-one traces recorded from e2b9776's own modules (what a checkout with no history is held to). The
+ * body's, since movement wave 0's part 0b1, is the trace of today's harness with the jump mend taken out (`unmendedTexts`),
+ * which is e2b9776's own frame for frame where git can hand it over.
+ */
 const BODY_TRACE = 'fe635578ea670ea8';
 const PACK_TRACE = 'a92777031e8f7876';
+/** The digest of today's body trace, the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
+const MENDED_TRACE = '3cb888e4a3b7afba';
 
 type Harness = typeof Today;
 type Body = InstanceType<Harness['TestBody']>;
@@ -151,21 +157,29 @@ async function trace(H: Harness): Promise<string[]> {
   // the body is before every move, which these scenes would show.)
   LOCO_TUNE.step.rule = 'before';
   const before = await trace(Today);
+  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on today's
+  // harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by e2b9776's own trace where
+  // git hands it over and by the digest recorded from it (BODY_TRACE) where it cannot; today's own trace by its digest
+  // (MENDED_TRACE).
+  const [unmended] = await loadUnmended<Harness>();
+  const un = await trace(unmended);
   LOCO_TUNE.step.rule = 'mended';
   resetClimbTune();
   climbTwoBefore();
   const on = await trace(Today);
-  const digest = createHash('sha1').update(before.join('\n')).digest('hex').slice(0, 16);
+  const digest = createHash('sha1').update(un.join('\n')).digest('hex').slice(0, 16);
+  const mended = createHash('sha1').update(before.join('\n')).digest('hex').slice(0, 16);
   const first = on.findIndex((r, i) => r !== before[i]);
   ok(first >= 0 && on.length === before.length, `under 'on' the same scenes change (from row ${first}: ${on[first]?.split(' ')[0]} ${on[first]?.split(' ')[1]}), so the check is not blind`);
   const old = await loadOldMany(['tools/swg/tests/grappleBody.ts', 'src/player/grapple.ts'], ['tools/swg/tests/grappleBody.ts'], PRE_WAVE);
   if (old) {
     const then = await trace(old[0] as unknown as Harness);
-    const at = before.findIndex((r, i) => r !== then[i]);
-    ok(before.length === then.length && at < 0, `day one: under 'before' the body is ${PRE_WAVE}'s own, frame for frame at 30, 60 and 144 frames a second (${before.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${before[at]} against ${then[at]}` : ''}`);
-    note(`the body's trace digest is ${digest} (BODY_TRACE)`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's trace is held to the digest recorded from it`);
-  ok(digest === BODY_TRACE, `and its digest is the one recorded from ${PRE_WAVE}'s own modules (${digest})`);
+    const at = un.findIndex((r, i) => r !== then[i]);
+    ok(un.length === then.length && at < 0, `day one: under 'before' the body (the jump mend taken out) is ${PRE_WAVE}'s own, frame for frame at 30, 60 and 144 frames a second (${un.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${un[at]} against ${then[at]}` : ''}`);
+    note(`the body's trace with the mend taken out has the digest ${digest} (BODY_TRACE); with the mend, ${mended} (MENDED_TRACE), its first row apart from the mend taken out ${before.findIndex((r, i) => r !== un[i])}`);
+  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's trace with the mend taken out is held to the digest recorded from it`);
+  ok(digest === BODY_TRACE, `and the body's trace with the mend taken out has the digest recorded from ${PRE_WAVE}'s own modules (${digest})`);
+  ok(mended === MENDED_TRACE, `and today's body trace, the mend in, the digest recorded from today's code (${mended})`);
 }
 
 // ---- the pack's fitted clips --------------------------------------------------------------------------------------------------

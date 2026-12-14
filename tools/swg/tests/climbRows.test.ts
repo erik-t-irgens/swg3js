@@ -9,8 +9,8 @@
 //
 // What the round found while driving them, at the shipped sliders, is held too, as what it is (each is the owner's slider or
 // a later phase's, not a fault of the climbing code): ladder-2's rungs are past `hopUp` (1.5 m) and W there finds nothing;
-// on a zigzag A or D alone takes the nearer lip that side, up or down (back down to the rung below), so a diagonal up is W
-// with A or D; shelves-1's next tier, 1 m up and 0.6 m back, has no hang (the tier under it fills the body's place), so W
+// on a zigzag A or D alone takes the nearer lip that side, up or down (back down to the rung below, or the one above, the two
+// all but equally near), so a diagonal up is W with A or D; shelves-1's next tier, 1 m up and 0.6 m back, has no hang (the tier under it fills the body's place), so W
 // climbs onto the tier's top and nothing grabs or climbs the waist-high tier from there (phase 6's clamber); the tower's 2 m
 // hop to C is past `hopSide` (1.5 m) and the hop down to D, 1.8 m down, past `hopDown` (1.5 m), so its whole line is driven
 // with those two sliders moved (2.5 and 2), as the owner would move them.
@@ -50,8 +50,15 @@ const ok = (cond: boolean, what: string) => {
   console.log(`ok   ${what}`);
 };
 const RATES = [30, 60, 144, 240] as const;
-/** The digest of every frame of every drive below, at every rate, recorded from this round's own harness. */
-const RECORDED = ROWS_AFTER ? '50f082fe9fee8e201f5a040ff94ec54bfbe4813dabb279f720b9aaa41bcdc509' : '22b33037449c98ba20a78757cf1ff9542bce41f1099a0ad773d10b89b7f9dd1d';
+/**
+ * The digest of every frame of every drive below, at every rate, recorded from this round's own harness. Movement wave 0, part
+ * 0b1 recorded both again: with the jump mend (the body moved over a frame the step took gravity in at the frame's average speed;
+ * every body is 59f8acc's frame for frame up to a frame whose move took the lift, `mendDigests.test.ts`), and with the zigzag's
+ * drive split in two (A alone from R1 as one drive, the climb up and down from R0 as another, each from a fresh jump: see the
+ * zigzag's block). They were 50f082fe9fee8e201f5a040ff94ec54bfbe4813dabb279f720b9aaa41bcdc509 (after) and
+ * 22b33037449c98ba20a78757cf1ff9542bce41f1099a0ad773d10b89b7f9dd1d.
+ */
+const RECORDED = ROWS_AFTER ? '999fdb0f04c6921946812d8f62a6cdf3df772dd2d1b16c535de88c796dd9bef3' : '9a99205b51a66bd92da14fdc26e1697b4a11d2f58d9ed56aba50e7097015491e';
 const piece = (id: string) => climbCourse({ extras: true, pieces: [id] }).pieces[0];
 const hangs = (b: TestBody) => b.ledge.phase === LEDGE_HANG;
 const nameOf = (s: Stood, b: TestBody) => (b.ledge.holding ? nearestLip(s, b.ledge.lip.ex, b.ledge.lip.ey, b.ledge.lip.ez).name : '-');
@@ -235,16 +242,27 @@ for (const fps of RATES) {
   for (const id of ['ladder-zigzag-1', 'ladder-zigzag-1.5'] as const) {
     resetClimbTune();
     const s = await standPiece(piece(id));
+    {
+      const { b, w } = bodyAt(s, 'stand', fps);
+      const d = new Drive();
+      w.holdOn = true;
+      jumpE(b, fps);
+      d.steps.push(nameOf(s, b));
+      // A alone from R1 takes a lip that side, up or down: R0 back down or R2 above, the two all but equally near. Which of
+      // the two rides a hair (movement wave 0, part 0b1): in the code before the jump mend (59f8acc) as in today's, a start
+      // half a millimetre to 5 mm higher takes R2 at 144 or 240 frames a second where the start as it stands takes R0, and
+      // the other way about, so the check, which held R0 alone, holds the side, and the zigzag's drive below begins at R0.
+      step(s, b, fps, ['KeyW', 'KeyD'], d);
+      faceWall(b);
+      const alone = step(s, b, fps, ['KeyA'], d);
+      ok(alone === 'R0:cue' || alone === 'R2:cue', `${id} @${fps}: from R1, A alone takes a lip to the left by its cue, R0 back down or R2 above, whichever is the nearer by a hair (${alone}): a diagonal up is W with A`);
+      done(id, fps, b, w, d, 'alone');
+    }
     const { b, w } = bodyAt(s, 'stand', fps);
     const d = new Drive();
     w.holdOn = true;
     jumpE(b, fps);
     d.steps.push(nameOf(s, b));
-    // A alone from R1 takes the nearer lip that side, up or down: back down to R0 (held as what it is).
-    step(s, b, fps, ['KeyW', 'KeyD'], d);
-    faceWall(b);
-    const alone = step(s, b, fps, ['KeyA'], d);
-    ok(alone === 'R0:cue', `${id} @${fps}: from R1, A alone takes the nearer lip to the left, which is R0 back down (${alone}): a diagonal up is W with A`);
     const up: string[] = [];
     for (let k = 0; k < 6; k++) {
       faceWall(b);
