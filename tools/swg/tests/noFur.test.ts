@@ -97,8 +97,9 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // (The 2016 version, `c2016/2a`: the fine walk's edge search, the lens's metre steps and the glow's shorter steps are out with the
   // growing steps they shortened, his even steps in their place, `cloud2016.test.ts`.)
   ok(!/halvings|glowK|T7\b|T8\b/.test(m.replace(/\/\/.*$/gm, '')) && !('edgeSearch' in CLOUD_TUNE) && !('lensStep' in CLOUD_TUNE) && !('glowStep' in CLOUD_TUNE), 'no edge search, no lens steps, no glow steps');
-  // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone.)
-  ok(!/T9|\brw\b/.test(m) && /dens\(p, y, max\(tm\.mul\(T14\.x\), dsNow\.mul\(PL5\.y\)\)\)/.test(m), "the sample's noise read no finer than its step's floor (the far rim widened by the step went with the older model)");
+  // (The shape proof: the sample's width is never under the step's over 2^`stepMip`; the far rim the step once widened is gone. The layers
+  // experiment: that width, the footprint ours' profile read its noise at, is out on this branch with ours; the cut reads his at level 0.)
+  ok(!/T9|\brw\b/.test(m) && /const d = vec4\(dens\(p, y\)\)\.toVar\('swgCloudDen'\);/.test(m), "the far rim widened by the step went with the older model, and the sample hands its density no width (the layers experiment)");
 }
 
 // ---------------------------------------------------------------- 5. the history: the young mean, the cuts, the fetch

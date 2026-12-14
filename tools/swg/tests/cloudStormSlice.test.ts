@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanDropped } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -88,6 +89,8 @@ const setIn = (I: Any, tau: number, cam: number[]): void => {
 };
 // (`stormLeast`, a storm layer's least allowance, is part 3's own, and `stormWet`, its wetness, part 4's: nought outside a storm layer.)
 const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
+/** (The layers experiment: a texel's numbers less the fields only ours' third slice read, `leanLanes.ts`' `leanDropped`.) */
+const layersTexel = (t: Any): [string, number][] => texelNumbers(t).filter(([k]) => !leanDropped(k));
 const differing = (a: [string, number][], b: [string, number][]): string[] => {
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
@@ -165,7 +168,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         N.MP.evalTexel(r.stackF, r.typesF, r.planF, r.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, t);
         N.MP.texelLeastInto(r.stackF, r.planF, l, ring, tx, tz, t);
         const leastHere = t.stormLeast;
-        N.MP.profileTexelInto(t, N.MP.CLOUD_MAP_TUNE);
+        N.MP.cutTexelInto(t, N.MP.CLOUD_MAP_TUNE);
         SL.READ_IN[0] = l;
         SL.READ_IN[1] = (tx + 0.5) * tex - r.planF[o];
         SL.READ_IN[2] = (tz + 0.5) * tex - r.planF[o + 1];
@@ -273,12 +276,13 @@ const standInByHand = (types: Float32Array): Float32Array => {
             const tN = new N.MP.TexelOut();
             const tO = new O.MP.TexelOut();
             N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
-            N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+            N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
             O.MP.evalTexel(stackO, typesO, rn.planF, rn.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
             O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
             // (The reach is towering's thickness over the deck's tallest, which no one packed row of the base's gives: it is held below.
             // The profile's grade and scale are worked from it, and a low layer's slice never stores them.)
-            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || nm === 'stormWet' || (tN.high < 0.5 && (nm === 'grade' || nm === 'scale'));
+            // (The layers experiment: the fields only ours' third slice read, the grade and the scale among them, out of both, `leanLanes.ts`.)
+            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || nm === 'stormWet' || leanDropped(nm);
             const a = texelNumbers(tN).filter(([nm]) => !skip(nm));
             const b = texelNumbers(tO).filter(([nm]) => !skip(nm));
             texBad.push(...differing(a, b).map((d) => `stack ${si} level ${level} layer ${l} ring ${ring}: ${d}`));
@@ -364,6 +368,9 @@ const standInByHand = (types: Float32Array): Float32Array => {
     T.RUN.CLOUD_RUN.attach({ planetId: 'yavin4', packId: 'yavin4', weights: N.WS.climateFor('yavin4', 5), groundY: GY, renderer: null });
     T.ST.STORM_TUNE.on = 1;
   }
+  // (The clouds' layers experiment: a world's Middle deck starts switched off on this branch; switched on here by the console's own edit,
+  // so the deck is compared with the base's as it lays.)
+  N.RUN.cloudsDebug({ layer: { name: 'Middle deck', on: true } });
   const bad: string[] = [];
   let plain = 0;
   for (const level of [0.5, 2.5, 3.8]) {
@@ -379,7 +386,8 @@ const standInByHand = (types: Float32Array): Float32Array => {
       const holds = [4, 5, 6].some((j) => rn.stackF[s + j] === CB);
       if (holds) continue;
       plain++;
-      for (let k = 0; k < V; k++) if (!Object.is(rn.stackF[s + k], ro.stackF[s + k])) bad.push(`level ${level} layer ${l} stack ${k}`);
+      // (The layers experiment: a high deck's flag, s6.w at one in the base, ours' profile's, is packed nought on this branch.)
+      for (let k = 0; k < V; k++) if (!Object.is(rn.stackF[s + k], ro.stackF[s + k]) && !(k === 27 && ro.stackF[s + k] === 1 && rn.stackF[s + k] === 0)) bad.push(`level ${level} layer ${l} stack ${k}`);
       for (const ring of [0, 1]) {
         for (let k = 0; k < 30; k++) {
           const tx = (rnd() - 0.5) * 60;
@@ -387,10 +395,10 @@ const standInByHand = (types: Float32Array): Float32Array => {
           const tN = new N.MP.TexelOut();
           const tO = new O.MP.TexelOut();
           N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
-          N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+          N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
           O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
           O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
-          bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `level ${level} layer ${l} ring ${ring}: ${d}`));
+          bad.push(...differing(layersTexel(tN), layersTexel(tO)).map((d) => `level ${level} layer ${l} ring ${ring}: ${d}`));
         }
       }
     }

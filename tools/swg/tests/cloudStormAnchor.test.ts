@@ -14,6 +14,9 @@
 // layer's storm rise, nought; each type's storm mark), part 3's storm block and part 4's two life vectors after the cut's array, and, with
 // Storms on, cumulonimbus's own rows of the types and of the cut, which hold its stand-in's (towering's) numbers by design: no layer of
 // these skies weighs it.
+// (The clouds' layers experiment: a layer of alto and cirro types is the cut's on this branch, so where the base draws one by ours'
+// profile the rain at the camera, which the cut's cloud over the camera gates, is set aside, counted and its real differences shown;
+// every own-world sky and moment is held again with its Middle and High decks off on both builds, where the rain is held at every frame.)
 //
 // Run: node tools/swg/tests/cloudStormAnchor.test.ts
 import assert from 'node:assert/strict';
@@ -203,6 +206,8 @@ interface Sky {
   recipe: Record<string, number>;
   levels: number[];
   own?: boolean;
+  /** (The layers experiment: decks switched off on both builds once the stack is laid, so the rain at the camera is held whole.) */
+  off?: string[];
 }
 
 /**
@@ -233,6 +238,29 @@ function pastLayers(nm: string, bc: number): boolean {
   }
   return false;
 }
+/**
+ * The layers experiment: whether the base's run draws a layer by ours' profile this frame (its stack slot's count, s1.w, over nought and
+ * its s6.w at one, ours' high flag).
+ */
+const highIn = (ro: Any, bc: number): boolean => { for (let l = 0; l < bc; l++) if (ro.stackF[l * V + 7] > 0 && ro.stackF[l * V + 27] === 1) return true; return false; };
+/**
+ * The layers experiment: the frames whose rain at the camera was set aside (the base drawing a high layer), and those of them where it
+ * was really apart, with the first few; each run with every alto and cirro deck off on both sides holds the rain at every frame.
+ */
+const RAIN = { aside: 0, apart: 0, first: [] as string[] };
+const rainAsideOf = (where: string, d: string[], high: boolean): string[] => {
+  if (!high) return d;
+  RAIN.aside++;
+  const rain = d.filter((x) => x.startsWith('rain.'));
+  if (rain.length) {
+    RAIN.apart++;
+    if (RAIN.first.length < 3) RAIN.first.push(`${where}: ${rain.join('; ')}`);
+  }
+  return d.filter((x) => !x.startsWith('rain.'));
+};
+const rainWords = (): string => (RAIN.aside ? `the rain at the camera where the base draws no alto or cirro layer (set aside at ${RAIN.aside} frames where it draws one, really apart at ${RAIN.apart} of them${RAIN.first.length ? `: ${RAIN.first.join(' | ')}` : ''}; held at every frame with those decks off on both sides, below)` : 'the rain at the camera at every frame');
+/** The decks a sky switches off on both builds once its stack is laid (the layers experiment's low-only runs), each through its own console edit. */
+const OFF_LOW = ['Middle deck', 'High deck'];
 /** The names of a `differing` list's entries (each "name a / b"). */
 const nameOf = (d: string): string => d.slice(0, d.indexOf(' '));
 /** Whether the tree's layers past the base's are idle storm decks this frame (the check of step 3). */
@@ -262,6 +290,9 @@ const SKIES: Sky[] = [
 const OFF_SKIES: Sky[] = [presetSky('towers', 'tatooine'), { name: "Naboo's own decks", world: 'naboo', stack: null, recipe: {}, levels: [0, 1, 2.5, 3.8], own: true }, { name: "Corellia's own decks", world: 'corellia', stack: null, recipe: {}, levels: [1.5, 3], own: true }, { name: "Dantooine's own decks", world: 'dantooine', stack: null, recipe: {}, levels: [3], own: true }];
 
 function anchor(label: string, on: boolean, skies: Sky[]): void {
+  RAIN.aside = 0;
+  RAIN.apart = 0;
+  RAIN.first.length = 0;
   const both = [N, O];
   ST.STORM_TUNE.on = on ? 1 : 0;
   const bad: string[] = [];
@@ -284,6 +315,11 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
     // own start, the climates as they stand: a world SWG thunders on has its storm deck past the base's three, idle (held below).
     const stack = sky.stack ?? (sky.own ? null : N.RUN.CLOUD_RUN.layers.map((l: Any) => JSON.parse(JSON.stringify(l))));
     if (stack) for (const T of both) T.RUN.CLOUD_RUN.setLayers(stack.map((l: Any) => T.LY.cleanLayer(l as never, null)));
+    // (The clouds' layers experiment: a world's own start has its Middle deck switched off on this branch; switched on by the console's
+    // own edit, so each build's own start is compared as the base lays it.)
+    else N.RUN.cloudsDebug({ layer: { name: 'Middle deck', on: true } });
+    // (The layers experiment's low-only skies: the named decks switched off on both builds, each by its own console's edit.)
+    for (const name of sky.off ?? []) for (const T of both) T.RUN.cloudsDebug({ layer: { name, on: false } });
     for (const level of sky.levels) {
       for (const T of both) {
         T.RUN.CLOUD_RUN.holdLevel(level);
@@ -309,7 +345,9 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
         } else if (rn.count !== bc) bad.push(`${where}: ${rn.count} layers where the base has ${bc}`);
         // (A slot past both counts is read by nothing, and holds what an earlier sky of that build left there.)
         const keepD = (d: string): boolean => !pastLayers(nameOf(d), bc);
-        bad.push(...differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD).map((d) => `${where}: ${d}`));
+        // (The clouds' layers experiment: the rain at the camera from a layer the base drew by ours' profile, its high flag at one, is gated by
+        // the cut's cloud over the camera on this branch, as every low layer's is: set aside, and counted, where the base draws one.)
+        bad.push(...rainAsideOf(where, differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD), highIn(ro, bc)).map((d) => `${where}: ${d}`));
         const t = takeStep3(writersOf(N, cam, streaks[0]), writersOf(O, cam, streaks[1]), on);
         if (!t.good) good = false;
         bad.push(...differing(t.u, t.ou).filter(keepD).map((d) => `${where}: ${d}`));
@@ -324,7 +362,7 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
               const tO = new O.MP.TexelOut();
               N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
               N.MP.texelLeastInto(rn.stackF, rn.planF, l, ring, tx, tz, tN);
-              N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+              N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
               O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
               O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
               bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${where} layer ${l} ring ${ring}: ${d}`));
@@ -341,14 +379,22 @@ function anchor(label: string, on: boolean, skies: Sky[]): void {
       T.RUN.CLOUD_RUN.detach();
     }
   }
-  console.log(`info ${label}: ${frames} frames, ${layers} layer frames, ${texels} texels over ${skies.map((s) => s.name).join('; ')}; ${idle} frames with an idle storm deck past the base's layers`);
+  console.log(`info ${label}: the rain at the camera set aside at ${RAIN.aside} frames where the base draws an alto or cirro layer, really apart at ${RAIN.apart} of them (the layers experiment${RAIN.first.length ? `: ${RAIN.first.join(' | ')}` : ''}); ${frames} frames, ${layers} layer frames, ${texels} texels over ${skies.map((s) => s.name).join('; ')}; ${idle} frames with an idle storm deck past the base's layers`);
   ok(good, `${label}: what step 3 added and such a sky reads nowhere stands for what it stands for (each layer's storm rise nought, each type's storm mark)${WHY.length ? `: ${WHY.slice(0, 4).join('; ')}` : ''}`);
   if (on) ok(stormy === 0, `${label}: no storm layer and no storm alive in any window in these skies (${frames} frames)`);
-  ok(frames > 10 && texels > 500 && bad.length === 0, `${label}: every layer is ${BASE}'s to the bit: the run's frame, every uniform of the march and of the cut, every channel of the twin's texels in both rings and the third slice's cover and wetness, and the rain at the camera (${frames} frames, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
+  // (The layers experiment: a sky whose every alto and cirro deck is off on both sides sets no rain aside; with Storms on such a run holds
+  // Tatooine's own decks alone, its three levels at three cameras.)
+  const rainWhole = skies.every((s) => (s.off ?? []).length > 0);
+  ok(frames > (rainWhole ? 8 : 10) && texels > 500 && bad.length === 0 && (!rainWhole || RAIN.aside === 0), `${label}: every layer is ${BASE}'s to the bit: the run's frame, every uniform of the march and of the cut, every channel of the twin's texels in both rings and the third slice's cover and wetness, and ${rainWords()} (${frames} frames, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
 }
+
+/** The layers experiment: the skies above that hold a world's own alto and cirro decks, those decks off on both builds. */
+const lowOnly = (skies: Sky[]): Sky[] => skies.filter((s) => s.stack === null).map((s) => ({ ...s, name: `${s.name}, its alto and cirro decks off`, off: OFF_LOW }));
 
 anchor('Storms off', false, [...SKIES, ...OFF_SKIES]);
 anchor('Storms on, no cumulonimbus at any level the field spans and no storm alive', true, SKIES);
+anchor('Storms off, every alto and cirro deck off on both sides', false, lowOnly([...SKIES, ...OFF_SKIES]));
+anchor('Storms on, no storm alive, every alto and cirro deck off on both sides', true, lowOnly(SKIES));
 ST.STORM_TUNE.on = 1;
 
 /**
@@ -360,7 +406,10 @@ ST.STORM_TUNE.on = 1;
  * with a storm near differ by design: they are counted by the level the schedule stands at.
  */
 const STORM_DECK_WORLDS = ['naboo', 'corellia', 'talus', 'rori', 'endor', 'kashyyyk'];
-function ownWorlds(on: boolean): void {
+function ownWorlds(on: boolean, low = false): void {
+  RAIN.aside = 0;
+  RAIN.apart = 0;
+  RAIN.first.length = 0;
   const both = [N, O];
   ST.STORM_TUNE.on = on ? 1 : 0;
   const bad: string[] = [];
@@ -377,6 +426,10 @@ function ownWorlds(on: boolean): void {
       setIn(T.RUN.CLOUD_IN, 1_796_500_000.5, cam);
       T.RUN.CLOUD_RUN.attach({ planetId: w, packId: w, weights: N.WS.climateFor(w, 5), groundY: GY, renderer: null });
     }
+    // (The clouds' layers experiment: each world's Middle deck switched on again on this branch, so its own start is the base's as laid;
+    // or, `low`, its Middle and High decks off on both builds, each by its own console's edit, so the rain at the camera is held whole.)
+    if (low) for (const name of OFF_LOW) for (const T of both) T.RUN.cloudsDebug({ layer: { name, on: false } });
+    else N.RUN.cloudsDebug({ layer: { name: 'Middle deck', on: true } });
     const byLevel = new Map<string, { m: number; near: number }>();
     for (let j = 0; j < 96; j++) {
       for (const T of both) {
@@ -401,7 +454,8 @@ function ownWorlds(on: boolean): void {
       const bc = ro.count;
       if (!(rn.count === bc + 1 && idlePast(bc))) bad.push(`${where}: its storm deck is no idle slot past the base's ${bc} layers`);
       const keepD = (d: string): boolean => !pastLayers(nameOf(d), bc);
-      bad.push(...differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD).map((d) => `${where}: ${d}`));
+      // (The clouds' layers experiment: the rain at the camera where the base draws a high layer, as above.)
+      bad.push(...rainAsideOf(where, differing(runNumbers(N, on), runNumbers(O, on)).filter(keepD), highIn(ro, bc)).map((d) => `${where}: ${d}`));
       const t = takeStep3(writersOf(N, cam, streaks[0]), writersOf(O, cam, streaks[1]), on);
       if (!t.good) good = false;
       bad.push(...differing(t.u, t.ou).filter(keepD).map((d) => `${where}: ${d}`));
@@ -415,7 +469,7 @@ function ownWorlds(on: boolean): void {
             const tO = new O.MP.TexelOut();
             N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
             N.MP.texelLeastInto(rn.stackF, rn.planF, l, ring, tx, tz, tN);
-            N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+            N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
             O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
             O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
             bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${where} layer ${l} ring ${ring}: ${d}`));
@@ -428,15 +482,18 @@ function ownWorlds(on: boolean): void {
     rows.push(`${w} ${[...byLevel.entries()].sort().map(([k, e]) => `${k} ${e.m}${on ? ` (a storm near at ${e.near})` : ''}`).join(', ')}`);
     for (const T of both) T.RUN.CLOUD_RUN.detach();
   }
-  const label = on ? 'Storms on, a storm deck\'s world with none of its storms near' : "Storms off, a storm deck's world";
-  console.log(`info ${label}: ${frames} moments, ${compared} compared, ${texels} texels; ${rows.join('; ')}`);
+  const label = `${on ? 'Storms on, a storm deck\'s world with none of its storms near' : "Storms off, a storm deck's world"}${low ? ', its alto and cirro decks off on both sides' : ''}`;
+  console.log(`info ${label}: ${frames} moments, ${compared} compared, ${texels} texels; the rain at the camera set aside at ${RAIN.aside} moments where the base draws an alto or cirro layer, really apart at ${RAIN.apart} of them (the layers experiment${RAIN.first.length ? `: ${RAIN.first.join(' | ')}` : ''}); ${rows.join('; ')}`);
   ok(good, `${label}: what step 3 added and such a sky reads nowhere stands for what it stands for${WHY.length ? `: ${WHY.slice(0, 4).join('; ')}` : ''}`);
   // (Step 3's part 5: a mature storm's anvil reaching toward the camera, and lingering after the storm rains out, keeps the storm deck a
   // storm layer at more moments than part 4's cores did, so fewer are compared: 159 of 576 at part 5's starts, from over 200.)
-  ok(compared > (on ? 120 : 500) && bad.length === 0, `${label} (each build's own start, following the schedule over two days every 30 minutes): the sky is ${BASE}'s to the bit at every moment compared, the run's frame (the march's layer count among it), every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third slice's, and the rain at the camera, the storm deck idle past the base's layers (${compared} of ${frames} moments, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
+  ok(compared > (on ? 120 : 500) && bad.length === 0 && (!low || RAIN.aside === 0), `${label} (each build's own start, following the schedule over two days every 30 minutes): the sky is ${BASE}'s to the bit at every moment compared, the run's frame (the march's layer count among it), every uniform of the march and of the cut, every channel of the twin's texels of the base's layers in both rings with the third slice's, and ${rainWords()}, the storm deck idle past the base's layers (${compared} of ${frames} moments, ${texels} texels; differing: ${bad.slice(0, 4).join('; ') || 'none'})`);
 }
 ownWorlds(false);
 ownWorlds(true);
+// (The layers experiment: the same moments with each world's Middle and High decks off on both builds, the rain at the camera held whole.)
+ownWorlds(false, true);
+ownWorlds(true, true);
 ST.STORM_TUNE.on = 1;
 
 console.log(`\n${checks} checks passed`);

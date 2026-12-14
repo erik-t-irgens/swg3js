@@ -8,11 +8,11 @@
 //     kept at its index modulo 256), so only the rows and columns that come in are new. Cells are the clouds' one scale times these
 //     (`cloudScale.ts`: everything new is born scaled). Where the stack's highest top stands over those 13 km (a 14 km storm ceiling
 //     with its dome), every slice stands taller by one share so the grids reach it (`BAKE_IN[14]`, `bakeFloorFrame`'s stretch).
-//   - **Two computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer: the high layers by ours' light
-//     form, the low by the cut with its detail read at the cell's point, stage 0's correction: without it the far part is 1.5 to 2.1
-//     times too deep), then a march a cell toward the light through those densities (32 reads), keeping R, the depth from a tenth of
-//     the reach to the reach, in both grids, and in the far grid alone G, from the reach to the grid's top (or `longReach`), and O, the
-//     depth straight up from the cell to the top (the sky's openness).
+//   - **Two computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer by the cut, since the clouds'
+//     layers experiment took ours' light form out, with its detail read at the cell's point, stage 0's correction: without it the
+//     far part is 1.5 to 2.1 times too deep), then a march a cell toward the light through those densities (32 reads), keeping R,
+//     the depth from a tenth of the reach to the reach, in both grids, and in the far grid alone G, from the reach to the grid's
+//     top (or `longReach`), and O, the depth straight up from the cell to the top (the sky's openness).
 //   - **Two pictures**, half floats in four channels, each channel a stretch of one grid's slices so a read is one filtered tap and a
 //     choice of channel (`bakePartOf`): the densities `BAKE_D` (near in channels 0 to 2, 35 slices apart with one shared at each seam;
 //     far in 3), the depths `BAKE_R` (near R in 0 and 1, 52 apart; far R in 2's first 26 slices and O in its last 26 after a gap; far G

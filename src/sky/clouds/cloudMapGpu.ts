@@ -36,8 +36,7 @@ import { LAT, LAYOUT_N, LAYOUT_SALT0, LUT_FLOATS, LUT_HEAP, LUT_LIFE, LUT_N, LUT
 // Pass 3, W2b part D: the sheet's table, the ranks' ends, the level's encoding, the ground's plan and its grid.
 import { LEVEL_ENC_LO, LEVEL_ENC_SPAN, LUT_COUNT, LUT_SHEET, RANK_END, RING_GROUND, RING_UPWIND } from './cloudMap.ts';
 import { CLOUD_GROUND, GROUND_FADE, GROUND_N } from './cloudGround.ts';
-// The shape proof's preparation: the third slice's rule, the functions the twin calls over numbers (`profileTexelInto`).
-import { PROFILE_SCALE_ENC, PROFILE_SPREAD_SALT, mapGradeOf, mapScaleOf, type ProfileMapIn, type ProfileMapLook } from './cloudProfile.ts';
+// (The layers experiment: ours' profile's third slice's rule, `cloudProfile.ts`' `mapGradeOf` and `mapScaleOf`, is out on this branch.)
 // The one model: the cut's numbers in a low layer's third slice (the twin's own rule).
 import { cutPlaceOf, type CutPlace } from './cloudMap.ts';
 import type { ShapeOps } from './cloudShape.ts';
@@ -53,8 +52,8 @@ const { Fn, If, Loop, abs, clamp, float, floor, fract, instanceIndex, int, ivec2
 
 /**
  * The shape proof's preparation: the shape's operations over nodes for the map's own graph (the march's `SHAPE_NODE`, written
- * here so the map imports nothing of the march), so the third slice's rule on the card is `cloudProfile.ts`' functions
- * themselves.
+ * here so the map imports nothing of the march), so the third slice's rule on the card is the twin's functions themselves (the
+ * cut's, `cutPlaceOf`; the layers experiment: ours' profile's, `cloudProfile.ts`', are out on this branch).
  */
 export const MAP_NODE: ShapeOps<Any> = {
   k: (v) => float(v),
@@ -171,9 +170,10 @@ export class CloudMapGpu {
   readonly near: StorageArrayTexture;
   readonly far: StorageArrayTexture;
   /**
-   * The shape proof's preparation: each ring's third slice a layer (the graded cover, the per-cloud density scale over
-   * `PROFILE_SCALE_ENC`, two spare), in pictures of their own (a writable storage binding may not alias another of one picture),
-   * read by the density (`face.sampleProfile`). 1.25 MiB a layer more, 7.5 MiB at six. (Its name keeps the twin's slices'
+   * Each ring's third slice a layer, the cut's (the local cover, the place's rank among the heaps, its wetness, the towers' soft spot;
+   * until the layers experiment a high layer's held ours' profile's graded cover and per-cloud density scale), in pictures of their own
+   * (a writable storage binding may not alias another of one picture), read by the cut (`face.cutPair`, `cutCover`). 1.25 MiB a layer
+   * more, 7.5 MiB at six. (Its name keeps the twin's slices'
    * numbering: the second slice, the rain rate, the core, the tower factor and the level, is worked by the twin alone, which the
    * rain at the camera reads; the card wrote it into pictures of its own that no graph read until the shape rebuild's step 2.)
    */
@@ -500,7 +500,7 @@ export class CloudMapGpu {
     const fade0 = halfN * 0.9;
     const nearT = texture(near);
     const farT = texture(far);
-    // The shape proof's preparation: the third slice's pictures, read by the same rule (`sampleProfile`).
+    // The cut's third slice's pictures (`cutPair`, `cutCover`).
     const near3T = texture(near3);
     const far3T = texture(far3);
     // Step 3's part 3: the storm slice's picture, read by the march's one tap (`stormAt`).
@@ -510,78 +510,15 @@ export class CloudMapGpu {
       const uvN = rel.xz.add(o.xy).div(CLOUD_MAP_RINGS.near.span).add(0.5);
       return pic.sample(uvN).depth(l).level(0);
     };
-    // The far ring read through a cubic B-spline in four bilinear taps (Sigg and Hadwiger's, GPU Gems 2, 2005), not one tap
-    // (the fixer's, pass 3 wave 1): its texel is a kilometre, a storm's 2 km cell spans two, and a bilinear read's iso-lines
-    // are straight, so towers far off drew as boxes with straight sides; the B-spline's are round. Only the far ring's reads.
-    const NFR = CLOUD_MAP_RINGS.far.size;
-    const readF = (l: Any, rel: Any, pic: Any = farT): Any => {
-      const o = off.element(l);
-      const uvF = rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5);
-      const t = uvF.mul(NFR).sub(0.5);
-      const i0 = floor(t);
-      const f = t.sub(i0);
-      const f2 = f.mul(f);
-      const f3 = f2.mul(f);
-      const w0 = f3.mul(-1).add(f2.mul(3)).sub(f.mul(3)).add(1).div(6);
-      const w1 = f3.mul(3).sub(f2.mul(6)).add(4).div(6);
-      const w2 = f3.mul(-3).add(f2.mul(3)).add(f.mul(3)).add(1).div(6);
-      const w3 = f3.div(6);
-      const g0 = w0.add(w1).toVar();
-      const g1 = w2.add(w3).toVar();
-      // Each pair's blend as one bilinear tap: its place between the pair's texel middles, in the picture's coordinates.
-      const p0 = i0.sub(1).add(w1.div(g0)).add(0.5).div(NFR).toVar();
-      const p1 = i0.add(1).add(w3.div(g1)).add(0.5).div(NFR).toVar();
-      const tap = (u: Any, v: Any): Any => pic.sample(vec2(u, v)).depth(l).level(0);
-      return tap(p0.x, p0.y).mul(g0.x.mul(g0.y)).add(tap(p1.x, p0.y).mul(g1.x.mul(g0.y))).add(tap(p0.x, p1.y).mul(g0.x.mul(g1.y))).add(tap(p1.x, p1.y).mul(g1.x.mul(g1.y)));
-    };
+    // (The layers experiment: the far ring read through a cubic B-spline in four bilinear taps, `readF`, and the face's two reads by it,
+    // the first slice as ours' profile read it, `sample`, and the third as it read it, `sampleProfile`, are out on this branch with ours:
+    // the cut reads the far ring by one bilinear tap.)
     // The far ring's one bilinear tap of a picture at a layer (the cut's reads there: `cutPair`, `cutCover`).
     const tap1Of = (l: Any, rel: Any, pic: Any): Any => {
       const o = off.element(l);
       return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
     };
-    // The clouds' consolidation, C2.1: each ring read once. The near ring is read inside its reach (`halfN`) and the far ring from
-    // the cross-fade's start (`fade0`) to its own reach, each written once into the program; then the near read alone inside the
-    // fade, the two blended by the same smoothstep over the near ring's last tenth, or the far read alone (the three ways as before:
-    // inside the fade the near read is taken as it is, never blended at a weight of nought). The same reads, places, levels and blend
-    // as C1's tip, which wrote each ring's read twice (once alone and once in the blend); the programs probe held the two to the byte
-    // (its `before`, out on this branch, the lean round).
     const now: CloudMapFace = {
-      sample: (layer: Any, rel: Any): Any => {
-        const l = int(layer);
-        const d = max(abs(rel.x), abs(rel.z));
-        const out = vec4(0, 0, 0, 1).toVar();
-        If(d.lessThan(halfN), () => {
-          out.assign(readN(l, rel));
-        });
-        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
-          const f = vec4(readF(l, rel)).toVar();
-          If(d.lessThan(halfN), () => {
-            out.assign(mix(out, f, smoothstep(fade0, halfN, d)));
-          }).Else(() => {
-            out.assign(f);
-          });
-        });
-        return out;
-      },
-      // The shape proof's preparation: the third slice at a place, as `sample` reads the first (the near ring inside its reach,
-      // cross-faded to the far ring's B-spline over its last tenth, nought past the far ring), its scale decoded.
-      sampleProfile: (layer: Any, rel: Any): Any => {
-        const l = int(layer);
-        const d = max(abs(rel.x), abs(rel.z));
-        const out = vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0).toVar();
-        If(d.lessThan(halfN), () => {
-          out.assign(readN(l, rel, near3T));
-        });
-        If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
-          const f = vec4(readF(l, rel, far3T)).toVar();
-          If(d.lessThan(halfN), () => {
-            out.assign(mix(out, f, smoothstep(fade0, halfN, d)));
-          }).Else(() => {
-            out.assign(f);
-          });
-        });
-        return vec4(out.x, out.y.mul(PROFILE_SCALE_ENC), out.z, out.w);
-      },
       // The role swap: a low layer's two slices at a place as the cut reads them, the first (the mix and the base) and the third (the
       // local cover, the rank, the wetness, the towers' soft spot), both in one branch; the far ring one bilinear tap of each, not the
       // B-spline's four: the cut reads only slow fields there (the mix's patches, the base's field, the cascade's cover, the towers'
@@ -733,13 +670,11 @@ export class CloudMapGpu {
      * loop on the card, not nine copies: the program is a ninth of the size there, and compiles behind the screen that much
      * sooner (the same arithmetic point by point, the same order of the `max`).
      */
-    const peaksN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any, jit: Any, fall: Any, floorV: Any): [Any, Any, Any, Any] => {
+    const peaksN = (ix: Any, iz: Any, fx: Any, fz: Any, salt: Any, LI: Any, LF: Any, jit: Any, fall: Any, floorV: Any): [Any, Any] => {
       const best = float(floorV).toVar();
       // Part D (part B's checker, item 6): the next highest cone, held at the same floor (the crease between two heaps).
       const best2 = float(floorV).toVar();
-      // The shape proof's preparation: the highest cone's apex and hash (`peaksApexInto`), from the floor and no heap.
-      const apexA = float(floorV).toVar();
-      const hashA = uint(0).toVar();
+      // (The layers experiment: the highest cone's apex and hash, ours' profile's third slice's alone, are out on this branch.)
       Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkz' }, ({ pkz }: Any) => {
         Loop({ start: int(-1), end: int(2), type: 'int', condition: '<', name: 'pkx' }, ({ pkx }: Any) => {
           const h = hash2N(wrapN(ix.add(pkx)), wrapN(iz.add(pkz)), salt).toVar();
@@ -751,13 +686,9 @@ export class CloudMapGpu {
           const cone = hgt.sub(fall.mul(ddx.mul(ddx).add(ddz.mul(ddz)))).toVar();
           best2.assign(max(best2, min(best, cone)));
           best.assign(max(best, cone));
-          // The shape proof's preparation: whose apex and hash the highest is, read off the highest just written (the twin's lines).
-          const isA = best.equal(cone).toVar();
-          apexA.assign(select(isA, hgt, apexA));
-          hashA.assign(select(isA, h, hashA));
         });
       });
-      return [best, best2, apexA, hashA];
+      return [best, best2];
     };
     /**
      * A rank table read (`lutRead`): one index and one lerp into the tables' uniform (its vec4 i holds two tables' entries i and
@@ -826,17 +757,13 @@ export class CloudMapGpu {
       // Part C: an empty texel's base is the layer's (0.5 encoded), its rate nought. Part D: the level from −2 to 6.
       const out = vec4(0, 0, 0.5, 1).toVar();
       const out2 = vec4(0, 0, 0, float(t3v.w).sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)).toVar();
-      // The shape proof's preparation: the third slice, an empty texel's no grade and a scale of one (`emptyTexel`'s), and what
-      // it is worked from, kept outside the branches that write them (the twin's `TexelOut` fields of the same names).
-      // The one model: a low layer's empty texel is the cut's nothing (no cover, no rank, dry, its top the layer's whole).
-      const out3 = vec4(select(s6.w.greaterThan(0.5), vec4(0, 1 / PROFILE_SCALE_ENC, 0, 0), vec4(0, 0, 0, 1))).toVar();
+      // The third slice, and what it is worked from, kept outside the branches that write them (the twin's `TexelOut` fields of the
+      // same names). The one model: an empty texel is the cut's nothing (no cover, no rank, dry, its top the layer's whole). (The
+      // layers experiment: a high layer's empty texel as ours' profile read it, no grade and a scale of one, and the numbers only its
+      // third slice was worked from, the bands, the apex, its hash and the seam, are out on this branch with ours.)
+      const out3 = vec4(0, 0, 0, 1).toVar();
       const pRank = float(0).toVar();
-      const pBand = float(0).toVar();
       const pSheet = float(0).toVar();
-      const pSheetBand = float(0).toVar();
-      const pApex = float(0).toVar();
-      const pHash = uint(0).toVar();
-      const pSeam = float(1).toVar();
       const count = s1.w;
       If(count.greaterThan(0.5), () => {
         const seed = uint(int(s4.w)).toVar();
@@ -965,7 +892,7 @@ export class CloudMapGpu {
             const p = latN(pb, LAT.peaks, tx, tz);
             const pu = floor(p.gu);
             const pv = floor(p.gv);
-            const [pk, pk2, apA, hsA] = peaksN(wrapN(int(p.iu).add(int(pu))), wrapN(int(p.iv).add(int(pv))), p.gu.sub(pu), p.gv.sub(pv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.peaks), t2v.z, t2v.w, t6v.x, t6v.y, t6v.z);
+            const [pk, pk2] = peaksN(wrapN(int(p.iu).add(int(pu))), wrapN(int(p.iv).add(int(pv))), p.gu.sub(pu), p.gv.sub(pv), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.peaks), t2v.z, t2v.w, t6v.x, t6v.y, t6v.z);
             const rough = vnRotN(latN(pb, LAT.rough, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.rough));
             // Part D (part B's checker, item 1): the rank held `RANK_END` inside its ends.
             const US = lutN(LUT_HEAP, pk.add(t5v.z.mul(rough.sub(0.5)))).mul(1 - 2 * RANK_END).add(RANK_END).toVar();
@@ -973,12 +900,9 @@ export class CloudMapGpu {
             const crease = float(1).sub(t10v.z.mul(float(1).sub(smN(pk.sub(pk2).mul(t0v.x)))));
             const th = float(1).sub(c3).toVar();
             const ed = min(t5v.y, c3, float(1).sub(c3)).toVar();
-            // The shape proof's preparation: the third slice's heap numbers (the twin's `K_US`, `K_ED`, `K_APEX`, `K_SEAM`).
+            // The third slice's heap rank (the twin's `K_US`). (The layers experiment: its band, the apex, its hash and the seam, ours'
+            // profile's slice's alone, are out on this branch with ours.)
             pRank.assign(US);
-            pBand.assign(ed);
-            pApex.assign(apA);
-            pHash.assign(hsA);
-            pSeam.assign(pk.sub(pk2).mul(t0v.x).clamp(0, 1));
             cc.assign(select(c3.greaterThanEqual(1), float(1), select(ed.greaterThan(1e-6), smN(US.sub(th.sub(ed)).div(ed.mul(2))), select(US.greaterThan(th), float(1), float(0)))));
             core.assign(US.sub(th).div(max(float(1).sub(th), 1e-4)).clamp(0, 1));
             const Ut = lutN(LUT_ONE, vnRotN(latN(pb, LAT.tower, tx, tz), saltN(seed, LAYOUT_SALT0 + LAYOUT_N.tower)));
@@ -1013,9 +937,8 @@ export class CloudMapGpu {
             const wd = min(t0v.z.add(t0v.w.mul(edge)), c3, float(1).sub(c3)).toVar();
             const th = float(1).sub(c3);
             cs.assign(select(c3.greaterThanEqual(1), float(1), select(wd.greaterThan(1e-6), smN(n.sub(th.sub(wd)).div(wd.mul(2))), select(n.greaterThan(th), float(1), float(0)))));
-            // The shape proof's preparation: the sheet's rank and band (the twin's `K_SHEET`, `K_WD`).
+            // The sheet's rank (the twin's `K_SHEET`; the layers experiment: its band, ours' profile's slice's alone, is out with ours).
             pSheet.assign(n);
-            pSheetBand.assign(wd);
           });
           const cov = cs.add(cc.sub(cs).mul(cells)).toVar();
           // The shape proof's preparation: the cover before the places that force their weather take their say (`K_COVPRE`).
@@ -1084,46 +1007,14 @@ export class CloudMapGpu {
           const tau = w.y.mul(0.5).add(w.z);
           out.assign(vec4(cov.clamp(0, 1), tau.mul(keep), float(0.5).add(base.mul(keep).mul(0.5).div(t6v.w)).clamp(0, 1), float(1).add(top.sub(1).mul(keep)).clamp(0, 1)));
           out2.assign(vec4(wet.clamp(0, 1), core.mul(hk), tower.mul(hk), level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)));
-          // The shape proof's preparation: the third slice (the graded cover, the per-cloud density scale over its encoding), by
-          // `cloudProfile.ts`' `mapGradeOf` and `mapScaleOf` over nodes, the functions the twin's `profileTexelInto` calls over
-          // numbers: the heap's apex ranked through the heap table as the heaps' rank is, its own draw its hash drawn again, the
-          // types' column in the layer as the march blends it (`reach`).
-          const t15v = tune.element(int(15));
-          const t16v = tune.element(int(16));
+          // The third slice, the cut's four (the local cover with the group's say by "Groups gather the cover" (t17.z), the rank, the
+          // wetness, the towers' soft spot: the role swap's `cutPlaceOf`, the twin's `cutTexelInto`). (The layers experiment: a high
+          // layer's third slice as ours' profile read it, the graded cover and the per-cloud density scale by `cloudProfile.ts`'
+          // `mapGradeOf` and `mapScaleOf` and their dials `t15`, `t16` and `t17.xy`, and the branch between the two, are out on this
+          // branch with ours: every layer's third slice is the cut's.)
           const t17v = tune.element(int(17));
-          // (Step 3's part 3: a type's own column its thickness less p2.z, nought but for cumulonimbus's stand-in.)
-          const reach = w.x.mul(qT0.w.sub(qT0.z)).add(w.y.mul(qT1.w.sub(qT1.z))).add(w.z.mul(qT2.w.sub(qT2.z))).div(max(max(qT0.w, qT1.w), max(qT2.w, 1)));
-          const pin: ProfileMapIn<Any> = {
-            heapRank: pRank,
-            sheetRank: pSheet,
-            cut: float(1).sub(c3),
-            heapBand: pBand,
-            sheetBand: pSheetBand,
-            cells,
-            coverPre: covPre,
-            cover: cov.clamp(0, 1),
-            rankA: lutN(LUT_HEAP, pApex).mul(1 - 2 * RANK_END).add(RANK_END),
-            unitA: unitN(pcgN(pHash.bitXor(uint(PROFILE_SPREAD_SALT)))),
-            seam: pSeam,
-            group: U3,
-            top: float(1).add(top.sub(1).mul(keep)).clamp(0, 1),
-            reach,
-            span: s0.y.sub(s0.x),
-            wet: wet.clamp(0, 1),
-            keep,
-          };
-          const plook: ProfileMapLook<Any> = { gradeReach: t15v.x, gradePower: t15v.y, smallScale: t15v.z, sizePower: t15v.w, tallInv: t16v.x, tallLeast: t16v.y, tallMost: t16v.z, cloudSpread: t16v.w, sheetSpread: t17v.x, rainDensity: t17v.y };
-          // The one model: a high layer's third slice the profile's (ours draws it); every other layer's the cut's four (the local
-          // cover with the group's say by "Groups gather the cover" (t17.z), the rank, the wetness, the towers' soft spot: the role
-          // swap's `cutPlaceOf`, the twin's `cutTexelInto`). One branch a layer.
-          If(s6.w.greaterThan(0.5), () => {
-            const grade = mapGradeOf(MAP_NODE, pin, plook);
-            const pscale = mapScaleOf(MAP_NODE, pin, plook);
-            out3.assign(vec4(grade, pscale.div(PROFILE_SCALE_ENC).clamp(0, 1), 0, 0));
-          }).Else(() => {
-            const cp = cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>);
-            out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));
-          });
+          const cp = cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>);
+          out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));
         });
       });
       // Step 3's part 3: in a storm layer (s6.w the storm mark, minus one) the cut's cover the larger of its own and a storm core's least

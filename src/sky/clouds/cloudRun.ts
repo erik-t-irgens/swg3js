@@ -18,10 +18,10 @@ import { tuneDyn } from './cloudDyn.ts';
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
 import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
-import { TexelOut, evalTexel, profileTexelInto, texelLeastInto } from './cloudMap.ts';
+import { TexelOut, cutTexelInto, evalTexel, texelLeastInto } from './cloudMap.ts';
 import { tuneLook } from './cloudShape.ts';
-// The shape proof: the density's dials on the console and the menu.
-import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
+// The shape proof: the extinction and the light by depth's dials on the console and the menu.
+import { tuneProfile } from './cloudProfile.ts';
 import {
   CLOUD_BAND_FLOATS,
   CLOUD_FRAME_FLOATS,
@@ -1263,15 +1263,10 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
   if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
-  // The shape proof: the density's dials (`{ profile: { sharpen: 0.4 } }`), and each type's curves (`{ profileTypes: { cumulus:
-  // { topFrom: 0.4 } } }`).
+  // The shape proof: the extinction and the light by depth's dials (`{ profile: { glow: 0.8 } }`). (The layers experiment: each type's
+  // curves of ours' profile, `profileTypes`, are out on this branch with ours: a line that sets them is told so.)
   if (o.profile && typeof o.profile === 'object') words.push(...tuneProfile(o.profile as Record<string, unknown>));
-  if (o.profileTypes && typeof o.profileTypes === 'object') {
-    for (const [t, ch] of Object.entries(o.profileTypes as Record<string, unknown>)) {
-      if (ch && typeof ch === 'object') words.push(...tuneProfileType(t, ch as Record<string, unknown>));
-      else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
-    }
-  }
+  if (o.profileTypes !== undefined) words.push("profileTypes: ours' profile and its type curves are out on this branch (the clouds' layers experiment); a type's curve is the cut's, tune.recipe.<type>From and To");
   // Step 2's part B: each low type's sheet (`{ sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } }`, a
   // situation's numbers its changes, null clears one; `replaceSheets: true` first puts every sheet back, as a pasted line wants), the
   // strengths' dials (`{ situations: { eveningAt: 18.5 } }`) and the lab's preview (`{ preview: { evening: 1 }, live: false }`).
@@ -1749,7 +1744,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const share = over2 / card.length;
         const ok = worst <= 2;
         allOk &&= ok;
-        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : 'grade, density scale, spare, spare', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : "the cut's local cover, rank, wetness, towers' spot", ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
         }
       }
     }
@@ -1812,7 +1807,7 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const tz = (z - I.camZ + snap.plan[o + 1]) / texel - 0.5;
     evalTexel(snap.stack, snap.types, snap.plan, snap.mf, T, layer, 0, tx, tz, t);
     texelLeastInto(snap.stack, snap.plan, layer, 0, tx, tz, t);
-    profileTexelInto(t, T);
+    cutTexelInto(t, T);
     // Step 3's part 3: the storm slice's twin at the place (its core weight k and k times how far its top stands under the layer's).
     READ_IN[0] = layer;
     READ_IN[1] = x - I.camX;
@@ -2072,13 +2067,12 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
 /**
  * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders, the fixer's of 3 December: label, note, least, most, step, unit. The
  * ranges hold every start (a high type's density 0.015 among them) on its step; the console's setter takes a number typed past them
- * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1).
+ * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1). (The clouds' layers experiment: a type's
+ * anvil spread, billows and erosion were read by ours' profile alone, out of every program on this branch, so their sliders are out with
+ * it, `CLOUD_STALE_DIALS`.)
  */
-const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
-  anvil: ['Anvil spread', 'How far its top spreads out sideways (the cumulonimbus anvil); nought for every other type.', 0, 1, 0.01, ''],
+const TYPE_SLOT_WORDS: Readonly<Record<Exclude<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], 'anvil' | 'billow' | 'erosion'>, readonly [string, string, number, number, number, string]>> = {
   cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
-  billow: ['Billowy', 'Nought wispy (cirrus) to one billowy (cumulus): which channels of the shape noise its body leans on, and how billowy its erosion turns.', 0, 1, 0.01, ''],
-  erosion: ['Erosion', 'How hard the noise eats its body.', 0, 1, 0.01, ''],
   stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind (cirrus streaks), a factor on one axis.", 0.25, 16, 0.05, '×'],
   density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
   wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
@@ -2280,8 +2274,8 @@ function advancedGroup(): DialGroup {
   }
   return {
     title: CLOUD_ADVANCED,
-    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, billows, erosion, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, billows, erosion, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
+    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
+    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
     dials,
   };
 }

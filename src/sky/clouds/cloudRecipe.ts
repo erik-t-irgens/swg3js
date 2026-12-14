@@ -1220,8 +1220,8 @@ export interface Lanes<N> {
 /**
  * The cut's dials as the march reads them, by lane (`cloudRecipeGpu.ts`' `RECIPE_U`, written by `writeRecipeFrame`):
  * re (erodeLow, erodeHigh, density, 1 - shadeDetail), rh (heapsDraw, towersRaise, flatBase, denseFrom), rk (anvil, anvilDepth,
- * wetThickens, wetFirms), rm (the map's heapEdge, edgeMin, edgeSpan, baseFromMap), rv (ours' warp's two, whether the stack holds a
- * high layer, the map's towerGain).
+ * wetThickens, wetFirms), rm (the map's heapEdge, edgeMin, edgeSpan, baseFromMap), rv (ours' warp's two, free (the layers experiment:
+ * whether the stack held a high layer, out on this branch with ours' profile), the map's towerGain).
  */
 export interface RecipeLanes<N> {
   readonly re: Lanes<N>;
@@ -1666,8 +1666,9 @@ export const RECIPE_TYPE_VALUE: Readonly<Record<CloudTypeId, number>> = {
 };
 
 /**
- * Each type's height curve dials (from, to). The alto and cirro types take stratocumulus's: a layer of them alone is drawn by ours,
- * and one they share with a low type is drawn by the cut, where they stand as a thin low roll until their own method comes.
+ * Each type's height curve dials (from, to). The alto and cirro types take stratocumulus's: they stand as a thin low roll until their
+ * own method comes (the clouds' layers experiment: in a layer of them alone too, ours' profile, which drew such a layer, being out on
+ * this branch).
  */
 export const RECIPE_CURVE_KEYS: Readonly<Record<CloudTypeId, readonly [RecipeDial, RecipeDial]>> = {
   stratus: ['stratusFrom', 'stratusTo'],

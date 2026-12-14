@@ -7,9 +7,9 @@
 //      pixels under it: mountains, ships and rooftops cut it; indoors the walls stop it), walking only the height bands of the layers
 //      that are on (the contract's `band`s, sorted and merged), jumping the gaps between them, in even steps over the bands' own
 //      length within `evenReach` (his), ended at a thousandth's transmittance or the reach. At each
-//      sample every layer whose band holds it is read from the map (`CloudMapFace.sample`) and shaped: a layer of high types
-//      alone by `cloudProfile.ts`'s `profileAt`, every other by his cut on our map (`cutLayerOf`, `cloudRecipe.ts`; the one
-//      model of 3 December, one program), and where there is cloud it is lit (`cloudLight.ts`: six light steps in a cone and one far
+//      sample every layer whose band holds it is read from the map and shaped by his cut on our map (`cutLayerOf`, `cloudRecipe.ts`;
+//      the one model of 3 December; the clouds' layers experiment of 14 December took ours' profile, which drew a layer of high types
+//      alone, out of the program), and where there is cloud it is lit (`cloudLight.ts`: six light steps in a cone and one far
 //      along the air's light, the bodies through the air's transmittance at the sample's own height, the sky's ambient).
 //      Out: the cloud's light (stored pre-exposed, the scene's units times `pre`) and what gets through it, and the cloud's
 //      mean distance (weighted by what each step took, the haze's) beside his reprojection point or the ray's end.
@@ -55,15 +55,16 @@ import { cloudSunUniformNodes, sunBakeDepthNodes } from './cloudSunGpu.ts';
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
 // Pass 3, W2b part D: the map's tower factor, whether a heap layer's towers reach as far as a storm's.
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
-import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, cloudNoise, cloudNoiseNow, type CloudNoise } from './cloudNoise.ts';
-// The shape proof: the density (the one model since the shape rebuild's step 2), its light terms and its dials.
-import { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_TYPE_FLOATS, PROFILE_TYPE_TUNE, PROFILE_TYPE_VEC4, ambientDepthOf, baseShapeOf, depthGlowOf, liftGradeOf, packDimHwOf, packProfileTypes, profileAt, type ProfileAt, type ProfileIn, type ProfileLook, type ProfileType } from './cloudProfile.ts';
+import { cloudNoise, type CloudNoise } from './cloudNoise.ts';
+// The shape proof: the light terms by depth and the extinction the cut shares (the layers experiment: ours' profile, the density that
+// drew a layer of high types alone, is out on this branch with its dials).
+import { PROFILE_DIM_STEPS, PROFILE_LOOK, ambientDepthOf, depthGlowOf, packDimHwOf, type ProfileLook } from './cloudProfile.ts';
 // Pass 3, wave 2 (maker T): the fill-in over frames, the flight mode and the clouds' motion.
 import { CLOUD_REUSE_STATS, CLOUD_RU, CUT_DIALS, DIST_UNIT, TAA_MOTION_IN, writeCutDials, motionGraph, resolveGraph, traceTapsOf, writeReuseDials, type MarchNodes } from './cloudResolve.ts';
 import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map
-// draws every low layer, ours' profile every layer of high types alone, in one program.
+// draws every layer (the layers experiment: ours' profile, which drew every layer of high types alone, is out on this branch).
 import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
@@ -187,20 +188,20 @@ export interface CloudMarchUniforms {
   t1: THREE.Vector4;
   t2: THREE.Vector4;
   /**
-   * The look: (free, free, free, curl), (forward, back, forward share, albedo), (octave extinction, light, phase, powder), (free,
-   * ambient, belly, cone). The free lanes held the older density model's numbers (its sigma, erosion, edge bands, wispy band,
-   * the detail's tile and `powderDepth`), removed in the shape rebuild's step 2: nothing writes or reads them.
+   * The look: (forward, back, forward share, albedo), (octave extinction, light, phase, powder), (free, ambient, belly, cone). The
+   * free lanes held the older density model's numbers (its sigma, erosion, edge bands, wispy band, the detail's tile and
+   * `powderDepth`), removed in the shape rebuild's step 2: nothing writes or reads them. (The layers experiment: `l1`, whose last lane
+   * held ours' profile's curl turn, is out on this branch with ours.)
    */
-  l1: THREE.Vector4;
   l2: THREE.Vector4;
   l3: THREE.Vector4;
   l4: THREE.Vector4;
   /**
-   * (free, tallness, free, free), (anvil from, anvil to, free, free): the shape volume's tallness and the map read's anvil window
-   * (each a dial). The free lanes held the older model's carve, taper, anvil power, bite and soft bite (removed in step 2).
+   * (free, tallness, free, free): the shape's tallness the map read's warp walks up a column by (a dial). The free lanes held the older
+   * model's carve, taper, anvil power, bite and soft bite (removed in step 2). (The layers experiment: `l6`, the map read's anvil window
+   * ours' profile read, is out on this branch with ours.)
    */
   l5: THREE.Vector4;
-  l6: THREE.Vector4;
   /** The light march's way (the air's `lightDir`: the sun by day, the moon by night), w 0. */
   light: THREE.Vector4;
   /**
@@ -210,14 +211,12 @@ export interface CloudMarchUniforms {
    */
   night: THREE.Vector4;
   /**
-   * Each layer's noise frame: (the shape tile's offset along its streak axis, across it, free, free), each a share of its tile,
-   * worked on the main thread in double precision from the camera and the layer's full drift, so nothing measured from the
-   * world's middle reaches the card; (the shape's vertical offset, free, the streak axis's cosine and sine); (the streak, the
-   * shape tile in metres, the map read's warp offset along and across, wrapped at four shape tiles: its curl picture spans four,
-   * so a wrap at one moved its read a quarter of the picture and every cloud jumped). The free lanes held the detail volume's
-   * frame (removed with it in step 2).
+   * Each layer's noise frame, worked on the main thread in double precision from the camera and the layer's full drift, so nothing
+   * measured from the world's middle reaches the card: (the shape's vertical offset, the storm rise, the streak axis's cosine and
+   * sine); (the streak, the shape tile in metres, the map read's warp offset along and across, wrapped at four shape tiles: its curl
+   * picture spans four, so a wrap at one moved its read a quarter of the picture and every cloud jumped). (The layers experiment:
+   * `off`, the shape tile's offsets ours' profile read its shape volume at, is out on this branch with ours.)
    */
-  off: THREE.Vector4[];
   off2: THREE.Vector4[];
   streak: THREE.Vector4[];
   /** Pass 3, wave 2 (maker T): (the steps looking straight up, along the horizon, the extra light step on 1, 0). */
@@ -236,13 +235,12 @@ export interface CloudMarchUniforms {
   l7: THREE.Vector4;
   l8: THREE.Vector4;
   /**
-   * The look wave, round 2: (lean, anvil reach, warp, one over the clouds' scale: step 2's part A), (rain belly, the sun's neutral share now, the ambient's share now,
-   * the moon's light), (free, free, free, the curl's own clock as an offset of its tile). The free lanes held the finer detail
-   * near the lens and the detail's clock (removed with the detail volume in step 2).
+   * The look wave, round 2: (lean, free, warp, one over the clouds' scale: step 2's part A), (rain belly, the sun's neutral share now,
+   * the ambient's share now, the moon's light). (The layers experiment: the anvil reach in `l9.y` and `t5`, whose last lane held the
+   * curl's own clock, ours' profile's alone, are out on this branch with ours.)
    */
   l9: THREE.Vector4;
   l11: THREE.Vector4;
-  t5: THREE.Vector4;
   /** The look wave, round 3: (free, free, free, octave gain); the free lanes held the older model's lobes (removed in step 2). */
   l12: THREE.Vector4;
   /**
@@ -259,41 +257,25 @@ export interface CloudMarchUniforms {
    * slice's b.
    */
   t11: THREE.Vector4;
-  /** The static wave, part 3: (free, free, the noise's mip bias for the lit samples, the light march's): `noiseMip`, `lightMip`. */
-  t13: THREE.Vector4;
+  // (The layers experiment: `t13`, the noise's mip biases for the lit samples and the light march, `noiseMip` and `lightMip`, ours'
+  // profile's alone, is out on this branch with ours.)
   /**
-   * The static wave, part 3: (the trace pixel's angle, radians: twice the tangent of the half field of view over the height of
-   * the trace marched this frame, so a sample's footprint is its distance times this; version 2b's shortest and longest far step,
-   * times the scale; the most a far step grows over the one before, `stepGrowth`). (The 2016 version: the held far cloud's soft read
-   * and its cell, and the fine walk's depth, out with them.)
+   * (free (the layers experiment: the trace pixel's angle stood here, the footprint ours' profile read its noise at, out on this branch
+   * with ours); version 2b's shortest and longest far step, times the scale; the most a far step grows over the one before,
+   * `stepGrowth`). (The 2016 version: the held far cloud's soft read and its cell, and the fine walk's depth, out with them.)
    */
   t14: THREE.Vector4;
   /**
-   * The shape proof: `PROFILE_LOOK`'s dials, the density's, (sigma, base step, erosion, wispy band), (billows' finer power,
-   * sharpen, anvil from, anvil to), (anvil power, ambient by depth, its power, its least), (glow, its power, its base, relaxed
-   * away), (relaxed toward, the cover lift, free (the lean round: the approach's near band, out on this branch), the light's
-   * inner glow's share).
+   * The shape proof: `PROFILE_LOOK`'s dials, (sigma, free, free, free), (free, ambient by depth, its power, its least), (glow, its
+   * power, its base, relaxed away), (relaxed toward, free, free (the lean round: the approach's near band, out on this branch), the
+   * light's inner glow's share). (The layers experiment: ours' profile's own dials in the free lanes, `pl1` and `pl5` whole, its noise
+   * composite's clock, tile and means, `pn` and `pm`, its composite frames `poff` and its type curves `ptypes` are out on this branch
+   * with ours.)
    */
   pl0: THREE.Vector4;
-  pl1: THREE.Vector4;
   pl2: THREE.Vector4;
   pl3: THREE.Vector4;
   pl4: THREE.Vector4;
-  /**
-   * (free (the lean round: the distance past which the march held each pixel's jitter still, `holdFrom`, out on this branch: one held
-   * jitter a pixel everywhere); two to the minus `stepMip`, the share of the step its composite is read no finer than at a lit sample;
-   * free; free). The third lane held the body's dial (`body`, 0 the footprint's, 1 Guerrilla's order) until step 2 made Guerrilla's
-   * order the body.
-   */
-  pl5: THREE.Vector4;
-  /** The composite's own clock (x, y, z, shares of its tile along the up axis of its turned frame) and its tile in metres (w). */
-  pn: THREE.Vector4;
-  /** The composite's four channels' means (`CloudNoise.means`): the light march's forms take the noise there. */
-  pm: THREE.Vector4;
-  /** Each layer's composite frame: (along, up, across: the offsets as shares of its tile, turned by `DETAIL_TURN`; 0). */
-  poff: THREE.Vector4[];
-  /** Each type's curves (`PROFILE_TYPE_TUNE`, `packProfileTypes`' layout: two vec4 a type, in `CLOUD_TYPES` order). */
-  ptypes: THREE.Vector4[];
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -307,16 +289,13 @@ function newUniforms(): CloudMarchUniforms {
     t0: v(),
     t1: v(),
     t2: v(),
-    l1: v(),
     l2: v(),
     l3: v(),
     l4: v(),
     l5: v(),
-    l6: v(),
     light: v(),
     // Pass 3, wave 2 (maker B): nought until the first frame writes it (no floor, no drama).
     night: new THREE.Vector4(0, 0, 0, 0),
-    off: each(),
     off2: each(),
     streak: each(),
     st: v(),
@@ -325,51 +304,31 @@ function newUniforms(): CloudMarchUniforms {
     l8: v(),
     l9: v(),
     l11: v(),
-    t5: new THREE.Vector4(0, 0, 0, 0),
     l12: v(),
     l13: v(),
     g0: new THREE.Vector4(0, 0, 0, 0),
     t11: new THREE.Vector4(1, 0, 0, 0),
-    t13: v(),
     t14: v(),
     pl0: v(),
-    pl1: v(),
     pl2: v(),
     pl3: v(),
     pl4: v(),
-    pl5: v(),
-    pn: v(),
-    pm: v(),
-    poff: each(),
-    ptypes: Array.from({ length: PROFILE_TYPE_FLOATS / 4 }, v),
   };
 }
 
-/** The shape proof: the types' curves packed (`packProfileTypes`) before they are copied into the uniform's vectors. */
-const PTYPES_F = new Float32Array(PROFILE_TYPE_FLOATS);
-
 /**
- * The shape proof: the density's dials into its vectors (a frame's, in place, field by field): `PROFILE_LOOK`, the composite's
- * tile and channel means, and each type's curves (`PROFILE_TYPE_TUNE`, packed). Allocates nothing.
+ * The shape proof: the extinction's and the light by depth's dials into their vectors (a frame's, in place, field by field):
+ * `PROFILE_LOOK`. Allocates nothing. (The layers experiment: ours' profile's own dials, its composite's tile and channel means and
+ * each type's curves are written no longer: their vectors are out on this branch with ours.)
  */
 export function writeProfileDials(u: CloudMarchUniforms): void {
   const P = PROFILE_LOOK;
-  // Step 2's part A: the door (`cloudScale.ts`): the extinction per metre is one over the clouds' one scale (every density's, ours'
-  // and the cut's: the cut's extinction is its layer's density times this), so a cloud s times as big is as opaque; the composite's
-  // tile and the jitter's hold distance are metres, the scale times their own.
+  // Step 2's part A: the door (`cloudScale.ts`): the extinction per metre is one over the clouds' one scale (the cut's extinction is
+  // its layer's density times this), so a cloud s times as big is as opaque.
   const sc = CLOUD_SCALE[0];
   const a = u.pl0;
   a.x = P.sigma / sc;
-  a.y = P.baseStep;
-  a.z = P.erosion;
-  a.w = P.wispyBand;
-  const b = u.pl1;
-  b.x = P.billowFine;
-  b.y = P.sharpen;
-  b.z = P.anvilFrom;
-  b.w = P.anvilTo;
   const c = u.pl2;
-  c.x = P.anvilPower;
   c.y = P.ambientDepth;
   c.z = P.ambientPower;
   c.w = P.ambientLeast;
@@ -380,38 +339,17 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
   d.w = P.relaxAway;
   const e = u.pl4;
   e.x = P.relaxToward;
-  e.y = P.coverLift;
-  // (e.z free and written by nothing: the lean round's, `nearBand` out on this branch with the approach.)
+  // (e.y and e.z free and written by nothing: the layers experiment's, ours' cover lift out on this branch with ours; the lean round's,
+  // `nearBand` out on this branch with the approach.)
   e.w = P.todayGlow;
-  u.pl5.y = Math.pow(2, -P.stepMip);
-  u.pn.w = sc * (P.noiseTile > 1 ? P.noiseTile : 1);
-  const nz = cloudNoiseNow();
-  const pm = u.pm;
-  if (nz) {
-    const m = nz.means;
-    pm.x = m[0];
-    pm.y = m[1];
-    pm.z = m[2];
-    pm.w = m[3];
-  }
-  packProfileTypes(PTYPES_F);
-  const pt = u.ptypes;
-  for (let i = 0; i < pt.length; i++) {
-    const t = pt[i];
-    const o = i * 4;
-    t.x = PTYPES_F[o];
-    t.y = PTYPES_F[o + 1];
-    t.z = PTYPES_F[o + 2];
-    t.w = PTYPES_F[o + 3];
-  }
 }
 
 /**
- * The look wave, round 2: the curl's and the noise composite's own clocks from the shared clock's seconds (`evolve` m/s), each a
- * share of its tile worked in double precision and wrapped, the composite's along the up axis of its turned frame (minus: the
- * billows rise); and the colour's shares now from the sun's height (`sunNeutral` by day, eased out from `neutralFrom` to
+ * The look wave, round 2: the colour's shares now from the sun's height (`sunNeutral` by day, eased out from `neutralFrom` to
  * `neutralTo` degrees, the colour wave's dials; the ambient's `duskAmbient` eased in from 12 degrees to the horizon). Field by
- * field, allocating nothing. (`t5.xyz` held the detail volume's clock until step 2 removed the volume.)
+ * field, allocating nothing. (The layers experiment: the curl's and the noise composite's own clocks from the shared seconds,
+ * `evolve`'s, ours' profile's alone, are written no longer: `t5` and `pn` are out on this branch with ours. The seconds are still
+ * handed in, as every caller hands them.)
  */
 export function writeEvolve(u: CloudMarchUniforms, seconds: number, sunY: number): void {
   EVOLVE_IN[0] = seconds;
@@ -428,23 +366,8 @@ export const EVOLVE_IN = new Float64Array(2);
 
 /** `writeEvolve` reading its inputs from `EVOLVE_IN` (the pass's frame writes them there). Allocates nothing. */
 export function writeEvolveKept(u: CloudMarchUniforms): void {
-  const seconds = EVOLVE_IN[0];
   const sunY = EVOLVE_IN[1];
   const L = CLOUD_LOOK;
-  const R = DETAIL_TURN;
-  const t5 = u.t5;
-  const w = (seconds * L.evolve * 0.5) / ((L.shapeTile > 1 ? L.shapeTile : 1) * 0.25);
-  t5.w = w - Math.floor(w);
-  // The shape proof: the composite churns on its own clock (`evolve`), a share of its own tile, along the up axis of its turned
-  // frame.
-  const pk = -(seconds * L.evolve) / (PROFILE_LOOK.noiseTile > 1 ? PROFILE_LOOK.noiseTile : 1);
-  const pa = R[1] * pk;
-  const pb = R[4] * pk;
-  const pc = R[7] * pk;
-  const pn = u.pn;
-  pn.x = pa - Math.floor(pa);
-  pn.y = pb - Math.floor(pb);
-  pn.z = pc - Math.floor(pc);
   // The colour wave (pass 3, W1): the white balance's window is two dials (`neutralFrom` and `neutralTo`, degrees; his 10 and
   // 3), worked as their sines here (round 2's finisher's window was 35 and 15 degrees, sines 0.574 and 0.259, written in).
   // 12 degrees' sine (0.208) is the ambient's.
@@ -486,7 +409,7 @@ BAND_REACH.rch = CLOUD_U.rch;
  * `RECIPE_U`'s writers fill, so three sends each frame what it sent from the six. Listed once a session, when the first march graph
  * is built.
  */
-const MARCH_ARRAY_SOURCES: MarchArraySources = { off: CLOUD_U.off, off2: CLOUD_U.off2, streak: CLOUD_U.streak, rch: CLOUD_U.rch, rq: RECIPE_U.rq, poff: CLOUD_U.poff, ptypes: CLOUD_U.ptypes };
+const MARCH_ARRAY_SOURCES: MarchArraySources = { off2: CLOUD_U.off2, streak: CLOUD_U.streak, rch: CLOUD_U.rch, rq: RECIPE_U.rq };
 let marchArrayList: THREE.Vector4[] | null = null;
 export function marchArrayList0(): THREE.Vector4[] {
   return (marchArrayList ??= marchArrayVectors(MARCH_ARRAY_SOURCES));
@@ -532,10 +455,10 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.x = sc * T.fadeBase;
   // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written no longer: the 2016 version took out the growth over clear map it fed, and
   // the density's count of the cover met with it.)
-  // (The free lanes of l1, l4, l5, l6, l7, l12, l13, l14, t5, off, off2 and pl5 are written by nothing: the older density model's,
-  // the detail volume's and the removed switches' numbers stood there until the shape rebuild's step 2. l9's was free until step 2's
-  // part A, the scale's. The lean round: `t4` and `t10` themselves are out on this branch, above.)
-  u.l1.w = sc * L.curl;
+  // (The free lanes of l4, l5, l7, l12, l13, l14 and off2 are written by nothing: the older density model's, the detail volume's and
+  // the removed switches' numbers stood there until the shape rebuild's step 2. l9's was free until step 2's part A, the scale's. The
+  // lean round: `t4` and `t10` themselves are out on this branch, above. The layers experiment: `l1`, `l6` and `t13`, the curl's turn,
+  // the anvil's window and the noise's mip biases, and `l9.y`, the anvil's reach, ours' profile's alone, are out with ours.)
   const l2 = u.l2;
   l2.x = L.forward;
   l2.y = L.back;
@@ -551,9 +474,6 @@ export function writeDials(u: CloudMarchUniforms): void {
   l4.z = L.belly;
   l4.w = L.cone;
   u.l5.y = L.tallness;
-  const l6 = u.l6;
-  l6.x = L.anvilFrom;
-  l6.y = L.anvilTo;
   // The look wave, round 1 (the rim's share now is `writeRimNow`'s, from the sun).
   const l7 = u.l7;
   l7.y = L.rimSharp;
@@ -568,10 +488,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   // The look wave, round 2 (the colour's shares now are `writeEvolve`'s, from the sun).
   const l9 = u.l9;
   l9.x = L.lean;
-  l9.y = sc * L.anvilReach;
   l9.z = sc * L.warp;
-  // Step 2's part A: one over the scale, for the two cloud heights the program holds as numbers (the rain belly's window, the
-  // anvil read's least reach): a column or a reach read in cloud space.
+  // Step 2's part A: one over the scale, for the cloud height the program holds as a number (the rain belly's window; the layers
+  // experiment: the anvil read's least reach went with ours): a column read in cloud space.
   l9.w = 1 / sc;
   u.l11.x = L.rainBelly;
   u.l11.w = L.moonLight;
@@ -584,12 +503,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   l13.w = L.groundBounce;
   // (The 2016 version: the lens's steps, the fine walk's search, the sun's glow, the held jitter's distance, the clear map's stride and
   // the fine steps in cloud, `t7`, `t8`, `t12`, `t13.xy` and `t16`, are out on this branch with their rules; version 2b's far steps
-  // write t14.yzw, above.)
-  const t13 = u.t13;
-  // The static wave, part 3: the noise's mip biases, the lit samples' and the light march's (levels; -8 reads level 0 always).
-  t13.z = T.noiseMip;
-  t13.w = T.lightMip;
-  // (t14.x, the trace pixel's angle, is the frame's `sizeTrace`'s.)
+  // write t14.yzw, above. The layers experiment: the noise's mip biases, `t13.zw`, and the trace pixel's angle, `t14.x`, ours' profile's
+  // alone, are out on this branch with ours.)
 }
 
 // (The 2016 version: the glow's cosine, `GLOW_SEEN`, and the edge search's bound, `EDGE_SEARCH_MOST`, are out on this branch with them.)
@@ -730,7 +645,7 @@ export function streakInto(types: readonly string[], shares: readonly number[], 
 }
 
 /**
- * Each layer's noise frame, in double precision, into `u.off`, `u.off2`, `u.streak`: the camera less the layer's FULL drift,
+ * Each layer's noise frame, in double precision, into `u.off2`, `u.streak`: the camera less the layer's FULL drift,
  * turned onto the layer's streak axis and its along-axis divided by its streak, taken modulo each noise's tile, plus a share
  * of the tile from the layer's seed (so two layers of one type are not one cloud). The card then adds only the sample's place
  * from the camera, turned and divided alike, so a sample's noise coordinate is the same function of its world place in every
@@ -774,11 +689,7 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
     const sx = ax - Math.floor(ax);
     const sz = az - Math.floor(az);
     const sy = ay - Math.floor(ay);
-    const off = u.off[i];
-    const v0 = along / st + sx;
-    const v1 = across / st + sz;
-    off.x = v0 - Math.floor(v0);
-    off.y = v1 - Math.floor(v1);
+    // (The layers experiment: the shape tile's offsets along and across, `u.off`, ours' profile's alone, are out on this branch.)
     const o2 = u.off2[i];
     o2.x = sy;
     // Step 3's part 1: the layer's storm rise (`STORM_LAYERS`' [2]: the ceiling less the deck's top in a storm layer with Storms on,
@@ -798,71 +709,37 @@ export function writeOffsets(u: CloudMarchUniforms, stack: Float32Array, count: 
     const w1 = across / (4 * st) + sz * 0.25;
     sk.z = w0 - Math.floor(w0);
     sk.w = w1 - Math.floor(w1);
-    // The shape proof: the noise composite's frame, turned off the vertical (`DETAIL_TURN`, so its tile's repeat never stacks as
-    // rings up a tower: its offset is the turn of the camera's place less the drift; the vertical measured from each layer's own
-    // base needs none), at the composite's own tile.
-    const R = DETAIL_TURN;
-    const pt = sc * (PROFILE_LOOK.noiseTile > 1 ? PROFILE_LOOK.noiseTile : 1);
-    const pa = along / pt;
-    const pc = across / pt;
-    const q0 = R[0] * pa + R[2] * pc + sz;
-    const q1 = R[3] * pa + R[5] * pc + sy * 1.7;
-    const q2 = R[6] * pa + R[8] * pc + sx;
-    const po = u.poff[i];
-    po.x = q0 - Math.floor(q0);
-    po.y = q1 - Math.floor(q1);
-    po.z = q2 - Math.floor(q2);
-    po.w = 0;
+    // (The layers experiment: the noise composite's frame, `u.poff`, turned off the vertical by `DETAIL_TURN`, ours' profile's alone,
+    // is out on this branch with ours, and the turn with it.)
   }
 }
-
-/**
- * The erosion noise's frame turned off the world's axes (rows of a rotation, by 0.7 radians about a slanted axis): a tower's wall
- * meets the noise's tile along a slanted line, whose repeat is long, where an upright tile stacked the same frays every tile up a
- * nine-kilometre cumulonimbus as rings (first the detail volume's 256 m, now the noise composite's). Not a dial: the noise's frame.
- */
-export const DETAIL_TURN: readonly number[] = (() => {
-  const ax = [0.6, 0.48, 0.64];
-  const n = Math.hypot(ax[0], ax[1], ax[2]);
-  const [x, y, z] = [ax[0] / n, ax[1] / n, ax[2] / n];
-  const a = 0.7;
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const k = 1 - c;
-  return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
-})();
 
 // ---------------------------------------------------------------- the density at a point
 
 /** The graph's readers, built once a graph. */
 interface Reads {
   face: CloudMapFace;
-  shape: Any;
   curl: Any;
-  off: Any;
   off2: Any;
   streak: Any;
-  /** The curl's turn (`CLOUD_U.l1.w`), the shape's tallness (`l5.y`) and the anvil's window for its reach downwind (`l6.xy`). */
-  l1: Any;
+  /** The shape's tallness the map read's warp walks up a column by (`CLOUD_U.l5.y`). */
   l5: Any;
-  l6: Any;
   /** Pass 3, wave 2 (maker T): each layer's reach and where its fade begins (`CLOUD_U.rch`). */
   rch: Any;
   /** The look wave, round 1: the sky's light numbers (`CLOUD_U.l8`: the column above's share, `skyFill`). */
   l8: Any;
-  /** The look wave, round 2: the map read's lean, anvil reach and warp (`CLOUD_U.l9`), the rain belly (`l11.x`), the curl's clock (`t5.w`). */
+  /** The look wave, round 2: the map read's lean and warp and one over the scale (`CLOUD_U.l9`), the rain belly (`l11.x`). */
   l9: Any;
   l11: Any;
-  t5: Any;
   /** Pass 3, W2b part C: the map's base channel's scale and the growth over the tops (`CLOUD_U.t11`). */
   t11: Any;
-  /** The static wave, part 3: the noise's mip biases (`CLOUD_U.t13.zw`). */
-  t13: Any;
   /**
-   * The shape proof's reads: the noise composite, its frames and clock, the types' curves, the look's dials (`CLOUD_U.pl0` to
-   * `pl5`, `pn`, `pm`, `poff`, `ptypes`).
+   * The shape proof's reads the cut and the light by depth take: the extinction (`CLOUD_U.pl0.x`) and the light by depth's dials
+   * (`pl2` to `pl4`). (The layers experiment: ours' profile's own, the shape volume, its frames `off`, the noise composite, its frames,
+   * clock and means, the types' curves, the curl's turn and clock, the anvil's window and the noise's mip biases, are out on this branch
+   * with ours.)
    */
-  prof: { composite: Any; pl0: Any; pl1: Any; pl2: Any; pl3: Any; pl4: Any; pl5: Any; pn: Any; pm: Any; poff: Any; ptypes: Any };
+  prof: { pl0: Any; pl2: Any; pl3: Any; pl4: Any };
   /**
    * Row 24a's item 7 (his decision of 6 December): false in the calm program (`MarchVariant.calm`), built without the storm anvil's code
    * (step 3's parts 5 and 6: its share, column, lid, threshold and lean in the cut's frame, its stretch and hold of the detail, its band
@@ -874,71 +751,51 @@ interface Reads {
   // by timing alone. Its page in the storm slice, the slice compute's loop that wrote it and its reach went after it.)
 }
 
-/** The shape proof: the profile look's dials as the card reads them (`CLOUD_U.pl0` to `pl4`), for `profileAt` and the light terms. */
+/** The shape proof: the light by depth's dials as the card reads them (`CLOUD_U.pl2` to `pl4`), for the light terms. */
 function profileLookNodes(P: Reads['prof']): ProfileLook<Any> {
-  return { sigma: P.pl0.x, baseStep: P.pl0.y, erosion: P.pl0.z, wispyBand: P.pl0.w, billowFine: P.pl1.x, sharpen: P.pl1.y, anvilFrom: P.pl1.z, anvilTo: P.pl1.w, anvilPower: P.pl2.x, ambientDepth: P.pl2.y, ambientPower: P.pl2.z, ambientLeast: P.pl2.w, glow: P.pl3.x, glowPower: P.pl3.y, glowBase: P.pl3.z, relaxAway: P.pl3.w, relaxToward: P.pl4.x };
+  return { ambientDepth: P.pl2.y, ambientPower: P.pl2.z, ambientLeast: P.pl2.w, glow: P.pl3.x, glowPower: P.pl3.y, glowBase: P.pl3.z, relaxAway: P.pl3.w, relaxToward: P.pl4.x };
 }
 
 /**
  * Pass 3, W2b part C: a heap's own base, world y, from its layer's base `s0x` and the map's base channel `enc` (0.5 the
  * layer's; `baseEncOf`'s 0.5 + 0.5 · metres / scale), at the channel's scale in metres (`CLOUD_FEED.baseScale`), held a metre
- * under the layer's top `s0y`; and a point's height share of its own column, from that base to the layer's top (the base moves,
- * the top the layer's: a heap whose air condenses lower stands taller, one whose air condenses higher shorter, as a real deck's
- * tops are held by the air above while its bases follow the dew point). One rule for the card (`SHAPE_NODE`) and the node tests.
+ * under the layer's top `s0y` (a heap whose air condenses lower stands taller, one whose air condenses higher shorter, as a real deck's
+ * tops are held by the air above while its bases follow the dew point). One rule for the card (`SHAPE_NODE`) and the node tests. (The
+ * layers experiment: a point's height share of that column, `heapShareOf`, ours' profile's alone, is out on this branch with ours.)
  */
 export function heapBaseOf<N>(o: ShapeOps<N>, s0x: N, s0y: N, enc: N, scale: N): N {
   return o.min(o.add(s0x, o.mul(o.sub(o.mul(enc, o.k(2)), o.k(1)), scale)), o.sub(s0y, o.k(1)));
 }
-export function heapShareOf<N>(o: ShapeOps<N>, y: N, b0: N, s0y: N): N {
-  return o.div(o.sub(y, b0), o.max(o.sub(s0y, b0), o.k(1)));
-}
 
-/**
- * The density's two forms: `full` the march's samples (the noise composite read at the pixel's
- * footprint, the optical depth of its own cell's column above the point for the sky's light, the light's depth into the profile;
- * the lean round: the margin near a cloud for the approach is out on this branch with it); `light` the light march's (the composite's channels at their means, the shape
- * volume at the light step's own level). Until the shape rebuild's step 2 there were two more: the look wave's cheap first pass
- * (`probe`, off since it was measured dearer than the full density) and round 3's `lightNear` (the older model's lobes read by
- * the light march's first steps); both went with that model.
- */
-type DensityForm = 'full' | 'light';
+// (The layers experiment: the density's light form, `light`, ours' profile's alone since the role swap (the light steps take the cut
+// apart, `cutLightFn`), is out on this branch with ours: the density has one form, the march's samples'.)
 
 /**
  * The cloud at a point `p` (metres from the camera, vec3) whose world height is `y`, as a function of the program: every layer
- * whose band holds it read from the map and shaped (`cloudProfile.ts`' `profileAt`, its node operations), their extinctions
- * summed. The last input `fp` is the footprint (metres) the noise is read at. Answers vec4(extinction per metre, the height
- * share it was weighed at (the full form packs the light's depth into the profile beside it, `packDimHwOf`; the lean round: the
- * approach's margin where there is no cloud is out on this branch), the optical depth of the cloud above (the full form's), the layer that gave the most;
- * the 2016 version: the most map cover met, which only the growth over clear map read, is out with it). Every picture is read at a named
- * level, so it may run inside the march's loops.
+ * whose band holds it shaped by the cut on our map (`cutLayerOf`), their extinctions summed. Answers vec4(extinction per metre, the
+ * height share it was weighed at with the light's depth into the cloud packed beside it (`packDimHwOf`; the lean round: the
+ * approach's margin where there is no cloud is out on this branch), the optical depth of the cloud above, the layer that gave the
+ * most; the 2016 version: the most map cover met, which only the growth over clear map read, is out with it). Every picture is read
+ * at a named level, so it may run inside the march's loops.
  * Pass 3, wave 2 (maker T): a layer is read only within its own reach and fades out over the last `fade` of it (the storm
  * reach for a layer holding towers), so the march's end is no line; and the layer that gave the most is said, so the ray's
- * drift is its own layer's.
+ * drift is its own layer's. (The layers experiment: ours' profile, which shaped a layer whose every type was alto or cirro, and the
+ * footprint its noise was read at, the third input, are out on this branch with ours.)
  */
-function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
+function densityFn(R: Reads, Q: RecipeReads): Any {
   const face = R.face;
-  const detail = form === 'full';
-  const tag = detail ? 'V' : 'L';
-  const P = R.prof;
-  // (The one model's light form took a fourth input for the cut's detail; since the role swap the light steps take the cut apart,
-  // `cutLightFn`, and this form draws ours' high layers alone.)
+  const tag = 'V';
   const inputs = [
     { name: 'p', type: 'vec3' },
     { name: 'y', type: 'float' },
-    { name: 'fp', type: 'float' },
   ];
   return Fn((args: Any[]) => {
-    // The static wave, part 3: the footprint `fp` (metres) the read stands for, third of the inputs: the trace pixel's width at
-    // the sample for the march's samples (or the step's floor, the profile's `stepMip`); the light step's own
-    // length, never under the pixel's, for the light march.
     // (Three hands a laid-out function's inputs as an iterable, not an array: read in order, never by index.)
-    const [p, y, fp] = [...args];
-    const mipB = detail ? R.t13.z : R.t13.w;
-    const lfp = log2(max(fp, 1e-3)).add(mipB).toVar(`swgCloud${tag}Lfp`);
+    const [p, y] = [...args];
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
     const hw = float(0).toVar(`swgCloud${tag}Hw`);
     // (The 2016 version: the most map cover met, which the growth over clear map read, is out with it.)
-    // The look wave, round 1: the optical depth of the cloud over the point in its own cells' columns (the full form's alone).
+    // The look wave, round 1: the optical depth of the cloud over the point in its own cells' columns.
     const upTau = float(0).toVar(`swgCloud${tag}Up`);
     // Pass 3, wave 2 (maker T): how far the point is, the most a layer gave and which.
     const far = length(p).toVar(`swgCloud${tag}Far`);
@@ -946,169 +803,30 @@ function densityFn(R: Reads, Q: RecipeReads, form: DensityForm): Any {
     const mostL = float(0).toVar(`swgCloud${tag}MostL`);
     // (The lean round: the static wave's margin, the most any layer's point stood inside its eroded edge in bands of `nearBand`,
     // answered in y where there was no cloud for the approach to read, is out on this branch with the approach.)
-    // The shape proof: the profile's depth `dim` weighed by each layer's extinction, the full form's alone (the light reads it).
-    const dimW = detail ? float(0).toVar(`swgCloud${tag}DimW`) : null;
+    // The shape proof: the light's depth `dim` weighed by each layer's extinction (the light reads it).
+    const dimW = float(0).toVar(`swgCloud${tag}DimW`);
     const layers = int(face.frame.x);
     Loop({ start: int(0), end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
       const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
       const rc = vec4(R.rch.element(li)).toVar(`swgCloud${tag}Rc`);
-      // The one model: whether the layer is high (every type alto or cirro, the stack's s6.w): ours' profile draws it, exactly as
-      // before; every other layer the cut on our map below (`cutLayerOf`). One branch a layer, the same for every pixel.
+      // The stack's s6.w for the layer: minus one marks a storm layer (step 3's part 3), nought every other (the layers experiment: the
+      // one at which ours' profile drew a layer of high types alone is out on this branch with ours). One read a layer.
       const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);
-      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));
       // Pass 3, W2b part C: from as far under the layer's base as a heap's own base may stand (`t11.x`, the map's base scale).
-      If(inBand.and(hiL.greaterThan(0.5)), () => {
-        // The look wave, round 2: the cloud leans downwind (`lean`, by the layer's own drift, more in a stronger wind): the map is
-        // read upwind of the point by its height over the base, so a tower's top stands downwind of its foot.
-        const wv = vec4(face.slot(li, 3)).zw;
-        const wl = length(wv);
-        const wd = wv.div(max(wl, 1e-3)).toVar(`swgCloud${tag}Wd`);
-        const upM = y.sub(s0.x);
-        const lean = R.l9.x.mul(min(wl.mul(0.1), 2)).mul(upM);
-        // The look wave, round 2: the map's read warped sideways by the curl picture walked up the column (`warp`), so a tower's
-        // wall bulges in lobes up its height instead of standing as its cell's cylinder, and a sheet's lattice-aligned gaps lose
-        // their straight edges. The curl is read in the layer's own noise frame (its place a function of the world, as the shape's).
-        const o2W = vec4(R.off2.element(li)).toVar(`swgCloud${tag}O2`);
-        const skW = vec4(R.streak.element(li)).toVar(`swgCloud${tag}Sk`);
-        // A curl tile over four shape tiles (some 8 km for a cumulus) and walked about a third of a tile up a 9 km tower: at two
-        // tiles a shape tile its fine cells shredded the walls into streaks (a warp's change over a cell must stay under the cell).
-        // Read in the warp's own frame, wrapped at those four tiles (`streak.zw`, `writeOffsets`), so a wrap of its offset moves
-        // the read by a whole picture and the camera crossing a shape tile's boundary moves nothing.
-        const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);
-        const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y.mul(4)).add(skW.w);
-        const wy = upM.div(skW.y.mul(R.l5.y)).add(o2W.x);
-        const wq = vec4(R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27)))).level(0)).xy.mul(2).sub(1);
-        const mp = p.sub(vec3(wd.x, 0, wd.y).mul(lean)).add(vec3(wq.x, 0, wq.y).mul(R.l9.z)).toVar(`swgCloud${tag}Mp`);
-        const m = vec4(face.sample(li, mp)).toVar(`swgCloud${tag}M`);
-        const h0 = upM.div(max(s0.y.sub(s0.x), 1));
-        // The look wave, round 2: an anvil spreads past its tower's cell downwind (`anvilReach`): in its window the map is read
-        // again upwind by the reach eased up the window, and the more cover of the two taken (a layer whose types hold no anvil
-        // reads nothing more).
-        const ta0 = int(s1.x);
-        const anv = max(max(vec4(face.typeSlot(ta0, 0)).w, vec4(face.typeSlot(int(s1.y), 0)).w), vec4(face.typeSlot(int(s1.z), 0)).w);
-        const aw = smoothstep(R.l6.x.sub(0.15), R.l6.y, h0).mul(anv).toVar(`swgCloud${tag}Aw`);
-        // The shape proof: where the map was read (the anvil's upwind place where that read wins), so the third slice is read
-        // at the same place (else an anvil has cover and no grade, and draws nothing past its tower).
-        const mq = vec3(mp).toVar(`swgCloud${tag}Mq`);
-        // (Step 2's part A: the reach over the clouds' scale, `l9.w`, so the read is skipped below the same 50 cloud-space metres.)
-        If(aw.mul(R.l9.y).mul(R.l9.w).greaterThan(50), () => {
-          const at2 = mp.sub(vec3(wd.x, 0, wd.y).mul(R.l9.y.mul(aw)));
-          const m2 = vec4(face.sample(li, at2)).toVar(`swgCloud${tag}M2`);
-          If(m2.x.greaterThan(m.x), () => {
-            m.assign(m2);
-            mq.assign(at2);
-          });
-        });
-        // Pass 3, W2b part C: the height share of the heap's own column, from its own base (the map's b: `baseSpread` either
-        // way about the layer's, close within a group and apart between air masses) to the layer's top, so the sky no longer
-        // stands on one plane. The shape noise's frame stays the layer's (a heap's billows do not slide as its base moves).
-        const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x)).toVar(`swgCloud${tag}B0`);
-        const h = float(heapShareOf(SHAPE_NODE, y, b0, s0.y)).toVar(`swgCloud${tag}H`);
-        // (Pass 3, W2b fix 2's count of the map's cover met within the place's own column, `growOverTops`, which stopped the step's growth
-        // over clear map, is out with the growth: the 2016 version's steps are even.)
-        If(m.x.greaterThan(1e-3), () => {
-          const w = vec3(face.weights(li, m.y)).toVar(`swgCloud${tag}W`);
-          const ta = int(s1.x);
-          const tb = int(s1.y);
-          const tc = int(s1.z);
-          const blend = (k: number): Any => vec4(face.typeSlot(ta, k)).mul(w.x).add(vec4(face.typeSlot(tb, k)).mul(w.y)).add(vec4(face.typeSlot(tc, k)).mul(w.z));
-          const q0 = blend(0).toVar(`swgCloud${tag}P0`);
-          const q1 = blend(1).toVar(`swgCloud${tag}P1`);
-          const q2 = blend(2).toVar(`swgCloud${tag}P2`);
-          // The types' column in the layer (`ProfileType.reach`): the blended thickness over the tallest of the three slots'.
-          const reach = q2.w.div(max(max(vec4(face.typeSlot(ta, 2)).w, vec4(face.typeSlot(tb, 2)).w), max(vec4(face.typeSlot(tc, 2)).w, 1))).toVar(`swgCloud${tag}Reach`);
-          // ---- The density (`cloudProfile.ts`' `profileAt`, its node operations): the body in Guerrilla's order (the 3D base
-          // shape times the vertical profile by the types' curves, the graded cover cut after it, the third slice read where the
-          // cover was), value-eroded by the noise composite, sharpened, times the type's, the layer's and the cloud's own density
-          // (the third slice's per-cloud scale). WIRING section 2.
-          const g3 = vec4(face.sampleProfile(li, mq)).toVar(`swgCloud${tag}G3`);
-          const pcv = (k: number): Any => vec4(P.ptypes.element(ta.mul(PROFILE_TYPE_VEC4).add(k))).mul(w.x).add(vec4(P.ptypes.element(tb.mul(PROFILE_TYPE_VEC4).add(k))).mul(w.y)).add(vec4(P.ptypes.element(tc.mul(PROFILE_TYPE_VEC4).add(k))).mul(w.z));
-          const c0 = pcv(0).toVar(`swgCloud${tag}PC0`);
-          const c1 = pcv(1).toVar(`swgCloud${tag}PC1`);
-          const pt: ProfileType<Any> = { baseFloor: c0.x, baseRamp: c0.y, topFrom: c0.z, topMid: c0.w, topCut: c1.x, wispyAt: c1.y, billow: q1.y, erosion: q1.z, anvil: q0.w, density: q2.x, reach };
-          // The layer's noise frame: its streak axis turned, its along-axis divided by its streak, its offsets the main thread's
-          // (`writeOffsets`), the shape's tile its own (`streak.y`) and `tallness` times as tall.
-          const along = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).toVar(`swgCloud${tag}Al`);
-          const across = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).toVar(`swgCloud${tag}Ac`);
-          const sTile = skW.y;
-          const sO = vec4(R.off.element(li));
-          const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y)).toVar(`swgCloud${tag}Suv`);
-          // The noise: the full form reads the composite at the trace pixel's footprint (the static wave's rule, its bias
-          // `noiseMip`), in its own turned frame at its own tile, curled at the base and churning on its clock; the light march's
-          // form takes each channel at its mean.
-          let nz: Any = P.pm;
-          if (detail) {
-            // The curl turns the composite's samples about, most at the base, none at the top, on its own clock (`t5.w`, a
-            // share of its tile walked along the diagonal (w, -w), so each wrap moves the read by whole tiles on both axes).
-            const cu = vec4(R.curl.sample(suv.xz.mul(4).add(vec2(R.t5.w, R.t5.w.negate()))).level(0)).xy.mul(2).sub(1);
-            const bend = R.l1.w.mul(float(1).sub(h));
-            const tile = P.pn.w;
-            const da = along.add(cu.x.mul(bend)).div(tile);
-            const du = upM.div(tile);
-            const dc = across.add(cu.y.mul(bend)).div(tile);
-            const T3 = DETAIL_TURN;
-            const pOf = vec4(P.poff.element(li));
-            const cuv = vec3(da.mul(T3[0]).add(du.mul(T3[1])).add(dc.mul(T3[2])).add(pOf.x), da.mul(T3[3]).add(du.mul(T3[4])).add(dc.mul(T3[5])).add(pOf.y), da.mul(T3[6]).add(du.mul(T3[7])).add(dc.mul(T3[8])).add(pOf.z)).add(P.pn.xyz).toVar(`swgCloud${tag}Cuv`);
-            const lodC = lfp.sub(log2(tile.mul(1 / CLOUD_NOISE_SIZES.composite))).toVar(`swgCloud${tag}LodC`);
-            nz = vec4(P.composite.sample(cuv).level(clamp(lodC, 0, CLOUD_NOISE_LEVELS.composite - 1))).toVar(`swgCloud${tag}Nz`);
-          }
-          const plook = profileLookNodes(P);
-          // The graded cover lifted or lowered (`coverLift`: the look's and the type's own, blended by the map's weights as the
-          // curves are).
-          const grade = float(liftGradeOf(SHAPE_NODE, g3.x, P.pl4.y.add(c1.z))).toVar(`swgCloud${tag}Grade`);
-          // The 3D base shape (`baseShapeOf`): the shape volume at the level whose texel (the layer's tile over 128) is the
-          // footprint, by its bias; the light march's form at its own step's level.
-          const lodS = lfp.sub(log2(sTile.mul(1 / CLOUD_NOISE_SIZES.shape)));
-          const low = vec4(R.shape.sample(suv).level(clamp(lodS, 0, CLOUD_NOISE_LEVELS.shape - 1))).toVar(`swgCloud${tag}Low`);
-          const pBase = float(baseShapeOf(SHAPE_NODE, low.x, low.y, low.z, low.w, q1.y)).toVar(`swgCloud${tag}PBase`);
-          const pin: ProfileIn<Any> = { h, top: m.w, grade, cloudScale: g3.y, layerDensity: s0.z, wispy: nz.x, wispyFine: nz.y, billowy: nz.z, billowyFine: nz.w, base: pBase };
-          const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);
-          // Pass 3, wave 2 (maker T): faded out over the last of its reach.
-          const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far));
-          const pd = float(pa.sigma).mul(fadeK).toVar(`swgCloud${tag}D`);
-          sigma.addAssign(pd);
-          hw.addAssign(pd.mul(h));
-          if (dimW) {
-            // (The lean round: the approach's margin, the profile less the bite over `nearBand`, is out on this branch with it.)
-            dimW.addAssign(pd.mul(pa.dim));
-            // The look wave, round 1: the cloud over the point in its own column for the sky's light (the map's grade and cell top
-            // the sample already read: no read more), its share `skyFill` counted as cloud at the profile's extinction, the
-            // type's, the layer's and the cloud's own density, to the column's top, from the point's own height (the column above
-            // read at the sample's jittered height: at the step's unjittered middle it stood still within a slab and jumped at
-            // each of the march's shared planes, a staircase on far heaps). The sky's light through it is `skyLightOf`'s.
-            // Pass 3, W2b part C: the heap's own column, from its own base.
-            const span = max(s0.y.sub(b0), 1);
-            const colM = max(m.w.mul(reach), 0.02).mul(span);
-            const above = max(b0.add(colM).sub(y), 0);
-            // The look wave, round 2: darker rain bellies (`rainBelly`): optical depth added in the lowest third of a tall column.
-            // Step 2's part A: its window is a cloud's height, so the column is read in cloud space (over the scale, `l9.w`).
-            const belly = R.l11.x.mul(smoothstep(2500, 8000, colM.mul(R.l9.w))).mul(float(1).sub(smoothstep(0, 0.35, y.sub(b0).div(colM))));
-            upTau.addAssign(grade.mul(q2.x).mul(s0.z).mul(g3.y).mul(P.pl0.x).mul(R.l8.y).mul(above).add(belly.mul(grade)).mul(fadeK));
-          }
-          If(pd.greaterThan(most), () => {
-            most.assign(pd);
-            mostL.assign(float(li));
-          });
-        });
+      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));
+      // The one model: every layer, the cut on our map, its sums into these records (the light steps take the cut apart, the place's
+      // column and types read at the lit sample: `cutLightFn`).
+      If(inBand, () => {
+        cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
       });
-      // The one model: every other layer, the cut on our map, its sums into the same records: the full form's alone since the role
-      // swap (the light steps take the cut apart, the place's column and types read at the lit sample: `cutLightFn`).
-      if (detail) {
-        If(inBand.and(hiL.lessThan(0.5)), () => {
-          cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
-        });
-      }
     });
-    // The full form packs its light's depth `dim` beside the height share in y where there is cloud (`packDimHwOf`: the depth
-    // in the whole part, the share in the fraction), nought where there is none; the cloud above in z; the layer that gave
-    // the most in w (`int(w)`; the 2016 version: the most cover met, its fraction until the growth that read it went, is out).
-    if (dimW) {
-      const sg = max(sigma, 1e-9);
-      return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), float(0)), upTau, mostL);
-    }
-    return vec4(sigma, hw.div(max(sigma, 1e-9)), upTau, mostL);
-  }).setLayout({ name: detail ? 'swgCloudDensity' : 'swgCloudDensityLight', type: 'vec4', inputs });
+    // The light's depth `dim` packed beside the height share in y where there is cloud (`packDimHwOf`: the depth in the whole part,
+    // the share in the fraction), nought where there is none; the cloud above in z; the layer that gave the most in w (`int(w)`; the
+    // 2016 version: the most cover met, its fraction until the growth that read it went, is out).
+    const sg = max(sigma, 1e-9);
+    return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), float(0)), upTau, mostL);
+  }).setLayout({ name: 'swgCloudDensity', type: 'vec4', inputs });
 }
 
 // ---------------------------------------------------------------- the cut on our map at a point
@@ -1662,26 +1380,24 @@ function bakeOpenNodes(T: Any, B: BakeNodes, p: Any, face: CloudMapFace, dw: Any
 
 /**
  * A cell's light-form density for the bake, as a function of the program: every layer at a point `p` (relative to the camera) of world
- * height `y`, ours' high layers by `densityFn`'s light form (`densL`, at the footprint `fp`, the cell), each low layer by the light
- * steps' own code at the cell's own point (its place by `cutPlaceNodes`, its own cover and wetness by `recipeCoverWiredOf`, the cut by
- * `cutLightFn` with his detail read: stage 0's correction, without which the far part was 1.5 to 2.1 times too deep), so a cell is the
- * light steps' own density there, never a copy of it.
+ * height `y` by the light steps' own code at the cell's own point (its place by `cutPlaceNodes`, its own cover and wetness by
+ * `recipeCoverWiredOf`, the cut by `cutLightFn` with his detail read: stage 0's correction, without which the far part was 1.5 to 2.1
+ * times too deep), so a cell is the light steps' own density there, never a copy of it. (The layers experiment: ours' high layers by
+ * the density's light form, at the footprint the third input gave it, are out on this branch with ours, and that input with them.)
  */
-function bakeDensityFn(R: Reads, Q: RecipeReads, densL: Any, cutL: Any): Any {
+function bakeDensityFn(R: Reads, Q: RecipeReads, cutL: Any): Any {
   const face = R.face;
   return Fn((args: Any[]) => {
-    const [p, y, fp] = [...args];
+    const [p, y] = [...args];
     const sum = float(0).toVar('swgBakeSum');
-    If(Q.rv.z.greaterThan(0.5), () => {
-      sum.addAssign(vec4(densL(p, y, fp)).x);
-    });
     const far = length(p).toVar('swgBakeFar');
     Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'bl' }, ({ bl }: Any) => {
       const s0 = vec4(face.slot(bl, 0)).toVar('swgBakeS0');
       const s1 = vec4(face.slot(bl, 1)).toVar('swgBakeS1');
       const rcP = vec4(R.rch.element(bl));
+      // (The stack's s6.w: minus one a storm layer, for the place's storm read.)
       const hiP = float(vec4(face.slot(bl, 6)).w).toVar('swgBakeHi');
-      If(s1.w.greaterThan(0.5).and(hiP.lessThan(0.5)).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rcP.x)), () => {
+      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rcP.x)), () => {
         const pc = cutPlaceNodes(R, Q, 'BK', bl, p, y, s0, s1, hiP);
         const pl = pc.place;
         const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgBakePA');
@@ -1715,7 +1431,6 @@ function bakeDensityFn(R: Reads, Q: RecipeReads, densL: Any, cutL: Any): Any {
     inputs: [
       { name: 'p', type: 'vec3' },
       { name: 'y', type: 'float' },
-      { name: 'fp', type: 'float' },
     ],
   });
 }
@@ -1737,22 +1452,22 @@ function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) =
   const A = MARCH_ARRAYS;
   const ARR = uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number): Any => ({ element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
-  const shape = texture3D(s.noise.shape);
   const curl = texture(s.noise.curl);
-  const composite = texture3D(s.noise.composite);
-  const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4), pl5: g(u.pl5), pn: g(u.pn), pm: g(u.pm), poff: view(A.poff), ptypes: view(A.ptypes) };
+  const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const RCH = view(A.rch);
-  const R: Reads = { face: s.face, shape, curl, off: view(A.off), off2: view(A.off2), streak: view(A.streak), l1: g(u.l1), l5: g(u.l5), l6: g(u.l6), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t5: g(u.t5), t11: g(u.t11), t13: g(u.t13), prof };
+  const R: Reads = { face: s.face, curl, off2: view(A.off2), streak: view(A.streak), l5: g(u.l5), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t11: g(u.t11), prof };
   const Q = recipeReadsOf(s.recipe, g, RCH);
-  return { g, cellD: bakeDensityFn(R, Q, densityFn(R, Q, 'light'), cutLightFn(R, Q)) };
+  return { g, cellD: bakeDensityFn(R, Q, cutLightFn(R, Q)) };
 }
 
 /**
  * Row 24a's item 8's check (debugging's alone, built at its first ask): a grid of `SUN_CHECK_N`² points round the clouds' camera on a level
- * plane (`SUN_CHECK_U.ck0`: the spacing, the plane's world height, the truth's steps, its footprint), each written (the truth's depth: the
- * light form's density marched from the point toward the light to the stack's top in that many steps, at most `SUN_CHECK_REACH` along it,
- * both at the clouds' scale (`ck1`, written at the ask); the bake's depth, read as a lit fragment reads it, through the readers' own
- * picture and `sunBakeDepthNodes`; 0; 0). The proofs' mean |ΔT|, edge widths and pictures are made from its read-back.
+ * plane (`SUN_CHECK_U.ck0`: the spacing, the plane's world height, the truth's steps; its last lane, the footprint ours' light form was
+ * read at, is read by nothing since the clouds' layers experiment), each written (the truth's depth: the bake's own cell density, the
+ * cut's light form, `lightFormOf`, marched from the point toward the light to the stack's top in that many steps, at most
+ * `SUN_CHECK_REACH` along it, both at the clouds' scale (`ck1`, written at the ask); the bake's depth, read as a lit fragment reads
+ * it, through the readers' own picture and `sunBakeDepthNodes`; 0; 0). The proofs' mean |ΔT|, edge widths and pictures are made from
+ * its read-back.
  */
 export const SUN_CHECK_N = 256;
 export const SUN_CHECK_U = { ck0: new THREE.Vector4(62.5, 0.5, 256, 30), ck1: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
@@ -1795,7 +1510,8 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
         const t = float(tk).add(0.5).mul(ds);
         const q = p.add(L.mul(t)).toVar('swgSkQ');
         const yq = P0.z.add(q.y);
-        truth.addAssign(float(cellD(q, yq, C.w)).mul(ds));
+        // (The layers experiment: the footprint `ck0.w` the truth's light form was read at went with ours' profile's light form.)
+        truth.addAssign(float(cellD(q, yq)).mul(ds));
       });
     });
     // (Its own names: three renames a name met twice in a program, with a warning.)
@@ -1912,7 +1628,7 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
           // (A slice's height: its cell's times the grids' upward stretch, `bk3.w`.)
           const yW = B.bk2.x.add(float(m).mul(cell.mul(B.bk3.w))).toVar('swgBakeYw');
           const pp = vec3(select(nearC, pnx, pfx), yW.sub(P0.z), select(nearC, pnz, pfz)).toVar('swgBakePp');
-          const dv = float(cellD(pp, yW, cell)).toVar('swgBakeDv');
+          const dv = float(cellD(pp, yW)).toVar('swgBakeDv');
           out.assign(out.add(onehot(bc, dv)));
         });
       });
@@ -2151,10 +1867,10 @@ const INV_PI = 1 / Math.PI;
 /**
  * The march (the full-screen draw into the trace). Every picture read inside its loops is at a named level; its loop is built
  * to `CLOUD_STEPS_MOST` and walks `CLOUD_TUNE.steps` of it, so a change of steps builds nothing.
- * The one model (3 December): one program; its density (`densityFn`, the full form and the light march's) draws every layer of
- * high types alone by ours' profile and every other by the cut on our map (`cutLayerOf`). The role swap: the light march takes the
- * cut apart (`cutLightFn`), each low layer's column, types and base read at the lit sample and handed to its light steps, each
- * step reading its own cover and wetness (the role swap's fixer), ours' light form called only where the stack holds a high layer.
+ * The one model (3 December): one program; its density (`densityFn`) draws every layer by the cut on our map (`cutLayerOf`; the layers
+ * experiment of 14 December: ours' profile, which drew every layer of high types alone, and its light form, are out on this branch).
+ * The role swap: the light march takes the cut apart (`cutLightFn`), each layer's column, types and base read at the lit sample and
+ * handed to its light steps, each step reading its own cover and wetness (the role swap's fixer).
  * The lean clouds experiment, round 2 (`c2016/2a`, after the method of the 2016 Stingray clouds plugin and post): the step loop holds
  * his even steps over the bands' own length within `evenReach`, the start offset the frame's, the band jumping at no step's cost, one
  * full density call a step and the lit arm; round 1's step rules and the patches out on this branch each say so where they stood.
@@ -2175,12 +1891,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const T0 = g(u.t0);
   const T1 = g(u.t1);
   const T2 = g(u.t2);
-  const L1 = g(u.l1);
   const L2 = g(u.l2);
   const L3 = g(u.l3);
   const L4 = g(u.l4);
   const L5 = g(u.l5);
-  const L6 = g(u.l6);
   const LIGHT = g(u.light);
   // Pass 3, wave 2 (maker B, the night): the floor's sky radiance and the drama now.
   const NIGHT = g(u.night);
@@ -2190,7 +1904,6 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const A = MARCH_ARRAYS;
   const ARR = uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number, _vs: THREE.Vector4[]): Any => ({ element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
-  const OFF = view(A.off, u.off);
   const OFF2 = view(A.off2, u.off2);
   const STREAK = view(A.streak, u.streak);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
@@ -2201,9 +1914,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const RU = g(CLOUD_RU.ru);
   const QS = g(CLOUD_RU.qs);
   const depth = texture(s.depth);
-  const shape = texture3D(s.noise.shape);
+  // (The layers experiment: the shape volume and the noise composite, ours' profile's alone, are read no longer: out with ours.)
   const curl = texture(s.noise.curl);
-  const composite = texture3D(s.noise.composite);
   // The 2016 version 2b: the blue-noise mask the far steps' held jitter is read from (the lean march's).
   const blue = texture(blueNoiseTexture());
   // The look wave, round 1: the light's new numbers and the sky's light numbers.
@@ -2212,34 +1924,31 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The look wave, round 2: the map read's, the motion's and the colour's numbers.
   const L9 = g(u.l9);
   const L11 = g(u.l11);
-  const T5 = g(u.t5);
   // The look wave, round 3: the octaves' gain (`l12.w`).
   const L12 = g(u.l12);
   // Pass 3, W2b part C: the map's base channel's scale.
   const T11 = g(u.t11);
-  // The static wave, part 3: the mip biases and the trace pixel's angle. (The 2016 version: the lens's steps, the fine walk's search
-  // and allowance, the sun's glow and the clear map's stride, `t7`, `t8`, `t12` and `t16`, are out on this branch with those rules.)
-  const T13 = g(u.t13);
+  // Version 2b's far steps (`t14.yzw`). (The 2016 version: the lens's steps, the fine walk's search and allowance, the sun's glow and the
+  // clear map's stride, `t7`, `t8`, `t12` and `t16`, are out on this branch with those rules; the layers experiment: the mip biases,
+  // `t13`, and the trace pixel's angle, `t14.x`, ours' profile's alone, with ours.)
   const T14 = g(u.t14);
   // Row 24a's item 3: the bake's depths and its frame, bound by a bake program alone (today's programs bind nothing more).
   if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its picture must be handed in');
   const BKT = v.bake > 0 ? texture3D(s.bake) : null;
   const BK = v.bake > 0 ? bakeUniformNodes(g) : (null as unknown as BakeNodes);
-  // The density's reads (the shape proof's: the composite, its frames and clock, the types' curves, the look's dials).
+  // The extinction and the light by depth's dials (the shape proof's; the layers experiment: ours' profile's own reads are out with it).
   const PL4 = g(u.pl4);
-  const PL5 = g(u.pl5);
-  const prof = { composite, pl0: g(u.pl0), pl1: g(u.pl1), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4, pl5: PL5, pn: g(u.pn), pm: g(u.pm), poff: view(A.poff, u.poff), ptypes: view(A.ptypes, u.ptypes) };
+  const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4 };
   const face = s.face;
   // (The lean round: `lean/1-reread`, which read the values the step loop holds but never changes again where the step used them, is out
   // on this branch: on the PC it cost 3 to 6 per cent at High in both slot orders, beyond the floor; they are carried as the trunk carries them.)
-  const R: Reads = { face, shape, curl, off: OFF, off2: OFF2, streak: STREAK, l1: L1, l5: L5, l6: L6, rch: RCH, l8: L8, l9: L9, l11: L11, t5: T5, t11: T11, t13: T13, prof, anvil: v.calm !== true };
-  // The cut's reads, and the density's two forms (ours' profile and the cut, by layer).
+  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true };
+  // The cut's reads, and the density (the cut on our map, every layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
-  const dens = densityFn(R, Q, 'full');
-  const densL = densityFn(R, Q, 'light');
+  const dens = densityFn(R, Q);
   const cutL = cutLightFn(R, Q);
   // (The lean round: row 24a's item 0, the light probe, debugging's, is out on this branch with the other debugging builds.)
-  // The profile's light terms read the look's dials as `profileAt` does (`ambientDepthOf`, `depthGlowOf`).
+  // The light terms by depth read the look's dials (`ambientDepthOf`, `depthGlowOf`).
   const plookL = profileLookNodes(prof);
   const n = tables.nodes;
   // The colour wave (pass 3, W1): the shade's numbers (the octaves' ramp and the ground's bounce) and the ground's albedo.
@@ -2431,20 +2140,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const tm = float(t).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
         const y = heightOf(p).toVar('swgCloudY');
-        // The step's one full density call (part 4): the composite read no finer than the step over 2^`stepMip` (`PL5.y`), the
-        // pixel's footprint else (2b: the step this sample stands for, the even one or its own far one).
-        const d = vec4(dens(p, y, max(tm.mul(T14.x), dsNow.mul(PL5.y)))).toVar('swgCloudDen');
+        // The step's one full density call (part 4). (The layers experiment: the footprint ours' profile read its noise composite at,
+        // the step over 2^`stepMip` or the pixel's, is out on this branch with ours.)
+        const d = vec4(dens(p, y)).toVar('swgCloudDen');
         const sig = d.x;
         // Lit only where the density is not nought (part 4).
         If(sig.greaterThan(1e-7), () => {
-          // The light march: six steps in a cone toward the light and one far, the light form of the density at each (the
-          // composite at its means). The look wave, round 1: the depth over its first three steps (about a tenth of its reach)
-          // kept for the rims and the glow.
+          // The light march: six steps in a cone toward the light and one far, the cut's light steps at each. The look wave, round 1:
+          // the depth over its first three steps (about a tenth of its reach) kept for the rims and the glow.
           const tau = float(0).toVar('swgCloudTau');
           const tauN = float(0).toVar('swgCloudTauN');
-          // The static wave, part 3: the lit sample's footprint (its distance times the trace pixel's angle); each light step
-          // reads at its own length's, never under it (`lightMip`'s bias on top).
-          const fpLit = tm.mul(T14.x).toVar('swgCloudFpLit');
+          // (The layers experiment: the lit sample's footprint, ours' light form's, is out on this branch with ours.)
           // The cut: the light march's samples read his detail only while the view ray still lets more than 1 - `shadeDetail`
           // through (his rule; ours' layers read nothing of it).
           const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');
@@ -2509,33 +2215,19 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const from = select(xOn, float(LIGHT_EXTRA.end), float(last));
             each(p.add(Ldir.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1, null);
           };
-          // (C3.4: a step's name, its number written out or the run's `R` in the loop; and the two rules of the rims' depth, `tauN`, on
-          // the step's number where it is written out and on the loop's index inside the run: the depth's last step assigns it, every
-          // depth step adds to it.)
+          // (C3.4: a step's name, its number written out or the run's `R` in the loop; and the rule of the rims' depth, `tauN`, on the
+          // step's number where it is written out and on the loop's index inside the run: every depth step adds to it. The layers
+          // experiment: the other rule, the depth's last step assigning it, `atDepthLast`, ours' light form's alone, is out with ours.)
           const stepTag = (k: number, run: LightRun | null): string => (run === null ? String(k) : 'R');
-          const atDepthLast = (k: number, run: LightRun | null, then: () => void): void => {
-            if (run === null) {
-              if (k === DEPTH_STEPS - 1) then();
-            } else if (run.last >= 0) {
-              if (run.n === 1) then();
-              else If(run.i.equal(int(run.last)), then);
-            }
-          };
           const inDepth = (k: number, run: LightRun | null, then: () => void): void => {
             if (run === null) {
               if (k < DEPTH_STEPS) then();
             } else if (run.under >= run.n) then();
             else if (run.under > 0) If(run.i.lessThan(int(run.under)), then);
           };
-          // Ours' high layers by ours' light form, only where the stack holds one (`RECIPE_U.rv.z`).
-          If(Q.rv.z.greaterThan(0.5), () => {
-            lightSteps((lp0, len, k, run) => {
-              const lp = vec3(lp0).toVar(`swgCloudLp${stepTag(k, run)}`);
-              tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));
-              atDepthLast(k, run, () => tauN.assign(tau));
-            });
-          });
-          // The role swap: the cut's low layers, each place's column, types and base read here, at the lit sample (the map's slow
+          // (The layers experiment: ours' high layers by ours' light form, where the stack held one (`RECIPE_U.rv.z`), are out on this
+          // branch with ours.)
+          // The role swap: the cut's layers, each place's column, types and base read here, at the lit sample (the map's slow
           // fields, several to tens of km), and handed to its light steps a few hundred metres toward the light (`cutLightFn`, which
           // reads no map); its fixer: each step reads its own cover and wetness (the third slice alone), since near a whole cover the
           // calibrated cut is steep. (The lit sample's density read its place too: one more read, not shared.) Only a layer the
@@ -2546,11 +2238,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const rcP = vec4(RCH.element(lc));
             // (Step 3's part 3: the lane kept, minus one a storm layer, for the place's storm read.)
             const hiP = float(vec4(face.slot(lc, 6)).w).toVar('swgCloudPCHi');
-            const lowL = hiP.lessThan(0.5);
             // (The bake's live steps: a layer met within the span its light steps reach.)
             const spanL = v.bake > 0 ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
             const meets = y.add(spanL).greaterThan(s0.x.sub(T11.x)).and(y.sub(spanL).lessThan(s0.y));
-            If(s1.w.greaterThan(0.5).and(lowL).and(meets).and(length(p).lessThan(rcP.x)), () => {
+            // (The layers experiment: every layer, the one a high layer stood at gone with ours.)
+            If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {
               // (The lean round: row 24a's item 7, the storm light gate, is out on this branch: the same picture, back by timing alone.)
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
               const pl = pc.place;
@@ -2599,8 +2291,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
           const hKm = max(y.mul(0.001), 0.001).toVar('swgCloudHKm');
           // The colour wave: the multiple-scattering octaves eased up the layer from `octaveBase` (L13.y) at its base.
-          // The shape proof: the full form packs its light's depth into the profile beside the height share (`packDimHwOf`),
-          // read apart here.
+          // The shape proof: the density packs its light's depth into the cloud beside the height share (`packDimHwOf`), read apart
+          // here.
           const dY = fract(d.y).toVar('swgCloudHwP');
           const dimP = floor(d.y).mul(1 / PROFILE_DIM_STEPS).toVar('swgCloudDimP');
           const falls = octaveFallsOf(LIGHT_NODE, look, tau, [0, 0, 0, 0], mix(L13.y, float(1), dY)).map((v: Any, k: number) => float(v).toVar(`swgCloudFall${k}`));
@@ -2666,11 +2358,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(hazeD.mul(DIST_UNIT), select(quarter, meanD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  // (Its pictures: the scene's depth, the shape volume, the curl, the noise composite, the map's slices near and far, his recipe's
-  // pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from its text when it
-  // lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it. The 2016 version 2b: the blue
-  // noise the far steps' jitter is read from is back, one picture more, the lean march's 15.)
-  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l1: L1, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t13: T13, t14: T14 }, textures: { depth, shape, curl, blue, composite } });
+  // (Its pictures: the scene's depth, the curl, the map's slices near and far, his recipe's pictures and the storms' pages, and a bake
+  // program's bake. The count is the program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds'
+  // consolidation, C1.7), the start until then; nothing draws by it. The 2016 version 2b: the blue noise the far steps' jitter is read
+  // from is back, one picture more, the lean march's 15. The layers experiment: the shape volume and the noise composite, ours' profile's
+  // alone, are bound no longer; the start is left as 2b's until the census counts the program on the card.)
+  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue } });
 }
 
 // ---------------------------------------------------------------- the composite's graph
@@ -4059,9 +3752,8 @@ export class GpuCloudPass implements FxPass {
       CLOUD_U.tr.x = hw;
       CLOUD_U.tr.y = hh;
     }
-    // The static wave, part 3: the angle a trace pixel spans this frame (the march's trace), so each sample's footprint is its
-    // distance times it. Worked straight into the field (a number handed back is one made).
-    CLOUD_U.t14.x = (2 * CLOUD_U.p1.y) / (hh > 0 ? hh : 1);
+    // (The layers experiment: the angle a trace pixel spans this frame, `t14.x`, the footprint ours' profile read its noise at, is written
+    // no longer: out on this branch with ours.)
   }
 
   /** The march's kept vectors the resolve and the motion read too, as nodes of their own (made once a build). */
@@ -4235,9 +3927,9 @@ export function cloudMarchReport(): Record<string, unknown> {
     pass: p ? p.report() : "no chain: the Effects setting is off, or the sky is SWG's",
     tune: { ...CLOUD_TUNE },
     look: { ...CLOUD_LOOK },
-    // The shape proof: the density's dials and each type's curves, beside the look.
+    // The shape proof: the extinction and the light by depth's dials, beside the look. (The layers experiment: each type's curves,
+    // ours' profile's, are out on this branch with ours.)
     profile: { ...PROFILE_LOOK },
-    profileTypes: Object.fromEntries(Object.entries(PROFILE_TYPE_TUNE).map(([k, v]) => [k, { ...v }])),
     // The cut's dials (`clouds({ tune: { recipe: { heapsDraw: 0.5 } } })`).
     recipe: { ...RECIPE_TUNE },
     // Step 6b: the clouds giving way under load (`cloudDyn.ts`): where the controller stands, its medians and its last word.

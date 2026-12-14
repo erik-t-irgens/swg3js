@@ -287,7 +287,12 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   for (const w of [...(N.CL.climateWorlds() as string[]), 'nowhere']) {
     const now = N.CL.cloudStartFor(w, w).layers as Any[];
     const was = O.CL.cloudStartFor(w, w).layers as Any[];
-    for (let i = 0; i < was.length; i++) if (JSON.stringify(now[i]) !== JSON.stringify(was[i])) moved.push(`${w} ${was[i].name}`);
+    // (The clouds' layers experiment: every world's Middle deck starts switched off, its every other field the build before's.)
+    for (let i = 0; i < was.length; i++) {
+      const mid = was[i].name === N.CL.DECK_NAMES.middle;
+      if (mid && now[i].on !== false) moved.push(`${w} ${was[i].name} (not off)`);
+      if (JSON.stringify(mid ? { ...now[i], on: was[i].on } : now[i]) !== JSON.stringify(was[i])) moved.push(`${w} ${was[i].name}`);
+    }
     const extra = now.slice(was.length);
     for (const L of extra) {
       const lv = THUNDER[w] ?? {};
@@ -365,7 +370,9 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
                 const R = T.RUN.CLOUD_RUN;
                 const t = new T.MP.TexelOut();
                 T.MP.evalTexel(R.stackF, R.typesF, R.planF, R.mf, T.MP.CLOUD_MAP_TUNE, layer, ring, tx, tz, t);
-                T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                // (The layers experiment: the third slice the cut's alone on this branch; ours' fields left out of both, `leanLanes.ts`.)
+                if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                else T.MP.cutTexelInto(t, T.MP.CLOUD_MAP_TUNE);
                 return texelNumbers(t);
               });
               texBad.push(...differing(outs[0], outs[1]).map((d) => `${where} layer ${layer} ring ${ring}: ${d}`));
@@ -428,8 +435,9 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           const mine = (k: string): boolean => new RegExp(`^u\\.(off|off2|streak|poff|rch)\\[${i}\\]`).test(k);
           // Its stack slot: the build before's but a storm layer's top, which is its storm's (the deck's own its less its rise, exactly).
           const slot = Array.from({ length: V }, (_, k) => [rn.stackF[i * V + k], ro.stackF[i * V + k]]);
-          // (Part 3: and a storm layer's s6.w, its storm mark, minus one.)
-          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0))) bad.push(`${where}: its stack slot`);
+          // (Part 3: and a storm layer's s6.w, its storm mark, minus one. The clouds' layers experiment: and a high layer's s6.w, ours' flag,
+          // one in the build before, nought as packed on this branch.)
+          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1))) bad.push(`${where}: its stack slot`);
           if (storm) {
             stormLayers++;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];

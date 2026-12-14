@@ -15,8 +15,8 @@ import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, MARCH_WAYS, tuneMarch, WAY_R
 import { CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
-import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
-import { PROFILE_CURVE_RANGE, PROFILE_LOOK, PROFILE_LOOK_RANGE, PROFILE_TYPE_TUNE, tuneProfile, tuneProfileType, type ProfileCurves } from './cloudProfile.ts';
+import { CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
+import { PROFILE_LOOK, PROFILE_LOOK_RANGE, tuneProfile } from './cloudProfile.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
 // Step 2's part B: the situations' strength dials, and each low type's sheets by situation.
 import {
@@ -97,9 +97,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cutZoom: 'the zoom ratio a frame past which the history resets',
   // (Pass 3, W2b's and its fix 2's rows and the static wave's part 2's, the fine steps inside cloud and the strides over empty air, are
   // out on this branch with the growing steps: the 2016 version's are even.)
-  // The static wave, part 3: the noise's mips.
-  noiseMip: "the noise's level against the trace pixel's footprint, in levels (0 the footprint's; -8 the finest everywhere)",
-  lightMip: "the light march's noise level against each light step's length, in levels (-8 the finest everywhere)",
+  // (The layers experiment: the static wave's noise mips, `noiseMip` and `lightMip`, ours' profile's alone, are out with it.)
   // The flight flip (4 December): the empty-air jump and the raised budget by flight mode, and the clouds' clock.
   // (The lean round: the skip, the jump's way, is out on this branch, so each row holds the two ways left.)
   // (`lean/1b`: flight mode out, the one way is the march's on foot and flying alike.)
@@ -125,11 +123,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
-  shapeTile: "metres the shape noise repeats over: its billows' size",
-  tallness: "the shape noise's height against its width",
-  curl: 'metres the curl turns the noise composite at a base',
-  anvilFrom: "where an anvil's reach downwind begins (less 0.15), a share of a tower's column",
-  anvilTo: "where an anvil's reach downwind is whole, a share of a tower's column",
+  shapeTile: "metres the map read's warp is framed by, for a layer of cumulus cells (its swirl repeats over four of these, more for larger cells): the warp's swirl size",
+  tallness: "the map read's warp tile's height against its width: more, the warp turns more slowly up a column",
   forward: "the forward lobe's eccentricity (the silver lining)",
   back: "the back lobe's (a sunlit face with the sun behind)",
   forwardShare: "the forward lobe's share of the light scattered once (the rest the back lobe's)",
@@ -153,9 +148,7 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   skyBorrow: "how the light march's depth takes the sunward sky away from a shaded side (two colours at dusk)",
   // The look wave, round 2: lean and changing edges, the lit colours, the moon.
   lean: 'metres a cloud leans downwind per metre up, at a 10 m/s wind',
-  anvilReach: "metres an anvil spreads downwind past its tower's cell",
   warp: "metres the map's read is warped sideways up each column (lobed towers, no straight-edged gaps)",
-  evolve: 'm/s the noise composite churns against the shape (edges that change over minutes)',
   rainBelly: "optical depth added under a tall column's lowest third (darker rain bellies)",
   sunNeutral: "by day, the share the clouds' sunlight is taken toward neutral white",
   neutralFrom: 'degrees of sun down to which that white balance holds whole',
@@ -170,17 +163,9 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   groundBounce: "the sunlit ground's light thrown up into a cloud's base, a share of its radiance (0 none)",
 };
 
-/** The shape proof: what each of the density's dials does, in a line (its start and reason are in `cloudProfile.ts`). */
+/** The shape proof: what each of the extinction's and the light by depth's dials does, in a line (its start and reason are in `cloudProfile.ts`). */
 const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
   sigma: 'extinction a metre at a density of one: how quickly a path into a heart turns opaque (thin edges stay see-through)',
-  baseStep: "the share of a cloud's column over which every type's base firms (flat bases)",
-  erosion: "how hard the noise eats the body, times each type's own erosion (0: the smooth body alone)",
-  wispyBand: "the half width of the turn from wisps (below each type's own height) to billows (above it), a share of the column",
-  billowFine: 'how soon the billows hand over to their finer channel going in from the edge (a power of the depth)',
-  sharpen: "the power the eroded density is raised to: under one crisper skins, 1 a soft linear ramp",
-  anvilFrom: "where an anvil's spread begins, a share of a tower's column",
-  anvilTo: "where an anvil's spread is whole, a share of a tower's column",
-  anvilPower: "the grade's power at a full anvil (under one spreads the top past the tower)",
   ambientDepth: "how much the sky's light falls with depth into a cloud (creases and a heart dark in shade; 0 none)",
   ambientPower: 'that fall as one less the depth to this power',
   ambientLeast: "the least of the sky's light kept at a heart",
@@ -189,34 +174,14 @@ const PROFILE_NOTES: Record<keyof typeof PROFILE_LOOK, string> = {
   glowBase: "the glow at a layer's base against its top",
   relaxAway: "the glow's extinction looking away from the sun, a share of the light march's depth",
   relaxToward: "...and looking toward it deep inside (the light behind a sheet of cotton)",
-  noiseTile: "metres the noise composite repeats over: the billows' and the wisps' size",
-  coverLift: "the graded cover lifted (over 0) or lowered (under 0: each cloud's footprint drawn further in), every type at once, set to compare the profile's amount of cloud with the older model's (0: the map's grade; each type's own lift is in the type curves)",
   todayGlow: "the light's inner glow's share (the look's glow), beside the glow by depth (1 its whole)",
-  stepMip: "how much finer than a step its noise may be read, in levels (near cloud's speckle against its sharpness; 12 by the pixel alone; sampling, not a look)",
 };
 
-/** The shape proof: what each type's curve does (`ProfileCurves`). */
-const CURVE_NOTES: Record<keyof ProfileCurves, string> = {
-  baseFloor: 'the density just over the shared base step (a hard flat base near 1, a soft one low)',
-  baseRamp: "the share of the column over which the base rises to whole",
-  topFrom: 'where in the column the top starts to fall',
-  topMid: "what is left of it by the column's top (a dome low, a slab or an anvil near 1)",
-  topCut: "the share of the column over which the top is cut to nothing (a hard top small)",
-  wispyAt: 'where in the column the erosion turns from wisps to billows (over 1: wisps throughout)',
-  coverLift: "this type's own cover lift, added to the density's: under 0 its clouds' footprints drawn further in, over 0 out",
-};
+// (The layers experiment: what each type's curve of ours' profile did, `CURVE_NOTES` and `CURVE_LABELS`, is out on this branch with ours.)
 
-/** The density's dials in words (the key stays the console's: `clouds({ tune: { profile: { sigma } } })`). */
+/** The extinction's and the light by depth's dials in words (the key stays the console's: `clouds({ tune: { profile: { sigma } } })`). */
 const PROFILE_LABELS: Record<keyof typeof PROFILE_LOOK, string> = {
   sigma: 'Extinction',
-  baseStep: 'Flat base share',
-  erosion: 'Erosion',
-  wispyBand: 'Wisps to billows band',
-  billowFine: 'Billows to their finer channel',
-  sharpen: 'Skin sharpness',
-  anvilFrom: 'Anvil spread begins',
-  anvilTo: 'Anvil spread whole at',
-  anvilPower: 'Anvil grade power',
   ambientDepth: 'Sky light falls with depth',
   ambientPower: "Sky light's fall power",
   ambientLeast: 'Least sky light at a heart',
@@ -225,37 +190,25 @@ const PROFILE_LABELS: Record<keyof typeof PROFILE_LOOK, string> = {
   glowBase: 'Glow at the base',
   relaxAway: 'Glow away from the sun',
   relaxToward: 'Glow toward the sun',
-  noiseTile: 'Noise size',
-  coverLift: 'Cover lift',
   todayGlow: 'Inner glow share',
-  stepMip: 'Noise finer than the step',
-};
-
-/** Each type's curve in words. */
-const CURVE_LABELS: Record<keyof ProfileCurves, string> = {
-  baseFloor: 'base floor',
-  baseRamp: 'base ramp',
-  topFrom: 'top falls from',
-  topMid: 'top left at the top',
-  topCut: 'top cut over',
-  wispyAt: 'wisps turn to billows at',
-  coverLift: 'cover lift',
 };
 
 /**
- * The density's group: every one of its dials, each through its own setter (`tuneProfile`), so a moved slider copies out as the line
- * that keeps it (`clouds({ tune: { profile: { ... } } })`).
+ * The extinction's and the light by depth's group: every one of its dials, each through its own setter (`tuneProfile`), so a moved
+ * slider copies out as the line that keeps it (`clouds({ tune: { profile: { ... } } })`). (The layers experiment: ours' profile's own
+ * dials, the density that drew a layer of alto and cirro types alone, are out on this branch with ours; these are read by every cloud,
+ * the cut's, as they were before.)
  */
 export function profileDialGroups(): DialGroup[] {
   const look: Dial[] = [];
   for (const k of Object.keys(PROFILE_LOOK) as (keyof typeof PROFILE_LOOK)[]) {
     const [min, max] = PROFILE_LOOK_RANGE[k];
-    look.push({ kind: 'number', key: `tune.profile.${k}`, label: PROFILE_LABELS[k], note: PROFILE_NOTES[k], min, max, step: stepOf(min, max), unit: k === 'noiseTile' ? 'm' : '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
+    look.push({ kind: 'number', key: `tune.profile.${k}`, label: PROFILE_LABELS[k], note: PROFILE_NOTES[k], min, max, step: stepOf(min, max), unit: '', get: () => PROFILE_LOOK[k], set: (v: number) => tuneProfile({ [k]: v }) });
   }
   return [
     {
-      title: 'The density (alto, cirro)',
-      note: "The high clouds' density: it draws only a layer whose every type is alto or cirro (every other layer is His recipe's cut, since the one model of 3 December): the profile on Guerrilla's body, the 3D base shape times each type's height curve, the map's graded cover cut after it, eroded by the noise composite. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back. Density by type: the ` menu's Advanced, the type's own page; by layer: a layer's Density. README, 'The shape proof in the game'.",
+      title: 'The light by depth',
+      note: "Every cloud's extinction and its light by its depth inside (the ambient falling into a heart, the glow of light scattered many times), read by the cut on our map, which draws every layer since the clouds' layers experiment took ours' profile (the alto and cirro layers' density) out. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back.",
       dials: look,
     },
   ];
@@ -263,30 +216,28 @@ export function profileDialGroups(): DialGroup[] {
 
 /**
  * The dials taken out of the list, and why (the lab-and-menu build: "remove what is stale"): the game reads none of them, so a slider
- * would move nothing. Their console keys still take a number, so a line or a bench that sets one keeps working.
+ * would move nothing. Their console keys still take a number, so a line or a bench that sets one keeps working. (The layers experiment:
+ * the list's one entry before, ours' profile's low types' curves, went with ours and its console key, `tune.profileTypes`, which a line
+ * is now told is gone.)
  */
 export const CLOUD_STALE_DIALS: readonly { keys: string; why: string }[] = [
   {
-    keys: 'tune.profileTypes.<stratus, stratocumulus, cumulus, towering, cumulonimbus, nimbostratus>.<every curve>',
-    why: "the low types' curves of ours' profile: since the one model ours draws only a layer whose every type is alto or cirro (`cloudLayerHigh`), and a low type's place is the cut's, whose curves are His recipe's (the type curves' Full to and Top at)",
+    keys: 'tune.types.<every type>.<anvil, billow, erosion>',
+    why: "each type's anvil spread, billows and erosion in its own row: ours' profile read them alone, and it is out of every program since the clouds' layers experiment (the cut reads a type's cells, stretch, density, wetness and column, and lays its own anvil by His recipe's anvil dials and cumulonimbus's sheet)",
   },
 ];
 
 /**
- * Each type's height curve, as what draws it reads it: a low type's are the cut's (`tune.recipe.<type>From` and `To`, His recipe's
- * shared start that each type's sheet reads until he moves it there), an alto or cirro type's ours' profile's
- * (`tune.profileTypes.<type>.<curve>`). One page a type; the lab shows the pages of the types it laid.
+ * Each type's height curve, as the cut reads it (`tune.recipe.<type>From` and `To`, His recipe's shared start that each type's sheet
+ * reads until he moves it there). One page a type; the lab shows the pages of the types it laid. (The layers experiment: an alto or
+ * cirro type's page held ours' profile's curves, out on this branch with ours; such a type takes stratocumulus's curve in the cut
+ * (`cloudRecipe.ts`' record of each type's curve dials), whose page holds it, so it has none of its own: a type's page is here only
+ * where its curve is one of the cut's own dials, this file's `RECIPE_CURVE_KEYS` below.)
  */
 export function typeCurveGroup(): DialGroup {
   const dials: NumberDial[] = [];
   for (const t of CLOUD_TYPES) {
-    if (CLOUD_HIGH_TYPES.has(t)) {
-      for (const k of Object.keys(PROFILE_CURVE_RANGE) as (keyof ProfileCurves)[]) {
-        const [min, max] = PROFILE_CURVE_RANGE[k];
-        dials.push({ kind: 'number', key: `tune.profileTypes.${t}.${k}`, label: `${CLOUD_TYPE_WORDS[t]}: ${CURVE_LABELS[k]}`, note: CURVE_NOTES[k], min, max, step: stepOf(min, max), unit: '', page: [t], get: () => PROFILE_TYPE_TUNE[t][k], set: (v: number) => tuneProfileType(t, { [k]: v }) });
-      }
-      continue;
-    }
+    if (!RECIPE_CURVE_KEYS.has(`${t}From` as RecipeDial)) continue;
     for (const end of ['From', 'To'] as const) {
       const k = `${t}${end}` as RecipeDial;
       const [min, max] = RECIPE_RANGE[k];
@@ -295,7 +246,7 @@ export function typeCurveGroup(): DialGroup {
   }
   return {
     title: 'The type curves',
-    note: "Each type's height curve, shares of its column: a low type's are the cut's (where its top starts to thin and where it is gone; each type's sheet reads them until moved there), an alto or cirro type's ours' profile's (its base, where its top falls and is cut, where its wisps turn to billows).",
+    note: "Each type's height curve in the cut, shares of its column: where its top starts to thin and where it is gone (each type's sheet reads them until moved there). An alto or cirro type takes stratocumulus's.",
     facets: [{ label: 'Type', choices: CLOUD_TYPES.map((t) => ({ id: t, label: CLOUD_TYPE_WORDS[t] })) }],
     dials,
   };
@@ -778,16 +729,7 @@ export const MAP_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   baseTerrain: ['Bases follow the ground', "The share of the ground's rise under a heap that its base follows: a heap over a ridge 600 m up stands 180 m higher."],
   groundSmooth: ['Ground read smoothed over (cloud m)', "The scale the ground's say on the cover is read at (a Gaussian over the grid, the clouds' scale times it): whole heaps move, not specks."],
   orogRoom: ["Ground's rise takes its room here", "Where the ground's rise takes its room: 1, the cover here, as its fall does, so the ground moves a deck's cloud about rather than adding to it."],
-  gradeReach: ['Graded cover reaches (high clouds)', "How far into a cloud its graded cover reaches whole, a share of the room its cut leaves (ours' profile, the alto and cirro layers)."],
-  gradePower: ["Grade's power (high clouds)", "The grade's power: under one, a fuller body."],
-  smallScale: ['Small heaps see-through (high clouds)', "The density of a heap whose apex just passes its cut, a share of a full heap's: small heaps are see-through."],
-  sizePower: ['Density grows with size (high clouds)', "How soon a heap's density grows to whole with its size."],
-  tallRef: ['Column at density one (m, high clouds)', "The column, metres, at which a heap's density is one (its factor the root of its column over this)."],
-  tallLeast: ['Least density factor (high clouds)', 'The least of that factor (a flat young heap).'],
-  tallMost: ['Most density factor (high clouds)', 'The most of that factor (a tower: storms are dense).'],
-  cloudSpread: ["Each heap's own spread (high clouds)", "Each heap's own seeded spread, a share either way: neighbours of one size differ as real heaps do."],
-  sheetSpread: ["A sheet's slow spread (high clouds)", "A sheet's slow spread over the living group's patches, a share either way: a deck thicker and thinner in patches."],
-  rainDensity: ['Denser where it rains (high clouds)', "How much denser a cloud is where it rains, a share at a full rate: its rain core's water."],
+  // (The layers experiment: the high clouds' map dials, ours' profile's third slice's, `gradeReach` to `rainDensity`, are out with ours.)
 };
 
 /** The ships' ceiling's dials in words (`src/vehicles/shipCeiling.ts`, the debug menu's Advanced group). */
@@ -904,8 +846,6 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   cutMove: 'History resets past a move of',
   cutTurn: 'History resets past a turn of',
   cutZoom: 'History resets past a zoom of',
-  noiseMip: "Noise's level against the pixel",
-  lightMip: "Light march noise's level",
   footWay: 'Rays',
   raisedSteps: 'Raised budget looking up',
   raisedStepsHorizon: 'Raised budget along the horizon',
@@ -934,11 +874,8 @@ const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows',
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
-  shapeTile: 'Shape noise size',
-  tallness: "Shape noise's height to its width",
-  curl: 'Curl at a base',
-  anvilFrom: "Anvil's reach begins",
-  anvilTo: "Anvil's reach whole at",
+  shapeTile: "Map read's warp tile",
+  tallness: "Map read's warp tile, height to width",
   forward: 'Forward scattering (silver lining)',
   back: 'Back scattering',
   forwardShare: "Forward scattering's share",
@@ -960,9 +897,7 @@ const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
   skyLeast: 'Least sky light under thick cloud',
   skyBorrow: 'Shaded side loses the sunward sky',
   lean: 'Lean downwind',
-  anvilReach: 'Anvil spread downwind',
   warp: "Map read's warp",
-  evolve: 'Edges churn',
   rainBelly: 'Darker rain bellies',
   sunNeutral: 'Sunlight toward white',
   neutralFrom: 'White balance whole down to',
@@ -974,7 +909,7 @@ const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
   octaveBase: "Octaves' light at a base",
   groundBounce: 'Sunlit ground lights the base',
 };
-const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', curl: 'm', anvilReach: 'm', warp: 'm', evolve: 'm/s', neutralFrom: '°', neutralTo: '°' };
+const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', warp: 'm', neutralFrom: '°', neutralTo: '°' };
 
 /** Step 6b: the controller's switch's two words, and its dials in words, their reasons and their units. */
 const GIVE_SWITCH = ['off', 'on'] as const;

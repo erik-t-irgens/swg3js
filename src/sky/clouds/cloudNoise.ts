@@ -8,7 +8,9 @@
 //   - **the curl picture**, 128 square: the curl of a two-dimensional gradient noise, which warps the map's read and turns the
 //     composite's samples about so the edges curl as rising air curls them.
 // (A fourth, the detail volume, 32 cubed, eroded the older density model's edges; it went with that model in the shape
-// rebuild's step 2.)
+// rebuild's step 2.) (The clouds' layers experiment, 14 December: the shape volume and the noise composite were ours' profile's
+// alone, and since it is out of every program on this branch no program reads them: they are still baked here, behind the loading
+// screen, for the clean rebuild to take out with their bake; the curl picture is the cut's map read's warp.)
 //
 // Every picture tiles in every direction (each octave's lattice wraps at its own period), so the march reads them at any
 // place with no seam. The method is the published one (Schneider's "Nubis" talks, 2015 and 2017: a Perlin-Worley low
@@ -553,8 +555,5 @@ export function cloudNoise(renderer: Any): CloudNoise {
   if (!NOISE) NOISE = new CloudNoise(renderer);
   return NOISE;
 }
-
-/** The noise if it has been made (the console's), never making it. */
-export function cloudNoiseNow(): CloudNoise | null {
-  return NOISE;
-}
+// (The clouds' layers experiment: `cloudNoiseNow`, the noise if made, never making it, went with its one reader, ours' profile's
+// composite means.)

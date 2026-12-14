@@ -141,7 +141,9 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const mine = stackOf(LY);
   const old = stackOf(OLY);
   const prev = stackOf(PLY);
-  ok(differN(Array.from(mine.stack), Array.from(old.stack)) === 0 && differN(Array.from(mine.stack), Array.from(prev.stack)) === 0 && mine.count === old.count, `the three builds pack the same stack (${mine.count} layers), so their frames are written from one`);
+  // (The clouds' layers experiment: the cirrus layer's s6.w, ours' high flag, one in the builds before, is packed nought on this branch.)
+  const unflag = (s: Float32Array): number[] => Array.from(s).map((v, i) => (i % 40 === 27 && v === 1 ? 0 : v));
+  ok(differN(Array.from(mine.stack), unflag(old.stack)) === 0 && differN(Array.from(mine.stack), unflag(prev.stack)) === 0 && mine.count === old.count, `the three builds pack the same stack (${mine.count} layers) but ours' high flag, so their frames are written from one`);
   /** A build's march's uniforms as its frame writes them (its dials, its reach and, in the tree, its way). */
   const tree = (): [string, number][] => {
     MA.writeDials(U);
@@ -261,7 +263,9 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const march = groups.find((g: Any) => g.title === 'The march');
   const keys = march.dials.map((d: Any) => d.key);
   const at = (k: string): number => keys.indexOf(`tune.march.${k}`);
-  const order = ['lightMip', 'footWay', 'raisedSteps', 'raisedStepsHorizon'].map(at);
+  // (The layers experiment: the light march's noise mip, `lightMip`, which stood before the way, is out on this branch with ours'
+  // profile, so the history's last dial, `cutZoom`, stands there.)
+  const order = ['cutZoom', 'footWay', 'raisedSteps', 'raisedStepsHorizon'].map(at);
   ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump') && !keys.includes('tune.march.flightWay'), "on the march's shelf the way and the raised budget's two stand together where the jump's switch stood, in that order, the switch and flight's way gone (`lean/1b`)");
   // (The lean round: two buttons a row, the skip out on this branch; both start at the raised budget.)
   const foot = march.dials[at('footWay')];

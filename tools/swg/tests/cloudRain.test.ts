@@ -41,7 +41,7 @@ import {
   peakFloor,
   peaks,
   peaksPairInto,
-  profileTexelInto,
+  cutTexelInto,
   RANK_END,
   LUT_SHEET,
   RING_UPWIND,
@@ -58,7 +58,7 @@ import { CLOUD_GROUND, clearGround, groundAtGrid, groundEdgeOf, groundSmoothAtGr
 import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 import { RAIN_RING_N, RAIN_SPREAD, RainPlace, RainState, rainAtCamera, stepRain } from '../../../src/sky/clouds/cloudRain.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_ROWS, RAIN_SHOWERS, RAIN_STEADY, forgetRainHere } from '../../../src/world/rainHere.ts';
-import { heapBaseOf, heapShareOf } from '../../../src/sky/clouds/cloudMarch.ts';
+import { heapBaseOf } from '../../../src/sky/clouds/cloudMarch.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { READ_IN, READ_LIFE, stormReadKept } from '../../../src/sky/clouds/cloudStormSlice.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
@@ -606,7 +606,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
       const lt = run.stackF[1];
       const texel = run.planF[18];
       evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, run.planF[0] / texel - 0.5, run.planF[1] / texel - 0.5, t);
-      profileTexelInto(t, T);
+      cutTexelInto(t, T);
       const d = recipeNumbers(T.towerGain);
       const band = recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, T.edgeMin + T.edgeSpan * run.stackF[3]);
       const st0 = Math.max(R.shapeTile, 1);
@@ -654,7 +654,8 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   const sc = baseScaleOf(T);
   const b = (enc: number): number => heapBaseOf(SHAPE_NUM, 1000, 2500, enc, sc);
   ok(b(0.5) === 1000 && b(1) === 1000 + sc && b(0) === 1000 - sc && Math.abs(b(baseEncOf(-120, sc)) - 880) < 1e-9, `the march reads a heap's own base: the layer's at 0.5, \`baseSpread\` (${T.baseSpread} m) either way at the channel's ends (\`heapBaseOf\`)`);
-  ok(heapShareOf(SHAPE_NUM, 880, 880, 2500) === 0 && heapShareOf(SHAPE_NUM, 2500, 880, 2500) === 1 && heapShareOf(SHAPE_NUM, 870, 880, 2500) < 0, "and a point's share of its column from that base to the layer's top (under it, outside: the shape draws nothing)");
+  // (The layers experiment: a point's share of its column from that base to the layer's top, `heapShareOf`, ours' profile's alone, is out
+  // on this branch with ours.)
   // The bands reach `baseSpread` under each layer's base.
   stand([deck(['cumulus'], 0.5, { base: 1000 })], 2);
   const bands = new Float32Array(run.bandsF.length);
@@ -681,7 +682,9 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
 // ---------------------------------------------------------------------------------------------- 5. the wiring, as text
 {
   const march = src('src/sky/clouds/cloudMarch.ts');
-  ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)/.test(march) && /const above = max\(b0\.add\(colM\)\.sub\(y\), 0\);/.test(march) && /u\.t11\.x = CLOUD_FEED\.baseScale;/.test(march), "the march reads each heap's base from the map's first slice (one picture, no second read) for its share, its column above (from the sample's own height) and its belly");
+  // (The clouds' layers experiment: ours' column above from the heap's base, `b0`, is out on this branch with ours; the cut's, from its
+  // place's base, the heap's base eased by "Bases from the map", stands.)
+  ok(/const b0 = float\(heapBaseOf\(SHAPE_NODE, s0\.x, s0\.y, m\.z, R\.t11\.x\)\)/.test(march) && /const above = max\(col\.base\.add\(colM\)\.sub\(y\), 0\);/.test(march) && /u\.t11\.x = CLOUD_FEED\.baseScale;/.test(march), "the march reads each heap's base from the map's first slice (one picture, no second read) for its share, its column above (from the sample's own height) and its belly");
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   // Part D: the mix channel the weights' type coordinate (`tau`). The second slice (rate, core, tower, level from −2 to 6) is
   // the twin's alone since the shape rebuild's step 2: the rain at the camera reads the twin's, and the ring compute stores the

@@ -450,7 +450,10 @@ export function cloudStartFor(planetId: string | null | undefined, packId?: stri
   const start = key ? CLOUD_CLIMATES[key] : DEFAULT_START;
   // Step 3's part 1: SWG's thunder laid in the low deck (or its storm deck, after the three, so every deck before keeps its place).
   const [low, ...storm] = thunderDecks(start, layerOf(start.low, DECK_NAMES.low));
-  const layers = [low, layerOf(start.middle, DECK_NAMES.middle), layerOf(start.high, DECK_NAMES.high), ...storm];
+  // The clouds' layers experiment (14 December, his yes): the Middle deck off in every world's start (Mustafar and Hoth too; which
+  // worlds keep it is his call afterwards), kept in the stack so one console line brings it back, drawn by his recipe:
+  // `__debug.clouds({ layer: { name: 'Middle deck', on: true } })`. A deck he adds (`cloudDeckFor`) stands on as ever.
+  const layers = [low, { ...layerOf(start.middle, DECK_NAMES.middle), on: false }, layerOf(start.high, DECK_NAMES.high), ...storm];
   return { key, why: start.why, layers: copyStack(layers), scale: start.scale, moist: start.moist, ceiling: start.ceiling };
 }
 

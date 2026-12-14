@@ -362,8 +362,9 @@ export function recipeNoiseNow(): RecipeNoise | null {
  *   re = (erodeLow, erodeHigh, density, the transmittance over which the light reads the detail: 1 - shadeDetail);
  *   rh = (heapsDraw, towersRaise, flatBase, denseFrom);
  *   rk = (anvil, anvilDepth, wetThickens, wetFirms);
- *   rv = ours: (the warp over the shape tile, one over the warp's tile, 1 where the stack holds a high layer (ours' light form is
- *        called only then: the role swap), the map's towerGain (the tower factor "Towers raise" takes in full));
+ *   rv = ours: (the warp over the shape tile, one over the warp's tile, free (the layers experiment: 1 where the stack held a high
+ *        layer, ours' light form called only then, is out on this branch with ours), the map's towerGain (the tower factor "Towers
+ *        raise" takes in full));
  *   rm = the map's own bands: (heapEdge, edgeMin, edgeSpan; `CLOUD_MAP_TUNE`'s), baseFromMap;
  *   rc[type] = each type's curve and value (from, to, his type value, 0), `CLOUD_TYPES` order;
  *   rcut[i] = the calibrated cut's row at the dilation now, (cut i, cut i + 1, 0, 0), `RECIPE_CUT_N` of them (the last's y its own).
@@ -655,14 +656,8 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   const rv = U.rv;
   rv.x = T.warp / Math.max(T.shapeTile, 1);
   rv.y = 1 / (Math.max(T.warpTile, 1) * sc);
-  // The role swap: whether any layer drawn is high (ours' light form is called only then), from the feed's stack (s6.w, s1.w).
-  const st = CLOUD_FEED.stack;
-  let high = 0;
-  if (st !== null) {
-    const V = CLOUD_LAYER_VEC4 * 4;
-    for (let i = 0; i < CLOUD_FEED.count; i++) if (st[i * V + 27] > 0.5 && st[i * V + 7] > 0) high = 1;
-  }
-  rv.z = high;
+  // (The layers experiment: `rv.z`, whether any layer drawn was high, which called ours' light form, is written no longer: ours is out
+  // on this branch, and the lane is free.)
   const M = CLOUD_MAP_TUNE;
   rv.w = M.towerGain;
   const rm = U.rm;

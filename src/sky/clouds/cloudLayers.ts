@@ -40,18 +40,9 @@ export const CLOUD_TYPES = [
 export type CloudTypeId = (typeof CLOUD_TYPES)[number];
 export const CLOUD_TYPE_COUNT = CLOUD_TYPES.length;
 
-/**
- * The high types (the shape rebuild's one model, 3 December): a layer whose every type is one of these is drawn by ours' profile
- * density as before; every other layer by the cut on our map (`cloudRecipe.ts`). Alto and cirro get a method of their own later.
- */
-export const CLOUD_HIGH_TYPES: ReadonlySet<string> = new Set<CloudTypeId>(['altostratus', 'altocumulus', 'cirrus', 'cirrocumulus', 'cirrostratus']);
-
-/** Whether a layer's every type is high (drawn by ours), or not (drawn by the cut). A layer of no type is the cut's. */
-export function cloudLayerHigh(types: readonly string[]): boolean {
-  if (types.length === 0) return false;
-  for (const t of types) if (!CLOUD_HIGH_TYPES.has(t)) return false;
-  return true;
-}
+// (The clouds' layers experiment, 14 December: the high types, `CLOUD_HIGH_TYPES`, and whether a layer's every type was one of them,
+// `cloudLayerHigh`, are out on this branch with ours' profile, which drew such a layer: every layer is drawn by the cut on our map
+// (`cloudRecipe.ts`), an alto or cirro type taking stratocumulus's sheet and curve as it did in a low layer's mix.)
 
 /** Each type's name in words (the debug menu's choices and the report). */
 export const CLOUD_TYPE_WORDS: Readonly<Record<CloudTypeId, string>> = {
@@ -77,8 +68,10 @@ export function cloudTypeIndex(id: string): number {
 /**
  * A type's profile: the slots the density reads (its anvil, billows, erosion, density and column) and the map reads (how
  * cellular it is, how wet), and the starts a new layer of the type takes (heights, cell size). Every slot a dial
- * (`CLOUD_TYPE_TUNE`). A type's vertical profile is its curves (`cloudProfile.ts`' `PROFILE_TYPE_TUNE`); the older density
- * model's own (`rise`, `fallFrom`, `fallTo`) and its `taper` went with that model in the shape rebuild's step 2.
+ * (`CLOUD_TYPE_TUNE`). A type's vertical profile is its curve in the cut (`cloudRecipe.ts`' `<type>From` and `To`, his sheets'); the
+ * older density model's own (`rise`, `fallFrom`, `fallTo`) and its `taper` went with that model in the shape rebuild's step 2, and
+ * ours' profile's curves (`PROFILE_TYPE_TUNE`) with ours in the layers experiment. (Since then no program reads a type's `anvil`,
+ * `billow` or `erosion`, ours' alone: they stay in the types' table, which the map reads, for the clean rebuild to take out.)
  */
 export interface CloudTypeProfile {
   /** 0 to 1: how far the top spreads out sideways (the cumulonimbus's anvil); 0 for every other type. */
@@ -392,7 +385,9 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
  *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`); its
  *                                          last lane held `overGround` until the shape rebuild's step 2; since the one model, 1
- *                                          where every type is high (`cloudLayerHigh`: ours draws it), 0 where the cut does
+ *                                          where every type was high (ours drew it), 0 where the cut did; the layers
+ *                                          experiment: 0 for every layer as packed (ours is out), the storms' mark alone
+ *                                          written over it (`cloudStorm.ts`' `STORM_MARK`, minus one, a storm layer)
  *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
  *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives
  *  s9 = (cut1 at 3 and 4, lvLo, lvHi)      each place; and the levels the field reaches now (the level now less `reachDown`,
@@ -426,7 +421,8 @@ export const STACK_LEVEL_HI = 39;
  *
  * The free lanes (written nought) held the older density model's vertical profile (`rise`, `fallFrom`, `fallTo`) and its taper,
  * which only that model read; they went with it in the shape rebuild's step 2. Every lane read keeps its place, so nothing on
- * the card moved: the density's vertical profile is each type's curves (`cloudProfile.ts`' `PROFILE_TYPE_TUNE`).
+ * the card moved. (The layers experiment: p0.w, p1.y and p1.z, the anvil, billow and erosion, were ours' profile's alone and are
+ * read by no program since it went; still packed, for the clean rebuild.)
  */
 export const CLOUD_TYPE_VEC4 = 3;
 export const CLOUD_TYPE_FLOATS = CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4 * 4;
@@ -457,9 +453,9 @@ export const CLOUD_DRIFT_WRAP = 65536;
  *  r as the rain rate), a = the cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where
  *  the layer is continuous). The second slice (W2b part B: rain rate, core, tower, level / 4) is the twin's alone, which
  *  the rain at the camera reads (`cloudMap.ts`' `evalTexel`); no picture of the card has held it since the shape rebuild's
- *  step 2. The third (the shape proof's preparation, `near3` and `far3`) is (the graded cover edge to heart, the per-cloud
- *  density scale over `PROFILE_SCALE_ENC`, 0, 0), read by the density beside the first (`cloudProfile.ts`, `cloudMap.ts`'
- *  `profileTexelInto`).
+ *  step 2. The third (`near3` and `far3`) is the cut's (the local cover, the place's rank among the heaps, its wetness, the
+ *  towers' soft spot: `cloudMap.ts`' `cutTexelInto`), read beside the first (`cutPair`). (The layers experiment: a high layer's
+ *  third slice as ours' profile read it, the graded cover and the per-cloud density scale, is out on this branch with ours.)
  */
 export const CLOUD_MAP_RINGS = {
   near: { size: 512, span: 64000 },
@@ -769,13 +765,13 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
     const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + swing));
     out[o + 11] = cov;
     // Pass 3, W2b part B: the covers by level and the swing now, for the weather field's level at each place. Part D: the
-    // shift that holds the deck's mean over the field (`meanShiftInto`). The one model: s6.w whether the layer is high (every
-    // type alto or cirro: ours draws it, the map writes its third slice as ours reads it), 0 for the cut's.
+    // shift that holds the deck's mean over the field (`meanShiftInto`). The layers experiment: s6.w nought for every layer (the cut
+    // draws them all; ours, which drew a layer of alto and cirro types alone at one, is out), the storms' mark written over it.
     for (let c = 0; c < CLOUD_LEVELS; c++) out[o + 20 + c] = L.cover[c];
     out[o + 25] = swing;
     meanShiftInto(L.cover, 0, swing, f.level, f.reachUp, f.reachDown, f.wet, f.hold, f.holdEnds);
     out[o + 26] = MEAN_SHIFT[0];
-    out[o + 27] = cloudLayerHigh(L.types) ? 1 : 0;
+    out[o + 27] = 0;
     // Part D (part B's checker, item 3): the cuts at every whole level (s7 to s9), and the levels the field reaches now.
     for (let c = 0; c < CLOUD_LEVELS; c++) {
       levelMixInto(L, c, mixAt, 0);
@@ -1037,18 +1033,10 @@ type Tsl = any; // eslint-disable-line @typescript-eslint/no-explicit-any
  * check of it off in its fragment programs, so nothing refuses one and the suites' pins are the guard), so it may be called inside any loop.
  */
 export interface CloudMapFace {
-  /**
-   * The map at a layer (an int node, 0 to `CLOUD_LAYER_MAX − 1`) and a place RELATIVE TO THE CAMERA (a vec3 node, metres;
-   * its y is not read): vec4(cover, mix, base, top) as `CLOUD_MAP_RINGS` says (part C: the base in b), from the near ring
-   * inside its reach and the far ring beyond, cross-faded over the near ring's last tenth; nought beyond the far ring.
-   */
-  sample(layer: Tsl, rel: Tsl): Tsl;
-  /**
-   * The shape proof's preparation: the map's third slice at a layer and a place relative to the camera, read as `sample` reads
-   * the first: vec4(the graded cover edge to heart, the per-cloud density scale decoded, 0, 0) (`CLOUD_MAP_RINGS`' third
-   * slice); outside the far ring no grade and a scale of one. Read by the density (`cloudProfile.ts`, the march's).
-   */
-  sampleProfile(layer: Tsl, rel: Tsl): Tsl;
+  // (The layers experiment: the map at a layer and a place read as ours' profile read it, `sample` (vec4(cover, mix, base, top), the
+  // far ring through a cubic B-spline), and the third slice so read, `sampleProfile`, are out on this branch with ours: every reader
+  // left reads the map as the cut does, `cutPair` and `cutCover`. A layer is an int node, 0 to `CLOUD_LAYER_MAX − 1`, and a place is
+  // RELATIVE TO THE CAMERA, a vec3 node in metres whose y is not read.)
   /**
    * The role swap: a low layer's first slice (cover, mix, base, top) and third as stored (vec4(the local cover, the place's rank among
    * the heaps, its wetness, the towers' soft spot), `cloudMap.ts`' `cutPlaceOf`) at a place relative to the camera, in

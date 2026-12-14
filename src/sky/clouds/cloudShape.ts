@@ -1,8 +1,8 @@
 // The clouds' operations and the look's dials of the light and the map's read (the GPU port's pass 3, wave 1, maker V; the
-// design's 2.2). The density itself is `cloudProfile.ts`' `profileAt` (the one model the march draws since the shape rebuild's
-// step 2, 2 December): this file keeps what every part of the clouds is written over (`ShapeOps`: plain numbers for the node
-// tests, `SHAPE_NUM`, and three's shading language for the card, which `cloudMarch.ts` hands its own) and `CLOUD_LOOK`, the
-// owner's dials of the light (`cloudLight.ts`), the shape volume's frame and the map read (its lean, warp and anvil's reach).
+// design's 2.2). The density itself is the cut on our map (`cloudRecipe.ts`; the clouds' layers experiment of 14 December took
+// ours' profile, `cloudProfile.ts`' `profileAt`, out of every program): this file keeps what every part of the clouds is written over
+// (`ShapeOps`: plain numbers for the node tests, `SHAPE_NUM`, and three's shading language for the card, which `cloudMarch.ts` hands
+// its own) and `CLOUD_LOOK`, the owner's dials of the light (`cloudLight.ts`), the shape's frame and the map read (its lean and warp).
 //
 // Until step 2 this file also held the older density model (`shapeOf`: a noise cut at the map's cover, with a detail volume's
 // erosion, carve, lobes, tower billows, streets, edge bands and a heart's extinction lift added on) and that model's dials; the
@@ -46,31 +46,26 @@ export const SHAPE_NUM: ShapeOps<number> = {
 
 /**
  * The look of every layer: the owner's dials (each with its start and reason; `__debug.clouds({ tune: { look } })` and the
- * debug menu's `clouds` sliders move them, read by the card once a render). The density's own dials are `PROFILE_LOOK`
- * (`cloudProfile.ts`).
+ * debug menu's `clouds` sliders move them, read by the card once a render). The extinction's and the light by depth's dials are
+ * `PROFILE_LOOK` (`cloudProfile.ts`); the cut's, `RECIPE_TUNE` (`cloudRecipe.ts`).
  */
 export const CLOUD_LOOK = {
   /**
    * The shape volume's tile, metres, for a layer of 1,600 m cells (a cumulus's): 2048, its billows about 500 m, so a heap of a
    * kilometre is several. Each layer's own is this times its cell size over 1,600 m, taken to the nearest power of two (so the
-   * drift's wrap never jumps it): an altocumulus of 700 m cells takes 1,024 m.
+   * drift's wrap never jumps it): an altocumulus of 700 m cells takes 1,024 m. (The clouds' layers experiment: ours' profile, the shape
+   * volume's one reader, is out of every program on this branch, so this tile now only frames the cut's map read's warp, whose curl
+   * picture repeats over four of them, `writeOffsets`' streak.)
    */
   shapeTile: 2048,
   /**
    * The shape noise's vertical tile against its horizontal one: 2, its billows twice as tall as wide (a heap's towers stand up)
-   * and a 9 km tower meeting its noise's repeat only twice. A whole number keeps a layer's base on the same noise as it drifts.
+   * and a 9 km tower meeting its noise's repeat only twice. A whole number keeps a layer's base on the same noise as it drifts. (The
+   * layers experiment: now only the map read's warp walks up a column by it, `cutReadAt`.)
    */
   tallness: 2,
-  /** How far the curl turns the noise composite's samples, metres at the base, falling to none at the top: 120, a ragged base. */
-  curl: 120,
-  /**
-   * The anvil's window in a cloud's own column as the map read sees it: the anvil's reach downwind (`anvilReach`) eases in from
-   * `anvilFrom` less 0.15 to `anvilTo`. The published method's window (Schneider, "Real-Time Volumetric Cloudscapes", GPU Pro 7,
-   * 2016: the coverage's power eased from one to a half between seven and eight tenths of the height at a full anvil bias):
-   * 0.7 and 0.8. The density's own anvil window and power are `PROFILE_LOOK`'s. The owner's to move.
-   */
-  anvilFrom: 0.7,
-  anvilTo: 0.8,
+  // (The clouds' layers experiment, 14 December: ours' profile's own map-read dials, the curl's turn of its noise composite, `curl`, and
+  // the anvil's window, `anvilFrom` and `anvilTo`, are out on this branch with ours.)
   // ---- the light (`cloudLight.ts` reads these)
   /** The forward lobe's eccentricity (the silver lining round a cloud before the sun): 0.65, a water cloud's forward peak. */
   forward: 0.65,
@@ -155,11 +150,8 @@ export const CLOUD_LOOK = {
    * twice): 0.25, so a 9 km tower's top stands some 2 km downwind of its foot (the shear aloft). 0: upright.
    */
   lean: 0.25,
-  /**
-   * How far an anvil spreads downwind of its tower's cell at its full anvil, metres: 6000, so a cumulonimbus's top fans out
-   * past its own cell as a flat, wind-blown plume (the talks' supercell renders, his far anvil photos). 0: in its cell alone.
-   */
-  anvilReach: 6000,
+  // (The layers experiment: how far ours' profile read an anvil downwind of its tower's cell, `anvilReach`, is out on this branch with
+  // ours: the cut's anvil is the storms'.)
   /**
    * How far the map's read is warped sideways by the curl picture walked up each column, metres either way: 400, so a tower's
    * wall bulges in lobes of about a kilometre up its height (his building cumulus, the talks' towers) instead of standing as its
@@ -167,12 +159,7 @@ export const CLOUD_LOOK = {
    * (Mustafar's ash lid). 0: the map read where the point stands.
    */
   warp: 400,
-  /**
-   * How fast the noise composite churns against the shape, m/s (rising through the cloud on its own clock, the curl turning on
-   * another): 0.8, so an edge's frays change over a minute or two and a heap's billows climb (the 2023 talk's time-lapse
-   * frames). 0: the composite rides the shape unchanged.
-   */
-  evolve: 0.8,
+  // (The layers experiment: how fast ours' profile's noise composite churned against its shape, `evolve`, is out on this branch with ours.)
   /**
    * Darker rain bellies: optical depth added to the cloud above a sample in the lowest third of a column some 8 km tall (eased
    * in from 2.5 km), so a storm's or a nimbostratus's base takes less of the sky's light: 1.5. 0: the column alone.
@@ -252,9 +239,6 @@ export const CLOUD_LOOK = {
 export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly [number, number]>> = {
   shapeTile: [1024, 16384],
   tallness: [1, 8],
-  curl: [0, 600],
-  anvilFrom: [0, 0.99],
-  anvilTo: [0.01, 1],
   forward: [0, 0.95],
   back: [-0.9, 0],
   forwardShare: [0, 1],
@@ -276,9 +260,7 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   skyLeast: [0, 1],
   skyBorrow: [0, 4],
   lean: [0, 1.5],
-  anvilReach: [0, 20_000],
   warp: [0, 3000],
-  evolve: [0, 8],
   rainBelly: [0, 6],
   sunNeutral: [0, 1],
   neutralFrom: [0, 90],

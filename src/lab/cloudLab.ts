@@ -14,7 +14,7 @@ import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
 import { CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
-import { CLOUD_TYPE_TUNE, cloudLayerHigh, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 // The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
@@ -189,7 +189,8 @@ export const LAB_OPTIONS: LabOption[] = [];
  * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
  * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'];
+// (The clouds' layers experiment: the density's tab, ours' profile's for the alto and cirro layers, is the light by depth's alone now.)
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'];
 
 /** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {

@@ -5,12 +5,13 @@
 //   2. fine steps inside cloud and big strides over clear air (`cloudStepK`, `cloudStepMin`, `cloudStepEmpty`, `cloudStepTau`,
 //      `clearMost`, `cloudApproachMost`): the rules over numbers (`cloudStepAt`, `cloudStepOf`, `clearStrideOf`) and the fine
 //      walk as the file's text;
-//   3. mips on both noise volumes read by the pixel's footprint (`noiseMip`, `lightMip`; `cloudNoise.ts`' levels): each level a
-//      box filter of the one above (its rule over numbers, and the bake driven over a stand-in renderer), every read at a level;
+//   3. mips on both noise volumes (`cloudNoise.ts`' levels): each level a box filter of the one above (its rule over numbers, and the
+//      bake driven over a stand-in renderer); the layers experiment: their reads by the pixel's footprint (`noiseMip`, `lightMip`),
+//      ours' profile's alone, out on this branch with ours;
 //   4. held cloud read through a smooth 4 by 4 filter of cells in the composite (`heldSmooth`, `heldBlur`): the B-spline's
 //      weights, its sixteen taps at the game's places against the spline over the cells' means, no texel left out, and the
 //      composite's text;
-//   5. the dials, their ranges, notes and the card's vectors, and the trace pixel's angle the frame writes.
+//   5. the dials and the card's vectors (the layers experiment: out, with the trace pixel's angle the frame wrote).
 // The 2016 version, `c2016/2a` (this branch only): parts 1, 2, 4 and 6 are replaced by his march, his held Bayer offset and his
 // history (the held jitter's distance, the step rules and the fine walk, the held B-spline past 250 m and the resolve's keeps are out),
 // and their checks with them (`cloud2016.test.ts` holds what stands in their place); the mips, the density's sign, the noise levels'
@@ -22,16 +23,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
-import { PROFILE_LOOK, PROFILE_TYPE_FLOATS, blendProfileType, newProfileAt, newProfileType, packProfileTypes, profileAt, profileLookNumbers } from '../../../src/sky/clouds/cloudProfile.ts';
-import { CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudsOn, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_NOISE_LEVELS, CLOUD_NOISE_SIZES, CloudNoise, boxTexelOf, mipSizesOf } from '../../../src/sky/clouds/cloudNoise.ts';
-import { CLOUD_FACE, CLOUD_U, GpuCloudPass, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_U, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
 import { marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
-import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, newCloudLayer, newStackFrame, packStack, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
-import { AIR } from '../../../src/sky/air/airApi.ts';
-import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
-import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -58,24 +54,9 @@ const march = src('sky/clouds/cloudMarch.ts');
 // ---------------------------------------------------------------- 2b. the density's margin (what the approach read)
 {
   // (The lean round: the margin, `profileMarginOf` in bands of `nearBand`, read by the approach alone, is out on this branch with the
-  // approach, critique 8.1's first add-back; `cloudLean.test.ts` and `shapeProof.test.ts` hold it gone. The density's own sign is
-  // what is left: over nought wherever there is cloud.)
-  const curves = new Float32Array(PROFILE_TYPE_FLOATS);
-  packProfileTypes(curves);
-  const typesF = new Float32Array(CLOUD_TYPE_FLOATS);
-  packTypes(typesF);
-  const look = profileLookNumbers();
-  let drawn = 0;
-  for (let ty = 0; ty < CLOUD_TYPES.length; ty++) {
-    const t = blendProfileType(curves, typesF, ty, ty, ty, 1, 0, 0, newProfileType());
-    for (const grade of [0.2, 0.5, 0.8]) {
-      for (let n = 0.05; n < 1; n += 0.05) {
-        const pa = profileAt(SHAPE_NUM, { h: 0.1, top: 0.8, grade, cloudScale: 1, layerDensity: 1, wispy: n, wispyFine: n, billowy: n, billowyFine: n, base: 1 - n }, t, look, newProfileAt());
-        if (pa.density > 0) drawn++;
-      }
-    }
-  }
-  ok(drawn > 0 && !('nearBand' in PROFILE_LOOK) && !/profileMarginOf|const marg = /.test(march.replace(/\/\/[^\n]*\n/g, '\n')), "the density draws, and no margin is worked beside it in the march or the density's dials (the lean round)");
+  // approach, critique 8.1's first add-back; `cloudLean.test.ts` and `shapeProof.test.ts` hold it gone. The layers experiment: ours'
+  // profile's density, whose sign this checked over numbers, is out on this branch with ours: the cut's density draws every layer.)
+  ok(!('nearBand' in PROFILE_LOOK) && !/profileMarginOf|const marg = /.test(march.replace(/\/\/[^\n]*\n/g, '\n')), "no margin is worked beside the density in the march or the density's dials (the lean round)");
 }
 
 // ---------------------------------------------------------------- 3. mips on both noise volumes
@@ -101,7 +82,8 @@ const march = src('sky/clouds/cloudMarch.ts');
   const noiseSrc = src('sky/clouds/cloudNoise.ts');
   ok(/for \(let k = 0; k < 8; k\+\+\) sum = sum\.add\(vec4\(read\.load\(at\.add\(ivec3\(k & 1, \(k >> 1\) & 1, k >> 2\)\)\)\.level\(0\)\)\);/.test(noiseSrc) && /storageTexture3D\(out, ivec3\(ix, iy, iz\), sum\.mul\(0\.125\)\)/.test(noiseSrc), "the card's compute is the same box (its eight texels at the block's corner offsets, their mean)");
   // The bake over a stand-in renderer: every compute dispatched (the shape's and composite's slabs, the curl, then each level), each
-  // level copied whole into its level of the mipped volume, in order, and nothing more once baked.
+  // level copied whole into its level of the mipped volume, in order, and nothing more once baked. (The layers experiment: no program
+  // reads the shape volume or the composite now, ours' profile being out; they are still baked, for the clean rebuild to take out.)
   const calls: string[] = [];
   const r: Any = {
     compileComputeAsync: () => Promise.resolve(),
@@ -127,74 +109,27 @@ const march = src('sky/clouds/cloudMarch.ts');
   const n0 = calls.length;
   noise.bakeStep();
   ok(calls.length === n0, 'once baked, a frame dispatches nothing');
-  // The density's reads at a level: the shape's by the layer's tile over 128, the composite's by its tile over 128, each from the
-  // footprint `fp` with its bias, held to the volume's levels; the curl at 0.
-  ok(/const lfp = log2\(max\(fp, 1e-3\)\)\.add\(mipB\)/.test(march) && /const mipB = detail \? R\.t13\.z : R\.t13\.w;/.test(march), "each form reads at its footprint's level, the lit samples by `noiseMip`, the light march by `lightMip`");
-  ok(/const lodS = lfp\.sub\(log2\(sTile\.mul\(1 \/ CLOUD_NOISE_SIZES\.shape\)\)\)/.test(march) && /R\.shape\.sample\(suv\)\.level\(clamp\(lodS, 0, CLOUD_NOISE_LEVELS\.shape - 1\)\)/.test(march), 'the shape at the level whose texel is the footprint');
-  ok(/const lodC = lfp\.sub\(log2\(tile\.mul\(1 \/ CLOUD_NOISE_SIZES\.composite\)\)\)/.test(march) && /P\.composite\.sample\(cuv\)\.level\(clamp\(lodC, 0, CLOUD_NOISE_LEVELS\.composite - 1\)\)/.test(march), 'the composite likewise (the detail volume and its finer read went with the older model)');
-  // (Two in ours' body: the map read's warp and the curl that bends the composite; the role swap took the cut's warp away, its
-  // fixer put it back, one read in `cutReadAt` for every place and light step: three.)
-  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 3, 'the curl stays at level 0');
-  // (The shape proof: the lit sample's width is never under the step's over 2^`stepMip`, PL5.y. The lean round: the light's way read
-  // at the lit sample, `Ld`, and the kernel's steps written out a step at a time, `before`'s `steps`, out on this branch.)
-  // (Version 2b: the step a sample reads is its own, `dsNow`, the even step's or the far step's.)
-  ok(/dens\(p, y, max\(tm\.mul\(T14\.x\), dsNow\.mul\(PL5\.y\)\)\)/.test(march) && /max\(fpLit, len\)/.test(march) && /each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(march), 'the lit sample at the trace pixel\'s width there (never under its step\'s floor), every light step at its own length (never under that width)');
+  // (The layers experiment: the density's reads of the shape volume and the composite at the footprint's level, by `noiseMip` and
+  // `lightMip`, the lit sample's width and every light step's at its own length, were ours' profile's alone, out on this branch with
+  // ours. One curl read stands, the cut's map read's warp in `cutReadAt`, for every place and light step.)
+  const code = march.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  ok(!/\blfp\b|mipB|R\.shape\.sample|P\.composite\.sample|R\.t13|PL5|fpLit/.test(code), "the march reads no noise volume of ours at a footprint's level (the layers experiment)");
+  ok((march.match(/R\.curl\.sample\([^;]*?\)\.level\(0\)/g) ?? []).length === 1, 'the curl stays at level 0');
 }
 
 // (4. The held cloud's B-spline past 250 m and 6. the resolve's keeps: out, the 2016 version, his history in their place.)
-// ---------------------------------------------------------------- 5. the dials, the card's vectors, the frame's pixel angle
+// ---------------------------------------------------------------- 5. the dials, the card's vectors
 {
+  // (The layers experiment: the wave's two dials, `noiseMip` and `lightMip`, the card's t13.zw they reached and the trace pixel's angle,
+  // t14.x, the frame wrote for the footprint, were ours' profile's alone, out on this branch with ours.)
   const keys = ['noiseMip', 'lightMip'] as const;
   const dials = marchDialGroups()[0].dials;
-  ok(keys.every((k) => dials.some((d) => d.key === `tune.march.${k}` && d.note.length > 30 && d.min === CLOUD_TUNE_RANGE[k][0] && d.max === CLOUD_TUNE_RANGE[k][1])), `each of the wave's ${keys.length} dials is a slider in the debug menu's march group with its note and its range`);
-  ok(CLOUD_TUNE.noiseMip === 0 && CLOUD_TUNE.lightMip === -8, 'the lit samples read the noise at their footprint\'s level, the light march at level 0 (measured nearer the truth render)');
-  const keep = { ...CLOUD_TUNE };
+  ok(keys.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE) && !dials.some((d) => d.key === `tune.march.${k}`)), `the wave's ${keys.length} dials are out of the march's dials and the debug menu's march group`);
   const said = tuneMarch({ noiseMip: -20, lightMip: 9 });
-  ok(said.length === 2 && CLOUD_TUNE.noiseMip === -8 && CLOUD_TUNE.lightMip === 4, 'each is held to its range and says so');
-  Object.assign(CLOUD_TUNE, keep);
+  ok(said.length === 2 && said.every((w) => /not/.test(w)), `a line that sets them is told so (${said.join('; ')})`);
   writeDials(CLOUD_U);
   const u = CLOUD_U;
-  ok(u.t13.z === CLOUD_TUNE.noiseMip && u.t13.w === CLOUD_TUNE.lightMip && !('t12' in u) && !('t16' in u), "they reach the card's t13.zw each frame (t12 and t16 out with the step rules, the 2016 version)");
-  // The trace pixel's angle, written by the pass's own frame for the trace it marches (the fill-in's and flight mode's).
-  const depth = new THREE.DepthTexture(64, 36, THREE.FloatType);
-  const target = new THREE.RenderTarget(64, 36, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, count: 3 });
-  target.texture.name = 'fx.scene';
-  markMotionTarget(target);
-  markSeeTarget(target);
-  AIR.tables = { nodes: {}, ready: true } as Any;
-  AIR.frame.on = true;
-  CLOUD_FACE.face = { sample() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
-  CLOUD_FACE.ready = () => true;
-  let into: Any = null;
-  const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => into, setRenderTarget(t: Any) { into = t; }, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
-  const pass = new GpuCloudPass(r, target);
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);
-  camera.updateMatrixWorld(true);
-  const ctx: Any = { renderer: r, near: 0.05, far: 9000, space: false, cameraUnderwater: false, cameraSubmerged: false, frame: 0, dt: 1 / 60, cameraCut: false, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera };
-  const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
-  const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
-  const layers = [newCloudLayer('cumulus')];
-  const f = newStackFrame();
-  f.level = 2;
-  f.groundY = 0;
-  const stack = new Float32Array(CLOUD_STACK_FLOATS);
-  CLOUD_FEED.stack = stack;
-  CLOUD_FEED.count = packStack(layers, f, stack);
-  CLOUD_FEED.drift = new Float64Array(CLOUD_LAYER_MAX * 4);
-  CLOUD_FEED.layers = layers;
-  CLOUD_FEED.version = 1;
-  setCloudsOn(true);
-  // (The one model: his noise, the cut's, bakes a slab a frame after ours' with no screen up, some 34 frames more.)
-  for (let i = 0; i < 120 && !pass.drewLast; i++) {
-    ctx.frame++;
-    if (pass.enabled(ctx)) {
-      pass.prepare(ctx);
-      pass.render(ctx, input, output);
-    }
-    await new Promise((res) => setTimeout(res, 1));
-  }
-  ok(pass.drewLast && near(CLOUD_U.t14.x, (2 * 0.6) / CLOUD_U.tr.y, 1e-12), `drawing, the frame writes the trace pixel's angle for the trace it marches (${CLOUD_U.t14.x.toFixed(5)} rad at ${CLOUD_U.tr.y} rows)`);
-  setCloudsOn(false);
+  ok(!('t13' in u) && !('t12' in u) && !('t16' in u) && !/CLOUD_U\.t14\.x = /.test(march), "t13 is out of the card's vectors and t14.x is written by no frame (t12 and t16 out with the step rules, the 2016 version)");
 }
 
 console.log(`\nstaticWave: ${checks} checks passed`);

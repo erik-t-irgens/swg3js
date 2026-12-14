@@ -175,23 +175,8 @@ export const CLOUD_TUNE = {
   cutTurn: 25,
   /** ...or zoomed by more than this ratio in a frame: 1.33 (its own). */
   cutZoom: 1.33,
-  // ---- the static wave, part 3: mips on both noise volumes, read by the pixel's footprint (`cloudNoise.ts`' levels)
-  /**
-   * The lit samples' noise level against the trace pixel's footprint, in levels: 0, the level whose texel is the footprint
-   * (the 2023 reading's correction: by the pixel, never by the step, which would blur far heaps into blobs); -1 a level
-   * sharper; -8 level 0 everywhere, as before this wave. At 10 km a trace pixel spans some 29 m (half of 1584 by 805 at 60
-   * degrees), so the shape (16 m texels at its 2048 m tile) is read about a level down and the noise composite (2.3 m at its
-   * 300 m tile) three.
-   */
-  noiseMip: 0,
-  /**
-   * The light march's noise level against each light step's own length (never under the lit sample's footprint), in levels:
-   * -8 to start, level 0 everywhere, as before this wave. Read at its own length (0), a step stands for its stretch's mean
-   * noise, but the shape is no mean of its noise (the cut is not straight), so the far steps' shadow moved: measured against
-   * the truth render (the wave's run 17, mean |dL*| over cloud), V3 1.73 at 0 against 1.12 at -8, V2 0.97 against 0.90, V7
-   * alike, for 0.03 ms at the open view at dusk. The owner's to try in motion.
-   */
-  lightMip: -8,
+  // (The clouds' layers experiment, 14 December: the static wave's mips read by the pixel's footprint, `noiseMip` and `lightMip`, ours'
+  // profile's alone (the cut reads his noise at level 0), are out on this branch with ours.)
   /**
    * The flight flip (4 December, his answer to the empty-air jump's numbers: "skip on when in flight, more steps on ground. Flip it when
    * you fly or get out?"): how the march spends its rays (on foot until the lean round's `lean/1b` took flight mode out; now flying
@@ -349,8 +334,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   cutMove: [1, 1_000_000],
   cutTurn: [1, 180],
   cutZoom: [1.01, 10],
-  noiseMip: [-8, 4],
-  lightMip: [-8, 4],
   footWay: [0, 2],
   raisedSteps: [8, 256],
   raisedStepsHorizon: [8, 256],

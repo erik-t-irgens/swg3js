@@ -250,7 +250,9 @@ const set = (I: Any, tau: number, cam: number[]): void => {
                 const R = T.RUN.CLOUD_RUN;
                 const t = new T.MP.TexelOut();
                 T.MP.evalTexel(R.stackF, R.typesF, R.planF, R.mf, T.MP.CLOUD_MAP_TUNE, layer, ring, tx, tz, t);
-                T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                // (The layers experiment: the third slice the cut's alone on this branch; ours' fields left out of both, `leanLanes.ts`.)
+                if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                else T.MP.cutTexelInto(t, T.MP.CLOUD_MAP_TUNE);
                 return texelNumbers(t);
               });
               texBad.push(...differing(outs[0], outs[1]).map((d) => `${where} layer ${layer} ring ${ring}: ${d}`));
@@ -274,7 +276,8 @@ const set = (I: Any, tau: number, cam: number[]): void => {
 
 // ---------------------------------------------------------------------------------------------- 2. the ground follows the scale
 /** The channels compared as they stand (shares), and the base in proportion (`cloudScale.test.ts` section 3's). */
-const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'grade', 'scale', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
+// (The layers experiment: ours' third slice's two, the grade and the scale, out on this branch with ours.)
+const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
 type Snap = { s: number; cam: number[]; count: number; stack: Float32Array; types: Float32Array; plan: Float64Array; tune: Float32Array; mf: Any; smooth: Float32Array; smoothedAt: number };
 /**
  * One tree's whole invariance run: for each scale, stack and camera, a frame at scale 1 with the camera at its cloud-space place
@@ -318,7 +321,9 @@ function invariance(T: Any, places: number): Any {
     const o = layer * 2 * RF;
     const texel = f.plan[o + 18];
     T.MP.evalTexel(f.stack, f.types, f.plan, f.mf, tune, layer, 0, (x - f.cam[0] + f.plan[o]) / texel - 0.5, (z - f.cam[2] + f.plan[o + 1]) / texel - 0.5, t);
-    T.MP.profileTexelInto(t, tune);
+    // (The layers experiment: the third slice the cut's alone on this branch.)
+    if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, tune);
+    else T.MP.cutTexelInto(t, tune);
     SCALE[0] = was;
     return t;
   };

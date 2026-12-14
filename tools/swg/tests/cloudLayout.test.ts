@@ -492,7 +492,8 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   for (const w of ['naboo', 'endor', 'lok', 'tatooine']) {
     const s = cloudStartFor(w, w, null).layers;
     decks.push(s[2]);
-    if (w === 'naboo' || w === 'lok') decks.push(s[1]);
+    // (The clouds' layers experiment: a world's Middle deck starts switched off; held here as it lays when switched on.)
+    if (w === 'naboo' || w === 'lok') decks.push({ ...s[1], on: true });
   }
   let jumps = 0;
   let places = 0;
@@ -578,7 +579,8 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   let off = 0;
   let offUnheld = 0;
   for (const [w, d] of [['taanab', 0], ['taanab', 1], ['naboo', 0], ['endor', 0], ['kashyyyk', 0]] as const) {
-    const L = cloudStartFor(w, w, null).layers[d];
+    // (The clouds' layers experiment: a world's Middle deck starts switched off; the deck as it lays when switched on is what this holds.)
+    const L = { ...cloudStartFor(w, w, null).layers[d], on: true };
     for (const lv of [0.5, 1.4, 2]) {
       const n = 30000;
       let s = 0;

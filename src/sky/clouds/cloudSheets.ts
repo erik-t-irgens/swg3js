@@ -23,7 +23,9 @@
 //     change moves no cloud sideways, and a deck turning to its rain type takes that type's);
 //   - the anvil's three (spread, depth, reach downwind) are cumulonimbus's alone (only a type past towering carries an anvil), so
 //     one value a frame for the sky.
-// Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world), nor the high layers.
+// Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world). (The clouds' layers
+// experiment: a layer of alto or cirro types, which ours' profile drew outside every sheet, is the cut's now and takes stratocumulus's
+// sheet, `SHEET_OF_TYPE`.)
 // No sheet number is a history: each is a function of the sheets, the shared clock, the world's hour and the schedule, so two
 // players in one world see the same clouds whenever they came.
 //

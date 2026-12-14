@@ -624,7 +624,7 @@ const ok = (what: string) => {
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
   // (Step 6b: the clouds giving way under load, a group of the one list's, before the march.)
   // (Row 24a's close: the clouds' shadows, a group of the one list's after the march, beside the light bake's switch, its last dials.)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the density, his recipe, the look, the clouds giving way (step 6b), the march, the clouds' shadows (row 24a's close)");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the light by depth (the layers experiment: the density's, ours' profile's, out with it), his recipe, the look, the clouds giving way (step 6b), the march, the clouds' shadows (row 24a's close)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
@@ -1005,9 +1005,10 @@ const ok = (what: string) => {
     L2.state.cover = -1;
     L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
-    // An alto or cirro type alone: its curves are ours' profile's, which still draws it.
+    // An alto or cirro type alone: (the layers experiment) the cut draws it too, on stratocumulus's curve, whose page holds it, so it has
+    // no page of its own; ours' profile's curves are out with ours.
     L2.state.type = 'cirrus';
-    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).every((d) => d.key.startsWith('tune.profileTypes.cirrus.')), "cirrus's curves are ours' profile's");
+    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).length === 0, "cirrus has no curves page of its own (ours' profile's are out; the cut reads stratocumulus's)");
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
   assert.ok(lab.includes("this.state.base = -1;\n      this.state.thickness = -1;\n      this.state.mix = '';"), "a type button puts the type's own base, thickness and layer back");

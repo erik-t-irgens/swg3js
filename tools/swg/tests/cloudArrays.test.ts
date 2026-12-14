@@ -11,6 +11,8 @@
 //      and a compatibility-only machine stopped at the gate it stopped at before.
 // (The lean clouds experiment, round 1, this branch only: the six arrays' build, the probe's `arrays: 'six'`, is out, critique 8.1's, its
 // gate run on the trunk; the march reads the one array alone, and the probe refuses the six by name.)
+// (The clouds' layers experiment, 14 December: ours' profile is out of every program, and with it the three arrays only it read, the
+// shape's frames `off`, the composite's `poff` and each type's curves `ptypes`; the one array holds the other three.)
 //
 // Run: node tools/swg/tests/cloudArrays.test.ts
 import assert from 'node:assert/strict';
@@ -32,7 +34,6 @@ const old = (p: string): string => execFileSync('git', ['show', `${BEFORE}:${p}`
 
 const AR = await import('../../../src/sky/clouds/cloudArrays.ts');
 const { CLOUD_LAYER_MAX } = await import('../../../src/sky/clouds/cloudLayers.ts');
-const { PROFILE_TYPE_FLOATS } = await import('../../../src/sky/clouds/cloudProfile.ts');
 const { RQ_AT, RECIPE_U } = await import('../../../src/sky/clouds/cloudRecipeGpu.ts');
 const MA = await import('../../../src/sky/clouds/cloudMarch.ts');
 const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
@@ -42,12 +43,9 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   const A = AR.MARCH_ARRAYS;
   const L = CLOUD_LAYER_MAX;
   const runs: [string, number, number][] = [
-    ['off', A.off, L],
     ['off2', A.off2, L],
     ['streak', A.streak, L],
     ['rch with the cut', A.rch, L + RQ_AT.size],
-    ['poff', A.poff, L],
-    ['ptypes', A.ptypes, PROFILE_TYPE_FLOATS / 4],
   ];
   const used = new Int32Array(A.size).fill(-1);
   let clash = '';
@@ -57,20 +55,21 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
       else used[i] = k;
     }
   });
-  ok(clash === '' && [...used].every((v) => v >= 0), `the six arrays fill the one array's ${A.size} vectors, each at its own place, none overlapping${clash ? `: ${clash}` : ''}`);
+  ok(clash === '' && [...used].every((v) => v >= 0) && !('off' in A) && !('poff' in A) && !('ptypes' in A), `the three arrays left (the layers experiment: ours' three out) fill the one array's ${A.size} vectors, each at its own place, none overlapping${clash ? `: ${clash}` : ''}`);
   ok(MA.CLOUD_U.rch.length === L && MA.RQ_BASE === L, "the cut's vectors stand after the layers' reaches, `RQ_BASE` on from the reach's base as `RCH` held them");
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the one array's vectors
 {
   const A = AR.MARCH_ARRAYS;
+  const L = CLOUD_LAYER_MAX;
   const U = MA.CLOUD_U;
   const list = MA.marchArrayList0();
   const at = (name: string, base: number, v: readonly unknown[]): string => (v.every((x, i) => list[base + i] === x) ? '' : name);
-  const bad = [at('off', A.off, U.off), at('off2', A.off2, U.off2), at('streak', A.streak, U.streak), at('rch', A.rch, U.rch), at('rq', A.rch + U.rch.length, RECIPE_U.rq), at('poff', A.poff, U.poff), at('ptypes', A.ptypes, U.ptypes)].filter(Boolean);
+  const bad = [at('off2', A.off2, U.off2), at('streak', A.streak, U.streak), at('rch', A.rch, U.rch), at('rq', A.rch + U.rch.length, RECIPE_U.rq)].filter(Boolean);
   ok(list.length === A.size && bad.length === 0, `the one array holds every source's own vectors at their places, the very objects the writers fill (${A.size} of them)${bad.length ? `: ${bad.join(', ')}` : ''}`);
   ok(MA.marchArrayList0() === list, 'listed once a session: every march graph reads the same list');
-  ok(U.ptypes.length === PROFILE_TYPE_FLOATS / 4 && RECIPE_U.rq.length === RQ_AT.size, "the game's sources are the lengths the layout holds");
+  ok(U.off2.length === L && U.streak.length === L && RECIPE_U.rq.length === RQ_AT.size && !('off' in U) && !('poff' in U) && !('ptypes' in U), "the game's sources are the lengths the layout holds (ours' three gone from the uniforms)");
 }
 
 // ------------------------------------------------------------------------------------------------ 3. the march reads the views
@@ -79,9 +78,12 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
   ok(/const ARR = uniformArray\(marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one uniform array, in the shared render group');
   ok(/const view = \(base: number, _vs: THREE\.Vector4\[\]\): Any => \(\{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before (the lean round: the six arrays' build, the probe's alone, out)");
-  ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && /const OFF = view\(A\.off, u\.off\);/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now) && /poff: view\(A\.poff, u\.poff\), ptypes: view\(A\.ptypes, u\.ptypes\)/.test(now), "the noise frames' and the profile's arrays are the one array's views, each of the vectors its own uniform array was made of");
+  ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && !/view\(A\.(off|poff|ptypes)\b/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now), "the noise frames' arrays left are the one array's views, each of the vectors its own uniform array was made of (the layers experiment: the shape's frame and ours' two out)");
   // Every read of the arrays is the build before's: the declarations aside, the march's text reads them by the same calls.
   const reads = (s: string): string[] => s.split('\n').filter((l) => /\b(R\.(off|off2|streak|rch)|P\.(poff|ptypes)|Q\.rq|RCH)\.element\(/.test(l)).map((l) => l.trim());
+  // (The layers experiment: the reads of the arrays only ours' profile read, the shape's frame, the composite's and its types' curves, and
+  // its own map read's warp frame (`o2W` and `skW` in its density, the cut's own in `cutReadKit` standing), are out on this branch with ours.)
+  const oursRead = (l: string): boolean => /\bR\.off\.element\(|\bP\.(poff|ptypes)\.element\(/.test(l) || l.includes('`swgCloud${tag}O2`') || l.includes('`swgCloud${tag}Sk`');
   // (Row 24a's item 3: the light bake's own section, new code read by its computes alone, set aside; `cloudBake.test.ts` holds it.)
   const bakeAt = now.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake");
   const bakeEnd = now.indexOf("// ---------------------------------------------------------------- the march's graph");
@@ -90,8 +92,8 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   // (The lean round: the empty-air jump's walk's reach and `before`'s band reach worked a pixel, both reads of patches out on this
   // branch, are gone; every other is held.)
   const GONE = ["const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');", 'const rl = vec4(RCH.element(l));'];
-  const rw = reads(was).filter((l) => !GONE.includes(l));
-  ok(rn.length === rw.length && rn.length >= 15 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
+  const rw = reads(was).filter((l) => !GONE.includes(l) && !oursRead(l));
+  ok(rn.length === rw.length && rn.length >= 13 && rn.every((l, i) => l === rw[i]), `each of the ${rn.length} reads of the arrays is the build before's to the letter`);
   // (Row 24a's item 3: the bake's computes read the one array and their lines' array, in their own section.)
   const outsideBake = now.slice(0, bakeAt) + now.slice(bakeEnd);
   ok((outsideBake.match(/uniformArray\(/g) ?? []).length === 1 && (was.match(/uniformArray\(/g) ?? []).length === 6, "the one array alone (the build before made six; the lean round: the probe's six out)");
