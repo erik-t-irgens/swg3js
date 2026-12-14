@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeCandidates, chromeFlags, defaultOutDir, findChrome, freeMemory, meminfoAvailableBytes, pickPort, spawnOptions, stopProcess, tarExe, vmStatFreeBytes, FORBIDDEN_PORT } from '../bench/clouds/platform.mjs';
+import { chromeCandidates, chromeFlags, defaultOutDir, findChrome, freeMemory, meminfoAvailableBytes, ownDescendants, pickPort, spawnOptions, stopProcess, tarExe, vmStatFreeBytes, windowsStopListed, FORBIDDEN_PORT } from '../bench/clouds/platform.mjs';
 import { pageOf, readingOf, summarize, tierMedians, tierRows, wayMedians } from '../bench/clouds/hereReport.mjs';
 
 let n = 0;
@@ -44,22 +44,59 @@ const BENCH = path.resolve(HERE, '../bench/clouds');
 // ---- 2. stopping a process
 {
   const calls = [];
-  const exec = (cmd, args) => { calls.push(['exec', cmd, ...args]); };
   const kill = (pid, sig) => { calls.push(['kill', pid, sig]); };
-  ok(stopProcess(4321, { platform: 'win32', exec, kill }) === 'taskkill' && calls.length === 1 && calls[0].join(' ') === 'exec taskkill /PID 4321 /T /F', "Windows stops a process's whole tree with taskkill, and sends no signal");
+  // A stand-in for node's ChildProcess: its id, whether node has seen it exit, and its own handle's kill.
+  const childOf = (pid, { exitCode = null, signalCode = null, sends = true } = {}) => ({ pid, exitCode, signalCode, kill: (sig) => { calls.push(['handle', pid, sig]); return sends; } });
+  // The owner's session as it stood on 13 December, much shortened: wininit (an old process), his shell and its helpers keep the
+  // id of a parent long dead, and that id (4321) was given to the bench's Chrome. A walk by parent ids from 4321 reaches them all.
+  const T = 1_765_600_000_000;
+  const rows = [
+    { pid: 4321, ppid: 900, name: 'chrome.exe', created: T },
+    { pid: 5001, ppid: 4321, name: 'chrome.exe', created: T + 120 },
+    { pid: 5002, ppid: 4321, name: 'chrome.exe', created: T + 130 },
+    { pid: 5003, ppid: 5001, name: 'chrome.exe', created: T + 400 },
+    { pid: 5004, ppid: 4321, name: 'conhost.exe', created: T + 5 },
+    { pid: 7001, ppid: 4321, name: 'explorer.exe', created: T - 3_600_000 },
+    { pid: 7002, ppid: 4321, name: 'iCloudDrive.exe', created: T - 3_500_000 },
+    { pid: 7003, ppid: 7001, name: 'PhoneExperienceHost.exe', created: T - 3_400_000 },
+    { pid: 7004, ppid: 4321, name: 'chrome.exe', created: T - 10 },
+    { pid: 7005, ppid: 4321, name: 'SettingsApp.exe', created: T + 900 },
+    { pid: 7006, ppid: 7005, name: 'node.exe', created: T + 950 },
+  ];
+  const mine = ownDescendants(4321, rows).map((r) => r.pid).sort().join(',');
+  ok(mine === '5001,5002,5003,5004', `the bench's own children are those created after the process they name as parent, by a name it starts (${mine})`);
+  ok(!ownDescendants(4321, rows).some((r) => r.pid >= 7000), 'never one older than its named parent (a reused id), nor one named otherwise, nor anything under those');
+  ok(ownDescendants(4321, rows.filter((r) => r.pid !== 4321)).length === 0, 'and nothing at all when the root itself is not among the rows');
+  let listed = null;
+  const stopListed = (l) => { listed = l.map((r) => r.pid).sort().join(','); calls.push(['listed']); return l.length; };
   calls.length = 0;
-  ok(stopProcess(4321, { platform: 'darwin', exec, kill }) === 'group' && calls.length === 1 && calls[0][1] === -4321 && calls[0][2] === 'SIGTERM', 'macOS stops its process group (spawned detached) with SIGTERM, and runs no taskkill');
+  ok(stopProcess(childOf(4321), { platform: 'win32', kill, rows: () => rows, stopListed }) === 'handle', 'Windows stops the process through its own handle');
+  ok(calls[0][0] === 'handle' && calls[0][1] === 4321 && !calls.some((c) => c[0] === 'kill'), 'sending no signal to its id');
+  ok(listed === '5001,5002,5003,5004' && calls[1][0] === 'listed', 'then its own children listed before it was stopped, each by the check against reuse');
+  calls.length = 0;
+  listed = null;
+  ok(stopProcess(childOf(4321, { exitCode: 1 }), { platform: 'win32', kill, rows: () => rows, stopListed }) === 'gone' && calls.length === 0 && listed === null, 'a process whose exit node has seen is gone: nothing is sent to its id, which may be another\'s, and nothing under it is walked');
+  ok(stopProcess(childOf(4321, { signalCode: 'SIGTERM' }), { platform: 'darwin', kill }) === 'gone' && calls.length === 0, 'on every platform');
+  ok(stopProcess(4321, { platform: 'win32', kill, rows: () => rows, stopListed }) === 'refused' && calls.length === 0, 'a bare id is refused: on Windows nothing tells it from another process\'s');
+  ok(stopProcess(childOf(4321), { platform: 'win32', kill, rows: () => { throw new Error('no powershell'); }, stopListed }) === 'handle' && listed === null, 'with the rows unread, the process itself is still stopped by its handle, and nothing else');
+  let ps = '';
+  windowsStopListed([{ pid: 5001, created: T + 120 }, { pid: 0, created: T }, { pid: 5009, created: 0 }], (cmd, args) => { ps = `${cmd} ${args.join(' ')}`; return '1'; });
+  ok(/Get-Process -Id \$x\[0\]/.test(ps) && /StartTime/.test(ps) && /-lt 2/.test(ps) && ps.includes(`@(5001,${T + 120})`) && !ps.includes('5009') && !/taskkill|\/T\b/.test(ps), 'the listed are stopped by id only after their start time is read again and matches, never by taskkill /T, and one with no creation time is not stopped');
+  calls.length = 0;
+  ok(stopProcess(childOf(4321), { platform: 'darwin', kill }) === 'group' && calls.length === 1 && calls[0][1] === -4321 && calls[0][2] === 'SIGTERM', 'macOS stops its process group (spawned detached) with SIGTERM');
   calls.length = 0;
   const noGroup = (pid, sig) => { calls.push(['kill', pid, sig]); if (pid < 0) { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; } };
-  ok(stopProcess(4321, { platform: 'linux', exec, kill: noGroup }) === 'process' && calls.map((c) => c[1]).join(',') === '-4321,4321', 'a process that leads no group is stopped alone');
+  ok(stopProcess(childOf(4321), { platform: 'linux', kill: noGroup }) === 'process' && calls.map((c) => c[1]).join(',') === '-4321,4321', 'a process that leads no group is stopped alone');
   const gone = () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; };
-  ok(stopProcess(4321, { platform: 'darwin', exec, kill: gone }) === 'gone', 'one already gone is no error');
-  ok(stopProcess(4321, { platform: 'win32', exec: () => { throw new Error('not found'); }, kill }) === 'gone', 'nor on Windows');
+  ok(stopProcess(childOf(4321), { platform: 'darwin', kill: gone }) === 'gone', 'one already gone is no error');
+  ok(stopProcess(childOf(4321, { sends: false }), { platform: 'win32', kill, rows: () => [], stopListed }) === 'gone', 'nor on Windows');
   calls.length = 0;
-  stopProcess(4321, { platform: 'darwin', exec, kill, signal: 'SIGKILL' });
+  stopProcess(childOf(4321), { platform: 'darwin', kill, signal: 'SIGKILL' });
   ok(calls[0][2] === 'SIGKILL', 'and one that did not go is killed outright when asked');
-  ok(stopProcess(0, { platform: 'darwin', exec, kill }) === 'gone' && stopProcess(undefined, { platform: 'win32', exec, kill }) === 'gone', 'a process never started is not stopped');
-  ok(spawnOptions('darwin').detached === true && spawnOptions('linux').detached === true && spawnOptions('win32').detached === false, 'macOS and Linux start each process in a group of its own; Windows stops a tree by its command');
+  ok(stopProcess(childOf(0), { platform: 'darwin', kill }) === 'gone' && stopProcess(undefined, { platform: 'win32', kill }) === 'gone', 'a process never started is not stopped');
+  ok(spawnOptions('darwin').detached === true && spawnOptions('linux').detached === true && spawnOptions('win32').detached === false, 'macOS and Linux start each process in a group of its own; Windows finds its own children by their creation times');
+  const src = readFileSync(path.join(BENCH, 'platform.mjs'), 'utf8');
+  ok(!/['"]\/T['"]/.test(src) && !/taskkill/.test(src.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, '')), 'platform.mjs runs no taskkill, with /T or without');
 }
 
 // ---- 3. free memory
