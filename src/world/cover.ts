@@ -181,7 +181,10 @@ export interface CoverTune {
   minWide: number;
   /** A spot nearer the threat than this is not cover, it is a rush. */
   minGap: number;
-  /** The height the walk ray is cast at: the character controller's own autostep. */
+  /**
+   * The height the walk ray is cast at: the character controller's step-up as it ships (0.5 m). A number of its own: it
+   * does not follow the player's step-up dial (`STEP_UP` in `src/player/stepUpTune.ts`), which fighters climb by.
+   */
   step: number;
   /** The most a spot's floor may stand over the body's feet, and the most it may lie below them. */
   climb: number;

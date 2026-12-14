@@ -39,16 +39,15 @@ export class SwimSink {
 
   /**
    * A frame: `treading` says the figure treads in the water at all (the water's own state, still, and not a first
-   * person view, whose eye is the head itself). Under the tune's 'before' the sink is nought, as it was.
+   * person view, whose eye is the head itself).
    */
   step(treading: boolean, tune: AnimTune): void {
     const sw = tune.swim;
-    const want = treading && sw.rule === 'owner';
     const k = sw.ease > 0 ? 1 - Math.exp(-this.dt / sw.ease) : 1;
-    const target = want ? 1 : 0;
+    const target = treading ? 1 : 0;
     this.share += (target - this.share) * k;
     // Settled to nothing: exactly nought, so a body that never treads is drawn where it always was.
-    if (!want && this.share < 1e-4) this.share = 0;
+    if (!treading && this.share < 1e-4) this.share = 0;
     if (this.share <= 0) {
       this.now = 0;
       return;

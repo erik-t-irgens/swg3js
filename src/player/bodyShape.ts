@@ -30,7 +30,6 @@
 // and out in fields, and nothing is made in a frame but the engine's own answers.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { MOVE_TUNE } from '../anim/moveTune.ts';
-import { LOCO_TUNE } from '../anim/locoTune.ts';
 import { STILL_FLAGS } from './stairSense.ts';
 
 /** The player's capsule (`src/player/player.ts`): its radius and its straight halves standing and crouched. */
@@ -905,14 +904,13 @@ export class BodyShape {
 
   /**
    * Before the move, a lying body's collider put where the body is (`a`: the feet and the collider's offset over them), by the
-   * engine's own single-precision sums as `StepUp.sync` puts an upright one, under the same rule (`LOCO_TUNE.step.rule`
-   * 'mended'): Rapier moves a kinematic body's collider only at its own 60 Hz step, so at 240 frames a second three moves in
-   * four were worked out from where the body lay a frame or more before (the review of the round: a lying crawl onto a
-   * 0.1 m step sank 14 cm under the floor and crawled on inside the step at 240 alone). The caller asks it only on the ground
-   * where the step's own sync would reach an upright body.
+   * engine's own single-precision sums as `StepUp.sync` puts an upright one: Rapier moves a kinematic body's collider only
+   * at its own 60 Hz step, so at 240 frames a second three moves in four were worked out from where the body lay a frame or
+   * more before (the review of the round: a lying crawl onto a 0.1 m step sank 14 cm under the floor and crawled on inside
+   * the step at 240 alone). The caller asks it only on the ground where the step's own sync would reach an upright body.
    */
   syncLying(col: ShapeCollider, a: { x: number; y: number; z: number; localY: number }): void {
-    if (LOCO_TUNE.step.rule !== 'mended' || this.kind !== LYING) return;
+    if (this.kind !== LYING) return;
     const p = this.at;
     p.x = Math.fround(a.x);
     p.y = Math.fround(Math.fround(a.y) + Math.fround(a.localY));

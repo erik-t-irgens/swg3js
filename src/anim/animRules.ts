@@ -41,19 +41,7 @@ export function jumpStart(has: Has, jkaMode: boolean, tune: AnimTune): OneOff | 
   return { clip: MX.jump, from: tune.trim.jumping_up, fade: tune.jump.fade };
 }
 
-/**
- * The loop in the air. Thrown from a wreck: the long fall. With Jedi Academy's animations in charge (a swing, the
- * block held): that game's own. After a flip, a Force jump or a wall move (whose own clip plays first, as a one-off
- * over this): the float. Anything else (a plain jump, a hop, a step off a ledge): the falling loop. Null where the
- * answer is the game's own, or the rig has not got the one asked for: the caller plays what it always did.
- */
-export function airLoop(has: Has, thrown: boolean, force: boolean, jka: boolean): string | null {
-  if (!thrown && jka) return null;
-  const clip = thrown ? MX.thrown : force ? MX.float : MX.fall;
-  return has(clip) ? clip : null;
-}
-
-/** What the air is under the owner's rule (`airLoopOwner`): one kept record, written before each ask. */
+/** What the air is under the owner's rule (`airLoop`): one kept record, written before each ask. */
 export class AirAsk {
   /** Thrown from a wreck, and not yet down. */
   thrown = false;
@@ -68,13 +56,13 @@ export class AirAsk {
 }
 
 /**
- * The loop in the air under the owner's rule (`ANIM_TUNE.airRule` 'owner'): thrown, the long fall; with Jedi Academy's
+ * The loop in the air under the owner's rule (his word of 2026-11-15): thrown, the long fall; with Jedi Academy's
  * animations in charge, its own; after a flip, a Force jump or a wall move, the float, as before; on the grappling rope
  * the float; a plain jump the float until it falls past `fall.floatUntil` (the caller says, in `jumped`); anything else
  * (a step off a ledge, a let-go of the rope) the falling loop. Null where the answer is the game's own, or the rig has
  * not got the one asked for.
  */
-export function airLoopOwner(has: Has, a: AirAsk): string | null {
+export function airLoop(has: Has, a: AirAsk): string | null {
   if (!a.thrown && a.jka) return null;
   const clip = a.thrown ? MX.thrown : a.force || a.rope || a.jumped ? MX.float : MX.fall;
   return has(clip) ? clip : null;

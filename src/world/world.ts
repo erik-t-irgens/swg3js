@@ -260,6 +260,8 @@ import { clashes } from '../combat/clash.ts';
 const tmpQ = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
 const tmpN = new THREE.Vector3();
+/** Where the camera stands, for the hand-stood creatures' slope tilt (movement wave 0, part 0f). */
+const creatureEye = new THREE.Vector3();
 
 /**
  * The rain's colour's kept record (the volumetrics' fourth wave, `rainColourIn`), every number field and element made a
@@ -12691,7 +12693,7 @@ export class World {
     // after a peer at all is each body's own question (`mayFight`): only one this browser keeps on the wire.
     const targets = this.npcTargets(this.targets(true));
     perf.begin(SEC.creatures);
-    this.creatures.update(dt, playerPos, this.hurtPlayer);
+    this.creatures.update(dt, playerPos, this.hurtPlayer, camera && this.creatures.creatures.length > 0 ? camera.getWorldPosition(creatureEye) : null);
     perf.end(SEC.creatures);
     perf.begin(SEC.mobiles);
     // The followers' places behind the player, before the bodies think, so each thinks about where the

@@ -52,6 +52,7 @@ import type { RAPIER } from '../core/physics.ts';
 import { STILL_FLAGS } from './stairSense.ts';
 import { MOVE_TUNE } from '../anim/moveTune.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
+import { STEP_UP_REG } from './stepUpTune.ts';
 import { VAULT_CLAMBER, VAULT_CLIP_NAMES, VAULT_DIVE, VAULT_FACTS, VAULT_OVER, vaultPathAt, vaultRampAt, vaultTimeAt, type VaultClipFacts, type VaultKind } from '../anim/vaultClips.ts';
 import { LEDGE_CAPSULE, type LedgeBody } from './ledge.ts';
 import { LEDGE_REST } from '../anim/ledgeClips.ts';
@@ -793,6 +794,9 @@ export class Vault {
       return false;
     }
     const D = this.seenDepth;
+    // The lowest top vaulted: `vaultLow`, never under the step the feet climb (movement wave 0, part 0d: the step-up dial,
+    // `STEP_UP.height`), so no top is both stepped up onto and vaulted. At the shipped 0.5 and 0.5, `vaultLow` itself.
+    const low = Math.max(T.vaultLow, STEP_UP_REG[0]);
     // What it is: a ledge (deeper than `vaultFar`) to clamber onto, else a vault over it (or past `vaultDeep` a dive).
     let id = '';
     if (this.seenDeep) {
@@ -806,7 +810,7 @@ export class Vault {
       }
       id = VAULT_CLAMBER;
     } else {
-      if (H < T.vaultLow) {
+      if (H < low) {
         this.verdict = 'low';
         return false;
       }
@@ -901,7 +905,7 @@ export class Vault {
           this.verdict = 'ground';
           return false;
         }
-        if (g < p.y - T.vaultDrop || g > p.y + T.vaultLow) {
+        if (g < p.y - T.vaultDrop || g > p.y + low) {
           this.verdict = 'drop';
           return false;
         }

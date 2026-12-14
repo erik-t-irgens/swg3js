@@ -36,7 +36,7 @@ import { edgeGround, PLANE_REACH, slopeGround, SlopeRule } from '../../../src/pl
 import { BodyAnim } from '../../../src/anim/bodyAnim.ts';
 import { ANIM_TUNE_SHIPPED, type AnimTune } from '../../../src/anim/animTune.ts';
 import { MX } from '../../../src/anim/animRules.ts';
-import { oldTexts, REPO, unmendedTexts } from './oldModules.ts';
+import { oldTexts, REPO, stepUpOffTexts, unmendedTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -733,7 +733,12 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   // harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by 7424bad's own traces where
   // git hands them over and by the digest recorded from them (BEFORE_TRACE) where it cannot; today's own traces by their
   // digest (MENDED_TRACE).
-  const un = await loadHarness(unmendedTexts());
+  // (And Stairs II's step-up mend, held to its own checks (playerStepUp.test.ts): the stairs scene's autostep is the very thing
+  // it mends, so here it is off, `stepUpOffTexts`, its switch's 'before' until movement wave 0's part 0e took the switch out.)
+  const un = await loadHarness(unmendedTexts(stepUpOffTexts()));
+  const todayOff = stepUpOffTexts();
+  todayOff.set('tools/swg/tests/grappleBody.ts', readFileSync(join(REPO, 'tools/swg/tests/grappleBody.ts'), 'utf8').replace(/\r\n/g, '\n'));
+  const harnessOff = await loadHarness(todayOff);
   const now: number[][] = [];
   const unTraces: number[][] = [];
   rule('before');
@@ -742,11 +747,8 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   CLIMB_TUNE.ledges = 'before';
   // (And the wall climb's, item B: these scenes press into faces the climb would take.)
   CLIMB_TUNE.wall = 'before';
-  // (And Stairs II's step-up mend, a switch of its own held to its own day one (playerStepUp.test.ts): the stairs scene's autostep
-  // is the very thing it mends.)
-  LOCO_TUNE.step.rule = 'before';
   for (const s of scenes) {
-    now.push(await s.run(harness, 60));
+    now.push(await s.run(harnessOff, 60));
     const a = await s.run(un, 60);
     unTraces.push(a);
     if (oldH) {
@@ -757,7 +759,6 @@ async function loadHarness(texts: Map<string, string>): Promise<Harness> {
   restore();
   CLIMB_TUNE.ledges = 'on';
   CLIMB_TUNE.wall = 'on';
-  LOCO_TUNE.step.rule = 'mended';
   const digest = createHash('sha1').update(unTraces.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
   const mended = createHash('sha1').update(now.map((t) => t.join(',')).join('\n')).digest('hex').slice(0, 16);
   if (oldH) note(`the 'before' traces with the mend taken out have the digest ${digest} (BEFORE_TRACE, which a checkout with no history is held to); with the mend, ${mended} (MENDED_TRACE)`);

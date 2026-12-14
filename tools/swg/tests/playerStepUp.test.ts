@@ -1,25 +1,23 @@
 // Stairs II, item A: the step-up at every frame rate (`src/player/stepUp.ts`), on the real Rapier through the player's own
 // movement (the grapple harness, `grappleBody.ts`, which runs the player's frame in the player's order):
-//  - the step's height is the controller's own (`enableAutostep`'s first number, in the player and in the harness);
-//  - under 'mended' risers of 0.21, 0.32, 0.42 and 0.48 m are climbed at a walk, a jog and a run at 30, 60, 144 and 240
+//  - the step's height is the controller's own: both are the owner's step-up dial (movement wave 0, part 0d,
+//    `src/player/stepUpTune.ts`), read by `enableAutostep` in the player and the harness and by the step's casts;
+//  - with the dial raised to 0.6 and 0.7 m, risers up to it are climbed at every rate and pace and risers over it are walls;
+//  - risers of 0.21, 0.32, 0.42 and 0.48 m are climbed at a walk, a jog and a run at 30, 60, 144 and 240
 //    frames a second, none stalling past a tenth of a second, each costing about the same over the floor at every rate; and down;
 //  - a riser of 0.52 or 0.6 m (over the step's 0.5) is a wall at every pace and rate;
-//  - under 'before' the faults are there to be seen: the walk stalls on 0.32 m risers at 144 frames a second, and the jog
-//    climbs 0.52 m at 30;
-//  - day one: under 'before' the body is 33d3e67's own, frame for frame at 30, 60, 144 and 240 frames a second (that commit's
-//    harness read out of git; a recorded digest where git cannot answer);
-//  - mutations of each part of the mend (the sync, the cast step, the wall's undoing, the step's height), each failing.
+//  - mutations of the whole mend (33d3e67's step: the faults there to be seen, the walk stalling on 0.32 m risers at 144
+//    frames a second and the jog climbing 0.52 m at 30) and of each part of it (the sync, the cast step, the wall's undoing,
+//    the floor looked for), each failing.
 //
-// Run: node tools/swg/tests/playerStepUp.test.ts (SWG3JS_NO_OLD=1 holds day one to the recorded digest alone)
+// Run: node tools/swg/tests/playerStepUp.test.ts
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Today from './grappleBody.ts';
 import { JKA_RUN, flight } from './stairsWaveBody.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
-import { STEP_HEIGHT } from '../../../src/player/stepUp.ts';
-import { REPO, loadOldMany, loadTexts, loadUnmended } from './oldModules.ts';
+import { STEP_UP, resetStepUp, tuneStepUp } from '../../../src/player/stepUpTune.ts';
+import { REPO, loadStepUpOff, loadTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -29,26 +27,24 @@ const ok = (cond: boolean, what: string) => {
 };
 const note = (what: string) => console.log(`note ${what}`);
 
-/** The commit Stairs II started from. */
-const PRE_WAVE = '33d3e67';
-/**
- * The digest of the day-one traces recorded from 33d3e67's own harness (what a checkout with no history is held to): since
- * movement wave 0's part 0b1, the traces of today's harness with the jump mend taken out (`unmendedTexts`), which are
- * 33d3e67's own frame for frame where git can hand it over.
- */
-const BODY_TRACE = '9365566b62d18429';
-/** The digest of today's traces under 'before', the jump mend in (part 0b1): recorded from today's code, a record and no proof. */
-const MENDED_TRACE = '5118454456f2eae7';
 type Harness = typeof import('./grappleBody.ts');
 const FPS = [30, 60, 144, 240] as const;
 /** Walking, jogging and running up stairs, metres a second (the stair clips' own paces, about). */
 const PACES = [['walk', 0.65], ['jog', 2], ['run', 3.5]] as const;
 
 // ---- the step's height is the controller's own ---------------------------------------------------------------------------
+// (Movement wave 0, part 0d: both are the step-up dial's register, `STEP_UP_REG`, which ships at 0.5 m and a 0.2 m tread;
+// the step's casts keep no number of their own.)
+ok(STEP_UP.height === 0.5 && STEP_UP.tread === 0.2, `the step-up dials ship at the game's own 0.5 m with a 0.2 m tread (${STEP_UP.height}, ${STEP_UP.tread})`);
 for (const f of ['src/player/player.ts', 'tools/swg/tests/grappleBody.ts']) {
   const text = readFileSync(join(REPO, f), 'utf8');
-  const calls = [...text.matchAll(/enableAutostep\(([\d.]+),/g)].map((m) => Number(m[1]));
-  ok(calls.length > 0 && calls.every((h) => h === STEP_HEIGHT), `${f}: every enableAutostep is the step's height (${calls.join(', ')} against ${STEP_HEIGHT})`);
+  const calls = [...text.matchAll(/(?<!\.)\bcontroller\.enableAutostep\(([^)]*)\)/g)].map((m) => m[1]);
+  ok(calls.length > 0 && calls.every((a) => a === 'STEP_UP_REG[0], STEP_UP_REG[1], true'), `${f}: every controller's enableAutostep reads the dials (${calls.join(' | ')})`);
+}
+{
+  const step = readFileSync(join(REPO, 'src/player/stepUp.ts'), 'utf8');
+  const reads = (step.match(/STEP_UP_REG\[0\]/g) ?? []).length;
+  ok(!/STEP_HEIGHT|const STEP_\w* = 0\.5/.test(step) && reads >= 7, `and the step's casts read the same dial and no height of their own (${reads} reads)`);
 }
 
 /** A flight of `count` risers along +x from x 2, climbed (or gone down) with W held at `speed`: whether it got across, its longest stall, how long it took, and the step-up's counts. */
@@ -126,8 +122,7 @@ async function wallAt(H: Harness, fps: number, h: number, speed: number, deg: nu
   return { top, most };
 }
 
-// ---- under 'mended': climbed at every rate, and alike ----------------------------------------------------------------------
-LOCO_TUNE.step.rule = 'mended';
+// ---- climbed at every rate, and alike --------------------------------------------------------------------------------------
 const RISERS = [0.21, 0.32, 0.42, 0.48];
 for (const riser of RISERS) {
   for (const [pace, speed] of PACES) {
@@ -148,7 +143,7 @@ for (const riser of [0.52, 0.6]) {
   for (const [pace, speed] of PACES) {
     const runs: Climb[] = [];
     for (const fps of FPS) runs.push(await climb(Today, fps, riser, 0.315, speed));
-    ok(runs.every((r) => !r.through && r.at < 2), `riser ${riser} m (over the step's ${STEP_HEIGHT}), ${pace}: a wall at 30, 60, 144 and 240 frames a second (stopped at x ${runs.map((r) => n2(r.at)).join(', ')}; the controller's own lift onto it undone ${runs.map((r) => r.walls).join(', ')} times)`);
+    ok(runs.every((r) => !r.through && r.at < 2), `riser ${riser} m (over the step's ${STEP_UP.height}), ${pace}: a wall at 30, 60, 144 and 240 frames a second (stopped at x ${runs.map((r) => n2(r.at)).join(', ')}; the controller's own lift onto it undone ${runs.map((r) => r.walls).join(', ')} times)`);
   }
 }
 // The review of Stairs II: a riser over the step's height met at an angle was climbed (the floor read from feet perched up
@@ -169,72 +164,73 @@ for (const deg of [30, 60]) {
   ok(runs.every((r) => r.top), `  and a 0.49 m riser met ${deg} degrees off square is walked up at every rate`);
 }
 
-// ---- under 'before': the faults --------------------------------------------------------------------------------------------
-LOCO_TUNE.step.rule = 'before';
-{
-  const stalled = await climb(Today, 144, 0.32, 0.315, 0.65);
-  ok(!stalled.through || stalled.stall > 1, `under 'before' (33d3e67's) a walk up 0.32 m risers at 144 frames a second stalls (${stalled.through ? `across in ${n2(stalled.time)} s with a stall of ${n2(stalled.stall)} s` : `stopped at x ${n2(stalled.at)}`}), so the check is not blind`);
-  const at60 = await climb(Today, 60, 0.32, 0.315, 0.65);
-  ok(at60.through && at60.stall < 0.1, `  and at 60, where every frame sees a physics step, it does not (${n2(at60.time)} s)`);
-  const jog30 = await climb(Today, 30, 0.52, 0.315, 2);
-  ok(jog30.through, `under 'before' a jog at 30 frames a second climbs 0.52 m risers (the engine's step reaches its height and its offset, 0.54 m), so the wall's check is not blind`);
-  const walk42 = await climb(Today, 60, 0.42, 0.315, 0.65);
-  ok(!walk42.through || walk42.stall > 1, `under 'before' a walk up 0.42 m risers at 60 frames a second stalls (the engine's step slides back off the nosing: ${walk42.through ? `${n2(walk42.stall)} s` : `stopped at x ${n2(walk42.at)}`})`);
-}
-
-// ---- day one ---------------------------------------------------------------------------------------------------------------
-{
-  /** The scenes under 'before': up 0.21 and 0.32 m risers at a walk, 0.52 m at a jog, down 0.32 m, at four rates. */
-  const traceOf = async (H: Harness): Promise<string[]> => {
-    const rows: string[] = [];
-    for (const fps of FPS) {
-      for (const [riser, speed, way] of [[0.21, 0.65, 1], [0.32, 0.65, 1], [0.52, 2, 1], [0.32, 0.65, -1]] as const) {
-        const c = await climb(H, fps, riser, 0.315, speed, way, 4, true);
-        for (let i = 0; i < c.trace.length; i += 7) rows.push(`${fps} ${riser} ${way} ${c.trace.slice(i, i + 7).map((v) => (Object.is(v, -0) ? '-0' : String(v))).join(' ')}`);
-      }
+// ---- the step's height raised (movement wave 0, part 0d) --------------------------------------------------------------------
+// The step-up's height is a dial (his Q13: some bazaar squares have a floor step over 0.5 m). Raised to 0.6 and 0.7 m, a
+// riser up to it is climbed at every rate and pace (the controller's own step-up and Stairs II's step-slide both reading the
+// dial), with no stall past a tenth of a second, and one over it is a wall, square on and met at an angle: a plain rise, the
+// capsule lifted onto the tread (a mantle at any speed is step 7's). The harness's controller reads the dial when a body is
+// made, as `Player.makeBody` does; the game sets a live body's again when it moves (`Player.applyStepUp`).
+for (const H of [0.6, 0.7]) {
+  tuneStepUp({ height: H });
+  for (const riser of [0.52, H - 0.02]) {
+    for (const [pace, speed] of PACES) {
+      const runs: Climb[] = [];
+      for (const fps of FPS) runs.push(await climb(Today, fps, riser, 0.315, speed));
+      ok(runs.every((r) => r.through && r.stall < 0.1), `step ${H} m: riser ${n2(riser)} m, ${pace} up: climbed at 30, 60, 144 and 240 frames a second, the longest stall ${runs.map((r) => n2(r.stall)).join(', ')} s (the mend's own steps ${runs.map((r) => r.steps).join(', ')})`);
     }
-    return rows;
-  };
-  LOCO_TUNE.step.rule = 'before';
-  const now = await traceOf(Today);
-  // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on
-  // today's harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by 33d3e67's own
-  // traces where git hands them over and by the digest recorded from them (BODY_TRACE) where it cannot; today's own traces
-  // by their digest (MENDED_TRACE).
-  const [unmended] = await loadUnmended<Harness>();
-  const un = await traceOf(unmended);
-  LOCO_TUNE.step.rule = 'mended';
-  const mended = await traceOf(Today);
-  const digest = createHash('sha1').update(un.join('\n')).digest('hex').slice(0, 16);
-  const nowDigest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
-  const first = mended.findIndex((r, i) => r !== now[i]);
-  ok(first >= 0, `under 'mended' the same scenes change (from row ${first}: ${mended[first]?.split(' ').slice(0, 3).join(' ')}), so the check is not blind`);
-  const old = await loadOldMany(['tools/swg/tests/grappleBody.ts'], ['tools/swg/tests/grappleBody.ts'], PRE_WAVE);
-  if (old) {
-    LOCO_TUNE.step.rule = 'before';
-    const then = await traceOf(old[0] as unknown as Harness);
-    LOCO_TUNE.step.rule = 'mended';
-    const at = un.findIndex((r, i) => r !== then[i]);
-    ok(un.length === then.length && at < 0, `day one: under step.rule 'before' the body (the jump mend taken out) is ${PRE_WAVE}'s own up and down stairs, frame for frame at 30, 60, 144 and 240 frames a second (${un.length} rows, every number by Object.is)${at >= 0 ? `: row ${at} is ${un[at]} against ${then[at]}` : ''}`);
-    note(`the body's traces with the mend taken out have the digest ${digest} (BODY_TRACE); with the mend, ${nowDigest} (MENDED_TRACE), their first row apart from the mend taken out ${now.findIndex((r, i) => r !== un[i])}`);
-  } else note(`git cannot hand over ${PRE_WAVE}'s harness here: the body's traces with the mend taken out are held to the digest recorded from it`);
-  ok(digest === BODY_TRACE, `and the traces with the mend taken out have the digest recorded from ${PRE_WAVE}'s own harness (${digest})`);
-  ok(nowDigest === MENDED_TRACE, `and today's traces under 'before', the mend in, the digest recorded from today's code (${nowDigest})`);
+    const down = await Promise.all(FPS.map((fps) => climb(Today, fps, riser, 0.315, 0.65, -1)));
+    ok(down.every((r) => r.through && r.stall < 0.1), `step ${H} m: riser ${n2(riser)} m, walking down: across at every rate (${down.map((r) => n2(r.time)).join(', ')} s)`);
+  }
+  for (const riser of [H + 0.02, H + 0.1]) {
+    for (const [pace, speed] of PACES) {
+      const runs: Climb[] = [];
+      for (const fps of FPS) runs.push(await climb(Today, fps, riser, 0.315, speed));
+      ok(runs.every((r) => !r.through && r.at < 2), `step ${H} m: riser ${n2(riser)} m, ${pace}: a wall at 30, 60, 144 and 240 frames a second (stopped at x ${runs.map((r) => n2(r.at)).join(', ')}; the controller's own lift onto it undone ${runs.map((r) => r.walls).join(', ')} times)`);
+    }
+  }
+  for (const deg of [30, 60]) {
+    for (const [pace, speed] of PACES) {
+      const over: { top: boolean; most: number }[] = [];
+      const under: { top: boolean; most: number }[] = [];
+      for (const fps of FPS) {
+        over.push(await wallAt(Today, fps, H + 0.01, speed, deg));
+        under.push(await wallAt(Today, fps, H - 0.01, speed, deg));
+      }
+      ok(over.every((r) => !r.top && r.most < 0.15), `step ${H} m: a ${n2(H + 0.01)} m riser met ${deg} degrees off square, ${pace}: a wall at every rate (the body at most ${over.map((r) => n2(r.most)).join(', ')} m up)`);
+      ok(under.every((r) => r.top), `  and a ${n2(H - 0.01)} m riser met ${deg} degrees off square, ${pace}, is walked up at every rate`);
+    }
+  }
 }
+resetStepUp();
+ok(STEP_UP.height === 0.5 && STEP_UP.tread === 0.2, 'the dials put back as shipped');
 
 // ---- mutations -------------------------------------------------------------------------------------------------------------
 {
   const FILES = ['tools/swg/tests/grappleBody.ts', 'src/player/stepUp.ts'];
-  const mutant = async (from: string, to: string): Promise<Harness> => {
+  /** Today's harness with today's step changed by `edit`. */
+  const mutated = async (edit: (src: string) => string): Promise<Harness> => {
     const t = new Map<string, string>();
     for (const f of FILES) t.set(f, readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n'));
-    const src = t.get('src/player/stepUp.ts')!;
-    assert.ok(src.includes(from), `a mutation found nothing to change: ${from}`);
-    t.set('src/player/stepUp.ts', src.replace(from, to));
+    t.set('src/player/stepUp.ts', edit(t.get('src/player/stepUp.ts')!));
     return (await loadTexts(t, ['tools/swg/tests/grappleBody.ts']))[0] as unknown as Harness;
   };
-  LOCO_TUNE.step.rule = 'mended';
-  const noSync = await mutant("if (LOCO_TUNE.step.rule !== 'mended' || !a.ruled) return;\n    const p = this.put;", "return;\n    const p = this.put;");
+  const mutant = (from: string, to: string): Promise<Harness> =>
+    mutated((src) => {
+      assert.ok(src.includes(from), `a mutation found nothing to change: ${from}`);
+      return src.replace(from, to);
+    });
+  // The whole mend off (the step-up's 'before', 33d3e67's, until movement wave 0's part 0e took its switch out, the lying
+  // body's sync with it: `loadStepUpOff`): the faults there to be seen, so the checks above are not blind.
+  const [none] = await loadStepUpOff<Harness>();
+  const stalled = await climb(none, 144, 0.32, 0.315, 0.65);
+  ok(!stalled.through || stalled.stall > 1, `mutation: the whole mend off (33d3e67's step): a walk up 0.32 m risers at 144 frames a second stalls (${stalled.through ? `across in ${n2(stalled.time)} s with a stall of ${n2(stalled.stall)} s` : `stopped at x ${n2(stalled.at)}`}), so the check is not blind`);
+  const at60 = await climb(none, 60, 0.32, 0.315, 0.65);
+  ok(at60.through && at60.stall < 0.1, `  and at 60, where every frame sees a physics step, it does not (${n2(at60.time)} s)`);
+  const jog30 = await climb(none, 30, 0.52, 0.315, 2);
+  ok(jog30.through, `  and a jog at 30 frames a second climbs 0.52 m risers (the engine's step reaches its height and its offset, 0.54 m), so the wall's check is not blind`);
+  const walk42 = await climb(none, 60, 0.42, 0.315, 0.65);
+  ok(!walk42.through || walk42.stall > 1, `  and a walk up 0.42 m risers at 60 frames a second stalls (the engine's step slides back off the nosing: ${walk42.through ? `${n2(walk42.stall)} s` : `stopped at x ${n2(walk42.at)}`})`);
+  const noSync = await mutant("if (!a.ruled) return;\n    const p = this.put;", "return;\n    const p = this.put;");
   // (The cast step alone climbs most of it: what the collider a frame or two behind the body still costs is stalls on the
   // tallest risers at 144 and 240 frames a second, and a body stuck for good on a long flight's way down at 240.)
   const s = await climb(noSync, 144, 0.48, 0.315, 0.65);
@@ -275,16 +271,23 @@ LOCO_TUNE.step.rule = 'before';
     }
   }
   ok(lifted, `mutation: the controller's own lift not looked for: a 0.51 m riser met at an angle is climbed again (${lw.slice(0, 4).join('; ')})`);
-  const noReach = await mutant('if (world.castShape(f, this.rot, d, shape, 0, a.off + STEP_HEIGHT, false, undefined, a.filter, collider, body, pass) === null) a.ruled = false;', 'a.ruled = false;');
+  const noReach = await mutant('if (world.castShape(f, this.rot, d, shape, 0, a.off + STEP_UP_REG[0], false, undefined, a.filter, collider, body, pass) === null) a.ruled = false;', 'a.ruled = false;');
   const rflat = await climb(noReach, 240, 0, 0.315, 0.65);
   const rup = await climb(noReach, 240, 0.48, 0.315, 0.65);
   const rflat60 = await climb(noReach, 60, 0, 0.315, 0.65);
   const rup60 = await climb(noReach, 60, 0.48, 0.315, 0.65);
   ok(Math.abs(rup.time - rflat.time - (rup60.time - rflat60.time)) > 0.15, `mutation: no floor looked for where the slope rule found none: a walk up 0.48 m risers costs other than it does at 60 at 240 frames a second again (${n2(rup.time - rflat.time)} against ${n2(rup60.time - rflat60.time)} s)`);
-  const tall = await mutant('export const STEP_HEIGHT = 0.5;', 'export const STEP_HEIGHT = 0.6;');
-  const t = await climb(tall, 60, 0.52, 0.315, 0.65);
-  ok(t.through, 'mutation: a step of 0.6 m: a walk climbs 0.52 m risers (so the wall is the step\'s height and nothing else)');
+  // (Movement wave 0, part 0d: the step's casts read the dial. Held at the old 0.5 in every cast while the dial and the
+  // controller stand at 0.6, a 0.58 m riser is a wall again: so the climb of the section above is the casts' reading of it.)
+  const fixed = await mutated((src) => {
+    assert.ok(src.includes('STEP_UP_REG[0]'), 'a mutation found nothing to change: the step\'s reads of the dial');
+    return src.replaceAll('STEP_UP_REG[0]', '0.5');
+  });
+  tuneStepUp({ height: 0.6 });
+  const fx = await climb(fixed, 60, 0.58, 0.315, 0.65);
+  const ok6 = await climb(Today, 60, 0.58, 0.315, 0.65);
+  resetStepUp();
+  ok(!fx.through && ok6.through, `mutation: the step's casts held at 0.5 with the dial at 0.6: a walk up 0.58 m risers at 60 frames a second is a wall again (stopped at x ${n2(fx.at)}), where the step as shipped climbs it (${n2(ok6.time)} s)`);
 }
 
-LOCO_TUNE.step.rule = 'mended';
 console.log(`playerStepUp: ${checks} checks passed`);

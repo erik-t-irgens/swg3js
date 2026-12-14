@@ -18,7 +18,7 @@
 // own clips (`stairCyclesFor`, which the rig takes in `attachImportedClips`) and kept, with each one's facts measured on
 // that skeleton (`StairCycleFacts`: its length, its footfalls, the foot's place as it lands, its step along and its rise),
 // which the stairs' step (src/anim/stairStep.ts) drives its phase by. The clips untrimmed are measured the same way, so
-// a step can be driven on them too (`stairs.cycle` 'before', or `stairs.mirror` 'off' for the downstairs clips).
+// a step can be driven on them too (`stairs.mirror` 'off' for the downstairs clips).
 //
 // Nothing here runs on a frame: the clips and their facts are made once, when the rig takes the pack's clips.
 

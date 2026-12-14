@@ -52,9 +52,10 @@ class Recorder implements AnimRig {
   }
 }
 
-// The rules wave 1 made, under the air's rule before the owner's of 2026-11-15 (`airRule` 'before', which is 62143fe's):
-// the owner's rule has its own test (animPolish.test.ts).
-const tune = (): AnimTune => ({ ...JSON.parse(JSON.stringify(ANIM_TUNE_SHIPPED)), airRule: 'before' });
+// The rules wave 1 made, under the owner's air rule of 2026-11-15 (the only one since movement wave 0's part 0e took out
+// its switch, `airRule`, whose 'before' was 62143fe's; the owner's rule's own details are animPolish.test.ts's). A plain
+// jump's start is the float where the rig has it, so the jump's own start is asked of a rig without the float.
+const tune = (): AnimTune => JSON.parse(JSON.stringify(ANIM_TUNE_SHIPPED));
 const T = tune();
 /** The movement step's measure of a landing at a speed, m/s: the speed in its own units, squared, over ten thousand. */
 const delta = (speed: number) => (speed / UNIT) ** 2 / 10000;
@@ -81,9 +82,11 @@ const DT = 1 / 60;
 
 // ---- the jump ----------------------------------------------------------------------------------------------------------------
 {
-  const { body, rig } = airborne();
-  ok(body.jump(rig, false) && rig.last!.clip === MX.jump && rig.last!.from === T.trim.jumping_up && rig.last!.fadeIn === T.jump.fade && rig.played.length === 1, 'a plain jump plays the imported start on the rig, from its trim and over the jump\'s own fade, and says so');
+  const { body, rig } = airborne(new Recorder(Object.values(MX).filter((c) => c !== MX.float)));
+  ok(body.jump(rig, false) && rig.last!.clip === MX.jump && rig.last!.from === T.trim.jumping_up && rig.last!.fadeIn === T.jump.fade && rig.played.length === 1, 'a plain jump on a rig without the float plays the imported start on the rig, from its trim and over the jump\'s own fade, and says so');
   ok(body.jump(rig, true) === false && rig.played.length === 1, 'with Jedi Academy\'s animations in charge it plays nothing and leaves the caller its own');
+  const full = airborne();
+  ok(full.body.jump(full.rig, false) && full.rig.played.length === 0 && full.body.jumpFloat, 'and on a rig with the float, the owner\'s rule: no start of its own, the float has the air from the first frame');
 }
 
 // ---- the air -----------------------------------------------------------------------------------------------------------------

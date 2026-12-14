@@ -35,6 +35,7 @@ import { BodyAnim } from '../anim/bodyAnim.ts';
 import { BodyLoco, CARRY_FULL, FadeOpts, LegOpts, fightKeysDown, gunClassIndex, newLocoIn } from '../anim/bodyLoco.ts';
 import { SlopeRule } from './slopeRule.ts';
 import { StepUp } from './stepUp.ts';
+import { STEP_UP_REG } from './stepUpTune.ts';
 import { SwimSink } from '../anim/swimSink.ts';
 import { LOCO_TUNE } from '../anim/locoTune.ts';
 import { CROUCH, CROUCH_BACK, CROUCH_CLIPS, STAND, clipOfId, isStairPick } from '../anim/locoTable.ts';
@@ -1201,7 +1202,9 @@ export class Player {
     // takes and somebody following the player leaves out, so walking through a follower never shoves it.
     const collider = world.createCollider(RAPIER.ColliderDesc.capsule(STAND_HALF_HEIGHT, CAPSULE_RADIUS).setTranslation(0, CAPSULE_RADIUS + STAND_HALF_HEIGHT, 0).setSolverGroups(PLAYER_SOLVER), body);
     const controller = world.createCharacterController(0.04);
-    controller.enableAutostep(0.5, 0.2, true);
+    // The step's height and its least tread are the owner's dials (movement wave 0, part 0d, `stepUpTune.ts`; 0.5 and 0.2
+    // as shipped), set again on a live body by `applyStepUp` whenever they move.
+    controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);
@@ -1223,6 +1226,16 @@ export class Player {
     Player.pushBodies = on;
     this.controller.setApplyImpulsesToDynamicBodies(on);
     this.worldBody?.controller.setApplyImpulsesToDynamicBodies(on);
+  }
+
+  /**
+   * The step-up dials moved (movement wave 0, part 0d, `stepUpTune.ts`): the controller's own step-up set to them, on the
+   * body in use and on the world's body kept while aboard, as `makeBody` sets a new one. The step's own casts (`StepUp`)
+   * read the dial at every move.
+   */
+  applyStepUp(): void {
+    this.controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
+    this.worldBody?.controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
   }
 
   /**
@@ -1412,7 +1425,7 @@ export class Player {
     const rig = this.rig;
     if (rig) rig.root.position.y = this.swimming && !room && !this.eva && this.swimSink.now > 0 ? -this.swimSink.now : 0;
     if (rig) this.rootBase = rig.root.position.y;
-    // Wave 3: the drawn body's lag over a step's pop, on the rig's root alone as the sink is (nought under 'before').
+    // Wave 3: the drawn body's lag over a step's pop, on the rig's root alone as the sink is.
     if (rig && this.drawn.offset !== 0) rig.root.position.y += this.drawn.offset;
     // Wave 4: hanging, the figure drawn where its clip's hands are on the lip (each clip authored at a height of its own),
     // and after a let-go eased back onto the body; then the root's level offset put back (never under 'before').
@@ -1577,7 +1590,7 @@ export class Player {
   /**
    * Wave 3: a frame off the feet (riding, flying, adrift, dead, the editor's flight): the placement and the drawn lag let
    * go of, and the rig's root put back where `placeVisual` last stood it without them (those branches never place the
-   * figure through it). Under every switch at 'before' the root is already there and nothing is written.
+   * figure through it).
    */
   private feetOff(): void {
     this.feet.reset();
@@ -3813,14 +3826,13 @@ export class Player {
     sa.dt = dt;
     sa.filter = filter;
     sa.reads = this.grounded && !this.swimming && !rope && !this.crouching && !this.prone && !this.kneeling && moving;
-    sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';
     this.stairSense.step(this.physics.world, LOCO_TUNE.stairs);
     // The stairs wave: how far the move took the body along the stairs' travel, for the legs' clip's phase.
     this.stairMoved += mv.x * this.stairSense.ux + mv.z * this.stairSense.uz;
     // Off the ground with no jump this frame (a jump puts the feet down as `grounded` false before the move): a step off
     // a ledge or a drop. Under the owner's air rule, judged once now by one ray down from the feet (the game's own
     // ground query, which passes over other players): the hop over a drop of `fall.hopDrop` or more (`BodyAnim.leftGround`).
-    if (wasGrounded && !this.grounded && !this.swimming && !this.flung && !this.grapple.attached && this.anim.judgesLedges) {
+    if (wasGrounded && !this.grounded && !this.swimming && !this.flung && !this.grapple.attached) {
       const reach = ANIM_TUNE.fall.hopDrop;
       const d = this.physics.groundDistance(this.pos.x, this.pos.y + 0.1, this.pos.z, reach + 0.1, this.body, filter);
       this.anim.dropBelow = d === null ? -1 : Math.max(0, d - 0.1);
@@ -4069,9 +4081,9 @@ export class Player {
     stairFeetOf(this.stairSense, fi);
     fi.pivotL = stepping ? this.loco.step.pivotL : 0;
     fi.pivotR = stepping ? this.loco.step.pivotR : 0;
-    // Nothing to place and nothing eased in: under 'before' (and off the feet) the frame asks nothing more, the figure's
-    // matrices left for the draw to work out as ever.
-    if (!(fi.on && LOCO_TUNE.ik.rule === 'placed') && this.feet.weight === 0 && this.feet.drop === 0) return;
+    // Nothing to place and nothing eased in: off the feet the frame asks nothing more, the figure's matrices left for the
+    // draw to work out as ever.
+    if (!fi.on && this.feet.weight === 0 && this.feet.drop === 0) return;
     this.group.updateMatrixWorld(true);
     const room = this.aboard;
     this.feet.step(rig, this.physics.world, room ? this.roomInverse.copy(roomFrame(room)).invert() : null);
@@ -5582,8 +5594,8 @@ export class Player {
     // imported tread when the rig has it (said outright, since adrift in space prefers another loop for the same state).
     else if (this.swimming) {
       rig.prefer('float', MX.tread);
-      // Still under the water the tread too, under the owner's rule (`ANIM_TUNE.swim.rule`); the swimming stroke before.
-      rig.setState(moving || (this.submerged && ANIM_TUNE.swim.rule !== 'owner') ? 'swim' : 'float', speed, this.blocking && this.hasJkaClips ? stance : null);
+      // Still under the water the tread too, under the owner's water rule (his word of 2026-11-15).
+      rig.setState(moving ? 'swim' : 'float', speed, this.blocking && this.hasJkaClips ? stance : null);
     }
     else if (!this.grounded) {
       // In the air. Thrown from a wreck: the imported long fall, else flailing (the swimming stroke) all the way down.

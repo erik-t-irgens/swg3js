@@ -156,6 +156,50 @@ export function unmendedTexts(extra: Map<string, string> = new Map()): Map<strin
   return texts;
 }
 
+/**
+ * Movement wave 0, part 0e: Stairs II's step-up mend off, which is what its switch's 'before' (`step.rule`, 33d3e67's
+ * movement) did before the part took the switch out: `src/player/stepUp.ts`'s `reach`, `sync` and `after` each answering
+ * at once, and the lying body's own sync (`BodyShape.syncLying`, which the switch reached too) doing nothing. Each change a
+ * file, a text of today's and what it becomes. What a check that needs the step as it stood before the mend runs (a day one
+ * held to an older commit, a control that shows a check is not blind, the mutation `playerStepUp.test.ts` shows the faults
+ * by). A patch of the tests: retired with the comparisons it serves (the day ones of the slope pair and the climbing's
+ * records, whose own 'before' switches wave 0 has not yet taken out), or for each as it is moved to compare with 77d82d8 or
+ * later.
+ */
+export const STEP_UP_OFF: readonly (readonly [string, string, string])[] = [
+  ['src/player/stepUp.ts', 'if (!a.ruled || a.supported) return;\n    // The capsule itself', 'return;\n    // The capsule itself'],
+  ['src/player/stepUp.ts', 'if (!a.ruled) return;\n    const p = this.put;', 'return;\n    const p = this.put;'],
+  ['src/player/stepUp.ts', '    this.stands = false;\n    const a = this.at;\n    if (!a.ruled) {', '    this.stands = false;\n    return false;\n    const a = this.at;\n    if (!a.ruled) {'],
+  ['src/player/bodyShape.ts', '    if (this.kind !== LYING) return;\n    const p = this.at;', '    return;\n    const p = this.at;'],
+];
+/**
+ * Today's files with the step-up's mend off (`STEP_UP_OFF`), LF, each change found once or it throws; `extra` adds texts of
+ * the caller's own beside them (one of the files the mend is put off in is refused: its text would be put in place of the
+ * caller's without a word).
+ */
+export function stepUpOffTexts(extra: Map<string, string> = new Map()): Map<string, string> {
+  const texts = new Map(extra);
+  const files = [...new Set(STEP_UP_OFF.map(([f]) => f))];
+  const own = files.filter((f) => extra.has(f));
+  if (own.length) throw new Error(`stepUpOffTexts: ${own.join(', ')} handed in, which it reads itself from today's file and puts the mend off in`);
+  for (const f of files) texts.set(f, readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n'));
+  for (const [f, from, to] of STEP_UP_OFF) {
+    const text = texts.get(f)!;
+    if (text.split(from).length !== 2) throw new Error(`the step-up's mend is not found once in ${f} to be put off: ${from}`);
+    texts.set(f, text.replace(from, to));
+  }
+  return texts;
+}
+/**
+ * Today's grapple harness on `stepUpOffTexts`, loaded: the harness module (or, with `entries`, each entry's), every other
+ * file today's but those `extra` hands in. The one loader of the step-up's 'before' the suites share.
+ */
+export async function loadStepUpOff<T = Record<string, unknown>>(extra: Map<string, string> = new Map(), entries: readonly string[] = ['tools/swg/tests/grappleBody.ts']): Promise<T[]> {
+  const texts = stepUpOffTexts(extra);
+  for (const e of entries) if (!texts.has(e)) texts.set(e, readFileSync(join(REPO, e), 'utf8').replace(/\r\n/g, '\n'));
+  return (await loadTexts(texts, entries)) as T[];
+}
+
 /** `unmendedTexts` loaded: the harness module (or, with `entries`, each entry's), today's in every other file. */
 export async function loadUnmended<T = Record<string, unknown>>(extra: Map<string, string> = new Map(), entries: readonly string[] = ['tools/swg/tests/grappleBody.ts']): Promise<T[]> {
   return (await loadTexts(unmendedTexts(extra), entries)) as T[];

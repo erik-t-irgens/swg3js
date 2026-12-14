@@ -19,7 +19,6 @@ import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { GRAPPLE_DEFAULTS, GRAPPLE_GRAVITY, GRAPPLE_TUNE, newFireState, tuneGrapple } from '../../../src/player/grapple.ts';
 import { CLIMB_TUNE } from '../../../src/anim/climbTune.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { GrappleRope, bendOffsetDir } from '../../../src/player/grappleRope.ts';
 import { grappleMutes, joltFor, leanRate, slamHarm } from '../../../src/player/grappleMath.ts';
 import { GRAPPLE_SOUND, GRAPPLE_SOUND_IDS, GrappleSounds } from '../../../src/audio/grappleSounds.ts';
@@ -450,21 +449,19 @@ await section(8, 'the thin post', async () => {
 
 // =============================================================================================================
 await section(9, 'the cliff', async () => {
-  // Stairs II: under the step-up's mend (`step.rule` 'mended') a body standing on the cliff's top stands at 20.04 m at every
-  // frame rate, as it always did at 30 and 60; under 'before' the collider a frame or two behind the body sank it 1 to 3 cm
-  // at 90 frames a second and over (20.02 at 144). The scene as it was written runs exactly along z 0, which is one of the
+  // Stairs II: under the step-up's mend a body standing on the cliff's top stands at 20.04 m at every frame rate, as it
+  // always did at 30 and 60; before the mend the collider a frame or two behind the body sank it 1 to 3 cm at 90 frames a
+  // second and over (20.02 at 144). The scene as it was written runs exactly along z 0, which is one of the
   // heightfield's own cell lines (its chunk starts at z -32, its cells 2 m), and there the rope's padded ray from the anchor
   // to the hand misses the plateau's edge (the ray rides the seam between two cells' triangles), so no bend is made at the
   // ridge and the fall-back bends crawl down the face: from the true height at 144 the rope wraps 15 to 53 times. Measured
   // over 60 runs a rate, that is the line's and the rope's (the review of Stairs II), never the step's: the same scene a
-  // third of a metre off the line makes its one bend at the ridge at every rate under either rule. Left for the grapple. The
-  // scene as it was written was held under 'before'; under 'mended' it is run off the line. Movement wave 0, part 0b1: on
-  // the line the one bend rides a hair as well, in the code before the jump mend (59f8acc) as in today's: started half a
-  // millimetre to 5 mm higher or lower, 59f8acc's makes two bends at 30 fps where the start as written makes one, and
-  // today's makes two at 60 from the start as written. So the scene on the line is said, not held, and the 'before' rule
-  // is held off the line too.
-  for (const [rule, z] of [['before', 0], ['before', 0.37], ['mended', 0.37]] as const) {
-  LOCO_TUNE.step.rule = rule;
+  // third of a metre off the line makes its one bend at the ridge at every rate under either rule. Left for the grapple.
+  // Movement wave 0, part 0b1: on the line the one bend rides a hair as well, in the code before the jump mend (59f8acc) as
+  // in today's: started half a millimetre to 5 mm higher or lower, 59f8acc's makes two bends at 30 fps where the start as
+  // written makes one, and today's makes two at 60 from the start as written. So the scene is run on the line, said, and
+  // off it, held.
+  for (const z of [0, 0.37]) {
   for (const fps of FPS) {
     const { physics, b } = await scene((p) => {
       const h = (x: number) => (x <= -2 ? 20 : 0);
@@ -485,12 +482,11 @@ await section(9, 'the cliff', async () => {
       if (b.grapple.blocked(b) > 0) blockedFrames++;
       shape &&= shapeOk(r);
     });
-    const words = `${fps} fps, step.rule '${rule}', z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`;
+    const words = `${fps} fps, z ${z}: over a heightfield cliff, ${r.n} bend at the ridge (counted on the ground: ${r.groundBends}), ${blockedFrames} frames blocked, feet at ${r2(b.pos.y)} m`;
     if (z === 0) note(`${words} (on the heightfield's cell line, the rope's own: said, not held)`);
     else ok(r.n === 1 && r.groundBends === 1 && blockedFrames === 0 && shape, words);
   }
   }
-  LOCO_TUNE.step.rule = 'mended';
 });
 
 // =============================================================================================================

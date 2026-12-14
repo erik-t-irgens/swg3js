@@ -15,7 +15,10 @@
 // here so that the day the `.sfp` is read nothing downstream changes. Every other number is ours.
 //
 // Pure: no three, no fetch. Rule for this file (node runs it with type stripping for the tests):
-// relative imports only as `import type`, no enum, no namespace, no constructor parameter properties.
+// a relative value import carries its `.ts` (the one here is the step-up's pure table), no enum, no
+// namespace, no constructor parameter properties.
+
+import { STEP_UP_REG } from '../player/stepUpTune.ts';
 
 /** A structure's own footprint, as the client draws it on its placement grid. Nothing writes one yet. */
 export interface Footprint {
@@ -79,13 +82,11 @@ export const HOUSE_TUNE = {
   ahead: 14,
   /** How far above the ground the building's own origin is stood. */
   lift: 0,
-  /**
-   * How far the door may stand off the ground before getting in or out takes a jump, metres. Not
-   * ours: it is the step the player's own character controller climbs without one (`player.ts`'s
-   * `enableAutostep`), which the node test reads out of that call. Past it the bar says so; it never
-   * refuses anything, because how high a house stands is the player's to choose.
-   */
-  doorStep: 0.5,
+  // (How far the door may stand off the ground before getting in or out takes a jump is no number of
+  // the house's: it is the step the player's feet climb without one, the owner's step-up dial
+  // (`STEP_UP.height` in `src/player/stepUpTune.ts`, 0.5 m as shipped), which `doorNote` reads.
+  // Past it the bar says so; it never refuses anything, because how high a house stands is the
+  // player's to choose.)
   /**
    * How far the door may stand off the ground before a plain jump cannot reach it, metres. Not ours
    * either: it is `JUMP_APEX`, the walk's own jump, which the node test holds it to. A note too and
@@ -93,6 +94,23 @@ export const HOUSE_TUNE = {
    */
   doorMost: 0.8,
 };
+
+/**
+ * Set numbers of `HOUSE_TUNE` (`__debug.house`'s `tune`). A key the table does not have is refused with words and nothing
+ * written for it (among them the door's step it once kept, `doorStep`, which is the player's own step-up dial since
+ * movement wave 0's part 0d).
+ */
+export function tuneHouse(patch: object): string[] {
+  const words: string[] = [];
+  for (const [key, v] of Object.entries(patch)) {
+    if (!Object.prototype.hasOwnProperty.call(HOUSE_TUNE, key)) {
+      words.push(`house: there is no '${key}' (its numbers: ${Object.keys(HOUSE_TUNE).join(', ')}; a door's step is the player's own, moved by __debug.stepUp({ tune: { height } }))`);
+      continue;
+    }
+    (HOUSE_TUNE as Record<string, unknown>)[key] = v;
+  }
+  return words;
+}
 
 /**
  * A point in a building's own frame carried round by its turn, **the way three turns it**: local
@@ -224,9 +242,10 @@ export interface GroundVerdict {
  * six metres up has ground falling six metres away under it whatever the ground itself is doing.
  * The slope does not move with the lift and neither does anything else.
  *
- * **How far the door then stands off the ground is a `note`, never a refusal**: past `doorStep` the
- * player will have to jump to get in (or out, lowered), past `doorMost` a plain jump will not reach.
- * Both numbers are the player's own; how high a house stands is the player's to choose.
+ * **How far the door then stands off the ground is a `note`, never a refusal**: past the step the
+ * feet climb (the step-up dial, `STEP_UP.height`) the player will have to jump to get in (or out,
+ * lowered), past `doorMost` a plain jump will not reach. Both numbers are the player's own; how high
+ * a house stands is the player's to choose.
  *
  * `out` is a record to write the answer into, kept by a caller that asks every frame; without one a
  * new record is made.
@@ -288,12 +307,13 @@ const DOOR_SAID: { lift: number; most: number; text: string } = { lift: Number.N
 
 /**
  * What the door's height off the ground means to whoever has to walk in, or null when it means
- * nothing: a step the feet climb on their own. The doorstep's own ground is what the lift is
+ * nothing: a step the feet climb on their own (the step-up dial, `STEP_UP.height` in
+ * `src/player/stepUpTune.ts`, read from its register). The doorstep's own ground is what the lift is
  * measured from, so a lift is exactly how far the sill stands over it, or under it.
  */
 export function doorNote(lift: number, tune = HOUSE_TUNE): string | null {
   const off = Math.abs(lift);
-  if (!(off > tune.doorStep)) return null;
+  if (!(off > STEP_UP_REG[0])) return null;
   if (lift === DOOR_SAID.lift && tune.doorMost === DOOR_SAID.most) return DOOR_SAID.text;
   DOOR_SAID.lift = lift;
   DOOR_SAID.most = tune.doorMost;

@@ -18,6 +18,11 @@ import { WALL_ON, wallRateOf } from '../../../src/player/wallClimb.ts';
 import { WALL_CLIPS, WALL_FACTS } from '../../../src/anim/wallClips.ts';
 import { RAPIER } from '../../../src/core/physics.ts';
 import { wedge } from './wallScenes.ts';
+import { loadStepUpOff } from './oldModules.ts';
+
+// The harness with Stairs II's step-up mend off (`loadStepUpOff`): its switch's 'before' until movement wave 0's part 0e
+// took the switch out, which the fix round's fall below is held to.
+const [Off] = await loadStepUpOff<typeof import('./grappleBody.ts')>();
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
 // into it, the hang's keys as they were): every phase 2 switch at its 'before' setting, here and after every reset (the new
@@ -149,10 +154,9 @@ for (const angle of [56, 58, 60, 62]) {
   const fall = async (force: number, mode: 'on' | 'before', press: number, step: 'mended' | 'before' = 'before', fps = 144, dy = 0): Promise<{ specials: string[]; climbs: number; airClimb: boolean }> => {
     restore();
     CLIMB_TUNE.wall = mode;
-    // Stairs II: the step-up's switch (its own day one is playerStepUp.test.ts). Under 'before' this scene is as it was written.
-    LOCO_TUNE.step.rule = step;
+    // Stairs II: the step-up's mend, or off (`Off`, the harness as this scene was written).
     const p = await scene((q) => box(q, [-10, 0, 2], [10, 40, 4]));
-    const b = new TestBody(p);
+    const b = new (step === 'mended' ? TestBody : Off.TestBody)(p);
     b.jka.forceLevel = force;
     b.forward.set(0, 0, 1);
     b.right.set(-1, 0, 0);
@@ -171,7 +175,6 @@ for (const angle of [56, 58, 60, 62]) {
     b.run(fps, 0.5);
     b.key('KeyW', false);
     restore();
-    LOCO_TUNE.step.rule = 'mended';
     return { specials: b.specials.slice(), climbs: b.wall.climbs, airClimb };
   };
   for (const press of [0.3, 0.4, 0.7]) {

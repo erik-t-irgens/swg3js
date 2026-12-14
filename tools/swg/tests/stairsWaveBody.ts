@@ -256,7 +256,6 @@ export class Walker {
     sa.filter = b.filter;
     const moving = Math.hypot(b.vel.x, b.vel.z) > 0.05;
     sa.reads = b.grounded && moving;
-    sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';
     sense.step(b.physics.world as never, LOCO_TUNE.stairs);
     this.moved += di.dx * sense.ux + di.dz * sense.uz;
     // 6. The stairs again, the move along them, the legs' clip's time; the legs.

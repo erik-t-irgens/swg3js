@@ -2,7 +2,7 @@
 // the gait at a certain speed to match correctly").
 //
 // On stairs the sampler has measured (src/player/stairSense.ts: their tread, their riser, where the next riser stands),
-// under `stairs.stepRule` 'stairs', with a stair clip's facts measured on the figure's own skeleton (src/anim/stairCycle.ts):
+// with a stair clip's facts measured on the figure's own skeleton (src/anim/stairCycle.ts):
 //  - how many treads a step takes, `n`: under 'auto' the n whose n treads and n risers are nearest the clip's own step
 //    (its forward travel and its rise, at the figure's size; a clip whose rise is all in its legs counts its travel alone),
 //    then one more while the clip's rate at the speed asked would pass `upAt` and the next n's would not fall under

@@ -7,10 +7,8 @@
 // whatever its index marks; walking hurt (`injured`); other players crouched, prone, in a gait and hurt (`PeerLoco`). Each
 // at 30, 60 and 144 frames a second where a clock is involved, each rule with a mutation of the new code shown to fail
 // its check; the game's own crouched walk's stride measured off the converted rig the way the importer measures, where
-// the rig is on this machine; and day one: every switch at its 'before' gives 7424bad's frame trace to the bit, that
-// commit's modules loaded out of git, with a recorded digest for when git cannot answer.
+// the rig is on this machine.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +20,6 @@ import { LOCO_TUNE_SHIPPED, tuneLoco, type LocoTune } from '../../../src/anim/lo
 import { MixamoPack, type PackIo } from '../../../src/anim/mixamoPack.ts';
 import { readPackIndex } from '../../../src/anim/mxaFile.ts';
 import { GAIT_LABELS, GAIT_WALK_SECONDS, GaitWalk, gaitRowHtml } from '../../../src/ui/gaitRow.ts';
-import { loadOldMany } from './oldModules.ts';
 import { loadMutant } from './polishFixtures.ts';
 import { repoRoot, targetSkeleton } from './animFixtures.ts';
 // @ts-expect-error the relay's own cleaner, plain JavaScript
@@ -39,10 +36,6 @@ const root = repoRoot(import.meta.url);
 const text = (rel: string) => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const T = (): LocoTune => JSON.parse(JSON.stringify(LOCO_TUNE_SHIPPED)) as LocoTune;
 const DEG = 180 / Math.PI;
-/** The commit wave 2b was built on (the polish round), whose modules the day-one trace is held to. */
-const BEFORE_2B = '7424bad';
-/** The digest of the 'before' frame trace, recorded from 7424bad's own modules: what a checkout with no history is held to. */
-const BEFORE_TRACE = '0e79e9b68ea3308d';
 
 /** A rig with every clip of the table and of wave 2b's rows, each clip's feet made for its own speed (`speeds`, else 3 m/s). */
 function rigWith(speeds: Record<string, number> = {}, without: readonly string[] = []): LocoRig {
@@ -102,7 +95,7 @@ const WAYS: [string, Keys, number][] = [['forward', { w: true }, 0], ['forward-l
 // ---- A. crouched ---------------------------------------------------------------------------------------------------------
 {
   const t = T();
-  ok(t.crouchRule === 'classes' && t.crouch.forward.slow < t.crouch.forward.normal && t.crouch.forward.normal < t.crouch.forward.fast && t.crouch.back.slow < t.crouch.back.normal && t.crouch.back.normal < t.crouch.back.fast, `crouched ships under the classes, ground speed rising with class (forward ${t.crouch.forward.slow}, ${t.crouch.forward.normal}, ${t.crouch.forward.fast}; back ${t.crouch.back.slow}, ${t.crouch.back.normal}, ${t.crouch.back.fast} m/s)`);
+  ok(t.crouch.forward.slow < t.crouch.forward.normal && t.crouch.forward.normal < t.crouch.forward.fast && t.crouch.back.slow < t.crouch.back.normal && t.crouch.back.normal < t.crouch.back.fast, `crouched ships under the classes, ground speed rising with class (forward ${t.crouch.forward.slow}, ${t.crouch.forward.normal}, ${t.crouch.forward.fast}; back ${t.crouch.back.slow}, ${t.crouch.back.normal}, ${t.crouch.back.fast} m/s)`);
   for (const fps of [30, 60, 144]) {
     const seen: string[] = [];
     for (const [keys, cls, id] of [[{ walk: true }, 1, 'sneak_walk_1'], [{}, 2, 'crouched_walking'], [{ shift: true }, 3, GAME_CROUCHED]] as const) {
@@ -146,8 +139,8 @@ const WAYS: [string, Keys, number][] = [['forward', { w: true }, 0], ['forward-l
   const c = LOCO_TUNE_SHIPPED.crouch, m = LOCO_TUNE_SHIPPED.made;
   const rates = [rateOf({ w: true, walk: true }, 1), rateOf({ w: true }, 1), rateOf({ w: true, shift: true }, 1), rateOf({ w: true, shift: true }, 0.8), rateOf({ s: true }, 1)];
   ok(Math.abs(rates[0] - clampR(c.forward.slow / 2.585)) < 1e-12 && Math.abs(rates[1] - clampR(c.forward.normal / 1.347)) < 1e-12 && Math.abs(rates[2] - clampR(c.forward.fast / m.crouched)) < 1e-12 && Math.abs(rates[3] - clampR(c.forward.fast / (m.crouched * 0.8))) < 1e-12 && Math.abs(rates[4] - clampR(c.back.normal / m.crouchBack)) < 1e-12, `each crouched clip plays at the ground speed over the speed its feet were made for, held in the band: the sneak walk ${rates[0].toFixed(3)} (it needs ${(c.forward.slow / 2.585).toFixed(3)} on the human male and is held at the band's bottom, its feet sliding), the crouched walk ${rates[1].toFixed(3)}, the game's own crouched walk ${rates[2].toFixed(3)} against the tune's measured ${m.crouched} (the rig's own number never read: 9 here), ${rates[3].toFixed(3)} on a figure of scale 0.8, and the walk back ${rates[4].toFixed(3)}`);
-  // 'before', and a rig without one of the set's clips: the crouch of 7424bad.
-  for (const [why, tune, rg] of [["crouchRule 'before'", (() => { const x = T(); x.crouchRule = 'before'; return x; })(), full], ['a rig without the sneak walk', T(), rigWith({}, ['mx_sneak_walk_1'])]] as const) {
+  // A rig without one of the set's clips: the crouch of 7424bad.
+  for (const [why, tune, rg] of [['a rig without the sneak walk', T(), rigWith({}, ['mx_sneak_walk_1'])]] as const) {
     const b = new Body(tune, rg);
     b.run(0.5, { w: true }, 60, { crouched: true });
     ok(!b.loco.rules && b.loco.posture === 0 && b.legs === null && !b.loco.faces(false) && b.loco.cls === 1, `${why}: crouched is the crouch before the classes (no rule, no legs, the body turned the way it goes)`);
@@ -178,7 +171,7 @@ const WAYS: [string, Keys, number][] = [['forward', { w: true }, 0], ['forward-l
 // ---- B. prone ------------------------------------------------------------------------------------------------------------
 {
   const t = T();
-  ok(t.proneRule === 'classes' && t.proneBack === 'today' && t.prone.forward.slow < t.prone.forward.normal && t.prone.forward.normal < t.prone.forward.fast, `prone ships under the classes and backing up as today, ground speed rising with class (${t.prone.forward.slow}, ${t.prone.forward.normal}, ${t.prone.forward.fast} m/s)`);
+  ok(t.proneBack === 'today' && t.prone.forward.slow < t.prone.forward.normal && t.prone.forward.normal < t.prone.forward.fast, `prone ships under the classes and backing up as today, ground speed rising with class (${t.prone.forward.slow}, ${t.prone.forward.normal}, ${t.prone.forward.fast} m/s)`);
   for (const fps of [30, 60, 144]) {
     for (const [keys, cls, id] of [[{ walk: true }, 1, GAME_PRONE], [{}, 2, 'low_crawl'], [{ shift: true }, 3, 'running_crawl']] as const) {
       for (const [name, way] of WAYS) {
@@ -208,11 +201,6 @@ const WAYS: [string, Keys, number][] = [['forward', { w: true }, 0], ['forward-l
   const armed = new Body(T());
   armed.run(0.5, { w: true, shift: true }, 60, { prone: true, gunClass: 0 });
   ok(armed.loco.speed === T().prone.forward.fast && armed.legs === null, 'prone with a gun in hand: the class\'s speed, and the gun\'s own prone crawl keeps the legs (the imported crawls hold no gun)');
-  const before = T();
-  before.proneRule = 'before';
-  const bb = new Body(before);
-  bb.run(0.5, { w: true }, 60, { prone: true });
-  ok(!bb.loco.rules && bb.legs === null, "proneRule 'before': prone is the crawl before the classes");
   const [mp] = await loadMutant(['src/anim/bodyLoco.ts'], ['src/anim/bodyLoco.ts'], [{ file: 'src/anim/bodyLoco.ts', from: 'if (this.posture === PRONE) return this.rules && this.pick !== null && this.pick.reverse && !jka;', to: '' }]);
   const mpb = new Body(T(), full, (mp as { BodyLoco: new (t: never) => Loco }).BodyLoco);
   mpb.run(0.5, { a: true }, 60, { prone: true });
@@ -411,98 +399,11 @@ const WAYS: [string, Keys, number][] = [['forward', { w: true }, 0], ['forward-l
     const rev = at('proneMove', 0, -t.prone.forward.normal, 0, t.prone.forward.normal, 0.5);
     ok(slow?.id === 'sneak_walk_1' && mid?.id === 'crouched_walking' && back?.id === CROUCH_BACK && back.cls === 3 && crawl?.id === 'running_crawl' && rev?.id === 'low_crawl' && rev.reverse && p.rate < 0, `at ${fps} fps another player crouched or prone is shown the class whose speed is nearest the one sent (each change standing ${t.peer.settle} s first), crouched backing up Jedi Academy's walk back, and a crawl heard going backward against its heading played backwards (rate ${p.rate.toFixed(3)})`);
   }
-  const before = T();
-  before.crouchRule = 'before';
-  ok(new PeerLoco().resolve(before, full, 'crouchWalk', Object.assign(new PeerIn(), { vx: 0, vz: 1.6, heading: 0, speed: 1.6, dt: 1 / 60, gait: 0, hpShare: 1, scale: 1 })) === null && peerPick(t, 'crouchWalk', 0, 1) === null, "under 'before' another player crouched plays their state's own clip, as before; the standing table never answers for a crouch");
+  ok(peerPick(t, 'crouchWalk', 0, 1) === null, 'the standing table never answers for a crouch');
 }
 
-// ---- day one: every switch at 'before' is 7424bad's, frame for frame -----------------------------------------------------------
-{
-  const FILES = ['src/anim/bodyLoco.ts', 'src/anim/locoClass.ts', 'src/anim/locoTable.ts', 'src/anim/locoTune.ts', 'src/anim/peerLoco.ts'];
-  const old = await loadOldMany(FILES, ['src/anim/bodyLoco.ts', 'src/anim/locoTune.ts', 'src/anim/peerLoco.ts'], BEFORE_2B);
-  const beforeTune = (base: LocoTune): LocoTune => {
-    const x = JSON.parse(JSON.stringify(base)) as LocoTune;
-    x.crouchRule = 'before';
-    x.proneRule = 'before';
-    x.proneBack = 'today';
-    x.injured.rule = 'off';
-    return x;
-  };
-  const trace = (mods: { BodyLoco: new (t: never) => Loco; newLocoIn: () => LocoIn; PeerLoco: new () => InstanceType<typeof PeerLoco>; PeerIn: new () => PeerIn }, tune: unknown): string[] => {
-    const rows: string[] = [];
-    const n = (v: unknown) => (typeof v === 'number' ? (Object.is(v, -0) ? '-0' : String(v)) : String(v));
-    for (const fps of [30, 60, 144]) {
-      const b = new mods.BodyLoco(tune as never);
-      const f = mods.newLocoIn();
-      f.sprint = 7;
-      f.pool = 100;
-      let was = false;
-      const step = (seconds: number, k: Keys, over: Record<string, unknown> = {}) => {
-        for (let i = 0; i < Math.round(seconds * fps); i++) {
-          const dt = 1 / fps;
-          b.keys(dt, !!k.shift, !!k.shift && !was, !!k.walk, full);
-          was = !!k.shift;
-          const crouched = !!over.crouched, prone = !!over.prone;
-          Object.assign(f, { dt, mz: (k.w ? 1 : 0) - (k.s ? 1 : 0), mx: (k.d ? 1 : 0) - (k.a ? 1 : 0), standing: !crouched && !prone && !over.kneel, crouched, prone, grounded: true, swimming: false, fighting: false, aiming: false, gunUp: false, fightKeys: false, boost: 1, ground: 0, gunClass: -1, hpShare: 1, scale: 1 }, over);
-          b.plan(f);
-          f.ground = b.speed * 0.97;
-          const legs = b.legs(full, f, false);
-          b.face(b.faces(false));
-          b.fadeFor(legs !== null, false, f.mz !== 0 || f.mx !== 0);
-          rows.push([b.asked, b.cls, b.speed, b.sprinting, b.refused, b.pick?.id ?? '-', b.dir, b.moves, b.legsOn, b.rate, b.turn, b.turnNow, b.turnStep, b.fadeNow, b.stamina.value, b.stamina.tired, legs?.id ?? '-'].map(n).join(' '));
-        }
-      };
-      // Standing, crouched, prone and kneeling at every key, hurt and whole, and back on the feet.
-      step(0.5, { w: true });
-      step(0.4, { w: true, walk: true }, { hpShare: 0.1 });
-      step(0.4, { w: true, a: true, walk: true }, { hpShare: 0.1 });
-      step(0.4, { w: true }, { crouched: true });
-      step(0.4, { w: true, walk: true }, { crouched: true });
-      step(0.4, { s: true, shift: true }, { crouched: true });
-      step(0.4, { a: true }, { crouched: true });
-      step(0.4, { w: true }, { prone: true });
-      step(0.4, { s: true, shift: true }, { prone: true });
-      step(0.4, { d: true, walk: true }, { prone: true });
-      step(0.3, { w: true }, { kneel: true });
-      step(0.4, { w: true, shift: true });
-      step(0.3, {});
-    }
-    for (const state of ['walk', 'run', 'crouchWalk', 'crouchWalkBack', 'proneMove']) {
-      const p = new mods.PeerLoco();
-      const f = new mods.PeerIn();
-      for (let i = 0; i < 200; i++) {
-        const turn = i * 0.05;
-        const speed = 0.3 + (i % 40) * 0.12;
-        f.vx = Math.sin(turn) * speed;
-        f.vz = Math.cos(turn) * speed;
-        f.heading = 0.3;
-        f.speed = speed;
-        f.dt = 1 / 60;
-        // What a hello and the health say (a field 7424bad never read): a gait and hurt, which 'before' must not show.
-        Object.assign(f, { gait: 0, hpShare: i % 3 === 0 ? 0.1 : 1, scale: 1 });
-        const got = p.resolve(tune as never, full, state, f);
-        rows.push([state, got?.id ?? '-', p.rate, p.rel].map(n).join(' '));
-      }
-    }
-    return rows;
-  };
-  const now = trace({ BodyLoco: BodyLoco as never, newLocoIn, PeerLoco, PeerIn }, beforeTune(LOCO_TUNE_SHIPPED));
-  const digest = createHash('sha1').update(now.join('\n')).digest('hex').slice(0, 16);
-  if (old) {
-    const [ob, ot, op] = old as [{ BodyLoco: new (t: never) => Loco; newLocoIn: () => LocoIn }, { LOCO_TUNE_SHIPPED: LocoTune }, { PeerLoco: new () => InstanceType<typeof PeerLoco>; PeerIn: new () => PeerIn }];
-    const then = trace({ BodyLoco: ob.BodyLoco, newLocoIn: ob.newLocoIn, PeerLoco: op.PeerLoco, PeerIn: op.PeerIn }, JSON.parse(JSON.stringify(ot.LOCO_TUNE_SHIPPED)));
-    const first = now.findIndex((r, i) => r !== then[i]);
-    ok(now.length === then.length && first < 0, `under every switch at 'before' (crouched and prone 'before', backing up prone 'today', walking hurt 'off', the standard gait) the record and the peers' are ${BEFORE_2B}'s, frame for frame at 30, 60 and 144 frames a second, crouched, prone, kneeling and hurt frames among them (${now.length} rows, every number by Object.is)${first >= 0 ? `: row ${first} is ${now[first]} against ${then[first]}` : ''}`);
-    note(`the 'before' trace's digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to)`);
-  } else note(`git cannot hand over ${BEFORE_2B}'s modules here: the 'before' trace is held to the digest recorded from them`);
-  if (BEFORE_TRACE) ok(digest === BEFORE_TRACE, `and its digest is the one recorded from ${BEFORE_2B}'s own modules (${digest})`);
-  else assert.ok(old, 'a recorded digest, or git');
-  // And a gait or hurt alone moves nothing under the off answers: the tune's switches tuned through `tuneLoco` as the console does.
-  const tuned = T();
-  const words = [...tuneLoco({ crouchRule: 'before' }), ...tuneLoco({ crouchRule: 'sideways' })];
-  ok(words.length === 1 && /crouchRule takes 'classes' or 'before'/.test(words[0]), `the switches take only their words (${words[0]})`);
-  void tuned;
-}
+// ---- the switches taken out ----------------------------------------------------------------------------------------------------
+ok(tuneLoco({ crouchRule: 'before' }).length === 1 && tuneLoco({ proneRule: 'before' }).length === 1 && !('crouchRule' in LOCO_TUNE_SHIPPED) && !('proneRule' in LOCO_TUNE_SHIPPED), 'the switches taken out are refused with words');
 
 console.log(`\n${checks} checks passed`);
 

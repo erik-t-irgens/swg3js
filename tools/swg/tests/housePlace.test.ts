@@ -20,11 +20,13 @@ import {
   patchProbes,
   patchSize,
   spotAhead,
+  tuneHouse,
   turnLocal,
   type Patch,
   type Standing,
 } from '../../../src/world/housePlace.ts';
 import { modelReach } from '../../../src/world/floraClear.ts';
+import { STEP_UP, resetStepUp, tuneStepUp } from '../../../src/player/stepUpTune.ts';
 import { JUMP_APEX } from '../../../src/vehicles/surfaceRoom.ts';
 
 let passed = 0;
@@ -338,7 +340,7 @@ const flat = (probes: readonly { x: number; z: number }[], h = 10): number[] => 
   const probes = patchProbes({ hx: 10, hz: 10, cx: 0, cz: 0 }, { x: 0, z: 0 }, 0);
   const level = flat(probes, 10);
   const at = (lift: number) => groundVerdict(probes, level, HOUSE_TUNE, lift);
-  ok(at(0).note === null && at(HOUSE_TUNE.doorStep).note === null, 'a door on the ground, or as high as a step the feet climb, says nothing');
+  ok(at(0).note === null && at(STEP_UP.height).note === null, 'a door on the ground, or as high as a step the feet climb, says nothing');
   const jump = at(0.62);
   ok(jump.ok && jump.note === 'the door will stand 0.62 m over the ground: you will have to jump to get in', 'past the step the door needs a jump, said and not refused');
   const out = at(-0.62);
@@ -353,7 +355,10 @@ const flat = (probes: readonly { x: number; z: number }[], h = 10): number[] => 
   // two numbers they come from must write them again rather than say the last ones.
   ok(doorNote(0.7) === doorNote(0.7) && doorNote(0.7)!.includes('jump to get in'), 'a lift held still says the same words every frame');
   ok(doorNote(0.7, { ...HOUSE_TUNE, doorMost: 0.6 })!.includes('out of reach'), 'and a plain jump tuned lower than the lift says it is out of reach at once');
-  ok(doorNote(0.7, { ...HOUSE_TUNE, doorStep: 0.75 }) === null, 'and a step tuned higher than the lift says nothing');
+  // (Movement wave 0, part 0d: the step is the player's step-up dial, no number of the house's.)
+  tuneStepUp({ height: 0.75 });
+  ok(doorNote(0.7) === null, 'and a step dialled higher than the lift says nothing');
+  resetStepUp();
   ok(doorNote(0.7)!.includes('jump to get in'), 'and the numbers put back say the jump again');
 }
 
@@ -361,10 +366,17 @@ const flat = (probes: readonly { x: number; z: number }[], h = 10): number[] => 
   // The two door numbers are the player's own and not ours: the step the character controller
   // climbs without a jump, and the walk's plain jump. Read off the very sources they came from.
   ok(Math.abs(HOUSE_TUNE.doorMost - JUMP_APEX) < 0.01, `doorMost is the walk's own jump (${JUMP_APEX.toFixed(3)} m)`);
+  // The step is the player's step-up dial since movement wave 0's part 0d: the player's controller is set to it, and the
+  // door's note reads it, so the house keeps no copy (`doorStep` is gone from its tune).
   const playerSrc = readFileSync(join('src', 'player', 'player.ts'), 'utf8');
-  const step = /controller\.enableAutostep\(\s*([0-9.]+)\s*,/.exec(playerSrc);
-  ok(!!step, "player.ts's character controller still climbs an autostep");
-  ok(Number(step![1]) === HOUSE_TUNE.doorStep, `doorStep is the step the player's controller climbs (${step![1]} m)`);
+  const houseSrc = readFileSync(join('src', 'world', 'housePlace.ts'), 'utf8');
+  ok(playerSrc.includes('controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);'), "player.ts's character controller climbs the step-up dial's height");
+  ok(houseSrc.includes('if (!(off > STEP_UP_REG[0])) return null;') && !('doorStep' in HOUSE_TUNE), `and the door's note reads that same dial (${STEP_UP.height} m as shipped), the house keeping no copy of it`);
+  // The console's setter refuses any key the table has not got, the old step among them, and writes the ones it has.
+  const was = HOUSE_TUNE.lift;
+  const refused = tuneHouse({ doorStep: 0.6, lift: 0.25 });
+  ok(refused.length === 1 && refused[0].includes("'doorStep'") && !('doorStep' in HOUSE_TUNE) && HOUSE_TUNE.lift === 0.25, `the house's setter refuses a key it has not got in words (${refused[0]}) and sets the ones it has`);
+  tuneHouse({ lift: was });
 }
 
 // ---------------------------------------------------------------- the spot ahead

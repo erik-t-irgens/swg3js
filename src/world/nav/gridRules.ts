@@ -14,6 +14,11 @@
 
 /** The player's own numbers, read off `src/player/player.ts` and repeated for fighters in `fighterStance.ts`. */
 export const AGENT_RADIUS = 0.35;
+/**
+ * The step a body walks over, metres: the player's step-up as shipped. Baked: it does not follow the player's step-up dial
+ * (movement wave 0, part 0d, `src/player/stepUpTune.ts`; the brief's question 5), because it is in every converted grid, and
+ * moving it means baking the grids again (with the mobiles' `STEP_TUNE.most`, which holds the same line).
+ */
 export const AUTOSTEP = 0.5;
 export const BODY_TOP = 1.6;
 /**

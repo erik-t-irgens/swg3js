@@ -39,6 +39,9 @@
 //
 // Ours rather than the game's, every one of them, and named where each came from below.
 
+// The step a fighter climbs is the player's own dial (movement wave 0, part 0d): a table of numbers and nothing else.
+import { STEP_UP_REG } from '../player/stepUpTune.ts';
+
 /** Which carry a fighter stands in: its weapon down, its weapon up, or aimed at something. */
 export type Stance = 'relaxed' | 'ready' | 'aim';
 
@@ -189,9 +192,9 @@ export interface FighterBody {
   lowHalf: number;
   /** The controller's skin: how far off a surface it is held. */
   offset: number;
-  /** The tallest step it climbs and the least tread it needs on top of one. */
-  autostep: number;
-  autostepWidth: number;
+  // (The tallest step it climbs and the least tread it needs on top of one are no numbers of a fighter's own: they are
+  // the player's step-up dials, `STEP_UP` in `src/player/stepUpTune.ts`, which `applyBody` reads, so a fighter climbs
+  // what the player climbs as the dials move.)
   /** The steepest slope it walks up, and the one it starts sliding down, in radians. */
   slopeClimb: number;
   slopeSlide: number;
@@ -209,8 +212,6 @@ export const FIGHTER_BODY: FighterBody = {
   standHalf: 0.45,
   lowHalf: 0.15,
   offset: 0.04,
-  autostep: 0.5,
-  autostepWidth: 0.2,
   slopeClimb: (55 * Math.PI) / 180,
   slopeSlide: (60 * Math.PI) / 180,
   snap: 0.35,
@@ -228,8 +229,6 @@ const BODY_FLOOR: Record<keyof FighterBody, number> = {
   // the radius, which is the lowest a body the player's own width can lie.
   lowHalf: 0,
   offset: 0.001,
-  autostep: 0,
-  autostepWidth: 0.01,
   slopeClimb: 0,
   slopeSlide: 0,
   snap: 0,
@@ -303,9 +302,18 @@ export function fighterPush(on?: boolean): boolean {
   return pushDynamic;
 }
 
-/** Move the body's tuning live; returns what is in force. The capsule is read when a fighter is made. */
-export function tuneFighterBody(opts?: Partial<FighterBody> | null): FighterBody {
+/**
+ * Move the body's tuning live; returns what is in force. The capsule is read when a fighter is made. A key the body does
+ * not have is passed over and told in `words` where it is handed (among them the step it once kept, `autostep` and
+ * `autostepWidth`: a fighter climbs the player's own step-up dials since movement wave 0's part 0d).
+ */
+export function tuneFighterBody(opts?: Partial<FighterBody> | null, words?: string[]): FighterBody {
   if (!opts) return FIGHTER_BODY;
+  if (words) {
+    for (const key of Object.keys(opts)) {
+      if (!Object.prototype.hasOwnProperty.call(FIGHTER_BODY, key)) words.push(`fighters: the body has no '${key}' (its numbers: ${Object.keys(FIGHTER_BODY).join(', ')}; a fighter climbs the player's own step, moved by __debug.stepUp({ tune: { height, tread } }))`);
+    }
+  }
   for (const key of Object.keys(FIGHTER_BODY) as (keyof FighterBody)[]) {
     const v = opts[key];
     if (typeof v === 'number' && Number.isFinite(v)) FIGHTER_BODY[key] = Math.max(BODY_FLOOR[key], v);
@@ -331,10 +339,12 @@ export interface ControllerLike {
  * Set a controller to the fighters' numbers, which are all six of the player's. Called when one is
  * made and again whenever the knob moves. The last two were once left at the engine's own defaults
  * -- which happen to be these values today, so nothing was wrong -- but "set to the player's own
- * numbers" was then only true of four of them, and a default is not a decision.
+ * numbers" was then only true of four of them, and a default is not a decision. The step-up is the
+ * player's own dials (`STEP_UP_REG`), read here and nowhere of a fighter's, so the game sets every
+ * fighter's again when they move (`NpcManager.applyBodies`).
  */
 export function applyBody(c: ControllerLike, tune: FighterBody = FIGHTER_BODY): void {
-  c.enableAutostep(tune.autostep, tune.autostepWidth, true);
+  c.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
   c.setMaxSlopeClimbAngle(tune.slopeClimb);
   c.setMinSlopeSlideAngle(tune.slopeSlide);
   c.enableSnapToGround(tune.snap);

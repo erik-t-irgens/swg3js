@@ -92,6 +92,7 @@ import type { RoomJob } from '../roomDefer.ts';
 // Its root, which the scene's one matrix walk a frame steps over while it is culled or stands still (`bodyGroup.ts`),
 // and what of it is drawn by its share of the screen: the meshes that draw nothing and its small parts (`crowd.ts`).
 import { BodyGroup } from './bodyGroup.ts';
+import { SlopeTilt, T_DIST, T_DT, T_HEADING, T_NEAR, T_X, T_Y, T_Z, tiltsBody } from './slopeTilt.ts';
 import { CROWD_SWITCHES, emptiesOf, hideSmallParts, relistSmallParts } from './crowd.ts';
 import type { CarryWeapon, Gait, MobileEntry, MobileState, Roles, Vec3 } from './types';
 
@@ -455,6 +456,17 @@ export class Mobile implements Living, NpcSubject {
    * have no rooms, in which case the steering below is exactly what it always was.
    */
   navCell: CellState | null = null;
+  /**
+   * The camera's distance to it as its tier was judged this frame, metres: the manager writes it beside the tier (`tierOf`),
+   * and the slope tilt fades in by it past the near tier (movement wave 0, part 0f). Begun as a fraction, as a field that
+   * holds one is.
+   */
+  camDist = 0.5;
+  /**
+   * Its drawn body's pitch to the ground beyond the near tier (`slopeTilt.ts`, part 0f): made only for a body that may tilt
+   * (`tiltsBody`: not on the humanoid skeleton, not a flyer), null for every other, which never reads the ground for it.
+   */
+  readonly tilt: SlopeTilt | null;
   /** Its own path: the corners still to walk and the clock that says when to ask for fresh ones. */
   readonly navAgent = new NavAgent();
   /** Its walk between the street and a room, when what it is after is on the other side of a wall (`doorway.ts`). */
@@ -957,6 +969,8 @@ export class Mobile implements Living, NpcSubject {
     this.hologram = (e.flags ?? []).includes('hologram');
     this.humanoid = (e.kind === 'npc' || e.kind === 'dressed') && spawn.hierarchy === 'all_b' && !this.hologram && this.plan.kind === 'upright';
     this.flyer = this.plan.hover > 0;
+    // The slope tilt's body (part 0f): its bind box's length along it and its middle's place, at its size.
+    this.tilt = tiltsBody(spawn.hierarchy, this.flyer) ? new SlopeTilt(Math.abs(spawn.bounds.max[2] - spawn.bounds.min[2]) * this.scale, this.plan.centreZ) : null;
     this.label = spawn.name || e.name;
     this.side = sideOf(e);
     this.aggression = this.hologram ? 'passive' : (spawn.overrides?.aggression ?? e.stats?.aggression ?? 'defensive');
@@ -4541,11 +4555,33 @@ export class Mobile implements Living, NpcSubject {
       if (every > 1 && (this.frame + this.key) % every !== 0) return;
     }
     a.update(this.animAcc);
+    // Its drawn body pitched to its ground beyond the near tier, on the mixer's own run and its seconds (part 0f), so the
+    // tilt's write on `inner` shares the walk the run marks below.
+    if (this.tilt !== null && this.stepTilt(tier)) this.tilt.writeInto(this.inner);
     this.animAcc = 0;
     this.mixedOnce = true;
     // The mixer wrote its bones: the next matrix walk walks the body whole. A frame it did not run, the body keeps last
     // walk's world matrices (`BodyGroup.still`), which is most frames of a body standing at the far tier.
     this.posed();
+  }
+
+  /**
+   * The slope tilt's step (movement wave 0, part 0f, `slopeTilt.ts`), at a mixer run, over the run's own seconds: its
+   * inputs written into the tilt's kept doubles (nothing crosses a call), the ground read at the mid and far tiers only,
+   * and level again indoors, afloat and held by the Force. Answers whether the pitch moved, which its one caller,
+   * `animate`, then writes on `inner` (about its feet, under the aim's turn) before it marks the body posed.
+   */
+  private stepTilt(tier: LodTier): boolean {
+    const tilt = this.tilt!;
+    const s = tilt.st;
+    s[T_DT] = this.animAcc;
+    s[T_X] = this.pos.x;
+    s[T_Y] = this.pos.y;
+    s[T_Z] = this.pos.z;
+    s[T_HEADING] = this.heading;
+    s[T_DIST] = this.camDist;
+    s[T_NEAR] = LOD_TUNE.near;
+    return tilt.step(tier.name === 'mid' || tier.name === 'far', this.inside || this.swimming || this.heldUntil > this.now, this.deps.terrain, this.deps);
   }
 
   /**

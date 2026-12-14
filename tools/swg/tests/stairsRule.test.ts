@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { RAPIER, TRIMESH_FLAGS, cleanTrimesh, Physics, Group, groups } from '../../../src/core/physics.ts';
 import { LOCO_TUNE, LOCO_TUNE_SHIPPED } from '../../../src/anim/locoTune.ts';
-import { StairsFound, StairsHold, stairsIn } from '../../../src/anim/stairsRule.ts';
+import { StairsFound, stairsIn } from '../../../src/anim/stairsRule.ts';
 import { StairSense } from '../../../src/player/stairSense.ts';
 import { STAIR_CLIPS, STAIR_IDS } from '../../../src/anim/locoTable.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
@@ -160,30 +160,7 @@ function stairsTwoChecks(rule: Rule): { longTread: boolean; tallRiser: boolean; 
   const f = new StairsFound();
   ok(stairsIn(line(stairs(0.2, 0.95, -0.72), -0.8, 25, 0.1), 25, 0.1, old, f) === 1 && stairsIn(line(stairs(0.45, 0.3, -0.72), -0.8, 25, 0.1), 25, 0.1, old, f) === 1, 'and with treadMax at 4 and riserMax at 0.5 (33d3e67\'s) both are stairs again, as they were');
 }
-{
-  const hold = new StairsHold();
-  const tune = T();
-  const f = new StairsFound();
-  stairsIn(line(stairs(0.2, 0.3)), 17, 0.1, tune, f);
-  hold.step(f, 0.1, tune);
-  const flat = new StairsFound();
-  stairsIn(line(() => 0), 17, 0.1, tune, flat);
-  let kept = 0;
-  let way = hold.way;
-  for (let i = 0; i < 20 && way !== 0; i++) {
-    way = hold.step(flat, 0.125, tune);
-    if (way !== 0) kept++;
-  }
-  ok(kept === 3, `held on stairs until stairs.leave (0.5 m) is travelled with no riser in the window: ${kept} steps of 0.125 m kept, the fourth lets go`);
-  const one = new StairsFound();
-  stairsIn(line(kerb(0.2)), 17, 0.1, tune, one);
-  hold.step(f, 0.1, tune);
-  for (let i = 0; i < 30; i++) hold.step(one, 0.05, tune);
-  ok(hold.way === 1, 'a riser of the way held in the window keeps the stairs however far is travelled (a landing between two flights)');
-  const down = new StairsFound();
-  stairsIn(line(stairs(0.2, 0.3, -0.37, -1)), 17, 0.1, tune, down);
-  ok(hold.step(down, 0.1, tune) === -1, 'and stairs found the other way take over at once (the body turned round on them)');
-}
+// (Stairs II's hold, `stepAhead`, is stairsTwo.test.ts's.)
 
 // ---- on the real Rapier --------------------------------------------------------------------------------------------------
 function trimeshBox(p: Physics, min: number[], max: number[]): void {
@@ -212,7 +189,9 @@ function walk(p: Physics, sense: StairSense, x0: number, x1: number, speed: numb
   const at: number[] = [];
   const way: number[] = [];
   const dt = 1 / fps;
-  const casts0 = sense.casts;
+  // The samples' own rays: the measure of the run (each riser placed once, `placeCasts`), which runs on every step since
+  // movement wave 0's part 0e took out the switches that turned it off, is counted apart.
+  const casts0 = sense.casts - sense.placeCasts;
   const dir = Math.sign(x1 - x0);
   for (let x = x0; dir > 0 ? x < x1 : x > x1; x += dir * speed * dt) {
     const a = sense.at;
@@ -228,7 +207,7 @@ function walk(p: Physics, sense: StairSense, x0: number, x1: number, speed: numb
     at.push(x);
     way.push(sense.way);
   }
-  return { at, way, casts: sense.casts - casts0 };
+  return { at, way, casts: sense.casts - sense.placeCasts - casts0 };
 }
 {
   const rows: string[] = [];

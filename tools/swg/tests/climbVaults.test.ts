@@ -31,6 +31,7 @@ const { vaultCourse, vaultRun, SPRINT_SHARE } = await import('./climbVaultsBody.
 const { standPiece, RATES } = await import('./climbCourseBody.ts');
 const { climbCourse } = await import('../../../src/anim/climbCourse.ts');
 const { MOVE_TUNE, resetMoveTune, tuneMove } = await import('../../../src/anim/moveTune.ts');
+const { STEP_UP } = await import('../../../src/player/stepUpTune.ts');
 const { resetClimbTune } = await import('../../../src/anim/climbTune.ts');
 const { VAULT_FACTS, VAULT_OVER, VAULT_CLIP_NAMES, VAULT_IDS } = await import('../../../src/anim/vaultClips.ts');
 const { VAULT_PACE_RUN, VAULT_PACE_SPRINT, Vault, VaultIn } = await import('../../../src/player/vault.ts');
@@ -61,7 +62,8 @@ const T = MOVE_TUNE;
 type Want = { kind: 'vault' | 'dive' | 'clamber' | ''; clip: string };
 function wanted(h: number, d: number): Want {
   if (d > T.vaultFar) return h >= T.clamberLow && h <= T.clamberHigh ? { kind: 'clamber', clip: 'running_jump' } : { kind: '', clip: '' };
-  if (h < T.vaultLow || h > T.vaultHigh) return { kind: '', clip: '' };
+  // (The lowest top vaulted is never under the step the feet climb, movement wave 0's part 0d: the step-up dial.)
+  if (h < Math.max(T.vaultLow, STEP_UP.height) || h > T.vaultHigh) return { kind: '', clip: '' };
   if (d > T.vaultDeep && h <= T.diveHigh) return { kind: 'dive', clip: 'jump_over' };
   // The vault whose hand's own height is nearest the top (the first of equals: `jumping_2` is `jumping_1`'s twin).
   let best = '';

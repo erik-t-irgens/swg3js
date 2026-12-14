@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANIM_DIALS, animDialsFor } from '../../../src/anim/animDials.ts';
-import { IMPACT_MUTES, MX, NO_LANDING, airLoop, impact, impactHold, jumpStart, landing, landingSpeed, landingYields, type Landing } from '../../../src/anim/animRules.ts';
+import { AirAsk, IMPACT_MUTES, MX, NO_LANDING, airLoop, impact, impactHold, jumpStart, landing, landingSpeed, landingYields, type Landing } from '../../../src/anim/animRules.ts';
 import { ANIM_RANGES, ANIM_TUNE, ANIM_TUNE_SHIPPED, tuneAnim, watchTrims, type AnimTune } from '../../../src/anim/animTune.ts';
 import { clipName, readPackIndex } from '../../../src/anim/mxaFile.ts';
 import { tableClips } from '../../../src/anim/locoTable.ts';
@@ -31,6 +31,14 @@ const none = () => false;
 const only = (...names: string[]) => (clip: string) => names.includes(clip);
 const T: AnimTune = JSON.parse(JSON.stringify(ANIM_TUNE_SHIPPED));
 const land = (over: Partial<Landing>): Landing => ({ speed: 5.7, harm: 0, force: false, rolled: false, jka: false, ...over });
+/** The air's loop asked with no rope and no plain jump's float: thrown, after a Force move, Jedi Academy's in charge. */
+const airOf = (has: (clip: string) => boolean, thrown: boolean, force: boolean, jka: boolean): string | null => {
+  const a = new AirAsk();
+  a.thrown = thrown;
+  a.force = force;
+  a.jka = jka;
+  return airLoop(has, a);
+};
 
 // ---- the names ---------------------------------------------------------------------------------------------------------
 {
@@ -46,7 +54,7 @@ const land = (over: Partial<Landing>): Landing => ({ speed: 5.7, harm: 0, force:
 {
   const asked: string[] = [];
   const has = (clip: string) => (asked.push(clip), false);
-  const answers = [jumpStart(has, false, T), airLoop(has, true, false, false), airLoop(has, false, true, false), airLoop(has, false, false, false), impact(has, T), landing(has, land({ harm: 12 }), T), landing(has, land({ speed: 9 }), T), landing(has, land({ speed: 5 }), T), landing(has, land({ speed: 1 }), T)];
+  const answers = [jumpStart(has, false, T), airOf(has, true, false, false), airOf(has, false, true, false), airOf(has, false, false, false), impact(has, T), landing(has, land({ harm: 12 }), T), landing(has, land({ speed: 9 }), T), landing(has, land({ speed: 5 }), T), landing(has, land({ speed: 1 }), T)];
   ok(answers.every((a) => a === null) && asked.length >= 8, 'without the imported clips every rule answers null, which is the game as it was: no rule names a clip the rig has not got');
 }
 
@@ -59,11 +67,11 @@ const land = (over: Partial<Landing>): Landing => ({ speed: 5.7, harm: 0, force:
 
 // ---- the air ----------------------------------------------------------------------------------------------------------------
 {
-  ok(airLoop(all, false, false, false) === MX.fall, 'a plain jump, a hop or a step off a ledge falls in the falling loop');
-  ok(airLoop(all, false, true, false) === MX.float, 'after a flip, a Force jump or a wall move it floats');
-  ok(airLoop(all, false, false, true) === null && airLoop(all, false, true, true) === null, 'with Jedi Academy\'s animations in charge the air is that game\'s own, Force or not');
-  ok(airLoop(all, true, false, false) === MX.thrown && airLoop(all, true, true, true) === MX.thrown, 'and thrown from a wreck it is the long fall, whatever else is true');
-  ok(airLoop(only(MX.fall), false, true, false) === null && airLoop(only(MX.float), false, false, false) === null, 'a loop the rig has not got is never stood in for by another: the game\'s own plays');
+  ok(airOf(all, false, false, false) === MX.fall, 'a plain jump, a hop or a step off a ledge falls in the falling loop');
+  ok(airOf(all, false, true, false) === MX.float, 'after a flip, a Force jump or a wall move it floats');
+  ok(airOf(all, false, false, true) === null && airOf(all, false, true, true) === null, 'with Jedi Academy\'s animations in charge the air is that game\'s own, Force or not');
+  ok(airOf(all, true, false, false) === MX.thrown && airOf(all, true, true, true) === MX.thrown, 'and thrown from a wreck it is the long fall, whatever else is true');
+  ok(airOf(only(MX.fall), false, true, false) === null && airOf(only(MX.float), false, false, false) === null, 'a loop the rig has not got is never stood in for by another: the game\'s own plays');
 }
 
 // ---- the landing ------------------------------------------------------------------------------------------------------------
@@ -204,7 +212,7 @@ const land = (over: Partial<Landing>): Landing => ({ speed: 5.7, harm: 0, force:
   ok(has(body, '  drop(): void {\n    this.force = false;\n    this.jumped = false;\n    this.thrown = false;\n    this.impactLeft = 0;\n    this.impactOwed = false;\n    this.landClip = null;\n    this.noFall = true;\n  }'), 'a thrown fall with the rest: it does not follow the body to its next respawn or arrival');
   ok(/if \(this\.swimming\) \{\n[\s\S]{0,600}?\n\s+this\.rig\?\.stopOverride\(\);\n(\s+\/\/[^\n]*\n)+\s+this\.anim\.swim\(\);\n\s+this\.saber\.holster\(\);/.test(player) && count(player, 'this.anim.swim();') === 1, 'every swimming frame says so: water ends a thrown fall and the air\'s memory, and the plunge is no landing on the shore');
   ok(/\} else if \(this\.grounded\) \{\n(\s+\/\/[^\n]*\n)+\s+this\.anim\.onGround\(\);/.test(player), 'and under the movement that reports no landings the ground says so itself');
-  ok(has(player, 'rig.prefer(\'float\', MX.tread);\n      // Still under the water the tread too, under the owner\'s rule (`ANIM_TUNE.swim.rule`); the swimming stroke before.\n      rig.setState(moving || (this.submerged && ANIM_TUNE.swim.rule !== \'owner\') ? \'swim\' : \'float\', speed, this.blocking && this.hasJkaClips ? stance : null);') && has(player, 'this.rig?.prefer(\'float\', MX.adrift);'), 'still in the water the float is the tread (still under the water too, under the owner\'s rule; the stroke there before), and adrift in space the flying loop');
+  ok(has(player, 'rig.prefer(\'float\', MX.tread);\n      // Still under the water the tread too, under the owner\'s water rule (his word of 2026-11-15).\n      rig.setState(moving ? \'swim\' : \'float\', speed, this.blocking && this.hasJkaClips ? stance : null);') && has(player, 'this.rig?.prefer(\'float\', MX.adrift);'), 'still in the water the float is the tread (still under the water too, under the owner\'s rule), and adrift in space the flying loop');
   ok(has(player, '    else if (!this.grounded) {\n') && has(player, 'this.anim.rope = this.grapple.attached;\n      this.anim.vy = this.vel.y;\n      const loop = this.anim.air(rig, this.jkaActing);\n      if (this.flung && !loop) rig.setState(\'swim\', 3);\n      else {\n        rig.prefer(\'air\', loop ?? this.jumpClip(\'INAIR\', this.jka.isForceJumping));\n        // Sliding down a face too steep to stand on, the falling loop comes in over the slope\'s own fade (wave 2b).\n        this.slideFade.fade = LOCO_TUNE.slope.fade;\n        rig.setState(\'air\', 0, null, this.slope.sliding ? this.slideFade : undefined);\n      }'), 'in the air it asks the record for the loop: thrown without the long fall it flails as it always did, and otherwise plays the answer, else the in-air pose it always held (wave 2b: over the fade of the slope dials while the body slides)');
   ok(has(player, 'this.correctAim(dt, gunUp, rig.armSource().startsWith(\'mx_\'));') && has(player, 'if (this.sinceShot < 0.35) return;\n    // Held where it stands') && /\n    if \(importedArms\) return;\n    const right = this\.reach\.right;/.test(player), 'and the aim\'s correction is held where it stands, as through a shot, while an imported clip has the arms');
   ok(has(rig, '  yieldOverride(fade = 0.15): void {') && has(rig, '    this.override = null;\n    this.current = ending;\n    this.state = null;\n    this.upperName = null;\n    if (state) this.setState(state, 0, upper);\n    if (this.current === ending) ending.fadeOut(fade);\n    else if (this.current) ending.crossFadeTo(this.current, fade, false);') && has(body, 'rig.yieldOverride(this.tune.land.moveFade);') && !has(body, 'stopOverride'), 'a landing cut short gives way through the rig\'s own way out into the state as it stands, never the plain stop');

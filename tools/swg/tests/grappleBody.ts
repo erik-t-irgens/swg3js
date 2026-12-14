@@ -18,6 +18,7 @@ import { vehicleOfCollider, type Vehicle } from '../../../src/vehicles/vehicle.t
 import { makeHullController, type PeerHulls } from '../../../src/player/grappleFrames.ts';
 import { SlopeRule } from '../../../src/player/slopeRule.ts';
 import { StepUp } from '../../../src/player/stepUp.ts';
+import { STEP_UP_REG } from '../../../src/player/stepUpTune.ts';
 import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { ClimbAsk, LedgeHang, LedgeIn, type LedgeWorld } from '../../../src/player/ledge.ts';
 import { driveDropClip } from '../../../src/player/hangClips.ts';
@@ -212,7 +213,7 @@ export class TestBody implements GrappleBody {
   swimHoldsApex = true;
   /** The slope limit (wave 2b): the very rule the player's update steps, in the same places (`LOCO_TUNE.slopeRule`). */
   readonly slope = new SlopeRule();
-  /** Stairs II (A): the step-up's mend, the very one the player's update steps, in the same places (`LOCO_TUNE.step.rule`). */
+  /** Stairs II (A): the step-up's mend, the very one the player's update steps, in the same places. */
   readonly stepUp = new StepUp((h, r) => new RAPIER.Capsule(h, r));
   /** Wave 4: the ledges (`climb.ledges`), stepped in the player's own places: the hang in place of the movement, the grab after the move, the haul's hand-over after the rope's step. */
   readonly ledge = new LedgeHang({ ray: () => new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), capsule: (h, r) => new RAPIER.Capsule(h, r), cuboid: (x, y, z) => new RAPIER.Cuboid(x, y, z) });
@@ -348,7 +349,7 @@ export class TestBody implements GrappleBody {
     this.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(STAND_HALF_HEIGHT, CAPSULE_RADIUS).setTranslation(0, CAPSULE_RADIUS + STAND_HALF_HEIGHT, 0).setSolverGroups(PLAYER_SOLVER), this.body);
     const controller = world.createCharacterController(0.04);
-    controller.enableAutostep(0.5, 0.2, true);
+    controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);

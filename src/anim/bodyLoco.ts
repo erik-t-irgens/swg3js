@@ -68,7 +68,7 @@ export class LocoIn {
   boost = 1.5;
   /** How fast the body really moves over the ground, m/s: what the legs' clip is played against. */
   ground = 0.5;
-  /** Crouched (the crouch key held) and prone, of the postures that are not standing (wave 2b): what the tune's `crouchRule` and `proneRule` take under the classes. */
+  /** Crouched (the crouch key held) and prone, of the postures that are not standing (wave 2b): what the classes take. */
   crouched = false;
   prone = false;
   /** The share of its health pool the body has (1 whole): under the tune's `injured.below` the walk is the injured walk. */
@@ -271,7 +271,7 @@ export class BodyLoco {
    * no upper body of its own.
    */
   carry = CARRY_NONE;
-  /** The posture the classes rule this frame (`STAND`, or under the tune's `crouchRule` and `proneRule` 'classes', `CROUCH` or `PRONE`). */
+  /** The posture the classes rule this frame (`STAND`, `CROUCH` or `PRONE`). */
   posture = STAND;
   /** The character's gait, as `GAITS`' place (`setGait`): the walk class's clips in it. */
   gait = 0;
@@ -286,14 +286,14 @@ export class BodyLoco {
   stairsOn = false;
   stairs = 0;
   /**
-   * The stairs wave: one step a stair (`stairs.stepRule` 'stairs', src/anim/stairStep.ts): the step, the stair clip's
+   * The stairs wave: one step a stair (src/anim/stairStep.ts): the step, the stair clip's
    * facts it is driven by this frame (null: the step does not rule it), and a time to start the legs' clip at once it is
    * playing (NaN: none), which the caller puts on the rig after handing it the clip.
    */
   readonly step = new StairStep();
   stepFacts: StairCycleFacts | null = null;
   snap = 0.5;
-  /** Stairs II (`stairs.hold` 'ahead'): the stair clip given way at its first footfall once the hold is ending. */
+  /** Stairs II: the stair clip given way at its first footfall once the hold is ending. */
   readonly stairEnd = new StairEnd();
   private readonly endAsk = new EndAsk();
   private readonly stepIn = new StairStepIn();
@@ -388,7 +388,7 @@ export class BodyLoco {
     const afloat = !f.grounded || f.swimming;
     if (!f.standing || f.swimming) {
       // Crouched or prone under the classes (wave 2b): three classes of their own (`posture`).
-      if (!f.swimming && (f.prone ? this.proneOn && tune.proneRule === 'classes' : f.crouched && this.crouchOn && tune.crouchRule === 'classes')) return this.posturePlan(f, dir, afloat);
+      if (!f.swimming && (f.prone ? this.proneOn : f.crouched && this.crouchOn)) return this.posturePlan(f, dir, afloat);
       // Crouched, kneeling, prone or swimming: the body moves by its own rules, and the pool regains as a walk does.
       this.cls = 1;
       this.turn = 0;
@@ -443,12 +443,12 @@ export class BodyLoco {
     // pin counted down by the feet.
     this.stairEnd.foot(f.stairLead);
     const stairsNow = this.stairEnd.plays(f.stairs, f.stairEnding) ? f.stairs : 0;
-    if (stairsNow !== 0 && pick !== null && this.stairsOn && tune.stairs.rule === 'stairs' && stairWay(pick.dir, tune.stairs.ways) && (pick.dir === 0 || gun !== GUN_UP)) {
+    if (stairsNow !== 0 && pick !== null && this.stairsOn && stairWay(pick.dir, tune.stairs.ways) && (pick.dir === 0 || gun !== GUN_UP)) {
       const plain = pick;
       pick = stairPick(pick, f.stairs);
       this.stairs = f.stairs;
-      // The stairs wave: the clip's cycle (`stairs.cycle`, `stairs.mirror`), where the rig has made it.
-      const kind = cycleKindOf(pick, tune.stairs.cycle, tune.stairs.mirror);
+      // The stairs wave: the clip's cycle (trimmed, `stairs.mirror`), where the rig has made it.
+      const kind = cycleKindOf(pick, tune.stairs.mirror);
       if (kind !== null) {
         const twin = stairCyclePick(pick, kind);
         if (this.rigNow !== null && this.rigNow.has(twin.clip)) pick = twin;
@@ -468,10 +468,9 @@ export class BodyLoco {
     // The class's speed by its dial; the sprint's is the stats' (the tune's own until something is earned); standing still, the jog's.
     fillSpeeds(tune, this.speeds);
     this.speed = pick ? (pick.cls === SPRINT ? f.sprint : hurt ? tune.injured.speed : this.speeds[pick.slot]) : this.speeds[JOG_SLOT];
-    // On stairs under the stairs wave's step: the speed one step a stair gives (`StairStep.plan`); under 'before', the
-    // class's own (9c18665 multiplied it by a pace of 1).
+    // On stairs: the speed one step a stair gives (`StairStep.plan`).
     this.stepFacts = null;
-    if (this.stairs !== 0 && pick !== null && tune.stairs.stepRule === 'stairs') {
+    if (this.stairs !== 0 && pick !== null) {
       const facts = this.rigNow !== null && this.rigNow.stairFacts ? this.rigNow.stairFacts(pick.clip) : null;
       if (facts !== null) {
         this.fillStep(f);
@@ -499,15 +498,14 @@ export class BodyLoco {
   }
 
   /**
-   * One step a stair (`stairs.stepRule` 'stairs'), taking a stair clip on from a walk (none played last frame): wait while
+   * One step a stair, taking a stair clip on from a walk (none played last frame): wait while
    * the foot the feet have planted furthest along (`stairLead`) stands further along than the clip ever lands that foot
    * (its footfall's place, by the stride the step gives these stairs) by more than `WAIT_SLACK`, for at most `WAIT_MOST`.
    * Measured going down a 0.28/0.17 flight: the walk puts its last foot 0.27 m ahead of the body, the walk down 0.09, and
    * taken on at once the clip slid that planted foot 18 cm back along the top (the hold reaching 12 cm of it).
    */
   private waitStair(f: LocoIn, pick: LocoPick): boolean {
-    const tune = this.tune;
-    if (tune.stairs.stepRule !== 'stairs' || this.stairPlayed || f.stairLead < 0 || !f.stairKnown || !(f.stairTread > 0)) {
+    if (this.stairPlayed || f.stairLead < 0 || !f.stairKnown || !(f.stairTread > 0)) {
       this.waitT = 0;
       return false;
     }
@@ -517,7 +515,7 @@ export class BodyLoco {
     if (k < 0) return false;
     this.fillStep(f);
     this.stepIn.asked = this.speed;
-    this.step.plan(this.stepIn, facts, tune.stairs);
+    this.step.plan(this.stepIn, facts, this.tune.stairs);
     const lands = (facts.off[k] + (this.step.stride - 1) * facts.fwd * 0.5) * f.scale;
     this.waitT += f.dt;
     if (f.stairLeadAt - lands > WAIT_SLACK && this.waitT <= WAIT_MOST) return true;
@@ -656,7 +654,6 @@ export class BodyLoco {
       q.treadMax = this.tune.stairs.treadMax;
       q.takeOn = this.tune.stairs.takeOn;
       q.lead = f.stairLead;
-      q.judge = this.tune.stairs.hold === 'ahead';
       q.fwd = facts.fwd;
       q.len = facts.len;
       q.steps = facts.steps;
@@ -772,8 +769,6 @@ export class BodyLoco {
       gunCarry: this.carry === CARRY_FULL ? 'full' : this.carry === CARRY_ORIGINAL ? 'original' : this.carry === CARRY_SPLIT ? 'split' : null,
       share: this.pick ? n(classShare(this.tune, this.pick.cls), 3) : null,
       posture: this.posture === CROUCH ? 'crouched' : this.posture === PRONE ? 'prone' : 'standing',
-      crouchRule: this.tune.crouchRule,
-      proneRule: this.tune.proneRule,
       proneBack: this.tune.proneBack,
       reverse: this.pick?.reverse ?? false,
       gait: GAITS[this.gait],

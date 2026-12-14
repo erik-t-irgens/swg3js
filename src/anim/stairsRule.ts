@@ -10,8 +10,8 @@
 //    travel. A ramp rises in every gap or in none, so it has no riser; a kerb is one riser alone; a wall is a rise past
 //    `riserMax`, which breaks the stairs where it stands.
 //
-// And held (`StairsHold`): on stairs until `leave` is travelled with no riser of their way in the window, so a landing
-// halfway up, or a riser missed between two samples, does not flick the clip off.
+// And held (`StairsHold`): on stairs while a riser of their way stands ahead within `treadMax` (Stairs II), so a landing no
+// longer than a tread, or a riser missed between two samples, does not flick the clip off.
 //
 // Pure: the heights come in a kept array, the answer goes out in a kept record, and nothing is made.
 
@@ -216,7 +216,7 @@ export function stairsIn(h: ArrayLike<number>, n: number, step: number, tune: Lo
 }
 
 /**
- * Stairs II: the risers about the body for the hold under 'ahead', worked out by the sampler from a window's `all` (metres
+ * Stairs II: the risers about the body for the hold, worked out by the sampler from a window's `all` (metres
  * along the travel from the body's middle; Infinity for none): for each way the nearest riser ahead, how far the next riser
  * of that way stands beyond it (its tread), and the nearest riser of that way behind. Declared as fractions.
  */
@@ -261,8 +261,8 @@ export function aheadReport(a: StairsAhead): Record<string, number | null> {
 }
 
 /**
- * The hold: on stairs from the first window that finds them until `leave` is travelled with no riser of their way in the
- * window (or a window finds stairs the other way). One kept a body; nothing made.
+ * The hold: on stairs while a riser of their way stands ahead (`stepAhead`), and `ending` past the last until the next
+ * footfall hands over. One kept a body; nothing made.
  */
 export class StairsHold {
   /** +1 up, -1 down, 0 off stairs. */
@@ -271,7 +271,7 @@ export class StairsHold {
   since = 0.5;
 
   /**
-   * Stairs II (`stairs.hold` 'ahead'): the way is held but no riser of it stands ahead within `treadMax` any more (the last
+   * Stairs II: the way is held but no riser of it stands ahead within `treadMax` any more (the last
    * riser passed, or a landing longer than a tread begun): the stride under way finishes on the floor beyond and the
    * regular clip takes over at its footfall (`StairEnd`), the hold letting go by itself `treadMax` further on.
    */
@@ -282,7 +282,7 @@ export class StairsHold {
   }
 
   /**
-   * Stairs II, the hold under `stairs.hold` 'ahead' (the risers about the body in `a`: `StairsAhead`): stairs are held while
+   * Stairs II, the hold (the risers about the body in `a`: `StairsAhead`): stairs are held while
    * a riser of their way stands ahead of the body within `treadMax` and the tread the body stands on (from the riser behind
    * it to that one) is no longer than `treadMax`; once not (the last riser passed, or a landing longer than a tread begun),
    * the hold is `ending` until `treadMax` more is travelled or stairs are taken on again. They are taken on (from the floor,
@@ -329,26 +329,6 @@ export class StairsHold {
     return this.way;
   }
 
-  /** One window's answer, after `travelled` metres since the last: the way held now. */
-  step(found: StairsFound, travelled: number, tune: LocoTune['stairs']): number {
-    if (found.way !== 0) {
-      this.way = found.way;
-      this.since = 0;
-      return this.way;
-    }
-    if (this.way === 0) return 0;
-    const mine = this.way > 0 ? found.ups : found.downs;
-    if (mine > 0) this.since = 0;
-    else {
-      this.since += travelled;
-      if (this.since >= tune.leave) {
-        this.way = 0;
-        this.since = 0;
-      }
-    }
-    return this.way;
-  }
-
   reset(): void {
     this.way = 0;
     this.since = 0;
@@ -378,8 +358,6 @@ export class EndAsk {
   /** The hold's `takeOn`, metres. */
   takeOn = 0.5;
   lead = -1;
-  /** Under `stairs.hold` 'ahead' (the landing foot is judged); else only the hold's own ending is. */
-  judge = false;
   /** The stair clip's facts: how far a footfall reaches along the stride, the cycle's length and how many footfalls it has (fields, so no number crosses `note`'s call: two handed to it were 32 bytes a frame). */
   fwd = 0.5;
   len = 0.5;
@@ -461,7 +439,6 @@ export class StairEnd {
     const steps = q.steps;
     const len = q.len;
     if (this.landed || !(q.time === q.time) || !(len > 0) || !(q.adv > 0)) return;
-    if (!q.judge && !q.ending) return;
     const t = q.time - Math.floor(q.time / len) * len;
     const end = t + q.adv;
     for (let k = 0; k < steps; k++) {
@@ -469,34 +446,31 @@ export class StairEnd {
       // The footfall's next time after `t` (a cycle on where it already went by).
       if (a <= t) a += len * Math.ceil((t - a) / len + 1e-12);
       if (!(a > t && a <= end)) continue;
-      let ends = q.ending;
-      if (q.judge) {
-        // Where the foot lands, from the body's middle as it will stand at the footfall, and the risers from there: past the
-        // last riser of the flight, and the footfall before it too (both feet on the floor beyond, so the regular clip starts
-        // from a stride on the floor: started from the first, while the other foot stood a long tread back on the stairs, the
-        // owner's longest treads slid the walk's first planted foot 16 to 28 cm).
-        // (The risers are measured from where the body stands after the frame's move, which is where the clip stands at the
-        // end of its advance: the body's middle at the footfall stands what the clip goes on after it short of there. Measured
-        // from the frame's start instead, every foot was judged a frame's travel too far along, 7 cm at a jog at 30 frames a
-        // second and 1 at 240, and the hand-over came a footfall earlier or later by rate.)
-        const moved = q.rate > 0 ? (q.speed * (a - end)) / q.rate : 0;
-        const lands = (off[k] + (q.stride - 1) * fwd * 0.5) * q.scale;
-        // The tread the foot lands on: from the riser just behind it (one it has stepped past: none, and it is no flight's end)
-        // to the one just ahead of it (none ahead, or further than `treadMax`: past the flight).
-        const r1 = q.ahead - moved;
-        const over = r1 <= lands - FOOT_PAST;
-        const back = over ? r1 : q.behind;
-        const tread = over ? q.gap : r1 + q.behind;
-        // And never where the hold would take the next flight on again by the clip's next footfall (its first riser within one
-        // of its treads, or `takeOn`, of where the body's middle will stand then: a landing too short for a stride of the regular
-        // clip, where handing over flickered to it and back for a frame or two, at some rates and not others).
-        const next = (over ? r1 + q.gap : r1) - (q.rate > 0 && steps > 0 ? (q.speed * len) / steps / q.rate : 0);
-        const nextGap = over ? Number.POSITIVE_INFINITY : q.gap;
-        const taking = next <= (nextGap < Number.POSITIVE_INFINITY && nextGap > q.takeOn ? nextGap : q.takeOn) + PLACED_SLACK;
-        const past = back < Number.POSITIVE_INFINITY && !(tread <= q.treadMax + PLACED_SLACK) && !taking;
-        this.beyond = past ? this.beyond + 1 : 0;
-        ends = this.beyond >= BEYOND_FEET;
-      }
+      // Where the foot lands, from the body's middle as it will stand at the footfall, and the risers from there: past the
+      // last riser of the flight, and the footfall before it too (both feet on the floor beyond, so the regular clip starts
+      // from a stride on the floor: started from the first, while the other foot stood a long tread back on the stairs, the
+      // owner's longest treads slid the walk's first planted foot 16 to 28 cm).
+      // (The risers are measured from where the body stands after the frame's move, which is where the clip stands at the
+      // end of its advance: the body's middle at the footfall stands what the clip goes on after it short of there. Measured
+      // from the frame's start instead, every foot was judged a frame's travel too far along, 7 cm at a jog at 30 frames a
+      // second and 1 at 240, and the hand-over came a footfall earlier or later by rate.)
+      const moved = q.rate > 0 ? (q.speed * (a - end)) / q.rate : 0;
+      const lands = (off[k] + (q.stride - 1) * fwd * 0.5) * q.scale;
+      // The tread the foot lands on: from the riser just behind it (one it has stepped past: none, and it is no flight's end)
+      // to the one just ahead of it (none ahead, or further than `treadMax`: past the flight).
+      const r1 = q.ahead - moved;
+      const over = r1 <= lands - FOOT_PAST;
+      const back = over ? r1 : q.behind;
+      const tread = over ? q.gap : r1 + q.behind;
+      // And never where the hold would take the next flight on again by the clip's next footfall (its first riser within one
+      // of its treads, or `takeOn`, of where the body's middle will stand then: a landing too short for a stride of the regular
+      // clip, where handing over flickered to it and back for a frame or two, at some rates and not others).
+      const next = (over ? r1 + q.gap : r1) - (q.rate > 0 && steps > 0 ? (q.speed * len) / steps / q.rate : 0);
+      const nextGap = over ? Number.POSITIVE_INFINITY : q.gap;
+      const taking = next <= (nextGap < Number.POSITIVE_INFINITY && nextGap > q.takeOn ? nextGap : q.takeOn) + PLACED_SLACK;
+      const past = back < Number.POSITIVE_INFINITY && !(tread <= q.treadMax + PLACED_SLACK) && !taking;
+      this.beyond = past ? this.beyond + 1 : 0;
+      const ends = this.beyond >= BEYOND_FEET;
       if (ends) {
         this.landed = true;
         this.endSeen = q.ending;

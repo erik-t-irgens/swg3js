@@ -6,12 +6,15 @@
 // Run: node tools/swg/tests/grappleWater.test.ts
 import assert from 'node:assert/strict';
 import { GRAPPLE_DEFAULTS, GRAPPLE_TUNE } from '../../../src/player/grapple.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { newSwimIn, newSwimOut, swimStep, SWIM_DEPTH, SWIM_RUN_SPEED, type SwimProbe } from '../../../src/player/swimStep.ts';
 import { underWater } from '../../../src/player/grappleMath.ts';
 import { afloatVelocity } from '../../../src/world/afloat.ts';
 import type { Physics } from '../../../src/core/physics.ts';
 import { TestBody, THREE, box, ground, heightChunk, makePhysics, probeFrom, type Surface } from './grappleBody.ts';
+import * as Today from './grappleBody.ts';
+import { loadStepUpOff } from './oldModules.ts';
+
+type Harness = typeof import('./grappleBody.ts');
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -321,12 +324,17 @@ for (const fps of FPS) {
   ok(bottoms.length === 2 && bottoms[0] < 14 && bottoms[1] < 8, `${fps} fps: a swing whose bottom runs 0.9 m deep crosses it at ${bottoms.map(r2).join(' then ')} m/s (under 14, then under 8)`);
 }
 {
-  const walk = async (fps: number, roped: boolean, sync = true) => {
-    let beam: unknown = null;
-    const { physics, b } = await scene((p) => {
-      ground(p, -0.9);
-      beam = box(p, [-30.5, 30, -0.5], [-29.5, 31, 0.5], false);
-    });
+  // The harness with Stairs II's step-up mend off (`loadStepUpOff`, its switch's 'before' until movement wave 0's part 0e),
+  // for the line's own switch below.
+  const [Off] = await loadStepUpOff<Harness>();
+  const walk = async (fps: number, roped: boolean, sync = true, H: Harness = Today) => {
+    fresh();
+    const physics = await H.makePhysics();
+    H.ground(physics, -0.9);
+    const beam = H.box(physics, [-30.5, 30, -0.5], [-29.5, 31, 0.5], false);
+    physics.stepOnce();
+    const b = new H.TestBody(physics);
+    b.surface = flat;
     GRAPPLE_TUNE.syncCollider = sync;
     b.forward.set(1, 0, 0);
     b.right.set(0, 0, 1);
@@ -346,52 +354,31 @@ for (const fps of FPS) {
     return worst;
   };
   for (const fps of FPS) {
-    // Stairs II: the walk with no line as these checks were written, its capsule left where the last physics step put it
-    // (`step.rule` 'before'); under the step-up's mend the walk puts it where the body is too (checked after these).
-    LOCO_TUNE.step.rule = 'before';
-    const plain = await walk(fps, false);
-    const roped = await walk(fps, true);
-    const unsynced = await walk(fps, true, false);
-    LOCO_TUNE.step.rule = 'mended';
-    {
-      const plainM = await walk(fps, false);
-      const ropedM = await walk(fps, true);
-      const worstM = apart(plainM, ropedM);
-      let wayM = 0;
-      for (let i = 0; i < plainM.length; i += 3) wayM = Math.max(wayM, Math.abs(plainM[i] - ropedM[i]), Math.abs(plainM[i + 2] - ropedM[i + 2]));
-      fresh();
-      // (Each puts it there by its own sums, the line's in doubles and the step-up's in the engine's single precision, a hair
-      // apart, and two controllers started a hair apart ride the 4 cm skin differently: the same few millimetres as above.)
-      ok(worstM <= 0.04 && wayM <= 0.02, `${fps} fps: under the step-up's mend, where the walk with no line puts its capsule where the body is as the line does, the two walks stand within ${r2(worstM * 1000)} mm of each other and at most ${r2(wayM * 1000)} mm behind or ahead (under 20)`);
-    }
-    LOCO_TUNE.step.rule = 'before';
+    // Stairs II: under the step-up's mend the walk with no line puts its capsule where the body is, as the line does.
+    const plainM = await walk(fps, false);
+    const ropedM = await walk(fps, true);
+    const worstM = apart(plainM, ropedM);
+    let wayM = 0;
+    for (let i = 0; i < plainM.length; i += 3) wayM = Math.max(wayM, Math.abs(plainM[i] - ropedM[i]), Math.abs(plainM[i + 2] - ropedM[i + 2]));
     fresh();
-    ok(apart(plain, unsynced) === 0, `${fps} fps: walking through 0.9 m of water on a slack line with the collider sync off is the walk with no line to the bit`);
-    // With the sync on, the line puts the capsule where the body is before the controller moves it, where the walk
-    // with no line starts the controller from wherever the last physics step left the capsule (at 144 fps a frame or
-    // two behind; at 60 the two are the same place, and the walks are the same to the bit). The controller stands a
-    // walking body anywhere inside its own 4 cm skin over the ground, so two controllers started a hair apart ride
-    // that skin a little differently: measured, the two walks stay within a millimetre in height for most of the walk
-    // and part for a few tenths of a second at a time, by up to 18 mm at 144 fps and 14 at 30, and come back; each such
-    // moment leaves the walk a few millimetres behind or ahead along its way (6 mm over 3 s and 16 m at 144 fps). So
-    // what is held is what the design meant by its 1 mm: nothing but the sync differs (above), no place ever leaves
-    // the controller's skin of the walk with no line, the height comes back (within a millimetre at the end), and the
-    // walk is never more than a centimetre behind or ahead.
-    // Movement wave 0, part 0b1: at 144 fps the last two of those rode a hair. Started half a millimetre to 5 mm higher or
-    // lower, the code before the jump mend (59f8acc) ends the height 0.6 to 22 mm from the walk with no line and walks up
-    // to 12 mm behind or ahead (today's: 0.6 to 16 mm, and up to 16 mm), where the start as written ended it within half a
-    // millimetre. At 144 the height is held to end inside the skin and the walk within 2 cm; at 30 and 60 as before.
-    const skin = 0.04;
-    const worst = apart(plain, roped);
-    const end = plain.length - 3;
-    const endHeight = Math.abs(plain[end + 1] - roped[end + 1]);
-    let way = 0;
-    for (let i = 0; i < plain.length; i += 3) way = Math.max(way, Math.abs(plain[i] - roped[i]), Math.abs(plain[i + 2] - roped[i + 2]));
-    const endMost = fps > 60 ? skin : 0.001;
-    const wayMost = fps > 60 ? 0.02 : 0.01;
-    ok(worst <= skin && endHeight <= endMost && way <= wayMost, `${fps} fps: and with the sync on every place stands within ${r2(worst * 1000)} mm of it (inside the controller's ${skin * 1000} mm skin), the height ends ${r2(endHeight * 1000)} mm from it (within ${endMost * 1000} mm) and the walk is at most ${r2(way * 1000)} mm behind or ahead (under ${wayMost * 1000})`);
+    // (Each puts it there by its own sums, the line's in doubles and the step-up's in the engine's single precision, a hair
+    // apart, and two controllers started a hair apart ride the 4 cm skin differently: a few millimetres.)
+    ok(worstM <= 0.04 && wayM <= 0.02, `${fps} fps: under the step-up's mend, where the walk with no line puts its capsule where the body is as the line does, the two walks stand within ${r2(worstM * 1000)} mm of each other and at most ${r2(wayM * 1000)} mm behind or ahead (under 20)`);
+    // The line's own switch (`GRAPPLE_TUNE.syncCollider`): with it off a slack line changes nothing but its sync, so the walk
+    // is the walk with no line to the bit. Held where nothing else puts either capsule where its body is, with the step-up's
+    // mend off in both. Under the mend the walk with no line is put there by the step-up, which never reaches a roped body
+    // (the rope's own sync is its sync: the harness's `su.ruled` is false on a line, as the player's is), so with the line's
+    // sync off the two are still the same to the bit at 60 and 30 frames a second, where every frame sees a physics step and
+    // the step-up's sync moves no bit, and part at 144 (said).
+    const plainOff = await walk(fps, false, true, Off);
+    const unsyncedOff = await walk(fps, true, false, Off);
+    const unsyncedM = await walk(fps, true, false);
+    fresh();
+    ok(apart(plainOff, unsyncedOff) === 0, `${fps} fps: walking through 0.9 m of water on a slack line with the line's collider sync off is the walk with no line to the bit, the step-up's mend off in both`);
+    const partM = apart(plainM, unsyncedM);
+    if (fps <= 60) ok(partM === 0, `  and under the step-up's mend too, at ${fps} frames a second`);
+    else console.log(`note   under the step-up's mend, at ${fps} frames a second, the walk on a slack line with its sync off stands up to ${r2(partM * 1000)} mm from the walk with no line, which the step-up puts where the body is and the roped one nothing does`);
   }
-  LOCO_TUNE.step.rule = 'mended';
 }
 // =============================================================================================================
 // 8. The fall into water: dropped from 30 m into deep water, swum to the beach and walked out.

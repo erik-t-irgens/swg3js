@@ -47,6 +47,9 @@ import { WALL_CLIP_NAMES, wallClipName } from '../anim/wallClips.ts';
 import { BraceIn, Crowd, HandBrace } from '../player/brace.ts';
 import { LimbPlace } from '../player/limbPlace.ts';
 import { CLIMB_TUNE } from '../anim/climbTune.ts';
+import { SlopeTilt, T_DIST, T_DT, T_NEAR, T_X, T_Y, T_Z } from '../world/mobiles/slopeTilt.ts';
+import type { ProbeTerrain, ProbeWorld } from '../world/mobiles/groundProbe.ts';
+import { LOD_TUNE } from '../world/mobiles/lod.ts';
 
 /** The groups the figures' feet and stairs cast in: every group (a figure's own room is not known here). */
 const PEER_FEET_FILTER = groups(Group.all, Group.all);
@@ -240,6 +243,13 @@ interface RemoteVehicle {
   airKind: number;
   /** The floor its kind flies from (a hull of ours of that kind's own `spec.fly.floor`, `rideFloorOf`), nought for one that does not fly: what the air holds its underside to. */
   airFloor: number;
+  /**
+   * A mount's drawn body pitched to its ground beyond the near tier, as a creature's is (movement wave 0, part 0f,
+   * `slopeTilt.ts`): the tilt, and the model it is written on (the picture's creature, inside the holder whose turn the glide
+   * writes; the rider rides the holder, so only the drawn body leans). Null for anything but a mount, and before it is in.
+   */
+  tilt: SlopeTilt | null;
+  tiltNode: THREE.Object3D | null;
 }
 
 /**
@@ -472,6 +482,11 @@ export class RemotePlayers {
    */
   feetWorld: (FootWorld & StairWorld) | null = null;
   readonly cameraAt = new THREE.Vector3();
+  /**
+   * The ground a mount's slope tilt reads (movement wave 0, part 0f): the world's terrain and its cached far ground, as a
+   * creature of the world reads them (`groundUnder`); the game hands it in once. Null tilts no mount.
+   */
+  tiltGround: { terrain: ProbeTerrain; world: ProbeWorld } | null = null;
   /** Wave 4, item B: where this player's own feet stand in the world (the game writes it beside `cameraAt`), for another figure's hands to brace on; `playerKnown` false where there is none to (in the editor's flight, aboard, riding). */
   readonly playerAt = new THREE.Vector3();
   playerKnown = false;
@@ -978,7 +993,7 @@ export class RemotePlayers {
     }
     if (!r.vehicle || r.vehicle.id !== veh.id) {
       this.dropVehicle(r);
-      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, mount: false, airKind: 0, airFloor: 0 };
+      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, tilt: null, tiltNode: null, gait: null, mount: false, airKind: 0, airFloor: 0 };
       r.vehicle = rv;
       r.ride.first = true;
       void this.bringVehicle(r, rv);
@@ -1044,6 +1059,13 @@ export class RemotePlayers {
       rv.gait = gait;
       // A creature they ride (the very test `Garage` sets `spec.animal` by): a creature to the grapple's rope, as every mount is.
       rv.mount = def.source === 'creature';
+      // A mount's slope tilt (part 0f): on the creature model the holder carries first, over its box's length and middle,
+      // and only where that model stands level in the holder (a turn about up alone), which is how the garage hangs one.
+      const creature = rv.mount ? (obj.children[0] ?? null) : null;
+      if (creature && def.bounds && creature.rotation.x === 0 && creature.rotation.z === 0) {
+        rv.tilt = new SlopeTilt(Math.abs(def.bounds.max[2] - def.bounds.min[2]), (def.bounds.min[2] + def.bounds.max[2]) / 2);
+        rv.tiltNode = creature;
+      }
       rv.airKind = rideKindOf(def);
       // The floor its kind flies from, as a hull of ours of that kind is specified (`specFor`'s own `fly.floor`): the air
       // takes a ship or a flyer of theirs to hold itself up only above it, as `aboveFloor` takes a hull of ours.
@@ -1267,6 +1289,27 @@ export class RemotePlayers {
         // Its speed is read along the nose as that game reads its own, or a slide or a fall would play the
         // run here while the rider's game holds the idle, and the pilot would hang 4 m under the cockpit.
         if (rv.gait) stepPodPicture(rv.gait, dt, rv.reckoned ? rv.sentVel : rv.vel, rv.obj.quaternion, rv.landed);
+        // A mount's drawn body pitched to its ground beyond the near tier, as a creature's is (movement wave 0, part 0f):
+        // every frame (a picture's pose is held, with no mixer run to ride), its inputs written into the tilt's kept doubles,
+        // its heading read off the picture's turn, its distance off the camera, and level again on a hull or clamped to one.
+        // The rider rides the holder (`rideOn`), so only the drawn creature leans; nothing of it is sent.
+        const tl = rv.tilt;
+        const ground = this.tiltGround;
+        if (tl !== null && rv.tiltNode !== null && ground !== null) {
+          const s = tl.st;
+          const p = rv.obj.position;
+          const cx = p.x - this.cameraAt.x;
+          const cy = p.y - this.cameraAt.y;
+          const cz = p.z - this.cameraAt.z;
+          s[T_DT] = dt;
+          s[T_X] = p.x;
+          s[T_Y] = p.y;
+          s[T_Z] = p.z;
+          tl.headingFrom(rv.obj.quaternion);
+          s[T_DIST] = Math.sqrt(cx * cx + cy * cy + cz * cz);
+          s[T_NEAR] = LOD_TUNE.near;
+          if (tl.step(true, rv.dock !== null || !!r.aboard, ground.terrain, ground.world)) tl.writeInto(rv.tiltNode);
+        }
         // The figure rides the reckoned picture in its own frame; any other picture leaves it to its glide, as before.
         if (rv.reckoned && !rv.dock) this.rideOn(r, rv, k);
         else r.ride.first = true;
@@ -1297,11 +1340,10 @@ export class RemotePlayers {
         // Floating: adrift in space or still in the water, which their state does not tell apart and the world does.
         // A name their rig has not got is stepped over, and the state's own list answers as it always did.
         else if (state === 'float') rig.prefer('float', this.adrift && !r.aboard ? MX.adrift : MX.tread);
-        // In the air under the owner's rule (`ANIM_TUNE.airRule`): their state says only `air`, so the float while they
-        // rise or fall slower than `fall.floatUntil` (their own game's plain jump and rope; the step off a ledge too, for
-        // as long as it is slow) and the falling loop past it, read off how fast their figure is heard to fall. Under
-        // 'before' the state's own list, the falling loop, as it was.
-        else if (state === 'air') rig.prefer('air', ANIM_TUNE.airRule === 'owner' ? (r.vel.y > -ANIM_TUNE.fall.floatUntil ? MX.float : MX.fall) : null);
+        // In the air under the owner's rule: their state says only `air`, so the float while they rise or fall slower than
+        // `fall.floatUntil` (their own game's plain jump and rope; the step off a ledge too, for as long as it is slow) and
+        // the falling loop past it, read off how fast their figure is heard to fall.
+        else if (state === 'air') rig.prefer('air', r.vel.y > -ANIM_TUNE.fall.floatUntil ? MX.float : MX.fall);
         // Treading water: their figure drawn under where it floats as this player's own is (`SwimSink`), at its depth
         // under the water this world draws there; nothing while they do anything else.
         const ss = r.swimSink;
@@ -1333,8 +1375,6 @@ export class RemotePlayers {
         sa.dt = dt;
         sa.filter = PEER_FEET_FILTER;
         sa.reads = near && moving && !OFF_FEET.has(state) && state !== 'crouchWalk' && state !== 'crouchWalkBack' && state !== 'kneel';
-        // The stairs wave: the stairs measured too where the hips or the step read them.
-        sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';
         if (fw) r.stairs.step(fw, LOCO_TUNE.stairs);
         PEER_IN.stairs = near ? r.stairs.way : 0;
         // And their own distance along them since last frame, as their figure is drawn here.
@@ -1436,7 +1476,7 @@ export class RemotePlayers {
       if (!rig || !r.group.visible) continue;
       const fi = r.feet.in;
       fi.on = fw !== null && !r.down && !r.vehicle && !r.aboard && !OFF_FEET.has(r.state) && !(rig.overridingJka && !rig.overridingUpperOnly) && r.group.position.distanceToSquared(this.cameraAt) <= reach * reach;
-      if (!(fi.on && LOCO_TUNE.ik.rule === 'placed') && r.feet.weight === 0 && r.feet.drop === 0) continue;
+      if (!fi.on && r.feet.weight === 0 && r.feet.drop === 0) continue;
       r.group.updateMatrixWorld(true);
       fi.dt = dt;
       fi.stairClip = isStairPick(r.loco.pick);

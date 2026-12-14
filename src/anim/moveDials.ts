@@ -80,7 +80,7 @@ export const MOVE_GROUPS: DialGroup[] = [
     note: "sprint: sprinting into something still whose top is between the vault's least and most over the feet, with room over it and ground beyond it within its reach, vaults it (the clip whose hand meets the top), or dives over a long low one; into a waist-high ledge deeper than that, with room on it, clambers onto it, cut into the run while the sprint is held. run: the same for any run. off: today's, a run meets an obstacle as it always did.",
     dials: [
       choice('vault', 'Vaults and clambers', "sprint: while sprinting; run: any run; off is today's."),
-      dial('vaultLow', 'A vault from a top this high', 0.01, 'm', "The brief's 0.5: what the step-up's own 0.5 m climbs is no vault."),
+      dial('vaultLow', 'A vault from a top this high', 0.01, 'm', "The brief's 0.5: what the step-up's own 0.5 m climbs is no vault. Never under the highest step (the Step-up dials): a step raised past it raises this with it."),
       dial('vaultHigh', 'A vault up to a top this high', 0.01, 'm', "The brief's 1.25: about the hips; the clips' own hands stand 0.85 and 0.97 m up, and the figure is lifted or lowered by the difference."),
       dial('vaultFar', 'Ground beyond it within', 0.05, 'm', "The brief's 2: a top that goes on further than this past its face is a ledge, clambered onto where it is waist high."),
       dial('vaultDeep', 'Dived over past this depth', 0.05, 'm', "Ours: 1.0, the hand vaults' own figures clear their own top over a metre of depth and dip into it past that, measured."),

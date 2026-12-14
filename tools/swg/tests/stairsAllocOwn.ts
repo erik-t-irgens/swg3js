@@ -120,7 +120,6 @@ function frame(): void {
   a.dt = dt;
   a.filter = ALL;
   a.reads = st.vx > 0 || st.vz > 0;
-  a.measure = true;
   s.step(p.world, LOCO_TUNE.stairs);
   lo.stairKnown = s.known;
   lo.stairTread = s.tread;

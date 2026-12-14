@@ -150,6 +150,10 @@ import { moveDialsFor } from './anim/moveDials.ts';
 import { MOVE_TUNE, moveBefore, resetMoveTune, tuneMove } from './anim/moveTune.ts';
 import { airDragDialsFor } from './player/airDragDials.ts';
 import { AIR_DRAG, airDragK, resetAirDrag, tuneAirDrag } from './player/airDrag.ts';
+import { stepUpDialsFor } from './player/stepUpDials.ts';
+import { slopeTiltDialsFor } from './world/mobiles/slopeTiltDials.ts';
+import { SLOPE_TILT, resetSlopeTilt, tuneSlopeTilt } from './world/mobiles/slopeTilt.ts';
+import { STEP_UP, onStepUp, resetStepUp, tuneStepUp } from './player/stepUpTune.ts';
 import { climbCourse, courseIds, extraIds, poleTopIds, ropeLandIds, type ClimbCourse } from './anim/climbCourse.ts';
 import { buildCourseColliders, courseToWorld, courseTriangles, courseWayToWorld, standCourseRopes, type CourseCollider, type CourseFrame } from './anim/climbCourseBuild.ts';
 import { HangingRope } from './player/hangingRope.ts';
@@ -256,7 +260,7 @@ import { FILLER_TUNE, isSeat } from './world/ambient/fillers.ts';
 import { SEAT_SNAP_TUNE, SEAT_TUNE, isTableTemplate, planSeats, seatPermanentRow, seatPlanKey, seatTally, tuneSeats, type SeatPlan } from './world/seatProps.ts';
 import type { AssetPack } from './world/assetPack.ts';
 import { DIFFICULTY, DIFFICULTY_RANGE, clampDifficulty, setDifficulty } from './world/difficulty.ts';
-import { HOUSE_TUNE } from './world/housePlace.ts';
+import { HOUSE_TUNE, tuneHouse } from './world/housePlace.ts';
 import { SHUTTLE_TUNE, fareText, isPortKind, landingOn, portAt, portPlacedAt, portsOf, ridesFrom, type FareTable, type Port, type Ride } from './world/shuttle.ts';
 import { ShuttleMenu } from './ui/shuttleMenu.ts';
 import { destinationFor, loadGalaxyFile, planetOfRouteId, routeFactsOf, systemOf, systemOfPack, systemsOfWorlds } from './data/galaxy';
@@ -2694,6 +2698,12 @@ class App {
     this.world.attachCamera(this.cam.camera, true, this.portals);
     if (!S.shadows) this.world.setShadowsEnabled(false);
     this.player = new Player(this.scene, physics);
+    // The step-up dials (movement wave 0, part 0d, src/player/stepUpTune.ts) reach the figure's controllers and every
+    // fighter already out the moment they move, from the debug menu's sliders or `__debug.stepUp` alike.
+    onStepUp(() => {
+      this.player.applyStepUp();
+      this.world.npcs?.applyBodies();
+    });
     // What shoots at the player aims at the middle of the capsule the player really wears, read off the player's own
     // numbers and never copied (the AI handoff's step 2, `PlayerTarget.halfHeight`).
     this.world.playerTarget.capsule = this.player;
@@ -4162,9 +4172,11 @@ class App {
        * `{ remove: '<id>' }` that one, as the Housing tab's own Take down does, with no question
        * asked), and `{ tune: { rise, sink, slope } }` moves the test itself, which is three invented numbers
        * and wants an eye on them: measured over four real worlds they take between a tenth and a
-       * half of the open ground, depending on the world and the size of the building. `doorStep` and
-       * `doorMost` move too, though they are the player's own step and jump and say only how a lifted
-       * door will be reached; they never refuse a spot.
+       * half of the open ground, depending on the world and the size of the building. `doorMost` moves
+       * too, though it is the player's own jump and says only how a lifted door will be reached; it
+       * never refuses a spot. The step a door may stand off the ground is the player's own step-up dial
+       * (`__debug.stepUp`, movement wave 0's part 0d), no number of the house's: a key the table does not
+       * have (a `doorStep` among them) is refused in the console.
        *
        * **With a server it is a real home**, and with none it is this machine's. Connected, the placing
        * goes to the relay, the house appears when the server answers, everybody standing on that
@@ -4174,7 +4186,7 @@ class App {
        * server, which is how to try a spot without asking anybody.
        */
       house: async (model?: string, opts: { yaw?: number; force?: boolean; go?: boolean; remove?: boolean | string; local?: boolean; tune?: Partial<typeof HOUSE_TUNE> } = {}) => {
-        if (opts.tune) Object.assign(HOUSE_TUNE, opts.tune);
+        if (opts.tune) for (const w of tuneHouse(opts.tune)) console.warn(w);
         // Asked of the server while it keeps the player's houses; otherwise this machine's.
         const shared = !opts.local && this.homesKeeper === 'server';
         if (opts.remove) {
@@ -8524,6 +8536,28 @@ class App {
        * slider; nothing is saved), `airDrag({ reset: true })` puts it back off.
        */
       airDrag: (o: { tune?: unknown; reset?: boolean } = {}) => this.airDragDebug(o),
+      /**
+       * The step-up (movement wave 0, part 0d, src/player/stepUpTune.ts): `stepUp()` says the tallest riser the feet climb
+       * (`height`, m; 0.5 as shipped) and the least tread on top of one (`tread`, m; 0.2), for the figure and every fighter, and
+       * what the step did last (the riser it measured, whether it stepped or called it a wall, and why not); `stepUp({ tune:
+       * { height: 0.6 } })` moves them (the debug menu has both as sliders; nothing is saved), `stepUp({ reset: true })` puts
+       * them back. Creatures and the navigation grid keep 0.5.
+       */
+      stepUp: (o: { tune?: unknown; reset?: boolean } = {}) => this.stepUpDebug(o),
+      /**
+       * The creatures' slope tilt (movement wave 0, part 0f, src/world/mobiles/slopeTilt.ts): `slopeTilt()` says the tune (the
+       * share of the slope a body takes, the most in degrees, the ease in seconds and the fade band past the near tier in
+       * metres; the share and the most ship at 0, so nothing tilts), how many bodies out may tilt, how many lean now and the
+       * most of it, the pairs of ground reads taken, and the nearest few leaning; `slopeTilt({ tune: { share: 0.7, most: 35 } })`
+       * moves it (the debug menu has all four as sliders; nothing is saved), `slopeTilt({ reset: true })` puts it back. Only
+       * beyond 35 m, never a person's skeleton or a flyer, level indoors and afloat; other players' mounts lean the same way.
+       */
+      slopeTilt: (o: { tune?: unknown; reset?: boolean } = {}) => {
+        const words: string[] = [];
+        if (o.reset) resetSlopeTilt();
+        if (o.tune !== undefined) words.push(...tuneSlopeTilt(o.tune));
+        return { ...(words.length ? { words } : {}), tune: { ...SLOPE_TILT }, ...(this.world.mobiles?.tiltReport() ?? { bodies: 0 }) };
+      },
       /** Mount the nearest vehicle, or dismount, as E does. */
       mount: () => {
         this.handleMount();
@@ -11812,6 +11846,13 @@ class App {
       const flat = this.world.waterColumnAt(x, z);
       return flat + this.world.seaSwellOverFlat(x, z, flat);
     };
+    // The ground another player's mount leans to beyond the near tier (movement wave 0, part 0f's slope tilt): this world's
+    // terrain, and past the physics' reach its cached far ground, as the world's own creatures read it (read at call time,
+    // since each world brings its own terrain).
+    this.remotes.tiltGround = {
+      terrain: { heightAt: (x, z) => this.world.terrain.heightAt(x, z) },
+      world: { groundIfCached: (x, z) => this.world.groundIfCached(x, z), groundSolid: (x, z) => this.world.groundSolidAt(x, z) },
+    };
     // The moving air's sixth wave: other players' rides stir it from where this screen draws them, and a stood shuttle's
     // engines while a flame its clip lights is in its window. Nothing of anybody's is sent for either.
     this.world.airPeerRides = (out) => {
@@ -12942,7 +12983,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? airDragDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? airDragDialsFor(helper) ?? stepUpDialsFor(helper) ?? slopeTiltDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
     });
@@ -30208,6 +30249,40 @@ class App {
   }
 
   /**
+   * `__debug.stepUp` (movement wave 0, part 0d): the step-up as set and what the step did, the very record `loco()`
+   * reports under `stepUp` (`stepUpReport`). `tune` moves the dials, and the game sets the figure's and every fighter's
+   * controller to them at once (`onStepUp`, wired in the constructor); `reset` puts them back as shipped.
+   */
+  private stepUpDebug(o: { tune?: unknown; reset?: boolean } = {}): unknown {
+    const words: string[] = [];
+    if (o.reset) resetStepUp();
+    if (o.tune !== undefined) words.push(...tuneStepUp(o.tune));
+    return { ...(words.length ? { words } : {}), ...this.stepUpReport() };
+  }
+
+  /**
+   * The step-up for the console, one record for `loco()` and `__debug.stepUp` alike: the dials (the tallest riser climbed
+   * and the least tread on top of one, metres), how many moves put the collider where the body is, the looks, steps and
+   * walls and the casts asked, and the last look's riser, whether it stepped or walled, and why it took no step.
+   */
+  private stepUpReport(): Record<string, unknown> {
+    const su = this.player.stepUp;
+    return {
+      height: STEP_UP.height,
+      tread: STEP_UP.tread,
+      synced: su.synced,
+      looks: su.looks,
+      steps: su.steps,
+      walls: su.walls,
+      casts: su.casts,
+      lastRiserM: Number.isNaN(su.riser) ? null : Number(su.riser.toFixed(3)),
+      took: su.took,
+      walled: su.walled,
+      lastWhy: su.why || null,
+    };
+  }
+
+  /**
    * `__debug.move`: the body's shape on foot (Climbing II's feedback round, items 3 and 4): the capsule worn now (upright or
    * lying, its height, its middle), the room the duck last measured over the feet and what it allows, the crouch's share
    * and the bend in the pose, the lying heading, the last refusal in words, and the table. `tune` moves it; `reset` puts it
@@ -30300,14 +30375,14 @@ class App {
       // The slope limit (wave 2b): the rule, and the feet's last verdict (sliding down a face too steep to stand on, the
       // faces met, the floor ray's face's upward share, and how many of the controller's "grounded" the rule overturned).
       slope: { rule: LOCO_TUNE.slopeRule, jump: LOCO_TUNE.slopeJump, ...LOCO_TUNE.slope, sliding: p.slope.sliding, faces: p.slope.count, floorUp: Number.isNaN(p.slope.rayNy) ? null : n2(p.slope.rayNy), overturned: p.slope.overturned, casts: p.slope.casts, kept: p.slope.kept, edges: p.slope.edges },
-      // Stairs II (A): the step-up's rule, and its counts (moves synced, risers measured, steps taken, lifts onto a wall
+      // Stairs II (A): the step-up's dials, and its counts (moves synced, risers measured, steps taken, lifts onto a wall
       // undone, casts), the last riser it measured and why the last look took no step.
-      stepUp: { rule: LOCO_TUNE.step.rule, synced: p.stepUp.synced, looks: p.stepUp.looks, steps: p.stepUp.steps, walls: p.stepUp.walls, casts: p.stepUp.casts, lastRiserM: Number.isNaN(p.stepUp.riser) ? null : n3(p.stepUp.riser), lastWhy: p.stepUp.why || null },
+      stepUp: this.stepUpReport(),
       // Wave 3: the feet's placement (each leg's planted share, its lift and pull, the foot's turn and the toe's bend, the
       // pelvis's drop, the rays cast), each planted sole's height over its ground, the stairs held, and the drawn body's
       // lag over a step (the crease's settling and how many creases were met beside it).
       feet: { ...p.feet.report(), soles, eyeLiftM: n3(p.eyeLift) },
-      stairs: { rule: LOCO_TUNE.stairs.rule, ways: LOCO_TUNE.stairs.ways, camera: LOCO_TUNE.stairs.camera, hold: LOCO_TUNE.stairs.hold, held: p.stairSense.way > 0 ? 'up' : p.stairSense.way < 0 ? 'down' : null, ending: p.stairSense.ending, aheadM: aheadReport(p.stairSense.ahead), refused: p.stairSense.found.refused ? `${REFUSED_WORDS[p.stairSense.found.refused]} (${n3(p.stairSense.found.refusedBy)} m)` : null, risers: p.stairSense.found.risers, measured: p.stairSense.known ? { treadM: n3(p.stairSense.tread), riserM: n3(p.stairSense.riser), nextM: Number.isNaN(p.stairSense.next) ? null : n3(p.stairSense.next) } : null, casts: p.stairSense.casts, reused: p.stairSense.reused, drawnLagM: n3(p.drawn.offset), lastPopM: n3(p.drawn.popped) },
+      stairs: { ways: LOCO_TUNE.stairs.ways, camera: LOCO_TUNE.stairs.camera, held: p.stairSense.way > 0 ? 'up' : p.stairSense.way < 0 ? 'down' : null, ending: p.stairSense.ending, aheadM: aheadReport(p.stairSense.ahead), refused: p.stairSense.found.refused ? `${REFUSED_WORDS[p.stairSense.found.refused]} (${n3(p.stairSense.found.refusedBy)} m)` : null, risers: p.stairSense.found.risers, measured: p.stairSense.known ? { treadM: n3(p.stairSense.tread), riserM: n3(p.stairSense.riser), nextM: Number.isNaN(p.stairSense.next) ? null : n3(p.stairSense.next) } : null, casts: p.stairSense.casts, reused: p.stairSense.reused, drawnLagM: n3(p.drawn.offset), lastPopM: n3(p.drawn.popped) },
       crease: { rule: LOCO_TUNE.slopeCrease, settling: p.slope.settling, creases: p.slope.creases },
       sideViewDeg: this.sideView,
       // The other players here: what each one's game sent and the clip their legs play on this screen.
@@ -30355,11 +30430,9 @@ class App {
       tune: JSON.parse(JSON.stringify(ANIM_TUNE)) as unknown,
       // The owner's rules of 2026-11-15 as they stand on the player now: the air's float, the treading sink and the Jedi
       // Academy spine's rebase (how many clips carry it).
-      air: { rule: ANIM_TUNE.airRule, jumpFloat: this.player.jumpFloat, rope: this.player.grapple.attached },
-      swim: { rule: ANIM_TUNE.swim.rule, sinkNow: Number(this.player.swimSink.now.toFixed(3)), share: Number(this.player.swimSink.share.toFixed(3)), depth: Number(this.player.waterDepthNow.toFixed(3)), rootY: rig ? Number(rig.root.position.y.toFixed(3)) : null },
-      jkaSpine: { rule: ANIM_TUNE.jkaSpine, clipsRebased: rebasedCount() },
-      // Wave 2b: a Jedi Academy swing on the upper body alone (on the move) stands on its own pelvis ('mended') or the legs' ('before').
-      swingPelvis: ANIM_TUNE.swingPelvis,
+      air: { jumpFloat: this.player.jumpFloat, rope: this.player.grapple.attached },
+      swim: { sinkNow: Number(this.player.swimSink.now.toFixed(3)), share: Number(this.player.swimSink.share.toFixed(3)), depth: Number(this.player.waterDepthNow.toFixed(3)), rootY: rig ? Number(rig.root.position.y.toFixed(3)) : null },
+      jkaSpine: { clipsRebased: rebasedCount() },
       player: rig ? { has: rig.clipNames.filter((n) => n.startsWith('mx_')), ...rig.describe(), impactLocked: this.player.impactLocked, pose: rig.poseAgainstRest() } : 'no rig',
     };
   }

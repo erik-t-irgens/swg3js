@@ -10,11 +10,15 @@ import { nextLivingKey, type Aggression, type Living, type Side } from '../comba
 import { applyDifficultyTo, rescaleBody, scaledByDifficulty } from './difficulty.ts';
 import { skinnedPlugin } from '../core/skinnedLoad.ts';
 import { fellOut } from './fellOut.ts';
+import { SlopeTilt, T_DIST, T_DT, T_HEADING, T_NEAR, T_X, T_Y, T_Z } from './mobiles/slopeTilt.ts';
+import { LOD_TUNE } from './mobiles/lod.ts';
 
 export type CreatureDef = PlanetDef['creatures'];
 
 const tmp = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
+/** The slope tilt asks the terrain alone here: these creatures are stood by hand near the player, inside the physics' reach. */
+const NO_WORLD = {};
 const AGGRO_RANGE = 32;
 /**
  * Seconds a creature remembers who hurt it, and how far the neighbours of the same herd are
@@ -98,9 +102,15 @@ export class Creature implements Living {
   private clipSpeeds = new Map<string, number>();
   private current: THREE.AnimationAction | null = null;
   private oneShot: THREE.AnimationAction | null = null;
+  /**
+   * Its drawn body pitched to its ground beyond the near tier, as a mobile's is (movement wave 0, part 0f, `slopeTilt.ts`):
+   * every one of these is the planet's four-legged creature, its length its collision box's. Off as shipped.
+   */
+  readonly tilt: SlopeTilt;
 
   constructor(readonly def: CreatureDef, mat: THREE.Material, private readonly physics: Physics, x: number, y: number, z: number) {
     const s = def.size;
+    this.tilt = new SlopeTilt(1.6 * s, 0);
     this.maxHp = scaledByDifficulty(def.hp);
     this.hp = this.maxHp;
     this.halfHeight = 0.5 * s;
@@ -357,7 +367,7 @@ export class Creature implements Living {
    * blow on the player that does not go through `damage`, so it carries its striker the whole way down
    * (`World.hurtPlayer`) or whatever reads who struck (the followers) would never hear of the commonest.
    */
-  update(dt: number, terrain: Terrain, playerPos: THREE.Vector3, onAttack: (damage: number, from?: THREE.Vector3, source?: Living) => void): void {
+  update(dt: number, terrain: Terrain, playerPos: THREE.Vector3, onAttack: (damage: number, from?: THREE.Vector3, source?: Living) => void, eye: THREE.Vector3 | null = null): void {
     if (this.ragdoll) {
       // The physics has the body: the skin follows it, and the creature's place is where the trunk lies.
       this.ragdoll.update(dt);
@@ -381,6 +391,22 @@ export class Creature implements Living {
     }
     dt *= slowness;
     this.mixer?.update(dt);
+    // Its drawn body pitched to its ground beyond the near tier (movement wave 0, part 0f), every frame as its mixer runs,
+    // measured from the camera where one is handed (else the player); level again in the air. The converted model takes the
+    // turn on `inner`; the boxes' own body takes it beside its tumble, below.
+    const tl = this.tilt.st;
+    const from = eye ?? playerPos;
+    const ex = t.x - from.x;
+    const ey = t.y - from.y;
+    const ez = t.z - from.z;
+    tl[T_DT] = dt;
+    tl[T_X] = this.pos.x;
+    tl[T_Y] = this.pos.y;
+    tl[T_Z] = this.pos.z;
+    tl[T_HEADING] = this.heading;
+    tl[T_DIST] = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    tl[T_NEAR] = LOD_TUNE.near;
+    if (this.tilt.step(true, !this.grounded, terrain, NO_WORLD) && this.model) this.tilt.writeInto(this.inner);
     if (this.dead) {
       this.deadTimer -= dt;
       return;
@@ -478,7 +504,8 @@ export class Creature implements Living {
       }
       return;
     }
-    this.inner.rotation.x = this.tumble;
+    // Its tumble in the air, and the slope tilt's pitch on the ground (nose up is a turn the other way about x; nought as shipped).
+    this.inner.rotation.x = this.tumble - this.tilt.pitch;
     const swing = this.moving ? Math.sin(this.phase) * 0.55 : 0;
     this.legs[0].rotation.x = swing;
     this.legs[1].rotation.x = -swing;
@@ -591,7 +618,8 @@ export class CreatureManager {
     return n;
   }
 
-  update(dt: number, playerPos: THREE.Vector3, onAttack: (damage: number, from?: THREE.Vector3, source?: Living) => void): void {
+  /** `eye`: where the camera stands, which the slope tilt measures its distance from (part 0f); none, the player. */
+  update(dt: number, playerPos: THREE.Vector3, onAttack: (damage: number, from?: THREE.Vector3, source?: Living) => void, eye: THREE.Vector3 | null = null): void {
     for (let i = this.creatures.length - 1; i >= 0; i--) {
       const c = this.creatures[i];
       // Every one was stood by hand: it lies where it fell and is then taken away, which is what the
@@ -605,7 +633,7 @@ export class CreatureManager {
         this.version++;
         continue;
       }
-      c.update(dt, this.terrain, playerPos, onAttack);
+      c.update(dt, this.terrain, playerPos, onAttack, eye);
     }
   }
 

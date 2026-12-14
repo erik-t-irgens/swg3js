@@ -303,6 +303,9 @@ function frame(mix: number, move: boolean): number {
   };
   const WRITE = /\b((?:this\.)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\.(position|quaternion|rotation|scale)(?:\.(?:set|copy|setScalar|setFromUnitVectors|setFromAxisAngle|setFromEuler|setFromRotationMatrix|premultiply|multiply|slerp|identity|add|sub|lerp|applyQuaternion|multiplyScalar|addScaledVector|fromArray|setX|setY|setZ)\s*\(|\.[xyzw]\s*[+\-*/]?=(?!=)|\s*=(?!=))/;
   const ADD = /\b(this\.inner|this\.group|hand|holder|this\.model|scene)\.add\(/;
+  // A turn's own fields written directly (an Euler's or a quaternion's `_x`..`_w`, as the slope tilt writes `inner`'s, movement
+  // wave 0's part 0f), which no setter's name shows.
+  const FIELD = /\b([A-Za-z_$][\w$]*)\.(_[xyzw])\s*=(?!=)/;
   const found: string[] = [];
   const unmarked: string[] = [];
   for (const f of files) {
@@ -312,10 +315,11 @@ function frame(mix: number, move: boolean): number {
       if (isComment(line)) continue;
       const w = WRITE.exec(line);
       const a = ADD.exec(line);
-      if (!w && !a) continue;
+      const d = w || a ? null : FIELD.exec(line);
+      if (!w && !a && !d) continue;
       // `this.scale` and its like are the class's own numbers, never a node's.
       if (w && w[1] === 'this') continue;
-      const target = w ? `${w[1]}.${w[2]}` : `${a![1]}.add`;
+      const target = w ? `${w[1]}.${w[2]}` : a ? `${a[1]}.add` : `${d![1]}.${d![2]}`;
       // The root's own writes are compared as the walk reaches it (its world matrix against the one kept).
       if (f === 'mobile.ts' && /^this\.group\.(position|quaternion|rotation|scale)$/.test(target)) continue;
       // The blade's group hangs beside the body, under the manager's container, never under the root.
@@ -324,7 +328,8 @@ function frame(mix: number, move: boolean): number {
       if (f === 'manager.ts' && target === 'this.group.add') continue;
       const m = methodAt(lines, i);
       found.push(`${f} ${m.name} ${target}`);
-      if (f === 'spineFold.ts') continue;
+      // The fold and the slope tilt write in modules of their own: every call of each is held below to a marking method.
+      if (f === 'spineFold.ts' || f === 'slopeTilt.ts') continue;
       if (!m.body.includes('this.posed()')) unmarked.push(`${f} ${m.name} ${target}`);
     }
   }
@@ -347,6 +352,11 @@ function frame(mix: number, move: boolean): number {
     'mobile.ts dropLiftLag this.inner.position',
     'spineFold.ts foldSpine bone.quaternion',
     'spineFold.ts foldSpine bone.quaternion',
+    'slopeTilt.ts writeInto e._x',
+    'slopeTilt.ts writeInto q._x',
+    'slopeTilt.ts writeInto q._y',
+    'slopeTilt.ts writeInto q._z',
+    'slopeTilt.ts writeInto q._w',
   ];
   const sorted = (xs: string[]) => [...xs].sort().join('\n');
   ok(sorted(found) === sorted(expected), `every writer of a position, a turn or a scale of a node under a body in src/world/mobiles/, and every add of a node under one, is a listed site (found:\n${sorted(found)})`);
@@ -357,6 +367,9 @@ function frame(mix: number, move: boolean): number {
   const mlines = mobile.split(/\r?\n/);
   const folds = mlines.map((l, i) => (!isComment(l) && /\bfoldSpine\(/.test(l) ? i : -1)).filter((i) => i >= 0);
   ok(folds.length >= 2 && folds.every((i) => methodAt(mlines, i).body.includes('this.posed()')), "every call of the spine fold, which writes the spine's bones, is in a method that calls posed()");
+  // The slope tilt writes `inner`'s turn in its own module (part 0f): every call of its writer is in a method that calls posed().
+  const tilts = mlines.map((l, i) => (!isComment(l) && /\.writeInto\(/.test(l) ? i : -1)).filter((i) => i >= 0);
+  ok(tilts.length === 1 && tilts.every((i) => methodAt(mlines, i).body.includes('this.posed()')), `every call of the slope tilt's writer, which turns \`inner\`, is in a method that calls posed() (${tilts.length} call)`);
   // The mixer, the ragdoll and a re-bind of the skeletons each mark the body.
   ok(/a\.update\(this\.animAcc\);[\s\S]{0,600}this\.posed\(\);/.test(mlines.slice(mlines.findIndex((l) => l.includes('private animate(dt: number, tier: LodTier): void {'))).join('\n').slice(0, 1200)), 'a frame its mixer ran marks the body posed');
   ok(/this\.ragdoll\.update\(dt\);\s*this\.posed\(\);/.test(mobile), "a frame the ragdoll moved its bones marks the body posed");

@@ -6,8 +6,7 @@
 //    turns no faster at its seam than the clip turns anywhere of its own;
 //  - every cycle steps twice a loop, a foot each, half a loop apart, and its step's measure (`fwd`, `rise`) said;
 //  - the three mirror settings: 'legs' (the second step the first with the legs and hips mirrored, the head where the clip
-//    has it), 'whole' (the whole body mirrored, the head too) and 'off' (the clip as it stands: no cycle taken);
-//  - and under `stairs.cycle` 'before' no cycle is taken, up or down.
+//    has it), 'whole' (the whole body mirrored, the head too) and 'off' (the clip as it stands: no cycle taken).
 //
 // Run: node tools/swg/tests/stairCycles.test.ts
 import assert from 'node:assert/strict';
@@ -108,9 +107,8 @@ for (const { id, kind } of made) {
 {
   const up = { id: 'ascending_stairs', clip: 'mx_ascending_stairs', made: MADE_STAIRS_UP } as unknown as LocoPick;
   const down = { id: 'descending_stairs_1', clip: 'mx_descending_stairs_1', made: MADE_STAIRS_DOWN } as unknown as LocoPick;
-  ok(cycleKindOf(up, 'trimmed', 'legs') === 'trimmed' && cycleKindOf(down, 'trimmed', 'legs') === 'legs' && cycleKindOf(down, 'trimmed', 'whole') === 'whole', `under 'trimmed' a pick up plays its trimmed cycle and one down the mirror asked`);
-  ok(cycleKindOf(down, 'trimmed', 'off') === null, `mirror 'off': a pick down plays the clip as it stands`);
-  ok(cycleKindOf(up, 'before', 'legs') === null && cycleKindOf(down, 'before', 'whole') === null, `under 'before' no cycle is taken, up or down`);
+  ok(cycleKindOf(up, 'legs') === 'trimmed' && cycleKindOf(down, 'legs') === 'legs' && cycleKindOf(down, 'whole') === 'whole', `a pick up plays its trimmed cycle and one down the mirror asked`);
+  ok(cycleKindOf(down, 'off') === null, `mirror 'off': a pick down plays the clip as it stands`);
   const twin = stairCyclePick(up, 'trimmed');
   ok(twin.clip === 'mx_ascending_stairs~trimmed' && stairCyclePick(up, 'trimmed') === twin && twin.id === up.id, `a cycle's pick is the pick's own twin, made once (${twin.clip})`);
 }

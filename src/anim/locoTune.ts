@@ -53,21 +53,12 @@ export interface LocoTune {
    * combat nothing of this applies: the ready or aimed pose rides the imported legs as before.
    */
   gunCarry: { pistol: GunCarry; carbine: GunCarry; rifle: GunCarry; heavy: GunCarry };
-  /**
-   * Crouched (Ctrl held), the speed classes too (wave 2b, the owner's brief's "Crouching"): Alt held the slowest
-   * (Sneak Walk (1)), nothing held the middle (Crouched Walking), Shift held the quickest (the game's own crouched walk,
-   * `loop_crouched:speed1`); no sprint. Every way but backward plays the class's forward clip with the body turned toward
-   * the travel (45 degrees on a diagonal, 90 sideways) and the head on the view; backward at every class is Jedi Academy's
-   * `BOTH_CROUCH1WALKBACK` with the body facing the view. 'before' is the crouch of 7424bad: one clip, the game's own
-   * crouched walk at its own pace (halved with Alt), the body turned the way it goes.
-   */
-  crouchRule: 'classes' | 'before';
-  /**
-   * Prone (Z), the speed classes too: Alt held the game's own crawl (today's), nothing held the low crawl (`low_crawl`),
-   * Shift held the running crawl (`running_crawl`); no sprint, and no strafing clips, so the body turns the way it crawls
-   * at every class (the owner's words). 'before' is 7424bad's prone: the game's crawl at its own pace.
-   */
-  proneRule: 'classes' | 'before';
+  // Crouched (Ctrl held) and prone (Z) take the speed classes too (wave 2b, the owner's brief's "Crouching"): crouched, Alt
+  // held the slowest (Sneak Walk (1)), nothing held the middle (Crouched Walking), Shift held the quickest (the game's own
+  // crouched walk, `loop_crouched:speed1`), no sprint, every way but backward the class's forward clip with the body turned
+  // toward the travel (45 degrees on a diagonal, 90 sideways) and the head on the view, backward at every class Jedi
+  // Academy's `BOTH_CROUCH1WALKBACK` with the body facing the view; prone, Alt held the game's own crawl, nothing held the
+  // low crawl (`low_crawl`), Shift held the running crawl (`running_crawl`), no sprint and no strafing clips.
   /**
    * Prone and backing up: 'today' turns the body round to crawl the way it goes, as 7424bad did; 'reverse' (the owner's
    * brief's experiment) keeps the body facing the view and plays the class's forward crawl backwards.
@@ -95,15 +86,6 @@ export interface LocoTune {
    * face 0.08 to 0.32 m up. Only under `slopeRule` 'limit'.
    */
   slopeCrease: 'floor' | 'before';
-  /**
-   * Stairs II (A): the step-up at every frame rate (src/player/stepUp.ts). 'mended' (the start): the capsule's collider put
-   * where the body is before every move (Rapier moves it only at its own 60 Hz step, and the controller works each move out
-   * from it, so at 144 frames a second two moves in three began where the body was a frame or two before), and where the
-   * controller's move falls short across the ground at a riser it cannot lift the capsule over (one taller than its lower
-   * sphere's middle, 0.39 m), the body stepped by the capsule's own casts up, across and down onto a walkable top within the
-   * step's 0.5 m. 'before' is 33d3e67's movement to the bit. A fault mended, not a number of feel.
-   */
-  step: { rule: 'mended' | 'before' };
   slope: {
     /**
      * The climb limit, degrees: a face steeper than this is never ground, and the controller will not walk up it.
@@ -192,8 +174,6 @@ export interface LocoTune {
    * standing in a flow or in a whole-body special move.
    */
   ik: {
-    /** 'placed' (the start): the feet on their ground. 'before': 23d7898's figure, the clip's feet wherever they fall. */
-    rule: 'placed' | 'before';
     /**
      * First person: 'steady' (the start) keeps the eye where the figure's head would be with no drop of the pelvis, so the
      * view does not bob on a slope or stairs; 'follow' puts the eye on the drawn head, drop and all.
@@ -254,14 +234,10 @@ export interface LocoTune {
      * them: up a 30 degree hill at 30 fps the right foot's toe-off stood 1.8 cm off its ground every cycle.)
      */
     hipHold: number;
-    /**
-     * The steady hips in the air and through a landing (the owner's 2026-11-16: "disable the hips while falling and while
-     * playing the landing animations"). 'off' (the start): off the ground (but for the stairs' own hop) and while an
-     * imported landing clip plays, the hips let go of every drop they held and of the ground they stood over, going out
-     * over `ease` as the feet do, and come back afresh once the feet are down and the landing has given way. 'before':
-     * 14eab9f's, where a drop held before the jump or asked by the landing's first frames was kept over `hipHold`.
-     */
-    hipsLand: 'off' | 'before';
+    // The steady hips in the air and through a landing (the owner's 2026-11-16: "disable the hips while falling and while
+    // playing the landing animations"): off the ground (but for the stairs' own hop) and while an imported landing clip
+    // plays, the hips let go of every drop they held and of the ground they stood over, going out over `ease` as the feet
+    // do, and come back afresh once the feet are down and the landing has given way.
     /** A downhill leg stretches to this share of its whole length before the hips drop: 0.98 (the clip's own leg at heel strike is near straight). */
     stretch: number;
     /** And points its toe to make up at most this share of its foot's length: 0.5 (the heel up, the ball and toe on the ground), only once the clip's foot is on its ball. */
@@ -282,8 +258,6 @@ export interface LocoTune {
    * moving forward only; and the drawn body's height eased over the capsule's step at any kerb.
    */
   stairs: {
-    /** 'stairs' (the start): the rule, the clips and the drawn height's ease. 'before': 23d7898's (no stair clip, the drawn body on the capsule). */
-    rule: 'stairs' | 'before';
     /** Which ways take the stair clips: 'forward' (the brief's "ALWAYS forward"), 'forwardDiag' the forward diagonals too, the body turned as the walk diagonals turn it. */
     ways: 'forward' | 'forwardDiag';
     /** The chase camera: 'smooth' (the start) follows the drawn height, 'capsule' the capsule's (its pop at each step and all). */
@@ -323,18 +297,12 @@ export interface LocoTune {
     treadMax: number;
     /** Stairs are at least this many risers the same way in the window: 2 (a single kerb is no stairs). */
     count: number;
-    /** Under `hold` 'before': on stairs until this far is travelled with no riser in the window, metres: 0.5. */
-    leave: number;
+    // Stairs II, how the stairs are held (the owner: "anticipate if there are more steps after the current one and end the
+    // last 'step' with a foot to be the bottom"): only while a riser of their way stands ahead of the body within `treadMax`;
+    // once none does, the stride under way finishes with its foot planted beyond the last riser and the regular clip takes
+    // over at that footfall, with its usual fade.
     /**
-     * Stairs II, how the stairs are held (the owner: "anticipate if there are more steps after the current one and end the
-     * last 'step' with a foot to be the bottom"): 'ahead' (the start) only while a riser of their way stands ahead of the body
-     * within `treadMax`; once none does, the stride under way finishes with its foot planted beyond the last riser and the
-     * regular clip takes over at that footfall, with its usual fade. 'before': 33d3e67's hold, while any riser of their way
-     * is in the window (which reaches 0.8 m behind the body) and `leave` after, the clip going on about 1.3 m past the last riser.
-     */
-    hold: 'ahead' | 'before';
-    /**
-     * Stairs II, under `hold` 'ahead': how far before a flight's first riser (metres, from the body's middle) the stair clip
+     * Stairs II: how far before a flight's first riser (metres, from the body's middle) the stair clip
      * may be taken on, or one of the flight's own treads where that is further: 0.5. The capsule (0.35 m) meets a riser 0.35 m
      * before it and slows as it climbs it; a regular walk's planted foot slides back while it does (126 mm, measured on a
      * landing three treads long), so the stair clip must be on by then. Measured to a riser's middle known to half a sample
@@ -343,22 +311,17 @@ export interface LocoTune {
      */
     takeOn: number;
     /**
-     * The speed on stairs under `stepRule` 'stairs' (the owner's "combo of a and b"): a share between the stair clip's own
-     * pace for stairs of this size (0: one clip step every `n` treads at its own rate) and the class's speed (1), then held
-     * so the clip's rate stays within `rateLow` to `rateHigh`: 0.25, toward the clips' pace ("the animation speeds are
-     * good"). Under 'before' the class's speed, as 9c18665 played stairs.
+     * The speed on stairs, one step a stair (the owner's "combo of a and b"): a share between the stair clip's own pace for
+     * stairs of this size (0: one clip step every `n` treads at its own rate) and the class's speed (1), then held so the
+     * clip's rate stays within `rateLow` to `rateHigh`: 0.25, toward the clips' pace ("the animation speeds are good").
      */
     pace: number;
     /** How fast the drawn body's height catches the capsule's after a step pops it, seconds: 0.12. */
     ease: number;
     /** The drawn body is never more than this behind the capsule's height, metres: 0.5 (the autostep's height). */
     lagMost: number;
-    /**
-     * The stair clips played round (src/anim/stairCycle.ts): 'trimmed' (the start) each clip's measured window that loops
-     * cleanly, one footfall a step (a one-footfall clip made a cycle of two by mirroring it, `mirror`); 'before' the clips
-     * untrimmed, as 9c18665 played them (both downstairs clips' ankles jumping 0.3 to 0.5 m at each wrap).
-     */
-    cycle: 'trimmed' | 'before';
+    // The stair clips played round (src/anim/stairCycle.ts): each clip's measured window that loops cleanly, one footfall a
+    // step (a one-footfall clip made a cycle of two by mirroring it, `mirror`).
     /**
      * A one-footfall clip's other step (the two downstairs clips): 'whole' (the start since Stairs II, the owner's of
      * 2026-11-16: "descending stairs mirroring the whole body looks best and should be default") the whole body mirrored,
@@ -367,14 +330,9 @@ export interface LocoTune {
      * its wrap's jump kept.
      */
     mirror: 'legs' | 'whole' | 'off';
-    /**
-     * One step a stair (src/anim/stairStep.ts; the brief names it `stairs.step`, which the sampler's step already is):
-     * 'stairs' (the start) the clip's phase driven by the distance gone along the stairs, each planted foot locked onto a
-     * tread `land` of the way along it, `n` treads a step, the stride reached to the treads, the swing foot lifted over
-     * the nosing, and the speed matched (`pace`, the rate band); 'before' 9c18665's stairs: the class's speed, the rate held
-     * at the band's 1.6, the feet sliding.
-     */
-    stepRule: 'stairs' | 'before';
+    // One step a stair (src/anim/stairStep.ts): the clip's phase driven by the distance gone along the stairs, each planted
+    // foot locked onto a tread `land` of the way along it, `n` treads a step, the stride reached to the treads, the swing foot
+    // lifted over the nosing, and the speed matched (`pace`, the rate band).
     /** How many treads a step takes: 'auto' (the start) by the stairs' size against the clip's own step and by the speed, held on a flight; or '1', '2', '3' forced. */
     perStep: 'auto' | '1' | '2' | '3';
     /** Under 'auto', at most this many treads a step: 2 (3 allowed: a long-legged run up shallow stairs). */
@@ -558,13 +516,10 @@ export const LOCO_TUNE: LocoTune = {
   sprintFight: 'ends',
   sideWalkClip: 'diagonal',
   gunCarry: { pistol: 'full', carbine: 'original', rifle: 'original', heavy: 'original' },
-  crouchRule: 'classes',
-  proneRule: 'classes',
   proneBack: 'today',
   slopeRule: 'limit',
   slopeJump: 'refused',
   slopeCrease: 'floor',
-  step: { rule: 'mended' },
   slope: { climb: 55, slide: 1, fade: 0.18 },
   injured:{ rule: 'walk', below: 0.25, speed: 0.57 },
   crouch: {
@@ -577,8 +532,8 @@ export const LOCO_TUNE: LocoTune = {
     stamina: { slow: 10, normal: 10, fast: 4 },
   },
   made: { crouched: 1.49, crouchBack: 1.39, gameWalk: 1.44, injuredWalk: 0.564, stairsUp: 0.365, stairsRunUp: 0.749, stairsDown: 0.485, stairsRunDown: 1.119 },
-  ik: { rule: 'placed', eye: 'steady', pitchMost: 35, rollMost: 20, pelvisMost: 0.4, ease: 0.08, plantLow: 0.04, plantHigh: 0.15, stairBack: 0.1, stairAhead: 0.3, toeMost: 30, edgePull: 0.25, peerReach: 40, hips: 'steady', hipEase: 0.25, hipRelease: 0.6, hipHold: 1.5, hipsLand: 'off', stretch: 0.98, toeReach: 0.5, soleLow: 0.005, soleHigh: 0.025 },
-  stairs: { rule: 'stairs', ways: 'forward', camera: 'smooth', look: 2.4, step: 0.1, riserMin: 0.08, riserMax: 0.422, riserRun: 0.12, level: 0.03, treadMin: 0.18, treadMax: 0.79, count: 2, leave: 0.5, hold: 'ahead', takeOn: 0.5, pace: 0.25, ease: 0.12, lagMost: 0.5, cycle: 'trimmed', mirror: 'whole', stepRule: 'stairs', perStep: 'auto', nMost: 2, upAt: 1.4, resize: 0.15, land: 0.5, rateLow: 0.7, rateHigh: 1.4, steer: 0.25, clear: 0.04, pin: 'sole' },
+  ik: { eye: 'steady', pitchMost: 35, rollMost: 20, pelvisMost: 0.4, ease: 0.08, plantLow: 0.04, plantHigh: 0.15, stairBack: 0.1, stairAhead: 0.3, toeMost: 30, edgePull: 0.25, peerReach: 40, hips: 'steady', hipEase: 0.25, hipRelease: 0.6, hipHold: 1.5, stretch: 0.98, toeReach: 0.5, soleLow: 0.005, soleHigh: 0.025 },
+  stairs: { ways: 'forward', camera: 'smooth', look: 2.4, step: 0.1, riserMin: 0.08, riserMax: 0.422, riserRun: 0.12, level: 0.03, treadMin: 0.18, treadMax: 0.79, count: 2, takeOn: 0.5, pace: 0.25, ease: 0.12, lagMost: 0.5, mirror: 'whole', perStep: 'auto', nMost: 2, upAt: 1.4, resize: 0.15, land: 0.5, rateLow: 0.7, rateHigh: 1.4, steer: 0.25, clear: 0.04, pin: 'sole' },
   speed: {
     forward: { walk: 1.66, jog: 4, tired: 3.5, run: 6, sprint: 7 },
     back: { walk: 1.28, jog: 3, run: 4 },
@@ -673,7 +628,6 @@ export const LOCO_RANGES: Record<string, { min: number; max: number }> = {
   'stairs.treadMax': { min: 0.2, max: 4 },
   'stairs.takeOn': { min: 0.1, max: 1.5 },
   'stairs.count': { min: 1, max: 6 },
-  'stairs.leave': { min: 0, max: 3 },
   'stairs.pace': { min: 0, max: 1 },
   'stairs.ease': { min: 0, max: 0.6 },
   'stairs.lagMost': { min: 0, max: 1 },
@@ -722,25 +676,16 @@ const CARRIES: readonly GunCarry[] = ['full', 'original', 'split'];
 export const LOCO_CHOICES: Readonly<Record<string, readonly string[]>> = {
   sprintFight: ['ends', 'muted'],
   sideWalkClip: ['diagonal', 'forward', 'strafe'],
-  crouchRule: ['classes', 'before'],
-  proneRule: ['classes', 'before'],
   proneBack: ['today', 'reverse'],
   slopeRule: ['limit', 'before'],
   slopeJump: ['refused', 'allowed'],
   slopeCrease: ['floor', 'before'],
-  'step.rule': ['mended', 'before'],
   'injured.rule': ['walk', 'off'],
-  'ik.rule': ['placed', 'before'],
   'ik.eye': ['steady', 'follow'],
-  'stairs.rule': ['stairs', 'before'],
+  'ik.hips': ['steady', 'before'],
   'stairs.ways': ['forward', 'forwardDiag'],
   'stairs.camera': ['smooth', 'capsule'],
-  'ik.hips': ['steady', 'before'],
-  'ik.hipsLand': ['off', 'before'],
-  'stairs.cycle': ['trimmed', 'before'],
   'stairs.mirror': ['legs', 'whole', 'off'],
-  'stairs.hold': ['ahead', 'before'],
-  'stairs.stepRule': ['stairs', 'before'],
   'stairs.perStep': ['auto', '1', '2', '3'],
   'stairs.pin': ['sole', 'off'],
   'gunCarry.pistol': CARRIES,

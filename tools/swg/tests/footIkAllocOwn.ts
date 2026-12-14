@@ -1,7 +1,8 @@
 // Wave 3's own frame (the feet's placement, the stairs' sampler and the drawn body's ease: `FootIk.step`,
 // `StairSense.step`, `DrawnHeight.step`, the three calls the player's update makes every frame a body is on its feet),
-// over a skeleton the game draws on the real Rapier: standing still on flat ground, walking over a staircase, and with every
-// rule at 'before'. What it makes is measured with no collection between and what it asks of the engine counted: the
+// over a skeleton the game draws on the real Rapier: standing still on flat ground, walking over a staircase, and off the
+// feet (the caller's `in.on` and `reads` false; every rule's 'before', which this asked before movement wave 0's part 0e
+// took the switches out, asked the same of the frame). What it makes is measured with no collection between and what it asks of the engine counted: the
 // engine's own answers are its cost, so the frame is held to asking as seldom as it says and making nothing else. Run
 // twelve at once by `footIkAlloc.test.ts`; prints one line of JSON.
 //
@@ -74,6 +75,8 @@ class Walk {
   di = new DrawnIn();
   fig = figure();
   vx = 0.5;
+  /** On the feet (false: off them, as in the air, riding or swimming). */
+  on = true;
 }
 const st = new Walk();
 function frame(): void {
@@ -86,7 +89,7 @@ function frame(): void {
   r.updateMatrixWorld(true);
   const fi = st.feet.in;
   fi.dt = 1 / 60;
-  fi.on = true;
+  fi.on = st.on;
   fi.stairClip = false;
   fi.px = st.xs[i];
   fi.py = st.ys[i];
@@ -102,7 +105,7 @@ function frame(): void {
   a.vz = 0;
   a.dt = 1 / 60;
   a.filter = ALL;
-  a.reads = st.vx > 0;
+  a.reads = st.on && st.vx > 0;
   st.stairs.step(p.world, LOCO_TUNE.stairs);
   const di = st.di;
   di.dt = 1 / 60;
@@ -124,9 +127,8 @@ function run(n: number): void {
 eval('%NeverOptimizeFunction(run)');
 
 const WINDOW = 60000;
-async function measure(xs: Float64Array, ys: Float64Array, vx: number, rules: 'shipped' | 'before', window = WINDOW): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
-  LOCO_TUNE.ik.rule = rules === 'before' ? 'before' : 'placed';
-  LOCO_TUNE.stairs.rule = rules === 'before' ? 'before' : 'stairs';
+async function measure(xs: Float64Array, ys: Float64Array, vx: number, rules: 'shipped' | 'off', window = WINDOW): Promise<{ bytes: number; casts: number; frames: number; clean: boolean }> {
+  st.on = rules !== 'off';
   st.xs = xs;
   st.ys = ys;
   st.n = xs.length;
@@ -168,5 +170,5 @@ for (let k = 0; k < n; k++) {
 }
 // A walk casts the engine's own answers (about a kilobyte each), so its window is short enough to hold them with no collection.
 const walk = await measure(wx, wy, 1, 'shipped', 7200);
-const before = await measure(wx, wy, 1, 'before');
-console.log(JSON.stringify({ stand, walk, before, metres: (n / 60) * 1 }));
+const off = await measure(wx, wy, 1, 'off');
+console.log(JSON.stringify({ stand, walk, off, metres: (n / 60) * 1 }));

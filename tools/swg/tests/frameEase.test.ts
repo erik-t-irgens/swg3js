@@ -799,21 +799,31 @@ for (const site of SITES) {
 // ---- 7: nothing else changed: each file with the eases put back is 6546562's code ------------------------------------
 // (`oldModules.ts`'s `inexact`, which a comparison with a commit before the part runs today's harness through: its comments,
 // the one import of the snap's log and the kept vector's declaration aside, the code is 6546562's line for line.)
-if (before) {
+// Held on the part's own commit (`PART_0C`, out of git), where the put-back was made, so a later part's own lines in these
+// files never need taking back here; and today's files still carry every site the put-back reaches, as many as the part
+// left (the exact form's sites, and none of them left behind once put back), so a comparison that runs today's files
+// through `inexact` still puts back every ease.
+const PART_0C = '77d82d8';
+const atPart = oldTexts(FILES, PART_0C);
+if (before && atPart) {
   const code = (t: string) =>
     t
       .replace(/\/\*\*[\s\S]*?\*\//g, '')
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l !== '' && !l.startsWith('//') && !/^import \{ SNAP_LOG \} from '.*exactEase\.ts';$/.test(l) && l !== 'const ARM_CHOP_END = new THREE.Vector3(0.55, -0.45, 0.7);');
+  const sites = (t: string) => (t.match(/-Math\.expm1\(/g) ?? []).length;
   for (const f of FILES) {
-    const a = code(inexact(today.get(f)!));
+    const a = code(inexact(atPart.get(f)!));
     const b = code(before.get(f)!);
     let at = -1;
     for (let i = 0; i < Math.max(a.length, b.length) && at < 0; i++) if (a[i] !== b[i]) at = i;
-    ok(at < 0, `7: ${f} with the part's eases put back is 6546562's code line for line, comments aside (${a.length} lines)${at >= 0 ? `; parts at its line ${at}: '${a[at]}' against '${b[at]}'` : ''}`);
+    ok(at < 0, `7: ${f} at ${PART_0C} with the part's eases put back is 6546562's code line for line, comments aside (${a.length} lines)${at >= 0 ? `; parts at its line ${at}: '${a[at]}' against '${b[at]}'` : ''}`);
+    const now = today.get(f)!;
+    const was = atPart.get(f)!;
+    ok(sites(now) === sites(was) && sites(inexact(now)) === sites(inexact(was)), `7: and today's ${f} carries the part's ${sites(was)} exact sites, the put-back leaving ${sites(inexact(was))} as at ${PART_0C} (today ${sites(now)}, ${sites(inexact(now))})`);
   }
   ok(EXACT_HARNESS_FILES.every((f) => (FILES as readonly string[]).includes(f)), "7: and the harness's three files the comparisons put back are among them");
-}
+} else note(`7: git could not hand over ${BEFORE} or ${PART_0C}: the put-back's own proof is not run`);
 
 console.log(`frameEase: ${checks} checks passed`);

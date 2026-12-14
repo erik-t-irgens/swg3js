@@ -12,9 +12,9 @@
 // The mend: every Jedi Academy clip's spine rebased from the bind pose onto the idle's, by one turn per spine joint
 // worked out once per skeleton from the two (`K`, below), with the joints hung from the top of the spine (the neck, the
 // shoulders) turned back by the last one so they stay where the clip has them in the world. Written into the clips'
-// own keys once, as the rig is made (a clip shared between rigs once only: `rebased`), and put back from a kept copy
-// for the switch's 'before', so nothing is done a frame, nothing is made a frame, and every body playing the clips (the
-// player, the peers, the fighters, the people lent them) plays the same keys.
+// own keys once, as the rig is made (a clip shared between rigs once only: `rebased`), so nothing is done a frame,
+// nothing is made a frame, and every body playing the clips (the player, the peers, the fighters, the people lent them)
+// plays the same keys.
 //
 // Pure: plain arrays and the structural shape of a three.js track, so the node test runs the very function on clips it
 // reads out of a rig's GLB.
@@ -114,19 +114,10 @@ export function spineRebaseFor(bones: readonly { name: string; parent: string; r
   return { chain, kids };
 }
 
-/** One clip's rebased tracks: each track's keys as converted, kept for the switch's 'before'. */
-interface Kept {
-  track: RotTrack;
-  /** The keys as converted. */
-  before: Float32Array;
-  /** The keys rebased. */
-  after: Float32Array;
-}
-
-/** Every clip rebased so far (a clip shared between rigs once only), and its tracks. */
-const rebased = new WeakMap<SpineClip, Kept[]>();
-/** Every clip rebased, for the switch: kept for as long as the clips themselves are (a species' clips are kept for the session). */
-const all: Kept[][] = [];
+/** Every clip rebased so far (a clip shared between rigs once only). */
+const rebased = new WeakSet<SpineClip>();
+/** How many clips have been rebased this session (the console's). */
+let rebasedSoFar = 0;
 /** Clips seen and left alone (no spine tracks), so a second rig does not look again. */
 const passed = new WeakSet<SpineClip>();
 
@@ -165,11 +156,10 @@ export function rebaseClip(clip: SpineClip, r: SpineRebase): { track: RotTrack; 
 }
 
 /**
- * Rebase every Jedi Academy clip of a set that has not been (a clip shared between rigs once only), keeping each
- * track's keys as converted; and put the set's clips in the switch's present state ('mended' the rebased keys, 'before'
- * the converted ones). Answers how many clips were rebased now.
+ * Rebase every Jedi Academy clip of a set that has not been (a clip shared between rigs once only), each track taking
+ * the rebased keys. Answers how many clips were rebased now.
  */
-export function rebaseJkaClips(clips: readonly SpineClip[], r: SpineRebase | null, mended: boolean): number {
+export function rebaseJkaClips(clips: readonly SpineClip[], r: SpineRebase | null): number {
   let made = 0;
   if (!r) return 0;
   for (const clip of clips) {
@@ -180,31 +170,16 @@ export function rebaseJkaClips(clips: readonly SpineClip[], r: SpineRebase | nul
       continue;
     }
     // Each track takes keys of its own before anything plays it (the loader may hand two tracks one array where their
-    // keys are alike, and a keyframe's player reads the array it was made with), which the switch then writes in place.
-    const kept: Kept[] = turned.map((t) => {
-      const before = t.track.values.slice();
-      t.track.values = before.slice();
-      return { track: t.track, before, after: t.after };
-    });
-    rebased.set(clip, kept);
-    all.push(kept);
-    if (mended) for (const k of kept) k.track.values.set(k.after);
+    // keys are alike, and a keyframe's player reads the array it was made with): the rebased keys, a fresh array a track.
+    for (const t of turned) t.track.values = t.after;
+    rebased.add(clip);
+    rebasedSoFar++;
     made++;
   }
   return made;
 }
 
-/** The switch moved: every clip rebased so far takes its rebased keys ('mended') or its converted ones ('before'). An event, never a frame. */
-export function applyJkaSpine(mended: boolean): number {
-  let n = 0;
-  for (const kept of all) {
-    for (const k of kept) k.track.values.set(mended ? k.after : k.before);
-    n++;
-  }
-  return n;
-}
-
 /** How many clips are rebased (the console's). */
 export function rebasedCount(): number {
-  return all.length;
+  return rebasedSoFar;
 }

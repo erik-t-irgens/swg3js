@@ -38,6 +38,7 @@ import * as THREE from 'three';
 import { FIXED_DT, PLAYER_SOLVER, Physics, RAPIER, TRIMESH_FLAGS, cleanTrimesh, isEngineFault } from '../../../src/core/physics.ts';
 import { Vehicle, specFor } from '../../../src/vehicles/vehicle.ts';
 import { CAPSULE_RADIUS, STAND_HALF_HEIGHT, TestBody, ground as flatGround } from './grappleBody.ts';
+import { STEP_UP_REG } from '../../../src/player/stepUpTune.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -144,7 +145,7 @@ function mover(world: RAPIER.World, x: number, y: number, z: number, players: bo
   if (players) {
     const collider = world.createCollider(RAPIER.ColliderDesc.capsule(STAND_HALF_HEIGHT, CAPSULE_RADIUS).setTranslation(0, CAPSULE_RADIUS + STAND_HALF_HEIGHT, 0).setSolverGroups(PLAYER_SOLVER), body);
     const controller = world.createCharacterController(0.04);
-    controller.enableAutostep(0.5, 0.2, true);
+    controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);
     controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     controller.enableSnapToGround(0.35);

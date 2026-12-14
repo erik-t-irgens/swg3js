@@ -31,7 +31,7 @@ export async function resolve(s, c, next) {
 }`;
 register('data:text/javascript,' + encodeURIComponent(hook));
 
-const { applyJkaSpine, isJkaClip, meanOf, qconj, qmul, rebaseClip, rebaseJkaClips, spineRebaseFor } = await import('../../../src/anim/jkaSpine.ts');
+const { isJkaClip, meanOf, qconj, qmul, rebaseClip, rebaseJkaClips, spineRebaseFor } = await import('../../../src/anim/jkaSpine.ts');
 const { ANIM_TUNE, tuneAnim } = await import('../../../src/anim/animTune.ts');
 const { CharacterRig, IMPORTED_CLIPS, attachImportedClips } = await import('../../../src/player/rig.ts');
 const { MixamoPack } = await import('../../../src/anim/mixamoPack.ts');
@@ -497,28 +497,21 @@ if (!onDisk.length) {
   ok(qangle(chain(wrong), chain(null)) > 1 || qangle(wrong.get('spine3.quaternion')!.subarray(0, 4), mean3) > 1, 'a mend with one joint\'s turn left out fails both: the check can fail');
   ok(isJkaClip('BOTH_A1_T__B_') && isJkaClip('TORSO_X') && isJkaClip('LEGS_Y') && !isJkaClip('idle') && !isJkaClip('mx_slow_run') && !isJkaClip('loop_rifle:speed2'), 'Jedi Academy\'s clips are told by that game\'s own names, and nothing else is turned');
   ok(rebaseClip({ name: 'BOTH_X', tracks: [track('spine1', ax(1, 0))] }, r) === null, 'a clip lacking a track the mend needs is left as it is');
-  // Once a clip, the switch writing in place, 'before' the keys as converted to the bit.
+  // Once a clip, written in place.
   const clip = { name: 'BOTH_SWING', tracks: standing.tracks.map((t) => ({ name: t.name, values: t.values.slice() })) };
   const orig = clip.tracks.map((t) => Array.from(t.values));
   const firstArrays = clip.tracks.map((t) => t.values);
-  ok(rebaseJkaClips([clip], r, true) === 1 && rebaseJkaClips([clip], r, true) === 0, 'a clip is rebased once however many rigs share it');
+  ok(rebaseJkaClips([clip], r) === 1 && rebaseJkaClips([clip], r) === 0, 'a clip is rebased once however many rigs share it');
   ok(clip.tracks.every((t, i) => t.values !== firstArrays[i]), 'each turned track takes keys of its own before anything plays it (two tracks the loader handed one array are never turned twice)');
   ok(clip.tracks.some((t, i) => Array.from(t.values).some((v, k) => v !== orig[i][k])), 'mended, the keys are turned');
-  applyJkaSpine(false);
-  ok(clip.tracks.every((t, i) => Array.from(t.values).every((v, k) => Object.is(v, orig[i][k]))), 'the switch\'s \'before\': every key as converted, to the bit');
-  applyJkaSpine(true);
-  ok(clip.tracks.some((t, i) => Array.from(t.values).some((v, k) => v !== orig[i][k])), 'and \'mended\' again');
-  // The tune's switch tells the rig's watcher (rig.ts registers it as it loads).
-  const was = ANIM_TUNE.jkaSpine;
-  ok(tuneAnim({ jkaSpine: 'before' }).length === 0 && clip.tracks.every((t, i) => Array.from(t.values).every((v, k) => Object.is(v, orig[i][k]))), 'the tune\'s `jkaSpine` set to \'before\' puts every clip rebased so far back as converted, through the watcher the rig registers');
-  ok(tuneAnim({ jkaSpine: 'mended' }).length === 0 && ANIM_TUNE.jkaSpine === was && tuneAnim({ jkaSpine: 'sideways' }).length === 1, 'and \'mended\' takes them again; any other word is refused');
+  ok(tuneAnim({ jkaSpine: 'before' }).length === 1 && !('jkaSpine' in ANIM_TUNE), 'the switch taken out is refused with words');
 }
 
 // ---- the wiring, as text --------------------------------------------------------------------------------------------------
 {
   const rig = readFileSync(join(root, 'src', 'player', 'rig.ts'), 'utf8').replace(/\r\n/g, '\n');
-  const at = rig.indexOf('rebaseJkaClips(clips as never, spineRebaseFor(skel, idleClip as never), ANIM_TUNE.jkaSpine === \'mended\');');
-  ok(at > 0 && at < rig.indexOf('this.actions.set(clip.name, this.mixer.clipAction(clip));') && rig.includes('watchJkaSpine(() => applyJkaSpine(ANIM_TUNE.jkaSpine === \'mended\'));'), 'the rig rebases its clips as it is made, before any action plays them, and turns them back and forth as the switch moves: every body that plays the clips (the player, the peers, the fighters, the people lent them) plays the same keys');
+  const at = rig.indexOf('rebaseJkaClips(clips as never, spineRebaseFor(skel, idleClip as never));');
+  ok(at > 0 && at < rig.indexOf('this.actions.set(clip.name, this.mixer.clipAction(clip));') && !rig.includes('watchJkaSpine'), 'the rig rebases its clips as it is made, before any action plays them: every body that plays the clips (the player, the peers, the fighters, the people lent them) plays the same keys');
 }
 
 console.log(`\n${checks} checks passed`);

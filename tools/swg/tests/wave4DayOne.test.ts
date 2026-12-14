@@ -13,12 +13,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Today from './grappleBody.ts';
 import { CLIMB_TUNE, resetClimbTune, climbTwoBefore } from '../../../src/anim/climbTune.ts';
-import { LOCO_TUNE } from '../../../src/anim/locoTune.ts';
 import { LEDGE_IDS } from '../../../src/anim/ledgeClips.ts';
 import { STAIR_IDS, moreClips } from '../../../src/anim/locoTable.ts';
 import { MixamoPack } from '../../../src/anim/mixamoPack.ts';
 import { Group, RAPIER, TRIMESH_FLAGS, cleanTrimesh, groups } from '../../../src/core/physics.ts';
-import { loadOldMany, loadUnmended } from './oldModules.ts';
+import { loadOldMany, loadStepUpOff, loadUnmended, stepUpOffTexts } from './oldModules.ts';
 import { glbSkeleton, repoRoot, speciesBodies, targetSkeleton } from './animFixtures.ts';
 
 // Climbing II, phase 2: these scenes hold today's climbing (a lip grabbed by moving at it, a wall climbed by W pressed
@@ -153,17 +152,17 @@ async function trace(H: Harness): Promise<string[]> {
   CLIMB_TUNE.ledges = 'before';
   // (And the wall climb's, item B: these scenes press into faces the climb would take.)
   CLIMB_TUNE.wall = 'before';
-  // (And Stairs II's step-up mend, held to its own day one in playerStepUp.test.ts: at 144 frames a second it puts the collider where
-  // the body is before every move, which these scenes would show.)
-  LOCO_TUNE.step.rule = 'before';
-  const before = await trace(Today);
+  // (And Stairs II's step-up mend, held by playerStepUp.test.ts: at 144 frames a second it puts the collider where the body is
+  // before every move, which these scenes would show. Off here, `loadStepUpOff`, its switch's 'before' until movement wave
+  // 0's part 0e took the switch out.)
+  const [TodayOff] = await loadStepUpOff<Harness>();
+  const before = await trace(TodayOff);
   // Movement wave 0, part 0b1: the jump mend is no switch's and moves every flight's frames, so the day one is held on today's
   // harness with the mend taken out (`unmendedTexts`, the harness before the mend to the bit), by e2b9776's own trace where
   // git hands it over and by the digest recorded from it (BODY_TRACE) where it cannot; today's own trace by its digest
   // (MENDED_TRACE).
-  const [unmended] = await loadUnmended<Harness>();
+  const [unmended] = await loadUnmended<Harness>(stepUpOffTexts());
   const un = await trace(unmended);
-  LOCO_TUNE.step.rule = 'mended';
   resetClimbTune();
   climbTwoBefore();
   const on = await trace(Today);

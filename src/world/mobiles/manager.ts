@@ -39,6 +39,7 @@ import { STEP_STATS, STEP_TUNE, tuneStep, type StepTune } from './stepUp.ts';
 import { keepsSpot, PERCH_TUNE, perchesAgain, perchNear, perchSpawn, perchStep, perchSurface, perchTimedOut, tunePerch, type PerchTune } from './perch.ts';
 import type { FloorAnswer } from '../placedTiers.ts';
 import { groundUnder } from './groundProbe.ts';
+import { T_SLOPE } from './slopeTilt.ts';
 import { describeRoles, rolesFor } from './packClips';
 import type { BodyInput } from './shape';
 import type { MobileEntry } from './types';
@@ -1346,6 +1347,8 @@ export class MobileManager {
     }
     const i = lodInput;
     i.dist = dist;
+    // The distance its tier is judged at, for the slope tilt's fade past the near tier (movement wave 0, part 0f).
+    m.camDist = dist;
     i.onScreen = onScreen;
     i.nearScreen = nearScreen;
     i.busy = m.busy;
@@ -1734,6 +1737,34 @@ export class MobileManager {
       if (moved) n++;
     }
     return n;
+  }
+
+  /**
+   * For `__debug.slopeTilt` (movement wave 0, part 0f): how many bodies out may tilt, how many are pitched now and the most
+   * of it in degrees, the ground's pairs of reads they have taken since each was stood, and the nearest few tilted, each
+   * with its distance, its pitch and the slope it last read. Allocates: nothing in a frame calls it.
+   */
+  tiltReport(): Record<string, unknown> {
+    let may = 0;
+    let pitched = 0;
+    let most = 0;
+    let reads = 0;
+    const rows: { who: string; key: number; metres: number; pitchDeg: number; slopeDeg: number }[] = [];
+    const deg = (r: number) => Number(((r * 180) / Math.PI).toFixed(2));
+    for (const m of this.live) {
+      const t = m.tilt;
+      if (!t) continue;
+      may++;
+      reads += t.reads;
+      const p = t.pitch;
+      if (p !== 0) {
+        pitched++;
+        most = Math.max(most, Math.abs(p));
+        rows.push({ who: m.label, key: m.key, metres: Number(m.camDist.toFixed(1)), pitchDeg: deg(p), slopeDeg: deg(t.st[T_SLOPE]) });
+      }
+    }
+    rows.sort((a, b) => a.metres - b.metres);
+    return { bodies: this.live.length, mayTilt: may, pitched, mostDeg: deg(most), reads, nearest: rows.slice(0, 12) };
   }
 
   /** For `__debug.mobileCull`: every mobile's world sphere, whether it is on and near the screen, drawn, casting, and its tier. */

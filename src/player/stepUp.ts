@@ -32,17 +32,16 @@
 //    top over the floor under the body's middle) is a wall at every rate: the controller's own lift onto it is undone by
 //    asking the move again with its step-up off (put back at once, its own numbers read off it).
 //
-// Under `LOCO_TUNE.step.rule` 'before' none of it runs and the movement is 33d3e67's to the bit. Fighters have the
-// player's own controller and stall the same way; `walk` is the whole mend in one call for them (not yet taken: NPCs on
-// stairs come later). Pure of the page: the engine's calls come in through small shapes, the numbers through kept records.
+// Fighters have the player's own controller and stall the same way; `walk` is the whole mend in one call for them (not
+// yet taken: NPCs on stairs come later). Pure of the page: the engine's calls come in through small shapes, the numbers
+// through kept records.
 import { RAPIER } from '../core/physics.ts';
-import { LOCO_TUNE } from '../anim/locoTune.ts';
+import { STEP_UP_REG } from './stepUpTune.ts';
 
-/**
- * The controller's own step-up height, metres (`Player.makeBody`'s `enableAutostep(0.5, ...)`, and the fighters'
- * `FIGHTER_BODY.autostep`): the tallest riser stepped. Held equal to that call by `playerStepUp.test.ts`.
- */
-export const STEP_HEIGHT = 0.5;
+// The step's height, the tallest riser stepped, is the owner's dial (movement wave 0, part 0d: `STEP_UP.height` in
+// `stepUpTune.ts`, 0.5 m as shipped), read here from its register (`STEP_UP_REG[0]`) wherever the step casts or calls a
+// riser a wall, as the controller's own step-up (`enableAutostep`, in `Player.makeBody`, the harness and the fighters'
+// `applyBody`) reads it, so the two never part. `playerStepUp.test.ts` holds both to it.
 /** A move that went less than this share of the way asked across the ground was cut short (by a riser, or a wall). */
 export const CUT = 0.95;
 /** The capsule is lifted this much past the riser and the offset before it goes across, metres: its sphere clears the nosing. */
@@ -194,7 +193,7 @@ export class StepUp {
   }
 
   /**
-   * Before the move, under 'mended', where the rule reaches the body and the slope rule found nothing under it to stand on
+   * Before the move, where the rule reaches the body and the slope rule found nothing under it to stand on
    * (`at.supported` false: the controller calls a body grounded that touches a face whose normal is level, which is how a
    * body pressed against a sheer wall in the air reads): a floor looked for straight down from the feet, within the step's
    * height and the controller's offset. None, and the rule does not reach the body this frame (`at.ruled` false): its
@@ -205,7 +204,7 @@ export class StepUp {
    */
   reach(world: StepWorld, body: RAPIER.RigidBody | undefined, collider: RAPIER.Collider | undefined, pass?: (c: RAPIER.Collider) => boolean): void {
     const a = this.at;
-    if (LOCO_TUNE.step.rule !== 'mended' || !a.ruled || a.supported) return;
+    if (!a.ruled || a.supported) return;
     // The capsule itself cast straight down from where the body stands: a floor anywhere under it (a tread under its side,
     // wedged on the next nosing) is met, and a wall it is pressed against in the air, passed alongside, is not.
     let shape = this.shape;
@@ -223,18 +222,18 @@ export class StepUp {
     d.y = -1;
     d.z = 0;
     this.casts++;
-    if (world.castShape(f, this.rot, d, shape, 0, a.off + STEP_HEIGHT, false, undefined, a.filter, collider, body, pass) === null) a.ruled = false;
+    if (world.castShape(f, this.rot, d, shape, 0, a.off + STEP_UP_REG[0], false, undefined, a.filter, collider, body, pass) === null) a.ruled = false;
   }
 
   /**
-   * Before the move: under 'mended', where the rule reaches the body (on its feet on the ground: `at.ruled`, written before
+   * Before the move: where the rule reaches the body (on its feet on the ground: `at.ruled`, written before
    * this), the collider put where the body is, by the engine's own single-precision sums (the body's place, then the
    * collider's own place over it), so a collider the physics' step already put there moves by no bit. In the air it is left
    * where it was: a fall, a jump and a Jedi's wall moves are as they were (see the lesson in CLAUDE.md on the wall rebound).
    */
   sync(collider: StepCollider): void {
     const a = this.at;
-    if (LOCO_TUNE.step.rule !== 'mended' || !a.ruled) return;
+    if (!a.ruled) return;
     const p = this.put;
     p.x = Math.fround(a.x);
     p.y = Math.fround(Math.fround(a.y + a.lift) + Math.fround(a.localY));
@@ -244,7 +243,7 @@ export class StepUp {
   }
 
   /**
-   * After the controller's move `mv` from the feet in `at`, under 'mended', where the rule reaches the body and the
+   * After the controller's move `mv` from the feet in `at`, where the rule reaches the body and the
    * controller met a face it calls a wall: the riser ahead measured (its top over the floor under the body's middle). One
    * taller than the step is a wall: a lift the controller gave the body onto it is undone (the move asked again with its
    * step-up off). One within it, where the move fell short across the ground, is stepped: the capsule cast up past its top,
@@ -257,7 +256,6 @@ export class StepUp {
     this.took = false;
     this.walled = false;
     this.stands = false;
-    if (LOCO_TUNE.step.rule !== 'mended') return false;
     const a = this.at;
     if (!a.ruled) {
       this.floor = Number.NaN;
@@ -286,7 +284,7 @@ export class StepUp {
     let wz = 0;
     let px = 0;
     let pz = 0;
-    let liftY = a.y + STEP_HEIGHT - a.off - RISE_MIN;
+    let liftY = a.y + STEP_UP_REG[0] - a.off - RISE_MIN;
     let lifting = false;
     let lx = 0;
     let lz = 0;
@@ -362,27 +360,27 @@ export class StepUp {
       ray.origin.y = a.y + r;
       ray.origin.z = cut ? wz - pz * PROBE_PAST : lz - lpz * PROBE_PAST;
       this.casts++;
-      const before = world.castRayAndGetNormal(ray, r + off + STEP_HEIGHT, true, undefined, a.filter, collider, body, pass);
+      const before = world.castRayAndGetNormal(ray, r + off + STEP_UP_REG[0], true, undefined, a.filter, collider, body, pass);
       if (before !== null) {
         floor = a.y + r - before.timeOfImpact;
         this.floor = floor;
       } else {
         const known = this.floor;
-        if (known >= a.y - off - STEP_HEIGHT && known <= a.y + r) floor = known;
+        if (known >= a.y - off - STEP_UP_REG[0] && known <= a.y + r) floor = known;
       }
     }
     // The top: straight down just past where a face was touched (into it, along its own normal), from over the step's
     // height. Its height over the floor is the riser. The lift's first: one taller than the step is a wall, and the
     // controller's own lift onto it (its step-up reaches its height and its offset) is undone from its first frame, so the
     // feet never start up such a face.
-    const topFrom = a.y + STEP_HEIGHT + PROBE_OVER;
+    const topFrom = a.y + STEP_UP_REG[0] + PROBE_OVER;
     if (lifting) {
       ray.origin.x = lx + lpx * PROBE_PAST;
       ray.origin.y = topFrom;
       ray.origin.z = lz + lpz * PROBE_PAST;
       this.casts++;
       const lt = world.castRayAndGetNormal(ray, topFrom - floor + RISE_MIN, true, undefined, a.filter, collider, body, pass);
-      if (lt !== null && topFrom - lt.timeOfImpact - floor > STEP_HEIGHT + 1e-6) {
+      if (lt !== null && topFrom - lt.timeOfImpact - floor > STEP_UP_REG[0] + 1e-6) {
         this.riser = topFrom - lt.timeOfImpact - floor;
         this.why = 'a wall: the riser is taller than the step';
         this.unlift(controller, mv, collider, pass);
@@ -406,7 +404,7 @@ export class StepUp {
     const topY = topFrom - top.timeOfImpact;
     const riser = topY - floor;
     this.riser = riser;
-    if (riser > STEP_HEIGHT + 1e-6) {
+    if (riser > STEP_UP_REG[0] + 1e-6) {
       this.why = 'a wall: the riser is taller than the step';
       if (lifted) this.unlift(controller, mv, collider, pass);
       return false;

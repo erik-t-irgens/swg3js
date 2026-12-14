@@ -113,6 +113,8 @@ import { BLADE_SWING, SABER_SWINGS, bladeSwingReport, borrowSwingFigures, noteBl
 // more body filling the same struct rather than a second set of rules that has to be kept in step.
 import { BRAIN_TUNE, decide, type BrainSelf, type BrainTarget, type Decision } from './mobiles/brain.ts';
 import type { MobileState } from './mobiles/types';
+// The player's step-up dials, which a fighter climbs by too (the fighters' console reports them).
+import { STEP_UP } from '../player/stepUpTune.ts';
 // How it stands, aims and is held up: the pure half, which a node test drives with a real physics
 // world rather than a mirror. Every number of the controller's is the player's own.
 import { FIGHTER_BODY, POSTURE_TUNE, STANCE_TUNE, aimMode, aimPointFor, applyBody, bodyShare, capsuleDrop, capsuleDropFor, capsuleHalfFor, capsuleTopFor, easeAngle, fallSpeed, fighterPush, firePatterns, paceInPosture, postureFor, postureTransitionNames, settleFooting, spineShare, stanceFor, stepAimFix, tuneFighterBody, tunePosture, tuneStance, wrapAngle, type AimWhen, type FighterBody, type Footing, type Posture, type PostureInput, type PostureTune, type Stance, type StanceInput, type StanceTune } from './fighterStance.ts';
@@ -4330,6 +4332,14 @@ export class NpcManager {
    */
   setPushBodies(on: boolean): void {
     fighterPush(on);
+    this.applyBodies();
+  }
+
+  /**
+   * Every fighter already out has its controller set again by `applyBody`, as one stood afterwards does: whenever the push
+   * or the player's step-up dials (movement wave 0, part 0d, `src/player/stepUpTune.ts`) move, since `applyBody` reads both.
+   */
+  applyBodies(): void {
     for (const n of this.npcs) applyBody(n.controller);
   }
 
@@ -4588,7 +4598,11 @@ export class NpcManager {
         for (const n of this.npcs) n.setTier(this.tier);
       }
       if (body) {
-        tuneFighterBody(body);
+        // A key the body does not have is told so rather than passed over (the step among them: a fighter's is the
+        // player's own dials).
+        const words: string[] = [];
+        tuneFighterBody(body, words);
+        for (const w of words) console.warn(w);
         // The controller's numbers go on to every fighter already out, and so now does the shape:
         // the low capsule is a number the owner will want to try live, and a knob that only
         // reached bodies stood afterwards would be a knob that looked as though it did nothing.
@@ -4605,6 +4619,8 @@ export class NpcManager {
       stance: { ...STANCE_TUNE },
       postures: { ...POSTURE_TUNE },
       body: { ...FIGHTER_BODY },
+      // What every fighter climbs: the player's own step-up dials (movement wave 0, part 0d).
+      stepUp: { ...STEP_UP },
       brain: { ...BRAIN_TUNE },
       // The ladder, the movement and what the cover search has cost. `cover.blockers` reading 0
       // over a session in a town is the one way this wave quietly does nothing: it means nothing

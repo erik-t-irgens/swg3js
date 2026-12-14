@@ -75,11 +75,6 @@ function frameIn(dt: number, dx: number, extra: number, deg = 0, grounded = true
   const big = new DrawnHeight();
   big.step(frameIn(1 / 60, 0.03, 0.9), tune);
   ok(big.offset === -tune.lagMost, `a pop past \`lagMost\` (0.9 m) is held to it (${big.offset} m)`);
-  const off = T();
-  off.rule = 'before';
-  const before = new DrawnHeight();
-  for (let i = 0; i < 30; i++) before.step(frameIn(1 / 60, 0.03, i === 3 ? 0.25 : 0), off);
-  ok(before.offset === 0 && before.popped === 0, 'under \'before\' the drawn body is the capsule, every frame');
 }
 
 // ---- the player's hand-overs ----------------------------------------------------------------------------------------------------

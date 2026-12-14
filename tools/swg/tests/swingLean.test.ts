@@ -10,14 +10,12 @@
 // the mend. The cause found: the swing's spine keys are turns against the pelvis, so over the legs the whole upper
 // body takes the legs' hips instead of the swing's own; Jedi Academy's medium and strong swings bend the hips 16 to 30
 // degrees into the strike, the back-pedal 8.5 and a walk 13, so the swing stood further back and passed higher. The
-// mend (`ANIM_TUNE.swingPelvis` 'mended') stands the swing's spine on its own pelvis; 'before' is 7424bad's to the bit,
-// that commit's rig loaded out of git (a recorded digest for when git cannot answer). At 30, 60 and 144 frames a second,
-// with a mutation of the mend shown to fail.
+// mend stands the swing's spine on its own pelvis; undone (its switch's 'before' until movement wave 0's part 0e) it is
+// 7424bad's. At 30, 60 and 144 frames a second, with a mutation of the mend shown to fail.
 //
 // `rig.ts` reaches the parts character, which node's type stripping refuses, and names modules without their
 // extensions: served a stub and the extensions by the resolve hook `jkaSpine.test.ts` uses.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -37,8 +35,7 @@ export async function resolve(s, c, next) {
 register('data:text/javascript,' + encodeURIComponent(hook));
 
 const { CharacterRig } = await import('../../../src/player/rig.ts');
-const { ANIM_TUNE } = await import('../../../src/anim/animTune.ts');
-const { oldTexts, REPO } = await import('./oldModules.ts');
+const { REPO } = await import('./oldModules.ts');
 type Rig = InstanceType<typeof CharacterRig>;
 
 let checks = 0;
@@ -50,10 +47,6 @@ const ok = (cond: boolean, what: string) => {
 const note = (what: string) => console.log(`note ${what}`);
 const DEG = 180 / Math.PI;
 const f1 = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
-/** The commit wave 2b was built on (the polish round). */
-const BEFORE_2B = '7424bad';
-/** The digest of the rig's 'before' trace, recorded from 7424bad's own rig: what a checkout with no history is held to. */
-const BEFORE_TRACE = 'fcf21c3c28230036';
 
 // ---- the rig, read off the GLB (or a skeleton of ours) -----------------------------------------------------------------
 interface Bone { name: string; parent: number; t: number[]; q: number[] }
@@ -209,16 +202,22 @@ function endStep(Cls: typeof CharacterRig, fps: number): number {
 }
 
 // ---- the cause: over the legs the swing's upper body takes the legs' hips ------------------------------------------------
+// (7424bad's rig, the mend's switch `swingPelvis` at its 'before' until movement wave 0's part 0e took the switch out, is
+// today's with the mend undone: the swing's turn onto its own pelvis never asked. The day one that held the switch's
+// 'before' to 7424bad's rig out of git went with the switch.)
+const rigSrc = readFileSync(join(REPO, 'src/player/rig.ts'), 'utf8').replace(/\r\n/g, '\n');
+const SWING_TURN = '  private swingTurn(bone: THREE.Bone, out: THREE.Quaternion): boolean {\n    const ride';
+assert.ok(rigSrc.includes(SWING_TURN), 'the mend is found, to be undone');
+const Before = await loadRig(new Map([['src/player/rig.ts', rigSrc.replace(SWING_TURN, '  private swingTurn(bone: THREE.Bone, out: THREE.Quaternion): boolean {\n    return false;\n    const ride')]]));
 {
-  ANIM_TUNE.swingPelvis = 'before';
   const lines: string[] = [];
   let worstBack = 0;
   let worstUp = 0;
   for (const s of swingsHere) {
-    const stand = swingRun(CharacterRig, s, null, 60).rows;
+    const stand = swingRun(Before, s, null, 60).rows;
     const parts = [`${s} standing: chest ${f1(meanOf(stand, 'chest'))}, lowest reach ${f1(lowestReach(stand))}`];
     for (const [state, clip] of legsHere) {
-      const over = swingRun(CharacterRig, s, state, 60).rows;
+      const over = swingRun(Before, s, state, 60).rows;
       const dChest = meanOf(over, 'chest') - meanOf(stand, 'chest');
       const dReach = lowestReach(over) - lowestReach(stand);
       parts.push(`over ${clip}: chest ${f1(dChest)}, lowest reach ${f1(dReach)}`);
@@ -229,18 +228,17 @@ function endStep(Cls: typeof CharacterRig, fps: number): number {
     }
     lines.push(parts.join('; '));
   }
-  for (const l of lines) note(`'before' (7424bad): ${l}`);
-  ok(worstBack < -8 && worstUp > 5, `'before': a medium or strong swing over the back-pedal or a walk stands its chest up to ${(-worstBack).toFixed(1)} degrees further back than the same swing standing, and its lowest reach passes up to ${worstUp.toFixed(1)} degrees higher: the owner's lean back`);
+  for (const l of lines) note(`the mend undone (7424bad's): ${l}`);
+  ok(worstBack < -8 && worstUp > 5, `the mend undone (7424bad's): a medium or strong swing over the back-pedal or a walk stands its chest up to ${(-worstBack).toFixed(1)} degrees further back than the same swing standing, and its lowest reach passes up to ${worstUp.toFixed(1)} degrees higher: the owner's lean back`);
   // The quarter turn toward the view is a turn about the up axis: it moves nothing of the lean or the reach's height.
   const s = swingsHere[0];
-  const flat = swingRun(CharacterRig, s, legsHere[0][0], 60, 0).rows;
-  const turned = swingRun(CharacterRig, s, legsHere[0][0], 60, 0.6).rows;
+  const flat = swingRun(Before, s, legsHere[0][0], 60, 0).rows;
+  const turned = swingRun(Before, s, legsHere[0][0], 60, 0.6).rows;
   ok(worstApart(flat, turned.map((r, i) => ({ chest: flat[i].chest, reach: r.reach }))) < 0.05, `the torso's turn toward the view (0.6 rad about the up axis, as the quarter turn and the view's turn give it) leaves the reach's height where it was (worst ${worstApart(flat, turned.map((r, i) => ({ chest: flat[i].chest, reach: r.reach }))).toFixed(3)} degrees): it is not the cause`);
 }
 
 // ---- the mend: the swing's spine on its own pelvis --------------------------------------------------------------------------
 for (const fps of [30, 60, 144]) {
-  ANIM_TUNE.swingPelvis = 'mended';
   let worst = 0;
   for (const s of swingsHere) {
     const stand = swingRun(CharacterRig, s, null, fps).rows;
@@ -248,15 +246,12 @@ for (const fps of [30, 60, 144]) {
   }
   ok(worst < 0.5, `'mended', at ${fps} frames a second: every swing over every one of the legs leans and reaches as it does standing (worst ${worst.toFixed(3)} degrees apart, frame for frame, its fades done)`);
   // And as each swing ends the chest goes back onto the legs over the swing's own fade, by no more a frame than the legs
-  // and the swing move it themselves ('before''s own end).
-  ANIM_TUNE.swingPelvis = 'before';
-  const stepB = endStep(CharacterRig, fps);
-  ANIM_TUNE.swingPelvis = 'mended';
+  // and the swing move it themselves (the mend undone's own end).
+  const stepB = endStep(Before, fps);
   const stepM = endStep(CharacterRig, fps);
-  ok(stepM < stepB + 6 * (60 / fps), `'mended', at ${fps} frames a second: as a swing over the legs ends, the chest goes back onto the legs' hips with no jump (at most ${stepM.toFixed(1)} degrees a frame, 'before' ${stepB.toFixed(1)})`);
+  ok(stepM < stepB + 6 * (60 / fps), `'mended', at ${fps} frames a second: as a swing over the legs ends, the chest goes back onto the legs' hips with no jump (at most ${stepM.toFixed(1)} degrees a frame, the mend undone ${stepB.toFixed(1)})`);
 }
 
-// ---- 'before' is 7424bad's rig, to the bit ----------------------------------------------------------------------------------
 async function loadRig(texts: Map<string, string>): Promise<typeof CharacterRig> {
   const dir = mkdtempSync(join(tmpdir(), 'swing-rig-'));
   const three = import.meta.resolve('three');
@@ -281,29 +276,6 @@ async function loadRig(texts: Map<string, string>): Promise<typeof CharacterRig>
     rmSync(dir, { recursive: true, force: true });
   }
 }
-{
-  const old = oldTexts(['src/player/rig.ts'], BEFORE_2B);
-  const OldRig = old ? await loadRig(old) : null;
-  ANIM_TUNE.swingPelvis = 'before';
-  const all: number[] = [];
-  for (const fps of [30, 60, 144]) {
-    for (const s of swingsHere) {
-      for (const legs of [null, ...legsHere.map(([st]) => st)]) {
-        const now = swingRun(CharacterRig, s, legs, fps).trace;
-        all.push(...now);
-        if (OldRig) {
-          const then = swingRun(OldRig, s, legs, fps).trace;
-          ok(now.length === then.length && now.every((x, i) => Object.is(x, then[i])), `day one, ${s} ${legs ? `over ${legs}` : 'standing'} at ${fps}: 'before' is ${BEFORE_2B}'s rig, every bone's turn every frame`);
-        }
-      }
-    }
-  }
-  const digest = createHash('sha1').update(all.join(',')).digest('hex').slice(0, 16);
-  if (OldRig) note(`the 'before' trace's digest is ${digest} (BEFORE_TRACE, which a checkout with no history is held to; ${onDisk ? 'the human male rig' : 'the test\'s own skeleton'})`);
-  else note(`git cannot hand over ${BEFORE_2B}'s rig here: the 'before' trace is held to the digest recorded from it`);
-  if (onDisk) ok(digest === BEFORE_TRACE, `and its digest is the one recorded from ${BEFORE_2B}'s own rig on the human male (${digest})`);
-  else ok(!!OldRig, 'without the rig on disk, git answers the day-one comparison');
-}
 
 // ---- a mutation of the mend fails its check -----------------------------------------------------------------------------------
 {
@@ -311,7 +283,6 @@ async function loadRig(texts: Map<string, string>): Promise<typeof CharacterRig>
   const from = 'out.copy(parent.quaternion).invert().multiply(swingQ);';
   assert.ok(src.includes(from), 'the mutation finds the mend');
   const Mutant = await loadRig(new Map([['src/player/rig.ts', src.replace(from, 'out.copy(parent.quaternion).invert().multiply(parent.quaternion);')]]));
-  ANIM_TUNE.swingPelvis = 'mended';
   let worst = 0;
   for (const s of swingsHere) {
     const stand = swingRun(Mutant, s, null, 60).rows;
@@ -346,11 +317,9 @@ async function loadRig(texts: Map<string, string>): Promise<typeof CharacterRig>
   const endLine = '      this.swingFading = this.override;\n      this.override = null;';
   assert.ok(src.includes(endLine), 'the mutation finds the swing let go at its end');
   const EndMutant = await loadRig(new Map([['src/player/rig.ts', src.replace(endLine, '      this.override = null;')]]));
-  ANIM_TUNE.swingPelvis = 'mended';
   const jumpMutant = endStep(EndMutant, 60);
   const jumpRule = endStep(CharacterRig, 60);
   ok(jumpMutant > jumpRule + 3, `mutation: a swing let go at its end without its fading weight: the chest drops onto the legs' hips in one frame (${jumpMutant.toFixed(1)} degrees a frame against the rule's ${jumpRule.toFixed(1)})`);
 }
 
-ANIM_TUNE.swingPelvis = 'mended';
 console.log(`swingLean: ${checks} checks passed`);

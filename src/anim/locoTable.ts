@@ -485,12 +485,11 @@ export function stairCyclePick(pick: LocoPick, kind: 'trimmed' | 'legs' | 'whole
 }
 
 /**
- * The stairs wave: which cycle a stair pick plays under the tune (`stairs.cycle`, `stairs.mirror`): an upstairs clip's
- * trimmed loop, a downstairs clip's mirrored cycle of the kind asked, or null for the clip as it stands ('before', or a
- * downstairs clip under the mirror's 'off').
+ * The stairs wave: which cycle a stair pick plays under the tune's `stairs.mirror`: an upstairs clip's trimmed loop, a
+ * downstairs clip's mirrored cycle of the kind asked, or null for the clip as it stands (a downstairs clip under the
+ * mirror's 'off').
  */
-export function cycleKindOf(pick: LocoPick, cycle: string, mirror: string): 'trimmed' | 'legs' | 'whole' | null {
-  if (cycle !== 'trimmed') return null;
+export function cycleKindOf(pick: LocoPick, mirror: string): 'trimmed' | 'legs' | 'whole' | null {
   if (pick.made === MADE_STAIRS_UP || pick.made === MADE_STAIRS_RUN_UP) return 'trimmed';
   return mirror === 'legs' ? 'legs' : mirror === 'whole' ? 'whole' : null;
 }

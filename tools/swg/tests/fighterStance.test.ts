@@ -51,6 +51,7 @@ import {
   wrapAngle,
   type Footing,
 } from '../../../src/world/fighterStance.ts';
+import { STEP_UP, resetStepUp, tuneStepUp } from '../../../src/player/stepUpTune.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -63,6 +64,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', '..');
 const playerSrc = readFileSync(join(root, 'src', 'player', 'player.ts'), 'utf8');
+const fighterSrc = readFileSync(join(root, 'src', 'world', 'fighterStance.ts'), 'utf8');
 
 // --- 1: the numbers are the player's ------------------------------------------------------------
 //
@@ -70,8 +72,20 @@ const playerSrc = readFileSync(join(root, 'src', 'player', 'player.ts'), 'utf8')
 
 {
   const has = (text: string): boolean => playerSrc.includes(text);
-  ok(has('controller.enableAutostep(0.5, 0.2, true)'), "the player's own autostep is half a metre with a tread of 0.2");
-  ok(FIGHTER_BODY.autostep === 0.5 && FIGHTER_BODY.autostepWidth === 0.2, 'and a fighter climbs exactly that');
+  // (Movement wave 0, part 0d: the step-up is the owner's two dials, `STEP_UP` in src/player/stepUpTune.ts, 0.5 m with a
+  // 0.2 m tread as shipped, which the player's controller and every fighter's read; a fighter has no step of its own.)
+  ok(has('controller.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true)'), "the player's own autostep is the step-up dials");
+  ok(STEP_UP.height === 0.5 && STEP_UP.tread === 0.2, 'which ship at half a metre with a tread of 0.2');
+  ok(!('autostep' in FIGHTER_BODY) && !('autostepWidth' in FIGHTER_BODY) && fighterSrc.includes('c.enableAutostep(STEP_UP_REG[0], STEP_UP_REG[1], true);'), 'and a fighter climbs exactly those, read in `applyBody`: no step of its own');
+  {
+    const seen: number[] = [];
+    const rec = { enableAutostep: (h: number, w: number) => seen.push(h, w), setMaxSlopeClimbAngle: () => {}, setMinSlopeSlideAngle: () => {}, enableSnapToGround: () => {}, setApplyImpulsesToDynamicBodies: () => {}, setCharacterMass: () => {} };
+    tuneStepUp({ height: 0.65, tread: 0.12 });
+    applyBody(rec);
+    resetStepUp();
+    applyBody(rec);
+    ok(seen.join(' ') === '0.65 0.12 0.5 0.2', `and moving the dials moves what a fighter's controller is set to (${seen.join(' ')})`);
+  }
   ok(has('setMaxSlopeClimbAngle((55 * Math.PI) / 180)') && has('setMinSlopeSlideAngle((60 * Math.PI) / 180)'), "the player's slopes are 55 up and 60 before it slides");
   ok(near(FIGHTER_BODY.slopeClimb, (55 * Math.PI) / 180, 1e-12) && near(FIGHTER_BODY.slopeSlide, (60 * Math.PI) / 180, 1e-12), 'and a fighter walks the same ones');
   ok(has('enableSnapToGround(0.35)') && FIGHTER_BODY.snap === 0.35, 'the snap to the ground is the same 0.35');
@@ -116,6 +130,10 @@ const playerSrc = readFileSync(join(root, 'src', 'player', 'player.ts'), 'utf8')
   ok(FIGHTER_BODY.radius === 0.05, 'a capsule never goes to nought: the engine hands back a handle that is not a handle for one');
   tuneFighterBody({ radius: 0.35 });
   ok(FIGHTER_BODY.radius === 0.35, 'and the shipped radius goes back');
+  const told: string[] = [];
+  const kept = JSON.stringify(FIGHTER_BODY);
+  tuneFighterBody({ autostep: 0.6, autostepWidth: 0.1 } as never, told);
+  ok(told.length === 2 && told[0].includes("'autostep'") && JSON.stringify(FIGHTER_BODY) === kept && !('autostep' in FIGHTER_BODY), `a key the body has not got (the step it once kept, the player's dials now) is told in words and changes nothing (${told[0]})`);
 }
 
 // --- 3: which carry it stands in ----------------------------------------------------------------

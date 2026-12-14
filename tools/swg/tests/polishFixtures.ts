@@ -1,12 +1,10 @@
-// The tunes as 62143fe shipped them (wave 2a and its fixes), before the owner's first look of 2026-11-15: every new
-// switch at its 'before' and the paces at the speeds they were started at. The suites written for that wave hold their
-// numbers under these; the polish's own suites (locoPolish.test.ts, animPolish.test.ts, jkaSpine.test.ts) hold the new
-// rules and hold these against 62143fe's own modules out of git. Not a test itself.
+// The tunes as 62143fe shipped them (wave 2a and its fixes), before the owner's first look of 2026-11-15: the paces at
+// the speeds they were started at. The suites written for that wave hold their numbers under these; the polish's own
+// suites (locoPolish.test.ts, animPolish.test.ts, jkaSpine.test.ts) hold the new rules. Not a test itself.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ANIM_TUNE_SHIPPED, type AnimTune } from '../../../src/anim/animTune.ts';
 import { LOCO_TUNE_SHIPPED, type LocoTune } from '../../../src/anim/locoTune.ts';
 
 const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -62,14 +60,5 @@ export function beforeLocoTune(): LocoTune {
   t.sideWalkClip = 'strafe';
   t.gunCarry = { pistol: 'split', carbine: 'split', rifle: 'split', heavy: 'split' };
   t.rate.byClass = { walk: 1, jog: 1, run: 1, sprint: 1 };
-  return t;
-}
-
-/** The imported clips' tune at 62143fe: the air, the water and the Jedi Academy spine each at 'before'. */
-export function beforeAnimTune(): AnimTune {
-  const t = JSON.parse(JSON.stringify(ANIM_TUNE_SHIPPED)) as AnimTune;
-  t.airRule = 'before';
-  t.swim.rule = 'before';
-  t.jkaSpine = 'before';
   return t;
 }

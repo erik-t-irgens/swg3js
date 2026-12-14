@@ -69,8 +69,12 @@ export interface StepTune {
   /** The switch: off, a mobile walks into a step exactly as it did before it could climb one. */
   on: boolean;
   /**
-   * The highest step any body climbs, metres, whatever its template says: the player's autostep,
-   * and the grid's own line between walked over and walked into.
+   * The highest step any body climbs, metres, whatever its template says: the player's autostep as
+   * shipped, and the grid's own line between walked over and walked into. It does not follow the
+   * player's step-up dial (movement wave 0, part 0d, `src/player/stepUpTune.ts`; the brief's question
+   * 5): a step raised for the bazaar squares is the player's and the fighters', not every
+   * creature's. Moved here, it must move with `AUTOSTEP` in `src/world/nav/gridRules.ts`, which is
+   * baked into every converted grid, so the grids are baked again.
    */
   most: number;
   /**

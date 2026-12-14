@@ -94,7 +94,11 @@ export interface MoveTune {
    * meets an obstacle as it always did).
    */
   vault: 'sprint' | 'run' | 'off';
-  /** A top at least this high over the feet is vaulted (the brief's start, 0.5: what the step-up's own 0.5 m climbs is no vault). */
+  /**
+   * A top at least this high over the feet is vaulted (the brief's start, 0.5: what the step-up's own 0.5 m climbs is no vault).
+   * Never under the step-up's height (movement wave 0, part 0d: the vault reads the higher of this and `STEP_UP.height` in
+   * `src/player/stepUpTune.ts`), so a step raised past it raises the vault's least with it.
+   */
   vaultLow: number;
   /** A top at most this high over the feet is vaulted (the brief's start, 1.25: about the hips' height, the clips' own hands stand 0.85 and 0.97 m up). */
   vaultHigh: number;

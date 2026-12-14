@@ -10,13 +10,8 @@ import type { ActiveClip, ClipHalf } from '../audio/clipEvents.ts';
 import { restWorld as restPlaces, type TargetSkeleton } from '../anim/fit.ts';
 import { phaseAt, sharedRate, timeAtPhase, type ClipFacts } from '../anim/locoPhase.ts';
 import { STAIR_WINDOWS, stairCyclesFor, type StairCycleFacts, type StairCycles } from '../anim/stairCycle.ts';
-import { ANIM_TUNE, watchJkaSpine } from '../anim/animTune.ts';
-import { applyJkaSpine, isJkaClip, rebaseJkaClips, spineRebaseFor } from '../anim/jkaSpine.ts';
+import { isJkaClip, rebaseJkaClips, spineRebaseFor } from '../anim/jkaSpine.ts';
 import { forgetMixerWrites, poseAtRest } from '../anim/poseReset.ts';
-
-// The Jedi Academy spine's switch moved (`__debug.anim({ tune: { jkaSpine } })`, its dial): every clip rebased so far
-// takes the keys the switch names, written in place (an event, never a frame).
-watchJkaSpine(() => applyJkaSpine(ANIM_TUNE.jkaSpine === 'mended'));
 
 export type RigState = 'idle' | 'walk' | 'run' | 'air' | 'seated' | 'swim' | 'float' | 'crouch' | 'crouchWalk' | 'crouchWalkBack' | 'stance' | 'strafeLeft' | 'strafeRight' | 'runBack' | 'walkBack' | 'runSaber' | 'walkSaber' | 'gunIdle' | 'gunWalk' | 'gunRun' | 'gunReadyIdle' | 'gunReadyWalk' | 'gunReadyRun' | 'gunAimIdle' | 'gunAimWalk' | 'gunAimRun' | 'kneel' | 'prone' | 'proneMove' | 'gunProneIdle' | 'gunProneMove' | 'gunProneReadyIdle' | 'gunProneReadyMove' | 'gunProneAimIdle' | 'gunProneAimMove' | 'hangBraced' | 'hangFree' | 'shimmyBracedL' | 'shimmyBracedR' | 'shimmyFreeL' | 'shimmyFreeR' | 'climbUpBraced' | 'climbUpFree' | 'wallStill' | 'wallUp' | 'wallDown' | 'wallLeft' | 'wallRight';
 
@@ -402,12 +397,12 @@ export class CharacterRig {
       }
     });
     // Jedi Academy's clips' spine rebased from the bind pose onto the game's own idle (src/anim/jkaSpine.ts): once a clip,
-    // before anything plays it, with the keys as converted kept for the switch (`ANIM_TUNE.jkaSpine`).
+    // before anything plays it.
     const idleClip = clips.find((c) => c.name === 'idle');
     if (idleClip && clips.some((c) => isJkaClip(c.name))) {
       const skel: { name: string; parent: string; rest: [number, number, number, number] }[] = [];
       for (const [name, b] of this.bones) skel.push({ name, parent: b.parent instanceof THREE.Bone ? b.parent.name : '', rest: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w] });
-      rebaseJkaClips(clips as never, spineRebaseFor(skel, idleClip as never), ANIM_TUNE.jkaSpine === 'mended');
+      rebaseJkaClips(clips as never, spineRebaseFor(skel, idleClip as never));
     }
     for (const clip of clips) {
       // The game's add_ clips (a blaster's shots) are deltas on whatever plays: made additive against the rest pose.
@@ -1927,17 +1922,15 @@ export class CharacterRig {
   }
 
   /**
-   * Wave 2b (`ANIM_TUNE.swingPelvis` 'mended'): a Jedi Academy swing riding the upper body alone stands on its own
+   * Wave 2b: a Jedi Academy swing riding the upper body alone stands on its own
    * pelvis. Its spine's keys are turns against the pelvis, so over the legs' pelvis the whole upper body took the legs'
    * hips: a medium or strong swing (its hips bent 16 to 30 degrees into the strike) over the back-pedal (8.5 degrees) or
    * a walk stood up to 30 degrees further back and passed over people. The turn from the legs' pelvis to the swing's own
    * at the swing's moment, for the lowest spine bone, so that bone and all above it stand in the figure as the
    * whole-body swing has them; by the swing's weight (a swing fading out under one chained on blended in by its own), so
-   * it comes and goes with the swings' fades. False (and `out` untouched) when no such swing rides, and always under
-   * 'before'.
+   * it comes and goes with the swings' fades. False (and `out` untouched) when no such swing rides.
    */
   private swingTurn(bone: THREE.Bone, out: THREE.Quaternion): boolean {
-    if (ANIM_TUNE.swingPelvis !== 'mended') return false;
     const ride = this.override && this.overrideUpper ? this.override : null;
     if (!ride && !this.swingFading) return false;
     const parent = bone.parent;

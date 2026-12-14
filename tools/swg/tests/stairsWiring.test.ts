@@ -34,9 +34,9 @@ const player = lines(read('src/player/player.ts'));
   const first = at(player, 'this.stairLoco();');
   const plan = at(player, 'const classes = this.loco.plan(lo);');
   ok(first >= 0 && plan > first, `the player hands last frame's stairs to the classes before the plan (lines ${first + 1}, ${plan + 1})`);
-  const measure = at(player, "sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';");
+  const measure = at(player, 'this.stairSense.step(this.physics.world, LOCO_TUNE.stairs);');
   const moved = at(player, 'this.stairMoved += mv.x * this.stairSense.ux + mv.z * this.stairSense.uz;', measure);
-  ok(measure > plan && moved > measure && moved - measure <= 4, `the sampler measures whenever the hips or the step read it, and the move along the stairs is counted after its step (lines ${measure + 1}, ${moved + 1})`);
+  ok(measure > plan && moved > measure && moved - measure <= 4, `the sampler measures on every step (since movement wave 0's part 0e, no switch's), and the move along the stairs is counted after its step (lines ${measure + 1}, ${moved + 1})`);
   const second = at(player, 'this.stairLoco();', first + 1);
   const handed = at(player, 'this.locoIn.stairMoved = this.stairMoved;', second);
   const zeroed = at(player, 'this.stairMoved = 0;', handed);
@@ -53,7 +53,7 @@ const player = lines(read('src/player/player.ts'));
 }
 {
   const remote = lines(read('src/net/remotePlayers.ts'));
-  const measure = at(remote, "sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';");
+  const measure = at(remote, 'if (fw) r.stairs.step(fw, LOCO_TUNE.stairs);');
   const frame = at(remote, 'stairFrameOf(r, PEER_IN);', measure);
   ok(measure > 0 && frame > measure, `another player's stairs are measured and handed to their legs (lines ${measure + 1}, ${frame + 1})`);
   const state = at(remote, 'rig.setState(state, r.speed, upper, PEER_LEGS);', frame);
@@ -71,7 +71,7 @@ const player = lines(read('src/player/player.ts'));
   const walker = lines(read('tools/swg/tests/stairsWaveBody.ts'));
   const stride = at(walker, 'fi.stride = stepping ? loco.step.stride : 1;');
   ok(
-    stride > 0 && walker[stride + 1] === 'fi.clear = stepping ? LOCO_TUNE.stairs.clear : 0;' && walker[stride + 2] === "fi.pin = (stepping || loco.stairEnd.pins) && LOCO_TUNE.stairs.pin === 'sole';" && walker[stride + 3] === 'stairFeetOf(sense, fi);' && walker[stride + 4] === 'fi.pivotL = stepping ? loco.step.pivotL : 0;' && walker[stride + 5] === 'fi.pivotR = stepping ? loco.step.pivotR : 0;' && at(walker, "sa.measure = LOCO_TUNE.ik.hips === 'steady' || LOCO_TUNE.stairs.stepRule === 'stairs';") > 0,
+    stride > 0 && walker[stride + 1] === 'fi.clear = stepping ? LOCO_TUNE.stairs.clear : 0;' && walker[stride + 2] === "fi.pin = (stepping || loco.stairEnd.pins) && LOCO_TUNE.stairs.pin === 'sole';" && walker[stride + 3] === 'stairFeetOf(sense, fi);' && walker[stride + 4] === 'fi.pivotL = stepping ? loco.step.pivotL : 0;' && walker[stride + 5] === 'fi.pivotR = stepping ? loco.step.pivotR : 0;' && at(walker, 'sense.step(b.physics.world as never, LOCO_TUNE.stairs);') > 0,
     `the tests' walker hands the feet and the sampler the player's own lines`,
   );
 }
