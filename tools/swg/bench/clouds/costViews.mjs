@@ -87,12 +87,34 @@ export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
 // lean's flight (`lean/1a`, on the raised budget) and flying drawn as on foot (`lean/1b`) are timed.
 export const COSTS_FLIGHT = [...COSTS_STANDARD, ...COSTS_STORMS].filter((c) => c.ship === true);
 
+// The clouds' layers experiment (14 December, the brief in the port's design folder, clouds-layers): the four views that stand in `six`
+// (the open view at dusk and the three flights), each with its twin in `three` (the six's cumulus and cirrus as they stand and a storm
+// deck as the worlds hold one: `stand.js`' `B.THREE`), ids the view's own and ' three'.
+export const COSTS_THREE = COSTS_STANDARD.filter((c) => c.stack === 'six').map((c) => ({ ...c, id: `${c.id} three`, stack: 'three' }));
+/**
+ * The layers experiment's sets: `--costs layers` the eleven of `both` and the four `three` twins (Timing A, what he would see); `--costs
+ * layers-low` the same fifteen with every alto and cirro layer off (`off`, switched off after the stack is stood: a world's Middle and
+ * High decks, the six's s4 to s6, the three's s6), the older shaper's layers gone on both sides (Timing B, and the low-only check's
+ * views); `--costs layers-cirrus` the fifteen with the High deck off as well as the experiment's own Middle deck (a world's High deck, the
+ * six's cirro layers s5 and s6, the three's s6), timed on the experiment's side alone by `--off-on` (Timing C, cirrus out too).
+ */
+const OFF_LOW = { start: ['Middle deck', 'High deck'], six: ['s4', 's5', 's6'], three: ['s6'] };
+const OFF_CIRRUS = { start: ['High deck'], six: ['s5', 's6'], three: ['s6'] };
+const withOff = (list, off) => list.map((c) => ({ ...c, off: off[c.stack ?? 'start'] ?? [] }));
+export const COSTS_LAYERS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_THREE];
+export const COSTS_LAYERS_LOW = withOff(COSTS_LAYERS, OFF_LOW);
+export const COSTS_LAYERS_CIRRUS = withOff(COSTS_LAYERS, OFF_CIRRUS);
+
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
   // Row 24a's item 7 (the calm twin and the storm light gate, `--costs gate`): every fair view (the standard five, Naboo's fair day),
   // where the calm twin is drawn, and every storm view (the stormy worlds, the far storms, the stood ones), where the gated program
   // is: Kashyyyk's storm-only deck over its low deck, where the gate skips most, and Dantooine's, its own low deck, where it skips nothing.
   if (name === 'gate') return [...COSTS_STANDARD, ...COSTS_FAIR, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_STOOD];
+  // The clouds' layers experiment's three sets (above).
+  if (name === 'layers') return COSTS_LAYERS;
+  if (name === 'layers-low') return COSTS_LAYERS_LOW;
+  if (name === 'layers-cirrus') return COSTS_LAYERS_CIRRUS;
   return name === 'storms2' ? COSTS_STORM_TWINS
     : name === 'step6b' ? [...COSTS_STANDARD, ...COSTS_STORM_TWINS]
     : name === 'split' ? COSTS_SPLIT

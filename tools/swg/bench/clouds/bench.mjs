@@ -8,7 +8,8 @@
 //        --ports <vite>[,<vite2>],<chrome> [--dials "@dials.json" | <json>] [--time [frames]] [--captures 5]
 //        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
-//        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
+//        [--time-dials [tree|base]]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved;
+//                     `base`, on the base instead: the layers experiment's Timing D, the experiment at 128 steps timed first in one order)
 //        [--dial-sets <file>]   (with --time: a JSON object of named dial sets; at each cost view on the tree every set is timed in
 //                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split;
 //                     row 24a: a set's `clouds` asks the clouds' debugging switches, `{ "clouds": { "ceiling": true } }`, put back after,
@@ -17,7 +18,11 @@
 //                     `storms2`, step 6b's storms at 20 and 70 km each beside its ground twin; `step6b`, the standard five and those); the standard five, or step 3's stormy
 //                     worlds at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's
 //                     far storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms
-//                     again from a ship in flight mode (`flip`, the flight flip of 4 December))
+//                     again from a ship in flight mode (`flip`, the flight flip of 4 December); the clouds' layers experiment's
+//                     `layers` (`both` and the four `six` views' twins in `three`), `layers-low` (those fifteen with every alto and cirro
+//                     layer off) and `layers-cirrus` (those fifteen with the High deck off as well as the Middle))
+//        [--off-on both|base|tree]   (with --time: the side a cost view's `off`, the layers it switches off once stood, is taken on;
+//                     both by default, the view as it stands on the other: the layers experiment's Timing C, the experiment alone)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
 //        [--tier-base high] [--tier-tree high]   (the quality tier each side is set to once it arrives, as a player sets it; High by
 //                     default: step 6's Medium and Low beside High, one commit on both sides)
@@ -141,6 +146,12 @@ const VIEWS = A.views ? selectViews(A.views) : TIME_FRAMES ? [] : selectViews('V
 
 // The cost views `--time` stands (`costViews.mjs`, shared with the machine's own bench): `--costs` names the set.
 const COSTS = costsFor(A.costs);
+// The clouds' layers experiment: `--off-on`, the side a cost view's `off` is taken on (both, the base alone or the tree alone).
+const OFF_ON = A['off-on'] === undefined || A['off-on'] === true ? 'both' : String(A['off-on']);
+if (!['both', 'base', 'tree'].includes(OFF_ON)) fail(`--off-on wants both, base or tree, not ${OFF_ON}`);
+// The layers experiment's Timing D: `--time-dials`, the side its dials are timed on (bare, the tree's, as it stood).
+const DIALS_ON = A['time-dials'] === undefined ? null : A['time-dials'] === true ? 'tree' : String(A['time-dials']);
+if (DIALS_ON !== null && !['base', 'tree'].includes(DIALS_ON)) fail(`--time-dials wants base or tree, not ${DIALS_ON}`);
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };
@@ -446,7 +457,9 @@ async function runCosts(cdp, build, built) {
   const t0 = now();
   try {
     const before = await cdp.ev('__bench.pipes()');
-    for (const c of COSTS) {
+    for (const c0 of COSTS) {
+      // The layers experiment: a view's `off` taken on the side `--off-on` names (both by default), the view as it stands on the other.
+      const c = OFF_ON === 'both' || OFF_ON === build ? c0 : { ...c0, off: undefined };
       await cdp.ev(`__bench.travel(${J(c.world)})`);
       const clock = c.clock ?? CLOCK;
       if (built.pinned !== clock) { await cdp.ev(`__bench.pin(${clock})`); built.pinned = clock; }
@@ -457,9 +470,10 @@ async function runCosts(cdp, build, built) {
       const rows = [];
       for (let i = 0; i < 3; i++) rows.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
       // Pass 3, W2b part D: `--time-dials` with `--dials`: on the tree, the same view timed again at once with the dials moved
-      // (settled again, three readings), then put back: a dial's cost at one moment, back to back (volumetrics.md's lesson).
+      // (settled again, three readings), then put back: a dial's cost at one moment, back to back (volumetrics.md's lesson). (The
+      // layers experiment: on the side `--time-dials` names, the tree's when it names none.)
       let rowsDials;
-      if (DIALS && A['time-dials'] === true && build === 'tree') {
+      if (DIALS && DIALS_ON === build) {
         await cdp.ev(`__bench.dials(${J(DIALS)})`);
         await settlePixels(cdp);
         rowsDials = [];
@@ -497,7 +511,7 @@ async function runCosts(cdp, build, built) {
       }
       // `--check`: the map held to its twin at this view (both slices where the build has two).
       const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
-      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}) };
+      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}), ...(Array.isArray(c.off) ? { off: c.off } : {}) };
       log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}`);
       await lock.renew(30 * 60000);
     }
@@ -529,6 +543,9 @@ async function main() {
   if (!builds.length) fail('nothing to run: give --base and/or --tree');
   const BENCH = benchHashOf(HERE);
   results.run = { started: new Date(started).toISOString(), args: process.argv.slice(2), clock: CLOCK, size: [W, H], settle: { mean: SETTLE_MEAN, over2: SETTLE_OVER2, capS: SETTLE_CAP / 1000, ratioMost: 1.3, least: 5 }, captures: CAPTURES, captureGapMs: CAPTURE_GAP, exposure: EXPOSURE, builds: builds.map(({ name, commit, sha, head, dirty, root }) => ({ name, commit, sha, head, dirty, root: P(root) })), views: VIEWS.map((v) => v.id), dials: DIALS, timeFrames: TIME_FRAMES, bench: BENCH, viewDefs: Object.fromEntries(VIEWS.map((v) => [v.id, J(v)])) };
+  // The layers experiment: the side a cost view's `off` was taken on, and the side `--time-dials` timed its dials on.
+  results.run.offOn = OFF_ON;
+  results.run.dialsOn = DIALS && DIALS_ON ? DIALS_ON : null;
   // `--base-from`: the base's views an earlier run of the same base can lend, their pictures copied in (a run that lent them
   // can lend them again, its own folder holding them and its results the same records).
   let lent = new Set();

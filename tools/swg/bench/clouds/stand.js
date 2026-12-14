@@ -180,21 +180,32 @@
   // ---- the stacks the stands use, by name (`stand5.js`, `cw.SIX`), or a list of layers as given
   const C = (v) => [v, v, v, v, v];
   B.SIX = [{ name: 's1', types: ['stratus'], base: 400, thickness: 400, cover: C(0.3) }, { name: 's2', types: ['stratocumulus'], base: 1200, thickness: 600, cover: C(0.35) }, { name: 's3', types: ['cumulus'], base: 2200, thickness: 1500, cover: C(0.35) }, { name: 's4', types: ['altocumulus'], base: 4500, thickness: 600, cover: C(0.4) }, { name: 's5', types: ['cirrocumulus'], base: 7500, thickness: 500, cover: C(0.4) }, { name: 's6', types: ['cirrus'], base: 9500, thickness: 1500, cover: C(0.45) }];
+  // The clouds' layers experiment (14 December): a three-layer test sky beside `six`, the six's cumulus (s3) and cirrus (s6) as they
+  // stand and a storm deck as the worlds hold one (cumulonimbus alone, cover nought at every level, so only its storms draw it; its base
+  // and top Naboo's: the low deck's 1,100 m to the storms' 10 km; its share by level Naboo's thunder, its storms' potential, so at the
+  // views' level 0 it is idle as Naboo's is: `cloudClimate.ts`' `thunderDecks`).
+  B.THREE = [B.SIX[2], B.SIX[5], { name: 'Storm deck', types: ['cumulonimbus'], shares: [[0, 0, 0.05, 0.1, 0.2]], base: 1100, thickness: 8900, cover: C(0), diurnal: 0 }];
   const STACKS = {
     towers: [{ name: 'towers', types: ['cumulus', 'cumulonimbus'], shares: [0.6, 0.4], base: 1200, thickness: 9000, cover: C(0.45) }],
     storm: [{ name: 'storm', types: ['cumulonimbus'], base: 1200, thickness: 9000, cover: C(0.5) }],
     close: [{ name: 'close', types: ['cumulus'], base: 900, thickness: 2200, cover: C(0.5) }],
     six: B.SIX,
+    three: B.THREE,
   };
   // Pass 3, W2b part C: a view whose `levelNow` is true has its level reached at once (`clouds({ level, now: true })`): under the
   // bench's held clock a hold eases over the clock and never moves from where it began. Every other view stands as it did.
-  const setStack = (stack, level, now) => {
-    const key = JSON.stringify([stack, level, !!now]);
+  // The layers experiment: a view may switch named layers off once its stack is stood (`off: ['Middle deck', 'High deck']`), each
+  // through the console's own edit (`clouds({ layer: { name, on: false } })`; a name the stack does not hold is answered in words and
+  // changes nothing). The list is part of the stack's key, so the next view stands its stack afresh with every layer as laid.
+  const setStack = (stack, level, now, off) => {
+    const offs = Array.isArray(off) ? off.filter((x) => typeof x === 'string') : [];
+    const key = JSON.stringify([stack, level, !!now, offs]);
     if (B.stackNow === key) return false;
     const n = now ? { now: true } : {};
     if (stack === 'start') D.clouds({ reset: true, level: level ?? 2, ...n });
     else if (typeof stack === 'string' && STACKS[stack]) D.clouds({ layers: STACKS[stack], level: level ?? 0, ...n });
     else if (Array.isArray(stack)) D.clouds({ layers: stack.map((l) => ({ ...l, cover: typeof l.cover === 'number' ? C(l.cover) : l.cover })), level: level ?? 0, ...n });
+    B.offSaid = offs.map((name) => { const r = D.clouds({ layer: { name, on: false } }); return { name, said: (r?.said ?? []).slice(0, 2) }; });
     B.stackNow = key;
     return true;
   };
@@ -304,7 +315,9 @@
       if (typeof v.clock === 'number') { if (B.pinned !== v.clock || Math.abs((await B.tau()) - v.clock) > 1e-3) out.pin = await B.pin(v.clock); }
       else out.clock = 'unpinned: the view gives no clock';
     }
-    out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true);
+    out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true, v.off);
+    // The layers experiment: the layers the view switched off, and what the console said to each (the stand's last).
+    if (Array.isArray(v.off)) out.off = B.offSaid ?? [];
     // The W2b fixer (part C's checker, item 5): the view's level reached. `clouds({ level })` eases a hold over the shared clock,
     // and the bench holds the clock, so a view drew whatever level the run held when its hold began (every W2a/W2b view stood at
     // the schedule's level). So the clock is pinned 200 s before the view's moment, the level asked there, and the clock pinned at
