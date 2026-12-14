@@ -44,7 +44,10 @@ export const PROGRESS_RULES = {
       /** 25, steady breath: the aimed spread after `steadyAfter` seconds aimed and still. */
       steady: 0.5,
       steadyAfter: 1,
-      /** 50, snap aim: the view's per-frame blend to the shoulder, twice as fast as today's 0.15 (1 - 0.85 x 0.85). */
+      /**
+       * 50, snap aim: the view's blend to the shoulder, a share each sixtieth of a second (a frame's at 60 frames a second,
+       * exact at every rate), twice as fast as today's 0.15 (1 - 0.85 x 0.85).
+       */
       aimRate: 0.2775,
     },
     melee: {

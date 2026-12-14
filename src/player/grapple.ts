@@ -47,6 +47,7 @@
 // moves live through `__debug.grapple({ tune })`.
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Physics } from '../core/physics.ts';
+import { SNAP_LOG } from '../core/exactEase.ts';
 import type { StatId } from '../progress/stats.ts';
 import type { HookableProp } from '../world/looseProps.ts';
 import type { Vehicle } from '../vehicles/vehicle.ts';
@@ -172,7 +173,11 @@ export const GRAPPLE_TUNE = {
   /** The sway's push across the rope (m/s²), and the speed that way past which it pushes no more. */
   swayAccel: 6,
   swayMax: 12,
-  /** The swing's drag across the rope in the air, per second. */
+  /**
+   * The swing's drag across the rope in the air: `swingDrag`/60 of that speed each sixtieth of a second, the share a frame it
+   * took at 60 frames a second, exact at every rate (movement wave 0, part 0c: `exactEase.ts`). So no longer a rate a second
+   * as it was written: about one while it is small against 60 (0.020003 at 0.02), above it as it grows, and 60 or more a snap.
+   */
   swingDrag: 0.02,
   /** Friction on the speed along a wall while touching one (m/s²), sparing the sway's own direction. */
   wallFriction: 6,
@@ -214,7 +219,12 @@ export const GRAPPLE_TUNE = {
   towHold: 0.3,
   /** The ground's (or the water's) drag on a towed body (m/s², against its level speed), in place of Jedi Academy's friction. */
   towFriction: 6,
-  /** A tow's swing across its rope, relative to its pivot, damped at this rate (1/s): a skier holding a line. */
+  /**
+   * A tow's swing across its rope, relative to its pivot, damped: a skier holding a line. `towDamp`/60 of it each sixtieth of
+   * a second, the share a frame it took at 60 frames a second, exact at every rate (part 0c). So no longer a rate a second
+   * (1/s) as it was written: about one while it is small against 60 (2.03 a second at 2), above it as it grows, and 60 or
+   * more a snap.
+   */
   towDamp: 2,
   /** Of a hull's weight, the level pull a hull at rest at the rope's first pull, and that nothing drives, resists (a budget carried between physics steps); 0 turns the brake off. */
   parkHold: 0.6,
@@ -2027,7 +2037,10 @@ export class Grapple {
           const ux = vel.x - pv.x;
           const uz = vel.z - pv.z;
           const along = ux * rx + uz * rz;
-          const k = Math.min(1, T.towDamp * dt);
+          // `towDamp`/60 of the swing across each sixtieth of a second (a snap from 60 a second up), the share a frame it
+          // took at 60 frames a second, exact at every rate (`exactEase.ts`).
+          const keepLog = Math.max(SNAP_LOG, Math.log1p(-Math.min(1, T.towDamp * (1 / 60))));
+          const k = -Math.expm1(keepLog * (dt * 60));
           vel.x -= (ux - rx * along) * k;
           vel.z -= (uz - rz * along) * k;
         }
@@ -2149,7 +2162,9 @@ export class Grapple {
       const uy = vel.y - pv.y;
       const uz = vel.z - pv.z;
       const radial = ux * rx + uy * ry + uz * rz;
-      const k = Math.min(1, T.swingDrag * dt);
+      // `swingDrag`/60 of the speed across each sixtieth of a second, as in `beforeMove`.
+      const keepLog = Math.max(SNAP_LOG, Math.log1p(-Math.min(1, T.swingDrag * (1 / 60))));
+      const k = -Math.expm1(keepLog * (dt * 60));
       vel.x -= (ux - rx * radial) * k;
       vel.y -= (uy - ry * radial) * k;
       vel.z -= (uz - rz * radial) * k;
@@ -2597,7 +2612,10 @@ export class Grapple {
     // The swing's drag across the rope, in the air.
     if (m.hanging && T.swingDrag > 0 && dist > 1e-6 && !this.hauling) {
       const radial = vel.x * rx + vel.y * ry + vel.z * rz;
-      const k = Math.min(1, T.swingDrag * dt);
+      // `swingDrag`/60 of the speed across each sixtieth of a second (a snap from 60 a second up), the share a frame it
+      // took at 60 frames a second, exact at every rate (`exactEase.ts`).
+      const keepLog = Math.max(SNAP_LOG, Math.log1p(-Math.min(1, T.swingDrag * (1 / 60))));
+      const k = -Math.expm1(keepLog * (dt * 60));
       vel.x -= (vel.x - rx * radial) * k;
       vel.y -= (vel.y - ry * radial) * k;
       vel.z -= (vel.z - rz * radial) * k;

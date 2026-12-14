@@ -30,7 +30,7 @@ import { PROGRESS_RULES } from '../../../src/progress/tune.ts';
 import type { StatId } from '../../../src/progress/stats.ts';
 import { RAPIER, TestBody, THREE, box, ground, makePhysics } from './grappleBody.ts';
 import * as harnessToday from './grappleBody.ts';
-import { loadOldMany, loadUnmended } from './oldModules.ts';
+import { BEFORE_0C, EXACT_HARNESS_FILES, loadInexact, loadOldMany, loadUnmended } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -607,12 +607,27 @@ for (const fps of FPS) {
   // and on the code at 59f8acc out of git where git hands it over; today's trace, the mend in, by its own prints
   // (`MENDED_SWING`, a record and no proof), and to the trace with the mend taken out frame for frame up to its first
   // changed row, whose move took the lift.
+  //
+  // Movement wave 0, part 0c: the hook's swing drag takes `swingDrag`/60 of the speed across the rope each sixtieth of a
+  // second, exactly (`exactEase.ts`), where it took `swingDrag * dt` a frame: the same at 60, not at 144 or 30. So today's
+  // swing at those two is recorded again (`MENDED_SWING`, what it was kept in `BEFORE_EXACT`), held by 6546562's code out of
+  // git stepping what it was, and with the drag at nought today's and 6546562's are one swing to the bit at every rate: the
+  // drag's ease is all the part moved. The unmended harness has the part's eases put back as well (`unmendedTexts`), and
+  // the mended trace it is held to frame for frame is today's with them put back (`loadInexact`), today's own at 60.
   const WAVE2_SWING: Record<number, string> = { 144: '11572033', 60: '3b53723e', 30: '3f4a88f5' };
-  const MENDED_SWING: Record<number, string> = { 144: 'aafa6c58', 60: 'e6c44186', 30: 'd0a4722a' };
+  const MENDED_SWING: Record<number, string> = { 144: '73b060ac', 60: 'e6c44186', 30: '113b9545' };
+  const BEFORE_EXACT: Record<number, string> = { 144: 'aafa6c58', 60: 'e6c44186', 30: 'd0a4722a' };
   const traceText = (t: number[]) => t.map((v) => (Object.is(v, -0) ? '-0' : String(v))).join(',');
   type Harness = typeof harnessToday;
-  const swingTrace = async (fps: number, stats: GrappleStats | null, H: Harness = harnessToday) => {
+  const swingTrace = async (fps: number, stats: GrappleStats | null, H: Harness = harnessToday, drag: number | null = null) => {
     fresh();
+    const keep = H.GRAPPLE_TUNE.swingDrag;
+    if (drag !== null) H.GRAPPLE_TUNE.swingDrag = drag;
+    const out = await swingRun(fps, stats, H);
+    H.GRAPPLE_TUNE.swingDrag = keep;
+    return out;
+  };
+  const swingRun = async (fps: number, stats: GrappleStats | null, H: Harness) => {
     const physics = await H.makePhysics();
     let top: RAPIER.Collider | null = null;
     top = H.box(physics, [-0.5, 40, -0.5], [0.5, 41, 0.5], false);
@@ -645,7 +660,9 @@ for (const fps of FPS) {
     return { trace, lifted, swung, b };
   };
   const OLD_SWING = await loadOldMany(['tools/swg/tests/grappleBody.ts', 'src/player/jkaMove.ts', 'src/player/grapple.ts', 'src/player/grappleRope.ts'], ['tools/swg/tests/grappleBody.ts'], '59f8acc');
+  const BEFORE_0C_CODE = await loadOldMany(EXACT_HARNESS_FILES, ['tools/swg/tests/grappleBody.ts'], BEFORE_0C);
   const [UNMENDED] = await loadUnmended<Harness>();
+  const [INEXACT_H] = await loadInexact<Harness>();
   for (const fps of FPS) {
     const none = await swingTrace(fps, null);
     const empty = await swingTrace(fps, new PlayerStats());
@@ -655,14 +672,29 @@ for (const fps of FPS) {
     const print = fnv32(traceText(empty.trace));
     ok(print === MENDED_SWING[fps] && fnv32(traceText(none.trace)) === MENDED_SWING[fps], `${fps} fps: and both are the swing recorded with the jump mend in (${print}, recorded ${MENDED_SWING[fps]})`);
     const un = await swingTrace(fps, null, UNMENDED);
-    const rows = Math.min(un.trace.length, none.trace.length) / 7;
+    // (Held against today's with part 0c's eases put back, the mend in: the swing drag is exact off a sixtieth since.)
+    const mended = await swingTrace(fps, null, INEXACT_H);
+    const rows = Math.min(un.trace.length, mended.trace.length) / 7;
     let first = -1;
-    for (let r = 0; r < rows && first < 0; r++) for (let k = 0; k < 7; k++) if (!Object.is(un.trace[7 * r + k], none.trace[7 * r + k])) first = r;
-    const lifts = none.lifted.filter((x) => x).length;
-    ok(fnv32(traceText(un.trace)) === WAVE2_SWING[fps] && first >= 0 && none.lifted[first] && !none.lifted.slice(0, first).some((x) => x), `${fps} fps: with the jump mend taken out the swing is wave 2's to the bit (${WAVE2_SWING[fps]}), and today's is its trace frame for frame up to row ${first}, the first whose move took the lift of a frame the rope did not hold the body up (${lifts} of ${none.lifted.length} such)`);
+    for (let r = 0; r < rows && first < 0; r++) for (let k = 0; k < 7; k++) if (!Object.is(un.trace[7 * r + k], mended.trace[7 * r + k])) first = r;
+    const lifts = mended.lifted.filter((x) => x).length;
+    ok(fnv32(traceText(un.trace)) === WAVE2_SWING[fps] && first >= 0 && mended.lifted[first] && !mended.lifted.slice(0, first).some((x) => x), `${fps} fps: with the jump mend taken out the swing is wave 2's to the bit (${WAVE2_SWING[fps]}), and today's (part 0c's eases put back) is its trace frame for frame up to row ${first}, the first whose move took the lift of a frame the rope did not hold the body up (${lifts} of ${mended.lifted.length} such)`);
+    if (fps === 60) ok(mended.trace.length === none.trace.length && mended.trace.every((v, i) => Object.is(v, none.trace[i])), `${fps} fps: (and with them put back the swing is today's by Object.is, every frame)`);
     if (OLD_SWING) {
       const was = await swingTrace(fps, null, OLD_SWING[0] as unknown as Harness);
       ok(fnv32(traceText(was.trace)) === WAVE2_SWING[fps], `${fps} fps: and the code at 59f8acc out of git steps wave 2's swing too (${WAVE2_SWING[fps]})`);
+    }
+    if (BEFORE_0C_CODE) {
+      const H0 = BEFORE_0C_CODE[0] as unknown as Harness;
+      const was = await swingTrace(fps, null, H0);
+      let at = -1;
+      for (let i = 0; i < Math.min(was.trace.length, none.trace.length) && at < 0; i++) if (!Object.is(was.trace[i], none.trace[i])) at = Math.floor(i / 7);
+      ok(fnv32(traceText(was.trace)) === BEFORE_EXACT[fps] && (fps === 60 ? at < 0 && was.trace.length === none.trace.length : at >= 0), `${fps} fps: the code at 6546562 out of git steps the swing recorded before part 0c (${BEFORE_EXACT[fps]})${fps === 60 ? ", today's to the bit" : `, today's frame for frame up to row ${at}`}`);
+      const a = await swingTrace(fps, null, harnessToday, 0);
+      const b = await swingTrace(fps, null, H0, 0);
+      let same0 = a.trace.length === b.trace.length;
+      for (let i = 0; same0 && i < a.trace.length; i++) if (!Object.is(a.trace[i], b.trace[i])) same0 = false;
+      ok(same0 && a.swung > 3, `${fps} fps: and with the hook's swing drag at nought the two are one swing to the bit (${a.trace.length / 7} frames): the drag's exact ease is all part 0c moved here`);
     }
     const acro = new PlayerStats();
     const rec = emptyRecord('cgrapple');

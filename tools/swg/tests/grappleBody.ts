@@ -1010,7 +1010,8 @@ export class TestBody implements GrappleBody {
       const want = this.headingWanted ?? (moving ? Math.atan2(move.x, move.z) : this.heading);
       let diff = want - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      this.heading += diff * Math.min(1, dt * 14);
+      // (The player's turn toward the way moved: 14/60 of what is left each sixtieth of a second, exact at every rate.)
+      this.heading += diff * -Math.expm1(Math.log1p(-14 / 60) * (dt * 60));
       this.turnLying();
     }
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });

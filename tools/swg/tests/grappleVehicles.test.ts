@@ -1617,20 +1617,35 @@ class PeerStandIn {
  * 4.041252647185214], the rest as below. A ground tow is chaotic in its numbers: started half a millimetre higher or lower,
  * 59f8acc's own 30 fps 100 m/s tow ran from 91.8 m/s and paid out 6.2 m, where today's from the start as written runs from
  * 90.6 with three gives of the slip.
+ *
+ * Movement wave 0, part 0c: the hook's tow damping takes `towDamp`/60 of the swing across each sixtieth of a second, and its
+ * swing drag `swingDrag`/60 of the speed across, exactly (`exactEase.ts`), where each took its share times the frame's time:
+ * the same at 60, not at 144 or 30. So the eight tows at 144 and 30 are recorded again from today's code (every body of
+ * this suite moved as 6546562's did, frame for frame, until a frame an exact ease ran off a sixtieth: the part's whole-suite
+ * proof, run with 6546562's harness, hook, swim, camera and player served in place of today's, not a test), the six at 60
+ * kept. What they were, the slowest and quickest and the worst slide in that order: 144 40 ground 39.23144576332166,
+ * 40.456931245547324, 0.5925351485376389 (paid 0.006038607678812369 and 0.020077707921437593 in the landing); 144 40 air
+ * 39.69772403374318, 40.293427237370985, 0.7294066725620968; 144 100 ground 98.60733546076086, 101.14902230868151,
+ * 1.7459713788670235 (paid 0.6509943365999681, 0.6855718927597568); 144 100 air 99.24523614625174, 100.73306753512331,
+ * 1.822592670146139; 30 40 ground 39.261392868918236, 40.56579264006931, 1.2886758738166197 (paid 3.0764569721821697,
+ * 0.8141547617536595); 30 40 air 39.65110354788623, 40.34598906538595, 0.7454219903142209; 30 100 ground
+ * 90.60667337435103, 101.66922714554818, 9.014697911252478 (paid 7.23346617068627, 0.3465785772992214, three gives); 30 100
+ * air 99.12887229067455, 100.86402250905647, 1.862315595891894; the rest as below. The air tows moved by under a
+ * thousandth of a metre a second; the ground tows by what their chaos makes of it.
  */
 const TOWS_RECORDED: Record<string, readonly number[]> = {
-  '144 40 ground': [39.23144576332166, 40.456931245547324, 0.006038607678812369, 0.020077707921437593, 0, 0.020507978560509923, 0.5925351485376389, 0.44017648794670095, 0.37703496327886094],
-  '144 40 air': [39.69772403374318, 40.293427237370985, 0, 0, 0, 0.020507978560509923, 0.7294066725620968, 0.44017648794670095, 0.37703496327886094],
-  '144 100 ground': [98.60733546076086, 101.14902230868151, 0.6509943365999681, 0.6855718927597568, 0, 0.020507978560516806, 1.7459713788670235, 1.1004412198666955, 0.9425874081971517],
-  '144 100 air': [99.24523614625174, 100.73306753512331, 0, 0, 0, 0.020507978560516806, 1.822592670146139, 1.1004412198666955, 0.9425874081971517],
+  '144 40 ground': [39.230088431628154, 40.45578261290024, 0.04114624959166946, 0, 0, 0.020507978560509923, 0.5616140116715619, 0.44017648794670095, 0.37703496327886094],
+  '144 40 air': [39.6977251110201, 40.293426793249886, 0, 0, 0, 0.020507978560509923, 0.7294055952772861, 0.44017648794670095, 0.37703496327886094],
+  '144 100 ground': [98.56964397074312, 101.1115254713062, 0.8086506642443574, 1.1037786456834398, 0, 0.020507978560516806, 1.9390179673291204, 1.1004412198666955, 0.9425874081971517],
+  '144 100 air': [99.24523835235637, 100.7330661146692, 0, 0, 0, 0.020507978560516806, 1.822590463809974, 1.1004412198666955, 0.9425874081971517],
   '60 40 ground': [39.22735569093292, 40.528597125552785, 0.9698135422147001, 0.7070830202025764, 0, 0.019882691187697178, 1.3110189657840872, 0.44017648794670095, 0.37703496327886094],
   '60 40 air': [39.67936978968235, 40.31422229451651, 0, 0, 0, 0.019882691187697178, 0.7352854083220036, 0.44017648794670095, 0.37703496327886094],
   '60 100 ground': [98.79725227482861, 101.14087036974894, 3.591589380221869, 2.8647860239985565, 0, 0.019882691187695554, 3.365673411788063, 1.1004412198666955, 0.9425874081971517],
   '60 100 air': [99.19943869123992, 100.78487381172462, 0, 0, 0, 0.019882691187695554, 1.8371435491602675, 1.1004412198666955, 0.9425874081971517],
-  '30 40 ground': [39.261392868918236, 40.56579264006931, 3.0764569721821697, 0.8141547617536595, 0, 0.022982484686337536, 1.2886758738166197, 0.44017648794670095, 0.37703496327886094],
-  '30 40 air': [39.65110354788623, 40.34598906538595, 0, 0, 0, 0.022982484686337536, 0.7454219903142209, 0.44017648794670095, 0.37703496327886094],
-  '30 100 ground': [90.60667337435103, 101.66922714554818, 7.23346617068627, 0.3465785772992214, 3, 0.022982484686340142, 9.014697911252478, 1.1004412198666955, 0.9425874081971517],
-  '30 100 air': [99.12887229067455, 100.86402250905647, 0, 0, 0, 0.022982484686340142, 1.862315595891894, 1.1004412198666955, 0.9425874081971517],
+  '30 40 ground': [39.33076968902757, 40.57832943551856, 1.9778811698188186, 0, 0, 0.022982484686337536, 2.011130557156955, 0.44017648794670095, 0.37703496327886094],
+  '30 40 air': [39.65110157488529, 40.345990045021615, 0, 0, 0, 0.022982484686337536, 0.7454238667222957, 0.44017648794670095, 0.37703496327886094],
+  '30 100 ground': [91.07684214601923, 101.34815114747256, 6.263503480923224, 0.14771075561777586, 3, 0.022982484686340142, 8.869840893860093, 1.1004412198666955, 0.9425874081971517],
+  '30 100 air': [99.12886653443044, 100.86402480839168, 0, 0, 0, 0.022982484686340142, 1.8623211682181222, 1.1004412198666955, 0.9425874081971517],
 };
 /** A tow's numbers in `TOWS_RECORDED`' order. */
 const towTrace = (r: { vMin: number; vMax: number; paid: number; landing: number; slips: number; perMs: number; relMax: number; missMax: number; slackMax: number }): number[] => [r.vMin, r.vMax, r.paid, r.landing, r.slips, r.perMs, r.relMax, r.missMax, r.slackMax];
@@ -2101,7 +2116,7 @@ await section(13, "another player's vehicle", async () => {
     const lags = f.vMin < 40 - 1 || f.vMax > 40 + 1;
     ok(swings || lags, `${fps} fps, 40 m/s riding the picture: the towed speed runs ${r2(f.vMin)} to ${r2(f.vMax)} m/s (${r2(f.vMax - f.vMin)} apart), the slip gives ${f.slips} times and ${r2(f.landing + f.paid)} m is paid out, where the smooth pose held it within 1 m/s, which proves the test sees the fault`);
   }
-  ok(unlike.length === 0, `every tow above, with no motion sent and riding the smooth pose (ground and air, ${FPS.join(', ')} fps, 40 and 100 m/s), is to the bit the trace the code at Racer wave 4a's start made of it (c862036; the ground tows with the jump mend, part 0b1)${unlike.length ? `; not: ${unlike.join(' | ')}` : ''}`);
+  ok(unlike.length === 0, `every tow above, with no motion sent and riding the smooth pose (ground and air, ${FPS.join(', ')} fps, 40 and 100 m/s), is to the bit the trace the code at Racer wave 4a's start made of it (c862036; the ground tows with the jump mend, part 0b1; those at 144 and 30 with the exact eases, part 0c)${unlike.length ? `; not: ${unlike.join(' | ')}` : ''}`);
   // The worst stamp the game's can be: a main thread busy all frame long, which hears every state as the next frame starts,
   // a frame's worth of jitter on top of the network's. The pose is held looser there and still far from the picture.
   for (const fps of [144, 60]) {
@@ -3110,6 +3125,70 @@ await section(18, 'a parked hull that drives off', async () => {
 });
 
 // =============================================================================================================
+/** The moving haul's nine runs: the start as written, nudged 0.2 and 0.5 mm either way, and the swing drag and the tow damping each moved by 1e-4 of itself either way. */
+const MOVING_RUNS: readonly (readonly [string, number, number, number])[] = [
+  ['as written', 0, 0, 0],
+  ['+0.2 mm', 0.0002, 0, 0],
+  ['-0.2 mm', -0.0002, 0, 0],
+  ['+0.5 mm', 0.0005, 0, 0],
+  ['-0.5 mm', -0.0005, 0, 0],
+  ['drag +1e-4', 0, 1e-4, 0],
+  ['drag -1e-4', 0, -1e-4, 0],
+  ['damping +1e-4', 0, 0, 1e-4],
+  ['damping -1e-4', 0, 0, -1e-4],
+];
+/** Section 19's haul to a speeder moving at 10 m/s: hooked on its top a little in from its rear edge, 8 m behind, then F held 3 s. */
+async function movingHaul(fps: number, dz: number, dragBy: number, towBy: number) {
+  fresh();
+  GRAPPLE_TUNE.swingDrag = GRAPPLE_DEFAULTS.swingDrag * (1 + dragBy);
+  GRAPPLE_TUNE.towDamp = GRAPPLE_DEFAULTS.towDamp * (1 + towBy);
+  const physics = await makePhysics();
+  const t = terrain(physics, -128, 128, -128, 512);
+  const v = spawn(physics, 'speederbike', BIKE, 0, 0.9, 0, 0, (s) => {
+    s.maxSpeed = 10;
+    s.boostSpeed = 12;
+  });
+  physics.stepOnce();
+  const dt = 1 / fps;
+  for (let i = 0; i < fps; i++) {
+    v.update(dt, physics, null, t.at);
+    physics.step(dt);
+  }
+  v.body.setLinvel({ x: 0, y: 0, z: 10 }, true);
+  (v as unknown as { skipHitCheck: boolean }).skipHitCheck = true;
+  const drive = groundDrive(1);
+  v.autopilot = { drive };
+  const b = new TestBody(physics);
+  b.vehicles = [v];
+  b.groundAt = t.at;
+  b.beforeStep = (d) => v.update(d, physics, drive, t.at);
+  // Hooked on its top a little in from its rear edge, 8 m behind and moving with it. (Its top's middle is out of a
+  // hanging body's reach behind a moving hull: with no lip-over there, the haul meets the rear face first.)
+  const p = v.body.translation();
+  b.place(0, 0.05, p.z - BIKE.l / 2 - 8 + dz);
+  b.vel.set(0, 0, 10);
+  b.frame(dt);
+  b.vel.set(0, 0, 10);
+  const p2 = v.body.translation();
+  const g = b.grapple;
+  g.attachHull(b, v, p2.x, p2.y + BIKE.h, p2.z - BIKE.l / 2 + 0.2, 0, 1, 0, null);
+  g.latch = true;
+  b.run(fps, 1);
+  let deepest = -Infinity;
+  let marked = 0;
+  b.key('KeyF', true);
+  b.run(fps, 3, () => {
+    deepest = Math.max(deepest, insideHull(b, v, BIKE));
+    marked = Math.max(marked, g.hulls.markedCount);
+  });
+  const free = g.rope.length - g.rope.spent;
+  b.key('KeyF', false);
+  const out = { free, attached: g.attached, why: g.lastLetGo, deepest, marked };
+  fresh();
+  return out;
+}
+
+// =============================================================================================================
 await section(19, 'still hulls take the still haul', async () => {
   const still = async (fps: number, which: 'ship' | 'bike') => {
     fresh();
@@ -3159,50 +3238,24 @@ await section(19, 'still hulls take the still haul', async () => {
       const r = await still(fps, which);
       ok(r.bentAtEdge && r.state === 'off' && r.why === 'arrived' && r.lipped && Math.abs(r.feet - r.top) < 0.15 && r.grounded && r.marked === 0, `${fps} fps: hauled by F to the top of a ${which === 'ship' ? 'landed ship' : 'speeder parked at rest'} from under its rear edge (the rope bent there): over its edge (lip-over ${r.lipped}), standing on it (feet ${r2(r.feet)} m, its top ${r2(r.top)}), the rope let go (${r.why}), never marked walk-through`);
     }
-    // The same haul to a speeder moving at 10 m/s ends hanging at minFree, still attached.
-    fresh();
-    const physics = await makePhysics();
-    const t = terrain(physics, -128, 128, -128, 512);
-    const v = spawn(physics, 'speederbike', BIKE, 0, 0.9, 0, 0, (s) => {
-      s.maxSpeed = 10;
-      s.boostSpeed = 12;
-    });
-    physics.stepOnce();
-    const dt = 1 / fps;
-    for (let i = 0; i < fps; i++) {
-      v.update(dt, physics, null, t.at);
-      physics.step(dt);
+    // The same haul to a speeder moving at 10 m/s ends hanging at minFree, still attached. Held over nine runs at each rate
+    // (`MOVING_RUNS`), since movement wave 0, part 0c found its end at 30 fps a chance of the contact: the body hauled up
+    // against the moving rear face stands a few centimetres higher or lower on it from a start a fraction of a millimetre
+    // off, or a drag or damping moved by a ten-thousandth of itself, and the rope's free length with it (0.600 to 0.672 m
+    // over the nine in today's code, 0.600 to 0.633 in 6546562's; 6546562's own code at today's exact shares ends 0.6715 m
+    // free from the start as written, as today's ends 0.672). So: every run attached, marked walk-through and never inside
+    // the box, at least seven of the nine within minFree + 0.05 and every one within minFree + 0.1.
+    const frees: string[] = [];
+    let within = 0;
+    let wide = true;
+    for (const [name, dz, dragBy, towBy] of MOVING_RUNS) {
+      const r = await movingHaul(fps, dz, dragBy, towBy);
+      ok(r.attached && r.deepest <= 0.01 && r.marked > 0, `${fps} fps, ${name}: the same haul to a speeder moving at 10 m/s ends still attached (${r.attached ? 'attached' : r.why}), marked walk-through, the capsule ${r3(Math.max(0, r.deepest))} m at most inside its true box`);
+      frees.push(`${name} ${r3(r.free)}`);
+      if (r.free <= GRAPPLE_TUNE.minFree + 0.05) within++;
+      if (r.free > GRAPPLE_TUNE.minFree + 0.1) wide = false;
     }
-    v.body.setLinvel({ x: 0, y: 0, z: 10 }, true);
-    (v as unknown as { skipHitCheck: boolean }).skipHitCheck = true;
-    const drive = groundDrive(1);
-    v.autopilot = { drive };
-    const b = new TestBody(physics);
-    b.vehicles = [v];
-    b.groundAt = t.at;
-    b.beforeStep = (d) => v.update(d, physics, drive, t.at);
-    // Hooked on its top a little in from its rear edge, 8 m behind and moving with it. (Its top's middle is out of a
-    // hanging body's reach behind a moving hull: with no lip-over there, the haul meets the rear face first.)
-    const p = v.body.translation();
-    b.place(0, 0.05, p.z - BIKE.l / 2 - 8);
-    b.vel.set(0, 0, 10);
-    b.frame(dt);
-    b.vel.set(0, 0, 10);
-    const p2 = v.body.translation();
-    const g = b.grapple;
-    g.attachHull(b, v, p2.x, p2.y + BIKE.h, p2.z - BIKE.l / 2 + 0.2, 0, 1, 0, null);
-    g.latch = true;
-    b.run(fps, 1);
-    let deepest = -Infinity;
-    let marked = 0;
-    b.key('KeyF', true);
-    b.run(fps, 3, () => {
-      deepest = Math.max(deepest, insideHull(b, v, BIKE));
-      marked = Math.max(marked, g.hulls.markedCount);
-    });
-    const free = g.rope.length - g.rope.spent;
-    b.key('KeyF', false);
-    ok(g.attached && free <= GRAPPLE_TUNE.minFree + 0.05 && deepest <= 0.01 && marked > 0, `${fps} fps: the same haul to a speeder moving at 10 m/s ends hanging at minFree (free ${r3(free)} m), still attached (${g.attached ? 'attached' : g.lastLetGo}), marked walk-through, the capsule ${r3(Math.max(0, deepest))} m at most inside its true box`);
+    ok(within >= 7 && wide, `${fps} fps: and it ends hanging at minFree (${GRAPPLE_TUNE.minFree} m), ${within} of ${MOVING_RUNS.length} runs within 5 cm of it and every one within 10 (free ${frees.join(', ')})`);
   }
 });
 

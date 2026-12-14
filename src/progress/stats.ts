@@ -69,7 +69,7 @@ export const STATS = [
   { id: 'gun.spread', label: 'Spread from the hip', unit: 'degrees', category: 'ranged', min: 0, max: 90, base: 'per-item', reads: 'src/combat/bountyHunter.ts', status: 'built', by: 'Marksmanship' },
   { id: 'gun.aimSpread', label: 'Spread aimed', unit: 'degrees', category: 'ranged', min: 0, max: 90, base: 'per-item', reads: 'src/combat/bountyHunter.ts', status: 'built', by: 'Marksmanship' },
   { id: 'gun.steady', label: 'Aimed spread once aimed and still', unit: 'x', category: 'ranged', min: 0, max: 1, base: 1, reads: 'src/combat/bountyHunter.ts', status: 'built', by: 'Marksmanship 25' },
-  { id: 'gun.aimRate', label: 'The view comes to the shoulder, a frame', unit: 'share', category: 'ranged', min: 0.01, max: 1, base: 0.15, reads: 'src/core/camera.ts', status: 'built', by: 'Marksmanship 50' },
+  { id: 'gun.aimRate', label: 'The view comes to the shoulder, a share each sixtieth of a second', unit: 'share', category: 'ranged', min: 0.01, max: 1, base: 0.15, reads: 'src/core/camera.ts', status: 'built', by: 'Marksmanship 50' },
   { id: 'gun.damage', label: 'A gun’s damage', unit: 'health', category: 'ranged', min: 0, max: 100000, base: 'per-item', reads: 'src/combat/bountyHunter.ts', status: 'route' },
   { id: 'gun.refire', label: 'Seconds between shots', unit: 's', category: 'ranged', min: 0.01, max: 60, base: 'per-item', reads: 'src/combat/bountyHunter.ts', status: 'route' },
   { id: 'launcher.refire', label: 'Seconds between rockets', unit: 's', category: 'ranged', min: 0.01, max: 60, base: 'per-item', reads: 'src/combat/bountyHunter.ts', status: 'built', by: 'Quick Reload' },

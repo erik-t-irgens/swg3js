@@ -7,7 +7,8 @@
 // second: a plain jump standing and running, falls of 16 m onto a slab and 300 m onto the ground, the hook's hang under a
 // still anchor and under a hull flown at 100 m/s, the 20 m pendulum (its drag off and at the shipped), a swing let go and
 // flown down, and a jump with the line in. Today's runs are made after the dial was turned on and off again (55, then 0),
-// so a drag turned off leaves nothing behind.
+// so a drag turned off leaves nothing behind. Since part 0c today's harness, hook and swim run with that part's exact eases
+// put back (`inexactTexts`), which off a sixtieth of a second move the hook's swing and the lying crawl's turn.
 //
 // Run: node tools/swg/tests/airDragOff.test.ts
 import assert from 'node:assert/strict';
@@ -24,7 +25,9 @@ import * as todayFb2 from './climbFb2Body.ts';
 import * as todayPoles from './climbPolesBody.ts';
 import * as todayChain from './climbRopeChainBody.ts';
 import * as todayVaults from './climbVaultsBody.ts';
-import { loadOldMany } from './oldModules.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPO, inexactTexts, loadOldMany, loadTexts } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -51,8 +54,16 @@ interface Mods {
   chain: typeof todayChain;
   vaults: typeof todayVaults;
 }
-const today: Mods = { harness: todayHarness, jka: todayJka, course: todayCourse, fb2: todayFb2, poles: todayPoles, chain: todayChain, vaults: todayVaults };
 const ENTRIES = ['tools/swg/tests/grappleBody.ts', ...FAMILIES];
+// Movement wave 0, part 0c made the frame-rate eases exact (`src/core/exactEase.ts`): the hook's swing drag (a hull's too),
+// its tows and the lying crawl's turn move off a sixtieth of a second. So today's runs here are made on today's harness, hook
+// and swim with that part's eases put back (`inexactTexts`), the families loaded on that copy and every other file today's
+// (the movement, the rope, the ledges, the drag): at a sixtieth it is today's to the bit, and `frameEase.test.ts` holds that
+// the part changed nothing else.
+const read = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
+const [inH, inCourse, inFb2, inPoles, inChain, inVaults] = (await loadTexts(inexactTexts(new Map(FAMILIES.map((f) => [f, read(f)]))), ENTRIES)) as unknown as [Mods['harness'], Mods['course'], Mods['fb2'], Mods['poles'], Mods['chain'], Mods['vaults']];
+const today: Mods = { harness: inH, jka: todayJka, course: inCourse, fb2: inFb2, poles: inPoles, chain: inChain, vaults: inVaults };
+ok(today.harness.TestBody !== todayHarness.TestBody && [...inexactTexts().values()].every((t) => !/Math\.(expm1|log1p)\(/.test(t)), "today's harness, hook and swim are loaded with part 0c's eases put back (no exact form left in the three), the families on that copy");
 const oldMods = await loadOldMany([...CHANGED, ...FAMILIES], [...ENTRIES, 'src/player/jkaMove.ts'], BEFORE);
 const old: Mods | null = oldMods
   ? (() => {

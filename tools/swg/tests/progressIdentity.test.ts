@@ -348,7 +348,8 @@ function fieldOf(id: string): string {
   ok(!/targetAhead\(ctx,\s*60,\s*0\.9\)/.test(bh) && /targetAhead\(ctx, 60, player\.stats\.pickCos\)/.test(bh), 'the homing pick reads its stat, not 0.9');
   ok(!/return GUNS\[/.test(bh) && /ctx\.player\.stats\.gun\(/.test(bh), 'the gun in hand is the stats\' own, never the table read beside them');
   ok(/throwGrenade\(ctx, player\.stats\.grenade\(/.test(bh) && /spec\.bounce, ctx\.player\.stats\.throwLift\)/.test(bh), 'and a grenade thrown is its stats\' spec with its stats\' lift');
-  ok(!/\(this\.aim \? 1 : 0\)\s*-\s*this\.aimBlend\)\s*\*\s*0\.15/.test(cam) && /\(\(this\.aim \? 1 : 0\) - this\.aimBlend\) \* this\.aimRate/.test(cam), 'the aim blend reads its rate, with no * 0.15 of its own');
+  // (Movement wave 0, part 0c: the rate is a share each sixtieth of a second, taken exactly over the frame's own seconds.)
+  ok(!/\(this\.aim \? 1 : 0\)\s*-\s*this\.aimBlend\)\s*\*\s*[^;]*0\.15/.test(cam) && /\(\(this\.aim \? 1 : 0\) - this\.aimBlend\) \* -Math\.expm1\(Math\.max\(SNAP_LOG, Math\.log1p\(-this\.aimRate\)\) \* \(dt \* 60\)\);/.test(cam), 'the aim blend reads its rate, with no 0.15 of its own');
   ok(!/readonly maxHp = 100/.test(player) && /get maxHp\(\): number \{\s*return this\.stats\.healthMax;/.test(player), 'the player\'s whole health is a getter over its stat, no readonly 100 beside it');
   ok(!/this\.hp \+ 4 \* dt/.test(player) && !/saberDefense = 3;/.test(player), 'the regeneration and the saber defence read their stats');
   ok(!/Math\.round\(ev\.damage \/ 3\)/.test(jka) && /JKA\.airAccelerate \* \(cmd\.airAccel \?\? 1\)/.test(jka), 'the landing roll and the air control read the command, not a 3 or a bare factor');

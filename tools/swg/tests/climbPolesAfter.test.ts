@@ -18,7 +18,10 @@
 // Run: node tools/swg/tests/climbPolesAfter.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { climbPolesBefore, resetClimbTune } from '../../../src/anim/climbTune.ts';
+import { BEFORE_0C, EXACT_HARNESS_FILES, REPO, inexactTexts, loadOldMany, loadTexts } from './oldModules.ts';
 import { RATES } from './climbCourseBody.ts';
 import { poleSession, type PoleRun, type PoleScene } from './climbPolesBody.ts';
 import type { TestBody } from './grappleBody.ts';
@@ -36,12 +39,16 @@ const ok = (cond: boolean, what: string) => {
  * the bit. Movement wave 0, part 0b1 recorded the climb, the jump and the floor again here and below with the jump mend (the body moved
  * over a frame the step took gravity in at the frame's average speed; every body is 59f8acc's frame for frame up to a frame whose
  * move took the lift, `mendDigests.test.ts`), so the other settings give `5421344`'s with the mend; the top took no lift. What
- * they were is kept beside each.
+ * they were is kept beside each. Movement wave 0, part 0c recorded the jump again: under these settings its body lies for a while
+ * at every rate (its shape `LYING`), and a lying body's turn toward its crawl takes 14/60 of what is left each
+ * sixtieth of a second exactly since (`exactEase.ts`), which moves its heading, there within 2e-16 of nought, by under 1e-17 at 30,
+ * 144 and 240 (its place and speed not at all); with that ease put back (`inexactTexts`) today's gives the digest
+ * before it, 29da6610…, as 6546562's code does (both held at the end of this file).
  */
 const BEFORE: Record<PoleScene, { digest: string; frames: number }> = {
   climb: { digest: 'a106377281920de119f7682f7f13a6a0227e86dec1c58b74e24ee14db3fd147f', frames: 14457 }, // was dce2c8d83f0ef800b231108b1e36cc08e80808d5979bc4247558b524cee11462
   // (Maker B's, recorded 2026-11-18 at `5421344`'s own code in a scratch copy of that commit.)
-  jump: { digest: '29da661066a82da87f150b8aa692cc34690a49263e64734d4cb7f4b0d8dc1c46', frames: 9433 }, // was bb63d2c9198b7b0147dde97f0707d797c9bad6616c372817554fd3338fb944ce
+  jump: { digest: 'e318a58d84d4200542a609c7b436147dc03a60de559bdd59c5b46eeefbe8da47', frames: 9433 }, // was 29da661066a82da87f150b8aa692cc34690a49263e64734d4cb7f4b0d8dc1c46 (part 0c), and bb63d2c9198b7b0147dde97f0707d797c9bad6616c372817554fd3338fb944ce before the jump mend
   top: { digest: 'cc2a4f60efaa2f78bd0cb2da18459f3d2ee99184f2b9b9e378b5c06bc78e4e1b', frames: 3271 },
   floor: { digest: 'b88bebd931113447a6c437be9b33cf3d89dc5a0b04a07bedd04973354e65eb0e', frames: 3508 }, // was f6ac63556eacc38d7ed8fffced72ca8745ae3ef726b2cd23c6be24a663954a4b
 };
@@ -150,6 +157,33 @@ for (const scene of ['climb', 'jump', 'top', 'floor'] as const) {
       ok(frames === SHIPPED[scene].frames && own === SHIPPED[scene].digest, `${scene}: ... and every frame of it, with the round's own numbers, is as it was to the bit (${frames} frames, ${own.slice(0, 16)})`);
     }
   }
+}
+
+// Movement wave 0, part 0c recorded the jump under the round's 'before' again (`BEFORE.jump`): what it was, 29da6610…, is
+// stepped by today's code with that part's eases put back (`inexactTexts`) and by 6546562's own code out of git (its harness,
+// hook and swim, and the two families on them), so the part's exact lying turn is all that moved it.
+{
+  const JUMP_BEFORE_0C = '29da661066a82da87f150b8aa692cc34690a49263e64734d4cb7f4b0d8dc1c46';
+  const FAM = ['tools/swg/tests/climbCourseBody.ts', 'tools/swg/tests/climbPolesBody.ts'];
+  const read = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
+  type Poles = { poleSession: typeof poleSession };
+  const jumpOff = async (P: Poles) => {
+    resetClimbTune();
+    climbPolesBefore();
+    const h = createHash('sha256');
+    let frames = 0;
+    for (const fps of RATES) frames += (await P.poleSession('jump', fps, h)).frames;
+    resetClimbTune();
+    return { frames, digest: h.digest('hex') };
+  };
+  const [inPoles] = (await loadTexts(inexactTexts(new Map(FAM.map((f) => [f, read(f)]))), ['tools/swg/tests/climbPolesBody.ts'])) as unknown as Poles[];
+  const put = await jumpOff(inPoles);
+  ok(put.frames === BEFORE.jump.frames && put.digest === JUMP_BEFORE_0C, `jump: with the round's switches at their other settings and part 0c's eases put back, every frame is the trace recorded before that part (${put.frames} frames, ${put.digest.slice(0, 16)})`);
+  const old = await loadOldMany([...EXACT_HARNESS_FILES, ...FAM], ['tools/swg/tests/climbPolesBody.ts'], BEFORE_0C);
+  if (old) {
+    const was = await jumpOff(old[0] as unknown as Poles);
+    ok(was.frames === BEFORE.jump.frames && was.digest === JUMP_BEFORE_0C, `jump: ... and 6546562's own code out of git steps it too (${was.frames} frames, ${was.digest.slice(0, 16)})`);
+  } else console.log("note git cannot hand over 6546562's code: the jump's digest before part 0c is held by the put-back copy alone");
 }
 resetClimbTune();
 console.log(`climbPolesAfter: ${checks} checks passed`);

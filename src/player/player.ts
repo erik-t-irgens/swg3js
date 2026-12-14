@@ -161,6 +161,8 @@ const seatedEye = new THREE.Vector3();
 const seatedPelvis = new THREE.Vector3();
 const bodyOffset = new THREE.Vector3();
 const armDir = new THREE.Vector3();
+/** Where the fallback swing's chop ends, kept (it was a vector made every frame of the swing). Read only. */
+const ARM_CHOP_END = new THREE.Vector3(0.55, -0.45, 0.7);
 const barrelA = new THREE.Vector3();
 const barrelB = new THREE.Vector3();
 const aim = new THREE.Vector3();
@@ -3015,7 +3017,16 @@ export class Player {
     const mv = this.controller.computedMovement();
     const wanted = this.vel.lengthSq() * dt * dt;
     const got = mv.x * mv.x + mv.y * mv.y + mv.z * mv.z;
-    if (wanted > 1e-8 && got < wanted * 0.9) this.vel.set(mv.x, mv.y, mv.z).divideScalar(dt).multiplyScalar(0.5);
+    // Cut short, the drift keeps what got through, halved over each sixtieth of a second it is held against what is in the
+    // way (half a frame at 60 frames a second, as it always was; exact at every rate, `exactEase.ts`). Written out by its
+    // parts so no number crosses a call.
+    if (wanted > 1e-8 && got < wanted * 0.9) {
+      const inv = 1 / dt;
+      const keep = Math.pow(0.5, dt * 60);
+      this.vel.x = mv.x * inv * keep;
+      this.vel.y = mv.y * inv * keep;
+      this.vel.z = mv.z * inv * keep;
+    }
     this.pos.x += mv.x;
     this.pos.y += mv.y;
     this.pos.z += mv.z;
@@ -3958,7 +3969,9 @@ export class Player {
       // With a blaster up, the body also turns by what the aim's correction left over from the spine.
       let diff = camYaw + locoTurn + this.aimBodyTurn - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      this.heading += diff * Math.min(1, dt * 16);
+      // (Every turn and blend of the figure here takes c/60 of what is left each sixtieth of a second, the share a frame it
+      // took at 60 frames a second, exact at every rate: `exactEase.ts`.)
+      this.heading += diff * -Math.expm1(Math.log1p(-16 / 60) * (dt * 60));
       // How far the body stands turned for the aim just now (it comes round to `aimBodyTurn` over a few frames): what
       // the spine takes the rest of under the speed classes, so the barrel holds while the two change shares.
       const stands = this.heading - camYaw - locoTurn;
@@ -3975,19 +3988,19 @@ export class Player {
       const desired = camYaw + legsOffset;
       let diff = desired - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      this.heading += diff * Math.min(1, dt * 14);
+      this.heading += diff * -Math.expm1(Math.log1p(-14 / 60) * (dt * 60));
     } else if (moving) {
       const desired = Math.atan2(move.x, move.z);
       let diff = desired - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      this.heading += diff * Math.min(1, dt * 14);
+      this.heading += diff * -Math.expm1(Math.log1p(-14 / 60) * (dt * 60));
     } else if (directional && this.grounded) {
       // Standing: the torso follows the view and the legs lag behind it, swinging round once the
       // view is more than 45 degrees off them (CG_SwingAngles' tolerance).
       let diff = camYaw - this.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       const over = Math.abs(diff) - Math.PI / 4;
-      if (over > 0) this.heading += Math.sign(diff) * over * Math.min(1, dt * 12);
+      if (over > 0) this.heading += Math.sign(diff) * over * -Math.expm1(Math.log1p(-12 / 60) * (dt * 60));
     }
     // How far the torso turns back towards the camera after the legs' angle: not all the way while moving,
     // since the game keeps the torso a quarter of the legs' offset toward the way moved (CG_PlayerAngles:
@@ -4003,7 +4016,7 @@ export class Player {
     // The feedback round, item 3: lying, the heading just decided turns the lying capsule, or is slid or refused by it.
     if (this.shape.kind === LYING) this.turnLying();
 
-    this.moveAmount += ((moving ? Math.min(1, speed / RUN_SPEED) : 0) - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += ((moving ? Math.min(1, speed / RUN_SPEED) : 0) - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.phase += dt * speed * (moving ? 1.9 : 0);
     // The clips are scaled to the speed the body actually moves at, so the feet stay planted.
     this.groundSpeed = moving ? (this.moveProfile === 'jka' && !this.swimming ? Math.hypot(this.vel.x, this.vel.z) : speed) : 0;
@@ -4313,7 +4326,7 @@ export class Player {
     if (P.holding) this.heading = P.heading;
     this.torsoTwist = 0;
     this.groundSpeed = 0;
-    this.moveAmount += (0 - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += (0 - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.updateThrown(dt, input, cam);
     this.updateOrbit(dt);
     this.updateBlades();
@@ -4549,7 +4562,7 @@ export class Player {
     if (R.holding) this.heading = R.heading;
     this.torsoTwist = 0;
     this.groundSpeed = 0;
-    this.moveAmount += (0 - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += (0 - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.updateThrown(dt, input, cam);
     this.updateOrbit(dt);
     this.updateBlades();
@@ -4816,7 +4829,7 @@ export class Player {
     if (B.holding) this.heading = B.heading;
     this.torsoTwist = 0;
     this.groundSpeed = 0;
-    this.moveAmount += (0 - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += (0 - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.updateThrown(dt, input, cam);
     this.updateOrbit(dt);
     this.updateBlades();
@@ -4995,7 +5008,7 @@ export class Player {
     } else this.grounded = this.ledge.stood;
     this.torsoTwist = 0;
     this.groundSpeed = 0;
-    this.moveAmount += (0 - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += (0 - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     // Wave 4, item B: a hang a wall climb handed over eases the climb's lean out (the hang never runs the clocks after it).
     this.wall.tick(dt);
     this.updateThrown(dt, input, cam);
@@ -5275,7 +5288,7 @@ export class Player {
     } else this.grounded = W.stood;
     this.torsoTwist = 0;
     this.groundSpeed = 0;
-    this.moveAmount += (0 - this.moveAmount) * Math.min(1, dt * 10);
+    this.moveAmount += (0 - this.moveAmount) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.updateThrown(dt, input, cam);
     this.updateOrbit(dt);
     this.updateBlades();
@@ -5658,14 +5671,14 @@ export class Player {
     // With a blaster up the torso also tilts to where the camera looks, so the barrel follows the crosshair.
     const gunUp = this.classId === 'bounty_hunter' && !this.prone && !this.swimming && !this.mounted && !this.fists && (this.aiming || this.gunReady);
     const wantedPitch = gunUp ? -Math.asin(THREE.MathUtils.clamp(this.lookDir.y, -1, 1)) : 0;
-    this.torsoPitch += (wantedPitch - this.torsoPitch) * Math.min(1, dt * 10);
+    this.torsoPitch += (wantedPitch - this.torsoPitch) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     // Aiming standing (not crouched, kneeling or prone) the torso also turns right by the tuned angle, since the
     // game's aimed poses point the arm off to the left of the body; the legs keep facing the camera.
     const tune = this.gunTune[this.gunClass];
     const low = this.crouching || this.kneeling;
     // The tuned turn is the starting point only while the barrel is not measured (`aimFix.on` off).
     const wantedTwist = armedUp && !this.aimFix.on ? (this.aiming ? -(low ? tune.aimKneel : tune.aim) : this.gunReady ? -tune.ready : 0) * (Math.PI / 180) : 0;
-    this.aimTwist += (wantedTwist - this.aimTwist) * Math.min(1, dt * 10);
+    this.aimTwist += (wantedTwist - this.aimTwist) * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     // A whole-body Jedi Academy clip is left alone; a swing on the upper body alone takes the twist, so the torso faces the camera over angled legs.
     const wholeJka = rig.overridingJka && !rig.overridingUpperOnly;
     // The measured correction: the spine takes the first part of it, the body's heading the rest (a kneeling
@@ -5699,7 +5712,7 @@ export class Player {
     // the bind-pose guess for everything held (its stances, runs and walks, and the game's own clips):
     // the stances read right with the guess and the swings with the solve, whatever the maths says.
     const jkaArms = rig.armSource().startsWith('BOTH_') && rig.overridingJka;
-    this.gripBlend += ((jkaArms ? 1 : 0) - this.gripBlend) * Math.min(1, dt * 14);
+    this.gripBlend += ((jkaArms ? 1 : 0) - this.gripBlend) * -Math.expm1(Math.log1p(-14 / 60) * (dt * 60));
     // The console's calibration: a turn about the forearm for every Jedi Academy clip, and one more for its held poses.
     const roll = ((this.gripTune.jkaRoll + (jkaArms && !rig.overridingJka ? this.gripTune.stanceRoll : 0)) * Math.PI) / 180;
     gripQ.copy(this.saberQ.jka);
@@ -5727,7 +5740,7 @@ export class Player {
       const eased = s * s * (3 - 2 * s);
       // Raise up and back, then chop down and across the body.
       armDir.set(-0.35 + 0.15 * e, 0.1 + 0.85 * e, 0.3 - 0.6 * e);
-      armDir.lerp(new THREE.Vector3(0.55, -0.45, 0.7), eased).normalize();
+      armDir.lerp(ARM_CHOP_END, eased).normalize();
       rig.aimArm('right', armDir, -0.6 * eased);
     } else if (this.saberOn) {
       rig.aimArm('right', armDir.set(-0.45, -0.55, 0.7).normalize());
@@ -5744,8 +5757,8 @@ export class Player {
   private correctAim(dt: number, gunUp: boolean, importedArms = false): void {
     const fix = this.aimFix;
     if (!gunUp || this.mounted || !fix.on) {
-      fix.yaw += (0 - fix.yaw) * Math.min(1, dt * 8);
-      fix.pitch += (0 - fix.pitch) * Math.min(1, dt * 8);
+      fix.yaw += (0 - fix.yaw) * -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));
+      fix.pitch += (0 - fix.pitch) * -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));
       return;
     }
     if (this.sinceShot < 0.35) return;
@@ -5769,7 +5782,8 @@ export class Player {
     dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
     const dPitch = Math.asin(THREE.MathUtils.clamp(look.y, -1, 1)) - Math.asin(THREE.MathUtils.clamp(barrelB.y, -1, 1));
     // A turn to the left is positive; a tilt forward and down is positive, so the pitch runs the other way.
-    const gain = Math.min(1, dt * 12);
+    // 12/60 of the error each sixtieth of a second, the share a frame it took at 60 frames a second (`exactEase.ts`).
+    const gain = -Math.expm1(Math.log1p(-12 / 60) * (dt * 60));
     fix.yaw = THREE.MathUtils.clamp(fix.yaw + dYaw * gain, -2.2, 2.2);
     fix.pitch = THREE.MathUtils.clamp(fix.pitch - dPitch * gain, -0.8, 0.8);
   }
@@ -6069,7 +6083,7 @@ export class Player {
     const desired = Math.atan2(fwd.x, fwd.z);
     let diff = desired - this.heading;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    this.heading += diff * Math.min(1, dt * 10);
+    this.heading += diff * -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
     this.moveAmount = 0;
     this.animate(dt);
     this.animateRig(dt, 0, false);
@@ -6104,7 +6118,7 @@ export class Player {
       p.rightLeg.rotation.x = -swing;
       p.hips.position.y = 0.95 + Math.abs(Math.sin(this.phase)) * 0.05 * this.moveAmount;
     } else {
-      const k = Math.min(1, dt * 8);
+      const k = -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));
       p.leftLeg.rotation.x += (0.5 - p.leftLeg.rotation.x) * k;
       p.rightLeg.rotation.x += (-0.35 - p.rightLeg.rotation.x) * k;
       p.hips.position.y = 1.0;
@@ -6127,7 +6141,7 @@ export class Player {
       p.leftArm.rotation.z = 0.4;
       p.torso.rotation.y = 0.25 * e - eased * 0.6;
     } else {
-      const k = Math.min(1, dt * 10);
+      const k = -Math.expm1(Math.log1p(-10 / 60) * (dt * 60));
       const armSwing = this.grounded ? swing * 0.8 : -2.4;
       p.leftArm.rotation.x += (-armSwing - p.leftArm.rotation.x) * k;
       p.rightArm.rotation.x += ((this.saberOn ? -0.9 : armSwing) - p.rightArm.rotation.x) * k;

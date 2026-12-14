@@ -26,6 +26,7 @@ import { GRAPPLE_SOUND, GRAPPLE_SOUND_IDS, GrappleSounds } from '../../../src/au
 import { RopeRibbon } from '../../../src/player/grappleDraw.ts';
 import { Group, groups, isEngineFault, RAPIER, type Physics } from '../../../src/core/physics.ts';
 import { CAPSULE_RADIUS, CROUCH_HALF_HEIGHT, TestBody, THREE, box, ground, heightChunk, makePhysics, probeFrom, trunk } from './grappleBody.ts';
+import { BEFORE_0C, EXACT_HARNESS_FILES, loadOldMany } from './oldModules.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -804,16 +805,43 @@ await section(13, 'the fall', async () => {
 
 // =============================================================================================================
 await section(14, 'the haul', async () => {
-  // Under a 20 m ledge, the anchor 4 m back on the roof: up and over the lip, and standing there.
-  for (const fps of FPS) {
-    let bld: unknown = null;
-    const { physics, b } = await scene((p) => {
-      ground(p, 0);
-      bld = box(p, [-10, 0, -10], [0, 20, 10], true);
-    });
+  // Under a 20 m ledge, the anchor 4 m back on the roof: up and over the lip, and standing there. Movement wave 0, part 0c
+  // found the start as written on a knife-edge: about one haul in nine from a start a fraction of a millimetre off it, or with
+  // the swing drag moved by a ten-thousandth of itself, is taken by the lip (the haul under a lip it cannot go over, wave 4's
+  // `ledgeFromHaul`) after the six seconds' hang, in 6546562's code as in today's. So the haul is held over nine runs at each
+  // rate (the start as written, nudged 0.2 and 0.5 mm either way, and the drag moved by 1e-5 and 1e-4 of itself either way):
+  // a majority arrive and stand at the anchor, any other is taken by the lip and hangs from it, and none meets the wall
+  // faster than 13.5 m/s. And each of the nine is held to 6546562's own code out of git run with its swing drag at today's
+  // exact share for that rate (`exactEase.ts`; at 60 its own, the same to the bit): the same end, arrived or taken by the
+  // lip, within a centimetre, and so the same count. That is what holds that the part moved the share and nothing else here,
+  // the floor only that the haul still goes over (the lip takes one start in nine to two at 144, in either code; a floor at
+  // today's own count would fail on the next nudge of anything). The outcome that moved is named: at 144 from the start as
+  // written today's haul is taken by the lip where 6546562's at its own share arrived (and at today's share is taken as well).
+  type HaulOut = { why: string; y: number; reach: number; at: number; worst: number; hungAt: number };
+  /**
+   * The swing drag 6546562's code (`Math.min(1, swingDrag * dt)` a frame) takes to make today's exact share at `fps`; at 60
+   * its own, where the two forms take one share.
+   */
+  const sharedDrag = (drag: number, fps: number): number => {
+    if (fps === 60) return drag;
+    const dt = 1 / fps;
+    const keepLog = Math.log1p(-Math.min(1, drag * (1 / 60)));
+    return -Math.expm1(keepLog * (dt * 60)) / dt;
+  };
+  const haul = async (fps: number, dx: number, drag: number, H: { makePhysics: typeof makePhysics; ground: typeof ground; box: typeof box; TestBody: typeof TestBody; GRAPPLE_TUNE: typeof GRAPPLE_TUNE } | null = null): Promise<HaulOut> => {
+    fresh();
+    const M = H ?? { makePhysics, ground, box, TestBody, GRAPPLE_TUNE };
+    const T = M.GRAPPLE_TUNE;
+    const keep = T.swingDrag;
+    T.swingDrag = drag;
+    const physics = await M.makePhysics();
+    M.ground(physics, 0);
+    const bld = M.box(physics, [-10, 0, -10], [0, 20, 10], true);
+    physics.stepOnce();
+    const b = new M.TestBody(physics);
     b.forward.set(1, 0, 0);
     b.right.set(0, 0, 1);
-    b.place(-0.6, 20, 0);
+    b.place(-0.6 + dx, 20, 0);
     physics.stepOnce();
     b.run(fps, 0.3);
     b.hook(-4, 20, 0, 0, 1, 0, bld as never, 12);
@@ -832,8 +860,49 @@ await section(14, 'the haul', async () => {
       if (b.grapple.attached) worst = Math.max(worst, b.grapple.lastImpact);
     }
     b.key('KeyF', false);
-    ok(b.grapple.lastLetGo === 'arrived' && b.pos.y > 19.9 && Math.hypot(b.pos.x + 4, b.pos.z) < GRAPPLE_TUNE.arriveReach + 0.1, `${fps} fps: hanging ${r2(hungAt)} m up under the lip, F hauls up and over it and stands at the anchor in ${r2(at)} s (${b.grapple.lastLetGo})`);
+    T.swingDrag = keep;
+    const out = { why: b.grapple.lastLetGo, y: b.pos.y, reach: Math.hypot(b.pos.x + 4, b.pos.z), at, worst, hungAt };
+    physics.world.free();
+    return out;
+  };
+  const RUNS: [string, number, number][] = [
+    ['as written', 0, 0],
+    ['+0.2 mm', 0.0002, 0],
+    ['-0.2 mm', -0.0002, 0],
+    ['+0.5 mm', 0.0005, 0],
+    ['-0.5 mm', -0.0005, 0],
+    ['drag +1e-5', 0, 1e-5],
+    ['drag -1e-5', 0, -1e-5],
+    ['drag +1e-4', 0, 1e-4],
+    ['drag -1e-4', 0, -1e-4],
+  ];
+  const old = await loadOldMany(EXACT_HARNESS_FILES, ['tools/swg/tests/grappleBody.ts'], BEFORE_0C);
+  const H0 = old ? (old[0] as never) : null;
+  if (!H0) note("git cannot hand over 6546562's code: each run's hold to it is not made, the count and the lip alone");
+  const S = GRAPPLE_DEFAULTS.swingDrag;
+  const arrives = (o: HaulOut) => o.why === 'arrived' && o.y > 19.9 && o.reach < GRAPPLE_TUNE.arriveReach + 0.1;
+  for (const fps of FPS) {
+    const outs: [string, HaulOut, HaulOut | null][] = [];
+    for (const [name, dx, dd] of RUNS) outs.push([name, await haul(fps, dx, S * (1 + dd)), H0 ? await haul(fps, dx, sharedDrag(S * (1 + dd), fps), H0) : null]);
+    const arrived = outs.filter(([, o]) => arrives(o));
+    const others = outs.filter(([, o]) => !arrives(o));
+    const lipped = others.every(([, o]) => o.why === 'ledge' && o.y > 17.5 && o.y < 19);
+    const a0 = outs[0][1];
+    ok(arrived.length >= 5 && lipped, `${fps} fps: hanging ${r2(a0.hungAt)} m up under the lip, F hauls up and over it and stands at the anchor in ${r2(arrived[0]?.[1].at ?? Number.NaN)} s, in ${arrived.length} of ${outs.length} runs (a majority wanted)${others.length ? `; ${others.map(([n, o]) => `${n} taken by the lip, hanging ${r2(o.y)} m up (${o.why})`).join(', ')}` : ''}`);
+    const worst = Math.max(...outs.map(([, o]) => o.worst));
     ok(worst < 13.5, `${fps} fps: the haul never meets the wall faster than ${r2(worst)} m/s (under 13.5)`);
+    if (H0) {
+      const apart = outs.filter(([, o, w]) => !(w && w.why === o.why && Math.abs(w.y - o.y) < 0.01 && arrives(w) === arrives(o)));
+      const oldArrived = outs.filter(([, , w]) => w && arrives(w)).length;
+      ok(apart.length === 0 && oldArrived === arrived.length, `${fps} fps: and each of the nine ends as 6546562's own code ends at today's exact share (${fps === 60 ? 'its own at 60' : `its drag ${(sharedDrag(S, fps) / S - 1).toExponential(2)} of itself off`}): ${oldArrived} of 9 arrive there${apart.length ? `; apart: ${apart.map(([n, o, w]) => `${n} today ${o.why} at ${r2(o.y)}, 6546562's ${w?.why} at ${r2(w?.y ?? Number.NaN)}`).join(', ')}` : ''}`);
+    }
+  }
+  // The outcome that moved, from the start as written at 144 (6546562's code at its own share went over the lip, today's is
+  // taken by it): the control that the hold above sees an end the share moves, which it would miss were the share not matched.
+  if (H0) {
+    const t = await haul(144, 0, S);
+    const o0 = await haul(144, 0, S, H0);
+    ok(arrives(o0) !== arrives(t), `144 fps, from the start as written: 6546562's code at its own share ${o0.why} at ${r2(o0.y)} m, where today's ${t.why} at ${r2(t.y)} m: the outcome part 0c moved, by the share alone (above), and the control that the hold sees it`);
   }
   // From 20 m out to an anchor on the ground.
   for (const fps of FPS) {

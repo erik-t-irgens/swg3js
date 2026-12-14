@@ -30,7 +30,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as today from './grappleBody.ts';
-import { loadOldMany, loadTexts, loadUnmended } from './oldModules.ts';
+import { loadInexact, loadOldMany, loadTexts, loadUnmended } from './oldModules.ts';
 import { Vehicle, specFor, type DriveInput } from '../../../src/vehicles/vehicle.ts';
 import { JKA, UNIT } from '../../../src/player/jkaMove.ts';
 
@@ -80,6 +80,9 @@ const ropeTaut = swap(ropeToday, HELD, '    this.held = this.taut;\n', "constrai
 const taut = (await loadTexts(new Map([[HARNESS, read(HARNESS)], ['src/player/grapple.ts', grappleToday], ['src/player/grappleRope.ts', ropeTaut]]), [HARNESS]))[0] as unknown as Harness;
 // Today's harness with the mend taken out (the lift read as nought after the step), for the identity with the code before.
 const [unmended] = await loadUnmended<Harness>();
+// Today's with movement wave 0 part 0c's exact eases put back (`inexactTexts`), the mend in: what the comparisons with the
+// code before hold today's to frame for frame, since the hook's swing drag on a hull is exact off a sixtieth of a second.
+const [inexactH] = await loadInexact<Harness>();
 
 interface Hang {
   /** Every frame's slack, metres (positive: inside the length), and its catch, metres a second. */
@@ -238,10 +241,13 @@ async function hangUnderShip(H: Harness, fps: number): Promise<{ slack: number[]
       const os = range(lastSecond(o.slack, fps));
       line += `; before ${mm(os.mean)} mm`;
       // The hull's own wander leaves the rope a hair slack on some frames, each of them a free flight with its lift: the
-      // first frame that differs from the code's before is one of those, and the hang stands where it did.
+      // first frame that differs from the code's before is one of those, and the hang stands where it did. Held on today's
+      // with part 0c's exact eases put back (the swing drag on a hull is exact off a sixtieth), which at 60 is today's.
+      const x = await hangUnderShip(inexactH, fps);
       let first = -1;
-      for (let i = 0; i < Math.min(o.slack.length, n.slack.length) && first < 0; i++) if (!Object.is(o.slack[i], n.slack[i])) first = i;
-      ok(o.attached && (first < 0 ? o.slack.length === n.slack.length : n.lifted.slice(0, first + 1).some((x) => x)) && Math.abs(s.mean - os.mean) < 1e-3, `${fps} fps: and today's hang under the hull is the code's before, frame for frame by Object.is ${first < 0 ? 'to the end' : `until frame ${first}, on or after a frame the rope left slack and the move lifted`}, its last second's mean ${mm(s.mean)} against ${mm(os.mean)} mm`);
+      for (let i = 0; i < Math.min(o.slack.length, x.slack.length) && first < 0; i++) if (!Object.is(o.slack[i], x.slack[i])) first = i;
+      ok(o.attached && (first < 0 ? o.slack.length === x.slack.length : x.lifted.slice(0, first + 1).some((y) => y)) && Math.abs(s.mean - os.mean) < 1e-3, `${fps} fps: and today's hang under the hull (part 0c's eases put back) is the code's before, frame for frame by Object.is ${first < 0 ? 'to the end' : `until frame ${first}, on or after a frame the rope left slack and the move lifted`}, today's last second's mean ${mm(s.mean)} against ${mm(os.mean)} mm`);
+      if (fps === 60) ok(same(x.slack, n.slack), `${fps} fps: (and with them put back the hang is today's by Object.is, every frame)`);
     }
     rows.push(line);
   }

@@ -14,6 +14,7 @@
 // of the swim's ease, so a swimmer towed behind a hull skims. With both down this is the old block to the bit,
 // which `grappleWater.test.ts` holds against a copy of it over ten thousand random states.
 import { afloatVelocity } from '../world/afloat.ts';
+import { SNAP_LOG } from '../core/exactEase.ts';
 
 /** The original game's run (m/s), as `player.ts` keeps it. */
 export const SWIM_RUN_SPEED = 5.5;
@@ -48,7 +49,8 @@ export interface SwimIn {
   ropeLift: boolean;
   /**
    * A tow over water (the grapple's rope on a hull that pulled lately): the tow's own friction (m/s², against the level
-   * speed) and its damping across the rope relative to the pivot (1/s) in place of the swim's level ease, the rope's level
+   * speed) and its damping across the rope relative to the pivot (`towDamp`/60 of it each sixtieth of a second, the
+   * grapple's `GRAPPLE_TUNE.towDamp`) in place of the swim's level ease, the rope's level
    * way from its pivot (unit) and the pivot's level velocity. The float chase keeps the vertical: the surface is a ground.
    */
   towed: boolean;
@@ -116,7 +118,9 @@ export function swimStep(s: SwimIn, probe: SwimProbe, out: SwimOut): SwimOut {
       const rx = vel.x - s.towVx;
       const rz = vel.z - s.towVz;
       const along = rx * s.towRx + rz * s.towRz;
-      const d = Math.min(1, s.towDamp * dt);
+      // `towDamp`/60 of the swing across each sixtieth of a second, as on the ground (`exactEase.ts`).
+      const keepLog = Math.max(SNAP_LOG, Math.log1p(-Math.min(1, s.towDamp * (1 / 60))));
+      const d = -Math.expm1(keepLog * (dt * 60));
       vel.x -= (rx - s.towRx * along) * d;
       vel.z -= (rz - s.towRz * along) * d;
     }

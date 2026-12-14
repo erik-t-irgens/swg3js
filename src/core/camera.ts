@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Input } from './input';
 import { shakeAt, type ViewShake } from '../space/nebulaMath.ts';
+import { SNAP_LOG } from './exactEase.ts';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -98,9 +99,10 @@ export class ThirdPersonCamera {
   /** A widened view was written last, so the first-person branch writes the base back once the widening has gone. */
   private speedFovShown = false;
   /**
-   * How far toward the shoulder the view comes each frame while aiming: a share a frame, as it always was, which
-   * the player's progress writes (`gun.aimRate`, 0.15 until something is earned). The view's only: a shot's
-   * spread does not blend with it.
+   * How far toward the shoulder the view comes while aiming: a share of what is left each sixtieth of a second, the
+   * share a frame it always was at 60 frames a second and taken exactly over the frame's own seconds at any other
+   * (`exactEase.ts`), which the player's progress writes (`gun.aimRate`, 0.15 until something is earned). The view's
+   * only: a shot's spread does not blend with it.
    */
   aimRate = 0.15;
   private aimBlend = 0;
@@ -178,8 +180,9 @@ export class ThirdPersonCamera {
    */
   chase(input: Input, dt: number, target: THREE.Vector3, attitude: THREE.Quaternion, heading: number, reach: number, cockpit: THREE.Vector3 | null, blocked: CameraBlocker | null = null, rise = CHASE_RISE): void {
     this.orbitDistance = 0;
-    // The chase view never aims: let the blend settle so nothing reads a stale aim from before the controls were taken.
-    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    // The chase view never aims: let the blend settle so nothing reads a stale aim from before the controls were taken
+    // (0.15 of what is left each sixtieth of a second, exact at every frame rate: `exactEase.ts`).
+    this.aimBlend += (0 - this.aimBlend) * -Math.expm1(Math.log1p(-0.15) * (dt * 60));
     this.zoom(input, dt);
     this.yaw = heading + Math.PI;
     // Level in the cockpit, so Alt and the hovering cockpit start from the nose; tilted behind the ship otherwise.
@@ -222,7 +225,8 @@ export class ThirdPersonCamera {
    */
   cockpit(input: Input, dt: number, eye: THREE.Vector3, hull: THREE.Quaternion, heading: number, zoom = true): void {
     this.orbitDistance = 0;
-    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    // The chase's own settle, as there.
+    this.aimBlend += (0 - this.aimBlend) * -Math.expm1(Math.log1p(-0.15) * (dt * 60));
     if (zoom) this.zoom(input, dt);
     // The orbit's yaw kept at the hull's heading and its pitch level, so zooming out starts behind the nose.
     this.yaw = heading + Math.PI;
@@ -366,11 +370,13 @@ export class ThirdPersonCamera {
     input.mouseDY = 0;
     this.zoom(input, dt);
 
-    // A posture change moves the view's centre down or up over a few frames, not in one jump.
-    this.eyeHeight += (eyeHeight - this.eyeHeight) * Math.min(1, dt * 8);
+    // A posture change moves the view's centre down or up over a few frames, not in one jump: 8/60 of what is left each
+    // sixtieth of a second, exact at every frame rate (`exactEase.ts`).
+    this.eyeHeight += (eyeHeight - this.eyeHeight) * -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));
     this.focus.copy(target).addScaledVector(this.up, this.eyeHeight);
-    // Aiming a blaster: the view comes in over the right shoulder, and back to the middle after.
-    this.aimBlend += ((this.aim ? 1 : 0) - this.aimBlend) * this.aimRate;
+    // Aiming a blaster: the view comes in over the right shoulder, and back to the middle after, by `aimRate` of what is
+    // left each sixtieth of a second (a rate of 1 is a snap, its log held finite so a frame of no time moves nothing).
+    this.aimBlend += ((this.aim ? 1 : 0) - this.aimBlend) * -Math.expm1(Math.max(SNAP_LOG, Math.log1p(-this.aimRate)) * (dt * 60));
     if (this.aimBlend > 0.001 && !this.firstPerson) {
       this.right(shoulder);
       if (this.framed) shoulder.applyQuaternion(this.frame);

@@ -84,17 +84,19 @@ const playerSrc = readFileSync(join(root, 'src', 'player', 'player.ts'), 'utf8')
   ok(near(FIGHTER_BODY.halfHeight + capsuleDrop() - FIGHTER_BODY.standHalf - FIGHTER_BODY.radius, 0, 1e-12), 'which is exactly the height at which its feet are the point it stands on');
 
   ok(has('const AIM_SPINE_MAX = 0.6;') && STANCE_TUNE.spineMax === 0.6, "the spine takes the player's own 0.6 rad of the aim before the body takes the rest");
-  ok(has('const gain = Math.min(1, dt * 12);') && STANCE_TUNE.gain === 12, "the correction is taken at the player's own rate");
-  ok(has('fix.yaw += (0 - fix.yaw) * Math.min(1, dt * 8);') && STANCE_TUNE.decay === 8, 'and eased away at the same one');
+  // (Movement wave 0, part 0c: the player's eases take c/60 of what is left each sixtieth of a second, exactly, where a
+  // fighter's still take `min(1, dt * c)` a frame, booked for step 8: the same c, so the same share at 60 frames a second.)
+  ok(has('const gain = -Math.expm1(Math.log1p(-12 / 60) * (dt * 60));') && STANCE_TUNE.gain === 12, "the correction is taken at the player's own rate");
+  ok(has('fix.yaw += (0 - fix.yaw) * -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));') && STANCE_TUNE.decay === 8, 'and eased away at the same one');
   ok(has('clamp(fix.yaw + dYaw * gain, -2.2, 2.2)') && STANCE_TUNE.maxYaw === 2.2, "the yaw's cap is the player's 2.2 rad");
   ok(has('clamp(fix.pitch - dPitch * gain, -0.8, 0.8)') && STANCE_TUNE.maxPitch === 0.8, "and the pitch's is 0.8");
   // The text is here because the *number* is the player's; that it is an early return past the
   // ease rather than a way into it is what section 4 below drives, which is the half of this pair
   // that has teeth. Pinning the line alone once let the opposite rule ship under it.
   ok(has('if (this.sinceShot < 0.35) return;') && STANCE_TUNE.afterShot === 0.35, 'the recoil is not chased for the same third of a second');
-  ok(playerSrc.indexOf('if (this.sinceShot < 0.35) return;') > playerSrc.indexOf('fix.yaw += (0 - fix.yaw) * Math.min(1, dt * 8);'), 'and it returns *after* the ease, so the player holds the correction through a shot rather than losing it');
+  ok(playerSrc.indexOf('if (this.sinceShot < 0.35) return;') > playerSrc.indexOf('fix.yaw += (0 - fix.yaw) * -Math.expm1(Math.log1p(-8 / 60) * (dt * 60));'), 'and it returns *after* the ease, so the player holds the correction through a shot rather than losing it');
   ok(has('const GUN_READY_SECONDS = 5;') && STANCE_TUNE.ready === 5, "the combat carry lasts the player's own five seconds");
-  ok(has('this.heading += diff * Math.min(1, dt * 16);') && STANCE_TUNE.bodyTurn === 16, 'and the body turns onto what the spine could not take at the same rate');
+  ok(has('this.heading += diff * -Math.expm1(Math.log1p(-16 / 60) * (dt * 60));') && STANCE_TUNE.bodyTurn === 16, 'and the body turns onto what the spine could not take at the same rate');
 }
 
 // --- 2: the tuning moves, and never into nonsense -----------------------------------------------
