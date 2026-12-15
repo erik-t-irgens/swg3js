@@ -3,7 +3,8 @@
 //     `starLinear` and its `starWhite` dial (W1's skeptic found both on the plain black body or white);
 //   - **the lit skin**: the older model's deeper skin (`sigma` 0.04 at the rim with `coreLift` holding a heart at W1's 0.06) and
 //     its far rim went with it in the shape rebuild's step 2; the density's own extinction is W1's;
-//   - **the blue-noise mask**: read for the far steps' held jitter past the even part (`cloud2016.test.ts` holds where it is read),
+//   - **the blue-noise mask**: read for the far steps' fraction past the even part, its value plus the far phase (`cloud2016.test.ts`
+//     holds where it is read),
 //     his held Bayer offset in the even part;
 //   - **the history's rules**: the cuts by move, turn and zoom (the young mean, the fetch and the clamp are out, his history in their
 //     place with our surface test carried into it, `cloud2016.test.ts`);
@@ -65,7 +66,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 }
 // ---------------------------------------------------------------- 3. the blue-noise mask
 {
-  // (The far steps past the even part take their held jitter from the mask, so the module and its checks stand; the even part keeps
+  // (The far steps past the even part take their fraction from the mask, so the module and its checks stand; the even part keeps
   // the Bayer share, `cloud2016.test.ts` holds where each is read.)
   const t0 = performance.now();
   const r = blueNoiseRanks(BLUE_SIZE);

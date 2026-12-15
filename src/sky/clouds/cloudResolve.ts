@@ -10,21 +10,23 @@
 //      pixel marched this frame is its own ray exactly. Its history is found where its cloud stood last frame (its point at his
 //      reprojection point's distance, the march's second distance, moved back by its drift and the camera's own move, seen by last
 //      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), fetched by
-//      the four by four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray, every other pixel
-//      leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No clamp and no distance test
-//      (his). Ours carried in: the surface test alone (with its same-surface rule): a history marched against another surface than
-//      this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near their ray ends are to this
-//      pixel's. Its fixes: two ray ends each at their frame's reach are one surface (the reach flips with the storms), the
-//      same-surface rule looks at the three by three round the history's place, and where no ray of a pixel's own surface is near and
-//      the nearest one's cloud stands behind it, the pixel takes an empty ray, not the sky's cloud.
+//      the four by four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar`
+//      of it where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each
+//      march), every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No
+//      clamp and no distance test (his). Ours carried in: the surface test alone (with its same-surface rule): a history marched
+//      against another surface than this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near
+//      their ray ends are to this pixel's. Its fixes: two ray ends each at their frame's reach are one surface (the reach flips with
+//      the storms), the same-surface rule looks at the three by three round the history's place, and where no ray of a pixel's own
+//      surface is near and the nearest one's cloud stands behind it, the pixel takes an empty ray, not the sky's cloud.
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
 //      the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place of the scene's
 //      own motion on a frame the clouds drew (`TAA_MOTION_IN`), its reactive mark raised under cloud.
 //
-// The rules the node tests hold are written here once as numbers or over `ShapeOps` (`historyUvInto`, `freshShareOf`, `staleShareOf`,
-// `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`) beside the graphs that are their card form. Nothing here is loaded on the WebGL path.
+// The rules the node tests hold are written here once as numbers or over `ShapeOps` (`historyUvInto`, `freshShareOf`, `farFreshOf`,
+// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`) beside the graphs that are their card form. Nothing here is
+// loaded on the WebGL path.
 
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -107,6 +109,21 @@ export function freshShareOf<N>(o: ShapeOps<N>, s: N, freshWind: N): N {
 }
 
 /**
+ * That share where the pixel's cloud stands far off, `fresh` the share above, `freshFar` its most there, `d` the new value's
+ * reprojection point and `join` `evenReach` times the scale (both kilometres): the lesser of the two from the join on, eased in from
+ * half the join, his share nearer. The far steps' fraction moves on each time a pixel is marched (`writeFarPhase`), so the far clouds
+ * are right only as a blend of marches, which this keeps. It goes by distance, not by which steps drew the pixel: no far step stands
+ * nearer than the join (its in-band length is no more than its distance), so every far step takes it, and so does a cloud past half
+ * the join drawn wholly in even steps (a high deck seen from the ground, nearly all of it), whose sample does not move and whose
+ * history it only slows. Written as `fresh` less a part of the gap, so where `freshFar` is no less than `fresh` the gap is nought and
+ * the share is `fresh` to the bit in any arithmetic (a `mix` of two equal shares is exact only where the card works it as
+ * a + (b - a) t). One rule for the card and the tests.
+ */
+export function farFreshOf<N>(o: ShapeOps<N>, fresh: N, freshFar: N, d: N, join: N): N {
+  return o.sub(fresh, o.mul(o.sub(fresh, o.min(fresh, freshFar)), o.smoothstep(o.mul(join, o.k(0.5)), join, d)));
+}
+
+/**
  * His part 10: how far a pixel not marched this frame leans toward the new value, `turn` the camera's turn's term this frame
  * (`turnTermOf`), `s` the wind's share: clamp(turn + mix(`calm`, `wind`, s), `calm`, `most`).
  */
@@ -172,13 +189,15 @@ export interface CloudReuseUniforms {
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
   rd2: THREE.Vector4;
+  /** (`freshFar`, `evenReach` times the clouds' scale in kilometres, free, free): `farFreshOf`'s, the far history's. */
+  rf: THREE.Vector4;
   /** The picture the composite and the motion read: (its width, its height, 0, 0). */
   ct: THREE.Vector4;
 }
 
 export function newReuseUniforms(): CloudReuseUniforms {
   const v = (): THREE.Vector4 => new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
-  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), ct: v() };
+  return { ru: v(), qs: v(), dc: v(), pt: v(), prevTurn: new THREE.Matrix3().set(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5), rd0: v(), rd1: v(), rd2: v(), rf: v(), ct: v() };
 }
 
 /** The session's one set (every chain's pass reads the same objects). */
@@ -198,6 +217,8 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   b.z = T.reactive;
   b.w = T.depthMatch;
   u.rd2.y = T.windFull;
+  // The far history's most (its join, `rf.y`, is the frame's: `prepareReuse` writes it with the scale).
+  u.rf.x = T.freshFar;
   // Where a ray end counts as the frame's reach for the history test (the reach flips between the two as storms come and go; a ray end
   // at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
@@ -373,9 +394,9 @@ function halfFallback(): THREE.DataTexture {
 }
 
 /** The reuse's vectors as nodes, made once a graph. */
-export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; ct: Any } {
+export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rf: Any; ct: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
-  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), ct: g(u.ct) };
+  return { ru: g(u.ru), qs: g(u.qs), dc: g(u.dc), pt: g(u.pt), prevTurn: g(u.prevTurn), rd0: g(u.rd0), rd1: g(u.rd1), rd2: g(u.rd2), rf: g(u.rf), ct: g(u.ct) };
 }
 
 /**
@@ -526,8 +547,12 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // turn's term the frame's (`rd2.x`, worked on the main thread).
     const sw = float(windShareOf(o, length(CB.zw).mul(R.rd2.z), R.rd2.y)).toVar('swgCloudRS');
     const wFresh = freshShareOf(o, sw, R.rd0.x);
+    // Farther off than the even reach a marched pixel takes at most `freshFar` of its new ray (`rf.x`), by its new value's reprojection
+    // point against the even reach in kilometres (`rf.y`): its far steps' fraction moves on each march, so its history is what blends
+    // the marches (a far cloud drawn in even steps takes it too, `farFreshOf`).
+    const wFar = farFreshOf(o, wFresh, R.rf.x, CB.y, R.rf.y);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
-    const w = select(held, select(fresh, wFresh, wStale), float(1)).toVar('swgCloudRWn');
+    const w = select(held, select(fresh, wFar, wStale), float(1)).toVar('swgCloudRWn');
     // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
     const meanK = select(held, mix(HD.x, CB.x, w), CB.x);

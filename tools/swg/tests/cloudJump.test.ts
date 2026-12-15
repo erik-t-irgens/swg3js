@@ -855,6 +855,12 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const L = SH.CLOUD_LOOK;
   // (The lane is `l12.x`, a lane of a uniform the march already binds, 0.5 where the jump is off, written by `writeWayInto`. The skip
   // is always on, on foot and in flight alike, held to the recorded build at its most steps, its start.)
+  // The far steps' share starts at his eye's 1.6% since the recorded build's 2.5% (a start moved, not a rule): held at the recorded
+  // build's own number while the writers are compared, so every lane they write is still held to it, and put back after.
+  const growNow = T.grow;
+  const growThen = fromWord(JUMP_BASE.start.find(([k]) => k === 'u.t0.w')![1]);
+  ok(growNow === 0.016 && growThen === 0.025, `the far steps' share: ${growThen} in the recorded build, ${growNow} at the start now, held at ${growThen} for the comparison`);
+  T.grow = growThen;
   const ours = (): [string, number][] => {
     MA.writeDials(MA.CLOUD_U);
     MA.writeReachInto(MA.CLOUD_U, null, 0);
@@ -874,6 +880,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(JUMP_BASE.warpPast === J.JUMP_WARP_MOST + 1 && MA.CLOUD_U.l12.x === 0.5 && past.length === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane 0.5), every number the recorded build's there too${past.length ? `: ${past.join(', ')}` : ''}`);
   L.warp = w0;
   J.JUMP_STATE.valid = false;
+  T.grow = growNow;
+  MA.writeDials(MA.CLOUD_U);
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {

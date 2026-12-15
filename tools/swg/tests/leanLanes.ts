@@ -2,7 +2,9 @@
 // by the tests that compare to the bit. The march's own rules: gone whole, the hashed jitter's t4, the surface walk's t6 and l14, the
 // straddle's t10, and t15 (the approach's three lanes, then the fine walk's reach, "everywhere"); written no longer (each left at its
 // first value), the surface walk's least step, t7.w; `blueNoise` and `jitterStart`, t8.zw; `growSearch`, t11.z; the approach's t16.y
-// and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`) and its golden phase, tr.z. His march: gone whole, the lens's
+// and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`). A frame's lane, never a dial's: tr.z, the walked jitter's
+// golden phase in the older commits and the far steps' phase now (`writeFarPhase`, by the frame's count, held by `cloud2016.test.ts`),
+// worked from each frame's own count, so it stays out of these comparisons. His march: gone whole, the lens's
 // steps and the fine walk's search (t7), the sun's glow (t8), the held jitter's distance, the clear map's stride and the fine step in
 // cloud (t12) and the walk's allowance (t16); written no longer, the far step (t1.x), the clear growth (t2.x), the grow share (t0.w),
 // the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw); and written anew, his march's
@@ -27,7 +29,9 @@
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts` and `cloudWay.test.ts` import it.
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
-const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.tr.z', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
+const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
+/** The lanes each frame works from its own count (the far steps' phase), never compared between two frames. */
+const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z']);
 /** The steps the march reads, written by `writeWayInto` alone. */
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The profile's density's: the march's lanes gone whole, and those written no longer. */
@@ -47,11 +51,11 @@ export function typeLaneUnread(k: number): boolean {
   return i === 3 || i === 5 || i === 6;
 }
 
-/** Whether a lane (its name in the tests' `u.<vector>.<lane>` form) is one dropped since the older commits. */
+/** Whether a lane (its name in the tests' `u.<vector>.<lane>` form) is one dropped since the older commits, or a frame's own. */
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

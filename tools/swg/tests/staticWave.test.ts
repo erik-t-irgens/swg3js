@@ -36,7 +36,10 @@ const march = src('sky/clouds/cloudMarch.ts');
   // (His held Bayer offset in place of the held jitter and its distance; his even steps in place of the step rules, the strides and
   // the fine walk.)
   const code = march.replace(/\/\/[^\n]*\n/g, '\n');
-  ok(['jitterHoldFrom', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'].every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)) && !/u\.tr\.z = |jitterHold\b|clBase|clEnter|halvings|clApp|clEase|clMarg|clMiss|clReach|T15|CLOUD_FINE_ALL/.test(code), 'the held jitter, the step rules, the walk, the approach and the reach are out with their dials; no golden phase is walked');
+  // (`tr.z` is written again, the far steps' phase alone, by `writeFarPhase` from the frame's count, whose steps `cloud2016.test.ts`
+  // runs; here only that its one write stands in that function, not a phase walked frame by frame nearer than a held distance.)
+  const farPhase = /export function writeFarPhase\([^)]*\): void \{\n[\s\S]*?\n\}\n/.exec(code)?.[0] ?? '';
+  ok(['jitterHoldFrom', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'].every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)) && !/jitterHold\b|clBase|clEnter|halvings|clApp|clEase|clMarg|clMiss|clReach|T15|CLOUD_FINE_ALL/.test(code) && (code.match(/u\.tr\.z = /g) ?? []).length === 1 && (farPhase.match(/u\.tr\.z = /g) ?? []).length === 1, "the held jitter, the step rules, the walk, the approach and the reach are out with their dials; the one phase written is the far steps' (`writeFarPhase`)");
 }
 
 // ---------------------------------------------------------------- 2b. the density's margin (what the approach read)
