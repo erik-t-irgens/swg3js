@@ -55,21 +55,82 @@ export function chromeFlags(platform = process.platform) {
 
 /**
  * How a process the bench starts is spawned: on macOS and Linux in a process group of its own (`detached`), so that stopping it
- * stops its children too (Vite's builders, Chrome's helpers); Windows stops a tree by its own command instead.
+ * stops its children too (Vite's builders, Chrome's helpers); on Windows plainly, its own children found by `ownDescendants`.
  */
 export function spawnOptions(platform = process.platform) {
   return { detached: platform !== 'win32' };
 }
 
+/** What a process the bench starts may start in turn on Windows: Vite's node and esbuild, Chrome's helpers, a console's host. */
+export const OWN_CHILD_NAMES = ['node.exe', 'chrome.exe', 'esbuild.exe', 'conhost.exe'];
+
 /**
- * Stop a process the bench started, and everything it started: Windows' `taskkill /T /F` on its tree; elsewhere SIGTERM to its
- * process group (spawned `detached`), else to the process alone. `signal` SIGKILL for a process that did not go. Answers what it
- * did: 'taskkill', 'group', 'process', or 'gone' when there was nothing left to stop.
+ * The processes under `root` that are its own, from rows of `{ pid, ppid, name, created }` (`created` in ms): every process whose
+ * parent is `root` or one already taken, created no earlier than that parent, and named in `names`. Windows reuses process ids and
+ * a process keeps its dead parent's id, so a walk by parent ids alone reaches processes nobody here started (13 December: a
+ * runner's walk from a bench's id stopped 43 of the owner's, his shell, iCloud and Phone Link among them); a child is taken only
+ * when it was created after the parent it names, so nothing older than the root, and nothing the root never could have started,
+ * is ever reached. Nothing when the root is not among the rows.
  */
-export function stopProcess(pid, { platform = process.platform, exec = execFileSync, kill = (p, s) => process.kill(p, s), signal = 'SIGTERM' } = {}) {
+export function ownDescendants(root, rows, { names = OWN_CHILD_NAMES } = {}) {
+  const top = rows.find((r) => r.pid === root);
+  if (!top || !(top.created > 0)) return [];
+  const taken = [];
+  const seen = new Set([root]);
+  const queue = [top];
+  while (queue.length) {
+    const p = queue.shift();
+    for (const r of rows) {
+      if (r.ppid !== p.pid || seen.has(r.pid)) continue;
+      if (!(r.created >= p.created)) continue;
+      if (!names.includes(String(r.name).toLowerCase())) continue;
+      seen.add(r.pid);
+      taken.push(r);
+      queue.push(r);
+    }
+  }
+  return taken;
+}
+
+/** Windows' process rows for `ownDescendants`: every process's id, parent's id, name and creation time in ms (0 where unread). */
+export function windowsProcessRows(run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) {
+  const ps = "$e=[datetime]'1970-01-01'; @(Get-CimInstance Win32_Process | ForEach-Object { $c = 0; if ($_.CreationDate) { $c = [int64](($_.CreationDate.ToUniversalTime() - $e).TotalMilliseconds) }; [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = [string]$_.Name; created = $c } }) | ConvertTo-Json -Compress";
+  const rows = JSON.parse(String(run('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps])).trim() || '[]');
+  return Array.isArray(rows) ? rows : [rows];
+}
+
+/**
+ * Stop processes by id on Windows only where each is still the one that was listed: its start time read again just before, and
+ * stopped only when it matches the listed creation time to 2 ms, so an id that exited and was given to another process meanwhile
+ * is left alone. No `taskkill /T`, no id stopped unchecked.
+ */
+export function windowsStopListed(list, run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) {
+  const pairs = list.filter((r) => r.pid > 0 && r.created > 0).map((r) => `@(${r.pid | 0},${Math.round(r.created)})`);
+  if (!pairs.length) return 0;
+  const ps = `$e=[datetime]'1970-01-01'; $n = 0; foreach ($x in @(${pairs.join(',')})) { $p = Get-Process -Id $x[0] -ErrorAction SilentlyContinue; if ($p) { $t = ($p.StartTime.ToUniversalTime() - $e).TotalMilliseconds; if ([math]::Abs($t - $x[1]) -lt 2) { try { $p.Kill(); $n++ } catch {} } } }; $n`;
+  try { return Number(String(run('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps])).trim()) || 0; } catch { return 0; }
+}
+
+/**
+ * Stop a process the bench started (its `ChildProcess`), and what it started. A process whose exit node has already seen is gone,
+ * and nothing is sent to its id, which may be another's by now. On Windows: its own children listed first (`ownDescendants` over
+ * `rows()`), the process itself stopped through node's own handle to it (`child.kill`, never by its id), then the children listed,
+ * each by `windowsStopListed`'s check. Elsewhere `signal` (SIGTERM, or SIGKILL for one that did not go) to its process group
+ * (spawned `detached`), else to the process alone. Answers what it did: 'handle', 'group', 'process', or 'gone' when there was
+ * nothing left to stop; and 'refused' for a bare id, which on Windows cannot be told from another process's.
+ */
+export function stopProcess(child, { platform = process.platform, kill = (p, s) => process.kill(p, s), signal = 'SIGTERM', rows = windowsProcessRows, stopListed = windowsStopListed } = {}) {
+  if (!child || typeof child !== 'object') return child > 0 ? 'refused' : 'gone';
+  const pid = child.pid;
   if (!(pid > 0)) return 'gone';
+  if ((child.exitCode !== null && child.exitCode !== undefined) || (child.signalCode !== null && child.signalCode !== undefined)) return 'gone';
   if (platform === 'win32') {
-    try { exec('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); return 'taskkill'; } catch { return 'gone'; }
+    let own = [];
+    try { own = ownDescendants(pid, rows()); } catch { /* unread: its children go when their pipes close */ }
+    let sent = false;
+    try { sent = child.kill(signal) !== false; } catch { /* gone */ }
+    if (own.length) stopListed(own);
+    return sent ? 'handle' : 'gone';
   }
   try { kill(-pid, signal); return 'group'; } catch { /* not a group of its own, or gone */ }
   try { kill(pid, signal); return 'process'; } catch { return 'gone'; }

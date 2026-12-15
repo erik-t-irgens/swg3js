@@ -57,9 +57,9 @@ export class Children {
   add(c) { this.list.push(c); return c; }
   forget(c) { const i = this.list.indexOf(c); if (i >= 0) this.list.splice(i, 1); }
   /** One stopped now (and forgotten). */
-  stop(c) { this.forget(c); return stopProcess(c.pid, { platform: this.platform }); }
+  stop(c) { this.forget(c); return stopProcess(c, { platform: this.platform }); }
   /** Every one stopped now: synchronous, so it runs in an `exit` handler too. */
-  stopAll() { for (const c of this.list.splice(0)) stopProcess(c.pid, { platform: this.platform }); }
+  stopAll() { for (const c of this.list.splice(0)) stopProcess(c, { platform: this.platform }); }
 }
 
 // ---- Vite
@@ -233,8 +233,8 @@ export async function closeChrome(chrome, children) {
   const gone = child.exitCode !== null ? Promise.resolve() : new Promise((r) => child.once('exit', r));
   try { await capped(cdp.send('Browser.close', {}, null), 10000, 'Browser.close'); } catch { /* gone */ }
   try { await capped(gone, 15000, 'chrome exit'); } catch {
-    stopProcess(child.pid);
-    try { await capped(gone, 5000, 'chrome stop'); } catch { if (process.platform !== 'win32' && alive(child.pid)) stopProcess(child.pid, { signal: 'SIGKILL' }); }
+    stopProcess(child);
+    try { await capped(gone, 5000, 'chrome stop'); } catch { if (process.platform !== 'win32' && alive(child.pid)) stopProcess(child, { signal: 'SIGKILL' }); }
   }
   children.forget(child);
   await sleep(1500);

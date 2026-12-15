@@ -230,7 +230,7 @@ export class CloudMapGpu {
   /**
    * Step 3's part 3: the storm slice (`cloudStormSlice.ts`), a 16-bit float array picture on the far ring's texels, two pages a layer
    * and part 4's life page of each after them (8 B a texel, 9 MiB at six layers), written by its own compute from the storm table
-   * (the first of `withStormJ`'s and `withStormPartsJ`'s, gathering for the empty-air jump) and read by the
+   * (the first of `withStorm`'s and `withStormParts`'s, gathering for the empty-air jump) and read by the
    * march's face (`stormAt`); the table itself a storage buffer of the CPU's `STORM_TABLE` (only this compute reads it), its window's
    * rows written each frame, and its numbers (`STORM_SLICE_U`) the slice's own uniform vectors.
    */
@@ -254,10 +254,10 @@ export class CloudMapGpu {
   readonly jumpResetNode: Any;
   readonly jumpResetPartNode: Any;
   readonly jumpConvertNode: Any;
-  private readonly bothJ: Any[];
-  private readonly bothPartsJ: Any[];
-  private readonly withStormJ: Any[];
-  private readonly withStormPartsJ: Any[];
+  private readonly both: Any[];
+  private readonly bothParts: Any[];
+  private readonly withStorm: Any[];
+  private readonly withStormParts: Any[];
   /** Whether a dispatch has gathered yet (`jumpGatherBefore`). */
   private readonly gather: JumpGather = { was: false };
   /** The uniforms' own vectors, written in place from the run's typed arrays. */
@@ -482,10 +482,10 @@ export class CloudMapGpu {
         });
       })().compute((N * N) / parts, [64]);
     };
-    const nearJ = ringNode(0, 1);
-    const farJ = ringNode(1, 1);
-    const nearPartJ = ringNode(0, CLOUD_MAP_PARTS.near);
-    const farPartJ = ringNode(1, CLOUD_MAP_PARTS.far);
+    const nearCompute = ringNode(0, 1);
+    const farCompute = ringNode(1, 1);
+    const nearPartCompute = ringNode(0, CLOUD_MAP_PARTS.near);
+    const farPartCompute = ringNode(1, CLOUD_MAP_PARTS.far);
 
     // ------------------------------------------------------------------ step 3's part 3: the storm slice
     // `cloudStormSlice.ts`' twin line for line (`stormTexelKept`): over the far ring's texels (every `parts`-th row from the map's turn,
@@ -698,14 +698,14 @@ export class CloudMapGpu {
       const b = jumpBoundOf(JUMP_MAP, C, L, Gl, { lo: null, hi: null } as Any);
       boundW.element(idx).assign(vec4(b.lo, b.hi, 0, 0));
     })().compute(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS, [64]);
-    const stormJ = stormNodeOf(1);
-    const stormPartJ = stormNodeOf(CLOUD_MAP_PARTS.far);
+    const stormCompute = stormNodeOf(1);
+    const stormPartCompute = stormNodeOf(CLOUD_MAP_PARTS.far);
     // A dispatch: the slots' reset first, then the slice and the rings as before (gathering), then the bound. (The slice first: the rings
     // read it, a storm core's least allowance in the cover they write.)
-    this.bothJ = [this.jumpResetNode, nearJ, farJ, this.jumpConvertNode];
-    this.bothPartsJ = [this.jumpResetPartNode, nearPartJ, farPartJ, this.jumpConvertNode];
-    this.withStormJ = [this.jumpResetNode, stormJ, nearJ, farJ, this.jumpConvertNode];
-    this.withStormPartsJ = [this.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this.jumpConvertNode];
+    this.both = [this.jumpResetNode, nearCompute, farCompute, this.jumpConvertNode];
+    this.bothParts = [this.jumpResetPartNode, nearPartCompute, farPartCompute, this.jumpConvertNode];
+    this.withStorm = [this.jumpResetNode, stormCompute, nearCompute, farCompute, this.jumpConvertNode];
+    this.withStormParts = [this.jumpResetPartNode, stormPartCompute, nearPartCompute, farPartCompute, this.jumpConvertNode];
 
     // ------------------------------------------------------------------ the face
     const halfN = CLOUD_MAP_RINGS.near.span / 2;
@@ -1407,11 +1407,11 @@ export class CloudMapGpu {
       this.uploadStorms(renderer);
       this.stormDispatches++;
     }
-    const both = storms ? (full ? this.withStormJ : this.withStormPartsJ) : full ? this.bothJ : this.bothPartsJ;
+    const list = storms ? (full ? this.withStorm : this.withStormParts) : full ? this.both : this.bothParts;
     // Both rings in one compute pass, one submission (two calls were two submissions with the card idle between them), the slots' reset and
     // the bound round them in the one pass.
     if (timing) this.timer.begin();
-    renderer.compute(both);
+    renderer.compute(list);
     if (timing) this.spans.push(this.timer.end());
     if (full) this.fullDispatches++;
     else {
@@ -1460,8 +1460,8 @@ export class CloudMapGpu {
     // and the storm slice's two with them (warmed with the map's, so a storm day builds nothing in play). The empty-air jump: each of
     // these gathers, and the slots' two resets and the bound are warmed with them (none built in play).
     // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.map` (not named: a name would enter the program's text); a failed one stands the clouds down.)
-    markCloudComputes([...this.withStormJ, ...this.withStormPartsJ], 'map');
-    await renderer.compileComputeAsync([...this.withStormJ, ...this.withStormPartsJ]);
+    markCloudComputes([...this.withStorm, ...this.withStormParts], 'map');
+    await renderer.compileComputeAsync([...this.withStorm, ...this.withStormParts]);
     censusNow(renderer);
     this.warmMs = performance.now() - t0;
     this.warmed = true;

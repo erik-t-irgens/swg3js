@@ -462,7 +462,7 @@ export type LabQuality = 'best' | 'foot';
 
 export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: string }[] = [
   { id: 'best', label: 'Best possible', note: 'every pixel at full size every frame, fine steps, built up over a second or two: the drawing adds no blur and no grain' },
-  { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws on foot' },
+  { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws (on foot and in flight alike)' },
 ];
 
 /**

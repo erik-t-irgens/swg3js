@@ -2,8 +2,6 @@
 // both made from its `results.json` alone. Pure (no browser, no files), so `tools/swg/tests/benchPlatform.test.mjs` holds them to
 // a made-up run.
 
-/** The ways the march spends its rays by number (`cloudTune.ts`' `MARCH_WAYS`). */
-export const WAY_NAMES = ["today's budget", 'the skip', 'the raised budget'];
 export const TIER_LABEL = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
@@ -30,10 +28,10 @@ export function readingOf(r) {
   const clouds = num(r.clouds);
   const gpu = card === null ? null : card + map;
   const cloudsAll = clouds === null && num(r.map) === null ? null : (clouds ?? 0) + map;
-  return { fps: num(r.fps), frame: num(r.interval?.p50), frameP95: num(r.interval?.p95), main: num(r.main?.p50), card, cardP95: num(r.cardP95), map: num(r.map), clouds, cloudsAll, gpu, share: gpu && cloudsAll !== null ? cloudsAll / gpu : null, errors: r.errors ?? 0, flight: r.flight ?? null };
+  return { fps: num(r.fps), frame: num(r.interval?.p50), frameP95: num(r.interval?.p95), main: num(r.main?.p50), card, cardP95: num(r.cardP95), map: num(r.map), clouds, cloudsAll, gpu, share: gpu && cloudsAll !== null ? cloudsAll / gpu : null, errors: r.errors ?? 0 };
 }
 
-/** Each view's row at a tier: the clouds as they ship, and the card with them off. */
+/** Each view's row at a tier: where it stands (in a ship or on the ground), the clouds as they ship, and the card with them off. */
 export function tierRows(results, tier) {
   const rows = [];
   for (const [id, v] of Object.entries(results.views ?? {})) {
@@ -41,7 +39,7 @@ export function tierRows(results, tier) {
     if (!t && !v.errors?.[tier]) continue;
     const on = readingOf(t?.on);
     const off = readingOf(t?.off);
-    rows.push({ id, world: v.world, mode: t?.mode ?? null, on, off, saved: on?.gpu !== null && on?.gpu !== undefined && off?.card !== null && off?.card !== undefined ? on.gpu - off.card : null, error: v.errors?.[tier] ?? null, spoiled: (on?.errors ?? 0) > 0 || (off?.errors ?? 0) > 0 });
+    rows.push({ id, world: v.world, stood: v.ship ? 'ship' : 'ground', on, off, saved: on?.gpu !== null && on?.gpu !== undefined && off?.card !== null && off?.card !== undefined ? on.gpu - off.card : null, error: v.errors?.[tier] ?? null, spoiled: (on?.errors ?? 0) > 0 || (off?.errors ?? 0) > 0 });
   }
   return rows;
 }
@@ -72,20 +70,34 @@ export function slowViews(results, fps = 60) {
   return out.sort((a, b) => a.on.fps - b.on.fps);
 }
 
-/** The ways at the tier they were timed at: for each mode, each way's medians over the views that mode applies to. */
-export function wayMedians(results) {
-  const tier = results.run?.waysTier ?? 'high';
-  const out = { tier, foot: null, flight: null };
-  for (const mode of ['foot', 'flight']) {
-    const views = Object.values(results.views ?? {}).map((v) => v.tiers?.[tier]).filter((t) => t && t.mode === mode && t.ways);
-    if (!views.length) continue;
-    const ways = WAY_NAMES.map((name, k) => {
-      const rs = views.map((t) => readingOf(t.ways[k])).filter(Boolean);
-      return { k, name, views: rs.length, clouds: median(rs.map((r) => r.cloudsAll)), card: median(rs.map((r) => r.gpu)), fps: median(rs.map((r) => r.fps)) };
-    });
-    out[mode] = { views: views.length, start: views[0].wayStart ?? null, ways };
+/** The tier whose views' dearest passes the report names: the one the give-way was timed at (High unless asked otherwise). */
+const detailTierOf = (run) => (run.giveTier && run.giveTier !== 'none' ? run.giveTier : 'high');
+
+/**
+ * The clouds giving way under load at the tier they were timed at (`here.mjs`' `give` reading, a view's third): the medians over the
+ * views that have one, beside the same views as they ship, and the fewest steps (looking up, along the horizon) any of them stood at.
+ */
+export function giveMedians(results) {
+  const tier = results.run?.giveTier;
+  if (!tier || tier === 'none') return null;
+  const rows = [];
+  for (const v of Object.values(results.views ?? {})) {
+    const t = v.tiers?.[tier];
+    const give = readingOf(t?.give);
+    const on = readingOf(t?.on);
+    if (give && on) rows.push({ give, on, steps: Array.isArray(t.give?.give?.steps) ? t.give.give.steps : null });
   }
-  return out;
+  if (!rows.length) return null;
+  const least = (k) => rows.reduce((m, r) => (r.steps && num(r.steps[k]) !== null && (m === null || r.steps[k] < m) ? r.steps[k] : m), null);
+  return {
+    tier,
+    views: rows.length,
+    fps: median(rows.map((r) => r.give.fps)),
+    fpsShipped: median(rows.map((r) => r.on.fps)),
+    clouds: median(rows.map((r) => r.give.cloudsAll)),
+    cloudsShipped: median(rows.map((r) => r.on.cloudsAll)),
+    fewestSteps: [least(0), least(1)],
+  };
 }
 
 function machineLine(run) {
@@ -117,21 +129,16 @@ export function summarize(results) {
     if (!m.views) { L.push(`${(TIER_LABEL[tier] ?? tier).padEnd(7)} no view stood`); continue; }
     L.push(`${(TIER_LABEL[tier] ?? tier).padEnd(7)} ${fx(m.fps, 0).padStart(4)} ${fx(m.frameP95, 1).padStart(10)} ${fx(m.card).padStart(5)} ${fx(m.clouds).padStart(7)} ${pct(m.share).padStart(6)} ${fx(m.off).padStart(5)} ${fx(m.offFps, 0).padStart(8)} ${fx(m.leastFps, 0).padStart(10)}`);
   }
+  const gm = giveMedians(results);
+  if (gm) L.push(`Giving way under load at ${TIER_LABEL[gm.tier] ?? gm.tier} (${gm.views} views): ${fx(gm.fps, 0)} fps (as they ship ${fx(gm.fpsShipped, 0)}), clouds ${fx(gm.clouds)} ms (${fx(gm.cloudsShipped)}); the fewest steps it stood at ${gm.fewestSteps.map((s) => fx(s, 0)).join(' and ')}.`);
   const slow = slowViews(results);
   if (slow.length) L.push(`Under 60 fps (the main thread's frame and the card's in ms; with the clouds off): ${slow.slice(0, 6).map((r) => `${r.id} at ${TIER_LABEL[r.tier] ?? r.tier} ${fx(r.on.fps, 0)} fps (main ${fx(r.on.main, 1)}, card ${fx(r.on.gpu, 1)}; off ${fx(r.off?.fps, 0)} fps)`).join('; ')}${slow.length > 6 ? `; and ${slow.length - 6} more` : ''}.`);
   else if ((run.tiers ?? []).length) L.push('Every view held 60 fps or more at every tier.');
-  const w = wayMedians(results);
-  for (const mode of ['foot', 'flight']) {
-    const m = w[mode];
-    if (!m) continue;
-    L.push('');
-    L.push(`Rays ${mode === 'foot' ? 'on foot' : 'in flight'} at ${TIER_LABEL[w.tier] ?? w.tier} (${m.views} views; the clouds' ms, the card's in brackets, fps; * the way the game starts on):`);
-    L.push(m.ways.map((x) => `${x.name}${x.k === m.start ? '*' : ''} ${fx(x.clouds)} (${fx(x.card)}) ${fx(x.fps, 0)} fps`).join(' | '));
-  }
-  const top = run.tiers?.includes(w.tier) ? tierRows(results, w.tier).filter((r) => r.on).sort((a, b) => (b.on.gpu ?? 0) - (a.on.gpu ?? 0)).slice(0, 4) : [];
+  const dt = detailTierOf(run);
+  const top = run.tiers?.includes(dt) ? tierRows(results, dt).filter((r) => r.on).sort((a, b) => (b.on.gpu ?? 0) - (a.on.gpu ?? 0)).slice(0, 4) : [];
   if (top.length) {
     L.push('');
-    L.push(`Dearest views at ${TIER_LABEL[w.tier] ?? w.tier}: ${top.map((r) => `${r.id} ${fx(r.on.gpu)} ms (clouds ${pct(r.on.share)}, ${fx(r.on.fps, 0)} fps)`).join('; ')}.`);
+    L.push(`Dearest views at ${TIER_LABEL[dt] ?? dt}: ${top.map((r) => `${r.id} ${fx(r.on.gpu)} ms (clouds ${pct(r.on.share)}, ${fx(r.on.fps, 0)} fps)`).join('; ')}.`);
   }
   const missed = [];
   for (const [id, v] of Object.entries(results.views ?? {})) for (const [tier, e] of Object.entries(v.errors ?? {})) missed.push(`${id} at ${TIER_LABEL[tier] ?? tier}: ${String(e).slice(0, 120)}`);
@@ -151,7 +158,7 @@ export function summarize(results) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** The plain page: the summary, then a table a tier, then the ways, then each view's dearest passes at the ways' tier. */
+/** The plain page: the summary, then a table a tier, then each view's dearest passes at the give-way's tier. */
 export function pageOf(results) {
   const run = results.run ?? {};
   const parts = [];
@@ -165,21 +172,14 @@ td.l,th.l{text-align:left}pre{background:#fff;border:1px solid #ccc;padding:10px
   parts.push('<p class="dim">card: the GPU\'s whole frame (every render pass, summed frame by frame, the median) with the clouds\' map beside it; clouds: the clouds\' own passes (march, resolve, motion, composite, summed frame by frame) and their map; share: the clouds over the card; off: the card with the clouds off at the same moment; saved: what turning them off saved. fps and frame p95 are the time between animation frames, which the display\'s refresh caps; main is the main thread\'s own work a frame.</p>');
   for (const tier of run.tiers ?? []) {
     const rows = tierRows(results, tier);
-    parts.push(`<h2>${esc(TIER_LABEL[tier] ?? tier)}</h2><table><tr><th class="l">view</th><th class="l">mode</th><th>fps</th><th>frame p95</th><th>main</th><th>card</th><th>card p95</th><th>clouds</th><th>map</th><th>share</th><th>off</th><th>off fps</th><th>saved</th></tr>`);
+    parts.push(`<h2>${esc(TIER_LABEL[tier] ?? tier)}</h2><table><tr><th class="l">view</th><th class="l">stood</th><th>fps</th><th>frame p95</th><th>main</th><th>card</th><th>card p95</th><th>clouds</th><th>map</th><th>share</th><th>off</th><th>off fps</th><th>saved</th></tr>`);
     for (const r of rows) {
       if (!r.on) { parts.push(`<tr><td class="l">${esc(r.id)}</td><td class="l bad" colspan="12">${esc(r.error ?? 'not timed')}</td></tr>`); continue; }
-      parts.push(`<tr${r.spoiled ? ' class="bad"' : ''}><td class="l">${esc(r.id)}</td><td class="l">${esc(r.mode ?? '')}</td><td>${fx(r.on.fps, 0)}</td><td>${fx(r.on.frameP95, 1)}</td><td>${fx(r.on.main)}</td><td>${fx(r.on.gpu)}</td><td>${fx(r.on.cardP95)}</td><td>${fx(r.on.cloudsAll)}</td><td>${fx(r.on.map)}</td><td>${pct(r.on.share)}</td><td>${fx(r.off?.card)}</td><td>${fx(r.off?.fps, 0)}</td><td>${fx(r.saved)}</td></tr>`);
+      parts.push(`<tr${r.spoiled ? ' class="bad"' : ''}><td class="l">${esc(r.id)}</td><td class="l">${esc(r.stood)}</td><td>${fx(r.on.fps, 0)}</td><td>${fx(r.on.frameP95, 1)}</td><td>${fx(r.on.main)}</td><td>${fx(r.on.gpu)}</td><td>${fx(r.on.cardP95)}</td><td>${fx(r.on.cloudsAll)}</td><td>${fx(r.on.map)}</td><td>${pct(r.on.share)}</td><td>${fx(r.off?.card)}</td><td>${fx(r.off?.fps, 0)}</td><td>${fx(r.saved)}</td></tr>`);
     }
     parts.push('</table>');
   }
-  const wt = run.waysTier ?? 'high';
-  parts.push(`<h2>Rays at ${esc(TIER_LABEL[wt] ?? wt)}: each way of the mode a view stands in</h2><table><tr><th class="l">view</th><th class="l">mode</th>${WAY_NAMES.map((n) => `<th>${esc(n)}: clouds</th><th>card</th><th>fps</th>`).join('')}</tr>`);
-  for (const [id, v] of Object.entries(results.views ?? {})) {
-    const t = v.tiers?.[wt];
-    if (!t?.ways) continue;
-    parts.push(`<tr><td class="l">${esc(id)}</td><td class="l">${esc(t.mode)}</td>${WAY_NAMES.map((_, k) => { const r = readingOf(t.ways[k]); const mark = k === t.wayStart ? ' *' : ''; return r ? `<td>${fx(r.cloudsAll)}${mark}</td><td>${fx(r.gpu)}</td><td>${fx(r.fps, 0)}</td>` : '<td>-</td><td>-</td><td>-</td>'; }).join('')}</tr>`);
-  }
-  parts.push('</table><p class="dim">* the way the game starts on.</p>');
+  const wt = detailTierOf(run);
   parts.push(`<h2>What else the frame spends at ${esc(TIER_LABEL[wt] ?? wt)}</h2><p class="dim">Each view's dearest passes with the clouds on, in ms (each pass's median over the frames timed).</p><table><tr><th class="l">view</th><th class="l">passes</th></tr>`);
   for (const [id, v] of Object.entries(results.views ?? {})) {
     const s = v.tiers?.[wt]?.on?.sections;

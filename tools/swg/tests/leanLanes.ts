@@ -8,8 +8,10 @@
 // the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw); and written anew, his march's
 // numbers in the near step's and the near reach's lanes (t0.y, t0.z), his fade's k in the most growth's (t2.w) and his exit, 0.001
 // (t1.w): each held by its own test (`cloud2016.test.ts`); and the density's count of the cover over the tops, `growOverTops`' t11.y,
-// written no longer with the count that read it (`cloudBands.test.ts`). Every other lane is held by its name, so a lane moved or
-// dropped by mistake still shows.
+// written no longer with the count that read it (`cloudBands.test.ts`). The steps' lane no program read, t0.x, written by nothing
+// now; and the steps the march reads, st.xy, written by `writeWayInto` alone (the tier's own steps
+// `writeReachInto` wrote there first were overwritten before any read): left out where a test's frame runs no way (`leanAligned`'s
+// `way`). Every other lane is held by its name, so a lane moved or dropped by mistake still shows.
 //
 // The profile's density, which drew a layer whose every type was alto or cirro, is out of every program, and with it the numbers only it
 // read: gone whole, the curl's turn (l1), the anvil's window (l6), the composite's clock (t5), the noise's mips (t13), its own dials
@@ -25,7 +27,9 @@
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts` and `cloudWay.test.ts` import it.
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
-const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.tr.z', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w']);
+const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.tr.z', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
+/** The steps the march reads, written by `writeWayInto` alone. */
+const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The profile's density's: the march's lanes gone whole, and those written no longer. */
 const LAYERS_GONE = /^u\.(l1|l6|t5|t13|pl1|pl5|pn|pm)\.|^u\.(off|poff|ptypes)\[\d+\]\./;
 const LAYERS_NOT_WRITTEN: ReadonlySet<string> = new Set(['u.l9.y', 'u.pl0.y', 'u.pl0.z', 'u.pl0.w', 'u.pl2.x', 'u.pl4.y', 'u.t14.x', 'r.rv.z']);
@@ -58,12 +62,14 @@ const S6W = 27;
 /**
  * The two lists of the march's numbers (this tree's and an older commit's, each `[name, value]` in order) with the dropped lanes above
  * taken out of both, so the rest compare in order, and the base's high flag of a layer (s6.w at one) read as the nought this tree packs.
- * A name the older list has and this one lacks that is not a dropped lane is kept, so the comparison still says it.
+ * A name the older list has and this one lacks that is not a dropped lane is kept, so the comparison still says it. The steps the march
+ * reads (st.xy) are left out too unless `way` says this tree's frame ran `writeWayInto`, their one writer now.
  */
-export function leanAligned(now: [string, number][], base: [string, number][]): [[string, number][], [string, number][]] {
-  const b = base.filter(([k]) => !leanDropped(k)).map(([k, v]): [string, number] => {
+export function leanAligned(now: [string, number][], base: [string, number][], { way = false }: { way?: boolean } = {}): [[string, number][], [string, number][]] {
+  const out = (k: string): boolean => leanDropped(k) || (!way && WAY_LANES.has(k));
+  const b = base.filter(([k]) => !out(k)).map(([k, v]): [string, number] => {
     const m = v === 1 ? STACK_FLOAT.exec(k) : null;
     return m && Number(m[2]) % LAYER_FLOATS === S6W ? [k, 0] : [k, v];
   });
-  return [now.filter(([k]) => !leanDropped(k)), b];
+  return [now.filter(([k]) => !out(k)), b];
 }

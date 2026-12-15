@@ -249,10 +249,13 @@ export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
 
 /**
  * The march's own bindings, the bake's program's start (`bakeFits`): its fragment stage as last counted, and what the bake's program
- * adds to it (its picture and that picture's sampler). Known starts from the census of the clouds' consolidation's wave C2 (15 textures,
- * 13 samplers; the bake's 16 and 14: C2.4's light values took a picture and a sampler out; 85b8ff2's were 16 and 14), counted again from
- * the march's text once its programs land (`countMarch`): the least of the march's fragment stages is today's program, which the march
- * always builds beside any bake program. The start is the count, so the first build asks for the bake by what the census then finds.
+ * adds to it (its picture and that picture's sampler). The start is the census of the clouds' consolidation's wave C2 (15 textures,
+ * 13 samplers; the bake's 16 and 14: C2.4's light values took a picture and a sampler out; 85b8ff2's were 16 and 14), counted before
+ * three layers took the shape volume and the composite out of the march: by its code the march now binds 13 textures and 11 samplers (a
+ * bake program 14 and 12), and the start stays until a page's census confirms that (`__debug.gpu().bindings.march`). The start decides
+ * `bakeFits` only before the first census, and the start and the count both fit every WebGPU device's least of 16 of each. Counted again
+ * from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is the program without the bake,
+ * which the march always builds beside any bake program, so the first build asks for the bake by what the census then finds.
  */
 export const MARCH_BINDINGS = { tex: 15, smp: 13, bakeTex: 1, bakeSmp: 1, counted: false };
 

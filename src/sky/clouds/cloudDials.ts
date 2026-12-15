@@ -608,8 +608,8 @@ export const CLOUD_ADVANCED = 'Advanced';
 
 /**
  * THE one list of the clouds' dial groups, in the lab's order: the type curves, each low type's sheets, the scale, the situations'
- * strengths, the high clouds' density, his recipe, the look, the give-way, the march and "Cloud shadows" (right after the march, whose
- * last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with Advanced after them), so
+ * strengths, the storms, the light by depth, his recipe, the look, the give-way, the march and "Cloud shadows" (right after the march,
+ * whose last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with Advanced after them), so
  * labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the run (`cloudDialSet`),
  * which reads what each shipped.
  */
@@ -898,12 +898,12 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   floor: 'Fewest steps when giving way',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
-  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the raised step budget falls toward the tier\'s own (never under it) and comes back after a long calm; off: the march as it was',
+  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the most steps fall toward the tier\'s own (never under them, times the fewest steps below) and come back after a long calm, on foot and in flight alike; off: the rays march the most steps',
   fps: 'the frame the game aims at, frames a second (60 to start: his answer); only the clouds give way to keep it',
   over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing)',
   mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds keep their steps (0.75)',
   cardLeast: 'where the card\'s clock is trusted, the clouds give way only while they take at least this much of the card (0.5 ms)',
-  down: 'each lowering, a share of the way from the raised budget to the tier\'s row (0.25: four steps)',
+  down: 'each lowering, a share of the way from the most steps to the tier\'s own (0.25: four steps)',
   up: 'each raise, the same share (0.125: slow to come back)',
   calm: 'seconds within the aim before a raise (4)',
   calmMost: 'a raise that a lowering soon follows doubles the next calm, up to this (64 s)',
@@ -958,7 +958,7 @@ export function marchDialGroups(): DialGroup[] {
   // last of them with the light bake's switch at its end, and "Cloud shadows" right after it (`cloudDialGroups`).
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
-    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the raised step budget lowered toward the quality tier\'s own row, never under it, and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
+    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the most steps lowered toward the quality tier\'s own, never under them (times the fewest steps), and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the warp's tile, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
     { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
   ];

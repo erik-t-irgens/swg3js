@@ -243,7 +243,7 @@ const frame = new CloudMapFrame();
   ok(/t\.wrapS = THREE\.RepeatWrapping;\s*t\.wrapT = THREE\.RepeatWrapping;/.test(gpu), 'the rings are sampled repeating');
   // (The empty-air jump's variants of all six, its resets and its bound with them, 3 December: the map's computes, the whole rings' and
   // the parts' lists, each with the slice.)
-  ok(/compileComputeAsync\(\[\.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ\]\);/.test(gpu) && /this\.withStormPartsJ = \[this\.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this\.jumpConvertNode\];/.test(gpu), "the parts' computes are compiled with the whole rings' (and step 3's storm slice's two with them, and the empty-air jump's), behind the screen");
+  ok(/compileComputeAsync\(\[\.\.\.this\.withStorm, \.\.\.this\.withStormParts\]\);/.test(gpu) && /this\.withStormParts = \[this\.jumpResetPartNode, stormPartCompute, nearPartCompute, farPartCompute, this\.jumpConvertNode\];/.test(gpu), "the parts' computes are compiled with the whole rings' (and step 3's storm slice's two with them, and the empty-air jump's), behind the screen");
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(/let full = this\.fullWant \|\| this\.timeFull \|\| this\.fullVersion !== this\.version \|\| this\.frames - this\.lastDispatchFrame > 1;/.test(run) && /if \(d > 1 \|\| d < -1\) full = true;/.test(run), 'the whole map is written where a part would leave too much behind (asked, the stack, a missed dispatch, a jump past a texel)');
 }

@@ -1,14 +1,14 @@
-// Step 6b: the clouds give way under load (`src/sky/clouds/cloudDyn.ts`, its first lever: the raised step budget). Every check runs
+// Step 6b: the clouds give way under load (`src/sky/clouds/cloudDyn.ts`, its first lever: the march's most steps). Every check runs
 // the game's own controller and the march's own `writeWayInto`:
-//   1. off, and on at nought, the march's steps are the raised budget to the bit (the build before's: `cloudWay.test.ts` holds
-//      `writeWayInto` to it out of git);
+//   1. off, and on at nought, the march's steps are the most steps to the bit (`cloudWay.test.ts` holds `writeWayInto` to the build
+//      before the skip out of git), in the two lanes the march reads them from (t0.x, which no program read, is written by nothing);
 //   2. under load with the main thread free, it lowers a step at a time toward the tier's row and never under it, and says "at the floor";
-//      with the main thread holding the frame it does nothing; held (a journey, flight, another way on foot) it samples nothing, and its
-//      windows are emptied, so the first decision after the quiet holds no frame from before it (step 6b's check);
-//   3. after a long calm it raises a step at a time, back to the raised budget to the bit; a lowering soon after a raise doubles the calm;
+//      with the main thread holding the frame it does nothing; held (a journey, a loading screen) or on a cut it samples nothing, and
+//      its windows are emptied, so the first decision after the quiet holds no frame from before it (step 6b's check);
+//   3. after a long calm it raises a step at a time, back to the most steps to the bit; a lowering soon after a raise doubles the calm;
 //   4. the panic: three frames in a row at twice the target drop to the tier's row at once;
 //   5. with the card's clock, the clouds give way only while they take at least `cardLeast` of the card; the clouds' card is timed one
-//      frame in `cardEvery`, and never held, in flight, off or with no clock trusted (step 6b's check: three's timer on every frame made
+//      frame in `cardEvery`, and never held, on a cut, off or with no clock trusted (step 6b's check: three's timer on every frame made
 //      2.8 KB of records a frame); the march begins its span on that word alone (its text);
 //   6. the frame makes nothing: the controller and the march's way over 240,000 frames of a load that comes and goes, in twelve fresh
 //      processes (two waves of six), each the least of three clean windows, under 0.05 bytes a frame with no collection in its window
@@ -36,7 +36,7 @@ import { CLOUD_TIER_STEPS, CLOUD_TUNE, setCloudTier } from '../../../src/sky/clo
 const T = CLOUD_TUNE;
 const START = { ...DYN_TUNE };
 
-/** One frame of the controller as the march's frame runs it (on foot, the raised budget), then the march's way. */
+/** One frame of the controller as the march's frame runs it (`acting` false is a cut), then the march's way. */
 function frame(s: DynState, interval: number, main: number, acting = true): void {
   DYN_IN.interval = interval;
   DYN_IN.main = main;
@@ -110,10 +110,13 @@ const ok = (cond: boolean, what: string) => {
   setCloudTier('high');
   const s = new DynState();
   DYN_TUNE.on = 0;
+  // (A mark in the lane no program reads: the way writes over it no longer.)
+  const t0x = -7.5;
+  CLOUD_U.t0.x = t0x;
   for (let i = 0; i < 200; i++) frame(s, 40, 2);
-  ok(s.level === 0 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps && CLOUD_U.st.y === T.raisedStepsHorizon && CLOUD_U.t0.x === T.raisedSteps, `off, under any load the march's steps are the raised budget (${T.raisedSteps} and ${T.raisedStepsHorizon}) to the bit`);
+  ok(s.level === 0 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps && CLOUD_U.st.y === T.raisedStepsHorizon && CLOUD_U.t0.x === t0x, `off, under any load the march's steps are the most steps (${T.raisedSteps} and ${T.raisedStepsHorizon}) to the bit, in st.x and st.y (t0.x, which no program reads, left as it stood)`);
   DYN_TUNE.on = 1;
-  ok(dynStepsOf(256, 64, 0) === 256 && dynStepsOf(256, 64, 1) === 64 && dynStepsOf(256, 64, 0.5) === 160 && dynStepsOf(100, 128, 0.7) === 100, 'the steps at a level: nought the raised budget, one the tier\'s row, between whole; a raised budget set under the row is taken as it stands');
+  ok(dynStepsOf(256, 64, 0) === 256 && dynStepsOf(256, 64, 1) === 64 && dynStepsOf(256, 64, 0.5) === 160 && dynStepsOf(100, 128, 0.7) === 100, 'the steps at a level: nought the most steps, one the tier\'s row, between whole; most steps set under the row are taken as they stand');
   ok(DYN_TUNE.on === START.on && START.on === 1 && START.fps === 60, 'it starts on, aiming at 60 frames a second (his answer)');
 }
 
@@ -139,7 +142,7 @@ const ok = (cond: boolean, what: string) => {
   setCloudTier('low');
   const lo = new DynState();
   for (let i = 0; i < 400; i++) frame(lo, 25, 4);
-  ok(lo.steps === CLOUD_TIER_STEPS.low.steps && lo.horizon === CLOUD_TIER_STEPS.low.stepsHorizon, `at Low the floor is Low's own row (${lo.steps}, ${lo.horizon}) and the start Low's raised budget`);
+  ok(lo.steps === CLOUD_TIER_STEPS.low.steps && lo.horizon === CLOUD_TIER_STEPS.low.stepsHorizon, `at Low the floor is Low's own row (${lo.steps}, ${lo.horizon}) and the start Low's most steps`);
   setCloudTier('high');
   const busy = new DynState();
   for (let i = 0; i < 400; i++) frame(busy, 25, 22);
@@ -148,9 +151,9 @@ const ok = (cond: boolean, what: string) => {
   DYN_IN.held = true;
   for (let i = 0; i < 400; i++) frame(held, 25, 4);
   DYN_IN.held = false;
-  const flying = new DynState();
-  for (let i = 0; i < 400; i++) frame(flying, 25, 4, false);
-  ok(held.ivN === 0 && held.level === 0 && flying.ivN === 0 && flying.level === 0, 'held (a journey, a loading screen) or not acting (flight, another way on foot), nothing is sampled and nothing moves');
+  const cut = new DynState();
+  for (let i = 0; i < 400; i++) frame(cut, 25, 4, false);
+  ok(held.ivN === 0 && held.level === 0 && cut.ivN === 0 && cut.level === 0, 'held (a journey, a loading screen) or not acting (a cut of the camera), nothing is sampled and nothing moves');
   // Step 6b's check: a load that ended as a journey began (a window of heavy frames, then 1,000 held, then only light ones) moves
   // nothing after it; before the windows were emptied at a held frame, the first decision after the quiet lowered on the frames before.
   const st = new DynState();
@@ -178,7 +181,7 @@ const ok = (cond: boolean, what: string) => {
     frame(s, 12, 4);
     frames++;
   }
-  ok(s.level === 0 && s.raised === 8 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps, `after a calm it raises an eighth at a time (each after ${DYN_TUNE.calm} s within the target), back to the raised budget to the bit (${frames} frames at 12 ms)`);
+  ok(s.level === 0 && s.raised === 8 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps, `after a calm it raises an eighth at a time (each after ${DYN_TUNE.calm} s within the target), back to the most steps to the bit (${frames} frames at 12 ms)`);
   ok(frames * 12 >= 8 * DYN_TUNE.calm * 1000 - 1e-6, 'never sooner than a whole calm a raise');
   // A raise a lowering soon follows: the next calm doubles.
   const b = new DynState();
@@ -236,7 +239,7 @@ const ok = (cond: boolean, what: string) => {
   }
   ok(c.lowered === 4 && c.cdMed === 6, 'clouds taking 6 ms of it do');
   // Step 6b's check: the card's time taken one frame in `cardEvery` (three's timer on every frame made 2.8 KB of records a frame on
-  // Dantooine's storm view from the ground), and none while held, in flight, off, or with no clock trusted.
+  // Dantooine's storm view from the ground), and none while held, on a cut, off, or with no clock trusted.
   const t = new DynState();
   const at: number[] = [];
   for (let i = 0; i < 800; i++) {
@@ -244,7 +247,7 @@ const ok = (cond: boolean, what: string) => {
     if (t.timeCard) at.push(i);
   }
   const even = at.every((v, i) => i === 0 || v - at[i - 1] === DYN_TUNE.cardEvery);
-  ok(DYN_TUNE.cardEvery === 8 && at.length === 800 / 8 && even, `on foot with the clock trusted the clouds' card is timed one frame in ${DYN_TUNE.cardEvery} (${at.length} of 800, evenly)`);
+  ok(DYN_TUNE.cardEvery === 8 && at.length === 800 / 8 && even, `with the clock trusted the clouds' card is timed one frame in ${DYN_TUNE.cardEvery} (${at.length} of 800, evenly)`);
   const none = (what: () => void, undo: () => void, acting = true): number => {
     const q = new DynState();
     what();
@@ -260,7 +263,7 @@ const ok = (cond: boolean, what: string) => {
   const flyN = none(() => {}, () => {}, false);
   const offN = none(() => (DYN_TUNE.on = 0), () => (DYN_TUNE.on = 1));
   const blindN = none(() => (DYN_CLOCK.trusted = false), () => (DYN_CLOCK.trusted = true));
-  ok(heldN === 0 && flyN === 0 && offN === 0 && blindN === 0, `never while held (${heldN}), in flight (${flyN}), off (${offN}) or with no clock trusted (${blindN})`);
+  ok(heldN === 0 && flyN === 0 && offN === 0 && blindN === 0, `never while held (${heldN}), on a cut (${flyN}), off (${offN}) or with no clock trusted (${blindN})`);
   DYN_TUNE.cardEvery = 1;
   const every = none(() => {}, () => {});
   DYN_TUNE.cardEvery = START.cardEvery;
@@ -542,11 +545,12 @@ const ok = (cond: boolean, what: string) => {
   const old = await at('sky/clouds/cloudMarch.ts');
   const OT = await at('sky/clouds/cloudTune.ts');
   const OD = await at('sky/clouds/cloudDyn.ts');
-  // (The skip always on, on foot and in flight, at the most steps: held to 85b8ff2's raised budget, its way 2, at every tier and level.)
+  // (The skip always on, on foot and in flight, at the most steps: held to 85b8ff2's raised budget, its way 2, at every tier and level.
+  // The two lanes the march reads the steps from; 85b8ff2 wrote them into t0.x too, which no program read and nothing writes now.)
   const keep = { level: DYN_STATE.level };
   const U = CLOUD_U;
   const OU = old.CLOUD_U;
-  const lanes = (u: Any): string => `${u.t0.x},${u.st.x},${u.st.y}`;
+  const lanes = (u: Any): string => `${u.st.x},${u.st.y}`;
   let cases = 0;
   let differ = 0;
   for (const tier of ['low', 'medium', 'high', 'ultra'] as const) {
@@ -567,8 +571,7 @@ const ok = (cond: boolean, what: string) => {
   const table = `${giveWayActs(false)}/${giveWayActs(true)}`;
   ok(table === 'true/false', `at the starts the lever reaches the march but on a cut, flying as on foot (${table})`);
   setCloudTier('high');
-  // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row, and at nought the raised budget's
-  // own.
+  // Moved (and put back): the fewest steps at a half, the lever at the bottom gives half the tier's row, and at nought the most steps.
   DYN_TUNE.floor = 0.5;
   DYN_STATE.level = 1;
   writeWayInto(U);
@@ -576,7 +579,7 @@ const ok = (cond: boolean, what: string) => {
   DYN_STATE.level = 0;
   writeWayInto(U);
   const skipTop = U.st.x === T.raisedSteps;
-  ok(halfRaised && skipTop && dynFloorOf(1) === 1, `the fewest steps at 0.5: at the bottom ${Math.round(T.steps * 0.5)} of the tier's ${T.steps} (and ${Math.round(T.stepsHorizon * 0.5)} of ${T.stepsHorizon}), and at nought the raised budget's own`);
+  ok(halfRaised && skipTop && dynFloorOf(1) === 1, `the fewest steps at 0.5: at the bottom ${Math.round(T.steps * 0.5)} of the tier's ${T.steps} (and ${Math.round(T.stepsHorizon * 0.5)} of ${T.stepsHorizon}), and at nought the most steps`);
   DYN_TUNE.floor = 1;
   DYN_STATE.level = keep.level;
   DYN_TUNE.floor = START.floor;

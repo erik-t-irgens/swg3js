@@ -11,7 +11,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileStateOf, statusAsk, statusFiles } from '../../../src/world/placementEdits.ts';
+import { checkOwnGit, dropRepoVars, ownGitEnv } from './scratchGit.ts';
 
+// The scratch repository below is this suite's own: git is handed no repository of whoever ran it (`scratchGit.ts`), its own calls'
+// environment and this process's alike, so the glue asked about the scratch repository reads that one.
+dropRepoVars();
 const glue = await import('../../../tools/dev/placementsEndpoint.mjs');
 const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 let checks = 0;
@@ -40,9 +44,12 @@ const ok = (cond: boolean, what: string) => {
   ok(!/\b(add|commit|reset|checkout|stash|update-index|restore)\b'/.test(src), 'and asks nothing that writes: no add, commit, reset, checkout, stash or restore');
 }
 
+// An inherited GIT_DIR once sent this suite's `init` and `commit` into the real repository (`scratchGit.ts`).
+checkOwnGit(ok, import.meta.url);
+
 const scratch = mkdtempSync(join(tmpdir(), 'filestate-'));
 try {
-  const run = (args: string[]) => spawnSync('git', args, { cwd: scratch, encoding: 'utf8' });
+  const run = (args: string[]) => spawnSync('git', args, { cwd: scratch, encoding: 'utf8', env: ownGitEnv() });
   if (run(['init', '-q', '-b', 'main']).status !== 0) console.log('note git could not make a scratch repository: the states are not checked against git');
   else {
     const commit = (m: string) => run(['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', m]);

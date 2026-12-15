@@ -3,10 +3,10 @@
 // about what is pinned. Pure: no DOM, nothing of the run's; the node test reads it as it stands.
 //
 // A kept sky HOLDS the lab's stack of layers (the type it laid, or a preset's mix, at its base, thickness and cover), every cloud dial
-// of the lab's tabs as it stands off its start (the scale, the type curves, the situations' strengths, the high clouds' density, his
-// recipe, the look, the march) and every type's sheet and situations. It NEVER carries the lab's held clock (the weather held at none,
-// its clock stopped, the level held, the day stopped on the hour), its sun (the hour and the dusk sun's height), the camera, god mode,
-// the eye's hold, best possible's march dials or the flight ask, nor the situations' preview: in play the level follows the world's
+// of every one of the lab's tabs as it stands off its start, and every type's sheet and situations. It NEVER carries the lab's held
+// clock (the weather held at none, its clock stopped, the level held, the day stopped on the hour), its sun (the hour and the dusk sun's
+// height), the camera, god mode,
+// the eye's hold or best possible's march dials, nor the situations' preview: in play the level follows the world's
 // weather and the strengths are the game's own. It is laid as the world's stack until a travel, the world's start put back, or the
 // debug menu's Reset all, which gives the world's sky back and takes its pin off (one step: Ctrl+Z pins it again); pinned, it is laid
 // again once the first world is up after a reload.

@@ -1,10 +1,10 @@
 // Step 6b: the clouds give way under load (the research verdict's dynamic resolution, its first lever only; his answer of 4 December:
 // "I'd like clouds to disappear more or get worse rather than everything"). The controller watches the whole frame against its target
-// (60 a second, a dial) and, while the frame stands over it and the main thread is not what holds it back, lowers the march's step
-// budget on foot (the raised budget, `raisedSteps` and `raisedStepsHorizon`, toward the quality tier's own row, `steps` and
-// `stepsHorizon`, never under it); after a long calm it raises it again; at a run of frames at twice the target it drops to the tier's
-// row at once (the panic). It moves two uniforms and nothing else: nothing is built, reallocated, reset or moved, and the march's loop is
-// built to `CLOUD_STEPS_MOST` already. Nothing else in the game is made worse.
+// (60 a second, a dial) and, while the frame stands over it and the main thread is not what holds it back, lowers the march's steps
+// on foot and in flight alike (the most steps, `raisedSteps` and `raisedStepsHorizon`, toward the quality tier's own row, `steps` and
+// `stepsHorizon`, times its floor: never under the row at the floor's start of 1); after a long calm it raises them again; at a run
+// of frames at twice the target it drops to the floor at once (the panic). It moves two uniforms and nothing else: nothing is built,
+// reallocated, reset or moved, and the march's loop is built to `CLOUD_STEPS_MOST` already. Nothing else in the game is made worse.
 //
 // What it reads, once a frame (`dynStep`, the march's `prepareReuse`): the frame's interval and the main thread's time for the frame
 // before (`DYN_IN`, written by the app), and, where the card's clock can be trusted, the clouds' own card time (the map's computes and the
@@ -13,7 +13,7 @@
 // timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it acts on the frame's interval alone, and
 // only while the main thread holds well under it.
 //
-// Pure and allocation-free (kept records; the tests run it in node). Off, the march's numbers are the build before's to the bit.
+// Pure and allocation-free (kept records; the tests run it in node). Off, the rays march the most steps, to the bit.
 
 /** How many frames each median is taken over: about sixteen (the verdict's). */
 export const DYN_WINDOW = 16;
@@ -25,7 +25,7 @@ export const DYN_SETTLE = DYN_WINDOW + 4;
  * (answer 2); these numbers only say how soon and how far.
  */
 export const DYN_TUNE = {
-  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the march's numbers the build before's to the bit). */
+  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the rays march the most steps, to the bit). */
   on: 1,
   /** The frame the game aims at, frames a second: 60 (his answer 2's start, a slider). */
   fps: 60,
@@ -41,7 +41,7 @@ export const DYN_TUNE = {
   mainShare: 0.75,
   /** With the card's clock: the least of the frame the clouds' card time must take for them to give way, ms: 0.5 (less gives nothing back). */
   cardLeast: 0.5,
-  /** A lowering's step, a share of the span from the raised budget down to the tier's row: 0.25 (four steps from the top to the floor). */
+  /** A lowering's step, a share of the span from the most steps down to the floor: 0.25 (four steps from the top to the floor). */
   down: 0.25,
   /** A raise's step, the same share: 0.125, half a lowering's (slow to come back, so a raise seldom brings the load straight back). */
   up: 0.125,
@@ -93,7 +93,7 @@ export const DYN_TUNE = {
   cardEvery: 8,
   /**
    * The clouds' consolidation, C1.5(a) (his choice A): the fewest steps the clouds may give way to, a share of the quality tier's own row
-   * (`steps`, `stepsHorizon`): 1 to start, "never under the row". Under 1 the raised budget the rays march may give way past the row.
+   * (`steps`, `stepsHorizon`): 1 to start, "never under the row". Under 1 the most steps the rays march may give way past the row.
    * His to move: under load fewer, longer steps bring back some of the fixed dots (the hit-or-miss dither wherever a step is long,
    * `volumetrics.md`). Not a program: two numbers.
    */
@@ -236,7 +236,7 @@ export const DYN_CLOCK = { trusted: false };
 
 /** The controller's record (kept; the report's and the tests'). Every field that holds a fraction starts as one. */
 export class DynState {
-  /** How far the budget stands lowered: nought the raised budget (the build before's), one the tier's row. */
+  /** How far the steps stand lowered: nought the most steps, one the floor (the tier's row times `floor`). */
   level = 0.5;
   /** The medians' rings (the last `DYN_WINDOW` frames) and how many each holds. */
   readonly iv = new Float64Array(DYN_WINDOW);
@@ -263,7 +263,7 @@ export class DynState {
   calmFor = 0.5;
   calmNeed = 0.5;
   sinceRaise = 0.5;
-  /** The steps the march takes on foot now (`writeWayInto`'s), straight up and along the horizon. */
+  /** The steps the march takes now (`writeWayInto`'s), straight up and along the horizon. */
   steps = 0.5;
   horizon = 0.5;
   /** Counts for the console: lowerings, raises, panics, and what held the last decision back. */
@@ -280,9 +280,9 @@ export class DynState {
 }
 
 /** The last decision's reason, by `DynState.why`. */
-export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, or another way)', 'off'] as const;
+export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, a program built or a cut)', 'off'] as const;
 
-/** Back to the raised budget and empty rings (a new state, or the switch turned on). Allocates nothing. */
+/** Back to the most steps and empty rings (a new state, or the switch turned on). Allocates nothing. */
 export function dynReset(s: DynState): void {
   s.level = 0;
   s.ivN = 0;
@@ -337,8 +337,8 @@ export function dynCard(s: DynState, ms: number): void {
 }
 
 /**
- * The steps between the raised budget `hi` and the tier's row `lo` at `level` (whole; nought gives `hi` to the bit, one `lo`), never
- * under the row nor over the raised budget (a raised budget set under the row by hand is taken as it stands). Allocates nothing.
+ * The steps between the most steps `hi` and the floor `lo` at `level` (whole; nought gives `hi` to the bit, one `lo`), never under the
+ * floor nor over the most steps (a most-steps dial set under the floor by hand is taken as it stands). Allocates nothing.
  */
 export function dynStepsOf(hi: number, lo: number, level: number): number {
   if (!(level > 0) || !(lo < hi)) return hi;
@@ -348,8 +348,8 @@ export function dynStepsOf(hi: number, lo: number, level: number): number {
 }
 
 /**
- * C1.5(a): the steps the clouds may give way to, from the tier's row `lo`: the row itself at a floor of 1 (today's, to the bit), else the
- * row times the floor, whole, never under one. Allocates nothing.
+ * C1.5(a): the steps the clouds may give way to, from the tier's row `lo`: the row itself at a floor of 1 (the start, to the bit), else
+ * the row times the floor, whole, never under one. Allocates nothing.
  */
 export function dynFloorOf(lo: number): number {
   const f = DYN_TUNE.floor;
@@ -359,9 +359,9 @@ export function dynFloorOf(lo: number): number {
 }
 
 /**
- * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the lever reaches the march now (on foot, the
- * way the raised budget), `hi`/`hiH` the raised budget and `lo`/`loH` the tier's row (the march's dials as they stand), then the steps into
- * `s.steps` and `s.horizon`. Allocates nothing.
+ * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the lever reaches the march now
+ * (`giveWayActs`: always but on a cut), `hi`/`hiH` the most steps and `lo`/`loH` the floor (the tier's row times `floor`; the march's
+ * dials as they stand), then the steps into `s.steps` and `s.horizon`. Allocates nothing.
  */
 export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, lo: number, loH: number): void {
   const T = DYN_TUNE;
@@ -371,8 +371,8 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     s.why = 9;
     s.timeCard = false;
   } else if (I.held || I.built || I.away || !acting || !(I.interval > 0 && I.interval <= DYN_STALL_MS)) {
-    // Nothing sampled: a journey's frames, a program built, a cut of the camera, a way with no lever (the raised budget's) or another
-    // way on foot say nothing of this one; nor do the frames straight after (`quiet`). The windows are emptied (step 6b's check: the
+    // Nothing sampled: a journey's frames, a program built or a cut of the camera say nothing of the load; nor do the frames straight
+    // after (`quiet`). The windows are emptied (step 6b's check: the
     // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile. (C1.2:
     // nor does the first frame back from a hidden page, nor a stall past `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
     s.panicRun = 0;

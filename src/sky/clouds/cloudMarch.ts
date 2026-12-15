@@ -404,7 +404,7 @@ export function writeDials(u: CloudMarchUniforms): void {
   // scaled: the reach (what can be seen), the scene's depth match, and every share and optical depth.
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
-  t0.x = T.steps;
+  // (t0.x is written by nothing: no program reads it. The steps the march reads are `st.x` and `st.y`, `writeWayInto`'s.)
   // His march's most in-band length, times the scale (cloud metres); how far into its own step a sample may sit, a share of the step
   // (so unscaled: the step is cloud metres already).
   t0.y = sc * T.evenReach;
@@ -459,8 +459,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   const l9 = u.l9;
   l9.x = L.lean;
   l9.z = sc * L.warp;
-  // Step 2's part A: one over the scale, for the cloud height the program holds as a number (the rain belly's window; the layers
-  // experiment: the anvil read's least reach went with ours): a column read in cloud space.
+  // Step 2's part A: one over the scale, for the cloud height the program holds as a number (the rain belly's window; the anvil read's
+  // least reach went with ours' profile in three layers): a column read in cloud space.
   l9.w = 1 / sc;
   u.l11.x = L.rainBelly;
   u.l11.w = L.moonLight;
@@ -479,10 +479,10 @@ export const STORM_TYPES: readonly number[] = [CLOUD_TYPES.indexOf('towering'), 
 export const HEAP_TYPE: readonly number[] = CLOUD_TYPES.map((t) => (CLOUD_TYPE_TUNE[t].cells >= 1 ? 1 : 0));
 
 /**
- * Pass 3, wave 2 (maker T): the tier's steps (`u.st`) and each layer's reach and band (`u.rch`) from the packed stack (`count`
- * slots): a drawn layer holding towers now (a storm type's share over a thousandth at the level, from its cuts) reaches
- * `stormReach`, every other `reach`, its fade beginning `fade` of its reach before it. Answers the farthest a drawn layer reaches
- * (the plain reach when none is drawn): the ray's end. Allocates nothing.
+ * Pass 3, wave 2 (maker T): the extra light step (`u.st.z`; the steps in `st.x` and `st.y` are `writeWayInto`'s) and each layer's
+ * reach and band (`u.rch`) from the packed stack (`count` slots): a drawn layer holding towers now (a storm type's share over a
+ * thousandth at the level, from its cuts) reaches `stormReach`, every other `reach`, its fade beginning `fade` of its reach before
+ * it. Answers the farthest a drawn layer reaches (the plain reach when none is drawn): the ray's end. Allocates nothing.
  */
 export function writeReach(u: CloudMarchUniforms, stack: Float32Array | null, count: number): number {
   writeReachInto(u, stack, count);
@@ -495,10 +495,7 @@ export function writeReach(u: CloudMarchUniforms, stack: Float32Array | null, co
  */
 export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null, count: number): void {
   const T = CLOUD_TUNE;
-  const st = u.st;
-  st.x = T.steps;
-  st.y = T.stepsHorizon;
-  st.z = T.lightExtra;
+  u.st.z = T.lightExtra;
   const V = CLOUD_LAYER_VEC4 * 4;
   let most = 0;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
@@ -545,30 +542,26 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
 
 /**
  * The march's steps and its empty-air skip: the most steps (`raisedSteps` and `raisedStepsHorizon`), with the jump's lane on where the
- * map's slots hold its rings and the read's warp stays within the borders, on foot and in flight alike. The steps go in both lanes
- * that carry them (`t0.x` as `writeDials` writes it, `st` as `writeReachInto` does); the jump's lane, `l12.x` (a lane of a uniform the
- * march already binds, nothing else reads or writes it: 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates
- * nothing.
+ * map's slots hold its rings and the read's warp stays within the borders, on foot and in flight alike. The steps go in the two lanes
+ * the march reads them from, `st.x` and `st.y` (nothing else writes them); the jump's lane, `l12.x` (a lane of a uniform the march
+ * already binds, nothing else reads or writes it: 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing.
  */
 export function writeWayInto(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
-  const t0 = u.t0;
   const st = u.st;
-  // Step 6b: the steps as far as the clouds have given way under load (`cloudDyn.ts`; at nought, as they were), down to the tier's row,
-  // or under it by C1.5(a)'s floor, on foot and in flight alike.
+  // Step 6b: the steps as far as the clouds have given way under load (`cloudDyn.ts`; at nought, the most steps), down to the tier's
+  // row, or under it by C1.5(a)'s floor, on foot and in flight alike.
   const lv = DYN_STATE.level;
   const lo = dynFloorOf(T.steps);
   const loH = dynFloorOf(T.stepsHorizon);
-  const s = dynStepsOf(T.raisedSteps, lo, lv);
-  t0.x = s;
-  st.x = s;
+  st.x = dynStepsOf(T.raisedSteps, lo, lv);
   st.y = dynStepsOf(T.raisedStepsHorizon, loH, lv);
   u.l12.x = JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
 /**
- * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): never
- * on a cut, else always, the most steps having steps to give on foot and in flight. Allocates nothing.
+ * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): always
+ * but on a cut, on foot and in flight alike. Allocates nothing.
  */
 export function giveWayActs(cut: boolean): boolean {
   return !cut;
@@ -1882,7 +1875,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     ? null
     : Fn((args: Any[]) => {
         const [t0, tLim, dirJ, dyJ] = [...args];
-        const camYJ = P0.z;
+        const camY = P0.z;
         const tA = float(t0).toVar('swgJumpTA');
         const block = float(t0).toVar('swgJumpBlock');
         const done = float(0).toVar('swgJumpDone');
@@ -1897,13 +1890,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const on = select(float(vec4(face.slot(jl, 1)).w).greaterThan(0.5), float(1), float(0)).toVar('swgJumpOn');
             const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');
             const bandLo = s0.x.sub(T11.x).toVar('swgJumpBandLo');
-            If(float(jumpFreeOf(JUMP_NODE, tA, camYJ, dyJ, bandLo, s0.y, reach, on)).lessThan(0.5), () => {
+            If(float(jumpFreeOf(JUMP_NODE, tA, camY, dyJ, bandLo, s0.y, reach, on)).lessThan(0.5), () => {
               // The read's place unwarped (the density's lean: downwind by the height over the layer's base), and how it moves a metre on.
               const wv = vec4(face.slot(jl, 3)).zw;
               const wl = length(wv);
               const wd = wv.div(max(wl, 1e-3)).toVar('swgJumpWd');
               const lk = L9.x.mul(min(wl.mul(0.1), 2)).toVar('swgJumpLk');
-              const yA = camYJ.add(dyJ.mul(tA));
+              const yA = camY.add(dyJ.mul(tA));
               const lean = lk.mul(yA.sub(s0.x));
               const mx = dirJ.x.mul(tA).sub(wd.x.mul(lean)).toVar('swgJumpMx');
               const mz = dirJ.z.mul(tA).sub(wd.y.mul(lean)).toVar('swgJumpMz');
@@ -1928,7 +1921,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               };
               If(float(zone.near).greaterThan(0.5), () => ring(true));
               If(float(zone.far).greaterThan(0.5), () => ring(false));
-              const r = jumpLayerOf(JUMP_NODE, tA, tX, camYJ, dyJ, lo, hi, bandLo, s0.y, reach, on, { e: null, block: null } as Any);
+              const r = jumpLayerOf(JUMP_NODE, tA, tX, camY, dyJ, lo, hi, bandLo, s0.y, reach, on, { e: null, block: null } as Any);
               const re = float(r.e).toVar('swgJumpRe');
               e.assign(min(e, re));
               If(re.lessThanEqual(tA), () => {
@@ -2392,10 +2385,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(hazeD.mul(DIST_UNIT), select(quarter, meanD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  // (Its pictures: the scene's depth, the curl, the blue noise the far steps' jitter is read from, the map's slices near and far, his
-  // recipe's pictures and the storms' pages, and a bake program's bake. The count is the program's own as the census reads it from its
-  // text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it. The start, 15
-  // textures, was counted before two noise volumes went from the march; the census replaces it once the march lands.)
+  // (Its pictures: the scene's depth, the blue noise the far steps' jitter is read from, the curl, the map's rings near and far and their
+  // third slices, the storms' pages, his recipe's shape, detail and curl, the air's transmittance and multiple-scattering tables, and a
+  // bake program's bake: by its code 13 textures and 11 samplers, a bake program 14 and 12. The count is the program's own as the census
+  // reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it.
+  // The start, C2's 15 and 13, was counted before three layers took two noise volumes from the march; the census replaces it once the
+  // march lands.)
   return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue } });
 }
 
@@ -3371,9 +3366,9 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * Pass 3, wave 2 (maker T): the tier's steps and each layer's reach (the ray's end the farthest a drawn layer reaches); whether this
-   * frame resets the history (a cut, a frame not drawn, the layers changed); last frame's camera against this one's (the move in
-   * doubles, its turn and tangents); the fill-in's dials. Allocates nothing.
+   * Pass 3, wave 2 (maker T): each layer's reach (the ray's end the farthest a drawn layer reaches), and the steps after the give-way's
+   * step (`writeWayInto`); whether this frame resets the history (a cut, a frame not drawn, the layers changed); last frame's camera
+   * against this one's (the move in doubles, its turn and tangents); the fill-in's dials. Allocates nothing.
    */
   private prepareReuse(ctx: FxFrameContext): void {
     const u = CLOUD_U;
@@ -3691,7 +3686,7 @@ export class GpuCloudPass implements FxPass {
     const whole = this.wholeNow;
     this.sizeTrace();
     // Step 6b: the clouds' own card time for the controller (`cloudDyn.ts`): one span of three's GPUTimer from the map's computes to the
-    // clouds' last pass, on the frames the controller asks for it (`timeCard`: one in `cardEvery`, on foot, sampling, where the card's
+    // clouds' last pass, on the frames the controller asks for it (`timeCard`: one in `cardEvery`, while it samples, where the card's
     // clock is trusted and it is on). Three gives every pass the span holds its timestamp writes and reads them back, making its records
     // on a frame it times (the timer's, an array a pass, a map, the readback and its promises: 2.8 KB a frame timed every frame, step 6b's
     // check and fixes), so it times one frame in eight and none held or with the controller off.
@@ -4020,8 +4015,6 @@ export function cloudMarchReport(): Record<string, unknown> {
     // The empty-air jump: whether the slots are valid, whether the march draws its program now (the lane), the warp's borders, and the
     // map's dispatches and whole rewrites.
     jump: { valid: JUMP_STATE.valid, marching: CLOUD_U.l12.x > 1.5, warpMost: JUMP_WARP_MOST, dispatches: JUMP_STATE.dispatches, wholes: JUMP_STATE.wholes },
-    // The steps the march marches and the most steps' dials.
-    way: { steps: [CLOUD_U.st.x, CLOUD_U.st.y], raised: [CLOUD_TUNE.raisedSteps, CLOUD_TUNE.raisedStepsHorizon] },
   };
 }
 

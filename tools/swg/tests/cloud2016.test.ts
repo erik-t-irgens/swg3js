@@ -49,7 +49,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 // ------------------------------------------------------------------------------------------------ 1. his march: 256 even steps within L
 {
   // (The skip marches the most steps, 256, on foot and in flight.)
-  ok(!('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the raised budget, which the skip marches, always on), within 12 km, the ray ended under a thousandth through, his");
+  ok(!('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the most steps, which the skip marches, always on), within 12 km, the ray ended under a thousandth through, his");
   // (The steps' arithmetic is the card's alone: `evenSampleAt`, a copy of it in numbers that the game never called, is out, so these
   // checks hold the march's own text. A ray through 1500 m of deck takes 256 steps of 5.9 m; one longer in its bands than 12 km its 256
   // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
@@ -356,7 +356,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
   ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
   // (The skip, at the most steps, his 256, always on, on foot and in flight: no way and no menu of ways.)
-  ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256, 'the march on the raised budget, his 256, the skip always on: no way to choose');
+  ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256, 'the march at the most steps, his 256, the skip always on: no way to choose');
   const said = tuneMarch({ footWay: 2 });
   const back = tuneMarch({ flightWay: 1 });
   ok(said.length === 1 && back.length === 1 && /is not a march dial/.test(said[0]) && /is not a march dial/.test(back[0]), 'a way asked on foot or in flight is refused in words (no such dial)');

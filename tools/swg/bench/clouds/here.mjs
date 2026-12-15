@@ -3,15 +3,15 @@
 // on any machine, from its own checkout, with nobody watching. It serves the checkout with its own Vite, opens one visible Chrome,
 // and at each of the bench's cost views (the standard five, the stormy worlds, the far storms on foot and from a ship in flight,
 // `costViews.mjs`) times the frame and the clouds' own passes at each quality tier, the clouds as they ship and with them off, and
-// at one tier (High) each way the march can spend its rays in the mode the view stands in. Each tier is a fresh page (one move of
-// the quality slider a page: a second move to Ultra in one page once left the shadows refusing frames). Every view stands at its
+// at one tier (High) the clouds giving way under load as well. Each tier is a fresh page (one move of the quality slider a page: a
+// second move to Ultra in one page once left the shadows refusing frames). Every view stands at its
 // own held moment, so every setting sees the same sky. Then `npm run test:par`. One folder of results outside the repo: results.json,
 // a page anyone opens from disk, and a short summary to paste back.
 //
 //   npm run bench:here [-- options]       (or node tools/swg/bench/clouds/here.mjs [options])
 //     --out <folder>          the results' folder (default <home>/swg3js-bench/<date>-<time>-<machine>)
 //     --tiers low,medium,high,ultra       which tiers, in the order timed (default high,medium,low,ultra)
-//     --ways-tier high        the tier the rays' three ways are timed at (default high; "none" for no ways)
+//     --give-tier high        the tier the clouds giving way under load is timed at (default high; "none" for none)
 //     --views standard,storms,far,flight,twins  groups or view ids (default all five groups: 27 views; twins: the storms 20 and
 //                             70 km off from the ground and from 4 km, each beside its twin looking at the ground in the same place)
 //     --quick                 one of each near twin (one flight moment of three, the 45 km and 20 km storms alone): 17 views
@@ -33,7 +33,7 @@ import { takeLock } from './gpuLock.mjs';
 import { COSTS_FAR, COSTS_FAR_FLIGHT, COSTS_STANDARD, COSTS_STORMS, COSTS_STORM_TWINS } from './costViews.mjs';
 import { Children, boot, closeChrome, parseArgs, settlePixels, sleep, startChrome, startVite, TIERS } from './driver.mjs';
 import { FORBIDDEN_PORT, defaultOutDir, freeMemory, pickPort } from './platform.mjs';
-import { pageOf, summarize, readingOf, TIER_LABEL, WAY_NAMES } from './hereReport.mjs';
+import { pageOf, summarize, readingOf, TIER_LABEL } from './hereReport.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
@@ -54,7 +54,7 @@ const CLOCK = Number(A.clock ?? VIEWS_DOC.clock ?? 1795988000);
 // Step 6b: `twins`, the storms 20 and 70 km off, each beside its twin looking at the ground in the same place.
 const GROUPS = { standard: COSTS_STANDARD, storms: COSTS_STORMS, far: COSTS_FAR, flight: COSTS_FAR_FLIGHT, twins: COSTS_STORM_TWINS };
 const ALL = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT, ...COSTS_STORM_TWINS];
-// `--quick`: the near twins left out (the flight inside six layers at two more moments; the far storms at 65 km beside 45).
+// `--quick`: the near twins left out (the flight at two more moments; the far storms at 65 km beside 45).
 const QUICK_LEAVES = new Set(['flight 1795988600', 'flight 1795990000', 'kashyyyk storm 65 km from 4 km', 'dantooine storm 65 km ground', 'kashyyyk storm 65 km from 4 km in flight', 'dantooine storm 65 km from 6 km in flight', ...COSTS_STORM_TWINS.filter((v) => v.id.includes(' 70 km ')).map((v) => v.id)]);
 function pickViews() {
   const want = String(A.views ?? 'standard,storms,far,flight,twins').split(',').map((s) => s.trim()).filter(Boolean);
@@ -73,8 +73,9 @@ function pickViews() {
 const VIEWS = pickViews();
 const TIER_LIST = String(A.tiers ?? 'high,medium,low,ultra').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 for (const t of TIER_LIST) if (!TIERS.includes(t)) fail(`no tier "${t}" (${TIERS.join(', ')})`);
-const WAYS_TIER = A['ways-tier'] === undefined ? 'high' : String(A['ways-tier']).toLowerCase();
-if (WAYS_TIER !== 'none' && !TIERS.includes(WAYS_TIER)) fail(`--ways-tier wants a tier or none, not ${WAYS_TIER}`);
+// The tier the clouds giving way under load is timed at (the march has one way, the skip always on, so no ways are timed here).
+const GIVE_TIER = A['give-tier'] === undefined ? 'high' : String(A['give-tier']).toLowerCase();
+if (GIVE_TIER !== 'none' && !TIERS.includes(GIVE_TIER)) fail(`--give-tier wants a tier or none, not ${GIVE_TIER}`);
 const FRAMES = Math.max(16, Math.min(600, Math.round(Number(A.frames ?? 60)) || 60));
 const sizeM = /^(\d+)x(\d+)$/.exec(String(A.size ?? '1584x805'));
 if (!sizeM) fail('--size wants <width>x<height>, as 1584x805');
@@ -119,14 +120,12 @@ const EXTRA = `(() => {
   // What the page and its card are: the adapter, the device pixels a CSS pixel, the canvas, the clouds' tier, the timer's caveat.
   // Step 6b: and the card's limits (the research verdict's bench item): the adapter's, asked afresh (what this card could grant), every one.
   // Row 24a: asked as the game and three ask theirs (the compatibility level), and beside them the game's own word on what its device
-  // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): the light bake needs 17 sampled textures granted (its program binds 16 and 14 samplers since the clouds' consolidation's C2.4, but a device held to the default 16 is kept from it).
+  // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): since 8 December every grant draws the light bake, WebGPU's default 16
+  // sampled textures a stage included (\`bakeFits\`, from the march's count, \`gpu().bindings.march\`).
   B.limits = async () => { try { const a = await navigator.gpu?.requestAdapter({ featureLevel: 'compatibility' }); if (!a) return null; const o = {}; for (const k in a.limits) { const v = a.limits[k]; if (typeof v === 'number') o[k] = v; } return o; } catch { return null; } };
-  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, way: D.clouds().march?.way ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
+  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, steps: D.clouds().march?.give?.steps ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
   // Step 6b: a lost device (Metal's watchdog on his Mac at Ultra): the game's own screen for it (\`deviceLost.ts\`) stands on the page.
   B.lost = () => { const e = document.querySelector('.device-lost'); return e ? (e.textContent || 'lost').slice(0, 400) : null; };
-  // The ways the march spends its rays, by number, as the game holds them now (\`cloudTune.ts\`' CLOUD_TUNE), and one set.
-  B.waysNow = async () => { const T = (await import('/src/sky/clouds/cloudTune.ts')).CLOUD_TUNE; return { foot: T.footWay, flight: T.flightWay }; };
-  B.setWay = async (key, k) => { D.clouds({ tune: { march: { [key]: k } } }); await frames(30); return D.clouds().march?.way ?? null; };
   // One reading: the frames' own spacing (animation frames, the display's refresh capping it), the main thread's frame, the
   // card's whole frame and each pass (\`gpu({ perf: { gpu } })\`, the clouds' passes summed frame by frame), and the clouds' map.
   B.time = async (n = 60, withMap = true) => {
@@ -151,7 +150,6 @@ const EXTRA = `(() => {
     const own = Object.entries(s).filter(([k]) => k.startsWith('chain: clouds.'));
     const c = D.clouds();
     const r = c.march?.pass?.reuse ?? {};
-    const way = c.march?.way ?? {};
     const mt = g.mainThread ?? {};
     const p50 = q(iv, 0.5);
     return {
@@ -162,8 +160,8 @@ const EXTRA = `(() => {
       interval: { p50, p95: q(iv, 0.95), n: iv.length }, fps: p50 > 0 ? Math.round(10000 / p50) / 10 : null,
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
       coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,
-      on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null, flight: r.flight?.on ?? null, way: way.now ?? null, steps: way.steps ?? null,
-      // Step 6b: where the clouds' giving way under load stood at the reading's end (its level, the steps on foot, its last word).
+      on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null, steps: c.march?.give?.steps ?? null,
+      // Step 6b: where the clouds' giving way under load stood at the reading's end (its level, the steps marched, its last word).
       give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, steps: c.march.give.steps, last: c.march.give.last } : null,
       errors: (D.gpu().gpuErrors?.count ?? 0) - e0,
     };
@@ -176,7 +174,7 @@ function gitSay(...a) { try { return execFileSync('git', ['-C', REPO, ...a], { e
 const machine = { host: HOST, platform: process.platform, release: release(), arch: arch(), cpu: cpus()[0]?.model?.trim() ?? null, cores: cpus().length, memGb: Math.round(totalmem() / 1073741824), node: process.version };
 const build = { head: gitSay('rev-parse', 'HEAD'), branch: gitSay('rev-parse', '--abbrev-ref', 'HEAD'), subject: gitSay('log', '-1', '--format=%s')?.slice(0, 160) ?? null, dirty: (gitSay('status', '--short', '--untracked-files=no') ?? '').split('\n').filter(Boolean).length };
 const results = {
-  run: { started: new Date().toISOString(), host: HOST, machine, build, out: OUT, args: process.argv.slice(2), clock: CLOCK, size: SIZE, dprAsked: DPR || 'native', frames: FRAMES, tiers: TIER_LIST, waysTier: WAYS_TIER, views: VIEWS.map((v) => v.id), viewsTimed: VIEWS.length },
+  run: { started: new Date().toISOString(), host: HOST, machine, build, out: OUT, args: process.argv.slice(2), clock: CLOCK, size: SIZE, dprAsked: DPR || 'native', frames: FRAMES, tiers: TIER_LIST, giveTier: GIVE_TIER, views: VIEWS.map((v) => v.id), viewsTimed: VIEWS.length },
   sessions: {},
   views: {},
   tests: null,
@@ -212,28 +210,14 @@ async function timeView(cdp, v, tier, st) {
   const settle = await settlePixels(cdp, null, { capMs: SETTLE_CAP });
   const rec = { stood: { pos: stood?.pos ?? null, flown: stood?.flown ?? null, flightAt: stood?.flightAt ?? null, storm: stood?.storm ?? null }, settle: { ms: settle.ms, capped: settle.capped } };
   rec.on = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
-  rec.mode = rec.on.flight ? 'flight' : 'foot';
-  // The rays' three ways, in the mode the view stands in, at the ways' tier: the way the game starts on is the reading just taken.
-  if (tier === WAYS_TIER) {
-    const key = rec.mode === 'flight' ? 'flightWay' : 'footWay';
-    const start = st.ways[rec.mode === 'flight' ? 'flight' : 'foot'];
-    rec.wayKey = key;
-    rec.wayStart = start;
-    rec.ways = {};
-    for (let k = 0; k < WAY_NAMES.length; k++) {
-      if (k === start) { rec.ways[k] = rec.on; continue; }
-      await cdp.ev(`__bench.setWay(${J(key)}, ${k})`);
-      rec.ways[k] = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
-    }
-    await cdp.ev(`__bench.setWay(${J(key)}, ${start})`);
-    // Step 6b: on foot, the clouds giving way under load (held off for every other reading, `driver.mjs`' boot): on, given 150 frames to
-    // find their level (four lowerings take some 80), timed, and off again; its level and steps in the reading.
-    if (rec.mode === 'foot') {
-      await cdp.ev('__debug.clouds({ tune: { give: { on: 1 } } })');
-      await cdp.ev('__bench.frames(150)');
-      rec.give = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
-      await cdp.ev('__debug.clouds({ tune: { give: { on: 0 } } })');
-    }
+  // Step 6b: at the give-way's tier, the clouds giving way under load (held off for every other reading, `driver.mjs`' boot): on, given
+  // 150 frames to find their level (four lowerings take some 80), timed, and off again; its level and steps in the reading. At every
+  // view, a ship's too, since the give-way acts in flight as on foot.
+  if (tier === GIVE_TIER) {
+    await cdp.ev('__debug.clouds({ tune: { give: { on: 1 } } })');
+    await cdp.ev('__bench.frames(150)');
+    rec.give = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
+    await cdp.ev('__debug.clouds({ tune: { give: { on: 0 } } })');
   }
   // The clouds off at the same moment: what the rest of the frame costs here.
   await cdp.ev('__bench.clouds(false)');
@@ -242,9 +226,8 @@ async function timeView(cdp, v, tier, st) {
   await cdp.ev('__bench.clouds(true, 60000)');
   const on = readingOf(rec.on);
   const off = readingOf(rec.off);
-  const ways = rec.ways ? ` | ${WAY_NAMES.map((n, k) => `${n} ${fmt(readingOf(rec.ways[k])?.cloudsAll)}`).join(', ')}` : '';
   const give = rec.give ? ` | giving way: ${fmt(readingOf(rec.give)?.fps, 0)} fps at steps ${J(rec.give.give?.steps ?? null)}` : '';
-  log(`${tier}: ${v.id} (${rec.mode}) ${fmt(on.fps, 0)} fps, card ${fmt(on.gpu)} ms, clouds ${fmt(on.cloudsAll)} (${on.share === null ? '-' : Math.round(on.share * 100)}%)${ways}${give} | off: card ${fmt(off.card)}, ${fmt(off.fps, 0)} fps${(on.errors || off.errors) ? ' | SPOILED: GPU errors while timing' : ''}`);
+  log(`${tier}: ${v.id} (${v.ship ? 'ship' : 'ground'}) ${fmt(on.fps, 0)} fps, card ${fmt(on.gpu)} ms, clouds ${fmt(on.cloudsAll)} (${on.share === null ? '-' : Math.round(on.share * 100)}%)${give} | off: card ${fmt(off.card)}, ${fmt(off.fps, 0)} fps${(on.errors || off.errors) ? ' | SPOILED: GPU errors while timing' : ''}`);
   return rec;
 }
 
@@ -271,11 +254,10 @@ async function runTier(tier, vite, chromePort, first) {
       const L = page.limits ?? {};
       const LIM = ['maxTextureDimension2D', 'maxTextureDimension3D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxUniformBuffersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxColorAttachments', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup'];
       log(`limits: ${page.limits ? LIM.filter((k) => k in L).map((k) => `${k} ${L[k]}`).join(', ') : 'none read (no adapter answered)'}`);
-      // Row 24a: what the game's device was asked and granted of them (the light bake stands off under 17 sampled textures granted).
+      // Row 24a: what the game's device was asked and granted of them (since 8 December every grant draws the light bake).
       log(`the game's device: ${page.device ? `asked ${J(page.device.asked)}, granted ${J(page.device.granted)}` : 'no word (a build before row 24a)'}`);
     }
-    const st = { pinned: null, ways: await cdp.ev('__bench.waysNow()') };
-    sess.waysAtStart = st.ways;
+    const st = { pinned: null };
     const gpuLock = await takeLock(LOCK, { owner: `machine bench ${HOST} (${tier})`, ttlMs: 30 * 60000, waitMs: 2 * 3600000, log });
     locksHeld.push(gpuLock);
     try {
@@ -288,7 +270,8 @@ async function runTier(tier, vite, chromePort, first) {
           log(`${tier}: ${v.id} FAILED ${e.message}`);
           (out.errors ??= {})[tier] = String(e.message).slice(0, 600);
           try { await cdp.ev('__bench.unstand()', 30000); } catch { /* the page may be gone */ }
-          try { await cdp.ev(`(async () => { __debug.clouds({ on: true }); const w = ${J(st.ways)}; __debug.clouds({ tune: { march: { footWay: w.foot, flightWay: w.flight } } }); return 1; })()`, 30000); } catch { /* gone */ }
+          // The clouds back on, and the give-way back off as the boot holds it (a failure inside its reading may have left it on).
+          try { await cdp.ev('(async () => { __debug.clouds({ on: true }); __debug.clouds({ tune: { give: { on: 0 } } }); return 1; })()', 30000); } catch { /* gone */ }
         }
         try { await gpuLock.renew(30 * 60000); await chromeLock.renew(3 * 3600000); } catch { /* the next view renews */ }
         // Step 6b: a lost device ends the tier (every view after it would time an empty page), said and kept in the results.
@@ -391,10 +374,10 @@ async function main() {
   const chromePort = portsAsked ? portsAsked[1] : await pickPort(9986, { skip: [vitePort] });
   results.run.ports = [vitePort, chromePort];
   // The PC's own pace (4 December): a tier's page about 2.5 min to open, arrive and travel; a view some 7 s a tier and 5 s more
-  // where its ways are timed.
-  const minutes = Math.round(TIER_LIST.length * 2.5 + VIEWS.length * TIER_LIST.length * 0.12 + (TIER_LIST.includes(WAYS_TIER) ? VIEWS.length * 0.08 : 0));
+  // where its extra readings are taken (read when they were the ways' two and the give-way's one; the give-way's alone take less).
+  const minutes = Math.round(TIER_LIST.length * 2.5 + VIEWS.length * TIER_LIST.length * 0.12 + (TIER_LIST.includes(GIVE_TIER) ? VIEWS.length * 0.08 : 0));
   log(`machine bench on ${HOST} (${machine.platform} ${machine.arch}, ${machine.cpu}, ${machine.cores} threads, ${machine.memGb} GB), build ${build.head?.slice(0, 7) ?? '?'}${build.dirty ? ` with ${build.dirty} files changed` : ''}`);
-  log(`${VIEWS.length} views at ${TIER_LIST.map((t) => TIER_LABEL[t]).join(', ')}${WAYS_TIER !== 'none' ? `, the rays' three ways at ${TIER_LABEL[WAYS_TIER]}` : ''}; results in ${OUT}`);
+  log(`${VIEWS.length} views at ${TIER_LIST.map((t) => TIER_LABEL[t]).join(', ')}${GIVE_TIER !== 'none' ? `, the clouds giving way under load at ${TIER_LABEL[GIVE_TIER]}` : ''}; results in ${OUT}`);
   log(`leave the Chrome window that opens alone until it closes for good (about ${minutes} min on the PC that wrote this; a slower card takes longer)${A['no-tests'] ? '' : ', then the tests run in this window'}`);
   save();
   let vite = null;

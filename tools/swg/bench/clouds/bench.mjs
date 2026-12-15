@@ -8,25 +8,38 @@
 //        --ports <vite>[,<vite2>],<chrome> [--dials "@dials.json" | <json>] [--time [frames]] [--captures 5]
 //        [--exposure auto|own|shared] [--cache <dir>] [--owner <name>] [--photos <file>] [--lock <file>] [--chrome-lock <file>] [--mem-floor 6]
 //        [--settle 0.3,0.5] [--settle-cap 15] [--clock <s>] [--keep-png] [--keep-profile] [--only base|tree]
-//        [--time-dials]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved)
+//        [--time-dials [tree|base]]   (with --time and --dials: each cost view on the tree timed again at once with the dials moved;
+//                     `base`, on the base instead, so a lower count of steps can be timed first in either order)
 //        [--dial-sets <file>]   (with --time: a JSON object of named dial sets; at each cost view on the tree every set is timed in
 //                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split;
 //                     row 24a: a set's `clouds` asks the clouds' debugging switches, `{ "clouds": { "ceiling": true } }`, put back after,
 //                     the stand waiting for the programs a switch or a moved `lightCone` builds to land)
-//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water|consolidation]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's fair day; `split`, step 6's ten; `consolidation`, the clouds' consolidation's four: street, open dusk, flight 1795988000, Kashyyyk's storm from the ground;
-//                     `storms2`, step 6b's storms at 20 and 70 km each beside its ground twin; `step6b`, the standard five and those); the standard five, or step 3's stormy
-//                     worlds at level 3, or Naboo's fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's
-//                     far storms (`far`, `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms
-//                     again from a ship in flight mode (`flip`, the flight flip of 4 December))
+//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water|consolidation|flight|gate|stood|ideas|probe|
+//                 layers|layers-low|layers-cirrus]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's
+//                     fair day; `split`, step 6's ten; `consolidation`, the clouds' consolidation's four: street, open dusk, flight
+//                     1795988000, Kashyyyk's storm from the ground; `storms2`, step 6b's storms at 20 and 70 km each beside its ground
+//                     twin; `step6b`, the standard five and those); the standard five, or step 3's stormy worlds at level 3, or Naboo's
+//                     fair level 0 beside its storm deck, or the standard and the stormy; the empty-air jump's far storms (`far`,
+//                     `reach`), or the standard, the stormy and the far together (`jump`), or those and the far storms again from a
+//                     ship (`flip`, the flight
+//                     flip of 4 December: a build with flight mode draws them in it); `flight`, the views in a ship; the two test skies'
+//                     `layers` (`both` and the four three-layer views' twins in `six`), `layers-low` (those fifteen with every alto and
+//                     cirro layer off) and `layers-cirrus` (those fifteen with the cirro layers off alone))
+//        [--off-on both|base|tree]   (with --time: the side a cost view's `off`, the layers it switches off once stood, is taken on;
+//                     both by default, the view as it stands on the other)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
 //        [--tier-base high] [--tier-tree high]   (the quality tier each side is set to once it arrives, as a player sets it; High by
 //                     default: step 6's Medium and Low beside High, one commit on both sides)
 //        [--base-from <an earlier run's folder>]   (with --base: the base's stills, strips and passes lent by an earlier run of
 //                     the same base commit, clock, size, captures, exposure rule, bench code and view, its pictures copied in;
 //                     the base is booted only to be timed (--time), since costs are fair only within one run)
-//        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without\n//                     --time, at every still, with the rain at the camera where the build reads it)
+//        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without
+//                     --time, at every still, with the rain at the camera where the build reads it; the map's rings hold no start share)
+//        [--probe]   (with --time: at each cost view, after its readings; without --time, at every still: the skip against the march
+//                     without it, the game's programs probe held to each of the sixteen start shares in turn, `__bench.probe()`; a
+//                     share where the skip was not drawn or the share not held is said as not proved; a build with no skip says so)
 //   node tools/swg/bench/clouds/bench.mjs --remeasure --out <a finished run's folder>
-// (The machine's own bench, every tier and way at the cost views on any machine with no agent, is `here.mjs`, `npm run bench:here`.)
+// (The machine's own bench, every tier at the cost views on any machine with no agent, is `here.mjs`, `npm run bench:here`.)
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
 import { setPriority, constants, hostname } from 'node:os';
@@ -141,6 +154,12 @@ const VIEWS = A.views ? selectViews(A.views) : TIME_FRAMES ? [] : selectViews('V
 
 // The cost views `--time` stands (`costViews.mjs`, shared with the machine's own bench): `--costs` names the set.
 const COSTS = costsFor(A.costs);
+// `--off-on`, the side a cost view's `off` is taken on (both, the base alone or the tree alone).
+const OFF_ON = A['off-on'] === undefined || A['off-on'] === true ? 'both' : String(A['off-on']);
+if (!['both', 'base', 'tree'].includes(OFF_ON)) fail(`--off-on wants both, base or tree, not ${OFF_ON}`);
+// `--time-dials`, the side its dials are timed on (bare, the tree's, as it stood).
+const DIALS_ON = A['time-dials'] === undefined ? null : A['time-dials'] === true ? 'tree' : String(A['time-dials']);
+if (DIALS_ON !== null && !['base', 'tree'].includes(DIALS_ON)) fail(`--time-dials wants base or tree, not ${DIALS_ON}`);
 
 // ---- the local config: his photos and the reference library by view (never committed)
 let PHOTO_CFG = { views: {}, boxes: 'A:/swg3js/port/scratch/voxel-photos/boxes.json' };
@@ -260,12 +279,15 @@ async function eyeFor(cdp, s, build) {
 
 /**
  * What the clouds draw at a shot, held to what the view asks: a view whose `mode` is 'flight' must be in flight mode at every
- * reading (and 'ground' in none), or it fails here, loudly, and is not measured.
+ * reading (and 'ground' in none), or it fails here, loudly, and is not measured. A build with no flight mode at all (the trunk's since
+ * the clouds' rebuild, whose report carries no `reuse.flight`) draws its flight views as it draws every view, its camera stood in the
+ * band all the same: said (`noFlightMode`) and measured.
  */
 function modeCheck(s, stood, readings, when) {
   const on = readings.map((r) => r?.flight?.on ?? null);
-  const said = { asked: s.mode ?? null, flight: on, march: readings[readings.length - 1]?.mode ?? null, heightAsked: stood?.flightAt?.asked ?? null, heightUsed: stood?.flightAt?.used ?? null, band: stood?.flightAt?.band ?? null };
-  const bad = s.mode === 'flight' ? !on.every((x) => x === true) : s.mode === 'ground' ? on.some((x) => x === true) : false;
+  const noFlightMode = readings.length > 0 && readings.every((r) => r && !r.error && r.flight === null);
+  const said = { asked: s.mode ?? null, flight: on, march: readings[readings.length - 1]?.mode ?? null, heightAsked: stood?.flightAt?.asked ?? null, heightUsed: stood?.flightAt?.used ?? null, band: stood?.flightAt?.band ?? null, ...(noFlightMode ? { noFlightMode } : {}) };
+  const bad = noFlightMode ? false : s.mode === 'flight' ? !on.every((x) => x === true) : s.mode === 'ground' ? on.some((x) => x === true) : false;
   if (bad) throw new Error(`${s.id} "${s.shotName}" asks for ${s.mode} mode, but ${when} the clouds draw "${said.march}" (flight ${J(on)}, a ship flown: ${stood?.flown}, camera at ${J(stood?.pos)}): not measured`);
   return said;
 }
@@ -320,6 +342,8 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
   // Pass 3, W2b part C: `--check` without `--time` holds the map to its twin at each still too (both slices, and the rain at the
   // camera where the build reads it), so a raining view proves the rate's channel where the cost views (Mos Eisley) lay none.
   if (A.check && !A.time) rec.check = await cdp.ev('__bench.check()', 300000);
+  // `--probe` without `--time`: the skip against the march without it at every start share, at each still.
+  if (A.probe && !A.time) rec.probe = await cdp.ev('__bench.probe()', 900000);
   rec.captures = ons.length;
   rec.file = rel(keepPng ? ons[0] : ons[0].replace(/\.png$/, '.jpg'));
   if (!keepPng) await cdp.jpeg(ons[0].replace(/\.png$/, '.jpg'));
@@ -443,7 +467,9 @@ async function runCosts(cdp, build, built) {
   const t0 = now();
   try {
     const before = await cdp.ev('__bench.pipes()');
-    for (const c of COSTS) {
+    for (const c0 of COSTS) {
+      // A view's `off` taken on the side `--off-on` names (both by default), the view as it stands on the other.
+      const c = OFF_ON === 'both' || OFF_ON === build ? c0 : { ...c0, off: undefined };
       await cdp.ev(`__bench.travel(${J(c.world)})`);
       const clock = c.clock ?? CLOCK;
       if (built.pinned !== clock) { await cdp.ev(`__bench.pin(${clock})`); built.pinned = clock; }
@@ -454,9 +480,10 @@ async function runCosts(cdp, build, built) {
       const rows = [];
       for (let i = 0; i < 3; i++) rows.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
       // Pass 3, W2b part D: `--time-dials` with `--dials`: on the tree, the same view timed again at once with the dials moved
-      // (settled again, three readings), then put back: a dial's cost at one moment, back to back (volumetrics.md's lesson).
+      // (settled again, three readings), then put back: a dial's cost at one moment, back to back (volumetrics.md's lesson). (On the
+      // side `--time-dials` names, the tree's when it names none.)
       let rowsDials;
-      if (DIALS && A['time-dials'] === true && build === 'tree') {
+      if (DIALS && DIALS_ON === build) {
         await cdp.ev(`__bench.dials(${J(DIALS)})`);
         await settlePixels(cdp);
         rowsDials = [];
@@ -494,8 +521,11 @@ async function runCosts(cdp, build, built) {
       }
       // `--check`: the map held to its twin at this view (both slices where the build has two).
       const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
-      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}) };
-      log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}`);
+      // `--probe`: the skip against the march without it at this view, each of the sixteen start shares held in turn (stand.js).
+      const probe = A.probe ? await cdp.ev('__bench.probe()', 900000) : undefined;
+      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}), ...(probe ? { probe } : {}), ...(Array.isArray(c.off) ? { off: c.off } : {}) };
+      const probeSaid = !probe ? '' : probe.none ? `; the skip's probe: ${probe.none}` : `; ${probe.said}`;
+      log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}${probeSaid}`);
       await lock.renew(30 * 60000);
     }
     await cdp.ev('__bench.unstand()');
@@ -526,6 +556,9 @@ async function main() {
   if (!builds.length) fail('nothing to run: give --base and/or --tree');
   const BENCH = benchHashOf(HERE);
   results.run = { started: new Date(started).toISOString(), args: process.argv.slice(2), clock: CLOCK, size: [W, H], settle: { mean: SETTLE_MEAN, over2: SETTLE_OVER2, capS: SETTLE_CAP / 1000, ratioMost: 1.3, least: 5 }, captures: CAPTURES, captureGapMs: CAPTURE_GAP, exposure: EXPOSURE, builds: builds.map(({ name, commit, sha, head, dirty, root }) => ({ name, commit, sha, head, dirty, root: P(root) })), views: VIEWS.map((v) => v.id), dials: DIALS, timeFrames: TIME_FRAMES, bench: BENCH, viewDefs: Object.fromEntries(VIEWS.map((v) => [v.id, J(v)])) };
+  // The side a cost view's `off` was taken on, and the side `--time-dials` timed its dials on.
+  results.run.offOn = OFF_ON;
+  results.run.dialsOn = DIALS && DIALS_ON ? DIALS_ON : null;
   // `--base-from`: the base's views an earlier run of the same base can lend, their pictures copied in (a run that lent them
   // can lend them again, its own folder holding them and its results the same records).
   let lent = new Set();

@@ -2,11 +2,13 @@
 // Each is a view `stand.js` stands: a world, a place (null the arrival), a stack, a held level, an hour, a ship, a camera; a view
 // with its own `clock` is timed at that moment, every other at the bench's (views.json's `clock`).
 
-// The cost views (W2a's: the street, the open view at dusk, flight inside six layers at three held moments).
+// The cost views (W2a's: the street, the open view at dusk, flight at three held moments). The open view and the flights stand in the
+// bench's standard test sky, the three-layer one (`stand.js`' `B.THREE`), since the worlds draw three layers; W2a stood them in the
+// six-layer one, which their twins below still stand in (`--costs layers`).
 export const COSTS_STANDARD = [
   { id: 'street', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'start', level: 2, hour: 'noon', lowDeg: 3, camera: { look: [1.2, -0.42] } },
-  { id: 'open dusk', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'dusk', lowDeg: 3, camera: { face: 'sun', up: 6.88, fov: 60, raise: 60 } },
-  ...[1795988000, 1795988600, 1795990000].map((t) => ({ id: `flight ${t}`, world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'six', level: 0, hour: 'noon', lowDeg: 3, ship: true, clock: t, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } })),
+  { id: 'open dusk', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'three', level: 0, hour: 'dusk', lowDeg: 3, camera: { face: 'sun', up: 6.88, fov: 60, raise: 60 } },
+  ...[1795988000, 1795988600, 1795990000].map((t) => ({ id: `flight ${t}`, world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'three', level: 0, hour: 'noon', lowDeg: 3, ship: true, clock: t, camera: { face: 'away', up: 2.86, fov: 60, raise: 3000 } })),
 ];
 // Pass 3's step 3 (storms): stormy cost views (`--costs storms`, or `both` after the standard ones): each world's own start at a
 // level SWG thunders at, reached at once, from the ground looking up into the sky and in flight at 3 km. Kashyyyk's low deck holds
@@ -38,9 +40,10 @@ export const COSTS_FAR = [
     { id: `dantooine storm ${d / 1000} km ground`, world: 'dantooine', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 8, fov: 60, raise: 120 } },
   ]),
 ];
-// The flight flip (4 December): the same far storms from a ship, in flight mode (from 4 km inside Kashyyyk's deck, from 6 km inside
-// Dantooine's), where a build since the flip takes its flight way (the skip, to start) and on foot its raised budget; `--costs flip` the
-// standard five, the stormy worlds, the far storms on foot and these.
+// The flight flip (4 December): the same far storms from a ship (from 4 km inside Kashyyyk's deck, from 6 km inside Dantooine's), the
+// camera stood inside a band (`mode: 'flight'`, `stand.js`), as a build with flight mode drew them in it; `--costs flip` the standard
+// five, the stormy worlds, the far storms on foot and these. (The trunk's march has one way since the clouds' rebuild, the skip always
+// on, on foot and in flight alike.)
 export const COSTS_FAR_FLIGHT = [
   ...[45000, 65000].flatMap((d) => [
     { id: `kashyyyk storm ${d / 1000} km from 4 km in flight`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, ship: true, mode: 'flight', storm: { at: [0, d], age: 0.35 }, camera: { face: 'away', up: 4, fov: 60, raise: 4000 } },
@@ -49,14 +52,13 @@ export const COSTS_FAR_FLIGHT = [
 ];
 
 // Step 6 (the clouds cost less, 4 December): the cost split's views (`--costs split`): the standing views (the street, the open view at
-// dusk), flight inside six layers at two moments, the stormy worlds from the ground and in flight at 3 km (inside Kashyyyk's deck and
-// Dantooine's), and Kashyyyk's storm 45 km off from 4 km on foot.
+// dusk), flight at two moments, the stormy worlds from the ground and in flight at 3 km (inside Kashyyyk's deck and Dantooine's), and
+// Kashyyyk's storm 45 km off from 4 km on foot.
 const SPLIT_IDS = new Set(['street', 'open dusk', 'flight 1795988000', 'flight 1795990000', 'kashyyyk storm ground', 'kashyyyk storm flight', 'dantooine storm ground', 'dantooine storm flight', 'naboo storm flight', 'kashyyyk storm 45 km from 4 km']);
 export const COSTS_SPLIT = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR].filter((c) => SPLIT_IDS.has(c.id));
 
-// Step 6: his "fewer clouds" and "only what you can see" (`--costs ideas`): the street, the open view at dusk, flight inside six layers,
-// Kashyyyk's storm from the ground, in flight and 45 km off from 4 km, and Naboo's fair day from the ground and in flight (a sky
-// mostly clear).
+// Step 6: his "fewer clouds" and "only what you can see" (`--costs ideas`): the street, the open view at dusk, flight, Kashyyyk's
+// storm from the ground, in flight and 45 km off from 4 km, and Naboo's fair day from the ground and in flight (a sky mostly clear).
 const IDEAS_IDS = new Set(['street', 'open dusk', 'flight 1795988000', 'kashyyyk storm ground', 'kashyyyk storm flight', 'kashyyyk storm 45 km from 4 km', 'naboo fair ground', 'naboo fair flight']);
 export const COSTS_IDEAS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAIR].filter((c) => IDEAS_IDS.has(c.id));
 
@@ -83,12 +85,35 @@ export const COSTS_STORM_TWINS = [20000, 70000].flatMap((d) => [
   { id: `kashyyyk storm ${d / 1000} km from 4 km, its twin at the ground`, world: 'kashyyyk', at: null, stack: 'start', level: 3, levelNow: true, hour: 'noon', lowDeg: 3, storm: { at: [0, d], age: 0.35 }, camera: { ...TWIN_DOWN, raise: 4000 } },
 ]);
 
+// The views in a ship (`--costs flight`): the three flight moments and the stormy worlds in flight at 3 km.
+export const COSTS_FLIGHT = [...COSTS_STANDARD, ...COSTS_STORMS].filter((c) => c.ship === true);
+
+// The four standard views that stand in `three` (the open view at dusk and the three flights), each with its twin in `six` (W2a's sky:
+// `stand.js`' `B.SIX`), ids the view's own and ' six'.
+export const COSTS_SIX = COSTS_STANDARD.filter((c) => c.stack === 'three').map((c) => ({ ...c, id: `${c.id} six`, stack: 'six' }));
+/**
+ * The two test skies side by side: `--costs layers` the eleven of `both` and the four `six` twins; `--costs layers-low` the same fifteen
+ * with every alto and cirro layer off (`off`, each switched off by name once the stack is stood: a world's High deck, the six's s4 to s6,
+ * the three's s6); `--costs layers-cirrus` the fifteen with the cirro layers off alone (a world's High deck, the six's s5 and s6, the
+ * three's s6). `--off-on` takes a view's `off` on one side alone, the view as it stands on the other.
+ */
+const OFF_LOW = { start: ['High deck'], six: ['s4', 's5', 's6'], three: ['s6'] };
+const OFF_CIRRUS = { start: ['High deck'], six: ['s5', 's6'], three: ['s6'] };
+const withOff = (list, off) => list.map((c) => ({ ...c, off: off[c.stack ?? 'start'] ?? [] }));
+export const COSTS_LAYERS = [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_SIX];
+export const COSTS_LAYERS_LOW = withOff(COSTS_LAYERS, OFF_LOW);
+export const COSTS_LAYERS_CIRRUS = withOff(COSTS_LAYERS, OFF_CIRRUS);
+
 /** The cost views `--costs <name>` times (the standard five when it names none of these). */
 export function costsFor(name) {
   // Row 24a's item 7 (the calm twin and the storm light gate, `--costs gate`): every fair view (the standard five, Naboo's fair day),
   // where the calm twin is drawn, and every storm view (the stormy worlds, the far storms, the stood ones), where the gated program
   // is: Kashyyyk's storm-only deck over its low deck, where the gate skips most, and Dantooine's, its own low deck, where it skips nothing.
   if (name === 'gate') return [...COSTS_STANDARD, ...COSTS_FAIR, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_STOOD];
+  // The two test skies' three sets (above).
+  if (name === 'layers') return COSTS_LAYERS;
+  if (name === 'layers-low') return COSTS_LAYERS_LOW;
+  if (name === 'layers-cirrus') return COSTS_LAYERS_CIRRUS;
   return name === 'storms2' ? COSTS_STORM_TWINS
     : name === 'step6b' ? [...COSTS_STANDARD, ...COSTS_STORM_TWINS]
     : name === 'split' ? COSTS_SPLIT
@@ -102,6 +127,7 @@ export function costsFor(name) {
     : name === 'water' ? [...COSTS_STANDARD, ...COSTS_FAIR]
       : name === 'stood' ? COSTS_STOOD
         : name === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS]
+        : name === 'flight' ? COSTS_FLIGHT
           : name === 'far' || name === 'reach' ? COSTS_FAR
             : name === 'jump' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR]
               : name === 'flip' ? [...COSTS_STANDARD, ...COSTS_STORMS, ...COSTS_FAR, ...COSTS_FAR_FLIGHT]

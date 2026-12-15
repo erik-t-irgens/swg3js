@@ -1,8 +1,8 @@
 // The march's steps and its empty-air skip, as the trunk keeps them (the skip always on, on foot and in flight, at the most steps).
 // Every check runs the game's own code; the comparisons with the builds before load their modules out of git: d448e4a (before the jump)
 // and 76d15d8 (the jump everywhere), every comparison by name less the lanes dropped since, `leanLanes.ts`.
-//   1. the rule: `writeWayInto` writes the most steps into both lanes that carry them, and the jump's lane on where the map's slots are
-//      valid and the warp within its borders;
+//   1. the rule: `writeWayInto` writes the most steps into the two lanes the march reads them from (st.xy; t0.x, which no program read,
+//      is written by nothing), and the jump's lane on where the map's slots are valid and the warp within its borders;
 //   2. the uniforms at the start: every uniform the march's dials, reach and steps write is d448e4a's with its budget raised to 256 and
 //      256, to the bit;
 //   4. the pass's own frame (the game's `GpuCloudPass` over a stand-in renderer, as the march's allocation suite drives it): a ship's
@@ -73,9 +73,9 @@ const numbersOf = (u: Any): [string, number][] => {
   }
   return out;
 };
-/** How many numbers differ, by name, the dropped lanes left out of both (`leanLanes.ts`). */
+/** How many numbers differ, by name, the dropped lanes left out of both (`leanLanes.ts`; this tree's frame runs its way, so st.xy stay). */
 const differ = (a0: [string, number][], b0: [string, number][]): number => {
-  const [a, b] = leanAligned(a0, b0);
+  const [a, b] = leanAligned(a0, b0, { way: true });
   let n = a.length === b.length ? 0 : 1;
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) n++;
   return n;
@@ -115,14 +115,16 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       U.st.y = -1;
       U.l12.x = -1;
       MA.writeWayInto(U);
+      MA.writeDials(U);
+      MA.writeReachInto(U, null, 0);
       const wantLane = valid && warp <= JU.JUMP_WARP_MOST ? 2 : 0.5;
       rows++;
-      if (U.t0.x !== 240 || U.st.x !== 240 || U.st.y !== 250 || U.l12.x !== wantLane) bad ||= `warp ${warp}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
+      if (U.t0.x !== -1 || U.st.x !== 240 || U.st.y !== 250 || U.l12.x !== wantLane) bad ||= `warp ${warp}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
     }
   }
   JU.JUMP_STATE.valid = false;
   SH.CLOUD_LOOK.warp = warp0;
-  ok(rows === 4 && bad === '' && !('t10' in U), `the march writes the raised budget's steps into both lanes, in each of ${rows} cases, the jump's lane on with the map's slots valid and the warp within its borders, 0.5 else${bad ? `: ${bad}` : ''}`);
+  ok(rows === 4 && bad === '' && !('t10' in U), `the march writes the most steps into the two lanes it reads them from, st.x and st.y, in each of ${rows} cases, and neither the dials nor the reach writes over them or t0.x (which no program reads); the jump's lane on with the map's slots valid and the warp within its borders, 0.5 else${bad ? `: ${bad}` : ''}`);
   // (The map always gathers the jump's bound: no rule decides it.)
   ok(!('jumpGathers' in TU) && !('CLOUD_FLIGHT' in TU) && !('MARCH_WAYS' in TU) && !('footWay' in T) && !('flightWay' in T), 'no way and no flight word is left to choose whether the map gathers: it always does');
   Object.assign(T, START);
@@ -160,8 +162,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const footStart = tree();
   const b256 = before(256, 256);
   // (The start is the skip, its slots not yet valid here, which writes the most steps' numbers to the bit, on foot and in flight.)
-  ok(JU.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `at the start (the skip on the raised budget, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
-  ok(differ(footStart, before(64, 128)) === 3, `and differs from ${BEFORE}'s own frame in the three lanes that carry the budget alone`);
+  ok(JU.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `at the start (the skip at the most steps, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
+  ok(differ(footStart, before(64, 128)) === 2, `and differs from ${BEFORE}'s own frame in the two lanes that carry the budget alone, st.x and st.y (its third, t0.x, which no program read, is written by nothing now)`);
   // 3. (Flying writes what on foot writes, above.)
   Object.assign(T, START);
 }
@@ -203,7 +205,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const hi = stack[1];
   TU.setCloudsOn(true);
   const P = pass as Any;
-  const step = (y: number): { up: number; horizon: number; t0: number; program: string } => {
+  const step = (y: number): { up: number; horizon: number; program: string } => {
     ctx.frame++;
     camera.position.y = y;
     camera.updateMatrixWorld();
@@ -218,7 +220,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       // valid fails.)
       program = [P.marchJump, P.calmJump, P.bakeJump, P.bakeCalmJump].some((g) => g && drawn.includes(g.mesh)) ? 'jump' : [P.marchG, P.calmG, P.bakeG, P.bakeCalmG].some((g) => g && drawn.includes(g.mesh)) ? 'march' : 'none';
     }
-    return { up: U.st.x, horizon: U.st.y, t0: U.t0.x, program };
+    return { up: U.st.x, horizon: U.st.y, program };
   };
   // The build answered (its stand-in compiles), as the allocation suite waits for it. (No ship to say flown: there is no flight mode.)
   // (Row 24a's item 7: the calm twins made from a timer, so a timer's turn between frames.)
@@ -241,7 +243,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     const s = step(y);
     frames++;
     if (y >= lo && y <= hi) inBand++;
-    if (s.up !== T.raisedSteps || s.t0 !== T.raisedSteps || s.horizon !== T.raisedStepsHorizon || s.program !== 'march') wrong ||= `at ${y.toFixed(0)} m: steps ${s.up}/${s.horizon}, t0 ${s.t0}, program ${s.program}`;
+    if (s.up !== T.raisedSteps || s.horizon !== T.raisedStepsHorizon || s.program !== 'march') wrong ||= `at ${y.toFixed(0)} m: steps ${s.up}/${s.horizon}, program ${s.program}`;
   }
   // (No flight mode, the skip always on; the map's slots never valid in this stand-in, so every frame is the programs without the jump
   // at the most steps, flying as on foot.)
@@ -267,7 +269,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const order = ['cutZoom', 'raisedSteps', 'raisedStepsHorizon'].map(at);
   ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump') && !keys.includes('tune.march.footWay') && !keys.includes('tune.march.flightWay') && !march.dials.some((d: Any) => d.kind === 'choice' && /way/i.test(String(d.key))), "on the march's shelf the most steps' two stand together where the jump's switch and the ways stood, in that order, the switch and the ways gone");
   const raised = march.dials[at('raisedSteps')];
-  ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the raised budget's steps are whole, 8 to 256, from 256 and 256");
+  ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the most steps are whole, 8 to 256, from 256 and 256");
   const set = { helper: 'clouds', groups, shipped: UI.readDials(groups) };
   raised.set(192);
   ok(T.raisedSteps === 192, "a slider sets the dial through the console's own setter");
@@ -280,7 +282,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   ok(TU.tuneMarch({ jump: 0 }).length === 1, "the jump's old switch is refused by name (no way of it is left)");
   ok(TU.tuneMarch({ footWay: 1 }).length === 1 && TU.tuneMarch({ footWay: 'the skip' }).length === 1 && TU.tuneMarch({ flightWay: 0 }).length === 1 && !('footWay' in T) && !('flightWay' in T), 'a way on foot or in flight is refused by name (the ways are out, the skip always on)');
   UI.resetDials(set);
-  ok(T.raisedSteps === START.raisedSteps, 'Reset all puts the raised budget back');
+  ok(T.raisedSteps === START.raisedSteps, 'Reset all puts the most steps back');
   Object.assign(T, START);
 }
 

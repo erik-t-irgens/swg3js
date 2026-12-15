@@ -29,6 +29,7 @@ import { OutdoorNav } from '../../../src/world/nav/outdoorNav.ts';
 import { WildLife } from '../../../src/world/wildLife.ts';
 import { CORE3_WORLDS } from '../core3.mjs';
 import { shippedPublic } from '../../dev/shippedPublic.mjs';
+import { checkOwnGit, dropRepoVars, ownGitEnv } from './scratchGit.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -36,6 +37,11 @@ const ok = (cond: boolean, what: string): void => {
   checks++;
   console.log(`ok   ${what}`);
 };
+
+// The scratch repository below is this suite's own: git is handed no repository of whoever ran it (`scratchGit.ts`), its own calls'
+// environment and this process's alike, so the list asked of the scratch repository is that one's.
+dropRepoVars();
+checkOwnGit(ok, import.meta.url);
 
 const ROOT = new URL('../../../', import.meta.url);
 const text = (p: string): string => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -395,7 +401,7 @@ try {
     // A sanity check of this checkout, not of the rule (the scratch repository below is that): its committed track and
     // raster are listed.
     const list = shippedPublic(rootPath);
-    if (spawnSync('git', ['rev-parse', '--git-dir'], { cwd: rootPath, encoding: 'utf8' }).status === 0) {
+    if (spawnSync('git', ['rev-parse', '--git-dir'], { cwd: rootPath, encoding: 'utf8', env: ownGitEnv() }).status === 0) {
       // `imports` the fourth folder since Map-maker II's tenth wave (the owner's own shipped models), `anims` the fifth
       // since Animations I (the imported clip pack), `sky` the sixth (the owner's sky looks from the space body viewer, first
       // committed 30 November: `sky/bodies.json`).
@@ -406,7 +412,7 @@ try {
     // off the disk is not.
     const scratch = mkdtempSync(join(tmpdir(), 'packfiles-'));
     try {
-      const run = (args: string[]) => spawnSync('git', args, { cwd: scratch, encoding: 'utf8' });
+      const run = (args: string[]) => spawnSync('git', args, { cwd: scratch, encoding: 'utf8', env: ownGitEnv() });
       if (run(['init', '-q']).status === 0) {
         mkdirSync(join(scratch, 'public', 'tracks'), { recursive: true });
         mkdirSync(join(scratch, 'public', 'placements', 'story'), { recursive: true });

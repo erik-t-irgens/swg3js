@@ -170,8 +170,10 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   }
   const u = MA.CLOUD_U;
   const o = O_MA.CLOUD_U;
+  // (t0.x, which no program read, is written by nothing, and the steps' lanes st.xy are the way's alone,
+  // `writeWayInto`, which this frame does not run; `cloudWay.test.ts` and `cloudDyn.test.ts` hold them.)
   const kept: [string, string][] = [
-    ['t0', 'x'], ['t1', 'yz'], ['t2', 'yz'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'],
+    ['t1', 'yz'], ['t2', 'yz'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'],
     // (The lanes of the march's dropped rules are no longer read: the hashed jitter's t4, the surface walk's t6 and l14, `surfaceFrom`'s
     // t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since), t16.y
     // and pl4.z, the walked jitter's distance pl5.x; the step rules' lanes, t7, t8, t12 and t16 whole, t0.w, t1.x, t2.x, t13.xy and
@@ -181,7 +183,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
     // mips t13, its own dials pl0.yzw, pl1, pl2.x, pl4.y and pl5, its composite's tile and means pn and pm, the shape's and the
     // composite's frames off and poff, and its types' curves ptypes.)
     ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xz'], ['l11', 'xyzw'], ['l12', 'w'], ['l13', 'yw'],
-    ['pl0', 'x'], ['pl2', 'yzw'], ['pl3', 'xyzw'], ['pl4', 'xw'], ['st', 'xyz'],
+    ['pl0', 'x'], ['pl2', 'yzw'], ['pl3', 'xyzw'], ['pl4', 'xw'], ['st', 'z'],
   ];
   const off: string[] = [];
   for (const [v, ks] of kept) for (const k of ks) if (!Object.is((u as Any)[v][k], (o as Any)[v][k])) off.push(`${v}.${k}`);

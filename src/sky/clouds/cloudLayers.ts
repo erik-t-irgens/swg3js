@@ -376,8 +376,8 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
  *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`); its
  *                                          last lane held `overGround` until the shape rebuild's step 2; since the one model, 1
- *                                          where every type was high (ours drew it), 0 where the cut did; the layers
- *                                          experiment: 0 for every layer as packed (ours is out), the storms' mark alone
+ *                                          where every type was high (ours drew it), 0 where the cut did; since three
+ *                                          layers: 0 for every layer as packed (ours is out), the storms' mark alone
  *                                          written over it (`cloudStorm.ts`' `STORM_MARK`, minus one, a storm layer)
  *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
  *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives

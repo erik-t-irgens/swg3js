@@ -180,21 +180,32 @@
   // ---- the stacks the stands use, by name (`stand5.js`, `cw.SIX`), or a list of layers as given
   const C = (v) => [v, v, v, v, v];
   B.SIX = [{ name: 's1', types: ['stratus'], base: 400, thickness: 400, cover: C(0.3) }, { name: 's2', types: ['stratocumulus'], base: 1200, thickness: 600, cover: C(0.35) }, { name: 's3', types: ['cumulus'], base: 2200, thickness: 1500, cover: C(0.35) }, { name: 's4', types: ['altocumulus'], base: 4500, thickness: 600, cover: C(0.4) }, { name: 's5', types: ['cirrocumulus'], base: 7500, thickness: 500, cover: C(0.4) }, { name: 's6', types: ['cirrus'], base: 9500, thickness: 1500, cover: C(0.45) }];
+  // The three-layer test sky, the bench's standard (`costViews.mjs`), beside `six`: the six's cumulus (s3) and cirrus (s6) as they
+  // stand and a storm deck as the worlds hold one (cumulonimbus alone, cover nought at every level, so only its storms draw it; its base
+  // and top Naboo's: the low deck's 1,100 m to the storms' 10 km; its share by level Naboo's thunder, its storms' potential, so at the
+  // views' level 0 it is idle as Naboo's is: `cloudClimate.ts`' `thunderDecks`).
+  B.THREE = [B.SIX[2], B.SIX[5], { name: 'Storm deck', types: ['cumulonimbus'], shares: [[0, 0, 0.05, 0.1, 0.2]], base: 1100, thickness: 8900, cover: C(0), diurnal: 0 }];
   const STACKS = {
     towers: [{ name: 'towers', types: ['cumulus', 'cumulonimbus'], shares: [0.6, 0.4], base: 1200, thickness: 9000, cover: C(0.45) }],
     storm: [{ name: 'storm', types: ['cumulonimbus'], base: 1200, thickness: 9000, cover: C(0.5) }],
     close: [{ name: 'close', types: ['cumulus'], base: 900, thickness: 2200, cover: C(0.5) }],
     six: B.SIX,
+    three: B.THREE,
   };
   // Pass 3, W2b part C: a view whose `levelNow` is true has its level reached at once (`clouds({ level, now: true })`): under the
   // bench's held clock a hold eases over the clock and never moves from where it began. Every other view stands as it did.
-  const setStack = (stack, level, now) => {
-    const key = JSON.stringify([stack, level, !!now]);
+  // A view may switch named layers off once its stack is stood (`off: ['High deck']`, `off: ['s5', 's6']`), each
+  // through the console's own edit (`clouds({ layer: { name, on: false } })`; a name the stack does not hold is answered in words and
+  // changes nothing). The list is part of the stack's key, so the next view stands its stack afresh with every layer as laid.
+  const setStack = (stack, level, now, off) => {
+    const offs = Array.isArray(off) ? off.filter((x) => typeof x === 'string') : [];
+    const key = JSON.stringify([stack, level, !!now, offs]);
     if (B.stackNow === key) return false;
     const n = now ? { now: true } : {};
     if (stack === 'start') D.clouds({ reset: true, level: level ?? 2, ...n });
     else if (typeof stack === 'string' && STACKS[stack]) D.clouds({ layers: STACKS[stack], level: level ?? 0, ...n });
     else if (Array.isArray(stack)) D.clouds({ layers: stack.map((l) => ({ ...l, cover: typeof l.cover === 'number' ? C(l.cover) : l.cover })), level: level ?? 0, ...n });
+    B.offSaid = offs.map((name) => { const r = D.clouds({ layer: { name, on: false } }); return { name, said: (r?.said ?? []).slice(0, 2) }; });
     B.stackNow = key;
     return true;
   };
@@ -213,10 +224,11 @@
   };
   B.unhour = () => { clearInterval(B.keepSky); B.keepSky = null; return 'free'; };
 
-  // ---- ships: flight mode reads a ship flown. `D.ship()` always answers (it is the ship menu's report), so whether one is
-  // flown is its `mounted` or `piloting`; a ship is spawned whenever none is flown (W2a's verifier: the passes' old spawn step
-  // never spawned one on a fresh page), and every parked one is taken away first and after (two parked X-wings once took the
-  // physics to 69 ms).
+  // ---- ships: a view in a ship stands in one flown (a build with flight mode drew such a view in it; the trunk's march has had
+  // none since the clouds' rebuild, so `reuse.flight` in the reports below reads null there). `D.ship()` always answers (it is the
+  // ship menu's report), so whether one is flown is its `mounted` or `piloting`; a ship is spawned whenever none is flown (W2a's
+  // verifier: the passes' old spawn step never spawned one on a fresh page), and every parked one is taken away first and after
+  // (two parked ships once took the physics to 69 ms).
   const flown = () => { const s = D.ship?.(); return !!s && (s.mounted === true || s.piloting === true); };
   B.flown = flown;
   // Where a spawned ship of `id` stands (`vehicles()`'s rows, world metres), or null.
@@ -304,7 +316,9 @@
       if (typeof v.clock === 'number') { if (B.pinned !== v.clock || Math.abs((await B.tau()) - v.clock) > 1e-3) out.pin = await B.pin(v.clock); }
       else out.clock = 'unpinned: the view gives no clock';
     }
-    out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true);
+    out.stack = setStack(v.stack ?? 'start', v.level, v.levelNow === true, v.off);
+    // The layers the view switched off, and what the console said to each (the stand's last).
+    if (Array.isArray(v.off)) out.off = B.offSaid ?? [];
     // The W2b fixer (part C's checker, item 5): the view's level reached. `clouds({ level })` eases a hold over the shared clock,
     // and the bench holds the clock, so a view drew whatever level the run held when its hold began (every W2a/W2b view stood at
     // the schedule's level). So the clock is pinned 200 s before the view's moment, the level asked there, and the clock pinned at
@@ -342,9 +356,10 @@
     if (typeof cam.y === 'number') H.y = cam.y;
     else H.y = B.home.y + (cam.raise ?? 0);
     if (Array.isArray(cam.shift)) { H.x = B.home.x + cam.shift[0]; H.z = B.home.z + cam.shift[1]; } else { H.x = B.home.x; H.z = B.home.z; }
-    // A view that asks for flight mode (`mode: 'flight'`) stands its camera where the game's own rule draws it (`flightStep`: a
-    // ship flown, the camera inside a drawn layer's band; climbing near one only holds it a second): a height asked outside
-    // every band is moved the least way in, 50 m past the nearest band's edge (a quarter of a thinner band), and both are said.
+    // A view that asks for flight (`mode: 'flight'`) stands its camera inside a drawn layer's band, where flight mode's own rule drew it
+    // on the builds that had one (`flightStep`: a ship flown, the camera inside a band; climbing near one only held it a second), so
+    // every build stands it alike: a height asked outside every band is moved the least way in, 50 m past the nearest band's edge (a
+    // quarter of a thinner band), and both are said.
     if (v.mode === 'flight') {
       const asked = H.y;
       let bands = [];
@@ -393,10 +408,11 @@
     await frames(10);
   };
   // ---- a live dial change (`clouds({ tune })`): the values it moves are read first from the modules, so `undials` puts the very
-  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`).
+  // ones back (look: `CLOUD_LOOK`, march: `CLOUD_TUNE`, map: `CLOUD_MAP_TUNE`; the profile's density: `PROFILE_LOOK`; the give-way:
+  // `DYN_TUNE`, so a set that turns it on for a reading leaves it off again, as the boot holds it).
   B.dials = async (tune) => {
     // (His recipe, the overnight experiment: `recipe` its dials; switched on, the bench waits below for its preparation.)
-    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'], recipe: ['/src/sky/clouds/cloudRecipe.ts', 'RECIPE_TUNE'] };
+    const groups = { look: ['/src/sky/clouds/cloudShape.ts', 'CLOUD_LOOK'], march: ['/src/sky/clouds/cloudTune.ts', 'CLOUD_TUNE'], map: ['/src/sky/clouds/cloudMap.ts', 'CLOUD_MAP_TUNE'], profile: ['/src/sky/clouds/cloudProfile.ts', 'PROFILE_LOOK'], recipe: ['/src/sky/clouds/cloudRecipe.ts', 'RECIPE_TUNE'], give: ['/src/sky/clouds/cloudDyn.ts', 'DYN_TUNE'] };
     const back = {};
     for (const [g, keys] of Object.entries(tune ?? {})) {
       if (!groups[g]) continue;
@@ -525,7 +541,10 @@
     const parts = { march: v('chain: clouds.march'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
+    // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its level and its steps.
+    const gv = D.clouds().march?.give ?? null;
     return {
+      give: gv ? { on: gv.on, level: gv.level, steps: gv.steps } : null,
       whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map) + num(bake)),
       wholeP95: sum ? r4(sum.p95 + num(map) + num(bake)) : null,
       chainP50: sum ? sum.p50 : null, chainP95: sum ? sum.p95 : null, framesTimed: g.gpu?.renderMs?.n ?? null,
@@ -543,6 +562,57 @@
       // Pass 3, W2b part C: the rain at the camera, the twin's read against the card's second slice there (null on a build without it).
       return { said: c?.check ?? String(c), worst255: rings.reduce((m, g) => Math.max(m, g.worst255 ?? 0), 0), rings, rain: c?.rainAtCamera ?? null };
     } catch (e) { return { error: String(e).slice(0, 200) }; }
+  };
+
+  // The skip against the march without it, at every start share (`--probe`): the game's own programs probe
+  // (`clouds({ programs })`: both marches drawn into both targets at one frame's numbers, read back, every byte compared), held frame by
+  // frame until the frame's own start share (`CLOUD_RU.ru.y`, the Bayer place's value over sixteen) is the one asked, for each of the
+  // sixteen in turn. A probe drawn at whatever share the next frame has proves that share alone: at a camera inside cloud the skip's
+  // dropped first sample showed at share nought only, one in sixteen (`testing.md`). The march pass's `probePrograms` is wrapped on its
+  // instance, calling the method it wraps unchanged, and taken off again after, so nothing of the game's code moves; a share not reached
+  // within `holdMost` frames is drawn at the frame's own and said. The march drawn now (its bake, long shadows and calm program) is the
+  // probe's pair. A build with no skip (whose probe refuses `jump`) is said and probed no further.
+  B.probe = async ({ shares = [...Array(16).keys()], holdMost = 64 } = {}) => {
+    let M, Rs;
+    try { M = await imp('/src/sky/clouds/cloudMarch.ts'); Rs = await imp('/src/sky/clouds/cloudResolve.ts'); } catch (e) { return { none: `no march to probe: ${String(e).slice(0, 160)}` }; }
+    const p = typeof M.cloudPassNow === 'function' ? M.cloudPassNow() : null;
+    if (!p || typeof p.probePrograms !== 'function' || !Rs.CLOUD_RU?.ru) return { none: 'no march pass with a programs probe and a start share here' };
+    const pass = D.clouds().march?.pass ?? {};
+    const spec = { bake: pass.bake?.drawing ? pass.bake.liveSteps : 0, long: pass.bake?.drawing ? !!pass.bake.long : false, calm: !!pass.calm?.drawing };
+    const H = { want: null, held: 0, at: null, missed: false };
+    const own = Object.getPrototypeOf(p).probePrograms;
+    p.probePrograms = function (r, into) {
+      const ru = Rs.CLOUD_RU.ru;
+      if (H.want !== null && Math.abs(ru.y - H.want) > 1e-6 && H.held < holdMost) { H.held++; return undefined; }
+      H.missed = H.want !== null && Math.abs(ru.y - H.want) > 1e-6;
+      H.at = { share: r4(ru.y * 16), place: [Rs.CLOUD_RU.qs.z, Rs.CLOUD_RU.qs.w], frame: this.frameNo ?? null, held: H.held, lane: M.CLOUD_U.l12.x, startShare: M.CLOUD_U.t0.z, jitter: M.CLOUD_U.tr.w };
+      H.held = 0;
+      return own.call(this, r, into);
+    };
+    const rows = [];
+    try {
+      for (const sh of shares) {
+        H.want = sh / 16;
+        H.held = 0;
+        H.at = null;
+        H.missed = false;
+        const res = await D.clouds({ programs: { a: spec, b: { ...spec, jump: true } } });
+        if (res?.programs === 'refused') return { none: 'this build has no skip: its probe refuses `jump`', why: res.why ?? null };
+        if (typeof res?.programs === 'string') return { none: res.programs };
+        rows.push({ share: sh, drewAt: H.at, missed: H.missed, same: res?.same ?? null, targets: (res?.targets ?? []).map((t) => ({ target: t.target, bytes: t.bytes, differ: t.bytesDiffering, worst: r4(t.worstThrough) })), jump: res?.jump ?? null, ...(res?.error ? { error: String(res.error).slice(0, 200) } : {}) });
+      }
+    } finally {
+      H.want = null;
+      delete p.probePrograms;
+    }
+    const atShare = (x) => !!x.drewAt && !x.missed && x.drewAt.share === x.share;
+    // A share is proved only where it was drawn at its own share with the skip's lane on (`jump.forced`: the map's bound whole and the
+    // warp within its borders) and both sides compared; anywhere else both sides drew the march without the skip and are alike for nothing.
+    const notProved = rows.filter((x) => !(atShare(x) && x.jump?.forced === true && typeof x.same === 'boolean')).map((x) => x.share);
+    const apart = rows.filter((x) => x.same === false).map((x) => x.share);
+    const worst = r4(rows.reduce((m, x) => Math.max(m, ...x.targets.map((t) => t.worst ?? 0)), 0));
+    const said = `the skip against the march without it: ${apart.length} of ${rows.length} shares apart${apart.length ? ` (${apart.join(', ')})` : ''}, ${notProved.length ? `${notProved.length} NOT PROVED (${notProved.join(', ')}: the skip not drawn, or the share not held)` : 'every share proved'}, worst ${worst}`;
+    return { spec, shares: rows.length, drawnAtItsShare: rows.filter(atShare).length, apart, notProved, skipDrawn: rows.filter((x) => x.jump?.forced).length, worst, said, rows };
   };
 
   // The street's camera on foot (the cost views' first): the player stood, the view looked.

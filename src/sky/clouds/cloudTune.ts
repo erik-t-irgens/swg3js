@@ -25,10 +25,10 @@ export const CLOUD_TUNE = {
    */
   rayBudget: 1_100_000,
   /**
-   * The tier's own steps for a ray looking straight up: 64, the design's High (2.6; Ultra's 96 set by the tier, `setCloudTier`), a ray
-   * between taking a share between this and `stepsHorizon` by how high it looks (wave 2, maker T). The rays march the most
-   * steps (`raisedSteps`); under load the clouds give way toward these, times the give-way's floor (`DYN_TUNE.floor`), and never under
-   * that (`writeWayInto`).
+   * The tier's own steps for a ray looking straight up, which the rays give way down to under load: 64, the design's High (2.6; Ultra's
+   * 96 set by the tier, `setCloudTier`). The rays march the most steps (`raisedSteps`, a ray between taking a share between it and
+   * `raisedStepsHorizon` by how high it looks, wave 2, maker T); under load the clouds give way toward these, times the give-way's floor
+   * (`DYN_TUNE.floor`), and never under that (`writeWayInto`).
    */
   steps: 64,
   /** ...and along the horizon, where rays are longest: 128, the design's High (Ultra's 192 set by the tier). */
@@ -375,14 +375,15 @@ export const FAR_STEPS_MOST = 128;
 export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
 export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
 
-/** High's row: every dial at its start (today's march, to the bit; row 24a's bake its three live steps). */
+/** High's row: every dial at its start, to the bit (row 24a's bake its three live steps). */
 const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
 
 /**
  * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
- * 96 steps (192 toward the horizon) and eight light steps, High 64 (128) and six plus the far one, both as before. Medium and Low, which
- * marched as High until step 6 (so a Mac at Medium paid High's clouds), now take their own numbers: a smaller trace (fewer rays, on foot
- * and in flight), fewer steps (the most steps too), a shorter reach (the far fade sooner, storms included) and fewer light
+ * and High march the most steps, 256 (256 toward the horizon), and give way under load no lower than 96 (192) at Ultra and 64 (128) at
+ * High (`steps`, `stepsHorizon`); Ultra takes eight light steps, High six and the far one. Medium and Low, which marched as High until
+ * step 6 (so a Mac at Medium paid High's clouds), now take their own numbers: a smaller trace (fewer rays, on foot and in flight), fewer
+ * steps (the most steps and those they give way down to), a shorter reach (the far fade sooner, storms included) and fewer light
  * reads (the cone's, a program each: `lightReadsOf`). Their pictures are his to judge beside High's (`A:\swg3js\port\scratch\step6\`).
  * Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
  */

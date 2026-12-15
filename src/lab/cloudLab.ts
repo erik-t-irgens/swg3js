@@ -989,7 +989,7 @@ export class CloudLab {
   // ------------------------------------------------------------------------------------------------------------ the quality
 
   private async applyQuality(): Promise<void> {
-    // Once closed the march's dials and the flight word are the game's: nothing moved again.
+    // Once closed the march's dials are the game's: nothing moved again.
     if (!this.open) return;
     const q = this.state.quality;
     const d = D();
@@ -1194,7 +1194,7 @@ export class CloudLab {
     redo.onclick = () => this.undoRedo(true);
     const defaults = el('button', 'clab-x', 'Defaults');
     defaults.title =
-      "every dial of every tab (the type curves, the type sheets, the scale, the situations, the density, his recipe, the look, the march) back to its start, one step Ctrl+Z takes back; the cloud, its cover, the place, the camera, the sun and the quality stay as they are (a type's button puts its own layer and cover back)";
+      "every dial of every tab back to its start, one step Ctrl+Z takes back; the cloud, its cover, the place, the camera, the sun and the quality stay as they are (a type's button puts its own layer and cover back)";
     defaults.onclick = () => void this.run('putting every dial back to its start', () => this.defaults());
     tools.append(undo, redo, defaults);
     head.appendChild(tools);
@@ -1834,8 +1834,8 @@ export class CloudLab {
   }
 
   /**
-   * Defaults: every dial of every tab (the one list: the type curves, each type's sheets, the scale, the situations, the density, his
-   * recipe, the look, the march) back to its start through its own setter, the cut's from `RECIPE_START`, a sheet's cleared, every
+   * Defaults: every dial of every tab (the one list, `labGroupsOf`, each type's sheets among them) back to its start through its own
+   * setter, the cut's from `RECIPE_START`, a sheet's cleared, every
    * other from the set's shipped value: one step of the history, which Ctrl+Z takes back whole. The view, the sun and the quality stay:
    * best possible's own march dials keep standing while it does, and what leaving it gives back becomes their starts. What is typed
    * and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and this waits for it, as a

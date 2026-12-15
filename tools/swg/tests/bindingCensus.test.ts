@@ -95,17 +95,18 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     const theirs = BC.cloudFailures(BC.programCensus(rendererOf([cloudOwn]), lim));
     ok(vRow.name === 'fx.gpu.clouds.march' && vRow.program === 'lit.ground' && BC.cloudFailures(rs).length === 0 && theirs.length === 2 && theirs.every((x) => x.program === 'fx.gpu.clouds.march'), `a failed program is the clouds' by its own name (its fragment's), never by a vertex stage it shares: another's failure under their vertex name is not theirs (${BC.cloudFailures(rs).length}), theirs under another's vertex name is (${theirs.length} rows)`);
   }
-  // The start, before any census, is today's count (wave C2's census: 15 textures and 13 samplers, the bake's program one more of each,
-  // C2.4 having taken the light's picture and its sampler out; the blue-noise mask's picture is read for the far steps' jitter), so
-  // the first build asks for the bake by what the census then finds.
+  // The start, before any census, is wave C2's census (15 textures and 13 samplers, the bake's program one more of each, C2.4 having
+  // taken the light's picture and its sampler out), counted before three layers took the shape volume and the composite out of the
+  // march: by its code the march binds 13 and 11 now, and the start stays until a page's census confirms that. It decides nothing on a
+  // WebGPU device (every one grants 16 of each), and the first build asks for the bake by what the census then finds.
   const start = { ...BC.MARCH_BINDINGS };
-  ok(start.tex === 15 && start.smp === 13 && start.bakeTex === 1 && start.bakeSmp === 1 && !start.counted, `the march's start is today's count, 15 textures and 13 samplers and the bake's one more of each (${JSON.stringify(start)})`);
+  ok(start.tex === 15 && start.smp === 13 && start.bakeTex === 1 && start.bakeSmp === 1 && !start.counted, `the march's start is wave C2's census, 15 textures and 13 samplers and the bake's one more of each, until a page's census confirms the march's count by its code, 13 and 11 (${JSON.stringify(start)})`);
   BC.countMarch(rows);
   ok(BC.MARCH_BINDINGS.tex === 16 && BC.MARCH_BINDINGS.smp === 14 && BC.MARCH_BINDINGS.counted, "the march's count is its least fragment stage that the card took (a census of 16 textures and 14 samplers here)");
   const r2 = rendererOf([program('fx.gpu.clouds.march', stage(16, 14, 3)), program('fx.gpu.clouds.march', stage(17, 15, 3))]);
   BC.countMarch(BC.programCensus(r2, lim));
   ok(BC.MARCH_BINDINGS.bakeTex === 1 && BC.MARCH_BINDINGS.bakeSmp === 1, "and the bake's program's own, its most past it: one texture and one sampler");
-  // bakeFits from the count: the march's and the bake's against the device's textures and samplers a stage, today's count (15 and 13).
+  // bakeFits from the count: the march's and the bake's against the device's textures and samplers a stage, the start (15 and 13).
   const keep = { ...LIM.GPU_LIMITS };
   const fits = (tex: number, smp: number): boolean => {
     LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = tex;
@@ -193,7 +194,7 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   const read = words.map((w) => LIM.limitsHeldByAddress(w as string | null)).join();
   ok(read === 'true,true,true,false,false,false,false', `the switch is the address's gpuLimits=default alone (${read})`);
   LIM.keepWouldBeLimits({ maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 });
-  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (on the card the bake\'s program stood over the defaults until wave C2, the real failure; since C2.4 it binds 16 textures, at them)');
+  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (on the card the bake\'s program stood over the defaults until wave C2, the real failure; C2.4\'s census counted 16 textures, at them, and by its code it binds 14 since three layers)');
   Object.assign(LIM.GPU_LIMITS, keep);
   const s = src('src/core/gpu/start.ts');
   ok((s.match(/limitsHeldByAddress\(/g) ?? []).length === 1 && s.indexOf('limitsHeldByAddress(') < s.indexOf('new WebGPURenderer(') && /const requiredLimits = held \? \{\} : limitsToAsk\(adapter\.limits\);/.test(s) && /if \(held\) \{\n\s*keepWouldBeLimits\(adapter\.limits\);/.test(s), 'the switch is read once at start, before the device is asked for, and costs one look at the address when absent');

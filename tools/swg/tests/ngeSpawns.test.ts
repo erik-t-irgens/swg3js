@@ -22,6 +22,7 @@ import { differs } from '../core3ref.mjs';
 import { comparable, ngeRefReader, referenceHash, writeNgeReference } from '../ngeref.mjs';
 import { mergeBuildouts } from '../buildout.mjs';
 import { gameOf } from '../spawnpack.mjs';
+import { checkOwnGit, dropRepoVars, ownGitEnv } from './scratchGit.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -31,6 +32,17 @@ function ok(cond: boolean, what: string): void {
 }
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+// The second repository below is this suite's own: git is handed no repository of whoever ran it (`scratchGit.ts`), its own calls'
+// environment and this process's alike, so `gitPlace` and the cli asked about a folder ask the repository that really holds it.
+dropRepoVars();
+checkOwnGit(ok, import.meta.url);
+/**
+ * Whether this checkout is one git holds (a real checkout or worktree; an archive copy is not): the checks of what git makes of the
+ * checkout's own folders, and the cli's refusal of a folder of its code, ask it, and are said and left out where it is not (the cli
+ * would otherwise take the copy's code folder as outside every repository and write into it).
+ */
+const CHECKOUT = spawnSync('git', ['-C', REPO, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env: ownGitEnv() }).status === 0;
 
 // ------------------------------------------------------------------------------------------- the tree
 
@@ -480,15 +492,16 @@ const zi = built.index.zones.test_zone;
   ok(sourceInside(join(REPO, 'tools'), REPO) && sourceInside(REPO, REPO) && !sourceInside(root, REPO), 'a copy inside this repository is refused');
   // What git makes of a folder, asked of the repository that really holds it: a fresh repository of its own beside
   // this one, which git from this checkout calls only "outside" this repository.
-  ok(gitPlace(join(REPO, 'assets-private', 'nge')) === 'ignored' && gitPlace(join(REPO, 'src', 'nge')) === 'tracked', 'git ignores assets-private/nge, where the overlay goes, and not a folder of the code');
+  if (CHECKOUT) ok(gitPlace(join(REPO, 'assets-private', 'nge')) === 'ignored' && gitPlace(join(REPO, 'src', 'nge')) === 'tracked', 'git ignores assets-private/nge, where the overlay goes, and not a folder of the code');
+  else console.log('note this checkout is not one git holds (an archive copy): what git makes of its own folders is not checked');
   const other = mkdtempSync(join(tmpdir(), 'test_nge_repo_'));
   const outside = mkdtempSync(join(tmpdir(), 'test_nge_plain_'));
-  const inited = spawnSync('git', ['init', '-q', other], { encoding: 'utf8' });
+  const inited = spawnSync('git', ['init', '-q', other], { encoding: 'utf8', env: ownGitEnv() });
   if (inited.status === 0) {
     writeFileSync(join(other, '.gitignore'), 'test_kept/\n');
     ok(gitPlace(join(other, 'test_code', 'nge')) === 'tracked' && gitPlace(join(other, 'test_kept', 'nge')) === 'ignored', "another repository's own folder is that repository's to ignore or take, never \"outside\"");
   } else console.log('note git init failed here, so the second repository is not tried');
-  if (spawnSync('git', ['-C', outside, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).status !== 0) ok(gitPlace(join(outside, 'nge')) === 'outside', 'and a folder no repository holds is outside');
+  if (spawnSync('git', ['-C', outside, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env: ownGitEnv() }).status !== 0) ok(gitPlace(join(outside, 'nge')) === 'outside', 'and a folder no repository holds is outside');
   else console.log('note the temporary folder is inside a repository here, so a folder no repository holds is not tried');
   rmSync(other, { recursive: true, force: true });
   const cli = join(REPO, 'tools', 'swg', 'cli.mjs');
@@ -498,8 +511,10 @@ const zi = built.index.zones.test_zone;
   ok(at.status === 1 && /never read from \.env/.test(at.stderr), 'the cli refuses an @ value before anything is read');
   const inRepo = run(['spawns', out, `--nge=${join(REPO, 'tools')}`]);
   ok(inRepo.status === 1 && /inside this repository/.test(inRepo.stdout), 'and a copy inside this repository');
-  const tracked = run(['spawns', join(REPO, 'src'), `--nge=${root}`]);
-  ok(tracked.status === 1 && /not ignored by git/.test(tracked.stdout) && !existsSync(join(REPO, 'src', 'nge')), 'and a target git would take, writing nothing');
+  if (CHECKOUT) {
+    const tracked = run(['spawns', join(REPO, 'src'), `--nge=${root}`]);
+    ok(tracked.status === 1 && /not ignored by git/.test(tracked.stdout) && !existsSync(join(REPO, 'src', 'nge')), 'and a target git would take, writing nothing');
+  } else console.log('note this checkout is not one git holds: the refusal of a folder of its code is not tried (here it would be written)');
   mkdirSync(join(out, 'nge', 'spawns'), { recursive: true });
   writeFileSync(join(out, 'nge', 'index.json'), '{}');
   writeFileSync(join(out, 'nge', 'spawns', 'manifest.json'), '{}');

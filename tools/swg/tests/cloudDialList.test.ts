@@ -3,9 +3,9 @@
 //   1. ONE list feeds both: the lab's tabs are the menu's groups in order (the same objects: groups, labels, notes, ranges, pages),
 //      the menu's one more group Advanced at the end; a list made again is the set's dial for dial, so the two can never drift;
 //   2. every label is plain words (no code name) and every note says what the dial does;
-//   3. every key the game reads is reachable from a slider (the march, the look, the density, his recipe, the situations, the scale,
-//      the map's tune, the ships' ceiling, the type curves, every sheet's base and situation, every layer's own), and what was taken
-//      out is what nothing reads (the profile's density and its type curves are out of every program);
+//   3. every key the game reads is reachable from a slider (the march, the look, the light by depth, his recipe, the situations,
+//      the scale, the map's tune, the ships' ceiling, the type curves, every sheet's base and situation, every layer's own), and what
+//      was taken out is what nothing reads (the profile's density and its type curves are out of every program);
 //   4. the place list is the game's own: the map window's worlds and its sections of each world's named places, handed by the app
 //      from the galaxy tab's own reader; Here is the default and the quiet stage is kept by name;
 //   5. the kept sky: what it holds, its pin in the debug menu's own store (one at a time, the menu's other pins left), a reload

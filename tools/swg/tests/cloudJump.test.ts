@@ -1,6 +1,7 @@
 // The empty-air jump (pass 3, the brief "Rays skip empty air", 3 December; `src/sky/clouds/cloudJump.ts`). Every check runs the game's
-// own code; the comparison with the build before loads that build's modules out of git (`BASE`, the three layers' commit, whose
-// picture the trunk keeps).
+// own code; the comparison with the build before holds to the numbers recorded from that build (`cloudJumpBase.ts`: the three layers'
+// commit, whose picture the trunk keeps; it lives only on the experiment's branch, so its numbers were recorded once rather than have
+// every machine fetch that branch).
 //   1. the landing: the march takes its own steps dry over the proven air, each by the very expressions its step takes (the even
 //      step, or `farStepOf` by the steps left, the sample's share into it), each counted as the step it is, so it lands on the step the
 //      march without the jump reaches, at the same index; over random rays the dry steps (the game's `farStepOf`) never land a sample
@@ -14,8 +15,8 @@
 //      through the game's own place wiring (`recipePlaceWiredOf` with a storm's core, `recipeCutWiredOf`), every layer the cut's, a layer
 //      at the high deck's heights too;
 //   4. off is the build before's: the skip, always on, with the slots not yet valid or the warp past the borders, every uniform
-//      `writeDials`, the reach and `writeWayInto` write is `BASE`'s at its most steps to the bit (the jump's lane its 0.5); with its slots
-//      valid the jump's lane alone moves;
+//      `writeDials`, the reach and `writeWayInto` write is the recorded build's at its most steps to the bit (the jump's lane its 0.5;
+//      t0.x, which no program reads and nothing writes now, aside); with its slots valid the jump's lane alone moves;
 //   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
 //      step's own end and its rule, under its lane, in the program with the jump alone (the program without it has none of it); the walk
 //      and the landing call the shared functions; the map's computes gather, reset and bound with them, and are warmed with the map's;
@@ -23,12 +24,14 @@
 //
 // Run: node tools/swg/tests/cloudJump.test.ts
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { register } from 'node:module';
-import { readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
-import { extractOldSrc, REPO } from './airTrees.ts';
+import { REPO } from './airTrees.ts';
+import { JUMP_BASE } from './cloudJumpBase.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -40,21 +43,9 @@ const ok = (cond: boolean, what: string): void => {
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const src = (p: string): string => readFileSync(root + p, 'utf8').replace(/\r\n/g, '\n');
 
-/**
- * The build before the jump, by its full hash (not a tag: the trunk's history holds neither it nor a tag of it, so every machine that
- * runs this must have fetched `claude/clouds-layers`, which holds it): the three layers' commit, whose picture the trunk keeps.
- */
-const BASE = 'da95220677bf39d907bd72518179359592684cc4';
-const OLD = extractOldSrc(BASE);
+// (The build before the jump is no longer loaded out of git: its numbers are recorded, `cloudJumpBase.ts`.)
 const NEW = join(REPO, 'src');
-process.on('exit', () => {
-  try {
-    rmSync(dirname(OLD), { recursive: true, force: true });
-  } catch {
-    /* a temporary folder the system clears in its own time */
-  }
-});
-register(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href, import.meta.url, { data: { roots: [OLD, NEW], packageBase: join(REPO, 'package.json') } });
+register(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href, import.meta.url, { data: { roots: [NEW], packageBase: join(REPO, 'package.json') } });
 const load = async (base: string, path: string): Promise<Any> => await import(pathToFileURL(join(base, path)).href);
 
 const J = await load(NEW, 'sky/clouds/cloudJump.ts');
@@ -830,9 +821,17 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
 
 // ------------------------------------------------------------------------------------------------ 4. off is the build before's
 {
-  const OM = await load(OLD, 'sky/clouds/cloudMarch.ts');
-  const OT = await load(OLD, 'sky/clouds/cloudTune.ts');
-  const OS = await load(OLD, 'sky/clouds/cloudShape.ts');
+  // The build before's numbers as recorded (`cloudJumpBase.ts`), held first to the hash recorded with them, so an edit to the text shows.
+  const recorded = createHash('sha256').update(JSON.stringify({ start: JUMP_BASE.start, warpedApart: JUMP_BASE.warpedApart })).digest('hex');
+  ok(recorded === JUMP_BASE.hash && JUMP_BASE.commit.startsWith('da95220') && JUMP_BASE.raised.join() === '256,256', `the build before's numbers are the text recorded from ${JUMP_BASE.commit.slice(0, 7)} at its raised budget, 256 and 256, to its hash (${JUMP_BASE.start.length} numbers)`);
+  const fromWord = (v: number | string): number => (v === '-0' ? -0 : v === 'NaN' ? NaN : v === 'Infinity' ? Infinity : v === '-Infinity' ? -Infinity : Number(v));
+  /** The recorded frame, with the map read's warp at its border or past it (its own lanes the warped ones). */
+  const theirs = (warped: boolean): [string, number][] => {
+    const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
+    return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
+  };
+  // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.)
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x');
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
@@ -855,21 +854,14 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const T = TU.CLOUD_TUNE;
   const L = SH.CLOUD_LOOK;
   // (The lane is `l12.x`, a lane of a uniform the march already binds, 0.5 where the jump is off, written by `writeWayInto`. The skip
-  // is always on, on foot and in flight alike, held to `BASE` at its most steps, its start.)
+  // is always on, on foot and in flight alike, held to the recorded build at its most steps, its start.)
   const ours = (): [string, number][] => {
     MA.writeDials(MA.CLOUD_U);
     MA.writeReachInto(MA.CLOUD_U, null, 0);
     MA.writeWayInto(MA.CLOUD_U);
-    return numbersOf(MA.CLOUD_U);
+    return live(numbersOf(MA.CLOUD_U));
   };
-  const theirs = (): [string, number][] => {
-    OT.CLOUD_TUNE.footWay = 2;
-    OM.writeDials(OM.CLOUD_U);
-    OM.writeReachInto(OM.CLOUD_U, null, 0);
-    OM.writeWayInto(OM.CLOUD_U);
-    return numbersOf(OM.CLOUD_U);
-  };
-  const base = theirs();
+  const base = live(theirs(false));
   J.JUMP_STATE.valid = false;
   const before = apart(ours(), base);
   ok(T.raisedSteps === 256 && before.length === 0, `the skip, before the map's slots hold its rings: every uniform writeDials, the reach and the way write is the build before's at its most steps to the bit (${base.length} numbers, the jump's lane 0.5: the march does not jump)${before.length ? `: ${before.join(', ')}` : ''}`);
@@ -878,11 +870,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(MA.CLOUD_U.l12.x === 2 && on.length === 1 && on[0] === 'u.l12.x', `the skip with its slots valid, the jump's lane is 2 and nothing else moves (${on.join(', ')})`);
   const w0 = L.warp;
   L.warp = J.JUMP_WARP_MOST + 1;
-  OS.CLOUD_LOOK.warp = L.warp;
-  const past = apart(ours(), theirs());
-  ok(MA.CLOUD_U.l12.x === 0.5 && past.length === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane 0.5)${past.length ? `: ${past.join(', ')}` : ''}`);
+  const past = apart(ours(), live(theirs(true)));
+  ok(JUMP_BASE.warpPast === J.JUMP_WARP_MOST + 1 && MA.CLOUD_U.l12.x === 0.5 && past.length === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane 0.5), every number the recorded build's there too${past.length ? `: ${past.join(', ')}` : ''}`);
   L.warp = w0;
-  OS.CLOUD_LOOK.warp = w0;
   J.JUMP_STATE.valid = false;
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
@@ -932,7 +922,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // Each ring's compute stores its two slices once, the texel function's own answers, and gathers only after both stores; the storm slice's
   // stores its three pages so; nothing else of the jump stands in either graph (its comments aside).
   const code = (s: string): string => s.replace(/\/\/[^\n]*/g, '');
-  const ringSrc = code(g.slice(g.indexOf('const ringNode = (ring: 0 | 1, parts: number): Any => {'), g.indexOf('const nearJ = ringNode(0, 1);')));
+  const ringSrc = code(g.slice(g.indexOf('const ringNode = (ring: 0 | 1, parts: number): Any => {'), g.indexOf('const nearCompute = ringNode(0, 1);')));
   const stormSrc = code(g.slice(g.indexOf('const stormNodeOf = (parts: number): Any =>'), g.indexOf("// ------------------------------------------------------------------ the empty-air jump: the slots' reset and the bound")));
   const stores = (s: string): string => JSON.stringify(s.match(/storageTexture\([^;]*;/g) ?? []);
   const words = (s: string): number => (s.match(/\bjump\b/g) ?? []).length;
@@ -945,8 +935,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // taking that cell's texels, the border either side, as `jumpAxisCellsOf` assigns them (held by part 2's border test over the same rule).
   ok(/const from = max\(q\.mul\(int\(G\.cell\)\)\.sub\(int\(G\.border\)\), int\(0\)\);/.test(g) && /const to = min\(q\.add\(int\(1\)\)\.mul\(int\(G\.cell\)\)\.add\(int\(G\.border\)\), int\(64\)\);/.test(g) && /const groups = 64 \/ G\.cell \+ 2;/.test(g) && (g.match(/workgroupBarrier\(\);/g) ?? []).length === 2, "the workgroup gathers a cell's texels and its border either side, between two barriers");
   ok(/const b = jumpBoundOf\(JUMP_MAP, C, L, Gl,/.test(g) && /open: lv\.z/.test(g) && /jumpCurveOpen\(rc\[ta\]\.x, rc\[ta\]\.y\)/.test(g), "the bound is this test's `jumpBoundOf` over the frame's numbers");
-  ok(/this\.bothPartsJ = \[this\.jumpResetPartNode, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g) && /this\.withStormPartsJ = \[this\.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g), 'a dispatch with the jump on resets its slots first, gathers with the slice and the rings, then bounds');
-  ok(/\.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ\]\);/.test(g), "the jump's computes are warmed with the map's (none built in play)");
+  ok(/this\.bothParts = \[this\.jumpResetPartNode, nearPartCompute, farPartCompute, this\.jumpConvertNode\]/.test(g) && /this\.withStormParts = \[this\.jumpResetPartNode, stormPartCompute, nearPartCompute, farPartCompute, this\.jumpConvertNode\]/.test(g), 'a dispatch with the jump on resets its slots first, gathers with the slice and the rings, then bounds');
+  ok(/\.\.\.this\.withStorm, \.\.\.this\.withStormParts\]\);/.test(g), "the jump's computes are warmed with the map's (none built in play)");
   ok(/const full = jumpGatherBefore\(this\.gather, fullAsked\);/.test(g) && /JUMP_STATE\.valid = true;/.test(g) && (g.match(/JUMP_STATE\.valid =/g) ?? []).length === 1, "the map's dispatch keeps its gathering by `jumpGatherBefore`, run below, and the march jumps from its first dispatch on (the one writer of `JUMP_STATE.valid`)");
   // The gathering from the map's first dispatch, the game's own function over a run of dispatches none of which asks for the whole: the
   // first writes the rings whole all the same, so every slot holds its rows from it on, and the rest write as asked (step 6b's build before
