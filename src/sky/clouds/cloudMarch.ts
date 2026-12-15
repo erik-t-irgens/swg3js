@@ -2125,8 +2125,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               const leadD = lenD.mul(select(farD, jit, startAt)).toVar('swgCloudDryLead');
               const tn = t.add(rest.add(leadD)).toVar('swgCloudDryT');
               // (The walk's limit stands a metre short of the band's end and the ray's: a dry step is never carried past its band and
-              // never ends the ray. Past the proven end, 4240701's own test: the step whose sample stands beyond it is marched.)
-              If(tn.greaterThan(jr.x), () => {
+              // never ends the ray. At or past the proven end the step is marched: the walk proves the air in [t, end) empty, not its
+              // end, and a walk that proves nothing answers the ray's own place, where a first step at share nought puts its sample.)
+              If(tn.greaterThanEqual(jr.x), () => {
                 Break();
               });
               t.assign(tn);

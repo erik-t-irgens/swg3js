@@ -96,7 +96,7 @@ function rngOf(seed: number): () => number {
   ];
   ok(parts.every((p) => stepText.includes(p) && asStep.includes(p)), "the dry step's length and its sample's share are the step's own (the same calls on the same numbers: the landing is the march's step to the bit)");
   ok(/t\.addAssign\(rest\.add\(lead\)\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);/.test(stepText) && /const tn = t\.add\(rest\.add\(lead\)\)\.toVar\('swgCloudDryT'\);[\s\S]*?t\.assign\(tn\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);\s*skipped!\.addAssign\(1\);/.test(asStep), 'a dry step moves the ray, the rest of its step and the step before as the step does, and is counted');
-  ok(/const k = int\(csL\.add\(skipped\)\)\.toVar\('swgCloudDryK'\);\s*If\(k\.greaterThanEqual\(steps\.add\(farN\)\), \(\) => \{\s*Break\(\);/.test(dry) && /If\(tn\.greaterThan\(jr\.x\), \(\) => \{\s*Break\(\);/.test(dry), "a dry step is taken only while the ray has steps left and its sample stands in the proven air (4240701's test against the proven end)");
+  ok(/const k = int\(csL\.add\(skipped\)\)\.toVar\('swgCloudDryK'\);\s*If\(k\.greaterThanEqual\(steps\.add\(farN\)\), \(\) => \{\s*Break\(\);/.test(dry) && /If\(tn\.greaterThanEqual\(jr\.x\), \(\) => \{\s*Break\(\);/.test(dry), "a dry step is taken only while the ray has steps left and its sample stands strictly inside the proven air (the proven end itself is marched: a walk that proves nothing answers the ray's own place)");
   // Over numbers: the march's own steps (the game's `farStepOf`) along random rays, marched whole and with the jump's landing over random
   // proven stretches (tested on every fourth step of the loop, as the card does), the landing's steps land on the march's, one for one.
   const R = rngOf(11);
@@ -104,12 +104,15 @@ function rngOf(seed: number): () => number {
   let rays = 0;
   let jumps = 0;
   let dried = 0;
+  let bare = 0;
   let wrong = '';
   for (let k = 0; k < 4000 && !wrong; k++) {
     const steps = 32 + Math.floor(R() * 225);
     const farN = Math.floor(R() * 129);
     const ds = 5 + R() * 60;
-    const startAt = R();
+    // One ray in eight at share nought (the fill-in's first tile place, or his start-share dial at nought): its first sample stands on
+    // the ray's own place.
+    const startAt = k % 8 === 0 ? 0 : R();
     const jit = R();
     const grow = 0.005 + R() * 0.04;
     const near = 200 + R() * 800;
@@ -145,7 +148,9 @@ function rngOf(seed: number): () => number {
       let jumpAt = 0;
       for (let csL = 0; csL < steps + farN; csL++) {
         if (csL % J.JUMP_EVERY === 0 && t >= jumpAt && csL + skipped < steps + farN && R() < 0.5) {
-          const proven = t + R() * R() * 30000;
+          // A walk from inside cloud proves nothing and answers its own start (one landing in four).
+          const proven = R() < 0.25 ? t : t + R() * R() * 30000;
+          if (proven === t && csL === 0 && startAt === 0) bare++;
           jumpAt = proven + R() * 2000;
           jumps++;
           for (let n = 0; n < steps + farN; n++) {
@@ -155,7 +160,7 @@ function rngOf(seed: number): () => number {
             const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - kk) : ds;
             const lead = len * (far ? jit : startAt);
             const tn = t + (rest + lead);
-            if (tn > proven) break;
+            if (tn >= proven) break;
             t = tn;
             rest = len - lead;
             dsNow = len;
@@ -163,7 +168,7 @@ function rngOf(seed: number): () => number {
             dryAt[kk] = 1;
             skipped++;
             dried++;
-            if (t > proven) wrong ||= `ray ${k}: a dry sample at ${t} past the proven end ${proven}`;
+            if (t >= proven) wrong ||= `ray ${k}: a dry sample at ${t}, at or past the proven end ${proven}`;
           }
         }
         const cs = csL + skipped;
@@ -180,7 +185,7 @@ function rngOf(seed: number): () => number {
     rays++;
     for (let i = 0; i < base.length && !wrong; i++) if (!Object.is(got[i], base[i])) wrong = `ray ${k}: step ${i} (${dryAt[i] ? 'dry' : 'marched'}) at ${got[i]} where the march's stands at ${base[i]}`;
   }
-  ok(wrong === '' && jumps > 1000 && dried > 10000, `over ${rays} random rays (${jumps} landings, ${dried} dry steps) every step of the ray, dry or marched, stands where the march without the jump puts the step of the same index, to the bit, and no dry sample stands past its proven end${wrong ? `: ${wrong}` : ''}`);
+  ok(wrong === '' && jumps > 1000 && dried > 10000 && bare > 20, `over ${rays} random rays (${jumps} landings, ${dried} dry steps, ${bare} that proved nothing on a first step at share nought) every step of the ray, dry or marched, stands where the march without the jump puts the step of the same index, to the bit, and no dry sample stands at or past its proven end${wrong ? `: ${wrong}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the borders
