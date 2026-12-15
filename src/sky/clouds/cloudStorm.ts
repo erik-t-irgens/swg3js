@@ -25,7 +25,7 @@ export const TOWERING_TYPE = CLOUD_TYPES.indexOf('towering');
 /**
  * Part 3's stand-in (decided: the brief's answer 3, "towering cumulus where the deck lays cumulonimbus but no storm stands"): with Storms
  * on, cumulonimbus's row of the types' layout (`packTypes`'s, which the map's computes, its twin and the march read) packed with towering's
- * numbers (how cellular, billowy and eroded, its stretch, its density, its wetness, its anvil lane), its thickness kept cumulonimbus's as
+ * numbers (how cellular, its stretch, its density, its wetness, and the free lanes between), its thickness kept cumulonimbus's as
  * the deck's tallest (every column's measure, so fair cumulus keep their heights) and its own column towering's thickness over that: the
  * free lane p2.z holds what its thickness stands over its own column (nought for every other type, so `thickness - p2.z` is every other
  * type's thickness to the bit). Off, the row as packed. Allocates nothing.
@@ -307,7 +307,7 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     S[so + 3] = 0;
     if (!(i < count)) continue;
     // Every layer's own top back in the stack first (the packing's, `DECK_TOP`), then a storm layer's raised to its storm's. Part 3:
-    // and its storm mark taken back (s6.w, `STORM_MARK`: a low layer's is nought as packed; a high layer's one is never touched).
+    // and its storm mark taken back (s6.w, `STORM_MARK`: every layer's is nought as packed).
     stack[o + 1] = DECK_TOP[i];
     if (stack[o + 27] < -0.5) stack[o + 27] = 0;
     S[so + 3] = stack[o + 1];
@@ -355,10 +355,9 @@ export function marchCountKept(stack: Float32Array, count: number): void {
 }
 
 /**
- * Part 3: a storm layer's mark in its stack slot's s6.w (the lane that says ours draws a high layer at one, the cut a low layer at
- * nought): minus one, so every reader that asks `> 0.5` (high) or `< 0.5` (low) reads a storm layer as the low layer it is, and the
- * march, the map's compute and the twins read the storm layer flag in a lane they already read (no read more). Written by
- * `stormLayersInto`, taken back to nought at each frame's start.
+ * Part 3: a storm layer's mark in its stack slot's s6.w (nought for every layer as packed, the lane kept for this mark alone): minus
+ * one, and the march, the map's compute and the twins read the storm layer flag in a lane they already read (no read more).
+ * Written by `stormLayersInto`, taken back to nought at each frame's start.
  */
 export const STORM_MARK = -1;
 

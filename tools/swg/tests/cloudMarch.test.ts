@@ -12,9 +12,8 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, newCloudLayer, newStackFrame, packStack, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from '../../../src/sky/clouds/cloudShape.ts';
-import { PROFILE_TYPE_FLOATS, blendProfileType, newProfileType, packProfileTypes } from '../../../src/sky/clouds/cloudProfile.ts';
 import { LIGHT_NUM, LIGHT_STEPS, ambientShareOf, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, stepLightOf } from '../../../src/sky/clouds/cloudLight.ts';
-import { CLOUD_DRAW, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, cloudsMarching, cloudsWhyNot, cloudsWouldDraw, rayEndM, setCloudsOn, stackDraws, stepAt, stormFadeOf, traceSizeOf, traceTexelOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_DRAW, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, cloudsMarching, cloudsWhyNot, cloudsWouldDraw, rayEndM, setCloudsOn, stackDraws, stormFadeOf, traceSizeOf, traceTexelOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { pcg3Number, CLOUD_NOISE_SIZES, CLOUD_NOISE_SPEC } from '../../../src/sky/clouds/cloudNoise.ts';
 import { CLOUD_U, GpuCloudPass, compositeGraph, streakInto, writeDials, writeOffsets } from '../../../src/sky/clouds/cloudMarch.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
@@ -36,52 +35,19 @@ const ok = (cond: boolean, what: string): void => {
 const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
 
 // ------------------------------------------------------------------------------------------------ the types' table the density reads
-// (The shape rebuild's step 2: the older density model, `cloudShape.ts`' `shapeOf`, and its checks went with it; the density is
-// `cloudProfile.ts`' `profileAt`, held by `cloudProfile.test.ts` and, against the code it was cut from, `shapeProof.test.ts`.
-// What stays here is the types' table it reads and the look's dials of the map read.)
+// (The shape rebuild's step 2: the older density model, `cloudShape.ts`' `shapeOf`, and its checks went with it, and the profile's
+// density with its own; the cut on our map reads the types' table by its own blend, held by `cloudRecipe.test.ts`. What stays here
+// is the types' table and the look's dials of the map read.)
 
 const types = new Float32Array(CLOUD_TYPE_FLOATS);
 packTypes(types);
-const curves = new Float32Array(PROFILE_TYPE_FLOATS);
-packProfileTypes(curves);
-const prof = (t: string): ReturnType<typeof newProfileType> => {
-  const i = CLOUD_TYPES.indexOf(t as (typeof CLOUD_TYPES)[number]);
-  return blendProfileType(curves, types, i, i, i, 1, 0, 0, newProfileType());
-};
 
 {
-  const cu = prof('cumulus');
-  ok(near(cu.density, CLOUD_TYPE_TUNE.cumulus.density, 1e-6) && near(cu.billow, CLOUD_TYPE_TUNE.cumulus.billow, 1e-6) && near(cu.erosion, CLOUD_TYPE_TUNE.cumulus.erosion, 1e-6) && cu.anvil === 0 && near(prof('cumulonimbus').anvil, 1, 1e-6), "the density reads the contract's packed type slots (density p2.x, billow p1.y, erosion p1.z, anvil p0.w)");
-  const st = prof('stratus');
-  const mixed = blendProfileType(curves, types, CLOUD_TYPES.indexOf('cumulus'), CLOUD_TYPES.indexOf('stratus'), 0, 0.5, 0.5, 0, newProfileType());
-  ok(near(mixed.billow, (cu.billow + st.billow) / 2, 1e-6) && near(mixed.baseFloor, (cu.baseFloor + st.baseFloor) / 2, 1e-6), "a mix's type is its types' slots and curves weighed by the map's weights (half cumulus, half stratus: the mean)");
-  const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('billow: q1.y, erosion: q1.z, anvil: q0.w, density: q2.x, reach };'), 'the march blends the same slots (q0 to q2 the table\'s p0 to p2 by the weights)');
   ok(CLOUD_TYPES.every((t) => !('rise' in CLOUD_TYPE_TUNE[t]) && !('fallFrom' in CLOUD_TYPE_TUNE[t]) && !('taper' in CLOUD_TYPE_TUNE[t])), "no type row holds the older model's vertical profile or taper (a type's vertical profile is its curves)");
   const i = CLOUD_TYPES.indexOf('cumulus') * 12;
   ok(types[i] === 0 && types[i + 1] === 0 && types[i + 2] === 0 && types[i + 10] === 0, "their lanes (p0.xyz, p2.z) are written nought, every lane read in its place");
-}
-{
-  // A type is a vertical profile and an erosion, never a height: the march reads only the share of its layer.
   const march = src('sky/clouds/cloudMarch.ts');
-  // Pass 3, W2b part C: from the heap's own base (the map's b about the layer's, `heapBaseOf`) to the layer's top (`cloudBands.test.ts` runs the rule on numbers).
-  ok(march.includes('const b0 = float(heapBaseOf(SHAPE_NODE, s0.x, s0.y, m.z, R.t11.x))') && march.includes('const h = float(heapShareOf(SHAPE_NODE, y, b0, s0.y))'), "the march takes the share from the heap's own base and the layer's top (s0.y), so a cumulus at 8 km draws as a cumulus");
-}
-{
-  // The fixer's: in a mix each type's column stands its thickness over the tallest type's (`reach`), so a deck of fair cumulus
-  // with storm towers keeps its heaps their own height; a layer of one type fills its whole thickness.
-  const iCu = CLOUD_TYPES.indexOf('cumulus');
-  const iCb = CLOUD_TYPES.indexOf('cumulonimbus');
-  ok(prof('cumulus').reach === 1 && prof('cirrus').reach === 1, 'a layer of one type: its column is the whole layer');
-  const heap = blendProfileType(curves, types, iCu, iCb, iCb, 1, 0, 0, newProfileType());
-  const tower = blendProfileType(curves, types, iCu, iCb, iCb, 0, 1, 0, newProfileType());
-  ok(near(heap.reach, CLOUD_TYPE_TUNE.cumulus.thickness / CLOUD_TYPE_TUNE.cumulonimbus.thickness, 1e-6) && tower.reach === 1, `in a cumulus and cumulonimbus deck the heaps stand ${heap.reach.toFixed(3)} of it and the towers the whole`);
-  const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('const reach = q2.w.div(max(max(vec4(face.typeSlot(ta, 2)).w, vec4(face.typeSlot(tb, 2)).w), max(vec4(face.typeSlot(tc, 2)).w, 1)))') && march.includes('density: q2.x, reach };'), "the march's column is the twin's (the blended thickness over the tallest of the layer's three slots')");
-  // The anvil's reach downwind reads the look's window (the published method's, credited), never numbers of the march.
-  const shape = src('sky/clouds/cloudShape.ts');
-  ok(CLOUD_LOOK.anvilFrom === 0.7 && CLOUD_LOOK.anvilTo === 0.8 && /GPU Pro 7/.test(shape), "the anvil's window starts at the published method's, credited");
-  ok(march.includes('const aw = smoothstep(R.l6.x.sub(0.15), R.l6.y, h0).mul(anv)') && march.includes('l6.x = L.anvilFrom;') && march.includes('l6.y = L.anvilTo;') && src('sky/clouds/cloudDials.ts').includes('anvilFrom:'), 'the march writes the window, the anvil\'s reach reads it and the menu shows it');
+  ok(['anvilFrom', 'anvilTo', 'anvilReach', 'curl', 'evolve'].every((k) => !(k in CLOUD_LOOK)) && !/heapShareOf|R\.l6|l6\.x = L\.anvilFrom/.test(march.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')), "the look holds none of ours' profile's map-read dials (its anvil's window and reach, its curl, its churn), and the march's code reads none");
 }
 {
   const keep = { warp: CLOUD_LOOK.warp, lean: CLOUD_LOOK.lean };
@@ -130,12 +96,17 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
 
 {
   const s = [0, 0];
+  // (The trace is the display's own size, its rays a sixteenth of it, and the budget counts the rays; `cloud2016.test.ts` holds the
+  // even steps.)
   traceSizeOf(1600, 900, s);
-  ok(s[0] === 800 && s[1] === 450, 'the trace of a 1600 by 900 display is 800 by 450 (half each way)');
+  ok(s[0] === 1600 && s[1] === 900, 'the trace of a 1600 by 900 display is the display');
   traceSizeOf(3840, 2160, s);
-  ok(s[0] * s[1] <= CLOUD_TUNE.rayBudget && near(s[0] / s[1], 16 / 9, 0.01), `a 4K display's trace is held to the ray budget, its shape kept (${s[0]} by ${s[1]})`);
-  ok(stepAt(10) === CLOUD_TUNE.lensStep + CLOUD_TUNE.lensGrow * 10 && stepAt(0) === CLOUD_TUNE.lensStep && stepAt(999) === CLOUD_TUNE.nearStep, 'the first kilometre from the lens is stepped finely, in metres at the lens (pass 3, W2a)');
-  ok(stepAt(100_000) === CLOUD_TUNE.farStep && stepAt(10_000) === 10_000 * CLOUD_TUNE.grow, "past it a step is its distance's share, never past the longest");
+  ok(s[0] === 3840 && s[1] === 2160 && ((s[0] + 3) >> 2) * ((s[1] + 3) >> 2) <= CLOUD_TUNE.rayBudget, `a 4K display's trace is its own size: its rays, a sixteenth, are under the budget (${s[0]} by ${s[1]})`);
+  const budget = CLOUD_TUNE.rayBudget;
+  CLOUD_TUNE.rayBudget = 100_000;
+  traceSizeOf(3840, 2160, s);
+  ok(((s[0] + 3) >> 2) * ((s[1] + 3) >> 2) <= 100_000 && s[0] * s[1] > 100_000 && near(s[0] / s[1], 16 / 9, 0.01), `a budget under its rays holds the trace down by the rays it marches, never its pixels, its shape kept (${s[0]} by ${s[1]})`);
+  CLOUD_TUNE.rayBudget = budget;
   const said = tuneMarch({ steps: 999, reach: 'x' as unknown as number, bogus: 1 });
   ok(CLOUD_TUNE.steps === CLOUD_TUNE_RANGE.steps[1] && said.length === 3, `the march's dials are held to their ranges and the rest refused in words (${said.join('; ')})`);
   CLOUD_TUNE.steps = 128;
@@ -196,7 +167,7 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
 // ------------------------------------------------------------------------------------------------ the noise frame
 
 {
-  // Two cameras far apart see one world point at one noise coordinate (the offsets worked in doubles on the main thread).
+  // Two cameras far apart see one world point at one place of the warp's picture (the offsets worked in doubles on the main thread).
   const stack = new Float32Array(CLOUD_STACK_FLOATS);
   const f = newStackFrame();
   const L = [newCloudLayer('cirrus', 'veil')];
@@ -205,35 +176,10 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
   streakInto(L[0].types, L[0].shares, L[0].seed, L[0].turn, streaks, 0);
   ok(near(streaks[0], CLOUD_TYPE_TUNE.cirrus.stretch, 1e-9), "a cirrus layer streaks by the cirrus's stretch");
   const drift = new Float64Array(CLOUD_LAYER_MAX * 4);
-  const coord = (camX: number, camZ: number, px: number, pz: number): [number, number] => {
-    writeOffsets(CLOUD_U, stack, n, drift, streaks, { x: camX, z: camZ });
-    const o = CLOUD_U.off[0];
-    const o2 = CLOUD_U.off2[0];
-    const s = CLOUD_U.streak[0].x;
-    const rx = px - camX;
-    const rz = pz - camZ;
-    const along = (rx * o2.z + rz * o2.w) / s;
-    const across = rz * o2.z - rx * o2.w;
-    const tile = CLOUD_U.streak[0].y;
-    const u = along / tile + o.x;
-    const v = across / tile + o.y;
-    return [u - Math.floor(u), v - Math.floor(v)];
-  };
-  drift[0] = 123_456.75;
-  drift[1] = -98_765.5;
-  const a = coord(1_234_567.25, -2_345_678.5, 1_240_000, -2_350_000);
-  const b = coord(1_250_000.5, -2_340_000.25, 1_240_000, -2_350_000);
   const wrapGap = (x: number, y: number): number => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
-  ok(wrapGap(a[0], b[0]) < 1e-6 && wrapGap(a[1], b[1]) < 1e-6, `two cameras 16 km apart, a thousand km from the world's middle, put one point of a streaked layer at one noise place (${wrapGap(a[0], b[0]).toExponential(1)}, ${wrapGap(a[1], b[1]).toExponential(1)} of a tile)`);
-  // The full drift crossing the contract's 65,536 m wrap moves the noise by the drift alone, with no jump.
-  drift[0] = 65_535.9;
-  const c0 = coord(0, 0, 500, 500);
-  drift[0] = 65_536.1;
-  const c1 = coord(0, 0, 500, 500);
-  const moved = Math.hypot(wrapGap(c0[0], c1[0]), wrapGap(c0[1], c1[1])) * CLOUD_U.streak[0].y;
-  ok(Math.log2(CLOUD_U.streak[0].y) % 1 === 0 && 65536 % CLOUD_U.streak[0].y === 0, `the layer's shape tile follows its cell size as a power of two dividing the drift's wrap (${CLOUD_U.streak[0].y} m for cells of ${L[0].cellSize} m)`);
-  ok(moved < 0.5, `a streaked layer's noise moves ${moved.toFixed(3)} m when its full drift crosses 65,536 m (0.2 m of drift: no jump)`);
-  ok([...CLOUD_U.off[0].toArray()].every((v) => v >= 0 && v < 1), "every offset is a share of its tile in [0, 1): nothing measured from the world's middle reaches the card");
+  // (The warp's frame below is the cut's map read's.)
+  writeOffsets(CLOUD_U, stack, n, drift, streaks, { x: 0, z: 0 });
+  ok(Math.log2(CLOUD_U.streak[0].y) % 1 === 0 && 65536 % CLOUD_U.streak[0].y === 0 && !('off' in CLOUD_U), `the layer's shape tile follows its cell size as a power of two dividing the drift's wrap (${CLOUD_U.streak[0].y} m for cells of ${L[0].cellSize} m)`);
   // The map read's warp (2 December, the owner's "cells"): its curl picture is read in its own frame, four shape tiles to a
   // picture, wrapped at those four tiles. One world point reads one warp from any camera, and a camera crossing a shape tile's
   // boundary moves the read by its own few metres, never by a quarter of the picture (as the warp read through the shape's
@@ -264,18 +210,18 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
   ok(worst < 1e-9, `a camera stepping 2 m at a time across six shape tiles never moves one point's warp read (most ${worst.toExponential(1)} of a picture)`);
   ok([CLOUD_U.streak[0].z, CLOUD_U.streak[0].w].every((v) => v >= 0 && v < 1), "the warp's offsets are shares of its picture in [0, 1)");
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const wc = p.z.mul(o2W.z).sub(p.x.mul(o2W.w)).div(skW.y.mul(4)).add(skW.w);') && !march.includes('vec2(wa, wc).mul(0.25)'), "the graph reads the warp in its own four-tile frame (as the test's form), never the shape's frame scaled by a quarter");
+  // (The cut's map read, `cutReadAt`, reads the warp through its kit, `k`.)
+  ok(march.includes('const wa = p.x.mul(k.o2W.z).add(p.z.mul(k.o2W.w)).div(k.skW.x).div(k.skW.y.mul(4)).add(k.skW.z);') && march.includes('const wc = p.z.mul(k.o2W.z).sub(p.x.mul(k.o2W.w)).div(k.skW.y.mul(4)).add(k.skW.w);') && !march.includes('vec2(wa, wc).mul(0.25)'), "the graph reads the warp in its own four-tile frame (as the test's form), never the shape's frame scaled by a quarter");
   // Every other read of a picture in a layer's frame is the frame times a whole number (the lobes' power of two, the curls' 4):
   // a wrap of the offsets then moves it by whole pictures. Each `.mul(<number>)` on a read's coordinate is listed here.
   // Each read's own coordinate, from its .sample( to the first .add( or .level( (an offset added after it is a place, not a scale).
   const reads = march.split(/\r?\n/).filter((l) => /R\.(curl|shape|detail)\.sample\(|P\.composite\.sample\(/.test(l)).map((l) => { const s = l.slice(l.indexOf('.sample(')); const cut = [s.indexOf('.add('), s.indexOf('.level(')].filter((i) => i > 0); return s.slice(0, cut.length ? Math.min(...cut) : s.length); });
-  // (Four since the shape rebuild's step 2: the warp's curl, the composite's curl, the composite and the shape volume; the
-  // detail volume's reads and the lobes' went with the older model.)
-  ok(reads.length >= 4 && reads.some((r) => r.startsWith('.sample(suv)')) && reads.some((r) => r.startsWith('.sample(cuv)')), `every picture read in the march is scanned (${reads.length}: the shape volume's and the composite's among them)`);
+  // (One, the warp's curl; his pictures, the cut's, are held by `cloudRecipe.test.ts`.)
+  ok(reads.length === 1 && reads[0].startsWith('.sample(vec2(wa, wc)'), `every picture read in a layer's frame of ours is scanned (${reads.length}: the warp's curl)`);
   const fractions = reads.filter((r) => /\.mul\((0\.\d+|\d+\.\d+)\)/.test(r));
   ok(fractions.length === 0, `no picture in a layer's frame is read at a fraction of its frame (found: ${fractions.join(' | ') || 'none'})`);
   writeDials(CLOUD_U);
-  ok(CLOUD_U.t1.y === CLOUD_TUNE.reach && CLOUD_U.l1.w === CLOUD_LOOK.curl && CLOUD_U.l5.y === CLOUD_LOOK.tallness && CLOUD_U.l4.w === CLOUD_LOOK.cone, "the dials reach the card's vectors each frame");
+  ok(CLOUD_U.t1.y === CLOUD_TUNE.reach && !('l1' in CLOUD_U) && CLOUD_U.l5.y === CLOUD_LOOK.tallness && CLOUD_U.l4.w === CLOUD_LOOK.cone, "the dials reach the card's vectors each frame");
 }
 {
   const o = [0, 0, 0];
@@ -288,10 +234,10 @@ const prof = (t: string): ReturnType<typeof newProfileType> => {
   // three; `cloudNoise.ts` re-exports it.)
   const twin = src('sky/clouds/cloudRecipe.ts');
   ok((noise.match(/1664525/g) ?? []).length >= 3 && (noise.match(/1013904223/g) ?? []).length >= 3 && (twin.match(/1664525/g) ?? []).length >= 3 && (twin.match(/1013904223/g) ?? []).length >= 3 && /export \{ pcg3Number \} from '\.\/cloudRecipe\.ts'/.test(noise), "the card's hash and its twin share the paper's constants");
-  ok(CLOUD_NOISE_SIZES.shape === 128 && CLOUD_NOISE_SIZES.composite === 128 && CLOUD_NOISE_SIZES.curl === 128 && CLOUD_NOISE_SIZES.shape % CLOUD_NOISE_SPEC.slabs === 0 && !('detail' in CLOUD_NOISE_SIZES), 'the noise: a 128 cubed shape volume and composite baked in whole slabs and a 128 square curl picture (the 32 cubed detail volume went with the older model)');
-  ok(CLOUD_NOISE_SPEC.shape.worley.every((f) => Number.isInteger(f)) && Number.isInteger(CLOUD_NOISE_SPEC.shape.perlinFreq), 'every octave is a whole number of cells a tile, so each picture tiles');
-  ok(Math.log2(CLOUD_LOOK.shapeTile) % 1 === 0 && 65536 % CLOUD_LOOK.shapeTile === 0, "the shape noise's tile is a power of two of metres dividing the contract's drift wrap");
-  ok(/storageTexture3D\(out, ivec3/.test(noise) && /\.compute\(\(N \* N \* per\), \[64\]\)/.test(noise), 'the shape volume is written on compute, a slab at a time');
+  ok(CLOUD_NOISE_SIZES.curl === 128 && Object.keys(CLOUD_NOISE_SIZES).join() === 'curl', 'the noise: a 128 square curl picture, and no volume (the shape volume, the composite and the detail volume went with the density models that read them)');
+  ok(Number.isInteger(CLOUD_NOISE_SPEC.curl.freq), 'its octaves are a whole number of lattice periods a tile, so the picture tiles');
+  ok(Math.log2(CLOUD_LOOK.shapeTile) % 1 === 0 && 65536 % CLOUD_LOOK.shapeTile === 0, "the look's tile (the map read's warp's frame) is a power of two of metres dividing the contract's drift wrap");
+  ok(/textureStore\(out, ivec2\(int\(ix\), int\(iy\)\)/.test(noise) && /\.compute\(N \* N, \[64\]\)/.test(noise) && !/storageTexture3D/.test(noise), 'the curl picture is written on compute, whole');
 }
 
 // ------------------------------------------------------------------------------------------------ the September march's four bugs
@@ -326,9 +272,10 @@ AIR.tables = { nodes: {}, ready: true } as Any;
     ok(near(traceTexelOf(0.5, w), w / 2 - 0.5, 1e-9) && near(traceTexelOf(0, w), -0.5, 1e-9), `3. at a trace share of ${share} the screen's middle reads the trace's middle (its own ${w} texels)`);
   }
   // Pass 3, wave 2 (maker T): the taps moved into `cloudResolve.ts`' `traceTapsOf` (the composite's and the motion's one read),
-  // handed the size of the very picture read this frame (`CLOUD_RU.ct`: the resolved history's, or flight mode's whole trace's).
+  // handed the size of the very picture read this frame (`CLOUD_RU.ct`: the resolved history's, or the whole trace's with the fill-in
+  // off; both the trace's own size, `tr`).
   const resolve = src('sky/clouds/cloudResolve.ts');
-  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = tw;\s*\n\s*CLOUD_U\.tr\.y = th;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
+  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = hw;\s*\n\s*CLOUD_U\.tr\.y = hh;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
   // 4. Nothing to draw draws nothing and says why.
   const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
   const pass = new GpuCloudPass(r, target);
@@ -374,7 +321,9 @@ AIR.tables = keepTables;
   // or a branch that differs per pixel leaves undefined; three 0.187 writes `diagnostic( off, derivative_uniformity );` at the top of
   // every fragment program on every browser but Firefox, so no compiler here refuses one: it would draw with a wrong level, and these
   // pins are the only guard.)
-  ok(body.length > 0 && reads === samples.length && samples.length === 4, `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: a plain read there takes an undefined level, and three turns WGSL's uniformity check off, so nothing but this pin refuses one)`);
+  // (Now none: the density's body walks the layers and hands each to the cut, whose reads, the map read's warp among them, stand after
+  // it and are held by the widened scan below and by `cloudRecipe.test.ts`.)
+  ok(body.length > 0 && reads === samples.length && samples.length === 0 && body.includes('cutLayerOf(R, Q, tag,'), `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: the density reads none itself, the cut's reads below)`);
   ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
   // C1.7(d): the scan widened to everything the march's programs and the resolve call inside their loops and branches: the cut, the
   // bake's reads, its density and its computes, the light steps and the cut's light, the sun's check, the march graph's own walk (the
@@ -386,16 +335,18 @@ AIR.tables = keepTables;
     const scan = (text: string): { reads: number; named: number; plain: number } => ({ reads: (text.match(/(?<!face)\.sample\(/g) ?? []).length, named: (text.match(/(?<!face)\.sample\([^;]*?\)\.level\(/g) ?? []).length, plain: (text.match(/\btexture(3D)?\([^()]*(\([^()]*\))?[^()]*,/g) ?? []).length });
     const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
     // (The clouds' consolidation, C2.1: the cut's far-ring tap is one function now, `tap1Of`, where `cutPair` and `cutCover` each wrote
-    // their own: eight reads in the face's text, nine before.)
+    // their own. Now the march's eleven and the face's six.)
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 17 && at[1].reads >= 8 && at[2].reads >= 10, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 11 && at[1].reads >= 6 && at[2].reads >= 1, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
-  // The colour wave (pass 3, W1): the dial's steps and those the fine surface step added (`sfSpent`), so a re-walked surface
-  // never shortens a ray's reach.
-  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)') && march.includes('cs.greaterThanEqual(steps.add(sfSpent))'), "the march's loop is built to its most and walks the dial's steps and the surface step's own (a change of steps builds nothing)");
-  ok(march.includes('const pa = profileAt(SHAPE_NODE, pin, pt, plook, {} as ProfileAt<Any>);') && !march.includes('shapeOf('), "the march's density is the one density function (`profileAt`) handed nodes");
+  // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
+  // (Now the loop has room for the far steps past the even ones, `FAR_STEPS_MOST`, and walks the dial's steps and `farSteps`' far
+  // ones.)
+  ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; no walk adds to them)");
+  // (The density is the cut's, `cutLayerOf`, for every layer.)
+  ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
 }
 
 // ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.3
@@ -472,25 +423,23 @@ AIR.tables = keepTables;
   bandReachInto(bands, BAND_REACH.rch!);
   ok(nb > 0 && want.slice(0, nb).every((v, b) => v > 0 && bands[b * 4 + 2] === v), `the writer's reaches give each drawn band its reach as the card worked it (${want.slice(0, nb).join(', ')} m)`);
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(/let rb: Any = band\.z;\n\s*if \(\(before & MARCH_BEFORE\.reach\) !== 0\) \{/.test(march), "the march's start reads each band's reach from its lane (C1's tip's loop built only for the programs probe's before)");
+  ok(/const rb: Any = band\.z;/.test(march) && !/MARCH_BEFORE\.reach/.test(march), "the march's start reads each band's reach from its lane");
 }
 
 // ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.4
 // The ray's light values the same at every pixel (the two ambients, the ground's sunlight, the camera's multiple scattering) are worked
 // once a frame by a compute of one thread into three vectors the march reads; the compute's expressions are the march's own before it
-// (`lightValuesOf`, the text C1's tip wrote at each pixel, which `before`'s `light` still builds there), the compute lands with the march
-// and runs before it each frame. (The programs probe holds the picture to `before` on the card, to the byte.)
+// (`lightValuesOf`, the text C1's tip wrote at each pixel), the compute lands with the march and runs before it each frame; the march
+// reads the vectors once a ray and carries them.
 {
   const march = src('sky/clouds/cloudMarch.ts');
   const fn = march.slice(march.indexOf('function lightValuesOf('), march.indexOf('/** C2.4: the compute that works'));
-  const inMarch = march.slice(march.indexOf("    const lightBefore = (before & MARCH_BEFORE.light) !== 0;"), march.indexOf("    const bounce = G0.xyz.mul(sunGround)"));
   const flat = (s: string): string => s.replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, '');
-  // Each value's expression in the compute's function and in the march's own before-path, the same to the character (comments and
-  // spaces aside).
-  const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')"];
-  ok(fn.length > 400 && inMarch.length > 400 && exprs.every((e) => flat(fn).includes(e) && flat(inMarch).includes(e)), "the compute works the four values by the very expressions the march's before-path keeps");
-  ok(flat(march).includes("constmsCamL=lightBefore?dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam'):lv0.w.toVar('swgCloudMsCam');") && flat(fn).includes("dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"), "and the camera's multiple scattering the same, read from the first vector's fourth lane");
-  ok(/storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\)/.test(inMarch) && /: lv0\.xyz\.toVar\('swgCloudAmb'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(1\)\)\)\.xyz\.toVar\('swgCloudAmbSun'\)/.test(inMarch) && /: vec4\(LV\.element\(int\(2\)\)\)\.xyz;/.test(inMarch), 'the march reads the three vectors (read only), each once a ray');
+  // Each value's expression in the compute's function (comments and spaces aside).
+  const exprs = ["vec3(tables.skyRadiance(vec3(0,1,0))).add(vec3(tables.skyRadiance(normalize(sunAz.negate().add(vec3(0,0.15,0)))))).mul(1/3).add(NIGHT.xyz).toVar('swgCloudAmb')", "vec3(tables.skyRadiance(normalize(sunAz.add(vec3(0,0.15,0))))).mul(1/3).toVar('swgCloudAmbSun')", 'n.sunTop.mul(vec3(tables.transmittanceAt(float(0.001),n.sunDir.y))).mul(max(n.sunDir.y,0)).add(n.sun2Top.mul(vec3(tables.transmittanceAt(float(0.001),n.sun2Dir.y))).mul(max(n.sun2Dir.y,0)))', "normalize(vec3(n.sunDir.x,0,n.sunDir.z).add(vec3(1e-4,0,0))).toVar('swgCloudSunAz')", "dot(vec3(tables.multiScatterAt(P0.w,Ldir.y)),vec3(1/3)).toVar('swgCloudMsCam')"];
+  ok(fn.length > 400 && exprs.every((e) => flat(fn).includes(e)), "the compute works the four values and the camera's multiple scattering by the expressions the march's own start worked");
+  ok(/const LV = storage\(LIGHT_VALUES, 'vec4', 3\)\.toReadOnly\(\)\.setGroup\(renderGroup\);/.test(march), 'the march reads the three vectors, read only');
+  ok(flat(march).includes("constlv0=vec4(LV.element(int(0))).toVar('swgCloudLv0');constambUp=lv0.xyz.toVar('swgCloudAmb');constambSun=vec4(LV.element(int(1))).xyz.toVar('swgCloudAmbSun');") && flat(march).includes("constsunGround=vec4(LV.element(int(2))).xyz;constbounce=G0.xyz.mul(sunGround).mul(INV_PI).mul(L13.w).toVar('swgCloudBounce');") && flat(march).includes("constmsCamL=lv0.w.toVar('swgCloudMsCam');"), 'and reads them once a ray, the same lanes and the same bounce, carried across the loop');
   const build = march.slice(march.indexOf('  private build(): void {'), march.indexOf('    CLOUD_MARCH_STATS.compiles++;', march.indexOf('  private build(): void {')));
   ok(/this\.lightC = lightValuesCompute\(CLOUD_U\);/.test(build) && /jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[this\.lightC\]\)\)\.catch\(\(\) => \{\}\)\);/.test(build), "the compute is made and compiled in the march's build, its landing among the march's");
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march

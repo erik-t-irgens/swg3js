@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -115,7 +116,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The march's lanes dropped since that commit are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
@@ -247,7 +250,9 @@ const set = (I: Any, tau: number, cam: number[]): void => {
                 const R = T.RUN.CLOUD_RUN;
                 const t = new T.MP.TexelOut();
                 T.MP.evalTexel(R.stackF, R.typesF, R.planF, R.mf, T.MP.CLOUD_MAP_TUNE, layer, ring, tx, tz, t);
-                T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                // (The third slice is the cut's alone; the fields only the profile's third slice read are left out of both, `leanLanes.ts`.)
+                if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                else T.MP.cutTexelInto(t, T.MP.CLOUD_MAP_TUNE);
                 return texelNumbers(t);
               });
               texBad.push(...differing(outs[0], outs[1]).map((d) => `${where} layer ${layer} ring ${ring}: ${d}`));
@@ -271,7 +276,7 @@ const set = (I: Any, tau: number, cam: number[]): void => {
 
 // ---------------------------------------------------------------------------------------------- 2. the ground follows the scale
 /** The channels compared as they stand (shares), and the base in proportion (`cloudScale.test.ts` section 3's). */
-const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'grade', 'scale', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
+const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
 type Snap = { s: number; cam: number[]; count: number; stack: Float32Array; types: Float32Array; plan: Float64Array; tune: Float32Array; mf: Any; smooth: Float32Array; smoothedAt: number };
 /**
  * One tree's whole invariance run: for each scale, stack and camera, a frame at scale 1 with the camera at its cloud-space place
@@ -315,7 +320,9 @@ function invariance(T: Any, places: number): Any {
     const o = layer * 2 * RF;
     const texel = f.plan[o + 18];
     T.MP.evalTexel(f.stack, f.types, f.plan, f.mf, tune, layer, 0, (x - f.cam[0] + f.plan[o]) / texel - 0.5, (z - f.cam[2] + f.plan[o + 1]) / texel - 0.5, t);
-    T.MP.profileTexelInto(t, tune);
+    // (The third slice is the cut's alone.)
+    if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, tune);
+    else T.MP.cutTexelInto(t, tune);
     SCALE[0] = was;
     return t;
   };

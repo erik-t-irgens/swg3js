@@ -168,8 +168,8 @@ function layerStart(): void {
  * erosions) at the foot of the place's column (its types' own, raised by a tower's spot, on the map's base: `recipeColumnOf`'s rule),
  * where his threshold is the cut itself for every low type (the flat base whole, under every type's curve start); the most of his
  * value there, eased in over `RAIN_CUT_EDGE`. By "Heaps draw the edge" (`h`): at one the cut stands only in ours' heaps, so the
- * rain is the map's from their cores, to the bit; between, each its share. A high layer (ours draws it from the map) keeps the map's
- * rain whole. Fields read, nothing handed across a call.
+ * rain is the map's from their cores, to the bit; between, each its share. Every layer rains from the cut's own clouds.
+ * Fields read, nothing handed across a call.
  */
 function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState): void {
   const R = RECIPE_TUNE;
@@ -177,7 +177,7 @@ function cutGate(stack: Float32Array, T: CloudMapTune, l: number, st: RainState)
   const h = Math.min(1, Math.max(0, R.heapsDraw));
   GATE[0] = 1;
   GATE[4] = 0;
-  if (stack[s + 27] > 0.5 || h >= 1) return;
+  if (h >= 1) return;
   GATE[0] = h;
   if (!(CUT_ROW_AT[0] === R.dilate)) {
     recipeCutRowInto(R.dilate, CUT_ROW);

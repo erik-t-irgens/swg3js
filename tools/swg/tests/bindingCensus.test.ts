@@ -96,7 +96,8 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     ok(vRow.name === 'fx.gpu.clouds.march' && vRow.program === 'lit.ground' && BC.cloudFailures(rs).length === 0 && theirs.length === 2 && theirs.every((x) => x.program === 'fx.gpu.clouds.march'), `a failed program is the clouds' by its own name (its fragment's), never by a vertex stage it shares: another's failure under their vertex name is not theirs (${BC.cloudFailures(rs).length}), theirs under another's vertex name is (${theirs.length} rows)`);
   }
   // The start, before any census, is today's count (wave C2's census: 15 textures and 13 samplers, the bake's program one more of each,
-  // C2.4 having taken the light's picture and its sampler out), so the first build asks for the bake by what the census then finds.
+  // C2.4 having taken the light's picture and its sampler out; the blue-noise mask's picture is read for the far steps' jitter), so
+  // the first build asks for the bake by what the census then finds.
   const start = { ...BC.MARCH_BINDINGS };
   ok(start.tex === 15 && start.smp === 13 && start.bakeTex === 1 && start.bakeSmp === 1 && !start.counted, `the march's start is today's count, 15 textures and 13 samplers and the bake's one more of each (${JSON.stringify(start)})`);
   BC.countMarch(rows);
@@ -112,8 +113,8 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     return MA.bakeFits();
   };
   Object.assign(BC.MARCH_BINDINGS, start);
-  const table = [fits(32, 16), fits(17, 16), fits(16, 16), fits(15, 16), fits(32, 13)];
-  ok(table.join() === 'true,true,true,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32, 17 and WebGPU's default 16 textures fit, 15 textures or 13 samplers would not (${table.join()})`);
+  const table = [fits(32, 16), fits(17, 16), fits(16, 16), fits(15, 16), fits(14, 16), fits(32, 13)];
+  ok(table.join() === 'true,true,true,false,false,false', `bakeFits is the march's count plus the bake's one picture and its sampler: 32, 17 and WebGPU's default 16 textures fit, 15 or 14 textures or 13 samplers would not (${table.join()})`);
   // The wave C2 check held a device at the default 16 textures off the bake, though its 16 bound there, so that wave changed no look.
   // After C3 the owner gave weaker GPUs the bake (8 December), so the decision is the count alone: over every grant a WebGPU device can
   // have (16 to 32 textures, 16 to 32 samplers: no device has fewer than 16 of either) the bake is drawn, and the census's count, the

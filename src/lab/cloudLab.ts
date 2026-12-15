@@ -13,8 +13,8 @@ import type * as THREE from 'three';
 import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
-import { CLOUD_FLIGHT, CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
-import { CLOUD_TYPE_TUNE, cloudLayerHigh, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
+import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 // The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
@@ -189,7 +189,7 @@ export const LAB_OPTIONS: LabOption[] = [];
  * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
  * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'];
 
 /** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {
@@ -528,7 +528,6 @@ export class CloudLab {
     // step 3: and one stood from the console while the lab was open too (`clouds({ storm })`: cleared as the lab closes, the brief's rule).
     if (this.stormStood || STORM_STAND[0] > 0.5) d.clouds({ storm: null });
     this.stormStood = false;
-    CLOUD_FLIGHT.asked = false;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
     // The hour the lab held handed back (writing an hour holds the day; the lab's close long left it held, so the world stood at the
@@ -954,7 +953,7 @@ export class CloudLab {
       if (this.frameLine && t >= this.nextLine) {
         this.nextLine = t + 500;
         const dist = Math.round(Math.sqrt((this.pose.x - this.subject.x) ** 2 + (this.pose.z - this.subject.z) ** 2));
-        this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flying ${Math.round(this.fly.speed)} m/s (wheel) · flight mode ${CLOUD_FLIGHT.on ? 'on' : 'off'}`;
+        this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flying ${Math.round(this.fly.speed)} m/s (wheel)`;
       }
       this.raf = requestAnimationFrame(f);
     };
@@ -1005,7 +1004,6 @@ export class CloudLab {
       d.clouds({ tune: { march: this.bestBack } });
       this.bestBack = null;
     }
-    CLOUD_FLIGHT.asked = q === 'ship';
     await frames(2);
     this.live();
   }

@@ -27,9 +27,8 @@ interface Answer {
   lowReads: number;
   drew: boolean;
   /** Pass 3, wave 2 (maker T): what the fill-in did over the windows (`CLOUD_REUSE_STATS`). */
-  reuse: { resolved: number; flightFrames: number; motionDrawn: number; flightEntered: number };
-  /** The flight flip (4 December): the frames that drew the program with the jump (the flights) and all the frames drawn. */
-  jumpFrames: number;
+  reuse: { resolved: number; motionDrawn: number; cuts: number };
+  /** The frames drawn. */
   drawn: number;
 }
 const run = () =>
@@ -63,9 +62,10 @@ for (let i = 0; i < all.length; i++) {
   ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: drawing, the march's frame (today's model and the profile's in turn, the shape proof's switch), the feed's drift, the fade and the sheets' word make ${word(a.onMade, a.onScavenges, a.frames)}`);
   // Step 6 (the clouds cost less): Low's row, the trace, the steps, the reach and the light reads moved.
   ok(a.lowReads === 3 && a.lowScavenges === 0 && Math.max(0, a.lowMade) / a.frames < 0.05, `process ${i + 1} of 12: at Low's march, its pair with three light reads swapped in (${a.lowReads}), (a smaller trace, fewer steps, a shorter reach, its three light reads' programs followed) the frame makes ${word(a.lowMade, a.lowScavenges, a.frames)}`);
-  // Pass 3, wave 2 (maker T): the windows walked the fill-in, flight mode in and out, and the motion the smoothing reads.
-  ok(a.reuse.resolved > 0 && a.reuse.flightFrames > 0 && a.reuse.flightEntered > 1 && a.reuse.motionDrawn > 0, `process ${i + 1} of 12: the frames measured resolved the fill-in (${a.reuse.resolved}), flew in flight mode (${a.reuse.flightFrames}, entered ${a.reuse.flightEntered} times) and laid the clouds' motion (${a.reuse.motionDrawn})`);
-  // The flight flip (4 December): the flights drew the skip's program and the ground the raised budget's, flipping at each entry and exit.
-  ok(a.jumpFrames > 0 && a.jumpFrames < a.drawn, `process ${i + 1} of 12: the flights drew the program with the jump (${a.jumpFrames} of ${a.drawn} frames drawn) and the ground the one without, the way flipping with flight mode`);
+  // Pass 3, wave 2 (maker T): the windows walked the fill-in, a ship's camera in the band and out, and the motion the smoothing reads.
+  // (The frames in the band resolve the fill-in as on foot.)
+  ok(a.reuse.resolved > 0 && a.reuse.motionDrawn > 0 && !('flightFrames' in a.reuse), `process ${i + 1} of 12: the frames measured resolved the fill-in (${a.reuse.resolved}), in the band and out, and laid the clouds' motion (${a.reuse.motionDrawn})`);
+  // (Flights and ground draw the one march, with the jump where its lane is on.)
+  ok(a.drawn > 0, `process ${i + 1} of 12: the flights and the ground drew the one program (${a.drawn} frames drawn)`);
 }
 console.log(`\ncloudMarchAlloc: ${checks} checks passed`);

@@ -10,8 +10,9 @@
 //      curtain waits the new pair out (`CLOUD_READS`), and a tier move writes the clouds' row only when their tier is another, behind
 //      the curtain even when no other setting moved;
 //   3. the tiers: High's row is every dial's start (today's march), Ultra's High's but its steps and eighth light step, and Medium and
-//      Low cut the steps, the trace, the raised budget, the reach and the light's reads; `setCloudTier` writes each;
+//      Low cut the steps, the trace, the most steps, the reach and the light's reads; `setCloudTier` writes each;
 //   4. the dial: on the march's shelf in whole reads, the console's setter holding it to 3..6.
+// (C3.4's loop: its numbers are held below, the whole cone held to its run.)
 //
 // Run: node tools/swg/tests/cloudStep6.test.ts
 import assert from 'node:assert/strict';
@@ -47,34 +48,16 @@ const START = { ...T };
     const b = s.indexOf(end);
     return a > 0 && b > a ? s.slice(a, b) : '';
   };
+  // (The march carries `Ldir` across the loop as the build before did.)
   const FAR = "            each(p.add(Ldir.mul(T1.z.mul(from.add(1).mul(0.5)))), T1.z.mul(float(1).sub(from)), cone + 1";
-  // With all six read (`whole`), the lines step 6 added do nothing: the comment, `whole`, the loop's bound `cone` and the early return
-  // not taken. Taken out, the slice is the build before's to the letter.
-  // (The clouds' consolidation, C3.4: the run of the cone's kernel steps is one loop, its numbers read from two constant arrays made from
-  // the same `LIGHT_STEPS` in the same order, which the programs probe holds to the steps written out on the card; the steps written out
-  // stay as the programs probe's `before`'s `steps`, and the whole cone asks its six in order. So the run's loop is taken out, and the
-  // whole cone's run put back as the build before wrote it from the steps written out: their body, the step's number and `null` for no
-  // run handed on, is the build before's to the letter.)
+  // With all six read (`whole`), the cone's six are one run of the loop, then Ultra's eighth and the far step as the build before wrote
+  // them.
   const nowSlice = slice(now, FAR);
-  const written = /\n {14}if \(stepsBefore\) \{\n {16}for \(const k of picks\) \{\n([\s\S]*?)\n {16}\}\n {16}return;\n {14}\}\n/.exec(nowSlice)?.[1] ?? '';
-  const asBefore = written.split('\n').map((l) => l.slice(4)).join('\n').replace(/, k, null\);$/, ', k);');
-  const asWhole = nowSlice
-    .replace(/ {10}\/\/ Step 6 \(the clouds cost less\)[\s\S]*?const whole = reads >= cone;\n/, '')
-    // (Row 24a's item 2: the ceiling's block, taken only in its own debugging program, does nothing in the game's.)
-    // (Row 24a's item 3: the bake's block, taken only in its own programs, does nothing in today's.)
-    .replace(/ {12}\/\/ Row 24a's item 3, the light bake: its live steps[^\n]*\n {12}if \(v\.bake > 0\) \{\n[\s\S]*?\n {12}\}\n/, '')
-    .replace(/ {12}\/\/ Row 24a's item 2, the ceiling:[\s\S]*?\n {12}if \(v\.ceiling\) \{\n[\s\S]*?\n {12}\}\n/, '')
-    .replace(/ {12}if \(!whole\) \{\n[\s\S]*?\n {12}\}\n/, '')
-    .replace(/ {10}\/\/ The clouds' consolidation, C3\.4:[\s\S]*?const stepsBefore = \(before & MARCH_BEFORE\.steps\) !== 0;\n/, '')
-    .replace('const lightSteps = (each: (lp: Any, len: Any, k: number, run: LightRun | null) => void): void => {', 'const lightSteps = (each: (lp: Any, len: Any, k: number) => void): void => {')
-    .replace(/ {12}const kernelRun = \(picks: readonly number\[\]\): void => \{\n[\s\S]*?\n {12}\};\n/, '')
-    .replace('            kernelRun(Array.from({ length: cone }, (_, k) => k));\n', `            for (let k = 0; k < cone; k++) {\n${asBefore}\n            }\n`)
-    .replace(', cone, null);\n', ', cone);\n');
-  ok(slice(was, FAR + ');').length > 1000 && written.length > 300 && asWhole === slice(was, FAR + ');'), "with all six cone reads the light steps are the build before's source to the letter (step 6's lines do nothing there; C3.4's loop over the same numbers held to the steps written out on the card)");
+  ok(nowSlice.length > 1000 && slice(was, FAR + ');').length > 1000 && !/stepsBefore|MARCH_BEFORE|v\.ceiling|probeToday/.test(nowSlice) && /\n {12}kernelRun\(Array\.from\(\{ length: cone \}, \(_, k\) => k\)\);\n {12}const last = prevEnd;\n {12}If\(xOn, \(\) => \{/.test(nowSlice), "with all six cone reads the cone's six are the loop's one run, then Ultra's eighth and the far step (the steps written out, C3.4's gate, out with the before bits)");
   // (C3.4: the loop's numbers are the steps' own, in their order: the middle and the kernel, the length, the end carried on.)
   const run = /const kernelRun = \(picks: readonly number\[\]\): void => \{\n[\s\S]*?\n {12}\};\n/.exec(nowSlice)?.[0] ?? '';
   ok(/for \(const k of picks\) \{\n {16}const e = LIGHT_STEPS\.ends\[k\];\n {16}const kv = LIGHT_STEPS\.kernel\[k\];\n {16}km\.push\(vec4\(kv\[0\], kv\[1\], kv\[2\], \(prevEnd \+ e\) \* 0\.5\)\);\n {16}ln\.push\(float\(e - prevEnd\)\);\n {16}prevEnd = e;\n/.test(run) && /Loop\(\{ start: int\(0\), end: int\(picks\.length\), type: 'int', condition: '<', name: 'ls' \}, \(\{ ls \}: Any\) => \{\n {16}const s = vec4\(KM\.element\(ls\)\);\n {16}const dist = T1\.z\.mul\(s\.w\);\n {16}run\.i = ls;\n {16}each\(p\.add\(Ldir\.mul\(dist\)\)\.add\(s\.xyz\.mul\(dist\.mul\(L4\.w\)\)\), T1\.z\.mul\(LN\.element\(ls\)\), -1, run\);/.test(run), "the run's loop reads each step's middle, kernel and length from arrays made from the same numbers in the same order, and places it as the step written out does");
-  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, jump = true, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN\): ChainGraph/.test(now), "the count is the program's (marchGraph's `reads`, all six by default), never a lane a lit sample reads");
+  ok(/export function marchGraph\(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT_READS_ALL, v: MarchVariant = MARCH_PLAIN\): ChainGraph/.test(now), "the count is the program's (marchGraph's `reads`, all six by default), never a lane a lit sample reads");
   ok(/if \(!whole\) \{\n {14}kernelRun\(lightPicksOf\(reads\)\);\n {14}each\(p\.add\(Ldir\.mul\(T1\.z\.mul\(\(prevEnd \+ 1\) \* 0\.5\)\)\), T1\.z\.mul\(1 - prevEnd\), cone \+ 1, null\);\n {14}return;\n {12}\}/.test(now), "with fewer, the picked steps then the far step from the sixth's end to the reach, and Ultra's eighth is not written");
   const ends = [0.02, 0.05, 0.1, 0.17, 0.26, 0.38];
   let pb = '';
@@ -92,12 +75,13 @@ const START = { ...T };
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const build = now.slice(now.indexOf('  private build(): void {'), now.indexOf('  private followReads()'));
-  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, true, this\.reads, mv\);/.test(build) && /recipe: this\.rn \}, false, this\.reads, mv\);/.test(build), "the pass builds both its programs (with the jump and without) at the tier's light reads (row 24a: and the variant, the game's unless the ceiling is asked)");
+  // (The pass builds the march and its twin with the jump, and the bake's two beside them.)
+  ok(/this\.reads = lightReadsOf\(CLOUD_TUNE\.lightCone\);/.test(build) && /recipe: this\.rn \}, this\.reads, MARCH_PLAIN\);/.test(build) && /recipe: this\.rn \}, this\.reads, jumpOf\(MARCH_PLAIN\)\);/.test(build) && (build.match(/marchGraph\(/g) ?? []).length === 4, "the pass builds both its programs (with the jump and without) at the tier's light reads, and the bake's two beside them where asked");
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
-  ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.marchOff = next\.off;[\s\S]*?this\.reads = next\.reads;/.test(follow), 'a pair built for another count is swapped in only once it has landed, the pair before disposed');
+  ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.reads = next\.reads;/.test(follow) && /if \(next\.jon !== this\.marchJump\) this\.marchJump\?\.material\.dispose\(\);[\s\S]*?this\.marchJump = next\.jon;/.test(follow) && !/marchOff/.test(follow), 'a pair built for another count (the program and its twin with the empty-air jump) is swapped in only once it has landed, the pair before disposed');
   const perFrame = follow.slice(0, follow.indexOf('  private readsQueued'));
   ok(!/marchGraph\(/.test(perFrame) && /setTimeout\(this\.startReadsLater, 0\);/.test(perFrame), "the frame only queues a new pair; it is built from a timer, outside the frame's calls (built inside them, the frame was left making 48 bytes ever after)");
-  ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /\[this\.quarter, on\], \[this\.whole, on\], \[this\.quarter, off\], \[this\.whole, off\]/.test(follow) && /made\.landed = true;/.test(follow), 'the new pair is compiled off the frame against both targets, as the first build does');
+  ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /for \(const into of \[this\.quarter, this\.whole\]\) \{/.test(follow) && /if \(!plainSame\) jobs\.push\(\.\.\.this\.compileBoth\(on\)\);/.test(follow) && /made\.landed = true;/.test(follow), 'the new program is compiled off the frame against both targets, as the first build does');
   const render = now.slice(now.indexOf('  render(ctx: FxFrameContext'), now.indexOf('  render(ctx: FxFrameContext') + 600);
   ok(/this\.followReads\(\);\n {4}if \(output === null/.test(render), 'each frame follows the count before the march draws');
   ok(/CLOUD_READS\.ready = \(\) => cloudPassNow\(\)\?\.readsReady\(\) \?\? Promise\.resolve\(\);/.test(now), "the march's module hands the tier's curtain its wait");
@@ -127,7 +111,7 @@ const START = { ...T };
   ok(R.low.marchBands === 1 && R.medium.marchBands === 1 && R.high.marchBands === 1, 'step 6b: every tier but Ultra marches in one band, as before');
   for (const tier of ['medium', 'low']) {
     const r = R[tier];
-    ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && r.flightTrace < R.high.flightTrace && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace on foot and in flight, the raised budget, the reach and the storms', and the light's reads`);
+    ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && !('flightTrace' in r) && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace (flying too), the most steps, the reach and the storms', and the light's reads`);
     for (const k of keys) {
       const [lo, hi] = (TU.CLOUD_TUNE_RANGE as Any)[k];
       if (!(r[k] >= lo && r[k] <= hi)) bad ||= `${tier}.${k} ${r[k]} outside ${lo}..${hi}`;

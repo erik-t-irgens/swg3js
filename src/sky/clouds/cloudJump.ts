@@ -1,9 +1,8 @@
-// The empty-air jump (pass 3, the brief "Rays skip empty air", 3 December): one mechanism of the march for every layer and every
-// type. A ray's budget of steps ran out in the empty air between the camera and a far tower (a ray aimed at a tower's top 45 to 65 km
-// off walks the deck's whole height of empty air at 2.5% of its distance a step: some 120 steps where it has 64 to 128), so the
-// tower's top was drawn as sky and its frames were spent on nothing. Here the march learns, from a small picture the map's computes
-// keep beside the map, where in each layer no cloud can be, and moves a ray across that air with no density read and no step spent,
-// landing on the very step its walk would have reached.
+// The empty-air jump (pass 3, the brief "Rays skip empty air", 3 December): one
+// mechanism of the march for every layer and every type. A ray's budget of steps ran out in the empty air between the camera and a far
+// tower, so the tower's top was drawn as sky and its frames were spent on nothing. Here the march learns, from a small picture the map's
+// computes keep beside the map, where in each layer no cloud can be, and moves a ray across that air with no density read, landing on
+// the very step its march would have reached.
 //
 // The picture: per layer, a coarse grid over each ring's STORED texels (the wrapped rings' own storage space, so whatever the
 // sampler reads, a strip not yet rewritten after a snap included, is what the grid holds), each cell the range of the channels its
@@ -11,12 +10,14 @@
 // map read's warp up to `JUMP_WARP_MOST`), one slot per part of the rings' rows, so a slot is reset just before its rows are
 // written again and always holds exactly what they hold now. From those ranges, each frame, a cell's lowest and highest height at
 // which its layer's shape can be over nought (`jumpBoundOf`, from the cut's own column rules: the base, the types' column, a
-// tower's raise, a storm's core to the ceiling; ours' profile column for a high layer). The march walks a ray's read place from
-// cell to cell (`jumpCellOf`), proves the stretch empty layer by layer (`jumpLayerOf`), and lands on the last step of its own grid
-// before the proven end by taking its own steps dry (the walk's own stride, its growth multiplied each empty sample; no density read).
+// tower's raise, a storm's core to the ceiling; every layer the cut's). The march walks a ray's read place from
+// cell to cell (`jumpCellOf`), proves the stretch empty layer by layer (`jumpLayerOf`), and lands on the last of its own steps
+// before the proven end by taking them dry. Those are its even steps within `evenReach` and the far steps past them
+// (`farStepOf`, sized by the steps left), so a dry step is counted as a step: a step not counted would change every later far step's
+// length, and the picture is the march's without the jump to the bit only if each step is the one that march takes.
 //
-// Pure: the card's graphs (`cloudMapGpu.ts`' computes, `cloudMarch.ts`' march) and the node tests call these same functions.
-
+// Pure: the card's graphs (`cloudMapGpu.ts`' computes, `cloudMarch.ts`' march and its bake reads, `cloudBake.ts`' `bakePartOf`) and the
+// node tests call these same functions.
 import type { ShapeOps } from './cloudShape.ts';
 
 /** The shape's operations and the few more the jump needs (a floor, a ceiling, logs, a choice). */
@@ -126,45 +127,25 @@ export const JUMP_ZONE = 9100;
 
 /**
  * What the map and the march share of the jump this session: whether the gathering picture holds the rings as they stand (set by
- * the map's dispatch with the switch on, after a whole write; cleared when the switch goes off), so the march jumps only then; and
- * counts for the console.
+ * the map's first dispatch, which writes them whole), so the march jumps only from then on; and counts for the console.
  */
 export const JUMP_STATE = { valid: false, dispatches: 0, wholes: 0 };
-/**
- * Step 6b (his research's "spread a whole rewrite over frames", at boarding): 1, the first dispatches that gather (a ship boarded or
- * flown) write the rings in their parts as every frame does, a whole turn of the parts (`CLOUD_MAP_PARTS.far` dispatches, every row of
- * both rings and the storm slice gathered), and the march jumps only from the last of them on, so no frame does more than the parts'
- * own work; 0, the first that gathers writes the rings whole, the build before's. Not a dial: a switch the tests hold the build before by.
- */
-export const JUMP_SPREAD = new Float64Array([1]);
+// The map gathers from its first dispatch, which writes the rings whole, so no whole write is spread over the parts.
 
-/** The map's own record of its gathering across dispatches (`CloudMapGpu.compute`, `jumpGatherBefore` and `jumpGatherAfter`). */
+/** The map's own record of its gathering across dispatches (`CloudMapGpu.compute`, `jumpGatherBefore`). */
 export interface JumpGather {
-  /** Whether the last dispatch gathered. */
+  /** Whether a dispatch has gathered yet (the map's first has not). */
   was: boolean;
-  /** Step 6b: the parts' dispatches still to gather before every slot holds its rows (a small whole number; nought: they do). */
-  left: number;
 }
 
 /**
- * Before a dispatch: whether it writes the rings whole. The first dispatch that gathers after one that did not (a ship boarded or flown)
- * starts the count of a whole turn of the parts (`parts`, `CLOUD_MAP_PARTS.far`) where `JUMP_SPREAD` is on and writes nothing whole of
- * its own; with it off, it writes the rings whole (the build before's). Allocates nothing.
+ * Before a dispatch: whether it writes the rings whole: where the map asks for it, and always at the map's first, so every slot holds
+ * its rows from that dispatch on. Allocates nothing.
  */
-export function jumpGatherBefore(g: JumpGather, jump: boolean, fullAsked: boolean, parts: number): boolean {
-  const first = jump && !g.was;
-  if (first) g.left = JUMP_SPREAD[0] > 0.5 ? parts : 0;
-  g.was = jump;
-  return fullAsked || (first && g.left === 0);
-}
-
-/**
- * After the dispatch: whether the march may jump from it on (`JUMP_STATE.valid`): gathering, and either the rings written whole or the
- * last of the turn of parts since the first that gathered. Allocates nothing.
- */
-export function jumpGatherAfter(g: JumpGather, jump: boolean, full: boolean): boolean {
-  if (jump) g.left = full ? 0 : g.left > 0 ? g.left - 1 : 0;
-  return jump && g.left === 0;
+export function jumpGatherBefore(g: JumpGather, fullAsked: boolean): boolean {
+  const first = !g.was;
+  g.was = true;
+  return fullAsked || first;
 }
 
 // ------------------------------------------------------------------------------------------------ the gathering
@@ -222,17 +203,17 @@ export interface JumpTexel<N> {
 }
 
 /**
- * What one stored texel of a layer adds to its cells: from the first slice `m` (cover, mix, base, top) and the third `g` (a low
- * layer's local cover, rank, wetness and towers' soft spot; a high layer's graded cover and scale), as the ring's compute writes them
- * (before the card stores them, hence the bounds of `jumpUpOf`). `high` the stack's s6.w over a half (ours' profile draws the layer).
+ * What one stored texel of a layer adds to its cells: from the first slice's mix and base (`my`, `mz`) and the third slice's local
+ * cover and towers' soft spot (`gx`, `gw`: the cut's, `cutTexelInto`), as the ring's compute writes them (before the card stores them,
+ * hence the bounds of `jumpUpOf`).
  */
-export function jumpTexelOf<N>(o: JumpOps<N>, high: N, mx: N, my: N, mz: N, mw: N, gx: N, gw: N, out: JumpTexel<N>): JumpTexel<N> {
-  out.cover = jumpUpOf(o, o.pick(high, gx, mx));
+export function jumpTexelOf<N>(o: JumpOps<N>, my: N, mz: N, gx: N, gw: N, out: JumpTexel<N>): JumpTexel<N> {
+  out.cover = jumpUpOf(o, gx);
   out.mixLo = jumpDownOf(o, my);
   out.mixHi = jumpUpOf(o, my);
   out.baseLo = jumpDownOf(o, mz);
   out.baseHi = jumpUpOf(o, mz);
-  out.top = jumpUpOf(o, o.pick(high, gw, mw));
+  out.top = jumpUpOf(o, gw);
   return out;
 }
 
@@ -269,8 +250,7 @@ export interface JumpLayerIn<N> {
   s0y: N;
   /** The stack's s1.w: its count (nought: nothing reads it). */
   count: N;
-  /** The stack's s6.w: 1 a high layer (ours' profile), 0 a low one (the cut), −1 a storm layer. */
-  high: N;
+  // (The stack's s6.w is not read here: it is the storms' mark alone, which the march's walk reads.)
   /** The layer's storm rise (the ceiling less its deck's own top; nought but in a storm layer with Storms on). */
   rise: N;
   /** The most cumulonimbus mark of its three types (the cut's curve's w: 1 cumulonimbus with Storms off, else nought). */
@@ -279,8 +259,6 @@ export interface JumpLayerIn<N> {
   rA: N;
   rB: N;
   rC: N;
-  /** The most anvil of its three types (the types' p0.w): a high layer's map read is read again upwind where it is over nought. */
-  anv: N;
   /**
    * 1 where a low layer's column may have no top: one of its types' curves (or cumulonimbus's own, a storm core's) falls from at or
    * past `1 − 1e-4` of the column or ends past it, so its altitude cover is over nought at the column's top and the cut's share
@@ -297,10 +275,6 @@ export interface JumpGlobal<N> {
   towerGain: N;
   /** The base channel's scale, metres (`CLOUD_FEED.baseScale`, the march's t11.x). */
   scale: N;
-  /** `CLOUD_TUNE.growOverTops` (the march's t11.y). */
-  overTops: N;
-  /** `CLOUD_LOOK.anvilReach`, cloud-space metres (the march's l9.y times l9.w). */
-  anvilReach: N;
 }
 
 /**
@@ -308,14 +282,13 @@ export interface JumpGlobal<N> {
  * growth, `d.w`'s fraction, over nought) for any read whose stored texels lie in a cell's bordered region, from the cell's gathered
  * ranges `C`: `lo` over `hi` where nothing can be (no cover, or the layer off), the whole of the air where the bound cannot say.
  *
- * A low layer (the cut, `cloudRecipe.ts`' `recipePlaceWiredOf` and `recipeStormAdjustOf`): nothing where its local cover is nought
- * (the allowance nought, the calibrated cut one, the threshold one: cover met nought); else from its base (the mix of its own base and
- * the map's heap base by "Bases from the map", at the least base code) to its column's top: the types' column (the most of the three
- * types' shares the mix code range allows) raised by a tower (at the most soft spot) over the deck from the most base, a metre at
- * least, plus the cumulonimbus rise, and where a storm's core stands the storm's own top (the layer's storm top less the least of how
- * far under it the storms stand), never past the layer's top. A high layer (ours' profile, `densityFn`): from its heap's base to its
- * top share (at least 0.02) of the rest of the layer, the types' reach never over one; but the whole air where its anvil may read the
- * map again upwind, or where the air over its tops counts toward the cover met (`growOverTops` under one).
+ * A low layer (the cut, `cloudRecipe.ts`' `recipePlaceWiredOf` and `recipeStormAdjustOf`): nothing where its local cover is nought (the
+ * allowance nought, the calibrated cut one, the threshold one: cover met nought); else from its base (the mix of its own base and the map's
+ * heap base by "Bases from the map", at the least base code) to its column's top: the types' column (the most of the three types' shares
+ * the mix code range allows) raised by a tower (at the most soft spot) over the deck from the most base, a metre at least, plus the
+ * cumulonimbus rise, and where a storm's core stands the storm's own top (the layer's storm top less the least of how far under it the
+ * storms stand), never past the layer's top. Every layer is such a layer: the cut draws them all, an alto or cirro type taking
+ * stratocumulus's curve (`RECIPE_CURVE_KEYS`) through the same column rules.
  *
  * The cross-fade (the check of 4 December): from 28.8 to 32 km the face blends the near ring's channels with the far's before the
  * column is worked out, and the march takes the union of the two cells' bounds there (`jumpZoneOf` reads both). That holds the blend
@@ -335,10 +308,7 @@ export function jumpBoundOf<N>(o: JumpOps<N>, C: JumpChannels<N>, L: JumpLayerIn
   const hb = (enc: N): N => o.min(o.add(L.s0x, o.mul(o.sub(o.mul(enc, o.k(2)), one), G.scale)), o.sub(L.s0y, one));
   const hbLo = o.keep(hb(C.baseLo));
   const hbHi = o.keep(hb(C.baseHi));
-  // A high layer: its column from its heap's base to `max(top, 0.02)` of the rest of the layer.
-  const mTop = o.max(C.top, o.k(0.02));
-  const hiHigh = o.add(o.mul(o.sub(one, mTop), hbHi), o.mul(mTop, L.s0y));
-  // A low layer: the base `mix(s0x, hb, bfm)`, non-decreasing in the heap base.
+  // The base `mix(s0x, hb, bfm)`, non-decreasing in the heap base.
   const bfm = o.clamp01(G.bfm);
   const bLo = o.keep(o.mix(L.s0x, hbLo, bfm));
   const bHi = o.keep(o.mix(L.s0x, hbHi, bfm));
@@ -354,19 +324,12 @@ export function jumpBoundOf<N>(o: JumpOps<N>, C: JumpChannels<N>, L: JumpLayerIn
   const storm = o.pick(o.gt(C.stormK, o.k(0)), o.k(-JUMP_BIG), o.sub(L.s0y, C.stormD));
   // (A column that may have no top reaches the layer's top.)
   const hiLow = o.pick(o.gt(L.open, o.k(0.5)), o.max(own, storm), L.s0y);
-  const isHigh = o.gt(L.high, o.k(0.5));
-  const hi0 = o.add(o.min(o.pick(isHigh, hiLow, hiHigh), L.s0y), o.k(JUMP_PAD));
-  const lo0 = o.sub(o.pick(isHigh, bLo, hbLo), o.k(JUMP_PAD));
-  // Nothing where no texel holds cover or the layer is off; the whole air where a high layer's anvil reads elsewhere (always) or the
-  // air over its tops counts as cover met (where it has cover).
+  const hi0 = o.add(o.min(hiLow, L.s0y), o.k(JUMP_PAD));
+  const lo0 = o.sub(bLo, o.k(JUMP_PAD));
+  // Nothing where no texel holds cover or the layer is off.
   const empty = o.max(o.gt(o.k(1e-9), C.cover), o.gt(o.k(0.5), L.count));
-  const anvilU = o.mul(isHigh, o.gt(o.mul(L.anv, G.anvilReach), o.k(50)));
-  const overU = o.mul(isHigh, o.gt(o.k(0.999), G.overTops));
-  const hiE = o.pick(empty, o.pick(overU, hi0, big), o.k(-JUMP_BIG));
-  const loE = o.pick(empty, o.pick(overU, lo0, o.k(-JUMP_BIG)), big);
-  const on = o.gt(L.count, o.k(0.5));
-  out.hi = o.pick(o.mul(anvilU, on), hiE, big);
-  out.lo = o.pick(o.mul(anvilU, on), loE, o.k(-JUMP_BIG));
+  out.hi = o.pick(empty, hi0, o.k(-JUMP_BIG));
+  out.lo = o.pick(empty, lo0, big);
   return out;
 }
 

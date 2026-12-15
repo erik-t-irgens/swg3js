@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanDropped, typeLaneUnread } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -87,6 +88,8 @@ const setIn = (I: Any, tau: number, cam: number[]): void => {
 };
 // (`stormLeast` and `stormWet`, a storm layer's least allowance and wetness, are the storm's own: nought outside a storm layer.)
 const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
+/** (A texel's numbers less the fields only the profile's third slice read, `leanLanes.ts`' `leanDropped`.) */
+const layersTexel = (t: Any): [string, number][] => texelNumbers(t).filter(([k]) => !leanDropped(k));
 const differing = (a: [string, number][], b: [string, number][]): string[] => {
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
@@ -351,7 +354,6 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
     let rains = 0;
     let wetOk = 0;
     let roomed = 0;
-    let scaleMost = 0;
     for (const [si, layers] of stack.entries()) {
       for (const T of both) T.RUN.CLOUD_RUN.setLayers(layers.map((l: Any) => T.LY.cleanLayer(l as never, null)));
       for (const level of [0.5, 2.5, 3.8]) {
@@ -373,9 +375,10 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
             if (k % V === 1 && stormL(Math.floor(k / V))) {
               if (!(Math.abs(rn.stackF[k] - ro.stackF[k] - room) < 0.01)) bad.push(`${si} ${level}: stack ${k} ${rn.stackF[k]} / ${ro.stackF[k]} and the room ${room}`);
               roomed++;
-            } else if (!Object.is(rn.stackF[k], ro.stackF[k])) bad.push(`${si} ${level}: stack ${k}`);
+              // (A layer's high flag, s6.w at one in the base, is packed nought here.)
+            } else if (!Object.is(rn.stackF[k], ro.stackF[k]) && !(k % V === 27 && ro.stackF[k] === 1 && rn.stackF[k] === 0)) bad.push(`${si} ${level}: stack ${k}`);
           }
-          for (let k = 0; k < rn.typesF.length; k++) if (!Object.is(rn.typesF[k], ro.typesF[k])) bad.push(`${si} ${level}: types ${k}`);
+          for (let k = 0; k < rn.typesF.length; k++) if (typeLaneUnread(k) ? rn.typesF[k] !== 0 : !Object.is(rn.typesF[k], ro.typesF[k])) bad.push(`${si} ${level}: types ${k}`);
           for (let l = 0; l < rn.count; l++) {
             for (const ring of [0, 1]) {
               for (let k = 0; k < 16; k++) {
@@ -385,17 +388,15 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
                 const tO = new O.MP.TexelOut();
                 N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
                 N.MP.texelLeastInto(rn.stackF, rn.planF, l, ring, tx, tz, tN);
-                N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+                // (The third slice is the cut's alone here, `cutTexelInto`; the base's `profileTexelInto` works the profile's two and then
+                // the cut's four, and the fields only the profile read are left out of both, `leanLanes.ts`.)
+                N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
                 O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
                 O.MP.texelLeastInto(ro.stackF, ro.planF, l, ring, tx, tz, tO);
                 O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
-                if (stormL(l)) {
-                  // (An empty texel, the layer laying nothing at the level, keeps no span at all.)
-                  if (!(Math.abs(tN.span - tO.span - room) < 0.01 || (tN.span === 0 && tO.span === 0))) bad.push(`${si} ${level} layer ${l} ring ${ring}: span ${tN.span} / ${tO.span} and the room ${room}`);
-                  const roomless = (t: Any): [string, number][] => texelNumbers(t).filter(([k]) => k !== 'span' && k !== 'scale');
-                  bad.push(...differing(roomless(tN), roomless(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
-                  scaleMost = Math.max(scaleMost, Math.abs(tN.scale - tO.scale) / Math.max(1e-9, Math.abs(tO.scale)));
-                } else bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
+                // (A storm layer's span, and the profile's scale the twin worked from it, followed the overshoot's room: both the profile's
+                // alone, so a storm layer's texel is compared as any other's.)
+                bad.push(...differing(layersTexel(tN), layersTexel(tO)).map((d) => `${si} ${level} layer ${l} ring ${ring}: ${d}`));
                 if (!Object.is(tN.stormLeast, tO.stormLeast)) bad.push(`${si} ${level} layer ${l}: stormLeast ${tN.stormLeast} / ${tO.stormLeast}`);
                 // The third slice's wetness as `slicesInto` writes it (the larger of its own and the storm's), the base's own.
                 if (Object.is(Math.max(tN.wetPlace, tN.stormWet), tO.wetPlace)) wetOk++;
@@ -427,8 +428,8 @@ const lifeAtCamera = (T: Any, r: Any, at: number[], layer = 0): Any => {
         }
       }
     }
-    report.push(`${label}: ${texels} texels, ${rains} rain reads, ${wetOk} wetness lanes, ${roomed} storm tops with the overshoot's room (the profile's scale moved by at most ${(100 * scaleMost).toFixed(1)}%)`);
-    ok(texels > 100 && bad.length === 0, `${label}: the run's stack and types, every channel of the twin's texels in both rings (a storm core's allowance among them), the third slice's wetness, every lane of the cut's one array the card reads (part 4's two life vectors, after its end, nought) and the rain at the camera are ${BASE}'s to the bit, but for a storm layer's top, span and profile scale by the overshoot's room with Storms on (${texels} texels, ${rains} reads, ${roomed} tops roomed, the scale at most ${(100 * scaleMost).toFixed(1)}% off; differing: ${bad.slice(0, 3).join('; ') || 'none'})`);
+    report.push(`${label}: ${texels} texels, ${rains} rain reads, ${wetOk} wetness lanes, ${roomed} storm tops with the overshoot's room`);
+    ok(texels > 100 && bad.length === 0, `${label}: the run's stack and types, every channel of the twin's texels in both rings (a storm core's allowance among them), the third slice's wetness, every lane of the cut's one array the card reads (part 4's two life vectors, after its end, nought) and the rain at the camera are ${BASE}'s to the bit, but for a storm layer's top by the overshoot's room with Storms on (${texels} texels, ${rains} reads, ${roomed} tops roomed; the profile's fields and its high flag aside; differing: ${bad.slice(0, 3).join('; ') || 'none'})`);
   };
   const decks = [
     [

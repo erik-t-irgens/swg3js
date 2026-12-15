@@ -14,12 +14,12 @@
 //   6. the allowance: the local cover at "Heaps draw the edge" 0, nothing outside the map's band at 1, more cover more cloud at every
 //      rank and setting, its mean over the layer's ranks the cover at every setting; the blended rank uniform at any mix;
 //   7. over the map's twin (a cumulus deck stood on Naboo): the mean cloud share over a 256 km patch near the layer's Cover at every
-//      setting of the dial, nothing outside ours' heaps at 1, the high flag and the third slice's two forms, the wetness;
+//      setting of the dial, nothing outside ours' heaps at 1, no high flag and the third slice's one form, the wetness;
 //   8. the column, the frame and the wetness's dials;
 //   9. the wrap of every offset;
 //  10. the one program: the pass builds one march with the cut in it, warms it against its two targets, bakes his noise with ours
-//      and draws nothing until both are whole; a moved dilation bakes again; the march calls the pure functions, reads every picture
-//      at a named level, and keeps ours' body for high layers;
+//      and draws nothing until both are whole; a moved dilation bakes again; the march calls the pure functions, reads every picture at a
+//      named level, and draws every layer by the cut;
 //  11. the dials: every one in the menu's order with its label and note, its range holding its start, the console's clamps.
 //
 // Run: node tools/swg/tests/cloudRecipe.test.ts
@@ -96,7 +96,7 @@ import {
 import { SHIPPED_CUTS, SHIPPED_CUT_SAMPLES } from '../../../src/sky/clouds/cloudRecipeTables.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, cleanLayer, cloudLayerHigh, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, cleanLayer, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { loadOld } from './oldModules.ts';
 
 let checks = 0;
@@ -412,7 +412,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // (Row 24a's item 3: the light bake's section stands after it and reads the cut's cover for a cell, as the light steps do.)
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake"));
   const lightPins = [
-    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP, readG);",
+    "const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);",
     "const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');",
     "const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');",
     'const ly = float(heightOf(lp)).toVar(`swgCloudLy${kt}`);',
@@ -422,13 +422,13 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     // The quiet re-timing: the layer's lanes flag rides in its w, and the lit sample reads the layer's own lanes only where it holds them.
     "const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');",
     "const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);",
-    'const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);',
-    // (Row 24a's item 0: `detK` is `detL` in every program but the debugging light probe that always reads his detail in its own reads.)
-    'const detK = k === PROBE_STEP && v.probe === 3 ? float(1) : detL;',
-    'If(Q.rv.z.greaterThan(0.5), () => {',
+    // (Every light step reads `detL`.)
+    'const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);',
+    // (Every layer the light's reach meets takes the cut's light steps.)
+    "If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {",
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
-  ok(lightMissing.length === 0 && !/face\.(sample|cutPair|cutCover)\(/.test(light) && /const kit = read !== undefined \? read\.kit : cutReadKit\(R, t, li\);\s*const mp = read !== undefined \? read\.mp : cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each low layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; ours' light form runs only where the stack holds a high layer${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
+  ok(lightMissing.length === 0 && !/rv\.z|densL|lowL/.test(graph.replace(/\/\/[^\n]*/g, '')) && !/face\.(sample|cutPair|cutCover)\(/.test(light) && /const kit = cutReadKit\(R, t, li\);\s*const mp = cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; the profile's light form is out${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 6. the allowance
@@ -492,7 +492,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
 // ------------------------------------------------------------------------------------------------ 7. over the map's twin
 {
   const { CLOUD_IN, CLOUD_RUN } = await import('../../../src/sky/clouds/cloudRun.ts');
-  const { CLOUD_MAP_TUNE, TexelOut, evalTexel, profileTexelInto, evalRing } = await import('../../../src/sky/clouds/cloudMap.ts');
+  // (The third slice is the cut's alone, `cutTexelInto`.)
+  const { CLOUD_MAP_TUNE, TexelOut, evalTexel, cutTexelInto, evalRing, texelLeastInto } = await import('../../../src/sky/clouds/cloudMap.ts');
   const { climateFor } = await import('../../../src/world/weatherSchedule.ts');
   const { CLOUD_MAP_RINGS } = await import('../../../src/sky/clouds/cloudLayers.ts');
   const I = CLOUD_IN;
@@ -513,13 +514,12 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   };
   const deck = (types: string[], cover: number): Record<string, unknown> => ({ name: types.join('+'), types, cover: [cover, cover, cover, cover, cover] });
   const t = new TexelOut();
-  // The flag: high only where every type is alto or cirro.
-  ok(!cloudLayerHigh(['cumulus']) && cloudLayerHigh(['cirrus']) && cloudLayerHigh(['altocumulus', 'cirrostratus']) && !cloudLayerHigh(['cirrus', 'cumulus']) && !cloudLayerHigh([]), "a layer is high (ours draws it) only where every type is alto or cirro; a layer they share with a low type is the cut's");
+  // (The cut draws every layer, and s6.w is nought as packed for each, the storms' mark alone written over it.)
   {
     const st = new Float32Array(CLOUD_STACK_FLOATS);
     packStack([newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratus')], newStackFrame(), st);
     const V = CLOUD_LAYER_VEC4 * 4;
-    ok(st[27] === 0 && st[V + 27] === 1 && st[2 * V + 27] === 0, "the stack carries it in s6.w (the lane `overGround` left free): cumulus 0, cirrus 1, stratus 0");
+    ok(st[27] === 0 && st[V + 27] === 0 && st[2 * V + 27] === 0 && !('cloudLayerHigh' in (await import('../../../src/sky/clouds/cloudLayers.ts'))), "no layer is high: s6.w is nought as packed for cumulus, cirrus and stratus alike, and the flag's function is gone");
   }
   // The mean cloud share over a 256 km patch (the far ring's window), a fair cumulus deck at 0.3 and a stratocumulus deck at 0.5.
   const N = CLOUD_MAP_RINGS.far.size;
@@ -536,7 +536,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     for (let j = 0; j < N; j += 2) {
       for (let i = 0; i < N; i += 2) {
         evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 1, i - half, j - half, t);
-        profileTexelInto(t, T);
+        cutTexelInto(t, T);
         Cs.push(t.localCover);
         rs.push(t.rankMix);
         cellsAt.push(t.cells);
@@ -586,29 +586,45 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     const tx = ((k * 37) % 500) - 250;
     const tz = ((k * 101) % 500) - 250;
     evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, tx, tz, t);
-    profileTexelInto(t, T);
+    cutTexelInto(t, T);
     const x = recipeAllowanceOf(SHAPE_NUM, t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, 0.1), 1);
     if (x > 0 && t.cover === 0) outside++;
     if (t.cover > 0) inHeaps++;
   }
   RECIPE_TUNE.groupsGather = gatherWas;
   ok(outside === 0 && inHeaps > 600, `at "Heaps draw the edge" 1 and "Groups gather the cover" 1, the twin allows cloud nowhere the map lays none (${outside} places of 6,000 outside its heaps, ${inHeaps} in them)`);
-  // The third slice's two forms: a high layer's the profile's (grade, scale), a low one's the cut's (cover, rank, wetness, top).
+  // The third slice's one form: the cut's (cover, rank, wetness, top) for every layer, a cirrus deck's as a cumulus deck's.
   stand([deck(['cumulus'], 0.35), deck(['cirrus'], 0.35)], 0);
   const n = CLOUD_MAP_RINGS.near.size;
   const o1 = new Uint8Array(n * n * 4);
   const o3 = new Uint8Array(n * n * 4);
-  const h1 = new Uint8Array(n * n * 4);
-  const h3 = new Uint8Array(n * n * 4);
   evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, o1, undefined, o3);
-  evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 1, 0, h1, undefined, h3);
   let lowTowers = 0;
-  let highSpare = 0;
-  for (let i = 0; i < n * n; i++) {
-    if (o3[i * 4 + 3] > 0) lowTowers++;
-    if (h3[i * 4 + 2] !== 0 || h3[i * 4 + 3] !== 0) highSpare++;
+  for (let i = 0; i < n * n; i++) if (o3[i * 4 + 3] > 0) lowTowers++;
+  const nf = CLOUD_MAP_RINGS.far.size;
+  const h1 = new Uint8Array(nf * nf * 4);
+  const h3 = new Uint8Array(nf * nf * 4);
+  evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 1, 1, h1, undefined, h3);
+  let highBad = 0;
+  let highLaid = 0;
+  for (let k = 0; k < 2000; k++) {
+    const i = (k * 7919) % nf;
+    const j = (k * 104729) % nf;
+    const c = [0, 0, 0, 0];
+    for (const d of [-0.25, 0.25]) {
+      evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 1, 1, i - nf / 2 + d, j - nf / 2 - d, t);
+      texelLeastInto(run.stackF, run.planF, 1, 1, i - nf / 2 + d, j - nf / 2 - d, t);
+      cutTexelInto(t, T);
+      c[0] += 0.5 * t.localCover;
+      c[1] += 0.5 * t.rankMix;
+      c[2] += 0.5 * Math.max(t.wetPlace, t.stormWet);
+      c[3] += 0.5 * t.towerCut;
+    }
+    const p = (j * nf + i) * 4;
+    if (c[0] > 0) highLaid++;
+    if (c.some((v, q) => h3[p + q] !== Math.round(v * 255))) highBad++;
   }
-  ok(lowTowers > 100 && lowTowers < (n * n) / 2 && highSpare === 0, `the twin writes a low layer's third slice as the cut reads it (the towers' soft spot in a: ${lowTowers} of ${n * n} texels under a spot) and a high layer's as ours does (its two spare channels nought)`);
+  ok(lowTowers > 100 && lowTowers < (n * n) / 2 && highBad === 0 && highLaid > 100, `the twin writes every layer's third slice as the cut reads it: a cumulus deck's (the towers' soft spot in a: ${lowTowers} of ${n * n} texels under a spot) and a cirrus deck's, ours' no longer (the far ring's local cover, rank, wetness and towers' spot, two samples on the diagonal, half each, at 2,000 places, ${highLaid} laid)`);
   // The role swap: the towers' soft spot is the map's tower spot eased over its edge (a smoothstep of the spot's share, where the
   // tower factor ours reads is its root: a cylinder's wall at the rim), so the raise it gives a column has no wall.
   let spots = 0;
@@ -616,7 +632,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   let worstSoft = 0;
   for (let k = 0; k < 6000; k++) {
     evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, ((k * 37) % 500) - 250, ((k * 101) % 500) - 250, t);
-    profileTexelInto(t, T);
+    cutTexelInto(t, T);
     if (t.keep < 1 || t.cells < 1) continue;
     const x = t.tower * t.tower;
     worstSoft = Math.max(worstSoft, Math.abs(t.towerCut - x * x * (3 - 2 * x)));
@@ -652,8 +668,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   }
   ok(wetStand > 0 && wetStand < wetStorm * 0.5, `with Storms on the same deck's wetness is its stand-in's, towering cumulus's (${(wetStand / 2000).toFixed(2)} on average): a storm's own comes with its life (part 4)`);
   const gpu = src('sky/clouds/cloudMapGpu.ts');
-  ok(gpu.includes('cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>)') && gpu.includes('towerSoft.assign(smN(Ut.sub(float(1).sub(ts)).div(ts)));') && gpu.includes('If(s6.w.greaterThan(0.5), () => {') && /wetP\.assign\(wetP\.mul\(float\(1\)\.sub\(k\)\)\);/.test(gpu), "the card's map writes the cut's numbers by the twin's very function (`cutPlaceOf` over nodes: the cascade's cover before the group and after it, the group's say by the map's tune t17.z, the towers' soft spot eased as the twin eases it), choosing by the layer's flag, its wetness line for line with the twin's (the regions' say among it)");
-  ok(gpu.includes('out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));'), "the card stores a low layer's third slice as the twin does (the local cover, the rank, the wetness, the towers' soft spot)");
+  // (Every layer's third slice is the cut's.)
+  ok(gpu.includes('cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>)') && gpu.includes('towerSoft.assign(smN(Ut.sub(float(1).sub(ts)).div(ts)));') && !gpu.includes('If(s6.w.greaterThan(0.5), () => {') && /wetP\.assign\(wetP\.mul\(float\(1\)\.sub\(k\)\)\);/.test(gpu), "the card's map writes the cut's numbers by the twin's very function (`cutPlaceOf` over nodes: the cascade's cover before the group and after it, the group's say by the map's tune t17.z, the towers' soft spot eased as the twin eases it) for every layer, no flag chosen by, its wetness line for line with the twin's (the regions' say among it)");
+  ok(gpu.includes('out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));'), "the card stores every layer's third slice as the twin does (the local cover, the rank, the wetness, the towers' soft spot)");
   // "Groups gather the cover": the group's say in the cut's cover, by the dial, its mean held (a share of a uniform rank either way).
   {
     const saved = RECIPE_TUNE.groupsGather;
@@ -671,7 +688,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
       for (let j = 0; j < N2; j++) {
         for (let i = 0; i < N2; i++) {
           evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 1, i * 2 - N2, j * 2 - N2, t);
-          profileTexelInto(t, T);
+          cutTexelInto(t, T);
           s += t.localCover;
           lo = Math.min(lo, t.localCover);
           hi = Math.max(hi, t.localCover);
@@ -742,7 +759,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
           const j = (k * 89 + (k >> 3)) % n;
           const o = (j * n + i) * 4;
           evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, i - n / 2, j - n / 2, t);
-          profileTexelInto(t, T);
+          cutTexelInto(t, T);
           // The lanes as the twin stores them, the names as it works them (each held to its byte, as the card holds it).
           const g3 = new THREE.Vector4(o3[o] / 255, o3[o + 1] / 255, o3[o + 2] / 255, o3[o + 3] / 255);
           const hb = heapBaseOf(SHAPE_NUM, s0.x, s0.y, o1[o + 2] / 255, run.mf.baseScale);
@@ -820,7 +837,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
         const out = new Float64Array(P * 7);
         for (let k = 0; k < P; k++) {
           evalTexel(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, ((k * 37) % 500) - 250, ((k * 101 + (k >> 4)) % 500) - 250, t);
-          profileTexelInto(t, T);
+          cutTexelInto(t, T);
           out.set([t.localCover, t.rankMix, recipeBandOf(SHAPE_NUM, t.localCover, t.cells, T.heapEdge, T.edgeMin + T.edgeSpan * run.stackF[3]), t.wetPlace, t.towerCut, Math.min(run.stackF[0] + t.base, run.stackF[1] - 1), 0], k * 7);
         }
         return out;
@@ -1054,10 +1071,10 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const all = (body.match(/(?<!face)\.sample\(/g) ?? []).length;
   ok(all === 5 && named.length === 5 && (body.match(/R\.curl\.sample\(/g) ?? []).length === 1, `every picture the cut reads inside the march's loops is read at a named level (${named.length} of ${all}; a plain read there takes an undefined level, and three turns WGSL's uniformity check off, so this pin is the guard): his four and ours' curl warping the map's read (\`cutReadAt\`, once a place; the role swap took it away, its fixer put it back, since near a whole cover the calibrated cut is steep and the warp's few hundred metres moved His sky)`);
   ok(/If\(Q\.rv\.x\.greaterThan\(0\), \(\) => \{\s*const rl = rq\(lq\.add\(RQ_AT\.rl\)\);\s*const wq2 = vec4\(Q\.curl\.sample\(p\.xz\.mul\(Q\.rv\.y\)\.add\(rl\.xy\)\)\.level\(0\)\)/.test(body), "our warp's read of the curl stands inside its own switch (the warp over nought)");
-  // The cut's six arrays are one binding on the card (the one march carries ours' body beside it, under WebGPU's twelve a stage).
+  // The cut's six arrays are one binding on the card, under WebGPU's twelve a stage.
   // (Row 24a, item 1: the array is now a view of the march's one uniform array, `RCH` at `MARCH_ARRAYS.rch` with the cut's vectors
-  // after the layers' reaches as before; the six uniform arrays are built only for the program probe, `arrays: 'six'`.)
-  ok((body.match(/uniformArray\(/g) ?? []).length === 0 && march.includes("const RCH = ARR === null ? uniformArray([...u.rch, ...RECIPE_U.rq], 'vec4').setGroup(renderGroup) : view(A.rch, u.rch);") && /const rq = \(k: Any\): Any => vec4\(Q\.rq\.element\(int\(k\)\.add\(RQ_BASE\)\)\);/.test(body) && !/uniformArray\(U\.(rq|ro|ro2|rl|rd|rc|rcut)\b/.test(march), "the cut's per-layer numbers, its types' curves and its cut's row ride after the layers' reaches in the march's own array (no binding of their own: ours' body beside the cut bound thirteen of the card's twelve uniform buffers)");
+  // after the layers' reaches as before.)
+  ok((body.match(/uniformArray\(/g) ?? []).length === 0 && march.includes("const RCH = view(A.rch, u.rch);") && /const rq = \(k: Any\): Any => vec4\(Q\.rq\.element\(int\(k\)\.add\(RQ_BASE\)\)\);/.test(body) && !/uniformArray\(U\.(rq|ro|ro2|rl|rd|rc|rcut)\b/.test(march), "the cut's per-layer numbers, its types' curves and its cut's row ride after the layers' reaches in the march's own array (no binding of their own: ours' body beside the cut bound thirteen of the card's twelve uniform buffers)");
 }
 
 // ------------------------------------------------------------------------------------------------ 10. the one program
@@ -1076,7 +1093,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   markSeeTarget(target);
   AIR.tables = { nodes: {}, ready: true } as Any;
   AIR.frame.on = true;
-  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+  M.CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
   M.CLOUD_FACE.ready = () => true;
   const drawn: Any[] = [];
   let compiles = 0;
@@ -1173,14 +1190,15 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   }
   const rep = (pass.report() as Any).recipe;
   ok(rep.ready === true && typeof rep.noise === 'object' && !('on' in rep), "the report says his noise is whole (no switch: the cut is the low clouds' one model)");
-  // The march's text: one density, ours' body for high layers unchanged behind the flag, the cut's for the rest; one draw.
+  // The march's text: one density, the cut's for every layer; one draw.
   const march = src('sky/clouds/cloudMarch.ts');
-  ok(march.includes("const dens = densityFn(R, Q, 'full');") && march.includes("const densL = densityFn(R, Q, 'light');") && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), 'one density in both its forms, the cut\'s reads always made');
-  ok(march.includes('If(inBand.and(hiL.greaterThan(0.5)), () => {') && march.includes('If(inBand.and(hiL.lessThan(0.5)), () => {') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws a high layer by ours' body (behind the stack's flag) and every other by the cut, one uniform branch a layer");
-  ok(march.includes('tau.addAssign(vec4(densL(lp, heightOf(lp), max(fpLit, len))).x.mul(len));') && march.includes('const e = float(cutL(lp, ly, detK, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k, run\) => \{/g) ?? []).length === 2, "the light march walks its steps once for ours' high layers and once a low layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
+  ok(march.includes('const dens = densityFn(R, Q);') && !/densL|densityFn\(R, Q, '/.test(march) && march.includes('const Q = recipeReadsOf(s.recipe, g, RCH);'), "one density in one form, the cut's reads always made");
+  ok(march.includes('If(inBand, () => {\n        cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);'), "the layer loop draws every layer by the cut, one uniform branch a layer, the lane s6.w read for the storms' mark alone");
+  ok(march.includes('const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);') && march.includes("const detL = float(select(T.greaterThan(Q.re.w), float(1), float(0))).toVar('swgCloudRDet');") && (march.match(/lightSteps\(\(lp0, len, k, run\) => \{/g) ?? []).length === 1, "the light march walks its steps once a layer for the cut, handing the cut the view ray's rule (1 - Detail in shading)");
   // (Step 6b: the mesh chosen once and drawn in its bands, `marchInBands`. Row 24a's item 3: the light bake's pair is the same
   // march with its far light read from the bake, drawn in place of today's while its grids are whole: still one march a frame.)
-  ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(\s*calm \? \(baking \? \(jumping \? this\.bakeCalmG! : this\.bakeCalmOff!\) : jumping \? this\.calmG! : this\.calmOff!\) : baking \? \(jumping \? this\.bakeG! : this\.bakeOff!\) : jumping \? this\.marchG : this\.marchOff\s*\)\.mesh;[\s\S]{0,600}?this\.marchInBands\(r, into, march, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
+  // (The empty-air jump: each program's twin with the jump in its place while the jump's lane is on.)
+  ok(/r\.setRenderTarget\(into\);[\s\S]{0,1200}?const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;\s*const marchJ = jumping \? [^\n]*\n\s*const drawn = marchJ \? marchJ\.mesh : march;[\s\S]{0,600}?this\.marchInBands\(r, into, drawn, dynBands\(bandsOf\(CLOUD_TUNE\.marchBands\)\)\);/.test(march) && !march.includes('marchR') && !march.includes('weatherStep'), 'the frame draws the one march; no second program, no weather map');
   // No camera term: no fade with distance and no far bottoms' extra anywhere in the cut.
   const rec = src('sky/clouds/cloudRecipe.ts');
   ok(!/fadeFrom|fadeSpan|farReach|weatherSquare|stormCover/.test(rec + march) && !('on' in RECIPE_TUNE) && !('coverage' in RECIPE_TUNE) && !('storm' in RECIPE_TUNE), "the camera terms (his distance fade and far bottoms' extra), his weather map, the switch, the global storm and the coverage, type and wetness dials are gone from the maths and the dials");

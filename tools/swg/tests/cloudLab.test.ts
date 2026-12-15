@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_FLIGHT, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { dialNumber, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
@@ -36,6 +36,7 @@ import {
   LAB_CAMERAS,
   LAB_DEFAULTS,
   LAB_LIGHTS,
+  LAB_QUALITIES,
   LAB_RECIPE_PRESETS,
   cutGridOf,
   nearestCutClouds,
@@ -327,9 +328,7 @@ const ok = (what: string) => {
   assert.equal(v.hour, 'dusk');
   assert.equal(v.lowDeg, 15);
   assert.equal(v.ship, undefined, 'on foot: no ship');
-  const vs = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'ship' }) as Record<string, Any>;
-  assert.deepEqual([vs.ship, vs.mode, vs.labQuality], [true, 'flight', 'ship'], 'in a ship: the stand boards one and asks for flight mode');
-  assert.ok(!('labModel' in vs) && !('labDials' in vs), 'and carries no model and no dials (one model since the shape rebuild\'s step 2)');
+  assert.ok(!LAB_QUALITIES.some((q) => (q.id as string) === 'ship') && !('labModel' in v) && !('labDials' in v), 'no "in a ship" quality, and on foot no model and no dials (one model since the shape rebuild\'s step 2)');
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
   assert.deepEqual(vb.labDials, { march: { ...LAB_BEST } }, "best possible's march dials carried for the bench");
   // The cut's moved dials go to the bench's dials file beside best possible's.
@@ -352,17 +351,19 @@ const ok = (what: string) => {
   // The line the lab copies leaves best possible's own dials out and keeps his.
   const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => false });
   const L = lab as unknown as { state: { quality: string }; dialLine(): string };
-  const was = { trace: CLOUD_TUNE.trace, historySharp: CLOUD_TUNE.historySharp };
+  // (`historySharp` is out with the fetch it blended, his fade's k stands in as his own dial; the game's trace starts whole, so a trace
+  // of a half is the moved one.)
+  const was = { trace: CLOUD_TUNE.trace, fadeElev: CLOUD_TUNE.fadeElev };
   // The dials' set reads what ships the first time it is asked for (the menu's, or the lab's first panel): asked here first.
   assert.equal(L.dialLine(), '', 'nothing moved at start');
   try {
-    tuneMarch({ trace: 1, historySharp: 0.5 });
+    tuneMarch({ trace: 0.5, fadeElev: 6 });
     L.state.quality = 'best';
     const line = L.dialLine();
-    assert.ok(line.includes('historySharp: 0.5'), `his own march dial kept in the line: ${line}`);
+    assert.ok(line.includes('fadeElev: 6'), `his own march dial kept in the line: ${line}`);
     assert.ok(!line.includes('trace:'), `best possible's trace left out: ${line}`);
     L.state.quality = 'foot';
-    assert.ok(L.dialLine().includes('trace: 1'), 'on the game\'s drawing every moved dial is in the line');
+    assert.ok(L.dialLine().includes('trace: 0.5'), 'on the game\'s drawing every moved dial is in the line');
   } finally {
     tuneMarch(was);
   }
@@ -411,11 +412,9 @@ const ok = (what: string) => {
     L.bestBack = { trace: 0.5 };
     L.eyeByLab = true;
     L.skyTimer = setInterval(() => {}, 100000);
-    CLOUD_FLIGHT.asked = true;
     MATCH_HOLD.on = true;
     SKY_HOURS.lowDeg = 15;
     const said = L.closeLab() as string;
-    assert.equal(CLOUD_FLIGHT.asked, false, 'the flight word the game\'s again');
     assert.equal(MATCH_HOLD.on, false, 'the camera the game\'s again');
     assert.equal(SKY_HOURS.lowDeg, 3, "the dusk sun's height as it was");
     assert.equal(L.skyTimer, null, "the hour's timer stopped");
@@ -624,7 +623,7 @@ const ok = (what: string) => {
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
   // (Step 6b: the clouds giving way under load, a group of the one list's, before the march.)
   // (Row 24a's close: the clouds' shadows, a group of the one list's after the march, beside the light bake's switch, its last dials.)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The density (alto, cirro)', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the density, his recipe, the look, the clouds giving way (step 6b), the march, the clouds' shadows (row 24a's close)");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the march, the clouds' shadows (row 24a's close)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
@@ -1005,9 +1004,9 @@ const ok = (what: string) => {
     L2.state.cover = -1;
     L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
-    // An alto or cirro type alone: its curves are ours' profile's, which still draws it.
+    // An alto or cirro type alone: the cut draws it too, on stratocumulus's curve, whose page holds it, so it has no page of its own.
     L2.state.type = 'cirrus';
-    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).every((d) => d.key.startsWith('tune.profileTypes.cirrus.')), "cirrus's curves are ours' profile's");
+    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).length === 0, "cirrus has no curves page of its own (ours' profile's are out; the cut reads stratocumulus's)");
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
   assert.ok(lab.includes("this.state.base = -1;\n      this.state.thickness = -1;\n      this.state.mix = '';"), "a type button puts the type's own base, thickness and layer back");
@@ -1085,8 +1084,7 @@ const ok = (what: string) => {
   assert.ok(/private loadCloudLab\(\)[^{]*\{\s*if \(!import\.meta\.env\.DEV\) return Promise\.resolve\(null\);/.test(main), 'the lab is loaded only on the dev server');
   assert.ok(main.includes("import('./lab/cloudLab.ts')"), 'loaded at its first ask, never imported at the top');
   assert.ok(!/^import [^;]*'\.\/lab\//m.test(main), 'no static import of the lab');
-  assert.ok(main.includes('CLOUD_FLIGHT.ship = CLOUD_FLIGHT.asked ||'), "the app's flight word reads the lab's ask");
-  assert.equal(CLOUD_FLIGHT.asked, false, 'nothing asks for flight mode at start');
+  assert.ok(!main.includes('CLOUD_FLIGHT'), "the app tells the clouds no flight word, and the lab asks none (there is no flight mode)");
   assert.ok(read('vite.config.ts').includes("apply: 'serve',\n    configureServer(server) {\n      const env = { ...loadEnv('development', ROOT, ''), ...process.env } as Record<string, string | undefined>;\n      server.middlewares.use(labPhotosMiddleware(env));"), "the pictures are served by the dev server alone");
   const readme = read('README.md');
   assert.ok(readme.includes('__debug.lab('), 'the README says how to open the lab');

@@ -1,0 +1,371 @@
+// His march, his picture, his history and his fade (the brief's parts 1 to 7; method-2016's parts 1 to 16 as its section 3.1 maps them
+// onto ours). The rules the card follows are run here as numbers where they are one rule for both (`bayerPlaceInto`, `quarterOf`,
+// `freshShareOf`, `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`); node builds no WGSL, so what
+// only the card runs (the march's steps and its offset among them) is pinned as the files' own text. What still holds of the march
+// before his (the patches out, four programs, the most steps, flying drawn as on foot) is kept below.
+//
+// Run: node tools/swg/tests/cloud2016.test.ts
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, bayerPlaceInto, fadeSineOf, farStepOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
+import { CLOUD_U, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
+import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
+import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_REUSE_STATS, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
+import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
+import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = (p: string): string => readFileSync(join(here, '../../../src', p), 'utf8').replace(/\r\n/g, '\n');
+const bare = (p: string): string => src(p).replace(/\/\/.*$/gm, '').replace(/\/\*\*?[\s\S]*?\*\//g, '');
+
+let checks = 0;
+const ok = (cond: boolean, what: string): void => {
+  assert.ok(cond, what);
+  checks++;
+  console.log(`ok   ${what}`);
+};
+const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
+
+const march = src('sky/clouds/cloudMarch.ts');
+const graphAt = march.indexOf('export function marchGraph(');
+const graph = march.slice(graphAt, march.indexOf('\n}\n', graphAt));
+const code = graph.replace(/\/\/.*$/gm, '');
+const loopAt = graph.indexOf("name: 'cs' }");
+const beforeLoop = graph.slice(graph.indexOf('    const stored = storedOf()'), loopAt);
+const loop = graph.slice(loopAt, graph.indexOf('    const endD = min(maxT, T1.y);'));
+const resolve = src('sky/clouds/cloudResolve.ts');
+const resolveAt = resolve.indexOf('export function resolveGraph(');
+const resolveBody = resolve.slice(resolveAt, resolve.indexOf('\n}\n', resolveAt)).replace(/\/\/.*$/gm, '');
+const compAt = march.indexOf('export function compositeGraph(');
+const comp = march.slice(compAt, march.indexOf('\n}\n', compAt));
+ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 && resolveAt > 0 && compAt > 0, 'the march graph, its step loop, the resolve and the composite are found');
+
+// ------------------------------------------------------------------------------------------------ 1. his march: 256 even steps within L
+{
+  // (The skip marches the most steps, 256, on foot and in flight.)
+  ok(!('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the raised budget, which the skip marches, always on), within 12 km, the ray ended under a thousandth through, his");
+  // (The steps' arithmetic is the card's alone: `evenSampleAt`, a copy of it in numbers that the game never called, is out, so these
+  // checks hold the march's own text. A ray through 1500 m of deck takes 256 steps of 5.9 m; one longer in its bands than 12 km its 256
+  // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
+  ok(/const steps = int\(mix\(ST\.y, ST\.x, clamp\(abs\(dir\.y\)\.mul\(2\), 0, 1\)\)\);/.test(graph) && /const evenLen = min\(inBand, T0\.y\)\.toVar\('swgCloudEvenLen'\);/.test(graph) && /const ds = evenLen\.div\(max\(float\(steps\), 1\)\)\.toVar\('swgCloudDs'\);/.test(graph), "the card's step: the in-band length within `evenReach` (times the scale, `t0.y`) over the ray's steps, every step the same length");
+  ok(/inBand\.addAssign\(max\(v\.y\.sub\(v\.x\), 0\)\);/.test(graph) && /const a1 = min\(max\(ta, tb\), rb\);/.test(graph), "L is the bands' own lengths along the ray within each band's reach (never cut at the scene's surface, so a step's length is the same whatever stands in front)");
+  // Each sample sits the start share into its step, so the k-th sits (k + share) steps into the bands and the steps tile the even length
+  // exactly. The ray starts at its entry with nothing of a step behind it; each step's advance is the rest of the last step and the new
+  // step's lead into it (the even step and the start share, then the far step and the held fraction), so the far part's first step
+  // starts where the even part's last ended.
+  ok(/const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(graph) && /const rest = float\(0\)\.toVar\('swgCloudRest'\);/.test(graph) && /const dsNow = float\(ds\)\.toVar\('swgCloudDsNow'\);/.test(graph), 'the ray starts at its entry, no step behind it, its step the even one');
+  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = float\(ds\)\.toVar\('swgCloudLen'\);\n\s*If\(far, \(\) => \{\n\s*len\.assign\(farStepOf\(JUMP_NODE, t\.add\(rest\), T0\.w, T14\.y, T14\.z, dsNow, T14\.w, endT, float\(steps\.add\(farN\)\.sub\(cs\)\)\)\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the far rule (`farStepOf`, the tests' own below: from where the step starts, the step before it and the far steps left), its held fraction; the advance the last step's rest and this one's lead");
+  ok(/const endT = min\(maxT, iv\.reduce\(\(a: Any, v: Any\) => max\(a, v\.y\), float\(0\)\)\)\.toVar\('swgCloudEndT'\);/.test(graph) && /u\.t14\.w = T\.stepGrowth;/.test(march) && CLOUD_TUNE.stepGrowth === 0.1 && CLOUD_TUNE_RANGE.stepGrowth[0] > 0, "the ray's end the far rule reaches for is its last band's end within the reach or the scene's surface; the step's growth (0.1 to start) goes to the card in t14.w");
+  ok(/Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST \+ FAR_STEPS_MOST\)/.test(graph) && /If\(cs\.greaterThanEqual\(steps\.add\(farN\)\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop) && /const farN = int\(T1\.x\);/.test(graph), 'the loop has room for the far steps past the even ones, and stops at the ray\'s steps and `farSteps`, or under the exit');
+  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, curl, blue \}/.test(graph), "the far steps' jitter is the pixel's held blue-noise fraction (the step's middle with `jitter` off), its mask a picture of the program's");
+  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale");
+  ok(CLOUD_TUNE.grow === 0.025 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts are 2.5%, 30 m and 900 m, 128 of them at most, all the loop is built for");
+  {
+    // The far part's steps by the game's own rule (`farStepOf`, the card's, over the numbers) and the lanes the writer hands the card
+    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth, the count), along
+    // a ray whose bands run on from the lens past the even part: from the join (`t0.y`), the step before it the even one (`t0.y` over
+    // the ray's 256 steps), to the reach and the storm reach. Only the loop that counts is the test's.
+    const steps = CLOUD_TUNE.raisedSteps;
+    const run = (end: number): { n: number; reached: boolean; first: number; even: number; worst: number } => {
+      const u = CLOUD_U;
+      let t = u.t0.y;
+      let prev = u.t0.y / steps;
+      const even = prev;
+      let n = 0;
+      let first = 0;
+      let worst = 0;
+      while (t < end && n < u.t1.x) {
+        const len = farStepOf(JUMP_NUM, t, u.t0.w, u.t14.y, u.t14.z, prev, u.t14.w, end, u.t1.x - n);
+        if (n === 0) first = len;
+        worst = Math.max(worst, len / prev);
+        t += len;
+        prev = len;
+        n++;
+      }
+      return { n, reached: t >= end * (1 - 1e-6), first, even, worst };
+    };
+    const at = (scale: number, tune: Record<string, number>, end: number): ReturnType<typeof run> => {
+      const was: Record<string, number> = {};
+      for (const k of Object.keys(tune)) was[k] = (CLOUD_TUNE as Record<string, number>)[k];
+      const sc = CLOUD_SCALE[0];
+      CLOUD_SCALE[0] = scale;
+      tuneMarch(tune);
+      writeDials(CLOUD_U);
+      const r = run(end);
+      tuneMarch(was);
+      CLOUD_SCALE[0] = sc;
+      writeDials(CLOUD_U);
+      return r;
+    };
+    const ends = [CLOUD_TUNE.reach, CLOUD_TUNE.stormReach];
+    const s50 = at(1, {}, ends[0]);
+    const s80 = at(1, {}, ends[1]);
+    ok(s50.reached && s80.reached && s80.n <= CLOUD_TUNE.farSteps && s50.n > 50 && s50.n < 90 && s80.n > 85 && s80.n < 125, `at the starts the far steps reach the reach and the storm reach within their count (${s50.n} to 50 km, ${s80.n} to 80 km, of ${CLOUD_TUNE.farSteps})`);
+    ok(s80.first <= s80.even * (1 + CLOUD_TUNE.stepGrowth) + 1e-9 && s80.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9 && s50.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9, `at the starts the join eases in: the first far step ${s80.first.toFixed(1)} m after the even ${s80.even.toFixed(1)} m, no step more than ${CLOUD_TUNE.stepGrowth} over the one before (where the lean rule alone jumped to 300 m)`);
+    // Never cut short: at both ends of the clouds' scale and at each far dial's ends the far steps reach both ends of the ray (the steps
+    // grow coarser where the rule alone would spend them first). `farSteps` 0 is no far part at all (the even part alone).
+    const said: string[] = [];
+    let all = true;
+    for (const end of ends) {
+      for (const s of CLOUD_SCALE_RANGE) {
+        const r = at(s, {}, end);
+        all = all && r.reached;
+        said.push(`scale ${s} to ${end / 1000} km: ${r.n}`);
+      }
+      for (const k of ['grow', 'nearStep', 'farStep', 'stepGrowth', 'evenReach'] as const) {
+        for (const v of CLOUD_TUNE_RANGE[k]) {
+          const r = at(1, { [k]: v }, end);
+          all = all && r.reached;
+        }
+      }
+      for (const n of [1, 8, 32]) {
+        const r = at(CLOUD_SCALE_RANGE[0], { farSteps: n }, end);
+        all = all && r.reached && r.n <= n;
+      }
+    }
+    ok(all && CLOUD_SCALE[0] === 1, `the far steps reach the ray's end at every scale and every far dial's ends, never cut short (${said.join(', ')})`);
+  }
+  ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
+  ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
+  const densCalls = loop.match(/\bdens\(/g) ?? [];
+  ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y\)\)/.test(loop), `one full density call a step (${densCalls.length})`);
+  ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(dsNow).negate())') && loop.includes('stepLightOf(LIGHT_NODE, S, sig, dsNow)'), 'lit only where the density is not nought, the light and the extinction inside, each over the step the sample stands for');
+  ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
+  const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
+  const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
+  ok(carried.length === 10 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)), `the loop carries ten values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length): ${carried.join(', ')}`);
+  ok(/dSum\.addAssign\(tm\.mul\(a\)\);/.test(loop) && /wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), the ray's end where under a thousandth was met");
+  // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
+  // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
+  // weights' sum), floored at a ten-thousandth as before this version; his point rides beside it for the resolve.
+  ok(/hSum\.addAssign\(tm\.mul\(T\.mul\(a\)\)\);/.test(loop) && loop.indexOf('hSum.addAssign') < loop.indexOf('T.assign(T.mul(e))') && /const gone = float\(1\)\.sub\(T\);/.test(graph) && /const hazeD = select\(gone\.greaterThan\(1e-4\), hSum\.div\(max\(gone, 1e-9\)\), endD\);/.test(graph), "the haze's distance is the one before this version: each step's distance weighed by what of it reaches the eye");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph), "the march hands the haze's distance in x, his point in y under the fill-in and the ray's end with it off (the composite's depth match then reads the march's own)");
+  ok(/return \{ tr, meanD: dd\.x\.div\(DIST_UNIT\), vel: dd\.yz \};/.test(resolve) && /const a = airTerms\(tables, ndc, max\(meanD, 1\), P1, TURN, 'Cloud'\);/.test(comp) && /const meanD = taps\.meanD\.toVar\('swgCloudCMean'\);/.test(comp), "the composite hazes the cloud at the x it reads (the haze's distance), as before this version");
+}
+
+// ------------------------------------------------------------------------------------------------ 2. the held Bayer offset
+{
+  const out = [0, 0, 0];
+  let all = true;
+  for (let k = 0; k < 64; k++) {
+    bayerPlaceInto(k, out);
+    all = all && out[2] === (k & 15) / 16;
+  }
+  ok(all, "a frame's offset share is its place's Bayer value over sixteen, the sixteen walked over sixteen frames, then again");
+  // The start share in place of his 5 m, a whole step to start (the sixteen places of a tile sample sixteen even places through each
+  // step), within nought and one.
+  ok(CLOUD_TUNE.startShare === 1 && CLOUD_TUNE.jitter === 1 && !('startOffset' in CLOUD_TUNE), "the start share starts at a whole step (`t0.z`), on; his 5 m span is out");
+  ok(/const startAt = T0\.z\.mul\(select\(quarter, RU\.y, ownShare\)\)\.mul\(select\(TR\.w\.greaterThan\(0\.5\), float\(1\), float\(0\)\)\)\.toVar\('swgCloudStartAt'\);/.test(graph), "the card's share of a step under the fill-in is one number a frame (the start share, the frame's place's Bayer value, the switch): the marched pixel's own place's");
+  {
+    const was = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: 3 });
+    const hi = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: -1 });
+    const lo = CLOUD_TUNE.startShare;
+    tuneMarch({ startShare: was });
+    ok(hi === 1 && lo === 0, `the start share is held within nought and a whole step (${lo}, ${hi})`);
+  }
+  // After the round's check: with the fill-in off every pixel is marched each frame; the frame's one share then cycled every ray's start
+  // through sixteen values a frame (the lab's best and the bench's every pixel), so each pixel takes its own place's share, held: the
+  // share the fill-in gives that place on the frame it marches it.
+  let same = BAYER_SHARE.length === 16;
+  for (let k = 0; k < 16; k++) {
+    bayerPlaceInto(k, out);
+    same = same && BAYER_SHARE[out[1] * 4 + out[0]] === out[2];
+  }
+  ok(same && new Set(BAYER_SHARE).size === 16, "each place's own share is the one the fill-in gives it (every place, sixteen values)");
+  ok(/const BAYER_K = array\(BAYER_SHARE\.map\(\(v\) => float\(v\)\)\)\.toConst\('swgCloudBayer'\);/.test(graph) && /const placeIn = fract\(tp\.mul\(0\.25\)\)\.mul\(4\);/.test(graph) && /const ownShare = float\(BAYER_K\.element\(int\(placeIn\.y\.mul\(4\)\.add\(placeIn\.x\)\)\)\);/.test(graph) && /const tp = select\(quarter, tq\.mul\(4\)\.add\(QS\.zw\), tq\);/.test(graph), "with the fill-in off the card reads its own pixel's place in its tile (row by row) from that table: nothing cycles");
+  // The far steps' held blue-noise fraction is the one other jitter (above); no hash, no walked phase, no Halton.
+  ok(!/interleavedGradientNoise|pcg3Node|halton|jitOn|bln\b|frameIndex|golden/i.test(code) && (code.match(/blue\.load\(/g) ?? []).length === 1, 'no hash, walked phase or Halton: the held offset and the far steps\' held fraction are the only jitters');
+  ok(/bayerPlaceInto\(this\.frameNo, pl\);/.test(march) && /ru\.y = pl\[2\];/.test(march), "the pass writes the frame's share from the frame's place");
+}
+
+// ------------------------------------------------------------------------------------------------ 3. his picture: one in sixteen in the Bayer order
+{
+  const BAYER = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ];
+  const seen = new Set<number>();
+  let byValue = BAYER_ORDER.length === 32;
+  for (let k = 0; k < 16; k++) {
+    const x = BAYER_ORDER[k * 2];
+    const y = BAYER_ORDER[k * 2 + 1];
+    seen.add(y * 4 + x);
+    byValue = byValue && BAYER[y][x] === k;
+  }
+  ok(seen.size === 16 && byValue, 'the order is the four by four Bayer table, value by value: every place of a tile once in sixteen frames');
+  let any16 = true;
+  const out = [0, 0, 0];
+  for (let start = 0; start < 16; start++) {
+    const s = new Set<number>();
+    for (let f = start; f < start + 16; f++) {
+      bayerPlaceInto(f, out);
+      s.add(out[1] * 4 + out[0]);
+    }
+    any16 = any16 && s.size === 16;
+  }
+  ok(any16, 'any sixteen frames running rebuild the whole picture');
+  bayerPlaceInto(0, out);
+  const a = [out[0], out[1]];
+  bayerPlaceInto(1, out);
+  ok(Math.abs(a[0] - out[0]) === 2 && Math.abs(a[1] - out[1]) === 2, 'two frames running march places far apart in the tile (the Bayer order\'s spread)');
+  ok(/const tq = floor\(uv\(\)\.mul\(select\(quarter, QS\.xy, TR\.xy\)\)\)\.toVar\('swgCloudTq'\);/.test(graph) && /const tp = select\(quarter, tq\.mul\(4\)\.add\(QS\.zw\), tq\);/.test(graph), "the card marches the frame's place (`qs.zw`) of every four by four, the same in every tile");
+  ok(!/checker|wantFar|inOrder|order\(o4\)|phase\.add/.test(code), 'no checkerboard, no depth-edge rule');
+  ok(quarterOf(1600) === 400 && quarterOf(1601) === 401 && quarterOf(3) === 1, 'the rays marched a frame: a quarter of the trace each way, a part tile marched whole');
+  const ws = [0, 0];
+  traceSizeAt(1600, 900, CLOUD_TUNE.trace, ws);
+  ok(CLOUD_TUNE.trace === 1 && ws[0] === 1600 && ws[1] === 900, 'the trace is the display at its own size (High)');
+  ok(/const c = p\.sub\(R\.qs\.zw\)\.mul\(0\.25\)\.toVar\('swgCloudRC'\);/.test(resolveBody) && /const fresh = f\.x\.lessThan\(0\.125\)\.and\(f\.y\.lessThan\(0\.125\)\);/.test(resolveBody), "the resolve reads this frame's rays on their own lattice (the pixel's place less the frame's, over four): a marched pixel reads its own ray, every other the bilinear of the four round it");
+  ok((resolveBody.match(/ql\.load\(at\)/g) ?? []).length === 1 && /for \(let j = 0; j <= 1; j\+\+\) \{\n\s*for \(let i = 0; i <= 1; i\+\+\) \{/.test(resolveBody), 'four loads of the new rays, bilinear');
+  // The four rays weighed by their bilinear weights times how near each one's own ray end is to this pixel's (the composite's rule), the
+  // nearest whole where none is near; a marched pixel stands on its own ray (its fraction nought, its own ray end the pixel's: its gap
+  // nought), so it still reads its own ray exactly.
+  ok(/const stQ = qn\.mul\(4\)\.add\(R\.qs\.zw\)\.add\(0\.5\)\.div\(size\)/.test(resolveBody) && /const reQ = traceRayEndOf\(depth, stQ, ndcAt\(stQ\), m0\.p0, m0\.p1, m0\.t1, s\.reversed, `R\$\{i\}\$\{j\}`\)\.mul\(DIST_UNIT\);/.test(resolveBody), "each new ray's own ray end is worked where it was marched (its lattice point times four plus the frame's place), by the march's rule");
+  ok(/const tolN = re\.mul\(R\.rd1\.w\)\.add\(2 \* DIST_UNIT\)/.test(resolveBody) && /const w = bw\.div\(float\(1\)\.add\(k\.mul\(k\)\.mul\(16\)\)\)/.test(resolveBody) && /C\.assign\(select\(near, C\.div\(max\(ws, 1e-9\)\), select\(behind, vec4\(0, 0, 0, 1\), bestC\)\)\);/.test(resolveBody), "each new ray weighed by its bilinear weight over 1 + 16 (its ray end's gap over the depth match's share)^2, the nearest whole where none is near");
+  // The base's fix: where none is near and the nearest ray's cloud stands behind the pixel's own surface (a part of a solid thinner
+  // than the lattice), the pixel takes an empty ray ending at its surface (the march's own empty ray), not the sky's cloud whole; the
+  // composite's and the motion's taps the same where none matched.
+  ok(/const behind = bestCB\.x\.greaterThan\(re\.add\(tolN\)\);/.test(resolveBody) && /CB\.assign\(select\(near, CB\.div\(max\(ws, 1e-9\)\), select\(behind, vec4\(re, re, 0, 0\), bestCB\)\)\);/.test(resolveBody), "a pixel with no ray of its own surface near takes an empty ray at its own ray end where the nearest ray's cloud stands behind it");
+  const taps = resolve.slice(resolve.indexOf('export function traceTapsOf('), resolve.indexOf('// ---------------------------------------------------------------- the resolve'));
+  ok(/const behind = bestD\.x\.greaterThan\(distK\.add\(tol\)\);/.test(taps) && /const tr = select\(matched, acc\.div\(max\(wsum, 1e-6\)\), select\(behind, vec4\(0, 0, 0, 1\), bestL\)\)/.test(taps) && /const dd = select\(matched, accD\.div\(max\(wsum, 1e-6\)\), select\(behind, vec3\(distK, 0, 0\), bestD\)\)/.test(taps), "the composite's taps where none matched: an empty ray at the pixel where the nearest texel's cloud stands behind it (no sky cloud on a solid's fringe)");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph) && /const vel = select\(some, vSum\.div\(max\(wSum, 1e-9\)\), vec2\(0\)\);/.test(graph) && /const meanD = select\(some, dSum\.div\(max\(wSum, 1e-9\)\), endD\);/.test(graph), "that empty ray is the march's own for a ray that met no cloud: its distances its end, no drift");
+}
+
+// ------------------------------------------------------------------------------------------------ 4. his history: wFresh, wStale, the Lagrange cubic
+{
+  const T = CLOUD_TUNE;
+  ok(T.freshWind === 0.75 && T.staleCalm === 1 / 64 && T.staleWind === 0.5 && T.staleMost === 0.75 && T.turnShare === 0.5 && T.turnFull === 0.01 && T.windFull === 500, 'the starts, his: 0.75, 1/64, 1/2, 3/4, a half at a hundredth of a radian, 500');
+  ok(freshShareOf(SHAPE_NUM, 0, 0.75) === 1 && freshShareOf(SHAPE_NUM, 1, 0.75) === 0.75 && near(freshShareOf(SHAPE_NUM, 0.5, 0.75), 0.875, 1e-12), 'a marched pixel takes mix(1, 0.75, s) of its new ray: the whole in calm air');
+  ok(staleShareOf(SHAPE_NUM, 0, 0, 1 / 64, 0.5, 0.75) === 1 / 64 && staleShareOf(SHAPE_NUM, 0, 1, 1 / 64, 0.5, 0.75) === 0.5 && staleShareOf(SHAPE_NUM, 0.5, 1, 1 / 64, 0.5, 0.75) === 0.75 && near(staleShareOf(SHAPE_NUM, 0.1, 0.5, 1 / 64, 0.5, 0.75), 0.1 + (1 / 64 + 0.5) / 2, 1e-12), 'every other pixel leans clamp(turn + mix(1/64, 1/2, s), 1/64, 3/4) toward the new rays');
+  ok(windShareOf(SHAPE_NUM, 0, 500) < 1e-5 && near(windShareOf(SHAPE_NUM, 125, 500), 0.5, 1e-12) && windShareOf(SHAPE_NUM, 500, 500) === 1 && windShareOf(SHAPE_NUM, 5000, 500) === 1, "the wind's share is the root of the drift over 500 m/s, held to one");
+  ok(turnTermOf(0) === 0 && near(turnTermOf(0.005), 0.25, 1e-12) && turnTermOf(0.01) === 0.5 && turnTermOf(1) === 0.5, "the turn's term is a half times 100 times the turn, held to one");
+  const u = newReuseUniforms();
+  writeReuseDials(u);
+  ok(u.rd0.x === 0.75 && u.rd0.y === 1 / 64 && u.rd0.z === 0.5 && u.rd0.w === 0.75 && u.rd2.y === 500, 'the dials go to the card field by field');
+  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = select\(held, select\(fresh, wFresh, wStale\), float\(1\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
+  ok(/const light = max\(mix\(Hn, C, w\), vec4\(0\)\);/.test(resolveBody), 'the resolved light is mix(history, new, weight), never under nought');
+  // The Lagrange cubic: through its four texels, so a cubic is drawn back exactly, and its weights sum to one.
+  const f = (x: number): number => 0.3 * x * x * x - 1.2 * x * x + 0.7 * x + 2;
+  let exact = true;
+  let one = true;
+  for (let x = 0; x <= 1; x += 1 / 32) {
+    const w = lagrangeWeightsWith(SHAPE_NUM, x);
+    exact = exact && near(w[0] * f(-1) + w[1] * f(0) + w[2] * f(1) + w[3] * f(2), f(x), 1e-12);
+    one = one && near(w[0] + w[1] + w[2] + w[3], 1, 1e-12);
+  }
+  const w0 = lagrangeWeightsWith(SHAPE_NUM, 0);
+  ok(exact && one && w0[1] === 1 && w0[0] === 0 && w0[2] === 0 && w0[3] === 0, 'the history fetch is the interpolating Lagrange cubic (a cubic drawn back exactly, the weights summing to one, a texel read on its place as it is)');
+  // (The second load of a history texel whole is the base's same-surface rule, below.)
+  ok((resolveBody.match(/hl\.load\(at\)/g) ?? []).length === 2 && /for \(let j = 0; j < 4; j\+\+\) \{\n\s*for \(let i = 0; i < 4; i\+\+\) \{/.test(resolveBody) && /i0\.add\(vec2\(i - 1, j - 1\)\)/.test(resolveBody) && /lagrangeWeightsWith\(o, fx\.x\)/.test(resolveBody) && /lagrangeWeightsWith\(o, fx\.y\)/.test(resolveBody), "sixteen point loads, at -1 to 2 each way, weighed by the rule's x and y weights");
+}
+
+// ------------------------------------------------------------------------------------------------ 5. no clamp, no distance test; the base's surface test; our motion and resets
+{
+  const clampLines = resolveBody.split('\n').filter((l) => l.includes('clamp('));
+  const indexClamps = clampLines.filter((l) => /clamp\(.*, vec2\(0\), (?:qMax|hMax|size\.sub\(1\))\)/.test(l));
+  ok(clampLines.length === indexClamps.length && clampLines.length === 3, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the cubic's and the same-surface rule's): no box of the new rays round the history`);
+  ok(!/boxOk|dLo|dHi|distOkOf|sameSurface|clampWiden|historySharp|nearW|keepF|wFloor|moving|motionPx|youngMost|heldK|staleHeld/.test(resolveBody), 'no distance test, no switch for the same-surface rule, no motion weight, no young mean, no held keep');
+  // Our ray-end test (its tolerance the pixel's own ray end's share, `surfaceMatch`, plus metres, `surfaceMatchM`, and the camera's move)
+  // and its same-surface rule: the history is used only where it was marched against the surface this pixel's ray meets now, so no ghost
+  // stands over his character or a hull and no hole is left where one stood.
+  ok(/const endTol = re\.mul\(R\.rd1\.x\)\.add\(length\(R\.dc\.xyz\)\.mul\(DIST_UNIT\)\)\.add\(R\.rd1\.y\)/.test(resolveBody) && /const ok = select\(endDev\(HD\.y\)\.lessThan\(endTol\), float\(1\), float\(0\)\)/.test(resolveBody), "the history's own ray end (its y) against this pixel's, within the share, the metres and the camera's move");
+  // The base's fix: the reach flips between `reach` and `stormReach` as storms come and go (no reset), so two ray ends each at their
+  // own frame's reach are one surface (the nearer reach less a thousandth, in kilometres, the lane `rd2.w`).
+  ok(/const farK = R\.rd2\.w;/.test(resolveBody) && /const atReach = re\.greaterThanEqual\(farK\);/.test(resolveBody) && /const endDev = \(hy: Any\): Any => select\(atReach\.and\(hy\.greaterThanEqual\(farK\)\), float\(0\), abs\(hy\.sub\(re\)\)\);/.test(resolveBody), "two ray ends each at their frame's reach are one surface: the sky's history is not refused when the reach flips with the storms");
+  {
+    const u2 = newReuseUniforms();
+    writeReuseDials(u2);
+    const want = Math.min(CLOUD_TUNE.reach, CLOUD_TUNE.stormReach) * 0.001 * (1 - 1e-3);
+    ok(near(u2.rd2.w, want, 1e-12) && u2.rd2.w < CLOUD_TUNE.reach * 0.001 && u2.rd2.w < CLOUD_TUNE.stormReach * 0.001, `the lane is the nearer reach less a thousandth, in kilometres (${u2.rd2.w.toFixed(3)})`);
+  }
+  ok(/If\(ok\.lessThan\(0\.5\)\.and\(onPic\)\.and\(h\.front\), \(\) => \{/.test(resolveBody) && /const dev = endDev\(dq\.y\);/.test(resolveBody) && /If\(bestDev\.lessThan\(endTol\), \(\) => \{\n\s*const at = ivec2\(bestQ\);\n\s*H\.assign\(vec4\(hl\.load\(at\)\)\);\n\s*HD\.assign\(vec4\(hd\.load\(at\)\)\);\n\s*ok\.assign\(1\);/.test(resolveBody), "the same-surface rule: where it fails, the nearest of the history texels round its place whose ray ended at this surface, taken whole");
+  // The base's fix: the three by three round the texel the place stands in (at rest the place sits on a texel's middle, where the
+  // bilinear two by two missed a matching texel above or to the left), its own first, then its sides, then its corners.
+  const order = RESOLVE_MOD.SAME_SURFACE_ORDER;
+  const offs = new Set(order.map(([i, j]) => `${i},${j}`));
+  ok(order.length === 9 && offs.size === 9 && order.every(([i, j]) => Math.abs(i) <= 1 && Math.abs(j) <= 1) && order[0][0] === 0 && order[0][1] === 0 && order.slice(1, 5).every(([i, j]) => Math.abs(i) + Math.abs(j) === 1), 'the same-surface rule looks at the nine texels round the place, its own first, its sides before its corners');
+  ok(/const hb = floor\(huv\.mul\(size\)\)\.toVar\('swgCloudRSb'\);/.test(resolveBody) && /for \(const \[i, j\] of SAME_SURFACE_ORDER\) \{/.test(resolveBody) && (resolveBody.match(/hd\.load\(ivec2\(qh\)\)/g) ?? []).length === 1, "the card walks those nine round the texel the place stands in (one load each, only where the history is refused)");
+  ok(/const held = onPic\.and\(h\.front\)\.and\(ok\.greaterThan\(0\.5\)\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\);/.test(resolveBody) && /const h = historyUvOf\(dir, CB\.y\.div\(DIST_UNIT\), CB\.zw, R\);/.test(resolveBody), "ours: each pixel's history found from its own distance (his point, the march's y) and drift and the camera's move; a reset, off the picture, behind the camera or another surface takes the new value whole");
+  const u1 = newReuseUniforms();
+  writeReuseDials(u1);
+  ok(CLOUD_TUNE.surfaceMatch === 0.12 && CLOUD_TUNE.surfaceMatchM === 4 && u1.rd1.x === 0.12 && u1.rd1.y === 4 * 0.001 && u1.rd1.w === CLOUD_TUNE.depthMatch, "the test's starts are C3's (0.12 of the ray end, 4 m), handed to the card in kilometres beside the depth match");
+  ok(/const meanK = select\(held, mix\(HD\.x, CB\.x, w\), CB\.x\);/.test(resolveBody) && /return RESOLVE_OUT\(light, vec4\(meanK, re, CB\.z, CB\.w\)\);/.test(resolveBody), "the history carries the haze's distance (x) for the composite and the motion, its own ray end in y");
+  // (The far step's share, shortest and longest, `grow`, `nearStep` and `farStep`, are the far part's.)
+  const gone = ['nearReach', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
+  const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);
+  ok(left.length === 0, `the replaced parts' dials are gone with them (${gone.length}${left.length ? `; left: ${left.join(', ')}` : ''})`);
+  const fresh = ['evenReach', 'startShare', 'fadeElev', 'fadeBase', 'freshWind', 'staleCalm', 'staleWind', 'staleMost', 'turnShare', 'turnFull', 'windFull', 'surfaceMatch', 'surfaceMatchM'];
+  ok(fresh.every((k) => k in CLOUD_TUNE && k in CLOUD_TUNE_RANGE), "his numbers are dials, each with its range");
+  ok(!('stepAt' in TUNE_MOD) && !('cloudStepOf' in TUNE_MOD) && !('clearStrideOf' in TUNE_MOD) && !('motionShareOf' in RESOLVE_MOD) && !('subPixelOf' in RESOLVE_MOD) && !('TILE_ORDER' in RESOLVE_MOD) && !('bsplineCellsOf' in RESOLVE_MOD), "the replaced rules are gone: the steps' growth, the stride, the motion weight, the two by two's order, the held blur");
+}
+
+// ------------------------------------------------------------------------------------------------ 6 and 7. the far blur off; his fade
+{
+  ok(!/bspline|heldSmooth|heldBlur|T12|swgCloudCHeld/i.test(comp.replace(/\/\/.*$/gm, '')), 'the held smoothing past 250 m is off: the composite reads no B-spline');
+  ok(/traceTapsOf\(/.test(comp), "the composite's depth-matched taps stay");
+  // His fade stays a dial, started at 64, since the far steps march the clouds past 12 km it stood in for: a cloud 5 km off keeps all of
+  // its opacity, one 12 km off 1 - 2e-6, one 40 km off 0.9995, none less than 0.995 (the checks below hold his 8's rule).
+  {
+    const k = CLOUD_TUNE.fadeElev;
+    const at64 = (d: number): number => horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, CLOUD_TUNE.fadeBase, d), k);
+    ok(k === 64 && CLOUD_TUNE_RANGE.fadeElev[1] >= 64 && at64(5000) > 1 - 1e-9 && at64(12_000) > 1 - 1e-5 && near(at64(40_000), 0.9995, 2e-4) && at64(1e9) > 0.995, `his fade's k starts at 64: ${at64(5000).toFixed(9)} at 5 km, ${at64(12_000).toFixed(7)} at 12, ${at64(40_000).toFixed(5)} at 40, ${at64(1e9).toFixed(4)} at the farthest`);
+  }
+  const fade = (s: number): number => horizonFadeOf(SHAPE_NUM, s, 8);
+  let formula = true;
+  for (let s = -1; s <= 1; s += 1 / 64) {
+    const c = Math.min(Math.max(s + 0.1, 0), 1);
+    formula = formula && near(fade(s), (1 - Math.exp(-8 * c)) ** 3, 1e-12);
+  }
+  ok(formula && fade(-0.1) === 0 && fade(-0.5) === 0 && near(fade(0), (1 - Math.exp(-0.8)) ** 3, 1e-12), `the fade is (1 - exp(-8 clamp(sin e + 0.1)))^3: nought 5.7 degrees under the horizon, ${fade(0).toFixed(3)} at it, ${fade(0.2).toFixed(3)} at sin e 0.2, ${fade(1).toFixed(4)} overhead`);
+  // After the round's check: the sine his fade reads is worked from the cloud's distance (his camera stood on the ground under a shell
+  // 1,500 m up, where the ray's elevation told how far off its cloud was); read as the elevation it took every deck under the eye whole.
+  ok(CLOUD_TUNE.fadeBase === 1500, "the height his fade was made for: 1,500 m, his shell's base");
+  let his = true;
+  for (let deg = 0.5; deg <= 90; deg += 0.5) {
+    const s = Math.sin((deg * Math.PI) / 180);
+    his = his && near(horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, 1500, 1500 / s), 8), fade(s), 1e-9);
+  }
+  const at = (d: number): number => horizonFadeOf(SHAPE_NUM, fadeSineOf(SHAPE_NUM, 1500, d), 8);
+  ok(his, 'from the ground under a flat deck 1,500 m up, the distance gives his fade by elevation to the number at every half degree');
+  const whole = (1 - Math.exp(-8)) ** 3;
+  ok(near(at(0), whole, 1e-12) && near(at(500), whole, 1e-12) && near(at(1500), whole, 1e-12) && near(at(3000), fade(0.5), 1e-12) && near(at(12_000), fade(0.125), 1e-12) && at(1e9) > 0.16, `a cloud is faded by how far off it is, never taken whole by where it lies: ${at(500).toFixed(3)} at 500 m (a deck under a ship), ${at(3000).toFixed(3)} at 3 km, ${at(5000).toFixed(3)} at 5, ${at(12_000).toFixed(3)} at 12, ${at(1e9).toFixed(3)} at the farthest`);
+  ok(/const sinE = float\(fadeSineOf\(SHAPE_NODE, T2\.x, meanD\)\);/.test(comp) && /const fade = float\(horizonFadeOf\(SHAPE_NODE, sinE, T2\.w\)\)/.test(comp) && /const tr = vec4\(taps\.tr\.rgb\.mul\(fade\), float\(1\)\.sub\(float\(1\)\.sub\(clamp\(taps\.tr\.w, 0, 1\)\)\.mul\(fade\)\)\)/.test(comp), "the composite fades the cloud's light and what it covers by the cloud's distance, the haze's");
+  ok(comp.indexOf('const meanD = ') > 0 && comp.indexOf('const meanD = ') < comp.indexOf('const sinE = '), "the distance it reads is the pixel's own, the haze's, read first");
+  ok(comp.indexOf('const fade = ') > 0 && comp.indexOf('const fade = ') < comp.indexOf('airTerms('), 'before the haze');
+  ok(/u\.t2\.w = T\.fadeElev;/.test(march) && /u\.t2\.x = sc \* T\.fadeBase;/.test(march), "the writer hands the card the fade's k and its height, times the clouds' scale");
+  ok(!/u\.t2\.x/.test(march.replace(/u\.t2\.x = sc \* T\.fadeBase;/, '')), 'nothing else writes the lane');
+}
+
+// ------------------------------------------------------------------------------------------------ what of round 1's floor still holds
+{
+  ok(!/\bsfOn\b|\bsfLeft\b|\bsfIn\b|\bsfMore\b|\bsfDs\b|\bclMiss\b|\bclMarg\b|clApp|clEase|straddl|growSearch|T10\b/.test(code), 'the surface walk, the approach and the straddle stay gone');
+  // (The empty-air jump: its walk and its test are written into the twins with the jump alone, `cloudJump.test.ts`; the programs without
+  // it build none of it.)
+  ok(!/stormGateAt|R\.gate|ungated|MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES/.test(bare('sky/clouds/cloudMarch.ts')), 'the storm light gate and the debugging builds stay gone');
+  ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance stays gone");
+  ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin');
+  const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
+  ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
+  // (The skip, at the most steps, his 256, always on, on foot and in flight: no way and no menu of ways.)
+  ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256, 'the march on the raised budget, his 256, the skip always on: no way to choose');
+  const said = tuneMarch({ footWay: 2 });
+  const back = tuneMarch({ flightWay: 1 });
+  ok(said.length === 1 && back.length === 1 && /is not a march dial/.test(said[0]) && /is not a march dial/.test(back[0]), 'a way asked on foot or in flight is refused in words (no such dial)');
+  // (Everything flight mode moved is gone: flying is drawn as on foot.)
+  const FLIGHT_ONLY = ['flightTrace', 'flightHistory', 'flightNear', 'flightClimb', 'flightHold', 'cloudStepFlight', 'clearMostFlight', 'flightWay'];
+  ok(FLIGHT_ONLY.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE)) && !('inFlight' in DYN_TUNE) && !CLOUD_TIER_KEYS.some((k) => (k as string) === 'flightTrace'), 'flying is drawn as on foot: no flight-only setting (the brief\'s part 8)');
+  ok(!('CLOUD_FLIGHT' in TUNE_MOD) && !('flightStep' in RESOLVE_MOD) && !('flightFrames' in CLOUD_REUSE_STATS), 'no flight word from the app, no flight rule, no flight counts');
+  const res = resolve.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  ok(/const react = cover\.mul\(R\.rd1\.z\)\.mul\(float\(1\)\.sub\(R\.ru\.x\)\);/.test(res) && CLOUD_TUNE.reactive === 0.05, "the reactive mark stays (the fill-in off's)");
+}
+
+console.log(`cloud2016: ${checks} checks passed`);

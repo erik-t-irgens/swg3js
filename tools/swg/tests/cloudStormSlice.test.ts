@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanDropped, typeLaneUnread } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -88,6 +89,8 @@ const setIn = (I: Any, tau: number, cam: number[]): void => {
 };
 // (`stormLeast`, a storm layer's least allowance, is part 3's own, and `stormWet`, its wetness, part 4's: nought outside a storm layer.)
 const texelNumbers = (t: Any): [string, number][] => Object.keys(t).filter((k) => typeof t[k] === 'number' && k !== 'stormLeast' && k !== 'stormWet').map((k) => [k, t[k]] as [string, number]);
+/** (A texel's numbers less the fields only the profile's third slice read, `leanLanes.ts`' `leanDropped`.) */
+const layersTexel = (t: Any): [string, number][] => texelNumbers(t).filter(([k]) => !leanDropped(k));
 const differing = (a: [string, number][], b: [string, number][]): string[] => {
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
@@ -165,7 +168,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         N.MP.evalTexel(r.stackF, r.typesF, r.planF, r.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, t);
         N.MP.texelLeastInto(r.stackF, r.planF, l, ring, tx, tz, t);
         const leastHere = t.stormLeast;
-        N.MP.profileTexelInto(t, N.MP.CLOUD_MAP_TUNE);
+        N.MP.cutTexelInto(t, N.MP.CLOUD_MAP_TUNE);
         SL.READ_IN[0] = l;
         SL.READ_IN[1] = (tx + 0.5) * tex - r.planF[o];
         SL.READ_IN[2] = (tz + 0.5) * tex - r.planF[o + 1];
@@ -255,9 +258,10 @@ const standInByHand = (types: Float32Array): Float32Array => {
       const rn = N.RUN.CLOUD_RUN;
       const ro = O.RUN.CLOUD_RUN;
       const typesO = standInByHand(ro.typesF);
-      // The tree's types are the base's with the stand-in (its free lane p2.z what cumulonimbus's thickness stands over its own column).
+      // The tree's types are the base's with the stand-in (its free lane p2.z what cumulonimbus's thickness stands over its own column; the
+      // lanes no program reads, a type's anvil, billows and erosion, written nought, `typeLaneUnread`).
       const tn = rn.typesF;
-      if (!(tn.every((v: number, k: number) => Object.is(v, k === CB * TV + 10 ? tn[CB * TV + 11] - tn[TW * TV + 11] : typesO[k])))) reachBad.push(`stack ${si} level ${level}: the types' layout`);
+      if (!(tn.every((v: number, k: number) => (typeLaneUnread(k) ? v === 0 : Object.is(v, k === CB * TV + 10 ? tn[CB * TV + 11] - tn[TW * TV + 11] : typesO[k]))))) reachBad.push(`stack ${si} level ${level}: the types' layout`);
       for (let l = 0; l < rn.count; l++) {
         if (N.ST.STORM_LAYERS[l * 4] > 0.5) {
           if (far) farLayers++;
@@ -273,12 +277,13 @@ const standInByHand = (types: Float32Array): Float32Array => {
             const tN = new N.MP.TexelOut();
             const tO = new O.MP.TexelOut();
             N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
-            N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+            N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
             O.MP.evalTexel(stackO, typesO, rn.planF, rn.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
             O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
             // (The reach is towering's thickness over the deck's tallest, which no one packed row of the base's gives: it is held below.
             // The profile's grade and scale are worked from it, and a low layer's slice never stores them.)
-            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || nm === 'stormWet' || (tN.high < 0.5 && (nm === 'grade' || nm === 'scale'));
+            // (The fields only the profile's third slice read, the grade and the scale among them, are out of both, `leanLanes.ts`.)
+            const skip = (nm: string): boolean => nm === 'reach' || nm === 'high' || nm === 'stormLeast' || nm === 'stormWet' || leanDropped(nm);
             const a = texelNumbers(tN).filter(([nm]) => !skip(nm));
             const b = texelNumbers(tO).filter(([nm]) => !skip(nm));
             texBad.push(...differing(a, b).map((d) => `stack ${si} level ${level} layer ${l} ring ${ring}: ${d}`));
@@ -364,6 +369,9 @@ const standInByHand = (types: Float32Array): Float32Array => {
     T.RUN.CLOUD_RUN.attach({ planetId: 'yavin4', packId: 'yavin4', weights: N.WS.climateFor('yavin4', 5), groundY: GY, renderer: null });
     T.ST.STORM_TUNE.on = 1;
   }
+  // (No world starts with its Middle deck: added here by the console's own edit where the base's start holds it, between the low and
+  // the high decks, so the deck is compared with the base's as it lays.)
+  N.RUN.cloudsDebug({ layer: { add: 'middle', at: 1 } });
   const bad: string[] = [];
   let plain = 0;
   for (const level of [0.5, 2.5, 3.8]) {
@@ -379,7 +387,8 @@ const standInByHand = (types: Float32Array): Float32Array => {
       const holds = [4, 5, 6].some((j) => rn.stackF[s + j] === CB);
       if (holds) continue;
       plain++;
-      for (let k = 0; k < V; k++) if (!Object.is(rn.stackF[s + k], ro.stackF[s + k])) bad.push(`level ${level} layer ${l} stack ${k}`);
+      // (A high deck's flag, s6.w at one in the base, is packed nought here.)
+      for (let k = 0; k < V; k++) if (!Object.is(rn.stackF[s + k], ro.stackF[s + k]) && !(k === 27 && ro.stackF[s + k] === 1 && rn.stackF[s + k] === 0)) bad.push(`level ${level} layer ${l} stack ${k}`);
       for (const ring of [0, 1]) {
         for (let k = 0; k < 30; k++) {
           const tx = (rnd() - 0.5) * 60;
@@ -387,10 +396,10 @@ const standInByHand = (types: Float32Array): Float32Array => {
           const tN = new N.MP.TexelOut();
           const tO = new O.MP.TexelOut();
           N.MP.evalTexel(rn.stackF, rn.typesF, rn.planF, rn.mf, N.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tN);
-          N.MP.profileTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
+          N.MP.cutTexelInto(tN, N.MP.CLOUD_MAP_TUNE);
           O.MP.evalTexel(ro.stackF, ro.typesF, ro.planF, ro.mf, O.MP.CLOUD_MAP_TUNE, l, ring, tx, tz, tO);
           O.MP.profileTexelInto(tO, O.MP.CLOUD_MAP_TUNE);
-          bad.push(...differing(texelNumbers(tN), texelNumbers(tO)).map((d) => `level ${level} layer ${l} ring ${ring}: ${d}`));
+          bad.push(...differing(layersTexel(tN), layersTexel(tO)).map((d) => `level ${level} layer ${l} ring ${ring}: ${d}`));
         }
       }
     }
@@ -555,18 +564,19 @@ const standInByHand = (types: Float32Array): Float32Array => {
   ok(body.includes('const storm: StormCore<Any> = { k: sv.z, kd: sv.w, fill: cbB.z, cells: cbB.x, density: cbB.y, gs: cbA.x, ge: cbA.y, typeV: cbA.z, kb: sv.y, kbd: tw.x };') && body.includes('const a = recipeStormAdjustOf(SHAPE_NODE, place, cur, q1.x, s0, Q, storm, {} as StormAdjust<Any>);') && body.includes('pairAt, {} as RecipePlace<Any>);'), "the slice's core weight and premultiplied top (and the broad base's pair), and the storm block, move the place through the composition the twins and the tests run (`recipeStormAdjustOf`), the place itself the build before's wiring");
   // (Part 4: the blend is `stormSheetOf`'s, part 3's a (1 - k) + max(b, 0) k to the bit with no life change: `cloudStormLife.test.ts`.)
   ok(body.includes('sheet.assign(stormSheetOf(SHAPE_NODE, sheet, cbS, sv.z, rq(int(RQ_AT.cb + 4)).xyz, lv.x, rq(int(RQ_AT.cb + 5)).xyz, lv.y));') && body.includes('const reach = q2.w.sub(q2.z).div('), "the place's own Carving, Wispy edges and Thickness blend toward cumulonimbus's own by k (a (1 - k) + b k), and a type's own column is its thickness less p2.z");
-  ok(march.includes("const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP, readG);") && march.includes('pairAtL, { x: null, W: null, wet: null });'), "the lit sample reads the slice with its place and hands it to its light steps, whose code is the build before's (their own covers are the map's, a storm core's allowance in them: nothing read or worked more in a light step)");
+  ok(march.includes("const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);") && march.includes('pairAtL, { x: null, W: null, wet: null });'), "the lit sample reads the slice with its place and hands it to its light steps, whose code is the build before's (their own covers are the map's, a storm core's allowance in them: nothing read or worked more in a light step)");
   const gpuText = src('src/sky/clouds/cloudMapGpu.ts');
   // (Part 4: the rings' one tap reads the life page and lay its rain in the wetness too; parts 5 and 6: its w is the allowance itself,
   // "Storm core fill" times the largest of the core's, the broad base's and the ring's weights, the slice's.)
-  ok(gpuText.includes('out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStorm = [this.stormNode, this.nearNode, this.farNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
+  // (The map's one list with the slice is the gathering one, the slots' reset first and the bound last.)
+  ok(gpuText.includes('out3.assign(vec4(max(out3.x, sk.w), out3.y, max(out3.z, sk.z), out3.w));') && gpuText.includes('this.withStormJ = [this.jumpResetNode, stormJ, nearJ, farJ, this.jumpConvertNode];'), "the map's rings write a storm layer's cut cover the larger of its own and \"Storm core fill\" times the slice's k (the slice's compute first in the pass), as the twin's `cutTexelInto` does");
   const light = march.slice(march.indexOf('function cutLightFn('), march.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake"));
   ok(!/stormAt|STORM/.test(light), 'the light function itself reads no slice');
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
   ok(gpu.includes('const s = stormSlotOf(MAP_NODE, dx, dz, e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);') && gpu.includes('const dx = e0.x.sub(px)') && gpu.includes('const score = select(k.greaterThan(0), k, float(-1).sub(s.r));'), "the map's compute is the twin's rule: `stormSlotOf` over nodes, the largest k or, where none is over nought, the nearest");
-  // (The empty-air jump's variants of the six, its resets and its bound after them, 3 December.)
-ok(/this\.nearPartNode, this\.farPartNode, this\.stormNode, this\.stormPartNode(, \.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ)?\]\);/.test(gpu), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
-  ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 4 * CLOUD_LAYER_MAX && SL.STORM_LIFE_PAGE0 === 2 * CLOUD_LAYER_MAX && SL.STORM_GATE_PAGE0 === 3 * CLOUD_LAYER_MAX, "the slice is a 16-bit float array picture on the far ring, two pages a layer (part 4's life pages after them all, row 24a's item 7's gate pages after those)");
+  // (The empty-air jump's variants of the six, its resets and its bound after them, 3 December: warmed alone, the map's computes.)
+  ok(/compileComputeAsync\(\[\.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ\]\);/.test(gpu), "the storm slice's two computes are warmed with the map's (no frame waits on them)");
+  ok(/this\.storm = this\.array\(CLOUD_MAP_RINGS\.far\.size, 'clouds\.storm', STORM_SLICE_PAGES, THREE\.HalfFloatType\);/.test(gpu) && SL.STORM_SLICE_PAGES === 3 * CLOUD_LAYER_MAX && SL.STORM_LIFE_PAGE0 === 2 * CLOUD_LAYER_MAX && !('STORM_GATE_PAGE0' in SL), "the slice is a 16-bit float array picture on the far ring, two pages a layer (part 4's life pages after them all; row 24a's item 7's gate pages after those are out with the gate)");
   const st = src('src/sky/clouds/cloudStorm.ts');
   ok(st.includes('for (let k = 0; k < 10; k++) types[c + k] = types[t + k];') && st.includes('types[c + 10] = types[c + 11] - types[t + 11];'), "the stand-in: cumulonimbus's packed row towering's, its thickness kept, its free lane what that stands over towering's");
 }

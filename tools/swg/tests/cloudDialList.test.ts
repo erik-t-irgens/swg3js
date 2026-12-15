@@ -5,7 +5,7 @@
 //   2. every label is plain words (no code name) and every note says what the dial does;
 //   3. every key the game reads is reachable from a slider (the march, the look, the density, his recipe, the situations, the scale,
 //      the map's tune, the ships' ceiling, the type curves, every sheet's base and situation, every layer's own), and what was taken
-//      out is what nothing reads (the low types' curves of ours' profile, which draws only alto and cirro layers);
+//      out is what nothing reads (the profile's density and its type curves are out of every program);
 //   4. the place list is the game's own: the map window's worlds and its sections of each world's named places, handed by the app
 //      from the galaxy tab's own reader; Here is the default and the quiet stage is kept by name;
 //   5. the kept sky: what it holds, its pin in the debug menu's own store (one at a time, the menu's other pins left), a reload
@@ -17,14 +17,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLOUD_ADVANCED, CLOUD_STALE_DIALS, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
+import { CLOUD_ADVANCED, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { CLOUD_RUN, CLOUD_IN, cloudDialSet, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
-import { PROFILE_CURVE_RANGE, PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
+import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
-import { CLOUD_HIGH_TYPES, CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
 import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
 import { KEPT_ARGS_MOST, KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
@@ -96,7 +96,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(bad.length === 0, `every label plain words and every dial a note (${bad.slice(0, 6).join('; ')})`);
   // The tabs the brief names: the Situations, the March and the Look by their plain words.
   const label = (k: string) => set.groups.flatMap((g) => g.dials).find((d) => d.key === k)?.label;
-  ok(label('tune.situations.morningAt') === 'Morning: whole at' && label('tune.situations.sizeEase') === 'Sizes follow the weather over' && label('tune.march.steps') === 'Most steps looking up' && label('tune.look.powder') === 'Dark thin edges (powder)', 'morningAt, sizeEase, steps and powder read as words');
+  ok(label('tune.situations.morningAt') === 'Morning: whole at' && label('tune.situations.sizeEase') === 'Sizes follow the weather over' && label('tune.march.steps') === 'Give way down to, looking up' && label('tune.look.powder') === 'Dark thin edges (powder)', 'morningAt, sizeEase, steps and powder read as words');
 }
 
 // ---- 3. every key the game reads reachable; what was taken out is read by nothing
@@ -123,7 +123,6 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     'reset',
     'keep',
   ];
-  for (const t of CLOUD_TYPES) if (CLOUD_HIGH_TYPES.has(t)) for (const k of Object.keys(PROFILE_CURVE_RANGE)) want.push(`tune.profileTypes.${t}.${k}`);
   for (const type of SHEET_TYPES) {
     for (let s = -1; s < SITUATIONS.length; s++) {
       for (const k of SHEET_KEYS) {
@@ -147,15 +146,17 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(CLOUD_TYPE_TUNE.cirrus.stretch === 3.5 && dialMoved(set, stretch) && movedArgs(set).includes('types: { cirrus: { stretch: 3.5 } }'), `a type's slider sets its row and copies out as the console's line (${movedArgs(set)})`);
   stretch.set(stretchWas);
   ok(CLOUD_TYPE_TUNE.cirrus.stretch === stretchWas && !dialMoved(set, stretch), 'and back');
-  // The stale: the low types' curves of ours' profile, which only a layer whose every type is alto or cirro reads.
-  const stale = CLOUD_TYPES.filter((t) => !CLOUD_HIGH_TYPES.has(t)).flatMap((t) => Object.keys(PROFILE_CURVE_RANGE).map((k) => `tune.profileTypes.${t}.${k}`));
-  ok(stale.every((k) => !keys.has(k)) && CLOUD_STALE_DIALS.length === 1 && /cloudLayerHigh/.test(CLOUD_STALE_DIALS[0].why), "the low types' profile curves are taken out, and the list says why");
+  // No slider or key of the profile's type curves, `tune.profileTypes`, is left, and each type's row holds only what the game reads:
+  // the slots the older density models alone read (anvil spread, billows, erosion) are out of the row and refused in words.
+  const goneRow = CLOUD_TYPES.flatMap((t) => ['anvil', 'billow', 'erosion'].map((k) => `tune.types.${t}.${k}`));
+  ok(![...keys].some((k) => k.startsWith('tune.profileTypes.')) && goneRow.every((k) => !keys.has(k)) && CLOUD_TYPES.every((t) => !('anvil' in CLOUD_TYPE_TUNE[t]) && !('billow' in CLOUD_TYPE_TUNE[t]) && !('erosion' in CLOUD_TYPE_TUNE[t])), "the profile's type curves are out, and no type's row holds an anvil spread, billows or erosion");
+  const saidRow = cloudsDebug({ tune: { types: { cumulus: { billow: 0.5 } } } }) as Any;
+  ok(!('billow' in CLOUD_TYPE_TUNE.cumulus) && (saidRow.said ?? []).some((w: string) => /"billow" is not a slot/.test(w)), `a gone slot of a type's row set from the console is refused in words (${(saidRow.said ?? []).join('; ')})`);
   const layers = read('src/sky/clouds/cloudLayers.ts');
-  ok(/out\[o \+ 27\] = cloudLayerHigh\(L\.types\) \? 1 : 0;|cloudLayerHigh\(/.test(layers) && /export function cloudLayerHigh\(types: readonly string\[\]\): boolean \{\n  if \(types\.length === 0\) return false;\n  for \(const t of types\) if \(!CLOUD_HIGH_TYPES\.has\(t\)\) return false;/.test(layers), "ours' profile is a layer's only where its every type is alto or cirro (`cloudLayerHigh`, the stack's high flag)");
-  // Their console keys still take a number (a line or a bench that sets one keeps working).
+  ok(!/cloudLayerHigh|CLOUD_HIGH_TYPES/.test(layers.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')) && /out\[o \+ 27\] = 0;/.test(layers), "no layer is high: the flag's function and set are out, s6.w packed nought");
+  // A line that sets them is told so, in words (a bench or a kept line that sets one keeps running).
   const said = cloudsDebug({ tune: { profileTypes: { cumulus: { topFrom: 0.41 } } } }) as Any;
-  ok(!(said.said ?? []).some((w: string) => /not/.test(w)), 'a stale curve set from the console is still taken, in silence');
-  cloudsDebug({ tune: { profileTypes: { cumulus: { topFrom: (set.shipped.get('tune.profileTypes.cumulus.topFrom') as number | undefined) ?? 0.5 } } } });
+  ok((said.said ?? []).some((w: string) => /profileTypes/.test(w) && /\bout\b/.test(w)), 'a curve of the profile set from the console is refused in words');
   // A slider reaches its record through the console's own setter.
   const d = set.groups.flatMap((g) => g.dials).find((x) => x.key === 'tune.recipe.cumulusFrom') as NumberDial;
   d.set(0.33);

@@ -12,11 +12,10 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { JUMP_STATE } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 // (The density model was once switched both ways inside the windows; one model is drawn since the shape rebuild's step 2, its
 // dials, frames and curves written every frame.)
@@ -39,7 +38,7 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
@@ -78,7 +77,7 @@ CLOUD_FEED.count = n;
 CLOUD_FEED.drift = drift;
 CLOUD_FEED.layers = layers;
 CLOUD_FEED.version = 1;
-/** Pass 3, wave 2 (maker T): the middle of the first layer's band, where a ship is in flight mode. */
+/** Pass 3, wave 2 (maker T): the middle of the first layer's band, where a ship flies. */
 const inBand = (stack[0] + stack[1]) / 2 + 0.5;
 const fade ={ overcast: 0.5, dust: 0.25, kept: 0.5, sheets: 0.5 };
 const st = new Float64Array(4);
@@ -107,14 +106,11 @@ function frame(): void {
   ctx.frame = st[0];
   fade.kept = stormFadeOf(fade.overcast, fade.dust, 0, cloudsMarching());
   fade.sheets = cloudsMarching() ? 0 : 1;
-  // Pass 3, wave 2 (maker T): a ship flown into the low layer's band and out again every 300 frames (flight mode in and out,
-  // its hold run out), and a cut every 500 (the history's reset).
+  // Pass 3, wave 2 (maker T): a ship flown into the low layer's band and out again every 300 frames, and a cut every 500 (the
+  // history's reset). The ship's camera in the band is drawn as on foot.
   const k = st[0] % 600;
-  CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
-  // The flight flip (4 December): the map's slots valid (the stand-in map gathers nothing), so the flights take the skip's lane and its
-  // program and the ground the raised budget's, flipping at each entry and exit.
-  JUMP_STATE.valid = true;
+  // (Flights and ground both take the most steps.)
   ctx.cameraCut = st[0] % 500 === 0;
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
@@ -182,5 +178,5 @@ for (let i = 0; i < 400 && (pass as unknown as { reads: number }).reads !== 3; i
 const lowReads = (pass as unknown as { reads: number }).reads;
 const low = await measure(20_000);
 setCloudTier('high');
-console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, jumpFrames: CLOUD_MARCH_STATS.jumpFrames, drawn: CLOUD_MARCH_STATS.drawn }));
+console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, drawn: CLOUD_MARCH_STATS.drawn }));
 process.exit(0);

@@ -69,7 +69,7 @@ import {
   type CloudMapTune,
 } from '../../../src/sky/clouds/cloudMap.ts';
 import { SHIPPED_HEAP_KEY, SHIPPED_LUTS } from '../../../src/sky/clouds/cloudMapTables.ts';
-import { cloudStartFor } from '../../../src/sky/clouds/cloudClimate.ts';
+import { cloudDeckFor, cloudStartFor } from '../../../src/sky/clouds/cloudClimate.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -491,8 +491,9 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   const decks: CloudLayer[] = [];
   for (const w of ['naboo', 'endor', 'lok', 'tatooine']) {
     const s = cloudStartFor(w, w, null).layers;
-    decks.push(s[2]);
-    if (w === 'naboo' || w === 'lok') decks.push(s[1]);
+    decks.push(s[1]);
+    // (No world starts with its Middle deck; held here as it lays when he adds it, `cloudDeckFor`.)
+    if (w === 'naboo' || w === 'lok') decks.push(cloudDeckFor('middle', w, w));
   }
   let jumps = 0;
   let places = 0;
@@ -509,7 +510,8 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   }
   ok(jumps === 0, `no place pops as the level eases across 1.5, where the wetness leaves nought (${jumps} of ${places} places of ${decks.length} decks jump; part B: 2,256 of 200,000 on the cirrus decks)`);
   // At `regionK` under one a clear region holds a sliver of cover, which must lay a sliver, not a speckle of whole places.
-  const L = cloudStartFor('naboo', 'naboo', null).layers[2];
+  // (Naboo's High deck, the start's second.)
+  const L = cloudStartFor('naboo', 'naboo', null).layers[1];
   const k1 = new World([L], 1, { weatherAmp: 0, regionK: 1 });
   const k9 = new World([L], 1, { weatherAmp: 0, regionK: 0.999 });
   let m1 = 0;
@@ -578,7 +580,8 @@ const coverNowOf = (L: CloudLayer, lv: number): number => {
   let off = 0;
   let offUnheld = 0;
   for (const [w, d] of [['taanab', 0], ['taanab', 1], ['naboo', 0], ['endor', 0], ['kashyyyk', 0]] as const) {
-    const L = cloudStartFor(w, w, null).layers[d];
+    // (No world starts with its Middle deck; the deck as it lays when he adds it, `cloudDeckFor`, is what this holds.)
+    const L = d === 0 ? { ...cloudStartFor(w, w, null).layers[d], on: true } : cloudDeckFor('middle', w, w);
     for (const lv of [0.5, 1.4, 2]) {
       const n = 30000;
       let s = 0;

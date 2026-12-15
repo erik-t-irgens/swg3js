@@ -16,7 +16,7 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
-import { CLOUD_FEED, CLOUD_FLIGHT, CLOUD_TUNE, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, CLOUD_TUNE, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
 import { RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
@@ -40,7 +40,7 @@ markMotionTarget(target);
 markSeeTarget(target);
 AIR.tables = { nodes: {}, ready: true } as Any;
 AIR.frame.on = true;
-CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {}, ringOff() {}, jumpBound() {} } as Any;
+CLOUD_FACE.face = { sample() {}, sampleProfile() {}, cutPair() {}, cutCover() {}, weights() {}, slot() {}, typeSlot() {}, frame: null, band() {} } as Any;
 CLOUD_FACE.ready = () => true;
 GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
 // On to start (his choice); this harness is the bake's, so it holds it on whatever the start.
@@ -107,8 +107,8 @@ function frame(): void {
   ctx.realTime += st[0] % 1300 === 0 ? 0.7 : 0.0333;
   CLOUD_TUNE.bakeKeep = st[0] % 1800 < 900 ? 0 : 1;
   CLOUD_TUNE.bakeFirstSweeps = st[0] % 2200 < 1100 ? 1 : 2.5;
+  // (The ship's camera in the band, every 300 frames, is drawn as on foot: there is no flight mode.)
   const k = st[0] % 600;
-  CLOUD_FLIGHT.ship = k < 300;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
   ctx.cutJump = ctx.cameraCut && st[0] % 1000 === 0;

@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, LIGHT_PROBES, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk, stormGateReachKept } from './cloudMarch.ts';
+import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
 import { CLOUD_SHADOW_TUNE, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
 import { tuneDyn } from './cloudDyn.ts';
@@ -18,10 +18,10 @@ import { tuneDyn } from './cloudDyn.ts';
 // lab's nearest cloud (`cutNear`) works his red at a place over numbers, against the place's own cut.
 import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
-import { TexelOut, evalTexel, profileTexelInto, texelLeastInto } from './cloudMap.ts';
+import { TexelOut, cutTexelInto, evalTexel, texelLeastInto } from './cloudMap.ts';
 import { tuneLook } from './cloudShape.ts';
-// The shape proof: the density's dials on the console and the menu.
-import { tuneProfile, tuneProfileType } from './cloudProfile.ts';
+// The shape proof: the extinction and the light by depth's dials on the console and the menu.
+import { tuneProfile } from './cloudProfile.ts';
 import {
   CLOUD_BAND_FLOATS,
   CLOUD_FRAME_FLOATS,
@@ -103,7 +103,7 @@ import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
 import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
-import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_GATE, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
+import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
@@ -795,8 +795,6 @@ export class CloudRun {
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
-    // (Row 24a's item 7: the storm light gate's reach first, from the dials the march reads this frame.)
-    stormGateReachKept();
     stormSliceFrameInto(this.stackF, this.count);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
@@ -1264,15 +1262,10 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
   if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
-  // The shape proof: the density's dials (`{ profile: { sharpen: 0.4 } }`), and each type's curves (`{ profileTypes: { cumulus:
-  // { topFrom: 0.4 } } }`).
+  // The shape proof: the extinction and the light by depth's dials (`{ profile: { glow: 0.8 } }`). The profile's type curves,
+  // `profileTypes`, are out with its density: a line that sets them is told so.
   if (o.profile && typeof o.profile === 'object') words.push(...tuneProfile(o.profile as Record<string, unknown>));
-  if (o.profileTypes && typeof o.profileTypes === 'object') {
-    for (const [t, ch] of Object.entries(o.profileTypes as Record<string, unknown>)) {
-      if (ch && typeof ch === 'object') words.push(...tuneProfileType(t, ch as Record<string, unknown>));
-      else words.push(`profileTypes.${t}: give an object of curves, e.g. { topFrom: 0.4 }`);
-    }
-  }
+  if (o.profileTypes !== undefined) words.push("profileTypes: the profile's type curves are out with its density; a type's curve is the cut's, tune.recipe.<type>From and To");
   // Step 2's part B: each low type's sheet (`{ sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } }`, a
   // situation's numbers its changes, null clears one; `replaceSheets: true` first puts every sheet back, as a pasted line wants), the
   // strengths' dials (`{ situations: { eveningAt: 18.5 } }`) and the lab's preview (`{ preview: { evening: 1 }, live: false }`).
@@ -1310,7 +1303,6 @@ function stormSliceReport(): Record<string, unknown> {
     slotsPerTexel: per ? (per.least === per.most ? per.least : `${per.least} to ${per.most}`) : null,
     standIn: STORM_TUNE.on > 0.5 ? "cumulonimbus drawn by towering cumulus's numbers where no storm stands (its thickness the deck's tallest)" : 'off (Storms off: cumulonimbus as packed)',
     dispatches: CLOUD_RUN.map ? CLOUD_RUN.map.stormDispatches : 0,
-    note: "clouds({ time: { part: 'storms' } }) times the slice's compute alone (a storm layer must stand)",
   };
 }
 
@@ -1464,35 +1456,9 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.check) return checkMap(r, a.check);
   // Step 6b: the march in `n` bands held to the march in one, texel for texel, on the next frame (`{ bands: 4 }`).
   if (a.bands !== undefined) return cloudBandsProbe(Number(a.bands));
-  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { arrays: 'six' }, b: {} } }`;
-  // `arrays` is 'one' or 'six', and any other field or value is refused before anything is built).
+  // Row 24a: two march programs held to each other byte for byte at one frame (`{ programs: { a: { calm: true }, b: {} } }`; any field
+  // or value it does not know is refused before anything is built).
   if (a.programs !== undefined) return cloudProgramsProbe((a.programs ?? {}) as Record<string, unknown>);
-  // Row 24a's item 2: the ceiling's march (`{ ceiling: true }`, debugging's alone): the light march to the third cone step's end and
-  // no further, built off the frame and drawn once it lands (the most the light bake could save; its light wrong past 180 m).
-  if (a.ceiling !== undefined) {
-    MARCH_ASK.ceiling = a.ceiling === true || a.ceiling === 1 || a.ceiling === 'on';
-    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => ({ ceiling: MARCH_ASK.ceiling })) : { ceiling: MARCH_ASK.ceiling };
-  }
-  // Row 24a's item 0: the light probe (`{ lightProbe: 'live' | 'today' | 'todayDetail' | 'truth' | 'off' }`, debugging's alone): a bake
-  // program with High's three live steps whose depth past them is taken live, drawn in the bake's place once the grids are whole.
-  if (a.lightProbe !== undefined) {
-    const k = LIGHT_PROBES.indexOf(a.lightProbe as never);
-    if (k < 0 && a.lightProbe !== 'off' && a.lightProbe !== false) return { said: [`lightProbe: one of ${LIGHT_PROBES.join(', ')} or 'off'`] };
-    MARCH_ASK.probe = k + 1;
-    const say = { lightProbe: MARCH_ASK.probe > 0 ? LIGHT_PROBES[MARCH_ASK.probe - 1] : 'off' };
-    return CLOUD_READS.ready ? CLOUD_READS.ready().then(() => say) : say;
-  }
-  // Row 24a's item 7 (debugging's): the storm light gate's two mutations, the proof's (`{ short: n }` its reach n far texels short, `{ anvil:
-  // false }` the anvil's term left out of the lane), `{}` both put back; the slice is written whole at the next frame.
-  if (a.gate !== undefined) {
-    const g = a.gate as Record<string, unknown> | null;
-    if (g === null || typeof g !== 'object' || Object.keys(g).some((k) => k !== 'short' && k !== 'anvil') || (g.short !== undefined && !(Number.isFinite(g.short) && Number(g.short) >= 0)) || (g.anvil !== undefined && typeof g.anvil !== 'boolean')) {
-      return { said: ["gate: { short: n } (the gate's reach n far texels short), { anvil: false } (the anvil left out of its lane), or {} (both put back)"] };
-    }
-    STORM_GATE[1] = g.short !== undefined ? Number(g.short) * STORM_SLICE_TEXEL : 0;
-    STORM_GATE[2] = g.anvil === false ? 0 : 1;
-    return { gate: { reach: Math.round(STORM_GATE[0]), short: STORM_GATE[1], anvil: STORM_GATE[2] === 1 } };
-  }
   // Row 24a's item 7: the calm twin drawn while no storm layer stands (`{ calm: true }`, as it starts), or the anvil's program held in every
   // sky (`{ calm: false }`, the bench's other half). Both are built with the pair: the switch builds nothing.
   if (a.calm !== undefined) {
@@ -1526,9 +1492,6 @@ export function cloudsDebug(o: unknown): unknown {
   if (a.time) {
     const n = typeof a.time === 'object' && a.time && Number.isFinite((a.time as { frames?: number }).frames) ? Math.max(10, Math.min(2000, Math.round((a.time as { frames: number }).frames))) : 120;
     if (!r.map || !r.map.warmed) return { time: 'the map has not landed: turn the clouds on first ({ on: true })' };
-    const part = (a.time as { part?: string }).part;
-    // Step 3's part 3: `part: 'storms'` times the storm slice's compute alone (a storm layer must stand: none, no span).
-    r.map.timePart = part === 'near' ? 1 : part === 'far' ? 2 : part === 'storms' ? 3 : 0;
     // The main thread's frame of the model, timed here (the frame reads no clock): 2,000 frames at this moment.
     const c0 = performance.now();
     for (let i = 0; i < 2000; i++) r.frame();
@@ -1541,8 +1504,7 @@ export function cloudsDebug(o: unknown): unknown {
     const bakeT = cloudPassNow()?.bakeTime(n) ?? null;
     return Promise.all([r.map.time(n), bakeT]).then(([x, bk]) => {
       r.timeFull = false;
-      if (r.map) r.map.timePart = 0;
-      return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), part: part === 'near' || part === 'far' || part === 'storms' ? part : 'both', stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
+      return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
     });
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);
@@ -1673,13 +1635,12 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
   const out: Record<string, unknown>[] = [];
   let allOk = true;
   try {
-    // Step 3's part 3: each storm layer's slice read back and held to its twin, each channel within its half float's step (the card
-    // works in 32-bit floats and stores 16; the twin in doubles), plus a ten-thousandth of a whole for the card's own rounding.
-    // Part 4: and each storm layer's life page so (k times Growing, Dying and the rain phase, and k: every lane premultiplied, as kd is).
-    // Part 5 and the second run's fixes: and page two (the base's depth, the anvil's underside and its stretch in km), whose every lane is
-    // a length, so each takes the card's 32-bit rounding by its size as page one's last lane does.
-    // (Row 24a's item 7: and the gate's page, the lane and the deck of its own's flag, each nought or one.)
-    for (const life of [false, true, 'two', 'gate'] as const)
+    // Step 3's part 3: each storm layer's slice read back and held to its twin, each channel within its half float's step (the card works in
+    // 32-bit floats and stores 16; the twin in doubles), plus a ten-thousandth of a whole for the card's own rounding. Part 4: and each
+    // storm layer's life page so (k times Growing, Dying and the rain phase, and k: every lane premultiplied, as kd is). Part 5 and the
+    // second run's fixes: and page two (the base's depth, the anvil's underside and its stretch in km), whose every lane is a length, so
+    // each takes the card's 32-bit rounding by its size as page one's last lane does.
+    for (const life of [false, true, 'two'] as const)
     for (let l = 0; l < r.count; l++) {
       if (!(sliceSnap[l * 8 + 6] > 0.5)) continue;
       const card = await map.readBackStorm(r.renderer, l, life);
@@ -1706,15 +1667,15 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
           if (odd.length < 6) odd.push([(i >> 2) % CLOUD_MAP_RINGS.far.size, Math.floor((i >> 2) / CLOUD_MAP_RINGS.far.size), i & 3, card[i], tw]);
         }
         // (Page one's and the life page's k; page two's texels any lane of which is set.)
-        if (life === 'gate' ? (i & 3) === 0 && tw > 0 : life === 'two' ? (i & 3) === 0 && (tw !== 0 || twin[i + 1] !== 0 || twin[i + 2] !== 0 || twin[i + 3] !== 0) : (i & 3) === 2 && tw > 0) {
+        if (life === 'two' ? (i & 3) === 0 && (tw !== 0 || twin[i + 1] !== 0 || twin[i + 2] !== 0 || twin[i + 3] !== 0) : (i & 3) === 2 && tw > 0) {
           cored++;
-          if (life !== 'two' && life !== 'gate') kMost = Math.max(kMost, tw);
+          if (life !== 'two') kMost = Math.max(kMost, tw);
         }
       }
       const ok = over === 0;
       allOk &&= ok;
-      const slice = life === 'gate' ? "storms gate (the lane: one where a storm's cloud stands within the gate's reach; one a deck of its own)" : life === 'two' ? "storms page two (the base's depth under the layer's top, the anvil's underside, the stretch along its axis x and z in km)" : life ? 'storms life (k times Growing, Dying and the rain phase, and the least allowance)' : "storms (the anvil's egg, the base's weight kb, k, k times the top under the layer's)";
-      out.push({ layer: l, name: r.layers[l]?.name, slice, ok, worstInSteps: Number(worstSteps.toFixed(3)), over, ...(life === 'two' || life === 'gate' ? { texelsSet: cored } : { texelsWithCore: cored, kMost: Number(kMost.toFixed(4)) }), ...(odd.length ? { past: odd } : {}) });
+      const slice = life === 'two' ? "storms page two (the base's depth under the layer's top, the anvil's underside, the stretch along its axis x and z in km)" : life ? 'storms life (k times Growing, Dying and the rain phase, and the least allowance)' : "storms (the anvil's egg, the base's weight kb, k, k times the top under the layer's)";
+      out.push({ layer: l, name: r.layers[l]?.name, slice, ok, worstInSteps: Number(worstSteps.toFixed(3)), over, ...(life === 'two' ? { texelsSet: cored } : { texelsWithCore: cored, kMost: Number(kMost.toFixed(4)) }), ...(odd.length ? { past: odd } : {}) });
     }
     for (let l = 0; l < r.count; l++) {
       if (!(snap.stack[l * CLOUD_LAYER_VEC4 * 4 + 7] > 0)) continue;
@@ -1773,7 +1734,7 @@ async function checkMap(r: CloudRun, spec?: unknown): Promise<unknown> {
         const share = over2 / card.length;
         const ok = worst <= 2;
         allOk &&= ok;
-        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : 'grade, density scale, spare, spare', ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
+        out.push({ layer: l, name: r.layers[l]?.name, ring: ring === 0 ? 'near' : 'far', slice: slice === 0 ? 'cover, mix, base, top' : "the cut's local cover, rank, wetness, towers' spot", ok, worst255: worst, over2Share: Number(share.toExponential(2)), byDiff: { 0: hist[0], 1: hist[1], 2: hist[2], 3: hist[3], more: hist[4] }, ...(odd.length ? { past: odd } : {}), ...(before ? { moved: [nx - ox, nz - oz], entering, enteringOff } : {}) });
         }
       }
     }
@@ -1836,7 +1797,7 @@ function cutNear(r: CloudRun, a: Record<string, unknown>): unknown {
     const tz = (z - I.camZ + snap.plan[o + 1]) / texel - 0.5;
     evalTexel(snap.stack, snap.types, snap.plan, snap.mf, T, layer, 0, tx, tz, t);
     texelLeastInto(snap.stack, snap.plan, layer, 0, tx, tz, t);
-    profileTexelInto(t, T);
+    cutTexelInto(t, T);
     // Step 3's part 3: the storm slice's twin at the place (its core weight k and k times how far its top stands under the layer's).
     READ_IN[0] = layer;
     READ_IN[1] = x - I.camX;
@@ -2099,10 +2060,7 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
  * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1).
  */
 const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
-  anvil: ['Anvil spread', 'How far its top spreads out sideways (the cumulonimbus anvil); nought for every other type.', 0, 1, 0.01, ''],
   cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
-  billow: ['Billowy', 'Nought wispy (cirrus) to one billowy (cumulus): which channels of the shape noise its body leans on, and how billowy its erosion turns.', 0, 1, 0.01, ''],
-  erosion: ['Erosion', 'How hard the noise eats its body.', 0, 1, 0.01, ''],
   stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind (cirrus streaks), a factor on one axis.", 0.25, 16, 0.05, '×'],
   density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
   wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
@@ -2304,8 +2262,8 @@ function advancedGroup(): DialGroup {
   }
   return {
     title: CLOUD_ADVANCED,
-    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, billows, erosion, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, billows, erosion, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
+    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
+    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
     dials,
   };
 }

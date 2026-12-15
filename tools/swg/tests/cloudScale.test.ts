@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned, leanDropped } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -70,7 +71,7 @@ const O_MP = await load(OLD, 'sky/clouds/cloudMap.ts');
 
 const { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld, cloudSpaceInto, worldOfCloudInto } = SC;
 const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, cleanLayer, BAND_UNDER } = LY;
-const { CLOUD_MAP_TUNE, CLOUD_MAP_RINGS, RING_FLOATS, TexelOut, evalTexel, profileTexelInto } = MP;
+const { CLOUD_MAP_TUNE, CLOUD_MAP_RINGS, RING_FLOATS, TexelOut, evalTexel, cutTexelInto } = MP;
 const { RECIPE_TUNE, RECIPE_ASK, RECIPE_CUT_N, newRecipePlace, newRecipeWired, recipePlaceWiredOf, recipeCutWiredOf, recipeDensityWiredOf } = RC;
 const { SHAPE_NUM } = SH;
 
@@ -135,7 +136,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The march's lanes dropped since that commit are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
@@ -216,6 +219,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         const ou: [string, number][] = [];
         numbersOf(MA.CLOUD_U, 'u', nu);
         numbersOf(O_MA.CLOUD_U, 'u', ou);
+        // (The dropped lanes out of both first, so the lanes found by place below are the same lanes.)
+        {
+          const [nl, ol] = leanAligned(nu, ou);
+          nu.splice(0, nu.length, ...nl);
+          ou.splice(0, ou.length, ...ol);
+        }
         // The one lane the base left unwritten: one over the scale, read by the march's three cloud heights (1 at scale 1).
         const at = nu.findIndex(([k]) => k === 'u.l9.w');
         if (!(at >= 0 && nu[at][1] === 1)) l9w = false;
@@ -360,11 +369,12 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
     const o = layer * 2 * RING_FLOATS;
     const texel = f.plan[o + 18];
     evalTexel(f.stack, f.types, f.plan, f.mf, T, layer, 0, (x - f.cam[0] + f.plan[o]) / texel - 0.5, (z - f.cam[2] + f.plan[o + 1]) / texel - 0.5, t);
-    profileTexelInto(t, T);
+    // (The third slice is the cut's alone, `cutTexelInto`.)
+    cutTexelInto(t, T);
     CLOUD_SCALE[0] = was;
     return t;
   };
-  const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'grade', 'scale', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
+  const SHARES = ['cover', 'mix', 'top', 'wet', 'core', 'tower', 'level', 'shower', 'steady', 'drizzle', 'localCover', 'rankMix', 'wetPlace', 'towerCut', 'towerSoft', 'coverNoGroup', 'cutShower', 'cutDrizzle', 'cells', 'reach'] as const;
   const summary: string[] = [];
   let texels = 0;
   let worstTexel = 0;
@@ -383,7 +393,6 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   let ceilingBad = 0;
   let bandsBad = 0;
   let stormyFrames = 0;
-  let stepWorst = 0;
   for (const s of [0.5, 2]) {
     for (const [si, stack] of STACKS.entries()) {
       r.setScale(1);
@@ -489,8 +498,8 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
             const rb = readsOf(f1, [q3[0], q3[1], q3[2]]);
             for (let i = 0; i < ra.length; i++) worstRead = Math.max(worstRead, wrapGap(ra[i], rb[i]));
           }
-          // Ours' noise frames at a point of this layer (the graph's lines, pinned below): the shape volume's (along and across its
-          // streak over its tile, the height over its base over the tile and its tallness) and the composite's (its turned frame).
+          // Ours' noise frames at a point of this layer (the graph's lines, pinned below): the warp's (along and across its streak over
+          // four of its tiles, the height over its base over the tile and its tallness).
           for (let k = 0; k < 40; k++) {
             const px = camS[0] + (rnd() - 0.5) * 20_000 * Math.min(1, s);
             const pz = camS[2] + (rnd() - 0.5) * 20_000 * Math.min(1, s);
@@ -506,20 +515,10 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
               const across = p[1] * c - p[0] * sn;
               const sTile = g(`u.streak[${layer}].y`);
               const upM = P[1] - f.stack[layer * V];
-              const tile = g('u.pn.w');
-              const R = MA.DETAIL_TURN as number[];
-              const da = along / tile;
-              const du = upM / tile;
-              const dc = across / tile;
               return [
-                along / sTile + g(`u.off[${layer}].x`),
                 upM / (sTile * g('u.l5.y')) + g(`u.off2[${layer}].x`),
-                across / sTile + g(`u.off[${layer}].y`),
                 along / (sTile * 4) + g(`u.streak[${layer}].z`),
                 across / (sTile * 4) + g(`u.streak[${layer}].w`),
-                da * R[0] + du * R[1] + dc * R[2] + g(`u.poff[${layer}].x`) + g('u.pn.x'),
-                da * R[3] + du * R[4] + dc * R[5] + g(`u.poff[${layer}].y`) + g('u.pn.y'),
-                da * R[6] + du * R[7] + dc * R[8] + g(`u.poff[${layer}].z`) + g('u.pn.z'),
               ];
             };
             const oa = oursOf(fs, [px, yS, pz]);
@@ -527,15 +526,18 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
             for (let i = 0; i < oa.length; i++) worstOurs = Math.max(worstOurs, wrapGap(oa[i], ob[i]));
           }
         }
-        // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and
-        // the cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is.
-        const LEN = ['u.t0.y', 'u.t0.z', 'u.t1.x', 'u.t1.z', 'u.t4.w', 'u.t6.y', 'u.t6.z', 'u.t7.x', 'u.t7.w', 'u.t10.z', 'u.t12.y', 'u.t12.w', 'u.t15.w', 'u.l1.w', 'u.l9.y', 'u.l9.z', 'u.pl5.x', 'u.pn.w', 'u.t11.x'];
-        const SAME_FRAME = /^u\.(off|off2|streak|poff|rch|pn\.[xyz]|t5\.w)/;
+        // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and the
+        // cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is. (t0.y holds his march's most
+        // in-band length, the scale times its own; the start share in t0.z is a share of a step, as it is; the far steps' shortest and
+        // longest, t14.yz, the scale times their own, their share of the distance, t0.w, and their count, t1.x, as they are.)
+        const LEN = ['u.t0.y', 'u.t1.z', 'u.l9.z', 'u.t11.x', 'u.t14.y', 'u.t14.z'];
+        const SAME_FRAME = /^u\.(off2|streak|rch)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
+          // (A lane dropped since that commit holds its first value at every scale, `leanLanes.ts`.)
+          if (leanDropped(k2) && !LEN.includes(k2)) continue;
           const vb = f1.u.get(k2) as number;
           let want = vb;
           if (LEN.includes(k2)) want = s * vb;
-          else if (k2 === 'u.t12.z') want = Math.sqrt(s) * vb;
           else if (k2 === 'u.pl0.x') want = vb / s;
           else if (k2 === 'u.l9.w') want = 1 / s;
           else if (SAME_FRAME.test(k2)) continue;
@@ -594,17 +596,6 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           }
           if (fs.nBands !== f1.nBands) bandsBad++;
         } else stormyFrames++;
-        // The step rules the march runs on its lanes (`cloudStepOf`, `clearStrideOf`): at a world distance at scale s, the scale times
-        // scale 1's at the cloud-space distance.
-        for (let k = 0; k < 200; k++) {
-          const t1 = 10 + rnd() * 60_000;
-          const base1 = 5 + rnd() * 900;
-          const a = TU.cloudStepOf(SHAPE_NUM, s * t1, s * base1, fs.u.get('u.t12.z'), fs.u.get('u.t12.w'));
-          const b = TU.cloudStepOf(SHAPE_NUM, t1, base1, f1.u.get('u.t12.z'), f1.u.get('u.t12.w'));
-          const c = TU.clearStrideOf(SHAPE_NUM, s * base1, 3.7, fs.u.get('u.t12.y'));
-          const d = TU.clearStrideOf(SHAPE_NUM, base1, 3.7, f1.u.get('u.t12.y'));
-          stepWorst = Math.max(stepWorst, Math.abs(a - s * b) / (s * b), Math.abs(c - s * d) / (s * d));
-        }
         // The rain at the camera (and coming on its ring): read off the map's four texels about the camera, world-sized, so at another
         // scale the same slow field is read at other places: a tolerance, its reason the texels'.
         for (const k2 of ['rate', 'shower', 'steady', 'drizzle', 'coming'] as const) {
@@ -623,10 +614,9 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   ok(texels > 1500 && worstTexel < 1e-6 && worstBase < 1e-9, `the map's twin at scale 0.5 and 2 at a world place is the twin at scale 1 at its cloud-space place, the same moment: every channel of its three slices (${SHARES.length} of them: cover, mix, top, wetness, core, tower, the weather field's level, the rain's kinds, the profile's grade and scale, the cut's local cover, rank, wetness and tower spot) within ${worstTexel.toExponential(1)}, and each heap's base in proportion to the scale (worst ${worstBase.toExponential(1)} of it), over ${texels} places of two stacks (${worstTexelAt || 'none off'})`);
   ok(cutPoints > 10000 && inCloud > 2000 && worstCut < 1e-6, `the cut through the card's own wiring (\`recipePlaceWiredOf\`, \`recipeCutWiredOf\`, \`recipeDensityWiredOf\`, the lanes the game's writers wrote at each scale): its allowance, cut, wetness, anvil type, the point's share of its column, the column's height and base through the door, his altitude coverage, erosions, threshold, our anvil and its lean, and the density, at scale s the same as scale 1's in cloud space (${cutPoints} points, ${inCloud} where cloud may stand; worst ${worstCut.toExponential(1)}: ${worstCutAt || 'none'})`);
   ok(worstRead < 1e-9, `a world point's reads of his noise (the shape, the detail, the curl, our warp's curl) at scale s land where its cloud-space point's do at scale 1, on the circle of each tile (worst ${worstRead.toExponential(1)} of a tile)`);
-  ok(worstOurs < 1e-9, `ours' noise frames (the shape volume along and across each layer's streak and up its tallness, our warp's read of the map, the composite's turned frame and clock) at scale s land where scale 1's do in cloud space (worst ${worstOurs.toExponential(1)} of a tile)`);
+  ok(worstOurs < 1e-9, `ours' noise frame left (our warp's read of the map, along and across each layer's streak and up its tallness; the shape volume's and the composite's out) at scale s lands where scale 1's does in cloud space (worst ${worstOurs.toExponential(1)} of a tile)`);
   ok(laneBad.length === 0, `every lane of the march and the cut at scale s is scale 1's folded by the door alone: the step and light lengths, the walk's and the search's reaches, the strides, the jitter's distances, the curl, the anvil's reach, the warp, the composite's tile, his tiles, flat base, dense from and anvil depth the scale times their own, the root-of-distance factor the scale's root, the extinction and l9.w one over it, the reach, the shares and the screen's lanes as they are (${laneBad.slice(0, 4).join('; ') || 'none off'})`);
   ok(bandsBad === 0, `every layer's base, top, band top, the march's reach bands and merged bands through the door, cells and patches the scale times their own, the reach itself the world's; a storm layer's band walked to its storms near by their world distance at each scale (the check of step 3: ${stormyFrames} frames with a storm layer at either scale, their merged bands held to that rule alone)`);
-  ok(stepWorst < 1e-12, `the march's step rules on those lanes (\`cloudStepOf\`'s root of the distance, \`clearStrideOf\`'s stride) at a world distance are the scale times scale 1's at the cloud-space distance (worst ${stepWorst.toExponential(1)})`);
   ok(ceilingBad === 0, "the ships' ceiling (the low deck's fair-weather top) is the scale times its own");
   ok(rainWorst < 0.05, `the rain at the camera and coming, read off the map's four world-sized texels about the camera, stays within ${rainWorst.toFixed(4)} of scale 1's at the cloud-space camera (mean ${(rainMean / rainN).toFixed(4)} over ${rainN} reads: the field is the same, the texels' places are not)`);
   r.detach();
@@ -660,28 +650,28 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   const march = src('src/sky/clouds/cloudMarch.ts');
   const graphs = [march.slice(march.indexOf('function densityFn('), march.indexOf('// ---------------------------------------------------------------- the composite')), src('src/sky/clouds/cloudMapGpu.ts'), src('src/sky/clouds/cloudResolve.ts'), src('src/sky/clouds/cloudNoise.ts')];
   ok(graphs.every((t) => !/CLOUD_SCALE/.test(t)), "no graph of the card (the march's density, light and walk, the map's computes, the resolve, the noise's bakes) reads the scale: it reaches the card as numbers the CPU already sends");
-  // (The flight flip of 4 December: `writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders.)
+  // (`writeWayInto`, the jump's lane where the map read's warp at the scale stays within the borders, and the program probe's,
+  // debugging's alone, which reads it once a probe to draw the jump where the lane could be on.)
   // (Row 24a's item 3: `bakeStep`, the light bake's frame record, whose grids are made invalid when the scale moves.)
-  // (Row 24a's item 7: `stormGateReachKept`, the storm light gate's reach, the light's reach and the warp at the scale.)
   // (Row 24a's item 8: the clouds' shadow's check, `sunCheck`, which hands the scale to its reach: the clouds' consolidation, C2.5, read it
   // there on asking, where the shadow's frame, `sunStep`, kept it a frame for the check before.)
-  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'stormGateReachKept', 'sunCheck'];
+  const writers = ['writeDials', 'writeProfileDials', 'writeOffsets', 'prepareReuse', 'writeWayInto', 'bakeStep', 'sunCheck', 'probePrograms'];
   const reads = [...march.matchAll(/CLOUD_SCALE\[0\]/g)].map((m) => {
     const before = march.slice(0, m.index);
     const fn = [...before.matchAll(/\n {0,2}(?:export )?(?:private )?(?:async )?(?:function )?([a-zA-Z]+)\([^)]*\)(?:: [^{]+)? \{/g)].pop();
     return fn ? fn[1] : '?';
   });
-  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its eight writers alone (${reads.join(', ')})`);
-  // The program's three cloud heights held as numbers (the rain bellies' window, ours' anvil read's least reach) read in cloud space
-  // through l9.w, the march's own vector (no binding added).
+  ok(reads.length === writers.length && reads.every((n) => writers.includes(n)), `the march reads the scale in its writers alone (${reads.join(', ')})`);
+  // The program's cloud heights held as numbers (the rain belly's window) read in cloud space through l9.w, the march's own vector (no
+  // binding added).
   const bellies = march.match(/smoothstep\(2500, 8000, colM\.mul\(R\.l9\.w\)\)/g) ?? [];
-  ok(bellies.length === 2 && /If\(aw\.mul\(R\.l9\.y\)\.mul\(R\.l9\.w\)\.greaterThan\(50\), \(\) => \{/.test(march) && !/smoothstep\(2500, 8000, colM\)/.test(march) && /l9\.w = 1 \/ sc;/.test(march), "the program's three cloud heights (both rain bellies' 2.5 to 8 km window, ours' anvil read's 50 m) take the column and the reach over the scale, through l9.w, which the dials write as one over it");
+  ok(bellies.length === 1 && !/R\.l9\.y/.test(march) && !/smoothstep\(2500, 8000, colM\)/.test(march) && /l9\.w = 1 \/ sc;/.test(march), "the program's cloud heights (the cut's rain belly's 2.5 to 8 km window) take the column over the scale, through l9.w, which the dials write as one over it");
   // The graph's lines the invariance restates above, held as they stand.
   // (Step 2's part B: the shape's read is the place leaned and stretched, `pS`, which at the base sheets' nought lean and stretch is the place itself;
   // the layer's `rt` is its own tiles, `lz`, each `rt`'s at the base sheets: what the restatement above reads.)
   // (Step 3's part 6: the detail's read is the place less the anvil's streaks, page two's stretch times the anvil's share, nought outside
   // every anvil, where the restatement above reads; the stretch is the storm's own lengths, born scaled.)
-  ok(march.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const pD = anv ? p.sub(vec3(skin.x, 0, skin.y).mul(f.an.A.mul(cb8.x))) : p;') && march.includes('const duv = pD.mul(Q.rt.y).add(ro2.xyz)') && march.includes('const suv = vec3(along.div(sTile).add(sO.x), upM.div(sTile.mul(R.l5.y)).add(o2W.x), across.div(sTile).add(sO.y))') && march.includes('const wa = p.x.mul(o2W.z).add(p.z.mul(o2W.w)).div(skW.x).div(skW.y.mul(4)).add(skW.z);') && march.includes('const da = along.add(cu.x.mul(bend)).div(tile);'), "the reads restated above are the graph's own lines (his four, ours' shape, warp and composite frames)");
+  ok(march.includes('Q.shape.sample(pS.mul(Q.rt.x).add(ro.xyz).add(sOff).sub(vec3(rd.x, 0, rd.y).mul(f.leanK)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rt.z).add(vec2(ro.w, ro2.w)))') && march.includes('Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy))') && march.includes('const pD = anv ? p.sub(vec3(skin.x, 0, skin.y).mul(f.an.A.mul(cb8.x))) : p;') && march.includes('const duv = pD.mul(Q.rt.y).add(ro2.xyz)') && march.includes('const wy = upM.div(k.skW.y.mul(R.l5.y)).add(k.o2W.x);') && march.includes('const wa = p.x.mul(k.o2W.z).add(p.z.mul(k.o2W.w)).div(k.skW.x).div(k.skW.y.mul(4)).add(k.skW.z);'), "the reads restated above are the graph's own lines (his four and ours' warp frame; ours' shape and composite frames out)");
   // Later builds are born scaled.
   ok(/born scaled/.test(src('docs/lessons/volumetrics.md')), "the lessons say later builds (ceilings, anvils, fronts, cirrus, the ships-below rule) are born scaled");
 }

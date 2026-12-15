@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanAligned } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -86,7 +87,9 @@ function numbersOf(v: unknown, path: string, out: [string, number][]): void {
   } else if (typeof v === 'number') out.push([path, v]);
 }
 /** The names where two lists of numbers differ (Object.is: a nought's sign counts). */
-function differing(a: [string, number][], b: [string, number][]): string[] {
+function differing(a0: [string, number][], b0: [string, number][]): string[] {
+  // (The march's lanes dropped since that commit are left out of both by name, `leanLanes.ts`.)
+  const [a, b] = leanAligned(a0, b0);
   const bad: string[] = [];
   if (a.length !== b.length) bad.push(`lengths ${a.length} and ${b.length}`);
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) bad.push(`${a[i][0]} ${a[i][1]} / ${b[i][1]}`);
@@ -284,8 +287,13 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   for (const w of [...(N.CL.climateWorlds() as string[]), 'nowhere']) {
     const now = N.CL.cloudStartFor(w, w).layers as Any[];
     const was = O.CL.cloudStartFor(w, w).layers as Any[];
-    for (let i = 0; i < was.length; i++) if (JSON.stringify(now[i]) !== JSON.stringify(was[i])) moved.push(`${w} ${was[i].name}`);
-    const extra = now.slice(was.length);
+    // (No world starts with its Middle deck; every other deck is the build before's in its order.)
+    const kept = was.filter((L) => L.name !== N.CL.DECK_NAMES.middle);
+    if (now.some((L) => L.name === N.CL.DECK_NAMES.middle)) moved.push(`${w} Middle deck (still in the start)`);
+    for (let i = 0; i < kept.length; i++) {
+      if (JSON.stringify(now[i]) !== JSON.stringify(kept[i])) moved.push(`${w} ${kept[i].name}`);
+    }
+    const extra = now.slice(kept.length);
     for (const L of extra) {
       const lv = THUNDER[w] ?? {};
       const laid = L.cover.some((c: number) => c > 0);
@@ -294,9 +302,10 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
       if (!(L.name === N.CL.STORM_DECK_NAME && L.types.join() === 'cumulonimbus' && L.base === now[0].base && L.diurnal === 0)) moved.push(`${w}: an extra layer that is no storm deck`);
     }
   }
-  ok(moved.length === 0, `every deck the build before laid is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
+  ok(moved.length === 0, `every deck the build before laid but the Middle deck, out of every start, is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
   ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk', `a storm deck of cumulonimbus alone at the low deck's base, laying no cloud of its own and bearing storms only at the levels SWG thunders at, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
-  const nab = N.CL.cloudStartFor('naboo', 'naboo').layers[3];
+  // (The start's third.)
+  const nab = N.CL.cloudStartFor('naboo', 'naboo').layers[2];
   ok(JSON.stringify(nab.levelShares) === JSON.stringify([[0, 0, 0.05, 0.1, 0.2]]) && nab.cover.every((c: number) => c === 0), "Naboo's storm deck: its share by level the thunder's (its storms' potential), its cover nought at every level (the check of step 3: its storms alone draw it)");
   // The ships' ceiling follows the low deck's fair top, never the storm deck's tower (raised over it or not).
   const tops = (T: Any, w: string): number => T.CE.fairDeckTopOf(T.CL.cloudStartFor(w, w).layers);
@@ -362,7 +371,9 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
                 const R = T.RUN.CLOUD_RUN;
                 const t = new T.MP.TexelOut();
                 T.MP.evalTexel(R.stackF, R.typesF, R.planF, R.mf, T.MP.CLOUD_MAP_TUNE, layer, ring, tx, tz, t);
-                T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                // (The third slice is the cut's alone; the fields only the profile's third slice read are left out of both, `leanLanes.ts`.)
+                if ('profileTexelInto' in T.MP) T.MP.profileTexelInto(t, T.MP.CLOUD_MAP_TUNE);
+                else T.MP.cutTexelInto(t, T.MP.CLOUD_MAP_TUNE);
                 return texelNumbers(t);
               });
               texBad.push(...differing(outs[0], outs[1]).map((d) => `${where} layer ${layer} ring ${ring}: ${d}`));
@@ -425,8 +436,9 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           const mine = (k: string): boolean => new RegExp(`^u\\.(off|off2|streak|poff|rch)\\[${i}\\]`).test(k);
           // Its stack slot: the build before's but a storm layer's top, which is its storm's (the deck's own its less its rise, exactly).
           const slot = Array.from({ length: V }, (_, k) => [rn.stackF[i * V + k], ro.stackF[i * V + k]]);
-          // (Part 3: and a storm layer's s6.w, its storm mark, minus one.)
-          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0))) bad.push(`${where}: its stack slot`);
+          // (Part 3: and a storm layer's s6.w, its storm mark, minus one; and a high layer's s6.w, the profile's flag, one in the build
+          // before, nought as packed here.)
+          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1))) bad.push(`${where}: its stack slot`);
           if (storm) {
             stormLayers++;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];
@@ -558,17 +570,19 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   // (count nought) and left out of the march's count; held at level 4 (its lightning storm's, a share of 0.2) its storms stand near.
   const amp = N.MP.CLOUD_MAP_TUNE.weatherAmp;
   N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
+  // (Naboo's storm deck is its start's third layer, 2, and the march's counts one fewer than its three decks would give.)
+  const SD = 2;
   const still1 = flagAt(1);
-  const idle1 = r.stackF[3 * V + 7] === 0 && r.frameF[0] === 3 && ST.STORM_ONLY[3] === 1 && ST.STORM_NEAR[3] === 0;
+  const idle1 = r.stackF[SD * V + 7] === 0 && r.frameF[0] === SD && ST.STORM_ONLY[SD] === 1 && ST.STORM_NEAR[SD] === 0;
   N.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
   const at4 = flagAt(4);
-  const near4 = ST.STORM_NEAR[3];
-  const drawn4 = r.stackF[3 * V + 7] === 1 && r.frameF[0] === 4;
+  const near4 = ST.STORM_NEAR[SD];
+  const drawn4 = r.stackF[SD * V + 7] === 1 && r.frameF[0] === SD + 1;
   ST.STORM_TUNE.on = 0;
   const off4 = flagAt(4);
-  const idleOff = r.stackF[3 * V + 7] === 0 && r.frameF[0] === 3;
+  const idleOff = r.stackF[SD * V + 7] === 0 && r.frameF[0] === SD;
   ST.STORM_TUNE.on = 1;
-  ok(r.count === 4 && still1.every((f) => f === 0) && idle1 && at4.join() === '0,0,0,1' && near4 > 0 && drawn4 && off4.every((f) => f === 0) && idleOff, `on Naboo the storm deck is a storm layer only while a storm of its own stands near: none at level 1 with the field still (drawn nowhere, the march's count 3), at level 4 ${near4} near (flags ${at4.join(', ')}, drawn, the march's count 4), and with Storms off never (drawn nowhere, the march's count 3)`);
+  ok(r.count === SD + 1 && still1.every((f) => f === 0) && idle1 && at4.join() === '0,0,1' && near4 > 0 && drawn4 && off4.every((f) => f === 0) && idleOff, `on Naboo the storm deck is a storm layer only while a storm of its own stands near: none at level 1 with the field still (drawn nowhere, the march's count ${SD}), at level 4 ${near4} near (flags ${at4.join(', ')}, drawn, the march's count ${SD + 1}), and with Storms off never (drawn nowhere, the march's count ${SD})`);
   // A storm stood by hand where the level bears none: a storm layer while it is near and can be drawn, its band raised whole within the
   // storm reach and its spot's radius, by less over the ease past them, and none past the ease or once it has rained out.
   N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
@@ -576,15 +590,16 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const reachM = N.TU.CLOUD_TUNE.stormReach + 500 * T.width;
   const TB6 = await load(NEW, 'sky/clouds/cloudStormTable.ts');
   const standAt = (dist: number, age: number, dir: number[] = [1, 0]): { flag: number; band: number; top: number; base: number; cs: number; strength: number; ceil: number; ax: number; az: number } => {
-    N.RUN.cloudsDebug({ storm: { at: [N.RUN.CLOUD_IN.camX + dist * dir[0], N.RUN.CLOUD_IN.camZ + dist * dir[1]], age, layer: 3 } });
+    // (The storm deck is the start's third, `SD`.)
+    N.RUN.cloudsDebug({ storm: { at: [N.RUN.CLOUD_IN.camX + dist * dir[0], N.RUN.CLOUD_IN.camZ + dist * dir[1]], age, layer: SD } });
     r.holdLevel(1);
     r.holdNow();
     r.frame();
-    const base = ST.STORM_BAND_IN[3];
+    const base = ST.STORM_BAND_IN[SD];
     // The stood storm's top from its slot's record (slot 0 of the cell holding it, in the layer's frame).
-    const side = TB6.STORM_STATE.side[3];
-    const rec = TB6.stormSlotRecord(3, Math.floor(TB6.STORM_STAND[2] / side), Math.floor(TB6.STORM_STAND[3] / side), 0);
-    return { flag: ST.STORM_LAYERS[3 * ST.STORM_LAYER_FLOATS], band: ST.STORM_BAND[3], top: rec.forced === 1 ? rec.top : Number.NaN, base, cs: rec.ceilShare, strength: rec.strength, ceil: ST.STORM_LAYERS[3 * ST.STORM_LAYER_FLOATS + 1], ax: rec.ax, az: rec.az };
+    const side = TB6.STORM_STATE.side[SD];
+    const rec = TB6.stormSlotRecord(SD, Math.floor(TB6.STORM_STAND[2] / side), Math.floor(TB6.STORM_STAND[3] / side), 0);
+    return { flag: ST.STORM_LAYERS[SD * ST.STORM_LAYER_FLOATS], band: ST.STORM_BAND[SD], top: rec.forced === 1 ? rec.top : Number.NaN, base, cs: rec.ceilShare, strength: rec.strength, ceil: ST.STORM_LAYERS[SD * ST.STORM_LAYER_FLOATS + 1], ax: rec.ax, az: rec.az };
   };
   // Growing (before its top meets the ceiling, no anvil yet): part 2's rule, its band to its top within the reach and its spot's radius.
   const young = 0.05;
@@ -619,8 +634,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const march = src('src/sky/clouds/cloudMarch.ts');
   const graphs = march.slice(march.indexOf('function densityFn('), march.indexOf("// ---------------------------------------------------------------- the composite's graph")).replace(/\/\/.*$/gm, '');
   ok(!/STORM_TUNE|STORM_LAYERS/.test(graphs) && /o2\.y = STORM_LAYERS\[i \* STORM_LAYER_FLOATS \+ 2\];/.test(march) && /stack\[o \+ 1\] = TOP_IO\[0\];/.test(src('src/sky/clouds/cloudStorm.ts')), "Storms reaches the card as numbers its writers already send (each layer's rise in its warp offset's free lane, a storm layer's top in its stack slot's): no graph reads the switch, so moving it builds nothing");
-  // (Row 24a: the light steps' span is the reach itself in the game's program, `spanL`, the ceiling's and the bake's shorter, and item 0's debugging probe of today's density the reach again.)
-  ok((march.match(/\.and\(y\.lessThan\(s0\.y\)\)\.and\(far\.lessThan\(rc\.x\)\)/g) ?? []).length === 2 && /const spanL = v\.ceiling \|\| \(v\.bake > 0 && !probeToday\) \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(march) && /y\.sub\(spanL\)\.lessThan\(s0\.y\)/.test(march) && /r\.w = drawn \? stack\[o \+ STACK_TOP\] : -1e9;/.test(march), "the view samples' layer test, the light steps' band test, the lit sample's reach to each layer and the bands' reach take the storm's top as the stack's own top, their code the build before's (a light step's test by anything else cost the card 0.3 ms at dusk; row 24a: the light bake's live steps end where the ceiling's do)");
+  // (Row 24a: the light steps' span is the reach itself in the game's program, `spanL`, the bake's shorter.)
+  ok((march.match(/\.and\(y\.lessThan\(s0\.y\)\)\.and\(far\.lessThan\(rc\.x\)\)/g) ?? []).length === 2 && /const spanL = v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(march) && /y\.sub\(spanL\)\.lessThan\(s0\.y\)/.test(march) && /r\.w = drawn \? stack\[o \+ STACK_TOP\] : -1e9;/.test(march), "the view samples' layer test, the light steps' band test, the lit sample's reach to each layer and the bands' reach take the storm's top as the stack's own top, their code the build before's (a light step's test by anything else cost the card 0.3 ms at dusk; row 24a: the light bake's live steps end where the ceiling's do)");
   const recipe = src('src/sky/clouds/cloudRecipe.ts');
   ok(recipe.includes('const col = recipeColumnOf(o, s0.x, o.sub(s0.y, rise), heapBase,') && recipe.includes('recipeCeilingOf(o, col, s0.y, U.rk.y)'), "the cut's column measures against the deck's own top (the stack's top less the rise) and the anvil gates at the stack's top, the storm's");
   const rain = src('src/sky/clouds/cloudRain.ts');
@@ -806,7 +821,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
   r.frame();
   const held = TB.stormTableReport().reads as string;
   const nHeld = TB.STORM_LIST_N[0];
-  const rec = TB.stormSlotRecord(3, TB.STORM_STATE.midX[3], TB.STORM_STATE.midZ[3], 0);
+  // (Naboo's storm deck is its start's third layer, 2.)
+  const rec = TB.stormSlotRecord(2, TB.STORM_STATE.midX[2], TB.STORM_STATE.midZ[2], 0);
   r.holdLevel(null);
   for (let k = 0; k < 400; k++) {
     N.RUN.CLOUD_IN.tau = tau + 1 + k;

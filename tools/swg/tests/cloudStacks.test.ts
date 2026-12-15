@@ -33,8 +33,10 @@ const ok = (cond: boolean, what: string) => {
     // The owner's late word of 24 November: every world starts from 2.1's three decks, one layer each, named for its deck.
     // Step 3's part 1: and a world where SWG's rows thunder over a low deck holding no cumulonimbus, its storm deck after them.
     const stormDeck = !!CLOUD_CLIMATES[w]?.thunder && !CLOUD_CLIMATES[w].low.types.includes('cumulonimbus');
-    ok(s.layers.map((l) => l.name).join() === `Low deck,Middle deck,High deck${stormDeck ? ',Storm deck' : ''}`, `${w}: the Low, Middle and High decks, one layer each${stormDeck ? ', and its storm deck' : ''}`);
-    const [lo, mi, hi] = s.layers;
+    // (No world starts with its Middle deck; its starts stand for a deck he adds, `cloudDeckFor`.)
+    ok(s.layers.map((l) => l.name).join() === `Low deck,High deck${stormDeck ? ',Storm deck' : ''}`, `${w}: the Low and High decks, one layer each${stormDeck ? ', and its storm deck' : ''}`);
+    const [lo, hi] = s.layers;
+    const mi = cloudDeckFor('middle', w, w);
     ok(lo.base >= 300 && lo.base <= 3000 && mi.base >= 3000 && mi.base <= 6000 && hi.base >= 7000 && hi.base <= 10000, `${w}: the decks at 2.1's heights (low ${lo.base} m, middle ${mi.base}, high ${hi.base})`);
     ok(lo.base + lo.thickness <= 10000 + 1, `${w}: the low deck's storm towers top out by 10 km over the ground`);
     ok(typeof s.why === 'string' && s.why.length > 40, `${w}: its line of why`);
@@ -61,8 +63,8 @@ const ok = (cond: boolean, what: string) => {
   const tat = cloudStartFor('tatooine', 'tatooine').layers;
   ok(tat[0].types.join() === 'cumulus' && tat[0].cover[0] < 0.2 && tat[0].base >= 2500, 'Tatooine: rare fair cumulus on a high base (dry)');
   ok(tat[0].cover[4] === 0 && tat[0].cover[3] === 0, "Tatooine's dust levels leave the low sky bare");
-  ok(tat[1].cover.every((c) => c < 0.05), "Tatooine's middle deck stands there with little or no cover, his to adjust");
-  ok(tat[2].types.includes('cirrus') && shareAt(tat[2], 'cirrostratus', 4) > shareAt(tat[2], 'cirrostratus', 0), "Tatooine's high thin cirrus gives way to a veil as the dust rises");
+  ok(cloudDeckFor('middle', 'tatooine', 'tatooine').cover.every((c) => c < 0.05), "Tatooine's middle deck, added, stands there with little or no cover, his to adjust");
+  ok(tat[1].types.includes('cirrus') && shareAt(tat[1], 'cirrostratus', 4) > shareAt(tat[1], 'cirrostratus', 0), "Tatooine's high thin cirrus gives way to a veil as the dust rises");
   ok(deck('rori').base < deck('naboo').base && deck('naboo').base < tat[0].base, "the low deck's base set by moisture: Rori's under Naboo's under Tatooine's");
   ok(deck('naboo').diurnal > 0, "Naboo's fair cumulus builds through the afternoon");
   // A type's own clouds stand its thickness of a deck (the shape's reach): the deck reaches its tallest type's top.
@@ -72,7 +74,7 @@ const ok = (cond: boolean, what: string) => {
   ok(cloudStartFor('canyon', 'canyon', 'lok').key === 'lok' && cloudStartFor('seattle', 'seattle', 'dantooine').key === 'dantooine', "a world of his own takes the decks of the world whose ground rules or sky it borrows (Granyon Lok's, Rainier Dantooine's)");
   ok(cloudStartFor('canyon', 'canyon').key === null, 'with nothing borrowed it would be the temperate default');
   ok(climateKey('kashyyyk_main') === 'kashyyyk' && climateKey('kashyyyk_dead_forest') === 'kashyyyk', "Kashyyyk's packs take Kashyyyk's");
-  ok(cloudStartFor('nowhere', 'nowhere').key === null && cloudStartFor('nowhere', null).layers.length === 3, 'an unknown world takes the temperate default');
+  ok(cloudStartFor('nowhere', 'nowhere').key === null && cloudStartFor('nowhere', null).layers.length === 2, 'an unknown world takes the temperate default');
   // The decks to add from: each at its world's real height and types.
   const d = cloudDeckFor('low', 'naboo', 'naboo');
   ok(d.name === 'Low deck' && d.base === deck('naboo').base && d.types.join() === deck('naboo').types.join(), "a deck to add is the world's own, at its real height and types");
@@ -156,8 +158,9 @@ const ok = (cond: boolean, what: string) => {
 
 {
   const host: StackHost & { calls: number } = {
-    // Its three decks (step 3's part 1 lays a storm deck after them; these edits count from a stack of three).
-    layers: copyStack(cloudStartFor('naboo', 'naboo').layers.slice(0, 3)),
+    // Its three decks (step 3's part 1 lays a storm deck after them; these edits count from a stack of three): the start's Low and High
+    // decks with the world's Middle deck between, added.
+    layers: copyStack([cloudStartFor('naboo', 'naboo').layers[0], cloudDeckFor('middle', 'naboo', 'naboo'), cloudStartFor('naboo', 'naboo').layers[1]]),
     calls: 0,
     setLayers(list: readonly CloudLayer[]) {
       this.layers = copyStack(list);

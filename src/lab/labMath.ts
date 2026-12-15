@@ -458,19 +458,19 @@ export function labLightOf(id: string): (typeof LAB_LIGHTS)[number] {
 
 // ---------------------------------------------------------------------------------------------------------------- quality
 
-export type LabQuality = 'best' | 'foot' | 'ship';
+export type LabQuality = 'best' | 'foot';
 
 export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: string }[] = [
   { id: 'best', label: 'Best possible', note: 'every pixel at full size every frame, fine steps, built up over a second or two: the drawing adds no blur and no grain' },
   { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws on foot' },
-  { id: 'ship', label: 'Game, in a ship', note: "exactly what the game draws from a ship: its flight mode where the camera is inside a cloud's band" },
 ];
 
 /**
  * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
- * display's size, every pixel marched every frame, the truth render's fine steps (pass 3's bench: grow 0.003, farStep 60, the
- * most steps, the stride over clear air 60 m), the extra light step, the jitter walked at every distance and the history held
- * long, so a still view gathers its jitter into a clean picture over a second or two rather than holding a fixed grain.
+ * display's size, every pixel marched every frame at the most steps, and the extra light step. Every ray takes its 256 even steps,
+ * and with the fill-in off no history is kept: each pixel starts at its own place's Bayer share, the fill-in's for that place (the
+ * frame's one share cycled every ray through sixteen starts a frame), so a still view holds one still grain, the settled fill-in's
+ * rays every one.
  */
 export const LAB_BEST: Readonly<Record<string, number>> = {
   trace: 1,
@@ -478,16 +478,7 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
   reuse: 0,
   steps: 256,
   stepsHorizon: 256,
-  nearStep: 10,
-  grow: 0.003,
-  farStep: 60,
-  clearMost: 60,
-  clearMostFlight: 60,
   lightExtra: 1,
-  jitterHoldFrom: 120_000,
-  heldSmooth: 0,
-  history: 0.97,
-  historyNear: 0.97,
 };
 
 // ------------------------------------------------------------------------------------------------------------------ views
@@ -516,8 +507,6 @@ export function benchView(o: { id: string; world: string; pose: LabPose; fov: nu
     camera: { yaw: r(o.pose.yaw, 10000), up: r(o.pose.up), fov: r(o.fov), y: r(o.pose.y) },
     measures: [{ m: 'grain', as: 'grain' }, { m: 'speck', as: 'speck' }, { m: 'share', as: 'share' }],
     judges: 'a cloud lab view',
-    // "Game, in a ship": the stand boards a ship and asks for flight mode, as the bench's flight views do.
-    ...(o.quality === 'ship' ? { ship: true, mode: 'flight' } : {}),
     // What the stand does not lay itself: the quality the view was seen at. Best possible's march dials go to the bench as its
     // `--dials` file holds them (`labDials`). (A view once carried the density model too, `labModel`; one model is drawn since
     // the shape rebuild's step 2.)

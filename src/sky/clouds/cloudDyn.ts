@@ -93,17 +93,11 @@ export const DYN_TUNE = {
   cardEvery: 8,
   /**
    * The clouds' consolidation, C1.5(a) (his choice A): the fewest steps the clouds may give way to, a share of the quality tier's own row
-   * (`steps`, `stepsHorizon`): 1 to start, today's "never under the row". Under 1 the lever also reaches the march on a way that takes the
-   * tier's row as it stands (the skip, today's budget), where at 1 there is nothing to lower. His to move: under load fewer, longer steps
-   * bring back some of the fixed dots (the hit-or-miss dither wherever a step is long, `volumetrics.md`). Not a program: two numbers.
+   * (`steps`, `stepsHorizon`): 1 to start, "never under the row". Under 1 the raised budget the rays march may give way past the row.
+   * His to move: under load fewer, longer steps bring back some of the fixed dots (the hit-or-miss dither wherever a step is long,
+   * `volumetrics.md`). Not a program: two numbers.
    */
   floor: 1,
-  /**
-   * C1.5(b): 1, the clouds give way in flight too (the steps flight's way takes, lowered as on foot); 0, never in flight (today's: the
-   * controller samples nothing in flight). Off to start. In flight the way is the skip at the tier's own row unless flight's way is the
-   * raised budget, so on with the floor at 1 it lowers nothing there.
-   */
-  inFlight: 0,
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
@@ -121,7 +115,6 @@ export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [nu
   bandRetry: [0.5, 120],
   cardEvery: [1, 120],
   floor: [0.25, 1],
-  inFlight: [0, 1],
 };
 
 /**
@@ -260,7 +253,7 @@ export class DynState {
   /** Frames still to pass before the next decision. */
   hold = 0;
   /**
-   * Frames still to pass unsampled after a held one (a journey, a cut of the camera, a program built, flight): the frames straight after
+   * Frames still to pass unsampled after a held one (a journey, a cut of the camera, a program built): the frames straight after
    * such a moment are its own hitches, not the load, and neither the medians nor the panic take them.
    */
   quiet = 0;
@@ -287,7 +280,7 @@ export class DynState {
 }
 
 /** The last decision's reason, by `DynState.why`. */
-export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, flight, or another way on foot)', 'off'] as const;
+export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, or another way)', 'off'] as const;
 
 /** Back to the raised budget and empty rings (a new state, or the switch turned on). Allocates nothing. */
 export function dynReset(s: DynState): void {
@@ -378,7 +371,7 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     s.why = 9;
     s.timeCard = false;
   } else if (I.held || I.built || I.away || !acting || !(I.interval > 0 && I.interval <= DYN_STALL_MS)) {
-    // Nothing sampled: a journey's frames, a program built, a cut of the camera, flight's (the lever is the budget on foot) or another
+    // Nothing sampled: a journey's frames, a program built, a cut of the camera, a way with no lever (the raised budget's) or another
     // way on foot say nothing of this one; nor do the frames straight after (`quiet`). The windows are emptied (step 6b's check: the
     // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile. (C1.2:
     // nor does the first frame back from a hidden page, nor a stall past `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
@@ -480,7 +473,7 @@ export function dynReport(): Record<string, unknown> {
   };
 }
 
-/** The console's and the shelf's setter: each number held to its range (`on` and `inFlight` to 0 or 1). Answers what it set, in words. */
+/** The console's and the shelf's setter: each number held to its range (`on` to 0 or 1). Answers what it set, in words. */
 export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): string[] {
   const said: string[] = [];
   for (const k of Object.keys(o) as (keyof typeof DYN_TUNE)[]) {
@@ -492,7 +485,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'inFlight' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
+    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }

@@ -1,22 +1,25 @@
 // The empty-air jump (pass 3, the brief "Rays skip empty air", 3 December; `src/sky/clouds/cloudJump.ts`). Every check runs the game's
-// own code; the comparison with the build before loads that build's modules out of git (d448e4a).
-//   1. the landing: the march takes the walk's own steps dry over the proven air, each by the very expressions its step takes over clear
-//      air (`stepOfT`, `clearStrideOf` at the growth now and the longest stride, the growth multiplied as an empty sample multiplies it), so
-//      it lands on the step the walk reaches to the bit; over random rays the dry steps (the game's `stepAt` and `clearStrideOf`) never
-//      skip a stretch past the proven end and stop at the last that fits;
+// own code; the comparison with the build before loads that build's modules out of git (`BASE`, the three layers' commit, whose
+// picture the trunk keeps).
+//   1. the landing: the march takes its own steps dry over the proven air, each by the very expressions its step takes (the even
+//      step, or `farStepOf` by the steps left, the sample's share into it), each counted as the step it is, so it lands on the step the
+//      march without the jump reaches, at the same index; over random rays the dry steps (the game's `farStepOf`) never land a sample
+//      past the proven end, stop at the last that fits, and leave every later step the very step that march takes;
 //   2. the borders: every texel a read can touch (the near ring's bilinear, the far ring's B-spline, the cut's and the storm slice's far
 //      bilinear) from a place in a cell, nudged as `jumpCellOf` nudges it and warped up to `JUMP_WARP_MOST`, is gathered into that cell;
 //   3. conservative: over random maps (low layers, high layers, storm layers and storm decks with a storm slice; written whole and then in
 //      parts as the card writes them, each slot reset before its rows), gathered by the card's rules and bounded by `jumpBoundOf`, and over
 //      random rays walked as the march walks them (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), every point every jump
 //      crosses, sampled every 25 m with the reads' own weights and a random warp, holds no cloud and no cover met: the cut's threshold one
-//      through the game's own place wiring (`recipePlaceWiredOf` with a storm's core, `recipeCutWiredOf`), ours' column clear;
-//   4. off is the build before's: with today's budget, the slots not yet valid or the warp past the borders, every uniform `writeDials` and
-//      the flight flip's `writeWayInto` write is d448e4a's to the bit (the jump's lane its 0.5); the skip with its slots valid moves the
-//      jump's lane alone;
-//   5. the card's wiring as text where only the card holds it: the march tests the air once a step, outside the fine walks, past the lens,
-//      before the step's rule, under its lane; the walk and the landing call the shared functions; the map's computes gather, reset and
-//      bound with them, and are warmed with the map's.
+//      through the game's own place wiring (`recipePlaceWiredOf` with a storm's core, `recipeCutWiredOf`), every layer the cut's, a layer
+//      at the high deck's heights too;
+//   4. off is the build before's: the skip, always on, with the slots not yet valid or the warp past the borders, every uniform
+//      `writeDials`, the reach and `writeWayInto` write is `BASE`'s at its most steps to the bit (the jump's lane its 0.5); with its slots
+//      valid the jump's lane alone moves;
+//   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
+//      step's own end and its rule, under its lane, in the program with the jump alone (the program without it has none of it); the walk
+//      and the landing call the shared functions; the map's computes gather, reset and bound with them, and are warmed with the map's;
+//      they store the texel function's own answers and gather after.
 //
 // Run: node tools/swg/tests/cloudJump.test.ts
 import assert from 'node:assert/strict';
@@ -37,7 +40,11 @@ const ok = (cond: boolean, what: string): void => {
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const src = (p: string): string => readFileSync(root + p, 'utf8').replace(/\r\n/g, '\n');
 
-const BASE = 'd448e4a';
+/**
+ * The build before the jump, by its full hash (not a tag: the trunk's history holds neither it nor a tag of it, so every machine that
+ * runs this must have fetched `claude/clouds-layers`, which holds it): the three layers' commit, whose picture the trunk keeps.
+ */
+const BASE = 'da95220677bf39d907bd72518179359592684cc4';
 const OLD = extractOldSrc(BASE);
 const NEW = join(REPO, 'src');
 process.on('exit', () => {
@@ -72,38 +79,108 @@ function rngOf(seed: number): () => number {
 
 // ------------------------------------------------------------------------------------------------ 1. the landing
 {
-  // The march's dry landing is its walk's own step over clear air, written with the same calls: the stride from `stepOfT` at the growth
-  // now and the longest stride, the growth as an empty sample multiplies it (the step's Else branch, over a sample with no cover met).
+  // The march's dry landing is its own step, written with the same calls on the same numbers (the even step `ds` in the even part,
+  // `farStepOf` past it by the steps left, the sample `select(far, jit, startAt)` of the step into it), each dry step counted as the
+  // step it is (`skipped`), so the step's index along the ray, `cs`, is the loop's plus the dry steps. Over the step's own text and the dry
+  // step's, with the dry names read as the step's (`lenD` as `len`, `leadD` as `lead`, `farD` as `far`, its index `k` as `cs`).
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
-  const dry = loop.slice(loop.indexOf("name: 'jd'"), loop.indexOf('const base = stepOfT(t);'));
-  ok(/const dds = float\(clearStrideOf\(SHAPE_NODE, stepOfT\(t\), grow, T12\.y\)\)/.test(dry) && /const ds0 = float\(clearStrideOf\(SHAPE_NODE, base, grow, T12\.y\)\)/.test(loop) && /const base = stepOfT\(t\);/.test(loop), "the dry step's stride is the walk's own over clear air (the same calls on the same numbers: the landing is the walk's step to the bit)");
-  ok(/grow\.assign\(min\(grow\.mul\(T2\.x\), T2\.w\)\);/.test(dry) && /grow\.assign\(select\(inFine\.or\(clOn\.greaterThan\(0\.5\)\), float\(1\), min\(grow\.mul\(select\(fract\(d\.w\)\.lessThan\(1e-3\), T2\.x, float\(1\)\)\), T2\.w\)\)\);/.test(loop), 'the dry step multiplies the growth as an empty sample with no cover met does');
-  ok(/If\(t\.add\(dds\)\.greaterThan\(jr\.x\), \(\) => \{\s*Break\(\);\s*\}\);\s*dryPrev\.assign\(t\);\s*t\.addAssign\(dds\);/.test(dry) && /sfLast\.assign\(dryPrev\.add\(t\.sub\(dryPrev\)\.mul\(jitAt\(dryPrev\)\)\.mul\(jitIn\)\)\);/.test(dry), "a dry step is taken only where its whole stretch stands in the proven air, and the last one's sample place is the walk's last empty sample");
-  // Over numbers: the walk's own steps (the game's `stepAt` and `clearStrideOf`) taken dry over random proven stretches stop at the last
-  // that fits, every skipped stretch inside the proven air.
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const dry = loop.slice(loop.indexOf("name: 'jd'"), loop.indexOf("const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;"));
+  const stepText = loop.slice(loop.indexOf('const far = cs.greaterThanEqual(steps);'), loop.indexOf('dsNow.assign(len);') + 'dsNow.assign(len);'.length);
+  const asStep = dry.replace(/lenD/g, 'len').replace(/leadD/g, 'lead').replace(/farD/g, 'far').replace(/\bk\b/g, 'cs');
+  const parts = [
+    'const far = cs.greaterThanEqual(steps);',
+    "const len = float(ds).toVar('swgCloud",
+    'len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));',
+    'const lead = len.mul(select(far, jit, startAt)).toVar(',
+  ];
+  ok(parts.every((p) => stepText.includes(p) && asStep.includes(p)), "the dry step's length and its sample's share are the step's own (the same calls on the same numbers: the landing is the march's step to the bit)");
+  ok(/t\.addAssign\(rest\.add\(lead\)\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);/.test(stepText) && /const tn = t\.add\(rest\.add\(lead\)\)\.toVar\('swgCloudDryT'\);[\s\S]*?t\.assign\(tn\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);\s*skipped!\.addAssign\(1\);/.test(asStep), 'a dry step moves the ray, the rest of its step and the step before as the step does, and is counted');
+  ok(/const k = int\(csL\.add\(skipped\)\)\.toVar\('swgCloudDryK'\);\s*If\(k\.greaterThanEqual\(steps\.add\(farN\)\), \(\) => \{\s*Break\(\);/.test(dry) && /If\(tn\.greaterThan\(jr\.x\), \(\) => \{\s*Break\(\);/.test(dry), "a dry step is taken only while the ray has steps left and its sample stands in the proven air (4240701's test against the proven end)");
+  // Over numbers: the march's own steps (the game's `farStepOf`) along random rays, marched whole and with the jump's landing over random
+  // proven stretches (tested on every fourth step of the loop, as the card does), the landing's steps land on the march's, one for one.
   const R = rngOf(11);
-  const T = TU.CLOUD_TUNE;
-  let worstPast = -Infinity;
-  let worstShort = 0;
-  let trials = 0;
-  for (let k = 0; k < 20000; k++) {
-    const t0 = R() * 80000;
-    const tE = t0 + R() * 90000;
-    let t = t0;
-    let grow = 1 + R() * (T.growMost - 1);
-    for (let n = 0; n < 256; n++) {
-      const ds = TU.clearStrideOf(SH.SHAPE_NUM, TU.stepAt(t), grow, T.clearMost);
-      if (t + ds > tE) break;
-      t += ds;
-      grow = Math.min(grow * T.clearGrow, T.growMost);
+  const O2 = J.JUMP_NUM;
+  let rays = 0;
+  let jumps = 0;
+  let dried = 0;
+  let wrong = '';
+  for (let k = 0; k < 4000 && !wrong; k++) {
+    const steps = 32 + Math.floor(R() * 225);
+    const farN = Math.floor(R() * 129);
+    const ds = 5 + R() * 60;
+    const startAt = R();
+    const jit = R();
+    const grow = 0.005 + R() * 0.04;
+    const near = 200 + R() * 800;
+    const farStep = 900 + R() * 4000;
+    const growth = 0.05 + R() * 0.3;
+    const tEnter = R() * 20000;
+    const endT = tEnter + steps * ds + R() * 120000;
+    // The march without the jump: every step, its sample place, until the steps run out.
+    const base: number[] = [];
+    {
+      let t = tEnter;
+      let rest = 0;
+      let dsNow = ds;
+      for (let cs = 0; cs < steps + farN; cs++) {
+        const far = cs >= steps;
+        const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - cs) : ds;
+        const lead = len * (far ? jit : startAt);
+        t += rest + lead;
+        rest = len - lead;
+        dsNow = len;
+        base.push(t);
+      }
     }
-    trials++;
-    worstPast = Math.max(worstPast, t - tE);
-    const next = TU.clearStrideOf(SH.SHAPE_NUM, TU.stepAt(t), grow, T.clearMost);
-    worstShort = Math.max(worstShort, t + next <= tE ? 1 : 0);
+    // The same ray with the jump: at the loop's every fourth step, a proven stretch from here (a random one, or none), the dry steps over
+    // it, then the step itself; every sample place (the marched ones and the dry ones) by its index along the ray.
+    const got = new Float64Array(steps + farN).fill(NaN);
+    const dryAt = new Uint8Array(steps + farN);
+    {
+      let t = tEnter;
+      let rest = 0;
+      let dsNow = ds;
+      let skipped = 0;
+      let jumpAt = 0;
+      for (let csL = 0; csL < steps + farN; csL++) {
+        if (csL % J.JUMP_EVERY === 0 && t >= jumpAt && csL + skipped < steps + farN && R() < 0.5) {
+          const proven = t + R() * R() * 30000;
+          jumpAt = proven + R() * 2000;
+          jumps++;
+          for (let n = 0; n < steps + farN; n++) {
+            const kk = csL + skipped;
+            if (kk >= steps + farN) break;
+            const far = kk >= steps;
+            const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - kk) : ds;
+            const lead = len * (far ? jit : startAt);
+            const tn = t + (rest + lead);
+            if (tn > proven) break;
+            t = tn;
+            rest = len - lead;
+            dsNow = len;
+            got[kk] = t;
+            dryAt[kk] = 1;
+            skipped++;
+            dried++;
+            if (t > proven) wrong ||= `ray ${k}: a dry sample at ${t} past the proven end ${proven}`;
+          }
+        }
+        const cs = csL + skipped;
+        if (cs >= steps + farN) break;
+        const far = cs >= steps;
+        const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - cs) : ds;
+        const lead = len * (far ? jit : startAt);
+        t += rest + lead;
+        rest = len - lead;
+        dsNow = len;
+        got[cs] = t;
+      }
+    }
+    rays++;
+    for (let i = 0; i < base.length && !wrong; i++) if (!Object.is(got[i], base[i])) wrong = `ray ${k}: step ${i} (${dryAt[i] ? 'dry' : 'marched'}) at ${got[i]} where the march's stands at ${base[i]}`;
   }
-  ok(worstPast <= 0 && worstShort === 0, `over ${trials} random proven stretches the dry steps never pass the proven end and stop at the last step that fits`);
+  ok(wrong === '' && jumps > 1000 && dried > 10000, `over ${rays} random rays (${jumps} landings, ${dried} dry steps) every step of the ray, dry or marched, stands where the march without the jump puts the step of the same index, to the bit, and no dry sample stands past its proven end${wrong ? `: ${wrong}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the borders
@@ -300,7 +377,8 @@ function gatherRing(L: Layer, ring: 0 | 1, rows: (j: number) => boolean): void {
     if (!rows(j)) continue;
     for (let i = 0; i < N; i++) {
       const p = j * N + i;
-      J.jumpTexelOf(O, L.high > 0.5 ? 1 : 0, c1[p * 4], c1[p * 4 + 1], c1[p * 4 + 2], c1[p * 4 + 3], c3[p * 4], c3[p * 4 + 3], tx);
+      // (Every layer's texel gathered as the cut reads it, its third slice's cover and towers' spot.)
+      J.jumpTexelOf(O, c1[p * 4 + 1], c1[p * 4 + 2], c3[p * 4], c3[p * 4 + 3], tx);
       put(i, j, [tx.cover, tx.mixLo, tx.mixHi, tx.baseLo, tx.baseHi, tx.top, null, null]);
       if (ring === 1 && L.kind !== 'low' && L.kind !== 'high') {
         const k = L.cStorm[p * 2];
@@ -313,7 +391,7 @@ function gatherRing(L: Layer, ring: 0 | 1, rows: (j: number) => boolean): void {
 interface World {
   layers: Layer[];
   types: { thick: number; p2z: number; cells: number; density: number; anvil: number; gs: number; ge: number; typeV: number; cb: number }[];
-  G: { bfm: number; towersRaise: number; towerGain: number; scale: number; overTops: number; anvilReach: number };
+  G: { bfm: number; towersRaise: number; towerGain: number; scale: number };
   U: Any;
   row: Float64Array;
   cb0: number[];
@@ -341,7 +419,15 @@ function worldOf(seed: number, kinds: Layer['kind'][]): World {
   }));
   // Now and then a curve that falls from the very top (a column with no top: the bound's `open`).
   if (R() < 0.3) types[Math.floor(R() * TYPES)].gs = 1;
-  const G = { bfm: R(), towersRaise: R(), towerGain: R() * 3, scale: 100 + R() * 500, overTops: R() < 0.85 ? 1 : 0, anvilReach: R() < 0.5 ? 0 : R() * 10000 };
+  // (The density counts no cover over a high layer's tops, so the map's bound is its column; the draws of the growth over the tops and
+  // the anvil's reach are kept, so every number drawn after them stays as it was.)
+  const bfm = R();
+  const towersRaise = R();
+  const towerGain = R() * 3;
+  const scale = 100 + R() * 500;
+  R();
+  if (!(R() < 0.5)) R();
+  const G = { bfm, towersRaise, towerGain, scale };
   const row = new Float64Array(RC.RECIPE_CUT_N);
   RC.recipeCutRowInto(R(), row);
   const U = {
@@ -360,7 +446,8 @@ function worldOf(seed: number, kinds: Layer['kind'][]): World {
       kind,
       s0: [base, top, 1, R()],
       count: R() < 0.08 ? 0 : 1 + Math.floor(R() * 3),
-      high: kind === 'high' ? 1 : kind === 'low' ? 0 : -1,
+      // (The stack's s6.w as packed, nought for every layer, a high deck's too (the cut draws it), the storms' mark minus one.)
+      high: kind === 'storm' || kind === 'deck' ? -1 : 0,
       rise: kind === 'storm' || kind === 'deck' ? (stormsOn ? ceiling - deckTop : 0) : 0,
       types: [Math.floor(R() * TYPES), Math.floor(R() * TYPES), kind === 'storm' || kind === 'deck' ? CB : Math.floor(R() * TYPES)],
       off: [(R() - 0.5) * RINGS.near.span, (R() - 0.5) * RINGS.near.span, (R() - 0.5) * RINGS.far.span, (R() - 0.5) * RINGS.far.span],
@@ -458,7 +545,7 @@ function writeLayer(W: World, L: Layer, R: () => number): void {
     cbMark = Math.max(cbMark, T[t].cb);
     if (J.jumpCurveOpen(T[t].gs, T[t].ge)) open = 1;
   }
-  const LI = { s0x: L.s0[0], s0y: L.s0[1], count: L.count, high: L.high, rise: L.rise, cbMark, rA: (T[L.types[0]].thick - T[L.types[0]].p2z) / tall, rB: (T[L.types[1]].thick - T[L.types[1]].p2z) / tall, rC: (T[L.types[2]].thick - T[L.types[2]].p2z) / tall, anv: Math.max(T[L.types[0]].anvil, T[L.types[1]].anvil, T[L.types[2]].anvil), open };
+  const LI = { s0x: L.s0[0], s0y: L.s0[1], count: L.count, rise: L.rise, cbMark, rA: (T[L.types[0]].thick - T[L.types[0]].p2z) / tall, rB: (T[L.types[1]].thick - T[L.types[1]].p2z) / tall, rC: (T[L.types[2]].thick - T[L.types[2]].p2z) / tall, open };
   const out = { lo: 0, hi: 0 };
   for (let c = 0; c < J.JUMP_LAYER_CELLS; c++) {
     const far = c < J.JUMP_FAR_CELLS;
@@ -557,8 +644,6 @@ function walkOf(W: World, camY: number, dir: number[], t0: number, tLim: number)
 const M1 = new Float64Array(4);
 const M3 = new Float64Array(4);
 const MS = new Float64Array(2);
-const M2 = new Float64Array(4);
-const M23 = new Float64Array(4);
 const W3 = new Float64Array(3);
 const keepN = (_n: string, v: number): number => v;
 /** Points of a crossed stretch inside some layer's band (where the bound, not the band, had to prove it empty). */
@@ -584,25 +669,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     const lean = W.lean * Math.min(wl * 0.1, 2) * upM;
     const mx = px - wd[0] * lean + wq[0] * W.warp;
     const mz = pz - wd[1] * lean + wq[1] * W.warp;
-    const low = L.high < 0.5;
-    readAt(L, mx, mz, low, M1, M3, MS);
+    // (Every layer is the cut's, its map read as the cut reads it, the far ring by one bilinear tap.)
+    readAt(L, mx, mz, true, M1, M3, MS);
     const T = W.types;
-    if (!low) {
-      // Ours' profile: the anvil's read upwind where it wins, the heap's own column, the cover met by `growOverTops`.
-      const anv = Math.max(T[L.types[0]].anvil, T[L.types[1]].anvil, T[L.types[2]].anvil);
-      const h0 = upM / Math.max(L.s0[1] - L.s0[0], 1);
-      const aw = SH.SHAPE_NUM.smoothstep(W.l6[0] - 0.15, W.l6[1], h0) * anv;
-      if (aw * W.G.anvilReach > 50) {
-        readAt(L, mx - wd[0] * W.G.anvilReach * aw, mz - wd[1] * W.G.anvilReach * aw, false, M2, M23, MS);
-        if (M2[0] > M1[0]) M1.set(M2);
-      }
-      const b0 = MA.heapBaseOf(SH.SHAPE_NUM, L.s0[0], L.s0[1], M1[2], W.G.scale);
-      const h = MA.heapShareOf(SH.SHAPE_NUM, y, b0, L.s0[1]);
-      const inCol = h >= 0 && h <= Math.max(M1[3], 0.02);
-      const cov = M1[0] * (inCol ? 1 : 1 - W.G.overTops);
-      if (cov >= 1e-3 || (M1[0] > 1e-3 && h > 0 && h < Math.max(M1[3], 0.02))) return `high layer ${li}: cover ${M1[0].toFixed(4)} h ${h.toFixed(4)} top ${M1[3].toFixed(4)} y ${y.toFixed(1)}`;
-      continue;
-    }
     // The cut: the place through the game's own wiring (the map's weights, the types' column, the curve, a storm's core), then the frame.
     LY.mixDecodeInto(M1[1], W3);
     const ta = T[L.types[0]];
@@ -720,13 +789,13 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const bb = { lo: 0, hi: 0 };
   const bu = { lo: 0, hi: 0 };
   for (let k = 0; k < 4000; k++) {
-    const LI = { s0x: 600 + R() * 1500, s0y: 6000 + R() * 6000, count: 1, high: 0, rise: 0, cbMark: 0, rA: 0.1 + R() * 0.9, rB: 0.1 + R() * 0.9, rC: 0.1 + R() * 0.9, anv: 0, open: 0 };
-    const G = { bfm: R(), towersRaise: R(), towerGain: R() * 3, scale: 100 + R() * 500, overTops: 1, anvilReach: 0 };
+    const LI = { s0x: 600 + R() * 1500, s0y: 6000 + R() * 6000, count: 1, rise: 0, cbMark: 0, rA: 0.1 + R() * 0.9, rB: 0.1 + R() * 0.9, rC: 0.1 + R() * 0.9, open: 0 };
+    const G = { bfm: R(), towersRaise: R(), towerGain: R() * 3, scale: 100 + R() * 500 };
     const cells = [0, 1].map(() => {
       const empty = R() < 0.3;
       const ts = Array.from({ length: 4 }, () => texel(empty));
       const C = fresh();
-      for (const t of ts) take(C, J.jumpTexelOf(O, 0, 0, t[1], t[2], 0, t[0], t[3], tx));
+      for (const t of ts) take(C, J.jumpTexelOf(O, t[1], t[2], t[0], t[3], tx));
       return { ts, C };
     });
     J.jumpBoundOf(O, cells[0].C, LI, G, b1);
@@ -744,7 +813,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
       const m = a.map((v, i) => v + (b[i] - v) * w);
       if (!(m[0] > 0)) continue;
       const C = fresh();
-      take(C, J.jumpTexelOf(O, 0, 0, m[1], m[2], 0, m[0], m[3], tx));
+      take(C, J.jumpTexelOf(O, m[1], m[2], m[0], m[3], tx));
       J.jumpBoundOf(O, C, LI, G, bb);
       pairs++;
       if (bb.lo < lo - 1e-6 || bb.hi > hi + 1e-6) missBounds++;
@@ -757,94 +826,94 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
 // ------------------------------------------------------------------------------------------------ 4. off is the build before's
 {
   const OM = await load(OLD, 'sky/clouds/cloudMarch.ts');
-  const numbersOf = (u: Any): number[] => {
-    const out: number[] = [];
+  const OT = await load(OLD, 'sky/clouds/cloudTune.ts');
+  const OS = await load(OLD, 'sky/clouds/cloudShape.ts');
+  const numbersOf = (u: Any): [string, number][] => {
+    const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
       const v = u[k];
-      const add = (x: Any): void => {
-        if (x && typeof x.x === 'number') out.push(x.x, x.y, x.z, x.w);
-        else if (x && x.elements) out.push(...x.elements);
+      const add = (x: Any, p: string): void => {
+        if (x && typeof x.x === 'number') out.push([`${p}.x`, x.x], [`${p}.y`, x.y], [`${p}.z`, x.z], [`${p}.w`, x.w]);
+        else if (x && x.elements) x.elements.forEach((e: number, i: number) => out.push([`${p}[${i}]`, e]));
       };
-      if (Array.isArray(v)) v.forEach(add);
-      else add(v);
+      if (Array.isArray(v)) v.forEach((x, i) => add(x, `u.${k}[${i}]`));
+      else add(v, `u.${k}`);
     }
     return out;
   };
-  const same = (a: number[], b: number[]): number => {
-    let n = 0;
-    for (let i = 0; i < Math.max(a.length, b.length); i++) if (!Object.is(a[i], b[i])) n++;
-    return n;
+  const apart = (a: [string, number][], b: [string, number][]): string[] => {
+    const out: string[] = [];
+    if (a.length !== b.length) out.push(`lengths ${a.length} and ${b.length}`);
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i][0] !== b[i][0] || !Object.is(a[i][1], b[i][1])) out.push(a[i][0]);
+    return out;
   };
   const T = TU.CLOUD_TUNE;
   const L = SH.CLOUD_LOOK;
-  // (The jump's switch became the flight flip's ways on 4 December: the lane is written by `writeWayInto` by the way flight mode takes,
-  // here the way on foot, the frame's `writeDials` writing it no more. `cloudFlightFlip.test.ts` holds the flip itself.)
-  const keep = [T.footWay, T.flightWay];
-  T.footWay = 0;
-  OM.writeDials(OM.CLOUD_U);
-  OM.writeReachInto(OM.CLOUD_U, null, 0);
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  const base = numbersOf(OM.CLOUD_U);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `with today's budget every uniform writeDials and the way write is ${BASE}'s to the bit (${base.length} numbers, the jump's lane its 0.5)`);
-  T.footWay = 1;
+  // (The lane is `l12.x`, a lane of a uniform the march already binds, 0.5 where the jump is off, written by `writeWayInto`. The skip
+  // is always on, on foot and in flight alike, held to `BASE` at its most steps, its start.)
+  const ours = (): [string, number][] => {
+    MA.writeDials(MA.CLOUD_U);
+    MA.writeReachInto(MA.CLOUD_U, null, 0);
+    MA.writeWayInto(MA.CLOUD_U);
+    return numbersOf(MA.CLOUD_U);
+  };
+  const theirs = (): [string, number][] => {
+    OT.CLOUD_TUNE.footWay = 2;
+    OM.writeDials(OM.CLOUD_U);
+    OM.writeReachInto(OM.CLOUD_U, null, 0);
+    OM.writeWayInto(OM.CLOUD_U);
+    return numbersOf(OM.CLOUD_U);
+  };
+  const base = theirs();
   J.JUMP_STATE.valid = false;
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  ok(same(base, numbersOf(MA.CLOUD_U)) === 0, `the skip, before the map's slots hold its rings, every uniform is ${BASE}'s to the bit (the march does not jump)`);
+  const before = apart(ours(), base);
+  ok(T.raisedSteps === 256 && before.length === 0, `the skip, before the map's slots hold its rings: every uniform writeDials, the reach and the way write is the build before's at its most steps to the bit (${base.length} numbers, the jump's lane 0.5: the march does not jump)${before.length ? `: ${before.join(', ')}` : ''}`);
   J.JUMP_STATE.valid = true;
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  const on = numbersOf(MA.CLOUD_U);
-  ok(MA.CLOUD_U.t10.x === 2 && same(base, on) === 1, 'the skip with its slots valid, the jump\'s lane is 2 and nothing else moves');
-  const OS = await load(OLD, 'sky/clouds/cloudShape.ts');
+  const on = apart(ours(), base);
+  ok(MA.CLOUD_U.l12.x === 2 && on.length === 1 && on[0] === 'u.l12.x', `the skip with its slots valid, the jump's lane is 2 and nothing else moves (${on.join(', ')})`);
   const w0 = L.warp;
   L.warp = J.JUMP_WARP_MOST + 1;
   OS.CLOUD_LOOK.warp = L.warp;
-  MA.writeDials(MA.CLOUD_U);
-  MA.writeReachInto(MA.CLOUD_U, null, 0);
-  MA.writeWayInto(MA.CLOUD_U, false);
-  OM.writeDials(OM.CLOUD_U);
-  OM.writeReachInto(OM.CLOUD_U, null, 0);
-  ok(MA.CLOUD_U.t10.x === 0.5 && same(numbersOf(OM.CLOUD_U), numbersOf(MA.CLOUD_U)) === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane the build before's)`);
+  const past = apart(ours(), theirs());
+  ok(MA.CLOUD_U.l12.x === 0.5 && past.length === 0, `with the map read's warp past ${J.JUMP_WARP_MOST} m the march does not jump (its lane 0.5)${past.length ? `: ${past.join(', ')}` : ''}`);
   L.warp = w0;
   OS.CLOUD_LOOK.warp = w0;
   J.JUMP_STATE.valid = false;
-  T.footWay = keep[0];
-  T.flightWay = keep[1];
 }
-
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST)"));
-  const at = loop.indexOf('If(T10.x.greaterThan(1.5).and(sfOn.lessThan(0.5)).and(clOn.lessThan(0.5)).and(t.greaterThanEqual(jumpAt))');
-  ok(at > 0 && at > loop.indexOf('clOn.assign(0);\n        });') && at < loop.indexOf('const base = stepOfT(t);') && (m.match(/jumpWalkFn\(t,/g) ?? []).length === 1, "the march tests the air once a step, outside the fine walks, after the band's entry and before the step's rule, under its lane");
-  ok(/\.and\(cs\.mod\(int\(JUMP_EVERY\)\)\.equal\(int\(0\)\)\), \(\) => \{/.test(loop.slice(at, at + 300)) && J.JUMP_EVERY === 4, 'the test runs on every fourth step of every ray together');
-  const block = loop.slice(at, loop.indexOf('const base = stepOfT(t);'));
-  ok(/jumpWalkFn\(t, min\(bandEnd, tExit\)\.sub\(1\), dir, dy\)/.test(block) && /jumpAt\.assign\(jr\.y\)/.test(block) && /sfWas\.assign\(1\)/.test(block) && !/[^\w.]t\.assign\(/.test(block), "the jump moves the ray by its dry steps alone and leaves the walk as its skipped samples would (the last empty sample's place, armed, the growth)");
-  const walk = m.slice(m.indexOf('const jumpWalkFn = Fn('), m.indexOf('const out = Fn(() => {'));
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const at = loop.indexOf('If(L12.x.greaterThan(1.5).and(t.greaterThanEqual(jumpAt)).and(csL.mod(int(JUMP_EVERY)).equal(int(0))).and(csL.add(skipped).lessThan(steps.add(farN))).and(T.greaterThanEqual(T1.w)), () => {');
+  const head = loop.indexOf('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {');
+  ok(at > 0 && at < head && head < loop.indexOf('const far = cs.greaterThanEqual(steps);') && /if \(jump\)\s*If\(L12\.x\.greaterThan\(1\.5\)/.test(loop.slice(at - 40, at + 40)) && (m.match(/jumpWalkFn!\(t,/g) ?? []).length === 1, "the march tests the air at a step's head, only on a step the ray still takes and lets through, before the step's own end and its rule, under its lane, in the program with the jump alone");
+  ok(J.JUMP_EVERY === 4, 'the test runs on every fourth step of every ray together (the loop\'s own index, the same for every ray)');
+  const block = loop.slice(at, loop.indexOf("const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;"));
+  ok(/jumpWalkFn!\(t, min\(bandEnd, maxT\)\.sub\(1\), dir, dy\)/.test(block) && /jumpAt!\.assign\(jr\.y\)/.test(block) && !/dens\(|\bsig\b|\bL\.addAssign|\bT\.assign/.test(block), "the jump moves the ray by its dry steps alone (no density read, no light, nothing let through), the walk's limit a metre short of the band's end and the ray's");
+  // The program without the jump: nothing of the jump is built where the variant does not ask for it, and its loop reads the loop's own
+  // index.
+  ok(/const jump = v\.jump === true;/.test(m) && /const jumpWalkFn = !jump\s*\? null/.test(m) && /const jumpAt = jump \? float\(0\)\.toVar\('swgCloudJumpAt'\) : null;/.test(m) && /const skipped = jump \? int\(0\)\.toVar\('swgCloudSkipped'\) : null;/.test(m) && /const cs = jump \? int\(csL\.add\(skipped\)\)\.toVar\('swgCloudCs'\) : csL;/.test(m), "the program without the jump builds none of its nodes and reads the loop's own index (the PC half's program-text gate holds it to the byte)");
+  const walk = m.slice(m.indexOf('const jumpWalkFn = !jump'), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
-  ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit");
-  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5.)
-  ok(/u\.t10\.x = way > WAY_SKIP - 0\.5 && way < WAY_SKIP \+ 0\.5 && JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && TU.WAY_SKIP === 1, "the jump's lane is on only where the way is the skip, the map's slots valid and the warp within the borders");
+  ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk) && /const lk = L9\.x\.mul\(min\(wl\.mul\(0\.1\), 2\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit, its lean the density's");
+  // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; the rule is the slots
+  // and the warp alone, on foot and in flight alike.)
+  ok(/u\.l12\.x = JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && !('WAY_SKIP' in TU), "the jump's lane is on, on foot and in flight, where the map's slots are valid and the warp within the borders");
+  ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = jumping \? \(calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump\) : null;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A
   // term on one ring alone (here, or in the twin's `evalTexel`) must move the bound to the union of both cells' channels first.
   // (The clouds' consolidation, C2.1: each ring read once, the cross-fade blending the near read with the far one; the game's face alone,
   // not the before kept for the programs probe.)
-  const gFace = g.slice(g.indexOf('const now: CloudMapFace = {'), g.indexOf("// The clouds' consolidation, C2.1 (debugging's alone)"));
+  // (The face ends where it is handed over, `this.face = now;`.)
+  const gFace = g.slice(g.indexOf('const now: CloudMapFace = {'), g.indexOf('    this.face = now;'));
   const cutP = gFace.slice(gFace.indexOf('cutPair: ('), gFace.indexOf('cutCover: ('));
   {
     const fnOf = (name: string, next: string): string => gFace.slice(gFace.indexOf(`${name}: (`), gFace.indexOf(`${next}: (`));
     const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
+    // (The cut's two reads are the face's.)
     const rows = [
-      ['sample', 'sampleProfile', 1, 1, 0],
-      ['sampleProfile', 'cutPair', 1, 1, 0],
       ['cutPair', 'cutCover', 2, 0, 2],
       ['cutCover', 'stormAt', 1, 0, 1],
     ] as const;
@@ -853,7 +922,17 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   }
   ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && cutP.length > 0 && /m\.assign\(readN\(l, rel\)\);/.test(cutP) && /g\.assign\(readN\(l, rel, near3T\)\);/.test(cutP) && /const fm = vec4\(tap1Of\(l, rel, farT\)\)\.toVar\(\);/.test(cutP) && /const fg = vec4\(tap1Of\(l, rel, far3T\)\)\.toVar\(\);/.test(cutP) && /m\.assign\(mix\(m, fm, k\)\);/.test(cutP) && /g\.assign\(mix\(g, fg, k\)\);/.test(cutP), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
   ok(/lo\.assign\(min\(lo, b\.x\)\);/.test(m) && /hi\.assign\(max\(hi, b\.y\)\);/.test(m), "the march takes the union of the cells' bounds where both rings are read (this test's walk, part 3)");
-  ok(/const jt = jumpTexelOf\(JUMP_MAP, high, v\.x, v\.y, v\.z, v\.w, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
+  // (The texel gathered as the cut reads it, its third slice's cover and towers' spot.)
+  ok(/const jt = jumpTexelOf\(JUMP_MAP, v\.y, v\.z, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
+  // Each ring's compute stores its two slices once, the texel function's own answers, and gathers only after both stores; the storm slice's
+  // stores its three pages so; nothing else of the jump stands in either graph (its comments aside).
+  const code = (s: string): string => s.replace(/\/\/[^\n]*/g, '');
+  const ringSrc = code(g.slice(g.indexOf('const ringNode = (ring: 0 | 1, parts: number): Any => {'), g.indexOf('const nearJ = ringNode(0, 1);')));
+  const stormSrc = code(g.slice(g.indexOf('const stormNodeOf = (parts: number): Any =>'), g.indexOf("// ------------------------------------------------------------------ the empty-air jump: the slots' reset and the bound")));
+  const stores = (s: string): string => JSON.stringify(s.match(/storageTexture\([^;]*;/g) ?? []);
+  const words = (s: string): number => (s.match(/\bjump\b/g) ?? []).length;
+  ok(ringSrc.length > 0 && stores(ringSrc) === JSON.stringify(['storageTexture(target, ivec2(i, j), v).depth(l);', 'storageTexture(target3, ivec2(i, j), v3).depth(l);']) && ringSrc.indexOf('gather(l, ring, i, j,') > ringSrc.indexOf('st3.toStack();') && words(ringSrc) === 0, `the rings' computes store the texel function's own two answers, gathering after both stores, no switch of the jump in the graph (stores ${stores(ringSrc)}, the jump named ${words(ringSrc)} times)`);
+  ok(stormSrc.length > 0 && stores(stormSrc) === JSON.stringify(['storageTexture(stormT, ivec2(i, j), out).depth(sl.mul(2));', 'storageTexture(stormT, ivec2(i, j), two).depth(sl.mul(2).add(1));', 'storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));']) && stormSrc.indexOf('gather(sl, 1, i, j,') > stormSrc.indexOf('sl2.toStack();') && words(stormSrc) === 0, `the storm slice's compute stores its three pages, gathering after the stores (stores ${stores(stormSrc)}, the jump named ${words(stormSrc)} times)`);
   // (Step 3's part 5 and his notes of 4 December: the broad base by its own pair as a core's, and an anvil's egg as cover with the whole
   // storm top; the ring's towers are in the cut cover the rings' own texels gather, the life page's allowance.)
   ok(/const dCore = select\(cored, jumpStormOf\(JUMP_MAP, out\.z, out\.w\), float\(3\.4e38\)\);\s*const dBase = select\(based, jumpStormOf\(JUMP_MAP, out\.y, two\.x\), float\(3\.4e38\)\);\s*const dAll = select\(anv, float\(0\), min\(dCore, dBase\)\);\s*gather\(sl, 1, i, j, \[select\(anv, out\.x, float\(0\)\), null, null, null, null, null, dAll, max\(out\.z, max\(out\.y, out\.x\)\)\]\)/.test(g), "the storm slice's compute gathers each core, broad base and anvil it writes by this test's rule (a texel with none gathering nothing)");
@@ -863,33 +942,15 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(/const b = jumpBoundOf\(JUMP_MAP, C, L, Gl,/.test(g) && /open: lv\.z/.test(g) && /jumpCurveOpen\(rc\[ta\]\.x, rc\[ta\]\.y\)/.test(g), "the bound is this test's `jumpBoundOf` over the frame's numbers");
   ok(/this\.bothPartsJ = \[this\.jumpResetPartNode, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g) && /this\.withStormPartsJ = \[this\.jumpResetPartNode, stormPartJ, nearPartJ, farPartJ, this\.jumpConvertNode\]/.test(g), 'a dispatch with the jump on resets its slots first, gathers with the slice and the rings, then bounds');
   ok(/\.\.\.this\.withStormJ, \.\.\.this\.withStormPartsJ\]\);/.test(g), "the jump's computes are warmed with the map's (none built in play)");
-  ok(/const full = jumpGatherBefore\(this\.gather, jump, fullAsked, CLOUD_MAP_PARTS\.far\);/.test(g) && /JUMP_STATE\.valid = jumpGatherAfter\(this\.gather, jump, full\);/.test(g), "the map's dispatch keeps its gathering by `jumpGatherBefore` and `jumpGatherAfter`, run below");
-  // Step 6b: the gathering at boarding, the game's own two functions over a run of dispatches: with the spread off the first that gathers
-  // writes the rings whole and the march jumps from it (the build before's); with it on (the start) none is written whole for it, and the
-  // march jumps only from the last of a whole turn of the parts (every slot reset and gathered once), and again after the jump went off.
-  const run = (spread: number, jumps: boolean[]): string => {
-    J.JUMP_SPREAD[0] = spread;
-    const gs = { was: false, left: 0 };
-    let s = '';
-    for (const jmp of jumps) {
-      const full = J.jumpGatherBefore(gs, jmp, false, 8);
-      const valid = J.jumpGatherAfter(gs, jmp, full);
-      s += (full ? 'W' : jmp ? 'p' : '.') + (valid ? '+' : ' ');
-    }
-    return s;
-  };
-  const seq = [false, false, ...Array(10).fill(true), false, ...Array(9).fill(true)];
-  const off = run(0, seq);
-  const on = run(1, seq);
-  J.JUMP_SPREAD[0] = 1;
-  ok(off === '. . W+p+p+p+p+p+p+p+p+p+. W+p+p+p+p+p+p+p+p+', `spread off: the first dispatch that gathers writes the rings whole and the march jumps from it (${off})`);
-  ok(on === '. . p p p p p p p p+p+p+. p p p p p p p p+p+', `spread on: no dispatch writes them whole for it and the march jumps from the eighth part on, after each boarding (${on})`);
-  // A whole write asked by the map itself (a snap) ends the count at once, as it writes every slot.
-  const gs = { was: false, left: 0 };
-  J.jumpGatherBefore(gs, true, false, 8);
-  J.jumpGatherAfter(gs, true, false);
-  const fw = J.jumpGatherBefore(gs, true, true, 8);
-  ok(fw && J.jumpGatherAfter(gs, true, fw), 'a whole write the map asks for itself ends the count: the march jumps from it');
+  ok(/const full = jumpGatherBefore\(this\.gather, fullAsked\);/.test(g) && /JUMP_STATE\.valid = true;/.test(g) && (g.match(/JUMP_STATE\.valid =/g) ?? []).length === 1, "the map's dispatch keeps its gathering by `jumpGatherBefore`, run below, and the march jumps from its first dispatch on (the one writer of `JUMP_STATE.valid`)");
+  // The gathering from the map's first dispatch, the game's own function over a run of dispatches none of which asks for the whole: the
+  // first writes the rings whole all the same, so every slot holds its rows from it on, and the rest write as asked (step 6b's build before
+  // the spread).
+  const gs = { was: false };
+  let parts = '';
+  for (let k = 0; k < 12; k++) parts += J.jumpGatherBefore(gs, false) ? 'W' : 'p';
+  ok(parts === 'Wppppppppppp', `the first dispatch writes the rings whole, asked or not, and the rest as asked (${parts})`);
+  ok(J.jumpGatherBefore(gs, true) && !J.jumpGatherBefore(gs, false), 'a whole write the map asks for itself (a snap) is written whole, and the next part as a part');
 }
 
 console.log(`\ncloudJump: ${checks} checks passed`);
