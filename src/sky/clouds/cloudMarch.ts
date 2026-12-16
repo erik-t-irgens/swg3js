@@ -35,7 +35,7 @@ import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
-import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
+import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
@@ -431,11 +431,15 @@ export function writeDials(u: CloudMarchUniforms): void {
   // of the cover met with it.)
   // (The free lanes of l4, l5, l7, l12, l13, l14 and off2 are written by nothing: the older density models', the detail volume's and
   // the removed switches' numbers stood there. l9's was free until step 2's part A, the scale's.)
+  // The droplet try: the droplets' fit worked here once a frame (`dropletFitInto`, a kept record): the spike, the Draine lobe's
+  // eccentricity and share in l2, its alpha in l13.x (a free lane).
+  const fit = dropletFitInto(L.droplet, L.spikeMost, DROPLET_FIT);
   const l2 = u.l2;
-  l2.x = L.forward;
-  l2.y = L.back;
-  l2.z = L.forwardShare;
+  l2.x = fit[0];
+  l2.y = fit[1];
+  l2.z = fit[3];
   l2.w = L.albedo;
+  u.l13.x = fit[2];
   const l3 = u.l3;
   l3.x = L.octaveExtinction;
   l3.y = L.octaveLight;
@@ -1883,7 +1887,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The colour wave (pass 3, W1): the shade's numbers (the octaves' ramp and the ground's bounce) and the ground's albedo.
   const L13 = g(u.l13);
   const G0 = g(u.g0);
-  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
+  const look = { spikeG: L2.x, draineG: L2.y, draineAlpha: L13.x, draineShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
   // The empty-air jump (3 December, `cloudJump.ts`), a function of the program with the jump written in
   // (`MarchVariant.jump`), called only where its lane says so (L12.x over 1.5). The walk across empty air: from `t0`, never past `tLim`,
   // cell after cell of each layer's grid along the ray's read place (leaned as every map read is), each layer proving its stretch empty

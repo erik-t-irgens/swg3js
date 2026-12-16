@@ -63,12 +63,14 @@ export const CLOUD_LOOK = {
    */
   tallness: 2,
   // ---- the light (`cloudLight.ts` reads these)
-  /** The forward lobe's eccentricity (the silver lining round a cloud before the sun): 0.65, a water cloud's forward peak. */
-  forward: 0.65,
-  /** The back lobe's (the glow on a cloud's sunlit face seen with the sun behind you): −0.25. */
-  back: -0.25,
-  /** The forward lobe's share of the two: 0.6. */
-  forwardShare: 0.6,
+  /**
+   * The droplet try: the water droplets' size, micrometres across, which sets the light scattered once by Jendersie and d'Eon's
+   * 2023 fit to Mie scattering (a needle-sharp forward spike and a Draine lobe that sends little sideways or back): 20 to start, a
+   * fair-weather cumulus's (the fit holds from 5 to 50). It replaces the two Henyey-Greenstein lobes.
+   */
+  droplet: 20,
+  /** The droplet try: the forward spike's eccentricity at most (lower it if the sun's surround sparkles): 0.999, the fit's own. */
+  spikeMost: 0.999,
   /** The scattering albedo: 0.99, water droplets absorb almost nothing (a lower number greys every cloud). */
   albedo: 0.99,
   /**
@@ -99,16 +101,17 @@ export const CLOUD_LOOK = {
   /**
    * The sharp forward lobe's share of single scattering (the silver rim round a cloud before the sun), added to the two lobes
    * (the owner's demo's way, so the rim takes nothing from a lit face's body light): 0.15, a rim that reads against the sky
-   * without whitening the whole lit face. 0 is the two lobes alone, as wave 2 drew.
+   * without whitening the whole lit face. 0 is the two lobes alone, as wave 2 drew. (The droplet try starts it, and the low sun's
+   * extra share below, at 0: the droplets' own spike draws the silver lining.)
    */
-  rim: 0.15,
+  rim: 0,
   /** The rim lobe's eccentricity: 0.9, near the forward peak droplets really have, so the rim is a thin line, not a halo. */
   rimSharp: 0.9,
   /**
    * The rim's extra share at a low sun (eased in from 15 degrees up to the horizon): 0.35, the brighter sunset rim of the
    * cinematic dials (Guerrilla's and Rockstar's both; openly not physical). 0: the same rim all day.
    */
-  rimLow: 0.35,
+  rimLow: 0,
   /**
    * The inner glow with the sun ahead: the deep heart's light raised by this share as the depth toward the light fills in
    * (Guerrilla's 2023 talk's "inner glow", its relaxed curve): 0.4, a glow that shows inside a cloud before the sun without washing out its dark
@@ -232,9 +235,8 @@ export const CLOUD_LOOK = {
 export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly [number, number]>> = {
   shapeTile: [1024, 16384],
   tallness: [1, 8],
-  forward: [0, 0.95],
-  back: [-0.9, 0],
-  forwardShare: [0, 1],
+  droplet: [5, 50],
+  spikeMost: [0.9, 0.999],
   albedo: [0.5, 1],
   octaveExtinction: [0.05, 1],
   octaveLight: [0, 1],

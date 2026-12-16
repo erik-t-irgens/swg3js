@@ -48,9 +48,12 @@ export const LIGHT_NUM: LightOps<number> = {
 
 /** The look's light numbers as the light reads them (numbers, or a graph's uniforms). */
 export interface LightLook<N> {
-  forward: N;
-  back: N;
-  forwardShare: N;
+  /** The droplet try (Jendersie and d'Eon 2023, at `CLOUD_LOOK.droplet`): the forward spike's eccentricity, held to `spikeMost`. */
+  spikeG: N;
+  /** The Draine lobe's eccentricity, its alpha and its share of the light scattered once (the spike takes the rest). */
+  draineG: N;
+  draineAlpha: N;
+  draineShare: N;
   octaveExtinction: N;
   octaveLight: N;
   octavePhase: N;
@@ -61,12 +64,14 @@ export interface LightLook<N> {
 
 /** The look's light dials as numbers (the tests'). */
 export function lightLookNumbers(out?: LightLook<number>): LightLook<number> {
-  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, octaveGain: 1 };
+  const o = out ?? { spikeG: 0, draineG: 0, draineAlpha: 0, draineShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, octaveGain: 1 };
   const L = CLOUD_LOOK;
   o.octaveGain = L.octaveGain;
-  o.forward = L.forward;
-  o.back = L.back;
-  o.forwardShare = L.forwardShare;
+  const f = dropletFitInto(L.droplet, L.spikeMost, DROPLET_FIT);
+  o.spikeG = f[0];
+  o.draineG = f[1];
+  o.draineAlpha = f[2];
+  o.draineShare = f[3];
   o.octaveExtinction = L.octaveExtinction;
   o.octaveLight = L.octaveLight;
   o.octavePhase = L.octavePhase;
@@ -83,9 +88,33 @@ export function hgOf<N>(o: LightOps<N>, g: N, c: N): N {
   return o.div(o.sub(o.k(1), g2), o.mul(o.k(FOUR_PI), o.mul(den, o.sqrt(den))));
 }
 
-/** The two lobes at an eccentricity factor `s` (an octave's power of `octavePhase`), mixed by the forward share. */
-export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, s: N, c: N): N {
-  return o.mix(hgOf(o, o.mul(look.back, s), c), hgOf(o, o.mul(look.forward, s), c), look.forwardShare);
+/**
+ * The droplet try: Jendersie and d'Eon's 2023 fit to the Mie phase of water droplets `d` micrometres across (5 to 50), into `out`
+ * as [the spike's eccentricity (held to `spikeMost`), the Draine lobe's eccentricity, its alpha, its share]. Worked on the CPU once
+ * a frame and handed to the march as uniforms. Allocates nothing.
+ */
+export function dropletFitInto(d: number, spikeMost: number, out: number[]): number[] {
+  const dd = Math.min(50, Math.max(5, d));
+  const gHG = Math.exp(-0.0990567 / (dd - 1.67154));
+  out[0] = gHG < spikeMost ? gHG : spikeMost;
+  out[1] = Math.exp(-2.20679 / (dd + 3.91029) - 0.428934);
+  out[2] = Math.exp(3.62489 - 8.29288 / (dd + 5.52825));
+  out[3] = Math.exp(-0.599085 / (dd - 0.641583) - 0.665888);
+  return out;
+}
+
+/** The droplet fit's kept record (`dropletFitInto`'s). */
+export const DROPLET_FIT: number[] = [0.5, 0.5, 0.5, 0.5];
+
+/** Draine's phase (Henyey-Greenstein's times `(1 + α c²)` over its normaliser) at eccentricity `g`, alpha `a` and cosine `c`. */
+export function draineOf<N>(o: LightOps<N>, g: N, a: N, c: N): N {
+  const norm = o.add(o.k(1), o.div(o.mul(a, o.add(o.k(1), o.mul(o.k(2), o.mul(g, g)))), o.k(3)));
+  return o.div(o.mul(hgOf(o, g, c), o.add(o.k(1), o.mul(a, o.mul(c, c)))), norm);
+}
+
+/** The droplet try's light scattered once: the spike and the Draine lobe, mixed by the Draine lobe's share. */
+export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, c: N): N {
+  return o.mix(hgOf(o, look.spikeG, c), draineOf(o, look.draineG, look.draineAlpha, c), look.draineShare);
 }
 
 /**
@@ -158,13 +187,16 @@ export const MS_KNOWN = 1e-7;
  * multiple-scattering octave's phase at `c^3`.
  */
 export function rayPhasesOf<N>(o: LightOps<N>, look: LightLook<N>, c: N, rimNow: N, rimSharp: N, out: N[]): N[] {
+  // The droplet try: multiple scattering's octaves keep `octavePhase` to the octave's power of the droplets' phase and scatter the
+  // rest evenly, 1/4π (a spike that sharp does not scale down per octave as the two lobes' eccentricity did).
   const c1 = look.octavePhase;
-  const p0 = phaseOf(o, look, o.k(1), c);
+  const p0 = phaseOf(o, look, c);
+  const iso = o.k(1 / FOUR_PI);
   out[0] = o.add(p0, o.mul(rimNow, hgOf(o, rimSharp, c)));
-  out[1] = phaseOf(o, look, c1, c);
+  out[1] = o.mix(iso, p0, c1);
   const c2 = o.mul(c1, c1);
-  out[2] = phaseOf(o, look, c2, c);
-  out[3] = phaseOf(o, look, o.mul(c2, c1), c);
+  out[2] = o.mix(iso, p0, c2);
+  out[3] = o.mix(iso, p0, o.mul(c2, c1));
   return out;
 }
 
