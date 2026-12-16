@@ -546,8 +546,9 @@ const KINDS: { kind: string; site: string; material: THREE.Material; pooled?: bo
         o.position.x += moveBy;
         o.updateMatrixWorld();
       }
-      // Three refreshes an object only when its matrix moved since its last draw (or at its first): `null` is a frame it is
-      // not refreshed (still, or not drawn), where the card keeps the stamp it was last given.
+      // `null` is a frame it is not drawn (hidden): three asks it nothing, and the card keeps the stamp it was last given. (A drawn
+      // object is asked at every render and written to the card only at a full refresh, its matrix moved since its last draw or its
+      // first: the riding ship below.)
       return moveBy === null ? -1 : (moverDelta(o, w), moverStamp(o));
     };
     const s0 = step(0);
@@ -558,13 +559,80 @@ const KINDS: { kind: string; site: string; material: THREE.Material; pooled?: bo
     const s3 = step(null);
     const f3 = motionFrameNo();
     ok(s0 === 0 && s1 === f2 - 1 && s2 === f2, `a start takes its change from its second refresh on (${s0}, ${s1}, ${s2})`);
-    ok(s3 === -1 && cardStamp !== f3, 'stopped, three refreshes nothing, and the stamp the card holds is not this frame: the card reads it as still');
+    ok(s3 === -1 && cardStamp !== f3, 'not drawn, three asks nothing of it, and the stamp the card holds is not this frame: the card reads it as still');
     const s4 = step(5);
-    ok(s4 === 0, 'moving again after a frame unrefreshed (stood, or hidden), the first frame reads as still, never as a jump from where it last stood');
+    ok(s4 === 0, 'moving again after a frame not drawn (hidden), the first frame reads as still, never as a jump from where it last stood');
     cardStamp = s4;
     const s5 = step(1);
     ok(s5 === motionFrameNo() && cardStamp !== s5, 'and its change is taken again from the next');
     ok(w.equals(new THREE.Matrix4().makeTranslation(-1, 0, 0)), "the change takes this frame's place back to last frame's (a step of one along x; the camera at its default, the view the identity)");
+  }
+  // A ship moved in 60 Hz steps while the page draws faster, its camera riding in it (first person), 16 km out and at the middle.
+  // Three 0.187 asks a drawn object's updates at every render it is drawn in (at the least a shared refresh,
+  // `NodeMaterialObserver.needsRefresh`, whose `NodeManager.updateForRender` runs every object update) and writes them to the card
+  // only at a full refresh (its matrix moved since its last draw, its first draw, or a material of nodes: every frame). Its record is
+  // then taken on every frame, a step frame's change is known, and a cockpit point's motion is nought on every frame, the step frames
+  // among them: the clouds' history reads the cockpit at its own place (`cloudResolve.ts`' `historyPlaceOf`). Asked only on the
+  // frames it moved, the change of a step frame would be lost and the cockpit would carry the camera's whole move.
+  for (const far of [0, 16000]) {
+    const worst = { shared: 0, full: 0, askedOnMove: 0 };
+    const taken = { shared: 0, full: 0, askedOnMove: 0 };
+    let stepFrames = 0;
+    for (const mode of ['shared', 'full', 'askedOnMove'] as const) {
+      resetMotionForTests();
+      const ship = new THREE.Object3D();
+      ship.position.set(far, 1900, -far);
+      const eye = new THREE.PerspectiveCamera(70, W / H, 0.05, 20000);
+      eye.position.set(0, 1.1, 0.2);
+      ship.add(eye);
+      // The panel, the cowl and a side frame, in the ship's own space before the seat.
+      const cockpit = [new THREE.Vector3(0, 0.75, -0.6), new THREE.Vector3(0.35, 0.95, -1.6), new THREE.Vector3(-0.5, 0.6, -0.4)];
+      const w = new THREE.Matrix4();
+      const cardW = new THREE.Matrix4();
+      const was = new THREE.Matrix4();
+      let cardStamp = 0;
+      let drawn = false;
+      stepFrames = 0;
+      for (let fr = 0; fr < 30; fr++) {
+        const stepNow = fr % 2 === 1;
+        if (stepNow) {
+          // 0.274 m forward (59 km/h at 60 Hz), and a little turn.
+          ship.translateZ(-0.274);
+          ship.rotateY(0.002);
+          ship.rotateX(0.001);
+        }
+        ship.updateMatrixWorld(true);
+        motionFrame(eye);
+        motionMatrices(mats);
+        const moved = !drawn || !was.equals(ship.matrixWorld);
+        const asked = mode !== 'askedOnMove' || moved;
+        const full = mode === 'full' || moved;
+        if (asked) {
+          moverDelta(ship, w);
+          const stamp = moverStamp(ship);
+          if (full) {
+            cardW.copy(w);
+            cardStamp = stamp;
+          }
+        }
+        drawn = true;
+        was.copy(ship.matrixWorld);
+        const on = cardStamp === motionFrameNo();
+        if (fr < 2) continue;
+        const mv = mulMF(eye.matrixWorldInverse.elements, ship.matrixWorld.elements);
+        for (const c of cockpit) {
+          const [cx, cy] = card(mulF(mv, [c.x, c.y, c.z, 1]), on ? cardW : null);
+          worst[mode] = Math.max(worst[mode], px(cx, cy));
+        }
+        if (stepNow) {
+          stepFrames++;
+          if (on) taken[mode]++;
+        }
+      }
+    }
+    ok(stepFrames >= 14 && taken.shared === stepFrames && taken.full === stepFrames && worst.shared < 0.01 && worst.full < 0.01, `a cockpit riding a ship stepped on every other frame, ${far} m out: its motion nought on every frame (${worst.shared.toFixed(5)} px, ${worst.full.toFixed(5)} px with a full refresh each frame), each step frame's change taken`);
+    ok(taken.askedOnMove === 0 && worst.askedOnMove > 1, `asked only on the frames it moved, each step frame would read as still and the cockpit carry the camera's move (${worst.askedOnMove.toFixed(1)} px): three's every-render ask is what the clouds' history rests on`);
+    console.log(`  riding cockpit, ${String(far).padStart(5)} m out: ${worst.shared.toFixed(5)} px asked each render, ${worst.full.toFixed(5)} px written each frame, ${worst.askedOnMove.toFixed(1)} px asked only when moved (${taken.shared} of ${stepFrames} step frames taken)`);
   }
   // The sky: the camera's turn alone, its place a direction: the camera's walk adds nothing.
   {

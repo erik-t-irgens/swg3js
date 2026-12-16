@@ -1,9 +1,9 @@
-// The clouds' fill-in over frames, flight mode, the tiers' steps and the storm reach (the GPU port's pass 3, wave 2, maker T:
+// The clouds' fill-in over frames, the tiers' steps and the storm reach (the GPU port's pass 3, wave 2, maker T:
 // `src/sky/clouds/cloudResolve.ts`, `cloudMarch.ts`' pass, `cloudTune.ts`' dials). The rules the card's graphs follow are run
-// here as numbers (which pixel of a two by two is marched, flight mode, where a cloud stood last frame, the history's weight under
-// motion, each layer's reach), the last frame's place held against three's own projection; the pass is driven over a stand-in
-// renderer (what it draws into, in which order, and that entering flight mode builds nothing). Node builds no WGSL: what only
-// the card runs is pinned as the files' text; the pictures are the browser's proof.
+// here as numbers (where a cloud stood last frame, where a surface with no cloud in front of it stood last frame, the history's
+// weight under motion, each layer's reach), the last frame's place held against three's own projection; the pass is driven over a
+// stand-in renderer (what it draws into, in which order, what the resolve reads, and that flying builds nothing and draws as on
+// foot). Node builds no WGSL: what only the card runs is pinned as the files' text; the pictures are the browser's proof.
 //
 // Run: node tools/swg/tests/cloudReuse.test.ts
 import assert from 'node:assert/strict';
@@ -13,8 +13,9 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_REUSE_STATS, CLOUD_RU, historyUvInto, turnTermOf } from '../../../src/sky/clouds/cloudResolve.ts';
-import { CLOUD_FACE, CLOUD_U, GpuCloudPass, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
+import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
@@ -32,6 +33,16 @@ const ok = (cond: boolean, what: string): void => {
   console.log(`ok   ${what}`);
 };
 const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
+/** A camera's turn as the resolve's lanes hold it (its world matrix's upper three rows and columns, column-major). */
+const turnOf = (c: THREE.PerspectiveCamera): number[] => {
+  const e = c.matrixWorld.elements;
+  return [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10]];
+};
+/** A camera's half-angle tangents (x, y). */
+const tanOf = (c: THREE.PerspectiveCamera): number[] => {
+  const ty = Math.tan((c.fov * Math.PI) / 360);
+  return [ty * c.aspect, ty];
+};
 
 // ------------------------------------------------------------------------------------------------ which pixel is marched
 
@@ -52,14 +63,6 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   cam.position.set(0, 0, 0);
   cam.rotation.set(0.1, 0.4, 0, 'YXZ');
   cam.updateMatrixWorld(true);
-  const turnOf = (c: THREE.PerspectiveCamera): number[] => {
-    const e = c.matrixWorld.elements;
-    return [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10]];
-  };
-  const tanOf = (c: THREE.PerspectiveCamera): number[] => {
-    const ty = Math.tan((c.fov * Math.PI) / 360);
-    return [ty * c.aspect, ty];
-  };
   const out = [0, 0];
   const T0 = turnOf(cam);
   const t0 = tanOf(cam);
@@ -93,6 +96,85 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(res.includes('const p = dir.mul(distM).sub(vec3(vel.x, 0, vel.y).mul(dt)).add(R.dc.xyz).toVar();') && res.includes('const c = transpose(R.prevTurn).mul(p).toVar();'), "the card's reprojection is the same rule (its drift taken off, the camera's move added, last frame's turn), as its text");
 }
 
+// ------------------------------------------------------------------------------------------------ where a surface stood last frame
+// (The cockpit's lines in flight, 15 December: the world rule above moved every pixel's history to where a still point at its distance
+// stood, and the cockpit rides with the camera. Where no cloud stands in front of the surface a ray ends at, its history follows that
+// surface's own motion, the scene's motion output: `followsSurfaceOf` and `historyPlaceOf`, the card's rules, run here on numbers.)
+{
+  const o = JUMP_NUM;
+  const u = newReuseUniforms();
+  writeReuseDials(u);
+  const farK = u.rd2.w;
+  const km = (m: number): number => m * DIST_UNIT;
+  // The card hands the rule the slab as it is (`RIDING_SLAB_K`), the same at every distance.
+  const follows = (reM: number, pointM: number): number => followsSurfaceOf(o, km(reM), km(pointM), RIDING_SLAB_K, farK);
+  // A camera flying straight ahead 0.274 m in a physics step (59 km/h at 60 Hz), not turning.
+  const cam = new THREE.PerspectiveCamera(70, 2.4, 0.05, 90000);
+  cam.updateMatrixWorld(true);
+  const T = turnOf(cam);
+  const t = tanOf(cam);
+  const ndcY = -0.4;
+  const st = [0.5, 0.5 - ndcY * 0.5];
+  const world = [0, 0];
+  historyUvInto(world, 0, ndcY, T, t, 1.83, 0, 0, 1 / 60, [0, 0, -0.274], T, t);
+  // The cockpit's cowl: a ray that met no cloud has its point at its own end; its motion is nought (it rides with the camera).
+  const f1 = follows(1.83, 1.83);
+  const [cu, cv] = historyPlaceOf(o, f1, world[0], world[1], st[0], st[1], 0, 0);
+  ok(f1 === 1 && cu === st[0] && cv === st[1], `a surface riding with the camera, no cloud in front of it, reads its history at its own place (${cv.toFixed(4)} against its own ${st[1].toFixed(4)})`);
+  // (Its depth along the view: 1.83 m along its ray.)
+  const z = 1.83 / Math.sqrt(1 + ndcY * t[1] * (ndcY * t[1]));
+  ok(world[1] < st[1] - 0.005 && near((world[1] - 0.5) / (st[1] - 0.5), z / (z + 0.274), 1e-9), `where a still point at its distance would have it read nearer the screen's middle, by its depth over its depth and the move (${((world[1] - 0.5) / (st[1] - 0.5)).toFixed(3)}): the seed of the lines`);
+  // The dashboard in fog: the air between the camera and the cockpit rides with the cockpit (its point a metre or less before the
+  // panel or the cowl), and so does mist hugging the character.
+  ok(follows(0.8, 0.5) === 1 && follows(1.83, 0.9) === 1 && follows(4, 2.5) === 1, "air within the slab before its surface (the dashboard and the cowl in fog, the character in mist at 4 m) is that surface's: it rides with it");
+  // Cloud in front by more than the slab keeps the world rule, and its own drift, at any distance: cloud hugging a hill 100 m off (its
+  // point 5 m before it, inside the depth match's 10 m there), a far cloud over far ground, a cloud between the chase camera and the
+  // hull; and the sky (the ray at the reach), cloud or none.
+  const reach = CLOUD_TUNE.reach;
+  ok(follows(100, 95) === 0 && follows(5000, 2000) === 0 && follows(40, 10) === 0 && follows(reach, 3000) === 0 && follows(reach, reach) === 0 && follows(CLOUD_TUNE.stormReach, CLOUD_TUNE.stormReach) === 0, 'cloud in front of its surface by more than the slab keeps the world rule (cloud hugging a hill 100 m off among it), and so does every ray at the reach (the sky, ground past the reach)');
+  const f0 = follows(5000, 2000);
+  const [wu, wv] = historyPlaceOf(o, f0, world[0], world[1], st[0], st[1], 0.3, -0.2);
+  ok(wu === world[0] && wv === world[1], "with cloud in front the history's place is the world rule's, whatever the surface's motion");
+  // The edge of the slab, the same near and far: just inside it follows, just outside it does not.
+  const slabM = RIDING_SLAB_K / DIST_UNIT;
+  const edge = [3, 40, 5000].every((re) => follows(re, re - slabM * 0.99) === 1 && follows(re, re - slabM * 1.01) === 0);
+  ok(near(slabM, 2, 1e-12) && edge, `the test is the slab, ${slabM} m (the depth match's fixed part), at 3 m, 40 m and 5 km alike`);
+  // A moving thing follows its own motion: a point carried 0.6 m sideways and 0.2 m up while the camera turns and moves, its motion
+  // three's (this frame's place in normalised device coordinates less last frame's); the place lands where three's projection by last
+  // frame's camera put it.
+  const now = cam.clone();
+  now.position.set(1, 2, 3);
+  now.rotation.set(0.05, 0.3, 0, 'YXZ');
+  now.updateMatrixWorld(true);
+  const was = cam.clone();
+  was.position.set(1.2, 2, 3.3);
+  was.rotation.set(0.04, 0.32, 0, 'YXZ');
+  was.updateMatrixWorld(true);
+  was.updateProjectionMatrix();
+  const p = new THREE.Vector3(-0.3, 0.15, 0.5).unproject(now);
+  const pNow = p.clone().project(now);
+  const pWas = p.clone().sub(new THREE.Vector3(0.6, 0.2, 0)).project(was);
+  const [mu, mv] = historyPlaceOf(o, 1, 0, 0, pNow.x * 0.5 + 0.5, 0.5 - pNow.y * 0.5, pNow.x - pWas.x, pNow.y - pWas.y);
+  ok(near(mu, pWas.x * 0.5 + 0.5, 1e-9) && near(mv, 0.5 - pWas.y * 0.5, 1e-9), `a moving thing's history is read where it stood last frame by its own motion (${mu.toFixed(5)}, ${mv.toFixed(5)})`);
+  // A still thing's motion is the camera's change, so its place by the motion is the world rule's at its distance: no change of place
+  // over still ground or a still building.
+  const q = new THREE.Vector3(0.2, -0.1, 0.5).unproject(now);
+  const qNow = q.clone().project(now);
+  const qWas = q.clone().project(was);
+  const dist = q.distanceTo(now.position);
+  const still = [0, 0];
+  historyUvInto(still, qNow.x, qNow.y, turnOf(now), tanOf(now), dist, 0, 0, 1 / 60, [now.position.x - was.position.x, now.position.y - was.position.y, now.position.z - was.position.z], turnOf(was), tanOf(was));
+  const [su, sv] = historyPlaceOf(o, 1, 0, 0, qNow.x * 0.5 + 0.5, 0.5 - qNow.y * 0.5, qNow.x - qWas.x, qNow.y - qWas.y);
+  ok(near(su, still[0], 1e-6) && near(sv, still[1], 1e-6), `a still surface's place by its motion is the world rule's at its distance (${su.toFixed(5)}, ${sv.toFixed(5)} against ${still[0].toFixed(5)}, ${still[1].toFixed(5)})`);
+  // What only the card runs, as its text: the scene's motion read once, at the scene pixel the ray end was taken from, and the rule.
+  const res = src('sky/clouds/cloudResolve.ts');
+  const body = res.slice(res.indexOf('export function resolveGraph('), res.indexOf('\n}\n', res.indexOf('export function resolveGraph('))).replace(/\/\/.*$/gm, '');
+  ok(/const re = traceRayEndOf\(depth, st, ndc, m0\.p0, m0\.p1, m0\.t1, s\.reversed, 'R', reAt\)/.test(body) && res.includes('if (farAt !== null) farAt.assign(select(d.greaterThan(far), at, farAt));') && (body.match(/mot\.load\(/g) ?? []).length === 1 && body.includes('const mv = vec4(mot.load(reAt)).toVar('), "the card reads the scene's motion once a pixel, at the scene pixel its ray end is taken from (the farthest of its four)");
+  ok(body.includes('const follows = float(followsSurfaceOf(o, re, CB.y, o.k(RIDING_SLAB_K), R.rd2.w)).toVar(') && body.includes('historyPlaceOf(o, follows, wuv.x, wuv.y, st.x, st.y, mv.x, mv.y)') && body.includes('const huv = vec2(place).toVar('), "the card's place is those rules over this pixel's ray end, its new value's reprojection point and the slab");
+  // Whether it stood in front of last frame's camera stays the world rule's: the motion reads nought where it did not, which is no place.
+  ok((body.match(/\.and\(world\.front\)/g) ?? []).length === 2 && !/follows\.greaterThan|\bh\.front\b/.test(body), "a followed pixel's history is used only where the point at its distance stood in front of last frame's camera, as every other pixel's");
+}
+
 // ------------------------------------------------------------------------------------------------ the history's weight
 
 // (The history's weight is his, by the wind and the turn, with no clamp and no distance test, with our ray-end test carried in;
@@ -100,7 +182,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 // exposure.)
 {
   const res = src('sky/clouds/cloudResolve.ts');
-  ok(res.includes('const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), "the history is dropped whole at a reset, off the picture, behind last frame's camera or marched against another surface");
+  ok(res.includes('const held = onPic.and(world.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));'), "the history is dropped whole at a reset, off the picture, behind last frame's camera or marched against another surface");
   ok(res.includes('const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0))'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
 }
 
@@ -229,6 +311,13 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
     await new Promise((res) => setTimeout(res, 1));
   }
   ok(pass.drewLast, 'on, with its parts landed, the pass draws');
+  // The cockpit's lines in flight: the resolve binds the scene's own motion (the scene target's second picture) beside its five, and
+  // over a scene with no motion buffer binds none and keeps the world rule.
+  {
+    const rg = (pass as Any).resolveG;
+    const bare = resolveGraph((pass as Any).marchNodes(), CLOUD_RU, { quarter: { light: { value: null }, dist: { value: null } }, history: { light: { value: null }, dist: { value: null } }, depth, motion: null, reversed: true }, JUMP_NODE);
+    ok(rg.textures === 6 && rg.parts.textures.motion.value === target.textures[1] && bare.textures === 5 && !('motion' in bare.parts.textures), "the resolve reads the scene's motion where the scene carries it (six pictures), and five with no motion buffer");
+  }
   const items = pass.materials();
   // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
   // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets.)

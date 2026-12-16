@@ -132,7 +132,10 @@ export const SHAPE_NODE: ShapeOps<Any> = {
   mix: (a, b, t) => mix(a, b, t),
 };
 
-/** The bake's operations over nodes (`cloudJump.ts`' `JumpOps`, the empty-air jump's before it went: the shape's and a floor, a ceiling, logs and a choice). */
+/**
+ * The skip's, the far steps', the bake's and the resolve's operations over nodes (`cloudJump.ts`' `JumpOps`: the shape's and a floor,
+ * a ceiling, logs and a choice).
+ */
 export const JUMP_NODE: JumpOps<Any> = {
   ...SHAPE_NODE,
   floor: (a) => floor(a),
@@ -2791,7 +2794,7 @@ export class GpuCloudPass implements FxPass {
     // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
     // output, no depth), the march against both of its targets (one kind: switching the fill-in off builds nothing).
     const mn: MarchNodes = this.marchNodes();
-    this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, reversed }, SHAPE_NODE);
+    this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, motion: this.sceneMotion, reversed }, JUMP_NODE);
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
     const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
     // C2.4: the ray's light values' compute, compiled beside the graphs: the march lands only once it has, so none reads it unwritten.

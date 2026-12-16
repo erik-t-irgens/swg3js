@@ -9,10 +9,12 @@
 //      read bilinearly on their own lattice (the quarter's coordinate the pixel's place less the frame's, over four), which for the
 //      pixel marched this frame is its own ray exactly. Its history is found where its cloud stood last frame (its point at his
 //      reprojection point's distance, the march's second distance, moved back by its drift and the camera's own move, seen by last
-//      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), fetched by
-//      the four by four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar`
-//      of it where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each
-//      march), every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No
+//      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), or, where
+//      no cloud stands in front of the surface its ray ends at, where that surface stood last frame by the scene's own motion (the
+//      cockpit, which rides with the camera, where it stands now: `followsSurfaceOf`, `historyPlaceOf`), fetched by the four by
+//      four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar` of it
+//      where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each march),
+//      every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No
 //      clamp and no distance test (his). Ours carried in: the surface test alone (with its same-surface rule): a history marched
 //      against another surface than this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near
 //      their ray ends are to this pixel's. Its fixes: two ray ends each at their frame's reach are one surface (the reach flips with
@@ -24,15 +26,16 @@
 //      the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place of the scene's
 //      own motion on a frame the clouds drew (`TAA_MOTION_IN`), its reactive mark raised under cloud.
 //
-// The rules the node tests hold are written here once as numbers or over `ShapeOps` (`historyUvInto`, `freshShareOf`, `farFreshOf`,
-// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`) beside the graphs that are their card form. Nothing here is
-// loaded on the WebGL path.
+// The rules the node tests hold are written here once as numbers, over `ShapeOps`, or over `JumpOps` for the two that choose
+// (`historyUvInto`, `followsSurfaceOf`, `historyPlaceOf`, `freshShareOf`, `farFreshOf`, `staleShareOf`, `windShareOf`, `turnTermOf`,
+// `lagrangeWeightsWith`) beside the graphs that are their card form. Nothing here is loaded on the WebGL path.
 
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { chainMaterial, graph, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { preRatioNode } from '../exposure/preExpose.ts';
+import type { JumpOps } from './cloudJump.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 
@@ -98,6 +101,39 @@ export function historyUvInto(out: Float64Array | number[], ndcX: number, ndcY: 
   out[0] = nx * 0.5 + 0.5;
   out[1] = 0.5 - ny * 0.5;
   return front;
+}
+
+/**
+ * The most air in front of a surface, kilometres, through which that surface's history still follows it (`followsSurfaceOf`): 2 m,
+ * the depth match's own fixed part, which holds a cockpit's air (its cowl stands some 1.8 m off: the dashboard in fog). Not the
+ * match's share of the distance, which grows with it: cloud filling the last few per cent before a far hill would follow the hill and
+ * lose its own drift.
+ */
+export const RIDING_SLAB_K = 2 * DIST_UNIT;
+
+/**
+ * Whether a pixel's history follows the surface its ray ends at (1) or its cloud's point (0), all distances in kilometres: `re` its
+ * ray end now, `point` its new value's reprojection point (the distance the world rule reprojects, the march's y), `slab` the most
+ * air in front of the surface that rides with it (`RIDING_SLAB_K`), `farK` the nearer reach less a thousandth (`rd2.w`). 1 where the
+ * ray ends at a surface nearer than the reach and its point stands within the slab of that surface: a ray that met no cloud has its
+ * point at its own end (the march writes it so), and the air between the camera and a cockpit (the dashboard in fog) rides with the
+ * cockpit. 0 where cloud stands in front of the surface by more, which keeps its own drift, and wherever the ray ends at the reach (the
+ * sky, ground past the reach), where a point at the reach moves by the camera's turn alone and the world rule is that surface's own
+ * place. One rule for the card and the tests.
+ */
+export function followsSurfaceOf<N>(o: JumpOps<N>, re: N, point: N, slab: N, farK: N): N {
+  return o.mul(o.gt(slab, o.abs(o.sub(point, re))), o.gt(farK, re));
+}
+
+/**
+ * The history's place (u, v; rows from the top): where `follows` (`followsSurfaceOf`), the pixel's own place (`stU`, `stV`) less its
+ * surface's motion (`mx`, `my`: the scene's motion output, this frame's place in normalised device coordinates less last frame's, y
+ * up, `motion.ts`), three's convention, uv less the motion times (0.5, -0.5), as the edge smoothing reads it; else the world rule's
+ * place (`worldU`, `worldV`, `historyUvOf`'s). Nought motion, the cockpit's, is the pixel's own place. One rule for the card and the
+ * tests.
+ */
+export function historyPlaceOf<N>(o: JumpOps<N>, follows: N, worldU: N, worldV: N, stU: N, stV: N, mx: N, my: N): [N, N] {
+  return [o.pick(follows, worldU, o.sub(stU, o.mul(mx, o.k(0.5)))), o.pick(follows, worldV, o.add(stV, o.mul(my, o.k(0.5))))];
 }
 
 /**
@@ -298,16 +334,20 @@ function rayLengthOf(z: Any, ndc: Any, p1: Any): Any {
 
 /**
  * Where a trace texel's ray ends, metres: the farthest of the four scene pixels round its middle (the sky's, the reach), held to
- * the reach (`t1.y`); the march's own rule, so the composite's depth match is the march's.
+ * the reach (`t1.y`); the march's own rule, so the composite's depth match is the march's. Handed `farAt` (an ivec2 variable), it
+ * also writes there the scene pixel that farthest was taken from (the first of equals), so a read of the scene there (the resolve's
+ * read of the scene's motion) is of the surface the ray ends at.
  */
-export function traceRayEndOf(depth: Any, st: Any, ndc: Any, p0: Any, p1: Any, t1: Any, reversed: boolean, tag: string): Any {
+export function traceRayEndOf(depth: Any, st: Any, ndc: Any, p0: Any, p1: Any, t1: Any, reversed: boolean, tag: string, farAt: Any = null): Any {
   const q = floor(st.mul(p1.zw).sub(0.5));
   const far = float(0).toVar(`swgCloud${tag}Far`);
   for (let j = 0; j <= 1; j++) {
     for (let i = 0; i <= 1; i++) {
       const at = ivec2(clamp(q.add(vec2(i, j)), vec2(0), p1.zw.sub(1)));
       const dz = float(depth.load(at).x);
-      far.assign(max(far, select(skyDepth(dz, reversed), float(1e9), rayLengthOf(viewZ(dz, p0.x, p0.y, reversed), ndc, p1))));
+      const d = select(skyDepth(dz, reversed), float(1e9), rayLengthOf(viewZ(dz, p0.x, p0.y, reversed), ndc, p1));
+      if (farAt !== null) farAt.assign(select(d.greaterThan(far), at, farAt));
+      far.assign(max(far, d));
     }
   }
   return min(far, t1.y);
@@ -366,12 +406,14 @@ export function traceTapsOf(tl: Any, td: Any, size: Any, st: Any, distM: Any, ma
 
 /**
  * What the resolve reads: the march's two pictures this frame (by `{ value }`: the quarter under the fill-in), last frame's history
- * (two, swapped each frame), the scene's depth.
+ * (two, swapped each frame), the scene's depth, and the scene's motion (`motion.ts`), null where the scene carries none (its switch
+ * off, or its patch not applied), where every pixel's history keeps the world rule.
  */
 export interface ResolveSources {
   quarter: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null } };
   history: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null } };
   depth: THREE.Texture;
+  motion: THREE.Texture | null;
   reversed: boolean;
 }
 
@@ -402,9 +444,9 @@ export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; 
 /**
  * The resolve (his full-resolution pass): the trace-sized history from this frame's quarter and last frame's history (two outputs:
  * the cloud's light and what gets through; its mean distance and ray end in kilometres and its drift).
- * Drawn into the history target not read. `o` is the card's operations (`cloudMarch.ts`' `SHAPE_NODE`), which the rules above run on.
+ * Drawn into the history target not read. `o` is the card's operations (`cloudMarch.ts`' `JUMP_NODE`), which the rules above run on.
  */
-export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSources, o: ShapeOps<Any>): ChainGraph {
+export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSources, o: JumpOps<Any>): ChainGraph {
   const R = reuseNodes(u);
   const m = chainMaterial('fx.gpu.clouds.resolve');
   (m as Any).swgRawOut = true;
@@ -413,14 +455,19 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
   const hl = liveTexture(s.history.light, halfFallback());
   const hd = liveTexture(s.history.dist, halfFallback());
   const depth = texture(s.depth);
+  // The scene's motion, read as the edge smoothing and the clouds' motion read it (a texel load); fixed for the pass's life, as the
+  // scene target is.
+  const mot = s.motion === null ? null : texture(s.motion);
   const out = Fn(() => {
     const size = m0.tr.xy;
     const p = floor(uv().mul(size)).toVar('swgCloudRP');
     const st = p.add(0.5).div(size).toVar('swgCloudRSt');
     const ndc = ndcAt(st).toVar('swgCloudRNdc');
     const dir = rayDirOf(ndc, m0.turn, m0.p1).toVar('swgCloudRDir');
+    // The scene pixel this texel's ray end is taken from (the farthest of its four), where the scene's motion is read below.
+    const reAt = mot === null ? null : ivec2(0).toVar('swgCloudRReAt');
     // This texel's own ray end now (kilometres), as the march finds it: the composite's depth match reads it.
-    const re = traceRayEndOf(depth, st, ndc, m0.p0, m0.p1, m0.t1, s.reversed, 'R').mul(DIST_UNIT).toVar('swgCloudRRe');
+    const re = traceRayEndOf(depth, st, ndc, m0.p0, m0.p1, m0.t1, s.reversed, 'R', reAt).mul(DIST_UNIT).toVar('swgCloudRRe');
     // The new value (his part 10, on the rays' own lattice, part 2's fix of his misregistration): this frame's rays read bilinearly
     // where they stood, the quarter's coordinate this pixel's place less the frame's (`qs.zw`) over four. A pixel marched this frame
     // stands on its own texel (the fraction nought), so it reads its own ray exactly (his part 9).
@@ -477,8 +524,24 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // Where its cloud stood last frame (ours, part 12): its point at the new value's distance, moved back by its drift and the
     // camera's move, seen by last frame's camera. The distance is his reprojection point (part 11, the march's y under the fill-in, after
     // the round's check); the haze's own mean (x) is carried through the history for the composite and the motion, as before.
-    const h = historyUvOf(dir, CB.y.div(DIST_UNIT), CB.zw, R);
-    const huv = vec2(h.uv).toVar('swgCloudRHuv');
+    const world = historyUvOf(dir, CB.y.div(DIST_UNIT), CB.zw, R);
+    // Where no cloud stands in front of the surface its ray ends at (`followsSurfaceOf`: that point within `RIDING_SLAB_K` of the
+    // surface, nearer than the reach), that surface's own place last frame by the scene's motion (`historyPlaceOf`) in place of a still
+    // point's at its distance: the cockpit and the hull ride with the camera, so a still point's place moved them toward the screen's
+    // middle and their top edges read a part of a texel of the cloud above, which each frame carried a step further down. A moving
+    // thing follows its own motion, a still one the camera's change (the world rule's place at its distance); a pixel with cloud in
+    // front, and the sky, keep the cloud's point. Whether the place stood in front of last frame's camera stays the world rule's answer
+    // (`world.front`, read below): the motion reads nought where the surface stood behind it, which no place can be had from, and a
+    // surface that rides with the camera stood in front of it wherever the still point at its distance did.
+    let place = world.uv;
+    if (mot !== null) {
+      const wuv = vec2(world.uv).toVar('swgCloudRWuv');
+      const mv = vec4(mot.load(reAt)).toVar('swgCloudRMv');
+      const follows = float(followsSurfaceOf(o, re, CB.y, o.k(RIDING_SLAB_K), R.rd2.w)).toVar('swgCloudRFollows');
+      const [hu, hv] = historyPlaceOf(o, follows, wuv.x, wuv.y, st.x, st.y, mv.x, mv.y);
+      place = vec2(hu, hv);
+    }
+    const huv = vec2(place).toVar('swgCloudRHuv');
     // His history fetch (part 13): the Lagrange cubic over the four by four texels round that place, sixteen point loads, never
     // under nought (his only bound).
     const hp = huv.mul(size).sub(0.5);
@@ -514,7 +577,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const atReach = re.greaterThanEqual(farK);
     const endDev = (hy: Any): Any => select(atReach.and(hy.greaterThanEqual(farK)), float(0), abs(hy.sub(re)));
     const ok = select(endDev(HD.y).lessThan(endTol), float(1), float(0)).toVar('swgCloudROk');
-    If(ok.lessThan(0.5).and(onPic).and(h.front), () => {
+    If(ok.lessThan(0.5).and(onPic).and(world.front), () => {
       // The three by three round the history texel the place stands in (not the bilinear two by two below and right of it: at rest
       // the place sits on a texel's middle, or a cloud's drift from it, so the two by two missed a matching texel above or to the
       // left, and a silhouette's top and left edges refused their history every other frame). Its own texel first, then the four
@@ -542,7 +605,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0)).toVar('swgCloudRHn');
     // Off the picture, behind last frame's camera, on another surface or after a reset, the new value stands in for the history (his
     // part 2.2's rule, with the base's test).
-    const held = onPic.and(h.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));
+    const held = onPic.and(world.front).and(ok.greaterThan(0.5)).and(R.ru.z.lessThan(0.5));
     // His weights (parts 9 and 10): the wind's share by this pixel's own drift (the trace's, cloud space, times the scale: m/s), the
     // turn's term the frame's (`rd2.x`, worked on the main thread).
     const sw = float(windShareOf(o, length(CB.zw).mul(R.rd2.z), R.rd2.y)).toVar('swgCloudRS');
@@ -559,7 +622,9 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  return graph(m, 5, { uniforms: { ...R }, textures: { quarterLight: ql, quarterDist: qd, historyLight: hl, historyDist: hd, depth } });
+  const pictures = { quarterLight: ql, quarterDist: qd, historyLight: hl, historyDist: hd, depth };
+  if (mot === null) return graph(m, 5, { uniforms: { ...R }, textures: pictures });
+  return graph(m, 6, { uniforms: { ...R }, textures: { ...pictures, motion: mot } });
 }
 
 // ---------------------------------------------------------------- the motion
