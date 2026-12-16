@@ -65,21 +65,22 @@ export const CLOUD_LOOK = {
   // ---- the light (`cloudLight.ts` reads these)
   /**
    * The droplet try: the water droplets' size, micrometres across, which sets the light scattered once by Jendersie and d'Eon's
-   * 2023 fit to Mie scattering (a needle-sharp forward spike and a Draine lobe that sends little sideways or back): 20 to start, a
-   * fair-weather cumulus's (the fit holds from 5 to 50). It replaces the two Henyey-Greenstein lobes.
+   * 2023 fit to Mie scattering (a needle-sharp forward spike and a Draine lobe that sends little sideways or back): 5, the owner's
+   * by eye on 15 Dec (the fit holds from 5 to 50, so this is its softest spike). It replaces the two Henyey-Greenstein lobes.
    */
-  droplet: 20,
+  droplet: 5,
   /** The droplet try: the forward spike's eccentricity at most (lower it if the sun's surround sparkles): 0.999, the fit's own. */
   spikeMost: 0.999,
   /** The scattering albedo: 0.99, water droplets absorb almost nothing (a lower number greys every cloud). */
   albedo: 0.99,
   /**
-   * Multiple scattering's three octaves (Wrenninge 2013, the owner's demo's three): each octave's extinction, light and
-   * eccentricity times these, its index'th power: 0.5, 0.55, 0.6.
+   * Multiple scattering's three octaves (Wrenninge 2013, the owner's demo's three): each octave's extinction and light times
+   * these, its index'th power, and (the droplet try) its share of the droplets' phase, the rest scattered evenly: 0.5, then the
+   * owner's by eye on 15 Dec with the droplets, 0.7 and 0.4 (0.55 and 0.6 before).
    */
   octaveExtinction: 0.5,
-  octaveLight: 0.55,
-  octavePhase: 0.6,
+  octaveLight: 0.7,
+  octavePhase: 0.4,
   /** "Powder": how much the thin edges facing away from the light darken, by depth toward the light (0 none, 1 Schneider's whole): 0.5. */
   powder: 0.5,
   /** The sky's light on the clouds, a factor on what the air's sky view gives: 1 as the air makes it. */
@@ -101,10 +102,10 @@ export const CLOUD_LOOK = {
   /**
    * The sharp forward lobe's share of single scattering (the silver rim round a cloud before the sun), added to the two lobes
    * (the owner's demo's way, so the rim takes nothing from a lit face's body light): 0.15, a rim that reads against the sky
-   * without whitening the whole lit face. 0 is the two lobes alone, as wave 2 drew. (The droplet try starts it, and the low sun's
-   * extra share below, at 0: the droplets' own spike draws the silver lining.)
+   * without whitening the whole lit face. 0 is the two lobes alone, as wave 2 drew. (The droplet try: 0.165, the owner's by eye on
+   * 15 Dec on top of the droplets' own spike; the low sun's extra share below starts at 0.)
    */
-  rim: 0,
+  rim: 0.165,
   /** The rim lobe's eccentricity: 0.9, near the forward peak droplets really have, so the rim is a thin line, not a halo. */
   rimSharp: 0.9,
   /**
