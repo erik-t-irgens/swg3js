@@ -20,6 +20,7 @@ import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { CLOUD_FEED, CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_U, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
+import { sphereOf } from './sphereOf.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -36,15 +37,17 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
   const ph: number[] = [0, 0, 0, 0];
   const fa: number[] = [0, 0, 0, 0];
   // Wrenninge's octaves written out from the game's own phase (octave i: `exp(−a^i τ)`, `b^i` of the light times the gain past
-  // the first, the phase at `c^i` of each lobe's eccentricity; three past single scattering): what the ray's phases and the
-  // sample's falls must make between them, the rim at nought. (The single function they were held to, `octavesOf`, called by
-  // nothing of the game's, went in the shape rebuild's step 2.)
+  // the first, and `p^i` of the droplets' phase with the rest scattered evenly; three past single scattering): what the ray's
+  // phases and the sample's falls must make between them, the rim at nought. (The single function they were held to, `octavesOf`,
+  // called by nothing of the game's, went in the shape rebuild's step 2.)
   const sum = (tau: number, c: number): number => {
     const a = L.octaveExtinction;
     const b = L.octaveLight;
     const p = L.octavePhase;
-    let s = Math.exp(-tau) * phaseOf(LIGHT_NUM, L, 1, c);
-    for (let i = 1; i <= 3; i++) s += b ** i * L.octaveGain * Math.exp(-(a ** i) * tau) * phaseOf(LIGHT_NUM, L, p ** i, c);
+    const p0 = phaseOf(LIGHT_NUM, L, c);
+    const even = 1 / (4 * Math.PI);
+    let s = Math.exp(-tau) * p0;
+    for (let i = 1; i <= 3; i++) s += b ** i * L.octaveGain * Math.exp(-(a ** i) * tau) * (even + (p0 - even) * p ** i);
     return s;
   };
   let worst = 0;
@@ -60,15 +63,11 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
   }
   ok(worst < 1e-12, `a ray's phases and a sample's falls give the four octaves (single scattering and three of multiple) with no rim (${n} cases, relative ${worst.toExponential(1)})`);
   // The rim added (the colour wave's form, the side it shipped and the only one since the shape rebuild's step 2): the body
-  // light keeps its whole lobe and the rim's share comes on top, sharpening the forward peak.
-  let added = 0;
-  const steps = 20000;
-  for (let i = 0; i < steps; i++) {
-    const c = -1 + (2 * (i + 0.5)) / steps;
-    added += rayPhasesOf(LIGHT_NUM, L, c, 0.3, 0.9, ph)[0] * 2 * Math.PI * (2 / steps);
-  }
-  ok(Math.abs(added - 1.3) < 2e-3, `with the rim added single scattering's phase integrates to one and the rim's share, 0.3 (${added.toFixed(4)}): the body light is never traded for the rim`);
-  const plain = phaseOf(LIGHT_NUM, L, 1, 0.995);
+  // light keeps its whole phase and the rim's share comes on top, sharpening the forward peak. (Over the sphere in steps that
+  // shrink toward the cosine 1, where the droplets' spike is a few ten-thousandths of the cosine wide at their 5 micrometres.)
+  const added = sphereOf((c) => rayPhasesOf(LIGHT_NUM, L, c, 0.3, 0.9, ph)[0]);
+  ok(Math.abs(added - 1.3) < 1e-6, `with the rim added single scattering's phase integrates to one and the rim's share, 0.3 (${added.toFixed(7)}): the body light is never traded for the rim`);
+  const plain = phaseOf(LIGHT_NUM, L, 0.995);
   const rimmed = rayPhasesOf(LIGHT_NUM, L, 0.995, 0.3, 0.9, ph)[0];
   ok(rimmed > 1.5 * plain && hgOf(LIGHT_NUM, 0.9, 0.995) > plain, `the rim lobe sharpens the silver lining toward the sun (${plain.toFixed(2)} to ${rimmed.toFixed(2)} a steradian)`);
 }

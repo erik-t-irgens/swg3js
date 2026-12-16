@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
+import { leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -101,33 +102,37 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   O_LY.packTypes(oTypes);
   const oldMarch = readFileSync(join(OLD, 'sky/clouds/cloudMarch.ts'), 'utf8');
 
-  // The light: the tree's octaves and phases against e5c4fc1's at its shipped sides of the removed switches (the third octave
-  // whole, the rim added), at every cosine, rim and depth: the same light within a rounding (the rim's form is `p0 + r·hg`
-  // where e5c4fc1 worked `mix(p0, hg, r) + r·p0`).
+  // The light against e5c4fc1's at its shipped sides of the removed switches (the third octave whole, the rim added). The phase
+  // scattered once is the droplets' since 15 December, in place of e5c4fc1's two lobes (`cloudMarch.test.ts` holds it), and the
+  // octaves' light starts at his 0.7 since then: so the falls are held at e5c4fc1's own dials, at every depth and ramp, and the rim
+  // added is held by its form over each one's own body phase (`p0 + r·hg` where e5c4fc1 worked `mix(p0, hg, r) + r·p0`).
   const L = LI.lightLookNumbers();
   const OLk = O_LI.lightLookNumbers();
   ok(OLk.octaveThird === 1 && OLk.rimAdd === 1 && OLk.powderDepth === 60 && O_SH.CLOUD_LOOK.rimsByDepth === 1, "e5c4fc1 shipped the third octave whole, the rim added and the rims by depth (the sides kept)");
-  let worstL = 0;
+  const Lthen = { ...L, octaveExtinction: OLk.octaveExtinction, octaveLight: OLk.octaveLight, octaveGain: OLk.octaveGain };
+  let worstF = 0;
+  let worstR = 0;
   const pN = [0, 0, 0, 0];
   const pO = [0, 0, 0, 0];
   const fN = [0, 0, 0, 0];
   const fO = [0, 0, 0, 0];
+  for (const tau of [0, 0.2, 1, 5, 20, 60]) {
+    for (const ramp of [undefined, 0.6, 1]) {
+      LI.octaveFallsOf(LI.LIGHT_NUM, Lthen, tau, fN, ramp);
+      O_LI.octaveFallsOf(O_LI.LIGHT_NUM, OLk, tau, fO, ramp);
+      for (let k = 0; k < 4; k++) worstF = Math.max(worstF, Math.abs(fN[k] - fO[k]) / Math.max(Math.abs(fO[k]), 1e-30));
+    }
+  }
   for (const c of [-1, -0.5, 0, 0.4, 0.9, 0.995, 1]) {
     for (const rim of [0, 0.15, 0.5, 0.95]) {
       LI.rayPhasesOf(LI.LIGHT_NUM, L, c, rim, 0.9, pN);
       O_LI.rayPhasesOf(O_LI.LIGHT_NUM, OLk, c, rim, 0.9, pO);
-      for (const tau of [0, 0.2, 1, 5, 20, 60]) {
-        for (const ramp of [undefined, 0.6, 1]) {
-          LI.octaveFallsOf(LI.LIGHT_NUM, L, tau, fN, ramp);
-          O_LI.octaveFallsOf(O_LI.LIGHT_NUM, OLk, tau, fO, ramp);
-          const a = LI.octavesWith(LI.LIGHT_NUM, fN, pN);
-          const b = O_LI.octavesWith(O_LI.LIGHT_NUM, fO, pO);
-          worstL = Math.max(worstL, Math.abs(a - b) / Math.max(Math.abs(b), 1e-30));
-        }
-      }
+      const rimN = pN[0] - LI.phaseOf(LI.LIGHT_NUM, L, c);
+      const rimO = pO[0] - O_LI.phaseOf(O_LI.LIGHT_NUM, OLk, 1, c);
+      worstR = Math.max(worstR, Math.abs(rimN - rimO) / Math.max(pN[0], pO[0], 1));
     }
   }
-  ok(worstL < 1e-12, `the light at e5c4fc1's shipped sides to within a rounding (relative ${worstL.toExponential(1)})`);
+  ok(worstF < 1e-12 && worstR < 1e-12, `at e5c4fc1's dials its shipped falls within a rounding (relative ${worstF.toExponential(1)}), and the rim added on top of the body phase as it added it (${worstR.toExponential(1)})`);
   // The depth light: e5c4fc1 took `mix(sig · powderDepth, tauN, rimsByDepth)` at 1, the tree the light march's depth itself.
   ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(march) && /const depthIn = mix\(sig\.mul\(L4\.x\), tauN, L7\.w\);/.test(oldMarch), "the dark rims and the inner glow read the light march's depth toward the light, the side e5c4fc1 shipped");
 
@@ -161,6 +166,9 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   const cam = { x: 812.5, z: -1999.75 };
   O_PR.PROFILE_LOOK.model = 1;
   O_PR.PROFILE_LOOK.body = 1;
+  // Multiple scattering's light and phase start at his values with the droplets since e5c4fc1's 0.55 and 0.6 (starts moved, not the
+  // writers): held at e5c4fc1's while the writers are compared (`leanStartsHeld`), and put back after.
+  const octBack = leanStartsHeld(SH.CLOUD_LOOK, O_SH.CLOUD_LOOK);
   for (const M of [MA, O_MA]) {
     M.writeDials(M.CLOUD_U);
     M.writeProfileDials(M.CLOUD_U);
@@ -172,8 +180,10 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   const o = O_MA.CLOUD_U;
   // (t0.x, which no program read, is written by nothing, and the steps' lanes st.xy are the way's alone,
   // `writeWayInto`, which this frame does not run; `cloudWay.test.ts` and `cloudDyn.test.ts` hold them.)
+  // (l2.xyz and l13.x carry the droplets' fit since 15 December, in place of e5c4fc1's two lobes' dials and a free lane:
+  // `cloudMarch.test.ts` holds them to the fit.)
   const kept: [string, string][] = [
-    ['t1', 'yz'], ['t2', 'yz'], ['l2', 'xyzw'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'],
+    ['t1', 'yz'], ['t2', 'yz'], ['l2', 'w'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'],
     // (The lanes of the march's dropped rules are no longer read: the hashed jitter's t4, the surface walk's t6 and l14, `surfaceFrom`'s
     // t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since), t16.y
     // and pl4.z, the walked jitter's distance pl5.x; the step rules' lanes, t7, t8, t12 and t16 whole, t0.w, t1.x, t2.x, t13.xy and
@@ -194,6 +204,8 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
       if (!Object.is(u.rch[i][k], o.rch[i][k])) off.push(`rch[${i}].${k}`);
     }
   }
+  octBack();
+  MA.writeDials(MA.CLOUD_U);
   ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame (${off.length ? off.join(', ') : 'all of them'})`);
   ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u) && !('t4' in u) && !('t6' in u) && !('l14' in u) && !('t10' in u) && !('t7' in u) && !('t8' in u) && !('t12' in u) && !('t16' in u), "the vectors only the older model, the removed switches, the march's dropped patches and its replaced steps read are gone (l0, l10, t3, t9, t4, t6, l14, t10, t7, t8, t12, t16)");
   ok(['l1', 'l6', 't5', 't13', 'pl1', 'pl5', 'pn', 'pm', 'off', 'poff', 'ptypes'].every((k) => !(k in u)), "and those only the profile's density read (l1, l6, t5, t13, pl1, pl5, pn, pm, off, poff, ptypes)");

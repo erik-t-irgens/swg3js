@@ -25,8 +25,13 @@
 // lanes p0.w, p1.y and p1.z, written nought: no program reads them); and the stack's s6.w, its high flag, packed nought for every layer
 // now (a base's one is read as that nought, so the storms' mark in the same lane, minus one, is still compared).
 //
+// The droplets' light (15 December) changed the light's lanes: l2.xyz and l13.x carry the droplets' fit, a writer the older commits
+// did not have (their two lobes' three dials stood in l2.xyz, and l13.x was free), held to the fit to the bit by `cloudMarch.test.ts`
+// and `cloudJump.test.ts`. The octaves' light and phase (l3.yz) kept their writer and only their starts moved (0.55 and 0.6 to his 0.7
+// and 0.4), so they stay in the comparisons, the tree's look held at the older commit's starts while both write (`leanStartsHeld`).
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
-// `cloudStormLife.test.ts`, `cloudStormSlice.test.ts` and `cloudWay.test.ts` import it.
+// `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts` and `shapeProof.test.ts` import it.
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
 const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
@@ -34,6 +39,20 @@ const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z'
 const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z']);
 /** The steps the march reads, written by `writeWayInto` alone. */
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
+/** The light's lanes the droplets' fit writes, a writer the older commits did not have (l2.xyz, l13.x). */
+export const DROPLET_LANES: ReadonlySet<string> = new Set(['u.l2.x', 'u.l2.y', 'u.l2.z', 'u.l13.x']);
+/** The look's dials whose starts the droplets' light moved, their lanes' writer unchanged (l3.yz). */
+const MOVED_STARTS = ['octaveLight', 'octavePhase'] as const;
+
+/**
+ * Sets the tree's look (`now`, its `CLOUD_LOOK`) to the older commit's starts (`then`'s) of the dials the droplets' light moved, so
+ * the lanes they write are compared with that commit's to the bit; answers the function that puts today's back.
+ */
+export function leanStartsHeld(now: Record<string, number>, then: Record<string, number>): () => void {
+  const today = MOVED_STARTS.map((k) => now[k]);
+  for (const k of MOVED_STARTS) now[k] = then[k];
+  return (): void => MOVED_STARTS.forEach((k, i) => (now[k] = today[i]));
+}
 /** The profile's density's: the march's lanes gone whole, and those written no longer. */
 const LAYERS_GONE = /^u\.(l1|l6|t5|t13|pl1|pl5|pn|pm)\.|^u\.(off|poff|ptypes)\[\d+\]\./;
 const LAYERS_NOT_WRITTEN: ReadonlySet<string> = new Set(['u.l9.y', 'u.pl0.y', 'u.pl0.z', 'u.pl0.w', 'u.pl2.x', 'u.pl4.y', 'u.t14.x', 'r.rv.z']);
@@ -55,7 +74,7 @@ export function typeLaneUnread(k: number): boolean {
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

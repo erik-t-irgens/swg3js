@@ -35,7 +35,7 @@ import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
-import { LIGHT_STEPS, ambientShareOf, depthLightOf, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
+import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, quarterOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
@@ -184,9 +184,10 @@ export interface CloudMarchUniforms {
   t1: THREE.Vector4;
   t2: THREE.Vector4;
   /**
-   * The look: (forward, back, forward share, albedo), (octave extinction, light, phase, powder), (free, ambient, belly, cone). The free
-   * lanes held the older density model's numbers (its sigma, erosion, edge bands, wispy band, the detail's tile and `powderDepth`), removed
-   * in the shape rebuild's step 2: nothing writes or reads them.
+   * The look: (the droplets' forward spike's eccentricity, their Draine lobe's eccentricity, its share, albedo; the lobe's alpha is
+   * l13.x), (octave extinction, light, phase, powder), (free, ambient, belly, cone). The free lanes held the older density model's
+   * numbers (its sigma, erosion, edge bands, wispy band, the detail's tile and `powderDepth`), removed in the shape rebuild's step 2:
+   * nothing writes or reads them.
    */
   l2: THREE.Vector4;
   l3: THREE.Vector4;
@@ -235,8 +236,9 @@ export interface CloudMarchUniforms {
   /** The look wave, round 3: (free, free, free, octave gain); the free lanes held the older model's lobes (removed in step 2). */
   l12: THREE.Vector4;
   /**
-   * The colour wave (pass 3, W1): (free, the octaves' base share, free, the ground's bounce); the ground's albedo now (the air record's,
-   * rgb). The free lanes held the third octave's share and the rim added, switches whose other sides went in step 2.
+   * The colour wave (pass 3, W1): (the droplets' Draine lobe's alpha, the octaves' base share, free, the ground's bounce); the ground's
+   * albedo now (the air record's, rgb). The free lane held the rim added, a switch whose other side went in step 2; x held the third
+   * octave's share, its switch gone in step 2 too, until the droplets' light took it.
    */
   l13: THREE.Vector4;
   g0: THREE.Vector4;
@@ -429,13 +431,18 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.x = sc * T.fadeBase;
   // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written by nothing: the growth over clear map it fed is out, and the density's count
   // of the cover met with it.)
-  // (The free lanes of l4, l5, l7, l12, l13, l14 and off2 are written by nothing: the older density models', the detail volume's and
-  // the removed switches' numbers stood there. l9's was free until step 2's part A, the scale's.)
+  // (The free lanes of l4, l5, l7, l12, l13.z, l14 and off2 are written by nothing: the older density models', the detail volume's and
+  // the removed switches' numbers stood there. l9's was free until step 2's part A, the scale's, and l13.x until the droplets' light.)
+  // The light scattered once: the droplets' fit at their size, worked here once a frame into its kept record (`dropletFitInto`, handed
+  // the look itself, so no fraction crosses the call): the spike's eccentricity, the Draine lobe's and its share in l2, the lobe's alpha
+  // in l13.x (a lane the march already binds).
+  const fit = dropletFitInto(L, DROPLET_FIT);
   const l2 = u.l2;
-  l2.x = L.forward;
-  l2.y = L.back;
-  l2.z = L.forwardShare;
+  l2.x = fit.spikeG;
+  l2.y = fit.draineG;
+  l2.z = fit.draineShare;
   l2.w = L.albedo;
+  u.l13.x = fit.draineAlpha;
   const l3 = u.l3;
   l3.x = L.octaveExtinction;
   l3.y = L.octaveLight;
@@ -1883,7 +1890,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The colour wave (pass 3, W1): the shade's numbers (the octaves' ramp and the ground's bounce) and the ground's albedo.
   const L13 = g(u.l13);
   const G0 = g(u.g0);
-  const look = { forward: L2.x, back: L2.y, forwardShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
+  // The light's dials as the graph reads them, once for both programs (with the skip and without): every phase of a ray is worked
+  // from this one record (`phaseRay`, below).
+  const look = { spikeG: L2.x, draineG: L2.y, draineAlpha: L13.x, draineShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
   // The empty-air jump (3 December, `cloudJump.ts`), a function of the program with the jump written in
   // (`MarchVariant.jump`), called only where its lane says so (L12.x over 1.5). The walk across empty air: from `t0`, never past `tLim`,
   // cell after cell of each layer's grid along the ray's read place (leaned as every map read is), each layer proving its stretch empty

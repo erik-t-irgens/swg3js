@@ -117,20 +117,19 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   shapeTile: "metres the map read's warp is framed by, for a layer of cumulus cells (its swirl repeats over four of these, more for larger cells): the warp's swirl size",
   tallness: "the map read's warp tile's height against its width: more, the warp turns more slowly up a column",
-  forward: "the forward lobe's eccentricity (the silver lining)",
-  back: "the back lobe's (a sunlit face with the sun behind)",
-  forwardShare: "the forward lobe's share of the light scattered once (the rest the back lobe's)",
+  droplet: "the clouds' water droplets' size in micrometres, which sets the light they scatter once: bigger, a sharper forward spike (a tighter silver lining toward the sun) and darker sides (the fit holds 5 to 50)",
+  spikeMost: "the droplets' forward spike's sharpness at most: it acts only below the spike their size gives (0.971 at 5 micrometres, 0.998 at 50), so above that the slider moves nothing; lower it if the sun's surround ever sparkles",
   albedo: 'how much of the light a droplet scatters rather than takes',
   octaveExtinction: "each octave of multiple scattering's light extinction",
   octaveLight: "each octave of multiple scattering's share of the light",
-  octavePhase: "each octave of multiple scattering's phase eccentricity",
+  octavePhase: "the share of the droplets' phase each octave of multiple scattering keeps (its power by the octave), the rest scattered evenly: 0 every octave even, 1 each keeps the whole phase",
   powder: 'how dark thin edges facing away from the light are',
   ambient: "the share of the sky's light that reaches the clouds (their shaded sides)",
   belly: "a layer's base's ambient against its top's",
   cone: "the light march's cone, a share of the distance",
   nightDrama: "the share of the night's floor (the land's light from the whole sky) the clouds take: 0 a real night (clouds only as stars missing), 1 lit as the land is",
   // The look wave, round 1: light that knows its depth in the cloud.
-  rim: "the sharp forward lobe's share of single scattering: the silver rim before the sun",
+  rim: "a sharp forward lobe's share, added on top of the droplets' own spike: a brighter silver rim before the sun (0 the droplets' lining alone)",
   rimSharp: "the rim lobe's eccentricity: how thin the rim is",
   rimLow: "the rim's extra share at a low sun: the brighter sunset rim",
   glow: "the inner glow of a cloud's deep heart with the sun ahead",
@@ -845,13 +844,12 @@ const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows',
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
   shapeTile: "Map read's warp tile",
   tallness: "Map read's warp tile, height to width",
-  forward: 'Forward scattering (silver lining)',
-  back: 'Back scattering',
-  forwardShare: "Forward scattering's share",
+  droplet: 'Droplet size',
+  spikeMost: "Droplets' forward spike at most",
   albedo: 'Light a droplet scatters',
   octaveExtinction: 'Multiple scattering: extinction an octave',
   octaveLight: 'Multiple scattering: light an octave',
-  octavePhase: 'Multiple scattering: phase an octave',
+  octavePhase: "Multiple scattering: droplets' phase kept an octave",
   powder: 'Dark thin edges (powder)',
   ambient: "The sky's light on the clouds",
   belly: "A base's sky light against its top's",
@@ -878,7 +876,7 @@ const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
   octaveBase: "Octaves' light at a base",
   groundBounce: 'Sunlit ground lights the base',
 };
-const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', warp: 'm', neutralFrom: '°', neutralTo: '°' };
+const LOOK_UNITS: Readonly<Record<string, string>> = { shapeTile: 'm', warp: 'm', neutralFrom: '°', neutralTo: '°', droplet: 'µm' };
 
 /** Step 6b: the controller's switch's two words, and its dials in words, their reasons and their units. */
 const GIVE_SWITCH = ['off', 'on'] as const;

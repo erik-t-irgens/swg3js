@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { leanAligned } from './leanLanes.ts';
+import { leanAligned, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -136,6 +136,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const OM = await load(OLD, 'sky/clouds/cloudMarch.ts');
   const OLY = await load(OLD, 'sky/clouds/cloudLayers.ts');
   const PLY = await load(PREV, 'sky/clouds/cloudLayers.ts');
+  // (The look's starts the droplets' light moved, held at the build before's while both write, `leanLanes.ts`; put back below.)
+  const startsBack = leanStartsHeld(SH.CLOUD_LOOK, (await load(OLD, 'sky/clouds/cloudShape.ts')).CLOUD_LOOK);
   const mine = stackOf(LY);
   const old = stackOf(OLY);
   const prev = stackOf(PLY);
@@ -166,6 +168,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   ok(differ(footStart, before(64, 128)) === 2, `and differs from ${BEFORE}'s own frame in the two lanes that carry the budget alone, st.x and st.y (its third, t0.x, which no program read, is written by nothing now)`);
   // 3. (Flying writes what on foot writes, above.)
   Object.assign(T, START);
+  startsBack();
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the pass's own frame

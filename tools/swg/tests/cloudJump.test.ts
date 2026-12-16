@@ -16,11 +16,13 @@
 //      at the high deck's heights too;
 //   4. off is the build before's: the skip, always on, with the slots not yet valid or the warp past the borders, every uniform
 //      `writeDials`, the reach and `writeWayInto` write is the recorded build's at its most steps to the bit (the jump's lane its 0.5;
-//      t0.x, which no program reads and nothing writes now, aside); with its slots valid the jump's lane alone moves;
+//      t0.x, which no program reads and nothing writes now, aside; the starts moved since held at the recorded ones; the four lanes
+//      the droplets' light took held to its fit instead); with its slots valid the jump's lane alone moves;
 //   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
 //      step's own end and its rule, under its lane, in the program with the jump alone (the program without it has none of it); the walk
 //      and the landing call the shared functions; the map's computes gather, reset and bound with them, and are warmed with the map's;
-//      they store the texel function's own answers and gather after.
+//      they store the texel function's own answers and gather after; and the light's phases are worked once a ray from one record,
+//      before any line the two programs differ by, so the march with the skip and without it read the same phases.
 //
 // Run: node tools/swg/tests/cloudJump.test.ts
 import assert from 'node:assert/strict';
@@ -32,6 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { REPO } from './airTrees.ts';
 import { JUMP_BASE } from './cloudJumpBase.ts';
+import { DROPLET_LANES, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -830,8 +833,11 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
     return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
   };
-  // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.)
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x');
+  // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.) The light scattered once is
+  // the droplets' fit since 15 December, a writer the recorded build did not have (its two lobes' three dials stood in l2.xyz, and
+  // l13.x was free): those four lanes (`leanLanes.ts`' `DROPLET_LANES`) are held to the fit itself below, and left out of the
+  // comparison with the build before.
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && !DROPLET_LANES.has(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
@@ -861,6 +867,11 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const growThen = fromWord(JUMP_BASE.start.find(([k]) => k === 'u.t0.w')![1]);
   ok(growNow === 0.016 && growThen === 0.025, `the far steps' share: ${growThen} in the recorded build, ${growNow} at the start now, held at ${growThen} for the comparison`);
   T.grow = growThen;
+  // Multiple scattering's light and phase start at his values with the droplets since the recorded build's 0.55 and 0.6 (starts
+  // moved, not rules): held at the recorded numbers the same way while the writers are compared (`leanStartsHeld`), and put back after.
+  const octThen = { octaveLight: fromWord(JUMP_BASE.start.find(([k]) => k === 'u.l3.y')![1]), octavePhase: fromWord(JUMP_BASE.start.find(([k]) => k === 'u.l3.z')![1]) };
+  ok(octThen.octaveLight === 0.55 && octThen.octavePhase === 0.6, `multiple scattering's light and phase: ${octThen.octaveLight} and ${octThen.octavePhase} in the recorded build, ${L.octaveLight} and ${L.octavePhase} at the start now, held at the recorded ones for the comparison`);
+  const octBack = leanStartsHeld(L, octThen);
   const ours = (): [string, number][] => {
     MA.writeDials(MA.CLOUD_U);
     MA.writeReachInto(MA.CLOUD_U, null, 0);
@@ -881,7 +892,13 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   L.warp = w0;
   J.JUMP_STATE.valid = false;
   T.grow = growNow;
+  octBack();
   MA.writeDials(MA.CLOUD_U);
+  // The four lanes left out above: the droplets' fit at his size, to the bit of the game's own fit, whatever the skip's lane.
+  const LI = await load(NEW, 'sky/clouds/cloudLight.ts');
+  const fit = LI.dropletFitInto(L, { spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5 });
+  const u = MA.CLOUD_U;
+  ok(u.l2.x === fit.spikeG && u.l2.y === fit.draineG && u.l2.z === fit.draineShare && u.l13.x === fit.draineAlpha, `the four lanes the droplets' light took (l2.xyz, l13.x) hold its fit at ${L.droplet} micrometres to the bit`);
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {
@@ -953,6 +970,15 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   let parts = '';
   for (let k = 0; k < 12; k++) parts += J.jumpGatherBefore(gs, false) ? 'W' : 'p';
   ok(parts === 'Wppppppppppp', `the first dispatch writes the rings whole, asked or not, and the rest as asked (${parts})`);
+  // The light's phases (the droplets' light scattered once and the octaves' blend toward even): both march programs, with the skip and
+  // without, are `marchGraph`'s; it reads the droplets' four lanes into one look record, and works the phases once a ray from it by
+  // the one `rayPhasesOf`, inside the ray's function before any line that reads which program it builds, so both read the same phases.
+  const mg = m.slice(m.indexOf('export function marchGraph('), m.indexOf('\n}\n', m.indexOf('export function marchGraph('))).replace(/\/\/.*$/gm, '');
+  const outAt = mg.indexOf('const out = Fn(() => {');
+  const phasesEnd = mg.indexOf("const phM = phaseRay(n.moonDir, 'M');");
+  const lookLine = "const look = { spikeG: L2.x, draineG: L2.y, draineAlpha: L13.x, draineShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };";
+  const lanes = ['L2.x', 'L2.y', 'L2.z', 'L13.x'].map((k) => (mg.match(new RegExp('\\b' + k.replace('.', '\\.') + '\\b', 'g')) ?? []).length);
+  ok(outAt > 0 && phasesEnd > outAt && mg.includes(lookLine) && (mg.match(/const look = /g) ?? []).length === 1 && lanes.every((n) => n === 1) && (m.match(/rayPhasesOf\(/g) ?? []).length === 1 && /const phaseRay = \(dirB: Any, tag: string\): Any\[\] => rayPhasesOf\(LIGHT_NODE, look, dot\(dir, dirB\), L7\.x, L7\.y, \[0, 0, 0, 0\]\)/.test(mg) && !/\bjump\b/.test(mg.slice(outAt, phasesEnd)), `both march programs read one set of phases: one look record reading the droplets' lanes once each (${lanes.join(', ')}), one call of the phases, worked before any line that reads the skip`);
   ok(J.jumpGatherBefore(gs, true) && !J.jumpGatherBefore(gs, false), 'a whole write the map asks for itself (a snap) is written whole, and the next part as a part');
 }
 

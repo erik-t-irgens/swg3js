@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, newCloudLayer, newStackFrame, packStack, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from '../../../src/sky/clouds/cloudShape.ts';
-import { LIGHT_NUM, LIGHT_STEPS, ambientShareOf, depthLightOf, hgOf, lightLookNumbers, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, stepLightOf } from '../../../src/sky/clouds/cloudLight.ts';
+import { DROPLET_FIT, LIGHT_NUM, LIGHT_STEPS, ambientShareOf, depthLightOf, draineOf, dropletFitInto, hgOf, lightLookNumbers, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, stepLightOf, type DropletFit } from '../../../src/sky/clouds/cloudLight.ts';
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, cloudsMarching, cloudsWhyNot, cloudsWouldDraw, rayEndM, setCloudsOn, stackDraws, stormFadeOf, traceSizeOf, traceTexelOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { pcg3Number, CLOUD_NOISE_SIZES, CLOUD_NOISE_SPEC } from '../../../src/sky/clouds/cloudNoise.ts';
 import { CLOUD_U, GpuCloudPass, compositeGraph, streakInto, writeDials, writeOffsets } from '../../../src/sky/clouds/cloudMarch.ts';
@@ -20,6 +20,7 @@ import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { FX_PASSES } from '../../../src/core/fxRegistry.ts';
+import { sphereOf } from './sphereOf.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -59,19 +60,85 @@ packTypes(types);
 
 // ------------------------------------------------------------------------------------------------ the light
 
+// (A phase's integral over the sphere is `sphereOf`'s, in steps that shrink toward the cosine 1, where the droplets' spike is.)
+const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5 });
+
+{
+  for (const g of [-0.25, 0, 0.65, 0.97, 0.998]) {
+    const sum = sphereOf((c) => hgOf(LIGHT_NUM, g, c));
+    ok(near(sum, 1, 1e-6), `Henyey-Greenstein's phase at g ${g} sums to one over the sphere (${sum.toFixed(9)})`);
+  }
+  // Draine's phase, Henyey-Greenstein's times 1 + a·c² over its normaliser, at the droplets' own lobes (5 and 50 micrometres) and
+  // round them: one over the sphere still.
+  for (const [g, a] of [[0.508, 17.07], [0.625, 32.3], [0.61, 29.7], [0.3, 0], [0, 5], [0.8, 40]]) {
+    const sum = sphereOf((c) => draineOf(LIGHT_NUM, g, a, c));
+    ok(near(sum, 1, 1e-6), `Draine's phase at g ${g}, alpha ${a} sums to one over the sphere (${sum.toFixed(9)})`);
+  }
+}
+// The droplets' fit (Jendersie and d'Eon 2023), run by the game's own `dropletFitInto`.
+{
+  const f = dropletFitInto({ droplet: 30, spikeMost: 0.999 }, freshFit());
+  ok(near(f.spikeG, 0.9965, 2e-4) && near(f.draineG, 0.610, 1e-3) && near(f.draineAlpha, 29.7, 0.05) && near(f.draineShare, 0.503, 1e-3), `at 30 micrometres the fit's four numbers are the paper's: spike ${f.spikeG.toFixed(5)}, Draine g ${f.draineG.toFixed(4)}, alpha ${f.draineAlpha.toFixed(2)}, share ${f.draineShare.toFixed(4)}`);
+  const at = (d: number, most = 0.999): DropletFit => dropletFitInto({ droplet: d, spikeMost: most }, freshFit());
+  const same = (a: DropletFit, b: DropletFit): boolean => a.spikeG === b.spikeG && a.draineG === b.draineG && a.draineAlpha === b.draineAlpha && a.draineShare === b.draineShare;
+  // The fit holds its size to the sizes it was made over, and the droplet dial's range is the same pair (two files hold it, the
+  // light's and the look's, which cannot import each other): its ends held here to the range, so a change of one fails without the other.
+  const [least, most] = CLOUD_LOOK_RANGE.droplet;
+  ok(same(at(least - 4), at(least)) && same(at(least - 0.01), at(least)) && same(at(most + 30), at(most)) && same(at(most + 0.01), at(most)) && !same(at(least + 0.5), at(least)) && !same(at(most - 0.5), at(most)), `the size is held to the droplet dial's range, the ${least} to ${most} micrometres the fit was made over, and moves the fit inside it`);
+  let rising = true;
+  let prev = 0;
+  for (let d = 5; d <= 50; d += 0.5) {
+    const s = at(d).spikeG;
+    if (!(s > prev && s < 0.999)) rising = false;
+    prev = s;
+  }
+  ok(rising && near(at(5).spikeG, 0.9707, 2e-4) && near(at(50).spikeG, 0.99795, 1e-4), `bigger droplets, a sharper spike: ${at(5).spikeG.toFixed(4)} at 5 micrometres to ${at(50).spikeG.toFixed(5)} at 50, under the cap of 0.999 throughout (so the cap holds nothing at its start)`);
+  const capped = at(30, 0.98);
+  const free = at(30);
+  ok(capped.spikeG === 0.98 && capped.draineG === free.draineG && capped.draineAlpha === free.draineAlpha && capped.draineShare === free.draineShare, 'a lower cap holds the spike alone, the Draine lobe as it was');
+  ok(CLOUD_LOOK.droplet === 5 && CLOUD_LOOK.spikeMost === 0.999 && CLOUD_LOOK_RANGE.droplet.join() === '5,50' && CLOUD_LOOK_RANGE.spikeMost.join() === '0.9,0.999', "the dials' starts are his (5 micrometres) and the cap over the fit's sharpest, in their ranges");
+  // The phase they make, at every size and two caps: one over the sphere, looking forward, little sideways.
+  let worst = 0;
+  const look = lightLookNumbers();
+  for (const d of [5, 10, 20, 30, 50]) {
+    for (const most of [0.999, 0.95]) {
+      dropletFitInto({ droplet: d, spikeMost: most }, look);
+      worst = Math.max(worst, Math.abs(sphereOf((c) => phaseOf(LIGHT_NUM, look, c)) - 1));
+    }
+  }
+  ok(worst < 1e-6, `the droplets' phase sums to one over the sphere at 5, 10, 20, 30 and 50 micrometres, the cap at 0.999 and 0.95 (worst ${worst.toExponential(1)})`);
+  const L = lightLookNumbers();
+  const toward = phaseOf(LIGHT_NUM, L, 1);
+  const side = phaseOf(LIGHT_NUM, L, 0);
+  const away = phaseOf(LIGHT_NUM, L, -1);
+  ok(toward > 1000 * side && side < 0.1 / (4 * Math.PI) && away < 0.25 / (4 * Math.PI), `at his 5 micrometres the light scattered once looks toward the light (${toward.toFixed(1)} a steradian) and sends little sideways (${side.toExponential(2)}) or back (${away.toExponential(2)}) against even scattering's ${(1 / (4 * Math.PI)).toFixed(4)}`);
+}
+// Multiple scattering's octaves: the droplets' phase blended toward even scattering by `octavePhase`, the rim added to single.
 {
   const L = lightLookNumbers();
-  for (const g of [-0.25, 0, 0.65]) {
-    let sum = 0;
-    const n = 4000;
-    for (let i = 0; i < n; i++) {
-      const c = -1 + (2 * (i + 0.5)) / n;
-      sum += hgOf(LIGHT_NUM, g, c) * 2 * Math.PI * (2 / n);
-    }
-    ok(near(sum, 1, 2e-3), `Henyey-Greenstein's phase at g ${g} sums to one over the sphere (${sum.toFixed(4)})`);
+  const iso = 1 / (4 * Math.PI);
+  const ph = [0, 0, 0, 0];
+  let even = true;
+  let whole = true;
+  for (const c of [-1, -0.5, 0, 0.3, 0.9, 0.999, 1]) {
+    const p0 = phaseOf(LIGHT_NUM, L, c);
+    rayPhasesOf(LIGHT_NUM, { ...L, octavePhase: 0 }, c, 0.2, 0.9, ph);
+    if (!(ph[1] === iso && ph[2] === iso && ph[3] === iso)) even = false;
+    rayPhasesOf(LIGHT_NUM, { ...L, octavePhase: 1 }, c, 0.2, 0.9, ph);
+    for (let k = 1; k <= 3; k++) if (Math.abs(ph[k] - p0) > 1e-12 * Math.max(p0, 1)) whole = false;
   }
-  ok(phaseOf(LIGHT_NUM, L, 1, 1) > 5 * phaseOf(LIGHT_NUM, L, 1, -1), 'the two lobes look toward the light far brighter than away (the silver lining)');
-  ok(phaseOf(LIGHT_NUM, L, 1, -1) > hgOf(LIGHT_NUM, L.forward, -1), 'the back lobe lights a face seen with the light behind (more than the forward lobe alone)');
+  ok(even, 'at `octavePhase` 0 every multiple-scattering octave scatters evenly, 1/4π, to the bit');
+  ok(whole, 'at 1 each keeps the whole droplets\' phase (within a rounding)');
+  const share = [0, 0, 0, 0];
+  for (let k = 0; k < 4; k++) share[k] = sphereOf((c) => rayPhasesOf(LIGHT_NUM, L, c, 0.165, 0.9, ph)[k]);
+  ok(near(share[0], 1.165, 1e-6) && near(share[1], 1, 1e-6) && near(share[2], 1, 1e-6) && near(share[3], 1, 1e-6), `at the starts the octaves each still sum to one over the sphere and single scattering to one and the rim's 0.165 (${share.map((s) => s.toFixed(7)).join(', ')})`);
+  rayPhasesOf(LIGHT_NUM, L, 0.3, 0, 0.9, ph);
+  const p0 = phaseOf(LIGHT_NUM, L, 0.3);
+  ok(L.octavePhase === 0.4 && near(ph[1], iso + (p0 - iso) * 0.4, 1e-15) && near(ph[2], iso + (p0 - iso) * 0.16, 1e-15) && near(ph[3], iso + (p0 - iso) * 0.064, 1e-15), "at his 0.4 the octaves keep 0.4, 0.16 and 0.064 of the droplets' phase");
+}
+
+{
+  const L = lightLookNumbers();
   // The octaves through the march's own two halves (the falls a sample, the phases a ray).
   const ph = rayPhasesOf(LIGHT_NUM, L, 0.3, 0, 0.9, [0, 0, 0, 0]);
   const octaves = (tau: number): number => octavesWith(LIGHT_NUM, octaveFallsOf(LIGHT_NUM, L, tau, [0, 0, 0, 0]), ph);
@@ -83,7 +150,7 @@ packTypes(types);
     prev = v;
   }
   ok(falls, 'the octaves only darken as the light march thickens');
-  const deep = octaves(20) / (Math.exp(-20) * phaseOf(LIGHT_NUM, L, 1, 0.3));
+  const deep = octaves(20) / (Math.exp(-20) * phaseOf(LIGHT_NUM, L, 0.3));
   ok(deep > 1e3, `deep in a cloud the octaves keep far more light than one scattering would (${deep.toExponential(1)} times)`);
   ok(depthLightOf(LIGHT_NUM, L, 0.4, 0, 1) === 1, 'no powder toward the light (the silver lining is the edge lit)');
   ok(near(depthLightOf(LIGHT_NUM, L, 0.4, 0, -1), 1 - L.powder, 1e-12), "a thin edge seen with the light behind keeps one less the powder's share");
@@ -222,6 +289,22 @@ packTypes(types);
   ok(fractions.length === 0, `no picture in a layer's frame is read at a fraction of its frame (found: ${fractions.join(' | ') || 'none'})`);
   writeDials(CLOUD_U);
   ok(CLOUD_U.t1.y === CLOUD_TUNE.reach && !('l1' in CLOUD_U) && CLOUD_U.l5.y === CLOUD_LOOK.tallness && CLOUD_U.l4.w === CLOUD_LOOK.cone, "the dials reach the card's vectors each frame");
+  // The droplets' light: the fit worked once a frame into its kept record and handed over in l2.xyz and l13.x, to the bit of the fit
+  // itself; a moved size reaches the lanes at the next write.
+  const lanesOf = (f: DropletFit): boolean => CLOUD_U.l2.x === f.spikeG && CLOUD_U.l2.y === f.draineG && CLOUD_U.l2.z === f.draineShare && CLOUD_U.l13.x === f.draineAlpha && CLOUD_U.l2.w === CLOUD_LOOK.albedo;
+  ok(lanesOf(dropletFitInto(CLOUD_LOOK, freshFit())) && CLOUD_U.l3.z === CLOUD_LOOK.octavePhase && CLOUD_U.l3.y === CLOUD_LOOK.octaveLight, "the droplets' fit at his size reaches the card: the spike, the Draine lobe's eccentricity and share in l2, its alpha in l13.x; the octaves' light and phase kept in l3");
+  const d0 = CLOUD_LOOK.droplet;
+  const said = tuneLook({ droplet: 30 });
+  writeDials(CLOUD_U);
+  const at30 = lanesOf(dropletFitInto({ droplet: 30, spikeMost: CLOUD_LOOK.spikeMost }, freshFit())) && near(CLOUD_U.l2.x, 0.9965, 2e-4);
+  CLOUD_LOOK.droplet = d0;
+  writeDials(CLOUD_U);
+  ok(said.length === 0 && at30 && lanesOf(DROPLET_FIT) && DROPLET_FIT.spikeG === dropletFitInto({ droplet: d0, spikeMost: CLOUD_LOOK.spikeMost }, freshFit()).spikeG, 'a size moved to 30 micrometres reaches the lanes at the next frame, and its start puts them back (the kept record written in place)');
+  // A line saved before the droplets' light (a pin, a kept sky, a pasted console line) still loads: each of the two lobes' three gone
+  // dials ignored with a word, nothing of the look moved.
+  const before = JSON.stringify(CLOUD_LOOK);
+  const gone = tuneLook({ forward: 0.7, back: -0.3, forwardShare: 0.5 });
+  ok(gone.length === 3 && ['forward', 'back', 'forwardShare'].every((k, i) => gone[i].startsWith(`${k} is gone with the two lobes`) && !(k in CLOUD_LOOK)) && JSON.stringify(CLOUD_LOOK) === before, `the two lobes' gone dials are ignored with a word each, the look unmoved (${gone[0]})`);
 }
 {
   const o = [0, 0, 0];

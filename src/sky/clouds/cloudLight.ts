@@ -7,10 +7,12 @@
 //     `AirTables.transmittanceAt`), times what gets through the cloud toward the light (the march's six light steps in a cone
 //     and one far, along `AIR.frame.lightDir`: the sun by day, the moon by night; Tatooine's second sun takes the first's
 //     steps, standing 1.5 degrees from it);
-//   - **the phase**: two Henyey-Greenstein lobes (a forward one for the silver lining and the glow round the sun, a back one
-//     for a sunlit face seen with the sun behind), mixed by a share;
-//   - **multiple scattering**: three octaves (Wrenninge 2013), each with the light's extinction, its share and the phase's
-//     eccentricity times its own power of a factor, so a thick cloud is not black inside;
+//   - **the phase**: the light water droplets scatter once, from their size (Jendersie and d'Eon's 2023 fit to the droplets'
+//     Mie phase: a sharp forward Henyey-Greenstein spike and a Draine lobe, mixed by the fit's share), so a cloud seen side-on
+//     or with the sun behind gets little light bounced once and a thin silver lining toward the sun;
+//   - **multiple scattering**: three octaves (Wrenninge 2013), each with the light's extinction and its share times its own
+//     power of a factor, so a thick cloud is not black inside, and the droplets' phase blended toward even scattering by
+//     another (light scattered many times forgets its way);
 //   - **powder**: the thin edges facing away from the light darkened (Schneider 2015), less toward the sun;
 //   - **the ambient**: the air's sky view's light about the sky (its zenith and its horizon both ways from the sun), carried to
 //     each sample's height by the multiple-scattering table's ratio, darker at a layer's belly than its top.
@@ -48,9 +50,12 @@ export const LIGHT_NUM: LightOps<number> = {
 
 /** The look's light numbers as the light reads them (numbers, or a graph's uniforms). */
 export interface LightLook<N> {
-  forward: N;
-  back: N;
-  forwardShare: N;
+  /** The droplets' forward spike's eccentricity, held to `CLOUD_LOOK.spikeMost` (`dropletFitInto`'s, at `CLOUD_LOOK.droplet`). */
+  spikeG: N;
+  /** The droplets' Draine lobe's eccentricity, its alpha and its share of the light scattered once (the spike takes the rest). */
+  draineG: N;
+  draineAlpha: N;
+  draineShare: N;
   octaveExtinction: N;
   octaveLight: N;
   octavePhase: N;
@@ -61,12 +66,10 @@ export interface LightLook<N> {
 
 /** The look's light dials as numbers (the tests'). */
 export function lightLookNumbers(out?: LightLook<number>): LightLook<number> {
-  const o = out ?? { forward: 0, back: 0, forwardShare: 0, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, octaveGain: 1 };
+  const o = out ?? { spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5, octaveExtinction: 0, octaveLight: 0, octavePhase: 0, powder: 0, octaveGain: 1 };
   const L = CLOUD_LOOK;
   o.octaveGain = L.octaveGain;
-  o.forward = L.forward;
-  o.back = L.back;
-  o.forwardShare = L.forwardShare;
+  dropletFitInto(L, o);
   o.octaveExtinction = L.octaveExtinction;
   o.octaveLight = L.octaveLight;
   o.octavePhase = L.octavePhase;
@@ -83,9 +86,49 @@ export function hgOf<N>(o: LightOps<N>, g: N, c: N): N {
   return o.div(o.sub(o.k(1), g2), o.mul(o.k(FOUR_PI), o.mul(den, o.sqrt(den))));
 }
 
-/** The two lobes at an eccentricity factor `s` (an octave's power of `octavePhase`), mixed by the forward share. */
-export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, s: N, c: N): N {
-  return o.mix(hgOf(o, o.mul(look.back, s), c), hgOf(o, o.mul(look.forward, s), c), look.forwardShare);
+/** The droplets' fit's four numbers as the light reads them (`LightLook`'s; a kept record of them, `DROPLET_FIT`). */
+export type DropletFit = Pick<LightLook<number>, 'spikeG' | 'draineG' | 'draineAlpha' | 'draineShare'>;
+
+/**
+ * The smallest and largest droplets, micrometres across, the fit was made over (`dropletFitInto` holds its size to them). The droplet
+ * dial's range in `cloudShape.ts` is the same pair (that file cannot import this one, which imports its look), and `cloudMarch.test.ts`
+ * holds the fit's ends to the dial's range.
+ */
+const DROPLET_LEAST = 5;
+const DROPLET_MOST = 50;
+
+/**
+ * Jendersie and d'Eon's 2023 fit to the Mie phase of water droplets `drops.droplet` micrometres across (held to 5 to 50, the sizes it
+ * was made over), into `out`: the forward spike's eccentricity (held to `drops.spikeMost`), the Draine lobe's eccentricity, its alpha
+ * and its share of the light scattered once. Worked on the CPU once a frame (`writeDials`) and handed to the march as uniforms; at 30
+ * micrometres about 0.9965, 0.610, 29.7 and 0.503. Allocates nothing: it is handed the record its two dials stand in (`CLOUD_LOOK`, or
+ * a test's) and reads them itself, and holds the size and the spike by `Math.min` and `Math.max`, never by a choice between two
+ * fractions (`a < b ? a : b`), which inside the frame's writer made a number every frame (`volumetrics.md`).
+ */
+export function dropletFitInto(drops: Pick<typeof CLOUD_LOOK, 'droplet' | 'spikeMost'>, out: DropletFit): DropletFit {
+  const dd = Math.min(DROPLET_MOST, Math.max(DROPLET_LEAST, drops.droplet));
+  out.spikeG = Math.min(Math.exp(-0.0990567 / (dd - 1.67154)), drops.spikeMost);
+  out.draineG = Math.exp(-2.20679 / (dd + 3.91029) - 0.428934);
+  out.draineAlpha = Math.exp(3.62489 - 8.29288 / (dd + 5.52825));
+  out.draineShare = Math.exp(-0.599085 / (dd - 0.641583) - 0.665888);
+  return out;
+}
+
+/** The droplets' fit as the frame writes it (`writeDials`), kept so a frame makes nothing; every field starts as a fraction. */
+export const DROPLET_FIT: DropletFit = { spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5 };
+
+/**
+ * Draine's phase at eccentricity `g`, alpha `a` and the cosine `c` (per steradian): Henyey-Greenstein's times `1 + a·c²`, over
+ * `1 + a·(1 + 2g²)/3` so it still integrates to one over the sphere.
+ */
+export function draineOf<N>(o: LightOps<N>, g: N, a: N, c: N): N {
+  const norm = o.add(o.k(1), o.div(o.mul(a, o.add(o.k(1), o.mul(o.k(2), o.mul(g, g)))), o.k(3)));
+  return o.div(o.mul(hgOf(o, g, c), o.add(o.k(1), o.mul(a, o.mul(c, c)))), norm);
+}
+
+/** The light the droplets scatter once at the cosine `c`: their forward spike and their Draine lobe, mixed by the lobe's share. */
+export function phaseOf<N>(o: LightOps<N>, look: LightLook<N>, c: N): N {
+  return o.mix(hgOf(o, look.spikeG, c), draineOf(o, look.draineG, look.draineAlpha, c), look.draineShare);
 }
 
 /**
@@ -151,20 +194,23 @@ export const MS_KNOWN = 1e-7;
 /**
  * The four octaves' phases (single scattering and multiple scattering's three) for one body along one ray: the cosine `c`
  * between the light's way and the view's is the ray's own (its direction and the body's are the same at every sample), so the
- * lobes are worked once a ray, not at every lit sample. Octave 0 (single scattering) takes a sharp forward lobe at
- * eccentricity `rimSharp` at `rimNow`, added to the two lobes (`phase + rimNow · hg`, the owner's demo's way, the colour wave's,
- * so the silver rim round a cloud before a low sun takes nothing from the body light; mixed in, as round 1 to 3 drew it, it
- * dimmed every lit face by the rim's 15 to 50 percent, and that switch was removed in the shape rebuild's step 2); the third
- * multiple-scattering octave's phase at `c^3`.
+ * phases are worked once a ray, not at every lit sample, and both march programs (with the skip over empty air and without)
+ * read them from this one function. Octave 0 (single scattering) is the droplets' phase with a sharp forward lobe at
+ * eccentricity `rimSharp` at `rimNow` added (`phase + rimNow · hg`, the owner's demo's way, so the silver rim round a cloud
+ * before a low sun takes nothing from the body light). Multiple scattering's octave k keeps `octavePhase`^k of the droplets'
+ * phase and scatters the rest evenly (1/4π): light scattered many times forgets its way, and a spike as sharp as a droplet's
+ * cannot be softened by scaling its eccentricity down an octave, as two smooth lobes could. At `octavePhase` 0 the three scatter
+ * evenly, at 1 they keep the whole phase; every one still integrates to one over the sphere.
  */
 export function rayPhasesOf<N>(o: LightOps<N>, look: LightLook<N>, c: N, rimNow: N, rimSharp: N, out: N[]): N[] {
   const c1 = look.octavePhase;
-  const p0 = phaseOf(o, look, o.k(1), c);
+  const p0 = phaseOf(o, look, c);
+  const iso = o.k(1 / FOUR_PI);
   out[0] = o.add(p0, o.mul(rimNow, hgOf(o, rimSharp, c)));
-  out[1] = phaseOf(o, look, c1, c);
+  out[1] = o.mix(iso, p0, c1);
   const c2 = o.mul(c1, c1);
-  out[2] = phaseOf(o, look, c2, c);
-  out[3] = phaseOf(o, look, o.mul(c2, c1), c);
+  out[2] = o.mix(iso, p0, c2);
+  out[3] = o.mix(iso, p0, o.mul(c2, c1));
   return out;
 }
 

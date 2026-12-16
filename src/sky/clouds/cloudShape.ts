@@ -63,21 +63,33 @@ export const CLOUD_LOOK = {
    */
   tallness: 2,
   // ---- the light (`cloudLight.ts` reads these)
-  /** The forward lobe's eccentricity (the silver lining round a cloud before the sun): 0.65, a water cloud's forward peak. */
-  forward: 0.65,
-  /** The back lobe's (the glow on a cloud's sunlit face seen with the sun behind you): −0.25. */
-  back: -0.25,
-  /** The forward lobe's share of the two: 0.6. */
-  forwardShare: 0.6,
+  /**
+   * The water droplets' size, micrometres across, which sets the light a cloud scatters once: Jendersie and d'Eon's 2023 fit to the
+   * Mie phase of droplets that size (`dropletFitInto`), a needle-sharp forward spike and a Draine lobe that sends little sideways or
+   * back, so a cloud seen side-on or with the sun behind gets little light bounced once and a thin silver lining toward the sun.
+   * 5: the owner's by eye on 15 December, the smallest the fit holds (its softest spike; it holds from 5 to 50, a fair-weather
+   * cumulus's droplets some 10 to 20). One size for every cloud until he asks for one a type.
+   */
+  droplet: 5,
+  /**
+   * The droplets' forward spike's eccentricity at most: 0.999, over the fit's sharpest (0.998 at 50 micrometres), so it holds
+   * nothing to start. It acts only below the spike the droplets' size gives (0.971 at 5 micrometres, 0.998 at 50), so at a small
+   * size the top of its range moves nothing. Lower it if the sun's surround ever sparkles (his sheet of 15 December saw none at any
+   * cap).
+   */
+  spikeMost: 0.999,
   /** The scattering albedo: 0.99, water droplets absorb almost nothing (a lower number greys every cloud). */
   albedo: 0.99,
   /**
-   * Multiple scattering's three octaves (Wrenninge 2013, the owner's demo's three): each octave's extinction, light and
-   * eccentricity times these, its index'th power: 0.5, 0.55, 0.6.
+   * Multiple scattering's three octaves (Wrenninge 2013, the owner's demo's three): each octave's extinction and light times
+   * these, its index'th power, 0.5 and 0.7; and `octavePhase`, the share of the droplets' phase each octave keeps, its index'th
+   * power, the rest scattered evenly, 0.4 (light scattered many times forgets its way; a spike as sharp as a droplet's cannot be
+   * softened by scaling its eccentricity, as two smooth lobes could). 0.7 and 0.4 are the owner's by eye on 15 December with the
+   * droplets' light (0.55 and 0.6 with the two lobes before it).
    */
   octaveExtinction: 0.5,
-  octaveLight: 0.55,
-  octavePhase: 0.6,
+  octaveLight: 0.7,
+  octavePhase: 0.4,
   /** "Powder": how much the thin edges facing away from the light darken, by depth toward the light (0 none, 1 Schneider's whole): 0.5. */
   powder: 0.5,
   /** The sky's light on the clouds, a factor on what the air's sky view gives: 1 as the air makes it. */
@@ -97,18 +109,23 @@ export const CLOUD_LOOK = {
   nightDrama: 0,
   // ---- the look wave, round 1: light that knows its depth in the cloud (`cloudLight.ts`; the plan's ranks 2 and 4)
   /**
-   * The sharp forward lobe's share of single scattering (the silver rim round a cloud before the sun), added to the two lobes
-   * (the owner's demo's way, so the rim takes nothing from a lit face's body light): 0.15, a rim that reads against the sky
-   * without whitening the whole lit face. 0 is the two lobes alone, as wave 2 drew.
+   * The sharp forward lobe's share of single scattering (the silver rim round a cloud before the sun), added to the droplets'
+   * phase (the owner's demo's way, so the rim takes nothing from a lit face's body light): 0.165, the owner's by eye on
+   * 15 December, a faint rim on top of the droplets' own spike that reads against the sky without whitening the lit face. 0 is
+   * the droplets' phase alone.
    */
-  rim: 0.15,
-  /** The rim lobe's eccentricity: 0.9, near the forward peak droplets really have, so the rim is a thin line, not a halo. */
+  rim: 0.165,
+  /**
+   * The rim lobe's eccentricity: 0.9, a forward lobe softer than the droplets' own spike (0.971 to 0.998 by their size) yet narrow,
+   * so the rim is a thin line round a cloud before the sun, not a halo.
+   */
   rimSharp: 0.9,
   /**
-   * The rim's extra share at a low sun (eased in from 15 degrees up to the horizon): 0.35, the brighter sunset rim of the
-   * cinematic dials (Guerrilla's and Rockstar's both; openly not physical). 0: the same rim all day.
+   * The rim's extra share at a low sun (eased in from 15 degrees up to the horizon): 0, the same rim all day, as the droplets' light
+   * he looked at on 15 December started it (their spike draws the sunset lining); a start he has not set himself, kept until he
+   * does. 0.35 was the brighter sunset rim of the cinematic dials (Guerrilla's and Rockstar's both; openly not physical).
    */
-  rimLow: 0.35,
+  rimLow: 0,
   /**
    * The inner glow with the sun ahead: the deep heart's light raised by this share as the depth toward the light fills in
    * (Guerrilla's 2023 talk's "inner glow", its relaxed curve): 0.4, a glow that shows inside a cloud before the sun without washing out its dark
@@ -232,9 +249,8 @@ export const CLOUD_LOOK = {
 export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly [number, number]>> = {
   shapeTile: [1024, 16384],
   tallness: [1, 8],
-  forward: [0, 0.95],
-  back: [-0.9, 0],
-  forwardShare: [0, 1],
+  droplet: [5, 50],
+  spikeMost: [0.9, 0.999],
   albedo: [0.5, 1],
   octaveExtinction: [0.05, 1],
   octaveLight: [0, 1],
@@ -266,10 +282,21 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   groundBounce: [0, 4],
 };
 
+/**
+ * The look's dials that are gone, which a saved line may still name (a pin, a kept sky from the lab, a pasted console line): the two
+ * Henyey-Greenstein lobes and their share, which the droplets' phase replaced on 15 December. Such a key is ignored with a word,
+ * nothing else moved, so an old line still loads.
+ */
+const LOOK_GONE: ReadonlySet<string> = new Set(['forward', 'back', 'forwardShare']);
+
 /** Set the look's dials from the console (each held to its range): answers what was held or refused, in words. */
 export function tuneLook(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
+    if (LOOK_GONE.has(k)) {
+      said.push(`${k} is gone with the two lobes (the light scattered once is the droplets' now: droplet, spikeMost): ignored`);
+      continue;
+    }
     if (!(k in CLOUD_LOOK)) {
       said.push(`${k} is not a look dial (${Object.keys(CLOUD_LOOK).join(', ')})`);
       continue;

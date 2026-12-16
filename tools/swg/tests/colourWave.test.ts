@@ -97,33 +97,29 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   // the kept sides to e5c4fc1's shipped light instead. Round 3's two octaves are still the first two of the four, to the bit.)
   ok(!('octaveThird' in look) && !('rimAdd' in look) && NSH.CLOUD_LOOK.octaveBase === 0.6 && NSH.CLOUD_LOOK.groundBounce === 0.5, 'the shade is the demo\'s: a third octave, the octaves at 0.6 at a base, the rim added (no switch left), half the ground\'s light into a base');
   const oldLook = OL.lightLookNumbers();
+  // (The phases are the droplets' since 15 December, in place of round 3's two lobes, and `cloudMarch.test.ts` holds them; the
+  // octaves' light starts at his 0.7 since then, round 3's 0.55: so the falls are held to round 3's at round 3's own dials.)
+  const lookThen = { ...look, octaveExtinction: oldLook.octaveExtinction, octaveLight: oldLook.octaveLight, octaveGain: oldLook.octaveGain };
   let same = true;
   let n = 0;
-  const pN: number[] = [0, 0, 0, 0];
-  const pO: number[] = [0, 0, 0];
   const fN: number[] = [0, 0, 0, 0];
   const fO: number[] = [0, 0, 0];
-  for (const c of [-1, -0.5, 0, 0.4, 0.9, 0.995, 1]) {
-    NL.rayPhasesOf(NL.LIGHT_NUM, look, c, 0, 0.9, pN);
-    OL.rayPhasesOf(OL.LIGHT_NUM, oldLook, c, 0, 0.9, pO);
-    if (!sameBits(pN, pO, 3)) same = false;
-    for (const tau of [0, 0.2, 1, 5, 20, 60]) {
-      NL.octaveFallsOf(NL.LIGHT_NUM, look, tau, fN);
-      OL.octaveFallsOf(OL.LIGHT_NUM, oldLook, tau, fO);
-      if (!sameBits(fN, fO, 3)) same = false;
-      n++;
-    }
+  for (const tau of [0, 0.2, 1, 5, 20, 60]) {
+    NL.octaveFallsOf(NL.LIGHT_NUM, lookThen, tau, fN);
+    OL.octaveFallsOf(OL.LIGHT_NUM, oldLook, tau, fO);
+    if (!sameBits(fN, fO, 3)) same = false;
+    n++;
   }
-  ok(same, `with no rim the phases and the first three falls are round 3's to the bit (${n} cases): the third octave only adds`);
+  ok(same && oldLook.octaveLight === 0.55, `at round 3's dials the first three falls are round 3's to the bit (${n} depths): the third octave only adds`);
   const f = NL.octaveFallsOf(NL.LIGHT_NUM, look, 20, [0, 0, 0, 0]);
   const third = look.octaveLight ** 3 * look.octaveGain * Math.exp(-20 * look.octaveExtinction ** 3);
   ok(Math.abs(f[3] - third) < 1e-12 && f[3] > 5 * (f[1] + f[2]), `the third octave carries the deep shade: at an optical depth of 20 it sends ${f[3].toExponential(2)} of the light against the first two's ${(f[1] + f[2]).toExponential(2)}`);
-  ok(Math.abs(look.octaveLight ** 3 * look.octaveGain - 0.4991) < 1e-3, "its light at the starts is the demo's third octave's half of the sun (0.55 cubed times 3)");
+  ok(Math.abs(look.octaveLight ** 3 * look.octaveGain - 1.029) < 1e-3, "its light at the starts is 0.7 cubed times 3, his of 15 December with the droplets' light (the demo's 0.55 cubed times 3 before)");
   const r = NL.octaveFallsOf(NL.LIGHT_NUM, look, 1, [0, 0, 0, 0], 0.6);
   const u = NL.octaveFallsOf(NL.LIGHT_NUM, look, 1, [0, 0, 0, 0]);
   ok(r[0] === u[0] && Math.abs(r[1] / u[1] - 0.6) < 1e-12 && Math.abs(r[3] / u[3] - 0.6) < 1e-12, 'the ramp takes the multiple-scattering octaves (never single scattering) to its share at a base');
   const ph = NL.rayPhasesOf(NL.LIGHT_NUM, look, -0.5, 0.15, 0.9, [0, 0, 0, 0]);
-  const body = NL.phaseOf(NL.LIGHT_NUM, look, 1, -0.5);
+  const body = NL.phaseOf(NL.LIGHT_NUM, look, -0.5);
   ok(ph[0] > body && Math.abs(ph[0] - (body + 0.15 * NL.hgOf(NL.LIGHT_NUM, 0.9, -0.5))) < 1e-12, "the rim added: a lit face keeps its whole body light away from the sun and the rim comes on top");
 }
 
@@ -238,7 +234,7 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   const u = NM.CLOUD_U;
   NM.writeDials(u);
   const L = NSH.CLOUD_LOOK;
-  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce, 'every dial of the wave still standing is written into its uniform each frame (l13.x and l13.z, the switches removed in the shape rebuild\'s step 2, are free)');
+  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce, 'every dial of the wave still standing is written into its uniform each frame (l13.z, a switch removed in the shape rebuild\'s step 2, is free; l13.x carries the droplets\' Draine alpha since 15 December, held by `cloudMarch.test.ts`)');
   const m = text('src/sky/clouds/cloudMarch.ts');
   const code = m.replace(/\/\/[^\n]*\n/g, '\n');
   ok(!/const surf = |sfOn|sfDs|sfSpent|T6\./.test(code), 'no surface walk is left in the march');

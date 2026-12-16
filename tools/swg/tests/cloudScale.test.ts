@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { leanAligned, leanDropped } from './leanLanes.ts';
+import { leanAligned, leanDropped, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -68,6 +68,8 @@ const O_TU = await load(OLD, 'sky/clouds/cloudTune.ts');
 const O_RUN = await load(OLD, 'sky/clouds/cloudRun.ts');
 const O_RH = await load(OLD, 'world/rainHere.ts');
 const O_MP = await load(OLD, 'sky/clouds/cloudMap.ts');
+// (The look's starts the droplets' light moved, held at the base's for the whole suite, which reads them only to compare: `leanLanes.ts`.)
+leanStartsHeld(SH.CLOUD_LOOK, (await load(OLD, 'sky/clouds/cloudShape.ts')).CLOUD_LOOK);
 
 const { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld, cloudSpaceInto, worldOfCloudInto } = SC;
 const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, cleanLayer, BAND_UNDER } = LY;

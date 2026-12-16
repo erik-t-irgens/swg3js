@@ -254,6 +254,13 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(CLOUD_RUN.kept, 'kept again');
   cloudsDebug({ keep: null });
   ok(!CLOUD_RUN.kept && JSON.stringify(CLOUD_RUN.layers.map((l) => l.name)) === JSON.stringify(startNames), 'keep: null gives the world its own layers');
+  // A kept sky from before the droplets' light (15 December), naming the two lobes' three gone dials, as a pin made then holds them:
+  // it still loads, laid as kept, each gone key ignored with a word and nothing of the look moved.
+  const lookBefore = JSON.stringify(CLOUD_LOOK);
+  const oldKept = cloudsDebug({ keep: { layers: [single], tune: { look: { forward: 0.72, back: -0.3, forwardShare: 0.55 } } } }) as Any;
+  const goneWords = ((oldKept?.said ?? []) as string[]).filter((w) => / is gone with the two lobes/.test(w));
+  ok(CLOUD_RUN.kept && goneWords.length === 3 && ['forward', 'back', 'forwardShare'].every((k) => goneWords.some((w) => w.startsWith(`${k} is gone`))) && JSON.stringify(CLOUD_LOOK) === lookBefore, `a kept sky naming the two lobes' gone dials still loads, each ignored with a word (${goneWords.length}: ${goneWords[0] ?? 'none'})`);
+  cloudsDebug({ keep: null });
   // The fixer's of 3 December: Ctrl+Z after Reset all lays the kept sky again whole. The menu reads each dial's state before and after
   // a change (`dialState`) and puts a step back through `putDialState`; "The sky" keeps the stack itself (its `set` refuses the word
   // "kept from the lab", so the undo once brought the kept sky's dials back over the world's decks).

@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { leanAligned } from './leanLanes.ts';
+import { leanAligned, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -66,6 +66,8 @@ const tree = async (base: string): Promise<Any> => ({
 });
 const N = await tree(NEW);
 const O = await tree(OLD);
+// (The look's starts the droplets' light moved, held at the base's for the whole suite, which reads them only to compare: `leanLanes.ts`.)
+leanStartsHeld(N.SH.CLOUD_LOOK, O.SH.CLOUD_LOOK);
 const ST = await load(NEW, 'sky/clouds/cloudStorm.ts');
 const { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES } = N.LY;
 const V = CLOUD_LAYER_VEC4 * 4;
