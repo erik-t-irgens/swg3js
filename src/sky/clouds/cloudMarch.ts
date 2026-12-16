@@ -2095,6 +2095,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // step's distance weighed by what of it reaches the eye, T(1 - e), whose weights sum to what the ray let go, 1 - T, so one value
     // more is carried, not two. His point is the history's alone (`resolveGraph` reprojects by it), this the composite's and the motion's.
     const hSum = float(0).toVar('swgCloudHSum');
+    // The in-cloud try (16 Dec, incloud-ghosts.md's (f)): his point from the steps past `NEAR_FOG_M` alone, so a pixel inside fog keeps
+    // the far clouds' outlines where they stand rather than at the fog's own few metres.
+    // About one level step (some 47 m) and more: the diagnosis's cut; wave 6 ties it to the ray's own first step and gives it a dial.
+    const NEAR_FOG_M = 60;
+    const pastD = float(0).toVar('swgCloudPastD');
+    const pastW = float(0).toVar('swgCloudPastW');
     // Past the even part (the ray's first `evenReach` of in-band length, his 256 steps over it), the same ray goes on through its bands
     // to their reach (`reach`, a storm layer's `stormReach`) in far steps: `grow` (T0.w) of the step's distance from the lens, never
     // under `nearStep` (T14.y) nor over `farStep` (T14.z), each times the scale but the share; at most `farSteps` (T1.x) of them. Each
@@ -2399,6 +2405,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const a = float(1).sub(e).toVar('swgCloudA');
           dSum.addAssign(tm.mul(a));
           wSum.addAssign(a);
+          const past = select(tm.greaterThan(NEAR_FOG_M), a, float(0));
+          pastD.addAssign(tm.mul(past));
+          pastW.addAssign(past);
           vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(a));
           // The haze's: what of the step reaches the eye.
           hSum.addAssign(tm.mul(T.mul(a)));
@@ -2409,7 +2418,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const endD = min(maxT, T1.y);
     // Where the summed opacity is under a thousandth, the ray's end (his: the shell's exit).
     const some = wSum.greaterThan(1e-3);
-    const meanD = select(some, dSum.div(max(wSum, 1e-9)), endD);
+    // The try: the mean of the steps past the near fog (a ray with none of its opacity nearer gets today's number to the bit), its sign
+    // under nought where the ray met cloud nearer, which the resolve reads as "fog round the camera" and takes back off.
+    const meanD = select(pastW.greaterThan(1e-3), pastD.div(max(pastW, 1e-9)), endD);
+    const nearFog = wSum.sub(pastW).greaterThan(1e-4);
+    const pointD = select(nearFog, meanD.negate(), meanD);
     // The haze's distance, its rule and its floor as before this version: where the ray let go under a ten-thousandth, its end.
     const gone = float(1).sub(T);
     const hazeD = select(gone.greaterThan(1e-4), hSum.div(max(gone, 1e-9)), endD);
@@ -2419,7 +2432,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // After the round's check: the haze's distance in x, read by the composite and the motion; in y his point under the fill-in (the
     // resolve's reprojection, the history's y its own ray end) and the ray's end with the fill-in off (the composite's depth match).
     const vel = select(some, vSum.div(max(wSum, 1e-9)), vec2(0));
-    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(hazeD.mul(DIST_UNIT), select(quarter, meanD, endD).mul(DIST_UNIT), vel.x, vel.y));
+    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   // (Its pictures: the scene's depth, the blue noise the far steps' jitter is read from, the curl, the map's rings near and far and their

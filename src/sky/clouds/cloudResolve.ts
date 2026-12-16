@@ -110,6 +110,8 @@ export function historyUvInto(out: Float64Array | number[], ndcX: number, ndcY: 
  * lose its own drift.
  */
 export const RIDING_SLAB_K = 2 * DIST_UNIT;
+/** The in-cloud try (16 Dec, incloud-ghosts.md's "half fresh"): the least share of this frame's rays where fog stands round the camera. */
+export const NEAR_FOG_FRESH = 0.5;
 
 /**
  * Whether a pixel's history follows the surface its ray ends at (1) or its cloud's point (0), all distances in kilometres: `re` its
@@ -488,12 +490,17 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const best = float(1e30).toVar('swgCloudRBest');
     const bestC = vec4(0, 0, 0, 1).toVar('swgCloudRBestC');
     const bestCB = vec4(0).toVar('swgCloudRBestCB');
+    // The in-cloud try (16 Dec): a ray the march found cloud on within its near cut carries its point under nought; such a pixel leans
+    // at least `NEAR_FOG_FRESH` on this frame's rays (the fog round the camera has no outline a history could keep).
+    const nearFog = float(0).toVar('swgCloudRNearFog');
     for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= 1; i++) {
         const qn = clamp(c0.add(vec2(i, j)), vec2(0), qMax).toVar(`swgCloudRQ${i}${j}`);
         const at = ivec2(qn);
         const a = vec4(ql.load(at)).toVar(`swgCloudRA${i}${j}`);
-        const b = vec4(qd.load(at)).toVar(`swgCloudRB${i}${j}`);
+        const bq = vec4(qd.load(at)).toVar(`swgCloudRBq${i}${j}`);
+        nearFog.assign(max(nearFog, select(bq.y.lessThan(0), float(1), float(0))));
+        const b = vec4(bq.x, abs(bq.y), bq.z, bq.w).toVar(`swgCloudRB${i}${j}`);
         // The trace pixel that ray was marched for (its lattice point times four plus the frame's place) and its ray end there.
         const stQ = qn.mul(4).add(R.qs.zw).add(0.5).div(size).toVar(`swgCloudRSq${i}${j}`);
         const reQ = traceRayEndOf(depth, stQ, ndcAt(stQ), m0.p0, m0.p1, m0.t1, s.reversed, `R${i}${j}`).mul(DIST_UNIT);
@@ -616,6 +623,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const wFar = farFreshOf(o, wFresh, R.rf.x, CB.y, R.rf.y);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
     const w = select(held, select(fresh, wFar, wStale), float(1)).toVar('swgCloudRWn');
+    w.assign(select(nearFog.greaterThan(0.5), max(w, NEAR_FOG_FRESH), w));
     // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
     const meanK = select(held, mix(HD.x, CB.x, w), CB.x);
