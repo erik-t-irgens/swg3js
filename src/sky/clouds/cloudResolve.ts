@@ -14,21 +14,26 @@
 //      cockpit, which rides with the camera, where it stands now: `followsSurfaceOf`, `historyPlaceOf`), fetched by the four by
 //      four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar` of it
 //      where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each march),
-//      every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). No
-//      clamp and no distance test (his). Ours carried in: the surface test alone (with its same-surface rule): a history marched
-//      against another surface than this pixel's ray meets now is not used, and the new value weighs this frame's rays by how near
-//      their ray ends are to this pixel's. Its fixes: two ray ends each at their frame's reach are one surface (the reach flips with
-//      the storms), the same-surface rule looks at the three by three round the history's place, and where no ray of a pixel's own
-//      surface is near and the nearest one's cloud stands behind it, the pixel takes an empty ray, not the sky's cloud.
+//      every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). The point is
+//      the march's past its ray's first step (`historyPointOf`, wave 6), and a pixel whose new value's rays met fog within that step
+//      and reach past it takes at least `nearFogFresh` of it, a share of them that share (`nearFogShareOf`, the mark taken by the
+//      new value's own weights). No clamp and no distance test (his). Ours carried in: the surface
+//      test alone (with its same-surface rule): a history marched against another surface than this pixel's ray meets now is not
+//      used, and the new value weighs this frame's rays by how near their ray ends are to this pixel's. Its fixes: two ray ends
+//      each at their frame's reach are one surface (the reach flips with the storms), the same-surface rule looks at the three by
+//      three round the history's place, and where no ray of a pixel's own surface is near and the nearest one's cloud stands behind
+//      it, the pixel takes an empty ray, not the sky's cloud.
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
 //      the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place of the scene's
 //      own motion on a frame the clouds drew (`TAA_MOTION_IN`), its reactive mark raised under cloud.
 //
-// The rules the node tests hold are written here once as numbers, over `ShapeOps`, or over `JumpOps` for the two that choose
-// (`historyUvInto`, `followsSurfaceOf`, `historyPlaceOf`, `freshShareOf`, `farFreshOf`, `staleShareOf`, `windShareOf`, `turnTermOf`,
-// `lagrangeWeightsWith`) beside the graphs that are their card form. Nothing here is loaded on the WebGL path.
+// The rules the node tests hold are written here once as numbers, over `ShapeOps`, or over `JumpOps` for those that choose
+// (`historyUvInto`, `followsSurfaceOf`, `historyPlaceOf`, `nearFogMarkOf`, `nearFogShareOf`, `freshShareOf`, `farFreshOf`,
+// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`) beside the graphs that are their card form; the point the march
+// hands the history, and what it hands on as getting through, are `cloudTune.ts`' (`historyPointOf`, `handedOnOf`). Nothing here is
+// loaded on the WebGL path.
 
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -160,6 +165,28 @@ export function farFreshOf<N>(o: ShapeOps<N>, fresh: N, freshFar: N, d: N, join:
 }
 
 /**
+ * Whether one of this frame's rays met fog round the camera (1) or not (0): the march hands such a ray's point signed under nought
+ * (`historyPointOf`: fog within its first step, and its end past that step), its size the point. One rule for the card and the tests.
+ */
+export function nearFogMarkOf<N>(o: JumpOps<N>, point: N): N {
+  return o.gt(o.k(0), point);
+}
+
+/**
+ * The clouds' rebuild, wave 6: the share of its new value a pixel takes where fog stands round the camera, `w` its share by the rules
+ * above (a share, nought to one), `marked` how much of its new value came from rays that met fog within their near cut
+ * (`nearFogMarkOf`, taken by the very weights the new value is: 1 where all of it, 0 where none), `least` `nearFogFresh` (`rf.z`): at
+ * least `least` times `marked`, so `w` itself (the same number) where no such ray counts. Its history is placed past the near fog,
+ * which has no outline to keep, so the fog's own change as the camera moves through it is followed by this share alone. Taken by the
+ * new value's weights, not from any of the four rays: across a silhouette the other surface's rays (the sky's in fog beside a
+ * dashboard) are weighed out of the new value, and a mark from them leaned the pixel on its own surface's rays, whose fog came and
+ * went with the frame's start share. One rule for the card and the tests.
+ */
+export function nearFogShareOf<N>(o: JumpOps<N>, w: N, marked: N, least: N): N {
+  return o.max(w, o.mul(least, marked));
+}
+
+/**
  * His part 10: how far a pixel not marched this frame leans toward the new value, `turn` the camera's turn's term this frame
  * (`turnTermOf`), `s` the wind's share: clamp(turn + mix(`calm`, `wind`, s), `calm`, `most`).
  */
@@ -225,7 +252,10 @@ export interface CloudReuseUniforms {
   rd0: THREE.Vector4;
   rd1: THREE.Vector4;
   rd2: THREE.Vector4;
-  /** (`freshFar`, `evenReach` times the clouds' scale in kilometres, free, free): `farFreshOf`'s, the far history's. */
+  /**
+   * (`freshFar`, `evenReach` times the clouds' scale in kilometres, `nearFogFresh`, free): `farFreshOf`'s, the far history's, and
+   * `nearFogShareOf`'s least where fog stands round the camera.
+   */
   rf: THREE.Vector4;
   /** The picture the composite and the motion read: (its width, its height, 0, 0). */
   ct: THREE.Vector4;
@@ -255,6 +285,8 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   u.rd2.y = T.windFull;
   // The far history's most (its join, `rf.y`, is the frame's: `prepareReuse` writes it with the scale).
   u.rf.x = T.freshFar;
+  // The least share of the new value where fog stands round the camera (wave 6).
+  u.rf.z = T.nearFogFresh;
   // Where a ray end counts as the frame's reach for the history test (the reach flips between the two as storms come and go; a ray end
   // at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
@@ -488,12 +520,20 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const best = float(1e30).toVar('swgCloudRBest');
     const bestC = vec4(0, 0, 0, 1).toVar('swgCloudRBestC');
     const bestCB = vec4(0).toVar('swgCloudRBestCB');
+    // The clouds' rebuild, wave 6: how much of the new value came from rays that met fog round the camera (a ray's point signed under
+    // nought, `nearFogMarkOf`), taken by the weights the new value is taken by (below, and the nearest ray's or none where no ray is
+    // near), so another surface's rays across a silhouette set no share for this one (`nearFogShareOf`); each ray's point is read at
+    // its size.
+    const nearFog = float(0).toVar('swgCloudRNearFog');
+    const bestFog = float(0).toVar('swgCloudRBestFog');
     for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= 1; i++) {
         const qn = clamp(c0.add(vec2(i, j)), vec2(0), qMax).toVar(`swgCloudRQ${i}${j}`);
         const at = ivec2(qn);
         const a = vec4(ql.load(at)).toVar(`swgCloudRA${i}${j}`);
-        const b = vec4(qd.load(at)).toVar(`swgCloudRB${i}${j}`);
+        const bq = vec4(qd.load(at)).toVar(`swgCloudRBq${i}${j}`);
+        const mk = float(nearFogMarkOf(o, bq.y)).toVar(`swgCloudRMk${i}${j}`);
+        const b = vec4(bq.x, abs(bq.y), bq.z, bq.w).toVar(`swgCloudRB${i}${j}`);
         // The trace pixel that ray was marched for (its lattice point times four plus the frame's place) and its ray end there.
         const stQ = qn.mul(4).add(R.qs.zw).add(0.5).div(size).toVar(`swgCloudRSq${i}${j}`);
         const reQ = traceRayEndOf(depth, stQ, ndcAt(stQ), m0.p0, m0.p1, m0.t1, s.reversed, `R${i}${j}`).mul(DIST_UNIT);
@@ -503,11 +543,13 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         const w = bw.div(float(1).add(k.mul(k).mul(16))).toVar(`swgCloudRW${i}${j}`);
         C.addAssign(a.mul(w));
         CB.addAssign(b.mul(w));
+        nearFog.addAssign(mk.mul(w));
         ws.addAssign(w);
         If(gap.lessThan(best), () => {
           best.assign(gap);
           bestC.assign(a);
           bestCB.assign(b);
+          bestFog.assign(mk);
         });
       }
     }
@@ -521,6 +563,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const behind = bestCB.x.greaterThan(re.add(tolN));
     C.assign(select(near, C.div(max(ws, 1e-9)), select(behind, vec4(0, 0, 0, 1), bestC)));
     CB.assign(select(near, CB.div(max(ws, 1e-9)), select(behind, vec4(re, re, 0, 0), bestCB)));
+    nearFog.assign(select(near, nearFog.div(max(ws, 1e-9)), select(behind, float(0), bestFog)));
     // Where its cloud stood last frame (ours, part 12): its point at the new value's distance, moved back by its drift and the
     // camera's move, seen by last frame's camera. The distance is his reprojection point (part 11, the march's y under the fill-in, after
     // the round's check); the haze's own mean (x) is carried through the history for the composite and the motion, as before.
@@ -615,7 +658,9 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // the marches (a far cloud drawn in even steps takes it too, `farFreshOf`).
     const wFar = farFreshOf(o, wFresh, R.rf.x, CB.y, R.rf.y);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
-    const w = select(held, select(fresh, wFar, wStale), float(1)).toVar('swgCloudRWn');
+    // Where fog stands round the camera, at least `nearFogFresh` (`rf.z`) of the new value, times the share of it its fog's rays gave
+    // (wave 6, `nearFogShareOf`).
+    const w = float(nearFogShareOf(o, select(held, select(fresh, wFar, wStale), float(1)), nearFog, R.rf.z)).toVar('swgCloudRWn');
     // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
     const meanK = select(held, mix(HD.x, CB.x, w), CB.x);

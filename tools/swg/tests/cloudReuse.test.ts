@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
@@ -173,6 +173,48 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   ok(body.includes('const follows = float(followsSurfaceOf(o, re, CB.y, o.k(RIDING_SLAB_K), R.rd2.w)).toVar(') && body.includes('historyPlaceOf(o, follows, wuv.x, wuv.y, st.x, st.y, mv.x, mv.y)') && body.includes('const huv = vec2(place).toVar('), "the card's place is those rules over this pixel's ray end, its new value's reprojection point and the slab");
   // Whether it stood in front of last frame's camera stays the world rule's: the motion reads nought where it did not, which is no place.
   ok((body.match(/\.and\(world\.front\)/g) ?? []).length === 2 && !/follows\.greaterThan|\bh\.front\b/.test(body), "a followed pixel's history is used only where the point at its distance stood in front of last frame's camera, as every other pixel's");
+}
+
+// ------------------------------------------------------------------------------------------------ fog round the camera (wave 6)
+// (The clouds' rebuild, wave 6, `pass3-design/clouds-rebuild/incloud-ghosts.md`: the march hands a ray that met fog within its first
+// step, and ends past it, its point signed under nought; the resolve reads the point's size, takes the mark by the weights its new
+// value is taken by, and a pixel whose new value came from such rays takes at least `nearFogFresh` of it, a share of them that share.
+// `nearFogMarkOf` and `nearFogShareOf`, the card's rules, run here on numbers.)
+{
+  const o = JUMP_NUM;
+  ok(nearFogMarkOf(o, -3.2) === 1 && nearFogMarkOf(o, -1e-7) === 1 && nearFogMarkOf(o, 0) === 0 && nearFogMarkOf(o, 0.0005) === 0 && nearFogMarkOf(o, 50) === 0, 'a point under nought marks its ray as in fog; nought and over do not');
+  // Unmarked, the share is the rules' own number, to the bit; marked, at least the least; a part marked, that part of the least,
+  // rising with it; the least at nought is no rule at all.
+  let same = true;
+  let least = true;
+  let part = true;
+  let off = true;
+  for (let i = 0; i <= 64; i++) {
+    const w = i / 64 + (i % 7) * 1e-9;
+    same = same && Object.is(nearFogShareOf(o, w, 0, 0.5), w);
+    least = least && nearFogShareOf(o, w, 1, 0.5) === Math.max(w, 0.5);
+    part = part && nearFogShareOf(o, w, 0.25, 0.5) === Math.max(w, 0.125) && nearFogShareOf(o, w, 0.75, 0.5) >= nearFogShareOf(o, w, 0.25, 0.5);
+    off = off && Object.is(nearFogShareOf(o, w, 1, 0), w) && Object.is(nearFogShareOf(o, w, 0.4, 0), w);
+  }
+  ok(same && least && part && off, "a pixel none of whose new value's rays met fog keeps its share to the bit; a wholly marked one takes at least the least, a part marked that part of it; at nought the rule is the shares above");
+  // The dial: 0.5 to start (the diagnosis's half fresh, which his eye passed), 0 to 1, to the card in `rf.z`.
+  const u = newReuseUniforms();
+  writeReuseDials(u);
+  ok(CLOUD_TUNE.nearFogFresh === 0.5 && CLOUD_TUNE_RANGE.nearFogFresh[0] === 0 && CLOUD_TUNE_RANGE.nearFogFresh[1] === 1 && u.rf.z === CLOUD_TUNE.nearFogFresh, "the near fog's least share starts at a half, from nought to one, and goes to the card in `rf.z`");
+  tuneMarch({ nearFogFresh: 0.8 });
+  writeReuseDials(u);
+  const moved = u.rf.z === 0.8;
+  tuneMarch({ nearFogFresh: 0.5 });
+  writeReuseDials(u);
+  ok(moved && u.rf.z === 0.5, 'the dial moves the card\'s lane');
+  // What only the card runs, as its text: each ray's point read at its size, its mark taken as the new value is (each ray by its weight,
+  // over the weights' sum where a ray is near, else the nearest ray's, or none where its cloud stands behind the surface), the share the
+  // rule's.
+  const res = src('sky/clouds/cloudResolve.ts');
+  const body = res.slice(res.indexOf('export function resolveGraph('), res.indexOf('\n}\n', res.indexOf('export function resolveGraph('))).replace(/\/\/.*$/gm, '');
+  ok(body.includes("const nearFog = float(0).toVar('swgCloudRNearFog');") && body.includes('const bq = vec4(qd.load(at)).toVar(`swgCloudRBq${i}${j}`);') && body.includes('const mk = float(nearFogMarkOf(o, bq.y)).toVar(`swgCloudRMk${i}${j}`);') && body.includes('const b = vec4(bq.x, abs(bq.y), bq.z, bq.w).toVar(`swgCloudRB${i}${j}`);') && (body.match(/qd\.load\(/g) ?? []).length === 1 && (body.match(/\bbq\b/g) ?? []).length === 6, "each of the four rays' points is read at its size and its sign taken for its mark, nothing else reading the signed lane");
+  ok(/CB\.addAssign\(b\.mul\(w\)\);\n\s*nearFog\.addAssign\(mk\.mul\(w\)\);\n\s*ws\.addAssign\(w\);/.test(body) && /bestCB\.assign\(b\);\n\s*bestFog\.assign\(mk\);/.test(body) && body.includes('nearFog.assign(select(near, nearFog.div(max(ws, 1e-9)), select(behind, float(0), bestFog)));') && body.indexOf('nearFog.assign(select(near') > body.indexOf('CB.assign(select(near') && (body.match(/\bmk\b/g) ?? []).length === 3 && !/max\(nearFog,/.test(body), "the mark is taken by the very weights the new value is (the nearest ray's where none is near, none where its cloud stands behind the surface), so the other surface's rays across a silhouette set no share for this pixel");
+  ok(body.includes("const w = float(nearFogShareOf(o, select(held, select(fresh, wFar, wStale), float(1)), nearFog, R.rf.z)).toVar('swgCloudRWn');") && /const light = max\(mix\(Hn, C, w\), vec4\(0\)\);/.test(body) && /const meanK = select\(held, mix\(HD\.x, CB\.x, w\), CB\.x\);/.test(body), "the history's share is the rule's, read by the light and the haze's distance alike");
 }
 
 // ------------------------------------------------------------------------------------------------ the history's weight

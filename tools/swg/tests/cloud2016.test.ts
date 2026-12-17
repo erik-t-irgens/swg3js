@@ -1,22 +1,25 @@
 // His march, his picture, his history and his fade (the brief's parts 1 to 7; method-2016's parts 1 to 16 as its section 3.1 maps them
 // onto ours). The rules the card follows are run here as numbers where they are one rule for both (`bayerPlaceInto`, `writeFarPhase`,
 // `quarterOf`, `freshShareOf`, `farFreshOf`, `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`,
-// `farStepOf`); node builds no WGSL, so what
+// `farStepOf`, and the clouds' rebuild's wave 6's `nearCutOf`, `pastShareOf`, `historyPointOf`, `handedOnOf`, `nearFogMarkOf`,
+// `nearFogShareOf`); node builds no WGSL, so what
 // only the card runs (the march's steps and its offset among them) is pinned as the files' own text. What still holds of the march
 // before his (the patches out, four programs, the most steps, flying drawn as on foot) is kept below.
 //
 // Run: node tools/swg/tests/cloud2016.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, bayerPlaceInto, fadeSineOf, farStepOf, horizonFadeOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { JUMP_NUM, type JumpOps } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_U, FAR_PHASE_STEP, writeDials, writeFarPhase } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
-import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, nearFogMarkOf, nearFogShareOf, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { SHAPE_NUM, type ShapeOps } from '../../../src/sky/clouds/cloudShape.ts';
 import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
@@ -152,14 +155,250 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
   const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
-  ok(carried.length === 10 && ['t', 'T', 'L', 'dSum', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)), `the loop carries ten values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length): ${carried.join(', ')}`);
-  ok(/dSum\.addAssign\(tm\.mul\(a\)\);/.test(loop) && /wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), the ray's end where under a thousandth was met");
+  ok(carried.length === 11 && ['t', 'T', 'L', 'pastD', 'pastW', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)) && !declared.includes('dSum'), `the loop carries eleven values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length; wave 6: the point's two sums past the near cut in place of the old mean's, whose distance sum is gone): ${carried.join(', ')}`);
+  ok(/const ap = float\(pastShareOf\(JUMP_NODE, tm, nearCut, a\)\)\.toVar\('swgCloudAPast'\);\n\s*pastD\.addAssign\(tm\.mul\(ap\)\);\n\s*pastW\.addAssign\(ap\);\n\s*wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph) && /const nearCut = float\(nearCutOf\(JUMP_NODE, tEnter, ds\)\)\.toVar\('swgCloudNearCut'\);/.test(beforeLoop) && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)\.toVar\('swgCloudPoint'\);/.test(graph) && !/\bdSum\b/.test(code), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), wave 6's past the near cut alone (the ray's first step, `nearCutOf`, worked once before the loop), the ray's end where under a thousandth was met (`historyPointOf`, marked only where the ray ends past the cut); every step's opacity still summed for the drift and the mark");
   // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
   // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
   // weights' sum), floored at a ten-thousandth as before this version; his point rides beside it for the resolve.
   ok(/hSum\.addAssign\(tm\.mul\(T\.mul\(a\)\)\);/.test(loop) && loop.indexOf('hSum.addAssign') < loop.indexOf('T.assign(T.mul(e))') && /const gone = float\(1\)\.sub\(T\);/.test(graph) && /const hazeD = select\(gone\.greaterThan\(1e-4\), hSum\.div\(max\(gone, 1e-9\)\), endD\);/.test(graph), "the haze's distance is the one before this version: each step's distance weighed by what of it reaches the eye");
-  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph), "the march hands the haze's distance in x, his point in y under the fill-in and the ray's end with it off (the composite's depth match then reads the march's own)");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, pointD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph), "the march hands the haze's distance in x, his point in y under the fill-in (signed where fog stood within the near cut, wave 6) and the ray's end with it off (the composite's depth match then reads the march's own)");
+  ok(/const Tout = float\(handedOnOf\(JUMP_NODE, T, T1\.w\)\)\.toVar\('swgCloudTOut'\);/.test(graph) && /TRACE_OUT\(select\(bad, vec4\(0, 0, 0, 1\), vec4\(light, Tout\)\)/.test(graph) && !/vec4\(light, clamp\(T, 0, 1\)\)/.test(graph), "the march hands on what gets through eased to nothing at its stop (`handedOnOf`, `minTransmittance` in t1.w; wave 6), not the stop's own thousandth");
   ok(/return \{ tr, meanD: dd\.x\.div\(DIST_UNIT\), vel: dd\.yz \};/.test(resolve) && /const a = airTerms\(tables, ndc, max\(meanD, 1\), P1, TURN, 'Cloud'\);/.test(comp) && /const meanD = taps\.meanD\.toVar\('swgCloudCMean'\);/.test(comp), "the composite hazes the cloud at the x it reads (the haze's distance), as before this version");
+}
+
+// ------------------------------------------------------------------------------------ 1b. the point past the near fog, what a ray hands on
+// (The clouds' rebuild, wave 6, `incloud-ghosts.md` and `sun-through-cloud.md`: the history's point from the steps past the ray's first
+// step, signed where it met fog within it; what gets through eased to nothing at the march's stop. The card's rules, run as numbers.)
+{
+  const f = Math.fround;
+  // The card's arithmetic: float32 at every operation the march's sums take; its choices and comparisons exact.
+  const F32: JumpOps<number> = { ...JUMP_NUM, k: (v) => f(v), add: (a, b) => f(a + b), sub: (a, b) => f(a - b), mul: (a, b) => f(a * b), div: (a, b) => f(a / b) };
+  // A ray's first samples in its first band as the card's loop places them (`t.addAssign(rest.add(lead))`, `rest.assign(len.sub(lead))`,
+  // the lead the even step times the start share), in float32; the loop's own lines held as its text here, so a change to the advance
+  // fails this suite too, not only `cloudJump.test.ts`.
+  ok(/const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /If\(t\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);/.test(loop), "the march's sample advance is the one modelled below: the step's lead the start share into it, the rest carried on, and the ray ended at its surface before the sample is taken");
+  const samplesOf = (tEnter: number, ds: number, startAt: number, n: number): number[] => {
+    let t = f(tEnter);
+    let rest = 0;
+    const out: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const lead = f(f(ds) * f(startAt));
+      t = f(t + f(rest + lead));
+      rest = f(f(ds) - lead);
+      out.push(t);
+    }
+    return out;
+  };
+  // The cut is the ray's first step at every start share the march can take (its place's Bayer value over sixteen times `startShare`,
+  // under the fill-in and off it alike), whatever the step's length (a ray up through a deck, one along the horizon, an odd one) and
+  // wherever the first step starts within a step of the lens; a ray whose first band starts farther off has no near step at all.
+  {
+    let firstNear = true;
+    let restPast = true;
+    let cases = 0;
+    for (const ds of [5.86, 47, 46.875, 47.12345, 312.5]) {
+      for (const enter of [0, 0.3, 0.97]) {
+        const tEnter = f(enter * ds);
+        const cut = nearCutOf(F32, tEnter, f(ds));
+        for (const startShare of [1, 0.5, 0]) {
+          for (const v of BAYER_SHARE) {
+            const s = samplesOf(tEnter, ds, f(startShare * v), 6);
+            cases++;
+            firstNear = firstNear && JUMP_NUM.gt(cut, s[0]) === 1;
+            restPast = restPast && s.slice(1).every((tm) => JUMP_NUM.gt(cut, tm) === 0);
+          }
+        }
+      }
+    }
+    const none = [1, 1.5, 40].every((x) => nearCutOf(F32, f(47 * x), f(47)) === 0) && nearCutOf(F32, f(1e9), f(47)) === 0;
+    ok(firstNear && restPast && none && NEAR_CUT_SHARE === 31 / 32, `the near cut is the ray's first step: its first sample near and every later one past at all ${cases} cases of step, entry and start share (the share nought among them, where the first sample stands at the camera); a first band a step or more off has no near step`);
+  }
+  // A step past the cut adds its own opacity, the very number; a step within it nothing.
+  ok(pastShareOf(JUMP_NUM, 50, 45.5, 0.3) === 0.3 && pastShareOf(JUMP_NUM, 45.5, 45.5, 0.3) === 0.3 && pastShareOf(JUMP_NUM, 12, 45.5, 0.3) === 0 && pastShareOf(JUMP_NUM, 5, 0, 0.3) === 0.3, 'a step at or past the cut adds its own opacity to the point, a step within it none');
+  // Wave 5's point, as its own file wrote it (read out of git at its commit; where git cannot answer, the three lines held to a hash
+  // recorded from them): every step's distance times its opacity and its opacity summed, their mean where the opacity is over a
+  // thousandth, else the ray's end. Run here in float32 as the card's sums run.
+  const W5 = '4251bee0d25a44d1ec09e6f8bac1864c6fb2dab0';
+  const W5_LINES = ['dSum.addAssign(tm.mul(a));', 'wSum.addAssign(a);', 'const some = wSum.greaterThan(1e-3);', 'const meanD = select(some, dSum.div(max(wSum, 1e-9)), endD);'];
+  let w5Text: string | null = null;
+  try {
+    w5Text = execFileSync('git', ['show', `${W5}:src/sky/clouds/cloudMarch.ts`], { cwd: join(here, '../../..'), encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n');
+  } catch {
+    w5Text = null;
+  }
+  // (In base64, so the bases' suite does not read the recorded hash as a commit's.)
+  const linesHash = createHash('sha1').update(W5_LINES.join('\n')).digest('base64').slice(0, 16);
+  ok(w5Text === null ? linesHash === 'ETlSKrrQV+ULchpr' : W5_LINES.every((l) => w5Text!.includes(l)), `wave 5's point is the rule run below (${w5Text === null ? `git could not answer: its lines held to their recorded hash ${linesHash}` : "its lines read from wave 5's own file"})`);
+  const w5Point = (steps: readonly (readonly [number, number])[], endD: number): number => {
+    let dSum = 0;
+    let wSum = 0;
+    for (const [tm, a] of steps) {
+      dSum = f(dSum + f(tm * a));
+      wSum = f(wSum + a);
+    }
+    return wSum > f(1e-3) ? f(dSum / Math.max(wSum, f(1e-9))) : endD;
+  };
+  // ...and wave 6's, by the game's own rules over the same steps: the cut, each step's share, the point.
+  const w6Point = (steps: readonly (readonly [number, number])[], cut: number, endD: number): number => {
+    let pastD = 0;
+    let pastW = 0;
+    let wSum = 0;
+    for (const [tm, a] of steps) {
+      const ap = pastShareOf(F32, tm, cut, a);
+      pastD = f(pastD + f(tm * ap));
+      pastW = f(pastW + ap);
+      wSum = f(wSum + a);
+    }
+    return historyPointOf(F32, pastD, pastW, wSum, endD, cut);
+  };
+  // Every ray with no cloud within the cut: the number wave 5 gave it, to the bit, and unmarked. Rays of 0 to 300 steps past their
+  // cut, opacities from a whiff to whole, near and far, with and without a near step that met nothing.
+  {
+    let seed = 12345;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    let same = 0;
+    let rays = 0;
+    let marked = 0;
+    for (let r = 0; r < 4000; r++, rays++) {
+      const ds = f(5 + rnd() * 60);
+      const tEnter = r % 3 === 0 ? 0 : f(rnd() * 3 * ds);
+      const cut = nearCutOf(F32, tEnter, ds);
+      const s = samplesOf(tEnter, ds, f(BAYER_SHARE[r % 16]), 1 + Math.floor(rnd() * 300));
+      const steps: [number, number][] = [];
+      for (let k = 0; k < s.length; k++) {
+        const kind = rnd();
+        const a = kind < 0.4 ? 0 : kind < 0.6 ? f(rnd() * 1e-4) : kind < 0.9 ? f(rnd() * 0.05) : f(rnd());
+        // No cloud within the cut: a near step met none (the march adds nothing for a step with no density).
+        if (JUMP_NUM.gt(cut, s[k]) === 1) continue;
+        steps.push([s[k], a]);
+      }
+      const endD = f(r % 5 === 0 ? 50_000 : 200 + rnd() * 49_000);
+      const w5 = w5Point(steps, endD);
+      const w6 = w6Point(steps, cut, endD);
+      if (Object.is(w5, w6)) same++;
+      if (w6 < 0 || Object.is(w6, -0)) marked++;
+    }
+    ok(same === rays && marked === 0, `every ray with no cloud within its first step gets wave 5's point to the bit, unmarked (${same} of ${rays} rays, float32 sums in the card's order)`);
+  }
+  // The flash (a start share of nought): the first sample stands at the camera, and at a cloud's fringe a whiff of fog there is the
+  // ray's only opacity. Wave 5 put its point at 0 m (the screen's middle in forward flight); now it is the ray's end, as on the frames
+  // either side, where the first sample sat further into its step and met nothing, and the whiff marks the ray.
+  {
+    const ds = f(47);
+    const cut = nearCutOf(F32, 0, ds);
+    const end = f(50_000);
+    const flash = samplesOf(0, ds, 0, 40);
+    const whiff: [number, number][] = [[flash[0], f(0.003)]];
+    const was = w5Point(whiff, end);
+    const now = w6Point(whiff, cut, end);
+    const either = BAYER_SHARE.slice(1).map(() => w6Point([], cut, end));
+    ok(flash[0] === 0 && was === 0 && now === -end && Math.abs(now) === end && either.every((x) => x === end) && nearFogMarkOf(JUMP_NUM, now) === 1 && nearFogMarkOf(JUMP_NUM, end) === 0, `at a start share of nought a whiff of fog at the camera no longer puts the point at 0 m: ${Math.abs(now)} m, the frames either side's ${end} m, the ray marked as in fog`);
+    // A whiff under the mark leaves the ray unmarked; one over it marks it.
+    ok(w6Point([[0, f(NEAR_FOG_MARK * 0.5)]], cut, end) === end && w6Point([[0, f(NEAR_FOG_MARK * 2)]], cut, end) === -end && NEAR_FOG_MARK === 1e-4, `the mark is fog over a ten-thousandth of opacity within the cut (${NEAR_FOG_MARK})`);
+  }
+  // Inside fog, toward a far cloud: wave 5's point was pulled to the fog's own distance; wave 6's leaves out the first step's, the same
+  // step at every share (a cut fixed in metres took one sample or two by the share, so the point moved with it).
+  {
+    const ds = f(47);
+    const cut = nearCutOf(F32, 0, ds);
+    const end = f(50_000);
+    const counts = new Set<number>();
+    let closer = true;
+    for (const v of BAYER_SHARE) {
+      const s = samplesOf(0, ds, f(v), 200);
+      const steps: [number, number][] = s.map((tm) => [tm, tm < 120 ? f(0.06) : tm > 5000 && tm < 6000 ? f(0.4) : 0] as [number, number]).filter(([, a]) => a > 0);
+      counts.add(steps.filter(([tm]) => JUMP_NUM.gt(cut, tm) === 1).length);
+      const was = w5Point(steps, end);
+      const now = w6Point(steps, cut, end);
+      closer = closer && now < 0 && Math.abs(now) > was;
+    }
+    ok(counts.size === 1 && counts.has(1) && closer, `in fog the point leaves out the first step's sample alone at every share (${[...counts].join()} sample) and stands farther off than wave 5's, toward the cloud seen through it; the ray is marked`);
+  }
+  // A ray that ends within its first step in fog (the dashboard 1.83 m off, a body beside the camera 2.6 m, a slope 30 m, a wall just
+  // short of the cut): whether its first sample falls short of its end goes by the frame's share (the cowl's only at a share of
+  // nought), so it is never marked and its point is its own end at every share; a ray through the same fog to the reach is marked at
+  // every share. Wave 6's review: a mark there came on one frame in sixteen, and under the fill-in every such pixel pulsed.
+  {
+    const ds = f(47);
+    const cut = nearCutOf(F32, 0, ds);
+    const m = CLOUD_TUNE.minTransmittance;
+    const a = f(1 - Math.exp(-0.06 * ds));
+    // One ray in even fog (0.06 a metre) as the march's loop takes it: stopped under `minTransmittance`, ended at its surface before
+    // the sample, each sample a whole even step's opacity; its point and what it hands on by the game's rules.
+    const rayOf = (end: number, share: number): { point: number; mark: number; opacity: number; n: number } => {
+      const steps: [number, number][] = [];
+      let T = 1;
+      for (const tm of samplesOf(0, ds, f(share), 256)) {
+        if (T < m || tm >= end) break;
+        steps.push([tm, a]);
+        T = f(T * f(1 - a));
+      }
+      const point = w6Point(steps, cut, f(end));
+      return { point, mark: nearFogMarkOf(JUMP_NUM, point), opacity: 1 - handedOnOf(F32, T, f(m)), n: steps.length };
+    };
+    const round = (end: number) => Array.from({ length: 16 }, (_, k) => rayOf(end, k / 16));
+    let nearOk = true;
+    const said: string[] = [];
+    for (const end of [1.83, 2.6, 30, 44.9]) {
+      const rays = round(end);
+      nearOk = nearOk && rays.every((r) => r.mark === 0 && r.point === f(end));
+      said.push(`${end} m sampled at ${rays.filter((r) => r.n > 0).length} of 16`);
+    }
+    const sky = round(50_000);
+    ok(nearOk && sky.every((r) => r.mark === 1 && r.point < 0), `a ray that ends within its first step in fog is never marked, its point its own end, at all sixteen shares (${said.join(', ')}); one through the fog to the reach is marked at all sixteen`);
+    // Under the fill-in (pixel k of a four by four marched on frame k of the round, at that frame's share k/16, every pixel's new value
+    // that frame's ray; calm air: `freshShareOf` on its own frame, `staleShareOf` on the others) with the near fog's share as the resolve
+    // takes it, against the truth (every pixel its own share's ray every frame): a near surface in fog takes, frame for frame, what it
+    // took with the rule at nought (wave 5's share), and its mean is the truth's; the sky through the fog stays whole.
+    const fresh = freshShareOf(JUMP_NUM, 0, CLOUD_TUNE.freshWind);
+    const stale = staleShareOf(JUMP_NUM, 0, 0, CLOUD_TUNE.staleCalm, CLOUD_TUNE.staleWind, CLOUD_TUNE.staleMost);
+    const fill = (rays: readonly { mark: number; opacity: number }[], least: number): number[] => {
+      const H = new Array<number>(16).fill(0);
+      const frames: number[] = [];
+      for (let fr = 0; fr < 16 * 40; fr++) {
+        const k = fr % 16;
+        for (let j = 0; j < 16; j++) H[j] += (rays[k].opacity - H[j]) * nearFogShareOf(JUMP_NUM, j === k ? fresh : stale, rays[k].mark, least);
+        if (fr >= 16 * 30) frames.push(H.reduce((s, x) => s + x, 0) / 16);
+      }
+      return frames;
+    };
+    let fillOk = true;
+    const fills: string[] = [];
+    for (const end of [1.83, 2.6, 30, 50_000]) {
+      const rays = round(end);
+      const truth = rays.reduce((s, r) => s + r.opacity, 0) / 16;
+      const now = fill(rays, CLOUD_TUNE.nearFogFresh);
+      const off = fill(rays, 0);
+      const mean = now.reduce((s, x) => s + x, 0) / now.length;
+      fillOk = fillOk && (end > 100 || now.every((x, i) => Object.is(x, off[i]))) && Math.abs(mean - truth) < 0.002;
+      fills.push(`${end} m ${mean.toFixed(4)} against ${truth.toFixed(4)}, frames ${Math.min(...now).toFixed(3)} to ${Math.max(...now).toFixed(3)}`);
+    }
+    ok(fillOk && fresh === 1 && stale === CLOUD_TUNE.staleCalm, `under the fill-in a near surface in fog no longer pulses: frame for frame the share at nought's, its mean the truth's opacity (${fills.join('; ')})`);
+  }
+  // What a ray hands on as getting through: one where it met no cloud (to the bit, no division), nothing once under the stop, eased
+  // between; never more than the stop's share below what the march found; in float32 as on the card.
+  {
+    const m = CLOUD_TUNE.minTransmittance;
+    let mono = true;
+    let worst = 0;
+    let prev = -1;
+    for (let i = 0; i <= 2000; i++) {
+      const T = i / 2000;
+      const h = handedOnOf(JUMP_NUM, T, m);
+      mono = mono && h >= prev && h >= 0 && h <= 1;
+      prev = h;
+      worst = Math.max(worst, T - h);
+    }
+    const ends = CLOUD_TUNE_RANGE.minTransmittance.every((mt) => handedOnOf(F32, 1, f(mt)) === 1 && handedOnOf(F32, f(mt), f(mt)) === 0 && handedOnOf(F32, f(mt * 0.5), f(mt)) === 0);
+    ok(handedOnOf(F32, 1, f(m)) === 1 && handedOnOf(JUMP_NUM, 1.0000001, m) === 1 && handedOnOf(JUMP_NUM, m, m) === 0 && handedOnOf(JUMP_NUM, 0.00081, m) === 0 && handedOnOf(JUMP_NUM, 0, m) === 0 && ends && mono && worst <= m / (1 - m) + 1e-15, `a clear ray hands on one, a ray under the stop nothing (the thick place's 0.00081 of a disc 606 times the sky: none of it), eased and rising between, never more than ${(m / (1 - m)).toFixed(6)} under what the march found (${worst.toFixed(6)})`);
+    // No wink at the stop: just past it a ray hands on almost nothing, so the disc fades out as a cloud's depth nears 6.9.
+    const justOver = handedOnOf(JUMP_NUM, m * 1.01, m);
+    const depth5 = handedOnOf(JUMP_NUM, Math.exp(-5), m);
+    ok(justOver < 2e-5 && near(depth5, (Math.exp(-5) - m) / (1 - m), 1e-15) && depth5 > 0.005, `continuous at the stop (${justOver.toExponential(2)} just past it), and through a depth of 5 it hands on ${depth5.toFixed(5)} of the ${Math.exp(-5).toFixed(5)} the march found`);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the held Bayer offset
@@ -305,7 +544,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/const behind = bestCB\.x\.greaterThan\(re\.add\(tolN\)\);/.test(resolveBody) && /CB\.assign\(select\(near, CB\.div\(max\(ws, 1e-9\)\), select\(behind, vec4\(re, re, 0, 0\), bestCB\)\)\);/.test(resolveBody), "a pixel with no ray of its own surface near takes an empty ray at its own ray end where the nearest ray's cloud stands behind it");
   const taps = resolve.slice(resolve.indexOf('export function traceTapsOf('), resolve.indexOf('// ---------------------------------------------------------------- the resolve'));
   ok(/const behind = bestD\.x\.greaterThan\(distK\.add\(tol\)\);/.test(taps) && /const tr = select\(matched, acc\.div\(max\(wsum, 1e-6\)\), select\(behind, vec4\(0, 0, 0, 1\), bestL\)\)/.test(taps) && /const dd = select\(matched, accD\.div\(max\(wsum, 1e-6\)\), select\(behind, vec3\(distK, 0, 0\), bestD\)\)/.test(taps), "the composite's taps where none matched: an empty ray at the pixel where the nearest texel's cloud stands behind it (no sky cloud on a solid's fringe)");
-  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, meanD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph) && /const vel = select\(some, vSum\.div\(max\(wSum, 1e-9\)\), vec2\(0\)\);/.test(graph) && /const meanD = select\(some, dSum\.div\(max\(wSum, 1e-9\)\), endD\);/.test(graph), "that empty ray is the march's own for a ray that met no cloud: its distances its end, no drift");
+  ok(/vec4\(hazeD\.mul\(DIST_UNIT\), select\(quarter, pointD, endD\)\.mul\(DIST_UNIT\), vel\.x, vel\.y\)/.test(graph) && /const vel = select\(some, vSum\.div\(max\(wSum, 1e-9\)\), vec2\(0\)\);/.test(graph) && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)/.test(graph) && historyPointOf(JUMP_NUM, 0, 0, 0, 7.5, 0) === 7.5 && historyPointOf(JUMP_NUM, 0, 0, 0, 7.5, 45.5) === 7.5, "that empty ray is the march's own for a ray that met no cloud: its distances its end, no drift");
 }
 
 // ------------------------------------------------------------------------------------------------ 4. his history: wFresh, wStale, the Lagrange cubic
@@ -320,7 +559,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   writeReuseDials(u);
   ok(u.rd0.x === 0.75 && u.rd0.y === 1 / 64 && u.rd0.z === 0.5 && u.rd0.w === 0.75 && u.rd2.y === 500, 'the dials go to the card field by field');
   // (Re-pinned with the far history: a marched pixel's share is `farFreshOf`'s, his `wFresh` nearer than the join.)
-  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = select\(held, select\(fresh, wFar, wStale\), float\(1\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
+  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = float\(nearFogShareOf\(o, select\(held, select\(fresh, wFar, wStale\), float\(1\)\), nearFog, R\.rf\.z\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
   ok(/const light = max\(mix\(Hn, C, w\), vec4\(0\)\);/.test(resolveBody), 'the resolved light is mix(history, new, weight), never under nought');
   // The far history: past the join a marched pixel takes at most `freshFar` of its new ray (the far fraction moves on each march, so
   // the far clouds are a blend of marches); nearer, his share as it was.
