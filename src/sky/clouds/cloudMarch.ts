@@ -2432,7 +2432,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // After the round's check: the haze's distance in x, read by the composite and the motion; in y his point under the fill-in (the
     // resolve's reprojection, the history's y its own ray end) and the ray's end with the fill-in off (the composite's depth match).
     const vel = select(some, vSum.div(max(wSum, 1e-9)), vec2(0));
-    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, clamp(T, 0, 1))), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
+    // The sun try (16 Dec): a ray that ended because it let through under `minTransmittance` hides what lies behind it whole. Handed on,
+    // that thousandth of the sun (hundreds to thousands of times the sky) showed as a disc through any thickness, and the history,
+    // which has no clamp, smeared it as the camera moved.
+    const Tout = select(T.lessThan(T1.w), float(0), clamp(T, 0, 1));
+    return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, Tout)), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   // (Its pictures: the scene's depth, the blue noise the far steps' jitter is read from, the curl, the map's rings near and far and their
