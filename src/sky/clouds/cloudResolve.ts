@@ -15,14 +15,14 @@
 //      four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar` of it
 //      where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each march),
 //      every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). The point is
-//      the march's past its ray's first step (`historyPointOf`, wave 6), and a pixel whose new value's rays met fog within that step
-//      and reach past it takes at least `nearFogFresh` of it, a share of them that share (`nearFogShareOf`, the mark taken by the
-//      new value's own weights). No clamp and no distance test (his). Ours carried in: the surface
-//      test alone (with its same-surface rule): a history marched against another surface than this pixel's ray meets now is not
-//      used, and the new value weighs this frame's rays by how near their ray ends are to this pixel's. Its fixes: two ray ends
-//      each at their frame's reach are one surface (the reach flips with the storms), the same-surface rule looks at the three by
-//      three round the history's place, and where no ray of a pixel's own surface is near and the nearest one's cloud stands behind
-//      it, the pixel takes an empty ray, not the sky's cloud.
+//      the march's past its near cut (`historyPointOf`, wave 6: the ray's first step, at least `nearFogReach` since wave 6b), and a
+//      pixel whose new value's rays met fog within that cut and reach past it takes at least `nearFogFresh` of it, a share of them
+//      that share (`nearFogShareOf`, the mark taken by the new value's own weights). No clamp and no distance test (his). Ours
+//      carried in: the surface test alone (with its same-surface rule): a history marched against another surface than this pixel's
+//      ray meets now is not used, and the new value weighs this frame's rays by how near their ray ends are to this pixel's. Its
+//      fixes: two ray ends each at their frame's reach are one surface (the reach flips with the storms), the same-surface rule looks
+//      at the three by three round the history's place, and where no ray of a pixel's own surface is near and the nearest one's cloud
+//      stands behind it, the pixel takes an empty ray, not the sky's cloud.
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
@@ -166,7 +166,7 @@ export function farFreshOf<N>(o: ShapeOps<N>, fresh: N, freshFar: N, d: N, join:
 
 /**
  * Whether one of this frame's rays met fog round the camera (1) or not (0): the march hands such a ray's point signed under nought
- * (`historyPointOf`: fog within its first step, and its end past that step), its size the point. One rule for the card and the tests.
+ * (`historyPointOf`: fog within its near cut, and its end past that cut), its size the point. One rule for the card and the tests.
  */
 export function nearFogMarkOf<N>(o: JumpOps<N>, point: N): N {
   return o.gt(o.k(0), point);

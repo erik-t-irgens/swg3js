@@ -72,7 +72,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole nearer than the even reach; farther off, at most the next dial)',
   freshFar: "the most of its new ray a marched pixel takes where its cloud stands farther off than the even reach (0.25): the far steps' sample moves on each time a pixel is marched, so the far clouds are a blend of marches. By distance, so a far deck drawn in even steps takes it too (a high deck seen from the ground), where it only slows the history. Less is smoother at rest and slower to follow what changes far off; at 1 a far pixel takes its new ray as a near one does (the far sample still moves on)",
-  nearFogFresh: "the least of its new rays a pixel takes where fog stands round the camera (the rays it takes met cloud within their first step and reach past it; where only some of them did, that share of this): 0.5. Its history is placed past that fog, which has no outline a history could keep, so the fog's own change as you fly through it (thinning toward a cloud's edge) is followed by this share; more follows it faster and shows more of each frame's grain, 0 leaves such a pixel to the shares above",
+  nearFogFresh: "the least of its new rays a pixel takes where fog stands round the camera (the rays it takes met cloud within the near fog's reach, below, or their first step where that is longer, and reach past it; where only some of them did, that share of this): 0.5. Its history is placed past that fog, which has no outline a history could keep, so the fog's own change as you fly through it (thinning toward a cloud's edge) is followed by this share; more follows it faster and shows more of each frame's grain, 0 leaves such a pixel to the shares above",
+  nearFogReach: "how far round you the fog counts as near (60 m, times the clouds' scale): a ray that enters cloud within this leaves the fog within it out of the place its history is read from, and is marked as in fog where it reaches past it (the share above). Looking up through a deck a ray's first step is only 6 to 17 m, and a cut there let the sun's glow streak as you moved inside a cloud; 60 m is the try your eye passed. More leaves out more fog and marks more rays beside a cloud's flank or under a deck; 0 is the first step alone",
   staleCalm: "an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least",
   staleWind: '...at full wind',
   staleMost: '...its most, with the turn',
@@ -802,6 +803,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   freshWind: 'New ray kept at full wind',
   freshFar: 'New ray kept far off, at most',
   nearFogFresh: 'New ray kept in fog round you, at least',
+  nearFogReach: 'Near fog reach',
   staleCalm: 'Unmarched pixel leans, calm',
   staleWind: 'Unmarched pixel leans, full wind',
   staleMost: 'Unmarched pixel leans at most',
@@ -837,7 +839,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);

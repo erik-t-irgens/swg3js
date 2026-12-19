@@ -81,7 +81,8 @@ const march = src('sky/clouds/cloudMarch.ts');
 // ---------------------------------------------------------------- 5. the dials, the card's vectors
 {
   // (The wave's two dials, `noiseMip` and `lightMip`, the card's t13.zw they reached and the trace pixel's angle, t14.x, the frame
-  // wrote for the footprint, are out with the density that read them.)
+  // wrote for the footprint, are out with the density that read them. t14.x carries the near fog's reach since the clouds' rebuild's
+  // wave 6b, and `cloud2016.test.ts` holds it to that one writer, `writeDials`', in any spelling.)
   const keys = ['noiseMip', 'lightMip'] as const;
   const dials = marchDialGroups()[0].dials;
   ok(keys.every((k) => !(k in CLOUD_TUNE) && !(k in CLOUD_TUNE_RANGE) && !dials.some((d) => d.key === `tune.march.${k}`)), `the wave's ${keys.length} dials are out of the march's dials and the debug menu's march group`);
@@ -89,7 +90,7 @@ const march = src('sky/clouds/cloudMarch.ts');
   ok(said.length === 2 && said.every((w) => /not/.test(w)), `a line that sets them is told so (${said.join('; ')})`);
   writeDials(CLOUD_U);
   const u = CLOUD_U;
-  ok(!('t13' in u) && !('t12' in u) && !('t16' in u) && !/CLOUD_U\.t14\.x = /.test(march), "t13 is out of the card's vectors and t14.x is written by no frame (t12 and t16 out with the step rules)");
+  ok(!('t13' in u) && !('t12' in u) && !('t16' in u), "t13 is out of the card's vectors (t12 and t16 out with the step rules)");
 }
 
 console.log(`\nstaticWave: ${checks} checks passed`);

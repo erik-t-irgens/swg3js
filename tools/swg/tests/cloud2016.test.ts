@@ -1,8 +1,8 @@
 // His march, his picture, his history and his fade (the brief's parts 1 to 7; method-2016's parts 1 to 16 as its section 3.1 maps them
 // onto ours). The rules the card follows are run here as numbers where they are one rule for both (`bayerPlaceInto`, `writeFarPhase`,
 // `quarterOf`, `freshShareOf`, `farFreshOf`, `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`,
-// `farStepOf`, and the clouds' rebuild's wave 6's `nearCutOf`, `pastShareOf`, `historyPointOf`, `handedOnOf`, `nearFogMarkOf`,
-// `nearFogShareOf`); node builds no WGSL, so what
+// `farStepOf`, and the clouds' rebuild's wave 6's `nearCutOf` (its near fog's reach wave 6b's), `pastShareOf`, `historyPointOf`,
+// `handedOnOf`, `nearFogMarkOf`, `nearFogShareOf`); node builds no WGSL, so what
 // only the card runs (the march's steps and its offset among them) is pinned as the files' own text. What still holds of the march
 // before his (the patches out, four programs, the most steps, flying drawn as on foot) is kept below.
 //
@@ -156,7 +156,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
   const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
   ok(carried.length === 11 && ['t', 'T', 'L', 'pastD', 'pastW', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)) && !declared.includes('dSum'), `the loop carries eleven values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length; wave 6: the point's two sums past the near cut in place of the old mean's, whose distance sum is gone): ${carried.join(', ')}`);
-  ok(/const ap = float\(pastShareOf\(JUMP_NODE, tm, nearCut, a\)\)\.toVar\('swgCloudAPast'\);\n\s*pastD\.addAssign\(tm\.mul\(ap\)\);\n\s*pastW\.addAssign\(ap\);\n\s*wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph) && /const nearCut = float\(nearCutOf\(JUMP_NODE, tEnter, ds\)\)\.toVar\('swgCloudNearCut'\);/.test(beforeLoop) && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)\.toVar\('swgCloudPoint'\);/.test(graph) && !/\bdSum\b/.test(code), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), wave 6's past the near cut alone (the ray's first step, `nearCutOf`, worked once before the loop), the ray's end where under a thousandth was met (`historyPointOf`, marked only where the ray ends past the cut); every step's opacity still summed for the drift and the mark");
+  ok(/const ap = float\(pastShareOf\(JUMP_NODE, tm, nearCut, a\)\)\.toVar\('swgCloudAPast'\);\n\s*pastD\.addAssign\(tm\.mul\(ap\)\);\n\s*pastW\.addAssign\(ap\);\n\s*wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph) && /const nearCut = float\(nearCutOf\(JUMP_NODE, tEnter, ds, T14\.x\)\)\.toVar\('swgCloudNearCut'\);/.test(beforeLoop) && (code.match(/\bT14\.x\b/g) ?? []).length === 1 && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)\.toVar\('swgCloudPoint'\);/.test(graph) && !/\bdSum\b/.test(code), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), wave 6's past the near cut alone (the ray's first step, at least the near fog's reach from t14.x since wave 6b, the lane's one read; `nearCutOf`, worked once before the loop), the ray's end where under a thousandth was met (`historyPointOf`, marked only where the ray ends past the cut); every step's opacity still summed for the drift and the mark");
   // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
   // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
   // weights' sum), floored at a ten-thousandth as before this version; his point rides beside it for the resolve.
@@ -167,8 +167,9 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 }
 
 // ------------------------------------------------------------------------------------ 1b. the point past the near fog, what a ray hands on
-// (The clouds' rebuild, wave 6, `incloud-ghosts.md` and `sun-through-cloud.md`: the history's point from the steps past the ray's first
-// step, signed where it met fog within it; what gets through eased to nothing at the march's stop. The card's rules, run as numbers.)
+// (The clouds' rebuild, wave 6, `incloud-ghosts.md` and `sun-through-cloud.md`: the history's point from the steps past the near cut,
+// the ray's first step or, since wave 6b, the near fog's reach where that is the longer, signed where it met fog within the cut; what gets
+// through eased to nothing at the march's stop. The card's rules, run as numbers.)
 {
   const f = Math.fround;
   // The card's arithmetic: float32 at every operation the march's sums take; its choices and comparisons exact.
@@ -189,9 +190,10 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     }
     return out;
   };
-  // The cut is the ray's first step at every start share the march can take (its place's Bayer value over sixteen times `startShare`,
-  // under the fill-in and off it alike), whatever the step's length (a ray up through a deck, one along the horizon, an odd one) and
-  // wherever the first step starts within a step of the lens; a ray whose first band starts farther off has no near step at all.
+  // With the near fog's reach at nought (wave 6's cut), the cut is the ray's first step at every start share the march can take (its
+  // place's Bayer value over sixteen times `startShare`, under the fill-in and off it alike), whatever the step's length (a ray up
+  // through a deck, one along the horizon, an odd one) and wherever the first step starts within a step of the lens; a ray whose first
+  // band starts farther off has no near step at all.
   {
     let firstNear = true;
     let restPast = true;
@@ -199,7 +201,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     for (const ds of [5.86, 47, 46.875, 47.12345, 312.5]) {
       for (const enter of [0, 0.3, 0.97]) {
         const tEnter = f(enter * ds);
-        const cut = nearCutOf(F32, tEnter, f(ds));
+        const cut = nearCutOf(F32, tEnter, f(ds), 0);
         for (const startShare of [1, 0.5, 0]) {
           for (const v of BAYER_SHARE) {
             const s = samplesOf(tEnter, ds, f(startShare * v), 6);
@@ -210,8 +212,78 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
         }
       }
     }
-    const none = [1, 1.5, 40].every((x) => nearCutOf(F32, f(47 * x), f(47)) === 0) && nearCutOf(F32, f(1e9), f(47)) === 0;
-    ok(firstNear && restPast && none && NEAR_CUT_SHARE === 31 / 32, `the near cut is the ray's first step: its first sample near and every later one past at all ${cases} cases of step, entry and start share (the share nought among them, where the first sample stands at the camera); a first band a step or more off has no near step`);
+    const none = [1, 1.5, 40].every((x) => nearCutOf(F32, f(47 * x), f(47), 0) === 0) && nearCutOf(F32, f(1e9), f(47), 0) === 0;
+    ok(firstNear && restPast && none && NEAR_CUT_SHARE === 31 / 32, `with the near fog's reach at nought the near cut is the ray's first step: its first sample near and every later one past at all ${cases} cases of step, entry and start share (the share nought among them, where the first sample stands at the camera); a first band a step or more off has no near step`);
+  }
+  // Wave 6b (`W6b.md`): the larger of that first step and the near fog's reach (`nearFogReach` times the scale, the march's t14.x),
+  // where the ray enters its first band within the reach; the first step's alone where it enters at the reach or past it. Wave 6's cut
+  // as its file wrote it (c2016/rebuild-w6's line, held to the hash recorded from it, in base64 so the bases' suite does not read it as
+  // a commit's) is run as that text beside the game's, over both operations types, the plain numbers and the card's float32.
+  const R = CLOUD_TUNE.nearFogReach;
+  {
+    const W6_CUT = 'o.pick(o.gt(ds, tEnter), o.k(0), o.add(tEnter, o.mul(ds, o.k(NEAR_CUT_SHARE))))';
+    const cutHash = createHash('sha1').update(W6_CUT).digest('base64').slice(0, 16);
+    const tune = src('sky/clouds/cloudTune.ts');
+    const cutAt = tune.indexOf('export function nearCutOf<N>(o: JumpOps<N>, tEnter: N, ds: N, fogReach: N): N {');
+    const cutBody = tune.slice(cutAt, tune.indexOf('\n}\n', cutAt));
+    ok(cutHash === 'o/kcaIjsWR1hz53b' && cutAt > 0 && cutBody.includes(`const step = o.keep(${W6_CUT});`), `wave 6's cut is the text its file wrote (held to its recorded hash, ${cutHash}), and the game's cut keeps it whole as its first step`);
+    const w6Cut = new Function('o', 'tEnter', 'ds', 'NEAR_CUT_SHARE', `return ${W6_CUT};`) as (o: JumpOps<number>, tEnter: number, ds: number, share: number) => number;
+    const opsOf: [string, JumpOps<number>][] = [['numbers', JUMP_NUM], ['float32', F32]];
+    let atNought = 0;
+    let rule = 0;
+    let all = 0;
+    const bad: string[] = [];
+    for (const [name, o] of opsOf) {
+      for (const ds of [5.86, 7.7, 17, 46.875, 47, 47.12345, 59.9, 60, 61, 312.5]) {
+        for (const at of [0, 0.3, 12, 29.999, 45.5, 59.999, 60, 60.001, 61, 90, 400, 1e9]) {
+          const tEnter = o.k(at);
+          const step = w6Cut(o, tEnter, o.k(ds), NEAR_CUT_SHARE);
+          all++;
+          if (Object.is(nearCutOf(o, tEnter, o.k(ds), o.k(0)), step)) atNought++;
+          const now = nearCutOf(o, tEnter, o.k(ds), o.k(R));
+          const want = tEnter < R ? Math.max(step, R) : step;
+          if (Object.is(now, want)) rule++;
+          else bad.push(`${name}: step ${ds}, entry ${at}: ${now}, not ${want}`);
+        }
+      }
+    }
+    ok(R === 60 && atNought === all && rule === all, `over ${all} cases of step, entry and operations type, the cut at a reach of nought is wave 6's to the bit, and at the start's ${R} m it is the larger of wave 6's and the reach where the ray enters within the reach, wave 6's where it enters at it or past it${bad.length ? `: ${bad.slice(0, 4).join('; ')}` : ''}`);
+    // Its edges, as numbers: entry inside the reach (the reach, or the first step where longer), at it and past it (the first step's).
+    const c = (t: number, ds: number): number => nearCutOf(F32, f(t), f(ds), f(R));
+    ok(c(0, 7.7) === 60 && c(12, 7.7) === 60 && c(0, 47) === 60 && c(59.999, 47) === 60 && c(0, 312.5) === f(312.5 * NEAR_CUT_SHARE) && c(30, 61) === f(30 + f(61 * NEAR_CUT_SHARE)) && c(60, 47) === 0 && c(61, 47) === 0 && c(60, 312.5) === f(60 + f(312.5 * NEAR_CUT_SHARE)) && c(1e9, 47) === 0, `the reach's edges: in cloud looking up (7.7 m steps) and level (47 m) the cut stands at ${R} m, at a first step of 312.5 m at its 31/32; entered at 59.999 m, ${R} m; at ${R} m or past, the first step's alone (nought for a 47 m step, which starts no step within the lens's first)`);
+  }
+  // Where the near fog's reach binds (the first step the shorter), the cut is the reach itself, at every share and whatever the step
+  // (looking up a step is 5.9 to 17 m; level, 47): so the point (`pastShareOf`, below) leaves out every sample nearer than the reach and
+  // no ray places its history within it, where wave 6 left all but its first step's sample in; how many samples that is goes by the
+  // share. Where the first step is the longer (312.5 m: a large cloud scale or `evenReach`), the first sample alone at every share,
+  // wave 6's. At a start share of nought the first sample stands at the camera and is within the cut.
+  {
+    let byReach = 0;
+    let byStep = 0;
+    let cases = 0;
+    let atCamera = true;
+    const within = new Map<number, Set<number>>();
+    for (const ds of [5.86, 7.7, 17, 47]) within.set(ds, new Set());
+    for (const ds of [5.86, 7.7, 17, 47, 312.5]) {
+      for (const enter of [0, 0.3, 0.97]) {
+        const tEnter = f(enter * Math.min(ds, 50));
+        const step = nearCutOf(F32, tEnter, f(ds), 0);
+        const cut = nearCutOf(F32, tEnter, f(ds), f(R));
+        for (const startShare of [1, 0.5, 0]) {
+          for (const v of BAYER_SHARE) {
+            const s = samplesOf(tEnter, ds, f(startShare * v), 64);
+            cases++;
+            if (step <= R) {
+              if (cut === R) byReach++;
+              if (enter === 0 && startShare === 1) within.get(ds)!.add(s.filter((tm) => tm < R).length);
+            } else if (cut === step && JUMP_NUM.gt(cut, s[0]) === 1 && s.slice(1).every((tm) => JUMP_NUM.gt(cut, tm) === 0)) byStep++;
+            if (startShare * v === 0) atCamera = atCamera && s[0] === tEnter && JUMP_NUM.gt(cut, s[0]) === 1;
+          }
+        }
+      }
+    }
+    const said = [...within].map(([ds, n]) => `${ds} m steps ${[...n].sort((a, b) => a - b).join(' or ')}`).join(', ');
+    ok(byReach + byStep === cases && byStep >= 3 * 48 && atCamera && within.get(47)!.size === 2 && within.get(7.7)!.size === 2, `where the first step is the shorter the cut is the near fog's reach itself, ${R} m (${byReach} cases of step, entry and share), so the samples within it are those nearer than ${R} m, by the share: ${said}, the try's, so there the point moves a little with the share; where the first step is the longer (${byStep} cases, a 312.5 m step among them) its first sample alone, wave 6's; the share nought's sample at the camera always within`);
   }
   // A step past the cut adds its own opacity, the very number; a step within it nothing.
   ok(pastShareOf(JUMP_NUM, 50, 45.5, 0.3) === 0.3 && pastShareOf(JUMP_NUM, 45.5, 45.5, 0.3) === 0.3 && pastShareOf(JUMP_NUM, 12, 45.5, 0.3) === 0 && pastShareOf(JUMP_NUM, 5, 0, 0.3) === 0.3, 'a step at or past the cut adds its own opacity to the point, a step within it none');
@@ -252,7 +324,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     return historyPointOf(F32, pastD, pastW, wSum, endD, cut);
   };
   // Every ray with no cloud within the cut: the number wave 5 gave it, to the bit, and unmarked. Rays of 0 to 300 steps past their
-  // cut, opacities from a whiff to whole, near and far, with and without a near step that met nothing.
+  // cut, opacities from a whiff to whole, near and far, with and without a near step that met nothing, entered within the near fog's
+  // reach and past it; at the reach's nought (wave 6's cut), its start and its most (wave 6b).
   {
     let seed = 12345;
     const rnd = (): number => {
@@ -262,33 +335,37 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     let same = 0;
     let rays = 0;
     let marked = 0;
-    for (let r = 0; r < 4000; r++, rays++) {
-      const ds = f(5 + rnd() * 60);
-      const tEnter = r % 3 === 0 ? 0 : f(rnd() * 3 * ds);
-      const cut = nearCutOf(F32, tEnter, ds);
-      const s = samplesOf(tEnter, ds, f(BAYER_SHARE[r % 16]), 1 + Math.floor(rnd() * 300));
-      const steps: [number, number][] = [];
-      for (let k = 0; k < s.length; k++) {
-        const kind = rnd();
-        const a = kind < 0.4 ? 0 : kind < 0.6 ? f(rnd() * 1e-4) : kind < 0.9 ? f(rnd() * 0.05) : f(rnd());
-        // No cloud within the cut: a near step met none (the march adds nothing for a step with no density).
-        if (JUMP_NUM.gt(cut, s[k]) === 1) continue;
-        steps.push([s[k], a]);
+    let entered = 0;
+    for (const reach of [0, R, CLOUD_TUNE_RANGE.nearFogReach[1]]) {
+      for (let r = 0; r < 4000; r++, rays++) {
+        const ds = f(5 + rnd() * 60);
+        const tEnter = r % 3 === 0 ? 0 : f(rnd() * 3 * ds);
+        if (tEnter < reach) entered++;
+        const cut = nearCutOf(F32, tEnter, ds, f(reach));
+        const s = samplesOf(tEnter, ds, f(BAYER_SHARE[r % 16]), 1 + Math.floor(rnd() * 300));
+        const steps: [number, number][] = [];
+        for (let k = 0; k < s.length; k++) {
+          const kind = rnd();
+          const a = kind < 0.4 ? 0 : kind < 0.6 ? f(rnd() * 1e-4) : kind < 0.9 ? f(rnd() * 0.05) : f(rnd());
+          // No cloud within the cut: a near step met none (the march adds nothing for a step with no density).
+          if (JUMP_NUM.gt(cut, s[k]) === 1) continue;
+          steps.push([s[k], a]);
+        }
+        const endD = f(r % 5 === 0 ? 50_000 : 200 + rnd() * 49_000);
+        const w5 = w5Point(steps, endD);
+        const w6 = w6Point(steps, cut, endD);
+        if (Object.is(w5, w6)) same++;
+        if (w6 < 0 || Object.is(w6, -0)) marked++;
       }
-      const endD = f(r % 5 === 0 ? 50_000 : 200 + rnd() * 49_000);
-      const w5 = w5Point(steps, endD);
-      const w6 = w6Point(steps, cut, endD);
-      if (Object.is(w5, w6)) same++;
-      if (w6 < 0 || Object.is(w6, -0)) marked++;
     }
-    ok(same === rays && marked === 0, `every ray with no cloud within its first step gets wave 5's point to the bit, unmarked (${same} of ${rays} rays, float32 sums in the card's order)`);
+    ok(same === rays && marked === 0 && entered > 2000, `every ray with no cloud within its near cut gets wave 5's point to the bit, unmarked (${same} of ${rays} rays at the near fog's reach of 0, ${R} and ${CLOUD_TUNE_RANGE.nearFogReach[1]} m, ${entered} of them entered within it; float32 sums in the card's order)`);
   }
   // The flash (a start share of nought): the first sample stands at the camera, and at a cloud's fringe a whiff of fog there is the
   // ray's only opacity. Wave 5 put its point at 0 m (the screen's middle in forward flight); now it is the ray's end, as on the frames
   // either side, where the first sample sat further into its step and met nothing, and the whiff marks the ray.
   {
     const ds = f(47);
-    const cut = nearCutOf(F32, 0, ds);
+    const cut = nearCutOf(F32, 0, ds, f(R));
     const end = f(50_000);
     const flash = samplesOf(0, ds, 0, 40);
     const whiff: [number, number][] = [[flash[0], f(0.003)]];
@@ -299,31 +376,70 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     // A whiff under the mark leaves the ray unmarked; one over it marks it.
     ok(w6Point([[0, f(NEAR_FOG_MARK * 0.5)]], cut, end) === end && w6Point([[0, f(NEAR_FOG_MARK * 2)]], cut, end) === -end && NEAR_FOG_MARK === 1e-4, `the mark is fog over a ten-thousandth of opacity within the cut (${NEAR_FOG_MARK})`);
   }
-  // Inside fog, toward a far cloud: wave 5's point was pulled to the fog's own distance; wave 6's leaves out the first step's, the same
-  // step at every share (a cut fixed in metres took one sample or two by the share, so the point moved with it).
+  // Inside fog, toward a far cloud: wave 5's point was pulled to the fog's own distance. With the reach at nought (wave 6's cut) the
+  // point leaves out the first step's sample, the same step at every share; at the reach's start it leaves out every sample within the
+  // reach (one or two by the share at a level ray's 47 m steps, the try's; seven or eight looking up 60 degrees through a deck, 7.7 m),
+  // never one past it. Either way the point stands farther off than wave 5's, toward the cloud seen through the fog, and the ray is
+  // marked.
   {
-    const ds = f(47);
-    const cut = nearCutOf(F32, 0, ds);
     const end = f(50_000);
-    const counts = new Set<number>();
+    const said: string[] = [];
     let closer = true;
-    for (const v of BAYER_SHARE) {
-      const s = samplesOf(0, ds, f(v), 200);
-      const steps: [number, number][] = s.map((tm) => [tm, tm < 120 ? f(0.06) : tm > 5000 && tm < 6000 ? f(0.4) : 0] as [number, number]).filter(([, a]) => a > 0);
-      counts.add(steps.filter(([tm]) => JUMP_NUM.gt(cut, tm) === 1).length);
-      const was = w5Point(steps, end);
-      const now = w6Point(steps, cut, end);
-      closer = closer && now < 0 && Math.abs(now) > was;
+    let exact = true;
+    for (const [ds, reach] of [[47, 0], [47, R], [7.7, 0], [7.7, R]] as const) {
+      const cut = nearCutOf(F32, 0, f(ds), f(reach));
+      const counts = new Set<number>();
+      for (const v of BAYER_SHARE) {
+        const s = samplesOf(0, ds, f(v), 1000);
+        const steps: [number, number][] = s.map((tm) => [tm, tm < 120 ? f(0.06) : tm > 5000 && tm < 6000 ? f(0.4) : 0] as [number, number]).filter(([, a]) => a > 0);
+        const left = steps.filter(([tm]) => JUMP_NUM.gt(cut, tm) === 1).length;
+        counts.add(left);
+        exact = exact && left === (reach > 0 ? steps.filter(([tm]) => tm < reach).length : 1);
+        const was = w5Point(steps, end);
+        const now = w6Point(steps, cut, end);
+        closer = closer && now < 0 && Math.abs(now) > was;
+      }
+      said.push(`${ds} m steps at a reach of ${reach}: ${[...counts].sort((a, b) => a - b).join(' or ')}`);
     }
-    ok(counts.size === 1 && counts.has(1) && closer, `in fog the point leaves out the first step's sample alone at every share (${[...counts].join()} sample) and stands farther off than wave 5's, toward the cloud seen through it; the ray is marked`);
+    ok(exact && closer && said[0].endsWith(': 1') && said[1].endsWith(': 1 or 2') && said[3].endsWith(': 7 or 8'), `in fog the point leaves out the first step's sample alone at a reach of nought and every sample within the reach at its start, at every share (samples left out: ${said.join('; ')}), and stands farther off than wave 5's, toward the cloud seen through it; the ray is marked`);
   }
-  // A ray that ends within its first step in fog (the dashboard 1.83 m off, a body beside the camera 2.6 m, a slope 30 m, a wall just
-  // short of the cut): whether its first sample falls short of its end goes by the frame's share (the cowl's only at a share of
-  // nought), so it is never marked and its point is its own end at every share; a ray through the same fog to the reach is marked at
-  // every share. Wave 6's review: a mark there came on one frame in sixteen, and under the fill-in every such pixel pulsed.
+  // The separating run's measure (`W6b.md`: in fog a quarter of wave 6's rays placed their history within 60 m; none of the try's): rays
+  // in fog of random depth, step and share from the camera, with or without a cloud seen through it, each ending at the reach. At a
+  // reach of nought some place their point within 60 m; at the reach's start none does.
+  {
+    let seed = 777;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const within = [0, 0];
+    let rays = 0;
+    let fogged = 0;
+    let marked = 0;
+    for (let r = 0; r < 2000; r++, rays++) {
+      const ds = f(5 + rnd() * 45);
+      const fog = 10 + rnd() * 150;
+      const far = rnd() < 0.5 ? 2000 + rnd() * 8000 : -1;
+      const s = samplesOf(0, ds, f(BAYER_SHARE[r % 16]), 4000);
+      const steps: [number, number][] = s.map((tm) => [tm, tm < fog ? f(0.02 + rnd() * 0.1) : far > 0 && tm > far && tm < far + 500 ? f(0.3) : 0] as [number, number]).filter(([, a]) => a > 0);
+      // (A ray whose first sample falls past a thin fog's end met none of it within the cut.)
+      if (steps.some(([tm]) => tm < Math.min(fog, R))) fogged++;
+      [0, R].forEach((reach, i) => {
+        const point = w6Point(steps, nearCutOf(F32, 0, ds, f(reach)), f(50_000));
+        if (Math.abs(point) < 60) within[i]++;
+        if (i === 1 && nearFogMarkOf(JUMP_NUM, point) === 1) marked++;
+      });
+    }
+    ok(within[0] > rays / 10 && within[1] === 0 && marked === fogged && fogged > rays / 2, `of ${rays} rays in fog, ${within[0]} placed their point within 60 m with the reach at nought (wave 6's cut), ${within[1]} at the reach's ${R} m; at the reach every ray that met fog within it is marked (${marked})`);
+  }
+  // A ray that ends within its near cut in fog (the dashboard 1.83 m off, a body beside the camera 2.6 m, a slope 30 m, a wall just
+  // short of the first step, one just short of the reach): whether its first samples fall short of its end goes by the frame's share
+  // (the cowl's only at a share of nought), so it is never marked and its point is its own end at every share; a ray through the same
+  // fog to its far end (50 km) is marked at every share. Wave 6's review: a mark there came on one frame in sixteen, and under the
+  // fill-in every such pixel pulsed. The cut at the near fog's start reach, a level ray's 47 m steps.
   {
     const ds = f(47);
-    const cut = nearCutOf(F32, 0, ds);
+    const cut = nearCutOf(F32, 0, ds, f(R));
     const m = CLOUD_TUNE.minTransmittance;
     const a = f(1 - Math.exp(-0.06 * ds));
     // One ray in even fog (0.06 a metre) as the march's loop takes it: stopped under `minTransmittance`, ended at its surface before
@@ -342,13 +458,13 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     const round = (end: number) => Array.from({ length: 16 }, (_, k) => rayOf(end, k / 16));
     let nearOk = true;
     const said: string[] = [];
-    for (const end of [1.83, 2.6, 30, 44.9]) {
+    for (const end of [1.83, 2.6, 30, 44.9, 59.9]) {
       const rays = round(end);
       nearOk = nearOk && rays.every((r) => r.mark === 0 && r.point === f(end));
       said.push(`${end} m sampled at ${rays.filter((r) => r.n > 0).length} of 16`);
     }
     const sky = round(50_000);
-    ok(nearOk && sky.every((r) => r.mark === 1 && r.point < 0), `a ray that ends within its first step in fog is never marked, its point its own end, at all sixteen shares (${said.join(', ')}); one through the fog to the reach is marked at all sixteen`);
+    ok(cut === R && nearOk && sky.every((r) => r.mark === 1 && r.point < 0), `a ray that ends within the near cut (${R} m) in fog is never marked, its point its own end, at all sixteen shares (${said.join(', ')}); one through the fog to its far end is marked at all sixteen`);
     // Under the fill-in (pixel k of a four by four marched on frame k of the round, at that frame's share k/16, every pixel's new value
     // that frame's ray; calm air: `freshShareOf` on its own frame, `staleShareOf` on the others) with the near fog's share as the resolve
     // takes it, against the truth (every pixel its own share's ray every frame): a near surface in fog takes, frame for frame, what it
@@ -367,7 +483,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     };
     let fillOk = true;
     const fills: string[] = [];
-    for (const end of [1.83, 2.6, 30, 50_000]) {
+    for (const end of [1.83, 2.6, 30, 59.9, 50_000]) {
       const rays = round(end);
       const truth = rays.reduce((s, r) => s + r.opacity, 0) / 16;
       const now = fill(rays, CLOUD_TUNE.nearFogFresh);
@@ -377,6 +493,52 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
       fills.push(`${end} m ${mean.toFixed(4)} against ${truth.toFixed(4)}, frames ${Math.min(...now).toFixed(3)} to ${Math.max(...now).toFixed(3)}`);
     }
     ok(fillOk && fresh === 1 && stale === CLOUD_TUNE.staleCalm, `under the fill-in a near surface in fog no longer pulses: frame for frame the share at nought's, its mean the truth's opacity (${fills.join('; ')})`);
+  }
+  // Outside fog the near fog's reach takes in cloud too. A band is a layer's height range, not a cloud, so a ray whose first band starts
+  // within the reach (under a deck's base, beside a heap in its band) leaves any cloud within the reach out of its point and is marked by
+  // it: on every frame where that cloud lies a step or more inside the reach, on some frames of sixteen in the last step before it, where
+  // wave 6 left out a sample only within its first step. Looking up (7.7 m steps): entered 30 m off, 3 or 4 samples within the cut at
+  // every share (wave 6 none); 55 m off, some sample within at 11 shares of 16 (wave 6 none); level (47 m), 59.9 m off, at the share
+  // nought alone. The try's cut did the same and his eye passed it; the PC holds the flights along a flank and under a deck's base to
+  // wave 6's own figures. A ray entering at the reach or past it, and any whose first step is the longer, is wave 6's.
+  {
+    const within = (enter: number, ds: number, reach: number): number[] => {
+      const cut = nearCutOf(F32, f(enter), f(ds), f(reach));
+      return BAYER_SHARE.map((v) => samplesOf(f(enter), ds, f(v), 64).filter((tm) => JUMP_NUM.gt(cut, tm) === 1).length);
+    };
+    const any = (c: number[]): number => c.filter((n) => n > 0).length;
+    const under = within(30, 7.7, R);
+    const near = within(55, 7.7, R);
+    const edge = within(59.9, 47, R);
+    const w6 = [within(30, 7.7, 0), within(55, 7.7, 0), within(59.9, 47, 0)];
+    const at = any(within(R, 47, R));
+    const long = within(40, 312.5, R);
+    ok(Math.min(...under) === 3 && Math.max(...under) === 4 && any(near) === 11 && any(edge) === 1 && w6.every((c) => any(c) === 0) && at === 0 && long.every((n) => n === 1), `outside fog, a ray whose first band starts within the ${R} m reach leaves the cloud within it out: entered 30 m off looking up, ${Math.min(...under)} or ${Math.max(...under)} samples within the cut at every share; 55 m off, some within at ${any(near)} of 16 shares; level, 59.9 m off, at ${any(edge)} of 16; wave 6 at none of these; entered at ${R} m, at ${at}; a 312.5 m first step, its first sample alone at every share`);
+  }
+  // The dial (`W6b.md` item 1): "Near fog reach", 60 m to start, his to set, nought to 300 m; written each frame into t14.x times the
+  // clouds' scale by the march's writer (`writeDials`), the one lane the cut reads and nothing else writes (the trace pixel's angle stood
+  // there before the static wave); at nought the march's cut is wave 6's (above).
+  {
+    const T = CLOUD_TUNE;
+    const tune = src('sky/clouds/cloudTune.ts');
+    const marchText = src('sky/clouds/cloudMarch.ts');
+    const writes = [...marchText.matchAll(/\.t14\.x\s*=(?!=)/g)].length;
+    const s0 = CLOUD_SCALE[0];
+    writeDials(CLOUD_U);
+    const atStart = CLOUD_U.t14.x;
+    CLOUD_SCALE[0] = 0.5;
+    writeDials(CLOUD_U);
+    const atHalf = CLOUD_U.t14.x;
+    CLOUD_SCALE[0] = s0;
+    tuneMarch({ nearFogReach: 120 });
+    writeDials(CLOUD_U);
+    const moved = CLOUD_U.t14.x;
+    tuneMarch({ nearFogReach: 5000 });
+    const held = T.nearFogReach;
+    tuneMarch({ nearFogReach: 60 });
+    writeDials(CLOUD_U);
+    ok(T.nearFogReach === 60 && CLOUD_TUNE_RANGE.nearFogReach[0] === 0 && CLOUD_TUNE_RANGE.nearFogReach[1] === 300 && atStart === 60 && atHalf === 30 && moved === 120 && held === 300 && CLOUD_U.t14.x === 60 && s0 === 1, `the near fog's reach starts at 60 m, from nought to 300, and goes to the card in t14.x times the clouds' scale each frame (${atStart} at 1, ${atHalf} at a half, ${moved} moved, held at ${held} past its range)`);
+    ok(writes === 1 && /u\.t14\.x = sc \* T\.nearFogReach;/.test(marchText) && !/\.t14\.x\s*=(?!=)/.test(tune) && /nearFogReach: 60,/.test(tune), "t14.x is written by the march's writer alone, the near fog's reach times the scale");
   }
   // What a ray hands on as getting through: one where it met no cloud (to the bit, no division), nothing once under the stop, eased
   // between; never more than the stop's share below what the march found; in float32 as on the card.

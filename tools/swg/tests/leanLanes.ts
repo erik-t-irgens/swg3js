@@ -19,9 +19,11 @@
 // read: gone whole, the curl's turn (l1), the anvil's window (l6), the composite's clock (t5), the noise's mips (t13), its own dials
 // (pl1, pl5), the composite's tile and means (pn, pm), the shape's and the composite's frames (off, poff) and each type's curves
 // (ptypes); written no longer, the anvil's reach (l9.y), its own dials' other lanes (pl0.yzw, pl2.x, pl4.y), the footprint's lane the
-// trace's size wrote (t14.x) and the cut's flag of a high layer (rv.z); the map's ten dials of its third slice (the tune's floats 60 to
-// 69, written by nothing); the map twin's texel fields only its third slice read (its rank bands, the highest cone's apex, hash and
-// seam, the group, the span, the grade, the scale and the high flag); each type's anvil, billows and erosion in the types' layout (its
+// trace's size wrote (t14.x) and the cut's flag of a high layer (rv.z); and written anew, t14.x, with the near fog's reach since the
+// clouds' rebuild's wave 6b (a length, held to the scale by `cloudScale.test.ts`' `LEN` and to its own value by `cloud2016.test.ts`
+// and `cloudJump.test.ts`); the map's ten dials of its third slice (the tune's floats 60 to 69, written by nothing); the map twin's
+// texel fields only its third slice read (its rank bands, the highest cone's apex, hash and seam, the group, the span, the grade, the
+// scale and the high flag); each type's anvil, billows and erosion in the types' layout (its
 // lanes p0.w, p1.y and p1.z, written nought: no program reads them); and the stack's s6.w, its high flag, packed nought for every layer
 // now (a base's one is read as that nought, so the storms' mark in the same lane, minus one, is still compared).
 //

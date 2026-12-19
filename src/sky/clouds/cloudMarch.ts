@@ -252,7 +252,8 @@ export interface CloudMarchUniforms {
    */
   t11: THREE.Vector4;
   /**
-   * (free; the shortest and longest far step, times the scale; the most a far step grows over the one before, `stepGrowth`).
+   * (the near fog's reach, `nearFogReach` times the scale, the least the near cut stands at where it binds, `nearCutOf`; the shortest
+   * and longest far step, times the scale; the most a far step grows over the one before, `stepGrowth`).
    */
   t14: THREE.Vector4;
   /**
@@ -422,6 +423,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t14.z = sc * T.farStep;
   // ...and the most a far step may grow over the one before (`stepGrowth`, a share, unscaled), so the far part eases in at the join.
   u.t14.w = T.stepGrowth;
+  // The near fog's reach, times the scale (a length of the clouds, as the steps are): the near cut's floor (`nearCutOf`, wave 6b).
+  u.t14.x = sc * T.nearFogReach;
   const t1 = u.t1;
   t1.y = T.reach;
   t1.z = sc * T.lightReach;
@@ -479,8 +482,8 @@ export function writeDials(u: CloudMarchUniforms): void {
   const l13 = u.l13;
   l13.y = L.octaveBase;
   l13.w = L.groundBounce;
-  // (The lanes of the steps' older rules, `t7`, `t8`, `t12`, `t13` and `t16`, and the trace pixel's angle, `t14.x`, are written by
-  // nothing; the far steps write t14.yzw, above.)
+  // (The lanes of the steps' older rules, `t7`, `t8`, `t12`, `t13` and `t16`, are written by nothing; the near fog's reach writes t14.x,
+  // where the trace pixel's angle stood, and the far steps t14.yzw, above.)
 }
 
 /** The golden ratio's fraction, 1/phi: the R1 sequence's one-dimensional step, by which the far steps' phase moves on a march. */
@@ -1688,8 +1691,9 @@ function rayLengthOf(z: Any, ndc: Any, p1: Any): Any {
  * The march's two outputs: the light and what gets through (rgba; since the clouds' rebuild's wave 6 the alpha is what the ray hands
  * on, `handedOnOf`, eased to nothing at the march's stop); the distances in kilometres and the ray's drift (m/s, x and z, its clouds'
  * own layer's, weighed by each step's own opacity, his). The distances: the haze's mean cloud distance (weighed by what reaches the
- * eye), then his reprojection point under the fill-in (`historyPointOf`: from the steps past the ray's first step, signed under nought
- * where fog stood within that step and the ray ends past it) or the ray's end with it off.
+ * eye), then his reprojection point under the fill-in (`historyPointOf`: from the steps past the near cut, the ray's first step or the
+ * near fog's reach, `nearCutOf`, signed under nought where fog stood within the cut and the ray ends past it) or the ray's end with it
+ * off.
  */
 const TRACE_OUT = struct({ light: 'vec4', dist: 'vec4' });
 
@@ -1874,7 +1878,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const L12 = g(u.l12);
   // Pass 3, W2b part C: the map's base channel's scale.
   const T11 = g(u.t11);
-  // The far steps (`t14.yzw`).
+  // The near fog's reach (`t14.x`, the near cut's floor) and the far steps (`t14.yzw`).
   const T14 = g(u.t14);
   // Row 24a's item 3: the bake's depths and its frame, bound by a bake program alone (today's programs bind nothing more).
   if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its picture must be handed in');
@@ -2089,11 +2093,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
     // His part 11: his reprojection point, each step's distance weighed by its own opacity (not by what of it reaches the eye), and the
-    // drift beside it, weighed the same (the resolve's). The clouds' rebuild, wave 6: the point from the steps past the near fog alone,
-    // the ray's first step (`nearCutOf`, `pastShareOf`, `historyPointOf`): inside fog the fog's own few metres placed the far clouds'
+    // drift beside it, weighed the same (the resolve's). The clouds' rebuild, waves 6 and 6b: the point from the steps past the near
+    // cut alone (`nearCutOf`: the ray's first step, or the near fog's reach read from T14.x where the ray enters its first band within
+    // it and the step is the shorter; `pastShareOf`, `historyPointOf`): inside fog the fog's own few metres placed the far clouds'
     // outlines seen through it, and a first sample at the camera (a start share of nought) put the point at 0 m. The opacity of every
     // step is still summed (`wSum`) for the drift and for the mark of fog within the cut (on a ray that ends past it).
-    const nearCut = float(nearCutOf(JUMP_NODE, tEnter, ds)).toVar('swgCloudNearCut');
+    const nearCut = float(nearCutOf(JUMP_NODE, tEnter, ds, T14.x)).toVar('swgCloudNearCut');
     const pastD = float(0).toVar('swgCloudPastD');
     const pastW = float(0).toVar('swgCloudPastW');
     const wSum = float(0).toVar('swgCloudWSum');
@@ -2429,7 +2434,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const bad = notFinite(light.x).or(notFinite(light.y)).or(notFinite(light.z)).or(notFinite(T));
     // Pass 3, wave 2 (maker T): the distances in kilometres (a storm's reach is past a half float's metres), the drift beside them.
     // After the round's check: the haze's distance in x, read by the composite and the motion; in y his point under the fill-in (the
-    // resolve's reprojection, signed where fog stood within the ray's first step and the ray ends past it; the history's y its own ray
+    // resolve's reprojection, signed where fog stood within the near cut and the ray ends past it; the history's y its own ray
     // end) and the ray's end with the fill-in off (the composite's depth match).
     const vel = select(some, vSum.div(max(wSum, 1e-9)), vec2(0));
     // What gets through, eased to nothing as the ray reaches the stop (`handedOnOf`, wave 6): a stopped ray hides what is behind it

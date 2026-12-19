@@ -836,8 +836,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.) The light scattered once is
   // the droplets' fit since 15 December, a writer the recorded build did not have (its two lobes' three dials stood in l2.xyz, and
   // l13.x was free): those four lanes (`leanLanes.ts`' `DROPLET_LANES`) are held to the fit itself below, and left out of the
-  // comparison with the build before.
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && !DROPLET_LANES.has(k));
+  // comparison with the build before. So is t14.x, free in the recorded build and the near fog's reach since the clouds' rebuild's wave 6b
+  // (`writeDials`), held below to the reach times the scale.
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t14.x' && !DROPLET_LANES.has(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
@@ -899,6 +900,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const fit = LI.dropletFitInto(L, { spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5 });
   const u = MA.CLOUD_U;
   ok(u.l2.x === fit.spikeG && u.l2.y === fit.draineG && u.l2.z === fit.draineShare && u.l13.x === fit.draineAlpha, `the four lanes the droplets' light took (l2.xyz, l13.x) hold its fit at ${L.droplet} micrometres to the bit`);
+  const SC = await load(NEW, 'sky/clouds/cloudScale.ts');
+  ok(u.t14.x === T.nearFogReach * SC.CLOUD_SCALE[0] && JUMP_BASE.start.some(([k, v]) => k === 'u.t14.x' && v === 0.5), `the lane the near fog's reach took (t14.x, free in the recorded build) holds the reach times the scale (${u.t14.x})`);
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {

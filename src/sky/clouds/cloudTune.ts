@@ -138,14 +138,26 @@ export const CLOUD_TUNE = {
   freshFar: 0.25,
   /**
    * The least of this frame's rays a pixel takes where fog stands round the camera (the rays its new value is taken from met cloud
-   * within their first step, `nearCutOf`, and reach past it; a share of them, that share of this): 0.5 to start (the in-cloud diagnosis
-   * of 16 December, `pass3-design/clouds-rebuild/incloud-ghosts.md`, its "half fresh", which the owner's eye passed). Such a pixel's
-   * history is placed past the near fog (`historyPointOf`), which has no outline a history could keep, so the fog's own change as the
-   * camera moves through it (thinning toward a cloud's far edge) is followed only by the fresh share; at 0.5 the diagnosis's flight out
-   * through a heap's edge stayed within 6% of the truth's light. More follows the fog faster and shows more of each march's grain; 0
-   * leaves such a pixel to the weights above (and the history lags the fog as it thins).
+   * within the near cut, `nearCutOf`: their first step, at least `nearFogReach`, below; and reach past it; a share of them, that share
+   * of this): 0.5 to start (the in-cloud diagnosis of 16 December, `pass3-design/clouds-rebuild/incloud-ghosts.md`, its "half fresh",
+   * which the owner's eye passed). Such a pixel's history is placed past the near fog (`historyPointOf`), which has no outline a history
+   * could keep, so the fog's own change as the camera moves through it (thinning toward a cloud's far edge) is followed only by the
+   * fresh share; at 0.5 the diagnosis's flight out through a heap's edge stayed within 6% of the truth's light. More follows the fog
+   * faster and shows more of each march's grain; 0 leaves such a pixel to the weights above (and the history lags the fog as it thins).
    */
   nearFogFresh: 0.5,
+  /**
+   * How far round the camera the fog counts as near, metres times the clouds' scale (the clouds' rebuild, wave 6b,
+   * `pass3-design/clouds-rebuild/W6b.md`): the near cut (`nearCutOf`) stands at least this far out on a ray that enters cloud within
+   * it, so the history's point leaves out the fog within it and a ray that met fog there and ends past it is marked
+   * (`historyPointOf`, `nearFogFresh`). 60 to start, the cut of the try his eye passed: wave 6 cut at the ray's first step alone, only
+   * 6 to 17 m looking up through a deck, so in fog a quarter of the rays placed their history within 60 m, the sun's lobe streaked
+   * inside a cloud (63 frames of 200 over the limit against the try's 5) and the flight pitched up 60 degrees trailed the try (913
+   * blocks apart against 718); held at 60 m both came back to the try's (8 and 718, the separating run of 17 December). Where the
+   * first step is longer the step wins (a level ray's 47 m at the starts does not). More leaves out more of the near fog and marks
+   * more rays beside a cloud's flank or under a deck's base; 0 is wave 6's cut, the first step alone.
+   */
+  nearFogReach: 60,
   /** His part 10: an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least: 1/64, his. */
   staleCalm: 0.015625,
   /** ...at full wind: 0.5, his. */
@@ -332,6 +344,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   freshWind: [0, 1],
   freshFar: [0.02, 1],
   nearFogFresh: [0, 1],
+  nearFogReach: [0, 300],
   staleCalm: [0, 0.5],
   staleWind: [0, 1],
   staleMost: [0, 1],
@@ -703,21 +716,35 @@ export function farStepOf<N>(o: JumpOps<N>, at: N, grow: N, near: N, far: N, pre
   return o.pick(o.gt(end, eased), o.min(want, o.mul(prev, o.add(o.k(1), g))), want);
 }
 
-/** Where the near cut stands within the ray's first step, a share of the step: 31/32 (`nearCutOf`). */
+/**
+ * Where the near cut's first part stands within the ray's first step, a share of the step: 31/32 (`nearCutOf`, whose cut is the near
+ * fog's reach where that is the longer).
+ */
 export const NEAR_CUT_SHARE = 31 / 32;
 
 /**
- * The near fog's cut along a ray, metres (the clouds' rebuild, wave 6; `pass3-design/clouds-rebuild/incloud-ghosts.md`): the ray's
- * first step, where that step starts within one even step of the lens, else nought (no step is near). `tEnter` is where the ray enters
- * its first band, `ds` its even step. The first sample sits `startShare` (at most 1) times its place's Bayer value (at most 15/16) of a
- * step into its step, the second at least a whole step on, so the cut stands between them, 31/32 of a step past the entry: the first
- * sample is near and every later one past at every share, with half a sixteenth of a step to spare either way for the card's rounding.
- * Tied to the step and not to metres: a fixed cut took one sample or two by the frame's share (47 m steps against 60 m), so the point
- * moved with the share.
- * One rule for the card (`JUMP_NODE`, the march) and the node tests (`JUMP_NUM`).
+ * The near fog's cut along a ray, metres (the clouds' rebuild, waves 6 and 6b; `pass3-design/clouds-rebuild/incloud-ghosts.md`,
+ * `W6b.md`): the larger of the ray's first step and the near fog's reach (`fogReach`: `nearFogReach` times the scale, the march's
+ * `t14.x`; never the ray's own reach) where the ray enters its first band within it, else the first step alone. `tEnter` is where
+ * the ray enters its first band, `ds` its even step.
+ *   1. The first step (wave 6): where that step starts within one even step of the lens, 31/32 of a step past the entry, else nought
+ *      (no step is near). The first sample sits `startShare` (at most 1) times its place's Bayer value (at most 15/16) of a step into
+ *      its step, the second at least a whole step on, so the cut stands between them: the first sample is near and every later one
+ *      past at every share, with half a sixteenth of a step to spare either way for the card's rounding.
+ *   2. The near fog's reach (wave 6b): a cut tied to the step alone is as short as the step, 6 to 17 m looking up through a deck, so
+ *      in fog a quarter of the rays placed their history within 60 m and the sun's lobe streaked as the camera moved. Where the reach
+ *      binds, the samples within it are one or two by the frame's share at a level ray's 47 m steps (the try's cut, which his eye
+ *      passed), so there the point moves a little with the share; where the step is the longer, the step's rule holds at every share.
+ *      A band is a layer's height range, not a cloud, so the reach takes in cloud outside fog too: under a deck's base or beside a
+ *      heap in its band, cloud within the reach is left out of the point and marks the ray, on every frame where it lies a step or
+ *      more inside the reach and on some frames of sixteen in the last step before it (wave 6 did so within its first step alone). A
+ *      ray whose first band starts at or past the reach keeps the first step's cut alone: no cloud can stand within the reach.
+ * With `fogReach` at nought the cut is wave 6's to the bit (the first step itself is handed back). One rule for the card (`JUMP_NODE`,
+ * the march) and the node tests (`JUMP_NUM`).
  */
-export function nearCutOf<N>(o: JumpOps<N>, tEnter: N, ds: N): N {
-  return o.pick(o.gt(ds, tEnter), o.k(0), o.add(tEnter, o.mul(ds, o.k(NEAR_CUT_SHARE))));
+export function nearCutOf<N>(o: JumpOps<N>, tEnter: N, ds: N, fogReach: N): N {
+  const step = o.keep(o.pick(o.gt(ds, tEnter), o.k(0), o.add(tEnter, o.mul(ds, o.k(NEAR_CUT_SHARE)))));
+  return o.pick(o.gt(fogReach, tEnter), step, o.max(step, fogReach));
 }
 
 /**
@@ -741,8 +768,8 @@ export const NEAR_FOG_MARK = 1e-4;
  * opacity-weighted mean was the fog's own few metres while the pixel's sharp outlines were far clouds' (each frame of flight copied
  * them outward a step), and where the start share is nought the first sample stands at the camera, so a whiff there put the point at
  * 0 m (the screen's middle in forward flight: the flash). A ray that ends within the cut (a dashboard, a body beside the camera, a
- * slope or a wall within the first step) has nothing past its fog to keep: its point is its own end, which the history follows as its
- * surface's (`followsSurfaceOf`), and it is never marked, since whether its first sample falls short of its end goes by the frame's
+ * slope or a wall within the near fog's reach) has nothing past its fog to keep: its point is its own end, which the history follows
+ * as its surface's (`followsSurfaceOf`), and it is never marked, since whether its first samples fall short of its end goes by the frame's
  * start share (a cowl 1.83 m off is sampled at a share of nought alone), so a mark there came on one frame in sixteen and every such
  * pixel pulsed. A ray with no opacity within the cut gets the number it got before (its sums are the old sums, its mark 0).
  * One rule for the card and the node tests.

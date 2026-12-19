@@ -531,11 +531,13 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         // The march's lanes: each length the scale times its own, the root-of-distance factor the scale's root, the extinction and the
         // cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is. (t0.y holds his march's most
         // in-band length, the scale times its own; the start share in t0.z is a share of a step, as it is; the far steps' shortest and
-        // longest, t14.yz, the scale times their own, their share of the distance, t0.w, and their count, t1.x, as they are.)
-        const LEN = ['u.t0.y', 'u.t1.z', 'u.l9.z', 'u.t11.x', 'u.t14.y', 'u.t14.z'];
+        // longest, t14.yz, the scale times their own, their share of the distance, t0.w, and their count, t1.x, as they are; the near
+        // fog's reach in t14.x, the clouds' rebuild's wave 6b, the scale times its own.)
+        const LEN = ['u.t0.y', 'u.t1.z', 'u.l9.z', 'u.t11.x', 'u.t14.x', 'u.t14.y', 'u.t14.z'];
         const SAME_FRAME = /^u\.(off2|streak|rch)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
-          // (A lane dropped since that commit holds its first value at every scale, `leanLanes.ts`.)
+          // (A lane dropped since that commit holds its first value at every scale, `leanLanes.ts`; one of them written anew as a
+          // length, in `LEN`, is held to the scale.)
           if (leanDropped(k2) && !LEN.includes(k2)) continue;
           const vb = f1.u.get(k2) as number;
           let want = vb;

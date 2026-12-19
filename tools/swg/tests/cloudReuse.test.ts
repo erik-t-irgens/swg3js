@@ -176,8 +176,8 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
 }
 
 // ------------------------------------------------------------------------------------------------ fog round the camera (wave 6)
-// (The clouds' rebuild, wave 6, `pass3-design/clouds-rebuild/incloud-ghosts.md`: the march hands a ray that met fog within its first
-// step, and ends past it, its point signed under nought; the resolve reads the point's size, takes the mark by the weights its new
+// (The clouds' rebuild, wave 6, `pass3-design/clouds-rebuild/incloud-ghosts.md`: the march hands a ray that met fog within its near
+// cut, and ends past it, its point signed under nought; the resolve reads the point's size, takes the mark by the weights its new
 // value is taken by, and a pixel whose new value came from such rays takes at least `nearFogFresh` of it, a share of them that share.
 // `nearFogMarkOf` and `nearFogShareOf`, the card's rules, run here on numbers.)
 {
