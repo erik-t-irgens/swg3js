@@ -74,7 +74,7 @@ const nightSun = (a: number) => {
   f.sunDir.y = Math.cos(a) * 0.9238795325112867;
   f.sunDir.z = -Math.cos(a) * 0.3826834323650898;
 };
-const NIGHT_SRC = readFileSync(new URL('../../../src/sky/night/nightGpu.ts', import.meta.url), 'utf8');
+const NIGHT_SRC = readFileSync(new URL('../../../src/sky/night/nightGpu.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** A program maker's line out of `nightGpu.ts` (inside its own function, so the ground's and the zone's are told apart), returning `out`. */
 const lineOf = (fn: string, start: string, out: string): string => {
   const at = NIGHT_SRC.indexOf(`\nfunction ${fn}(`);

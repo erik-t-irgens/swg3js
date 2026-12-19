@@ -29,7 +29,7 @@ const ok = (cond: boolean, msg: string): void => {
 };
 const DEG = Math.PI / 180;
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const read = (p: string): string => readFileSync(ROOT + p, 'utf8');
+const read = (p: string): string => readFileSync(ROOT + p, 'utf8').replace(/\r\n/g, '\n');
 const BASE = '1b2a6c6';
 const fnText = (src: string, name: string): string => {
   const at = src.indexOf(`export function ${name}(`);
