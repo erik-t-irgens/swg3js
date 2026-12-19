@@ -452,7 +452,9 @@ export function particlesNode(weather: boolean): NodeMaterial {
   const hullMax = weather ? own('uHullMax', new THREE.Vector3()) : null;
   const t = map.sample(vUv);
   // Pass 2, wave 2: a batch of the client's (fire, sparks, glows, smoke, all unlit and painted for an exposure of 1) times the
-  // eye's glow factor (`src/sky/exposure/eyeBuffer.ts`); the weather's own variant is lit by the sky's lights and takes the eye.
+  // eye's glow factor (`src/sky/exposure/eyeBuffer.ts`); the weather's own variant takes the eye with no light of its own. Small
+  // fixes 1: the scene's light reaches both through the quads' colours, worked on the main thread (`src/world/seeThrough.ts`,
+  // `particles.ts`' `fill`), so no program here changes.
   const c = weather ? t.mul(vColour) : withGlow(t.mul(vColour));
   // Pass 2, wave 1: under our sky (read at load) a batch of the world's is hazed at its own distance by the air's own haze volume,
   // as every see-through thing is (`src/sky/air/airHaze.ts`'s `hazeOwnNode`): a glow keeps what gets through, a smoke what gets

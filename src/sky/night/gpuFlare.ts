@@ -217,13 +217,15 @@ export function elementsGraph(u: Record<string, { value: Any }>, geometry: THREE
   m.vertexNode = Fn(() => {
     const slot = int(aSlot.add(0.5)).toVar('swgFlareVSlot');
     const s = vec4(pick(slot, src)).toVar('swgFlareVS');
-    const sh = vec3(pick(slot, shape)).toVar('swgFlareVSh');
+    const sh = vec4(pick(slot, shape)).toVar('swgFlareVSh');
     const ti = vec3(pick(slot, tint)).toVar('swgFlareVT');
     const kind = int(aShape.x.add(0.5)).toVar('swgFlareVKind');
     const gain = float(0).toVar('swgFlareGain');
     const half = vec2(0).toVar('swgFlareHalf');
+    // Small fixes 1, item 2: a source too wide to be a point (`sh.w` 1) flares as its veil alone.
+    const whole = float(1).sub(sh.w).toVar('swgFlareWhole');
     If(kind.equal(0), () => {
-      gain.assign(look.x);
+      gain.assign(look.x.mul(whole));
       half.assign(vec2(aShape.z.mul(sh.x)));
     })
       .ElseIf(kind.equal(1), () => {
@@ -231,15 +233,15 @@ export function elementsGraph(u: Record<string, { value: Any }>, geometry: THREE
         half.assign(vec2(aShape.z.mul(sh.y)));
       })
       .ElseIf(kind.equal(2), () => {
-        gain.assign(look.z.mul(float(1).sub(s.w)));
+        gain.assign(look.z.mul(float(1).sub(s.w)).mul(whole));
         half.assign(vec2(min(aShape.z.mul(sh.y), look2.z)));
       })
       .ElseIf(kind.equal(3), () => {
-        gain.assign(look.w.mul(float(1).sub(s.w.mul(0.5))));
+        gain.assign(look.w.mul(float(1).sub(s.w.mul(0.5))).mul(whole));
         half.assign(vec2(aShape.z, look2.y.mul(6)));
       })
       .Else(() => {
-        gain.assign(look2.x.mul(sh.z).mul(smoothstep(0.03, 0.2, length(s.xy))));
+        gain.assign(look2.x.mul(sh.z).mul(smoothstep(0.03, 0.2, length(s.xy))).mul(whole));
         half.assign(vec2(aShape.z));
       });
     const v = float(vis.load(ivec2(slot, 0)).x).toVar('swgFlareVis');

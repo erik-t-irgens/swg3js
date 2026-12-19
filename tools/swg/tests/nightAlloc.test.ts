@@ -24,6 +24,8 @@ interface Answer {
   towns: number;
   stars: number;
   appliedFrames: number;
+  bodyFrames: number;
+  domeFrames: number;
 }
 const run = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -52,6 +54,8 @@ for (let wave = 0; wave < 2; wave++) all.push(...(await Promise.all(Array.from({
 ok(all.every((a) => a.towns === 3 && a.stars === 8000), "each child stood a real night: three towns and the default tier's 8,000 stars");
 // (the fixer of pass 2, wave 6) and half its frames under an applied system, the stars turned about the world's own axis
 ok(all.every((a) => a.appliedFrames > 0), "each child turned the stars about an applied system's own axis in some of its frames (the Tatoo draft's celestial frame turning about its pole)");
+// (small fixes 1, items 2 and 3) and some under the night slot from the brightest body and the towns' dome
+ok(all.every((a) => a.bodyFrames > 0 && a.domeFrames > 0), "each child flared the night slot from the brightest body (its own size and share, a giant's veil among them) and shaped the towns' dome in some of its frames");
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const per = Math.max(0, a.made) / a.frames;

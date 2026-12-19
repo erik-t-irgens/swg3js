@@ -23,6 +23,7 @@ import { childIndexOf, lentFamilyKey, type ShaderFamily, type ShaderGroup } from
 import { COLOUR_MODES, cornerOrder, GROUND_DRAW_TUNE, maskCode, tilesFit, type GroundTiler } from './groundTiles.ts';
 import { CLOUD_GREY, CLOUD_METRES, CLOUD_PERIOD, LUMA, bumpNormal, cloudShade, cloudUv, composeTile, flatShine, srgbDecode, tintGamma, type MaskSample, type TintReference } from './groundMath.ts';
 import { lighterTone } from './volumetrics/airMath.ts';
+import { meanLinearInto } from './albedoMath.ts';
 import { GPU } from '../core/gpuSwitch.ts';
 import { markEnd, markStart, ST_TEXTURES } from '../core/loadTimes.ts';
 
@@ -1239,6 +1240,24 @@ export class TerrainTextures {
     c = new THREE.Color(r / n / 255, g / n / 255, b / n / 255).convertSRGBToLinear();
     this.averages.set(familyId, c);
     return c;
+  }
+
+  /**
+   * Small fixes 1, item 5 (`__debug.albedo`): a family's picture's mean linear colour, each texel decoded from its sRGB bytes
+   * before the mean (`albedoMath.ts`), on `averageColor`'s sparse walk, into `out`; null without a picture. The console's.
+   */
+  meanLinear(familyId: number, out: [number, number, number]): [number, number, number] | null {
+    const layer = this.layerIndex.get(familyId);
+    if (layer === undefined) return null;
+    const img = this.texture.image as { data: Uint8Array; width: number; height: number };
+    const per = img.width * img.height * 4;
+    return meanLinearInto(img.data, layer * per, per, 37, true, out);
+  }
+
+  /** Small fixes 1, item 5: a family's name, or null. */
+  familyName(familyId: number): string | null {
+    for (const f of this.families) if (f.id === familyId) return f.name;
+    return null;
   }
 
   /**

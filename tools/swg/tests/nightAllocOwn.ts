@@ -19,6 +19,11 @@ AIR_UNITS.scene = sceneUnits();
 AIR.tables = { transmittanceToSpace: () => (TSL as Any).vec3(1), skyRadiance: () => (TSL as Any).vec3(0) } as Any;
 const { NightSky, NIGHT_IN } = await import('../../../src/sky/night/nightGpu.ts');
 const { airFlareDiscs, airFlareLights, AIR_FLARE_IN, openFlareSeen } = await import('../../../src/sky/night/flareSources.ts');
+// Small fixes 1, items 2 and 3: the night slot from the brightest body (its own size and share) and the towns' dome, each in
+// a stretch of the frames below.
+const { FLARE_AIR, NIGHT_TUNE } = await import('../../../src/sky/night/nightTune.ts');
+let bodyFrames = 0;
+let domeFrames = 0;
 
 let scavenges = 0;
 const watch = new PerformanceObserver((list) => {
@@ -114,7 +119,28 @@ function frame(): void {
     } else SKY_MOTION.now = motion;
     appliedFrames++;
   } else SKY_MOTION.now = null;
+  // Small fixes 1, item 3: the towns' dome (a height of lit air, an overhead share) in every other stretch of 2,048 frames, its
+  // height set at each stretch's start as a hand sets a dial, two heights in turn, in whole metres, and its overhead share set
+  // once before the frames (the night's frame reads the dials and never writes them; a fraction the harness writes into a dial
+  // is the harness's own number made, not the frame's).
+  if ((st[0] & 2047) === 0) {
+    const on = (st[0] & 2048) !== 0;
+    NIGHT_TUNE.glowHeightM = on ? ((st[0] & 4096) !== 0 ? 2250 : 1712) : 0;
+  }
+  if (NIGHT_TUNE.glowHeightM > 0) domeFrames++;
   night.frame();
+  // Small fixes 1, item 2: the night slot from the brightest body (a size of its own, a share of the light) in every other
+  // stretch of 4,096 frames, the giant's veil among them.
+  if ((st[0] & 4096) !== 0) {
+    FLARE_AIR.body = 1;
+    f.nightSizeDeg = 2 + 70 * s * s;
+    f.nightShare = 0.2 + 0.5 * c * c;
+    bodyFrames++;
+  } else {
+    FLARE_AIR.body = 0;
+    f.nightSizeDeg = 0;
+    f.nightShare = 1;
+  }
   AIR_FLARE_IN.skyDistance = 3500 + c;
   // The wave's fixer: the nightSuns switch moved now and then, and the open gate a frame in space writes.
   AIR_FLARE_IN.nightSuns = (st[0] & 256) === 0;
@@ -131,6 +157,8 @@ try {
 }
 // Windows of 60,000: getHeapSpaceStatistics itself makes about 2.3 KB a read, 0.04 B a frame over this window (testing.md).
 const N = 60_000;
+// (small fixes 1, item 3: the dome's overhead share, set once as a hand sets it)
+NIGHT_TUNE.glowOverhead = 0.35;
 frames(20_000);
 let best = { made: Infinity, scavenges: Infinity };
 for (let attempt = 0; attempt < 3; attempt++) {
@@ -150,5 +178,5 @@ for (let attempt = 0; attempt < 3; attempt++) {
   if (best.scavenges === 0 && best.made <= 0) break;
 }
 const r = night.report() as Any;
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, drawn: r.drawn, towns: r.towns.count, stars: r.stars.drawn, appliedFrames }));
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, drawn: r.drawn, towns: r.towns.count, stars: r.stars.drawn, appliedFrames, bodyFrames, domeFrames }));
 process.exit(0);
