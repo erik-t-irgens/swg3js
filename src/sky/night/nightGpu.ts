@@ -35,7 +35,7 @@ import { chainMaterial, GPU_FX_TRIANGLE } from '../../core/gpu/gpuChain.ts';
 import { FX_CAMERA } from '../../core/fx/pass.ts';
 import { BAND_RAY, BAND_SIZE, MILKY_STATE, SUN_LUX, bandUnit, densityOf, numberParams, type DensityOps, type DensityOut, type DensityParams } from './galaxyDensity.ts';
 import { catalogueOf, STAR_MOST, LIMIT_K, type StarCatalogue } from './starCatalogue.ts';
-import { CityGlow, CITY_MOST } from './cityGlow.ts';
+import { CityGlow, CITY_MOST, GLOW_OVERHEAD } from './cityGlow.ts';
 import { CITY_GLOW, NIGHT_STATE, NIGHT_TUNE, countOfTier, tiltOf } from './nightTune.ts';
 import { celestialFrameInto, nightFrameInto, tiltFrameInto } from './skyTurn.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
@@ -234,6 +234,8 @@ interface NightUniforms {
   units: THREE.Vector4;
   /** The towns: four numbers a town (`CityGlow.out`). */
   towns: THREE.Vector4[];
+  /** Small fixes 1, item 3: each town's dome (`CityGlow.shape`: its height, its overhead share, 1 where on, spare). */
+  townsShape: THREE.Vector4[];
   /** The towns' glow's colour (luminance one) and its height's start (radians). */
   glow: THREE.Vector4;
   /** Pass 3, row 23c, a space zone's alone: (the eye's gain over the physical light, the faintest magnitude seen, -, -) (`spaceStars.ts`). */
@@ -242,22 +244,34 @@ interface NightUniforms {
 
 function nightUniforms(): NightUniforms {
   const towns: THREE.Vector4[] = [];
-  for (let i = 0; i < CITY_MOST; i++) towns.push(new THREE.Vector4(0.5, 0.5, 0.5, 0.5));
-  return { frame: new THREE.Matrix3(), look: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), units: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), towns, glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), eye: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
+  const townsShape: THREE.Vector4[] = [];
+  for (let i = 0; i < CITY_MOST; i++) {
+    towns.push(new THREE.Vector4(0.5, 0.5, 0.5, 0.5));
+    townsShape.push(new THREE.Vector4(0.5, 0.5, 0.5, 0.5));
+  }
+  return { frame: new THREE.Matrix3(), look: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), units: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), towns, townsShape, glow: new THREE.Vector4(0.5, 0.5, 0.5, 0.5), eye: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
 }
 
-/** The towns' glow toward a world direction `d` (unit vec3 node), the scene's units (`cityGlow.ts`'s `glowToward`, written out a town at a time). */
-function townsGlow(d: Any, towns: Any[], glow: Any): Any {
+/**
+ * The towns' glow toward a world direction `d` (unit vec3 node), the scene's units (`cityGlow.ts`'s `glowToward`, written out a
+ * town at a time). Small fixes 1, item 3: a town whose dome is on (`shapes`' z) takes its dome's own height, and its overhead
+ * share (`shapes`' y) lays `GLOW_OVERHEAD`'s fall at every height; with both off each is chosen past by a `select`, so the
+ * light is today's expression, to the bit.
+ */
+function townsGlow(d: Any, towns: Any[], shapes: Any[], glow: Any): Any {
   const h = max(sqrt(d.x.mul(d.x).add(d.z.mul(d.z))), 1e-6);
   const e = asin(clamp(d.y, -1, 1));
   let sum: Any = float(0);
   for (let i = 0; i < towns.length; i++) {
     const t = towns[i];
+    const s = shapes[i];
     const ca = clamp(d.x.mul(t.x).add(d.z.mul(t.y)).div(h), -1, 1);
     const a = atan(sqrt(max(float(1).sub(ca.mul(ca)), 0)), ca).div(t.w);
     const lobe = exp(a.mul(a).mul(-0.5));
-    const height = glow.w.add(t.w.sub(CITY_GLOW.width).mul(0.5));
-    const up = select(e.greaterThan(0), exp(e.negate().div(height)), float(0));
+    const height = select(s.z.greaterThan(0.5), s.x, glow.w.add(t.w.sub(CITY_GLOW.width).mul(0.5)));
+    const up0 = select(e.greaterThan(0), exp(e.negate().div(height)), float(0));
+    const overhead = up0.mul(float(1).sub(s.y)).add(s.y.mul(exp(e.negate().div(GLOW_OVERHEAD.height)).mul(GLOW_OVERHEAD.lift).add(GLOW_OVERHEAD.base)));
+    const up = select(s.y.greaterThan(0).and(e.greaterThan(0)), overhead, up0);
     sum = sum.add(t.z.mul(lobe).mul(up));
   }
   return sum;
@@ -293,6 +307,7 @@ function bandMaterial(tables: AirTables, band: THREE.Texture, u: NightUniforms, 
   const U = uniform(u.units).setGroup(renderGroup);
   const G = uniform(u.glow).setGroup(renderGroup);
   const towns = u.towns.map((t) => uniform(t).setGroup(renderGroup));
+  const shapes = u.townsShape.map((t) => uniform(t).setGroup(renderGroup));
   const coolU = uniform(cool).setGroup(renderGroup);
   const warmU = uniform(warm).setGroup(renderGroup);
   const tex = texture(band);
@@ -308,7 +323,7 @@ function bandMaterial(tables: AirTables, band: THREE.Texture, u: NightUniforms, 
     // under storms faded by one less the overcast, as the sun discs are until pass 3's clouds stand in front of the sky.
     const clear = float(1).sub(clamp(tables.nodes.overcast, 0, 1));
     const light = mix(coolU, warmU, clamp(b.y, 0, 1)).mul(b.x.mul(U.w).mul(U.x)).mul(T).mul(clear);
-    const glow = vec3(G.x, G.y, G.z).mul(townsGlow(d, towns, G));
+    const glow = vec3(G.x, G.y, G.z).mul(townsGlow(d, towns, shapes, G));
     return vec4(light.add(glow), 1);
   })();
   return m;
@@ -328,6 +343,7 @@ function starsMaterial(tables: AirTables, u: NightUniforms): MeshBasicNodeMateri
   const U = uniform(u.units).setGroup(renderGroup);
   const G = uniform(u.glow).setGroup(renderGroup);
   const towns = u.towns.map((t) => uniform(t).setGroup(renderGroup));
+  const shapes = u.townsShape.map((t) => uniform(t).setGroup(renderGroup));
   const aStar = attribute('aStar', 'vec4');
   const aTint = attribute('aTint', 'vec4');
   const aSize = attribute('aSize', 'float');
@@ -363,7 +379,7 @@ function starsMaterial(tables: AirTables, u: NightUniforms): MeshBasicNodeMateri
     const sky = vec3(tables.skyRadiance(d)).toVar('swgStarSky');
     const T = vec3(tables.transmittanceToSpace(d)).toVar('swgStarTr');
     // The sky behind the star, in candelas a square metre, and the faintest star an eye sees against it (Schaefer).
-    const bg = sky.x.mul(0.2126).add(sky.y.mul(0.7152)).add(sky.z.mul(0.0722)).add(townsGlow(d, towns, G));
+    const bg = sky.x.mul(0.2126).add(sky.y.mul(0.7152)).add(sky.z.mul(0.0722)).add(townsGlow(d, towns, shapes, G));
     const cd = max(bg.mul(U.y), 0);
     const limit = float(7.93).sub(log2(sqrt(cd).mul(LIMIT_K).add(1)).mul(5 / Math.log2(10))).add(L.y);
     const seen = smoothstep(-0.75, 0.75, limit.sub(vMag));
@@ -734,12 +750,20 @@ export class NightSky {
     this.cities.frame(NIGHT_IN);
     const o = this.cities.out;
     const towns = this.u.towns;
+    // Small fixes 1, item 3: each town's dome beside it.
+    const sh = this.cities.shape;
+    const shapes = this.u.townsShape;
     for (let i = 0; i < CITY_MOST; i++) {
       const t = towns[i];
       t.x = o[i * 4];
       t.y = o[i * 4 + 1];
       t.z = o[i * 4 + 2];
       t.w = o[i * 4 + 3];
+      const s = shapes[i];
+      s.x = sh[i * 4];
+      s.y = sh[i * 4 + 1];
+      s.z = sh[i * 4 + 2];
+      s.w = sh[i * 4 + 3];
     }
     // The tier's count, read every few frames (a read compares the tier table).
     if (this.frames % NIGHT_FIXED.tierEvery === 1) {
@@ -790,7 +814,9 @@ export class NightSky {
     const towns: Record<string, unknown>[] = [];
     for (let i = 0; i < this.cities.count; i++) {
       const o = this.cities.out;
-      towns.push({ toward: [n3(o[i * 4]), n3(o[i * 4 + 1])], horizonLight: n3(o[i * 4 + 2]), halfWidthDeg: n3((o[i * 4 + 3] * 180) / Math.PI) });
+      const sh = this.cities.shape;
+      // Small fixes 1, item 3: the dome's height and overhead share where its geometry is on.
+      towns.push({ toward: [n3(o[i * 4]), n3(o[i * 4 + 1])], horizonLight: n3(o[i * 4 + 2]), halfWidthDeg: n3((o[i * 4 + 3] * 180) / Math.PI), ...(sh[i * 4 + 2] > 0.5 ? { domeHeightDeg: n3((sh[i * 4] * 180) / Math.PI), overhead: n3(sh[i * 4 + 1]) } : {}) });
     }
     const t = tiltOf(this.planet);
     // Pass 3, row 23c: a space zone's own words (no day, the switch, the eye)

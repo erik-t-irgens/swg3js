@@ -15,7 +15,7 @@ import { NodeMaterial, Storage3DTexture } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { chainMaterial, chainMesh } from '../../core/gpu/gpuChain.ts';
 import { FX_CAMERA } from '../../core/fx/pass.ts';
-import { AIR, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, type AirNode, type AirNodes, type AirTables } from './airApi.ts';
+import { AIR, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB, type AirNode, type AirNodes, type AirTables } from './airApi.ts';
 import { DIFFUSIVITY, GLOW_PHASE, SMOKE_STEPS } from '../look/airProfile.js';
 import { AIR_FIELD_COUNT, F, copyRecord, newAirRecord, recordMoved, recordWords, type AirRecord } from './airParams.ts';
 // (the sky round, maker L, F) an eclipse's shadow at each sample of the air (`skyShade.ts`' card record, `gpu`)
@@ -24,10 +24,12 @@ import { SHADE_AIR } from '../system/skyShade.ts';
 // Row 24a's item 8: the clouds' shadow on the haze's single-scattered light.
 import { SUN_IN, SUN_U } from '../clouds/cloudSun.ts';
 import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
+// Small fixes 1, item 4: the haze volume's test dials.
+import { HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords } from './hazeTest.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, acos, asin, atan, clamp, cos, exp, float, instanceIndex, int, ivec3, max, min, normalize, renderGroup, select, sin, sqrt, storageTexture3D, texture, texture3D, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, Loop, abs, acos, asin, atan, clamp, cos, exp, float, instanceIndex, int, ivec3, max, min, normalize, renderGroup, select, sin, sqrt, storageTexture3D, texture, texture3D, uint, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** The card's step counts (the twin's are `TWIN_STEPS`). */
 export const TABLE_STEPS = {
@@ -38,8 +40,6 @@ export const TABLE_STEPS = {
   ms: 20,
   /** Along a view ray, a sky-view texel. */
   skyView: 30,
-  /** Sub-steps between two of the haze volume's slices. */
-  hazeSub: 2,
 } as const;
 
 /**
@@ -161,6 +161,17 @@ class Tables implements AirTables {
   /** The frame camera's turn alone (no place: nothing measured from the world's middle reaches the card), and its projection's inverse. */
   private readonly camTurn = new THREE.Matrix4();
   private readonly projInv = new THREE.Matrix4();
+  /**
+   * Small fixes 1, item 4 (`hazeTest.ts`): the haze's test dials as the compute reads them: (columns, rows, slices, sub-steps),
+   * (a column's and a row's width in ndc, the four taps on (1), spare) and (the view's half-angles' tangents across and up,
+   * spare, spare), each at today's volume until a dial moves; and the dials' count they were last read at.
+   */
+  private readonly uHazeGrid = new THREE.Vector4(AIR_SIZES.haze.width, AIR_SIZES.haze.height, AIR_SIZES.haze.depth, HAZE_SUB);
+  private readonly uHazeStep = new THREE.Vector4(2 / AIR_SIZES.haze.width, 2 / AIR_SIZES.haze.height, 0, 0);
+  private readonly uHazeFoot = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
+  private hazeTestSeen = 0;
+  /** The dials' numbers as `hazeTestInto` writes them, kept (each written before it is read). */
+  private readonly hazeNums = { cols: 1, rows: 1, slices: 1, sub: 1, stepX: 0.5, stepY: 0.5, blur: 0 };
   private readonly zero = new THREE.Vector3(0, 0, 0);
   private readonly one = new THREE.Vector3(1, 1, 1);
 
@@ -349,6 +360,12 @@ class Tables implements AirTables {
     } else this.writeFrame();
     this.camTurn.compose(this.zero, camera.quaternion, this.one);
     this.projInv.copy(camera.projectionMatrixInverse);
+    // Small fixes 1, item 4: the haze's test dials, read again only when one moved, and the view's half-angles' tangents for
+    // the cells' footprints (its projection's inverse's diagonal), field by field.
+    if (this.hazeTestSeen !== HAZE_TEST_STATE.version) this.applyHazeTest();
+    const pe = this.projInv.elements;
+    this.uHazeFoot.x = pe[0];
+    this.uHazeFoot.y = pe[5];
     // Row 24a's item 8: the camera against the clouds' shadow's own (the clouds' last frame's).
     const cw = camera.matrixWorld.elements;
     // (Both places in doubles: the clouds' camera is kept in SUN_IN, never handed to the card.)
@@ -365,6 +382,25 @@ class Tables implements AirTables {
     }
     r.compute(this.hazeNode);
     this.ready = true;
+  }
+
+  /**
+   * Small fixes 1, item 4: the haze's test dials into the compute's numbers (`hazeTest.ts`), and the volume made again at a
+   * new size where its columns, rows or slices moved (three's `setSize` lets the old texture go; every reader's binding is made
+   * again with the new one, and no program changes: the sizes are numbers the compute reads). Not a frame's work: a dial moved.
+   */
+  private applyHazeTest(): void {
+    this.hazeTestSeen = HAZE_TEST_STATE.version;
+    const n = this.hazeNums;
+    hazeTestInto(n);
+    const g = this.uHazeGrid;
+    const resize = g.x !== n.cols || g.y !== n.rows || g.z !== n.slices;
+    g.set(n.cols, n.rows, n.slices, n.sub);
+    this.uHazeStep.set(n.stepX, n.stepY, n.blur, 0);
+    if (resize) {
+      (this.volume as Any).setSize(n.cols, n.rows, n.slices);
+      this.hazeNode.count = n.cols * n.rows;
+    }
   }
 
   /**
@@ -438,6 +474,8 @@ class Tables implements AirTables {
     const W = AIR_SIZES.haze.width;
     const H = AIR_SIZES.haze.height;
     const D = AIR_SIZES.haze.depth;
+    // Small fixes 1, item 4: the probe's copy is laid out for the shipped volume, which the test dials may have made another.
+    if (!hazeTestAtStart()) throw new Error('the haze probe reads the shipped volume: put the haze test dials back first (sky({ air: { haze: { blur: 0, grid: 0, depth: 32, sub: 2 } } }))');
     if (!this.hazeProbe) {
       const target = new THREE.RenderTarget(W, H * D, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false });
       target.texture.minFilter = target.texture.magFilter = THREE.NearestFilter;
@@ -546,6 +584,8 @@ class Tables implements AirTables {
       sizes: AIR_SIZES,
       hazeReachM: HAZE_REACH_M,
       steps: TABLE_STEPS,
+      // Small fixes 1, item 4: the haze volume as its test dials have it now (`sizes.haze` and `HAZE_SUB` are the shipped).
+      haze: hazeTestWords(),
       rebuilds: this.rebuilds,
       lastRebuild: { frame: this.lastRebuildFrame, framesAgo: this.lastRebuildFrame < 0 ? null : this.frames - this.lastRebuildFrame, why: this.lastRebuildWhy },
       frames: this.frames,
@@ -554,8 +594,8 @@ class Tables implements AirTables {
   }
 
   /** The uniform objects, for the graphs (built once). */
-  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; cloudCam: THREE.Vector4 } {
-    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, cloudCam: this.uCloudCam };
+  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; cloudCam: THREE.Vector4; hazeGrid: THREE.Vector4; hazeStep: THREE.Vector4; hazeFoot: THREE.Vector4 } {
+    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, cloudCam: this.uCloudCam, hazeGrid: this.uHazeGrid, hazeStep: this.uHazeStep, hazeFoot: this.uHazeFoot };
   }
 
   /** The targets' textures, for the graphs. */
@@ -917,19 +957,32 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
   })();
 
   // ---------------------------------------------------------------- the haze volume (on compute)
-  const HX = AIR_SIZES.haze.width;
-  const HY = AIR_SIZES.haze.height;
-  const HZ = AIR_SIZES.haze.depth;
+  // Small fixes 1, item 4 (`hazeTest.ts`): the volume's columns, rows, slices and sub-steps are numbers the compute reads
+  // (`hazeGrid`, each column's and row's width in ndc in `hazeStep`), today's 32, 32, 32 and 2 until a test dial moves, so no
+  // dial builds anything: at those values every sum below is today's to the bit (each read stands where a literal stood, and
+  // every one it replaces divided or multiplied by the same power of two).
+  const hzGrid = live(U.hazeGrid);
+  const hzStep = live(U.hazeStep);
+  const hzFoot = live(U.hazeFoot);
   const reachKm = HAZE_REACH_M / 1000;
   // Row 24a's item 8: the haze's camera in the clouds' shadow's frame, the clouds' light way, and how near a body's way must be to it.
   const cloudCam = live(U.cloudCam);
   const cloudLight = live(SUN_U.cs1).xyz;
   const CLOUD_LIGHT_SAME = 0.9995;
+  // Small fixes 1, item 4, the test dial `blur` (doc 02's test A): four taps over the cell's own footprint, a rotated square
+  // in its width and height across the view (the cell's quarter-points turned, so no two share a row or a column).
+  const TAPS = [
+    [-0.125, -0.375],
+    [0.375, -0.125],
+    [0.125, 0.375],
+    [-0.375, 0.125],
+  ] as const;
   const haze = Fn(() => {
     const idx = instanceIndex;
-    const ix = idx.mod(HX);
-    const iy = idx.div(HX);
-    const ndc = vec2(float(ix).add(0.5).mul(2 / HX).sub(1), float(iy).add(0.5).mul(2 / HY).sub(1));
+    const cols = uint(hzGrid.x);
+    const ix = idx.mod(cols);
+    const iy = idx.div(cols);
+    const ndc = vec2(float(ix).add(0.5).mul(hzStep.x).sub(1), float(iy).add(0.5).mul(hzStep.y).sub(1));
     const vp = projInv.mul(vec4(ndc, 0.5, 1));
     const vdir = normalize(vp.xyz.div(vp.w));
     const d = normalize(camTurn.mul(vec4(vdir, 0)).xyz).toVar('airHzD');
@@ -938,12 +991,13 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     const L = vec3(0).toVar('airHzL');
     const Tr = vec3(1).toVar('airHzT');
     const prev = float(0).toVar('airHzPrev');
-    const sub = TABLE_STEPS.hazeSub;
-    Loop({ start: 0, end: HZ, type: 'int', condition: '<' }, ({ i }: Any) => {
-      const w = float(i).add(0.5).div(HZ);
+    const slices = hzGrid.z;
+    const sub = hzGrid.w;
+    Loop({ start: 0, end: int(slices), type: 'int', condition: '<' }, ({ i }: Any) => {
+      const w = float(i).add(0.5).div(slices);
       const slice = min(w.mul(w).mul(reachKm), len).toVar('airHzSlice');
       const from = prev.toVar('airHzFrom');
-      Loop({ start: 0, end: sub, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
+      Loop({ start: 0, end: int(sub), type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
         const e1 = from.add(slice.sub(from).mul(float(k).add(1).div(sub))).toVar('airHE');
         const dt = max(e1.sub(prev), 0).toVar('airHDt');
         const tm = prev.add(dt.mul(0.5)).toVar('airHTm');
@@ -958,8 +1012,28 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         const sigma = extinction(m).add(smokeE.mul(dS)).toVar('airHSig');
         // Row 24a's item 8: the clouds' shadow at the sample (metres off the clouds' camera, its world height) on the single-scattered
         // light of whichever body the clouds are lit by (the sun by day, the moon by night): air under a gap glows, under a deck it dims.
-        const hm = tm.mul(1000);
-        const cs = float(cloudSunNode(cloudCam.xyz.add(d.mul(hm)), cloudCam.w.add(d.y.mul(hm)))).toVar('airHCs');
+        // A variable before the branch: a node both branches read is assigned where it is first built, which would be inside one.
+        const hm = tm.mul(1000).toVar('airHHm');
+        const cs = float(0).toVar('airHCs');
+        // Small fixes 1, item 4 (`blur`): the shadow's mean over the cell's footprint here, its width and height across the view
+        // at this distance (a column's ndc width times the view's half-angle's tangent, in metres), in place of the one point:
+        // four reads, and the point's one only where it is off. A branch on a number every thread reads alike.
+        If(hzStep.z.greaterThan(0.5), () => {
+          const fx = hm.mul(hzStep.x).mul(hzFoot.x);
+          const fy = hm.mul(hzStep.y).mul(hzFoot.y);
+          const right = camTurn.mul(vec4(1, 0, 0, 0)).xyz;
+          const upv = camTurn.mul(vec4(0, 1, 0, 0)).xyz;
+          const at = cloudCam.xyz.add(d.mul(hm));
+          const atY = cloudCam.w.add(d.y.mul(hm));
+          let sum: Any = float(0);
+          for (const [ox, oy] of TAPS) {
+            const off = right.mul(fx.mul(ox)).add(upv.mul(fy.mul(oy)));
+            sum = sum.add(float(cloudSunNode(at.add(off), atY.add(off.y))));
+          }
+          cs.assign(sum.mul(0.25));
+        }).Else(() => {
+          cs.assign(float(cloudSunNode(cloudCam.xyz.add(d.mul(hm)), cloudCam.w.add(d.y.mul(hm)))));
+        });
         const csSun = select(sunDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
         const csMoon = select(moonDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
         const S = lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS, csSun).add(lightSource(p, rr, d, sun2Dir, sun2Air.mul(shade2(d.mul(tm))), sR, sM, sS)).add(lightSource(p, rr, d, moonDir, moonTop, sR, sM, sS, csMoon)).add(sR.add(sM).add(sS).mul(glowAt(rr.sub(bottom))));
@@ -972,7 +1046,7 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       store.toWriteOnly();
       store.toStack();
     });
-  })().compute(HX * HY, [64]);
+  })().compute(AIR_SIZES.haze.width * AIR_SIZES.haze.height, [64]);
 
   // ---------------------------------------------------------------- the readers
   const camR = (): Any => bottom.add(max(heightKm, 0.001));

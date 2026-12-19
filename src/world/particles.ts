@@ -22,6 +22,7 @@ import { SWOOSH_TUNE, SwooshTrail, stripQuads, writeStrip, type SwooshDef } from
 import { keepUploadRange, type UploadRange } from './uploadRange.ts';
 import { GPU } from '../core/gpuSwitch.ts';
 import { shareRef } from './stencilRef.ts';
+import { SEE_THROUGH, SEE_THROUGH_GLOW, seeThroughGlows } from './seeThrough.ts';
 
 export interface WaveForm {
   /** 0 linear, 1 spline (drawn as linear). */
@@ -435,6 +436,9 @@ interface SwooshInstance {
   child: EffectHandle | null;
   /** Points `trail.points` wrote this frame, for the fill. */
   n: number;
+  /** Small fixes 1, item 1: whether its picture is named as a glow, and the lists' version that was read at (`glowKept`). */
+  seeGlow: boolean;
+  seeGlowAt: number;
 }
 
 /** A file this loads: a particle effect, or a ribbon, which says so in its `kind`. */
@@ -510,6 +514,48 @@ function newParticle(): Particle {
 function releaseParticle(p: Particle): void {
   p.children = null;
   if (particlePool.length < PARTICLE_POOL_MAX) particlePool.push(p);
+}
+
+/**
+ * Small fixes 1, item 1: what the see-through light (`seeThrough.ts`) does to a quad or a ribbon, one rule for `fill`, its
+ * ribbons and the console: `SEE_WEATHER` the weather's answer, `SEE_ALPHA` the alpha one, and from `SEE_TODAY` on today's
+ * colour, by why (`SEE_TAKES` names each). A batch that modulates, the flat-colour batch, the client's batches that add (the
+ * glow rule), a quad or a ribbon in a building's room or a hull's frame, and a picture named as a glow keep today's; the
+ * weather's take the light whatever their blend but modulate (their variant has no glow rule of its own).
+ */
+const SEE_WEATHER = 0;
+const SEE_ALPHA = 1;
+const SEE_TODAY = 2;
+const SEE_MODULATES = 2;
+const SEE_FLAT = 3;
+const SEE_ADDS = 4;
+const SEE_INDOORS = 5;
+const SEE_GLOW = 6;
+const SEE_TAKES = ['weather', 'alpha', 'today (modulates)', 'today (flat colour)', 'today (adds: the glow rule)', 'today (in a room or a hull)', 'today (named a glow)'] as const;
+
+/** What keeps a picture's glow-name choice: an emitter, or a ribbon (`seeThroughGlows`, read again when the lists move). */
+interface SeeGlowKept {
+  seeGlow: boolean;
+  seeGlowAt: number;
+}
+
+/** Whether a quad's or a ribbon's picture (its client shader's name, or its file's) is named as a glow, kept on its own record. */
+function glowKept(k: SeeGlowKept, tex: ParticleTextureDef): boolean {
+  if (k.seeGlowAt !== SEE_THROUGH_GLOW.version) {
+    k.seeGlow = seeThroughGlows(tex.shader) || seeThroughGlows(tex.file);
+    k.seeGlowAt = SEE_THROUGH_GLOW.version;
+  }
+  return k.seeGlow;
+}
+
+/** The see-through light's rule (above) for one quad or ribbon: its set (the weather's or not), its batch's blend, whether that is the flat-colour batch, whether it stands in a room or a hull's frame, and its picture. */
+function seeTakeOf(weather: boolean, blend: string, flat: boolean, indoors: boolean, k: SeeGlowKept, tex: ParticleTextureDef): number {
+  if (blend === 'modulate') return SEE_MODULATES;
+  if (flat) return SEE_FLAT;
+  if (!weather && blend === 'add') return SEE_ADDS;
+  if (indoors) return SEE_INDOORS;
+  if (glowKept(k, tex)) return SEE_GLOW;
+  return weather ? SEE_WEATHER : SEE_ALPHA;
 }
 
 const VERT = /* glsl */ `
@@ -617,6 +663,12 @@ class EmitterState {
   readonly solid: boolean;
   /** Part of a fountain's own water, whose quads are drawn at `FOUNTAIN_SPRAY_TUNE.alpha` of their alpha. */
   readonly spray: boolean;
+  /**
+   * Small fixes 1, item 1: whether its quads keep today's glow under the see-through light (its shader or picture named as a
+   * glow, `seeThrough.ts`' `SEE_THROUGH_GLOW`), and the lists' version that choice was read at (-1: not yet read; `glowKept`).
+   */
+  seeGlow = false;
+  seeGlowAt = -1;
   /**
    * The effect's own scale times its handle's size (`EffectHandle.size`): what every read of the description's scale reads.
    * Written again by `ParticleEffects.resize` (the world editor sizing an attachment by hand), never in a frame of play.
@@ -1309,7 +1361,7 @@ export class ParticleEffects {
         // A ribbon: points from where its carrier moves the handle, and the effect it names played there.
         const file = def.appearance?.file;
         const child = file ? this.placeChild(file, handle.matrix, handle) : null;
-        this.swooshes.set(handle, { handle, trail: new SwooshTrail(def), child, n: 0 });
+        this.swooshes.set(handle, { handle, trail: new SwooshTrail(def), child, n: 0, seeGlow: false, seeGlowAt: -1 });
         return;
       }
       this.instances.set(handle, new EffectInstance(handle, def, this.host));
@@ -1827,6 +1879,12 @@ export class ParticleEffects {
     const pos = b.positions;
     const col = b.colors;
     const uv = b.uvs;
+    // Small fixes 1, item 1: the see-through light (`seeThrough.ts`), on the main thread, so no program changes: each quad and
+    // ribbon by `seeTakeOf`, the weather's taking its `weather` answer and the client's alpha quads its `alpha` one (their program
+    // keeps the glow rule). Off, nothing here multiplies anything.
+    const on = SEE_THROUGH.on;
+    const weather = this.shader !== null;
+    const kl = weather ? SEE_THROUGH.weather : SEE_THROUGH.alpha;
     for (let i = 0; i < n; i++) {
       const { p, e } = q[i];
       const d = e.def;
@@ -1837,6 +1895,12 @@ export class ParticleEffects {
       const width = quad.linked ? length : wave(quad.width, t, p.r2) * s;
       let alpha = wave(d.particle.alpha, t, p.r0);
       rampColor(d.particle.color, d.particle.color.sample === 1 ? p.r3 : t, tmpColor);
+      // The painted colour lit, before its time-of-day share of the fog's colour (which is the scene's already).
+      if (on && seeTakeOf(weather, b.blend, e.solid, e.handle.contained || e.frame !== null, e, quad.texture) < SEE_TODAY) {
+        tmpColor.r *= kl[0];
+        tmpColor.g *= kl[1];
+        tmpColor.b *= kl[2];
+      }
       if (d.timeOfDayColor > 0) tmpColor.lerp(this.fogColor, d.timeOfDayColor);
       alpha = clamp01(alpha) * (e.handle.alphaScale ?? 1);
       if (e.spray) alpha *= FOUNTAIN_SPRAY_TUNE.alpha;
@@ -1947,7 +2011,9 @@ export class ParticleEffects {
       const size = tex.frameUVSize || 1;
       const c = def.color;
       const alpha = clamp01(c[3] ?? 1) * (s.handle.alphaScale ?? 1);
-      total += writeStrip(s.trail.drawn, s.n, camPos, def.width * SWOOSH_TUNE.width, c[0] ?? 1, c[1] ?? 1, c[2] ?? 1, alpha, (frame % perColumn) * size, Math.floor(frame / perColumn) * size, size, pos, col, uv, total, left);
+      // Small fixes 1, item 1: a ribbon takes the see-through light by the quads' own rule (`seeTakeOf`).
+      const sl = on && seeTakeOf(weather, b.blend, false, s.handle.contained || s.handle.frame !== null, s, tex) < SEE_TODAY;
+      total += writeStrip(s.trail.drawn, s.n, camPos, def.width * SWOOSH_TUNE.width, sl ? (c[0] ?? 1) * kl[0] : (c[0] ?? 1), sl ? (c[1] ?? 1) * kl[1] : (c[1] ?? 1), sl ? (c[2] ?? 1) * kl[2] : (c[2] ?? 1), alpha, (frame % perColumn) * size, Math.floor(frame / perColumn) * size, size, pos, col, uv, total, left);
     }
     const g = b.mesh.geometry;
     g.setDrawRange(0, total * 6);
@@ -1966,6 +2032,35 @@ export class ParticleEffects {
       uvs.needsUpdate = true;
     }
     return total;
+  }
+
+  /**
+   * Small fixes 1, item 1 (`__debug.seeThrough`): every playing emitter's quads and every drawn ribbon, and what the see-through
+   * light does to each, by `fill`'s own rule (`seeTakeOf`): `weather`, `alpha`, or today's and why. The console's: it makes its
+   * answer.
+   */
+  seeThroughBatches(): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    const weather = this.shader !== null;
+    for (const inst of this.instances.values()) {
+      if (!inst.active) continue;
+      for (const e of inst.emitters) {
+        const tex = e.def.particle.quad?.texture;
+        if (!tex || !e.particles.length) continue;
+        // The batch its quads draw in (`update`'s): the flat-colour batch's blend, or its picture's.
+        const blend = e.solid ? 'alpha' : (tex.blend ?? 'alpha');
+        const takes = SEE_TAKES[seeTakeOf(weather, blend, e.solid, e.handle.contained || e.frame !== null, e, tex)];
+        out.push({ effect: inst.handle.file.replace(/^particles\/|\.json$/g, ''), emitter: e.def.name, shader: tex.shader, picture: tex.file ?? null, blend, quads: e.particles.length, takes });
+      }
+    }
+    for (const s of this.swooshes.values()) {
+      const tex = s.trail.def.texture;
+      if (!tex.file || !tex.visible || s.n < 2) continue;
+      const blend = tex.blend ?? 'alpha';
+      const takes = SEE_TAKES[seeTakeOf(weather, blend, false, s.handle.contained || s.handle.frame !== null, s, tex)];
+      out.push({ effect: s.handle.file.replace(/^particles\/|\.json$/g, ''), ribbon: true, shader: tex.shader, picture: tex.file, blend, points: s.n, takes });
+    }
+    return out;
   }
 
   /**

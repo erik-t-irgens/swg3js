@@ -365,6 +365,14 @@ export class SkyMotion {
   sun2Share = 0.5;
   /** The night light against today's (SWG's nearly full moon of the world's own size, 1), and its colour (luminance 1). */
   moonShare = 0.5;
+  /**
+   * Small fixes 1, item 2: the brightest night body's own light in the same unit (its part of `moonShare`), its drawn size now
+   * (degrees, its square's angle; nought with none up) and the share of that square its disc fills (its item's `discFill`: a
+   * moon's or a giant's whole card), for the flare's night slot (`flareSources.ts`).
+   */
+  nightShare = 0.5;
+  nightSizeDeg = 0.5;
+  nightDiscFill = 0.5;
   readonly moonTint = new Float64Array(3);
   /** The system's own night brightness (1 a full 20-degree moon straight up), for the console. */
   night = 0.5;
@@ -716,6 +724,8 @@ export class SkyMotion {
     // its height), and every body up together against SWG's nearly full moon, tinted by their colours.
     let best = -1;
     let bestL = 0;
+    // Small fixes 1, item 2: the brightest body's own light (`l`, not `l · up`).
+    let bestOwn = 0;
     let sum = 0;
     let tr = 0;
     let tg = 0;
@@ -739,10 +749,14 @@ export class SkyMotion {
       if (seen > bestL) {
         bestL = seen;
         best = j;
+        bestOwn = l;
       }
     }
     this.nightJ = best;
     this.moonShare = sum;
+    this.nightShare = bestOwn;
+    this.nightSizeDeg = best >= 0 ? this.sizeNow[best] : 0;
+    this.nightDiscFill = best >= 0 ? this.items[best].discFill : 1;
     const tint = MOTION_TUNE.tint;
     if (sum > 0) {
       const lr = tr / sum;

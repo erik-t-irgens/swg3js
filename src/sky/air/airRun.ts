@@ -473,6 +473,18 @@ export class AirRun {
       tw.moonByDay = false;
       tw.version++;
     }
+    // Small fixes 1, item 2: the brightest night body's own part of the night light, its drawn size and its disc's share of it,
+    // for the flare's night slot (`flareSources.ts`); with no applied system SWG's moon is the one body (all of the light, no
+    // size of its own).
+    if (mo !== null && mo.nightJ >= 0 && mo.moonShare > 0) {
+      f.nightShare = mo.nightShare / mo.moonShare;
+      f.nightSizeDeg = mo.nightSizeDeg;
+      f.nightDiscFill = mo.nightDiscFill;
+    } else {
+      f.nightShare = 1;
+      f.nightSizeDeg = 0;
+      f.nightDiscFill = 1;
+    }
     const hKm = this.heightM / 1000;
     const heightKm = hKm > 0.001 ? hKm : 0.001;
     const overcast = this.overcast;

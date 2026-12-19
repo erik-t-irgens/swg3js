@@ -443,6 +443,11 @@ export class Weather {
   private reason: string | null = 'no sky';
   private hasWeatherData = false;
   private fxEffects: ParticleEffects | null = null;
+
+  /** Small fixes 1, item 1 (`__debug.seeThrough`): the weather's playing emitters and what the see-through light does to them. */
+  seeThroughBatches(): Record<string, unknown>[] {
+    return this.fxEffects ? this.fxEffects.seeThroughBatches() : [];
+  }
   /** Effect files that did not load: never placed. */
   private readonly failedFiles = new Set<string>();
 

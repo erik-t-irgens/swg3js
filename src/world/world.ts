@@ -228,6 +228,7 @@ import type { GroundSampler } from './volumetrics/airRaster.ts';
 import type { SolidBoxSource } from './volumetrics/airObstacles.ts';
 import { fillClassTable, fillResponseTable, type FamilyFacts } from './volumetrics/groundResponse.ts';
 import { fallShare, rainColourIn, sheetFactor, type RainLight } from './volumetrics/airParticleMath.ts';
+import { SEE_THROUGH_IN, seeThroughFrame } from './seeThrough.ts';
 import { KICK_KIND } from './volumetrics/airSpawn.ts';
 import { groundAirMaterial, groundMaterialFor, groundWearsAir, makeAirGroundUniforms, swapGroundMaterial, type GroundChoice } from './volumetrics/airGround.ts';
 import { grainShedIn, newGrainShed, sheddingCount, stormSheetFactor } from './volumetrics/airMath.ts';
@@ -5932,15 +5933,95 @@ export class World {
     k.sunColour.value.copy(this.sun.color).multiplyScalar(up > 0 ? up : 0);
     const L = this.swgSky?.lighting;
     if (L) k.ambient.value.copy(L.ambient);
+    // Small fixes 1, item 1: with the see-through light on, the sky's light and the sun's at their own scales, as the rain's
+    // colour takes them (`rainColourIn`): the ambient is a colour of luminance one and the sun's colour the main light's
+    // colour, each without its strength, so the dust came back at noon's light all night. Off, today's above.
+    if (L && AIR_TUNE.seeThrough.lit > 0.5) {
+      k.ambient.value.multiplyScalar(L.ambientScale);
+      k.sunColour.value.multiplyScalar(L.mainScale);
+    }
+  }
+
+  /**
+   * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the see-through light's inputs from the lighting fields just turned
+   * into lights, written into the kept record's own fields, and the frame's answer the particles read as they build their
+   * quads (a frame late for the world's own effects, which are built before the sky: the light moves slowly). `L` null (no
+   * lighting fields, a space zone) answers one. Allocates nothing.
+   */
+  private writeSeeThrough(L: SkyLighting | null): void {
+    const i = SEE_THROUGH_IN;
+    const T = AIR_TUNE.seeThrough;
+    i.lit = T.lit;
+    i.floor = T.floor;
+    i.none = L === null || !!this.planet?.space;
+    if (L !== null) {
+      i.ambient[0] = L.ambient.r;
+      i.ambient[1] = L.ambient.g;
+      i.ambient[2] = L.ambient.b;
+      i.ambientScale = L.ambientScale;
+      i.main[0] = L.main.r;
+      i.main[1] = L.main.g;
+      i.main[2] = L.main.b;
+      i.mainScale = L.mainScale;
+    }
+    i.lightY = this.day.lightDir.y;
+    i.overcast = this.weather.fx.overcast;
+    i.upTo = AIR_TUNE.rain.sunUpTo;
+    seeThroughFrame();
+  }
+
+  /**
+   * Small fixes 1, item 1 (`__debug.seeThrough`): every particle set's playing emitters (the world's, the weather's, the ships'
+   * and the weapons') and what the see-through light does to each. The console's.
+   */
+  seeThroughBatches(): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    const sets: [string, ParticleEffects | null][] = [
+      ['world', this.particles],
+      ['ships', this.shipFx],
+      ['weapons', this.weaponFx],
+    ];
+    for (const [set, fx] of sets) if (fx) for (const b of fx.seeThroughBatches()) out.push({ set, ...b });
+    for (const b of this.weather.seeThroughBatches()) out.push({ set: 'weather', ...b });
+    return out;
+  }
+
+  /**
+   * Small fixes 1, item 5 (`__debug.albedo`): the ground's family under a point on a real planet, its name and its picture's
+   * mean linear colour (each texel decoded before the mean); null off a real ground. The console's, never a frame's.
+   */
+  groundAlbedoAt(x: number, z: number): { family: number; name: string | null; rgb: [number, number, number] } | null {
+    if (!this.groundTextures || !this.realGround()) return null;
+    const family = this.groundFamilyAt(x, z);
+    const rgb: [number, number, number] = [0, 0, 0];
+    if (!this.groundTextures.meanLinear(family, rgb)) return null;
+    return { family, name: this.groundTextures.familyName(family), rgb };
+  }
+
+  /**
+   * Small fixes 1, item 5 (`__debug.albedo`): whether a drawn thing is the ground itself, a near chunk's or a far tile (whose
+   * material draws the ground's pictures by its own program, its colour and picture slots telling nothing). The console's.
+   */
+  isGroundMesh(o: THREE.Object3D): boolean {
+    for (const t of this.farTiles.values()) if (t === o) return true;
+    for (const c of this.chunks.values()) if (c.ground === o) return true;
+    return false;
+  }
+
+  /** Whether the world's ground names a family at a point (a converted world's terrain, or a real-elevation world's rules). */
+  private realGround(): boolean {
+    return !!(this.terrain.swg || this.terrain.demShader);
+  }
+
+  /** The ground's family at a point (only where `realGround`): the converted terrain's, or the real-elevation world's rules'. */
+  private groundFamilyAt(x: number, z: number): number {
+    return this.terrain.swg ? this.terrain.swg.shaderAt(x, z) : this.terrain.demShader!.familyAt(x, z, this.terrainHeightAt);
   }
 
   /** The colour of the ground at a point: its texture family's mean on a real planet, the palette's elsewhere. */
   groundColorAt(x: number, z: number, out: THREE.Color): THREE.Color {
-    if ((this.terrain.swg || this.terrain.demShader) && this.groundTextures) {
-      const family = this.terrain.swg
-        ? this.terrain.swg.shaderAt(x, z)
-        : this.terrain.demShader!.familyAt(x, z, this.terrainHeightAt);
-      const c = this.groundTextures.averageColor(family);
+    if (this.realGround() && this.groundTextures) {
+      const c = this.groundTextures.averageColor(this.groundFamilyAt(x, z));
       if (c) return out.copy(c);
     }
     return this.terrain.groundColorAt(x, z, out);
@@ -6008,6 +6089,8 @@ export class World {
       }
       updateCardLight(L.card, this.day.lightDir, r);
     } else updateCardLight(L.card, this.day.lightDir, 0);
+    // Small fixes 1, item 1: the see-through light from these same fields.
+    this.writeSeeThrough(L);
   }
 
   /** Each cascade's depth range (far less near), for the leaf cards' skip (`applySwgLighting`): written in place. */
@@ -12559,7 +12642,11 @@ export class World {
       // Pass 3, row 23c: a space zone's own stars and Milky Way after its sky's frame (no air: the eye's adaptation to the view).
       if (this.skyNight !== null && this.skyAir === null && this.planet.space) this.spaceNightFrame(dt);
       this.refreshEnvironment(dt);
-    } else this.applyLighting();
+    } else {
+      this.applyLighting();
+      // Small fixes 1, item 1: no lighting fields (the procedural dome): the see-through light answers one.
+      this.writeSeeThrough(null);
+    }
     perf.end(SEC.sky);
     this.waterBodies.envLight = this.waterEnvLight();
     this.sky.position.copy(camPos);
@@ -13262,6 +13349,8 @@ export class World {
   /** What the lens flare follows this frame, one fixed slot per body: the sky's glowing suns (a space zone's brightest stars). Allocates nothing. */
   skyLights(out: readonly import('../core/fx/lensFlare').FxSkyLight[], nightSuns = true): number {
     if (!this.planet) return 0;
+    // Small fixes 1, item 2: every slot flares whole unless the air's night slot below says its body is too wide (a veil).
+    for (let i = 0; i < out.length; i++) out[i].veil = 0;
     // Pass 2, wave 3 (maker A): under our sky on WebGPU the flare follows the air's sun discs and, at night, the moon, each
     // coloured by what the air lets through (`src/sky/night/flareSources.ts`); SWG's sun pictures are not drawn there.
     if (GPU.webgpu && this.skyAir && this.swgSky && !this.swgSky.data.space) {

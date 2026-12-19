@@ -52,6 +52,11 @@ export interface FxSkyLight {
   star: boolean;
   /** Metres from the camera at which the sky draws the body: depth nearer than this (less a 2% margin) covers it. Infinity: behind everything drawn (the procedural dome). */
   skyDistance: number;
+  /**
+   * Small fixes 1, item 2: 1 flares as a veil only (no core, starburst, streak or ghosts: a body too wide to be a point
+   * source, `flareSources.ts`), 0 or absent the whole flare. Only the air's night slot writes 1.
+   */
+  veil?: number;
 }
 
 /** One cloud sheet as the sky drew it this frame. */
@@ -74,7 +79,7 @@ export interface FxCloudLayer {
 export function createSkyLights(n: number): FxSkyLight[] {
   const out: FxSkyLight[] = [];
   for (let i = 0; i < n; i++) {
-    out.push({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity });
+    out.push({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity, veil: 0 });
   }
   return out;
 }
@@ -151,6 +156,8 @@ interface FlareSlot {
   /** 1, or secondaryGhosts when an earlier slot is on. */
   ghostGain: number;
   star: boolean;
+  /** Small fixes 1, item 2: 1 draws the veil alone (the source's `veil`), 0 the whole flare. */
+  veil: number;
   /** Mip level per cloud layer. */
   readonly cloudLod: THREE.Vector4;
   readonly tint: THREE.Color;
@@ -281,7 +288,7 @@ const FLARE_ELEMENTS_VERT = /* glsl */ `
   uniform sampler2D tVis;         // the 2x1 just drawn: r = smoothed visibility
   uniform vec4 uSource[${N_SRC}];        // x, y from the centre in screen heights (x scaled by the aspect); z intensity; w star
   uniform vec3 uSourceTint[${N_SRC}];
-  uniform vec3 uSourceShape[${N_SRC}];   // disc radius, glow radius (screen heights), ghost gain
+  uniform vec4 uSourceShape[${N_SRC}];   // disc radius, glow radius (screen heights), ghost gain, veil only (1)
   uniform float uAspect;
   uniform vec4 uLook;             // core, veil, burst, streak gains
   uniform vec4 uLook2;            // ghosts gain, streak thickness, burst cap (screen heights), spare
@@ -293,14 +300,15 @@ const FLARE_ELEMENTS_VERT = /* glsl */ `
   void main() {
     int slot = int(aSlot + 0.5);
     vec4 src = uSource[slot];
-    vec3 shape = uSourceShape[slot];
+    vec4 shape = uSourceShape[slot];
     int kind = int(aShape.x + 0.5);
     float gain;
-    if (kind == 0) gain = uLook.x;
+    float whole = 1.0 - shape.w;                                         // a source too wide to be a point flares as a veil alone
+    if (kind == 0) gain = uLook.x * whole;
     else if (kind == 1) gain = uLook.y;
-    else if (kind == 2) gain = uLook.z * (1.0 - src.w);                  // no starburst on a space star
-    else if (kind == 3) gain = uLook.w * (1.0 - 0.5 * src.w);
-    else gain = uLook2.x * shape.z * smoothstep(0.03, 0.2, length(src.xy));   // ghosts collapse onto a centred sun: fade them there
+    else if (kind == 2) gain = uLook.z * (1.0 - src.w) * whole;          // no starburst on a space star
+    else if (kind == 3) gain = uLook.w * (1.0 - 0.5 * src.w) * whole;
+    else gain = uLook2.x * shape.z * smoothstep(0.03, 0.2, length(src.xy)) * whole;   // ghosts collapse onto a centred sun: fade them there
     float vis = texelFetch(tVis, ivec2(slot, 0), 0).r;
     float intensity = src.z * vis * aShape.w * gain;
     if (!(intensity >= 1e-4)) {                                          // nothing to draw (or not a number): a quad outside the clip volume
@@ -474,7 +482,7 @@ export class LensFlarePass implements FxPass {
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     for (let i = 0; i < MAX_FLARE_SOURCES; i++) {
       this.slots.push({
-        on: false, uvX: 0.5, uvY: 0.5, x: 0, y: 0, intensity: 0, tapPx: 1.5, discH: 0, glowH: 0, skyDepth: 1, ghostGain: 0, star: false,
+        on: false, uvX: 0.5, uvY: 0.5, x: 0, y: 0, intensity: 0, tapPx: 1.5, discH: 0, glowH: 0, skyDepth: 1, ghostGain: 0, star: false, veil: 0,
         cloudLod: new THREE.Vector4(), tint: new THREE.Color(1, 1, 1), dir: new THREE.Vector3(0, 1, 0),
       });
     }
@@ -526,7 +534,7 @@ export class LensFlarePass implements FxPass {
         tVis: { value: null },
         uSource: { value: vec4s(MAX_FLARE_SOURCES) },
         uSourceTint: { value: vec3s(MAX_FLARE_SOURCES) },
-        uSourceShape: { value: vec3s(MAX_FLARE_SOURCES) },
+        uSourceShape: { value: vec4s(MAX_FLARE_SOURCES) },
         uAspect: { value: 1 },
         uLook: { value: new THREE.Vector4() },
         uLook2: { value: new THREE.Vector4() },
@@ -652,6 +660,8 @@ export class LensFlarePass implements FxPass {
       s.glowH = discPixels(L.glowRadius, ctx.tanHalfFov.y, ctx.height) / Math.max(1, ctx.height);
       s.skyDepth = Math.max(1, Math.min(L.skyDistance, ctx.far) * SKY_SHARE);
       s.star = L.star;
+      // Small fixes 1, item 2: a source too wide to be a point flares as its veil alone.
+      s.veil = (L.veil ?? 0) > 0.5 ? 1 : 0;
       s.tint.copy(L.color);
       s.dir.copy(L.dir);
       for (let k = 0; k < MAX_CLOUD_LAYERS; k++) {
@@ -705,12 +715,12 @@ export class LensFlarePass implements FxPass {
     (e.uLook2.value as THREE.Vector4).set(look.ghosts, look.streakThickness, look.burstCap, 0);
     const es = e.uSource.value as THREE.Vector4[];
     const et = e.uSourceTint.value as THREE.Vector3[];
-    const eh = e.uSourceShape.value as THREE.Vector3[];
+    const eh = e.uSourceShape.value as THREE.Vector4[];
     for (let i = 0; i < MAX_FLARE_SOURCES; i++) {
       const s = this.slots[i];
       es[i].set(s.x, s.y, s.on ? s.intensity : 0, s.star ? 1 : 0);
       et[i].set(s.tint.r, s.tint.g, s.tint.b);
-      eh[i].set(s.discH, s.glowH, s.ghostGain);
+      eh[i].set(s.discH, s.glowH, s.ghostGain, s.veil);
     }
 
     const c = this.compositeMaterial.uniforms;
@@ -811,6 +821,7 @@ export class LensFlarePass implements FxPass {
         skyDistance: Number.isFinite(L.skyDistance) ? L.skyDistance : 'beyond everything (the dome)',
         intensity: n3(s.intensity),
         ghostGain: n2(s.ghostGain),
+        veilOnly: s.veil > 0.5,
         cloudLod: s.cloudLod.toArray().map(n2),
       });
     }

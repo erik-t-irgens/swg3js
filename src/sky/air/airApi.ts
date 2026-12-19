@@ -34,6 +34,12 @@ export const AIR_SIZES = {
 /** How far the haze volume reaches from the camera, metres (the design's 2.2): the sky view and the transmittance beyond. */
 export const HAZE_REACH_M = 24_000;
 
+/**
+ * Sub-steps between two of the haze volume's slices as the game ships them (the haze compute reads them from a number,
+ * `airTables.ts`' `uHazeGrid`, which the haze's test dial `sub` moves: `hazeTest.ts`).
+ */
+export const HAZE_SUB = 2;
+
 // ---------------------------------------------------------------- the haze volume's slices
 
 /**
@@ -223,6 +229,15 @@ export interface AirFrame {
    */
   readonly lightDir: THREE.Vector3;
   /**
+   * Small fixes 1, item 2: under an applied star system the brightest night body's own part of the night light (`moonHere` is
+   * every body's summed), its drawn size now (degrees, its square's angle) and the share of that square its disc fills (the
+   * system's own, `SkyMotion`'s item `discFill`: a moon's or a giant's whole card), for the flare's night slot; with none,
+   * SWG's moon is the one body: all of the light (1) and no size of its own (0).
+   */
+  nightShare: number;
+  nightSizeDeg: number;
+  nightDiscFill: number;
+  /**
    * Pass 2, wave 2: the light on a level surface facing up, in luminance, scene units: each body's light here times the sine of
    * its height, and the sky's. What the eye's "off" follows (`src/sky/exposure/eyeRun.ts`).
    */
@@ -280,6 +295,10 @@ export function makeAirFrame(): AirFrame {
     steer: 0.5,
     gain: new THREE.Vector3(1, 1, 1),
     lightDir: new THREE.Vector3(0, 1, 0),
+    // Fractions from the start (the frame writes them every frame: 1 and 0 with no applied system).
+    nightShare: 0.5,
+    nightSizeDeg: 0.5,
+    nightDiscFill: 0.5,
     level: 1.5,
     bodyTop: new THREE.Color(1, 1, 1),
     ringDir: new THREE.Vector3(0, 1, 0),

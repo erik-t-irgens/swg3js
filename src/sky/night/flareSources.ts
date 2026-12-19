@@ -114,8 +114,29 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
   oc.g = k > 0 ? g * k : 1;
   oc.b = k > 0 ? b * k : 1;
   o.alpha = up && m > 1e-30 ? 1 : 0;
+  // The light's luminance, the seen gate's numerator on every path.
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   // Each body's numbers on a path of its own: one choice of three records' fields feeding one store made a number a frame
   // (measured: 16 B, `nightAlloc.test.ts`), each store fed one field does not.
+  if (body === Body.Moon && FLARE_AIR.body > 0.5 && f.nightSizeDeg > 0) {
+    // Small fixes 1, item 2 (the cloud-light handoff's doc 08, step 1): the night slot from the brightest body itself, under
+    // an applied system. Its disc is the share of its square the system gives its disc (`nightDiscFill`, `skyMotion.ts`' item
+    // `discFill`: a moon's or a giant's whole card, as the system's eclipses take it), never a sun sprite's share (`DISC_FILL`,
+    // 0.2, which would read its surface some 25 times too bright). Its glow is the moon slot's, grown with its square against
+    // SWG's moon's square (a glow sprite's size goes with its body's). Its light is its own part of the night's, so the seen gate
+    // reads its own surface brightness; and a body whose disc is wider than `FLARE_AIR.maxDeg` across flares as a veil only.
+    const square = Math.tan((f.nightSizeDeg * Math.PI) / 360);
+    const disc = Math.atan(square * f.nightDiscFill);
+    o.discRadius = disc;
+    o.glowRadius = (d.moonGlow * square * DISC_FILL) / Math.tan(d.moonRadius);
+    o.weight = FLARE_AIR.moonWeight;
+    o.veil = 2 * disc > (FLARE_AIR.maxDeg * Math.PI) / 180 ? 1 : 0;
+    o.star = false;
+    o.skyDistance = AIR_FLARE_IN.skyDistance;
+    const s = f.nightShare > 0 ? (f.nightShare < 1 ? f.nightShare : 1) : 0;
+    FLARE_SEEN.radiance[slot] = o.alpha > 0 ? (lum * s) / (Math.PI * disc * disc) : 0;
+    return;
+  }
   if (body === Body.Moon) {
     o.discRadius = d.moonRadius;
     o.glowRadius = d.moonGlow;
@@ -129,10 +150,11 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
     o.glowRadius = d.sunGlow;
     o.weight = 1;
   }
+  o.veil = 0;
   o.star = false;
   o.skyDistance = AIR_FLARE_IN.skyDistance;
   const disc = o.discRadius;
-  FLARE_SEEN.radiance[slot] = o.alpha > 0 ? (0.2126 * r + 0.7152 * g + 0.0722 * b) / (Math.PI * disc * disc) : 0;
+  FLARE_SEEN.radiance[slot] = o.alpha > 0 ? lum / (Math.PI * disc * disc) : 0;
 }
 
 /**

@@ -11,6 +11,7 @@ import { SKY_DIAL_GROUPS } from '../skyDials.ts';
 import { AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
+import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_RANGE, tuneHazeTest } from './hazeTest.ts';
 
 /** The worlds whose air has dials (the converted worlds, Hoth's heroic among them as `adventure2`). */
 export const AIR_DIAL_WORLDS: readonly [string, string][] = [
@@ -162,6 +163,30 @@ export function airOzoneGroup(): DialGroup {
   };
 }
 
+/**
+ * Small fixes 1, item 4 (`hazeTest.ts`; the cloud-light handoff's doc 02, part 2, and doc 06's H1 to H4): the haze volume's
+ * test dials, each at today's volume to start, to measure what Pass 4's far cascade needs. Set as `sky({ air: { haze } })`.
+ */
+export function hazeTestGroup(): DialGroup {
+  const one = (key: keyof typeof HAZE_TEST, label: string, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial => {
+    const [min, max] = HAZE_TEST_RANGE[key];
+    return { kind: 'number', key: `air.haze.${key}`, label, note, min, max, step, unit, get: () => HAZE_TEST[key], set: (v) => tuneHazeTest({ [key]: v }), ...(text ? { text } : {}) };
+  };
+  return {
+    title: "The haze volume's tests",
+    note: "Measuring sticks for Pass 4's far cascade, each at today's volume to start: read the shadows' blocks and shimmer in rain at each setting, and the haze's cost in the frame report. Only a bigger volume fixing it says the volume is too coarse; the four taps fixing it, that it aliases. Moved, nothing is built: the volume is made again at its new size.",
+    dials: [
+      one('blur', 'Shadow over the cell', 1, '', "0 today: the clouds' shadow read at one point of each cell. 1: the mean of four points across the cell's own width and height (four times the shadow's reads)."),
+      one('grid', 'Columns', 1, '', '0 today, 32 by 32; 1 is 64 by 36, 2 is 96 by 54, 3 is 128 by 72 (the screen\'s shape): the cost grows with the columns.', (v) => {
+        const g = HAZE_GRIDS[Math.round(v)] ?? HAZE_GRIDS[0];
+        return `${g[0]} by ${g[1]}`;
+      }),
+      one('depth', 'Slices', 32, '', '32 today: the volume\'s slices out to 24 km (64 halves each one\'s depth).'),
+      one('sub', 'Steps a slice', 1, '', '2 today: the sub-steps between two slices (4 reads the shadow twice as often along the view).'),
+    ],
+  };
+}
+
 let registered = false;
 
 /** The air's groups put into the sky's set (once; the set reads them the first time the menu asks for it). */
@@ -169,12 +194,17 @@ export function registerAirDials(): void {
   if (registered) return;
   registered = true;
   SKY_DIAL_GROUPS.push(airOzoneGroup);
+  // Small fixes 1, item 4.
+  SKY_DIAL_GROUPS.push(hazeTestGroup);
   for (const [id, name] of AIR_DIAL_WORLDS) SKY_DIAL_GROUPS.push(() => airDialGroup(id, name));
 }
 
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite } }'];
-  return tuneAirDials(o as Record<string, unknown>);
+  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub } }'];
+  // Small fixes 1, item 4: the haze volume's test dials are no world's: taken out before the worlds' dials are read.
+  const { haze, ...worlds } = o as Record<string, unknown>;
+  const said = haze === undefined ? [] : tuneHazeTest(haze);
+  return Object.keys(worlds).length ? [...said, ...tuneAirDials(worlds)] : said;
 }

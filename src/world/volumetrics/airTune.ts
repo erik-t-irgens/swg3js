@@ -844,6 +844,18 @@ export const AIR_TUNE = {
     snowAlpha: 0.8,
   },
   /**
+   * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the weather's rain, snow and sandstorms and the client's smoke and dust
+   * lit by the scene's light, so a night's rain is dim rather than white. Both dials start at today's picture: the owner's to
+   * move by eye.
+   *   - `lit` 0: off, today's (every particle as it was, the kick-up's light as it was); 1 takes the see-through light;
+   *   - `floor` 0: the share of the noon look a particle keeps however dark the light (his call: rain that stays a little
+   *     visible at night for play), as the eye shows it.
+   */
+  seeThrough: {
+    lit: 0,
+    floor: 0,
+  },
+  /**
    * Water and lava (the fifth wave, the design's §2.9): the liquid tile of the atlas, the same solver over the cells
    * whose medium is water or lava, land its obstacle. Every number a dial; tagged by where it came from.
    */

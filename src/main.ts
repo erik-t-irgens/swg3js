@@ -349,6 +349,9 @@ import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
 import { COL, colourOf } from './core/palette';
+// Small fixes 1, items 1 and 5: the see-through light's console, and the textures' brightness measured.
+import { SEE_THROUGH, SEE_THROUGH_GLOW, tuneSeeThroughGlow } from './world/seeThrough.ts';
+import { ALBEDO_BANDS, albedoBand, albedoKindOf, albedoOf, albedoVerdict, baseColourInto, meanLinearInto } from './world/albedoMath.ts';
 import { applyTheme, themeById, THEMES } from './core/themes.ts';
 import { HudCanvas, OVERLAY_TUNE } from './ui/hudCanvas';
 import type { DialSet } from './ui/dials.ts';
@@ -1306,6 +1309,10 @@ class App {
   private readonly shaderWatch = new ProgramWatch();
   /** Said once a session, after the machine has been measured behind the first loading screen. */
   private shaderVerdictSaid = false;
+  /** Small fixes 1, item 5: the albedo's false-colour view laid over the screen (`__debug.albedo({ view })`), or null. */
+  private albedoView: HTMLCanvasElement | null = null;
+  /** Small fixes 1, item 5: each picture's mean linear colour, read once (by its texture's id); null where it cannot be read. */
+  private readonly albedoPictures = new Map<string, [number, number, number] | null>();
   /** The terrain's count of blocks made on the main thread, as the last frame left it (the frame report's). */
   private perfSyncMark = 0;
   /**
@@ -8053,25 +8060,7 @@ class App {
         ray.layers.enableAll();
         ray.far = far;
         ray.setFromCamera(new THREE.Vector2(0, 0), this.cam.camera);
-        const shown = (o: THREE.Object3D) => {
-          for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) return false;
-          return true;
-        };
-        const mine = (o: THREE.Object3D) => {
-          for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x === this.player.group) return true;
-          return false;
-        };
-        // What no view pass draws is not what the eye sees there: the shadow maps' own casters, the head first person hides,
-        // the heat haze's sources.
-        const drawn = (o: THREE.Object3D) => {
-          const m = o.layers.mask;
-          return !isShadowOnly(m) && !isShadowCast(m) && m !== 1 << FX_LAYERS.heat;
-        };
-        // A building's rooms and what stands in them are shown only inside the portal renderer's own passes and are hidden
-        // again between frames, when this runs: they count by what they are, never by `visible` (the bombed house's decals
-        // are furniture of its room).
-        const roomPiece = (o: THREE.Object3D) => isFurniture(o) || this.world.roomMeshOf(o) !== null;
-        const hits = ray.intersectObjects(this.scene.children, true).filter((h) => !(h.object as THREE.Sprite).isSprite && (shown(h.object) || roomPiece(h.object)) && !mine(h.object) && drawn(h.object));
+        const hits = this.drawnHits(ray);
         const c = this.world.layoutCenter;
         const loc = (v: THREE.Vector3) => (c ? [Math.round(gameToRawX(c.x, v.x) * 10) / 10, Math.round(v.y * 10) / 10, Math.round(gameToRawZ(c.z, v.z) * 10) / 10] : null);
         const m4 = new THREE.Matrix4();
@@ -8112,6 +8101,136 @@ class App {
         const out = { toi: 0, nx: 0, ny: 0, nz: 0, handle: -1 };
         const solid = this.physics.aimHit(o0.x, o0.y, o0.z, d.x, d.y, d.z, far, !!this.world.inside, out) ? { metres: Math.round(out.toi * 10) / 10, template: this.world.templateOfCollider(out.handle), at: loc(new THREE.Vector3(o0.x + d.x * out.toi, o0.y + d.y * out.toi, o0.z + d.z * out.toi)) } : null;
         return { under, solid, note: under.length ? '' : 'nothing drawn under the crosshair within reach (a placed copy far off may be a lower level: try __debug.near(80))' };
+      },
+      /**
+       * Small fixes 1, item 5 (`src/world/albedoMath.ts`; the cloud-light handoff's doc 09, part A, step 1): the textures'
+       * brightness, measured. The surface under the crosshair, out to `far` (2,000 m), found as `aimAt` finds it: its base
+       * colour (a mesh's material colour times its picture's mean, or, where the ray met the ground itself, the ground family's
+       * picture's mean), each texel decoded to linear light before the mean, its albedo (that colour's luminance) and the
+       * real-world range for its kind beside it. A surface whose base colour cannot be read (a material whose own program draws
+       * its colour, or a picture this cannot read) is "not measured", never a number. `albedo({ view: true })` lays a
+       * false-colour picture of the base colour over the screen (a snapshot of a grid of points, `cells` across: the palette's
+       * blue under 0.05, green to 0.5, yellow to 0.8, red over, the muted grey where nothing was measured),
+       * `albedo({ view: false })` takes it away. Reads only; nothing is built.
+       */
+      albedo: (opts: { view?: boolean; cells?: number; far?: number } = {}) => {
+        if (opts.view === false) {
+          this.albedoView?.remove();
+          this.albedoView = null;
+          return 'the albedo view is taken away';
+        }
+        const far = opts.far ?? 2000;
+        const ray = new THREE.Raycaster();
+        ray.layers.enableAll();
+        ray.far = far;
+        const n3 = (v: number) => Number(v.toPrecision(3));
+        const at = new THREE.Vector2();
+        const measure = (x: number, y: number) => {
+          at.set(x, y);
+          ray.setFromCamera(at, this.cam.camera);
+          const hit = this.drawnHits(ray).at(0);
+          if (!hit) return null;
+          const o = hit.object as THREE.Mesh;
+          const metres = n3(hit.distance);
+          const p = hit.point;
+          // The ground itself (a near chunk or a far tile): its family's own picture, its material's slots being no part of it.
+          if (this.world.isGroundMesh(o)) {
+            const g = this.world.groundAlbedoAt(p.x, p.z);
+            if (!g) return { what: 'ground', name: 'no family here', metres, measured: false as const, why: "the ground names no family with a picture here: not measured" };
+            const a = albedoOf(g.rgb);
+            const kind = albedoKindOf(g.name);
+            return { what: 'ground', name: g.name ?? `family ${g.family}`, metres, measured: true as const, baseColour: g.rgb.map(n3), albedo: n3(a), kind: kind ? kind.kind : null, realRange: kind ? [kind.low, kind.high] : null, verdict: albedoVerdict(a, kind), band: albedoBand(a) };
+          }
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          const mat = (mats[hit.face?.materialIndex ?? 0] ?? mats[0]) as (THREE.Material & { color?: THREE.Color; map?: THREE.Texture | null; colorNode?: unknown }) | undefined;
+          const name = `${mat?.name || mat?.type || ''} ${mat?.map?.name ?? ''}`.trim() || o.name || o.type;
+          // A colour its own program draws (no colour slot, a node of its own, or a stand-in of ours on WebGPU: the rings,
+          // the lava, the sky, the particles) is not in its slots, and a picture this cannot read is no mean: not measured.
+          const c = mat && mat.color instanceof THREE.Color ? mat.color : null;
+          if (!mat || !c || !!mat.colorNode || typeof mat.userData.gpuStandIn === 'function') return { what: 'mesh', name, metres, measured: false as const, why: 'its own program draws its colour: not measured' };
+          const colour = [c.r, c.g, c.b];
+          const picture = mat.map ? this.albedoPictureMean(mat.map) : null;
+          if (mat.map && !picture) return { what: 'mesh', name, metres, measured: false as const, materialColour: colour.map(n3), why: 'a picture this cannot read (compressed or not loaded): not measured' };
+          const base = baseColourInto(colour, picture, [0, 0, 0]);
+          const a = albedoOf(base);
+          const kind = albedoKindOf(name) ?? albedoKindOf(o.name);
+          return { what: 'mesh', name, metres, measured: true as const, materialColour: colour.map(n3), pictureMean: picture ? picture.map(n3) : null, baseColour: base.map(n3), albedo: n3(a), kind: kind ? kind.kind : null, realRange: kind ? [kind.low, kind.high] : null, verdict: albedoVerdict(a, kind), band: albedoBand(a) };
+        };
+        const centre = measure(0, 0);
+        const bands = ALBEDO_BANDS.map((b) => `${b.words}: ${b.colour}`);
+        if (opts.view !== true) return { under: centre ?? 'nothing drawn under the crosshair within reach', bands, note: 'base colour only, in linear light: no light, no fog, no tone curve' };
+        // The false-colour view: a grid of points, each the albedo's band in the palette's colour, laid over the screen.
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const across = Math.max(8, Math.min(160, Math.round(opts.cells ?? 48)));
+        const down = Math.max(4, Math.round((across * h) / Math.max(1, w)));
+        this.albedoView?.remove();
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        cv.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:50';
+        const g2 = cv.getContext('2d')!;
+        const counts = [0, 0, 0, 0];
+        let misses = 0;
+        let unread = 0;
+        for (let j = 0; j < down; j++) {
+          for (let i = 0; i < across; i++) {
+            const m = measure(((i + 0.5) / across) * 2 - 1, 1 - ((j + 0.5) / down) * 2);
+            if (!m) {
+              misses++;
+              continue;
+            }
+            g2.globalAlpha = 0.6;
+            if (m.measured) {
+              counts[m.band]++;
+              g2.fillStyle = colourOf(COL[ALBEDO_BANDS[m.band].colour]);
+            } else {
+              unread++;
+              g2.fillStyle = colourOf(COL.muted);
+            }
+            g2.fillRect((i * w) / across, (j * h) / down, Math.ceil(w / across), Math.ceil(h / down));
+          }
+        }
+        g2.globalAlpha = 1;
+        g2.fillStyle = colourOf(COL.panel);
+        g2.fillRect(12, 12, 300, 26 + 20 * (ALBEDO_BANDS.length + 1));
+        g2.font = '13px sans-serif';
+        g2.fillStyle = colourOf(COL.ink);
+        g2.fillText('Base colour albedo (a snapshot: it does not follow the view)', 20, 30);
+        const legend = (colour: string, words: string, k: number): void => {
+          g2.fillStyle = colour;
+          g2.fillRect(20, 40 + 20 * k, 12, 12);
+          g2.fillStyle = colourOf(COL.ink);
+          g2.fillText(words, 40, 51 + 20 * k);
+        };
+        ALBEDO_BANDS.forEach((b, k) => legend(colourOf(COL[b.colour]), `${b.words}: ${counts[k]} points`, k));
+        legend(colourOf(COL.muted), `not measured: ${unread} points`, ALBEDO_BANDS.length);
+        document.body.appendChild(cv);
+        this.albedoView = cv;
+        return { under: centre, view: { across, down, counts: Object.fromEntries(ALBEDO_BANDS.map((b, k) => [b.words, counts[k]])), notMeasured: unread, sky: misses }, note: 'albedo({ view: false }) takes it away' };
+      },
+      /**
+       * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the see-through light this frame (the weather's and the alpha quads'
+       * factors, the light's share of the reference noon's, the eye's make-up), its dials, the glow names, and every playing
+       * emitter and ribbon of the world's, the weather's, the ships', the weapons' and the shuttles' sets with what the light
+       * does to each. `seeThrough({ glow: [...], not: [...] })` replaces a list of names, `'shipped'` puts one back.
+       */
+      seeThrough: (opts: { glow?: string[] | 'shipped'; not?: string[] | 'shipped' } = {}) => {
+        const said = tuneSeeThroughGlow(opts);
+        const n3 = (v: number) => Number(v.toPrecision(3));
+        const S = SEE_THROUGH;
+        const shuttles = this.shuttleFx ? this.shuttleFx.seeThroughBatches().map((b) => ({ set: 'shuttles', ...b })) : [];
+        return {
+          dials: { ...AIR_TUNE.seeThrough },
+          on: S.on,
+          weather: Array.from(S.weather, n3),
+          alpha: Array.from(S.alpha, n3),
+          lightOverNoon: n3(S.share),
+          eyeMakeUp: n3(S.eye),
+          glow: { words: [...SEE_THROUGH_GLOW.words], not: [...SEE_THROUGH_GLOW.not] },
+          batches: [...this.world.seeThroughBatches(), ...shuttles],
+          ...(said.length ? { said } : {}),
+        };
       },
       /** The colour grade now: what the sky gave, the planet's look, the terms and parameters, how far it still lags the sky, and the room weight. `grade({ compare: 0.5 })` splits the screen (ungraded on the left), `grade({ look: { gloom: 0.3 } })` tries a look live and logs the line for the table, `grade({ look: {} })` shows the planet with none and `grade({ look: null })` puts it back; `freeze`, `params` and `room` force the rest. */
       grade: (
@@ -14363,6 +14482,64 @@ class App {
     this.world.farCards?.applyCast();
     if (this.cam) this.world.grass?.applyCast(this.cam.camera.position);
     if (CARD_LIGHT_TUNE.shadow !== leavesWere) this.world.applyCardShadow();
+  }
+
+  /**
+   * What a ray from the camera meets that the eye sees there, nearest first (`__debug.aimAt`'s and `__debug.albedo`'s one rule):
+   * no sprite, nothing hidden (a building's rooms and what stands in them aside: the portal renderer shows them only inside its
+   * own passes and hides them again between frames, when this runs, so they count by what they are, never by `visible`, the
+   * bombed house's decals being furniture of its room), nothing of the player's own figure, and nothing no view pass draws (the
+   * shadow maps' own casters, the head first person hides, the heat haze's sources). The console's, never a frame's.
+   */
+  private drawnHits(ray: THREE.Raycaster): THREE.Intersection[] {
+    const shown = (o: THREE.Object3D) => {
+      for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) return false;
+      return true;
+    };
+    const mine = (o: THREE.Object3D) => {
+      for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x === this.player.group) return true;
+      return false;
+    };
+    const drawn = (o: THREE.Object3D) => {
+      const m = o.layers.mask;
+      return !isShadowOnly(m) && !isShadowCast(m) && m !== 1 << FX_LAYERS.heat;
+    };
+    const roomPiece = (o: THREE.Object3D) => isFurniture(o) || this.world.roomMeshOf(o) !== null;
+    return ray.intersectObjects(this.scene.children, true).filter((h) => !(h.object as THREE.Sprite).isSprite && (shown(h.object) || roomPiece(h.object)) && !mine(h.object) && drawn(h.object));
+  }
+
+  /**
+   * Small fixes 1, item 5 (`__debug.albedo`): a picture's mean linear colour, each texel decoded from sRGB (where the picture is
+   * sRGB) before the mean (`albedoMath.ts`): its bytes where it holds them, else drawn small (64 by 64, one texel a cell: the
+   * canvas's smoothing off, since a smoothed downscale averages the encoded values before the decode, the very bias the mean
+   * of decoded texels avoids) into a canvas and read back. Null for a picture this cannot read (compressed, or not loaded).
+   * Kept by the texture's id. The console's, never a frame's.
+   */
+  private albedoPictureMean(t: THREE.Texture): [number, number, number] | null {
+    const kept = this.albedoPictures.get(t.uuid);
+    if (kept !== undefined) return kept;
+    let mean: [number, number, number] | null = null;
+    const srgb = t.colorSpace === THREE.SRGBColorSpace;
+    try {
+      const img = t.image as { data?: ArrayLike<number>; width?: number; height?: number } | null;
+      if ((t as THREE.CompressedTexture).isCompressedTexture) mean = null;
+      else if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
+        const step = Math.max(1, Math.floor((img.width * img.height) / 4096));
+        mean = meanLinearInto(img.data, 0, img.width * img.height * 4, step, srgb, [0, 0, 0]);
+      } else if (img && img.width && img.height) {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 64;
+        const g = c.getContext('2d', { willReadFrequently: true })!;
+        g.imageSmoothingEnabled = false;
+        g.drawImage(img as CanvasImageSource, 0, 0, 64, 64);
+        mean = meanLinearInto(g.getImageData(0, 0, 64, 64).data, 0, 64 * 64 * 4, 1, srgb, [0, 0, 0]);
+      }
+    } catch {
+      mean = null;
+    }
+    this.albedoPictures.set(t.uuid, mean);
+    return mean;
   }
 
   /** `__debug.air`: the moving air in numbers, its tune, its test sources and its probes (`src/world/volumetrics/`). */
@@ -26488,6 +26665,8 @@ class App {
   private travelRigs: Record<string, TravelRig> = {};
   /** The shuttles drawn with their rigs, made the first time a world has one to draw. */
   private shuttleRigs: ShuttleRigs | null = null;
+  /** Their flames' and smoke's particle set (`rigsOf`), kept for the console's `seeThrough()`; null until the rigs are made. */
+  private shuttleFx: ParticleEffects | null = null;
   private readonly moverRoots: THREE.Object3D[] = [];
 
   private rigsOf(): ShuttleRigs {
@@ -26501,7 +26680,7 @@ class App {
       // as the ships' and the weapons' are, so the world's own scan joins their batches to the portal
       // renderer and compiles them. Named from the root of the packs, because a rig's effects are
       // converted once for every world, beside the rigs in `travel/`.
-      fx: new ParticleEffects(this.world.scene, `${import.meta.env.BASE_URL}assets-private/`),
+      fx: (this.shuttleFx = new ParticleEffects(this.world.scene, `${import.meta.env.BASE_URL}assets-private/`)),
       renderer: this.renderer,
       audio: this.audio,
       // The room a shuttle indoors stands in (Theed's hangar), numbered as every other sound's is. Asked
