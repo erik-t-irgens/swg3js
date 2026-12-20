@@ -36,7 +36,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, traceSizeOf } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -68,7 +68,8 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
-// The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march.
+// The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march; and each four by
+// four tile's turn of its even steps' shares, from the mask's value at the tile (`tileShareOf`).
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
 import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
 // (The bake's operations keep the empty-air jump's form, `JumpOps`.)
@@ -78,10 +79,10 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /**
  * The blue-noise mask as a picture (half floats, read texel by texel, repeating), made once a session the first time a march graph
- * is built, behind the clouds' own build (never in a frame).
+ * is built, behind the clouds' own build (never in a frame). (The node tests read its texels as the card is handed them.)
  */
 let blueTex: THREE.DataTexture | null = null;
-function blueNoiseTexture(): THREE.DataTexture {
+export function blueNoiseTexture(): THREE.DataTexture {
   if (blueTex) return blueTex;
   const r = blueNoiseRanks(BLUE_SIZE);
   const h = new Uint16Array(r.length);
@@ -98,7 +99,8 @@ function blueNoiseTexture(): THREE.DataTexture {
   return t;
 }
 
-// (The mask is read for the far steps alone, the even part keeping his Bayer share of a step.)
+// (The mask is read for the far steps' fraction, and at each four by four tile's place for that tile's shift of its even steps' Bayer
+// shares, `tileShift`.)
 
 const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
@@ -178,10 +180,10 @@ export interface CloudMarchUniforms {
   /** (the trace's width, its height, the far steps' phase this frame (`writeFarPhase`), the start offset on). */
   tr: THREE.Vector4;
   /**
-   * (steps, the even steps' most in-band length, the start share, the far steps' share of their distance), (the most far steps,
-   * reach, light reach, least transmittance), (his fade's height, depth match, air front, his fade's k): his (`evenReach` and
-   * `fadeBase` times the scale, `fadeElev`), `startShare` (a share of each step, unscaled), `grow` and `farSteps` (the far steps'
-   * shortest and longest are t14.yz).
+   * (the tile's shift of its start shares, the even steps' most in-band length, the start share, the far steps' share of their
+   * distance), (the most far steps, reach, light reach, least transmittance), (his fade's height, depth match, air front, his fade's
+   * k): `tileShift` (a share, unscaled), his (`evenReach` and `fadeBase` times the scale, `fadeElev`), `startShare` (a share of each
+   * step, unscaled), `grow` and `farSteps` (the far steps' shortest and longest are t14.yz).
    */
   t0: THREE.Vector4;
   t1: THREE.Vector4;
@@ -410,11 +412,13 @@ export function writeDials(u: CloudMarchUniforms): void {
   // scaled: the reach (what can be seen), the scene's depth match, and every share and optical depth.
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
-  // (t0.x is written by nothing: no program reads it. The steps the march reads are `st.x` and `st.y`, `writeWayInto`'s.)
   // His march's most in-band length, times the scale (cloud metres); how far into its own step a sample may sit, a share of the step
-  // (so unscaled: the step is cloud metres already).
+  // (so unscaled: the step is cloud metres already); and how far each tile's shares are moved on by its own blue-noise value
+  // (`tileShift`, a share, unscaled: `tileShareOf`), in t0.x, which no program read before it (the steps the march reads are `st.x`
+  // and `st.y`, `writeWayInto`'s).
   t0.y = sc * T.evenReach;
   t0.z = T.startShare;
+  t0.x = T.tileShift;
   // Past the even part, the far steps: their share of the distance (a share, unscaled), their count, and their shortest and longest,
   // times the scale.
   t0.w = T.grow;
@@ -1866,7 +1870,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const QS = g(CLOUD_RU.qs);
   const depth = texture(s.depth);
   const curl = texture(s.noise.curl);
-  // The blue-noise mask the far steps' fraction is read from (its value plus the far phase, `jit`).
+  // The blue-noise mask the far steps' fraction is read from (its value plus the far phase, `jit`), and each four by four tile's shift
+  // of its near start shares (its value at the tile's place, `tileShareOf`).
   const blue = texture(blueNoiseTexture());
   // The look wave, round 1: the light's new numbers and the sky's light numbers.
   const L7 = g(u.l7);
@@ -2058,12 +2063,18 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // places through every step, where his 5 m start offset moved them by a sliver of a step and left the even steps' slices whole.
     // Held: a pixel's own ray keeps its place's share, but under the fill-in the neighbours' rays it leans toward between its own frames
     // change share each frame (`startShare`'s note) (`jitter`, TR.w, 0: every sample at its step's start).
+    // Each four by four tile turns that share round by whole sixteenths, by its own value in the far steps' blue-noise mask (read at
+    // the tile's place over the mask, so neither the frame nor the march moves it) times `tileShift` (T0.x), wrapped to one
+    // (`tileShareOf`): the rays marched in one frame do not share one offset, every share is still one of the sixteen Bayer shares,
+    // and each tile's sixteen places still take all sixteen. At `tileShift` 0 the share is the frame's place's (or its own) to the bit.
     const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
     const evenLen = min(inBand, T0.y).toVar('swgCloudEvenLen');
     const ds = evenLen.div(max(float(steps), 1)).toVar('swgCloudDs');
     const placeIn = fract(tp.mul(0.25)).mul(4);
     const ownShare = float(BAYER_K.element(int(placeIn.y.mul(4).add(placeIn.x))));
-    const startAt = T0.z.mul(select(quarter, RU.y, ownShare)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
+    const tile = floor(tp.mul(0.25));
+    const tileBlue = float(blue.load(ivec2(tile.x.mod(BLUE_SIZE), tile.y.mod(BLUE_SIZE))).x);
+    const startAt = T0.z.mul(tileShareOf(JUMP_NODE, select(quarter, RU.y, ownShare), tileBlue, T0.x)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
@@ -2443,7 +2454,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, Tout)), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  // (Its pictures: the scene's depth, the blue noise the far steps' jitter is read from, the curl, the map's rings near and far and their
+  // (Its pictures: the scene's depth, the blue noise of the far jitter and tiles' turns, the curl, the map's rings near and far and their
   // third slices, the storms' pages, his recipe's shape, detail and curl, the air's transmittance and multiple-scattering tables, and a
   // bake program's bake: by its code 13 textures and 11 samplers, a bake program 14 and 12. The count is the program's own as the census
   // reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it.

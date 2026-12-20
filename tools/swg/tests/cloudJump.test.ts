@@ -16,8 +16,9 @@
 //      at the high deck's heights too;
 //   4. off is the build before's: the skip, always on, with the slots not yet valid or the warp past the borders, every uniform
 //      `writeDials`, the reach and `writeWayInto` write is the recorded build's at its most steps to the bit (the jump's lane its 0.5;
-//      t0.x, which no program reads and nothing writes now, aside; the starts moved since held at the recorded ones; the four lanes
-//      the droplets' light took held to its fit instead); with its slots valid the jump's lane alone moves;
+//      t0.x, the steps' lane in the recorded build and the tile's shift now, aside and held to its dial; the starts moved since held at
+//      the recorded ones; the four lanes the droplets' light took held to its fit instead); with its slots valid the jump's lane alone
+//      moves;
 //   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
 //      step's own end and its rule, under its lane, in the program with the jump alone (the program without it has none of it); the walk
 //      and the landing call the shared functions; the map's computes gather, reset and bound with them, and are warmed with the map's;
@@ -833,7 +834,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
     return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
   };
-  // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.) The light scattered once is
+  // (t0.x carries the tile's turn of its start shares, `tileShift`, held below to the dial; the recorded build wrote its steps there,
+  // which no program read.) The light scattered once is
   // the droplets' fit since 15 December, a writer the recorded build did not have (its two lobes' three dials stood in l2.xyz, and
   // l13.x was free): those four lanes (`leanLanes.ts`' `DROPLET_LANES`) are held to the fit itself below, and left out of the
   // comparison with the build before. So is t14.x, free in the recorded build and the near fog's reach since the clouds' rebuild's wave 6b
@@ -902,6 +904,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(u.l2.x === fit.spikeG && u.l2.y === fit.draineG && u.l2.z === fit.draineShare && u.l13.x === fit.draineAlpha, `the four lanes the droplets' light took (l2.xyz, l13.x) hold its fit at ${L.droplet} micrometres to the bit`);
   const SC = await load(NEW, 'sky/clouds/cloudScale.ts');
   ok(u.t14.x === T.nearFogReach * SC.CLOUD_SCALE[0] && JUMP_BASE.start.some(([k, v]) => k === 'u.t14.x' && v === 0.5), `the lane the near fog's reach took (t14.x, free in the recorded build) holds the reach times the scale (${u.t14.x})`);
+  ok(u.t0.x === T.tileShift && T.tileShift === 1, `the lane the tile's turn took (t0.x, the recorded build's steps, which no program read) holds "Offset differs per tile" itself, unscaled (${u.t0.x})`);
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {

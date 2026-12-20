@@ -10,8 +10,9 @@
 // the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw); and written anew, his march's
 // numbers in the near step's and the near reach's lanes (t0.y, t0.z), his fade's k in the most growth's (t2.w) and his exit, 0.001
 // (t1.w): each held by its own test (`cloud2016.test.ts`); and the density's count of the cover over the tops, `growOverTops`' t11.y,
-// written no longer with the count that read it (`cloudBands.test.ts`). The steps' lane no program read, t0.x, written by nothing
-// now; and the steps the march reads, st.xy, written by `writeWayInto` alone (the tier's own steps
+// written no longer with the count that read it (`cloudBands.test.ts`). The steps' lane no program read, t0.x, written anew with
+// the tile's shift of its start shares (`tileShift`, a share, held by `cloud2016.test.ts` and
+// `cloudJump.test.ts`); and the steps the march reads, st.xy, written by `writeWayInto` alone (the tier's own steps
 // `writeReachInto` wrote there first were overwritten before any read): left out where a test's frame runs no way (`leanAligned`'s
 // `way`). Every other lane is held by its name, so a lane moved or dropped by mistake still shows.
 //
