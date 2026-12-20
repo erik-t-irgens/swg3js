@@ -2,7 +2,7 @@
 // onto ours). The rules the card follows are run here as numbers where they are one rule for both (`bayerPlaceInto`, `writeFarPhase`,
 // `quarterOf`, `freshShareOf`, `farFreshOf`, `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `horizonFadeOf`,
 // `farStepOf`, and the clouds' rebuild's wave 6's `nearCutOf` (its near fog's reach wave 6b's), `pastShareOf`, `historyPointOf`,
-// `handedOnOf`, `nearFogMarkOf`, `nearFogShareOf`); node builds no WGSL, so what
+// `handedOnOf`, `nearFogMarkOf`, `nearFogShareOf`, and the steady samples' `steadyShareOf`, section 1c); node builds no WGSL, so what
 // only the card runs (the march's steps and its offset among them) is pinned as the files' own text. What still holds of the march
 // before his (the patches out, four programs, the most steps, flying drawn as on foot) is kept below.
 //
@@ -10,10 +10,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { JUMP_NUM, type JumpOps } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_U, FAR_PHASE_STEP, writeDials, writeFarPhase } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
@@ -64,7 +64,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // step's lead into it (the even step and the start share, then the far step and the far fraction), so the far part's first step
   // starts where the even part's last ended.
   ok(/const t = float\(tEnter\)\.toVar\('swgCloudTT'\);/.test(graph) && /const rest = float\(0\)\.toVar\('swgCloudRest'\);/.test(graph) && /const dsNow = float\(ds\)\.toVar\('swgCloudDsNow'\);/.test(graph), 'the ray starts at its entry, no step behind it, its step the even one');
-  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = float\(ds\)\.toVar\('swgCloudLen'\);\n\s*If\(far, \(\) => \{\n\s*len\.assign\(farStepOf\(JUMP_NODE, t\.add\(rest\), T0\.w, T14\.y, T14\.z, dsNow, T14\.w, endT, float\(steps\.add\(farN\)\.sub\(cs\)\)\)\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share, or past the ray's steps the far rule (`farStepOf`, the tests' own below: from where the step starts, the step before it and the far steps left), its far fraction; the advance the last step's rest and this one's lead");
+  ok(/const far = cs\.greaterThanEqual\(steps\);/.test(loop) && /const len = float\(ds\)\.toVar\('swgCloudLen'\);\n\s*If\(far, \(\) => \{\n\s*len\.assign\(farStepOf\(JUMP_NODE, t\.add\(rest\), T0\.w, T14\.y, T14\.z, dsNow, T14\.w, endT, float\(steps\.add\(farN\)\.sub\(cs\)\)\)\);/.test(loop) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T0\.x\)\)\)\.toVar\('swgCloudLead'\);/.test(loop) && /t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(loop), "each step: the even step with its start share faded by where it starts (`steadyShareOf`, section 1c), or past the ray's steps the far rule (`farStepOf`, the tests' own below: from where the step starts, the step before it and the far steps left), its far fraction; the advance the last step's rest and this one's lead");
   ok(/const endT = min\(maxT, iv\.reduce\(\(a: Any, v: Any\) => max\(a, v\.y\), float\(0\)\)\)\.toVar\('swgCloudEndT'\);/.test(graph) && /u\.t14\.w = T\.stepGrowth;/.test(march) && CLOUD_TUNE.stepGrowth === 0.1 && CLOUD_TUNE_RANGE.stepGrowth[0] > 0, "the ray's end the far rule reaches for is its last band's end within the reach or the scene's surface; the step's growth (0.1 to start) goes to the card in t14.w");
   ok(/Loop\(\{ start: int\(0\), end: int\(CLOUD_STEPS_MOST \+ FAR_STEPS_MOST\)/.test(graph) && /If\(cs\.greaterThanEqual\(steps\.add\(farN\)\)\.or\(T\.lessThan\(T1\.w\)\), \(\) => \{\n\s*Break\(\);/.test(loop) && /const farN = int\(T1\.x\);/.test(graph), 'the loop has room for the far steps past the even ones, and stops at the ray\'s steps and `farSteps`, or under the exit');
   // The far fraction: the pixel's blue-noise value moved on by the far steps' phase (`tr.z`, `writeFarPhase`, below), wrapped to one
@@ -74,10 +74,10 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   {
     // Every reader of the far fraction (the trap of the moving phase: the skip must still draw the march's picture to the byte). The
     // graph declares `jit` once; every far step's lead, the dry loop's and the march's, reads it, and nothing else reads `tr.z`.
-    const leads = [...code.matchAll(/select\((\w+), (\w+), startAt\)/g)].map((m) => `${m[1]}:${m[2]}`);
+    const leads = [...code.matchAll(/select\((\w+), (\w+), steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T0\.x\)\)/g)].map((m) => `${m[1]}:${m[2]}`);
     const jitDecl = (code.match(/const jit = /g) ?? []).length;
     const jitReads = (code.match(/\bjit\b/g) ?? []).length - jitDecl;
-    ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 2 && (code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, startAt\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}), and the far phase by it alone`);
+    ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 2 && (code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T0\.x\)\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T0\.x\)\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}), and the far phase by it alone`);
   }
   ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale");
   ok(CLOUD_TUNE.grow === 0.016 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts: his eye's 1.6% (re-pinned from 2.5%), 30 m and 900 m, 128 of them at most, all the loop is built for");
@@ -175,15 +175,16 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // The card's arithmetic: float32 at every operation the march's sums take; its choices and comparisons exact.
   const F32: JumpOps<number> = { ...JUMP_NUM, k: (v) => f(v), add: (a, b) => f(a + b), sub: (a, b) => f(a - b), mul: (a, b) => f(a * b), div: (a, b) => f(a / b) };
   // A ray's first samples in its first band as the card's loop places them (`t.addAssign(rest.add(lead))`, `rest.assign(len.sub(lead))`,
-  // the lead the even step times the start share), in float32; the loop's own lines held as its text here, so a change to the advance
-  // fails this suite too, not only `cloudJump.test.ts`.
-  ok(/const lead = len\.mul\(select\(far, jit, startAt\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /If\(t\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);/.test(loop), "the march's sample advance is the one modelled below: the step's lead the start share into it, the rest carried on, and the ray ended at its surface before the sample is taken");
+  // the lead the even step times the start share, faded by where the step starts: `steadyShareOf`, the game's own, here with the steady
+  // samples' reach at nought, where it hands back the start share itself, section 1c), in float32; the loop's own lines held as its text
+  // here, so a change to the advance fails this suite too, not only `cloudJump.test.ts`. (Section 1c runs the reach above nought.)
+  ok(/const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T0\.x\)\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /If\(t\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);/.test(loop), "the march's sample advance is the one modelled below: the step's lead the start share into it (faded by where the step starts), the rest carried on, and the ray ended at its surface before the sample is taken");
   const samplesOf = (tEnter: number, ds: number, startAt: number, n: number): number[] => {
     let t = f(tEnter);
     let rest = 0;
     const out: number[] = [];
     for (let k = 0; k < n; k++) {
-      const lead = f(f(ds) * f(startAt));
+      const lead = f(f(ds) * steadyShareOf(F32, f(startAt), f(t + rest), 0));
       t = f(t + f(rest + lead));
       rest = f(f(ds) - lead);
       out.push(t);
@@ -560,6 +561,280 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     const justOver = handedOnOf(JUMP_NUM, m * 1.01, m);
     const depth5 = handedOnOf(JUMP_NUM, Math.exp(-5), m);
     ok(justOver < 2e-5 && near(depth5, (Math.exp(-5) - m) / (1 - m), 1e-15) && depth5 > 0.005, `continuous at the stop (${justOver.toExponential(2)} just past it), and through a depth of 5 it hands on ${depth5.toFixed(5)} of the ${Math.exp(-5).toFixed(5)} the march found`);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ 1c. steady samples near you
+// (`pass3-design/clouds-rebuild/OFFSET.md`: an even step that starts within the steady samples' reach, `steadyNear` times the clouds'
+// scale in the march's t0.x, samples at its start on every frame; past it the start share fades in, whole at twice the reach;
+// `steadyShareOf`, the game's, run here over the plain numbers and the card's float32. Only the sample moves inside its step, so the
+// steps tile the ray as before. At a reach of nought the march is the one before the steady samples to the bit: its two lead lines,
+// held below to the hashes recorded from them, are the step times the start share, which `stepsOf`'s `old` works.)
+{
+  const f = Math.fround;
+  const F32: JumpOps<number> = { ...JUMP_NUM, k: (v) => f(v), add: (a, b) => f(a + b), sub: (a, b) => f(a - b), mul: (a, b) => f(a * b), div: (a, b) => f(a / b) };
+  const opsOf: [string, JumpOps<number>][] = [['numbers', JUMP_NUM], ['float32', F32]];
+  const SN = CLOUD_TUNE.steadyNear;
+  // The rule as its file writes it: the start share times a fade by where the step starts, chosen only where the reach is over nought,
+  // so at nought the share itself comes back with no arithmetic on it; the card's choice (`JUMP_NODE.pick`) is WGSL's select, which
+  // hands back one of its two values as it stands. The march's two leads (the step's and the skip's dry step's) call it alike, with the
+  // reach from t0.x, its only reads; the far steps keep their own fraction (section 1).
+  {
+    const tune = src('sky/clouds/cloudTune.ts');
+    const at = tune.indexOf('export function steadyShareOf<N>(o: JumpOps<N>, share: N, at: N, steady: N): N {');
+    const body = tune.slice(at, tune.indexOf('\n}\n', at));
+    const call = 'steadyShareOf(JUMP_NODE, startAt, t.add(rest), T0.x)';
+    const calls = code.split(call).length - 1;
+    const t0xReads = (code.match(/\bT0\.x\b/g) ?? []).length;
+    const startAtReads = (code.match(/\bstartAt\b/g) ?? []).length;
+    ok(at > 0 && body.includes('const fade = o.clamp01(o.div(o.sub(at, steady), o.max(steady, o.k(1e-6))));') && body.includes('return o.pick(o.gt(steady, o.k(0)), share, o.mul(share, fade));') && /pick: \(c, a, b\) => select\(float\(c\)\.greaterThan\(0\.5\), b, a\),/.test(march) && /gt: \(a, b\) => select\(float\(a\)\.greaterThan\(b\), float\(1\), float\(0\)\),/.test(march) && calls === 2 && t0xReads === 2 && startAtReads === 3, `the steady share is the start share times a fade by where the step starts, chosen only where the reach is over nought (at nought the card's select hands back the start share itself); the march's step and the skip's dry step call it alike (${calls} calls, t0.x read ${t0xReads} times, the start share ${startAtReads - 1})`);
+    // With that one call taken back out, each lead is the line before the steady samples, held to the hash recorded from that line
+    // (sha1, base64), so a reach of nought leaves the card's arithmetic as it stood, and `stepsOf`'s `old` below works that line.
+    const wasOf = (re: RegExp): string => (re.exec(code)?.[1] ?? '').split(call).join('startAt');
+    const hashOf = (s: string): string => createHash('sha1').update(s).digest('base64').slice(0, 16);
+    const wasLead = wasOf(/const lead = (.*)\.toVar\('swgCloudLead'\);/);
+    const wasDry = wasOf(/const leadD = (.*)\.toVar\('swgCloudDryLead'\);/);
+    ok(wasLead === 'len.mul(select(far, jit, startAt))' && hashOf(wasLead) === 'YBXQ95DLR6bMMjIa' && wasDry === 'lenD.mul(select(farD, jit, startAt))' && hashOf(wasDry) === '8HIalTSHeleM5Mji', `with the steady share's call taken out, the step's lead and the dry step's are the lines before the steady samples (${hashOf(wasLead)}, ${hashOf(wasDry)}): the step times the start share`);
+  }
+  // Over both operations types: at a reach of nought the share itself to the bit; within the reach nought; from twice it the share to
+  // the bit; between, the straight fade, never past the share.
+  {
+    const shares: number[] = [];
+    for (const s of [1, 0.5, 0.3]) for (const v of BAYER_SHARE) shares.push(s * v);
+    const ats = [0, 0.3, 1, 12, 29.999, 30, 30.001, 45.5, 59.999, 60, 60.001, 75, 90, 119.999, 120, 120.001, 150, 299, 300, 600, 601, 1200, 12_000, 1e9];
+    const reaches = [0.001, 0.5, 30, 60, 120, 150, 300, 600];
+    let all = 0;
+    let atNought = 0;
+    let within = 0;
+    let past = 0;
+    let between = 0;
+    let checked = 0;
+    const bad: string[] = [];
+    for (const [name, o] of opsOf) {
+      for (const s0 of shares) {
+        const s = o.k(s0);
+        for (const a0 of ats) {
+          const a = o.k(a0);
+          all++;
+          if (Object.is(steadyShareOf(o, s, a, o.k(0)), s)) atNought++;
+          else bad.push(`${name}: share ${s0} at ${a0} with a reach of nought`);
+          for (const d0 of reaches) {
+            const d = o.k(d0);
+            const v = steadyShareOf(o, s, a, d);
+            checked++;
+            if (a <= d) {
+              if (v === 0) within++;
+              else bad.push(`${name}: share ${s0} at ${a0} within ${d0}: ${v}`);
+            } else if (a >= 2 * d) {
+              if (Object.is(v, s)) past++;
+              else bad.push(`${name}: share ${s0} at ${a0}, twice ${d0} or past: ${v}`);
+            } else if (v >= 0 && v <= s && Math.abs(v - (s * (a - d)) / d) <= 1e-6 * s + 1e-12) between++;
+            else bad.push(`${name}: share ${s0} at ${a0} in the fade of ${d0}: ${v}`);
+          }
+        }
+      }
+    }
+    ok(atNought === all && within + past + between === checked && within > 0 && past > 0 && between > 0, `over ${all} cases of share, place and operations type a reach of nought hands back the share itself to the bit; at ${checked / all} reaches each, nought within the reach (${within}), the share to the bit from twice it (${past}), the straight fade between (${between})${bad.length ? `: ${bad.slice(0, 4).join('; ')}` : ''}`);
+    // No seam: swept through the fade in thousandths of the reach, the share never falls and never jumps by more than the fade's own
+    // slope a step of the sweep.
+    let rises = true;
+    let worst = 0;
+    for (const [, o] of opsOf) {
+      for (const d0 of [30, 60, 300]) {
+        const s = o.k(15 / 16);
+        let prev = steadyShareOf(o, s, o.k(0), o.k(d0));
+        for (let i = 1; i <= 3000; i++) {
+          const v = steadyShareOf(o, s, o.k((i * d0) / 1000), o.k(d0));
+          rises = rises && v >= prev;
+          worst = Math.max(worst, v - prev);
+          prev = v;
+        }
+      }
+    }
+    ok(rises && worst <= (15 / 16) / 1000 + 1e-6, `no seam: through the fade the share only rises, by at most ${worst.toExponential(3)} a thousandth of the reach (the fade's own slope, ${((15 / 16) / 1000).toExponential(3)})`);
+  }
+  // One ray's even steps as the card's loop takes them (the advance held as its text in sections 1 and 1b): the step starts at the last
+  // sample plus its rest, its lead the step times the share there (the game's `steadyShareOf`, or with `old` the line before the steady
+  // samples, held to its hash above: the step times the start share), the sample the last plus the rest and the lead, the rest the
+  // step less the lead.
+  type Step = { start: number; at: number; len: number; lead: number; rest: number };
+  const stepsOf = (o: JumpOps<number>, tEnter: number, ds: number, share: number, n: number, steady: number, old = false): Step[] => {
+    const out: Step[] = [];
+    const len = o.k(ds);
+    const s = o.k(share);
+    let t = o.k(tEnter);
+    let rest = o.k(0);
+    for (let k = 0; k < n; k++) {
+      const start = o.add(t, rest);
+      const lead = o.mul(len, old ? s : steadyShareOf(o, s, start, o.k(steady)));
+      t = o.add(t, o.add(rest, lead));
+      rest = o.sub(len, lead);
+      out.push({ start, at: t, len, lead, rest });
+    }
+    return out;
+  };
+  const ulp32 = (x: number): number => 2 ** (Math.floor(Math.log2(Math.max(Math.abs(x), 1e-30))) - 23);
+  // Along rays up through a deck (5.86 to 17 m steps), level (47 m) and a long first step (312.5 m), entered at the camera, within the
+  // reach, in its fade and past it, at reaches of nought to 600 m (300 m at a scale of 2), every share of a four by four at two start
+  // shares, over both operations types: the march at a reach of nought and every ray entered at twice the reach or past it are the march
+  // before the steady samples to the bit; every step that starts within the reach samples at its start, the same at every share; every
+  // step from twice the reach takes the lead before them to the bit; every sample stands inside its own step; each step's next starts one
+  // step on (the stretch of ray its sample stands for is its own length, within the card's rounding, as before them); and a fog
+  // filling any run of whole steps is counted once a step, its every step's sample inside it and no other's, at every share and reach:
+  // nothing twice, nothing lost.
+  {
+    const dss = [5.86, 7.7, 17, 47, 312.5];
+    const enters = [0, 0.3, 12, 29.9, 55, 59.9, 60, 90, 119.9, 120, 150, 400, 5000];
+    const reaches = [0, 30, SN, 120, 300, 600];
+    let cases = 0;
+    let nought = 0;
+    let noughtCases = 0;
+    let farRays = 0;
+    let farSame = 0;
+    let held = true;
+    let heldSame = true;
+    let pastSame = true;
+    let inside = true;
+    let slabs = 0;
+    let slabsOk = 0;
+    let worstTile = 0;
+    let worstTileThen = 0;
+    let widest = 0;
+    const bad: string[] = [];
+    for (const [name, o] of opsOf) {
+      for (const ds of dss) {
+        for (const enter of enters) {
+          for (const d of reaches) {
+            const firstAt: Map<number, string> = new Map();
+            for (const ss of [1, 0.5]) {
+              for (const v of BAYER_SHARE) {
+                const share = ss * v;
+                const now = stepsOf(o, enter, ds, share, 64, d);
+                const then = stepsOf(o, enter, ds, share, 64, 0, true);
+                cases++;
+                const same = now.every((x, i) => Object.is(x.at, then[i].at) && Object.is(x.rest, then[i].rest) && Object.is(x.lead, then[i].lead));
+                if (d === 0) {
+                  noughtCases++;
+                  if (same) nought++;
+                  else if (bad.length < 4) bad.push(`${name}: ${ds} m steps from ${enter} m, share ${share}, reach 0`);
+                }
+                if (d > 0 && o.k(enter) >= 2 * o.k(d)) {
+                  farRays++;
+                  if (same) farSame++;
+                }
+                // The steady part's samples, as one text, the same at every share.
+                const heldText = now.filter((x) => x.start < o.k(d)).map((x) => x.at).join();
+                if (!firstAt.has(ss)) firstAt.set(ss, heldText);
+                else heldSame = heldSame && firstAt.get(ss) === heldText;
+                for (let i = 0; i < now.length; i++) {
+                  const x = now[i];
+                  if (x.start < o.k(d)) held = held && x.lead === 0 && x.at === x.start;
+                  if (x.at < o.k(d)) held = held && x.lead === 0;
+                  if (d > 0 && x.start >= 2 * o.k(d)) pastSame = pastSame && Object.is(x.lead, o.mul(x.len, o.k(share)));
+                  inside = inside && x.lead >= 0 && x.lead <= o.mul(x.len, o.k(share)) && x.at >= x.start && x.at < x.start + x.len;
+                  if (i > 0) {
+                    const tol = (k: Step, j: number): number => Math.abs(k.start - now[j - 1].start - now[j - 1].len);
+                    const ulps = name === 'float32' ? 2 * ulp32(x.start) + 2 * ulp32(x.len) : 1e-9 * Math.max(1, x.start);
+                    worstTile = Math.max(worstTile, tol(x, i) / ulps);
+                    worstTileThen = Math.max(worstTileThen, Math.abs(then[i].start - then[i - 1].start - then[i - 1].len) / ulps);
+                    widest = Math.max(widest, (x.at - now[i - 1].at) / x.len);
+                  }
+                }
+                // A fog filling steps i to j (from a 32nd of a step before step i's start to the same before step j's): each of its
+                // steps' samples inside it, no other's.
+                for (const [i, j] of [[0, 1], [0, 3], [1, 2], [1, 5], [2, 9], [3, 40], [0, 64]] as const) {
+                  const a = enter + i * ds - ds / 32;
+                  const b = enter + j * ds - ds / 32;
+                  slabs++;
+                  if (now.filter((x) => x.at >= a && x.at < b).length === j - i) slabsOk++;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ok(nought === noughtCases && farSame === farRays && farRays > 0 && bad.length === 0, `at a reach of nought the march's samples, rests and leads are those before the steady samples to the bit (${nought} of ${noughtCases} rays of 64 steps), and so is every ray entered at twice the reach or past it (${farSame} of ${farRays})${bad.length ? `: ${bad.join('; ')}` : ''}`);
+    ok(held && heldSame, `every step that starts within the reach samples at its own start, and every sample nearer than the reach is unshifted, the same at every share (${cases} rays)`);
+    ok(pastSame && inside, "every step from twice the reach takes the lead before the steady samples to the bit, and every sample stands inside its own step (its lead between nought and that lead)");
+    ok(worstTile <= 1 && worstTileThen <= 1 && slabsOk === slabs, `the steps tile the ray: each next step starts one step on within the card's rounding (worst ${worstTile.toFixed(3)} of the bound, before the steady samples ${worstTileThen.toFixed(3)}), so each sample's step is the stretch it stands for; a fog over any run of whole steps holds exactly one sample a step at every share and reach (${slabsOk} of ${slabs}): nothing counted twice, nothing lost. Through the fade the samples lie up to ${widest.toFixed(3)} steps apart, each still standing for its own step`);
+  }
+  // In fog round the camera: with the steady reach at its start and at least the near fog's (60 m each to start), the samples within the
+  // near cut are the same at every share, their count and places, where the march before them went by the share (1 or 2 at 47 m
+  // steps, 7 or 8 at 7.7 m; entered 55 m off looking up, within at 11 of 16 shares; level at 59.9 m, at 1 of 16): the point and the
+  // mark of fog round you hold still.
+  {
+    const R = CLOUD_TUNE.nearFogReach;
+    const rows: string[] = [];
+    let still = true;
+    let moved = 0;
+    for (const [enter, ds] of [[0, 47], [0, 17], [0, 7.7], [0, 5.86], [12, 7.7], [30, 7.7], [55, 7.7], [59.9, 47]] as const) {
+      const cut = nearCutOf(F32, f(enter), f(ds), f(R));
+      const nowIn = BAYER_SHARE.map((v) => stepsOf(F32, enter, ds, v, 64, SN).filter((x) => JUMP_NUM.gt(cut, x.at) === 1).map((x) => x.at).join());
+      const thenIn = BAYER_SHARE.map((v) => stepsOf(F32, enter, ds, v, 64, 0, true).filter((x) => JUMP_NUM.gt(cut, x.at) === 1).length);
+      still = still && new Set(nowIn).size === 1;
+      const n = nowIn[0] === '' ? 0 : nowIn[0].split(',').length;
+      if (new Set(thenIn).size > 1) moved++;
+      rows.push(`${enter} m, ${ds} m steps: ${n} (before ${[...new Set(thenIn)].sort((a, b) => a - b).join(' or ')})`);
+    }
+    ok(SN >= R && still && moved === 8, `with the steady reach at its start (${SN} m), at least the near fog's (${R} m), the samples within the near cut are the same at every share: ${rows.join('; ')}`);
+    // ...and the cost, said plainly: a surface within the first step in fog (a dashboard 1.83 m off, a wall 3 m off) is sampled on every
+    // frame, a whole step's fog each (the step is not cut at the surface: the cabin's wave, OFFSET.md's question 5), where the march before
+    // the steady samples sampled it at the share nought alone; it stays unmarked, its point its own end (wave 6's rule).
+    const a = f(1 - Math.exp(-0.06 * 47));
+    const said: string[] = [];
+    let unmarked = true;
+    let every = true;
+    for (const end of [1.83, 3]) {
+      const now = BAYER_SHARE.filter((v) => stepsOf(F32, 0, 47, v, 4, SN)[0].at < end).length;
+      const then = BAYER_SHARE.filter((v) => stepsOf(F32, 0, 47, v, 4, 0, true)[0].at < end).length;
+      every = every && now === 16;
+      const cut = nearCutOf(F32, 0, f(47), f(R));
+      const p = historyPointOf(F32, 0, 0, a, f(end), cut);
+      unmarked = unmarked && p === f(end);
+      said.push(`${end} m: ${now} of 16 frames (before ${then})`);
+    }
+    ok(every && unmarked, `a surface in fog within the first step is sampled on every frame at the steady reach's start, a whole step's fog (${(a * 100).toFixed(1)}% at density one) each, unmarked: ${said.join(', ')}`);
+  }
+  // The dial: "Steady samples within", 60 m to start, nought to 300, beside the start share in the march's group (the group follows
+  // `CLOUD_TUNE`'s order), in metres; written each frame into t0.x times the clouds' scale by the march's writer alone (the lane the
+  // steps once took, which no program read; nothing else in the game writes it).
+  {
+    const T = CLOUD_TUNE;
+    const dials = src('sky/clouds/cloudDials.ts');
+    const keys = Object.keys(T);
+    const s0 = CLOUD_SCALE[0];
+    writeDials(CLOUD_U);
+    const atStart = CLOUD_U.t0.x;
+    CLOUD_SCALE[0] = 0.5;
+    writeDials(CLOUD_U);
+    const atHalf = CLOUD_U.t0.x;
+    CLOUD_SCALE[0] = s0;
+    tuneMarch({ steadyNear: 120 });
+    writeDials(CLOUD_U);
+    const moved = CLOUD_U.t0.x;
+    tuneMarch({ steadyNear: 5000 });
+    const held = T.steadyNear;
+    tuneMarch({ steadyNear: 0 });
+    writeDials(CLOUD_U);
+    const off = CLOUD_U.t0.x;
+    tuneMarch({ steadyNear: 60 });
+    writeDials(CLOUD_U);
+    ok(SN === 60 && CLOUD_TUNE_RANGE.steadyNear[0] === 0 && CLOUD_TUNE_RANGE.steadyNear[1] === 300 && atStart === 60 && atHalf === 30 && moved === 120 && held === 300 && off === 0 && CLOUD_U.t0.x === 60 && s0 === 1, `the steady samples' reach starts at 60 m, from nought to 300, and goes to the card in t0.x times the clouds' scale each frame (${atStart} at 1, ${atHalf} at a half, ${moved} moved, ${off} at nought, held at ${held} past its range)`);
+    ok(keys.indexOf('steadyNear') === keys.indexOf('startShare') + 1 && dials.includes("steadyNear: 'Steady samples within',") && /const MARCH_METRES: ReadonlySet<string> = new Set\(\[[^\]]*'steadyNear'[^\]]*\]\);/.test(dials) && /^\s+steadyNear: "within this of you the even samples sit at their steps' starts/m.test(dials), "the dial stands right after the start share in the march's group, \"Steady samples within\", in metres, with its note");
+    // Every file of the game read for a write of t0.x (by the vector or through a name for it): the march's writer alone.
+    const files: string[] = [];
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (/\.(ts|mjs|js)$/.test(e.name)) files.push(join(d, e.name));
+      }
+    };
+    walk(join(here, '../../../src'));
+    let writes = 0;
+    for (const p of files) writes += (readFileSync(p, 'utf8').match(/(?:^|[^\w.])t0\.x\s*=(?!=)|\.t0\.x\s*=(?!=)/gm) ?? []).length;
+    const binds = files.reduce((n, p) => n + (readFileSync(p, 'utf8').match(/\bg\(u\.t0\)/g) ?? []).length, 0);
+    ok(files.length > 100 && writes === 1 && /\n {2}t0\.x = sc \* T\.steadyNear;\n/.test(march) && binds === 1, `t0.x is written by the march's writer alone in all ${files.length} files of the game (the steady samples' reach times the scale), and only the march binds its vector`);
   }
 }
 

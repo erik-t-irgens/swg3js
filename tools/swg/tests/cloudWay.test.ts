@@ -1,8 +1,9 @@
 // The march's steps and its empty-air skip, as the trunk keeps them (the skip always on, on foot and in flight, at the most steps).
 // Every check runs the game's own code; the comparisons with the builds before load their modules out of git: d448e4a (before the jump)
 // and 76d15d8 (the jump everywhere), every comparison by name less the lanes dropped since, `leanLanes.ts`.
-//   1. the rule: `writeWayInto` writes the most steps into the two lanes the march reads them from (st.xy; t0.x, which no program read,
-//      is written by nothing), and the jump's lane on where the map's slots are valid and the warp within its borders;
+//   1. the rule: `writeWayInto` writes the most steps into the two lanes the march reads them from (st.xy; t0.x, where they once stood,
+//      carries the steady samples' reach, the dials' alone), and the jump's lane on where the map's slots are valid and the warp
+//      within its borders;
 //   2. the uniforms at the start: every uniform the march's dials, reach and steps write is d448e4a's with its budget raised to 256 and
 //      256, to the bit;
 //   4. the pass's own frame (the game's `GpuCloudPass` over a stand-in renderer, as the march's allocation suite drives it): a ship's
@@ -55,6 +56,7 @@ const MA = await load(NEW, 'sky/clouds/cloudMarch.ts');
 const LY = await load(NEW, 'sky/clouds/cloudLayers.ts');
 const SH = await load(NEW, 'sky/clouds/cloudShape.ts');
 const JU = await load(NEW, 'sky/clouds/cloudJump.ts');
+const SC = await load(NEW, 'sky/clouds/cloudScale.ts');
 const T = TU.CLOUD_TUNE;
 const U = MA.CLOUD_U;
 const START = { raisedSteps: T.raisedSteps, raisedStepsHorizon: T.raisedStepsHorizon };
@@ -119,12 +121,13 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
       MA.writeReachInto(U, null, 0);
       const wantLane = valid && warp <= JU.JUMP_WARP_MOST ? 2 : 0.5;
       rows++;
-      if (U.t0.x !== -1 || U.st.x !== 240 || U.st.y !== 250 || U.l12.x !== wantLane) bad ||= `warp ${warp}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
+      // (t0.x: the dials' steady samples' reach times the scale; never the steps.)
+      if (U.t0.x !== T.steadyNear * SC.CLOUD_SCALE[0] || U.st.x !== 240 || U.st.y !== 250 || U.l12.x !== wantLane) bad ||= `warp ${warp}, slots valid ${valid}: ${U.t0.x} ${U.st.x} ${U.st.y}, lane ${U.l12.x}`;
     }
   }
   JU.JUMP_STATE.valid = false;
   SH.CLOUD_LOOK.warp = warp0;
-  ok(rows === 4 && bad === '' && !('t10' in U), `the march writes the most steps into the two lanes it reads them from, st.x and st.y, in each of ${rows} cases, and neither the dials nor the reach writes over them or t0.x (which no program reads); the jump's lane on with the map's slots valid and the warp within its borders, 0.5 else${bad ? `: ${bad}` : ''}`);
+  ok(rows === 4 && bad === '' && !('t10' in U), `the march writes the most steps into the two lanes it reads them from, st.x and st.y, in each of ${rows} cases, and neither the dials nor the reach writes over them; t0.x, where the steps once stood, holds the dials' steady samples' reach; the jump's lane on with the map's slots valid and the warp within its borders, 0.5 else${bad ? `: ${bad}` : ''}`);
   // (The map always gathers the jump's bound: no rule decides it.)
   ok(!('jumpGathers' in TU) && !('CLOUD_FLIGHT' in TU) && !('MARCH_WAYS' in TU) && !('footWay' in T) && !('flightWay' in T), 'no way and no flight word is left to choose whether the map gathers: it always does');
   Object.assign(T, START);
@@ -165,7 +168,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const b256 = before(256, 256);
   // (The start is the skip, its slots not yet valid here, which writes the most steps' numbers to the bit, on foot and in flight.)
   ok(JU.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `at the start (the skip at the most steps, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
-  ok(differ(footStart, before(64, 128)) === 2, `and differs from ${BEFORE}'s own frame in the two lanes that carry the budget alone, st.x and st.y (its third, t0.x, which no program read, is written by nothing now)`);
+  ok(differ(footStart, before(64, 128)) === 2, `and differs from ${BEFORE}'s own frame in the two lanes that carry the budget alone, st.x and st.y (its third, t0.x, carries the steady samples' reach now and is left out of the comparison, \`leanLanes.ts\`)`);
   // 3. (Flying writes what on foot writes, above.)
   Object.assign(T, START);
   startsBack();

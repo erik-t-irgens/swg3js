@@ -1,7 +1,8 @@
 // Step 6b: the clouds give way under load (`src/sky/clouds/cloudDyn.ts`, its first lever: the march's most steps). Every check runs
 // the game's own controller and the march's own `writeWayInto`:
 //   1. off, and on at nought, the march's steps are the most steps to the bit (`cloudWay.test.ts` holds `writeWayInto` to the build
-//      before the skip out of git), in the two lanes the march reads them from (t0.x, which no program read, is written by nothing);
+//      before the skip out of git), in the two lanes the march reads them from (t0.x, where they once stood, is the dials' steady
+//      samples' reach now: the way never writes it);
 //   2. under load with the main thread free, it lowers a step at a time toward the tier's row and never under it, and says "at the floor";
 //      with the main thread holding the frame it does nothing; held (a journey, a loading screen) or on a cut it samples nothing, and
 //      its windows are emptied, so the first decision after the quiet holds no frame from before it (step 6b's check);
@@ -110,11 +111,11 @@ const ok = (cond: boolean, what: string) => {
   setCloudTier('high');
   const s = new DynState();
   DYN_TUNE.on = 0;
-  // (A mark in the lane no program reads: the way writes over it no longer.)
+  // (A mark in t0.x, the lane the steps once took, the dials' steady samples' reach now: the way writes over it no longer.)
   const t0x = -7.5;
   CLOUD_U.t0.x = t0x;
   for (let i = 0; i < 200; i++) frame(s, 40, 2);
-  ok(s.level === 0 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps && CLOUD_U.st.y === T.raisedStepsHorizon && CLOUD_U.t0.x === t0x, `off, under any load the march's steps are the most steps (${T.raisedSteps} and ${T.raisedStepsHorizon}) to the bit, in st.x and st.y (t0.x, which no program reads, left as it stood)`);
+  ok(s.level === 0 && s.steps === T.raisedSteps && s.horizon === T.raisedStepsHorizon && CLOUD_U.st.x === T.raisedSteps && CLOUD_U.st.y === T.raisedStepsHorizon && CLOUD_U.t0.x === t0x, `off, under any load the march's steps are the most steps (${T.raisedSteps} and ${T.raisedStepsHorizon}) to the bit, in st.x and st.y (t0.x, the dials' lane, left as it stood)`);
   DYN_TUNE.on = 1;
   ok(dynStepsOf(256, 64, 0) === 256 && dynStepsOf(256, 64, 1) === 64 && dynStepsOf(256, 64, 0.5) === 160 && dynStepsOf(100, 128, 0.7) === 100, 'the steps at a level: nought the most steps, one the tier\'s row, between whole; most steps set under the row are taken as they stand');
   ok(DYN_TUNE.on === START.on && START.on === 1 && START.fps === 60, 'it starts on, aiming at 60 frames a second (his answer)');
@@ -546,7 +547,7 @@ const ok = (cond: boolean, what: string) => {
   const OT = await at('sky/clouds/cloudTune.ts');
   const OD = await at('sky/clouds/cloudDyn.ts');
   // (The skip always on, on foot and in flight, at the most steps: held to 85b8ff2's raised budget, its way 2, at every tier and level.
-  // The two lanes the march reads the steps from; 85b8ff2 wrote them into t0.x too, which no program read and nothing writes now.)
+  // The two lanes the march reads the steps from; 85b8ff2 wrote them into t0.x too, which carries the steady samples' reach now.)
   const keep = { level: DYN_STATE.level };
   const U = CLOUD_U;
   const OU = old.CLOUD_U;

@@ -36,7 +36,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, traceSizeOf } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -178,10 +178,10 @@ export interface CloudMarchUniforms {
   /** (the trace's width, its height, the far steps' phase this frame (`writeFarPhase`), the start offset on). */
   tr: THREE.Vector4;
   /**
-   * (steps, the even steps' most in-band length, the start share, the far steps' share of their distance), (the most far steps,
-   * reach, light reach, least transmittance), (his fade's height, depth match, air front, his fade's k): his (`evenReach` and
-   * `fadeBase` times the scale, `fadeElev`), `startShare` (a share of each step, unscaled), `grow` and `farSteps` (the far steps'
-   * shortest and longest are t14.yz).
+   * (the steady samples' reach, the even steps' most in-band length, the start share, the far steps' share of their distance), (the
+   * most far steps, reach, light reach, least transmittance), (his fade's height, depth match, air front, his fade's k): `steadyNear`
+   * times the scale (`steadyShareOf`), his (`evenReach` and `fadeBase` times the scale, `fadeElev`), `startShare` (a share of each
+   * step, unscaled), `grow` and `farSteps` (the far steps' shortest and longest are t14.yz).
    */
   t0: THREE.Vector4;
   t1: THREE.Vector4;
@@ -410,11 +410,13 @@ export function writeDials(u: CloudMarchUniforms): void {
   // scaled: the reach (what can be seen), the scene's depth match, and every share and optical depth.
   const sc = CLOUD_SCALE[0];
   const t0 = u.t0;
-  // (t0.x is written by nothing: no program reads it. The steps the march reads are `st.x` and `st.y`, `writeWayInto`'s.)
   // His march's most in-band length, times the scale (cloud metres); how far into its own step a sample may sit, a share of the step
-  // (so unscaled: the step is cloud metres already).
+  // (so unscaled: the step is cloud metres already); and the distance within which the even samples hold still at their steps' starts,
+  // times the scale (a length of the clouds, as the steps are: `steadyShareOf`), in t0.x, where the steps once stood (the steps the
+  // march reads are `st.x` and `st.y`, `writeWayInto`'s).
   t0.y = sc * T.evenReach;
   t0.z = T.startShare;
+  t0.x = sc * T.steadyNear;
   // Past the even part, the far steps: their share of the distance (a share, unscaled), their count, and their shortest and longest,
   // times the scale.
   t0.w = T.grow;
@@ -483,7 +485,7 @@ export function writeDials(u: CloudMarchUniforms): void {
   l13.y = L.octaveBase;
   l13.w = L.groundBounce;
   // (The lanes of the steps' older rules, `t7`, `t8`, `t12`, `t13` and `t16`, are written by nothing; the near fog's reach writes t14.x,
-  // where the trace pixel's angle stood, and the far steps t14.yzw, above.)
+  // where the trace pixel's angle stood, the far steps t14.yzw, and the steady samples' reach t0.x, where the steps stood, above.)
 }
 
 /** The golden ratio's fraction, 1/phi: the R1 sequence's one-dimensional step, by which the far steps' phase moves on a march. */
@@ -2057,7 +2059,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // frame's place; its own place's, `BAYER_SHARE`, with the fill-in off), so the sixteen pixels of a four by four sample sixteen even
     // places through every step, where his 5 m start offset moved them by a sliver of a step and left the even steps' slices whole.
     // Held: a pixel's own ray keeps its place's share, but under the fill-in the neighbours' rays it leans toward between its own frames
-    // change share each frame (`startShare`'s note) (`jitter`, TR.w, 0: every sample at its step's start).
+    // change share each frame (`startShare`'s note) (`jitter`, TR.w, 0: every sample at its step's start). Each even step takes
+    // that share faded by where it starts (`steadyShareOf`, the steady samples' reach in T0.x): nought within the reach, whole from
+    // twice it, so the samples near the camera hold still at their steps' starts on every frame; the march's step and the skip's dry
+    // step take it alike, and the far steps keep their own fraction.
     const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));
     const evenLen = min(inBand, T0.y).toVar('swgCloudEvenLen');
     const ds = evenLen.div(max(float(steps), 1)).toVar('swgCloudDs');
@@ -2164,7 +2169,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               If(farD, () => {
                 lenD.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(k))));
               });
-              const leadD = lenD.mul(select(farD, jit, startAt)).toVar('swgCloudDryLead');
+              const leadD = lenD.mul(select(farD, jit, steadyShareOf(JUMP_NODE, startAt, t.add(rest), T0.x))).toVar('swgCloudDryLead');
               const tn = t.add(rest.add(leadD)).toVar('swgCloudDryT');
               // (The walk's limit stands a metre short of the band's end and the ray's: a dry step is never carried past its band and
               // never ends the ray. At or past the proven end the step is marched: the walk proves the air in [t, end) empty, not its
@@ -2185,9 +2190,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {
           Break();
         });
-        // The next step: in the even part the even step, its sample the start share into it (the k-th (k + share) steps into the bands);
-        // past it a far step, its length by where it starts along the ray (this sample and the rest of its step: a gap jumped in
-        // between is not counted, so a far step after a gap is sized a little short), its sample the far fraction (`jit`) into it.
+        // The next step: in the even part the even step, its sample the start share into it (the k-th (k + share) steps into the bands),
+        // faded by where the step starts (`steadyShareOf`: nought within the steady samples' reach, T0.x, whole from twice it; the step
+        // itself unmoved, so the steps tile the ray as before); past it a far step, its length by where it starts along the ray (this
+        // sample and the rest of its step: a gap jumped in between is not counted, so a far step after a gap is sized a little short),
+        // its sample the far fraction (`jit`) into it.
         // The far step by `farStepOf`: the rule, raised to reach `endT` in the far steps left (this one counted), held to `stepGrowth`
         // over the step before (`dsNow`, the even step for the first).
         const far = cs.greaterThanEqual(steps);
@@ -2195,7 +2202,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         If(far, () => {
           len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));
         });
-        const lead = len.mul(select(far, jit, startAt)).toVar('swgCloudLead');
+        const lead = len.mul(select(far, jit, steadyShareOf(JUMP_NODE, startAt, t.add(rest), T0.x))).toVar('swgCloudLead');
         t.addAssign(rest.add(lead));
         rest.assign(len.sub(lead));
         dsNow.assign(len);

@@ -178,7 +178,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   }
   const u = MA.CLOUD_U;
   const o = O_MA.CLOUD_U;
-  // (t0.x, which no program read, is written by nothing, and the steps' lanes st.xy are the way's alone,
+  // (t0.x, the steady samples' reach, is held by `cloud2016.test.ts`, and the steps' lanes st.xy are the way's alone,
   // `writeWayInto`, which this frame does not run; `cloudWay.test.ts` and `cloudDyn.test.ts` hold them.)
   // (l2.xyz and l13.x carry the droplets' fit since 15 December, in place of e5c4fc1's two lobes' dials and a free lane:
   // `cloudMarch.test.ts` holds them to the fit.)

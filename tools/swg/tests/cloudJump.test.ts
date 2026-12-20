@@ -16,7 +16,8 @@
 //      at the high deck's heights too;
 //   4. off is the build before's: the skip, always on, with the slots not yet valid or the warp past the borders, every uniform
 //      `writeDials`, the reach and `writeWayInto` write is the recorded build's at its most steps to the bit (the jump's lane its 0.5;
-//      t0.x, which no program reads and nothing writes now, aside; the starts moved since held at the recorded ones; the four lanes
+//      t0.x, where the recorded build wrote its steps and the steady samples' reach stands now, aside and held to that reach; the
+//      starts moved since held at the recorded ones; the four lanes
 //      the droplets' light took held to its fit instead); with its slots valid the jump's lane alone moves;
 //   5. the card's wiring as text where only the card holds it: the march tests the air at a step's head, on every fourth step, before the
 //      step's own end and its rule, under its lane, in the program with the jump alone (the program without it has none of it); the walk
@@ -74,7 +75,8 @@ function rngOf(seed: number): () => number {
 // ------------------------------------------------------------------------------------------------ 1. the landing
 {
   // The march's dry landing is its own step, written with the same calls on the same numbers (the even step `ds` in the even part,
-  // `farStepOf` past it by the steps left, the sample `select(far, jit, startAt)` of the step into it), each dry step counted as the
+  // `farStepOf` past it by the steps left, the sample `select(far, jit, steadyShareOf(...))` of the step into it: the far fraction, or
+  // the start share faded by where the step starts), each dry step counted as the
   // step it is (`skipped`), so the step's index along the ray, `cs`, is the loop's plus the dry steps. Over the step's own text and the dry
   // step's, with the dry names read as the step's (`lenD` as `len`, `leadD` as `lead`, `farD` as `far`, its index `k` as `cs`).
   const m = src('src/sky/clouds/cloudMarch.ts');
@@ -86,7 +88,7 @@ function rngOf(seed: number): () => number {
     'const far = cs.greaterThanEqual(steps);',
     "const len = float(ds).toVar('swgCloud",
     'len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));',
-    'const lead = len.mul(select(far, jit, startAt)).toVar(',
+    'const lead = len.mul(select(far, jit, steadyShareOf(JUMP_NODE, startAt, t.add(rest), T0.x))).toVar(',
   ];
   ok(parts.every((p) => stepText.includes(p) && asStep.includes(p)), "the dry step's length and its sample's share are the step's own (the same calls on the same numbers: the landing is the march's step to the bit)");
   ok(/t\.addAssign\(rest\.add\(lead\)\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);/.test(stepText) && /const tn = t\.add\(rest\.add\(lead\)\)\.toVar\('swgCloudDryT'\);[\s\S]*?t\.assign\(tn\);\s*rest\.assign\(len\.sub\(lead\)\);\s*dsNow\.assign\(len\);\s*skipped!\.addAssign\(1\);/.test(asStep), 'a dry step moves the ray, the rest of its step and the step before as the step does, and is counted');
@@ -99,6 +101,7 @@ function rngOf(seed: number): () => number {
   let jumps = 0;
   let dried = 0;
   let bare = 0;
+  let heldRays = 0;
   let wrong = '';
   for (let k = 0; k < 4000 && !wrong; k++) {
     const steps = 32 + Math.floor(R() * 225);
@@ -112,7 +115,11 @@ function rngOf(seed: number): () => number {
     const near = 200 + R() * 800;
     const farStep = 900 + R() * 4000;
     const growth = 0.05 + R() * 0.3;
-    const tEnter = R() * 20000;
+    // The steady samples' reach (the game's `steadyShareOf`, by where each even step starts), nought on one ray in four (the march
+    // before them), else up to its 300 m; and one ray in three entered within 400 m of the lens, where the reach and its fade fall on
+    // the ray's first steps.
+    const steady = k % 4 === 0 ? 0 : R() * 300;
+    const tEnter = k % 3 === 0 ? R() * 400 : R() * 20000;
     const endT = tEnter + steps * ds + R() * 120000;
     // The march without the jump: every step, its sample place, until the steps run out.
     const base: number[] = [];
@@ -123,7 +130,7 @@ function rngOf(seed: number): () => number {
       for (let cs = 0; cs < steps + farN; cs++) {
         const far = cs >= steps;
         const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - cs) : ds;
-        const lead = len * (far ? jit : startAt);
+        const lead = len * (far ? jit : TU.steadyShareOf(O2, startAt, t + rest, steady));
         t += rest + lead;
         rest = len - lead;
         dsNow = len;
@@ -144,7 +151,7 @@ function rngOf(seed: number): () => number {
         if (csL % J.JUMP_EVERY === 0 && t >= jumpAt && csL + skipped < steps + farN && R() < 0.5) {
           // A walk from inside cloud proves nothing and answers its own start (one landing in four).
           const proven = R() < 0.25 ? t : t + R() * R() * 30000;
-          if (proven === t && csL === 0 && startAt === 0) bare++;
+          if (proven === t && csL === 0 && TU.steadyShareOf(O2, startAt, t + rest, steady) === 0) bare++;
           jumpAt = proven + R() * 2000;
           jumps++;
           for (let n = 0; n < steps + farN; n++) {
@@ -152,7 +159,7 @@ function rngOf(seed: number): () => number {
             if (kk >= steps + farN) break;
             const far = kk >= steps;
             const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - kk) : ds;
-            const lead = len * (far ? jit : startAt);
+            const lead = len * (far ? jit : TU.steadyShareOf(O2, startAt, t + rest, steady));
             const tn = t + (rest + lead);
             if (tn >= proven) break;
             t = tn;
@@ -169,17 +176,18 @@ function rngOf(seed: number): () => number {
         if (cs >= steps + farN) break;
         const far = cs >= steps;
         const len = far ? TU.farStepOf(O2, t + rest, grow, near, farStep, dsNow, growth, endT, steps + farN - cs) : ds;
-        const lead = len * (far ? jit : startAt);
+        const lead = len * (far ? jit : TU.steadyShareOf(O2, startAt, t + rest, steady));
         t += rest + lead;
         rest = len - lead;
         dsNow = len;
         got[cs] = t;
       }
     }
+    if (steady > 0 && tEnter < steady) heldRays++;
     rays++;
     for (let i = 0; i < base.length && !wrong; i++) if (!Object.is(got[i], base[i])) wrong = `ray ${k}: step ${i} (${dryAt[i] ? 'dry' : 'marched'}) at ${got[i]} where the march's stands at ${base[i]}`;
   }
-  ok(wrong === '' && jumps > 1000 && dried > 10000 && bare > 20, `over ${rays} random rays (${jumps} landings, ${dried} dry steps, ${bare} that proved nothing on a first step at share nought) every step of the ray, dry or marched, stands where the march without the jump puts the step of the same index, to the bit, and no dry sample stands at or past its proven end${wrong ? `: ${wrong}` : ''}`);
+  ok(wrong === '' && jumps > 1000 && dried > 10000 && bare > 20 && heldRays > 200, `over ${rays} random rays (${jumps} landings, ${dried} dry steps, ${bare} that proved nothing on a first step at share nought, ${heldRays} entered within the steady samples' reach) every step of the ray, dry or marched, stands where the march without the jump puts the step of the same index, to the bit, and no dry sample stands at or past its proven end${wrong ? `: ${wrong}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------ 2. the borders
@@ -833,7 +841,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
     return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
   };
-  // (t0.x, which no program reads, is written by nothing now; the recorded build wrote its steps there.) The light scattered once is
+  // (t0.x carries the steady samples' reach now, written by `writeDials`; the recorded build wrote its steps there: left out of the
+  // comparison and held below to the reach times the scale.) The light scattered once is
   // the droplets' fit since 15 December, a writer the recorded build did not have (its two lobes' three dials stood in l2.xyz, and
   // l13.x was free): those four lanes (`leanLanes.ts`' `DROPLET_LANES`) are held to the fit itself below, and left out of the
   // comparison with the build before. So is t14.x, free in the recorded build and the near fog's reach since the clouds' rebuild's wave 6b
@@ -902,6 +911,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(u.l2.x === fit.spikeG && u.l2.y === fit.draineG && u.l2.z === fit.draineShare && u.l13.x === fit.draineAlpha, `the four lanes the droplets' light took (l2.xyz, l13.x) hold its fit at ${L.droplet} micrometres to the bit`);
   const SC = await load(NEW, 'sky/clouds/cloudScale.ts');
   ok(u.t14.x === T.nearFogReach * SC.CLOUD_SCALE[0] && JUMP_BASE.start.some(([k, v]) => k === 'u.t14.x' && v === 0.5), `the lane the near fog's reach took (t14.x, free in the recorded build) holds the reach times the scale (${u.t14.x})`);
+  ok(u.t0.x === T.steadyNear * SC.CLOUD_SCALE[0], `the lane the steady samples' reach took (t0.x, the recorded build's steps) holds the reach times the scale (${u.t0.x})`);
 }
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {

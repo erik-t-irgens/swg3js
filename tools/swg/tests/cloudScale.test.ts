@@ -532,8 +532,8 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         // cloud-height lane one over it, every other lane (the reach, the shares, the screen's) as it is. (t0.y holds his march's most
         // in-band length, the scale times its own; the start share in t0.z is a share of a step, as it is; the far steps' shortest and
         // longest, t14.yz, the scale times their own, their share of the distance, t0.w, and their count, t1.x, as they are; the near
-        // fog's reach in t14.x, the clouds' rebuild's wave 6b, the scale times its own.)
-        const LEN = ['u.t0.y', 'u.t1.z', 'u.l9.z', 'u.t11.x', 'u.t14.x', 'u.t14.y', 'u.t14.z'];
+        // fog's reach in t14.x, the clouds' rebuild's wave 6b, and the steady samples' reach in t0.x, the scale times their own.)
+        const LEN = ['u.t0.x', 'u.t0.y', 'u.t1.z', 'u.l9.z', 'u.t11.x', 'u.t14.x', 'u.t14.y', 'u.t14.z'];
         const SAME_FRAME = /^u\.(off2|streak|rch)/;
         for (const [k2, va] of fs.u as Map<string, number>) {
           // (A lane dropped since that commit holds its first value at every scale, `leanLanes.ts`; one of them written anew as a

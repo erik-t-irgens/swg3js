@@ -51,9 +51,10 @@ export const CLOUD_TUNE = {
   minTransmittance: 0.001,
   /**
    * His start offset on (1): every sample of a ray sits `startShare` times the frame's place's Bayer value (a sixteenth of the four
-   * by four table) of the way into its own step, the sixteen values walked over the sixteen frames of a rebuild, and past the even
-   * part every far sample at its far fraction (the blue-noise value plus the far phase, `writeFarPhase`); 0 samples every even step at
-   * its start and every far step at its middle, with no phase.
+   * by four table), faded to nought for a step that starts within `steadyNear` (`steadyShareOf`), of the way into its own step, the
+   * sixteen values walked over the sixteen frames of a rebuild, and past the even part every far sample at its far fraction (the
+   * blue-noise value plus the far phase, `writeFarPhase`); 0 samples every even step at its start and every far step at its middle,
+   * with no phase.
    */
   jitter: 1,
   /**
@@ -101,6 +102,19 @@ export const CLOUD_TUNE = {
    * larger as the share spans more of a step. 0 samples every step at its start (the slices back whole).
    */
   startShare: 1,
+  /**
+   * Steady samples near you, metres times the clouds' scale (`pass3-design/clouds-rebuild/OFFSET.md`): an even step that starts
+   * within this of the camera samples at its start on every frame, whatever the frame's share; past it the share above fades in, whole
+   * at twice this (`steadyShareOf`). Under the fill-in every ray marched in a frame takes that frame's one share, so the fog round the
+   * camera walked a sixteen-frame sawtooth with every pixel in step (his flashing in fog, which `startShare` 0 stopped everywhere at
+   * the price of terraces on every near cloud); held still near the camera, the fog round you and the ship no longer beats, and a cloud
+   * from twice this out keeps the whole dither. 60 to start, the near fog's reach (`nearFogReach`), so the samples within the near cut
+   * are the same at every share; that holds while this is at least the near fog's reach (where that reach is the larger, samples
+   * between the two still move with the share). Only the sample moves inside its step: the steps tile the ray as before. More holds
+   * more of the near clouds still (their terraces within it, as at `startShare` 0); 0 is the frame's share for every step, to the bit.
+   * It does nothing while `startShare` is 0 or `jitter` is off.
+   */
+  steadyNear: 60,
   /**
    * His fade's strength (past 12 km): k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3. More fades less. His s was the ray's
    * elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the ground under clouds that
@@ -339,6 +353,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   farSteps: [0, 128],
   stepGrowth: [0.01, 10],
   startShare: [0, 1],
+  steadyNear: [0, 300],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
   freshWind: [0, 1],
@@ -669,6 +684,23 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
   out[2] = k / 16;
 }
 
+/**
+ * The share of its step an even sample sits into, by where the step starts (`at`, metres from the lens along the ray: the last sample
+ * plus its step's rest): the start share (`share`, the march's `startAt`: `startShare` times the place's Bayer value over sixteen,
+ * nought with `jitter` off) times a fade by distance, nought for a step that starts within `steady` (`steadyNear` times the clouds'
+ * scale, the march's t0.x), whole from twice it, straight between (`pass3-design/clouds-rebuild/OFFSET.md`). So every even
+ * sample nearer than `steady` stands at its step's start on every frame, whatever the frame's share, and a step that starts at twice
+ * `steady` or past it takes the share itself, to the bit. Only the sample moves inside its step: each step still starts where the last
+ * one ended and keeps its own length (the march's `rest` and `len`), so the steps tile the ray as before and every sample's step is
+ * the stretch of ray it stands for. With `steady` at nought the share itself, to the bit (a choice, no arithmetic on it). One rule
+ * for the card (`JUMP_NODE`: the march's step and the skip's dry step, so the skip still lands where the march stands) and the node
+ * tests (`JUMP_NUM`). Allocates nothing.
+ */
+export function steadyShareOf<N>(o: JumpOps<N>, share: N, at: N, steady: N): N {
+  const fade = o.clamp01(o.div(o.sub(at, steady), o.max(steady, o.k(1e-6))));
+  return o.pick(o.gt(steady, o.k(0)), share, o.mul(share, fade));
+}
+
 // (His march's samples along a ray are the card's loop alone: `cloud2016.test.ts` pins the march's own text.)
 
 /**
@@ -734,7 +766,9 @@ export const NEAR_CUT_SHARE = 31 / 32;
  *   2. The near fog's reach (wave 6b): a cut tied to the step alone is as short as the step, 6 to 17 m looking up through a deck, so
  *      in fog a quarter of the rays placed their history within 60 m and the sun's lobe streaked as the camera moved. Where the reach
  *      binds, the samples within it are one or two by the frame's share at a level ray's 47 m steps (the try's cut, which his eye
- *      passed), so there the point moves a little with the share; where the step is the longer, the step's rule holds at every share.
+ *      passed), so there the point moves a little with the share, unless the steady samples hold them (`steadyNear` at least the
+ *      reach, `steadyShareOf`: then they are the same at every share); where the step is the longer, the step's rule holds at every
+ *      share.
  *      A band is a layer's height range, not a cloud, so the reach takes in cloud outside fog too: under a deck's base or beside a
  *      heap in its band, cloud within the reach is left out of the point and marks the ray, on every frame where it lies a step or
  *      more inside the reach and on some frames of sixteen in the last step before it (wave 6 did so within its first step alone). A
@@ -770,9 +804,9 @@ export const NEAR_FOG_MARK = 1e-4;
  * 0 m (the screen's middle in forward flight: the flash). A ray that ends within the cut (a dashboard, a body beside the camera, a
  * slope or a wall within the near fog's reach) has nothing past its fog to keep: its point is its own end, which the history follows
  * as its surface's (`followsSurfaceOf`), and it is never marked, since whether its first samples fall short of its end goes by the frame's
- * start share (a cowl 1.83 m off is sampled at a share of nought alone), so a mark there came on one frame in sixteen and every such
- * pixel pulsed. A ray with no opacity within the cut gets the number it got before (its sums are the old sums, its mark 0).
- * One rule for the card and the node tests.
+ * start share (a cowl 1.83 m off is sampled at a share of nought alone, or on every frame within `steadyNear`; never marked either
+ * way), so a mark there came on one frame in sixteen and every such pixel pulsed. A ray with no opacity within the cut gets the number
+ * it got before (its sums are the old sums, its mark 0). One rule for the card and the node tests.
  */
 export function historyPointOf<N>(o: JumpOps<N>, pastD: N, pastW: N, allW: N, endD: N, cut: N): N {
   const point = o.keep(o.pick(o.gt(pastW, o.k(1e-3)), endD, o.div(pastD, o.max(pastW, o.k(1e-9)))));
