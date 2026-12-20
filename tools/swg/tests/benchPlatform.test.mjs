@@ -205,11 +205,11 @@ Pages purgeable:                          10000.
     const src = readFileSync(path.join(BENCH, f), 'utf8');
     ok(!/footWay|flightWay|WAY_NAMES|wayMedians|waysNow|setWay|ways-tier|march\?*\.way\b/.test(src), `${f} times and sets no way of the march's and reads no \`march.way\` (none is left)`);
   }
-  // ...and the bench's probe of the skip against the march without it holds each of the sixteen start shares in turn, wrapping the
+  // ...and the bench's probe of the skip against the march without it holds each of the sixteen place shares in turn, wrapping the
   // march pass's `probePrograms` on its instance (the game's code untouched) and taking the wrapper off after.
   const stand = readFileSync(path.join(BENCH, 'stand.js'), 'utf8');
   const probe = stand.slice(stand.indexOf('B.probe = async'), stand.indexOf('// The street\'s camera on foot'));
-  ok(/shares = \[\.\.\.Array\(16\)\.keys\(\)\]/.test(probe) && /Rs\.CLOUD_RU\.ru/.test(probe) && /p\.probePrograms = function/.test(probe) && /own\.call\(this, r, into\)/.test(probe) && /delete p\.probePrograms;/.test(probe) && /b: \{ \.\.\.spec, jump: true \}/.test(probe), "the bench's probe holds every one of the sixteen start shares, the game's own programs probe drawn at each, the wrapper on the pass's instance taken off after");
+  ok(/shares = \[\.\.\.Array\(16\)\.keys\(\)\]/.test(probe) && /Rs\.CLOUD_RU\.ru/.test(probe) && /p\.probePrograms = function/.test(probe) && /own\.call\(this, r, into\)/.test(probe) && /delete p\.probePrograms;/.test(probe) && /b: \{ \.\.\.spec, jump: true \}/.test(probe), "the bench's probe holds every one of the sixteen place shares, the game's own programs probe drawn at each, the wrapper on the pass's instance taken off after");
   ok(/A\.probe \? await cdp\.ev\('__bench\.probe\(\)'/.test(bench) && /A\.probe && !A\.time\) rec\.probe = await cdp\.ev\('__bench\.probe\(\)'/.test(bench) && /probe\.none \? `; the skip's probe: \$\{probe\.none\}` : `; \$\{probe\.said\}`/.test(bench), '`--probe` asks it at each cost view with `--time`, and at each still without; a cost view\'s log line is the probe\'s own words');
 }
 
@@ -251,7 +251,7 @@ Pages purgeable:                          10000.
       },
     },
   };
-  const M = { cloudPassNow: () => pass, CLOUD_U: { l12: { x: 2 }, t0: { z: 1 }, tr: { w: 1 } } };
+  const M = { cloudPassNow: () => pass, CLOUD_U: { l12: { x: 2 }, t0: { x: 1, z: 1 }, t11: { z: 300 }, tr: { w: 1 } } };
   const debug = {
     clouds: (o) => {
       if (!o) return { on: true, march: { pass: { bake: { drawing: false }, calm: { drawing: false } } } };
@@ -279,7 +279,7 @@ Pages purgeable:                          10000.
     const B = globalThis.window.__bench;
     const run = async (f) => { Object.assign(fault, { share: -1, skipDrawn: true, leadNought: false }, f); const r = await B.probe(); return { ...r, left: Object.prototype.hasOwnProperty.call(pass, 'probePrograms') }; };
     const clean = await run({});
-    ok(clean.shares === 16 && clean.drawnAtItsShare === 16 && clean.apart.length === 0 && Array.isArray(clean.notProved) && clean.notProved.length === 0 && clean.skipDrawn === 16 && !clean.left && clean.rows.every((x, i) => x.share === i && x.drewAt.share === i), `with no fault every one of the sixteen shares is drawn at its own share with the skip on, none apart, and the wrapper is gone after (${clean.said})`);
+    ok(clean.shares === 16 && clean.drawnAtItsShare === 16 && clean.apart.length === 0 && Array.isArray(clean.notProved) && clean.notProved.length === 0 && clean.skipDrawn === 16 && !clean.left && clean.rows.every((x, i) => x.share === i && x.drewAt.share === i && x.drewAt.tileShift === 1 && x.drewAt.steadyNear === 300), `with no fault every one of the sixteen shares is drawn at its own share with the skip on, none apart, each record saying the tiles' turn and the steady reach it was drawn at, and the wrapper is gone after (${clean.said})`);
     ok(/0 of 16 shares apart, every share proved, worst 0$/.test(clean.said), "and its words say every share was proved");
     const at0 = await run({ share: 0 });
     const at7 = await run({ share: 7 });

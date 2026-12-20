@@ -51,9 +51,10 @@ export const CLOUD_TUNE = {
   minTransmittance: 0.001,
   /**
    * His start offset on (1): every sample of a ray sits `startShare` times the frame's place's Bayer value (a sixteenth of the four
-   * by four table) of the way into its own step, the sixteen values walked over the sixteen frames of a rebuild, and past the even
-   * part every far sample at its far fraction (the blue-noise value plus the far phase, `writeFarPhase`); 0 samples every even step at
-   * its start and every far step at its middle, with no phase.
+   * by four table), turned round by its tile's own sixteenths (`tileShift`, `tileShareOf`) and faded to nought for a step that starts
+   * within `steadyNear` (`steadyShareOf`), of the way into its own step, the sixteen values walked over the sixteen frames of a
+   * rebuild, and past the even part every far sample at its far fraction (the blue-noise value plus the far phase, `writeFarPhase`); 0
+   * samples every even step at its start and every far step at its middle, with no phase.
    */
   jitter: 1,
   /**
@@ -93,14 +94,45 @@ export const CLOUD_TUNE = {
   stepGrowth: 0.1,
   /**
    * In place of his 5 m start offset (`startOffset`): how far into its own step each sample may sit, a share of the step, times the
-   * place's Bayer value over sixteen: 1 to start, a whole step, so the sixteen places of a four by four sample sixteen even places
-   * through every step and the even steps' slices ("sheets of paper" inside a cloud, his 5 m against steps of up to 47 m) become a
-   * fine four by four dither. Held: each pixel's own ray keeps its place's share. Under the fill-in, though, the neighbours' rays a
-   * pixel leans toward between its own marched frames change share each frame (each frame's rays are marched at that frame's place),
-   * so at rest an unmarched pixel drifts toward their mean and snaps back on its own frame: a sixteen-frame ripple on the held dither,
-   * larger as the share spans more of a step. 0 samples every step at its start (the slices back whole).
+   * place's Bayer value over sixteen turned round by its tile's whole sixteenths (`tileShift`, `tileShareOf`), faded to nought for a
+   * step that starts within `steadyNear` (`steadyShareOf`): 1 to start, a whole step, so the sixteen places of a four by four sample
+   * sixteen even places through every step and the even steps' slices ("sheets of paper" inside a cloud, his 5 m against steps of up
+   * to 47 m) become a fine four by four dither. Held: each pixel's own ray keeps its place's share. Under the fill-in, though, the
+   * neighbours' rays a pixel leans toward between its own marched frames change share each frame (each frame's rays are marched at
+   * that frame's place, each tile's turned round by its own), so at rest an unmarched pixel drifts toward their mean and snaps back on
+   * its own frame: a sixteen-frame ripple on the held dither, larger as the share spans more of a step. 0 samples every step at its
+   * start (the slices back whole).
    */
   startShare: 1,
+  /**
+   * How far each four by four tile's start shares are turned round from the others' (`pass3-design/clouds-rebuild/OFFSET.md`): a
+   * tile's sixteen places keep the Bayer order, the sixteen even shares of the step over its sixteen frames (`startShare` the size),
+   * all moved on by whole sixteenths, floor(16 times this times the tile's own value in the blue-noise mask the far steps read), wrapped
+   * to one and held: neither the frame nor the march moves it (`tileShareOf`). 1 to start (his rule: a new slider lands on): the tiles
+   * stand at all sixteen turns, a sixteenth of them at each, so the rays marched in one frame do not share one offset, and what takes in
+   * those rays (the unmarched pixels, the turn's lean, a reset, the near fog's fresh share) does not take one offset walking over the
+   * whole picture together, the sixteen-frame beat inside fog; each tile still walks its own sixteen shares, neighbours at other places
+   * in them. It moves in sixteenths (under 1/16 no tile moves) and does nothing while `startShare` is 0 or `jitter` is off. 0: every
+   * tile takes the frame's one share, to the bit. With the steady samples (`steadyNear`, next) the two make one share: this turn picks
+   * each ray's share, and the steady samples fade that share by where each step starts, nought within their reach (so this turns
+   * nothing there), whole from twice it (so past it this alone sets the share); `steadyNear` 0 leaves this alone.
+   */
+  tileShift: 1,
+  /**
+   * Steady samples near you, metres times the clouds' scale (`pass3-design/clouds-rebuild/OFFSET.md`; both together `OFFSET-AB.md`):
+   * an even step that starts within this of the camera samples at its start on every frame, whatever its share; past it the share
+   * (`startShare` times the place's Bayer share turned round by its tile, `tileShift`) fades in, straight, whole at twice this
+   * (`steadyShareOf`). Under the fill-in every ray marched in a frame took that frame's one share, so the fog round the camera walked
+   * a sixteen-frame sawtooth with every pixel in step (his flashing in fog, which `startShare` 0 stopped everywhere at the price of
+   * terraces on every near cloud); held still near the camera, the fog round you and the ship does not beat, and a cloud from twice
+   * this out keeps the whole dither, each tile at its own turn. 300 to start, the slider's most (his word of 20 December: the tiles'
+   * turn for the clouds past the steady samples, these at their most). The samples within the near cut are the same at every share
+   * while this is at least the near fog's reach (`nearFogReach`; where that reach is the larger, samples between the two still move
+   * with the share). Only the sample moves inside its step: each step keeps its own start and length, so the steps tile the ray. More
+   * holds more of the near clouds still (their terraces within it, as at `startShare` 0); 0 is the tiles' share for every step, to
+   * the bit. It does nothing while `startShare` is 0 or `jitter` is off.
+   */
+  steadyNear: 300,
   /**
    * His fade's strength (past 12 km): k in the clouds' opacity times (1 - exp(-k (s + 0.1)))^3. More fades less. His s was the ray's
    * elevation's sine; ours is `fadeBase` over the cloud's distance (`fadeSineOf`), the sine he read from the ground under clouds that
@@ -339,6 +371,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   farSteps: [0, 128],
   stepGrowth: [0.01, 10],
   startShare: [0, 1],
+  tileShift: [0, 1],
+  steadyNear: [0, 300],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
   freshWind: [0, 1],
@@ -645,7 +679,8 @@ export function quarterOf(n: number): number {
 /**
  * His part 8: the sixteen places of a four by four tile in the order the frames march them, the standard Bayer order (rising
  * Bayer value; rows y, columns x of the table 0 8 2 10 / 12 4 14 6 / 3 11 1 9 / 15 7 13 5), as x and y in turn. Every tile
- * marches the same place a frame, so every ray of a frame shares one start offset, the place's Bayer value over sixteen.
+ * marches the same place a frame, whose Bayer value over sixteen is the frame's share; each tile's rays take it turned round by the
+ * tile's own sixteenths (`tileShareOf`), so with `tileShift` at nought every ray of a frame shares that one start offset.
  */
 export const BAYER_ORDER: readonly number[] = [0, 0, 2, 2, 2, 0, 0, 2, 1, 1, 3, 3, 3, 1, 1, 3, 1, 0, 3, 2, 3, 0, 1, 2, 0, 1, 2, 3, 2, 1, 0, 3];
 
@@ -669,7 +704,42 @@ export function bayerPlaceInto(frame: number, out: Float64Array | number[]): voi
   out[2] = k / 16;
 }
 
-// (His march's samples along a ray are the card's loop alone: `cloud2016.test.ts` pins the march's own text.)
+/**
+ * The share of its step a near sample sits at, before `startShare` sizes it (the march's `startAt`): its place's Bayer share `share`
+ * (the frame's place's under the fill-in, `bayerPlaceInto`; its own place's with it off, `BAYER_SHARE`) moved on by whole sixteenths,
+ * floor(16 `shift` `blue`) of them, `blue` its four by four tile's own value in the far steps' blue-noise mask (read at the tile's
+ * place over the mask, held) and `shift` the dial (`tileShift`), wrapped to one. One rule for the card (`JUMP_NODE`) and the node
+ * tests. Every share stays one of the sixteen Bayer shares k/16, at most 15/16, which the near cut's first part stands past
+ * (`nearCutOf`), and a tile's sixteen places still take all sixteen over its sixteen frames, turned round by the tile's own count of
+ * sixteenths, so neighbouring tiles stand at other shares on the same frame. The dial moves in sixteenths: under 1/16 no tile moves.
+ * At `shift` nought it is `share` itself to the bit: nought times a mask value is nought, as is its floor, and a share in [0, 15/16]
+ * less its floor of nought is the share.
+ */
+export function tileShareOf<N>(o: JumpOps<N>, share: N, blue: N, shift: N): N {
+  const s = o.keep(o.add(share, o.mul(o.floor(o.mul(o.mul(shift, blue), o.k(16))), o.k(1 / 16))));
+  return o.sub(s, o.floor(s));
+}
+
+/**
+ * The share of its step an even sample sits into, by where the step starts (`at`, metres from the lens along the ray: the last sample
+ * plus its step's rest): the start share (`share`, the march's `startAt`: `startShare` times the tile's turned share, `tileShareOf`,
+ * nought with `jitter` off) times a fade by distance, nought for a step that starts within `steady` (`steadyNear` times the clouds'
+ * scale, the march's t11.z), whole from twice it, straight between (`pass3-design/clouds-rebuild/OFFSET.md`, `OFFSET-AB.md`). So
+ * every even sample nearer than `steady` stands at its step's start on every frame, whatever its tile and frame, and a step that
+ * starts at twice `steady` or past it takes the tile's share itself, to the bit; between, the tile's share times the fade. Only the
+ * sample moves inside its step: each step still starts where the last one ended and keeps its own length (the march's `rest` and
+ * `len`), so the steps tile the ray and every sample's step is the stretch of ray it stands for. With `steady` at nought the share
+ * itself, to the bit (a choice, no arithmetic on it). The far steps never take it (the march's lead chooses their own fraction). One
+ * rule for the card (`JUMP_NODE`: the march's step and the skip's dry step, so the skip still lands where the march stands) and the
+ * node tests (`JUMP_NUM`). Allocates nothing.
+ */
+export function steadyShareOf<N>(o: JumpOps<N>, share: N, at: N, steady: N): N {
+  const fade = o.clamp01(o.div(o.sub(at, steady), o.max(steady, o.k(1e-6))));
+  return o.pick(o.gt(steady, o.k(0)), share, o.mul(share, fade));
+}
+
+// (Where his march's samples stand along a ray is the card's loop with the two rules above: `cloud2016.test.ts` pins the loop's own
+// text and runs its start share and its leads, section 2c.)
 
 /**
  * His fade (past 12 km), `sinE` the sine he read (ours from `fadeSineOf`), `k` `fadeElev`: (1 - exp(-k clamp(sinE + 0.1)))^3, one
@@ -728,13 +798,16 @@ export const NEAR_CUT_SHARE = 31 / 32;
  * `t14.x`; never the ray's own reach) where the ray enters its first band within it, else the first step alone. `tEnter` is where
  * the ray enters its first band, `ds` its even step.
  *   1. The first step (wave 6): where that step starts within one even step of the lens, 31/32 of a step past the entry, else nought
- *      (no step is near). The first sample sits `startShare` (at most 1) times its place's Bayer value (at most 15/16) of a step into
- *      its step, the second at least a whole step on, so the cut stands between them: the first sample is near and every later one
- *      past at every share, with half a sixteenth of a step to spare either way for the card's rounding.
+ *      (no step is near). The first sample sits `startShare` (at most 1) times its share (a Bayer share k/16, at most 15/16, turned
+ *      round by its tile's whole sixteenths, `tileShareOf`) of a step into its step, the second at least a whole step on, so the cut
+ *      stands between them: the first sample is near and every later one past at every share, with half a sixteenth of a step to
+ *      spare either way for the card's rounding.
  *   2. The near fog's reach (wave 6b): a cut tied to the step alone is as short as the step, 6 to 17 m looking up through a deck, so
  *      in fog a quarter of the rays placed their history within 60 m and the sun's lobe streaked as the camera moved. Where the reach
- *      binds, the samples within it are one or two by the frame's share at a level ray's 47 m steps (the try's cut, which his eye
- *      passed), so there the point moves a little with the share; where the step is the longer, the step's rule holds at every share.
+ *      binds, the samples within it are one or two by the ray's share at a level ray's 47 m steps (the try's cut, which his eye
+ *      passed), so there the point moves a little with the share, unless the steady samples hold them (`steadyNear` at least the
+ *      reach, `steadyShareOf`: then they are the same at every share); where the step is the longer, the step's rule holds at every
+ *      share.
  *      A band is a layer's height range, not a cloud, so the reach takes in cloud outside fog too: under a deck's base or beside a
  *      heap in its band, cloud within the reach is left out of the point and marks the ray, on every frame where it lies a step or
  *      more inside the reach and on some frames of sixteen in the last step before it (wave 6 did so within its first step alone). A
@@ -769,10 +842,10 @@ export const NEAR_FOG_MARK = 1e-4;
  * them outward a step), and where the start share is nought the first sample stands at the camera, so a whiff there put the point at
  * 0 m (the screen's middle in forward flight: the flash). A ray that ends within the cut (a dashboard, a body beside the camera, a
  * slope or a wall within the near fog's reach) has nothing past its fog to keep: its point is its own end, which the history follows
- * as its surface's (`followsSurfaceOf`), and it is never marked, since whether its first samples fall short of its end goes by the frame's
- * start share (a cowl 1.83 m off is sampled at a share of nought alone), so a mark there came on one frame in sixteen and every such
- * pixel pulsed. A ray with no opacity within the cut gets the number it got before (its sums are the old sums, its mark 0).
- * One rule for the card and the node tests.
+ * as its surface's (`followsSurfaceOf`), and it is never marked, since whether its first samples fall short of its end goes by the ray's
+ * start share (a cowl 1.83 m off is sampled at a share of nought alone, or on every frame within `steadyNear`; never marked either
+ * way), so a mark there came on one frame in sixteen and every such pixel pulsed. A ray with no opacity within the cut gets the number
+ * it got before (its sums are the old sums, its mark 0). One rule for the card and the node tests.
  */
 export function historyPointOf<N>(o: JumpOps<N>, pastD: N, pastW: N, allW: N, endD: N, cut: N): N {
   const point = o.keep(o.pick(o.gt(pastW, o.k(1e-3)), endD, o.div(pastD, o.max(pastW, o.k(1e-9)))));

@@ -469,10 +469,12 @@ export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: stri
  * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
  * display's size, every pixel marched every frame at the most steps, and the extra light step. Every ray takes its 256 even steps,
  * and with the fill-in off no history is kept: each pixel starts at its own place's Bayer share, the fill-in's for that place (the
- * frame's one share cycled every ray through sixteen starts a frame), so a still view's even steps hold one still grain, the settled
- * fill-in's rays every one. The far steps past them take a fraction that moves on every frame with the fill-in off (`writeFarPhase`);
- * the clouds keep no history of their own there, so the edge smoothing's is what gathers it (its reactive mark is laid only with the
- * fill-in off, `reactive`), as it gathers the still the label speaks of.
+ * frame's one share cycled every ray through sixteen starts a frame), turned round by its tile (`tileShift`), so a still view's even
+ * steps hold one still grain, the settled fill-in's rays every one, past twice the steady samples' reach (`steadyNear`, which this
+ * leaves as it stands: 300 m at the start); within that reach every even sample sits at its step's start, so the even steps' slices
+ * show there as at `startShare` 0, and between the grain fades in. The far steps past them take a fraction that moves on every
+ * frame with the fill-in off (`writeFarPhase`); the clouds keep no history of their own there, so the edge smoothing's is what
+ * gathers it (its reactive mark is laid only with the fill-in off, `reactive`), as it gathers the still the label speaks of.
  */
 export const LAB_BEST: Readonly<Record<string, number>> = {
   trace: 1,

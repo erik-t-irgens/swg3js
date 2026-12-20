@@ -1,7 +1,8 @@
 // The march's and the map's lanes that changed since the older commits the tests hold the clouds' numbers to, left out of both by name
 // by the tests that compare to the bit. The march's own rules: gone whole, the hashed jitter's t4, the surface walk's t6 and l14, the
 // straddle's t10, and t15 (the approach's three lanes, then the fine walk's reach, "everywhere"); written no longer (each left at its
-// first value), the surface walk's least step, t7.w; `blueNoise` and `jitterStart`, t8.zw; `growSearch`, t11.z; the approach's t16.y
+// first value), the surface walk's least step, t7.w; `blueNoise` and `jitterStart`, t8.zw; `growSearch`, t11.z (written anew, below);
+// the approach's t16.y
 // and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`). A frame's lane, never a dial's: tr.z, the walked jitter's
 // golden phase in the older commits and the far steps' phase now (`writeFarPhase`, by the frame's count, held by `cloud2016.test.ts`),
 // worked from each frame's own count, so it stays out of these comparisons. His march: gone whole, the lens's
@@ -9,9 +10,11 @@
 // cloud (t12) and the walk's allowance (t16); written no longer, the far step (t1.x), the clear growth (t2.x), the grow share (t0.w),
 // the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw); and written anew, his march's
 // numbers in the near step's and the near reach's lanes (t0.y, t0.z), his fade's k in the most growth's (t2.w) and his exit, 0.001
-// (t1.w): each held by its own test (`cloud2016.test.ts`); and the density's count of the cover over the tops, `growOverTops`' t11.y,
-// written no longer with the count that read it (`cloudBands.test.ts`). The steps' lane no program read, t0.x, written by nothing
-// now; and the steps the march reads, st.xy, written by `writeWayInto` alone (the tier's own steps
+// (t1.w), each held by its own test (`cloud2016.test.ts`), and the near sample offset's two dials, the tile's turn of its start shares
+// in the steps' lane no program read (t0.x, `tileShift`, a share) and the steady samples' reach in `growSearch`'s (t11.z, `steadyNear`,
+// a length, held to the scale by `cloudScale.test.ts`' `LEN`), each held to its own dial by `cloud2016.test.ts` and
+// `cloudJump.test.ts`; and the density's count of the cover over the tops, `growOverTops`' t11.y, written no longer with the count
+// that read it (`cloudBands.test.ts`). The steps the march reads, st.xy, written by `writeWayInto` alone (the tier's own steps
 // `writeReachInto` wrote there first were overwritten before any read): left out where a test's frame runs no way (`leanAligned`'s
 // `way`). Every other lane is held by its name, so a lane moved or dropped by mistake still shows.
 //

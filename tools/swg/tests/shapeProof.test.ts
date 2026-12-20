@@ -178,14 +178,16 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   }
   const u = MA.CLOUD_U;
   const o = O_MA.CLOUD_U;
-  // (t0.x, which no program read, is written by nothing, and the steps' lanes st.xy are the way's alone,
-  // `writeWayInto`, which this frame does not run; `cloudWay.test.ts` and `cloudDyn.test.ts` hold them.)
+  // (t0.x, which no program read, carries the tile's shift now (`tileShift`), t11.z the steady samples' reach (`steadyNear`), both
+  // held by `cloud2016.test.ts`, and the steps' lanes st.xy are the way's alone, `writeWayInto`, which this frame does not run;
+  // `cloudWay.test.ts` and `cloudDyn.test.ts` hold them.)
   // (l2.xyz and l13.x carry the droplets' fit since 15 December, in place of e5c4fc1's two lobes' dials and a free lane:
   // `cloudMarch.test.ts` holds them to the fit.)
   const kept: [string, string][] = [
     ['t1', 'yz'], ['t2', 'yz'], ['l2', 'w'], ['l3', 'xyzw'], ['l4', 'yzw'], ['l5', 'y'],
     // (The lanes of the march's dropped rules are no longer read: the hashed jitter's t4, the surface walk's t6 and l14, `surfaceFrom`'s
-    // t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z, the approach's t15 (gone whole since), t16.y
+    // t7.w, `blueNoise` and `jitterStart`'s t8.zw, the straddle's t10, `growSearch`'s t11.z (the steady samples' reach now, above), the
+    // approach's t15 (gone whole since), t16.y
     // and pl4.z, the walked jitter's distance pl5.x; the step rules' lanes, t7, t8, t12 and t16 whole, t0.w, t1.x, t2.x, t13.xy and
     // t14.yzw no longer written; t0.yz, t1.w and t2.w carry his march's numbers, his exit and his fade's k, held by `cloud2016.test.ts`;
     // `growOverTops`' t11.y is written no longer with the density's count of the cover that read it, `cloudBands.test.ts`. The profile's

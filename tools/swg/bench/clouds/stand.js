@@ -564,14 +564,17 @@
     } catch (e) { return { error: String(e).slice(0, 200) }; }
   };
 
-  // The skip against the march without it, at every start share (`--probe`): the game's own programs probe
+  // The skip against the march without it, at every place share (`--probe`): the game's own programs probe
   // (`clouds({ programs })`: both marches drawn into both targets at one frame's numbers, read back, every byte compared), held frame by
-  // frame until the frame's own start share (`CLOUD_RU.ru.y`, the Bayer place's value over sixteen) is the one asked, for each of the
-  // sixteen in turn. A probe drawn at whatever share the next frame has proves that share alone: at a camera inside cloud the skip's
-  // dropped first sample showed at share nought only, one in sixteen (`testing.md`). The march pass's `probePrograms` is wrapped on its
-  // instance, calling the method it wraps unchanged, and taken off again after, so nothing of the game's code moves; a share not reached
-  // within `holdMost` frames is drawn at the frame's own and said. The march drawn now (its bake, long shadows and calm program) is the
-  // probe's pair. A build with no skip (whose probe refuses `jump`) is said and probed no further.
+  // frame until the frame's place share (`CLOUD_RU.ru.y`, the Bayer place's value over sixteen, which each tile turns round by
+  // `tileShift` and the steady samples fade to nought within `steadyNear`; each tile's rays take its sixteen shares over the sixteen) is
+  // the one asked, for each of the sixteen in turn; the record says both dials' lanes it was drawn at (t0.x, t11.z; null on a base
+  // built before them) beside the start share and the switch. A probe drawn at whatever share the next frame has proves that share
+  // alone: at a camera inside cloud the skip's dropped first sample showed at share nought only, one in sixteen (`testing.md`). The
+  // march pass's `probePrograms` is wrapped on its instance, calling the method it wraps unchanged, and taken off again after, so
+  // nothing of the game's code moves; a share not reached within `holdMost` frames is drawn at the frame's own and said. The march
+  // drawn now (its bake, long shadows and calm program) is the probe's pair. A build with no skip (whose probe refuses `jump`) is said
+  // and probed no further.
   B.probe = async ({ shares = [...Array(16).keys()], holdMost = 64 } = {}) => {
     let M, Rs;
     try { M = await imp('/src/sky/clouds/cloudMarch.ts'); Rs = await imp('/src/sky/clouds/cloudResolve.ts'); } catch (e) { return { none: `no march to probe: ${String(e).slice(0, 160)}` }; }
@@ -585,7 +588,7 @@
       const ru = Rs.CLOUD_RU.ru;
       if (H.want !== null && Math.abs(ru.y - H.want) > 1e-6 && H.held < holdMost) { H.held++; return undefined; }
       H.missed = H.want !== null && Math.abs(ru.y - H.want) > 1e-6;
-      H.at = { share: r4(ru.y * 16), place: [Rs.CLOUD_RU.qs.z, Rs.CLOUD_RU.qs.w], frame: this.frameNo ?? null, held: H.held, lane: M.CLOUD_U.l12.x, startShare: M.CLOUD_U.t0.z, jitter: M.CLOUD_U.tr.w };
+      H.at = { share: r4(ru.y * 16), place: [Rs.CLOUD_RU.qs.z, Rs.CLOUD_RU.qs.w], frame: this.frameNo ?? null, held: H.held, lane: M.CLOUD_U.l12.x, startShare: M.CLOUD_U.t0.z, tileShift: M.CLOUD_U.t0.x ?? null, steadyNear: M.CLOUD_U.t11?.z ?? null, jitter: M.CLOUD_U.tr.w };
       H.held = 0;
       return own.call(this, r, into);
     };

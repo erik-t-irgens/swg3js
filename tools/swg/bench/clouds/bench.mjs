@@ -36,7 +36,7 @@
 //        [--check]   (with --time: the map held to its twin at each cost view, both slices where the build has two; without
 //                     --time, at every still, with the rain at the camera where the build reads it; the map's rings hold no start share)
 //        [--probe]   (with --time: at each cost view, after its readings; without --time, at every still: the skip against the march
-//                     without it, the game's programs probe held to each of the sixteen start shares in turn, `__bench.probe()`; a
+//                     without it, the game's programs probe held to each of the sixteen place shares in turn, `__bench.probe()`; a
 //                     share where the skip was not drawn or the share not held is said as not proved; a build with no skip says so)
 //   node tools/swg/bench/clouds/bench.mjs --remeasure --out <a finished run's folder>
 // (The machine's own bench, every tier at the cost views on any machine with no agent, is `here.mjs`, `npm run bench:here`.)
@@ -342,7 +342,7 @@ async function shootStill(cdp, s, build, dir, base, keepPng) {
   // Pass 3, W2b part C: `--check` without `--time` holds the map to its twin at each still too (both slices, and the rain at the
   // camera where the build reads it), so a raining view proves the rate's channel where the cost views (Mos Eisley) lay none.
   if (A.check && !A.time) rec.check = await cdp.ev('__bench.check()', 300000);
-  // `--probe` without `--time`: the skip against the march without it at every start share, at each still.
+  // `--probe` without `--time`: the skip against the march without it at every place share, at each still.
   if (A.probe && !A.time) rec.probe = await cdp.ev('__bench.probe()', 900000);
   rec.captures = ons.length;
   rec.file = rel(keepPng ? ons[0] : ons[0].replace(/\.png$/, '.jpg'));
@@ -521,7 +521,7 @@ async function runCosts(cdp, build, built) {
       }
       // `--check`: the map held to its twin at this view (both slices where the build has two).
       const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
-      // `--probe`: the skip against the march without it at this view, each of the sixteen start shares held in turn (stand.js).
+      // `--probe`: the skip against the march without it at this view, each of the sixteen place shares held in turn (stand.js).
       const probe = A.probe ? await cdp.ev('__bench.probe()', 900000) : undefined;
       results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}), ...(probe ? { probe } : {}), ...(Array.isArray(c.off) ? { off: c.off } : {}) };
       const probeSaid = !probe ? '' : probe.none ? `; the skip's probe: ${probe.none}` : `; ${probe.said}`;

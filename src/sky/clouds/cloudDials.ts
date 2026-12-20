@@ -60,14 +60,16 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   reach: 'metres the march reaches; past it the sky is clear',
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: "a ray ends when this little gets through, and what gets through any cloudy ray is eased to nothing as it nears this (a stopped ray hides what is behind it whole): more dims every cloudy ray by up to this over one less this of what is behind (0.25 at 0.2)",
-  jitter: "every sample offset into its own step by its pixel's place, its Bayer value times the share of 'Sample offset into its step' (1), and every far sample by its blue-noise value plus the far phase; or none (0): every even sample at its step's start, every far one at its middle",
+  jitter: "on (1): every even sample sits into its own step by its pixel's place, its Bayer value turned round by its tile ('Offset differs per tile') and sized by 'Sample offset into its step', none near you ('Steady samples within'); every far sample by its blue-noise value plus the far phase. Off (0): every even sample at its step's start, every far one at its middle",
   evenReach: "the most of its bands a ray marches in even steps, metres times the clouds' scale; its steps spread evenly over it (12 km, his); past it the far steps go on to the reach",
   grow: "past the even steps, a far step is this share of its distance from the lens (1.6%, his eye's); smaller is finer and takes more steps (where they would run out the far steps grow just enough to reach the end)",
   nearStep: "past the even steps, the shortest far step, metres times the clouds' scale (30). It acts only where it is more than the share's step at the join, the share times the even reach (192 m at the starts): below that it changes nothing unless the share or the even reach is lowered",
   farStep: "past the even steps, the longest far step, metres times the clouds' scale (900: a longer one steps over a layer's clouds)",
   farSteps: 'past the even steps, the most far steps a ray takes (128, all the loop has room for); fewer is cheaper, and where they would run out the far steps grow coarser to reach the end',
   stepGrowth: "past the even steps, the most a far step may grow over the one before, a share (0.1): the far steps, their noise's read floor and their jitter ease in from the even step over some fifteen to twenty-five steps; larger eases faster (10 is near the join as it stood), smaller spends more far steps. The even part's Bayer share still gives way to the far part's blue noise at the join",
-  startShare: 'how far into its own step a sample may sit, a share of the step times its place\'s Bayer value over sixteen (1: anywhere in the step, a fine dither in place of the even steps\' slices; 0 every step\'s start)',
+  startShare: 'how far into its own step a sample may sit, a share of the step times its place\'s Bayer value over sixteen, turned round by its tile\'s (\'Offset differs per tile\') and faded to nought near you (\'Steady samples within\') (1: anywhere in the step, a fine dither in place of the even steps\' slices; 0 every step\'s start)',
+  tileShift: "how far each four by four tile's offsets are turned round from the others', in whole sixteenths of a step by the tile's own blue-noise value, held still (1: the tiles at all sixteen turns, so the rays drawn in one frame do not share one offset; each tile still covers the sixteen even places of a step. It moves in sixteenths, nothing under 1/16. 0: every tile takes the frame's one offset). 'Steady samples within' (next) fades the offset this sets by distance: none within it, this whole from twice it. Nothing while 'Sample offset into its step' is 0 or 'Start offset by the frame' is off",
+  steadyNear: "within this of you the even samples sit at their steps' starts on every frame, so the fog round you and the ship is sampled the same way on every frame; past it the offset fades in, whole at twice this (300 m to start, the most, times the clouds' scale). The offset it fades is the one 'Offset differs per tile' (above) sets, which alone sets it past twice this. Keep it at or above 'Near fog reach', or the fog between the two moves with the offset again (a beat over the whole picture with 'Offset differs per tile' at 0, a fine flicker with it on). More holds more of the near clouds still, with their step lines (as at an offset of 0); 0 gives every sample its tile's offset. Nothing while 'Sample offset into its step' is 0 or 'Start offset by the frame' is off",
   fadeElev: "his fade's strength: the clouds' opacity times (1 - exp(-this (s + 0.1)))^3, s the next dial over the cloud's distance; more fades less",
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole nearer than the even reach; farther off, at most the next dial)',
@@ -798,6 +800,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   farSteps: 'Most far steps',
   stepGrowth: 'Far step grows at most',
   startShare: 'Sample offset into its step',
+  tileShift: 'Offset differs per tile',
+  steadyNear: 'Steady samples within',
   fadeElev: 'Far fade strength',
   fadeBase: 'Far fade as for clouds this high',
   freshWind: 'New ray kept at full wind',
@@ -839,7 +843,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
