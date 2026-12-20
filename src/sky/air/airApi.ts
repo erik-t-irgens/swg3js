@@ -205,8 +205,13 @@ export interface AirFrame {
   readonly moonHere: THREE.Color;
   /** The sun disc's angular radius, radians (the record's). */
   sunRadius: number;
-  /** The camera's height above the planet's surface, km (the air's datum: the world's sea level). */
+  /** The camera's height above the planet's surface, km (the air's datum: world y 0), held at 1 m or more. */
   heightKm: number;
+  /**
+   * The haze floor (19 December): the camera's own height over that datum (world y 0), km, below it too, never held. The
+   * haze volume's march places its camera here (`airTables.ts`); the sky's tables and the twin keep `heightKm`'s hold.
+   */
+  trueHeightKm: number;
   /** The clear-day visibility in force for this world (its dial) and this frame's after the weather, km. */
   clearVisibilityKm: number;
   visibilityKm: number;
@@ -287,6 +292,7 @@ export function makeAirFrame(): AirFrame {
     moonHere: new THREE.Color(0, 0, 0),
     sunRadius: 0.5 * 0.0093,
     heightKm: 0.5,
+    trueHeightKm: 0.5,
     clearVisibilityKm: 40.5,
     visibilityKm: 40.5,
     fogDensity: 0.5,

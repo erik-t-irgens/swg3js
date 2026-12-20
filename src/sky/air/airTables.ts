@@ -178,15 +178,16 @@ class Tables implements AirTables {
   private readonly projInv = new THREE.Matrix4();
   /**
    * Small fixes 1, item 4 (`hazeTest.ts`): the haze's test dials as the compute reads them: (columns, rows, slices, sub-steps),
-   * (a column's and a row's width in ndc, the four taps on (1), spare) and (the view's half-angles' tangents across and up,
-   * spare, spare), each at today's volume until a dial moves; and the dials' count they were last read at.
+   * (a column's and a row's width in ndc, the four taps on (1), the haze floor's comparison switch: 1 the old floor back) and
+   * (the view's half-angles' tangents across and up, the camera's own height in km (`AIR.frame.trueHeightKm`, below the
+   * datum too: the haze floor's), spare), each at today's volume until a dial moves; and the dials' count they were last read at.
    */
   private readonly uHazeGrid = new THREE.Vector4(AIR_SIZES.haze.width, AIR_SIZES.haze.height, AIR_SIZES.haze.depth, HAZE_SUB);
   private readonly uHazeStep = new THREE.Vector4(2 / AIR_SIZES.haze.width, 2 / AIR_SIZES.haze.height, 0, 0);
   private readonly uHazeFoot = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   private hazeTestSeen = 0;
   /** The dials' numbers as `hazeTestInto` writes them, kept (each written before it is read). */
-  private readonly hazeNums = { cols: 1, rows: 1, slices: 1, sub: 1, stepX: 0.5, stepY: 0.5, blur: 0 };
+  private readonly hazeNums = { cols: 1, rows: 1, slices: 1, sub: 1, stepX: 0.5, stepY: 0.5, blur: 0, oldFloor: 0 };
   private readonly zero = new THREE.Vector3(0, 0, 0);
   private readonly one = new THREE.Vector3(1, 1, 1);
 
@@ -332,6 +333,9 @@ class Tables implements AirTables {
     const sz = f.sunDir.z;
     const h = Math.sqrt(sx * sx + sz * sz);
     this.uView.set(f.heightKm > 0.001 ? f.heightKm : 0.001, f.overcast, h > 1e-9 ? sx / h : 1, h > 1e-9 ? sz / h : 0);
+    // The haze floor: the camera's own height, below the datum too, for the haze volume's march alone (the sky's tables and
+    // readers take the held one above).
+    this.uHazeFoot.z = f.trueHeightKm;
     this.uSunRadius.x = f.sunRadius;
     storeInto(f, this.uStore);
     // (the sky round, maker L, F) the marches' light: the frame's own, or the stars' full light under the shade
@@ -424,7 +428,7 @@ class Tables implements AirTables {
     const g = this.uHazeGrid;
     const resize = g.x !== n.cols || g.y !== n.rows || g.z !== n.slices;
     g.set(n.cols, n.rows, n.slices, n.sub);
-    this.uHazeStep.set(n.stepX, n.stepY, n.blur, 0);
+    this.uHazeStep.set(n.stepX, n.stepY, n.blur, n.oldFloor);
     if (resize) {
       this.swapVolume(n.cols, n.rows, n.slices);
       this.hazeNode.count = n.cols * n.rows;
@@ -517,8 +521,12 @@ class Tables implements AirTables {
    * frame's lights it was computed with. Its 32 slices are laid one under another in a 32 by 1,024 float target, each texel
    * fetched at its centre, so texel (x, y, slice) is row `slice · 32 + y` of the copy as `uv()` counts it. Its one draw is
    * made the first time it is asked (`compileAsync` before it draws, so no frame meets it unbuilt) and never in play.
+   * The haze floor (19 December): the march starts at `trueHeightKm`, the camera's own height (below the datum too, never
+   * held), and runs past the planet's sphere to each slice's own distance, a sample under the sphere taken at the sphere (the
+   * twin's `viewRadiance(..., pastGround = true)` from `bottom + trueHeightKm`); only with `oldFloor` 1 (the comparison
+   * switch) does it start at the held height (`view[0]`) and stop at the sphere, as the sky's march does.
    */
-  async readHaze(): Promise<{ record: number[]; camTurn: number[]; projInv: number[]; view: number[]; sun: number[]; sun2: number[]; moon: number[]; sunTop: number[]; sun2Top: number[]; moonTop: number[]; gain: number[]; store: number; width: number; height: number; depth: number; volume: Float32Array }> {
+  async readHaze(): Promise<{ record: number[]; camTurn: number[]; projInv: number[]; view: number[]; trueHeightKm: number; oldFloor: number; sun: number[]; sun2: number[]; moon: number[]; sunTop: number[]; sun2Top: number[]; moonTop: number[]; gain: number[]; store: number; width: number; height: number; depth: number; volume: Float32Array }> {
     const r = this.renderer;
     const W = AIR_SIZES.haze.width;
     const H = AIR_SIZES.haze.height;
@@ -554,6 +562,9 @@ class Tables implements AirTables {
       camTurn: Array.from(this.camTurn.elements),
       projInv: Array.from(this.projInv.elements),
       view: this.uView.toArray(),
+      // The haze floor: the camera's own height the march started at, and the comparison switch it read.
+      trueHeightKm: this.uHazeFoot.z,
+      oldFloor: this.uHazeStep.w,
       sun: this.uSun.toArray(),
       sun2: this.uSun2.toArray(),
       moon: this.uMoon.toArray(),
@@ -1036,8 +1047,17 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     const vp = projInv.mul(vec4(ndc, 0.5, 1));
     const vdir = normalize(vp.xyz.div(vp.w));
     const d = normalize(camTurn.mul(vec4(vdir, 0)).xyz).toVar('airHzD');
-    const r = bottom.add(max(heightKm, 0.001)).toVar('airHzR');
-    const len = rayLength(r, d.y).toVar('airHzLen');
+    // The haze floor (19 December): the march no longer stops at the planet's sphere. A sky over a world that is one sphere
+    // ends a ray where it meets the sphere, the ground being there; here the game draws its own land, much of it below the
+    // datum (Naboo's northern sea at -210 m), and every pixel reads this volume at its own distance (`hazeAt`), so each
+    // slice runs to its own w² · reach along the cell's ray, from the camera's own height (below the datum too:
+    // `hzFoot.z`, `AIR.frame.trueHeightKm`), so no ray stops at world y 0. Not one step more: the loops ran every slice's
+    // steps before, adding nothing past the cut. The comparison switch (`hzStep.w`, `HAZE_TEST.oldFloor`, off to start)
+    // brings back the old march, the camera held 1 m over the sphere and the ray stopped at it, by a choice on one number
+    // every thread reads alike (three writes each `select` here as a branch on it, which every thread takes the same way):
+    // no program and no key moves with it.
+    const r = select(hzStep.w.greaterThan(0.5), bottom.add(max(heightKm, 0.001)), bottom.add(hzFoot.z)).toVar('airHzR');
+    const len = select(hzStep.w.greaterThan(0.5), rayLength(r, d.y), float(reachKm)).toVar('airHzLen');
     const L = vec3(0).toVar('airHzL');
     const Tr = vec3(1).toVar('airHzT');
     const prev = float(0).toVar('airHzPrev');
@@ -1052,6 +1072,14 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         const dt = max(e1.sub(prev), 0).toVar('airHDt');
         const tm = prev.add(dt.mul(0.5)).toVar('airHTm');
         const p = vec3(d.x.mul(tm), r.add(d.y.mul(tm)), d.z.mul(tm)).toVar('airHP');
+        // The haze floor: a sample under the sphere is taken at the sphere straight over it. Every reader of `p` and `rr`
+        // below already takes such a sample as at the sphere (the transmittance's and the multiple scattering's readers clamp
+        // its height to it, the planet's shadow test is `mu < 0` under it as at it, `densities` holds Rayleigh and Mie at
+        // `max(h, 0)`, the smoke and the glow from below take `max(h, 0)`), and a light's angle (`p · L / rr`) is the same at
+        // any scale of `p`, so this moves only the ozone term (nought near the ground on every world): it states the rule
+        // where the sample is made, for any reader added later. A sample over the sphere is scaled by 1 exactly; the switch
+        // on scales every one by 1.
+        p.mulAssign(select(hzStep.w.greaterThan(0.5), float(1), max(bottom.div(p.length()), 1)));
         const rr = p.length().toVar('airHR');
         const m = densities(rr.sub(bottom)).toVar('airHM');
         const sR = rayS.mul(m.x).toVar('airHSR');

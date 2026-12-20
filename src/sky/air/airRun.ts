@@ -604,6 +604,8 @@ export class AirRun {
     f.ground.g = rec[F.groundG];
     f.ground.b = rec[F.groundB];
     f.heightKm = heightKm;
+    // The haze floor: the camera's own height, below the datum too, for the haze volume's march alone.
+    f.trueHeightKm = hKm;
     f.clearVisibilityKm = dials.visibilityKm;
     f.visibilityKm = o.visibilityKm;
     f.fogDensity = o.fogDensity;

@@ -163,26 +163,50 @@ export function airOzoneGroup(): DialGroup {
   };
 }
 
+/** One of `hazeTest.ts`' dials as a slider: its key in `sky({ air: { haze } })`, its range, set through the console's own setter. */
+const hazeDial = (key: keyof typeof HAZE_TEST, label: string, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial => {
+  const [min, max] = HAZE_TEST_RANGE[key];
+  return { kind: 'number', key: `air.haze.${key}`, label, note, min, max, step, unit, get: () => HAZE_TEST[key], set: (v) => tuneHazeTest({ [key]: v }), ...(text ? { text } : {}) };
+};
+
 /**
  * Small fixes 1, item 4 (`hazeTest.ts`; the cloud-light handoff's doc 02, part 2, and doc 06's H1 to H4): the haze volume's
  * test dials, each at today's volume to start, to measure what Pass 4's far cascade needs. Set as `sky({ air: { haze } })`.
  */
 export function hazeTestGroup(): DialGroup {
-  const one = (key: keyof typeof HAZE_TEST, label: string, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial => {
-    const [min, max] = HAZE_TEST_RANGE[key];
-    return { kind: 'number', key: `air.haze.${key}`, label, note, min, max, step, unit, get: () => HAZE_TEST[key], set: (v) => tuneHazeTest({ [key]: v }), ...(text ? { text } : {}) };
-  };
   return {
     title: "The haze volume's tests",
     note: "Measuring sticks for Pass 4's far cascade, each at today's volume to start: read the shadows' blocks and shimmer in rain at each setting, and the haze's cost in the frame report. Only a bigger volume fixing it says the volume is too coarse; the four taps fixing it, that it aliases. Moved, nothing is built: the volume is made again at its new size.",
     dials: [
-      one('blur', 'Shadow over the cell', 1, '', "0 today: the clouds' shadow read at one point of each cell. 1: the mean of four points across the cell's own width and height (four times the shadow's reads)."),
-      one('grid', 'Columns', 1, '', '0 today, 32 by 32; 1 is 64 by 36, 2 is 96 by 54, 3 is 128 by 72 (the screen\'s shape): the cost grows with the columns.', (v) => {
+      hazeDial('blur', 'Shadow over the cell', 1, '', "0 today: the clouds' shadow read at one point of each cell. 1: the mean of four points across the cell's own width and height (four times the shadow's reads)."),
+      hazeDial('grid', 'Columns', 1, '', '0 today, 32 by 32; 1 is 64 by 36, 2 is 96 by 54, 3 is 128 by 72 (the screen\'s shape): the cost grows with the columns.', (v) => {
         const g = HAZE_GRIDS[Math.round(v)] ?? HAZE_GRIDS[0];
         return `${g[0]} by ${g[1]}`;
       }),
-      one('depth', 'Slices', 32, '', '32 today: the volume\'s slices out to 24 km (64 halves each one\'s depth).'),
-      one('sub', 'Steps a slice', 1, '', '2 today: the sub-steps between two slices (4 reads the shadow twice as often along the view).'),
+      hazeDial('depth', 'Slices', 32, '', '32 today: the volume\'s slices out to 24 km (64 halves each one\'s depth).'),
+      hazeDial('sub', 'Steps a slice', 1, '', '2 today: the sub-steps between two slices (4 reads the shadow twice as often along the view).'),
+    ],
+  };
+}
+
+/**
+ * The haze floor (19 December; `hazeTest.ts`' `oldFloor`): its comparison switch, beside the haze volume's tests and off to start
+ * (the fix in force), to flip by eye. Set as `sky({ air: { haze: { oldFloor } } })`. Not a look: removed at the slider review
+ * before Pass 3 ends.
+ */
+export function hazeFloorGroup(): DialGroup {
+  return {
+    title: "The haze floor's comparison",
+    note: "A switch to compare by eye, not a look: the old floor back (1) against the fix (0). Moved, nothing is built: the haze volume's march reads it. It goes at the slider review before Pass 3 ends.",
+    dials: [
+      hazeDial(
+        'oldFloor',
+        'Old haze floor',
+        1,
+        '',
+        "0 today: every cell of the haze volume counts the air to its own distances, past world height 0, from the camera's own height, so far low land, the sea below 0 and a camera below 0 take their whole haze. 1 brings back the old floor to compare: the haze stopped at world height 0 and the camera held 1 m over it.",
+        (v) => (v > 0.5 ? 'on: the old floor' : 'off (the fix)'),
+      ),
     ],
   };
 }
@@ -194,15 +218,16 @@ export function registerAirDials(): void {
   if (registered) return;
   registered = true;
   SKY_DIAL_GROUPS.push(airOzoneGroup);
-  // Small fixes 1, item 4.
+  // Small fixes 1, item 4, and the haze floor's comparison beside it.
   SKY_DIAL_GROUPS.push(hazeTestGroup);
+  SKY_DIAL_GROUPS.push(hazeFloorGroup);
   for (const [id, name] of AIR_DIAL_WORLDS) SKY_DIAL_GROUPS.push(() => airDialGroup(id, name));
 }
 
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub } }'];
+  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub, oldFloor } }'];
   // Small fixes 1, item 4: the haze volume's test dials are no world's: taken out before the worlds' dials are read.
   const { haze, ...worlds } = o as Record<string, unknown>;
   const said = haze === undefined ? [] : tuneHazeTest(haze);

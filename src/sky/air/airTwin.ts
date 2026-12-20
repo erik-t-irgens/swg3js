@@ -772,7 +772,12 @@ const glowScratch = new Float64Array(3);
  * the ray's own transmittance at its end. `maxT` stops the ray short (km; the haze's slices); the ground ends it and adds
  * no light of its own (the land is drawn). Single scattering by Rayleigh's and Mie's phases with each light's
  * transmittance from the table, plus the multiple scattering's share from its table, each step integrated exactly over
- * its length through its own extinction.
+ * its length through its own extinction. `pastGround` (the haze floor of 19 December, the haze volume's rule in
+ * `airTables.ts`, the tests' and the probes' mirror of it): the planet's sphere no longer ends the ray, which runs on to
+ * `maxT` (the slice's distance; with no finite `maxT` it ends where the sky's march does), and a sample under the sphere
+ * is taken at the sphere straight over it, as the compute takes it (the readers here already read such a sample as at the
+ * sphere, so this moves only the ozone term); `r` may stand under the sphere too (a camera below the datum). Off, the
+ * sky's own march, to the bit as before.
  */
 export function viewRadiance(
   rec: AirRecord,
@@ -789,10 +794,11 @@ export function viewRadiance(
   at: number,
   transmittance: Float64Array | null,
   smoke: Float64Array | Float32Array | null = null,
+  pastGround = false,
 ): void {
   const bottom = rec[F.bottom];
   const top = rec[F.top];
-  let len = rayLength(r, dy, bottom, top);
+  let len = pastGround && maxT < Infinity ? maxT : rayLength(r, dy, bottom, top);
   if (maxT < len) len = maxT;
   const mieS = rec[F.mieS];
   const mieT = mieS + rec[F.mieA];
@@ -819,10 +825,18 @@ export function viewRadiance(
     const dt = e1 - prev;
     const t = prev + 0.5 * dt;
     prev = e1;
-    const px = t * dx;
-    const py = r + t * dy;
-    const pz = t * dz;
-    const rr = Math.sqrt(px * px + py * py + pz * pz);
+    let px = t * dx;
+    let py = r + t * dy;
+    let pz = t * dz;
+    let rr = Math.sqrt(px * px + py * py + pz * pz);
+    if (pastGround && rr < bottom) {
+      // The haze floor: the sample at the sphere straight over it (`airTables.ts`' haze march, `p.mulAssign`).
+      const k = bottom / rr;
+      px *= k;
+      py *= k;
+      pz *= k;
+      rr = Math.sqrt(px * px + py * py + pz * pz);
+    }
     densities(rec, rr - bottom, mScratch);
     const sR0 = rec[F.rayR] * mScratch[0];
     const sR1 = rec[F.rayG] * mScratch[0];

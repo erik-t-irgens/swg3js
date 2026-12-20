@@ -9,10 +9,15 @@
 //   - `sub` 2: sub-steps between two slices, the shipped 2.
 // The last three are doc 02's resolution test: only a bigger volume fixing the blocks says the volume is under-resolved; the
 // four taps fixing them, that it aliases. Its cost at each setting is the frame report's `air` pass on the card (the air's
-// tables, the haze volume's compute among them). Jitter and history (doc 02's third test) are not here: kept as per-cell history
-// with the world's reprojection and a reset rule they are Pass 4's far cascade itself (the light and the sum split into two
-// kernels, two volumes ping-ponged, the clouds' history lessons), and the bake's jumps must be mended first (Pass 4, step 0),
-// or they smear into pulses (booked in `docs/STATUS.md`).
+// tables, the haze volume's compute among them). Jitter and history (doc 02's third test) are not here: kept as per-cell
+// history with the world's reprojection and a reset rule they are Pass 4's far cascade itself (the light and the sum split
+// into two kernels, two volumes ping-ponged, the clouds' history lessons), and the bake's jumps must be mended first (Pass 4,
+// step 0), or they smear into pulses (booked in `docs/STATUS.md`).
+//
+// Beside them, the haze floor's comparison switch (19 December), not a look and not a test of the volume's size:
+//   - `oldFloor` 0: the fix in force, every cell's ray marched to its own slices' distances past the zero sphere, from the
+//     camera's own height; 1 brings back the old floor, the ray stopped at the sphere at world y 0 and the camera held 1 m
+//     over it, to compare by eye. Removed at the slider review before Pass 3 ends.
 //
 // No DOM and no shading language: the volume's numbers the compute reads are worked here, so the node test holds the dials'
 // starts to the shipped constants to the bit.
@@ -26,11 +31,11 @@ export const HAZE_GRIDS: readonly (readonly [number, number])[] = [
   [128, 72],
 ];
 
-/** The dials, each at the shipped volume to start. */
-export const HAZE_TEST = { blur: 0, grid: 0, depth: AIR_SIZES.haze.depth as number, sub: HAZE_SUB as number };
+/** The dials, each at the shipped volume to start (and the haze floor's comparison switch off: the fix in force). */
+export const HAZE_TEST = { blur: 0, grid: 0, depth: AIR_SIZES.haze.depth as number, sub: HAZE_SUB as number, oldFloor: 0 };
 
 /** Their ranges, the sliders' and the console's alike. */
-export const HAZE_TEST_RANGE = { blur: [0, 1], grid: [0, HAZE_GRIDS.length - 1], depth: [32, 128], sub: [1, 8] } as const;
+export const HAZE_TEST_RANGE = { blur: [0, 1], grid: [0, HAZE_GRIDS.length - 1], depth: [32, 128], sub: [1, 8], oldFloor: [0, 1] } as const;
 
 /** A count every move adds to, so the tables read the dials again only when one moved. */
 export const HAZE_TEST_STATE = { version: 0 };
@@ -38,9 +43,10 @@ export const HAZE_TEST_STATE = { version: 0 };
 /**
  * The numbers the haze's compute reads, worked from the dials (into `out`): the columns across and up, the slices and the
  * sub-steps as floats (the loops' bounds and the index's split), each column's width in the view's ndc (`2 / columns`),
- * and the four-tap switch. At the dials' starts every one is today's literal: 32, 32, 32, 2, 1/16, 1/16, 0.
+ * and the four-tap switch. At the dials' starts every one is today's literal: 32, 32, 32, 2, 1/16, 1/16, 0. Beside them the
+ * haze floor's comparison switch (`oldFloor`, 1 the old floor back, 0 the fix).
  */
-export function hazeTestInto(out: { cols: number; rows: number; slices: number; sub: number; stepX: number; stepY: number; blur: number }): void {
+export function hazeTestInto(out: { cols: number; rows: number; slices: number; sub: number; stepX: number; stepY: number; blur: number; oldFloor: number }): void {
   const g = HAZE_GRIDS[HAZE_TEST.grid] ?? HAZE_GRIDS[0];
   out.cols = g[0];
   out.rows = g[1];
@@ -49,24 +55,28 @@ export function hazeTestInto(out: { cols: number; rows: number; slices: number; 
   out.stepX = 2 / g[0];
   out.stepY = 2 / g[1];
   out.blur = HAZE_TEST.blur > 0.5 ? 1 : 0;
+  out.oldFloor = HAZE_TEST.oldFloor > 0.5 ? 1 : 0;
 }
 
-/** Whether every dial stands at today's volume (the probe reads the volume at its shipped size only). */
+/**
+ * Whether the size dials and the four taps stand at today's volume (the probe reads the volume at its shipped size only).
+ * The haze floor's switch moves no size and is not counted: the probe says which floor it read (`readHaze`'s `oldFloor`).
+ */
 export function hazeTestAtStart(): boolean {
   const g = HAZE_GRIDS[HAZE_TEST.grid] ?? HAZE_GRIDS[0];
   return HAZE_TEST.blur === 0 && g[0] === AIR_SIZES.haze.width && g[1] === AIR_SIZES.haze.height && HAZE_TEST.depth === AIR_SIZES.haze.depth && HAZE_TEST.sub === HAZE_SUB;
 }
 
 /**
- * The dials moved as the console writes them (`{ blur, grid, depth, sub }`): each held to its range and to whole steps
+ * The dials moved as the console writes them (`{ blur, grid, depth, sub, oldFloor }`): each held to its range and to whole steps
  * (`depth` to a multiple of 32), words for anything held or refused.
  */
 export function tuneHazeTest(o: unknown): string[] {
   const said: string[] = [];
-  if (!o || typeof o !== 'object') return ['haze: { blur, grid, depth, sub }'];
+  if (!o || typeof o !== 'object') return ['haze: { blur, grid, depth, sub, oldFloor }'];
   for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
     if (!(k in HAZE_TEST_RANGE)) {
-      said.push(`haze.${k}: no such dial (blur, grid, depth, sub)`);
+      said.push(`haze.${k}: no such dial (blur, grid, depth, sub, oldFloor)`);
       continue;
     }
     if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -86,5 +96,5 @@ export function tuneHazeTest(o: unknown): string[] {
 /** The dials in words, for the console (the air tables' report, `sky().air.tables` and `sky().air.run`'s `tables`). */
 export function hazeTestWords(): Record<string, unknown> {
   const g = HAZE_GRIDS[HAZE_TEST.grid] ?? HAZE_GRIDS[0];
-  return { blur: HAZE_TEST.blur, columns: `${g[0]} by ${g[1]}`, slices: HAZE_TEST.depth, subSteps: HAZE_TEST.sub, atStart: hazeTestAtStart(), history: "Pass 4's far cascade (not a test dial here: per-cell history with the world's reprojection and a reset rule is that cascade's own build)" };
+  return { blur: HAZE_TEST.blur, columns: `${g[0]} by ${g[1]}`, slices: HAZE_TEST.depth, subSteps: HAZE_TEST.sub, atStart: hazeTestAtStart(), oldFloor: HAZE_TEST.oldFloor, floor: HAZE_TEST.oldFloor > 0.5 ? 'the old floor: each ray stopped at the zero sphere, the camera held 1 m over it (the comparison switch on)' : "the fix: each ray marched to its own slices' distances past the zero sphere, from the camera's own height (the comparison switch off)", history: "Pass 4's far cascade (not a test dial here: per-cell history with the world's reprojection and a reset rule is that cascade's own build)" };
 }
