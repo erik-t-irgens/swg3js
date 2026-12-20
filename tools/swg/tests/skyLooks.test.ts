@@ -312,7 +312,7 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(B.heldBodiesOf('endor')?.deathstar?.picture === 'moon_deathstar2' && B.heldBodiesOf('naboo') === null, "a world's held bodies by the file, none for a world it does not name");
   ok(JSON.stringify(B.bodiesReport().file.held) === JSON.stringify({ endor: ['deathstar', 'cruiser'] }), "the console's report names them");
   ok(B.HELD_DEATH_STAR.picture === 'moon_deathstar1' && B.HELD_DEATH_STAR.yawDeg === 140 && B.HELD_DEATH_STAR.pitchDeg === 30 && B.HELD_DEATH_STAR.size === 0.6, "SWG's placement at stage 1 is what a held body starts from");
-  const text = readFileSync(join(REPO, 'src', 'sky', 'look', 'bodiesFile.ts'), 'utf8');
+  const text = readFileSync(join(REPO, 'src', 'sky', 'look', 'bodiesFile.ts'), 'utf8').replace(/\r\n/g, '\n');
   ok(/cleanHeld\(b, HELD_DEATH_STAR, count\)/.test(text), 'the reader cleans each held body by the one rule');
 }
 
@@ -327,7 +327,7 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(back.dropped === 0 && JSON.stringify(back.file.held) === JSON.stringify(made.held), "the game's reader reads them back as written, nothing dropped");
   ok(G.gameBodiesFile({ looks: {}, uses: {} }, { at: 'now' }).held === undefined, 'a page with no held bodies writes no key (the file as before)');
   const P = await load(NEW, 'sky/look/placeholders.js');
-  const sky = readFileSync(join(REPO, 'tools', 'swg', 'sky.mjs'), 'utf8');
+  const sky = readFileSync(join(REPO, 'tools', 'swg', 'sky.mjs'), 'utf8').replace(/\r\n/g, '\n');
   const named = new Set([...sky.matchAll(/\{ name: '([a-z0-9_]+)', use: 'fallback'/g)].map((m) => m[1]));
   const all = Object.values(P.SWG_FALLBACKS).flat() as string[];
   ok(named.size >= 5 && all.every((n) => named.has(n)), `every SWG fallback the placeholders name is a picture the converter writes (${[...new Set(all)].join(', ')})`);
@@ -478,7 +478,7 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
 // ---------------------------------------------------------------- 8. the world's lines and the runtime's
 
 {
-  const w = readFileSync(join(REPO, 'src', 'world', 'world.ts'), 'utf8');
+  const w = readFileSync(join(REPO, 'src', 'world', 'world.ts'), 'utf8').replace(/\r\n/g, '\n');
   // Pass 2, wave 5 (maker S): the applied star system the file names for the world followed in the same block, after its air.
   // (The sky round, maker L: the applied system's suns set for the world just before its motion is made, `useSystemSuns`.)
   // (Skies of his own worlds: a world of his takes its lender's saved air second, `applyFileAir`'s lends, and stands under a system of
@@ -491,9 +491,9 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   ok(/dropSkyLooks\(this\.skyLooks\);/.test(db), 'and let go with the bodies');
   // (row 23d: the read lays his own zones and pairings as it lands, `layAddedZones`)
   ok(/if \(GPU\.webgpu\) this\.bodiesRead = readBodiesFile\(\)(\.then\(\(f\) => \(layAddedZones\(f\), f\)\))?\.catch\(\(\) => null\);\s*(\/\/[^\n]*\n\s*)*if \(GPU\.webgpu && this\.bodiesRead\) void this\.bodiesRead\.then\(\(\) => warmZoneLooks\(this\.packId, GPU\.rt!\.looks\)\);/.test(w), "the zone's kits are asked for as soon as the screen's read lands, never awaited, on WebGPU alone");
-  const s = readFileSync(join(REPO, 'src', 'core', 'gpu', 'start.ts'), 'utf8');
+  const s = readFileSync(join(REPO, 'src', 'core', 'gpu', 'start.ts'), 'utf8').replace(/\r\n/g, '\n');
   ok(/import \{ LookBaker \} from '\.\.\/\.\.\/sky\/look\/lookBake\.ts';/.test(s) && /looks: \(\(\) => \{\s*const baker = new LookBaker\(renderer\);/.test(s), 'the runtime makes one baker a session on the game\'s renderer');
-  const bake = readFileSync(join(REPO, 'src', 'sky', 'look', 'lookBake.ts'), 'utf8');
+  const bake = readFileSync(join(REPO, 'src', 'sky', 'look', 'lookBake.ts'), 'utf8').replace(/\r\n/g, '\n');
   // (The fixer of wave 5: a bake asked with `mayAsk` false puts off a look whose kit was never asked, its kit asked once the
   // screen is gone; one that may ask, or whose kit was asked, bakes as before.)
   // (the planet wave) a shown look's kit is waited on for what is left of the screen's one deadline, and its bake never refused by
@@ -504,7 +504,7 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   // timer or a second ask's empty answer, and it is asked once, under its own identity
   ok(/\.warm\(renderer, gen, \{ withClouds: clouds \}\)[\s\S]{0,300}set\.dispose\(\);\n\s+return Promise\.all\(kitMaterials\(gen, clouds\)\.map\(\(m\) => landingOf\(m\)\)\);/.test(bake) && /const had = KITS\.get\(key\);\n\s+if \(had\) return had;/.test(bake) && !/again/.test(bake.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "a kit's landing is its pipelines' own, asked once a kit, never again");
   // The kit's ask: each pass's pipeline asked once and kept until it lands, so a later screen awaits the same asks.
-  const gen = readFileSync(join(REPO, 'src', 'sky', 'look', 'generate.js'), 'utf8');
+  const gen = readFileSync(join(REPO, 'src', 'sky', 'look', 'generate.js'), 'utf8').replace(/\r\n/g, '\n');
   ok(/kit\.warming \?\?= new Map\(\);/.test(gen) && /p = Promise\.resolve\(renderer\.compileAsync\(q, q\.camera\)\)\.catch\(\(\) => \{\}\);\s*kit\.warming\.set\(m, p\);/.test(gen), "the viewer's bake gains a warm of its kit for the game, each pass's ask kept until it lands");
 }
 
