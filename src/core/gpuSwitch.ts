@@ -93,6 +93,8 @@ export interface GpuBundles {
   dirty(tier: object): void;
   /** A level sweep or a caster switch: every bundle looked at again before the next frame. */
   poke(): void;
+  /** A picture its objects bind was made again (the sun's cascades resized, the haze volume remade): every bundle recorded again. */
+  relight(): void;
   /** Once a frame before the passes: each bundle shown while the view or the sun's shadow reach meets it. */
   frame(camera: THREE.Camera): void;
   /** A pass begins: the bundles drawn only where its camera sees the world's layer. */

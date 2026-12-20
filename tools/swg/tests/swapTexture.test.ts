@@ -1,0 +1,247 @@
+// The haze volume made again at a test size with no draw left binding the old one (small fixes 1's haze dials, the fix of 19 Dec:
+// `src/core/gpu/swapTexture.ts`, `src/sky/air/airTables.ts`' `swapVolume`). Three's `Storage3DTexture.setSize` destroyed the volume
+// in place, and a classic see-through material three refreshes only in part (the sea's) kept binding it: every submit of the
+// scene's pass failed. The game's `rebindTexture` is run here over three's own binding classes (a texture binding and a sampler
+// binding as a fog node's read makes them, a compute's store) and a stand-in of three's texture records and backend; the GPU path
+// itself is only a browser's (the fix's PC proof), so `airTables.ts`' swap is held as text; and every method of three's the swap
+// stands on is held to its text in the installed three by a recorded hash, as `gpuPatches.test.ts` holds the patches', so an
+// upgrade that moves one fails here, naming it.
+//
+// Run: node tools/swg/tests/swapTexture.test.ts   (print the hashes as they stand: add --print)
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Storage3DTexture from 'three/src/renderers/common/Storage3DTexture.js';
+import { NodeSampledTexture3D } from 'three/src/renderers/common/nodes/NodeSampledTexture.js';
+import NodeSampler from 'three/src/renderers/common/nodes/NodeSampler.js';
+import BindGroup from 'three/src/renderers/common/BindGroup.js';
+import { HELD_SWEEP_EVERY, HeldNodes, rebindTexture } from '../../../src/core/gpu/swapTexture.ts';
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+// The held nodes' sweep needs the collector: this file runs itself with `--expose-gc` and `--held` (below), prints one line and
+// stops there.
+if (process.argv.includes('--held')) {
+  const gc = (globalThis as Any).gc as (() => void) | undefined;
+  if (typeof gc !== 'function') throw new Error('--held runs with node --expose-gc');
+  const collect = async (): Promise<void> => {
+    for (let k = 0; k < 4; k++) {
+      await new Promise((r) => setTimeout(r, 0));
+      gc();
+    }
+  };
+  const held = new HeldNodes();
+  const alive: Any[] = [];
+  // Nodes `from` to `to` taken, every `every`th kept alive (by its program, here `alive`; 0, none), the rest let go. A function
+  // of its own, so no node is left reachable from this module's suspended frame.
+  const take = (from: number, to: number, every: number): void => {
+    for (let i = from; i < to; i++) {
+      const n = { value: 'old', i };
+      held.keep(n);
+      if (every > 0 && i % every === 0) alive.push(n);
+    }
+  };
+  const watch = (): WeakRef<object> => {
+    const n = { value: 'old', i: -1 };
+    held.keep(n);
+    return new WeakRef(n);
+  };
+  // A thousand nodes taken in one build (sweeps at the 256th, 512th and 768th find every one alive), a tenth kept alive, the
+  // rest let go; one of those watched by a ref of the test's own.
+  take(0, 999, 10);
+  const watched = watch();
+  const taken = held.size;
+  await collect();
+  const gone = watched.deref() === undefined;
+  const beforeSweep = held.size;
+  // Up to the next sweep, the 1024th node taken: the refs of the 900 nodes gone are dropped there.
+  take(1000, 1024, 1);
+  const afterSweep = held.size;
+  // A session's builds: forty more of five hundred nodes each, every one let go, the collector between them.
+  let most = 0;
+  for (let round = 0; round < 40; round++) {
+    take(0, 500, 0);
+    most = Math.max(most, held.size);
+    await collect();
+  }
+  const handed = held.setAll('new');
+  const after = held.size;
+  console.log(`HELD ${JSON.stringify({ taken, gone, beforeSweep, afterSweep, most, handed, after, alive: alive.length, allNew: alive.every((n) => n.value === 'new') })}`);
+  process.exit(0);
+}
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+let checks = 0;
+const ok = (cond: unknown, msg: string): void => {
+  assert.ok(cond, msg);
+  checks++;
+};
+
+// ---------------------------------------------------------------- the swap, over three's own bindings
+{
+  const old = new Storage3DTexture(32, 32, 32);
+  const vol = new Storage3DTexture(64, 36, 32);
+  const other = new Storage3DTexture(8, 8, 8);
+  // A node over the volume as `hazeAt` and the compute make one: three's binding reads its `value`.
+  const fogNode = { value: old };
+  const storeNode = { value: old };
+  const otherNode = { value: other };
+  const fogTex = new NodeSampledTexture3D('fogVolume', fogNode as Any, null as Any);
+  const fogSmp = new NodeSampler('fogVolume_sampler', fogNode as Any, null as Any);
+  const store = new NodeSampledTexture3D('store', storeNode as Any, null as Any, 'writeOnly');
+  (store as Any).store = true;
+  const otherTex = new NodeSampledTexture3D('other', otherNode as Any, null as Any);
+  const sea = new BindGroup('object', [fogTex, fogSmp, otherTex], 1);
+  const compute = new BindGroup('compute', [store], 0);
+  const elsewhere = new BindGroup('object', [otherTex], 1);
+  // Three's records as its `Textures` keeps them: a texture's data, made at its first update, listing the bind groups that hold it.
+  const data = new Map<Any, Any>();
+  const made: Any[] = [];
+  const textures = {
+    has: (t: Any) => data.has(t),
+    get: (t: Any) => {
+      let d = data.get(t);
+      if (!d) data.set(t, (d = {}));
+      return d;
+    },
+    updateTexture: (t: Any) => {
+      const d = textures.get(t);
+      if (d.initialized !== true) {
+        d.initialized = true;
+        d.generation = t.version;
+        d.bindGroups = new Set();
+        made.push(t);
+      }
+      return d.generation;
+    },
+    updateSampler: (b: Any) => `${b.texture.minFilter}-${b.texture.magFilter}-${b.texture.wrapR}`,
+  };
+  const remade: Any[] = [];
+  const renderer = { _textures: textures, backend: { updateBindings: (g: Any, _b: Any, key: string, version: number) => remade.push({ g, key, version }) } };
+  // The bindings as three left them at the last full refresh over the old volume.
+  for (const b of [fogTex, store, otherTex]) {
+    b.update();
+    b.generation = textures.updateTexture(b.texture);
+  }
+  fogSmp.update();
+  textures.get(old).bindGroups.add(sea);
+  textures.get(old).bindGroups.add(compute);
+  // A group three lists under the old volume though nothing of it holds it now (it is skipped).
+  textures.get(old).bindGroups.add(elsewhere);
+  textures.get(other).bindGroups.add(sea);
+  // `swapVolume`'s order: the nodes handed the new volume first.
+  fogNode.value = vol;
+  storeNode.value = vol;
+  const said = rebindTexture(renderer, old, vol);
+  ok(said !== null && said.groups === 2 && said.bindings === 3, `the two groups holding the old volume made again, three bindings moved (${JSON.stringify(said)})`);
+  ok(fogTex.texture === vol && fogSmp.texture === vol && store.texture === vol, 'every binding that held the old volume holds the new one');
+  ok(otherTex.texture === other, 'a binding of another texture is left as it was');
+  ok(made.includes(vol) && fogTex.generation === textures.get(vol).generation && store.generation === textures.get(vol).generation, "the new volume made on the card, and each texture binding takes its generation (as three's update would set it)");
+  ok(fogSmp.samplerKey === textures.updateSampler(fogSmp), "the sampler binding's key worked by three's backend for the new volume");
+  ok(fogTex.version === vol.version && fogSmp.version === vol.version && store.version === vol.version, "each moved binding's version is the new volume's");
+  ok(textures.get(vol).bindGroups.has(sea) && textures.get(vol).bindGroups.has(compute) && !textures.get(vol).bindGroups.has(elsewhere), "the remade groups listed under the new volume (so its own dispose finds them), the skipped one not");
+  ok(remade.length === 2 && remade.every((r) => r.key === '' && r.version === 0) && remade.some((r) => r.g === sea) && remade.some((r) => r.g === compute), "each group's GPU group made again by the backend's own maker, uncached (no group made over the old volume reused)");
+  // Three's own update rule after the swap: a refreshed holder's binding asks nothing more, one made but never updated rebinds itself.
+  ok(fogTex.update() === false && store.update() === false && fogSmp.update() === false, "three's own update on a moved binding answers nothing to do (a render object three refreshes keeps the group made here)");
+  const unseenNode = { value: old };
+  const unseen = new NodeSampledTexture3D('unseen', unseenNode as Any, null as Any);
+  unseen.update();
+  unseenNode.value = vol;
+  ok(unseen.update() === true && unseen.texture === vol, "a binding of a group three never listed (made, never updated) finds its node's new volume at its first update: three's own rule");
+  ok(data.has(old), 'the old volume is not let go here: the caller disposes it after');
+  // Where three's records are out of reach nothing is touched, and a texture three never made moves nothing.
+  ok(rebindTexture({ backend: renderer.backend }, old, vol) === null && rebindTexture({ _textures: textures }, old, vol) === null, 'a renderer without the records or the maker answers null');
+  const never = new Storage3DTexture(4, 4, 4);
+  const none = rebindTexture(renderer, never, vol);
+  ok(none !== null && none.groups === 0 && none.bindings === 0, 'a texture three holds no record of moves nothing');
+}
+
+// ---------------------------------------------------------------- the haze's swap, as text (its GPU path is a browser's)
+{
+  const src = readFileSync(join(ROOT, 'src', 'sky', 'air', 'airTables.ts'), 'utf8').replace(/\r\n?/g, '\n');
+  const from = src.indexOf('  private applyHazeTest(): void {');
+  const apply = src.slice(from, src.indexOf('\n  }\n', from));
+  ok(apply.includes('this.swapVolume(n.cols, n.rows, n.slices);') && !apply.includes('setSize'), "a test size makes the volume again through `swapVolume`, never three's `setSize`");
+  const swap = src.slice(src.indexOf('  private swapVolume('), src.indexOf('  async warm('));
+  const at = (s: string): number => swap.indexOf(s);
+  ok(at('const vol = newVolume(w, h, d);') > 0 && at('this.volumeNodes.setAll(vol);') > at('const vol = newVolume') && at('rebindTexture(this.renderer, old, vol)') > at('this.volumeNodes.setAll(vol);') && at('bundles.relight()') > at('rebindTexture(') && at('old.dispose()') > at('bundles.relight()'), 'the swap: a new volume, every kept node handed it, the groups made again, the bundles recorded again, and only then the old one let go');
+  ok(src.includes('private readonly volumeNodes = new HeldNodes();') && /keepVolumeNode<N>\(node: N\): N \{\n {4}return this\.volumeNodes\.keep\(node\);\n {2}\}/.test(src) && !/new WeakRef\(/.test(src), "the volume's nodes are held by `HeldNodes` (its refs of nodes gone swept as nodes are added), never by a set of its own");
+  ok(/if \(rebound !== null\) old\.dispose\(\);/.test(swap), "the old volume is kept where three's records were out of reach");
+  // Every node made over the volume is kept: the reader's, the compute's store and the probe's, each read of `texture3D` and
+  // `storageTexture3D` in the file made inside `keepVolumeNode(`.
+  const reads = [...src.matchAll(/\b(storageTexture3D|texture3D)\(/g)].filter((m) => !/const \{[^}]*$/.test(src.slice(Math.max(0, (m.index ?? 0) - 400), m.index)));
+  ok(reads.length === 3 && reads.every((m) => src.slice((m.index ?? 0) - 'keepVolumeNode('.length, m.index) === 'keepVolumeNode('), `every node over the volume made inside keepVolumeNode (${reads.length} reads)`);
+  ok(src.includes('texture3D(t.volumeNow,') && !src.includes('texture3D(U.volume'), 'a reader built after a swap is made over the volume standing then');
+  const sw = readFileSync(join(ROOT, 'src', 'core', 'gpuSwitch.ts'), 'utf8');
+  const bu = readFileSync(join(ROOT, 'src', 'core', 'gpu', 'bundles.ts'), 'utf8');
+  ok(/relight\(\): void;/.test(sw) && /\n {2}relight\(\): void \{/.test(bu), "the bundles' `relight` is the runtime's to call, and the tiers' bundles answer it");
+}
+
+// ---------------------------------------------------------------- the held nodes: none kept alive, the gone ones swept
+// (The review's nit of 19 Dec: the refs of nodes gone were dropped only at a swap, so with the dials at their start the set
+// grew by one ref for every program built with the scene's fog over a session.)
+{
+  const line = execFileSync(process.execPath, ['--expose-gc', fileURLToPath(import.meta.url), '--held'], { encoding: 'utf8' }).split(/\r?\n/).find((l) => l.startsWith('HELD '));
+  ok(!!line, 'the held nodes run in a process with the collector');
+  const h = JSON.parse(line!.slice(5));
+  ok(h.taken === 1000 && h.beforeSweep === 1000, `nodes taken in one build are all held until a sweep (${h.taken}, ${h.beforeSweep})`);
+  ok(h.gone === true, 'a node let go is collected: holding it never keeps it alive');
+  ok(h.afterSweep === h.alive, `the sweep at the ${HELD_SWEEP_EVERY * 4}th node taken drops the refs of the 900 gone, keeping the ${h.alive} alive (${h.afterSweep})`);
+  ok(h.most <= h.alive + 500 + HELD_SWEEP_EVERY, `over forty builds of 500 nodes let go the refs held stay under those alive, a build's and a sweep's span (${h.most}, against ${h.alive + 40 * 500} with no sweep)`);
+  ok(h.handed === h.alive && h.after === h.alive && h.allNew === true, `a swap hands every node alive the new texture and keeps only their refs (${h.handed} handed, ${h.after} held)`);
+}
+
+// ---------------------------------------------------------------- three's methods the swap stands on, to their text
+// (`gpuPatches.test.ts`' rule: a method is its class's line from `\t<name>(` to the class's next `\t}`, in the build the game loads.)
+const RECORDED: Record<string, string> = {
+  'three.webgpu.js Textures._destroyTexture': '53ef1a8382fa00f5',
+  'three.webgpu.js Textures.updateTexture': '2b25781f5d12fdb3',
+  'three.webgpu.js Textures.updateSampler': 'cf5da46db790430a',
+  'three.webgpu.js Bindings._update': '8bca54d8bbdca6dc',
+  'three.webgpu.js Sampler.update': '47b76871f1ec1ceb',
+  'three.webgpu.js Sampler.reset': 'aca21e1a0bd62ec0',
+  'three.webgpu.js NodeSampledTexture.update': 'e870ec4580e99fd9',
+  'three.webgpu.js WebGPUBackend.updateBindings': 'bd08d4c0e9f4f8d2',
+  'three.webgpu.js WebGPUBindingUtils.createBindings': '608e5263b72e9d37',
+  'three.webgpu.js WebGPUBindingUtils.createBindGroup': 'fb5eb9834f637634',
+  'three.tsl.js NodeMaterialObserver.needsRefresh': '522d452d6589354f',
+};
+{
+  const print = process.argv.includes('--print');
+  const files = new Map<string, string[]>();
+  const linesOf = (file: string): string[] => {
+    let l = files.get(file);
+    if (!l) files.set(file, (l = readFileSync(join(ROOT, 'node_modules', 'three', 'build', file), 'utf8').replace(/\r\n?/g, '\n').split('\n')));
+    return l;
+  };
+  for (const k of Object.keys(RECORDED)) {
+    const [file, name] = k.split(' ');
+    const [cls, method] = name.split('.');
+    const lines = linesOf(file);
+    const start = lines.findIndex((l) => l.startsWith(`class ${cls} `) || l.startsWith(`class ${cls}{`));
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+      if (/^(class |export |function |const |let |var )/.test(lines[i])) {
+        end = i;
+        break;
+      }
+    }
+    const head = new RegExp(`^\\t(async )?${method}\\(`);
+    const found: number[] = [];
+    for (let i = Math.max(0, start); i < end; i++) if (head.test(lines[i])) found.push(i);
+    ok(start >= 0 && found.length === 1, `${k}: one declaration in build/${file}`);
+    let text = '';
+    for (let i = found[0] + 1; i < end; i++) if (lines[i] === '\t}') {
+      text = lines.slice(found[0], i + 1).join('\n');
+      break;
+    }
+    const h = createHash('sha256').update(text).digest('hex').slice(0, 16);
+    if (print) console.log(`  '${k}': '${h}',`);
+    ok(RECORDED[k] === h || print, `${k} has moved since the swap was written (hash ${h}, recorded ${RECORDED[k]}): read swapTexture.ts against it again before recording the new hash`);
+  }
+}
+
+console.log(`swapTexture: ${checks} checks passed`);

@@ -26,6 +26,8 @@ import { SUN_IN, SUN_U } from '../clouds/cloudSun.ts';
 import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
 // Small fixes 1, item 4: the haze volume's test dials.
 import { HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords } from './hazeTest.ts';
+import { HeldNodes, rebindTexture, type RebindWords } from '../../core/gpu/swapTexture.ts';
+import { GPU } from '../../core/gpuSwitch.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -84,6 +86,18 @@ export function storeInto(f: { level: number }, out: { x: number }): void {
 /** The record's changes smaller than this share of a number draw nothing again (the slow tables). */
 export const REBUILD_SHARE = 1e-4;
 
+/** A haze volume of `w` columns, `h` rows and `d` slices: half floats, filtered, clamped at every edge, no mips. */
+function newVolume(w: number, h: number, d: number): Storage3DTexture {
+  const vol = new Storage3DTexture(w, h, d);
+  vol.type = THREE.HalfFloatType;
+  vol.format = THREE.RGBAFormat;
+  vol.minFilter = vol.magFilter = THREE.LinearFilter;
+  vol.wrapS = vol.wrapT = (vol as Any).wrapR = THREE.ClampToEdgeWrapping;
+  vol.generateMipmaps = false;
+  vol.name = 'air-haze';
+  return vol;
+}
+
 const PI = Math.PI;
 const GOLDEN = PI * (3 - Math.sqrt(5));
 
@@ -95,7 +109,8 @@ class Tables implements AirTables {
   readonly transmittance: THREE.Texture;
   readonly multiScatter: THREE.Texture;
   readonly skyView: THREE.Texture;
-  readonly haze: THREE.Texture;
+  /** The haze volume standing now (a test dial's size makes it again, `swapVolume`). */
+  haze: THREE.Texture;
   readonly nodes: AirNodes;
   ready = false;
   /** The record the slow tables were last drawn from, and how often and why. */
@@ -178,7 +193,15 @@ class Tables implements AirTables {
   private readonly tTarget: THREE.RenderTarget;
   private readonly msTarget: THREE.RenderTarget;
   private readonly svTarget: THREE.RenderTarget;
-  private readonly volume: Storage3DTexture;
+  private volume: Storage3DTexture;
+  /**
+   * Every node made over the haze volume (the compute's store, each reader's from `hazeAt`, the probe's), held weakly: a volume
+   * made again at a test size is handed to each (`swapVolume`), so a program built over the old one reads the new one. The refs
+   * of nodes gone are swept as nodes are added (`HeldNodes`), so the set never grows with the builds of a session.
+   */
+  private readonly volumeNodes = new HeldNodes();
+  /** What the last remaking of the volume did (`swapVolume`), for the console; null until a test dial resized it. */
+  private lastSwap: { frame: number; size: [number, number, number]; rebound: RebindWords | null } | null = null;
   readonly tMesh: THREE.Mesh;
   readonly msMesh: THREE.Mesh;
   readonly svMesh: THREE.Mesh;
@@ -203,13 +226,7 @@ class Tables implements AirTables {
     this.tTarget.texture.name = 'air-transmittance';
     this.msTarget.texture.name = 'air-multi-scattering';
     this.svTarget.texture.name = 'air-sky-view';
-    const vol = new Storage3DTexture(AIR_SIZES.haze.width, AIR_SIZES.haze.height, AIR_SIZES.haze.depth);
-    vol.type = THREE.HalfFloatType;
-    vol.format = THREE.RGBAFormat;
-    vol.minFilter = vol.magFilter = THREE.LinearFilter;
-    vol.wrapS = vol.wrapT = (vol as Any).wrapR = THREE.ClampToEdgeWrapping;
-    vol.generateMipmaps = false;
-    vol.name = 'air-haze';
+    const vol = newVolume(AIR_SIZES.haze.width, AIR_SIZES.haze.height, AIR_SIZES.haze.depth);
     this.volume = vol;
     this.transmittance = this.tTarget.texture;
     this.multiScatter = this.msTarget.texture;
@@ -228,6 +245,16 @@ class Tables implements AirTables {
 
   /** The graphs' readers (built once, with the tables' own nodes). */
   private readonly reads: GraphReads;
+
+  /** The haze volume standing now: a graph built later takes it, never the one the tables were made with. */
+  get volumeNow(): Storage3DTexture {
+    return this.volume;
+  }
+
+  /** A node made over the haze volume, kept (weakly) so a volume made again reaches it (`swapVolume`); answers the node. */
+  keepVolumeNode<N>(node: N): N {
+    return this.volumeNodes.keep(node);
+  }
 
   /** The record the tables follow (the twin's blended record): read by reference, compared each frame. */
   follow(record: AirRecord): void {
@@ -386,8 +413,9 @@ class Tables implements AirTables {
 
   /**
    * Small fixes 1, item 4: the haze's test dials into the compute's numbers (`hazeTest.ts`), and the volume made again at a
-   * new size where its columns, rows or slices moved (three's `setSize` lets the old texture go; every reader's binding is made
-   * again with the new one, and no program changes: the sizes are numbers the compute reads). Not a frame's work: a dial moved.
+   * new size where its columns, rows or slices moved (`swapVolume`; no program changes: the sizes are numbers the compute
+   * reads). Not a frame's work: a dial moved. Called before the compute and the scene's passes, so the new volume is written
+   * before anything reads it.
    */
   private applyHazeTest(): void {
     this.hazeTestSeen = HAZE_TEST_STATE.version;
@@ -398,9 +426,30 @@ class Tables implements AirTables {
     g.set(n.cols, n.rows, n.slices, n.sub);
     this.uHazeStep.set(n.stepX, n.stepY, n.blur, 0);
     if (resize) {
-      (this.volume as Any).setSize(n.cols, n.rows, n.slices);
+      this.swapVolume(n.cols, n.rows, n.slices);
       this.hazeNode.count = n.cols * n.rows;
     }
+  }
+
+  /**
+   * The haze volume made again at `w` by `h` by `d` (the fix of 19 Dec): a new texture, every node over the old one handed it,
+   * every bind group three lists as holding the old one made again over it (`swapTexture.ts`, which says why three's own
+   * resize left a draw binding the destroyed one), and only then the old one let go. Three's `Storage3DTexture.setSize`
+   * destroyed the volume in place, and the sea's classic material, which three refreshes only in part, kept drawing with it.
+   */
+  private swapVolume(w: number, h: number, d: number): void {
+    const old = this.volume;
+    const vol = newVolume(w, h, d);
+    this.volume = vol;
+    this.haze = vol;
+    this.volumeNodes.setAll(vol);
+    const rebound = rebindTexture(this.renderer, old, vol);
+    this.lastSwap = { frame: this.frames, size: [w, h, d], rebound };
+    // A recorded bundle replays the groups it was recorded with: every one recorded again (a solid hazes itself, and so binds
+    // the volume, where the scene target carries no see-through layer).
+    GPU.rt?.bundles.relight();
+    // With three's records out of reach (another revision), the old volume is kept rather than destroyed under a draw.
+    if (rebound !== null) old.dispose();
   }
 
   /**
@@ -481,14 +530,13 @@ class Tables implements AirTables {
       target.texture.minFilter = target.texture.magFilter = THREE.NearestFilter;
       target.texture.generateMipmaps = false;
       const m = chainMaterial('air-haze-probe');
-      const vol = this.volume;
       m.fragmentNode = Fn(() => {
         const at = uv();
         const x = at.x.mul(W).floor().toVar('airHpX');
         const y = at.y.mul(H * D).floor().toVar('airHpY');
         const slice = y.div(H).floor().toVar('airHpS');
         const iy = y.sub(slice.mul(H)).toVar('airHpIy');
-        return texture3D(vol, vec3(x.add(0.5).div(W), iy.add(0.5).div(H), slice.add(0.5).div(D))).level(0);
+        return this.keepVolumeNode(texture3D(this.volume, vec3(x.add(0.5).div(W), iy.add(0.5).div(H), slice.add(0.5).div(D)))).level(0);
       })();
       const mesh = chainMesh(m);
       const prev = r.getRenderTarget();
@@ -584,8 +632,10 @@ class Tables implements AirTables {
       sizes: AIR_SIZES,
       hazeReachM: HAZE_REACH_M,
       steps: TABLE_STEPS,
-      // Small fixes 1, item 4: the haze volume as its test dials have it now (`sizes.haze` and `HAZE_SUB` are the shipped).
+      // Small fixes 1, item 4: the haze volume as its test dials have it now (`sizes.haze` and `HAZE_SUB` are the shipped), and
+      // its last remaking (the bind groups made again over the new volume; null until a dial resized it).
       haze: hazeTestWords(),
+      hazeRemade: this.lastSwap,
       rebuilds: this.rebuilds,
       lastRebuild: { frame: this.lastRebuildFrame, framesAgo: this.lastRebuildFrame < 0 ? null : this.frames - this.lastRebuildFrame, why: this.lastRebuildWhy },
       frames: this.frames,
@@ -1042,7 +1092,7 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         prev.assign(e1);
       });
       // The light stored times the frame's store as the sky view's is; what gets through, a share, as it is.
-      const store = storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain).mul(storeK), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3)));
+      const store = t.keepVolumeNode(storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain).mul(storeK), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3))));
       store.toWriteOnly();
       store.toStack();
     });
@@ -1074,7 +1124,8 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     },
     hazeAt(ndc: Any, distanceM: Any): Any {
       const w = sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1));
-      const h = texture3D(U.volume, vec3(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5), w)).level(0);
+      // Over the volume standing now, kept with the others (a test dial's new volume reaches this node too, `swapVolume`).
+      const h = t.keepVolumeNode(texture3D(t.volumeNow, vec3(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5), w))).level(0);
       return vec4(h.rgb.div(storeK), h.a);
     },
     // Pass 3, wave 1 (maker V): the clouds' light reads the two slow tables at each sample's own height (held inside the air).
