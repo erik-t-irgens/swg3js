@@ -28,16 +28,18 @@ export function graphSlice(a: string, b: string): string {
 }
 
 // ------------------------------------------------------------------------------------------------ the stand-in of TSL's nodes
-// A node's numbers (a scalar has one), each operation rounded to a single float as the card rounds it, or kept in doubles; a
-// condition's numbers are flags (`and` and `or` join two); `toVar` makes a copy, `assign` and `addAssign` move the variable itself; `If`
-// runs its body on a set flag, `Loop` its body for each count until a `Break` in it, and a `Break` outside every `Loop` ends the step
-// (a thrown mark the walk catches).
+// A node's numbers (a scalar has one, a vector its parts), each operation rounded to a single float as the card rounds it, or kept in
+// doubles; a condition's numbers are flags (`and` and `or` join two single ones, `all` makes one of a vector's); `toVar` makes a copy,
+// `assign` (a node, or a number laid in every part) and `addAssign` move the variable itself; `If` runs its body on a set flag, `Loop`
+// its body for each count until a `Break` in it, and a `Break` outside every `Loop` ends the step (a thrown mark the walk catches).
+// One stand-in for every runner of the game's own graph lines: the march's walk here, the resolve's tail (`resolveRun.ts`), each
+// handing its lines only the makers they may call (`standInMakers`).
 const f = Math.fround;
 export class Nd {
   n: number[];
   single: boolean;
   flag: boolean;
-  constructor(n: number[], single: boolean, flag: boolean) {
+  constructor(n: number[], single: boolean, flag = false) {
     this.n = single && !flag ? n.map(f) : n.slice();
     this.single = single;
     this.flag = flag;
@@ -74,36 +76,37 @@ export class Nd {
   lessThan(o: Nd | number): Nd {
     return this.test(o, (a, b) => a < b);
   }
+  lessThanEqual(o: Nd | number): Nd {
+    return this.test(o, (a, b) => a <= b);
+  }
   and(o: Nd): Nd {
-    if (!this.flag || !o.flag) throw new Error('stand-in: `and` of no flags');
+    if (!this.flag || !o.flag || this.n.length !== 1 || o.n.length !== 1) throw new Error('stand-in: `and` of no single flags');
     return new Nd([this.n[0] && o.n[0] ? 1 : 0], this.single, true);
   }
   or(o: Nd): Nd {
-    if (!this.flag || !o.flag) throw new Error('stand-in: `or` of no flags');
+    if (!this.flag || !o.flag || this.n.length !== 1 || o.n.length !== 1) throw new Error('stand-in: `or` of no single flags');
     return new Nd([this.n[0] || o.n[0] ? 1 : 0], this.single, true);
   }
+  all(): Nd {
+    if (!this.flag) throw new Error('stand-in: `all` of no flags');
+    return new Nd([this.n.every((v) => v !== 0) ? 1 : 0], this.single, true);
+  }
+  /** The parts at `at`, in that order (a swizzle). */
+  pick(at: readonly number[]): Nd {
+    for (const i of at) if (i >= this.n.length) throw new Error(`stand-in: part ${i} of a ${this.n.length}-node`);
+    return new Nd(at.map((i) => this.n[i]), this.single, this.flag);
+  }
   part(i: number): Nd {
-    if (i >= this.n.length) throw new Error(`stand-in: part ${i} of a ${this.n.length}-node`);
-    return new Nd([this.n[i]], this.single, this.flag);
-  }
-  get x(): Nd {
-    return this.part(0);
-  }
-  get y(): Nd {
-    return this.part(1);
-  }
-  get z(): Nd {
-    return this.part(2);
-  }
-  get w(): Nd {
-    return this.part(3);
+    return this.pick([i]);
   }
   toVar(): Nd {
     return new Nd(this.n, this.single, this.flag);
   }
-  assign(o: Nd): Nd {
-    this.n = o.n.slice();
-    this.flag = o.flag;
+  assign(o: Nd | number): Nd {
+    const v = typeof o === 'number' ? new Nd([o], this.single) : o;
+    if (v.n.length !== this.n.length && v.n.length !== 1) throw new Error(`stand-in: a ${v.n.length}-node into a ${this.n.length}-variable`);
+    this.n = v.n.length === this.n.length ? v.n.slice() : new Array<number>(this.n.length).fill(v.n[0]);
+    this.flag = v.flag;
     return this;
   }
   addAssign(o: Nd | number): Nd {
@@ -111,24 +114,65 @@ export class Nd {
     return this;
   }
 }
+// The swizzles the lines read (each a part, or a run of parts).
+const SWIZZLE: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 };
+export interface Nd {
+  readonly x: Nd;
+  readonly y: Nd;
+  readonly z: Nd;
+  readonly w: Nd;
+  readonly r: Nd;
+  readonly g: Nd;
+  readonly b: Nd;
+  readonly a: Nd;
+  readonly xy: Nd;
+  readonly zw: Nd;
+  readonly yz: Nd;
+  readonly xyz: Nd;
+  readonly rgb: Nd;
+}
+for (const s of ['x', 'y', 'z', 'w', 'r', 'g', 'b', 'a', 'xy', 'zw', 'yz', 'xyz', 'rgb']) {
+  Object.defineProperty(Nd.prototype, s, {
+    get(this: Nd): Nd {
+      return this.pick([...s].map((c) => SWIZZLE[c]));
+    },
+  });
+}
 /** The mark a `Break` throws. */
 export const BREAK = { broke: true };
-/** The makers the lines may call, in the order a kit hands them. */
-export const MAKERS = ['float', 'int', 'floor', 'ceil', 'abs', 'log2', 'exp2', 'min', 'max', 'pow', 'clamp', 'smoothstep', 'mix', 'select', 'ivec2', 'If', 'Loop', 'Break'];
-const makersOf = (single: boolean): unknown[] => {
-  const lift = (a: Nd | number): Nd => (typeof a === 'number' ? new Nd([a], single, false) : a);
-  const each = (fn: (a: number) => number) => (a: Nd | number): Nd => new Nd(lift(a).n.map(fn), single, false);
-  const none = (name: string) => (): never => {
-    throw new Error(`stand-in: no ${name} here`);
-  };
-  const m: Record<string, unknown> = {
+/**
+ * Every maker a runner's lines may call, in one arithmetic (`single`: float32): TSL's makers worked as WGSL defines them (`mix`,
+ * `smoothstep`, `clamp`), the vectors made of parts, a whole place truncated (its parts are clamped under nought first in the lines
+ * that make one), and `If`, `Loop` and `Break`. A runner hands its lines only the names it lists, and refuses the rest it reads
+ * (`refusing`), so a name its lines were not written to call throws.
+ */
+export function standInMakers(single: boolean): Record<string, unknown> {
+  const lift = (a: Nd | number): Nd => (typeof a === 'number' ? new Nd([a], single) : a);
+  const each = (fn: (a: number) => number) => (a: Nd | number): Nd => new Nd(lift(a).n.map(fn), single);
+  const sized =
+    (size: number) =>
+    (...args: (Nd | number)[]): Nd => {
+      const n: number[] = [];
+      for (const a of args) {
+        const v = lift(a);
+        n.push(...(v.flag ? v.n.map((x) => (x ? 1 : 0)) : v.n));
+      }
+      if (n.length === 1) return new Nd(new Array<number>(size).fill(n[0]), single);
+      if (n.length !== size) throw new Error(`stand-in: a ${size}-vector made of ${n.length} numbers`);
+      return new Nd(n, single);
+    };
+  return {
     float: (a: Nd | number): Nd => {
       const v = lift(a);
       if (v.n.length !== 1) throw new Error('stand-in: a float of a vector');
-      return new Nd([v.flag ? (v.n[0] ? 1 : 0) : v.n[0]], single, false);
+      return new Nd([v.flag ? (v.n[0] ? 1 : 0) : v.n[0]], single);
     },
     // (A whole number: the counts the lines compare and sum are small, exact in either arithmetic.)
-    int: (a: Nd | number): Nd => new Nd([Math.trunc(lift(a).n[0])], single, false),
+    int: (a: Nd | number): Nd => new Nd([Math.trunc(lift(a).n[0])], single),
+    vec2: sized(2),
+    vec3: sized(3),
+    vec4: sized(4),
+    ivec2: (a: Nd): Nd => new Nd(a.n.map(Math.trunc), single),
     floor: each(Math.floor),
     ceil: each(Math.ceil),
     abs: each(Math.abs),
@@ -137,14 +181,21 @@ const makersOf = (single: boolean): unknown[] => {
     min: (a: Nd | number, b: Nd | number): Nd => lift(a).op(b, Math.min),
     max: (a: Nd | number, b: Nd | number): Nd => lift(a).op(b, Math.max),
     pow: (a: Nd | number, b: Nd | number): Nd => lift(a).op(b, Math.pow),
-    clamp: (a: Nd | number, lo: number, hi: number): Nd => lift(a).op(lo, Math.max).op(hi, Math.min),
-    smoothstep: none('smoothstep'),
-    mix: none('mix'),
+    clamp: (a: Nd | number, lo: Nd | number, hi: Nd | number): Nd => lift(a).op(lo, Math.max).op(hi, Math.min),
+    smoothstep: (e0: Nd | number, e1: Nd | number, x: Nd | number): Nd => {
+      const t = lift(x).sub(e0).div(lift(e1).sub(e0)).op(0, Math.max).op(1, Math.min);
+      return t.mul(t).mul(new Nd([3], single).sub(t.mul(2)));
+    },
+    mix: (a: Nd | number, b: Nd | number, t: Nd | number): Nd => lift(a).mul(new Nd([1], single).sub(t)).add(lift(b).mul(t)),
+    length: (a: Nd): Nd => {
+      let s = new Nd([0], single);
+      for (let i = 0; i < a.n.length; i++) s = s.add(a.part(i).mul(a.part(i)));
+      return s.op(0, (x) => Math.sqrt(x));
+    },
     select: (c: Nd, a: Nd | number, b: Nd | number): Nd => {
       if (!c.flag || c.n.length !== 1) throw new Error('stand-in: a choice on no flag');
       return c.n[0] ? lift(a) : lift(b);
     },
-    ivec2: none('ivec2'),
     If: (c: Nd, body: () => void): void => {
       if (!c.flag || c.n.length !== 1) throw new Error('stand-in: an If on no flag');
       if (c.n[0]) body();
@@ -152,7 +203,7 @@ const makersOf = (single: boolean): unknown[] => {
     Loop: (p: { start: Nd; end: Nd; name: string }, body: (a: Record<string, Nd>) => void): void => {
       for (let i = p.start.n[0]; i < p.end.n[0]; i++) {
         try {
-          body({ [p.name]: new Nd([i], single, false) });
+          body({ [p.name]: new Nd([i], single) });
         } catch (e) {
           if (e === BREAK) return;
           throw e;
@@ -163,8 +214,22 @@ const makersOf = (single: boolean): unknown[] => {
       throw BREAK;
     },
   };
-  return MAKERS.map((k) => m[k]);
-};
+}
+/** A runner's makers: those named in `names` from `standInMakers`, in that order, but each named in `refused`, which throws if called. */
+export function refusing(single: boolean, names: readonly string[], refused: readonly string[]): unknown[] {
+  const m = standInMakers(single);
+  return names.map((k) => {
+    if (refused.includes(k))
+      return (): never => {
+        throw new Error(`stand-in: no ${k} here`);
+      };
+    if (!(k in m)) throw new Error(`stand-in: no maker ${k}`);
+    return m[k];
+  });
+}
+/** The makers the march's lines may call, in the order a kit hands them; of them it calls none of `mix`, `smoothstep`, `ivec2`. */
+export const MAKERS = ['float', 'int', 'floor', 'ceil', 'abs', 'log2', 'exp2', 'min', 'max', 'pow', 'clamp', 'smoothstep', 'mix', 'select', 'ivec2', 'If', 'Loop', 'Break'];
+const makersOf = (single: boolean): unknown[] => refusing(single, MAKERS, ['smoothstep', 'mix', 'ivec2']);
 /** A literal of `cloudMarch.ts` (`SHAPE_NODE`, `JUMP_NODE`) as written. */
 export function marchLiteralOf(name: string): string {
   const head = `export const ${name}: `;

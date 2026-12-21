@@ -25,6 +25,7 @@ const NOT_BASES: ReadonlyMap<string, { file: string; why: string }> = new Map([
   ['80fadf32b021', { file: 'cloudThrough.test.ts', why: "a hash of a trace recorded from wave 1's lines" }],
   ['acfe01363776', { file: 'cloudSee.test.ts', why: "a hash of a trace recorded from the cabin wave's composite lines" }],
   ['cd798cbc3fd0', { file: 'cloudLitPhase.test.ts', why: "a hash of the see-through wave's phase functions in `cloudLight.ts`, recorded from them" }],
+  ['5486403ad639', { file: 'cloudGhost.test.ts', why: "a hash of a trace recorded from the moon wave's resolve lines" }],
   ['da95220', { file: 'cloudJump.test.ts', why: 'the commit the recorded numbers name, checked against the record; never loaded' }],
   ['da95220677bf39d907bd72518179359592684cc4', { file: 'cloudJumpBase.ts', why: 'the commit the recorded numbers were taken from; never loaded' }],
 ]);

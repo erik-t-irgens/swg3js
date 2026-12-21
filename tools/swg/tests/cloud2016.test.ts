@@ -1714,8 +1714,9 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const u = newReuseUniforms();
   writeReuseDials(u);
   ok(u.rd0.x === 0.75 && u.rd0.y === 1 / 64 && u.rd0.z === 0.5 && u.rd0.w === 0.75 && u.rd2.y === 500, 'the dials go to the card field by field');
-  // (Re-pinned with the far history: a marched pixel's share is `farFreshOf`'s, his `wFresh` nearer than the join.)
-  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const w = float\(nearFogShareOf\(o, select\(held, select\(fresh, wFar, wStale\), float\(1\)\), nearFog, R\.rf\.z\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
+  // (Re-pinned with the far history: a marched pixel's share is `farFreshOf`'s, his `wFresh` nearer than the join; and with the ghost
+  // wave, `wFresh` for a young pixel's own ray, `wOwn`, which `cloudGhost.test.ts` runs.)
+  ok(/const wFresh = freshShareOf\(o, sw, R\.rd0\.x\);/.test(resolveBody) && /const wStale = staleShareOf\(o, R\.rd2\.x, sw, R\.rd0\.y, R\.rd0\.z, R\.rd0\.w\);/.test(resolveBody) && /const wOwn = o\.pick\(young, wFar, wFresh\);/.test(resolveBody) && /const w = float\(nearFogShareOf\(o, select\(held, select\(fresh, wOwn, wStale\), float\(1\)\), nearFog, R\.rf\.z\)\)/.test(resolveBody) && /const sw = float\(windShareOf\(o, length\(CB\.zw\)\.mul\(R\.rd2\.z\), R\.rd2\.y\)\)/.test(resolveBody), "the card's weights are those rules, the wind its own pixel's drift times the scale, the turn the frame's");
   ok(/const light = max\(mix\(Hn, C, w\), vec4\(0\)\);/.test(resolveBody), 'the resolved light is mix(history, new, weight), never under nought');
   // The far history: past the join a marched pixel takes at most `freshFar` of its new ray (the far fraction moves on each march, so
   // the far clouds are a blend of marches); nearer, his share as it was.
@@ -1792,8 +1793,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 // ------------------------------------------------------------------------------------------------ 5. no clamp, no distance test; the base's surface test; our motion and resets
 {
   const clampLines = resolveBody.split('\n').filter((l) => l.includes('clamp('));
-  const indexClamps = clampLines.filter((l) => /clamp\(.*, vec2\(0\), (?:qMax|hMax|size\.sub\(1\))\)/.test(l));
-  ok(clampLines.length === indexClamps.length && clampLines.length === 3, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the cubic's and the same-surface rule's): no box of the new rays round the history`);
+  const indexClamps = clampLines.filter((l) => /clamp\(.*, vec2\(0\), (?:qMax|hMax|size\.sub\(1\)|m0\.p1\.zw\.sub\(1\))\)/.test(l));
+  ok(clampLines.length === indexClamps.length && clampLines.length === 4, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the cubic's, the same-surface rule's and the scene motion's under a copy): no box of the new rays round the history`);
   ok(!/boxOk|dLo|dHi|distOkOf|sameSurface|clampWiden|historySharp|nearW|keepF|wFloor|moving|motionPx|youngMost|heldK|staleHeld/.test(resolveBody), 'no distance test, no switch for the same-surface rule, no motion weight, no young mean, no held keep');
   // Our ray-end test (its tolerance the pixel's own ray end's share, `surfaceMatch`, plus metres, `surfaceMatchM`, and the camera's move)
   // and its same-surface rule: the history is used only where it was marched against the surface this pixel's ray meets now, so no ghost
@@ -1821,7 +1822,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const u1 = newReuseUniforms();
   writeReuseDials(u1);
   ok(CLOUD_TUNE.surfaceMatch === 0.12 && CLOUD_TUNE.surfaceMatchM === 4 && u1.rd1.x === 0.12 && u1.rd1.y === 4 * 0.001 && u1.rd1.w === CLOUD_TUNE.depthMatch, "the test's starts are C3's (0.12 of the ray end, 4 m), handed to the card in kilometres beside the depth match");
-  ok(/const meanK = select\(held, mix\(HD\.x, CB\.x, w\), CB\.x\);/.test(resolveBody) && /return RESOLVE_OUT\(light, vec4\(meanK, re, CB\.z, CB\.w\)\);/.test(resolveBody), "the history carries the haze's distance (x) for the composite and the motion, its own ray end in y");
+  // (The ghost wave: the distance read by its size, its sign the young mark kept with it; `cloudGhost.test.ts` runs these lines.)
+  ok(/const meanK = select\(held, mix\(abs\(HD\.x\), CB\.x, w\), CB\.x\);/.test(resolveBody) && /const keptK = youngKeptOf\(o, young, select\(fresh, float\(1\), float\(0\)\), meanK\);/.test(resolveBody) && /return RESOLVE_OUT\(light, vec4\(keptK, re, CB\.z, CB\.w\)\);/.test(resolveBody), "the history carries the haze's distance (x, by its size, its sign the young mark) for the composite and the motion, its own ray end in y");
   // (The far step's share, shortest and longest, `grow`, `nearStep` and `farStep`, are the far part's.)
   const gone = ['nearReach', 'clearGrow', 'jitterHoldFrom', 'heldSmooth', 'heldBlur', 'heldStale', 'heldStill', 'history', 'clampWiden', 'motionFrom', 'motionTo', 'motionKeep', 'distChange', 'lensStep', 'lensGrow', 'edgeSearch', 'glowStep', 'glowDeg', 'historyNear', 'historyNearTo', 'historyFar', 'historyStale', 'historySharp', 'sharpRing', 'sharpMove', 'clampMove', 'sameSurface', 'youngMost', 'growMost', 'growOverTops', 'cloudStepK', 'cloudStepMin', 'cloudStepEmpty', 'cloudStepTau', 'cloudStepDepth', 'cloudApproachMost', 'clearMost'];
   const left = gone.filter((k) => k in CLOUD_TUNE || k in CLOUD_TUNE_RANGE);

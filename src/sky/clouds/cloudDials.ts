@@ -10,7 +10,7 @@
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
 import type { Dial, DialGroup, NumberDial } from '../../ui/dials.ts';
-import { BAKE_SWITCH, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from './cloudTune.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, ON_OFF, tuneMarch } from './cloudTune.ts';
 // Row 24a's item 8: the clouds' shadow's dials.
 import { CLOUD_SHADOW_RANGE, CLOUD_SHADOW_TUNE, tuneShadow } from './cloudSun.ts';
 import { DYN_TUNE, DYN_TUNE_RANGE, tuneDyn } from './cloudDyn.ts';
@@ -74,7 +74,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
   seeBand: "where a cloud meets a see-through thing (a fall, mist, smoke, glass, rain, a bolt, a trail, a glow), metres either side of the cloud's mean distance over which the thing goes from lying over the cloud, covering it by its own opacity, to being covered by it (250 to start, times the clouds' scale): narrower is sharper and a bolt may pop entering a cloud, wider leaves a thing behind a thin cloud some of its light and dims a thing standing just in front of a cloud; never more than the cloud's own distance, so in a cloud your own bolts stay in front of it; 0 a step at the mean",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole nearer than the even reach; farther off, at most the next dial)',
-  freshFar: "the most of its new ray a marched pixel takes where its cloud stands farther off than the even reach (0.25): the far steps' sample moves on each time a pixel is marched, so the far clouds are a blend of marches. By distance, so a far deck drawn in even steps takes it too (a high deck seen from the ground), where it only slows the history. Less is smoother at rest and slower to follow what changes far off; at 1 a far pixel takes its new ray as a near one does (the far sample still moves on)",
+  freshFar: "the most of its new ray a marched pixel takes where its cloud stands farther off than the even reach (0.25): the far steps' sample moves on each time a pixel is marched, so the far clouds are a blend of marches. By distance, so a far deck drawn in even steps takes it too (a high deck seen from the ground), where it only slows the history. Less is smoother at rest and slower to follow what changes far off; at 1 a far pixel takes its new ray as a near one does (the far sample still moves on). Sky just uncovered takes its next ray as a near pixel whatever this says while \"Uncovered sky takes its next ray\" is on",
   nearFogFresh: "the least of its new rays a pixel takes where fog stands round the camera (the rays it takes met cloud within the near fog's reach, below, or their first step where that is longer, and reach past it; where only some of them did, that share of this): 0.5. Its history is placed past that fog, which has no outline a history could keep, so the fog's own change as you fly through it (thinning toward a cloud's edge) is followed by this share; more follows it faster and shows more of each frame's grain, 0 leaves such a pixel to the shares above",
   nearFogReach: "how far round you the fog counts as near (60 m, times the clouds' scale): a ray that enters cloud within this leaves the fog within it out of the place its history is read from, and is marked as in fog where it reaches past it (the share above). Looking up through a deck a ray's first step is only 6 to 17 m, and a cut there let the sun's glow streak as you moved inside a cloud; 60 m is the try your eye passed. More leaves out more fog and marks more rays beside a cloud's flank or under a deck; 0 is the first step alone",
   staleCalm: "an unmarched pixel's lean toward this frame's rays a frame in calm air, and its least",
@@ -86,6 +86,10 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   depthMatch: "how near a trace texel's depth must be a pixel's, a share of its distance",
   surfaceMatch: "how near the surface a pixel's history was marched against must be the one its ray meets now, a share of its distance (else the history is not used there: no ghost over a character or a hull, no hole where one stood)",
   surfaceMatchM: '...plus this many metres (and the camera\'s own move that frame)',
+  ownSurface:
+    "on: each of the sixteen texels a pixel's history is read from counts only where it was marched against this pixel's surface, and a pixel any of whose texels stood on another surface reads the four round it of its own surface, so a tree, a ship or a body moving past cloud takes none of the cloud behind it at its edge and a still one leaves no dark wake as the cloud slides past (off: all sixteen, as before)",
+  nextRay:
+    "on: a pixel whose history holds none of its own marches since it was uncovered (sky coming out from behind a tree, a ship or a body) takes its next own ray as a near pixel does, so the soft patch behind them against far cloud comes back within 16 frames instead of some 80, showing that march's far grain there until the next (off: far pixels take at most the new ray kept far off, as before)",
   // Pass 3, wave 2 (maker T): the tier's steps, the fill-in, the storm reach and the fade.
   stepsHorizon: "the steps a ray along the horizon gives way down to under load, times the give-way's floor (the tier sets it); the rays march the most steps' dials",
   lightExtra: "Ultra's eighth light step on (1) or off (0) (the tier sets it)",
@@ -819,6 +823,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   depthMatch: 'Depth match',
   surfaceMatch: 'History kept on the same surface within',
   surfaceMatchM: 'History kept on the same surface, plus',
+  ownSurface: 'History keeps to its surface',
+  nextRay: 'Uncovered sky takes its next ray',
   stepsHorizon: 'Give way down to, along the horizon',
   lightExtra: 'Extra light step',
   reuse: 'Fill-in over frames',
@@ -847,8 +853,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'seeBand', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
-/** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
-const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
+/** The march's switches, off and on: the light bake's (row 24a's, C1.4's clock among them) and the ghost wave's two on the history. */
+const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -936,7 +942,7 @@ const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the 
 /** The march's and the look's groups (made once a call; the menu asks once). */
 export function marchDialGroups(): DialGroup[] {
   const dialOf = (k: keyof typeof CLOUD_TUNE): Dial => {
-    if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: BAKE_SWITCH, get: () => BAKE_SWITCH[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
+    if (MARCH_SWITCHES.has(k)) return { kind: 'choice', key: `tune.march.${k}`, label: MARCH_LABELS[k], note: MARCH_NOTES[k], choices: ON_OFF, get: () => ON_OFF[CLOUD_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneMarch({ [k]: v }) };
     const [min, max] = CLOUD_TUNE_RANGE[k];
     // The most steps are whole (the march's loop counts them); every other dial takes its range's step.
     const step = k === 'raisedSteps' || k === 'raisedStepsHorizon' || k === 'lightCone' || k === 'marchBands' || k === 'liveSteps' ? 1 : stepOf(min, max);

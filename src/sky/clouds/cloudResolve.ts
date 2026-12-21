@@ -12,8 +12,12 @@
 //      frame's camera: ours, part 12; the haze's own mean distance carried beside it for the composite and the motion), or, where
 //      no cloud stands in front of the surface its ray ends at, where that surface stood last frame by the scene's own motion (the
 //      cockpit, which rides with the camera, where it stands now: `followsSurfaceOf`, `historyPlaceOf`), fetched by the four by
-//      four Lagrange cubic, never under nought (his). A marched pixel takes `freshShareOf` of its ray (at most `freshFar` of it
-//      where its cloud stands farther off than the even reach, `farFreshOf`, since the far steps' fraction moves on each march),
+//      four Lagrange cubic, never under nought (his), each of its sixteen texels kept only where its ray ended at this pixel's
+//      surface, a pixel any of whose texels stood on another surface read bilinearly from the two by two of its own surface's
+//      round the place (the ghost wave's "History keeps to its surface", `fetchSwitchesOf`). A marched pixel takes `freshShareOf`
+//      of its ray (at most `freshFar` of it where its cloud stands farther off than the even reach, `farFreshOf`, since the far
+//      steps' fraction moves on each march, unless its history holds none of its own marches since it was uncovered: the ghost
+//      wave's "Uncovered sky takes its next ray", the mark carried in the sign of the history's mean distance, `youngOf`),
 //      every other pixel leans `staleShareOf` toward the new value, by the wind under it and the camera's turn (his). The point is
 //      the march's past its near cut (`historyPointOf`, wave 6: the ray's first step, at least `nearFogReach` since wave 6b), and a
 //      pixel whose new value's rays met fog within that cut and reach past it takes at least `nearFogFresh` of it, a share of them
@@ -31,7 +35,8 @@
 //
 // The rules the node tests hold are written here once as numbers, over `ShapeOps`, or over `JumpOps` for those that choose
 // (`historyUvInto`, `followsSurfaceOf`, `historyPlaceOf`, `nearFogMarkOf`, `nearFogShareOf`, `freshShareOf`, `farFreshOf`,
-// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`) beside the graphs that are their card form; the point the march
+// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `fetchSwitchesOf`, `movedOf`, `youngOf`) beside the graphs that
+// are their card form (the graphs' own lines run in node by `tools/swg/tests/resolveRun.ts`); the point the march
 // hands the history, and what it hands on as getting through, are `cloudTune.ts`' (`historyPointOf`, `handedOnOf`). Nothing here is
 // loaded on the WebGL path.
 
@@ -53,6 +58,31 @@ export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, fullFrames: 0, motion
 
 /** The trace's distances are kept in kilometres (a storm's 80 km reach is past a half float's 65,504). */
 export const DIST_UNIT = 0.001;
+
+/**
+ * The ghost wave's "Uncovered sky takes its next ray" (`youngOf`): the share of a pixel's bilinear two by two that "History keeps to
+ * its surface" took from another surface and filled from its own (`cutCopy`) past which the pixel counts as uncovered: 1/64. It
+ * stands on the place's own rounding at rest (some thousandths of a texel, which beside every still silhouette would otherwise mark a
+ * rim of pixels young on every frame and show one march's far grain there for good), held well clear of it; it was sized beside an
+ * unmarched pixel's least lean a frame at `staleCalm`'s start, but is a constant, not read from that dial. Correctness, not feel: not
+ * a dial.
+ */
+export const CUT_YOUNG_LEAST = 1 / 64;
+
+/**
+ * The least move, in trace texels a frame, of the scene under a pixel for a copy by the same-surface rule to count as an uncovering
+ * (`movedOf`, `youngOf`): 1/16, a texel in the march's sixteen frames. At rest the scene's motion is nought, and the copy that holds a
+ * silhouette's texel the edge smoothing's jitter flips between its two surfaces is the same settled history one texel over, no
+ * uncovering; slower than a texel in sixteen frames, every texel a moving edge passes has its own ray before the edge passes the next,
+ * so its copy drags nothing. Correctness, not feel: not a dial.
+ */
+export const MOVED_LEAST = 1 / 16;
+
+/**
+ * The least size, kilometres, a young pixel's mean distance is kept at so its sign survives the half float it is stored in (its least
+ * normal, 2^-14: 6.1 cm; nought would lose it): only a cloud within some 6 cm of the camera is read a hair farther than it stood.
+ */
+export const YOUNG_LEAST_K = 2 ** -14;
 
 /**
  * The history texels the same-surface rule looks at round the texel a pixel's history place stands in, as (x, y) offsets: its own,
@@ -190,6 +220,53 @@ export function nearFogShareOf<N>(o: JumpOps<N>, w: N, marked: N, least: N): N {
 }
 
 /**
+ * The ghost wave's two switches out of their one lane (`rf.w`, `writeReuseDials`): 1 for "History keeps to its surface"
+ * (`ownSurface`) plus 2 for "Uncovered sky takes its next ray" (`nextRay`); answers each, 1 on and 0 off. One rule for the card and the
+ * tests.
+ */
+export function fetchSwitchesOf<N>(o: JumpOps<N>, lane: N): [N, N] {
+  const own = o.sub(lane, o.mul(o.floor(o.mul(lane, o.k(0.5))), o.k(2)));
+  return [o.gt(own, o.k(0.5)), o.gt(lane, o.k(1.5))];
+}
+
+/**
+ * Whether a scene pixel's motion (`mx`, `my`: the scene's motion output, this frame's place in normalised device coordinates less last
+ * frame's) moved it by more than `MOVED_LEAST` of a texel of a trace `w` by `h` texels (1), else 0: the camera's move and turn and a
+ * moving thing's own are all in it, the edge smoothing's jitter never (the motion is written unjittered). One rule for the card and
+ * the tests.
+ */
+export function movedOf<N>(o: JumpOps<N>, mx: N, my: N, w: N, h: N): N {
+  const dx = o.mul(o.mul(mx, o.k(0.5)), w);
+  const dy = o.mul(o.mul(my, o.k(0.5)), h);
+  return o.gt(o.add(o.mul(dx, dx), o.mul(dy, dy)), o.k(MOVED_LEAST * MOVED_LEAST));
+}
+
+/**
+ * The ghost wave's "Uncovered sky takes its next ray": whether a pixel is young (1), its history holding none of its own marches since
+ * it was uncovered, so its next own ray counts as a near pixel's does whatever the far rule says (`freshFar`). `on` the switch, `held`
+ * whether its history is used (1) or refused (0: off the picture, behind last frame's camera, on another surface with none of its own
+ * round it, or a reset), `histX` its history's mean distance as kept (signed under nought where that texel was young), `copied` 1
+ * where the same-surface rule copied a neighbour's history whole while the scene under the pixel moved (`movedOf`), `cutCopy` the
+ * share of its bilinear two by two "History keeps to its surface" filled from its own surface's (`CUT_YOUNG_LEAST`). A refused pixel
+ * is young, and so is such a copy (an uncovering slower than a texel a frame) and a fetch the cut filled past the least (the cloud
+ * that stood behind a still body); a copy taken where nothing moved (the edge smoothing's jitter at rest) is not, unless the texel it
+ * copied was young; a pixel stays young until its own ray comes (`youngKeptOf`). One rule for the card and the tests.
+ */
+export function youngOf<N>(o: JumpOps<N>, on: N, held: N, histX: N, copied: N, cutCopy: N): N {
+  const marked = o.max(o.max(o.gt(o.k(0), histX), copied), o.gt(cutCopy, o.k(CUT_YOUNG_LEAST)));
+  return o.mul(on, o.pick(held, o.k(1), marked));
+}
+
+/**
+ * The history's mean distance as the resolve keeps it (kilometres), `meanK` its size: signed under nought where the pixel stays young
+ * (`young`, and not marched this frame: `fresh` 0), held to at least `YOUNG_LEAST_K` there so the sign survives a half float; else
+ * `meanK` itself. Every reader reads it by its size (the resolve's `abs`, `traceTapsOf`'s). One rule for the card and the tests.
+ */
+export function youngKeptOf<N>(o: JumpOps<N>, young: N, fresh: N, meanK: N): N {
+  return o.pick(o.mul(young, o.sub(o.k(1), fresh)), meanK, o.sub(o.k(0), o.max(meanK, o.k(YOUNG_LEAST_K))));
+}
+
+/**
  * His part 10: how far a pixel not marched this frame leans toward the new value, `turn` the camera's turn's term this frame
  * (`turnTermOf`), `s` the wind's share: clamp(turn + mix(`calm`, `wind`, s), `calm`, `most`).
  */
@@ -256,8 +333,9 @@ export interface CloudReuseUniforms {
   rd1: THREE.Vector4;
   rd2: THREE.Vector4;
   /**
-   * (`freshFar`, `evenReach` times the clouds' scale in kilometres, `nearFogFresh`, free): `farFreshOf`'s, the far history's, and
-   * `nearFogShareOf`'s least where fog stands round the camera.
+   * (`freshFar`, `evenReach` times the clouds' scale in kilometres, `nearFogFresh`, the ghost wave's switches): `farFreshOf`'s, the far
+   * history's, `nearFogShareOf`'s least where fog stands round the camera, and 1 for `ownSurface` plus 2 for `nextRay`
+   * (`fetchSwitchesOf`).
    */
   rf: THREE.Vector4;
   /**
@@ -293,6 +371,9 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   u.rf.x = T.freshFar;
   // The least share of the new value where fog stands round the camera (wave 6).
   u.rf.z = T.nearFogFresh;
+  // The ghost wave's two switches in one lane, a whole number (`fetchSwitchesOf`): the history keeping to its surface 1, uncovered sky
+  // taking its next ray 2.
+  u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0);
   // Where a ray end counts as the frame's reach for the history test (the reach flips between the two as storms come and go; a ray end
   // at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
@@ -395,7 +476,9 @@ export function traceRayEndOf(depth: Any, st: Any, ndc: Any, p0: Any, p1: Any, t
  * The trace under a picture pixel at `st` whose own distance is `distM` (the composite's and the motion's read): the four nearest texels of
  * the trace (`size` its texels) by the bilinear weights times how near each texel's ray end is to the pixel's distance, or where none is
  * near, the nearest in distance whole (an empty ray at the pixel where that one's cloud stands behind it).
- * Answers the cloud's light and what gets through (rgba), its mean distance in metres, and its drift (m/s, x and z).
+ * Answers the cloud's light and what gets through (rgba), its mean distance in metres, and its drift (m/s, x and z). The mean distance
+ * (x) is read by its size: the resolve carries a pixel's young mark in its sign (the ghost wave's `youngKeptOf`); the ray end (y) is
+ * never signed.
  */
 export function traceTapsOf(tl: Any, td: Any, size: Any, st: Any, distM: Any, match: Any, tag: string): { tr: Any; meanD: Any; vel: Any } {
   const tc = st.mul(size).sub(0.5);
@@ -414,17 +497,19 @@ export function traceTapsOf(tl: Any, td: Any, size: Any, st: Any, distM: Any, ma
       const at = ivec2(clamp(q.add(vec2(i, j)), vec2(0), size.sub(1)));
       const a = vec4(tl.load(at)).toVar(`swgCloud${tag}A${i}${j}`);
       const b = vec4(td.load(at)).toVar(`swgCloud${tag}B${i}${j}`);
+      // Its mean distance by its size, its drift beside it.
+      const bm = vec3(abs(b.x), b.z, b.w).toVar(`swgCloud${tag}Bm${i}${j}`);
       const bw = (i === 0 ? float(1).sub(f.x) : f.x).mul(j === 0 ? float(1).sub(f.y) : f.y);
       const gap = abs(b.y.sub(distK));
       const k = gap.div(tol);
       const w = bw.div(float(1).add(k.mul(k).mul(16))).add(1e-6).toVar(`swgCloud${tag}Wt${i}${j}`);
       acc.addAssign(a.mul(w));
-      accD.addAssign(vec3(b.x, b.z, b.w).mul(w));
+      accD.addAssign(bm.mul(w));
       wsum.addAssign(w);
       If(gap.lessThan(best), () => {
         best.assign(gap);
         bestL.assign(a);
-        bestD.assign(vec3(b.x, b.z, b.w));
+        bestD.assign(bm);
       });
     }
   }
@@ -592,7 +677,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     }
     const huv = vec2(place).toVar('swgCloudRHuv');
     // His history fetch (part 13): the Lagrange cubic over the four by four texels round that place, sixteen point loads, never
-    // under nought (his only bound).
+    // under nought (his only bound). Each texel's place is kept for the fetch's own surface below (`taps`, rows first).
     const hp = huv.mul(size).sub(0.5);
     const i0 = floor(hp).toVar('swgCloudRI0');
     const fx = hp.sub(i0).toVar('swgCloudRFx');
@@ -600,9 +685,11 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const wy = lagrangeWeightsWith(o, fx.y).map((v, k) => float(v).toVar(`swgCloudRLy${k}`));
     const H = vec4(0).toVar('swgCloudRH');
     const hMax = size.sub(1);
+    const taps: Any[] = [];
     for (let j = 0; j < 4; j++) {
       for (let i = 0; i < 4; i++) {
         const at = ivec2(clamp(i0.add(vec2(i - 1, j - 1)), vec2(0), hMax));
+        taps.push(at);
         H.addAssign(vec4(hl.load(at)).mul(wx[i].mul(wy[j])));
       }
     }
@@ -626,6 +713,42 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const atReach = re.greaterThanEqual(farK);
     const endDev = (hy: Any): Any => select(atReach.and(hy.greaterThanEqual(farK)), float(0), abs(hy.sub(re)));
     const ok = select(endDev(HD.y).lessThan(endTol), float(1), float(0)).toVar('swgCloudROk');
+    // The ghost wave's two switches (`rf.w`, `fetchSwitchesOf`).
+    const [ownSurface, nextRay] = fetchSwitchesOf(o, R.rf.w);
+    // The ghost wave's "History keeps to its surface": the test above is the nearest texel's alone, and the cubic's sixteen taps reach
+    // a texel and a half round the place, so wherever the place fell between texels at a silhouette they took the other surface's
+    // history across it (a moving thing's trailing edge 22 to 76% of the cloud behind it, a see-through fringe; a still body with the
+    // cloud sliding past it a darkened wake carried downstream, built up frame on frame; a rim on both sides while turning). Where the
+    // nearest texel passed and the history is used (on the picture, in front of last frame's camera, no reset), each tap is tested as it
+    // was; where any tap with a weight stood on another surface, the pixel reads the bilinear two by two round its place, those of its
+    // own surface alone, their weights made whole again, never the cubic made whole again, whose lobes would ring at a bright rim. The
+    // nearest texel is one of the two by two and passed, so at least a quarter of the weight is kept: that holds because `HD` above is
+    // a nearest read, and it is one because the stand-in the graph is built on is filtered nearest (`halfFallback`; the history's own
+    // targets are linear), as the sign of the history's mean distance needs it too (`youngOf`): `cloudGhost.test.ts` holds the two
+    // together. `cutCopy` is the share of the two by two filled from the kept texels (`youngOf`). Sixteen loads of the history's ray
+    // ends, and four of its light where a tap was cut; with the switch off none, and the cubic stands to the bit.
+    const cutCopy = float(0).toVar('swgCloudRCutCopy');
+    If(ownSurface.greaterThan(0.5).and(ok.greaterThan(0.5)).and(onPic).and(world.front).and(R.ru.z.lessThan(0.5)), () => {
+      const kept = taps.map((at, k) => select(endDev(vec4(hd.load(at)).y).lessThan(endTol), float(1), float(0)).toVar(`swgCloudRKept${k}`));
+      const cut = float(0).toVar('swgCloudRCut');
+      for (let k = 0; k < 16; k++) cut.addAssign(float(1).sub(kept[k]).mul(abs(wx[k % 4].mul(wy[k >> 2]))));
+      If(cut.greaterThan(0), () => {
+        const B = vec4(0).toVar('swgCloudRBil');
+        const bKept = float(0).toVar('swgCloudRBilW');
+        for (let j = 1; j <= 2; j++) {
+          for (let i = 1; i <= 2; i++) {
+            const k = j * 4 + i;
+            const b = (i === 1 ? float(1).sub(fx.x) : fx.x).mul(j === 1 ? float(1).sub(fx.y) : fx.y);
+            B.addAssign(vec4(hl.load(taps[k])).mul(b.mul(kept[k])));
+            bKept.addAssign(b.mul(kept[k]));
+            cutCopy.addAssign(b.mul(float(1).sub(kept[k])));
+          }
+        }
+        H.assign(B.div(max(bKept, 1e-6)));
+      });
+    });
+    // Whether the same-surface rule below copied a neighbour's history whole while the scene under this pixel moved (`youngOf`).
+    const copied = float(0).toVar('swgCloudRCopied');
     If(ok.lessThan(0.5).and(onPic).and(world.front), () => {
       // The three by three round the history texel the place stands in (not the bilinear two by two below and right of it: at rest
       // the place sits on a texel's middle, or a cloud's drift from it, so the two by two missed a matching texel above or to the
@@ -648,6 +771,24 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         H.assign(vec4(hl.load(at)));
         HD.assign(vec4(hd.load(at)));
         ok.assign(1);
+        // The copy counts as an uncovering ("Uncovered sky takes its next ray", `youngOf`) only where the scene moved under this pixel
+        // this frame: any of the four scene pixels its ray end is the farthest of moved past `MOVED_LEAST` of a texel (`movedOf`; the
+        // camera's move and turn, a moving thing's own). At rest the edge smoothing's jitter flips a silhouette's texel between its two
+        // surfaces every few frames and nothing moved: the copy that holds it then is the same settled history one texel over, which
+        // counted would take its own far ray whole on its marched frames, one march's far grain on a one-texel rim round every still
+        // silhouette for good. Four loads of the scene's motion, only where a copy is taken with the switch on. With no scene motion
+        // there is no jitter either (the edge smoothing draws only with it), and every copy counts.
+        if (mot === null) copied.assign(1);
+        else
+          If(nextRay.greaterThan(0.5), () => {
+            const sq = floor(st.mul(m0.p1.zw).sub(0.5));
+            for (let j = 0; j <= 1; j++) {
+              for (let i = 0; i <= 1; i++) {
+                const mq = vec4(mot.load(ivec2(clamp(sq.add(vec2(i, j)), vec2(0), m0.p1.zw.sub(1))))).toVar(`swgCloudRMq${i}${j}`);
+                copied.assign(max(copied, float(movedOf(o, mq.x, mq.y, size.x, size.y))));
+              }
+            }
+          });
       });
     });
     // Last frame's light was stored at last frame's pre-exposure: brought to this frame's (the edge smoothing's own way).
@@ -664,13 +805,23 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // the marches (a far cloud drawn in even steps takes it too, `farFreshOf`).
     const wFar = farFreshOf(o, wFresh, R.rf.x, CB.y, R.rf.y);
     const wStale = staleShareOf(o, R.rd2.x, sw, R.rd0.y, R.rd0.z, R.rd0.w);
+    // The ghost wave's "Uncovered sky takes its next ray": a pixel whose history holds none of its own marches since it was uncovered
+    // (refused, copied whole by the same-surface rule, or filled by the cut above; or young still, the sign of its history's mean
+    // distance) takes its own next ray as a near pixel does, whatever the far rule says: the soft band behind a thing that moved, which
+    // under `freshFar` took some 80 frames to come back against far cloud, comes back at its first own ray, within 16 frames, at the
+    // price of that march's far grain shown whole there until its next.
+    const young = float(youngOf(o, nextRay, select(held, float(1), float(0)), HD.x, copied, cutCopy)).toVar('swgCloudRYoung');
+    const wOwn = o.pick(young, wFar, wFresh);
     // Where fog stands round the camera, at least `nearFogFresh` (`rf.z`) of the new value, times the share of it its fog's rays gave
     // (wave 6, `nearFogShareOf`).
-    const w = float(nearFogShareOf(o, select(held, select(fresh, wFar, wStale), float(1)), nearFog, R.rf.z)).toVar('swgCloudRWn');
+    const w = float(nearFogShareOf(o, select(held, select(fresh, wOwn, wStale), float(1)), nearFog, R.rf.z)).toVar('swgCloudRWn');
     // No clamp and no distance test (his part 14); the surface test is the base's, above.
     const light = max(mix(Hn, C, w), vec4(0));
-    const meanK = select(held, mix(HD.x, CB.x, w), CB.x);
-    return RESOLVE_OUT(light, vec4(meanK, re, CB.z, CB.w));
+    // The history's mean distance read by its size (its sign is the young mark), and kept with the mark until the pixel's own ray comes
+    // (`youngKeptOf`; the composite and the motion read it by its size, `traceTapsOf`).
+    const meanK = select(held, mix(abs(HD.x), CB.x, w), CB.x);
+    const keptK = youngKeptOf(o, young, select(fresh, float(1), float(0)), meanK);
+    return RESOLVE_OUT(light, vec4(keptK, re, CB.z, CB.w));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   const pictures = { quarterLight: ql, quarterDist: qd, historyLight: hl, historyDist: hd, depth };

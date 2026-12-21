@@ -176,7 +176,8 @@ export const CLOUD_TUNE = {
    * distance, so it takes every far step and also a cloud that far off drawn wholly in even steps (from the ground a high deck nearly
    * everywhere, a low deck on a high base over a band some 20 to 40 degrees wide), whose sample does not move and whose history it
    * only slows (`farFreshOf`). Less is smoother at rest and slower to follow what changes far off; at 1 a far pixel takes its new ray
-   * as a near one does (the far steps' sample still moves on each march).
+   * as a near one does (the far steps' sample still moves on each march). A pixel uncovered since its last march (sky out from behind
+   * something that moved) takes its next one as a near pixel does whatever this says, while `nextRay` is on.
    */
   freshFar: 0.25,
   /**
@@ -224,6 +225,24 @@ export const CLOUD_TUNE = {
   surfaceMatch: 0.12,
   /** ...plus this many metres, and the camera's own move that frame: 4, so a surface a few metres off still matches itself. */
   surfaceMatchM: 4,
+  /**
+   * The ghost wave (21 December, his "the two small fixes for the ghosting you mentioned sound good to me to try"; the brief
+   * `pass3-design/clouds-rebuild/GHOSTFIX.md`'s L): 1, each of the history fetch's sixteen texels counts only where its ray ended at
+   * this pixel's surface (the test above, the nearest texel's), and a pixel any of whose texels stood on another surface reads the
+   * bilinear two by two of its own surface's round its place, so a moving thing's edge takes none of the cloud behind it, and a still
+   * body with the cloud sliding past it leaves no darkened wake. 0, the cubic over all sixteen as before, to the bit. On to start; a
+   * switch, his to compare.
+   */
+  ownSurface: 1,
+  /**
+   * The ghost wave's Y: 1, a pixel whose history holds none of its own marches since it was uncovered (refused, copied whole by the
+   * same-surface rule, or filled past `CUT_YOUNG_LEAST` by the switch above) takes its next own ray as a near pixel does, whatever
+   * `freshFar` says, so the soft band behind a tree, a ship or a body that moved against far cloud comes back within 16 frames instead
+   * of some 80, showing that one march's far grain whole there until the next; the mark rides in the sign of the history's mean
+   * distance, which every reader reads by its size. 0, `freshFar` everywhere as before, to the bit. On to start; a switch, his to
+   * compare.
+   */
+  nextRay: 1,
   // ---- wave 2 (maker T): the fill-in, flight, the storm reach and the fade (the design's 2.2; the plan's ranks 3 and 5)
   /**
    * The fill-in (1): his, one pixel of each four by four of the trace marched a frame in the Bayer order, the rest from the history
@@ -400,6 +419,8 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   depthMatch: [0.005, 1],
   surfaceMatch: [0.005, 1],
   surfaceMatchM: [0, 100],
+  ownSurface: [0, 1],
+  nextRay: [0, 1],
   stepsHorizon: [8, 256],
   lightExtra: [0, 1],
   reuse: [0, 1],
@@ -427,9 +448,12 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   openness: [0, 4],
 };
 
-/** Row 24a: the bake's switches' words (`lightBake`, `longShadows`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`): the console takes the number or the word. */
-export const BAKE_SWITCH = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);
+/**
+ * The march's switches' words: the light bake's (row 24a's `lightBake`, `longShadows`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`) and
+ * the history's (the ghost wave's `ownSurface`, `nextRay`): the console takes the number or the word.
+ */
+export const ON_OFF = ['off', 'on'] as const;
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;
@@ -636,9 +660,9 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
       said.push(`${k} is not a march dial (${Object.keys(CLOUD_TUNE).join(', ')})`);
       continue;
     }
-    // Row 24a: the bake's switches, 0 or 1, or their words.
+    // The march's switches (the light bake's and the history's), 0 or 1, or their words.
     if (SWITCH_KEYS.has(k)) {
-      const at = typeof v === 'string' ? (BAKE_SWITCH as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? (v > 0.5 ? 1 : 0) : -1;
+      const at = typeof v === 'string' ? (ON_OFF as readonly string[]).indexOf(v) : typeof v === 'number' && Number.isFinite(v) ? (v > 0.5 ? 1 : 0) : -1;
       if (at < 0) {
         said.push(`${k} wants 0 or 'off', 1 or 'on'`);
         continue;
