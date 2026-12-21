@@ -17,7 +17,7 @@
 //    blends: two draws three would take for one pipeline never want the motion output blended two ways.
 
 import { MOTION, MOTION_STATS, PIPELINE_NOW, isMotionTarget, motionMrt, seeThrough } from './motion.ts';
-import { layerKindOf } from '../../sky/air/airHazeMath.ts';
+import { isSeeWorld, layerKindOf } from '../../sky/air/airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -52,11 +52,15 @@ export function installMotionPatch(renderer: Any): void {
     // Pass 2, wave 1: how the draw goes into our sky's see-through layer, which the layer's blend reads (`airSee.ts`).
     // Pass 3, wave 2 (maker B): a draw at infinity (`SKY_BEHIND`, in three's key) keeps the layer as it is (`keep`).
     PIPELINE_NOW.see = layerKindOf(m);
+    // The see-through wave: whether it is the world's own see-through surface (`SEE_WORLD`, the water), which the world share blends
+    // apart (`seeWorldBlendOf`); the mark builds a program of its own, so it keys the pipeline too.
+    PIPELINE_NOW.world = isSeeWorld(m);
     try {
       return make.call(this, renderObject, promises);
     } finally {
       PIPELINE_NOW.seeThrough = false;
       PIPELINE_NOW.see = 'solid';
+      PIPELINE_NOW.world = false;
     }
   };
   MOTION.applied = true;

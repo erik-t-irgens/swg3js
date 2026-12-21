@@ -29,13 +29,14 @@ import { STAR_SYSTEMS, PAIR_TUNE, casterOf, kelvinToLinear, pairDirectionIn, sec
 import { SKY_HOURS, SKY_HOUR_NAMES, isSkyHour, skyHourTime, sunSineAt, type SkyHour } from '../../../src/sky/skyHours.ts';
 import { DISC_TUNE, SKY_TUNE_RANGE, skyDialSet, tuneSky } from '../../../src/sky/skyDials.ts';
 import { SKY_AT_LOAD, readSkyMode, resetSkyModeForTests, skyOurs, skyRowState } from '../../../src/sky/skyMode.ts';
-import { SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeInside, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeeWorld, rayDistance, referencePixelIn, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
-import { SEE_BLENDS, SEE_NAME, SEE_WORLD_NAME, markSeeTarget, seeTextureOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
+import { SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeInside, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeeWorld, rayDistance, referencePixelIn, seeInvStackOf, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
+import { SEE_BLENDS, SEE_NAME, SEE_WORLD_BLENDS, SEE_WORLD_NAME, SEE_WORLD_OWN_BLENDS, markSeeTarget, seeTextureOf, seeWorldBlendOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
 import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
 import { GpuHazePass, hazeGraph, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
 import { airSkyMaterial } from '../../../src/sky/air/airSky.ts';
 import { PIPELINE_NOW, markMotionTarget, motionMrt } from '../../../src/core/gpu/motion.ts';
 import { TslV, tslMakers, tslMethodBody, tslRun } from './tslRun.ts';
+import { gpuBlend, seeInvRunner } from './seeRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -333,16 +334,8 @@ const DEG = Math.PI / 180;
 
 // ---------------------------------------------------------------- 8. the layer's blends
 {
-  /** One output blended as a GPU blends it: src · srcFactor + dst · dstFactor, colour and alpha apart. */
-  const factor = (f: number, src: number[], dst: number[]): number => (f === THREE.ZeroFactor ? 0 : f === THREE.OneFactor ? 1 : f === THREE.OneMinusSrcAlphaFactor ? 1 - src[3] : f === THREE.SrcAlphaFactor ? src[3] : NaN);
-  const blend = (b: Any, src: number[], dst: number[]): number[] => {
-    if (b.blending === THREE.NoBlending) return [...src];
-    const fs = factor(b.blendSrc, src, dst);
-    const fd = factor(b.blendDst, src, dst);
-    const fsa = factor(b.blendSrcAlpha, src, dst);
-    const fda = factor(b.blendDstAlpha, src, dst);
-    return [src[0] * fs + dst[0] * fd, src[1] * fs + dst[1] * fd, src[2] * fs + dst[2] * fd, src[3] * fsa + dst[3] * fda];
-  };
+  // One output blended as a GPU blends it (`seeRun.ts`' `gpuBlend`: the colour a factor a channel, the alpha apart, added or the larger).
+  const blend = gpuBlend;
   let worst = 0;
   let seed = 99;
   const rnd = (): number => {
@@ -362,10 +355,13 @@ const DEG = Math.PI / 180;
   const signAt = seeSrc.indexOf('function solidSign(builder: Any): Any {');
   const signBody = signAt < 0 ? 'throw new Error("no solidSign");' : seeSrc.slice(seeSrc.indexOf('{', signAt) + 1, seeSrc.indexOf('\n}\n', signAt));
   const solidSignOf = (sign: number): ((builder: { material: THREE.Material }) => unknown) => (builder) => tslRun(signBody, { builder, isSeeInside, roomSign: () => T.float(sign) });
-  const nodeOut = (cls: string): ((m: THREE.Material, output: number[], sign: number) => number[]) => {
+  // (The see-through wave: a draw's distance into the share's alpha is `seeInvNode`'s, run as its own lines too, the draw standing
+  // `d` metres off straight ahead of the camera: `seeRun.ts`' `seeInvRunner`.)
+  const seeInvOfLines = seeInvRunner(seeSrc, T);
+  const nodeOut = (cls: string): ((m: THREE.Material, output: number[], sign: number, d?: number) => number[]) => {
     const body = tslMethodBody(seeSrc, cls, 'setup');
-    return (m, output, sign) => {
-      const r = tslRun(body, { builder: { material: m }, layerKindOf, intoLayer, isSeeWorld, timesAlpha, vec4: T.vec4, output: T.vec4(output[0], output[1], output[2], output[3]), solidSign: solidSignOf(sign), SEE_STATS: seeStats });
+    return (m, output, sign, d = 1) => {
+      const r = tslRun(body, { builder: { material: m }, layerKindOf, intoLayer, isSeeWorld, timesAlpha, covers, vec3: T.vec3, vec4: T.vec4, output: T.vec4(output[0], output[1], output[2], output[3]), solidSign: solidSignOf(sign), seeInvNode: seeInvOfLines(d), SEE_STATS: seeStats });
       if (!(r instanceof TslV) || r.n.length !== 4) throw new Error(`${cls}'s setup answers no vec4`);
       return r.n;
     };
@@ -403,44 +399,68 @@ const DEG = Math.PI / 180;
     for (let i = 0; i < 4; i++) worst = Math.max(worst, Math.abs(dst[i] - ref[i]));
   }
   ok(worst < 1e-12, `500 stacks, each draw's output the layer node's own lines, blended into the layer by its own blends give the rule's layer, its alpha's sign kept (worst ${worst.toExponential(1)})`);
-  // Row 16e: the layer's world share, the same stacks with some draws the world's (the water): blended by the layer's own blends
-  // with every other draw's light nought, it is the rule's share (`worldShareIn`), its alpha the layer's; and the layer less the
-  // share is the layer the same stack leaves with the world's light nought (the blends are linear in the light), so the composite
-  // taking the share down touches nothing that is not the world's.
+  // Row 16e: the layer's world share, the same stacks with some draws the world's (the water), blended by the share's own blends
+  // (`seeWorldBlendOf`, by the kind and the mark): its light is the rule's share (`worldShareIn`, the layer's own blends with every
+  // other draw's light nought); and the layer less the share is the layer the same stack leaves with the world's light nought (the
+  // blends are linear in the light), so the composite taking the share down touches nothing that is not the world's. The see-through
+  // wave: its alpha, cleared to nought, is the nearest draw's 1/d in kilometres that is not the world's and stands for its pixel
+  // (`seeInvStackOf`), each draw at its own distance; the world's draws leave it as it is.
   let worstW = 0;
   let worstRest = 0;
+  let worstInv = 0;
   let worldDraws = 0;
+  let distances = 0;
+  const shareBlend = (m: THREE.Material): Any => seeWorldBlendOf(layerKindOf(m), isSeeWorld(m));
+  const layerBlend = (m: THREE.Material): Any => SEE_BLENDS[layerKindOf(m)];
   for (let n = 0; n < 500; n++) {
-    const layers = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => ({ kind: into[Math.floor(rnd() * 5)], rgb: [rnd() * 3, rnd() * 3, rnd() * 3], a: rnd(), t: rnd(), l: [rnd(), rnd(), rnd()], world: rnd() > 0.5 }));
+    const layers = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => ({ kind: into[Math.floor(rnd() * 5)], rgb: [rnd() * 3, rnd() * 3, rnd() * 3], a: rnd(), t: rnd(), l: [rnd(), rnd(), rnd()], world: rnd() > 0.5, d: rnd() < 0.1 ? rnd() * 0.1 : rnd() * 40_000 }));
     const sign = rnd() > 0.5 ? 1 : -1;
     const ref = [0, 0, 0];
     worldShareIn(layers, ref);
-    // Each draw's material marked as the world's where `marked` says, its output the node's own lines, through its kind's blend.
-    const run = (marked: (ly: (typeof layers)[number]) => boolean, node: typeof worldOut): number[] => {
-      let dst = blend(SEE_BLENDS.solid, node(matOf('solid', false), [0, 0, 0, 1], sign), [0, 0, 0, 1]);
+    // Each draw's material marked as the world's where `marked` says, its output the node's own lines, through its blend (`blendOf`).
+    const run = (marked: (ly: (typeof layers)[number]) => boolean, node: typeof worldOut, blendOf: (m: THREE.Material) => Any, clear: number[]): number[] => {
+      let dst = blend(blendOf(matOf('solid', false)), node(matOf('solid', false), [0, 0, 0, 1], sign), clear);
       const own = [0, 0, 0];
       for (const ly of layers) {
         hazeOwnIn(ly.kind, ly.rgb, ly.t, ly.l, own);
         const m = matOf(ly.kind, marked(ly));
-        dst = blend(SEE_BLENDS[layerKindOf(m)], node(m, drawOutput(m, own, ly.a), sign), dst);
+        dst = blend(blendOf(m), node(m, drawOutput(m, own, ly.a), sign, ly.d), dst);
       }
       return dst;
     };
     // The share (the world's draws marked), the layer itself, and the share were every other draw marked instead: the layer with
     // the world's light nought.
-    const share = run((ly) => ly.world, worldOut);
-    const all = run((ly) => ly.world, layerOut);
-    const rest = run((ly) => !ly.world, worldOut);
+    const share = run((ly) => ly.world, worldOut, shareBlend, [0, 0, 0, 0]);
+    const all = run((ly) => ly.world, layerOut, layerBlend, [0, 0, 0, 1]);
+    const rest = run((ly) => !ly.world, worldOut, shareBlend, [0, 0, 0, 0]);
     for (const ly of layers) if (ly.world && intoLayer(ly.kind)) worldDraws++;
     for (let i = 0; i < 3; i++) {
       worstW = Math.max(worstW, Math.abs(share[i] - ref[i]));
       worstRest = Math.max(worstRest, Math.abs(all[i] - share[i] - rest[i]));
     }
-    worstW = Math.max(worstW, Math.abs(share[3] - all[3]));
+    const inv = seeInvStackOf(layers);
+    if (inv > 0) distances++;
+    worstInv = Math.max(worstInv, Object.is(share[3], inv) ? 0 : Math.abs(share[3] - inv) + 1e-300);
   }
-  ok(worldDraws > 300 && worstW < 1e-12, `500 stacks with ${worldDraws} of the world's draws, each output the world share node's own lines: the share the layer's blends leave is the rule's, its alpha the layer node's (worst ${worstW.toExponential(1)})`);
+  ok(worldDraws > 300 && worstW < 1e-12, `500 stacks with ${worldDraws} of the world's draws, each output the world share node's own lines through the share's blends: its light is the rule's (worst ${worstW.toExponential(1)})`);
   ok(worstRest < 1e-12, `and the layer less the share is the layer of the same stack with the world's light nought (worst ${worstRest.toExponential(1)})`);
+  ok(distances > 200 && worstInv === 0, `the see-through wave: its alpha is the nearest draw's 1/d in kilometres that is not the world's and stands for its pixel, to the bit (${distances} of 500 stacks hold one; the rest nought)`);
   ok(seeStats.world > 0 && seeStats.built.solid > 0 && seeStats.built.over > 0 && seeStats.built.keep > 0,"the nodes' own lines ran down every branch they take (a solid, the world's light, a kind kept out)");
+  {
+    // The share's blends, read as three makes the pipeline: an over kind that is not the world's takes what it lets through from its
+    // colour (its alpha carries its distance), its alpha the larger at one and one (WebGPU's only factors for `max`); the world's own
+    // draws blend their light as the layer does and keep the alpha; a solid overwrites.
+    const o = SEE_WORLD_BLENDS.over;
+    const a = SEE_WORLD_BLENDS.add;
+    const w = SEE_WORLD_OWN_BLENDS.over;
+    ok(
+      o.blendSrc === THREE.ZeroFactor && o.blendDst === THREE.OneMinusSrcColorFactor && o.blendEquationAlpha === THREE.MaxEquation && o.blendSrcAlpha === THREE.OneFactor && o.blendDstAlpha === THREE.OneFactor &&
+        a.blendSrc === THREE.ZeroFactor && a.blendDst === THREE.OneFactor && a.blendEquationAlpha === THREE.MaxEquation &&
+        w.blendSrc === THREE.OneFactor && w.blendDst === THREE.OneMinusSrcAlphaFactor && w.blendSrcAlpha === THREE.ZeroFactor && w.blendDstAlpha === THREE.OneFactor && w.blendEquationAlpha === THREE.AddEquation &&
+        SEE_WORLD_BLENDS.solid.blending === THREE.NoBlending && SEE_WORLD_OWN_BLENDS.solid.blending === THREE.NoBlending,
+      "the share's blends: another's colour kept times one less its own colour (its alpha), its alpha the larger at one and one; the water's light as the layer's, its alpha kept; a solid overwrites",
+    );
+  }
   {
     const plainMat = new THREE.MeshBasicMaterial({ transparent: true });
     const waterMat = markSeeWorld(new THREE.MeshBasicMaterial({ transparent: true }));
@@ -460,31 +480,39 @@ const DEG = Math.PI / 180;
   ok(node.has(SEE_WORLD_NAME), "row 16e: the node carries the layer's world share beside it");
   for (const k of ['solid', 'over', 'overPremultiplied', 'add', 'addPremultiplied', 'keep'] as SeeKind[]) {
     PIPELINE_NOW.see = k;
-    ok(node.getBlendMode(SEE_WORLD_NAME) === SEE_BLENDS[k] && node.getBlendMode(SEE_WORLD_NAME) === node.getBlendMode(SEE_NAME), `a pipeline of a ${k} draw blends the world share by the layer's own rule`);
+    PIPELINE_NOW.world = false;
+    const other = node.getBlendMode(SEE_WORLD_NAME);
+    PIPELINE_NOW.world = true;
+    const water = node.getBlendMode(SEE_WORLD_NAME);
+    ok(other === SEE_WORLD_BLENDS[k] && water === SEE_WORLD_OWN_BLENDS[k] && node.getBlendMode(SEE_NAME) === SEE_BLENDS[k], `a pipeline of a ${k} draw blends the world share by the share's rule for its kind and the world's mark (the layer by its own)`);
   }
   PIPELINE_NOW.see = 'solid';
-  ok(node.getClearColor(SEE_WORLD_NAME)?.a === 1 && node.getClearColor(SEE_WORLD_NAME)?.r === 0 && node.getClearColor(SEE_WORLD_NAME)?.g === 0 && node.getClearColor(SEE_WORLD_NAME)?.b === 0, 'and it is cleared as the layer is: no light of the world in front');
+  PIPELINE_NOW.world = false;
+  ok(node.getClearColor(SEE_WORLD_NAME)?.a === 0 && node.getClearColor(SEE_WORLD_NAME)?.r === 0 && node.getClearColor(SEE_WORLD_NAME)?.g === 0 && node.getClearColor(SEE_WORLD_NAME)?.b === 0, 'and it is cleared to nought: no light of the world in front, and no see-through thing\'s distance (past every cloud)');
+  ok(/PIPELINE_NOW\.world = isSeeWorld\(m\);/.test(text('src/core/gpu/patchMotion.ts')) && /PIPELINE_NOW\.world = false;/.test(text('src/core/gpu/patchMotion.ts')), "the patch hands the world's mark in as three makes the pipeline, and puts it back after");
   const see = text('src/sky/air/airSee.ts');
   ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") && see.includes('return isSeeInside(builder.material) ? -1 : roomSign();') && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign (minus one on a ship's inside, the cabin wave), nought into the colour with the alpha");
   {
-    // The cabin wave: a solid marked as a ship's inside writes minus one into the layer and its world share in any pass; unmarked, the
-    // pass's own sign (the rooms' minus one, else plus one). Run as the nodes' own lines.
+    // The cabin wave: a solid marked as a ship's inside writes minus one into the layer in any pass; unmarked, the pass's own sign (the
+    // rooms' minus one, else plus one). The see-through wave: into the world share every solid writes nought (its alpha the nearest
+    // see-through thing's distance; the inside sign is the layer's alone). Run as the nodes' own lines.
     const inside = markSeeInside(new THREE.MeshBasicMaterial());
     const plain = new THREE.MeshBasicMaterial();
-    const got = [layerOut(inside, [0.2, 0.3, 0.4, 1], 1), worldOut(inside, [0.2, 0.3, 0.4, 1], 1), layerOut(inside, [0.2, 0.3, 0.4, 1], -1), layerOut(plain, [0.2, 0.3, 0.4, 1], 1), layerOut(plain, [0.2, 0.3, 0.4, 1], -1)].map((v) => v.join(','));
-    ok(got.join(' / ') === '0,0,0,-1 / 0,0,0,-1 / 0,0,0,-1 / 0,0,0,1 / 0,0,0,-1', `a ship's inside writes minus one wherever it is drawn, any other solid the pass's sign (${got.join(' / ')})`);
+    const got = [layerOut(inside, [0.2, 0.3, 0.4, 1], 1), worldOut(inside, [0.2, 0.3, 0.4, 1], 1), layerOut(inside, [0.2, 0.3, 0.4, 1], -1), layerOut(plain, [0.2, 0.3, 0.4, 1], 1), layerOut(plain, [0.2, 0.3, 0.4, 1], -1), worldOut(plain, [0.2, 0.3, 0.4, 1], -1)].map((v) => v.join(','));
+    ok(got.join(' / ') === '0,0,0,-1 / 0,0,0,0 / 0,0,0,-1 / 0,0,0,1 / 0,0,0,-1 / 0,0,0,0', `a ship's inside writes minus one into the layer wherever it is drawn, any other solid the pass's sign; every solid nought into the world share (${got.join(' / ')})`);
   }
   {
-    // Row 16e: the world share's output, held as text besides being run above: the layer's own lines, the light nought unless
-    // the material carries the world's mark.
+    // Row 16e and the see-through wave: the world share's output, held as text besides being run above: the water's light as the layer
+    // holds it with its alpha for its own blend; any other see-through draw what it lets through and its distance; a solid nought.
     const at = see.indexOf('class SeeWorldNode');
     const body = at < 0 ? '' : see.slice(at, see.indexOf('\n}\n', at));
     ok(
-      body.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") &&
-        body.includes('if (!intoLayer(k)) return vec4(0, 0, 0, 0);') &&
-        body.includes('if (!isSeeWorld(builder.material)) return vec4(0, 0, 0, o.a);') &&
-        body.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);'),
-      "the world share's output is the layer's, its light nought for a draw without the world's mark",
+      body.includes('if (!intoLayer(k)) return vec4(0, 0, 0, 0);') &&
+        !body.includes("k === 'solid'") &&
+        body.includes('if (!isSeeWorld(builder.material)) return vec4(vec3(covers(k) ? o.a : 0), seeInvNode(k, o));') &&
+        body.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') &&
+        !body.includes('solidSign'),
+      "the world share's output: the water's light as the layer's, nought of any other's light but what it lets through and its distance, a solid nought",
     );
   }
   ok(see.includes("f.scene?.userData?.swgRoomsPass === true ? -1 : 1") && text('src/world/passScenes.ts').includes('this.rooms.userData.swgRoomsPass = true;'), "a room's solid pixels are marked by the rooms' own scene");

@@ -23,6 +23,7 @@ const ok = (cond: boolean, what: string): void => {
 /** Quoted hex words a cloud suite or helper holds that name no base it loads, each with the one file it may stand in. */
 const NOT_BASES: ReadonlyMap<string, { file: string; why: string }> = new Map([
   ['80fadf32b021', { file: 'cloudThrough.test.ts', why: "a hash of a trace recorded from wave 1's lines" }],
+  ['acfe01363776', { file: 'cloudSee.test.ts', why: "a hash of a trace recorded from the cabin wave's composite lines" }],
   ['da95220', { file: 'cloudJump.test.ts', why: 'the commit the recorded numbers name, checked against the record; never loaded' }],
   ['da95220677bf39d907bd72518179359592684cc4', { file: 'cloudJumpBase.ts', why: 'the commit the recorded numbers were taken from; never loaded' }],
 ]);

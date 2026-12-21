@@ -20,6 +20,7 @@ import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
+import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -387,6 +388,20 @@ ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds
   ctx.cameraCut = false;
   frame();
   ok(CLOUD_RU.ru.z === 0, 'and the frame after gathers again');
+  // The see-through wave: the see-through band goes to the composite in ct.z each frame, metres times the clouds' scale, beside the
+  // trace's size in ct.xy (a lane of a vector it already binds).
+  {
+    const sc = CLOUD_SCALE[0];
+    const at250 = CLOUD_RU.ct.z;
+    tuneMarch({ seeBand: 40 });
+    CLOUD_SCALE[0] = sc * 0.5;
+    frame();
+    const moved = CLOUD_RU.ct.z;
+    CLOUD_SCALE[0] = sc;
+    tuneMarch({ seeBand: 250 });
+    frame();
+    ok(CLOUD_TUNE.seeBand === 250 && at250 === 250 * sc && moved === 40 * sc * 0.5 && CLOUD_RU.ct.z === 250 * sc && CLOUD_RU.ct.x > 0 && CLOUD_RU.ct.y > 0, `the see-through band (250 m to start) goes to the composite in ct.z times the clouds' scale each frame (${at250} at the start, ${moved} moved to 40 m at half the scale)`);
+  }
   // Pass 3, W2a: a jump the app did not call a cut resets it too (the open game's: over 400 m, 25 degrees or a third's zoom in
   // a frame), and a move within them keeps it.
   {

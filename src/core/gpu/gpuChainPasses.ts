@@ -441,8 +441,8 @@ export function chainRuntime(renderer: Any): GpuChain {
       const motion = motionWanted();
       // Pass 2, wave 1: under our sky a third half-float output, the see-through layer the haze pass composites (`airSee.ts`),
       // riding the motion's multi-output node: 8 bytes a pixel more. SWG's sky, or the motion off, makes the target of before.
-      // Row 16e: and a fourth beside it, the layer's world share the clouds' composite reads (the water's light, `airSee.ts`):
-      // 8 bytes a pixel more again.
+      // Row 16e: and a fourth beside it, the layer's world share the clouds' composite reads (the water's light, and since the
+      // see-through wave the nearest see-through thing's distance in its alpha, `airSee.ts`): 8 bytes a pixel more again.
       const see = motion && skyOurs();
       const t = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: depth, ...(motion ? { count: see ? 4 : 2 } : {}) });
       if (motion) markMotionTarget(t);

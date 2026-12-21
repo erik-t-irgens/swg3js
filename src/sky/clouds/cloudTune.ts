@@ -150,6 +150,17 @@ export const CLOUD_TUNE = {
    */
   fadeBase: 1_500,
   /**
+   * The see-through band (the see-through wave, 20 December; his answer: a live dial, 250 m to start), metres times the clouds' scale:
+   * the composite splits a pixel's cloud at its mean distance against the nearest see-through thing there (a fall, mist, smoke, glass,
+   * rain, a bolt, a trail, an engine's flame, a glow; `seeFrontOf`), and over this many metres either side of that mean the thing goes
+   * from lying over the cloud and covering it by its own opacity to being covered by it. Thick cumulus takes most of its light within
+   * its first few tens of metres, so a narrow band is near exact there; a little more keeps a bolt from popping as it enters a cloud.
+   * Narrower is sharper; wider leaves a thing behind a thin cloud some of its light and dims a thing standing just in front of a cloud.
+   * Never more than the cloud's own mean distance, so it never reaches behind the eye (in a cloud, your own bolts are in front of it).
+   * 0 is a step at the mean.
+   */
+  seeBand: 250,
+  /**
    * His part 9: the new ray's share in a marched pixel at full wind (calm air takes it whole, nearer than the even reach; farther off,
    * at most `freshFar`): 0.75, his.
    */
@@ -375,6 +386,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   steadyNear: [0, 300],
   fadeElev: [0.5, 64],
   fadeBase: [250, 12_000],
+  seeBand: [0, 2000],
   freshWind: [0, 1],
   freshFar: [0.02, 1],
   nearFogFresh: [0, 1],
@@ -758,6 +770,21 @@ export function horizonFadeOf<N>(o: ShapeOps<N>, sinE: N, k: N): N {
  */
 export function fadeSineOf<N>(o: ShapeOps<N>, base: N, d: N): N {
   return o.div(base, o.max(d, o.k(1)));
+}
+
+/**
+ * The see-through wave: the share of a pixel's cloud in front of the nearest see-through thing there, the composite's split
+ * (`airHazeMath.ts`' `cloudLayIn` takes it as `front`). `inv` is the thing's 1/d in kilometres (the world share's alpha: nought where
+ * nothing see-through stands for the pixel or only the water, read as a thousand million metres off, past every cloud), `meanD` the
+ * cloud's mean distance (metres: the trace's, each step weighed by what of it reaches the eye) and `band` the see-through band
+ * (`seeBand` times the scale, metres), held to the cloud's mean distance, so its near end never stands behind the eye (with the camera
+ * in a cloud or near one, a thing at the camera is wholly in front of it), and to a millimetre at least. None of the cloud where the
+ * thing stands the band or more short of the mean, all of it the band or more past, straight between; exactly 0 and 1 past the band's
+ * ends. One rule for the card (`SHAPE_NODE`) and the node tests (`SHAPE_NUM`).
+ */
+export function seeFrontOf<N>(o: ShapeOps<N>, inv: N, meanD: N, band: N): N {
+  const d = o.div(o.k(1000), o.max(inv, o.k(1e-6)));
+  return o.clamp01(o.add(o.div(o.sub(d, meanD), o.mul(o.k(2), o.max(o.min(band, meanD), o.k(1e-3)))), o.k(0.5)));
 }
 
 /**

@@ -260,7 +260,10 @@ export interface CloudReuseUniforms {
    * `nearFogShareOf`'s least where fog stands round the camera.
    */
   rf: THREE.Vector4;
-  /** The picture the composite and the motion read: (its width, its height, 0, 0). */
+  /**
+   * The picture the composite and the motion read: (its width, its height); and the composite's see-through band (the see-through
+   * wave: `seeBand` times the clouds' scale, metres, `prepareReuse`'s; `seeFrontOf`); w free.
+   */
   ct: THREE.Vector4;
 }
 

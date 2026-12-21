@@ -12,9 +12,11 @@
 //     light as the colour target would have blended it, and its alpha's size what of the solid behind gets through them;
 //   - **a see-through thing of another blend** (multiply, subtract, a custom rule that is neither) keeps its colour as ever
 //     and adds nothing to the layer: it is hazed with the solid behind it, the one place this is not exact.
-// Row 16e: a fourth output beside the layer, its world share (`worldShareIn`): the same output blended the same way, its light
-// nought unless the material is the world's own see-through surface (`SEE_WORLD`, the water), which the clouds' composite takes
-// back down to what gets through a cloud in front (`cloudLayIn`). The haze pass never reads it.
+// Row 16e: a fourth output beside the layer, its world share (`worldShareIn`): its light nought unless the material is the world's
+// own see-through surface (`SEE_WORLD`, the water), what each later draw lets through taken as the layer takes it, which the clouds'
+// composite takes back down to what gets through a cloud in front (`cloudLayIn`). The see-through wave: its alpha is the nearest
+// see-through thing's distance, 1/d in kilometres kept by a `max` (`seeInvOf`, `seeInvStackOf`), which the composite splits the cloud
+// at. The haze pass never reads it.
 // Each see-through thing hazes itself at its own distance first (the scene's one fog node, `hazeFogNode`). So the haze pass
 // (`GpuHazePass`) takes each pixel as the solid behind (`c`, the colour target, already times what the see-through things let
 // through) and the layer (`s`): `c · T + L · |s.a| + s.rgb`, with `T` and `L` the air's at the solid's own distance (the haze
@@ -105,9 +107,10 @@ export function layerKindOf(m: SeeFields): SeeKind {
  * other piece of the ground in the layer). It goes into the see-through layer as its blend says, so the haze pass hazes
  * it at its own distance as ever, and its light goes besides into the layer's world share (`airSee.ts`' fourth output), which the
  * clouds' composite takes back down to what gets through the cloud (`cloudLayIn`), as it takes the sky and the ground: a cloud
- * in front covers the water. Nothing unmarked changes: bolts, trails, glows, engine flames, particles and a model's own glass or
- * screens lie over the clouds as before (his word of 5 December leaves them to the effects pass). An own field, as `SKY_BEHIND`
- * is, so three's key reads it.
+ * in front covers the water, which reads as past every cloud (it leaves the share's alpha as it is). Every other see-through draw
+ * (falls, mist, smoke, glass, rain, bolts, trails, engine flames, glows) writes nought of its light there but its distance in the
+ * share's alpha (`seeInvOf`), and the composite splits the cloud at it (the see-through wave). An own field, as `SKY_BEHIND` is, so
+ * three's key reads it (the marked water builds its own program, and so its own pipeline and blends).
  */
 export const SEE_WORLD = 'swgSeeWorld';
 
@@ -243,11 +246,11 @@ export function layerStackIn(
 }
 
 /**
- * Row 16e: the layer's world share a stack of see-through draws leaves, as the GPU's blends would (a reference for the test, and
- * the rule `airSee.ts`' fourth output writes with the layer's own blends), into `w` [r, g, b] (starting at nought, a solid's
- * write): each draw's output into the layer with its light taken to nought unless it is the world's (`world`), blended as the
+ * Row 16e: the layer's world share's light a stack of see-through draws leaves, as the GPU's blends would (a reference for the test,
+ * and the rule `airSee.ts`' fourth output writes with its blends, `SEE_WORLD_BLENDS`), into `w` [r, g, b] (starting at nought, a
+ * solid's write): each draw's output into the layer with its light taken to nought unless it is the world's (`world`), blended as the
  * layer blends it. So the share is the world's light as the layer holds it, already times what every draw in front of it lets
- * through, and the layer less the share is exactly what is not the world's.
+ * through, and the layer less the share is exactly what is not the world's. (Its alpha is the see-through wave's, `seeInvStackOf`.)
  */
 export function worldShareIn(
   layers: readonly { kind: SeeKind; rgb: ArrayLike<number>; a: number; t: number; l: ArrayLike<number>; world?: boolean }[],
@@ -265,18 +268,81 @@ export function worldShareIn(
   }
 }
 
+// ---------------------------------------------------------------- the see-through wave: a distance for the layer
+
 /**
- * Row 16e: the clouds' composite laying a cloud over one pixel (`cloudMarch.ts`' composite, its last lines, the same sums in the
- * same order), into `out` [r, g, b]: `c` the haze pass's picture (the hazed solid with the layer over it), `s` the layer's light,
- * `w` its world share, `tc` what gets through the cloud and `cloud` the cloud's own light, hazed. The solid (`c − s`, never under
- * nought) times what gets through, the cloud, the layer over it, and then the world's share of the layer taken back down to what
- * gets through (`− w · (1 − tc)`): the water's remaining share of its light is `tc`, the sky's and the ground's, and where no
- * cloud stands in front (`tc` one) or nothing of the world is in the layer (`w` nought) the sum is wave 1's to the bit.
+ * The see-through wave (20 December, his "theed's waterfalls are visible through all cloud layers"): a see-through draw stands for its
+ * distance in the world share's alpha (`seeInvOf`) only where it covers, or adds, more than this share of its pixel: a hundredth, so a
+ * sprite's black corners and a glow's last faint rim never take a pixel's distance from a farther thing that shows there.
  */
-export function cloudLayIn(c: ArrayLike<number>, s: ArrayLike<number>, w: ArrayLike<number>, tc: number, cloud: ArrayLike<number>, out: Float64Array | number[]): void {
+export const SEE_DIST_LEAST = 0.01;
+
+/** ...and its distance held to this many metres at least (5 cm: its 1/d in kilometres then 20,000 at most, well inside a half float). */
+export const SEE_DIST_NEAREST_M = 0.05;
+
+/**
+ * How much of its pixel a see-through draw stands for (`r`, `g`, `b`, `a` its output as it leaves its material, as the layer reads it):
+ * an over kind's alpha, what it covers; an added kind's brightest channel times its alpha (straight) or alone (premultiplied: its light
+ * already times its alpha), what it adds, as the motion's reactive mark reads a glow (`motion.ts`' `reactiveOf`). Nought for a kept kind.
+ */
+export function seeCoverOf(kind: SeeKind, r: number, g: number, b: number, a: number): number {
+  if (covers(kind)) return a;
+  if (!intoLayer(kind)) return 0;
+  const bright = Math.max(r, Math.max(g, b));
+  return kind === 'add' ? bright * a : bright;
+}
+
+/**
+ * What a see-through draw that is not the world's writes into the world share's alpha (`airSee.ts`' `SeeWorldNode`, the same rule):
+ * its 1/d in kilometres, `d` its own distance in metres (the one the haze hazes it at, `hazeFogNode`'s), held to `SEE_DIST_NEAREST_M`
+ * at least, where it stands for more than `SEE_DIST_LEAST` of its pixel (`seeCoverOf`), else nought, which reads as past every cloud.
+ * The share keeps the larger of what is there and this (a `max` blend), so its alpha is the nearest such draw's.
+ */
+export function seeInvOf(kind: SeeKind, r: number, g: number, b: number, a: number, d: number): number {
+  return seeCoverOf(kind, r, g, b, a) > SEE_DIST_LEAST ? 1000 / Math.max(d, SEE_DIST_NEAREST_M) : 0;
+}
+
+/**
+ * The world share's alpha a stack of see-through draws leaves, as the GPU's blends would (a reference for the tests): cleared to
+ * nought and a solid's write nought; each draw that is not the world's, its output its own light hazed at its own distance
+ * (`hazeOwnIn`; times its alpha where three premultiplies it) at `d` metres, kept by the larger (`seeInvOf`); the world's own draws (the
+ * water) leave it as it is. Nought where nothing see-through stands for its pixel or only the water.
+ */
+export function seeInvStackOf(layers: readonly { kind: SeeKind; rgb: ArrayLike<number>; a: number; t: number; l: ArrayLike<number>; world?: boolean; d: number }[]): number {
+  const own = [0, 0, 0];
+  let inv = 0;
+  for (const ly of layers) {
+    if (ly.world === true || !intoLayer(ly.kind)) continue;
+    hazeOwnIn(ly.kind, ly.rgb, ly.t, ly.l, own);
+    const p = ly.kind === 'overPremultiplied' || ly.kind === 'addPremultiplied' ? ly.a : 1;
+    const x = seeInvOf(ly.kind, own[0] * p, own[1] * p, own[2] * p, ly.a, ly.d);
+    if (x > inv) inv = x;
+  }
+  return inv;
+}
+
+/**
+ * The clouds' composite laying a cloud over one pixel (`cloudMarch.ts`' composite, its last lines, the same sums in the same order),
+ * into `out` [r, g, b]: `c` the haze pass's picture (the hazed solid with the layer over it), `s` the layer [r, g, b, a], `w` its world
+ * share's light, `tc` what gets through the cloud, `cloud` the cloud's own light, hazed, and `front` the share of the cloud in front of
+ * the nearest see-through thing (`cloudTune.ts`' `seeFrontOf`, from the share's alpha).
+ *   - Row 16e's sum (`laid`): the solid (`c − s`, never under nought) times what gets through, the cloud, the layer over it, and the
+ *     world's share of the layer taken back down to what gets through (`− w · (1 − tc)`): the water's remaining share of its light is
+ *     `tc`, the sky's and the ground's.
+ *   - The see-through wave, less two terms. The cloud behind the thing (`1 − front` of it) covered by what the layer covers
+ *     (`1 − |s.a|`), left out where the water is in the layer (`w` above nought, the check's A16 way (ii): a rain streak or a canopy
+ *     over a cloud over water cuts nothing, today's sum there); and the layer's light that is not the world's (`s − w`) taken down to
+ *     what gets through the cloud's front share (`front · (1 − tc)`).
+ * A thing wholly in front (`front` 0) lies over the cloud and covers it by its own opacity; one wholly behind (`front` 1) is seen
+ * through it as the solid is. Where nothing see-through is drawn (`s` (0, 0, 0, ±1), `w` nought) or the water alone (`s` its light,
+ * `w` the same) both terms are nought and the sum is row 16e's to the bit, whatever `front` is.
+ */
+export function cloudLayIn(c: ArrayLike<number>, s: ArrayLike<number>, w: ArrayLike<number>, tc: number, cloud: ArrayLike<number>, front: number, out: Float64Array | number[]): void {
+  const cover = w[0] + w[1] + w[2] > 0 ? 0 : 1 - Math.abs(s[3]);
   for (let i = 0; i < 3; i++) {
     const solid = Math.max(c[i] - s[i], 0);
-    out[i] = solid * tc + cloud[i] + s[i] - w[i] * (1 - tc);
+    const laid = solid * tc + cloud[i] + s[i] - w[i] * (1 - tc);
+    out[i] = laid - cloud[i] * ((1 - front) * cover) - (s[i] - w[i]) * (front * (1 - tc));
   }
 }
 

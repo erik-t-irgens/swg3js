@@ -4,8 +4,9 @@
 // rounds it (`Math.fround`). A hand-written copy of a sum beside a text pin of it can drift from the line it stands for with
 // every suite green (row 16e's check found the composite's float checks so); the line itself, run, cannot.
 //
-// What runs: `.mul`, `.add`, `.sub`, `.div`, `.max`, `.min` (a scalar broadcast over a vector), the swizzles `.x` `.y` `.z` `.w`
-// `.rgb` `.a`, `.toVar()` (itself), and the makers `float`, `vec3`, `vec4`, `max` and `min`; every other name the lines use is the
+// What runs: `.mul`, `.add`, `.sub`, `.div`, `.max`, `.min` (a scalar broadcast over a vector), `.greaterThan` (one or nought, a
+// component each, for `select`), the swizzles `.x` `.y` `.z` `.w` `.r` `.g` `.b` `.rgb` `.a`, `.toVar()` (itself), and the makers
+// `float`, `vec3`, `vec4`, `max`, `min`, `abs` and `select` (the see-through wave's lines); every other name the lines use is the
 // test's to hand in (an unknown one throws when it runs). The card may fuse a multiply and an add, which rounds once where this
 // rounds twice, so a claim to the bit holds on the card only where it holds either way (a term that is exactly nought).
 //
@@ -49,6 +50,10 @@ export class TslV {
   min(o: TslV | number): TslV {
     return this.op(o, Math.min);
   }
+  /** One where this is more than `o`, else nought, a component each (what `select` takes). */
+  greaterThan(o: TslV | number): TslV {
+    return this.op(o, (a, b) => (a > b ? 1 : 0));
+  }
   pick(at: number[]): TslV {
     for (const i of at) if (i >= this.n.length) throw new Error(`tslRun: component ${i} of a ${this.n.length}-vector`);
     return new TslV(at.map((i) => this.n[i]), this.single);
@@ -68,6 +73,15 @@ export class TslV {
   get a(): TslV {
     return this.pick([3]);
   }
+  get r(): TslV {
+    return this.pick([0]);
+  }
+  get g(): TslV {
+    return this.pick([1]);
+  }
+  get b(): TslV {
+    return this.pick([2]);
+  }
   get rgb(): TslV {
     return this.pick([0, 1, 2]);
   }
@@ -86,6 +100,8 @@ export function tslMakers(single: boolean): {
   vec4: (...a: (TslV | number)[]) => TslV;
   max: (a: TslV | number, b: TslV | number) => TslV;
   min: (a: TslV | number, b: TslV | number) => TslV;
+  abs: (a: TslV | number) => TslV;
+  select: (c: TslV | number, a: TslV | number, b: TslV | number) => TslV;
 } {
   const lift = (a: TslV | number): TslV => (typeof a === 'number' ? new TslV([a], single) : a);
   const sized =
@@ -97,7 +113,17 @@ export function tslMakers(single: boolean): {
       if (n.length !== size) throw new Error(`tslRun: a ${size}-vector made of ${n.length} numbers`);
       return new TslV(n, single);
     };
-  return { float: sized(1), vec3: sized(3), vec4: sized(4), max: (a, b) => lift(a).max(b), min: (a, b) => lift(a).min(b) };
+  // `select(c, a, b)`: `a` where `c` is not nought, else `b`, a component each (a scalar condition broadcast), as WGSL's select.
+  const select = (c: TslV | number, a: TslV | number, b: TslV | number): TslV => {
+    const C = lift(c).n;
+    const A = lift(a).n;
+    const B = lift(b).n;
+    const size = Math.max(C.length, A.length, B.length);
+    const out: number[] = [];
+    for (let i = 0; i < size; i++) out.push(C[C.length === 1 ? 0 : i] !== 0 ? A[A.length === 1 ? 0 : i] : B[B.length === 1 ? 0 : i]);
+    return new TslV(out, single);
+  };
+  return { float: sized(1), vec3: sized(3), vec4: sized(4), max: (a, b) => lift(a).max(b), min: (a, b) => lift(a).min(b), abs: (a) => new TslV(lift(a).n.map(Math.abs), single), select };
 }
 
 /** The whole lines of `src` holding each of `starts` (each found exactly once, or it throws), in order. */

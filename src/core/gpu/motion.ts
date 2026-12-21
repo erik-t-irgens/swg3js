@@ -40,7 +40,7 @@ import { BlendMode, Node } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { isStill } from './stillMark.ts';
 import { unjitteredProjection } from './taa/taaJitter.ts';
-import { SEE_NAME, SEE_WORLD_NAME, seeBlendOf, seeOutputs } from '../../sky/air/airSee.ts';
+import { SEE_NAME, SEE_WORLD_NAME, seeBlendOf, seeOutputs, seeWorldBlendOf } from '../../sky/air/airSee.ts';
 import type { SeeKind } from '../../sky/air/airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -537,9 +537,10 @@ const AS_MATERIAL: Any = new BlendMode(THREE.MaterialBlending);
 /**
  * Whether the pipeline three is making now is a see-through material's (`patchMotion.ts`'s wrap of
  * `WebGPUPipelineUtils.createRenderPipeline`, set for the synchronous part of the call in which three reads each output's blend),
- * and how it goes into our sky's see-through layer (pass 2, wave 1, `src/sky/air/airSee.ts`).
+ * how it goes into our sky's see-through layer (pass 2, wave 1, `src/sky/air/airSee.ts`), and whether it is the world's own
+ * see-through surface (`SEE_WORLD`, the water: the see-through wave's world share blends it apart, `seeWorldBlendOf`).
  */
-export const PIPELINE_NOW = { seeThrough: false, see: 'solid' as SeeKind };
+export const PIPELINE_NOW = { seeThrough: false, see: 'solid' as SeeKind, world: false };
 
 /** The renderer's multi-output node while a motion target is drawn into: made once (`motionMrt`). */
 let MRT_NODE: Any = null;
@@ -553,12 +554,14 @@ export function motionMrt(): Any {
   if (MRT_NODE) return MRT_NODE;
   // Pass 2, wave 1: our sky's see-through layer rides this node (`airSee.ts`): the colour target's own entry and the layer's,
   // each inert into a target that carries no layer (SWG's sky, the motion off), where the colour is drawn exactly as before.
-  // Row 16e: the layer's world share beside it (`airSee.ts`), cleared and blended as the layer is.
+  // Row 16e: the layer's world share beside it (`airSee.ts`). The see-through wave: cleared to nought (no light of the world, and no
+  // see-through thing's distance: past every cloud), blended by its own rule (`seeWorldBlendOf`: by the kind and the world's mark).
   const node = mrt({ motion: new MotionNode(), ...seeOutputs(SCENE_COLOUR_NAME) }) as Any;
   node.setClearColor('motion', 0x000000, 0);
   node.setClearColor(SEE_NAME, 0x000000, 1);
-  node.setClearColor(SEE_WORLD_NAME, 0x000000, 1);
-  node.getBlendMode = (name: string): Any => (name === 'motion' ? (PIPELINE_NOW.seeThrough ? KEEP_BEHIND : OVERWRITE) : name === SEE_NAME || name === SEE_WORLD_NAME ? seeBlendOf(PIPELINE_NOW.see) : AS_MATERIAL);
+  node.setClearColor(SEE_WORLD_NAME, 0x000000, 0);
+  node.getBlendMode = (name: string): Any =>
+    name === 'motion' ? (PIPELINE_NOW.seeThrough ? KEEP_BEHIND : OVERWRITE) : name === SEE_NAME ? seeBlendOf(PIPELINE_NOW.see) : name === SEE_WORLD_NAME ? seeWorldBlendOf(PIPELINE_NOW.see, PIPELINE_NOW.world) : AS_MATERIAL;
   MRT_NODE = node;
   return node;
 }

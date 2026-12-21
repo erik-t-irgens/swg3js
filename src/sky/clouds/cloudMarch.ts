@@ -16,8 +16,9 @@
 //   2. **The composite** (one full-screen draw, after the haze pass and before the edge smoothing): each pixel takes the trace
 //      by its four nearest texels weighed by how near each texel's ray end is to its own depth (so a roof's edge keeps its
 //      own), the cloud hazed at its mean distance by the haze pass's own rule (`airTerms`), and lays it over the picture:
-//      the solid as hazed times what gets through the cloud, plus the cloud; the see-through layer (bolts, smoke, glass) laid
-//      back over the cloud, since that layer keeps no distance (the design's 2.2).
+//      the solid as hazed times what gets through the cloud, plus the cloud; the see-through layer (falls, smoke, glass, bolts)
+//      laid back over it split at its nearest thing's distance (the see-through wave: what of the cloud stands behind the thing is
+//      covered by it, and what stands in front dims its light; the water, row 16e's, under every cloud).
 //
 // Not drawn in a space zone, under water, on SWG's Sky row (not registered there), or with the switch off: then the pass is
 // not on and the frame is the base's. Nothing here is loaded on the WebGL path.
@@ -37,7 +38,7 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
@@ -2528,12 +2529,16 @@ export interface CompositeSources {
   trace: { light: { value: THREE.Texture | null }; dist: { value: THREE.Texture | null } };
   depth: THREE.Texture;
   see: THREE.Texture;
-  /** Row 16e: the layer's world share (`airSee.ts`; a black stand-in where the target has none, so the sum is wave 1's). */
+  /**
+   * Row 16e: the layer's world share (`airSee.ts`), its alpha the nearest see-through thing's 1/d in kilometres (the see-through wave);
+   * a stand-in of nought where the target has none (a test's of three outputs: no water, and nothing see-through standing for a pixel,
+   * so the layer reads as past every cloud).
+   */
   world: THREE.Texture;
   reversed: boolean;
 }
 
-/** Row 16e: the world share's stand-in for a scene target made without one (a test's of three outputs): nought, read as none. */
+/** Row 16e: the world share's stand-in for a target made without one (a test's of three outputs): nought, no water and no distance. */
 const WORLD_NONE = (() => {
   const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   t.name = 'fx.gpu.clouds.worldNone';
@@ -2554,7 +2559,8 @@ function halfFallback(): THREE.DataTexture {
  * The composite: each pixel's trace from its four nearest texels by the bilinear weights times how near each texel's ray end
  * is to the pixel's own distance (where none is near, the nearest in distance whole), the cloud hazed at its mean distance by
  * the haze pass's rule, laid over the picture with the see-through layer back over it and (row 16e) the layer's world share, the
- * water, taken back down to what gets through the cloud. Opaque, writing its alpha as one (a
+ * water, taken back down to what gets through the cloud; the see-through wave splits the cloud at the layer's nearest thing (the
+ * share's alpha, `seeFrontOf`), so a thing behind a cloud is dimmed by it and one in front covers it. Opaque, writing its alpha as one (a
  * full-screen pass writes its target outright: the September march's first bug was an alpha read as coverage), and keeping
  * the picture wherever anything is not a number.
  */
@@ -2569,7 +2575,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
   const P0 = g(u.p0);
   const P1 = g(u.p1);
   const TURN = g(u.turn);
-  // Pass 3, wave 2 (maker T): the size of the trace read this frame (`CLOUD_RU.ct`: the history's, the whole trace's too).
+  // Pass 3, wave 2 (maker T): the size of the trace read this frame (`CLOUD_RU.ct`: the history's, the whole trace's too); and in z the
+  // see-through band (`prepareReuse`'s, `seeFrontOf`).
   const CT = g(CLOUD_RU.ct);
   const T1 = g(u.t1);
   const T2 = g(u.t2);
@@ -2590,10 +2597,17 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     If(notFinite(sv.x).or(notFinite(sv.y)).or(notFinite(sv.z)).or(notFinite(sv.w)), () => {
       sv.assign(vec4(0, 0, 0, 1));
     });
-    // Row 16e: the layer's world share (the water's light in it), read as none wherever anything is not a number.
-    const wv = vec3(vec4(world.load(px)).rgb).toVar('swgCloudCW');
+    // Row 16e: the layer's world share (the water's light in it), read as none wherever anything is not a number; and (the see-through
+    // wave) its alpha, the nearest see-through thing's 1/d in kilometres (`airSee.ts`' `SeeWorldNode`, kept by a `max`; nought where
+    // nothing see-through stands for the pixel or only the water), read as nought where not a number. One read, as before.
+    const wl = vec4(world.load(px)).toVar('swgCloudCWL');
+    const wv = vec3(wl.rgb).toVar('swgCloudCW');
     If(notFinite(wv.x).or(notFinite(wv.y)).or(notFinite(wv.z)), () => {
       wv.assign(vec3(0));
+    });
+    const seeInv = float(wl.w).toVar('swgCloudCSeeInv');
+    If(notFinite(seeInv), () => {
+      seeInv.assign(0);
     });
     const dz = float(depth.load(px).x).toVar('swgCloudCD');
     const ndc = ndcOf(st).toVar('swgCloudCNdc');
@@ -2624,7 +2638,17 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     // layer's world share (the water) taken back down to what gets through, as the solid's is, so a cloud in front covers the
     // water as it covers the ground and the sky; nothing where no cloud is in front (`Tc` one) or no water is drawn.
     const solid = max(c.rgb.sub(sv.rgb), vec3(0));
-    const outC = solid.mul(Tc).add(cloud).add(sv.rgb).sub(wv.mul(float(1).sub(Tc))).toVar('swgCloudCOut');
+    const laid = solid.mul(Tc).add(cloud).add(sv.rgb).sub(wv.mul(float(1).sub(Tc))).toVar('swgCloudCLaid');
+    // The see-through wave (`cloudLayIn`'s two terms): the cloud split at the nearest see-through thing's distance against its own mean
+    // distance, softened by "See-through band" (`seeFrontOf`, the band in CT.z, metres times the scale, held to that mean distance so it
+    // never reaches behind the eye), `front` its share in front of the thing. The cloud behind the thing is covered by what the layer
+    // covers (one less its alpha's size), left out where the water is in the layer (its share above nought: the check's A16 way (ii),
+    // so a rain streak or a canopy over a cloud over water cuts nothing); and the layer's light that is not the water's is taken down to
+    // what gets through the cloud's front share. Both terms are nought where nothing see-through is drawn or only the water (row 16e's
+    // sum to the bit), and at the band's ends the thing lies wholly over the cloud (`front` 0) or wholly under it (`front` 1).
+    const front = float(seeFrontOf(SHAPE_NODE, seeInv, meanD, CT.z)).toVar('swgCloudCFront');
+    const cover = select(wv.x.add(wv.y).add(wv.z).greaterThan(0), float(0), float(1).sub(abs(sv.w))).toVar('swgCloudCCover');
+    const outC = laid.sub(cloud.mul(float(1).sub(front).mul(cover))).sub(sv.rgb.sub(wv).mul(front.mul(float(1).sub(Tc)))).toVar('swgCloudCOut');
     // The console's views (`setMarchView`), in the stored picture's units so the eye shows them grey: the mean distance, what gets through.
     If(VIEW.equal(1), () => {
       outC.assign(vec3(clamp(meanD.div(T1.y), 0, 1)).mul(storedOf()));
@@ -3575,6 +3599,9 @@ export class GpuCloudPass implements FxPass {
     // marched pixel's cloud takes at most `freshFar` of its new ray (`farFreshOf`).
     R.rd2.z = sc;
     R.rf.y = TT2.evenReach * sc * DIST_UNIT;
+    // The see-through wave: the see-through band (metres times the scale, `seeFrontOf`), in ct.z, a lane of a vector the composite already
+    // binds that no program read before it (its x and y the trace's size, written as the trace is read).
+    R.ct.z = TT2.seeBand * sc;
     if (reset) {
       dc.x = 0;
       dc.y = 0;

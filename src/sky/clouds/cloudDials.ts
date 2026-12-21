@@ -72,6 +72,7 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   steadyNear: "within this of you the even samples sit at their steps' starts on every frame, so the fog round you and the ship is sampled the same way on every frame; past it the offset fades in, whole at twice this (300 m to start, the most, times the clouds' scale). The offset it fades is the one 'Offset differs per tile' (above) sets, which alone sets it past twice this. Keep it at or above 'Near fog reach', or the fog between the two moves with the offset again (a beat over the whole picture with 'Offset differs per tile' at 0, a fine flicker with it on). More holds more of the near clouds still, with their step lines (as at an offset of 0); 0 gives every sample its tile's offset. Nothing while 'Sample offset into its step' is 0 or 'Start offset by the frame' is off",
   fadeElev: "his fade's strength: the clouds' opacity times (1 - exp(-this (s + 0.1)))^3, s the next dial over the cloud's distance; more fades less",
   fadeBase: "the height his fade was made for, metres times the clouds' scale (1,500, his): from the ground under a deck this high, s is the ray's elevation's sine, his",
+  seeBand: "where a cloud meets a see-through thing (a fall, mist, smoke, glass, rain, a bolt, a trail, a glow), metres either side of the cloud's mean distance over which the thing goes from lying over the cloud, covering it by its own opacity, to being covered by it (250 to start, times the clouds' scale): narrower is sharper and a bolt may pop entering a cloud, wider leaves a thing behind a thin cloud some of its light and dims a thing standing just in front of a cloud; never more than the cloud's own distance, so in a cloud your own bolts stay in front of it; 0 a step at the mean",
   freshWind: 'the new ray a marched pixel takes at full wind (calm air takes it whole nearer than the even reach; farther off, at most the next dial)',
   freshFar: "the most of its new ray a marched pixel takes where its cloud stands farther off than the even reach (0.25): the far steps' sample moves on each time a pixel is marched, so the far clouds are a blend of marches. By distance, so a far deck drawn in even steps takes it too (a high deck seen from the ground), where it only slows the history. Less is smoother at rest and slower to follow what changes far off; at 1 a far pixel takes its new ray as a near one does (the far sample still moves on)",
   nearFogFresh: "the least of its new rays a pixel takes where fog stands round the camera (the rays it takes met cloud within the near fog's reach, below, or their first step where that is longer, and reach past it; where only some of them did, that share of this): 0.5. Its history is placed past that fog, which has no outline a history could keep, so the fog's own change as you fly through it (thinning toward a cloud's edge) is followed by this share; more follows it faster and shows more of each frame's grain, 0 leaves such a pixel to the shares above",
@@ -804,6 +805,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   steadyNear: 'Steady samples within',
   fadeElev: 'Far fade strength',
   fadeBase: 'Far fade as for clouds this high',
+  seeBand: 'See-through band',
   freshWind: 'New ray kept at full wind',
   freshFar: 'New ray kept far off, at most',
   nearFogFresh: 'New ray kept in fog round you, at least',
@@ -843,7 +845,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
 };
-const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
+const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'seeBand', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** Row 24a: the bake's switches, off and on (C1.4's clock among them). */
 const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep']);

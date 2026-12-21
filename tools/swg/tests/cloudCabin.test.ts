@@ -296,7 +296,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   const copy = solid.clone();
   ok(!isSeeInside(copy), "three's clone drops the mark (so every copy of a marked material is marked by hand)");
   const see = src('sky/air/airSee.ts');
-  ok(/function solidSign\(builder: Any\): Any \{\n\s*return isSeeInside\(builder\.material\) \? -1 : roomSign\(\);\n\}/.test(see) && (see.match(/if \(k === 'solid'\) return vec4\(0, 0, 0, solidSign\(builder\)\);/g) ?? []).length === 2 && !/vec4\(0, 0, 0, roomSign\(\)\)/.test(see), "a marked solid writes minus one into the layer and its world share wherever it is drawn; every other solid the rooms' sign as before");
+  ok(/function solidSign\(builder: Any\): Any \{\n\s*return isSeeInside\(builder\.material\) \? -1 : roomSign\(\);\n\}/.test(see) && (see.match(/if \(k === 'solid'\) return vec4\(0, 0, 0, solidSign\(builder\)\);/g) ?? []).length === 1 && (see.match(/solidSign\(builder\)/g) ?? []).length === 1 && !/vec4\(0, 0, 0, roomSign\(\)\)/.test(see), "a marked solid writes minus one into the layer wherever it is drawn; every other solid the rooms' sign as before (the world share's alpha is the see-through wave's: every solid writes nought there)");
   const haze = src('sky/air/airHaze.ts');
   ok(/const room = s\.a\.lessThan\(0\)\.and\(p0\.z\.greaterThan\(0\.5\)\);/.test(haze) && /u\.p0\.z = ctx\.inside \? 1 : 0;/.test(haze), "the haze reads the sign only with the camera in a building, as before (a ship's inside is hazed as it was)");
   // Where the ship's materials are marked: the hull's rooms' own copies, an interior model's materials, the cockpit frame's, and the

@@ -11,21 +11,23 @@
 // for the colour, and for the layer the kind's rule (`SEE_BLENDS`). Both the kind and the material's blending are in three's
 // pipeline key, so two draws three takes for one pipeline never want the layer blended two ways.
 //
-// Row 16e (5 December): a fourth output beside the layer, its world share (`seeWorld`): the layer's own output blended by the
-// layer's own rule, its light taken to nought unless the material is the world's see-through surface (`SEE_WORLD`, the water),
-// which the clouds' composite takes back down to what gets through a cloud in front. Its blend is the layer's, read off the same
-// kind, so it adds nothing to three's pipeline key but the target's fourth format; the mark is in the material's own key.
+// Row 16e (5 December): a fourth output beside the layer, its world share (`seeWorld`): the layer's light taken to nought unless the
+// material is the world's see-through surface (`SEE_WORLD`, the water), which the clouds' composite takes back down to what gets
+// through a cloud in front. The see-through wave (20 December): its alpha is the nearest see-through thing's 1/d in kilometres, kept
+// by a `max`, which the composite splits the cloud at (`SEE_WORLD_BLENDS` says how its colour keeps row 16e's rule with an alpha that
+// carries a distance). Its blends are read off the same kind and the mark, both of which key the pipeline (the mark through the
+// program it builds), so it adds nothing to three's pipeline key but the target's fourth format.
 //
 // Nothing here is loaded on the WebGL path.
 
 import * as THREE from 'three';
 import { BlendMode, Node } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { intoLayer, isSeeInside, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
+import { SEE_DIST_LEAST, SEE_DIST_NEAREST_M, covers, intoLayer, isSeeInside, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { output, renderGroup, uniform, vec4 } = TSL as Any;
+const { float, length, max, output, positionView, renderGroup, select, uniform, vec3, vec4 } = TSL as Any;
 
 /** The layer's texture's name in the scene target (`gpuChainPasses.ts` names its third texture so). */
 export const SEE_NAME = 'see';
@@ -100,9 +102,23 @@ class SeeLayerNode extends Node {
 }
 
 /**
- * Row 16e: the layer's world share (`airHazeMath.ts`' `worldShareIn`): the layer's own output, its light nought unless the
- * material is the world's see-through surface (`SEE_WORLD`), blended as the layer is. A solid's and a kept kind's are the
- * layer's own (no light either way), so the share's alpha is always the layer's.
+ * The see-through wave: what a draw that is not the world's writes into the share's alpha (`airHazeMath.ts`' `seeInvOf`, the same
+ * rule): its 1/d in kilometres, d its own distance (`positionView`'s length, the one the haze hazes it at, held to 5 cm at least), where
+ * it stands for more than `SEE_DIST_LEAST` of its pixel (an over kind's alpha; an added kind's brightest channel times its alpha, or
+ * alone where it is premultiplied), else nought.
+ */
+function seeInvNode(k: SeeKind, o: Any): Any {
+  const bright = max(o.r, max(o.g, o.b));
+  const cover = covers(k) ? o.a : k === 'add' ? bright.mul(o.a) : bright;
+  return select(cover.greaterThan(SEE_DIST_LEAST), float(1000).div(max(length(positionView), SEE_DIST_NEAREST_M)), float(0));
+}
+
+/**
+ * Row 16e: the layer's world share (`airHazeMath.ts`' `worldShareIn`): the world's see-through surface (`SEE_WORLD`, the water) writes
+ * its light as the layer holds it, with its alpha for its own blend (which leaves the share's alpha as it is: the water reads as past
+ * every cloud). The see-through wave: any other see-through draw writes nought of its light but what it lets through (its alpha, for an
+ * over kind's blend) and its distance in the alpha (`seeInvNode`); a solid writes nought, what the share is cleared to. Blended by
+ * `SEE_WORLD_BLENDS`. (The cabin wave's inside sign is the layer's own alpha alone.)
  */
 class SeeWorldNode extends Node {
   static get type(): string {
@@ -113,10 +129,10 @@ class SeeWorldNode extends Node {
   }
   setup(builder: Any): Any {
     const k = layerKindOf(builder.material);
-    if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));
+    // A solid or a kept kind writes nought (a solid is not `intoLayer`'s).
     if (!intoLayer(k)) return vec4(0, 0, 0, 0);
     const o = vec4(output);
-    if (!isSeeWorld(builder.material)) return vec4(0, 0, 0, o.a);
+    if (!isSeeWorld(builder.material)) return vec4(vec3(covers(k) ? o.a : 0), seeInvNode(k, o));
     SEE_STATS.world++;
     return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);
   }
@@ -127,15 +143,15 @@ export function seeOutputs(colourName: string): Record<string, Any> {
   return { [colourName]: new SeeColourNode(), [SEE_NAME]: new SeeLayerNode(), [SEE_WORLD_NAME]: new SeeWorldNode() };
 }
 
-/** A blend of one rule for the layer's colour and one for its alpha. */
-function blend(src: number, dst: number, srcA: number, dstA: number): Any {
+/** A blend of one rule for an output's colour and one for its alpha (added, or `eqA`). */
+function blend(src: number, dst: number, srcA: number, dstA: number, eqA: number = THREE.AddEquation): Any {
   const b = new BlendMode(THREE.CustomBlending) as Any;
   b.blendSrc = src;
   b.blendDst = dst;
   b.blendEquation = THREE.AddEquation;
   b.blendSrcAlpha = srcA;
   b.blendDstAlpha = dstA;
-  b.blendEquationAlpha = THREE.AddEquation;
+  b.blendEquationAlpha = eqA;
   return b;
 }
 
@@ -155,6 +171,40 @@ export const SEE_BLENDS: Readonly<Record<SeeKind, Any>> = {
 /** The layer's blend for the pipeline three is making now (the material's kind, handed in by the patch). */
 export function seeBlendOf(kind: SeeKind): Any {
   return SEE_BLENDS[kind];
+}
+
+/**
+ * The see-through wave: the world share's blends for a draw that is not the world's. Its colour keeps row 16e's rule (no light of its
+ * own, what is there times one less its alpha where it covers), its alpha the larger of what is there and its 1/d (`max`, one and one,
+ * WebGPU's only factors for it, as the motion's reactive mark: `motion.ts`' `KEEP_BEHIND`). A blend's colour rule can read only the
+ * source's own alpha, which here carries the distance, so an over kind takes what it lets through from its colour instead: it writes
+ * (a, a, a) and blends as nought times that plus what is there times one less that, channel by channel (`OneMinusSrcColor`), the layer's
+ * over rule (`SEE_BLENDS.over` with its light nought) to the bit. An added kind keeps the colour (nought and one); a solid overwrites the
+ * share with nought (its clear); a kept kind changes nothing.
+ */
+export const SEE_WORLD_BLENDS: Readonly<Record<SeeKind, Any>> = {
+  solid: new BlendMode(THREE.NoBlending),
+  over: blend(THREE.ZeroFactor, THREE.OneMinusSrcColorFactor, THREE.OneFactor, THREE.OneFactor, THREE.MaxEquation),
+  overPremultiplied: blend(THREE.ZeroFactor, THREE.OneMinusSrcColorFactor, THREE.OneFactor, THREE.OneFactor, THREE.MaxEquation),
+  add: blend(THREE.ZeroFactor, THREE.OneFactor, THREE.OneFactor, THREE.OneFactor, THREE.MaxEquation),
+  addPremultiplied: blend(THREE.ZeroFactor, THREE.OneFactor, THREE.OneFactor, THREE.OneFactor, THREE.MaxEquation),
+  keep: blend(THREE.ZeroFactor, THREE.OneFactor, THREE.ZeroFactor, THREE.OneFactor),
+};
+
+/** The world's own over draw into the share: its light as the layer's over rule, the share's alpha left as it is (nought and one). */
+const SEE_WORLD_OWN_OVER = blend(THREE.OneFactor, THREE.OneMinusSrcAlphaFactor, THREE.ZeroFactor, THREE.OneFactor);
+
+/**
+ * ...and for the world's own draws (`SEE_WORLD`, the water; its own program in three's key, so its own pipeline): its light blended
+ * as the layer blends it (row 16e's rule, its alpha that rule's factor), the share's alpha left as it is, so the water reads as past
+ * every cloud. The layer's own blends but for an over kind's alpha, which the layer takes down by one less the draw's and the share
+ * keeps (three keys no pipeline on the multi-output node's blends, so a blend shared with the layer's builds nothing more).
+ */
+export const SEE_WORLD_OWN_BLENDS: Readonly<Record<SeeKind, Any>> = { ...SEE_BLENDS, over: SEE_WORLD_OWN_OVER, overPremultiplied: SEE_WORLD_OWN_OVER };
+
+/** The world share's blend for the pipeline three is making now (the material's kind and its mark, handed in by the patch). */
+export function seeWorldBlendOf(kind: SeeKind, world: boolean): Any {
+  return world ? SEE_WORLD_OWN_BLENDS[kind] : SEE_WORLD_BLENDS[kind];
 }
 
 /** Each scene target's colour texture to its layer, for the haze pass. */
