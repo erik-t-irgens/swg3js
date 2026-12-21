@@ -243,6 +243,17 @@ export const CLOUD_TUNE = {
    * compare.
    */
   nextRay: 1,
+  /**
+   * The ghost dots' study (21 December, his "weird ghosting/bright dots appearing behind trees while I move"; the study
+   * `pass3-design/clouds-rebuild/ghostdots-study.md`): 1, where none of the four rays this frame marched round a pixel ended at its
+   * surface and it sees past what they met (sky through a gap in leaves narrower than the rays' four-pixel lattice), the twelve rays
+   * round those four are read too, by a tent on their distance and the same match, so the pixel takes the sky's cloud from them in place
+   * of the nearest leaf ray's, which held only the air before the leaf: an empty ray, the bright sky behind the cloud shown as a white
+   * dot that stayed until the pixel's own march. 0, the nearest of the four whole, as before, to the bit. On to start, the value that
+   * takes the dots away (in the study's three scenes 47 to 59% of the lone bright dots and half to two thirds of the holes, every gate
+   * of the ghost wave held); a switch, his to compare.
+   */
+  gapRays: 1,
   // ---- wave 2 (maker T): the fill-in, flight, the storm reach and the fade (the design's 2.2; the plan's ranks 3 and 5)
   /**
    * The fill-in (1): his, one pixel of each four by four of the trace marched a frame in the Bayer order, the rest from the history
@@ -421,6 +432,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   surfaceMatchM: [0, 100],
   ownSurface: [0, 1],
   nextRay: [0, 1],
+  gapRays: [0, 1],
   stepsHorizon: [8, 256],
   lightExtra: [0, 1],
   reuse: [0, 1],
@@ -450,10 +462,10 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
 
 /**
  * The march's switches' words: the light bake's (row 24a's `lightBake`, `longShadows`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`) and
- * the history's (the ghost wave's `ownSurface`, `nextRay`): the console takes the number or the word.
+ * the history's (the ghost wave's `ownSurface`, `nextRay`, the ghost dots' `gapRays`): the console takes the number or the word.
  */
 export const ON_OFF = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay']);
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;

@@ -20,7 +20,9 @@
 //   4. both switches off: the moon wave's resolve to the bit, in doubles and in single floats rounded as the card rounds;
 //   5. frame by frame, by the resolve's own lines: the wake behind a still trunk with the cloud sliding past, the band behind a bar
 //      moving across far cloud, and a still trunk at rest under the edge smoothing's jitter;
-//   6. the switches, their lane, their place in the menu and the README.
+//   6. the switches, their lane, their place in the menu and the README;
+//   7. the ghost dots' "Sky through gaps looks further for its rays" (`gapRays`, the study `ghostdots-study.md`): the ring of twelve
+//      rays, its weight, who reads it (none of the four near and the pixel seeing past what they met), and its lines in the graph.
 //
 // Run: node tools/swg/tests/cloudGhost.test.ts
 import { execFileSync } from 'node:child_process';
@@ -29,7 +31,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DataTexture, DataUtils, HalfFloatType, NearestFilter, RGBAFormat } from 'three';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
-import { CUT_YOUNG_LEAST, MOVED_LEAST, YOUNG_LEAST_K, fetchSwitchesOf, lagrangeWeightsWith, movedOf, newReuseUniforms, writeReuseDials, youngKeptOf, youngOf } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CUT_YOUNG_LEAST, GAP_RING, MOVED_LEAST, NEAR_LEAST, YOUNG_LEAST_K, fetchSwitchesOf, lagrangeWeightsWith, movedOf, newReuseUniforms, ringWeightOf, seesPastOf, writeReuseDials, youngKeptOf, youngOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JITTER_OFFSETS } from '../../../src/core/gpu/taa/taaJitter.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
@@ -97,7 +99,7 @@ const lanes = (lane: number, calm0: boolean): Pick<TailIn, 'ru' | 'dc' | 'rd0' |
   rd2: [0, U.rd2.y, 1, FAR_K],
   rf: [U.rf.x, JOIN_K, U.rf.z, lane],
 });
-ok(U.rf.w === 3 && FAR_K < REACH_K && SKY_MEAN >= JOIN_K && SKY_MEAN < FAR_K && NEAR_K <= JOIN_K / 2, `the lane holds both switches on at the start (rf.w ${U.rf.w}); the sky's ray ends at the reach (${REACH_K} km), the far rule from ${JOIN_K} km: a far cloud at ${SKY_MEAN} km, a near one at ${NEAR_K} km`);
+ok(U.rf.w === 7 && FAR_K < REACH_K && SKY_MEAN >= JOIN_K && SKY_MEAN < FAR_K && NEAR_K <= JOIN_K / 2, `the lane holds the three switches on at the start (rf.w ${U.rf.w}: the ghost wave's two and the ghost dots' gapRays); the sky's ray ends at the reach (${REACH_K} km), the far rule from ${JOIN_K} km: a far cloud at ${SKY_MEAN} km, a near one at ${NEAR_K} km`);
 
 // ---------------------------------------------------------------- the scenes: a trunk, a canopy's holes, a hull
 const W = 20;
@@ -403,8 +405,11 @@ ok(cases.length > 2000 && kinds.cut > 500 && kinds.clean > 300 && kinds.refused 
 {
   const o = JUMP_NUM;
   // The rules as numbers.
-  const sw = [0, 1, 2, 3].map((l) => fetchSwitchesOf(o, l));
-  ok(same(sw.flat(), [0, 0, 1, 0, 0, 1, 1, 1]), 'the lane holds the two switches: 1 the history keeping to its surface, 2 uncovered sky taking its next ray');
+  const sw = [0, 1, 2, 3, 4, 5, 6, 7].map((l) => fetchSwitchesOf(o, l));
+  ok(
+    same(sw.flat(), [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]),
+    "the lane holds the three switches, each its own bit: 1 the history keeping to its surface, 2 uncovered sky taking its next ray, 4 the ghost dots' sky through gaps looking further for its rays (under 4 the first two as the ghost wave read them)",
+  );
   let table = true;
   for (const on of [0, 1])
     for (const held of [0, 1])
@@ -591,7 +596,7 @@ ok(cases.length > 2000 && kinds.cut > 500 && kinds.clean > 300 && kinds.refused 
   );
   const passText = march.slice(march.indexOf('export class GpuCloudPass'));
   ok((passText.match(/traceIn\.dist|histIn\.dist/g) ?? []).length === 3 && passText.includes('history: this.histIn') && passText.includes('dist: this.traceIn.dist') && passText.includes('trace: this.traceIn'), "the pass hands the history's and the trace's distances to those three graphs alone");
-  ok((resolveBody.match(/R\.rf\.w/g) ?? []).length === 1 && (res.match(/\.rf\.w = /g) ?? []).length === 1 && res.includes('u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0);') && !/\.rf\.w\b/.test(march), 'the switches ride the lane rf.w of a vector the resolve already binds: one writer (the dials\' frame), one read; nothing new bound');
+  ok((resolveBody.match(/R\.rf\.w/g) ?? []).length === 2 && resolveBody.includes('const gapRays = fetchSwitchesOf(o, R.rf.w)[2];') && resolveBody.includes('const [ownSurface, nextRay] = fetchSwitchesOf(o, R.rf.w);') && (res.match(/\.rf\.w = /g) ?? []).length === 1 && res.includes('u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0) + (T.gapRays > 0.5 ? 4 : 0);') && !/\.rf\.w\b/.test(march), 'the switches ride the lane rf.w of a vector the resolve already binds: one writer (the dials\' frame), two reads (the ghost dots\' switch before the new value\'s ring, the ghost wave\'s two before the fetch); nothing new bound');
   // The nearest texel's distances (`HD`) are a nearest read, which the fetch keeping to its surface and the young mark both stand on:
   // its fallback keeps at least that texel's quarter of the two by two, and the mark's sign is read whole, not blended with a
   // neighbour's. It is one because the graph is built on a stand-in filtered nearest (the history's own targets are linear): a linear
@@ -840,7 +845,14 @@ function rowRun(lane: number, frames: number, solidAt: (x: number, t: number) =>
   tuneMarch({ ownSurface: 'on' });
   const l = lane();
   tuneMarch({ nextRay: 1 });
-  ok(both === 3 && y === 2 && none === 0 && l === 1 && lane() === 3, 'each switch moves its part of the lane, its word or its number taken (3, 2, 0, 1, 3)');
+  const back = lane();
+  tuneMarch({ gapRays: 'off' });
+  const gapOff = lane();
+  tuneMarch({ gapRays: 1 });
+  ok(
+    both === 7 && y === 6 && none === 4 && l === 5 && back === 7 && gapOff === 3 && lane() === 7,
+    "each switch moves its part of the lane, its word or its number taken (7, 6, 4, 5, 7; the ghost dots' gapRays off 3, on 7)",
+  );
   const march = marchDialGroups().find((g) => g.title === 'The march');
   const keys = march?.dials.map((d) => d.key) ?? [];
   const at = keys.indexOf('tune.march.ownSurface');
@@ -851,5 +863,56 @@ function rowRun(lane: number, frames: number, solidAt: (x: number, t: number) =>
   ok(readme.includes('clouds({ tune: { march: { ownSurface: 0 } } })') && readme.includes('clouds({ tune: { march: { nextRay: 0 } } })') && readme.includes('"History keeps to its surface"') && readme.includes('"Uncovered sky takes its next ray"'), "the README's debug lines name both switches, their sliders and their keys");
 }
 
+// ---------------------------------------------------------------- 7. the ghost dots: sky through gaps looks further for its rays
+{
+  const o = JUMP_NUM;
+  // The resolve's graph as written, its comments taken off (section 3's way).
+  const resolveBody = ((t: string, head: string): string => {
+    const a = t.indexOf(head);
+    return t.slice(a, t.indexOf('\n}\n', a)).replace(/\/\/.*$/gm, '');
+  })(RESOLVE_TEXT, 'export function resolveGraph(');
+  // The ring: the four by four of the quarter's rays round the pixel less the two by two the new value reads, rows first.
+  const want: Array<[number, number]> = [];
+  for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) if (!(i >= 0 && i <= 1 && j >= 0 && j <= 1)) want.push([i, j]);
+  ok(GAP_RING.length === 12 && same(GAP_RING.flat(), want.flat()), 'the ring is the twelve rays round the two by two, the four by four less its middle, rows first');
+  // Its weight: a tent on the distance from the pixel's place, times the four's match on the ray end; one where both are nought.
+  const w00 = ringWeightOf(o, 0, 0, 0);
+  const wNear = ringWeightOf(o, 0.5, 0.5, 0);
+  const wFar = ringWeightOf(o, 2.5, 1.5, 0);
+  const wMiss = ringWeightOf(o, 0.5, 0.5, 1);
+  ok(w00 === 1 && Math.abs(wNear - 1 / 1.5) < 1e-12 && wFar < wNear && Math.abs(wMiss - wNear / 17) < 1e-12, `a ring ray's weight falls with its distance (${wNear.toFixed(4)} at half a ray each way, ${wFar.toFixed(4)} at two and a half and one and a half) and by the four's match on its ray end (a seventeenth a depth match off)`);
+  // A ring ray within a fifth of a depth match of a far sky pixel's end outweighs the new value's "none is near" tenfold; one a whole
+  // match off at the ring's farthest corner still counts; the four leaf rays a pixel sees past (a gap of 50 km against the match) fall
+  // under it wherever the four stand, their bilinear weights summing to one.
+  const reachK = 50;
+  const tol = reachK * CLOUD_TUNE.depthMatch + 0.002;
+  const leafK = 0.3;
+  ok(ringWeightOf(o, 2.5, 2.5, 0.2) > 10 * NEAR_LEAST && ringWeightOf(o, 2.5, 2.5, 1) > NEAR_LEAST && ringWeightOf(o, 0, 0, (reachK - leafK) / tol) < NEAR_LEAST, `a matching ring ray counts wherever it stands in the ring, and the four leaf rays a sky pixel sees past do not, their bilinear weights summing to one (the match ${tol.toFixed(3)} km)`);
+  // Who reads it: the switch on, none of the four near, the pixel seeing past the nearest of them by more than the match.
+  const sp = (on: number, ws: number, re: number, best: number): number => seesPastOf(o, on, ws, re, best, tol);
+  ok(sp(1, 0, reachK, leafK) === 1 && sp(0, 0, reachK, leafK) === 0 && sp(1, 0.5, reachK, leafK) === 0 && sp(1, NEAR_LEAST, reachK, leafK) === 0 && sp(1, 0, leafK, reachK) === 0 && sp(1, 0, reachK, reachK - tol * 0.5) === 0, 'the ring is read only with the switch on, where none of the four is near and the pixel sees past them: not where one is near, not for a twig against the sky (nearer than the rays), not within the match');
+  // Its lines in the graph: the nearest ray's end kept with the nearest ray, the gate, the ring by its own rule, the new value taken only
+  // where some ring ray is near, all before the new value's own test, which reads the same least; nothing else written.
+  const loop = resolveBody.indexOf('for (let j = 0; j <= 1; j++) {');
+  const gate = resolveBody.indexOf('If(float(seesPastOf(o, gapRays, ws, re, bestRe, tolN)).greaterThan(0.5), () => {');
+  const nearAt = resolveBody.indexOf('const near = ws.greaterThan(NEAR_LEAST);');
+  const ring = resolveBody.slice(gate, nearAt);
+  ok(
+    loop > 0 && gate > loop && nearAt > gate && resolveBody.includes("const bestRe = float(0).toVar('swgCloudRBestRe');") && (resolveBody.match(/bestRe\.assign\(reQ\);/g) ?? []).length === 1 && resolveBody.indexOf('bestRe.assign(reQ);') > resolveBody.indexOf('bestFog.assign(mk);') && resolveBody.indexOf('bestRe.assign(reQ);') < gate && resolveBody.includes('const gapRays = fetchSwitchesOf(o, R.rf.w)[2];'),
+    "the nearest of the four rays' own end is kept beside it, and the ring's gate reads it with the third switch, after the four and before the new value's test",
+  );
+  ok(
+    ring.includes('for (const [i, j] of GAP_RING) {') && ring.includes('const w = float(ringWeightOf(o, d.x, d.y, abs(reQ.sub(re)).div(tolN))).toVar(`swgCloudRGapW${tag}`);') && ring.includes('const d = c.sub(qn);') && ring.includes('If(ws2.greaterThan(NEAR_LEAST), () => {') && (ring.match(/\b(C|CB|nearFog|ws)\.assign\(/g) ?? []).length === 4 && ring.includes('C.assign(C2);') && ring.includes('CB.assign(CB2);') && ring.includes('nearFog.assign(fog2);') && ring.includes('ws.assign(ws2);') && !/\b(H|HD|best|bestC|bestCB|bestFog|bestRe)\.assign\(/.test(ring),
+    "the ring's rays weighed by its own rule from the pixel's place among them, and the new value, its fog mark and its weight taken from them only where one is near; nothing else written, so with the switch off the new value stands as before",
+  );
+  // In the menu right after "Uncovered sky takes its next ray", off or on, on to start; the README names it.
+  const march = marchDialGroups().find((g) => g.title === 'The march');
+  const keys = march?.dials.map((d) => d.key) ?? [];
+  const at = keys.indexOf('tune.march.gapRays');
+  const dGap = march?.dials[at] as { kind: string; label: string; choices?: readonly string[] } | undefined;
+  ok(at > 0 && keys[at - 1] === 'tune.march.nextRay' && dGap?.kind === 'choice' && dGap.label === 'Sky through gaps looks further for its rays' && dGap.choices?.join() === 'off,on' && CLOUD_TUNE.gapRays === 1 && CLOUD_TUNE_RANGE.gapRays.join() === '0,1', 'in the march group right after "Uncovered sky takes its next ray": "Sky through gaps looks further for its rays", off or on, on to start');
+  const readme = gameText('README.md');
+  ok(readme.includes('clouds({ tune: { march: { gapRays: 0 } } })') && readme.includes('"Sky through gaps looks further for its rays"'), "the README's debug lines name the switch, its slider and its key");
+}
 console.log(`\ncloudGhost: ${checks} checks passed`);
 process.exit(0);

@@ -26,7 +26,9 @@
 //      ray meets now is not used, and the new value weighs this frame's rays by how near their ray ends are to this pixel's. Its
 //      fixes: two ray ends each at their frame's reach are one surface (the reach flips with the storms), the same-surface rule looks
 //      at the three by three round the history's place, and where no ray of a pixel's own surface is near and the nearest one's cloud
-//      stands behind it, the pixel takes an empty ray, not the sky's cloud.
+//      stands behind it, the pixel takes an empty ray, not the sky's cloud; where none is near and the pixel sees past what they met
+//      (sky through a gap in leaves), the twelve rays round them are read (the ghost dots' "Sky through gaps looks further for its
+//      rays", `seesPastOf`, `GAP_RING`, `ringWeightOf`).
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
@@ -35,7 +37,8 @@
 //
 // The rules the node tests hold are written here once as numbers, over `ShapeOps`, or over `JumpOps` for those that choose
 // (`historyUvInto`, `followsSurfaceOf`, `historyPlaceOf`, `nearFogMarkOf`, `nearFogShareOf`, `freshShareOf`, `farFreshOf`,
-// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `fetchSwitchesOf`, `movedOf`, `youngOf`) beside the graphs that
+// `staleShareOf`, `windShareOf`, `turnTermOf`, `lagrangeWeightsWith`, `fetchSwitchesOf`, `movedOf`, `youngOf`, `seesPastOf`,
+// `ringWeightOf`) beside the graphs that
 // are their card form (the graphs' own lines run in node by `tools/swg/tests/resolveRun.ts`); the point the march
 // hands the history, and what it hands on as getting through, are `cloudTune.ts`' (`historyPointOf`, `handedOnOf`). Nothing here is
 // loaded on the WebGL path.
@@ -220,14 +223,51 @@ export function nearFogShareOf<N>(o: JumpOps<N>, w: N, marked: N, least: N): N {
 }
 
 /**
- * The ghost wave's two switches out of their one lane (`rf.w`, `writeReuseDials`): 1 for "History keeps to its surface"
- * (`ownSurface`) plus 2 for "Uncovered sky takes its next ray" (`nextRay`); answers each, 1 on and 0 off. One rule for the card and the
+ * The history's switches out of their one lane (`rf.w`, `writeReuseDials`): 1 for the ghost wave's "History keeps to its surface"
+ * (`ownSurface`) plus 2 for its "Uncovered sky takes its next ray" (`nextRay`) plus 4 for the ghost dots' "Sky through gaps looks
+ * further for its rays" (`gapRays`); answers each, 1 on and 0 off, each the lane's own bit (under 4 the first two as before). One rule
+ * for the card and the tests.
+ */
+export function fetchSwitchesOf<N>(o: JumpOps<N>, lane: N): [N, N, N] {
+  const bit = (n: number): N => {
+    const s = o.floor(o.mul(lane, o.k(1 / n)));
+    return o.gt(o.sub(s, o.mul(o.floor(o.mul(s, o.k(0.5))), o.k(2))), o.k(0.5));
+  };
+  return [bit(1), bit(2), bit(4)];
+}
+
+/**
+ * The ghost dots' "Sky through gaps looks further for its rays" (`gapRays`): the twelve rays round the two by two of this frame's rays a
+ * pixel reads (the four by four of the quarter's lattice less its middle), as (x, y) offsets from the two by two's first, rows first.
+ */
+export const GAP_RING: ReadonlyArray<readonly [number, number]> = (() => {
+  const r: Array<readonly [number, number]> = [];
+  for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) if (i < 0 || i > 1 || j < 0 || j > 1) r.push([i, j]);
+  return r;
+})();
+
+/**
+ * Whether the ring is read (1) or not (0): the switch on (`on`), none of the four rays near this pixel's surface (`ws` their summed
+ * weight, `NEAR_LEAST` the new value's own test of "none is near"), and the pixel's ray end (`re`) past the nearest of theirs (`bestRe`)
+ * by more than the depth match (`tol`): it sees past what they met (sky through a gap in leaves). A pixel nearer than they are (a twig
+ * or a gun barrel against the sky) keeps the rule before it (`behind`, an empty ray at its own surface). One rule for the card and the
  * tests.
  */
-export function fetchSwitchesOf<N>(o: JumpOps<N>, lane: N): [N, N] {
-  const own = o.sub(lane, o.mul(o.floor(o.mul(lane, o.k(0.5))), o.k(2)));
-  return [o.gt(own, o.k(0.5)), o.gt(lane, o.k(1.5))];
+export function seesPastOf<N>(o: JumpOps<N>, on: N, ws: N, re: N, bestRe: N, tol: N): N {
+  return o.mul(o.mul(on, o.gt(o.k(NEAR_LEAST), ws)), o.gt(o.sub(re, bestRe), tol));
 }
+
+/**
+ * A ring ray's weight: a tent on its distance from the pixel's place among the quarter's rays (`dx`, `dy`, in rays) times the same match
+ * on its ray end the four take (`k` its gap over the depth match): 1 / (1 + d^2) / (1 + 16 k^2). One rule for the card and the tests.
+ */
+export function ringWeightOf<N>(o: JumpOps<N>, dx: N, dy: N, k: N): N {
+  const d2 = o.add(o.mul(dx, dx), o.mul(dy, dy));
+  return o.div(o.k(1), o.mul(o.add(o.k(1), d2), o.add(o.k(1), o.mul(o.mul(k, k), o.k(16)))));
+}
+
+/** The new value's test of "some ray is near" (the four's, and the ring's): its summed weight over this. */
+export const NEAR_LEAST = 1e-3;
 
 /**
  * Whether a scene pixel's motion (`mx`, `my`: the scene's motion output, this frame's place in normalised device coordinates less last
@@ -334,8 +374,8 @@ export interface CloudReuseUniforms {
   rd2: THREE.Vector4;
   /**
    * (`freshFar`, `evenReach` times the clouds' scale in kilometres, `nearFogFresh`, the ghost wave's switches): `farFreshOf`'s, the far
-   * history's, `nearFogShareOf`'s least where fog stands round the camera, and 1 for `ownSurface` plus 2 for `nextRay`
-   * (`fetchSwitchesOf`).
+   * history's, `nearFogShareOf`'s least where fog stands round the camera, and 1 for `ownSurface` plus 2 for `nextRay` plus 4 for
+   * `gapRays` (`fetchSwitchesOf`).
    */
   rf: THREE.Vector4;
   /**
@@ -371,9 +411,9 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   u.rf.x = T.freshFar;
   // The least share of the new value where fog stands round the camera (wave 6).
   u.rf.z = T.nearFogFresh;
-  // The ghost wave's two switches in one lane, a whole number (`fetchSwitchesOf`): the history keeping to its surface 1, uncovered sky
-  // taking its next ray 2.
-  u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0);
+  // The history's switches in one lane, a whole number (`fetchSwitchesOf`): the ghost wave's history keeping to its surface 1 and uncovered
+  // sky taking its next ray 2, the ghost dots' sky through gaps looking further for its rays 4.
+  u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0) + (T.gapRays > 0.5 ? 4 : 0);
   // Where a ray end counts as the frame's reach for the history test (the reach flips between the two as storms come and go; a ray end
   // at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
@@ -617,6 +657,8 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // its size.
     const nearFog = float(0).toVar('swgCloudRNearFog');
     const bestFog = float(0).toVar('swgCloudRBestFog');
+    // The nearest ray's own end (`seesPastOf`).
+    const bestRe = float(0).toVar('swgCloudRBestRe');
     for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= 1; i++) {
         const qn = clamp(c0.add(vec2(i, j)), vec2(0), qMax).toVar(`swgCloudRQ${i}${j}`);
@@ -641,10 +683,50 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
           bestC.assign(a);
           bestCB.assign(b);
           bestFog.assign(mk);
+          bestRe.assign(reQ);
         });
       }
     }
-    const near = ws.greaterThan(1e-3);
+    // The ghost dots' switch (`rf.w`'s third, `fetchSwitchesOf`; the ghost wave's two are read below).
+    const gapRays = fetchSwitchesOf(o, R.rf.w)[2];
+    // The ghost dots' "Sky through gaps looks further for its rays": where none of the four is near and this pixel sees past what they
+    // met (sky through a gap in leaves narrower than the rays' four-pixel lattice, `seesPastOf`), the rule below took the nearest leaf
+    // ray whole, which held only the air before the leaf: an empty ray, so the bright sky behind the cloud showed through as a white dot,
+    // held until the pixel's own march (16 frames, some 80 against far cloud with "Uncovered sky takes its next ray" off), at every leaf
+    // gap and at a crown's rim the edge smoothing's jitter flips. There the twelve rays round the four (`GAP_RING`) are read, each by a
+    // tent on its distance from the pixel's place and the same match on its ray end (`ringWeightOf`), and where their weights pass the
+    // new value's least (`NEAR_LEAST`) they are the new value. The tents sum to about three, so a ring of the leaves' own rays alone
+    // passes too and gives their empty air, the dot the rule below gives: only a ray of the sky in the ring changes the pixel, and none
+    // gets worse (the review, `ghostdots-review.md` finding 2). A pixel nearer than the four's surface (a twig against the sky) keeps
+    // the rule below. Twelve loads of each quarter
+    // picture and twelve ray ends, only at such pixels; with the switch off none, and the new value stands to the bit.
+    If(float(seesPastOf(o, gapRays, ws, re, bestRe, tolN)).greaterThan(0.5), () => {
+      const C2 = vec4(0).toVar('swgCloudRGapC');
+      const CB2 = vec4(0).toVar('swgCloudRGapCB');
+      const fog2 = float(0).toVar('swgCloudRGapFog');
+      const ws2 = float(0).toVar('swgCloudRGapWs');
+      for (const [i, j] of GAP_RING) {
+        const tag = `${i + 1}${j + 1}`;
+        const qn = clamp(c0.add(vec2(i, j)), vec2(0), qMax).toVar(`swgCloudRGapQ${tag}`);
+        const at = ivec2(qn);
+        const bq = vec4(qd.load(at)).toVar(`swgCloudRGapBq${tag}`);
+        const stQ = qn.mul(4).add(R.qs.zw).add(0.5).div(size).toVar(`swgCloudRGapSq${tag}`);
+        const reQ = traceRayEndOf(depth, stQ, ndcAt(stQ), m0.p0, m0.p1, m0.t1, s.reversed, `RGap${tag}`).mul(DIST_UNIT);
+        const d = c.sub(qn);
+        const w = float(ringWeightOf(o, d.x, d.y, abs(reQ.sub(re)).div(tolN))).toVar(`swgCloudRGapW${tag}`);
+        C2.addAssign(vec4(ql.load(at)).mul(w));
+        CB2.addAssign(vec4(bq.x, abs(bq.y), bq.z, bq.w).mul(w));
+        fog2.addAssign(float(nearFogMarkOf(o, bq.y)).mul(w));
+        ws2.addAssign(w);
+      }
+      If(ws2.greaterThan(NEAR_LEAST), () => {
+        C.assign(C2);
+        CB.assign(CB2);
+        nearFog.assign(fog2);
+        ws.assign(ws2);
+      });
+    });
+    const near = ws.greaterThan(NEAR_LEAST);
     // Where none is near (a part of a solid narrower than the rays' four-pixel lattice, a gun barrel, a limb, a wing tip, has no ray
     // of its own surface) and the nearest ray's cloud stands behind this pixel's surface (its mean distance past the pixel's ray end by
     // more than the depth match), none of that cloud is in front of the solid: the pixel takes an empty ray ending at its own surface

@@ -1688,7 +1688,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   traceSizeAt(1600, 900, CLOUD_TUNE.trace, ws);
   ok(CLOUD_TUNE.trace === 1 && ws[0] === 1600 && ws[1] === 900, 'the trace is the display at its own size (High)');
   ok(/const c = p\.sub\(R\.qs\.zw\)\.mul\(0\.25\)\.toVar\('swgCloudRC'\);/.test(resolveBody) && /const fresh = f\.x\.lessThan\(0\.125\)\.and\(f\.y\.lessThan\(0\.125\)\);/.test(resolveBody), "the resolve reads this frame's rays on their own lattice (the pixel's place less the frame's, over four): a marched pixel reads its own ray, every other the bilinear of the four round it");
-  ok((resolveBody.match(/ql\.load\(at\)/g) ?? []).length === 1 && /for \(let j = 0; j <= 1; j\+\+\) \{\n\s*for \(let i = 0; i <= 1; i\+\+\) \{/.test(resolveBody), 'four loads of the new rays, bilinear');
+  // (The ghost dots' `gapRays` reads the twelve rays round them, inside its own gate, where none of the four is near: `cloudGhost.test.ts`.)
+  ok((resolveBody.match(/ql\.load\(at\)/g) ?? []).length === 2 && (resolveBody.match(/C2\.addAssign\(vec4\(ql\.load\(at\)\)\.mul\(w\)\);/g) ?? []).length === 1 && /for \(let j = 0; j <= 1; j\+\+\) \{\n\s*for \(let i = 0; i <= 1; i\+\+\) \{/.test(resolveBody), 'four loads of the new rays, bilinear (and the ring\'s, where the ghost dots\' switch reads it)');
   // The four rays weighed by their bilinear weights times how near each one's own ray end is to this pixel's (the composite's rule), the
   // nearest whole where none is near; a marched pixel stands on its own ray (its fraction nought, its own ray end the pixel's: its gap
   // nought), so it still reads its own ray exactly.
@@ -1794,7 +1795,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 {
   const clampLines = resolveBody.split('\n').filter((l) => l.includes('clamp('));
   const indexClamps = clampLines.filter((l) => /clamp\(.*, vec2\(0\), (?:qMax|hMax|size\.sub\(1\)|m0\.p1\.zw\.sub\(1\))\)/.test(l));
-  ok(clampLines.length === indexClamps.length && clampLines.length === 4, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the cubic's, the same-surface rule's and the scene motion's under a copy): no box of the new rays round the history`);
+  ok(clampLines.length === indexClamps.length && clampLines.length === 5, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the ghost dots' ring's, the cubic's, the same-surface rule's and the scene motion's under a copy): no box of the new rays round the history`);
   ok(!/boxOk|dLo|dHi|distOkOf|sameSurface|clampWiden|historySharp|nearW|keepF|wFloor|moving|motionPx|youngMost|heldK|staleHeld/.test(resolveBody), 'no distance test, no switch for the same-surface rule, no motion weight, no young mean, no held keep');
   // Our ray-end test (its tolerance the pixel's own ray end's share, `surfaceMatch`, plus metres, `surfaceMatchM`, and the camera's move)
   // and its same-surface rule: the history is used only where it was marched against the surface this pixel's ray meets now, so no ghost

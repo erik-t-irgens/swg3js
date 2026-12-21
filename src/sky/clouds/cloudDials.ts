@@ -90,6 +90,8 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
     "on: each of the sixteen texels a pixel's history is read from counts only where it was marched against this pixel's surface, and a pixel any of whose texels stood on another surface reads the four round it of its own surface, so a tree, a ship or a body moving past cloud takes none of the cloud behind it at its edge and a still one leaves no dark wake as the cloud slides past (off: all sixteen, as before)",
   nextRay:
     "on: a pixel whose history holds none of its own marches since it was uncovered (sky coming out from behind a tree, a ship or a body) takes its next own ray as a near pixel does, so the soft patch behind them against far cloud comes back within 16 frames instead of some 80, showing that march's far grain there until the next (off: far pixels take at most the new ray kept far off, as before)",
+  gapRays:
+    "on: where none of the four rays marched round a pixel this frame met its surface and it sees past what they met (sky through a gap in leaves narrower than the rays' four-pixel lattice), the twelve rays round them are read too, so the gap takes the sky's cloud and not a leaf ray's empty air, which showed the bright sky behind the cloud as a white dot until the pixel's own march (off: the nearest of the four whole, as before)",
   // Pass 3, wave 2 (maker T): the tier's steps, the fill-in, the storm reach and the fade.
   stepsHorizon: "the steps a ray along the horizon gives way down to under load, times the give-way's floor (the tier sets it); the rays march the most steps' dials",
   lightExtra: "Ultra's eighth light step on (1) or off (0) (the tier sets it)",
@@ -825,6 +827,7 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   surfaceMatchM: 'History kept on the same surface, plus',
   ownSurface: 'History keeps to its surface',
   nextRay: 'Uncovered sky takes its next ray',
+  gapRays: 'Sky through gaps looks further for its rays',
   stepsHorizon: 'Give way down to, along the horizon',
   lightExtra: 'Extra light step',
   reuse: 'Fill-in over frames',
@@ -853,8 +856,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'seeBand', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
-/** The march's switches, off and on: the light bake's (row 24a's, C1.4's clock among them) and the ghost wave's two on the history. */
-const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay']);
+/** The march's switches, off and on: the light bake's (row 24a's, C1.4's clock among them), the ghost wave's two on the history and the ghost dots' on the new rays. */
+const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
