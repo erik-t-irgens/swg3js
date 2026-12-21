@@ -29,7 +29,7 @@ import { STAR_SYSTEMS, PAIR_TUNE, casterOf, kelvinToLinear, pairDirectionIn, sec
 import { SKY_HOURS, SKY_HOUR_NAMES, isSkyHour, skyHourTime, sunSineAt, type SkyHour } from '../../../src/sky/skyHours.ts';
 import { DISC_TUNE, SKY_TUNE_RANGE, skyDialSet, tuneSky } from '../../../src/sky/skyDials.ts';
 import { SKY_AT_LOAD, readSkyMode, resetSkyModeForTests, skyOurs, skyRowState } from '../../../src/sky/skyMode.ts';
-import { SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeWorld, rayDistance, referencePixelIn, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
+import { SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeInside, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeeWorld, rayDistance, referencePixelIn, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
 import { SEE_BLENDS, SEE_NAME, SEE_WORLD_NAME, markSeeTarget, seeTextureOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
 import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
 import { GpuHazePass, hazeGraph, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
@@ -47,7 +47,8 @@ const ok = (cond: boolean, msg: string): void => {
 };
 const near = (a: number, b: number, eps: number): boolean => Math.abs(a - b) <= eps;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const text = (p: string): string => readFileSync(join(root, p), 'utf8');
+// The game's text with git's line ends, so a Windows checkout's CRLF cuts the same slices as anywhere else.
+const text = (p: string): string => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n');
 const DEG = Math.PI / 180;
 
 // ---------------------------------------------------------------- 1. the star table
@@ -356,10 +357,15 @@ const DEG = Math.PI / 180;
   const seeSrc = text('src/sky/air/airSee.ts');
   const T = tslMakers(false);
   const seeStats = { built: { solid: 0, over: 0, overPremultiplied: 0, add: 0, addPremultiplied: 0, keep: 0 }, world: 0 };
+  // (The cabin wave: a solid's sign is `solidSign`'s, run as its own lines too: minus one on a material marked as a ship's inside,
+  // the rooms' sign on every other.)
+  const signAt = seeSrc.indexOf('function solidSign(builder: Any): Any {');
+  const signBody = signAt < 0 ? 'throw new Error("no solidSign");' : seeSrc.slice(seeSrc.indexOf('{', signAt) + 1, seeSrc.indexOf('\n}\n', signAt));
+  const solidSignOf = (sign: number): ((builder: { material: THREE.Material }) => unknown) => (builder) => tslRun(signBody, { builder, isSeeInside, roomSign: () => T.float(sign) });
   const nodeOut = (cls: string): ((m: THREE.Material, output: number[], sign: number) => number[]) => {
     const body = tslMethodBody(seeSrc, cls, 'setup');
     return (m, output, sign) => {
-      const r = tslRun(body, { builder: { material: m }, layerKindOf, intoLayer, isSeeWorld, timesAlpha, vec4: T.vec4, output: T.vec4(output[0], output[1], output[2], output[3]), roomSign: () => T.float(sign), SEE_STATS: seeStats });
+      const r = tslRun(body, { builder: { material: m }, layerKindOf, intoLayer, isSeeWorld, timesAlpha, vec4: T.vec4, output: T.vec4(output[0], output[1], output[2], output[3]), solidSign: solidSignOf(sign), SEE_STATS: seeStats });
       if (!(r instanceof TslV) || r.n.length !== 4) throw new Error(`${cls}'s setup answers no vec4`);
       return r.n;
     };
@@ -459,14 +465,22 @@ const DEG = Math.PI / 180;
   PIPELINE_NOW.see = 'solid';
   ok(node.getClearColor(SEE_WORLD_NAME)?.a === 1 && node.getClearColor(SEE_WORLD_NAME)?.r === 0 && node.getClearColor(SEE_WORLD_NAME)?.g === 0 && node.getClearColor(SEE_WORLD_NAME)?.b === 0, 'and it is cleared as the layer is: no light of the world in front');
   const see = text('src/sky/air/airSee.ts');
-  ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, roomSign());") && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign, nought into the colour with the alpha");
+  ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") && see.includes('return isSeeInside(builder.material) ? -1 : roomSign();') && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign (minus one on a ship's inside, the cabin wave), nought into the colour with the alpha");
+  {
+    // The cabin wave: a solid marked as a ship's inside writes minus one into the layer and its world share in any pass; unmarked, the
+    // pass's own sign (the rooms' minus one, else plus one). Run as the nodes' own lines.
+    const inside = markSeeInside(new THREE.MeshBasicMaterial());
+    const plain = new THREE.MeshBasicMaterial();
+    const got = [layerOut(inside, [0.2, 0.3, 0.4, 1], 1), worldOut(inside, [0.2, 0.3, 0.4, 1], 1), layerOut(inside, [0.2, 0.3, 0.4, 1], -1), layerOut(plain, [0.2, 0.3, 0.4, 1], 1), layerOut(plain, [0.2, 0.3, 0.4, 1], -1)].map((v) => v.join(','));
+    ok(got.join(' / ') === '0,0,0,-1 / 0,0,0,-1 / 0,0,0,-1 / 0,0,0,1 / 0,0,0,-1', `a ship's inside writes minus one wherever it is drawn, any other solid the pass's sign (${got.join(' / ')})`);
+  }
   {
     // Row 16e: the world share's output, held as text besides being run above: the layer's own lines, the light nought unless
     // the material carries the world's mark.
     const at = see.indexOf('class SeeWorldNode');
     const body = at < 0 ? '' : see.slice(at, see.indexOf('\n}\n', at));
     ok(
-      body.includes("if (k === 'solid') return vec4(0, 0, 0, roomSign());") &&
+      body.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") &&
         body.includes('if (!intoLayer(k)) return vec4(0, 0, 0, 0);') &&
         body.includes('if (!isSeeWorld(builder.material)) return vec4(0, 0, 0, o.a);') &&
         body.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);'),

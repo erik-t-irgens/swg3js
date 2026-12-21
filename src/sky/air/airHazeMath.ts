@@ -4,7 +4,8 @@
 // How a pixel is hazed on WebGPU with our sky. Every draw into the effects' scene target writes, beside its colour and its
 // motion, a third output, the see-through layer (`see`, RGBA16F, cleared to (0, 0, 0, 1)):
 //   - **a solid thing** (a material three does not blend) writes its colour as ever and in the layer (0, 0, 0, ±1), the sign
-//     minus in a building's rooms pass (`roomSign`), so a solid pixel of a room is known by its layer's sign;
+//     minus in a building's rooms pass (`roomSign`) and on a ship's inside wherever it is drawn (`SEE_INSIDE`, the cabin wave), so a
+//     solid pixel of a room is known by its layer's sign;
 //   - **a see-through thing** three blends normally or additively writes nought into the colour with its own alpha, so the
 //     colour behind it is kept times one less its alpha (normal) or as it was (additive), and its own light into the layer,
 //     premultiplied, blended over what the layer holds (`SEE_BLENDS`): the layer's colour is then every see-through thing's
@@ -119,6 +120,29 @@ export function markSeeWorld<M extends object>(m: M): M {
 /** Whether a material is marked as the world's see-through surface (`SEE_WORLD`). */
 export function isSeeWorld(m: object | null | undefined): boolean {
   return !!m && (m as { swgSeeWorld?: unknown }).swgSeeWorld === true;
+}
+
+/**
+ * The cabin wave (20 December, his "the clouds tend to clip inside the cockpits too ... we may need a way to 'clip' inside vs
+ * outside?"): the own field of a material that is a ship's inside, its rooms' (their furniture too) and its cockpit frame's
+ * (`garage.ts`' room copies, furniture and frames, `interior.ts`' rooms of their own, `shipPaint.ts`' copies of them). Its solid
+ * pixels write the layer's room sign whatever pass draws them, minus one as a
+ * building's rooms pass writes it (`airSee.ts`' `roomSign`), so the clouds' march knows a ray that ends on it: while the camera is
+ * inside that hull it carries no cloud (`cloudMarch.ts`' `inside`). The haze reads the sign only with the camera in a building, as
+ * before. An own field, as `SKY_BEHIND` is, so three's key reads it and a marked material builds its own program (the solid's layer
+ * output a constant there, the rooms' uniform elsewhere), compiled with the hull behind its loading.
+ */
+export const SEE_INSIDE = 'swgSeeInside';
+
+/** Marks a material as a ship's inside (`SEE_INSIDE`). Returns it. */
+export function markSeeInside<M extends object>(m: M): M {
+  (m as Record<string, unknown>)[SEE_INSIDE] = true;
+  return m;
+}
+
+/** Whether a material is marked as a ship's inside (`SEE_INSIDE`). */
+export function isSeeInside(m: object | null | undefined): boolean {
+  return !!m && (m as { swgSeeInside?: unknown }).swgSeeInside === true;
 }
 
 /** Whether a kind's own light goes into the layer (and nought into the colour), or into the colour as ever. */

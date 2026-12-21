@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import { BlendMode, Node } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { intoLayer, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
+import { intoLayer, isSeeInside, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -47,13 +47,21 @@ export function buildsLayer(builder: Any): boolean {
 
 /**
  * The sign a solid pixel writes into the layer's alpha: minus in a building's rooms pass (its proxy scene is marked
- * `userData.swgRoomsPass`, `passScenes.ts`), so the haze pass knows a room's solid pixel; plus everywhere else. In the shared
- * render group, written once a render call from the scene three draws.
+ * `userData.swgRoomsPass`, `passScenes.ts`), so the haze pass knows a room's solid pixel; plus everywhere else (but on a ship's
+ * inside, `solidSign` below). In the shared render group, written once a render call from the scene three draws.
  */
 let ROOM_SIGN: Any = null;
 function roomSign(): Any {
   if (!ROOM_SIGN) ROOM_SIGN = uniform(1).setGroup(renderGroup).onRenderUpdate((f: Any) => (f.scene?.userData?.swgRoomsPass === true ? -1 : 1));
   return ROOM_SIGN;
+}
+
+/**
+ * The sign a solid's pixel writes (the cabin wave): minus one, a constant, for a material marked as a ship's inside (`SEE_INSIDE`, in
+ * three's key, so the marked material builds its own program), the rooms' sign above for every other.
+ */
+function solidSign(builder: Any): Any {
+  return isSeeInside(builder.material) ? -1 : roomSign();
 }
 
 /** The colour target's own output: nought with the draw's alpha for a kind that goes into the layer, else the colour as ever. */
@@ -84,7 +92,7 @@ class SeeLayerNode extends Node {
   setup(builder: Any): Any {
     const k = layerKindOf(builder.material);
     SEE_STATS.built[k]++;
-    if (k === 'solid') return vec4(0, 0, 0, roomSign());
+    if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));
     if (!intoLayer(k)) return vec4(0, 0, 0, 0);
     const o = vec4(output);
     return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);
@@ -105,7 +113,7 @@ class SeeWorldNode extends Node {
   }
   setup(builder: Any): Any {
     const k = layerKindOf(builder.material);
-    if (k === 'solid') return vec4(0, 0, 0, roomSign());
+    if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));
     if (!intoLayer(k)) return vec4(0, 0, 0, 0);
     const o = vec4(output);
     if (!isSeeWorld(builder.material)) return vec4(0, 0, 0, o.a);

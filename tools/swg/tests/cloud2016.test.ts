@@ -28,6 +28,7 @@ import { SHAPE_NUM, type ShapeOps } from '../../../src/sky/clouds/cloudShape.ts'
 import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { tslLines } from './tslRun.ts';
+import { KITS, walkRay } from './marchWalk.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (p: string): string => readFileSync(join(here, '../../../src', p), 'utf8').replace(/\r\n/g, '\n');
@@ -75,7 +76,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // The far fraction: the pixel's blue-noise value moved on by the far steps' phase (`tr.z`, `writeFarPhase`, below), wrapped to one
   // (re-pinned from the value held alone, the far grit no history could average). One variable, read by the march's far steps and the
   // skip's dry far steps alike (the dry loop's lead and the step's lead below), so the skip lands where the march without it stands.
-  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), fract\(float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.add\(TR\.z\)\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, curl, blue \}/.test(graph), "the far steps' fraction is the pixel's blue-noise value moved on by the far phase, wrapped to one (the step's middle with `jitter` off), its mask a picture of the program's");
+  ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), fract\(float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.add\(TR\.z\)\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, curl, blue, see \}/.test(graph), "the far steps' fraction is the pixel's blue-noise value moved on by the far phase, wrapped to one (the step's middle with `jitter` off), its mask a picture of the program's");
   {
     // Every reader of the far fraction (the trap of the moving phase: the skip must still draw the march's picture to the byte). The
     // graph declares `jit` once; every far step's lead, the dry loop's and the march's, reads it, and nothing else reads `tr.z`.
@@ -156,11 +157,11 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
   const densCalls = loop.match(/\bdens\(/g) ?? [];
   ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y\)\)/.test(loop), `one full density call a step (${densCalls.length})`);
-  ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(dsNow).negate())') && loop.includes('stepLightOf(LIGHT_NODE, S, sig, dsNow)'), 'lit only where the density is not nought, the light and the extinction inside, each over the step the sample stands for');
+  ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(cut).negate())') && loop.includes('stepLightOf(LIGHT_NODE, S, sig, cut)'), 'lit only where the density is not nought, the light and the extinction inside, each over the step the sample stands for (cut at the scene\'s surface: `cloudCabin.test.ts`)');
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
   const carried = declared.filter((v) => new RegExp(`\\b${v}\\.(assign|addAssign)\\(`).test(loop));
-  ok(carried.length === 11 && ['t', 'T', 'L', 'pastD', 'pastW', 'wSum', 'vSum', 'hSum', 'bandEnd', 'rest', 'dsNow'].every((v) => carried.includes(v)) && !declared.includes('dSum'), `the loop carries eleven values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length; wave 6: the point's two sums past the near cut in place of the old mean's, whose distance sum is gone): ${carried.join(', ')}`);
+  ok(carried.length === 12 && ['t', 'T', 'L', 'pastD', 'pastW', 'wSum', 'vSum', 'hSum', 'bandEnd', 'bandFrom', 'rest', 'dsNow'].every((v) => carried.includes(v)) && !declared.includes('dSum'), `the loop carries twelve values (round 1's fifteen less the growth, the arming, the counter and the walk's five, with the band's end and, after the round's check, the haze's own sum; the step's rest and its length; wave 6: the point's two sums past the near cut in place of the old mean's, whose distance sum is gone; the cabin wave: the band's start, where a cut sample carried over a gap is held): ${carried.join(', ')}`);
   ok(/const ap = float\(pastShareOf\(JUMP_NODE, tm, nearCut, a\)\)\.toVar\('swgCloudAPast'\);\n\s*pastD\.addAssign\(tm\.mul\(ap\)\);\n\s*pastW\.addAssign\(ap\);\n\s*wSum\.addAssign\(a\);/.test(loop) && /const a = float\(1\)\.sub\(e\)/.test(loop) && /const some = wSum\.greaterThan\(1e-3\);/.test(graph) && /const nearCut = float\(nearCutOf\(JUMP_NODE, tEnter, ds, T14\.x\)\)\.toVar\('swgCloudNearCut'\);/.test(beforeLoop) && (code.match(/\bT14\.x\b/g) ?? []).length === 1 && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)\.toVar\('swgCloudPoint'\);/.test(graph) && !/\bdSum\b/.test(code), "his reprojection point: the steps' distances weighed by each step's own opacity (part 11), wave 6's past the near cut alone (the ray's first step, at least the near fog's reach from t14.x since wave 6b, the lane's one read; `nearCutOf`, worked once before the loop), the ray's end where under a thousandth was met (`historyPointOf`, marked only where the ray ends past the cut); every step's opacity still summed for the drift and the mark");
   // After the round's check: our haze unchanged (the plan's list). One distance served both until then, so his point moved the haze's
   // input; the haze's own is each step's distance weighed by what reaches the eye, T(1 - e), over what the ray let go, 1 - T (the same
@@ -183,7 +184,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // the lead the even step times the start share, faded by where the step starts: `steadyShareOf`, the game's own, here with the steady
   // samples' reach at nought, where it hands back the start share itself, section 1c), in float32; the loop's own lines held as its text
   // here, so a change to the advance fails this suite too, not only `cloudJump.test.ts`. (Sections 1c and 2c run the reach above nought.)
-  ok(/const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /If\(t\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);/.test(loop), "the march's sample advance is the one modelled below: the step's lead the start share into it (faded by where the step starts), the rest carried on, and the ray ended at its surface before the sample is taken");
+  ok(/const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);/.test(loop) && /const stepFrom = t\.sub\(lead\)\.toVar\('swgCloudFrom'\);\n\s*If\(stepFrom\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);/.test(loop), "the march's sample advance is the one modelled below: the step's lead the start share into it (faded by where the step starts), the rest carried on, and the ray ended once a step starts at its surface (the step that reaches past it cut there: `cloudCabin.test.ts`, and the rays of 1b's near surfaces walked by those lines, `marchWalk.ts`)");
   const samplesOf = (tEnter: number, ds: number, startAt: number, n: number): number[] => {
     let t = f(tEnter);
     let rest = 0;
@@ -438,24 +439,26 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     }
     ok(within[0] > rays / 10 && within[1] === 0 && marked === fogged && fogged > rays / 2, `of ${rays} rays in fog, ${within[0]} placed their point within 60 m with the reach at nought (wave 6's cut), ${within[1]} at the reach's ${R} m; at the reach every ray that met fog within it is marked (${marked})`);
   }
-  // A ray that ends within its near cut in fog (the dashboard 1.83 m off, a body beside the camera 2.6 m, a slope 30 m, a wall just
-  // short of the first step, one just short of the reach): whether its first samples fall short of its end goes by the ray's share
-  // (the cowl's only at a share of nought), so it is never marked and its point is its own end at every share; a ray through the same
-  // fog to its far end (50 km) is marked at every share. Wave 6's review: a mark there came on one frame in sixteen, and under the
-  // fill-in every such pixel pulsed. The cut at the near fog's start reach, a level ray's 47 m steps.
+  // A ray that ends within its near cut in fog (a body beside the camera 1.83 m off or 2.6 m, a slope 30 m, a wall just short of the
+  // first step, one just short of the reach) ends within the cut: every step in front of its surface is sampled on every frame at any
+  // share, its last step cut at the surface, so it is never marked and its point is its own end at every share; a ray through the same
+  // fog to its far end (50 km) is marked at every share. (Wave 6's review: a mark there once came on one frame in sixteen, and under the
+  // fill-in every such pixel pulsed.) The cut at the near fog's start reach, a level ray's 47 m steps.
   {
     const ds = f(47);
     const cut = nearCutOf(F32, 0, ds, f(R));
     const m = CLOUD_TUNE.minTransmittance;
-    const a = f(1 - Math.exp(-0.06 * ds));
-    // One ray in even fog (0.06 a metre) as the march's loop takes it: stopped under `minTransmittance`, ended at its surface before
-    // the sample, each sample a whole even step's opacity; its point and what it hands on by the game's rules.
+    // One ray in even fog (0.06 a metre) walked by the march's own loop lines (`marchWalk.ts`: one band from the camera, the even step,
+    // the start share with the steady samples' reach at nought), stopped under `minTransmittance` (the loop's own stop, before them):
+    // each sample's opacity the metres it stands for, its last step's cut at the surface; its point and what it hands on by the game's
+    // rules.
     const rayOf = (end: number, share: number): { point: number; mark: number; opacity: number; n: number } => {
       const steps: [number, number][] = [];
       let T = 1;
-      for (const tm of samplesOf(0, ds, f(share), 256)) {
-        if (T < m || tm >= end) break;
-        steps.push([tm, a]);
+      for (const s of walkRay(KITS[0], { bands: [[0, 256 * ds]], steps: 256, farN: 0, evenReach: 256 * ds, startAt: f(share), steady: 0, maxT: end })) {
+        if (T < m) break;
+        const a = f(1 - Math.exp(-0.06 * s.cut));
+        steps.push([s.tm, a]);
         T = f(T * f(1 - a));
       }
       const point = w6Point(steps, cut, f(end));
@@ -785,23 +788,24 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
       rows.push(`${enter} m, ${ds} m steps: ${n} (before ${[...new Set(thenIn)].sort((a, b) => a - b).join(' or ')})`);
     }
     ok(SN >= R && still && moved === 8, `with the steady reach at its start (${SN} m), at least the near fog's (${R} m), the samples within the near cut are the same at every share: ${rows.join('; ')}`);
-    // ...and the cost, said plainly: a surface within the first step in fog (a dashboard 1.83 m off, a wall 3 m off) is sampled on every
-    // frame, a whole step's fog each (the step is not cut at the surface: the cabin's wave, OFFSET.md's question 5), where the march before
-    // the steady samples sampled it at the share nought alone; it stays unmarked, its point its own end (wave 6's rule).
-    const a = f(1 - Math.exp(-0.06 * 47));
+    // ...and a surface within the first step in fog (a body 1.83 m off, a wall 3 m off) is sampled on every frame, where the march before
+    // the steady samples sampled it at the share nought alone; its step is cut at the surface, so each frame counts the fog of its own
+    // metres (`cloudCabin.test.ts`), and with the camera in a ship or a building its walls carry none; it stays unmarked, its point its
+    // own end (wave 6's rule).
     const said: string[] = [];
     let unmarked = true;
     let every = true;
     for (const end of [1.83, 3]) {
+      const a = f(1 - Math.exp(-0.06 * end));
       const now = BAYER_SHARE.filter((v) => stepsOf(F32, 0, 47, v, 4, SN)[0].at < end).length;
       const then = BAYER_SHARE.filter((v) => stepsOf(F32, 0, 47, v, 4, 0, true)[0].at < end).length;
       every = every && now === 16;
       const cut = nearCutOf(F32, 0, f(47), f(R));
       const p = historyPointOf(F32, 0, 0, a, f(end), cut);
       unmarked = unmarked && p === f(end);
-      said.push(`${end} m: ${now} of 16 frames (before ${then})`);
+      said.push(`${end} m: ${now} of 16 frames (before ${then}), ${(a * 100).toFixed(1)}% at density one`);
     }
-    ok(every && unmarked, `a surface in fog within the first step is sampled on every frame at the steady reach's start, a whole step's fog (${(a * 100).toFixed(1)}% at density one) each, unmarked: ${said.join(', ')}`);
+    ok(every && unmarked, `a surface in fog within the first step is sampled on every frame at the steady reach's start, the fog of its own metres each, unmarked: ${said.join(', ')}`);
   }
   // The dial: "Steady samples within", 300 m to start (his word: the slider's most), nought to 300, right after the tiles' turn in the
   // march's group (the group follows `CLOUD_TUNE`'s order), in metres; written each frame into t11.z times the clouds' scale by the
@@ -852,7 +856,9 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     }
     const reads = lanes.filter((l) => !l.startsWith('t11.'));
     const zReads = reads.filter((l) => l.endsWith('.z'));
-    ok(files.length > 100 && writes === 1 && /\n {2}u\.t11\.z = sc \* T\.steadyNear;\n/.test(march) && binds === 2 && /const T11 = g\(u\.t11\);/.test(march) && /t11: g\(u\.t11\)/.test(march) && zReads.length === 2 && zReads.every((l) => l === 'T11.z') && reads.every((l) => l.endsWith('.x') || l === 'T11.z'), `t11.z is written by the march's writer alone in all ${files.length} files of the game (the steady samples' reach times the scale); t11's vector is handed to the card twice (the march and the light form), and its z is read by the march's two leads alone, every other read its x (${reads.length} reads: ${[...new Set(reads)].join(', ')})`);
+    // (The cabin wave: its w, the frame's inside reach, is read once, by the march's inside test: `cloudCabin.test.ts`.)
+    const wReads = reads.filter((l) => l.endsWith('.w'));
+    ok(files.length > 100 && writes === 1 && /\n {2}u\.t11\.z = sc \* T\.steadyNear;\n/.test(march) && binds === 2 && /const T11 = g\(u\.t11\);/.test(march) && /t11: g\(u\.t11\)/.test(march) && zReads.length === 2 && zReads.every((l) => l === 'T11.z') && wReads.length === 1 && wReads[0] === 'T11.w' && reads.every((l) => l.endsWith('.x') || l === 'T11.z' || l === 'T11.w'), `t11.z is written by the march's writer alone in all ${files.length} files of the game (the steady samples' reach times the scale); t11's vector is handed to the card twice (the march and the light form), and its z is read by the march's two leads alone, its w by the march's inside test alone, every other read its x (${reads.length} reads: ${[...new Set(reads)].join(', ')})`);
   }
 }
 
@@ -1129,7 +1135,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   {
     let apart = 0;
     for (let tq = 0; tq <= 4096; tq++) for (let p = 0; p < 4; p++) if (Math.floor(f(f(f(4 * tq) + p) * 0.25)) !== tq) apart++;
-    ok(apart === 0 && /const tile = floor\(tp\.mul\(0\.25\)\);/.test(code) && /const tileBlue = float\(blue\.load\(ivec2\(tile\.x\.mod\(BLUE_SIZE\), tile\.y\.mod\(BLUE_SIZE\)\)\)\.x\);/.test(code) && /textures: \{ depth, curl, blue \}/.test(graph), `the tile's value is read at the marched ray's place over four, floored, the quarter texel itself at every place of the frame in float32 (${apart} apart over 4,097 texels a row), from the mask the far steps already bind (no new picture)`);
+    ok(apart === 0 && /const tile = floor\(tp\.mul\(0\.25\)\);/.test(code) && /const tileBlue = float\(blue\.load\(ivec2\(tile\.x\.mod\(BLUE_SIZE\), tile\.y\.mod\(BLUE_SIZE\)\)\)\.x\);/.test(code) && /textures: \{ depth, curl, blue, see \}/.test(graph), `the tile's value is read at the marched ray's place over four, floored, the quarter texel itself at every place of the frame in float32 (${apart} apart over 4,097 texels a row), from the mask the far steps already bind (no new picture)`);
   }
 
   // At rest (each pixel's own place's share, as with the fill-in off and as a settled history holds it): at nought every four by four

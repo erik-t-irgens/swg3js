@@ -26,6 +26,7 @@ import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity'
 import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } from './rigHull.ts';
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
+import { markSeeInside } from '../sky/air/airHazeMath.ts';
 
 // Moved to shipAssembly.ts (node-testable); every existing import from here keeps working.
 export { hardpointName } from './shipAssembly';
@@ -675,6 +676,13 @@ export class Garage {
       }
       placeFurniture(node, f);
       node.userData.furniture = true;
+      // The cabin wave: a room's furniture is the ship's inside as its room is (`markSeeInside`; on a clone this marks the loaded
+      // piece's shared materials, which only furniture draws), so no cloud is drawn in front of it while the camera is among the
+      // rooms. Marked before the assembly's preparation builds its programs.
+      node.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) markSeeInside(mat);
+      });
       // A seat or a table, and a pilot's chair too (which the buildings' rule keeps solid): never a collider of the rooms.
       if (furniturePassable(f)) {
         node.traverse((o) => {
@@ -785,12 +793,14 @@ export class Garage {
         // A hull's rooms (cells past the shell) get their own copies of the materials they share
         // with the shell, marked dry: rain never reaches a room, and marking the shared material
         // would dry the hull too. Made once per model, before any instance reaches the scene; a
-        // copy keeps its original's userData (glass, invisible) and shares its program.
+        // copy keeps its original's userData (glass, invisible). The cabin wave: and is marked as the ship's inside
+        // (`markSeeInside`), so the clouds carry none in front of it while the camera is among these rooms; the mark is in three's
+        // key, so the copies build their own programs, compiled with the hull before it is shown.
         const roomCopies = new Map<THREE.Material, THREE.Material>();
         const roomCopy = (mat: THREE.Material): THREE.Material => {
           let c = roomCopies.get(mat);
           if (!c) {
-            c = mat.clone();
+            c = markSeeInside(mat.clone());
             c.userData.dry = true;
             roomCopies.set(mat, c);
           }
@@ -1309,7 +1319,12 @@ export class Garage {
         frame.traverse((o) => {
           o.userData.cockpit = true;
           const m = o as THREE.Mesh;
-          if (m.isMesh) m.castShadow = false;
+          if (!m.isMesh) return;
+          m.castShadow = false;
+          // The cabin wave: the frame is the ship's inside (`markSeeInside`; on a clone this marks the loaded frame's shared
+          // materials, which no other model draws), so no cloud is drawn in front of it while the camera is at its eye. Marked
+          // before the preparation below, which builds its programs.
+          for (const mat of Array.isArray(m.material) ? m.material : [m.material]) markSeeInside(mat);
         });
         // The instruments inside the canopy never weather.
         markDry(frame);

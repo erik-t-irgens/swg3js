@@ -241,6 +241,7 @@ import { interceptTime, leadPoint } from './combat/intercept';
 import { PostFX, type FxFrameInput, type SunInfo } from './core/postfx';
 import { FX_LAYERS, fxPassDef, isFxSettingKey, isShadowCast, isShadowOnly, type FxPassId } from './core/fxRegistry.ts';
 import { installEffects } from './core/fx/install';
+import { boxReachOf } from './core/fx/context';
 import { addPointLight, createFxLights, setSpotLight } from './core/fx/lights';
 import { createCloudLayers, createSkyLights, flareLook, tuneFlareLook } from './core/fx/lensFlare';
 import { MAX_CLOUD_LAYERS, MAX_FLARE_SOURCES } from './core/fx/flareMath';
@@ -1753,7 +1754,7 @@ class App {
   /** What the blades' light ceiling reads, kept and refilled each frame; the world and the pool are set in the constructor. */
   private readonly litSources: LitSources = { world: null!, effects: null!, torch: null };
   /** What the effects are told about each frame, refilled in drawFrame rather than made again. */
-  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
+  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
   private readonly fxSun: SunInfo = { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 };
   /**
    * The frame's word to the underwater pass's exits variant (`World.exitWaterOf`, Map-maker II's fifth wave), kept: `look`
@@ -22230,7 +22231,8 @@ class App {
    * The camera is among the rooms of the ship the player is aboard: in first person there, or
    * standing inside the rooms' bounds. False for the chase camera, for a free look zoomed out of
    * the hull, and for a fighter's pilot, who is aboard no rooms at all. The effects take it to
-   * decide how much of the planet's colour grade the view keeps.
+   * decide how much of the planet's colour grade the view keeps, and the clouds' inside reach
+   * (`writeInsideReach`) to clear the rooms of cloud.
    */
   private cameraInHull(): boolean {
     const room = this.player.aboard;
@@ -22241,6 +22243,35 @@ class App {
     // Seating the figure has already brought the hull's world matrix up to date this frame.
     this.hullInverse.copy(room.vehicle.group.matrixWorld).invert();
     return room.contains(this.hullLocal.copy(this.cam.camera.position).applyMatrix4(this.hullInverse));
+  }
+
+  /**
+   * The cabin wave: how far from the camera a surface marked inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
+   * building's rooms by the rooms pass's own sign) may stand and still be the inside the camera is in, metres, into the frame's input
+   * (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms' box's diagonal while it is among
+   * the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's eye (first person, seated by the
+   * eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The clouds carry no cloud in front of
+   * a marked surface within it, and none of it anywhere else: from outside a hull, or past its own size (another ship's cockpit seen
+   * through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any marked surface within it is
+   * cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius, say). Written into the
+   * kept record; allocates nothing.
+   */
+  private writeInsideReach(f: FxFrameInput, view: Building | null): void {
+    let reach = view ? 2 * view.radius : 0;
+    const room = this.player.aboard;
+    // (`cameraInHull` is already false on a walkable surface; the test is said again only so the room may be read as a ship's.)
+    if (room && f.cameraInHull && !isSurfaceRoom(room)) {
+      const b = (room as import('./vehicles/interior').ShipInterior).bounds;
+      const d = boxReachOf(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, room.vehicle.group.scale);
+      if (d > reach) reach = d;
+    }
+    const seat = this.player.mounted;
+    if (seat && seat.eyeSeat && seat.cockpitFrame !== null && seat.cockpitFrame.visible && this.cam.firstPerson) {
+      const b = seat.spec.bounds;
+      const d = boxReachOf(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], seat.group.scale);
+      if (d > reach) reach = d;
+    }
+    f.insideReach = reach;
   }
 
   /** The colour grade on the live chain, so every console hook reads the same pass; null with the effects off. */
@@ -25469,6 +25500,7 @@ class App {
       f.sun = this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
       f.cameraInHull = this.cameraInHull();
+      this.writeInsideReach(f, view);
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
       // Step 6b: a journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).

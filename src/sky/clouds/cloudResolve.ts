@@ -110,9 +110,10 @@ export function historyUvInto(out: Float64Array | number[], ndcX: number, ndcY: 
 
 /**
  * The most air in front of a surface, kilometres, through which that surface's history still follows it (`followsSurfaceOf`): 2 m,
- * the depth match's own fixed part, which holds a cockpit's air (its cowl stands some 1.8 m off: the dashboard in fog). Not the
- * match's share of the distance, which grows with it: cloud filling the last few per cent before a far hill would follow the hill and
- * lose its own drift.
+ * the depth match's own fixed part, which holds the air a body or a near surface stands in (a cockpit's and a cabin's air carries no
+ * cloud while the camera is inside it, the march's `inside`, and its rays end with their point at their own end). Not the match's
+ * share of the distance, which grows with it: cloud filling the last few per cent before a far hill would follow the hill and lose its
+ * own drift.
  */
 export const RIDING_SLAB_K = 2 * DIST_UNIT;
 
@@ -121,8 +122,9 @@ export const RIDING_SLAB_K = 2 * DIST_UNIT;
  * ray end now, `point` its new value's reprojection point (the distance the world rule reprojects, the march's y), `slab` the most
  * air in front of the surface that rides with it (`RIDING_SLAB_K`), `farK` the nearer reach less a thousandth (`rd2.w`). 1 where the
  * ray ends at a surface nearer than the reach and its point stands within the slab of that surface: a ray that met no cloud has its
- * point at its own end (the march writes it so), and the air between the camera and a cockpit (the dashboard in fog) rides with the
- * cockpit. 0 where cloud stands in front of the surface by more, which keeps its own drift, and wherever the ray ends at the reach (the
+ * point at its own end (the march writes it so; a ray ending on a ship's or a building's inside with the camera in it is one), and
+ * the air within the slab before a surface (a body in mist beside the camera) rides with that surface. 0 where
+ * cloud stands in front of the surface by more, which keeps its own drift, and wherever the ray ends at the reach (the
  * sky, ground past the reach), where a point at the reach moves by the camera's turn alone and the world rule is that surface's own
  * place. One rule for the card and the tests.
  */
@@ -180,7 +182,8 @@ export function nearFogMarkOf<N>(o: JumpOps<N>, point: N): N {
  * which has no outline to keep, so the fog's own change as the camera moves through it is followed by this share alone. Taken by the
  * new value's weights, not from any of the four rays: across a silhouette the other surface's rays (the sky's in fog beside a
  * dashboard) are weighed out of the new value, and a mark from them leaned the pixel on its own surface's rays, whose fog came and
- * went with the frame's start share. One rule for the card and the tests.
+ * went with the frame's start share while the march's last step was not cut at the surface (now a near surface's own rays are fogged
+ * by its own metres on every frame, at any share). One rule for the card and the tests.
  */
 export function nearFogShareOf<N>(o: JumpOps<N>, w: N, marked: N, least: N): N {
   return o.max(w, o.mul(least, marked));

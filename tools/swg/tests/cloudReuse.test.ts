@@ -124,9 +124,9 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   // (Its depth along the view: 1.83 m along its ray.)
   const z = 1.83 / Math.sqrt(1 + ndcY * t[1] * (ndcY * t[1]));
   ok(world[1] < st[1] - 0.005 && near((world[1] - 0.5) / (st[1] - 0.5), z / (z + 0.274), 1e-9), `where a still point at its distance would have it read nearer the screen's middle, by its depth over its depth and the move (${((world[1] - 0.5) / (st[1] - 0.5)).toFixed(3)}): the seed of the lines`);
-  // The dashboard in fog: the air between the camera and the cockpit rides with the cockpit (its point a metre or less before the
-  // panel or the cowl), and so does mist hugging the character.
-  ok(follows(0.8, 0.5) === 1 && follows(1.83, 0.9) === 1 && follows(4, 2.5) === 1, "air within the slab before its surface (the dashboard and the cowl in fog, the character in mist at 4 m) is that surface's: it rides with it");
+  // Air within the slab before a near surface rides with that surface (its point a metre or less before it): mist hugging the
+  // character, or a panel's and a cowl's air seen from outside the hull (from the cockpit's own eye the cabin wave clears it).
+  ok(follows(0.8, 0.5) === 1 && follows(1.83, 0.9) === 1 && follows(4, 2.5) === 1, "air within the slab before its surface (a panel and a cowl in fog, the character in mist at 4 m) is that surface's: it rides with it");
   // Cloud in front by more than the slab keeps the world rule, and its own drift, at any distance: cloud hugging a hill 100 m off (its
   // point 5 m before it, inside the depth match's 10 m there), a far cloud over far ground, a cloud between the chase camera and the
   // hull; and the sky (the ray at the reach), cloud or none.

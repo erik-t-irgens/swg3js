@@ -565,7 +565,8 @@ export function setCloudsOn(on: boolean): boolean {
  * The one verdict every reader asks (the September march's lesson: a question asked before the scene is drawn must refuse
  * wherever the pass refuses, from the same verdicts): the clouds draw this frame where they are wanted and ready, the air is
  * drawing (our sky over a planet: never on SWG's Sky row, where no pass is registered), and the camera is neither in a space
- * zone nor under water. Indoors they draw, the rays stopped at the walls by the depth.
+ * zone nor under water. Indoors they draw, the rays stopped at the walls by the depth, and a ray that ends on a surface marked inside
+ * the building, the ship's rooms or the cockpit the camera is in, within its reach, carries no cloud (the march's `inside`).
  */
 export function cloudsWouldDraw(space: boolean, underwater: boolean, airOn: boolean): boolean {
   return cloudsMarching() && airOn && !space && !underwater;
@@ -840,12 +841,13 @@ export const NEAR_FOG_MARK = 1e-4;
  * size, and leans such a pixel on this frame's rays (`nearFogShareOf`). One distance cannot place two depths: inside fog the
  * opacity-weighted mean was the fog's own few metres while the pixel's sharp outlines were far clouds' (each frame of flight copied
  * them outward a step), and where the start share is nought the first sample stands at the camera, so a whiff there put the point at
- * 0 m (the screen's middle in forward flight: the flash). A ray that ends within the cut (a dashboard, a body beside the camera, a
- * slope or a wall within the near fog's reach) has nothing past its fog to keep: its point is its own end, which the history follows
- * as its surface's (`followsSurfaceOf`), and it is never marked, since whether its first samples fall short of its end goes by the ray's
- * start share (a cowl 1.83 m off is sampled at a share of nought alone, or on every frame within `steadyNear`; never marked either
- * way), so a mark there came on one frame in sixteen and every such pixel pulsed. A ray with no opacity within the cut gets the number
- * it got before (its sums are the old sums, its mark 0). One rule for the card and the node tests.
+ * 0 m (the screen's middle in forward flight: the flash). A ray that ends within the cut (a body beside the camera, a slope or a wall
+ * within the near fog's reach; a dashboard or a cabin's wall seen from its own eye carries no cloud at all, the march's `inside`) has
+ * nothing past its fog to keep: its point is its own end, which the history follows as its surface's (`followsSurfaceOf`), and it is
+ * never marked, since it ends within the cut: every step that starts in front of its surface is sampled on every frame at any share,
+ * its last step cut at the surface, so it is fogged by the fog of its own metres on every frame (a mark there once came on one frame
+ * in sixteen, and every such pixel pulsed). A ray with no opacity within the cut gets the number it got before (its sums are the old
+ * sums, its mark 0). One rule for the card and the node tests.
  */
 export function historyPointOf<N>(o: JumpOps<N>, pastD: N, pastW: N, allW: N, endD: N, cut: N): N {
   const point = o.keep(o.pick(o.gt(pastW, o.k(1e-3)), endD, o.div(pastD, o.max(pastW, o.k(1e-9)))));

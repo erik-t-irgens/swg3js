@@ -5,7 +5,8 @@
 // the approach's t16.y
 // and pl4.z (`nearBand`); the walked jitter's distance pl5.x (`holdFrom`). A frame's lane, never a dial's: tr.z, the walked jitter's
 // golden phase in the older commits and the far steps' phase now (`writeFarPhase`, by the frame's count, held by `cloud2016.test.ts`),
-// worked from each frame's own count, so it stays out of these comparisons. His march: gone whole, the lens's
+// worked from each frame's own count, so it stays out of these comparisons; and t11.w, the cabin wave's inside reach, written each
+// frame from where the camera stands (`cloudCabin.test.ts`). His march: gone whole, the lens's
 // steps and the fine walk's search (t7), the sun's glow (t8), the held jitter's distance, the clear map's stride and the fine step in
 // cloud (t12) and the walk's allowance (t16); written no longer, the far step (t1.x), the clear growth (t2.x), the grow share (t0.w),
 // the walk's empties and thin cloud (t13.xy) and the held smoothing and the walk's depth (t14.yzw); and written anew, his march's
@@ -40,8 +41,11 @@
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
 const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
-/** The lanes each frame works from its own count (the far steps' phase), never compared between two frames. */
-const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z']);
+/**
+ * The lanes each frame works from its own count (the far steps' phase) or its own place (the cabin wave's inside reach, t11.w, from the
+ * frame's `insideReach`: nought outside every hull and building), never compared between two frames.
+ */
+const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z', 'u.t11.w']);
 /** The steps the march reads, written by `writeWayInto` alone. */
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The light's lanes the droplets' fit writes, a writer the older commits did not have (l2.xyz, l13.x). */

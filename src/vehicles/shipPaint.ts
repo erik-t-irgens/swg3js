@@ -16,6 +16,7 @@ import type { Img, Recipe } from '../player/texrender.ts';
 import { decodePng } from '../player/png.ts';
 import { clampVariable, paintIsDefault, type FitPaint, type PaintVariable } from './shipFit.ts';
 import type { PaintImg, PaintRecipe } from './paintJob.ts';
+import { isSeeInside, markSeeInside } from '../sky/air/airHazeMath.ts';
 
 export interface PaintHooks {
   /** Join the world's material schemes and compile a mesh at a time (World.vehiclePrepare; the preview's own compile). */
@@ -194,6 +195,9 @@ export class ShipPaint {
         if (!src || !this.isPaint(src) || this.copies.has(src)) continue;
         const copy = src.clone();
         copy.userData = { ...src.userData };
+        // The cabin wave: a room's copy keeps its source's inside mark (an own field, which `clone` does not carry), so a painted
+        // room still clears the clouds in front of it and builds the program its source built.
+        if (isSeeInside(src)) markSeeInside(copy);
         this.copies.set(src, copy);
         const name = lower(copy.name ?? '');
         (this.copiesByName.get(name) ?? this.copiesByName.set(name, []).get(name)!).push(copy);

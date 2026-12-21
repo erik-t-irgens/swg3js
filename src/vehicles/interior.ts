@@ -15,6 +15,7 @@ import { surfaces } from '../world/surfaces';
 import { LIFT_CELL, liftStops, stopAt, type LiftStop } from '../world/lifts';
 import type { Vehicle } from './vehicle';
 import { cellIndexOf, cellNameOf, ownCellIndex } from './cells.ts';
+import { markSeeInside } from '../sky/air/airHazeMath.ts';
 
 /** What the ships manifest says of an interior model: its cells and bounds, as a pack model carries them. */
 export interface InteriorDef {
@@ -319,13 +320,16 @@ export class ShipInterior {
   static async load(vehicle: Vehicle, url: string, def: InteriorDef, gravity: number, opts: { hidden?: boolean; prepare?: (roots: THREE.Object3D[]) => Promise<void> } = {}): Promise<ShipInterior> {
     const gltf = await surfaces.withPlugin(new GLTFLoader()).loadAsync(url);
     // Rooms are never rained on: every material is marked dry before the scan can meet it (each
-    // load parses its own file, so nothing outside these rooms shares them).
+    // load parses its own file, so nothing outside these rooms shares them). The cabin wave: and each is
+    // marked as the ship's inside (`markSeeInside`) before the preparation below builds its programs,
+    // so the clouds carry none in front of these rooms while the camera is among them.
     const mine: THREE.Material[] = [];
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
         mat.userData.dry = true;
+        markSeeInside(mat);
         if (!mine.includes(mat)) mine.push(mat);
       }
     });

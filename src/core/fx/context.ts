@@ -38,6 +38,12 @@ export interface FxFrameInput {
   portalView: boolean;
   /** The camera is among the rooms of the ship the player is aboard: first person aboard, or inside the rooms' bounds in the hull's frame. */
   cameraInHull: boolean;
+  /**
+   * The cabin wave: how far from the camera a surface marked inside (a building's rooms, a ship's rooms and its cockpit frame) may stand
+   * and still be the inside the camera is in, metres: the building's width while the camera is in one, the rooms' box while it is among
+   * a ship's rooms, the hull's box at a cockpit's eye; nought (or absent) elsewhere. The clouds carry none in front of such a surface.
+   */
+  insideReach?: number;
   inside: boolean;
   aboard: boolean;
   space: boolean;
@@ -207,6 +213,8 @@ export interface FxFrameContext {
   portalView: boolean;
   /** The camera is among the rooms of the ship the player is aboard. */
   cameraInHull: boolean;
+  /** The cabin wave: the frame input's `insideReach`, metres (nought where it is absent). */
+  insideReach: number;
   inside: boolean;
   aboard: boolean;
   space: boolean;
@@ -312,6 +320,8 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     sun: null,
     portalView: false,
     cameraInHull: false,
+    // Begun as a fraction (a field begun as a whole number boxes every fraction written after it), then nought.
+    insideReach: 0.5,
     inside: false,
     aboard: false,
     space: false,
@@ -356,11 +366,22 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     sunStore: { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, screen: new THREE.Vector2(0.5, 0.5), behind: false, fade: 0 },
   };
   ctx.groundSky = GROUND_SKY;
+  ctx.insideReach = 0;
   return ctx;
 }
 
 /** Over a planet, depth past this is the sky to the god rays with no far ground's rings drawn (`passes.ts`'s since the effects began). */
 export const GROUND_SKY = 2500;
+
+/**
+ * The inside reach of a box the camera is in (`FxFrameInput.insideReach`), metres of the world: its diagonal (`dx`, `dy`, `dz`, its
+ * sides in its own frame) times the largest of its group's scales (`scale`, signed or not), so a hull drawn larger reaches as far as
+ * it is drawn. Pure; allocates nothing.
+ */
+export function boxReachOf(dx: number, dy: number, dz: number, scale: { readonly x: number; readonly y: number; readonly z: number }): number {
+  const k = Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+  return Math.sqrt(dx * dx + dy * dy + dz * dz) * k;
+}
 
 /** Take the frame as the game has just drawn it. Called once, before anything decides whether it draws. */
 export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: THREE.Vector2): void {
@@ -413,6 +434,8 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
 
   ctx.portalView = input.portalView;
   ctx.cameraInHull = input.cameraInHull;
+  const ir = input.insideReach;
+  ctx.insideReach = ir !== undefined && ir > 0 ? ir : 0;
   ctx.inside = input.inside;
   ctx.aboard = input.aboard;
   ctx.space = input.space;

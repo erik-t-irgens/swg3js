@@ -4,7 +4,8 @@
 //
 //   1. **The march** (one full-screen draw into the trace, the display's own width and height, capped by a ray budget,
 //      `traceSizeOf`): each trace pixel's ray from the lens, through the scene's depth (the farthest of the scene's
-//      pixels under it: mountains, ships and rooftops cut it; indoors the walls stop it), walking only the height bands of the layers
+//      pixels under it: mountains, ships and rooftops cut it, its last step cut at them; a ray that ends on a surface marked inside the
+//      room or hull the camera is in, within its reach, carries no cloud: the cabin wave), walking only the height bands of the layers
 //      that are on (the contract's `band`s, sorted and merged), jumping the gaps between them, in even steps over the bands' own
 //      length within `evenReach` (his) and far steps past it, ended at a thousandth's transmittance or the reach. At each
 //      sample every layer whose band holds it is read from the map and shaped by his cut on our map (`cutLayerOf`, `cloudRecipe.ts`;
@@ -250,9 +251,10 @@ export interface CloudMarchUniforms {
   /**
    * Pass 3, W2b part C: (the metres the map's base channel spans either way, `CLOUD_FEED.baseScale`; free (the W2b fix 2's `growOverTops`
    * stood here, out with the growth it fed and the density's count of the cover met it set); the steady samples' reach, `steadyNear`
-   * times the scale (`steadyShareOf`; `growSearch`'s lane once, which no program read from that one's drop until this); 0): each
-   * heap's own base read from the map's first slice's b, its x the only lane the density and the light form read, its z the march's
-   * two leads alone.
+   * times the scale (`steadyShareOf`; `growSearch`'s lane once, which no program read from that one's drop until this); the cabin
+   * wave's inside reach, metres (the frame's `insideReach`, nought outside every hull and building), written each frame by `prepare`):
+   * each heap's own base read from the map's first slice's b, its x the only lane the density and the light form read, its z the
+   * march's two leads alone, its w the march's inside test alone.
    */
   t11: THREE.Vector4;
   /**
@@ -1714,6 +1716,11 @@ const notFinite = (x: Any): Any => floatBitsToUint(x).bitAnd(uint(0x7f800000)).e
 /** What a march graph reads beside the kept numbers: the scene's depth, the noise, the map's face. */
 export interface MarchSources {
   depth: THREE.Texture;
+  /**
+   * The cabin wave: the scene's see-through layer (`airSee.ts`), whose alpha's sign marks a surface inside (under nought: a building's
+   * rooms, a ship's rooms and cockpit frame), read at the depth's four texels.
+   */
+  see: THREE.Texture;
   reversed: boolean;
   noise: CloudNoise;
   face: CloudMapFace;
@@ -1876,6 +1883,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const RU = g(CLOUD_RU.ru);
   const QS = g(CLOUD_RU.qs);
   const depth = texture(s.depth);
+  // The cabin wave: the scene's see-through layer, its alpha's sign the inside mark (`airSee.ts`), read where the depth is.
+  const see = texture(s.see);
   const curl = texture(s.noise.curl);
   // The blue-noise mask the far steps' fraction is read from (its value plus the far phase, `jit`), and each four by four tile's shift
   // of its near start shares (its value at the tile's place, `tileShareOf`).
@@ -2015,25 +2024,40 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const ndc = ndcOf(st).toVar('swgCloudNdc');
     const dir = normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1))).toVar('swgCloudDir');
     // The scene under this trace pixel: the farthest of the four scene pixels round its middle (the sky's, if any), so a ray
-    // over a roof's edge is marched to the sky and the composite's depth match gives the roof its own.
+    // over a roof's edge is marched to the sky and the composite's depth match gives the roof its own. The cabin wave: and that
+    // farthest pixel's place (the last of equals), where the inside test below reads its mark.
     const q = floor(st.mul(P1.zw).sub(0.5));
     const far = float(0).toVar('swgCloudFar');
+    const farAt = ivec2(0).toVar('swgCloudFarAt');
     for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= 1; i++) {
         const at = ivec2(clamp(q.add(vec2(i, j)), vec2(0), P1.zw.sub(1)));
         const dz = float(depth.load(at).x);
         const dist = select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(viewZ(dz, P0.x, P0.y, s.reversed), ndc, P1));
+        farAt.assign(select(dist.greaterThanEqual(far), at, farAt));
         far.assign(max(far, dist));
       }
     }
     const maxT = min(far, T1.y).toVar('swgCloudMaxT');
+    // The cabin wave: a ray that ends on a surface marked inside (the see-through layer's sign under nought at that farthest pixel: a
+    // building's rooms, a ship's rooms and its cockpit frame, `markSeeInside`), within the inside's reach of the camera (T11.w, the
+    // frame's `insideReach`: nought, so never, unless the camera is in a ship's rooms, at a cockpit's eye or in a building), carries no
+    // cloud. The air in a closed room or cockpit holds none, and the clouds' light never sees the hull (`regroup\cause-inside.md`). Its
+    // end is still the surface's, so the history and the composite take it as any ray that met no cloud. Rays through the glass (it
+    // writes no depth: the outdoors behind it is the farthest pixel) and every ray while the camera is outside march as before, so the
+    // hull cuts no hole in the cloud seen from without. The layer is read once, at that pixel, and only for a ray that ends within the
+    // reach (none outdoors); it is a nearest picture read by `load`, so it takes no sampler.
+    const inside = float(0).toVar('swgCloudInside');
+    If(far.lessThan(T11.w), () => {
+      inside.assign(select(float(see.load(farAt).w).lessThan(0), float(1), float(0)));
+    });
     const camY = P0.z;
     // A point's world height (the decks are flat: the look wave's curved decks, `curveRadius`, shipped off and were removed in
     // the shape rebuild's step 2).
     const heightOf = (q: Any): Any => camY.add(q.y);
     // The bands along the ray: each one's stretch of it (t0, t1) within the band's own reach, empty where the band is not or the ray
     // misses it. His part 2: the stretches are not cut at the scene's surface, so a ray's even steps are the same length whatever
-    // stands in front of the clouds; the march stops at the surface (`maxT`) as it walks.
+    // stands in front of the clouds; the march stops at the surface (`maxT`) as it walks, its last step cut there (the loop's end).
     const bands = int(face.frame.y);
     const iv: Any[] = [];
     const tEnter = float(1e9).toVar('swgCloudTIn');
@@ -2146,11 +2170,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const farN = int(T1.x);
     const endT = min(maxT, iv.reduce((a: Any, v: Any) => max(a, v.y), float(0))).toVar('swgCloudEndT');
     // The sample along the ray (the entry to start), the rest of its step past it (in-band metres: the next step starts there), and
-    // its step's length (the even step, then each far one's own); the end of the band it stands in.
+    // its step's length (the even step, then each far one's own); the end of the band it stands in, and its start (the entry, then
+    // each band the sample is carried into: the last step's cut sample is held in it, below).
     const t = float(tEnter).toVar('swgCloudTT');
     const rest = float(0).toVar('swgCloudRest');
     const dsNow = float(ds).toVar('swgCloudDsNow');
     const bandEnd = float(-1).toVar('swgCloudEnd');
+    const bandFrom = float(tEnter).toVar('swgCloudBandFrom');
     for (const v of iv) {
       If(tEnter.greaterThanEqual(v.x).and(tEnter.lessThan(v.y)), () => {
         bandEnd.assign(v.y);
@@ -2161,7 +2187,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // the step's index along the ray is the loop's plus these).
     const jumpAt = jump ? float(0).toVar('swgCloudJumpAt') : null;
     const skipped = jump ? int(0).toVar('swgCloudSkipped') : null;
-    If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)), () => {
+    If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {
       Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
         // The empty-air jump (3 December, `cloudJump.ts`; in the program with it written in alone): where the map's
         // bound proves the air ahead empty in every layer, the ray takes its own steps dry over it (no density read: the steps it skips
@@ -2239,12 +2265,26 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const none = nx.greaterThan(1e8);
           t.assign(select(none, float(1e9), nx.add(t.sub(bandEnd))));
           bandEnd.assign(select(none, float(2e9), ne));
+          bandFrom.assign(nx);
         });
-        // ...and the ray ends past its last band or at the scene's surface.
-        If(t.greaterThanEqual(maxT), () => {
+        // ...and the ray ends past its last band or at the scene's surface: once its step starts there (the sample less its lead).
+        // The cabin wave, its cause 1: the last step is cut at the surface, as the march before his cut it (dbe428c's stretches and
+        // steps held to the scene's surface): a step that reaches past it counts only the metres up to it (`cut`), and its sample sits
+        // its own share into those metres (the share it took of its whole step: at its step's start within the steady samples' reach,
+        // `steadyShareOf`), so a sample behind the surface whose step starts in front of it is counted too. A step carried over a gap
+        // between bands is placed past the gap whole, so its share of the metres cut may fall before the band it was carried into,
+        // in the gap, where nothing is counted: that sample is held to the band's start (`bandFrom`). Every step that ends at or before
+        // the surface is the step it was, to the bit (`over` nought: its whole length, its own sample, the place less nought, which never
+        // stands before its band). Uncut, the one sample before a wall counted its whole step's fog and light, 47 m on a level ray
+        // however near the wall stood. (Nine operations a step, no branch and no read: the sample's place is its own less its lead's
+        // share of the metres cut, the same as its step's start plus its share of the metres left.)
+        const stepFrom = t.sub(lead).toVar('swgCloudFrom');
+        If(stepFrom.greaterThanEqual(maxT), () => {
           Break();
         });
-        const tm = float(t).toVar('swgCloudTm');
+        const over = max(t.add(rest).sub(maxT), 0).toVar('swgCloudOver');
+        const cut = dsNow.sub(over).toVar('swgCloudCut');
+        const tm = max(t.sub(lead.mul(over).div(len)), bandFrom).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4).
@@ -2427,8 +2467,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const amb = amb0.mul(ambientDepthOf(SHAPE_NODE, plookL, dimP));
           // The colour wave: the ground's light up into the base, fading to none at the layer's top.
           const S = Ls.mul(dl).add(amb).add(bounce.mul(float(1).sub(dY))).mul(L2.w).toVar('swgCloudS');
-          const add = stepLightOf(LIGHT_NODE, S, sig, dsNow);
-          const e = exp(sig.mul(dsNow).negate()).toVar('swgCloudE');
+          // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
+          const add = stepLightOf(LIGHT_NODE, S, sig, cut);
+          const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');
           L.addAssign(add.mul(T));
           // His reprojection point (part 11): the step's own opacity weighs its distance and its layer's drift (the contract's s3.zw, m/s);
           // past the near cut alone for the point (wave 6).
@@ -2466,13 +2507,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, Tout)), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
-  // (Its pictures: the scene's depth, the blue noise of the far jitter and tiles' turns, the curl, the map's rings near and far and their
-  // third slices, the storms' pages, his recipe's shape, detail and curl, the air's transmittance and multiple-scattering tables, and a
-  // bake program's bake: by its code 13 textures and 11 samplers, a bake program 14 and 12. The count is the program's own as the census
-  // reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until then; nothing draws by it.
-  // The start, C2's 15 and 13, was counted before three layers took two noise volumes from the march; the census replaces it once the
-  // march lands.)
-  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue } });
+  // (Its pictures: the scene's depth and its see-through layer (the cabin wave's inside mark), the blue noise of the far jitter and tiles'
+  // turns, the curl, the map's rings near and far and their third slices, the storms' pages, his recipe's shape, detail and curl, the air's
+  // transmittance and multiple-scattering tables, and a bake program's bake: by its code 14 textures and 11 samplers, a bake program 15
+  // and 12 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The count is the
+  // program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until
+  // then; nothing draws by it. The start, C2's 15 and 13, was counted before three layers took two noise volumes from the march; the
+  // census replaces it once the march lands.)
+  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue, see } });
 }
 
 // ---------------------------------------------------------------- the composite's graph
@@ -2824,13 +2866,13 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     // Step 6: the tier's light reads (every one at High and Ultra).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
-    this.marchG = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
+    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
     // The empty-air jump: the same march with the jump written in, drawn while its lane is on.
-    this.marchJump = marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
+    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
-      const bs = { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
+      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
       this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
       this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
@@ -3126,15 +3168,15 @@ export class GpuCloudPass implements FxPass {
     const jobs: Promise<unknown>[] = [];
     // Row 24a: only the programs that change are built (the bake moved alone keeps today's program, and the other way round).
     const plainSame = want === this.reads && this.marchG !== null && this.marchJump !== null;
-    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
+    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
     // (The empty-air jump: its twin made again with its program, the same rule.)
-    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
+    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
     // (A bake program takes its live steps from the bake's number alone: the tier's light reads build nothing of it.)
     const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
     let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
-      const bs = { depth, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
+      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
       bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
       bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
       jobs.push(this.bakeComputesReady());
@@ -3181,7 +3223,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    const s = { depth, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
+    const s = { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
     const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
     const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES.depths }, reads, calmOf(bakeVariantOf(bake))) : null;
     // (The empty-air jump: each calm twin's own twin with the jump.)
@@ -3426,6 +3468,12 @@ export class GpuCloudPass implements FxPass {
     writeEvolveKept(u);
     // Pass 3, W2b part C: the map's base channel's scale, as the run packed the map this frame.
     u.t11.x = CLOUD_FEED.baseScale;
+    // The cabin wave: the inside's reach this frame (the frame's `insideReach`, metres of the world, never the clouds' scale: how far
+    // from the camera a surface marked inside may stand and be the inside it is in; nought outside every hull and building, where no
+    // ray is cleared), in t11.w, a lane of a vector the march already binds that no program read before it. Held to nought or more here
+    // as well as in `updateContext`: the clouds' suites hand the pass contexts built by hand, without the field.
+    const ir = ctx.insideReach;
+    u.t11.w = ir > 0 ? ir : 0;
     this.frameNo++;
     // The jitter's switch (the far steps' phase, `tr.z`, is written with the frame's place below, `prepareReuse`).
     u.tr.w = CLOUD_TUNE.jitter;
@@ -3632,7 +3680,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES.depths : undefined }, p.reads, p.variant);
+    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES.depths : undefined }, p.reads, p.variant);
     const ga = make(a);
     const gb = make(b);
     const jobs: Promise<unknown>[] = [];
@@ -3973,6 +4021,9 @@ export class GpuCloudPass implements FxPass {
         ...CLOUD_REUSE_STATS,
       },
       graphs: { march: this.marchG !== null, composite: this.compG !== null, resolve: this.resolveG !== null, motion: this.motionG !== null, landed: this.landed },
+      // The cabin wave: the inside's reach the last frame wrote (t11.w, metres: nought outside every hull and building, where no ray is
+      // cleared; else how far off a surface marked inside may stand and carry no cloud in front of it).
+      inside: { reach: +CLOUD_U.t11.w.toFixed(1), on: CLOUD_U.t11.w > 0 },
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
