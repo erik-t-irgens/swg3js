@@ -45,6 +45,13 @@ export const SHAPE_NUM: ShapeOps<number> = {
 };
 
 /**
+ * The night's window, as one over the casting sun's sine: the night eases in as the sun goes 0 to 6 degrees down (its sine 0 to
+ * -1 / `NIGHT_EASE`). Not a dial: the night drama's ease (`nightDrama`, the march's frame) and the moon's light spread over its lit part
+ * (`cloudLitPhase.ts`' gate) both read it, so the two move together.
+ */
+export const NIGHT_EASE = 10;
+
+/**
  * The look of every layer: the owner's dials (each with its start and reason; `__debug.clouds({ tune: { look } })` and the
  * debug menu's `clouds` sliders move them, read by the card once a render). The extinction's and the light by depth's dials are
  * `PROFILE_LOOK` (`cloudProfile.ts`); the cut's, `RECIPE_TUNE` (`cloudRecipe.ts`).

@@ -7,7 +7,9 @@
 //      (a Vogel disc, the WebGL pass's 24 made 16 by the design), open where the depth lies at or beyond the distance the sky
 //      draws it at, times the cloud sheets' own alpha along its line, times how bright the source looks on the screen (its
 //      light a steradian, `FLARE_SEEN`, times the eye's exposure and the player's, between `FLARE_AIR.seenFrom` and `seenTo`:
-//      a sun under the land or a moon in the day's blue flares none), smoothed against last frame's.
+//      a sun under the land or a moon in the day's blue flares none), smoothed against last frame's. (The moon wave, M2: where the
+//      source hands its body's own disc and lit side in, the night body under an applied system, the clouds are read over the lit
+//      part of that disc and its brightness is judged after them.)
 //   2. **The elements**: the WebGL pass's instanced quads at half size (a core glare, a veil, a starburst, a streak and seven
 //      ghosts a source), each faded in its vertex graph by the visibility just drawn, so nothing is read back.
 //   3. **The composite**: the elements laid on the picture under the knee and the ceiling in the light the screen shows (the
@@ -29,7 +31,8 @@ import { singleSampled } from '../../core/gpu/gpuSsao.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
 import { FLARE_SEEN } from './flareSources.ts';
 import { FLARE_AIR } from './nightTune.ts';
-import { CLOUD_TRACE } from '../clouds/cloudMarch.ts';
+import { CLOUD_TRACE, LIT_NODE } from '../clouds/cloudMarch.ts';
+import { litWeightOf } from '../clouds/cloudLitPhase.ts';
 import { CLOUD_DRAW } from '../clouds/cloudTune.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -93,6 +96,8 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
   const rate = ref(u.uRate);
   const src = refEach(u.uSource);
   const srcDir = refEach(u.uSourceDir);
+  // The moon wave (M2): each source's own disc and lit side (`litPx`, `litX`, `litY`, `litK`; nought pixels where not known).
+  const srcLit = refEach(u.uSourceLit);
   const lods = refEach(u.uCloudLod);
   const cam = ref(u.uCameraPos);
   const cl = refEach(u.uCloud);
@@ -109,6 +114,7 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
     const slot = int(floor(uv().x.mul(MAX_FLARE_SOURCES))).toVar('swgFlareSlot');
     const s = vec4(pick(slot, src)).toVar('swgFlareS');
     const sd = vec4(pick(slot, srcDir)).toVar('swgFlareSd');
+    const sl = vec4(pick(slot, srcLit)).toVar('swgFlareSl');
     const lod = vec4(pick(slot, lods)).toVar('swgFlareLod');
     const was = float(prev.load(ivec2(slot, 0)).x).toVar('swgFlarePrev');
     // Every cloud sheet read at the top, before anything branches, along the source's line at its own mip level.
@@ -128,6 +134,11 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
     const cloudT = float(trace.sample(vec2(clamp(s.x, 0, 1), clamp(float(1).sub(s.y), 0, 1))).level(0).w).toVar('swgFlareCloudT');
     const open = float(0).toVar('swgFlareOpen');
     const clear = float(1).toVar('swgFlareClear');
+    // The moon wave (M2): the trace's T over the lit part of the body's own disc (each tap of the same Vogel disc over its own radius,
+    // weighed by whether that place of the disc is lit, `litWeightOf`), and the weights' sum; used where the source hands its disc in.
+    const litT = float(0).toVar('swgFlareLitT');
+    const litW = float(0).toVar('swgFlareLitW');
+    const litOn = sl.x.greaterThan(0.5).and(marching.greaterThan(0.5));
     If(s.w.greaterThan(0.5), () => {
       const centre = s.xy.mul(viewport);
       const skyDist = max(sd.w, 1);
@@ -136,6 +147,14 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
         const fi = float(i).toVar('swgFlareI');
         const r = sqrt(fi.add(0.5).div(N)).mul(s.z);
         const a = fi.mul(GPU_FLARE.golden);
+        If(litOn, () => {
+          const w = vec2(cos(a), sin(a)).mul(sqrt(fi.add(0.5).div(N))).toVar('swgFlareLitAt');
+          const lw = float(litWeightOf(LIT_NODE, w.x, w.y, sl.y, sl.z, sl.w)).toVar('swgFlareLitWeight');
+          const lp = centre.add(w.mul(sl.x));
+          const lt = float(trace.sample(vec2(clamp(lp.x.div(viewport.x), 0, 1), clamp(float(1).sub(lp.y.div(viewport.y)), 0, 1))).level(0).w);
+          litT.addAssign(lw.mul(clamp(lt, 0, 1)));
+          litW.addAssign(lw);
+        });
         const px = centre.add(vec2(cos(a), sin(a)).mul(r)).toVar('swgFlarePx');
         const inside = px.x.greaterThanEqual(0).and(px.y.greaterThanEqual(0)).and(px.x.lessThan(viewport.x)).and(px.y.lessThan(viewport.y));
         const ndc = floor(px).add(0.5).div(viewport).mul(2).sub(1);
@@ -152,10 +171,15 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
       open.divAssign(N);
       const sheets = float(1).sub(covers[0]).mul(float(1).sub(covers[1])).mul(float(1).sub(covers[2])).mul(float(1).sub(covers[3]));
       clear.assign(select(marching.greaterThan(0.5), clamp(cloudT, 0, 1), sheets));
+      // The moon wave (M2): over the body's lit part where it hands its disc in and the march drew (the centre's where no tap fell lit).
+      If(litOn.and(litW.greaterThan(1e-3)), () => {
+        clear.assign(litT.div(litW));
+      });
     });
-    // How bright the source looks on the screen: its light a steradian times the eye's exposure and the player's (`band.z`).
+    // How bright the source looks on the screen: its light a steradian times the eye's exposure and the player's (`band.z`); with the
+    // body's disc handed in (the moon wave, M2), its light after the cloud (times what gets through over its lit part), else as it was.
     const shown = pick(slot, [radiance.x, radiance.y]).mul(eyeExposureNode()).mul(band.z);
-    const seen = smoothstep(band.x, max(band.y, band.x.add(1e-3)), shown);
+    const seen = smoothstep(band.x, max(band.y, band.x.add(1e-3)), shown.mul(select(litOn, clear, float(1))));
     const raw = open.mul(clear).mul(seen);
     const k = select(raw.greaterThan(was), rate.x, rate.y);
     return vec4(clamp(mix(was, raw, k), 0, 1), open, clear, 1);

@@ -8,7 +8,7 @@
 // No three's WebGPU build here (only its core's vectors in the records): the world calls it on WebGPU under our sky.
 import type { FxSkyLight } from '../../core/fx/lensFlare.ts';
 import type { AirFrame } from '../air/airApi.ts';
-import { angularRadius, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES } from '../../core/fx/flareMath.ts';
+import { angularRadius, bodyDiscRadius, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES } from '../../core/fx/flareMath.ts';
 import { casterOf, secondOf } from '../stars.ts';
 import { FLARE_AIR } from './nightTune.ts';
 
@@ -116,6 +116,16 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
   o.alpha = up && m > 1e-30 ? 1 : 0;
   // The light's luminance, the seen gate's numerator on every path.
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // The moon wave (M2): the night body's own disc and the way to its star, under an applied system (`litRadius`, `litWay`), whatever
+  // `FLARE_AIR.body` says of where the flare's disc and glow come from: the occlusion reads the clouds over its lit part and the seen
+  // gate reads its light after them. Nought on every other path (the suns, SWG's own moon), which reads as before.
+  const lw = o.litWay;
+  if (body === Body.Moon && f.nightSizeDeg > 0 && lw) {
+    o.litRadius = bodyDiscRadius(f.nightSizeDeg, f.nightDiscFill);
+    lw.x = f.nightLit.x;
+    lw.y = f.nightLit.y;
+    lw.z = f.nightLit.z;
+  } else o.litRadius = 0;
   // Each body's numbers on a path of its own: one choice of three records' fields feeding one store made a number a frame
   // (measured: 16 B, `nightAlloc.test.ts`), each store fed one field does not.
   if (body === Body.Moon && FLARE_AIR.body > 0.5 && f.nightSizeDeg > 0) {
@@ -126,7 +136,7 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
     // SWG's moon's square (a glow sprite's size goes with its body's). Its light is its own part of the night's, so the seen gate
     // reads its own surface brightness; and a body whose disc is wider than `FLARE_AIR.maxDeg` across flares as a veil only.
     const square = Math.tan((f.nightSizeDeg * Math.PI) / 360);
-    const disc = Math.atan(square * f.nightDiscFill);
+    const disc = bodyDiscRadius(f.nightSizeDeg, f.nightDiscFill);
     o.discRadius = disc;
     o.glowRadius = (d.moonGlow * square * DISC_FILL) / Math.tan(d.moonRadius);
     o.weight = FLARE_AIR.moonWeight;

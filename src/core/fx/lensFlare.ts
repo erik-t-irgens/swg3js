@@ -57,6 +57,14 @@ export interface FxSkyLight {
    * source, `flareSources.ts`), 0 or absent the whole flare. Only the air's night slot writes 1.
    */
   veil?: number;
+  /**
+   * The moon wave (M2): the body's own disc (angular radius, radians), over whose lit part the occlusion reads the clouds' trace and
+   * whose light after the cloud the seen gate reads; nought or less, or absent, where the body's lit side is not known (the sun, SWG's
+   * own moon), which reads as before. Only the air's night slot writes it, under an applied star system.
+   */
+  litRadius?: number;
+  /** The moon wave (M2): the way from the body to its star (unit; its lit side and its phase), beside `litRadius`. */
+  readonly litWay?: THREE.Vector3;
 }
 
 /** One cloud sheet as the sky drew it this frame. */
@@ -79,7 +87,8 @@ export interface FxCloudLayer {
 export function createSkyLights(n: number): FxSkyLight[] {
   const out: FxSkyLight[] = [];
   for (let i = 0; i < n; i++) {
-    out.push({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity, veil: 0 });
+    // (`litRadius` begun as a fraction that reads as none, nought or less: a field begun whole boxes every fraction written after it.)
+    out.push({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity, veil: 0, litRadius: -0.5, litWay: new THREE.Vector3(0.5, 0.5, 0.5) });
   }
   return out;
 }
@@ -158,6 +167,15 @@ interface FlareSlot {
   star: boolean;
   /** Small fixes 1, item 2: 1 draws the veil alone (the source's `veil`), 0 the whole flare. */
   veil: number;
+  /**
+   * The moon wave (M2): the body's own disc in pixels (nought where its lit side is not known: the occlusion reads as before), its lit
+   * side's way across the screen (unit, the pass's pixels, y up) and `k`, the lit part's edge across the disc's middle (`L . c`: the
+   * disc's place at (u along the lit way, v across it, in its radii) is lit where u is over k sqrt(1 - v^2)).
+   */
+  litPx: number;
+  litX: number;
+  litY: number;
+  litK: number;
   /** Mip level per cloud layer. */
   readonly cloudLod: THREE.Vector4;
   readonly tint: THREE.Color;
@@ -183,6 +201,9 @@ export interface FlareProbe {
 
 const CLIP = new THREE.Vector4();
 const VIEW_DIR = new THREE.Vector3();
+// The moon wave (M2): the body's way and its lit way in view space, kept (the projection's work a frame makes nothing).
+const LIT_C = new THREE.Vector3();
+const LIT_E = new THREE.Vector3();
 const SAVED = new THREE.Color();
 const ZERO2 = new THREE.Vector2();
 const FADE_NONE = new THREE.Vector2(0, 1);
@@ -483,6 +504,7 @@ export class LensFlarePass implements FxPass {
     for (let i = 0; i < MAX_FLARE_SOURCES; i++) {
       this.slots.push({
         on: false, uvX: 0.5, uvY: 0.5, x: 0, y: 0, intensity: 0, tapPx: 1.5, discH: 0, glowH: 0, skyDepth: 1, ghostGain: 0, star: false, veil: 0,
+        litPx: 0.5, litX: 0.5, litY: 0.5, litK: 0.5,
         cloudLod: new THREE.Vector4(), tint: new THREE.Color(1, 1, 1), dir: new THREE.Vector3(0, 1, 0),
       });
     }
@@ -513,6 +535,8 @@ export class LensFlarePass implements FxPass {
         uRate: { value: new THREE.Vector2(1, 1) },
         uSource: { value: vec4s(MAX_FLARE_SOURCES) },
         uSourceDir: { value: vec4s(MAX_FLARE_SOURCES) },
+        // The moon wave (M2): each source's own disc and lit side (`litPx`, `litX`, `litY`, `litK`), read by the WebGPU occlusion alone.
+        uSourceLit: { value: vec4s(MAX_FLARE_SOURCES) },
         uCloudLod: { value: vec4s(MAX_FLARE_SOURCES) },
         uCameraPos: { value: new THREE.Vector3() },
         uCloud: { value: vec4s(MAX_CLOUD_LAYERS) },
@@ -664,6 +688,27 @@ export class LensFlarePass implements FxPass {
       s.veil = (L.veil ?? 0) > 0.5 ? 1 : 0;
       s.tint.copy(L.color);
       s.dir.copy(L.dir);
+      // The moon wave (M2): the body's own disc and its lit side on the screen, where the source hands them in (the air's night slot
+      // under an applied system); elsewhere nought, and the occlusion reads as before.
+      const lw = L.litWay;
+      const lr = L.litRadius ?? 0;
+      if (lr > 0 && lw) {
+        s.litPx = discPixels(lr, ctx.tanHalfFov.y, ctx.height);
+        const k = lw.x * L.dir.x + lw.y * L.dir.y + lw.z * L.dir.z;
+        s.litK = k < -1 ? -1 : k > 1 ? 1 : k;
+        // The lit way laid flat across the disc (`litWay` less its part along the body), and its way on the screen: the projection's
+        // change at the body's place along it (view space: x and y over -z), in the pass's pixels (y up; the pixels square).
+        const C = LIT_C.copy(L.dir).transformDirection(ctx.view);
+        LIT_E.x = lw.x - k * L.dir.x;
+        LIT_E.y = lw.y - k * L.dir.y;
+        LIT_E.z = lw.z - k * L.dir.z;
+        const E = LIT_E.transformDirection(ctx.view);
+        const sx = C.x * E.z - E.x * C.z;
+        const sy = C.y * E.z - E.y * C.z;
+        const sl = Math.sqrt(sx * sx + sy * sy);
+        s.litX = sl > 1e-12 ? sx / sl : 1;
+        s.litY = sl > 1e-12 ? sy / sl : 0;
+      } else s.litPx = 0;
       for (let k = 0; k < MAX_CLOUD_LAYERS; k++) {
         const layer = k < cloudCount ? clouds![k] : null;
         s.cloudLod.setComponent(k, layer ? cloudLod(layer.altitude, ctx.cameraPos.y, L.dir.y, L.discRadius, layer.repeat, layer.texels) : 0);
@@ -687,11 +732,13 @@ export class LensFlarePass implements FxPass {
     (o.uCameraPos.value as THREE.Vector3).copy(ctx.cameraPos);
     const src = o.uSource.value as THREE.Vector4[];
     const srcDir = o.uSourceDir.value as THREE.Vector4[];
+    const srcLit = o.uSourceLit.value as THREE.Vector4[];
     const lods = o.uCloudLod.value as THREE.Vector4[];
     for (let i = 0; i < MAX_FLARE_SOURCES; i++) {
       const s = this.slots[i];
       src[i].set(s.uvX, s.uvY, s.tapPx, s.on ? 1 : 0);
       srcDir[i].set(s.dir.x, s.dir.y, s.dir.z, s.skyDepth);
+      srcLit[i].set(s.on ? s.litPx : 0, s.litX, s.litY, s.litK);
       lods[i].copy(s.cloudLod);
     }
     const clouds = f.clouds;

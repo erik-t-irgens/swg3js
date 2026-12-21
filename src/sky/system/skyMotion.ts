@@ -359,6 +359,11 @@ export class SkyMotion {
   readonly sun: Dir3 = { x: 0, y: 0.5, z: -0.5 };
   readonly sun2: Dir3 = { x: 0, y: 0.5, z: -0.5 };
   readonly nightDir: Dir3 = { x: 0, y: -0.5, z: 0.5 };
+  /**
+   * The moon wave (M1): the way from the night body to its star (its item's `light`, unit, the sky's frame: its lit side and its phase;
+   * straight up with none), for the clouds' light spread over its lit part (`cloudLitPhase.ts`).
+   */
+  readonly nightLight: Dir3 = { x: 0.5, y: 0.5, z: 0.5 };
   /** The share of the stars' light reaching the ground (an eclipse takes some), and each sun's own share left. */
   daylight = 0.5;
   sunShare = 0.5;
@@ -775,11 +780,19 @@ export class SkyMotion {
       this.nightDir.x = dir[n3];
       this.nightDir.y = dir[n3 + 1];
       this.nightDir.z = dir[n3 + 2];
+      // (The moon wave, M1: and the way from it to its star, `system.js`' own.)
+      const sl = st.light;
+      this.nightLight.x = sl[n3];
+      this.nightLight.y = sl[n3 + 1];
+      this.nightLight.z = sl[n3 + 2];
     } else {
       // No body up: the night light comes from straight under the land (the air sends nothing from there).
       this.nightDir.x = 0;
       this.nightDir.y = -1;
       this.nightDir.z = 0;
+      this.nightLight.x = 0;
+      this.nightLight.y = 1;
+      this.nightLight.z = 0;
     }
     this.night = st.night;
     // Each item's own turn now, a share of its own day.

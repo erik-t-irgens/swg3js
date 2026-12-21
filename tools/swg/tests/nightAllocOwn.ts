@@ -58,7 +58,8 @@ await night.warm();
 night.drawBake();
 const f = AIR.frame;
 f.level = 1e-6;
-const out: FxSkyLight[] = [0, 1].map(() => ({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity }));
+// (The moon wave's fixer: with `createSkyLights`' own fields, the body's disc and lit way among them, so the night slot's lit read runs.)
+const out: FxSkyLight[] = [0, 1].map(() => ({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity, veil: 0, litRadius: -0.5, litWay: new THREE.Vector3(0.5, 0.5, 0.5) }));
 const discs = airFlareDiscs('tatooine', { size: 0.6, glowSize: 1.2 }, { size: 0.4, glowSize: 0 });
 const st = new Float64Array(4);
 // The fixer of pass 2, wave 6: the stars' turn about an applied system's own axis (the Tatoo draft's) in every other stretch of
@@ -135,6 +136,10 @@ function frame(): void {
     FLARE_AIR.body = 1;
     f.nightSizeDeg = 2 + 70 * s * s;
     f.nightShare = 0.2 + 0.5 * c * c;
+    // (the moon wave: its way to its star turning, which the night slot hands the flare's lit read)
+    f.nightLit.x = c;
+    f.nightLit.y = 0.3;
+    f.nightLit.z = s;
     bodyFrames++;
   } else {
     FLARE_AIR.body = 0;

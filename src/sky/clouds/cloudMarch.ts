@@ -36,8 +36,9 @@ import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
-import { CLOUD_LOOK, type ShapeOps } from './cloudShape.ts';
+import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
+import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
@@ -104,7 +105,7 @@ export function blueNoiseTexture(): THREE.DataTexture {
 // (The mask is read for the far steps' fraction, and at each four by four tile's place for that tile's shift of its even steps' Bayer
 // shares, `tileShift`.)
 
-const { Break, Fn, If, Loop, abs, array, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, array, atan, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, inverseSqrt, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -163,6 +164,25 @@ export const LIGHT_NODE: LightOps<Any> = {
   exp: (a) => exp(a),
   sqrt: (a) => sqrt(a),
   mix: (a, b, t) => mix(a, b, t),
+};
+
+/**
+ * The moon wave (M1): the lit part's phase's operations over nodes (`cloudLitPhase.ts`' `LitOps`): the light's, and an arc tangent, a
+ * reciprocal root, a sign, a kept variable (a `var` assigned in place), a counted loop and a branch, so the march's graph is
+ * `litPhasesInto` itself.
+ */
+export const LIT_NODE: LitOps<Any> = {
+  ...LIGHT_NODE,
+  min: (a, b) => min(a, b),
+  atan2: (y, x) => atan(y, x),
+  rsqrt: (a) => inverseSqrt(a),
+  signOf: (a) => select(float(a).greaterThanEqual(0), float(1), float(-1)),
+  keep: (v) => {
+    const x = float(v).toVar();
+    return { get: () => x, set: (w) => x.assign(w) };
+  },
+  repeat: (n, body) => Loop({ start: int(0), end: int(n), type: 'int', condition: '<', name: 'lv' }, () => body()),
+  when: (x, body) => If(float(x).greaterThan(0), body),
 };
 
 // ---------------------------------------------------------------- the kept numbers the graphs read
@@ -271,6 +291,13 @@ export interface CloudMarchUniforms {
   pl2: THREE.Vector4;
   pl3: THREE.Vector4;
   pl4: THREE.Vector4;
+  /**
+   * The moon wave (M1): the night body's lit part as the march averages its phase over it (`cloudLitPhase.ts`' `writeLitFrame`, seven
+   * records: its middle and the gate, the lit side's way and the limb's radius, the terminator's way and the limb's edges, the limb's
+   * first vertex and turn, the terminator's first inner vertex and turn, its direction's coefficients and edges, the lit part's middle).
+   * Read by the march alone, in the render group's one uniform buffer beside the rest (no binding of its own).
+   */
+  lp: THREE.Vector4[];
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -308,6 +335,8 @@ function newUniforms(): CloudMarchUniforms {
     pl2: v(),
     pl3: v(),
     pl4: v(),
+    // The moon wave (M1): the gate (`lp[0].w`) nought until the first frame writes it, so nothing of the average runs before.
+    lp: Array.from({ length: LIT_LANES }, (_, i) => (i === 0 ? new THREE.Vector4(0.5, 0.5, 0.5, 0) : v())),
   };
 }
 
@@ -1921,6 +1950,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The colour wave (pass 3, W1): the shade's numbers (the octaves' ramp and the ground's bounce) and the ground's albedo.
   const L13 = g(u.l13);
   const G0 = g(u.g0);
+  // The moon wave (M1): the night body's lit part, seven records (`writeLitFrame`), for its phases averaged over it.
+  const LP = u.lp.map((x) => g(x));
   // The light's dials as the graph reads them, once for both programs (with the skip and without): every phase of a ray is worked
   // from this one record (`phaseRay`, below).
   const look = { spikeG: L2.x, draineG: L2.y, draineAlpha: L13.x, draineShare: L2.z, octaveExtinction: L3.x, octaveLight: L3.y, octavePhase: L3.z, powder: L3.w, octaveGain: L12.w };
@@ -2131,6 +2162,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const phS = phaseRay(n.sunDir, 'S');
     const phS2 = phaseRay(n.sun2Dir, 'S2');
     const phM = phaseRay(n.moonDir, 'M');
+    // The moon wave (M1): the night body's four phases averaged over its lit part (its disc, its phase and its lit side) in place of its
+    // middle's, once a ray, eased in by the frame's gate (`LP[0].w`: its size from 2 to 3 degrees across, the night, its lit share);
+    // at a gate of nought the branch is not taken and they stay the point's to the bit. The sun's are never touched.
+    litPhasesInto(LIT_NODE, look, LP, [dir.x, dir.y, dir.z], L7.x, L7.y, phM.map((v: Any) => ({ get: () => v, set: (w: Any) => v.assign(w) })));
     const cL = dot(dir, Ldir).toVar('swgCloudCL');
     // Pass 3, wave 2 (maker B, the night): the height ratio read along the night light's way (the sun by day, to the bit; the
     // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
@@ -3464,13 +3499,29 @@ export class GpuCloudPass implements FxPass {
     u.light.y = ld.y;
     u.light.z = ld.z;
     writeRimNow(u, AIR.frame.sunDir.y);
+    // The moon wave (M1): the night body's lit part (its middle, the way to its star, its drawn size and its disc's share of it) and the
+    // casting sun's height, field by field into the kept record, then its seven records worked from them (allocating nothing).
+    {
+      const f = AIR.frame;
+      const I = LIT_IN;
+      I.cx = f.moonDir.x;
+      I.cy = f.moonDir.y;
+      I.cz = f.moonDir.z;
+      I.lx = f.nightLit.x;
+      I.ly = f.nightLit.y;
+      I.lz = f.nightLit.z;
+      I.sizeDeg = f.nightSizeDeg;
+      I.discFill = f.nightDiscFill;
+      I.sunY = f.sunDir.y;
+      writeLitFrame(u.lp);
+    }
     // Pass 3, wave 2 (maker B, the night): the share of the night's floor the clouds take (the drama, eased in as the sun goes 0
     // to 6 degrees down: its sine 0 to -0.1) times the floor as a sky radiance (an even hemisphere giving its light on a level
     // surface is that light over pi), field by field. At the drama's 0 start the clouds are lit by the moons and the sky they
     // hide alone (a real night: dark gaps in the stars); at 1 by the floor as the land is.
     const fl = AIR.frame.floor;
     const nv = u.night;
-    const sunDown = -AIR.frame.sunDir.y * 10;
+    const sunDown = -AIR.frame.sunDir.y * NIGHT_EASE;
     const share = CLOUD_LOOK.nightDrama * Math.min(1, Math.max(0, sunDown)) * INV_PI;
     nv.x = fl.r * share;
     nv.y = fl.g * share;

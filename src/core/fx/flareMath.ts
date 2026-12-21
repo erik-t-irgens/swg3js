@@ -62,6 +62,15 @@ export function angularRadius(size: number, fill: number): number {
   return Math.atan((size * fill) / CELESTIAL_DISTANCE);
 }
 
+/**
+ * The angular radius (radians) of a star system's body's disc: `sizeDeg` the angle its drawn square spans across, `discFill` the share
+ * of that square its disc fills (the air's `nightSizeDeg` and `nightDiscFill`); nought with no size. The one rule the flare's body path
+ * and lit read and the clouds' lit part (`cloudLitPhase.ts`) all take, so they spread over the same disc.
+ */
+export function bodyDiscRadius(sizeDeg: number, discFill: number): number {
+  return sizeDeg > 0 ? Math.atan(Math.tan((sizeDeg * Math.PI) / 360) * discFill) : 0;
+}
+
 /** Pixels on screen of an angular radius, for a vertical half field of view with this tangent. */
 export function discPixels(angle: number, tanHalfFovY: number, heightPx: number): number {
   return (Math.tan(angle) / Math.max(1e-4, tanHalfFovY)) * heightPx * 0.5;

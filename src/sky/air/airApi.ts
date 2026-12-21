@@ -243,6 +243,12 @@ export interface AirFrame {
   nightSizeDeg: number;
   nightDiscFill: number;
   /**
+   * The moon wave (M1): under an applied star system the way from the brightest night body to its star (unit, the sky's frame, the
+   * system's own: its lit side and its phase), which the clouds spread its light over (`cloudLitPhase.ts`); with none, straight up
+   * (nothing reads it then: `nightSizeDeg` is nought).
+   */
+  readonly nightLit: THREE.Vector3;
+  /**
    * Pass 2, wave 2: the light on a level surface facing up, in luminance, scene units: each body's light here times the sine of
    * its height, and the sky's. What the eye's "off" follows (`src/sky/exposure/eyeRun.ts`).
    */
@@ -305,6 +311,7 @@ export function makeAirFrame(): AirFrame {
     nightShare: 0.5,
     nightSizeDeg: 0.5,
     nightDiscFill: 0.5,
+    nightLit: new THREE.Vector3(0.5, 0.5, 0.5),
     level: 1.5,
     bodyTop: new THREE.Color(1, 1, 1),
     ringDir: new THREE.Vector3(0, 1, 0),

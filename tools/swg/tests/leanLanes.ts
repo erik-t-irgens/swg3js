@@ -36,6 +36,10 @@
 // and `cloudJump.test.ts`. The octaves' light and phase (l3.yz) kept their writer and only their starts moved (0.55 and 0.6 to his 0.7
 // and 0.4), so they stay in the comparisons, the tree's look held at the older commit's starts while both write (`leanStartsHeld`).
 //
+// The moon wave (20 December) added the night body's lit part: seven records `u.lp[0]` to `u.lp[6]`, written each frame by
+// `writeLitFrame` from the air's frame (the night body, its way to its star, its size and the sun's height), a writer the older commits
+// did not have, read by the march alone where its gate (`lp[0].w`) is open: left out of both by name, held by `cloudLitPhase.test.ts`.
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts` and `shapeProof.test.ts` import it.
 
@@ -46,6 +50,8 @@ const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z'
  * frame's `insideReach`: nought outside every hull and building), never compared between two frames.
  */
 const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z', 'u.t11.w']);
+/** The moon wave's records of the night body's lit part (`writeLitFrame`), a writer the older commits did not have. */
+export const MOON_LANES = /^u\.lp\[\d+\]\./;
 /** The steps the march reads, written by `writeWayInto` alone. */
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The light's lanes the droplets' fit writes, a writer the older commits did not have (l2.xyz, l13.x). */
@@ -83,7 +89,7 @@ export function typeLaneUnread(k: number): boolean {
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

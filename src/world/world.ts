@@ -13349,8 +13349,12 @@ export class World {
   /** What the lens flare follows this frame, one fixed slot per body: the sky's glowing suns (a space zone's brightest stars). Allocates nothing. */
   skyLights(out: readonly import('../core/fx/lensFlare').FxSkyLight[], nightSuns = true): number {
     if (!this.planet) return 0;
-    // Small fixes 1, item 2: every slot flares whole unless the air's night slot below says its body is too wide (a veil).
-    for (let i = 0; i < out.length; i++) out[i].veil = 0;
+    // Small fixes 1, item 2: every slot flares whole unless the air's night slot below says its body is too wide (a veil). The moon
+    // wave (M2): and hands no body's disc in unless that slot does, so SWG's sprites never read the last night body's lit part.
+    for (let i = 0; i < out.length; i++) {
+      out[i].veil = 0;
+      out[i].litRadius = 0;
+    }
     // Pass 2, wave 3 (maker A): under our sky on WebGPU the flare follows the air's sun discs and, at night, the moon, each
     // coloured by what the air lets through (`src/sky/night/flareSources.ts`); SWG's sun pictures are not drawn there.
     if (GPU.webgpu && this.skyAir && this.swgSky && !this.swgSky.data.space) {
