@@ -9,7 +9,10 @@
 //      the cell's density is the light steps' own code, the depth compute's kinds are the layout's;
 //   5. a cell's reads toward the light, the depth compute's own lines run over the march walk's stand-in of TSL (`marchWalk.ts`): how many
 //      and where at every sun, where G's line ends, and G through a stand-in sky at a low sun against a fine march; a fixed 32 put back
-//      for G's count (square blocks of light and dark across the clouds under a low sun, seen on 22 December) fails both.
+//      for G's count (square blocks of light and dark across the clouds under a low sun, seen on 22 December) fails both;
+//   6. the grids ride the wind of the lowest drawn layer: over the game's own drifting sky (`cloudRun.ts`) every kept cell of both grids
+//      stands on the cloud it was baked from, whichever layer frames them; another layer the lowest starts them again; a jump of the drift
+//      takes the cells along; a still wind is the base to the bit; the grids left standing on the ground fail it.
 // Run: node tools/swg/tests/cloudBake.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -689,5 +692,223 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     const caught = cells.filter((c) => wrong(runFault, KITS[1], c) !== null).length;
     ok(caught > cells.length / 4, `and the fixed 32 fails the rule itself (${caught} of ${cells.length} cells, the low suns')`);
   }
+}
+
+// ------------------------------------------------------------------------------------------------ 6. the grids ride the wind
+{
+  /** The tip the wave started from, whose grids stood on the ground: its march and its cadence, loaded out of git. */
+  const WIND_BASE = '4d6ed5c575586fd7a09632ce080e9815a21b2eb7';
+  const { CLOUD_IN, CLOUD_RUN: R } = await import('../../../src/sky/clouds/cloudRun.ts');
+  const { cleanLayer } = await import('../../../src/sky/clouds/cloudLayers.ts');
+  const { BAKE_U } = await import('../../../src/sky/clouds/cloudBakeGpu.ts');
+  const { climateFor } = await import('../../../src/world/weatherSchedule.ts');
+  const { WIND_TUNE } = await import('../../../src/world/wind.ts');
+  const FEED = TU.CLOUD_FEED;
+  const S = B.BAKE_STATE;
+  const N = B.BAKE_N;
+  const GRIDS = [{ u: BAKE_U.bk0, cell: B.BAKE_GRIDS.near.cell }, { u: BAKE_U.bk1, cell: B.BAKE_GRIDS.far.cell }];
+  const T0 = 1_796_000_000.5;
+  const land = (id: string): void => {
+    CLOUD_IN.tau = T0;
+    R.attach({ planetId: id, packId: id, weights: climateFor(id, 5), groundY: 12.5, renderer: null });
+  };
+  /**
+   * A flight under the run's own sky, the bake's frame `M`'s own `bakeStep` (a stand-in pass, its computes landed). Each line handed over
+   * is baked as the compute bakes it: a stored cell's place is the camera plus its uniforms (single floats, the card's) and its offset in
+   * the window, and what stands there then is each layer's cloud at that place less the layer's drift. `ground`: the planted fault, the
+   * drift kept from the step, so the grids stand on the ground. `off(slot)`: the farthest any kept cell of the two grids, read where the
+   * readers find it now, stands from where that layer's cloud it was baked from has gone.
+   */
+  const fly = (M: Any, o: { vx?: number; vz?: number; ground?: boolean } = {}) => {
+    M.CLOUD_U.light.set(0.6, 0.64, 0.48, M.CLOUD_U.light.w);
+    const step = M.GpuCloudPass.prototype.bakeStep as (ctx: Any) => boolean;
+    const fake: Any = { bakeC: { landed: true, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const pos = { x: 1234.567, y: 40, z: -2345.678 };
+    const ctx: Any = { camera: { position: pos }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
+    const px = GRIDS.map(() => new Float64Array(N * N));
+    const pz = GRIDS.map(() => new Float64Array(N * N));
+    const at = GRIDS.map(() => new Int32Array(N * N).fill(-1));
+    const drifts: number[][] = [];
+    const place = (g: number, i: number, j: number): [number, number] => {
+      const { u, cell } = GRIDS[g];
+      return [pos.x + Math.fround(u.x) + B.bakeRelOf(i, u.z) * cell, pos.z + Math.fround(u.y) + B.bakeRelOf(j, u.w) * cell];
+    };
+    B.bakeReset();
+    const tick = (dt = 1 / 60): boolean => {
+      CLOUD_IN.tau += dt;
+      pos.x += (o.vx ?? 0) * dt;
+      pos.z += (o.vz ?? 0) * dt;
+      R.frame();
+      ctx.frame++;
+      ctx.time += dt;
+      ctx.realTime += dt;
+      const drift = FEED.drift!;
+      drifts.push(Array.from(drift));
+      if (o.ground) FEED.drift = null;
+      const valid = step.call(fake, ctx);
+      FEED.drift = drift;
+      ctx.cameraCut = ctx.cutJump = false;
+      for (let q = 0; q < O[0]; q++)
+        for (let k = 0; k < N; k++) {
+          const [i, j] = L[q * 2] === 0 ? [k, L[q * 2 + 1]] : [L[q * 2 + 1], k];
+          for (let g = 0; g < 2; g++) {
+            const c = j * N + i;
+            [px[g][c], pz[g][c]] = place(g, i, j);
+            at[g][c] = drifts.length - 1;
+          }
+        }
+      return valid;
+    };
+    const off = (slot: number): number => {
+      const now = drifts[drifts.length - 1];
+      let worst = 0;
+      for (let g = 0; g < 2; g++)
+        for (let c = 0; c < N * N; c++) {
+          if (at[g][c] < 0) return Number.POSITIVE_INFINITY;
+          const then = drifts[at[g][c]];
+          const [x, z] = place(g, c % N, Math.floor(c / N));
+          const dx = x - (px[g][c] - then[slot * 4] + now[slot * 4]);
+          const dz = z - (pz[g][c] - then[slot * 4 + 1] + now[slot * 4 + 1]);
+          worst = Math.max(worst, dx * dx + dz * dz);
+        }
+      return Math.sqrt(worst);
+    };
+    const run = (frames: number): boolean => {
+      let v = false;
+      for (let f = 0; f < frames; f++) v = tick();
+      return v;
+    };
+    return { tick, run, off, pos, ctx };
+  };
+  type Flight = ReturnType<typeof fly>;
+  /** The farthest off each layer's clouds over four seconds (two sweeps) of a flight whose grids are whole, looked at every eighth frame. */
+  const worstOf = (f: Flight): number[] => {
+    assert.ok(f.run(300), 'the grids whole after two sweeps');
+    const w = R.layers.map(() => 0);
+    for (let k = 0; k < 30; k++) {
+      assert.ok(f.run(8), 'and kept whole');
+      w.forEach((v, l) => (w[l] = Math.max(v, f.off(l))));
+    }
+    return w;
+  };
+  const m = (w: number[]): string => R.layers.map((l, i) => `${l.name} ${w[i] < 0.001 ? 'under a millimetre' : `${w[i].toFixed(1)} m`}`).join(', ');
+  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE);
+  const OLD_BAKE = await atBase<typeof B>('src/sky/clouds/cloudBake.ts', WIND_BASE);
+  assert.ok(OLD && OLD_BAKE, "git hands over the base's march and cadence");
+  // (The wind aloft at 10 m/s: with no wind's world attached the drift's speeds are the wind's floor, so the drift summed from its epoch
+  // stands some thousands of kilometres out, as in the game.)
+  const aloft = { low: WIND_TUNE.aloft.low, floor: WIND_TUNE.aloft.floor };
+  WIND_TUNE.aloft.floor = 10;
+
+  land('naboo');
+  for (const [vx, vz] of [[0, 0], [60, -35], [-400, 250]]) {
+    const w = worstOf(fly(MA, { vx, vz }));
+    ok(I[19] === 0 && w[0] < 0.001 && w[1] > 27 && w[1] < 29.5 && w[2] < 0.001, `over Naboo's own decks in 10 m/s of wind aloft, the camera at ${Math.round(Math.hypot(vx, vz))} m/s, a kept cell of either grid stands off the cloud it was baked from by at most: ${m(w)} (the grids ride the low deck; its drift ${(Math.hypot(FEED.drift![0], FEED.drift![1]) / 1000).toFixed(0)} km by now)`);
+  }
+  {
+    const w = worstOf(fly(MA, { vx: 60, vz: -35, ground: true }));
+    ok(w[0] > 19 && w[0] < 20.4 && w[1] > 44 && w[1] < 47 && w[2] === w[0], `the planted fault: with the grids left standing on the ground the same rule fails: ${m(w)}`);
+    const b = worstOf(fly(OLD, { vx: 60, vz: -35 }));
+    ok(b.every((v, l) => Math.abs(v - w[l]) < 0.2), `as the march before the wave left them, run out of git: ${m(b)}`);
+  }
+  {
+    // The low deck switched off: the lowest of the others takes its place.
+    land('dantooine');
+    R.setLayers(R.layers.map((l, k) => (k === 0 ? { ...l, on: false } : l)));
+    const w = worstOf(fly(MA));
+    ok(I[19] === 1 && w[1] < 0.001 && w[0] > 27, `with the low deck off (Dantooine's) the grids ride the lowest drawn, the ${R.layers[1].name}: ${m(w)}`);
+  }
+  {
+    // The drift jumped under the same layer (the console's asked moment, a server's clock, the wind aloft's dials): the cells go along.
+    land('naboo');
+    const f = fly(MA);
+    f.run(300);
+    const was = Array.from(FEED.drift!.slice(0, 2));
+    const r0 = O[3];
+    CLOUD_IN.tau += 600;
+    const valid = f.tick();
+    const moved = Math.hypot(FEED.drift![0] - was[0], FEED.drift![1] - was[1]);
+    const lines = O[0];
+    const w = f.off(0);
+    CLOUD_IN.tau += 86_400;
+    const far = f.tick();
+    ok(valid && moved > 1000 && moved < 8000 && w < 0.001 && !far && O[3] === r0 + 1, `the moment moved on by ten minutes: the low deck's drift jumps ${moved.toFixed(0)} m and every kept cell with its cloud (what came in handed over that frame, ${lines} lines, the grids still whole); a day on, past a quarter of the near grid, the grids start again`);
+  }
+  {
+    // The weather clears the lowest deck: no version, the floor alone moves here.
+    land('lok');
+    R.holdLevel(0);
+    R.holdNow();
+    const f = fly(MA);
+    f.run(300);
+    const was = { slot: I[19], floor: I[5], version: FEED.version, resets: O[3], valid: O[1] };
+    R.holdLevel(4);
+    R.holdNow();
+    const valid = f.tick();
+    const slot = I[19];
+    f.run(300);
+    ok(was.slot === 0 && was.valid > 0.5 && slot === 1 && FEED.version === was.version && I[5] !== was.floor && !valid && O[3] === was.resets + 1 && f.off(1) < 0.001, `Lok's low deck cleared by the weather: the grids start again in the ${R.layers[1].name}'s frame (the stack's version does not move; the floor does, ${was.floor} to ${I[5]} m) and then ride it`);
+  }
+  {
+    // Two decks of his whose bottoms share a 500 m slice, one laid on another drift a while ago, the lower one cleared by the weather:
+    // neither the version nor the floor moves and the drifts stand nearer than a jump, so the lowest layer's own word is what says it.
+    land('naboo');
+    const lay = (drift: number): void => {
+      R.setLayers([cleanLayer({ name: 'Sheet', types: ['stratus'], cover: [0, 0, 0, 0.8, 0.9], base: 900, drift: 1 }, null), cleanLayer({ name: 'Heaps', types: ['cumulus'], cover: [0.3, 0.3, 0.3, 0.3, 0.3], base: 1100, drift }, null)]);
+    };
+    const flip = (blind: boolean) => {
+      lay(1);
+      R.holdLevel(4);
+      R.holdNow();
+      R.frame();
+      lay(1.6);
+      const f = fly(MA);
+      f.run(1200);
+      const was = { slot: I[19], floor: I[5], version: FEED.version, resets: O[3], valid: O[1] > 0.5 };
+      R.holdLevel(0);
+      R.holdNow();
+      if (blind) S[19] = 1;
+      const valid = f.tick();
+      const off = f.off(1);
+      const unseen = was.slot === 0 && was.valid && I[19] === 1 && FEED.version === was.version && I[5] === was.floor;
+      const resets = O[3] - was.resets;
+      f.run(300);
+      return { unseen, valid, off, resets, after: f.off(1) };
+    };
+    const w = flip(false);
+    const b = flip(true);
+    ok(w.unseen && !w.valid && w.resets === 1 && w.after < 0.001, 'two decks in one 500 m slice, the lower cleared by the weather: neither the version nor the floor moves, and the grids start again on the lowest layer\'s own word, then ride the other');
+    ok(b.unseen && b.valid && b.resets === 0 && b.off > 50, `with that word blinded they are kept as whole while their cells stand ${b.off.toFixed(0)} m off the clouds they are read for`);
+  }
+  {
+    // A still wind (both of the wind aloft's numbers at nought: every layer's drift is nought): the base to the bit, its lines, its valid
+    // flag and every uniform, through a flight, a cut and a jump of 20 km; the base's own cadence run beside it on the same record.
+    WIND_TUNE.aloft.low = 0;
+    WIND_TUNE.aloft.floor = 0;
+    let cadence = 0;
+    const traceOf = (M: Any): number[] => {
+      land('naboo');
+      const f = fly(M, { vx: 60.3, vz: -35.7 });
+      OLD_BAKE.bakeReset();
+      const [resets, edges] = [O[3], O[4]];
+      const out: number[] = [];
+      for (let k = 0; k < 900; k++) {
+        if (k === 420) f.ctx.cameraCut = f.ctx.cutJump = true;
+        if (k === 700) f.pos.x += 20_000;
+        out.push(f.tick() ? 1 : 0, O[0], O[1], O[3] - resets, O[4] - edges, ...L.slice(0, O[0] * 2));
+        for (const v of [BAKE_U.bk0, BAKE_U.bk1, BAKE_U.bk2, BAKE_U.bk3]) out.push(v.x, v.y, v.z, v.w);
+        OLD_BAKE.BAKE_IN.set(I.subarray(0, OLD_BAKE.BAKE_IN.length));
+        OLD_BAKE.bakeFrame();
+        if (OLD_BAKE.BAKE_OUT[0] !== O[0] || OLD_BAKE.BAKE_OUT[1] !== O[1] || OLD_BAKE.BAKE_LINES.slice(0, O[0] * 2).some((v, q) => v !== L[q])) cadence++;
+      }
+      return out;
+    };
+    const now = traceOf(MA);
+    const still = FEED.drift!.every((v) => v === 0);
+    const was = traceOf(OLD);
+    ok(still && was.length === now.length && was.every((v, k) => Object.is(v, now[k])) && cadence === 0, `in a still wind every frame's lines, valid flag and uniforms are the base's to the bit over 15 s with a cut and a jump (${now.length} numbers, its march and its cadence out of git)`);
+  }
+  WIND_TUNE.aloft.low = aloft.low;
+  WIND_TUNE.aloft.floor = aloft.floor;
 }
 console.log(`\ncloudBake: ${checks} checks passed`);

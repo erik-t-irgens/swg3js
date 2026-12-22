@@ -3129,8 +3129,8 @@ export class GpuCloudPass implements FxPass {
   /**
    * Row 24a's item 3: the bake's frame (its computes landed): the frame's numbers into its kept record field by field, its floor, its
    * uniforms, its share of rows dispatched; answers whether the grids are whole. The grids start again (invalid) at the layers' change, a
-   * cut, a frame the bake did not run, and the cadence's own (a jump, the reach, the floor, the scale, the light handed over). Allocates
-   * nothing.
+   * cut, a frame the bake did not run, and the cadence's own (a jump, the reach, the floor, the lowest drawn layer, the scale, the light
+   * handed over). Allocates nothing.
    */
   private bakeFrameNo = -10;
   /** C1.6(a): the bake's clock at its last frame (the game's, or the wall's on `bakeRealClock`; begun as a fraction), and the last frame the clouds stood down. */
@@ -3145,7 +3145,7 @@ export class GpuCloudPass implements FxPass {
     const I = BAKE_IN;
     const cam = ctx.camera.position;
     const missed = ctx.frame !== this.bakeFrameNo + 1;
-    // C1.6(a), on its switch: a resize alone keeps the grids (they stand on the world, not the screen), and so does a gap of frames the
+    // C1.6(a), on its switch: a resize alone keeps the grids (they stand on the clouds, not the screen), and so does a gap of frames the
     // bake did not run on, shorter than its period by the bake's own clock, the clouds never stood down in it: the gap is one frame of the
     // cadence's (at most an eighth of the period; its edges handed over). Every other reset stands.
     const keep = T.bakeKeep > 0.5;
@@ -3175,6 +3175,14 @@ export class GpuCloudPass implements FxPass {
     I[12] = F.baseScale;
     bakeFloorFrame(F.stack, F.count);
     if (!(I[5] === I[5])) return false;
+    // The camera into the lowest drawn layer's own frame (its cloud at q stands at q plus its drift, as `planRings` takes it): the grids
+    // ride that layer's wind, a kept cell staying on the cloud it was baked from. A cell's place less the camera is the same in either
+    // frame, and it is all the uniforms carry.
+    const drift = F.drift;
+    if (drift !== null) {
+      I[1] -= drift[I[19] * 4];
+      I[2] -= drift[I[19] * 4 + 1];
+    }
     I[6] = u.t1.z;
     I[7] = u.light.x;
     I[8] = u.light.y;

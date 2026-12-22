@@ -73,6 +73,9 @@ layers[2].shares = [0.5, 0.5];
 const stack = new Float32Array(CLOUD_STACK_FLOATS);
 const n = packStack(layers, newStackFrame(), stack);
 const drift = new Float64Array(CLOUD_LAYER_MAX * 4);
+// (The lowest drawn layer is the third, whose wind the bake's grids ride: its drift stands as far out as the game's and moves each frame.)
+drift[8] = 18_980_000.375;
+drift[9] = -7_120_000.625;
 CLOUD_FEED.stack = stack;
 CLOUD_FEED.count = n;
 CLOUD_FEED.drift = drift;
@@ -99,6 +102,8 @@ function frame(): void {
   drift[0] += 3.5;
   drift[1] -= 1.25;
   drift[4] += 7.5;
+  drift[8] += 1.75;
+  drift[9] -= 0.625;
   st[1] += 0.0166;
   CLOUD_FEED.seconds = 31_536_000.375 + st[1];
   // C1.6: a gap of 20 frames the bake did not run on every 1,300 (kept or not by its switch, on and off every 900), its clocks moving.

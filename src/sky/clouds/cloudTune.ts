@@ -350,7 +350,9 @@ export const CLOUD_TUNE = {
   liveSteps: 3,
   /**
    * Row 24a's item 3: the bake whole every this many seconds by the clock, a frame's share of it from the frame's own interval (so its
-   * staleness never follows the frame rate): 2 to start, the brief's (10 m/s of wind moves a cloud a sixth of a near cell in it).
+   * staleness never follows the frame rate): 2 to start, the brief's. The grids ride the lowest drawn deck's wind, so what a longer period
+   * leaves behind is the sun's own move, the clouds' own change and a higher deck's wind past that one (the high deck's start: 29 m in
+   * 2 s at 10 m/s aloft).
    */
   bakePeriod: 2,
   /**
@@ -366,9 +368,10 @@ export const CLOUD_TUNE = {
    * C1.6(a), his choice B: 1, the bake keeps its grids through a resize alone (a cut that is not a reset, `FxFrameContext.cutJump`) and
    * through a gap of frames it did not run on shorter than its period (the gap one frame of the bake's, at most an eighth of the period,
    * its edges handed over by the cadence), unless the clouds stood down on a frame of it; every reset the grids' data needs stays (the
-   * layers changed, a true cut, the light handed over, the floor, the scale, a jump). 0, today's: any cut or missed frame starts the grids
-   * again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (about 4 s, the dial's note: 3.98 s
-   * read on the PC after a resize in C1; 85b8ff2's check saw the far hills' shadow gone about 3.5 s of it). Off to start. Not a program.
+   * layers changed, another the lowest drawn, a true cut, the light handed over, the floor, the scale, a jump). 0, today's: any cut or
+   * missed frame starts the grids again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (about
+   * 4 s, the dial's note: 3.98 s read on the PC after a resize in C1; 85b8ff2's check saw the far hills' shadow gone about 3.5 s of it).
+   * Off to start. Not a program.
    */
   bakeKeep: 0,
   /**

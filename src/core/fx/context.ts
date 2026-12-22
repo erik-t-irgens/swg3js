@@ -198,7 +198,7 @@ export interface FxFrameContext {
   cameraCut: boolean;
   /**
    * This frame's cut is more than a resize: a reset (a teleport, a new world, the effects switched in) or the first frame. The clouds'
-   * light bake keeps its world-anchored grids through a resize alone on its switch (C1.6). Cleared with `cameraCut`.
+   * light bake keeps its grids through a resize alone on its switch (C1.6). Cleared with `cameraCut`.
    */
   cutJump: boolean;
   /** Seconds of real time (the sum of `realDt`), for what keeps a clock of its own across frames it did not run on. */

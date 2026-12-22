@@ -198,7 +198,7 @@ SUN_STATE[0] = 0;
   cloudSunHold();
   ok(BAKE_U.bk0.x === b, 'a second sun frame with the camera still moves nothing');
   SUN_STATE[0] = 0;
-  // A long move since the clouds wrote stands nothing down: the grids are the world's, so a point past their window reads nothing
+  // A long move since the clouds wrote stands nothing down: the grids stay where they stood, so a point past their window reads nothing
   // there and the give-way's own fade gives the tile back.
   SUN_CAM[0] = SUN_IN[0] + 20_000;
   cloudSunHold();

@@ -1,8 +1,13 @@
 // Row 24a's item 3 (the brief `A:\swg3js\port\pass3-design\shape-rebuild\light-bake.md`, with stage 0's corrections): the clouds'
 // light bake, its pure part. The light march's last steps (the cone's fourth to sixth, Ultra's eighth and the far step: 180 m to
-// the light's 1.8 km reach) are read from two world-anchored grids baked on the card, so a lit sample takes its first one to three
-// steps live (the rims' and the glow's depth, `DEPTH_STEPS`) and then one read for every layer at once.
+// the light's 1.8 km reach) are read from two grids baked on the card, so a lit sample takes its first one to three steps live (the
+// rims' and the glow's depth, `DEPTH_STEPS`) and then one read for every layer at once.
 //
+//   - **The grids' frame**: they ride the wind of the lowest drawn layer (the low deck wherever it draws; `bakeFloorFrame` picks it by the
+//     floor's own rule, `BAKE_IN[19]`): their lattice stands in that layer's drifting frame, as the map's rings stand in each layer's, so a
+//     cell stays on the cloud it was baked from and baking its row again finds the same cloud there. The march hands the cadence and the
+//     uniforms the camera's place in that frame (the camera less the drift, in doubles, never wrapped: `bakeStep`); the card is handed a
+//     cell's place less the camera and knows no drift. The other layers slide through the grids by their own wind less that one.
 //   - **The grids**: near 256² cells of 125 m over the central 32 km, far 256² of 500 m over 128 km, both from the grid's floor (the
 //     lowest band's bottom, on the far cell's lattice) up 13 km (104 and 26 slices), wrapped as the map's rings are (a lattice cell
 //     kept at its index modulo 256), so only the rows and columns that come in are new. Cells are the clouds' one scale times these
@@ -20,9 +25,10 @@
 //   - **The cadence** (`bakeFrame`, stage 0's scheduler with two grids): whole every `bakePeriod` seconds by the clock, a frame's
 //     share of rows from the frame's own interval with the fraction carried (staleness never follows the frame rate over 20 frames a
 //     second, where the game's capped step is the real one; under it only with `bakeRealClock` on, C1.4), the rows and
-//     columns that came in handed over first, on top of the share. A valid flag as the jump's: an arrival, a jump, the reach or the
-//     scale moved, the floor moved or the light handed over clears it, and two whole sweeps after (a cell's march reads its
-//     neighbours' densities, so one sweep may read a neighbour from before) set it; until then the march draws today's programs.
+//     columns that came in (the camera's move against the wind's) handed over first, on top of the share. A valid flag as the jump's: an
+//     arrival, a jump, the reach or the scale moved, the floor moved, another layer the lowest drawn or the light handed over clears it,
+//     and two whole sweeps after (a cell's march reads its neighbours' densities, so one sweep may read a neighbour from before) set it;
+//     until then the march draws today's programs.
 //
 // Every number lives in kept arrays (no number is handed to a frame's call, nothing is made). Nothing of three here.
 
@@ -136,21 +142,23 @@ export function bakeDTexelOf(c: number, k: number, out: Float64Array): void {
  * The scheduler's dials and state: [0] the period (s), [1] the sweep's carried fraction, [2] the sweep's next row, [3] rows swept since
  * the grids were last made invalid, [4] valid, [5] the near centre's column, [6] its row, [7] the far centre's column, [8] its row,
  * [9] a camera held, [10] the near cell (m), [11] the far cell (m), [12] the floor (world m), [13] the reach (m), [14..16] the light's
- * way baked (x, y, z), [17] the scale, [18] the grids' upward stretch.
+ * way baked (x, y, z), [17] the scale, [18] the grids' upward stretch, [19] the layer whose wind the grids ride (its slot).
  */
 export const BAKE_STATE = new Float64Array(20);
 BAKE_STATE[0] = 2;
 /**
  * The frame's numbers, written by the caller field by field (a number handed across a call is a number made): [0] dt (s), [1] the
- * camera's x, [2] its z (world metres), [3] reset (1), [4] the scale, [5] the floor (world m, `bakeFloorFrame`'s), [6] the reach (m),
+ * camera's x, [2] its z (metres, in the frame the grids ride: the world's less the drift of layer [19]), [3] reset (1), [4] the scale,
+ * [5] the floor (world m, `bakeFloorFrame`'s), [6] the reach (m),
  * [7..9] the light's way (x, y, z), [10] the period (s), [11] the long shadows' cap (m), [12] the map's base spread (m, `t11.x`),
  * [13] the sky's openness's strength, [14] the grids' upward stretch (`bakeFloorFrame`'s: 1, or more where the stack's top stands
  * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK`'s: 1 behind an opaque loading screen),
  * [16] the frame's real interval (s, uncapped; the clouds' consolidation's C1.4), [17] the bake on the wall clock (1: the share of rows
  * from [16], at most `BAKE_REAL_CAP` of the period a frame; else from [0], today's), [18] the share's multiplier while the grids are not
- * valid (C1.6(b)'s `bakeFirstSweeps`: nought or 1, today's).
+ * valid (C1.6(b)'s `bakeFirstSweeps`: nought or 1, today's), [19] the lowest drawn layer's slot in the stack (`bakeFloorFrame`'s), whose
+ * wind the grids ride.
  */
-export const BAKE_IN = new Float64Array(19);
+export const BAKE_IN = new Float64Array(20);
 /**
  * The frame's work: [0] lines handed over (`BAKE_LINES`), [1] valid (1), [2] sweeps finished since the start, [3] resets since the
  * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset, [7] both
@@ -231,14 +239,17 @@ export function bakeFrame(): void {
   const fi = Math.floor(I[1] / cellF);
   const fj = Math.floor(I[2] / cellF);
   const up = I[14] > 1 ? I[14] : 1;
-  let invalid = I[3] > 0.5 || S[9] < 0.5 || S[10] !== cellN || S[12] !== I[5] || S[13] !== I[6] || S[17] !== sc || S[18] !== up;
+  // (Another layer the lowest drawn is another frame, so every kept cell stands elsewhere. The stack's version does not move when the
+  // weather clears or lays a deck, and the floor alone misses it where two decks' bottoms share a 500 m slice: hence its own word.)
+  let invalid = I[3] > 0.5 || S[9] < 0.5 || S[10] !== cellN || S[12] !== I[5] || S[13] !== I[6] || S[17] !== sc || S[18] !== up || S[19] !== I[19];
   const lc = S[14] * I[7] + S[15] * I[8] + S[16] * I[9];
   if (lc < LIGHT_JUMP_COS) invalid = true;
   let lines = 0;
   if (!invalid) {
     const adi = ni > S[5] ? ni - S[5] : S[5] - ni;
     const adj = nj > S[6] ? nj - S[6] : S[6] - nj;
-    // A move of a quarter of the near grid in one frame (a jump; a fighter's 900 m/s is a cell in seven frames) is no frame's edges.
+    // A move of a quarter of the near grid in one frame, the camera's or the drift's (a jump; a fighter's 900 m/s is a cell in seven
+    // frames), is no frame's edges.
     if (adi * 4 >= n || adj * 4 >= n) invalid = true;
     else {
       lines = edgesInto(S[5], S[6], ni, nj, lines);
@@ -260,6 +271,7 @@ export function bakeFrame(): void {
   S[16] = I[9];
   S[17] = sc;
   S[18] = up;
+  S[19] = I[19];
   if (I[10] > 0) S[0] = I[10];
   O[6] = 0;
   if (invalid) {
@@ -329,6 +341,9 @@ export function bakeReset(): void {
  * `BAKE_IN[12]`), down to the far cell's lattice (at the scale `BAKE_IN[4]`), so the near and the far slices stand on one plane. NaN
  * with no layer drawn. Reads the stack as packed (`CLOUD_FEED`). Only the stack and its whole count are handed in.
  *
+ * And that lowest drawn layer's slot into `BAKE_IN[19]` (the first of layers with one bottom: the low deck before its storm deck), whose
+ * wind the grids ride: the low deck wherever it draws, the lowest of the others where it is off or clear.
+ *
  * And the grids' upward stretch into `BAKE_IN[14]` (the row's check: a world whose storms top out over the floor's 13 km, Yavin 4's 14 km
  * ceiling with its dome, or a storm ceiling raised on the Storms tab, had its top clamped to the grids' last slice, so the cloud up
  * there was in no cell): 1 wherever the highest drawn layer's top stands within the grids' 13 km over the floor (every slice where it
@@ -339,6 +354,7 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
   const I = BAKE_IN;
   I[5] = Number.NaN;
   I[14] = 1;
+  I[19] = 0;
   if (!stack) return;
   const V = CLOUD_LAYER_VEC4 * 4;
   let lo = Number.POSITIVE_INFINITY;
@@ -347,7 +363,10 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
     const o = i * V;
     if (!(stack[o + 7] > 0.5)) continue;
     const b = stack[o] - I[12];
-    if (b < lo) lo = b;
+    if (b < lo) {
+      lo = b;
+      I[19] = i;
+    }
     if (stack[o + 1] > hi) hi = stack[o + 1];
   }
   if (lo === Number.POSITIVE_INFINITY) return;
@@ -357,7 +376,7 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
   if (need > BAKE_GRIDS.far.slices) I[14] = need / BAKE_GRIDS.far.slices;
 }
 
-/** The same as a number (the tests'): writes `BAKE_IN[4]`, `[12]`, `[5]` and `[14]` (the stretch). */
+/** The same as a number (the tests'): writes `BAKE_IN[4]`, `[12]`, `[5]`, `[14]` (the stretch) and `[19]` (the lowest layer). */
 export function bakeFloorOf(stack: Float32Array | Float64Array | null, count: number, baseScale: number, sc: number): number {
   BAKE_IN[4] = sc;
   BAKE_IN[12] = baseScale;
