@@ -11,7 +11,7 @@ import { PodHalfRefused, buildHybrid, cloneSkinned, disposePodHybrid, framedExte
 import type { Physics } from '../core/physics';
 import { ACTOR_LAYER } from '../world/portalRender';
 import { surfaces } from '../world/surfaces';
-import { cellIndexOf, ownCellIndex } from './interior';
+import { cellIndexOf, ownCellIndex, shadeRooms } from './interior';
 import { COCKPIT_BODY_NUDGE, EYE_OVER_PELVIS, bodyLift, frameFileName, isEyeHardpoint, isSeatHardpoint, mirroredOffset, offsetShare, pelvisOnSeat, seatDropBelow, seatDropUsed, viewEye, type Vec3 } from './cockpitSeat';
 import { EngineTrail } from './trail';
 import { advanceEnginePhase, engineHeatOf } from './enginePlumes';
@@ -1203,6 +1203,8 @@ export class Garage {
         m.frustumCulled = true;
       });
     }
+    // What its rooms cast and receive, settled here, before anything of the assembly is prepared: a pipeline is keyed by it.
+    shadeRooms(model);
     if (unresolved.length) console.warn(`garage: ${def.id}: left off: ${unresolved.join('; ')}`);
     return { wings: a.wings, parts: a.parts, unresolved, hung, build };
   }

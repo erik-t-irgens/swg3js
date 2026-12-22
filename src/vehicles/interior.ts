@@ -87,6 +87,29 @@ function hardpointNameOf(o: THREE.Object3D): string | null {
 }
 
 
+/**
+ * How the meshes of a ship's rooms take part in the sun's shadows: each casts and receives, but one drawn as nothing (an invisible
+ * pane, a collider only) casts nothing, and a passable piece of furniture keeps what the garage gave it. Every room of a hull model
+ * (each cell past the shell), or `all` the meshes under `root` where the model is the rooms and nothing else.
+ *
+ * **Called before the rooms are prepared, never after** (`Garage.assemble`, `ShipInterior.load`): on WebGPU `receiveShadow` is in
+ * the key a drawable's pipeline is found by, so a room given it once prepared was drawn by a pipeline nobody had built.
+ */
+export function shadeRooms(root: THREE.Object3D, all = false): void {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.passableFurniture || !(all || cellIndexOf(o) > 0)) return;
+    m.castShadow = !drawnAsNothing(m);
+    m.receiveShadow = true;
+  });
+}
+
+/** Whether a mesh wears nothing but the invisible materials of a collider (a room's window opening). */
+function drawnAsNothing(m: THREE.Mesh): boolean {
+  const mats = Array.isArray(m.material) ? m.material : [m.material];
+  return mats.length > 0 && mats.every((mat) => mat.userData.invisible);
+}
+
 const inverse = new THREE.Matrix4();
 const localA = new THREE.Vector3();
 const localB = new THREE.Vector3();
@@ -167,12 +190,9 @@ export class ShipInterior {
         .setCollisionGroups(groups(Group.interior, Group.all));
       this.colliders.push(w.createCollider(desc));
       triangles += indices.length / 3;
-      // An invisible pane (a room's window opening) is a collider only: drawn as nothing, casting nothing.
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const invisible = mats.length > 0 && mats.every((mat) => mat.userData.invisible);
-      m.castShadow = !invisible;
-      m.receiveShadow = true;
-      if (invisible) m.visible = false;
+      // An invisible pane (a room's window opening) is a collider only: drawn as nothing. (What the rooms cast and receive was
+      // settled before they were prepared, `shadeRooms`; nothing here may move what a pipeline is keyed by.)
+      if (drawnAsNothing(m)) m.visible = false;
       // The mesh's box in the hull's frame, and its cell's.
       if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
       const bb = m.geometry.boundingBox!;
@@ -340,7 +360,8 @@ export class ShipInterior {
     vehicle.group.add(gltf.scene);
     markActor(gltf.scene);
     // Its materials join the world's schemes and its programs are built now, not on the frame it is
-    // first drawn: a room shown in play must compile nothing.
+    // first drawn: a room shown in play must compile nothing. Its shadows first, which the programs are keyed by.
+    shadeRooms(gltf.scene, true);
     if (opts.prepare) await opts.prepare([gltf.scene]);
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
