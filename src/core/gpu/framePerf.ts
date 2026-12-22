@@ -11,18 +11,22 @@
 //     draws, the bundles, the writes with their bytes, the passes, the submits) counted on the API's own prototypes, and
 //     three's own steps a render object takes (its lookup and its refresh, by kind), each wrapper put in for the window
 //     alone and taken out after: a count is a count, so what a wrapper costs never reaches the timing window;
-//   - **the card** (`gpu: true`): three's own timestamp queries over the render passes, each whole frame's passes summed
-//     from the pool's per-pass timestamps (`completeCardFrames`: three's own answer is a set's last frame, often cut short),
-//     the passes begun and timed counted beside them, each answer raced against a timeout (a headless tab answers about
-//     one a second, and two measures at once lose one's answer for good); since pass 1's first wave each pass is named as
-//     it begins (each sun cascade, the world pass, the rooms, the chain's passes: `sectionOfPass`) and summed by name, and
-//     every read of three's timestamps goes through one adapter (`gpuTimer.ts`), which since pass 1's second wave times each
-//     pass alone with three's `GPUTimer` and answers the passes timed since its last read-back (a set's ends are still
-//     dropped, as a set begins and ends wherever the window's read-back falls).
+//   - **the card** (`gpu: true`): three's own timestamp queries over the render passes and the compute passes, each whole
+//     frame's render passes summed from the pool's per-pass timestamps (`completeCardFrames`: three's own answer is a set's
+//     last frame, often cut short), the passes begun and timed counted beside them, each answer raced against a timeout (a
+//     headless tab answers about one a second, and two measures at once lose one's answer for good); since pass 1's first
+//     wave each pass is named as it begins (each sun cascade, the world pass, the rooms, the chain's passes: `sectionOfPass`)
+//     and summed by name, and every read of three's timestamps goes through one adapter (`gpuTimer.ts`), which since pass 1's
+//     second wave times each pass alone with three's `GPUTimer` and answers the passes timed since its last read-back (a set's
+//     ends are still dropped, as a set begins and ends wherever the window's read-back falls). Since small fixes 2 (item 3)
+//     the compute passes are timed the same way and summed over the same whole frames, apart from `renderMs` and the render
+//     sections, which keep their old meaning (`gpu.compute`: each named by its nodes' marks, `computeName`, the haze volume's
+//     read apart), with the main thread's time issuing each beside them, which stands where the device has no timestamp query.
 // What switches the step has, and where each stands, is said beside the numbers (`switches`).
 
 import { perf, PASS, PERF, PERF_TUNE } from '../perf.ts';
-import { frameOfUid, type GpuPassTimer } from './gpuTimer.ts';
+import { COMPUTE_MARKS, computeName } from './bindingCensus.ts';
+import { frameOfUid, isComputeUid, type GpuPassTimer } from './gpuTimer.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -109,6 +113,53 @@ export function sectionSums(timestamps: Map<string, number>, names: Map<string, 
     m.set(n, (m.get(n) ?? 0) + ms);
   }
   return out;
+}
+
+/** One read-back's timestamps parted into the render passes' (three's `r:` uids) and the compute passes' (`c:`). */
+export function splitTimestamps(ts: Map<string, number>): { render: Map<string, number>; compute: Map<string, number> } {
+  const render = new Map<string, number>();
+  const compute = new Map<string, number>();
+  for (const [uid, ms] of ts) (isComputeUid(uid) ? compute : render).set(uid, ms);
+  return { render, compute };
+}
+
+/**
+ * The computes' part of the card's report (small fixes 2, item 3): over the frames whose render passes were whole, each compute's
+ * median milliseconds a frame by name (a frame without it counts it 0), their sum a frame, the haze volume's apart, and beside
+ * them the main thread's mean milliseconds a frame issuing each (`cpuMs`) and its dispatches a frame, which stand where the
+ * device has no timestamp query (`why`).
+ */
+export function computeReport(computeFrames: Map<string, number>[], cpu: Map<string, number>, calls: Map<string, number>, frames: number, able: boolean, passes: { begun: number; timed: number } | null): Record<string, unknown> {
+  const n = Math.max(1, frames);
+  const names = new Set<string>();
+  for (const m of computeFrames) for (const k of m.keys()) names.add(k);
+  for (const k of cpu.keys()) names.add(k);
+  const sections: Record<string, number> = {};
+  for (const k of [...names].sort()) {
+    if (!computeFrames.length) break;
+    const v = computeFrames.map((m) => m.get(k) ?? 0).sort((a, b) => a - b);
+    sections[k] = r2(v[v.length >> 1], 3);
+  }
+  const whole = computeFrames.map((m) => [...m.values()].reduce((a, v) => a + v, 0)).sort((a, b) => a - b);
+  const cpuMs: Record<string, number> = {};
+  const aFrame: Record<string, number> = {};
+  for (const k of [...names].sort()) {
+    cpuMs[k] = r2((cpu.get(k) ?? 0) / n, 3);
+    aFrame[k] = r2((calls.get(k) ?? 0) / n, 2);
+  }
+  const haze = `compute: ${COMPUTE_MARKS.haze}`;
+  return {
+    ms: whole.length ? { n: whole.length, p50: r2(whole[whole.length >> 1], 3), p95: r2(whole[Math.min(whole.length - 1, Math.floor(whole.length * 0.95))], 3) } : null,
+    sections: computeFrames.length ? sections : null,
+    hazeMs: computeFrames.length ? (sections[haze] ?? 0) : null,
+    restMs: computeFrames.length && whole.length ? r2(Math.max(0, whole[whole.length >> 1] - (sections[haze] ?? 0)), 3) : null,
+    cpuMs,
+    hazeCpuMs: cpuMs[haze] ?? 0,
+    dispatchesAFrame: aFrame,
+    passesAFrame: passes,
+    covers: "each compute pass three gives timestamp writes, timed alone round its beginning as a render pass is, over the frames whose render passes were whole; not in renderMs, which is the render passes' alone as before; restMs is the median of the whole a frame less the haze's median, not a median of each frame's rest; cpuMs is the main thread's time in three's compute call, issuing it",
+    ...(able ? {} : { why: 'this device was not granted timestamp queries: the main thread\'s column alone' }),
+  };
 }
 
 /** The API calls counted, by name. */
@@ -405,7 +456,29 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
       const unwatch = timer.watchPasses((uid, ctx) => {
         names.set(uid, sectionOfPass(ctx?.camera, sceneStack[sceneStack.length - 1], cascades, PERF.pass));
       });
+      // Small fixes 2, item 3: each compute pass named by its nodes as it begins, and the main thread's time issuing each
+      // (three's `compute` call whole) summed by the same name, for the window alone.
+      const unwatchComputes = timer.watchComputes((uid, nodes) => {
+        names.set(uid, `compute: ${computeName(nodes)}`);
+      });
+      const computeCpu = new Map<string, number>();
+      const computeCalls = new Map<string, number>();
+      const ownCompute = Object.prototype.hasOwnProperty.call(renderer, 'compute');
+      const rendererCompute = renderer.compute;
+      const computeWrap = function (this: Any, nodes: Any, ...rest: Any[]) {
+        const t0 = performance.now();
+        try {
+          return rendererCompute.call(this, nodes, ...rest);
+        } finally {
+          const k = `compute: ${computeName(nodes)}`;
+          computeCpu.set(k, (computeCpu.get(k) ?? 0) + performance.now() - t0);
+          computeCalls.set(k, (computeCalls.get(k) ?? 0) + 1);
+        }
+      };
+      if (typeof rendererCompute === 'function') renderer.compute = computeWrap;
       const sectionFrames: Map<string, number>[] = [];
+      /** Each whole frame's computes by name (small fixes 2, item 3), one map a frame whose render passes were whole. */
+      const computeFrames: Map<string, number>[] = [];
       const want = Math.max(4, Math.floor(o.gpuFrames ?? 20));
       const frames: CardFrame[] = [];
       const seen = new Set<string>();
@@ -427,6 +500,18 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
           return begin.call(this, d);
         };
       }
+      // The compute passes begun and given timestamp writes, counted the same way.
+      const beginCompute = enc?.beginComputePass;
+      let computesBegun = 0;
+      let computesTimed = 0;
+      const countingComputes = typeof beginCompute === 'function';
+      if (countingComputes) {
+        enc.beginComputePass = function (this: Any, d: Any) {
+          computesBegun++;
+          if (d && d.timestampWrites) computesTimed++;
+          return beginCompute.call(this, d);
+        };
+      }
       const countFrom = deps.ended();
       let countTo = countFrom;
       try {
@@ -441,24 +526,35 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
             lost++;
             continue;
           }
+          // The render passes alone make a frame whole and its `renderMs`, as before; the computes of the same whole frames
+          // are summed apart (small fixes 2, item 3).
+          const { render, compute } = splitTimestamps(ts);
           const fresh = new Set<string>();
-          for (const f of completeCardFrames(ts)) {
+          for (const f of completeCardFrames(render)) {
             if (seen.has(f.frame) || !(f.ms > 0) || !Number.isFinite(f.ms)) continue;
             seen.add(f.frame);
             fresh.add(f.frame);
             frames.push(f);
           }
-          for (const m of sectionSums(ts, names, fresh).values()) sectionFrames.push(m);
+          for (const m of sectionSums(render, names, fresh).values()) sectionFrames.push(m);
+          const computeSums = sectionSums(compute, names, fresh);
+          for (const f of fresh) computeFrames.push(computeSums.get(f) ?? new Map());
         }
       } finally {
         countTo = deps.ended();
         unwatch();
+        unwatchComputes();
         timer.stop();
         if (renderer._renderScene === sceneWrap) {
           if (ownScene) renderer._renderScene = renderScene;
           else delete renderer._renderScene;
         }
+        if (renderer.compute === computeWrap) {
+          if (ownCompute) renderer.compute = rendererCompute;
+          else delete renderer.compute;
+        }
         if (counting && enc.beginRenderPass !== begin) enc.beginRenderPass = begin;
+        if (countingComputes && enc.beginComputePass !== beginCompute) enc.beginComputePass = beginCompute;
       }
       // Each section's milliseconds a whole frame, the median over the frames timed (a frame without a section counts it 0).
       const sectionNames = new Set<string>();
@@ -486,6 +582,7 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
       const n = Math.max(1, countTo - countFrom);
       const ms = frames.map((f) => f.ms).sort((a, b) => a - b);
       const passes = frames.map((f) => f.passes).sort((a, b) => a - b);
+      const compute = computeReport(computeFrames, computeCpu, computeCalls, n, timer.able, countingComputes ? { begun: r2(computesBegun / n, 1), timed: r2(computesTimed / n, 1) } : null);
       out.gpu = ms.length
         ? {
             // The 95th percentile beside them (pass 1, wave 6: each quality tier's card budget is held at p95; with fewer than twenty
@@ -499,8 +596,9 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
             sectionsAre: "each section's median milliseconds a whole frame: each sun cascade by its shadow camera, other shadow maps as the lamps', the world pass, the rooms, the doorways, the weather, and the effects chain's passes by their graph",
             ...(timer.coarse ? { coarse: timer.coarse } : {}),
             lost,
+            compute,
           }
-        : { renderMs: null, lost, ...(timer.able ? {} : { why: 'this device was not granted timestamp queries' }), ...(timer.coarse ? { coarse: timer.coarse } : {}) };
+        : { renderMs: null, lost, ...(timer.able ? {} : { why: 'this device was not granted timestamp queries' }), ...(timer.coarse ? { coarse: timer.coarse } : {}), compute };
     }
     out.switches = deps.switches();
     return out;

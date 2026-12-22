@@ -1,0 +1,136 @@
+// Small fixes 2, items 1 and 2: two things drawn in play whose pipelines a draw built (CLAUDE.md: no frame waits on a shader
+// program), each now prepared before it is shown.
+//  1. A ship's clear glass, the copy of each window pane a pilot or a crew sees through (`setGlassClear`). It was made after the
+//     vehicle (`collectPanes`, after the spawn's preparation), so it reached the warm-up only through the material scan's queue,
+//     and a pilot who boarded at once drew it first: two pipelines built by the draw a boarding (the world's pass and the rooms').
+//     Now the garage makes the panes from the hull before the vehicle exists (`makePanes`), hands their stand-ins to the spawn's
+//     own preparation, and gives them to the vehicle after (`adoptPanes`); the NPC hulls' own late preparation of them is gone.
+//     The garage is never loaded by a suite (it reaches the world), so its order is read off its own text.
+//  2. The weather's compile (`Weather.compile`) listed its scene under whatever layers the camera came with: whatever the last
+//     pass left on it, the rooms pass's and the actors' where a rooms pass came last (at or near a building), which the
+//     weather's drawables (layer 0 alone) are not on, so a sweep then listed none of them and the first storm in play built its
+//     batch's pipeline at its draw. Now it lists under layer 0 alone, as its pass draws (`draw`), and puts the camera's layers
+//     back. Run here on the game's own class.
+// Neither half shows that a draw then finds its pipeline made: that is the browser's (`__debug.gpu().warmUp.pipelinesMade`).
+// The weather names some neighbours without an extension, so this suite registers the off-proof's loader over today's tree.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { REPO } from './airTrees.ts';
+
+let checks = 0;
+const ok = (cond: boolean, what: string): void => {
+  assert.ok(cond, what);
+  checks++;
+  console.log(`ok   ${what}`);
+};
+const SRC = join(REPO, 'src');
+/** A game file's text, its line ends as the repository keeps them (a CRLF checkout reads the same). */
+const src = (p: string): string => readFileSync(join(SRC, p), 'utf8').replace(/\r\n/g, '\n');
+register(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href, import.meta.url, { data: { roots: [SRC], packageBase: join(REPO, 'package.json') } });
+type Mod = Record<string, unknown>;
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const load = async (p: string): Promise<Mod> => (await import(pathToFileURL(join(SRC, p)).href)) as Mod;
+const THREE = (await import('three')) as typeof import('three');
+
+// ---- 1. the ship's clear glass, prepared with the spawn -------------------------------------------------------------------
+{
+  const g = src('vehicles/garage.ts');
+  const spawnAt = g.indexOf('private async finishSpawn(');
+  const body = spawnAt >= 0 ? g.slice(spawnAt, g.indexOf('\n  }\n', g.indexOf('const v = new Vehicle(spec, model, physics, scene', spawnAt))) : '';
+  const made = body.indexOf('panes = makePanes(model, def.id);');
+  const prepared = body.indexOf('if (panes.length && opts.prepare) await opts.prepare(panes.map((p) => p.standIn));');
+  const painted = body.indexOf('if (paint && fit?.painted) await paint.apply(fit.paint, opts.paintWait ?? 3000);');
+  const alive = body.indexOf('if (opts.alive && !opts.alive()) throw new SpawnCancelled(def.id);');
+  const vehicle = body.indexOf('const v = new Vehicle(spec, model, physics, scene');
+  const adopted = body.indexOf('adoptPanes(v, panes);');
+  ok(spawnAt >= 0 && made > 0 && prepared > made && vehicle > prepared && adopted > vehicle, 'the spawn makes the clear panes from the hull and hands their stand-ins to its own preparation before the vehicle exists, and gives them to the vehicle after');
+  ok(painted > 0 && painted < made && prepared < alive, "the panes are copied from the glass as it stands after the paint (as they were), and the world's leaving is asked after their preparation");
+  ok(!g.includes('collectPanes(') && /function makePanes\(model: THREE\.Object3D, id: string\): Pane\[\] \{[\s\S]*?model\.traverse\(/.test(g), 'the panes are found under the hull itself, the one place left that makes them');
+  const catchAt = body.indexOf('} catch (err) {', prepared);
+  ok(catchAt > prepared && /\} catch \(err\) \{\s*\/\/[^\n]*\n\s*if \(panes\.length\) \{\s*const clears = panes\.map\(\(p\) => p\.clear\);\s*opts\.forget\?\.\(clears\);\s*for \(const m of clears\) m\.dispose\(\);/.test(body.slice(catchAt - 2)), 'a spawn given up after the panes were made forgets and disposes their clear copies');
+  ok(/function adoptPanes\(v: Vehicle, panes: readonly Pane\[\]\): void \{[\s\S]*?v\.ownedMaterials\.push\(p\.clear\);[\s\S]*?v\.panes\.push\(\{ mesh: p\.mesh, index: p\.index, solid: p\.solid, clear: p\.clear \}\);[\s\S]*?v\.group\.add\(p\.standIn\);/.test(g), "the vehicle owns each clear copy (disposed with it), swaps it in by its pane, and carries its stand-in as before");
+  const mp = g.slice(g.indexOf('function makePanes('), g.indexOf('function adoptPanes('));
+  ok(/const clear = mat\.clone\(\);\s*clear\.userData = \{ \.\.\.mat\.userData \};\s*clear\.transparent = true;\s*clear\.opacity = Math\.min\(mat\.transparent \? mat\.opacity : 1, CLEAR_PANE\);\s*clear\.depthWrite = false;/.test(mp) && /standIn\.visible = false;\s*standIn\.castShadow = false;\s*standIn\.layers\.enable\(ACTOR_LAYER\);/.test(mp), "the clear copy and its stand-in are made exactly as before: no look change");
+  const npc = src('space/npcShips.ts');
+  const w = src('world/world.ts');
+  ok(!npc.includes('prepareExtras') && !npc.includes('paneStandIn') && !/prepareExtras: \(objects\) =>/.test(w) && !g.includes('paneStandIn'), "the NPC hulls' late preparation is gone with its cause: the spawn prepares their stand-ins with the hull, as a player's ship's (their glows and trails always were), and no mark is left for it to find them by");
+  const spawnType = npc.slice(npc.indexOf('v = await this.deps.spawnHull('), npc.indexOf('const combat = this.deps.ships.adopt(v,'));
+  ok(spawnType.length > 0 && !/await /.test(spawnType.slice('v = await this.deps.spawnHull('.length)), 'an NPC ship is adopted for combat with nothing awaited after its hull is spawned');
+}
+
+// ---- 2. the weather's compile, under layer 0 alone ------------------------------------------------------------------------
+{
+  const { Weather } = (await load('world/weather.ts')) as { Weather: Any };
+  const { GPU } = (await load('core/gpuSwitch.ts')) as { GPU: Any };
+  const scene = new THREE.Scene();
+  // The weather's drawables as its particle sets make them: on layer 0 alone, hidden until they have quads.
+  const batch = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  batch.visible = false;
+  scene.add(batch);
+  const twin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  twin.visible = false;
+  scene.add(twin);
+  const weather = Object.create(Weather.prototype);
+  Object.defineProperty(weather, 'scene', { value: scene });
+  const camera = new THREE.PerspectiveCamera();
+  // The camera as a rooms pass leaves it when it came last: the rooms' layer (1) and the actors' (31).
+  const ROOMS_AND_ACTORS = (1 << 1) | (1 << 31);
+  const calls: { how: string; mask: number; listed: number }[] = [];
+  /** What three's own walk would take: each drawable the camera's layers see (`Object3D.layers.test`), the hidden ones made visible as the warm-up makes them. */
+  const listedNow = (root: Any): number => {
+    let n = 0;
+    root.traverse((o: Any) => {
+      if (o.isMesh && o.layers.test(camera.layers)) n++;
+    });
+    return n;
+  };
+  const renderer: Any = {
+    compile(root: Any) {
+      calls.push({ how: 'compile', mask: camera.layers.mask, listed: listedNow(root) });
+    },
+    compileAsync(root: Any) {
+      calls.push({ how: 'compileAsync', mask: camera.layers.mask, listed: listedNow(root) });
+      return Promise.resolve();
+    },
+  };
+  const webgpu = GPU.webgpu;
+  try {
+    for (const [gpu, waitReady] of [[true, false], [false, false], [false, true]] as const) {
+      GPU.webgpu = gpu;
+      camera.layers.mask = ROOMS_AND_ACTORS;
+      calls.length = 0;
+      const p = weather.compile(renderer, camera, waitReady);
+      if (p) await p;
+      const c = calls[0];
+      ok(calls.length === 1 && c.mask === 1 && c.listed === 2, `${gpu ? 'on WebGPU' : waitReady ? 'on WebGL, waited for' : 'on WebGL'}: the walk sees layer 0 alone, as the weather's pass draws, and takes both drawables (${JSON.stringify(calls)})`);
+      ok(camera.layers.mask === ROOMS_AND_ACTORS, 'and the camera has its own layers back after');
+    }
+    // The cause, as the base handed it: the camera's layers as they stood took none of the weather's drawables.
+    camera.layers.mask = ROOMS_AND_ACTORS;
+    ok(listedNow(scene) === 0, "under the rooms' and the actors' layers three's walk takes none of the weather's drawables: what the base's sweep listed whenever a rooms pass came last");
+    // A walk that throws still puts the layers back.
+    GPU.webgpu = false;
+    camera.layers.mask = ROOMS_AND_ACTORS;
+    let threw = false;
+    try {
+      weather.compile({ compile() { throw new Error('a compile that failed'); } }, camera, false);
+    } catch {
+      threw = true;
+    }
+    ok(threw && camera.layers.mask === ROOMS_AND_ACTORS, 'a compile that throws leaves the camera its own layers');
+    // An empty weather scene asks nothing.
+    const empty = Object.create(Weather.prototype);
+    Object.defineProperty(empty, 'scene', { value: new THREE.Scene() });
+    calls.length = 0;
+    ok(empty.compile(renderer, camera, false) === undefined && calls.length === 0, 'an empty weather scene compiles nothing, as before');
+  } finally {
+    GPU.webgpu = webgpu;
+  }
+  const w = src('world/weather.ts');
+  ok(/draw\(renderer: THREE\.WebGLRenderer, camera: THREE\.PerspectiveCamera, portalView: boolean\): void \{[\s\S]*?camera\.layers\.set\(0\);\s*renderer\.render\(this\.scene, camera\);/.test(w), "the pass the compile matches still draws under layer 0 alone");
+}
+
+console.log(`\nwarmInPlay: ${checks} checks passed`);

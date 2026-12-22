@@ -28,6 +28,7 @@ import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
 import { HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords } from './hazeTest.ts';
 import { HeldNodes, rebindTexture, type RebindWords } from '../../core/gpu/swapTexture.ts';
 import { GPU } from '../../core/gpuSwitch.ts';
+import { COMPUTE_MARKS, markComputes } from '../../core/gpu/bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -240,6 +241,9 @@ class Tables implements AirTables {
     this.msMesh = chainMesh(g.multiScatter);
     this.svMesh = chainMesh(g.skyView);
     this.hazeNode = g.haze;
+    // Small fixes 2, item 3: marked, so the frame report times the haze volume's compute apart. Marked, not named: a name is
+    // written into the program (`bindingCensus.ts`), a mark is kept beside it, so the program's text is the base's.
+    markComputes([this.hazeNode], COMPUTE_MARKS.haze);
     this.reads = g.reads;
     this.writeRecord();
   }

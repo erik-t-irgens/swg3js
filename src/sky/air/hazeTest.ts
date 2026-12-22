@@ -8,8 +8,8 @@
 //   - `depth` 32: its slices along the view, the shipped 32;
 //   - `sub` 2: sub-steps between two slices, the shipped 2.
 // The last three are doc 02's resolution test: only a bigger volume fixing the blocks says the volume is under-resolved; the
-// four taps fixing them, that it aliases. Its cost at each setting is the frame report's `air` pass on the card (the air's
-// tables, the haze volume's compute among them). Jitter and history (doc 02's third test) are not here: kept as per-cell
+// four taps fixing them, that it aliases. Its cost at each setting is `gpu({ perf: { gpu: true } })`'s `gpu.compute.hazeMs`,
+// the haze volume's compute on the card (`hazeCpuMs` issuing it). Jitter and history (doc 02's third test) are not here: kept as per-cell
 // history with the world's reprojection and a reset rule they are Pass 4's far cascade itself (the light and the sum split
 // into two kernels, two volumes ping-ponged, the clouds' history lessons), and the bake's jumps must be mended first (Pass 4,
 // step 0), or they smear into pulses (booked in `docs/STATUS.md`).

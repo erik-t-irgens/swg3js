@@ -631,12 +631,15 @@ export function setCloudsOn(on: boolean): boolean {
 /**
  * The one verdict every reader asks (the September march's lesson: a question asked before the scene is drawn must refuse
  * wherever the pass refuses, from the same verdicts): the clouds draw this frame where they are wanted and ready, the air is
- * drawing (our sky over a planet: never on SWG's Sky row, where no pass is registered), and the camera is neither in a space
- * zone nor under water. Indoors they draw, the rays stopped at the walls by the depth, and a ray that ends on a surface marked inside
- * the building, the ship's rooms or the cockpit the camera is in, within its reach, carries no cloud (the march's `inside`).
+ * drawing (our sky over a planet: never on SWG's Sky row, where no pass is registered), and the camera is not in a space zone.
+ * Indoors they draw, the rays stopped at the walls by the depth, and a ray that ends on a surface marked inside the building, the
+ * ship's rooms or the cockpit the camera is in, within its reach, carries no cloud (the march's `inside`). Under water they draw too
+ * (small fixes 2, item 4): the water writes no depth, so a ray up through the surface marches the sky it shows, and the composite
+ * lays that cloud behind the water's sheet (`cloudLayIn`'s `under`); a ray that ends on the bed below the bands takes no step, and
+ * the clouds' shadow, which the pass writes each frame it draws, stays on the bed and everything lit.
  */
-export function cloudsWouldDraw(space: boolean, underwater: boolean, airOn: boolean): boolean {
-  return cloudsMarching() && airOn && !space && !underwater;
+export function cloudsWouldDraw(space: boolean, airOn: boolean): boolean {
+  return cloudsMarching() && airOn && !space;
 }
 
 /**
@@ -663,13 +666,12 @@ export function cloudsMarching(): boolean {
 }
 
 /** Why the clouds would not draw, in words (null when they would), for the report. */
-export function cloudsWhyNot(space: boolean, underwater: boolean, airOn: boolean): string | null {
+export function cloudsWhyNot(space: boolean, airOn: boolean): string | null {
   if (!CLOUD_DRAW.want) return "off (the menu's Clouds row under Picture, or __debug.clouds({ on: true }) for the session, turns the march on)";
   if (!CLOUD_DRAW.ready) return `waiting: ${CLOUD_DRAW.waiting}`;
   if (!stackDraws(CLOUD_FEED.stack, CLOUD_FEED.count)) return 'no layer would draw (none on, or every one clear or of no density): nothing is marched or laid on';
   if (!airOn) return "the air is not drawing (SWG's Sky row, space, or between worlds): the clouds are our sky's";
   if (space) return 'a space zone: the clouds do not run in space';
-  if (underwater) return 'under water: the clouds are not marched under water';
   return null;
 }
 

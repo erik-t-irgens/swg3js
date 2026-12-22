@@ -109,8 +109,6 @@ export interface NpcShipDeps {
   garage(): Promise<Garage>;
   /** World.spawnHull: the hull built with its fit and prepared, stood exactly at `at`, hidden and held, not in the list. */
   spawnHull(def: VehicleDef, fit: ResolvedFit | null, at: THREE.Vector3, heading: number): Promise<Vehicle>;
-  /** World.prepareExtras: what is made after the vehicle (its clear glass stand-ins), adopted and compiled a mesh at a time. */
-  prepareExtras(objects: THREE.Object3D[]): Promise<void>;
   /** World.disposeVehicle: the one way a vehicle goes. */
   dispose(v: Vehicle): void;
   /** The pooled flash lights: null until the game hands them over. */
@@ -478,10 +476,8 @@ export class NpcShipManager {
       v.group.traverse((o) => {
         if (cellIndexOf(o) > 0) o.visible = false;
       });
-      // What the garage made after the vehicle: the clear glass stand-ins (the glows and trails compiled with the hull).
-      const extras: THREE.Object3D[] = [...v.glows, ...v.trails.map((t) => t.mesh), ...v.group.children.filter((o) => o.userData.paneStandIn === true)];
-      if (extras.length) await this.deps.prepareExtras(extras);
-      if (this.disposed || epoch !== this.epoch) return 'the world changed';
+      // (Nothing is prepared after the hull: its glows, trails and clear glass stand-ins were all prepared with it by the spawn,
+      // the stand-ins since small fixes 2, `makePanes` in the garage, as a player's ship's are.)
       const combat = this.deps.ships.adopt(v, { faction: type.faction as ShipFaction, type });
       const contact = combat.contact;
       // Solid again (spawnHull ghosts a hull while it is prepared), its full attitude, then into flight at a share of

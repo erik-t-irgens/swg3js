@@ -208,6 +208,10 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   const parts: [string, string][] = [['src/sky/clouds/cloudNoise.ts', 'noise'], ['src/sky/clouds/cloudRecipeGpu.ts', 'recipe'], ['src/sky/clouds/cloudMapGpu.ts', 'map'], ['src/sky/clouds/cloudBakeGpu.ts', 'bake'], ['src/sky/clouds/cloudMarch.ts', 'sun']];
   const named = parts.filter(([f, p]) => new RegExp(`markCloudComputes\\([^;]*'${p}'\\);\\n(\\s*//[^\\n]*\\n)*[^\\n]*compileComputeAsync|markCloudComputes\\([^;]*'${p}'\\);\\n\\s*(this\\.compiling = Promise\\.resolve\\(renderer\\.compileComputeAsync|await r(enderer)?\\.compileComputeAsync|for \\(const n of)`).test(src(f)));
   ok(named.length === parts.length && parts.every(([f]) => !/\.setName\(/.test(src(f))) && !/\.setName\(|n\.name = /.test(src('src/core/gpu/bindingCensus.ts')), `each of the clouds' computes is marked before its pipeline is made (${named.map((x) => x[1]).join(', ')}), the swallowed compiles of the noise and the recipe among them, and none is named (no setName, no name written): a name is written into a compute's text`);
+  // (Small fixes 2: the haze's and the eye's computes are marked for the frame report the same way, never named.)
+  const air = src('src/sky/air/airTables.ts');
+  const eye = src('src/sky/exposure/eyeGpu.ts');
+  ok(/markComputes\(\[this\.hazeNode\], COMPUTE_MARKS\.haze\);/.test(air) && ['eyeCount', 'eyeAdapt', 'eyeRoll'].every((k) => eye.includes(`, COMPUTE_MARKS.${k});`)) && ![air, eye].some((t) => /\.setName\(/.test(t)), "the haze volume's compute and the eye's three are marked for the frame report, and none is named: their programs' text stays as it was");
   const m = src('src/sky/clouds/cloudMarch.ts');
   ok((m.match(/censusNow\(this\.renderer\)/g) ?? []).length >= 4 && /private readonly guardCheck = \(rows: CensusRow\[\]\): void => this\.guardRows\(rows\);/.test(m) && /CLOUD_GUARD\.check = this\.guardCheck;/.test(m), "the clouds' programs are counted as each lands (the build, a pair, the noises, a probe), the pass's check handed to the census");
 }

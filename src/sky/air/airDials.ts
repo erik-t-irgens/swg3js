@@ -176,7 +176,7 @@ const hazeDial = (key: keyof typeof HAZE_TEST, label: string, step: number, unit
 export function hazeTestGroup(): DialGroup {
   return {
     title: "The haze volume's tests",
-    note: "Measuring sticks for Pass 4's far cascade, each at today's volume to start: read the shadows' blocks and shimmer in rain at each setting, and the haze's cost in the frame report. Only a bigger volume fixing it says the volume is too coarse; the four taps fixing it, that it aliases. Moved, nothing is built: the volume is made again at its new size.",
+    note: "Measuring sticks for Pass 4's far cascade, each at today's volume to start: read the shadows' blocks and shimmer in rain at each setting, and the haze's cost in gpu({ perf: { gpu: true } })'s gpu.compute.hazeMs. Only a bigger volume fixing it says the volume is too coarse; the four taps fixing it, that it aliases. Moved, nothing is built: the volume is made again at its new size.",
     dials: [
       hazeDial('blur', 'Shadow over the cell', 1, '', "0 today: the clouds' shadow read at one point of each cell. 1: the mean of four points across the cell's own width and height (four times the shadow's reads)."),
       hazeDial('grid', 'Columns', 1, '', '0 today, 32 by 32; 1 is 64 by 36, 2 is 96 by 54, 3 is 128 by 72 (the screen\'s shape): the cost grows with the columns.', (v) => {

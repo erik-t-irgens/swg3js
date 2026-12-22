@@ -205,12 +205,12 @@ const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.
 {
   setCloudsOn(false);
   CLOUD_DRAW.ready = false;
-  ok(!cloudsWouldDraw(false, false, true) && /off/.test(cloudsWhyNot(false, false, true) ?? ''), 'the switch starts off, and says so');
+  ok(!cloudsWouldDraw(false, true) && /off/.test(cloudsWhyNot(false, true) ?? ''), 'the switch starts off, and says so');
   setCloudsOn(true);
-  ok(!cloudsWouldDraw(false, false, true) && /waiting/.test(cloudsWhyNot(false, false, true) ?? ''), 'on but not yet built, nothing draws and it says what it waits on');
+  ok(!cloudsWouldDraw(false, true) && /waiting/.test(cloudsWhyNot(false, true) ?? ''), 'on but not yet built, nothing draws and it says what it waits on');
   CLOUD_DRAW.ready = true;
   CLOUD_FEED.stack = null;
-  ok(!cloudsWouldDraw(false, false, true) && /no layer/.test(cloudsWhyNot(false, false, true) ?? ''), 'ready with no stack, nothing draws');
+  ok(!cloudsWouldDraw(false, true) && /no layer/.test(cloudsWhyNot(false, true) ?? ''), 'ready with no stack, nothing draws');
   const stack = new Float32Array(CLOUD_STACK_FLOATS);
   const f = newStackFrame();
   f.level = 1;
@@ -220,12 +220,14 @@ const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.
   const n = packStack(layers, f, stack);
   CLOUD_FEED.stack = stack;
   CLOUD_FEED.count = n;
-  ok(stackDraws(stack, n) && cloudsWouldDraw(false, false, true) && cloudsMarching(), 'with a layer on and some cover it draws');
-  ok(!cloudsWouldDraw(true, false, true) && !cloudsWouldDraw(false, true, true) && !cloudsWouldDraw(false, false, false), "never in space, under water, or where the air is not drawing (SWG's Sky row)");
+  ok(stackDraws(stack, n) && cloudsWouldDraw(false, true) && cloudsMarching(), 'with a layer on and some cover it draws');
+  ok(!cloudsWouldDraw(true, true) && !cloudsWouldDraw(false, false), "never in space, or where the air is not drawing (SWG's Sky row)");
+  // Small fixes 2, item 4: under water is no verdict of the rule's any more (the sky seen up through the surface carries its cloud).
+  ok(cloudsWouldDraw.length === 2 && cloudsWhyNot.length === 2 && cloudsWhyNot(false, true) === null, 'small fixes 2: the rule asks only space and the air, so under water the clouds draw as in the air');
   layers[0].on = false;
   layers[1].cover = [0, 0, 0, 0, 0];
   packStack(layers, f, stack);
-  ok(!stackDraws(stack, n) && !cloudsWouldDraw(false, false, true), 'every layer off or clear: nothing draws (no copy of the picture at full cost)');
+  ok(!stackDraws(stack, n) && !cloudsWouldDraw(false, true), 'every layer off or clear: nothing draws (no copy of the picture at full cost)');
   setCloudsOn(false);
   CLOUD_DRAW.ready = false;
   CLOUD_FEED.stack = null;
@@ -362,14 +364,18 @@ AIR.tables = { nodes: {}, ready: true } as Any;
   // 4. Nothing to draw draws nothing and says why.
   const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
   const pass = new GpuCloudPass(r, target);
-  const ctx: Any = { space: false, cameraUnderwater: true, cameraSubmerged: false };
+  const ctx: Any = { space: false, cameraUnderwater: false, cameraSubmerged: false };
   setCloudsOn(false);
   ok(!pass.enabled(ctx) && pass.materials().length === 0, '4. with the switch off the pass is never on and asks for no pipeline (the base frame exactly)');
   ok(/off/.test(pass.reason(ctx) ?? ''), `4. and says why ("${pass.reason(ctx)}")`);
   setCloudsOn(true);
   ok(!pass.enabled(ctx) && /waiting/.test(pass.reason(ctx) ?? ''), `4. on, before its parts land, it draws nothing ("${pass.reason(ctx)}")`);
   ok(pass.render(ctx, { width: 64, height: 36, texture: new THREE.Texture() } as Any, {} as Any) === false, '4. and a render with no graph built answers that it drew nothing (the chain passes its picture on)');
-  ok(src('sky/clouds/cloudMarch.ts').split('ctx.cameraSubmerged').length === 3 && !src('sky/clouds/cloudMarch.ts').includes('ctx.cameraUnderwater'), 'under water is the camera really submerged (the safe answer with its margin is true in plain air near water, and stood the march down over a street)');
+  // Small fixes 2, item 4: the march reads under water once, for the composite's lane (CT.w), never to stand down; and that read is the
+  // camera really submerged (the safe answer with its margin is true in plain air near water: it stood the march down over a street).
+  ok(src('sky/clouds/cloudMarch.ts').split('ctx.cameraSubmerged').length === 2 && march.includes('R.ct.w = ctx.cameraSubmerged ? 1 : 0;') && !src('sky/clouds/cloudMarch.ts').includes('ctx.cameraUnderwater'), 'under water is read once, the camera really submerged, into the composite\'s lane and never to stand the march down');
+  // (That the pass draws under water as in the air is the rule's own check above, `cloudsWouldDraw`'s two arguments: a pass with no
+  // graph built answers "waiting" before any other word, on the base too, so asking it here would prove nothing.)
   setCloudsOn(false);
   pass.dispose();
   trace.dispose();

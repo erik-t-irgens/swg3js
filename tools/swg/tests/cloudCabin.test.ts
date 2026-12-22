@@ -316,7 +316,9 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   ok(loadAt > 0 && interior.indexOf('markSeeInside(mat);', loadAt) > loadAt && interior.indexOf('markSeeInside(mat);', loadAt) < interior.indexOf('if (opts.prepare) await opts.prepare([gltf.scene]);', loadAt), "an interior model's materials (its own load's alone) are marked before its preparation");
   const paint = src('vehicles/shipPaint.ts');
   ok(/const copy = src\.clone\(\);\n\s*copy\.userData = \{ \.\.\.src\.userData \};\n(\s*\/\/[^\n]*\n)*\s*if \(isSeeInside\(src\)\) markSeeInside\(copy\);/.test(paint), "a paint's copy of a marked material is marked again (its program the source's)");
-  const panes = garage.slice(garage.indexOf('function collectPanes('), garage.indexOf('function markDry('));
+  // (Small fixes 2, item 1: the panes are made by `makePanes`, before the vehicle exists, where `collectPanes` made them after.)
+  const panesAt = garage.indexOf('function makePanes(');
+  const panes = panesAt >= 0 ? garage.slice(panesAt, garage.indexOf('function adoptPanes(')) : '';
   ok(/if \(!m\.isMesh \|\| cellIndexOf\(o\) > 0 \|\| m\.userData\.cockpit\) return;/.test(panes), "the hull's clear panes are never a room's or the frame's (their copies need no mark)");
 }
 

@@ -9,7 +9,8 @@
 // name, but a named compute node writes its name into its program (`// flow -> name`), so the clouds' computes are left unnamed and
 // marked instead (`markCloudComputes`): each census finds a marked node's pipeline in three's own map of them (`renderer._pipelines`,
 // a `DataMap` whose `data` is a WeakMap of node to `{ pipeline }`, set by `Pipelines.getForCompute`) and names its stage in the rows
-// alone. A compute's text is read the same way, from the cache: `renderer.debug.getShaderAsync` builds render objects alone. The
+// alone. Since small fixes 2 the haze's and the eye's computes are marked the same way (`markComputes`), and the frame report's compute
+// lines read every mark by node (`computeName`). A compute's text is read the same way, from the cache: `renderer.debug.getShaderAsync` builds render objects alone. The
 // pinned methods are in `patchTable.ts` (the warm-up's).
 //
 // When: once a loading screen's programs are built (`world.ts`, behind the screen), and each time the clouds' own programs land. Never
@@ -178,23 +179,53 @@ export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) =
   return rows;
 }
 
-/** The clouds' compute nodes as marked, each held weakly with its name (`fx.gpu.clouds.<part>`). */
+/** The compute nodes as marked, each held weakly with its name (the clouds' `fx.gpu.clouds.<part>`, the others' in `COMPUTE_MARKS`). */
 const MARKED: { node: WeakRef<object>; name: string }[] = [];
-const MARKED_ONCE = new WeakSet<object>();
+/** Each marked node's name, by node: what the census and the frame report call it. */
+const MARKED_NAME = new WeakMap<object, string>();
 /** Each marked node's stage as the last census found it, by stage: the rows' name for it. */
 const MARKED_STAGE = new WeakMap<object, string>();
 
 /**
- * The clouds' computes marked before their pipelines are made (`fx.gpu.clouds.<part>`), so the census knows them. Not named: three
- * writes a compute node's name into its program (`// flow -> name`, `WGSLNodeBuilder`), which would make every one of their programs'
- * text differ from the build before; a mark is the census's alone. Each node is marked once; a node let go is forgotten.
+ * The computes' marks beside the clouds' (small fixes 2, item 3): the haze volume's and the eye's three, so the frame report times
+ * each by name (`gpu.compute`, the haze's apart). Never under the clouds' prefix: `cloudFailures` stands the clouds down on a failed
+ * program named `fx.gpu.clouds…`, and a haze's failure is not theirs.
  */
-export function markCloudComputes(nodes: readonly Any[], part: string): void {
+export const COMPUTE_MARKS = { haze: 'fx.gpu.air.haze', eyeCount: 'fx.gpu.eye.count', eyeAdapt: 'fx.gpu.eye.adapt', eyeRoll: 'fx.gpu.eye.roll' } as const;
+
+/**
+ * Computes marked before their pipelines are made, so the census and the frame report know them by `name`. Not named: three writes a
+ * compute node's name into its program (`// flow -> name`, `WGSLNodeBuilder`), which would make every one of their programs' text
+ * differ from the build before; a mark is kept beside the program, never in it. Each node is marked once (its first mark stands); a node
+ * let go is forgotten.
+ */
+export function markComputes(nodes: readonly Any[], name: string): void {
   for (const n of nodes) {
-    if (!n || typeof n !== 'object' || MARKED_ONCE.has(n)) continue;
-    MARKED_ONCE.add(n);
-    MARKED.push({ node: new WeakRef(n), name: `${CLOUD_PROGRAM}.${part}` });
+    if (!n || typeof n !== 'object' || MARKED_NAME.has(n)) continue;
+    MARKED_NAME.set(n, name);
+    MARKED.push({ node: new WeakRef(n), name });
   }
+}
+
+/** The clouds' computes marked (`fx.gpu.clouds.<part>`): what `cloudFailures` reads as theirs. */
+export function markCloudComputes(nodes: readonly Any[], part: string): void {
+  markComputes(nodes, `${CLOUD_PROGRAM}.${part}`);
+}
+
+/**
+ * A dispatch's name for the frame report: each node's mark, else its own name (a node some other code named), else `unnamed #<id>`;
+ * a dispatch of a list joins them by `+` in their order, a name its nodes share said once with their count (`fx.gpu.clouds.map x4`).
+ * Read only while a report asks.
+ */
+export function computeName(nodes: Any): string {
+  const list: Any[] = Array.isArray(nodes) ? nodes : [nodes];
+  const counts = new Map<string, number>();
+  for (const n of list) {
+    const mark = n && typeof n === 'object' ? MARKED_NAME.get(n) : undefined;
+    const name = mark || (n && typeof n.name === 'string' && n.name ? n.name : `unnamed #${n?.id ?? '?'}`);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, k]) => (k > 1 ? `${name} x${k}` : name)).join(' + ');
 }
 
 /** Each marked node's pipeline found in three's own map (`_pipelines.data`, a WeakMap, read without adding to it), its stage named. */
