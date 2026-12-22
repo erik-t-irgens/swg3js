@@ -151,6 +151,10 @@ import { MOVE_TUNE, moveBefore, resetMoveTune, tuneMove } from './anim/moveTune.
 import { airDragDialsFor } from './player/airDragDials.ts';
 import { AIR_DRAG, airDragK, resetAirDrag, tuneAirDrag } from './player/airDrag.ts';
 import { stepUpDialsFor } from './player/stepUpDials.ts';
+import { MOVE_TOOLS_HOST, askStep, moveTools, moveToolsDialsFor, setHold, setSlowMotion, setTopOuts, toolWords, type MoveToolsOptions } from './player/moveToolsDials.ts';
+import { TOP_OUT, TOP_TAP, lipHead, tuneHead } from './player/topOutTap.ts';
+import type { TopOut } from './player/topOutRecord.ts';
+import { PLAY, PLAY_SIXTIETH, playBar } from './core/playClock.ts';
 import { slopeTiltDialsFor } from './world/mobiles/slopeTiltDials.ts';
 import { SLOPE_TILT, resetSlopeTilt, tuneSlopeTilt } from './world/mobiles/slopeTilt.ts';
 import { STEP_UP, onStepUp, resetStepUp, tuneStepUp } from './player/stepUpTune.ts';
@@ -338,6 +342,11 @@ import { PLACEMENT_KEY_PREFIX, PLACEMENT_LAYERS, fromGame, parseDonor, placement
 import { PERMANENT_EDIT_TUNE, badgeOf, confirmText, destinationFile, driftText, forceText, groundMoved, homeStaysText, inHandText, keptText, nextDestination, nextStateChoice, notYoursText, pickedUpText, removedText, rowFromHouse, rowFromProp, savedText, stateChoiceText, takeOutText, yawOfTurn, type BuildingSource, type Destination as KeptIn, type HandSource, type HomeSource } from './world/permanentEdit.ts';
 import { EDITOR_HEADER, EDITOR_HEADER_VALUE, PLACEMENTS_ENDPOINT_TUNE, TRACKS_OLDER_ENDPOINT, olderTracksEndpoint, type BatchEdit, type PlacementBatchOk, type PlacementBatchReply, type PlacementReply, type PlacementReplyOk } from './world/placementEdits.ts';
 import { EditChip } from './ui/editChip.ts';
+import { ToolsLine } from './ui/toolsLine.ts';
+import { FRAMES as GRAPH_FRAMES } from './ui/moveGraphs.ts';
+import { MOVE_VIEW } from './ui/moveView.ts';
+import { MoveWords } from './ui/moveWords.ts';
+import { TopOutList, saveText } from './ui/topOutList.ts';
 import { PermanentPanel, editSlots, type PermanentPanelModel, type PermanentRowView } from './ui/permanentPanel.ts';
 import { LAIR_TUNE } from './world/mobiles/lairs.ts';
 import { CLOUD_MARCH, type CloudsPass } from './core/fx/clouds';
@@ -8545,6 +8554,16 @@ class App {
        */
       stepUp: (o: { tune?: unknown; reset?: boolean } = {}) => this.stepUpDebug(o),
       /**
+       * The movement panel (src/player/moveToolsDials.ts): the tools for looking at how the body moves, none of which changes it.
+       * `moveTools()` says how fast play runs, whether it is held and whether it may be, the climbs the record holds, each with
+       * its moments, and which lines and graphs are on; `moveTools({ slow: true })` and `({ hold: true })` are slow motion and
+       * the hold, `({ step: true })` one frame more, `({ tune: { speed: 0.25, step: '1/60 s', record: 'on' } })` the slow speed,
+       * how long a step is and the record of every climb up from a hang, `({ tune: { feet: 'on', climb: 'on', camera: 'on',
+       * graphs: 'on' } })` the lines over the picture and the graphs (all of them sliders and buttons in the debug menu, whose
+       * Top-outs page saves a climb); `({ reset: true })` puts everything back.
+       */
+      moveTools: (o: MoveToolsOptions = {}) => moveTools(o),
+      /**
        * The creatures' slope tilt (movement wave 0, part 0f, src/world/mobiles/slopeTilt.ts): `slopeTilt()` says the tune (the
        * share of the slope a body takes, the most in degrees, the ease in seconds and the fade band past the near tier in
        * metres; the share and the most ship at 0, so nothing tilts), how many bodies out may tilt, how many lean now and the
@@ -12977,17 +12996,21 @@ class App {
       // Not over a conversation, which hides every other window of the display and has the keys.
       canOpen: () => this.started && this.inWorld && !this.traveling && !this.talkNow,
       freeMouse: (free) => (free ? this.freeMouse(true) : this.handBackMouse()),
+      // The movement tools' line stands aside while the window is up, which says it all, and comes back as it shuts.
+      shown: () => this.sayTools(),
       holdKeys: (ms) => this.holdGameKeys(ms),
       // The race drive's, the engines' and a race run's numbers of feel, as sliders when `race`, `engines` or `track` is
       // picked, the NPC ship ladder's tiers 6 to 10 when `npcShips` is, how a far body is drawn when `crowd` is, and
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? airDragDialsFor(helper) ?? stepUpDialsFor(helper) ?? slopeTiltDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
-      // And on the dev server the track editor's list of gates, when `track` is picked.
-      list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? airDragDialsFor(helper) ?? stepUpDialsFor(helper) ?? slopeTiltDialsFor(helper) ?? moveToolsDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      // And on the dev server the track editor's list of gates, when `track` is picked; and the climbs the record holds, when
+      // `moveTools` is.
+      list: (helper) => (helper === 'moveTools' ? this.topOuts : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
     });
     draggable(this.debugMenu.root, '.dbg-panel', '.dbg-head', 'debug');
+    this.wireMoveTools();
     LANDMARK_SWITCH.set = (on) => void this.setLandmarks(on).then((said) => console.info(`landmarks: ${said}`));
     // The display's dials (`hud`): a size moved is taken up as `__debug.hud({ sizes })` takes it, by the settings applied again.
     HUD_DIALS_HOST.apply = () => this.applyHudSettings();
@@ -16010,6 +16033,7 @@ class App {
       // The waypoints' distances are page labels, not canvas: they go too, once, or they would stand
       // over the death card and every panel. So does a race run's block, which comes back with play.
       this.waypointHud.idle();
+      MOVE_VIEW.idle();
       this.raceHud.hideBlock();
       this.runBlockKey.tenths = Number.NaN;
       return;
@@ -16030,6 +16054,8 @@ class App {
     if (this.cullShow) this.drawCullRects(o);
     // The world editor's aim, its ghost's box and the box of what the aim rests on.
     this.editor?.drawMarks(o);
+    // The movement tools' lines and graphs, over everything else of the display.
+    if (MOVE_VIEW.on) MOVE_VIEW.draw(o, this.cam.camera, PERF);
     o.end();
   }
 
@@ -19418,7 +19444,10 @@ class App {
     // helper they name has a world to work on. Each is said on the message line as it runs.
     if (!this.ranAtStart) {
       this.ranAtStart = true;
-      void this.debugMenu.runAtStart((line) => this.messages.system(line));
+      void this.debugMenu.runAtStart((line) => this.messages.system(line)).then(() => {
+        // (Play is at full speed after a reload whatever was pinned: a call pinned by hand that slowed or held it is undone.)
+        if (PLAY.on) PLAY.reset();
+      });
     }
   }
 
@@ -30282,6 +30311,100 @@ class App {
     };
   }
 
+  /** The movement tools' line on the screen, and the panel's page of climbs kept. */
+  private toolsLine: ToolsLine | null = null;
+  private topOuts: TopOutList | null = null;
+
+  /** The movement panel handed what only the game knows: whether play may be held, the keys' names, the page, and a kept climb's head. */
+  private wireMoveTools(): void {
+    this.toolsLine = new ToolsLine(this.ui);
+    this.topOuts = new TopOutList({ record: TOP_OUT, now: () => performance.now(), date: () => new Date(), turnOn: () => void setTopOuts(true), save: saveText });
+    MOVE_TOOLS_HOST.bar = () => this.playBarNow();
+    MOVE_TOOLS_HOST.key = (action) => keyName(this.input.bindings[action][0] ?? '');
+    PLAY.onChange = () => this.sayTools();
+    TOP_OUT.onChange = () => this.sayTools();
+    TOP_OUT.onKept = (r) => this.keptTopOut(r);
+    MOVE_VIEW.words = new MoveWords(this.ui);
+    MOVE_VIEW.onChange = () => this.moveViewChanged();
+    onBindingsChanged(() => this.sayTools());
+  }
+
+  /**
+   * A line, a graph or a number of theirs turned or moved: said on the line, the frame report's ring kept as long as its graph
+   * asks, and, while play is held, the display drawn once more over the picture that stands (the menu is up, no frame is made).
+   */
+  private moveViewChanged(): void {
+    this.sayTools();
+    PERF.keep = MOVE_VIEW.graphs.wantsFrames ? GRAPH_FRAMES : 0;
+    // Only where a frame would draw it: never over the death card, a panel or the map.
+    if (!PLAY.held || !this.inWorld || this.dying || this.anyPanelOpen() || this.map.open) return;
+    if (MOVE_VIEW.on) MOVE_VIEW.sight.read(this.player, this.cam);
+    this.drawOverlay(true);
+  }
+
+  /** What is on of the movement tools, on the screen's one line while the debug menu is shut (an event's: a tool, the menu). */
+  private sayTools(): void {
+    this.toolsLine?.show(this.debugMenu.open ? '' : toolWords());
+  }
+
+  /** What forbids slow motion and the hold now ('' nothing): `playBar`, of this game. */
+  private playBarNow(): string {
+    return playBar(sharedClock.where !== 'off' || this.net.online, this.remotes.count > 0, this.dying, this.traveling || !this.started || !this.inWorld || !!this.scene3d);
+  }
+
+  /** Slowed or held: put back to full speed, and said, the moment something forbids it. */
+  private guardPlay(): void {
+    const why = this.playBarNow();
+    if (!why) return;
+    PLAY.reset();
+    this.messages.system(`Play runs at full speed again: ${why}.`);
+  }
+
+  /** The play clock's keys while play runs. The hold takes from the next frame: this one is made whole. */
+  private playKeys(input: Input): void {
+    if (input.pressedAction('playHold')) this.saidTools(setHold(true));
+    else if (input.pressedAction('playStep')) this.saidTools(askStep());
+    if (input.pressedAction('playSlow')) this.saidTools(setSlowMotion(!PLAY.slowed));
+  }
+  private saidTools(words: string[]): void {
+    for (const w of words) this.messages.system(`Movement tools: ${w}.`);
+  }
+
+  /** A climb up from a hang has just been kept: its head written while the tunes are still those it was climbed with, and said. */
+  private keptTopOut(r: TopOut): void {
+    const at = this.player.worldPos;
+    const planet = this.world.planet;
+    const lip = TOP_OUT.moments(r)[0]?.row ?? 0;
+    r.head = [
+      ['place', planet.id, planet.name, `${at.x.toFixed(2)} ${at.y.toFixed(2)} ${at.z.toFixed(2)}`],
+      ['on the course', this.coursePieceAt(TOP_OUT.value(r, lip, 'lip.x'), TOP_OUT.value(r, lip, 'lip.y'), TOP_OUT.value(r, lip, 'lip.z')) ?? 'no'],
+      ...lipHead(TOP_OUT, r),
+      ['body', this.characterId, `size ${this.player.ledgeScale().toFixed(3)}`],
+      ['aboard', this.player.aboard ? 'yes' : 'no'],
+      ['with a server', sharedClock.where !== 'off' || this.net.online ? 'yes' : 'no'],
+      ['quality', TIER_LABELS[tierNearest(this.settings, screenScale())]],
+      ['three', THREE.REVISION],
+      ...tuneHead(),
+    ];
+    this.topOuts?.kept();
+    this.debugMenu.refreshList();
+    this.messages.system(`Top-out ${r.number} kept (${TOP_OUT.seconds(r).toFixed(1)} s${r.cut ? ', cut short' : ''}): say in the debug menu's moveTools whether it jittered.`);
+  }
+
+  /** The test course's piece a point stands on or within a hand's width of (`__debug.climbTest`), null for none: asked as a climb is kept. */
+  private coursePieceAt(x: number, y: number, z: number): string | null {
+    let best: string | null = null;
+    let near = 0.15;
+    for (const c of this.climbTestStood?.colliders ?? []) {
+      const p = c.collider.projectPoint({ x, y, z }, true);
+      const d = p ? Math.hypot(p.point.x - x, p.point.y - y, p.point.z - z) : Infinity;
+      if (d >= near) continue;
+      near = d;
+      best = c.piece;
+    }
+    return best;
+  }
+
   /**
    * `__debug.move`: the body's shape on foot (Climbing II's feedback round, items 3 and 4): the capsule worn now (upright or
    * lying, its height, its middle), the room the duck last measured over the feet and what it allows, the crouch's share
@@ -37132,7 +37255,11 @@ class App {
       const tFrame = performance.now();
       this.timer.update();
       const rawDt = this.timer.getDelta();
-      const dt = Math.min(0.05, rawDt);
+      // The play clock (src/core/playClock.ts): while play is slowed or held, whether it still may be, asked first of all, so
+      // a death, a journey, the way out of the world or a server coming puts it back before anything of the frame runs. The
+      // display's interval is held to its most and then multiplied once; at full speed that is the held interval to the bit.
+      if (PLAY.on) this.guardPlay();
+      let dt = Math.min(0.05, rawDt) * PLAY.rate;
       this.lastDt = dt;
       this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
@@ -37179,6 +37306,19 @@ class App {
       if (this.physicsFailed) {
         input.endFrame();
         return;
+      }
+      // Play held: no frame is made. The last picture stays up as it does above, nothing is handed a step of nought, and the
+      // presses of play's own keys wait where they are for the next frame that runs (no `endFrame`). The hold's keys and the
+      // debug menu's are read here, since their own lines below are not reached; whoever waits on the program queue's word
+      // that a frame has just ended still gets it; and the frame report measures the next interval from here.
+      if (PLAY.held) {
+        if (!PLAY.through(input, this.menu.open, rawDt > 0)) {
+          if (PLAY.menuKey) this.debugMenu.toggle();
+          perf.heldFrame(tFrame);
+          this.world.programs.tick(performance.now());
+          return;
+        }
+        if (PLAY.stepped && PLAY.sixtieth) dt = this.lastDt = PLAY_SIXTIETH;
       }
       // The frame report's frame (`__debug.perf()`): from here to `frameEnd` below. It also sets
       // this frame's value of any switch an A/B run is alternating.
@@ -37245,6 +37385,9 @@ class App {
         // The debug menu's key, with the keyboard on the world. Pressed inside the menu the menu hears
         // it itself, and from one of its boxes it types a character and Escape is the way out.
         if (input.pressedAction('debugMenu')) this.debugMenu.toggle();
+        // The play clock's keys: on the dev server, and anywhere while play is slowed from the debug menu's buttons, since the
+        // line on the screen names them. Held, they are read above.
+        if (import.meta.env.DEV || PLAY.on) this.playKeys(input);
         // The world editor (the dev server's alone): F2 loads it the first time and turns it on and off. While it is on
         // its keys are read first, every action it borrows is muted for the rest of the frame, and in Point mode the
         // game's wheel is drained unread (the editor takes its own over the canvas, so scrolling its window moves
@@ -37901,6 +38044,21 @@ class App {
       // sees a frame and never takes it for a stopped loop.
       this.world.programs.tick(performance.now());
       stats.renderMs = performance.now() - tRender;
+      // The record of a climb up from a hang (src/player/topOutTap.ts), while it is on: one read of what was drawn, after it
+      // was drawn. A frame that was not played (a panel, the menu) is none of its.
+      if (TOP_OUT.on && simulate) {
+        TOP_TAP.dt = dt;
+        TOP_TAP.rawDt = rawDt;
+        TOP_TAP.speed = PLAY.rate;
+        TOP_TAP.stepped = PLAY.stepped;
+        TOP_OUT.now = tFrame;
+        TOP_TAP.frame(TOP_OUT, player, this.cam, input);
+      }
+      // What the movement tools' lines and graphs look at (src/ui/moveView.ts), read once and here, while any of them is on.
+      if (MOVE_VIEW.on && simulate) {
+        MOVE_VIEW.dt = dt;
+        MOVE_VIEW.frame(player, this.cam);
+      }
       // The display's shapes, over the picture and under every panel. Nothing is drawn and the canvas
       // is cleared once whenever the game is not simulating, so no reticle stands frozen over the
       // death card, an open panel or the map.

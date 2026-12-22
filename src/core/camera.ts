@@ -74,6 +74,19 @@ const CHASE_NEAREST = 0.3;
 const CHASE_SHORT = 0.35;
 const frameInverse = new THREE.Quaternion();
 
+/**
+ * What `ThirdPersonCamera.readInto` writes, number by number in its order: the names the movement tools know them by (the
+ * record of a climb up, src/player/topOutRecord.ts, heads its columns with them). The camera's own place and look; the
+ * distance its orbit asked for and the one it stands at, nought for both in first person and in a ship's chase (`heldIn`:
+ * something in the way brought it nearer, `clear` how far out that lets it back yet, Infinity for no wall); the eye's height;
+ * first person; the shoulder view's share; the point it looks at; and the place it was put at before any shake (in first
+ * person the point it looks toward).
+ */
+export const CAMERA_READ: readonly string[] = [
+  'cam.x', 'cam.y', 'cam.z', 'cam.yaw', 'cam.pitch', 'cam.wanted', 'cam.distance', 'cam.heldIn', 'cam.clear', 'cam.eyeHeight', 'cam.firstPerson', 'cam.aim',
+  'cam.focusX', 'cam.focusY', 'cam.focusZ', 'cam.putX', 'cam.putY', 'cam.putZ',
+];
+
 /** SWG-style free-orbit third-person camera that becomes first person when zoomed all the way in. */
 export class ThirdPersonCamera {
   readonly camera: THREE.PerspectiveCamera;
@@ -112,6 +125,8 @@ export class ThirdPersonCamera {
   }
   /** Metres from the camera to the orbit's centre this frame: the shooter's plane while aiming over the shoulder. 0 in first person and in a ship's chase. */
   orbitDistance = 0;
+  /** What the orbit asked for this frame, before anything in the way brought it nearer: read by the movement tools alone. 0 where `orbitDistance` is. */
+  private orbitAsked = 0.5;
   private readonly focus = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private readonly posDir = new THREE.Vector3();
@@ -141,6 +156,7 @@ export class ThirdPersonCamera {
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.05, 9000);
     // (A field that will hold a fraction starts as one and is put to nought here.)
+    this.orbitAsked = 0;
     this.blockOut = 0;
     this.orbitClear = Infinity;
     this.orbitWant = 0;
@@ -180,6 +196,7 @@ export class ThirdPersonCamera {
    */
   chase(input: Input, dt: number, target: THREE.Vector3, attitude: THREE.Quaternion, heading: number, reach: number, cockpit: THREE.Vector3 | null, blocked: CameraBlocker | null = null, rise = CHASE_RISE): void {
     this.orbitDistance = 0;
+    this.orbitAsked = 0;
     // The chase view never aims: let the blend settle so nothing reads a stale aim from before the controls were taken
     // (0.15 of what is left each sixtieth of a second, exact at every frame rate: `exactEase.ts`).
     this.aimBlend += (0 - this.aimBlend) * -Math.expm1(Math.log1p(-0.15) * (dt * 60));
@@ -225,6 +242,7 @@ export class ThirdPersonCamera {
    */
   cockpit(input: Input, dt: number, eye: THREE.Vector3, hull: THREE.Quaternion, heading: number, zoom = true): void {
     this.orbitDistance = 0;
+    this.orbitAsked = 0;
     // The chase's own settle, as there.
     this.aimBlend += (0 - this.aimBlend) * -Math.expm1(Math.log1p(-0.15) * (dt * 60));
     if (zoom) this.zoom(input, dt);
@@ -335,6 +353,35 @@ export class ThirdPersonCamera {
   private eyeHeight = EYE_HEIGHT;
 
   /**
+   * The view as it stands, written into `out` from `at` on in `CAMERA_READ`'s order: for the movement tools, which read once a
+   * frame after the picture is drawn. It only reads: the block's own ray is never cast a second time to say where it stopped.
+   */
+  readInto(out: Float64Array, at: number): void {
+    const p = this.camera.position;
+    const f = this.focus;
+    const d = this.desired;
+    let i = at;
+    out[i++] = p.x;
+    out[i++] = p.y;
+    out[i++] = p.z;
+    out[i++] = this.yaw;
+    out[i++] = this.pitch;
+    out[i++] = this.orbitAsked;
+    out[i++] = this.orbitDistance;
+    out[i++] = this.orbitDistance < this.orbitAsked - 1e-4 ? 1 : 0;
+    out[i++] = this.orbitClear;
+    out[i++] = this.eyeHeight;
+    out[i++] = this.firstPerson ? 1 : 0;
+    out[i++] = this.aimBlend;
+    out[i++] = f.x;
+    out[i++] = f.y;
+    out[i++] = f.z;
+    out[i++] = d.x;
+    out[i++] = d.y;
+    out[i++] = d.z;
+  }
+
+  /**
    * The first-person view, already placed, pulled back along the line from the body's axis (at the eyes' own height
    * over `target`) to itself wherever something stands on that line or within `FIRST_PERSON_CLEAR` past it. With
    * nothing there the view is left exactly where it was put.
@@ -405,6 +452,7 @@ export class ThirdPersonCamera {
       if (blocked && eyes && eyeAhead > 0) this.holdEye(target, eyes, blocked);
       this.camera.lookAt(this.desired.copy(this.camera.position).sub(this.dir));
       this.orbitDistance = 0;
+      this.orbitAsked = 0;
       // The race view's widening, here too, and the base written back once it has gone: with none ever (anything but
       // a vehicle racing) this writes nothing, as first person never has.
       if (this.speedFov > 0 || this.speedFovShown) {
@@ -427,6 +475,7 @@ export class ThirdPersonCamera {
       this.camera.updateProjectionMatrix();
     }
     let dist = this.distance * scale * (1 - 0.45 * this.aimBlend);
+    this.orbitAsked = dist;
     this.desired.copy(this.posDir).multiplyScalar(dist).add(this.focus);
     if (blocked) {
       // Pull the camera in front of whatever it would cut through: walls, props, ground.

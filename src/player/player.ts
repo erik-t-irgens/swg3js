@@ -114,6 +114,8 @@ const WALK_SPEED = 2.0;
 const JUMP_HEIGHT = 1.4;
 /** Depth at which the head is under and looking down dives. */
 const DIVE_DEPTH = 1.9;
+/** The engine's body's place, filled for `Player.readInto` (kept: a read makes nothing). */
+const readAt = { x: 0.5, y: 0.5, z: 0.5 };
 
 /**
  * Smoothness II, item 4, after its review: the crouch's own head is read off these clips (`Player.measureDeep`): the
@@ -1386,6 +1388,58 @@ export class Player {
   private camLastY = 0.5;
   private camLastZ = 0.5;
   private camLastOk = false;
+
+  /**
+   * The body, its figure's place and what the camera follows as they stand, written into `out` from `at` on in the order of
+   * `PLAYER_READ` (src/player/topOutTap.ts): for the movement tools, which read once a frame after the picture is drawn. It only
+   * reads: the place the chase follows is the one `stepClimbCam` kept, never worked out again.
+   */
+  readInto(out: Float64Array, at: number): void {
+    const p = this.pos;
+    const v = this.vel;
+    const s = this.slope;
+    const su = this.stepUp;
+    const g = this.group.position;
+    const r = this.rig ? this.rig.root.position : null;
+    const F = this.camFollow;
+    const eased = F.on && this.camStepped === this.frameNo;
+    const b = this.body.translation(readAt);
+    let i = at;
+    out[i++] = p.x;
+    out[i++] = p.y;
+    out[i++] = p.z;
+    out[i++] = v.x;
+    out[i++] = v.y;
+    out[i++] = v.z;
+    out[i++] = this.heading;
+    out[i++] = this.grounded ? 1 : 0;
+    out[i++] = this.colliderOffsetY;
+    out[i++] = this.colliderOffsetY - CAPSULE_RADIUS;
+    out[i++] = this.crouching ? 1 : 0;
+    out[i++] = this.shape.share;
+    out[i++] = b.x;
+    out[i++] = b.y;
+    out[i++] = b.z;
+    out[i++] = s.supported ? 1 : 0;
+    out[i++] = s.sliding ? 1 : 0;
+    out[i++] = su.took ? 1 : 0;
+    out[i++] = this.drawn.offset;
+    out[i++] = g.x;
+    out[i++] = g.y;
+    out[i++] = g.z;
+    out[i++] = r ? r.x : Number.NaN;
+    out[i++] = r ? r.y : Number.NaN;
+    out[i++] = r ? r.z : Number.NaN;
+    out[i++] = this.camLastX;
+    out[i++] = this.camLastY;
+    out[i++] = this.camLastZ;
+    out[i++] = eased ? 1 : 0;
+    out[i++] = eased ? F.x : this.camLastX;
+    out[i++] = eased ? F.y : this.camLastY;
+    out[i++] = eased ? F.z : this.camLastZ;
+    out[i++] = this.physics.steps;
+    out[i++] = this.physics.behind;
+  }
 
   /** Smoothness II, item 7: how long the camera, pulled in by a wall, takes to go back out this frame (seconds; nought: today's). */
   get climbCamOut(): number {

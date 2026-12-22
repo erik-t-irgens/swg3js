@@ -424,6 +424,49 @@ function boneIn(bone: THREE.Object3D, toPhys: THREE.Matrix4 | null, p: THREE.Vec
   m4.decompose(p, q, vScale);
 }
 
+/** One foot's numbers in `FootIk.readInto`'s order: the clip's share, how planted it is, and its placement as it was laid (the lift, the pull, the pitch, the roll, the toe's bend and its point), whether ground was found, and where a held foot is held (NaN for none). */
+const FOOT_READ: readonly string[] = ['clip', 'planted', 'lift', 'pullX', 'pullZ', 'pitch', 'roll', 'toeBend', 'toePoint', 'grounded', 'ankleTo', 'pinX', 'pinZ'];
+/**
+ * What `FootIk.readInto` writes, number by number in its order: the names the movement tools know them by (the record of a
+ * climb up, src/player/topOutRecord.ts, heads its columns with them). Metres and radians; yes and no are 1 and 0; a figure
+ * with no legs to place answers NaN for its feet.
+ */
+export const FEET_READ: readonly string[] = [
+  'feet.weight', 'feet.drop', 'hips.weight', 'hips.line', 'hips.lineEased', 'hips.base', 'hips.legAsk', 'hips.held', 'hips.legDrop', 'hips.away',
+  ...FOOT_READ.map((n) => `lFoot.${n}`),
+  ...FOOT_READ.map((n) => `rFoot.${n}`),
+];
+/**
+ * The rays after them, when asked for: each foot's (the heel, the toe, the ball and the reach first, then the edge pull's fan),
+ * the left's then the right's, and the body's middle's one: x, z, the height it starts at, how far it looks down, hit or not,
+ * the ground's height and its normal, in the frame the feet are cast in (the world's; aboard, the hull's rooms'). A ray not
+ * asked for this frame still holds its last answer: its own place says whether it stands under the foot now.
+ */
+export const FEET_RAY_NUMBERS = 9;
+export const FEET_RAYS = (4 + PULL_MOST) * 2 + 1;
+
+/**
+ * What `FootIk.solesInto` writes, number by number in its order, in the world: each foot's ankle where its clip had it, and its
+ * sole's heel, ball and toe's tip as it is drawn (NaN for what a figure has not, or a frame did not place).
+ */
+export const FEET_SOLES: readonly string[] = ['lFoot', 'rFoot'].flatMap((f) => ['clip', 'heel', 'ball', 'tip'].flatMap((p) => ['x', 'y', 'z'].map((a) => `${f}.${p}.${a}`)));
+/** The clip's leg worked out again for `solesInto` (kept). */
+const soleM = new THREE.Matrix4();
+const soleL = new THREE.Matrix4();
+
+/** One ray's numbers into `out` from `at` on. */
+function rayInto(p: Probe, out: Float64Array, at: number): void {
+  out[at] = p.x;
+  out[at + 1] = p.z;
+  out[at + 2] = p.start;
+  out[at + 3] = p.len;
+  out[at + 4] = p.hit ? 1 : 0;
+  out[at + 5] = p.y;
+  out[at + 6] = p.nx;
+  out[at + 7] = p.ny;
+  out[at + 8] = p.nz;
+}
+
 export class FootIk {
   /** The frame's knobs, kept by the caller's tune (the player's `LOCO_TUNE.ik`). */
   private readonly tune: LocoTune['ik'];
@@ -1734,6 +1777,110 @@ export class FootIk {
     }
     boneIn(leg.ankle, toPhys, pC, qC);
     return out.copy(which === 0 ? leg.heel : leg.ball).multiplyScalar(scale).applyQuaternion(qC).add(pC);
+  }
+
+  /**
+   * The feet and the hips as they stand, written into `out` from `at` on in `FEET_READ`'s order (and every ray after them with
+   * `rays`, `FEET_RAYS` of `FEET_RAY_NUMBERS` each): for the movement tools, which read once a frame after the picture is
+   * drawn. It only reads: nothing here is worked out afresh, cast or written.
+   */
+  readInto(out: Float64Array, at: number, rays = false): void {
+    let i = at;
+    out[i++] = this.weight;
+    out[i++] = this.drop;
+    out[i++] = this.hipW;
+    out[i++] = this.line;
+    out[i++] = this.lineE;
+    out[i++] = this.base;
+    out[i++] = this.legAsk;
+    out[i++] = this.held;
+    out[i++] = this.legDrop;
+    out[i++] = this.away ? 1 : 0;
+    const legs = this.legs;
+    for (let side = 0; side < 2; side++) {
+      if (!legs) {
+        for (let k = 0; k < FOOT_READ.length; k++) out[i++] = Number.NaN;
+        continue;
+      }
+      const leg = legs[side];
+      const app = leg.app;
+      out[i++] = leg.clip;
+      out[i++] = leg.planted;
+      out[i++] = app[0];
+      out[i++] = app[1];
+      out[i++] = app[2];
+      out[i++] = app[3];
+      out[i++] = app[4];
+      out[i++] = app[5];
+      out[i++] = leg.point;
+      out[i++] = leg.grounded ? 1 : 0;
+      out[i++] = leg.ty;
+      out[i++] = leg.pinX;
+      out[i++] = leg.pinZ;
+    }
+    if (!rays) return;
+    for (let side = 0; side < 2; side++) {
+      for (let k = 0; k < 4 + PULL_MOST; k++) {
+        if (legs) rayInto(legs[side].probes[k], out, i);
+        else for (let n = 0; n < FEET_RAY_NUMBERS; n++) out[i + n] = Number.NaN;
+        i += FEET_RAY_NUMBERS;
+      }
+    }
+    rayInto(this.mid.probes[0], out, i);
+  }
+
+  /**
+   * Each foot as it is drawn, and where its clip had it, in the world: `FEET_SOLES`' numbers into `out` from `at` on, off the
+   * matrices the picture was made with. The sole's points are `solePoint`'s; the clip's ankle is worked out from the turns kept
+   * of the leg before it was bent, hung from the pelvis as it is drawn (none, in a frame that placed no foot). For the movement
+   * tools: it only reads, and nothing is made.
+   */
+  solesInto(out: Float64Array, at: number): void {
+    const legs = this.legs;
+    const rig = this.rig;
+    let i = at;
+    if (!legs || !rig) {
+      for (let k = 0; k < FEET_SOLES.length; k++) out[i++] = Number.NaN;
+      return;
+    }
+    const r = rig.root.matrixWorld.elements;
+    const scale = Math.sqrt(r[4] * r[4] + r[5] * r[5] + r[6] * r[6]);
+    for (let side = 0; side < 2; side++) {
+      const leg = legs[side];
+      const hang = leg.thigh.parent;
+      if (this.written && hang) {
+        soleM.compose(leg.thigh.position, leg.thighQ, leg.thigh.scale);
+        soleM.premultiply(hang.matrixWorld);
+        soleL.compose(leg.shin.position, leg.shinQ, leg.shin.scale);
+        soleM.multiply(soleL);
+        const m = soleM.elements;
+        const p = leg.ankle.position;
+        out[i++] = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
+        out[i++] = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
+        out[i++] = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
+      } else {
+        out[i++] = Number.NaN;
+        out[i++] = Number.NaN;
+        out[i++] = Number.NaN;
+      }
+      for (let which = 0; which < 3; which++) {
+        const bone = which === 2 ? leg.toe : leg.ankle;
+        if (!bone) {
+          out[i++] = Number.NaN;
+          out[i++] = Number.NaN;
+          out[i++] = Number.NaN;
+          continue;
+        }
+        const e = bone.matrixWorld.elements;
+        const p = which === 0 ? leg.heel : which === 1 ? leg.ball : leg.tip;
+        const x = (p.x * scale) / Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        const y = (p.y * scale) / Math.sqrt(e[4] * e[4] + e[5] * e[5] + e[6] * e[6]);
+        const z = (p.z * scale) / Math.sqrt(e[8] * e[8] + e[9] * e[9] + e[10] * e[10]);
+        out[i++] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        out[i++] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        out[i++] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+    }
   }
 
   /** How planted each leg is, and its lift and pull: the console's. Makes an object. */

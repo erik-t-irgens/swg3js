@@ -20,6 +20,8 @@
 // Pure: no three, no DOM. Rule for this file (node runs it with type stripping): every import with its `.ts` extension,
 // no enum, no namespace, no constructor parameter properties.
 
+import { P, projectInto, projectP, screenView, type ScreenView } from '../ui/screenView.ts';
+
 /** The handles there are. */
 export const HANDLES = ['x', 'y', 'z', 'ground', 'up', 'yaw', 'pitch', 'roll', 'scale', 'sx', 'sy', 'sz'] as const;
 export type HandleId = (typeof HANDLES)[number];
@@ -50,56 +52,8 @@ export function handlesFor(key: HeldKey, perAxis: boolean, out: boolean[]): bool
   return out;
 }
 
-/** What the camera shows, as the gizmo needs it: a kept record the editor writes once a frame. */
-export interface ScreenView {
-  /** The camera's projection times its view, three's column-major sixteen. */
-  vp: Float64Array;
-  /** Its inverse. */
-  inv: Float64Array;
-  /** The screen, CSS pixels. */
-  w: number;
-  h: number;
-  /** Where the eye is, and the way it looks (unit). */
-  ex: number;
-  ey: number;
-  ez: number;
-  fx: number;
-  fy: number;
-  fz: number;
-  /** Pixels a metre covers one metre in front of the eye: half the screen's height over the tangent of half the field. */
-  focal: number;
-}
-
-/** A view with nothing in it, its fields doubles from the start. */
-export function screenView(): ScreenView {
-  return { vp: new Float64Array(16), inv: new Float64Array(16), w: 0.5, h: 0.5, ex: 0.5, ey: 0.5, ez: 0.5, fx: 0.5, fy: 0.5, fz: 0.5, focal: 0.5 };
-}
-
-/** A point of the world to project, kept: what every projection of a frame is handed. */
-const P = new Float64Array(3);
-
-/** `P` projected to the screen, into `out[k]`, `out[k + 1]`; false behind the eye. Nothing is made. */
-function projectP(v: ScreenView, out: Float64Array, k: number): boolean {
-  const m = v.vp;
-  const x = P[0];
-  const y = P[1];
-  const z = P[2];
-  const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
-  const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
-  const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
-  if (!(cw > 1e-6)) return false;
-  out[k] = (cx / cw * 0.5 + 0.5) * v.w;
-  out[k + 1] = (0.5 - cy / cw * 0.5) * v.h;
-  return true;
-}
-
-/** A point projected to the screen, into `out[k]`, `out[k + 1]`; false behind the eye (the plain form, for the tests and the console). */
-export function projectInto(v: ScreenView, x: number, y: number, z: number, out: Float64Array, k: number): boolean {
-  P[0] = x;
-  P[1] = y;
-  P[2] = z;
-  return projectP(v, out, k);
-}
+/** What the camera shows and a point put on the screen by it (src/ui/screenView.ts), handed on to the editor's own files under this one's name. */
+export { projectInto, screenView, type ScreenView };
 
 /** A point of the screen, kept: the cursor, or Fly's crosshair plus the mouse since a press. */
 export interface Cursor {

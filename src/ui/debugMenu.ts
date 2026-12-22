@@ -57,6 +57,8 @@ export interface DebugMenuDeps {
    * shutting it there must leave the cursor with them rather than lock the pointer under them.
    */
   freeMouse: (free: boolean) => void;
+  /** The window has come up or gone, by whichever way: what stands on the screen only while it is shut. */
+  shown?: () => void;
   /** After Escape has shut it from a typed line: keep the game's keys standing aside this long. */
   holdKeys: (ms: number) => void;
   /** The dials a helper on `__debug` has (its numbers of feel, as sliders), or null for one with none. */
@@ -535,6 +537,7 @@ export class DebugMenu {
     if (this.open) return;
     this.panel.classList.remove('hidden');
     this.deps.freeMouse(true);
+    this.deps.shown?.();
     this.readHelpers();
     this.drawList();
     this.drawSaved();
@@ -572,6 +575,7 @@ export class DebugMenu {
     if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     this.panel.classList.add('hidden');
     if (giveBackMouse) this.deps.freeMouse(false);
+    this.deps.shown?.();
   }
 
   // ---- the README ----------------------------------------------------------------------------------

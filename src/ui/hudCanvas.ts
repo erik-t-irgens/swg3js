@@ -78,6 +78,11 @@ export class HudCanvas {
   private x1 = 0;
   private y1 = 0;
   private dirty = false;
+  /** One shape's own rectangle on its way into that: written here for `mark` and not handed to it, four numbers handed to a call that is not built in being four made. */
+  private bx0 = 0.5;
+  private by0 = 0.5;
+  private bx1 = 0.5;
+  private by1 = 0.5;
   /** What the last frame touched, which is what the next clear takes out. */
   private lastX = 0;
   private lastY = 0;
@@ -219,7 +224,11 @@ export class HudCanvas {
       this.ctx.lineWidth = 1;
       this.ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
       this.ops++;
-      this.mark(x - 2, y - 2, x + w + 2, y + h + 2);
+      this.bx0 = x - 2;
+      this.by0 = y - 2;
+      this.bx1 = x + w + 2;
+      this.by1 = y + h + 2;
+      this.mark();
     }
     if (this.dirty) {
       this.lastX = Math.max(0, Math.floor(this.x0));
@@ -281,7 +290,11 @@ export class HudCanvas {
     c.lineTo(x2, y2);
     this.stroke(width, colour, alpha);
     const pad = width / 2 + OVERLAY_TUNE.widen * this.scale + OVERLAY_TUNE.clearSlop;
-    this.mark(Math.min(x1, x2) - pad, Math.min(y1, y2) - pad, Math.max(x1, x2) + pad, Math.max(y1, y2) + pad);
+    this.bx0 = Math.min(x1, x2) - pad;
+    this.by0 = Math.min(y1, y2) - pad;
+    this.bx1 = Math.max(x1, x2) + pad;
+    this.by1 = Math.max(y1, y2) + pad;
+    this.mark();
   }
 
   /**
@@ -345,7 +358,11 @@ export class HudCanvas {
       this.stroke(width, colour, alpha);
     }
     const pad = wide / 2 + OVERLAY_TUNE.clearSlop;
-    this.mark(minX - pad, minY - pad, maxX + pad, maxY + pad);
+    this.bx0 = minX - pad;
+    this.by0 = minY - pad;
+    this.bx1 = maxX + pad;
+    this.by1 = maxY + pad;
+    this.mark();
   }
 
   /**
@@ -382,10 +399,19 @@ export class HudCanvas {
 
   private markCircle(cx: number, cy: number, r: number, width: number): void {
     const pad = r + width / 2 + OVERLAY_TUNE.widen * this.scale + OVERLAY_TUNE.clearSlop;
-    this.mark(cx - pad, cy - pad, cx + pad, cy + pad);
+    this.bx0 = cx - pad;
+    this.by0 = cy - pad;
+    this.bx1 = cx + pad;
+    this.by1 = cy + pad;
+    this.mark();
   }
 
-  private mark(x0: number, y0: number, x1: number, y1: number): void {
+  /** `bx0` to `by1` taken into what this frame has touched. */
+  private mark(): void {
+    const x0 = this.bx0;
+    const y0 = this.by0;
+    const x1 = this.bx1;
+    const y1 = this.by1;
     if (!this.dirty) {
       this.dirty = true;
       this.x0 = x0;

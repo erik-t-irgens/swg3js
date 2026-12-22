@@ -143,6 +143,18 @@ function boneIn(bone: THREE.Object3D, toPhys: THREE.Matrix4 | null, p: THREE.Vec
   m4.decompose(p, q, vScale);
 }
 
+/**
+ * What `LimbPlace.readInto` writes, number by number in its order, in the frame the limbs are placed in (the world's; aboard, the
+ * hull's rooms'): each hand's share and the place it is put on; the wall's share, a point of its face and its outward normal;
+ * and each foot's share on the wall and the place of the face its ray met (NaN for none), and its share of a target of its own
+ * and that target (a pole's).
+ */
+export const LIMB_READ: readonly string[] = [
+  ...['lHand', 'rHand'].flatMap((h) => ['share', 'x', 'y', 'z'].map((n) => `${h}.${n}`)),
+  'wall.share', 'wall.x', 'wall.y', 'wall.z', 'wall.nx', 'wall.ny', 'wall.nz',
+  ...['lFoot', 'rFoot'].flatMap((f) => ['wall', 'faceX', 'faceY', 'faceZ', 'own', 'ownX', 'ownY', 'ownZ'].map((n) => `${f}.${n}`)),
+];
+
 export class LimbPlace {
   /** Each hand's grip target in the physics frame (left 0..2, right 3..5) and how much of it (0 to 1). Written by the caller. */
   readonly hand = new Float64Array(6);
@@ -1036,6 +1048,38 @@ export class LimbPlace {
       return out.copy(pG).add(pC).multiplyScalar(0.5);
     }
     return out.copy(pC);
+  }
+
+  /**
+   * What the hands and the feet were asked to be put on, written into `out` from `at` on in `LIMB_READ`'s order: for the
+   * movement tools, which read once a frame after the picture is drawn. It only reads: a foot's place on the face is where the
+   * ray its placing cast met it, never cast again.
+   */
+  readInto(out: Float64Array, at: number): void {
+    const hand = this.hand;
+    const wall = this.wall;
+    const foot = this.foot;
+    let i = at;
+    for (let s = 0; s < 2; s++) {
+      out[i++] = this.handW[s];
+      out[i++] = hand[s * 3];
+      out[i++] = hand[s * 3 + 1];
+      out[i++] = hand[s * 3 + 2];
+    }
+    out[i++] = this.wallW;
+    for (let k = 0; k < 6; k++) out[i++] = wall[k];
+    const legs = this.legs;
+    for (let s = 0; s < 2; s++) {
+      const l = legs ? legs[s] : null;
+      out[i++] = l ? l.w : 0;
+      out[i++] = l ? l.rx - wall[3] * l.toi : Number.NaN;
+      out[i++] = l ? l.ry - wall[4] * l.toi : Number.NaN;
+      out[i++] = l ? l.rz - wall[5] * l.toi : Number.NaN;
+      out[i++] = this.footTW[s];
+      out[i++] = foot[s * 3];
+      out[i++] = foot[s * 3 + 1];
+      out[i++] = foot[s * 3 + 2];
+    }
   }
 
   /**

@@ -610,7 +610,7 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
 
   // Where main.ts runs them: once a page, after the first world's loading screen has lifted, on the message line.
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  ok(/await this\.loadingScreen\.hide\(\);[\s\S]{0,400}if \(!this\.ranAtStart\) \{\s*this\.ranAtStart = true;\s*void this\.debugMenu\.runAtStart\(\(line\) => this\.messages\.system\(line\)\);/.test(main), 'the game runs the ticked pins once a page, after the first loading screen lifts, and says them on the message line');
+  ok(/await this\.loadingScreen\.hide\(\);[\s\S]{0,400}if \(!this\.ranAtStart\) \{\s*this\.ranAtStart = true;\s*void this\.debugMenu\.runAtStart\(\(line\) => this\.messages\.system\(line\)\)/.test(main), 'the game runs the ticked pins once a page, after the first loading screen lifts, and says them on the message line');
 }
 
 // --- the dials -----------------------------------------------------------------------------------------------

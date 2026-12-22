@@ -268,6 +268,8 @@ export const PERF = {
   cap: 0,
   head: 0,
   filled: 0,
+  /** How many frames somebody beside the report needs the ring to hold (the movement tools' graph of the frame's time), 0 for nobody. */
+  keep: 0,
   /** Timed frames in a row at the head of the ring. */
   timedStreak: 0,
   /** Every frame ever recorded into the ring: what a wait for a fresh window counts from. */
@@ -322,8 +324,12 @@ export const PERF = {
   hooked: false,
 };
 
-function allocate(frames: number): void {
-  const cap = Math.max(8, Math.floor(frames));
+/** How many frames the ring is to hold: what the report covers, or more where somebody else needs more. */
+function ringWanted(): number {
+  return Math.max(8, Math.floor(PERF_TUNE.frames), PERF.keep);
+}
+
+function allocate(cap: number): void {
   PERF.cap = cap;
   PERF.ringT = new Float32Array(NSEC * cap);
   PERF.ringC = new Float32Array(NCOUNT * cap);
@@ -337,7 +343,7 @@ function allocate(frames: number): void {
   PERF.filled = 0;
   PERF.timedStreak = 0;
 }
-allocate(PERF_TUNE.frames);
+allocate(ringWanted());
 
 /**
  * Make the ring hold at least `frames` frames now, not at the next frame's start: a report asked for
@@ -347,7 +353,7 @@ allocate(PERF_TUNE.frames);
 function ensureFrames(frames: number): void {
   const n = Math.max(8, Math.floor(frames));
   if (n > PERF_TUNE.frames) PERF_TUNE.frames = n;
-  if (PERF.cap !== Math.max(8, Math.floor(PERF_TUNE.frames))) allocate(PERF_TUNE.frames);
+  if (PERF.cap !== ringWanted()) allocate(ringWanted());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -387,7 +393,7 @@ function sectionName(id: number): string {
 
 /** The frame begins: the running sums are emptied, the A/B run sets this frame's value, and the GPU's answers are read. */
 function frameStart(now: number): void {
-  if (PERF.cap !== Math.max(8, Math.floor(PERF_TUNE.frames))) allocate(PERF_TUNE.frames);
+  if (PERF.cap !== ringWanted()) allocate(ringWanted());
   PERF.interval = PERF.lastStartAt >= 0 ? now - PERF.lastStartAt : 0;
   PERF.lastStartAt = now;
   PERF.frameStartAt = now;
@@ -406,6 +412,11 @@ function frameStart(now: number): void {
   PERF.inFrame = true;
   PERF.gpu.frameQ = 0;
   if (PERF.gpu.pendLen) pollGpu();
+}
+
+/** A frame that was held (`src/core/playClock.ts`): nothing of it is counted, and the next one's interval is measured from it, not from before the hold. */
+function heldFrame(now: number): void {
+  if (PERF.lastStartAt >= 0) PERF.lastStartAt = now;
 }
 
 /**
@@ -1165,6 +1176,7 @@ export const perf = {
   draw,
   frameStart,
   frameEnd,
+  heldFrame,
   abandon,
   attach,
   report,

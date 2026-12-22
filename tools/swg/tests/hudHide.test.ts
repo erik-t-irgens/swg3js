@@ -888,6 +888,8 @@ standClock(false);
     ['#hyperspace-count', 'src/ui/hyperspaceUi.ts', /this\.countEl\.id = 'hyperspace-count';/],
     ['#placing-bar', 'src/ui/placingBar.ts', /this\.root\.id = 'placing-bar';/],
     ['#band-bar', 'src/ui/bandBar.ts', /this\.root\.id = 'band-bar';/],
+    ['#tools-line', 'src/ui/toolsLine.ts', /this\.root\.id = 'tools-line';/],
+    ['#move-words', 'src/ui/moveWords.ts', /root\.id = 'move-words';/],
   ];
   const wrong = goes.filter(([sel, file, made]) => kept.has(sel) || !made.test(text(file)));
   ok(wrong.length === 0, `every piece of the display goes: ${goes.map(([s]) => s).join(' ')} (${wrong.map(([s]) => s).join(' ') || 'none kept, each made as named'})`);

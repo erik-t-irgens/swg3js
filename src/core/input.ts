@@ -80,6 +80,11 @@ export type Action =
   | 'trackGate'
   // The debug menu: every `__debug` helper, run from a window.
   | 'debugMenu'
+  // The play clock's (`src/core/playClock.ts`): play held and let go, one frame of it let through, and slow motion on and
+  // off. The dev server reads them in play and lists them; a release reads them only once its buttons (`moveTools`) slowed or held play.
+  | 'playHold'
+  | 'playStep'
+  | 'playSlow'
   // The map open on its Waypoints tab: every waypoint the character keeps, to mark, track, rename, colour and take away.
   | 'waypoints'
   // The journal: the jobs, what the character witnessed, the documents to read and the ISB's file.
@@ -245,6 +250,10 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   // one left of 1, which nothing else in this game uses. It types a character into a box, so inside
   // the menu's own boxes it is Escape that shuts it.
   debugMenu: ['Backquote'],
+  // The play clock's three, on the numeric pad's top row, which nothing else in the game reads.
+  playHold: ['Numpad8'],
+  playStep: ['Numpad9'],
+  playSlow: ['Numpad7'],
   // The map open on its Waypoints tab, on Y, as the story's design has it; pressed with that tab showing it
   // shuts the map.
   waypoints: ['KeyY'],
@@ -319,6 +328,9 @@ const STORAGE_KEY = 'swg3js.bindings';
 export const DEV_ONLY_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'placeLayer',
   'trackGate',
+  'playHold',
+  'playStep',
+  'playSlow',
   'editor',
   'editorUp',
   'editorDown',
@@ -476,6 +488,8 @@ export function takesKeyFrom(action: Action, other: Action, code: string): boole
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  /** Keys down and up again while play was held (`keepTaps`): read as down by the next frame that runs, and by no other. */
+  private readonly tapped = new Set<string>();
   /** Which codes each action listens to: the defaults with the player's choices over them (`loadedBindings`). */
   readonly bindings: Record<Action, string[]> = { ...DEFAULT_BINDINGS };
   /**
@@ -582,7 +596,7 @@ export class Input {
 
   /** A raw key held. Never muted: a mute is of an action (`mute`), and a raw read is nobody's action. */
   isDown(code: string): boolean {
-    return !this.captured && this.down.has(code);
+    return !this.captured && (this.down.has(code) || this.tapped.has(code));
   }
 
   /** How many keys and buttons are held now, whatever they are bound to: the world editor's "nothing has come" for its automatic fold. */
@@ -598,7 +612,7 @@ export class Input {
   /** Whether any key bound to the action is held, and the action is not muted. */
   held(action: Action): boolean {
     if (this.captured || this.muted(action)) return false;
-    for (const code of this.bindings[action]) if (this.down.has(code)) return true;
+    for (const code of this.bindings[action]) if (this.down.has(code) || this.tapped.has(code)) return true;
     return false;
   }
 
@@ -648,6 +662,13 @@ export class Input {
     return this.pressed.delete(code);
   }
 
+  /** Take this frame's press of an action: true where one was made, and nothing later sees any key bound to it (a held frame's own keys, `src/core/playClock.ts`). */
+  takePress(action: Action): boolean {
+    if (!this.pressedAction(action)) return false;
+    for (const code of this.bindings[action]) this.pressed.delete(code);
+    return true;
+  }
+
   /**
    * Take every press of this frame, so nothing later in it sees any: a conversation holds the player's
    * keys while the world goes on (`captured` already stops a held key reading as held). The mouse's
@@ -655,7 +676,20 @@ export class Input {
    */
   dropPresses(): void {
     this.pressed.clear();
+    if (this.tapped.size) this.tapped.clear();
   }
+
+  /**
+   * Called in a frame that is not made (play held, `src/core/playClock.ts`): a key pressed and already up again is kept as down for
+   * the next frame that runs. Its press alone would not do: most of play reads a key as down (the jump, the walk, a swing), and
+   * with the game running a tap spans several frames, where here it has come and gone between two.
+   */
+  keepTaps(): void {
+    if (this.pressed.size) this.pressed.forEach(this.keepTap);
+  }
+  private readonly keepTap = (code: string): void => {
+    if (!this.down.has(code)) this.tapped.add(code);
+  };
 
   /**
    * Rebind an action to one or more codes (KeyboardEvent.code, or Mouse0, Mouse1, Mouse2). An empty list
@@ -733,6 +767,7 @@ export class Input {
 
   endFrame(): void {
     this.pressed.clear();
+    if (this.tapped.size) this.tapped.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
     this.wheel = 0;

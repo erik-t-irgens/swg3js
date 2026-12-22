@@ -817,6 +817,24 @@ function hangOver(f: LedgeClipFacts): number {
 /** The braced idle's grip over its own feet (`hangOver`), worked out once: a step down's end looks this deep (with `gripDrop`). */
 const HANG_OVER_BRACED = hangOver(LEDGE_FACTS[LEDGE_ROLES.braced.idle]);
 
+/**
+ * What `LedgeHang.readInto` writes, number by number in its order: the names the movement tools know them by (the record of a
+ * climb up, src/player/topOutRecord.ts, heads its columns with them). Yes and no are 1 and 0; the phases are `LEDGE_NONE`,
+ * `LEDGE_HANG` and `LEDGE_MOVE`. `LEDGE_LINES` come after them when asked for: what the held lip's drawing needs besides, the
+ * grip's line and the move's own path (`path.kind` 0 straight, 1 through `path.c`, 2 through `path.p1` and `path.p2`).
+ */
+export const LEDGE_READ: readonly string[] = [
+  'ledge.phase', 'ledge.climb', 'ledge.climbedUp', 'ledge.stood', 'ledge.keepCrouched', 'ledge.crouchedNow', 'ledge.braced',
+  'ledge.clock', 'ledge.length', 'ledge.blending', 'ledge.blendAt', 'ledge.standKeep', 'ledge.heading',
+  'ledge.offX', 'ledge.offY', 'ledge.offZ', 'ledge.tilt', 'ledge.hands', 'ledge.feet',
+  'lip.x', 'lip.y', 'lip.z', 'lip.outX', 'lip.outZ', 'lip.slope',
+];
+export const LEDGE_LINES: readonly string[] = [
+  'grip.x', 'grip.y', 'grip.z', 'grip.alongX', 'grip.alongZ', 'grip.slope',
+  'path.kind', 'path.fromX', 'path.fromY', 'path.fromZ', 'path.cx', 'path.cy', 'path.cz',
+  'path.p1x', 'path.p1y', 'path.p1z', 'path.p2x', 'path.p2y', 'path.p2z', 'path.toX', 'path.toY', 'path.toZ',
+];
+
 export class LedgeHang {
   /** `LEDGE_NONE`, `LEDGE_HANG` or `LEDGE_MOVE`. */
   phase = LEDGE_NONE;
@@ -7520,6 +7538,65 @@ export class LedgeHang {
     this.goalHands = hands;
     this.goalFeet = feet;
     this.easeLimbs();
+  }
+
+  /**
+   * The ledges as they stand, written into `out` from `at` on in `LEDGE_READ`'s order (and `LEDGE_LINES`' after them with
+   * `lines`): for the movement tools, which read once a frame after the picture is drawn. It only reads: nothing here is
+   * worked out afresh, cast or written.
+   */
+  readInto(out: Float64Array, at: number, lines = false): void {
+    const m = this.move;
+    const l = this.lip;
+    let i = at;
+    out[i++] = this.phase;
+    out[i++] = m.kind === 'climb' ? 1 : 0;
+    out[i++] = this.lastLetGo === 'climbed up' ? 1 : 0;
+    out[i++] = this.stood ? 1 : 0;
+    out[i++] = this.keepCrouched ? 1 : 0;
+    out[i++] = this.crouchedNow ? 1 : 0;
+    out[i++] = this.braced ? 1 : 0;
+    out[i++] = m.time;
+    out[i++] = m.T;
+    out[i++] = m.blending ? 1 : 0;
+    out[i++] = m.blendAt;
+    out[i++] = this.standKeep();
+    out[i++] = this.heading;
+    out[i++] = this.offX;
+    out[i++] = this.offY;
+    out[i++] = this.offZ;
+    out[i++] = this.tilt;
+    out[i++] = this.hands;
+    out[i++] = this.feet;
+    out[i++] = l.ex;
+    out[i++] = l.ey;
+    out[i++] = l.ez;
+    out[i++] = l.nx;
+    out[i++] = l.nz;
+    out[i++] = l.slope;
+    if (!lines) return;
+    out[i++] = this.lineX;
+    out[i++] = this.lineY;
+    out[i++] = this.lineZ;
+    out[i++] = this.lineTx;
+    out[i++] = this.lineTz;
+    out[i++] = this.lineSlope;
+    out[i++] = m.path;
+    out[i++] = m.fx;
+    out[i++] = m.fy;
+    out[i++] = m.fz;
+    out[i++] = m.cx;
+    out[i++] = m.cy;
+    out[i++] = m.cz;
+    out[i++] = m.p1x;
+    out[i++] = m.p1y;
+    out[i++] = m.p1z;
+    out[i++] = m.p2x;
+    out[i++] = m.p2y;
+    out[i++] = m.p2z;
+    out[i++] = m.tx;
+    out[i++] = m.ty;
+    out[i++] = m.tz;
   }
 
   /** What the console says of the ledges. */
