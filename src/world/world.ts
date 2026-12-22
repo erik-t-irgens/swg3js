@@ -10,6 +10,7 @@ import { bakeMapLooks } from '../ui/galaxyLooks.ts';
 // Pass 2, wave 1, what draws from the air (maker B): the Sky row read at load, and the air's frame record (pure; no WebGPU build).
 import { skyOurs } from '../sky/skyMode.ts';
 import { AIR, AIR_UNITS } from '../sky/air/airApi.ts';
+import { markSeePerson } from '../sky/air/airHazeMath.ts';
 // Pass 3, row 23c: each system's own stars and Milky Way in its space zone (pure: the zone's system, the eye in space, the dials)
 import { SPACE_STARS, SPACE_STARS_IN, setSpaceDiscs, spaceStarsRun, zoneSkyOf } from '../sky/night/spaceStars.ts';
 // Pass 2, wave 3 (maker A): where a world's night is seen from, and its flare's sources from the air (pure; no WebGPU build).
@@ -8811,7 +8812,11 @@ export class World {
           // And a skinned material's or a rack weapon's maps made one superset, with the environment at nought where it
           // has no cube (the performance pass's fourth wave, `personKeys.ts`): every one of them is in the program key,
           // so here, after the cube's own join and before the cascades and every wrap below, in this same iteration.
-          if (isPersonMaterial(m, o)) normalisePerson(m, o);
+          // The same rule says whose sign in the see-through layer is a person's (`SEE_PERSON`), in the key too.
+          if (isPersonMaterial(m, o)) {
+            markSeePerson(m);
+            normalisePerson(m, o);
+          }
         }
         if (csm && !this.csmMaterials.has(m) && !(m as THREE.ShaderMaterial).isShaderMaterial && m.userData.unlit !== true) {
           csm.setupMaterial(m);

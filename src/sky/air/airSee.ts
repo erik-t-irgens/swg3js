@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import { BlendMode, Node } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { SEE_DIST_LEAST, SEE_DIST_NEAREST_M, covers, intoLayer, isSeeInside, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
+import { SEE_DIST_LEAST, SEE_DIST_NEAREST_M, SEE_HULL, covers, intoLayer, isSeeInside, isSeePerson, isSeeWorld, layerKindOf, timesAlpha, type SeeKind } from './airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -47,23 +47,36 @@ export function buildsLayer(builder: Any): boolean {
   return false;
 }
 
-/**
- * The sign a solid pixel writes into the layer's alpha: minus in a building's rooms pass (its proxy scene is marked
- * `userData.swgRoomsPass`, `passScenes.ts`), so the haze pass knows a room's solid pixel; plus everywhere else (but on a ship's
- * inside, `solidSign` below). In the shared render group, written once a render call from the scene three draws.
- */
-let ROOM_SIGN: Any = null;
-function roomSign(): Any {
-  if (!ROOM_SIGN) ROOM_SIGN = uniform(1).setGroup(renderGroup).onRenderUpdate((f: Any) => (f.scene?.userData?.swgRoomsPass === true ? -1 : 1));
-  return ROOM_SIGN;
+/** Whether the scene three draws is a building's rooms' own (its proxy scene is marked `userData.swgRoomsPass`, `passScenes.ts`). */
+function roomsDrawn(f: Any): boolean {
+  return f.scene?.userData?.swgRoomsPass === true;
 }
 
 /**
- * The sign a solid's pixel writes (the cabin wave): minus one, a constant, for a material marked as a ship's inside (`SEE_INSIDE`, in
- * three's key, so the marked material builds its own program), the rooms' sign above for every other.
+ * The sign a solid pixel writes into the layer's alpha: minus in a building's rooms pass, so the haze pass knows a room's solid pixel;
+ * plus everywhere else (but on a ship's inside and on a person, `solidSign` below). In the shared render group, written once a render
+ * call from the scene three draws.
+ */
+let ROOM_SIGN: Any = null;
+function roomSign(): Any {
+  if (!ROOM_SIGN) ROOM_SIGN = uniform(1).setGroup(renderGroup).onRenderUpdate((f: Any) => (roomsDrawn(f) ? -1 : 1));
+  return ROOM_SIGN;
+}
+
+/** A person's sign (`SEE_PERSON`), written as the rooms' is: minus one while the camera is inside a hull (`SEE_HULL`), else the rooms' sign. */
+let PERSON_SIGN: Any = null;
+function personSign(): Any {
+  if (!PERSON_SIGN) PERSON_SIGN = uniform(1).setGroup(renderGroup).onRenderUpdate((f: Any) => (SEE_HULL.inside || roomsDrawn(f) ? -1 : 1));
+  return PERSON_SIGN;
+}
+
+/**
+ * The sign a solid's pixel writes (the cabin wave): minus one, a constant, for a material marked as a ship's inside (`SEE_INSIDE`), the
+ * person's above for a person and what they hold (`SEE_PERSON`), the rooms' sign for every other. Both marks are in three's key, so a
+ * marked material builds its own program.
  */
 function solidSign(builder: Any): Any {
-  return isSeeInside(builder.material) ? -1 : roomSign();
+  return isSeeInside(builder.material) ? -1 : isSeePerson(builder.material) ? personSign() : roomSign();
 }
 
 /** The colour target's own output: nought with the draw's alpha for a kind that goes into the layer, else the colour as ever. */

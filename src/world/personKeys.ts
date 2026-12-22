@@ -199,9 +199,11 @@ export function factsOf(mesh: THREE.Object3D | null | undefined): MeshFacts {
   };
 }
 
-/** Whether a material on this mesh is one the fourth wave normalises: a skinned mesh's, a rack weapon's, or a copy of one it normalised. */
+/**
+ * Whether a material on this mesh is a person's or a held thing's: a skinned mesh's, a rack weapon's, or a copy of one the fourth wave
+ * normalised. What it normalises, and what the see-through layer signs as a person (`airHazeMath.ts`' `SEE_PERSON`).
+ */
 export function isPersonMaterial(material: THREE.Material, owner: THREE.Object3D | null | undefined): boolean {
-  if (!PERSON_KEYS_TUNE.on) return false;
   const u = material.userData;
   return !!(owner as THREE.SkinnedMesh | undefined)?.isSkinnedMesh || u.swgRack === true || u.swgPersonEnv === true;
 }

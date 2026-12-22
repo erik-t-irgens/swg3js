@@ -154,7 +154,7 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../../src/$
   const main = read('main.ts');
   const show = main.slice(main.indexOf('private async showScene('), main.indexOf('private async showScene(') + 6000);
   ok(show.includes('defer: true') && show.indexOf('this.world.loadPack(stand)') < show.indexOf('this.world.preparePlace(built.sources, built.group);') && show.indexOf('this.world.preparePlace(built.sources, built.group);') < show.indexOf('this.world.scene.add(built.group);'), 'and only once its world\'s pack is in, before it is stood in the scene');
-  const adopt = w.slice(w.indexOf('  adoptMaterials(root: THREE.Object3D)'), w.indexOf('  adoptMaterials(root: THREE.Object3D)') + 4500);
+  const adopt = w.slice(w.indexOf('  adoptMaterials(root: THREE.Object3D)'), w.indexOf('  async prepareActor('));
   const at = (s: string) => adopt.indexOf(s);
   ok(at('if (m.userData.swgSpec) specWrap(m);') > 0 && at('if (m.userData.swgSpec) specWrap(m);') < at('if (m.userData.swgCardBlend !== undefined) cardWrap(m);') && at('cardWrap(m);') < at('if (m.userData.swgSway !== undefined) swayWrap(m);'), 'adoptMaterials wraps the card rule after the highlight and the sway after the card rule');
   ok(at('if (mesh.material.userData.swgSway !== undefined) hangSwayDepth(mesh);') > at('swayWrap(m);'), 'and hangs a swaying mesh\'s depth material there, before it ever casts');

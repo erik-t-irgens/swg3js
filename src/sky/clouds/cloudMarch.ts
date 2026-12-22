@@ -2094,14 +2094,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
       }
     }
     const maxT = min(far, T1.y).toVar('swgCloudMaxT');
-    // The cabin wave: a ray that ends on a surface marked inside (the see-through layer's sign under nought at that farthest pixel: a
-    // building's rooms, a ship's rooms and its cockpit frame, `markSeeInside`), within the inside's reach of the camera (T11.w, the
-    // frame's `insideReach`: nought, so never, unless the camera is in a ship's rooms, at a cockpit's eye or in a building), carries no
-    // cloud. The air in a closed room or cockpit holds none, and the clouds' light never sees the hull (`regroup\cause-inside.md`). Its
-    // end is still the surface's, so the history and the composite take it as any ray that met no cloud. Rays through the glass (it
-    // writes no depth: the outdoors behind it is the farthest pixel) and every ray while the camera is outside march as before, so the
-    // hull cuts no hole in the cloud seen from without. The layer is read once, at that pixel, and only for a ray that ends within the
-    // reach (none outdoors); it is a nearest picture read by `load`, so it takes no sampler.
+    // The cabin wave: a ray that ends on a surface signed inside (the see-through layer's sign under nought at that farthest pixel: a
+    // building's rooms, a ship's rooms and its cockpit frame, `markSeeInside`, the people aboard, `markSeePerson`), within the inside's
+    // reach of the camera (T11.w, the frame's `insideReach`: nought, so never, unless the camera is in a ship's rooms, at a cockpit's
+    // eye or in a building), carries no cloud. The air in a closed room or cockpit holds none, and the clouds' light never sees the hull
+    // (`regroup\cause-inside.md`). Its end is still the surface's, so the history and the composite take it as any ray that met no
+    // cloud. Rays through the glass (it writes no depth: the outdoors behind it is the farthest pixel) and every ray while the camera is
+    // outside march as before, so the hull cuts no hole in the cloud seen from without. The layer is read once, at that pixel, and only
+    // for a ray that ends within the reach (none outdoors); it is a nearest picture read by `load`, so it takes no sampler.
     const inside = float(0).toVar('swgCloudInside');
     If(far.lessThan(T11.w), () => {
       inside.assign(select(float(see.load(farAt).w).lessThan(0), float(1), float(0)));
