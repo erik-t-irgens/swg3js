@@ -46,7 +46,8 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 export const CLOUD_SHADOW_TUNE = {
   /**
    * How dark the clouds' shadow is on the ground and everything lit: the cloud's depth toward the light times this before it is taken
-   * as what gets through. 1 to start, the clouds' own depth (the same the clouds light themselves by); more is darker, 0 none.
+   * as what gets through. 1 to start, the clouds' own depth, whole at every sun (the clouds take the part of it past the light march's
+   * reach by the light's height, `farLightInto`); more is darker, 0 none.
    */
   strength: 1,
 };

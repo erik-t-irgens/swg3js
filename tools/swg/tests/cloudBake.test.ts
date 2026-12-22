@@ -441,7 +441,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 14;
   ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's picture beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
-  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), the light's far part whole to start (wave 7, his answer: every new dial lands on)");
+  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), \"On lower clouds\" at its full 1 to start (wave 7, his answer: every new dial lands on; the light's height is taken in the frame's lane, never in the dial)");
   // (Wave 7: the far part's strength is a lane of every bake program, so moving it builds nothing, and the bake's number is its live
   // steps.)
   TU.tuneMarch({ longShadows: 0.25, liveSteps: 2 });
