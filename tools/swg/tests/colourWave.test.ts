@@ -234,7 +234,7 @@ function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.len
   const u = NM.CLOUD_U;
   NM.writeDials(u);
   const L = NSH.CLOUD_LOOK;
-  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce, 'every dial of the wave still standing is written into its uniform each frame (l13.z, a switch removed in the shape rebuild\'s step 2, is free; l13.x carries the droplets\' Draine alpha since 15 December, held by `cloudMarch.test.ts`)');
+  ok(u.l13.y === L.octaveBase && u.l13.w === L.groundBounce, 'every dial of the wave still standing is written into its uniform each frame (l13.z, a switch removed in the shape rebuild\'s step 2, carries wave 7c\'s deep light\'s gain since 21 December, held by `cloudFar.test.ts`; l13.x carries the droplets\' Draine alpha since 15 December, held by `cloudMarch.test.ts`)');
   const m = text('src/sky/clouds/cloudMarch.ts');
   const code = m.replace(/\/\/[^\n]*\n/g, '\n');
   ok(!/const surf = |sfOn|sfDs|sfSpent|T6\./.test(code), 'no surface walk is left in the march');

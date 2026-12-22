@@ -411,6 +411,16 @@ export const CLOUD_TUNE = {
    * under an overcast goes flat grey from above. 1 to start (his answer); 0 the sky's light as before, to the bit.
    */
   deckSky: 1,
+  /**
+   * Wave 7c, "Deep light", 0 to 1: the light deep in a cloud on the two-stream curve the far part uses (`deepLightOf`), so a heart or a
+   * shaded side keeps the light that diffuses in from the cloud toward the sun (falling as one over the depth, as the photon count does)
+   * instead of the octaves' exponential fall to black; the larger of the two is drawn, so the octaves keep the lit skin, the silver
+   * lining and the glow round the sun, and with the far part more cloud toward the sun only dims a sample deep in (failure 17's cure,
+   * his question 11). 1 to start (his rule: a new slider lands on, so he compares it with 7a and the build before directly); 0 today's
+   * octaves, to the bit; between, the curve's light at that share. Every march program (the plain ones too, so nothing pops when the
+   * light bake starts again). Shown in "The look" beside the octaves' dials; its key the march's.
+   */
+  deepLight: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -477,6 +487,7 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   openness: [0, 4],
   longDiffuse: [0, 1],
   deckSky: [0, 1],
+  deepLight: [0, 1],
 };
 
 /**

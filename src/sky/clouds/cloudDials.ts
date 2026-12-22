@@ -125,12 +125,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   openness: "not the sun's shadow: how much higher clouds dim the sky's own light on the clouds beneath them; more is more shade, 0 none (1, the cloud above as deep as it is); needs the light bake",
   longDiffuse: "the sun's light that comes through the clouds shading a lower cloud scattered (as under an overcast or behind a storm), so a cloud there is dim grey with its shape and not black; 1 as a slab of cloud lets it through (to start), 0 none, the shadow black; nothing while 'On lower clouds' is at nought; needs the light bake",
   deckSky: "where a higher deck covers the sky over a cloud, the sky's own light the deck lets through lights the cloud from above (a low layer under an overcast goes flat grey from above); 1 as the deck lets it through (to start), 0 none, the sky light as before; nothing while 'Sky light under higher clouds' is at nought (the deck is that dial's); needs the light bake",
+  deepLight: "the light deep inside a cloud (a heart, a shaded side) as light really soaks through cloud, falling slowly with the depth, where multiple scattering's octaves fall to dark; the brighter of the two is drawn, so lit edges, the silver lining and the glow round the sun stay the octaves' (at the octaves' starts: turned down, it takes over nearer the skin), and with 'On lower clouds' more cloud toward the sun only dims a deep cloud; 1 the whole (to start), 0 the octaves alone, as before; between, the curve's light at that share, and below 1 more cloud toward the sun can brighten a deep cloud again",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   shapeTile: "metres the map read's warp is framed by, for a layer of cumulus cells (its swirl repeats over four of these, more for larger cells): the warp's swirl size",
   tallness: "the map read's warp tile's height against its width: more, the warp turns more slowly up a column",
-  droplet: "the clouds' water droplets' size in micrometres, which sets the light they scatter once: bigger, a sharper forward spike (a tighter silver lining toward the sun) and darker sides (the fit holds 5 to 50)",
+  droplet: "the clouds' water droplets' size in micrometres, which sets the light they scatter once: bigger, a sharper forward spike (a tighter silver lining toward the sun) and darker lit sides; deep in, the deep light a little brighter (the fit holds 5 to 50)",
   spikeMost: "the droplets' forward spike's sharpness at most: it acts only below the spike their size gives (0.971 at 5 micrometres, 0.998 at 50), so above that the slider moves nothing; lower it if the sun's surround ever sparkles",
   albedo: 'how much of the light a droplet scatters rather than takes',
   octaveExtinction: "each octave of multiple scattering's light extinction",
@@ -160,7 +161,7 @@ const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
   duskAmbient: "the clouds' ambient at a low sun, a share (measured: it does not turn the pink lit sides orange)",
   moonLight: "the moon's light on the clouds, a factor (silver moonlit edges)",
   // The look wave, round 3: a lit face as bright as a cloud's.
-  octaveGain: "multiple scattering's strength, a factor on its octaves (bright lit faces; 1 round 2's)",
+  octaveGain: "multiple scattering's strength, a factor on its octaves (bright lit faces; 1 round 2's, with 'Deep light' at 0)",
   airFront: 'the air between the eye and a cloud, a share (its violet at dusk is what turns lit sides pink; 1 as the air makes it)',
   // The colour wave (pass 3, W1): the shade.
   octaveBase: "the octaves' light at a layer's base against its top (the demo's ramp; 1 none)",
@@ -208,7 +209,7 @@ export function profileDialGroups(): DialGroup[] {
   return [
     {
       title: 'The light by depth',
-      note: "Every cloud's extinction and its light by its depth inside (the ambient falling into a heart, the glow of light scattered many times), read by the cut on our map, which draws every layer. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back.",
+      note: "Every cloud's extinction and its light by its depth inside (the ambient falling into a heart, the glow of light scattered many times), read by the cut on our map, which draws every layer. The glow adds to the octaves' light, so deep in, wherever 'Deep light' (The look) gives more, it no longer reaches the picture. One type alone: clouds({ layers: [{ name: 'alone', types: ['cirrus'], cover: [0.4, 0.4, 0.4, 0.4, 0.4] }] }), any of the eleven by name; clouds({ reset: true }) puts the world's own back.",
       dials: look,
     },
   ];
@@ -857,6 +858,8 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   openness: 'Sky light under higher clouds',
   longDiffuse: 'Light under decks',
   deckSky: "A deck's underside lights the cloud below",
+  // (Wave 7c: shown in "The look" beside the octaves' dials; its key stays the march's.)
+  deepLight: 'Deep light',
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'seeBand', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
@@ -945,6 +948,12 @@ const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms
  * that light (wave 7's `deckSky`).
  */
 const SHADOW_MARCH_KEYS: readonly (keyof typeof CLOUD_TUNE)[] = ['longShadows', 'longReach', 'longDiffuse', 'openness', 'deckSky'];
+/**
+ * Wave 7c: the march's dial drawn in "The look", right after the octaves' last (`octaveBase`), since it is the octaves' deep light: "Deep
+ * light" (`deepLight`), its key the march's (the brief's).
+ */
+const LOOK_MARCH_KEYS: readonly (keyof typeof CLOUD_TUNE)[] = ['deepLight'];
+const LOOK_MARCH_AFTER: keyof typeof CLOUD_LOOK = 'octaveBase';
 
 /** "Cloud shadows"' note, and its first dial's (the shadow on the ground and everything lit). */
 const SHADOWS_NOTE = "The clouds' shadows, all needing the light bake (its switch is the march's, just before): on the ground and everything the sun lights, on lower clouds with the light that comes through them grey, and the sky's own light under higher clouds with a deck's underside lighting the cloud below. Where the bake has nothing (switched off, its grids not yet whole, past its 64 km) the ground keeps the client's grey tile and the clouds their light march alone.";
@@ -962,10 +971,12 @@ export function marchDialGroups(): DialGroup[] {
     if (k === 'longReach') d.text = (v: number) => `${Math.round(v / 100) / 10} km`;
     return d;
   };
-  const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).filter((k) => !SHADOW_MARCH_KEYS.includes(k)).map(dialOf);
-  const look: NumberDial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).map((k) => {
+  const march: Dial[] = (Object.keys(CLOUD_TUNE) as (keyof typeof CLOUD_TUNE)[]).filter((k) => !SHADOW_MARCH_KEYS.includes(k) && !LOOK_MARCH_KEYS.includes(k)).map(dialOf);
+  const look: Dial[] = (Object.keys(CLOUD_LOOK) as (keyof typeof CLOUD_LOOK)[]).flatMap((k): Dial[] => {
     const [min, max] = CLOUD_LOOK_RANGE[k];
-    return { kind: 'number', key: `tune.look.${k}`, label: LOOK_LABELS[k], note: LOOK_NOTES[k], min, max, step: stepOf(min, max), unit: LOOK_UNITS[k] ?? '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
+    const d: NumberDial = { kind: 'number', key: `tune.look.${k}`, label: LOOK_LABELS[k], note: LOOK_NOTES[k], min, max, step: stepOf(min, max), unit: LOOK_UNITS[k] ?? '', get: () => CLOUD_LOOK[k], set: (v: number) => tuneLook({ [k]: v }) };
+    // (Wave 7c: "Deep light" right after the octaves' last dial.)
+    return k === LOOK_MARCH_AFTER ? [d, ...LOOK_MARCH_KEYS.map(dialOf)] : [d];
   });
   // Step 6b: the clouds give way under load (`cloudDyn.ts`): its switch as two buttons, its numbers as sliders.
   const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
@@ -987,7 +998,7 @@ export function marchDialGroups(): DialGroup[] {
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
     { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the most steps lowered toward the quality tier\'s own, never under them (times the fewest steps), and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
-    { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the warp's tile, lean, warp, phase, powder, octaves, ambient. Every world's.", dials: look },
+    { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the warp's tile, lean, warp, phase, powder, octaves and the deep light, ambient. Every world's. Deep in a cloud, wherever 'Deep light' gives more light than the octaves and the glows on them, its light is drawn instead, so those dials set the light only down to where it takes over (turned down, it takes over nearer the skin).", dials: look },
     { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
   ];
 }

@@ -37,7 +37,7 @@ import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
-import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
+import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
@@ -265,9 +265,10 @@ export interface CloudMarchUniforms {
    */
   l12: THREE.Vector4;
   /**
-   * The colour wave (pass 3, W1): (the droplets' Draine lobe's alpha, the octaves' base share, free, the ground's bounce); the ground's
-   * albedo now (the air record's, rgb). The free lane held the rim added, a switch whose other side went in step 2; x held the third
-   * octave's share, its switch gone in step 2 too, until the droplets' light took it.
+   * The colour wave (pass 3, W1): (the droplets' Draine lobe's alpha, the octaves' base share, wave 7c's deep light's gain, the ground's
+   * bounce); the ground's albedo now (the air record's, rgb). z held the rim added, a switch whose other side went in step 2, and was free
+   * until the deep light (`FAR_LIGHT.deep`); x held the third octave's share, its switch gone in step 2 too, until the droplets' light
+   * took it.
    */
   l13: THREE.Vector4;
   g0: THREE.Vector4;
@@ -481,9 +482,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.x = sc * T.fadeBase;
   // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written by nothing: the growth over clear map it fed is out, and the density's count
   // of the cover met with it.)
-  // (The free lanes of l13.z, l14 and off2 are written by nothing: the older density models', the detail volume's and the removed
-  // switches' numbers stood there. l9's was free until step 2's part A, the scale's, l13.x until the droplets' light, and l4.x, l5.xzw,
-  // l7.w and l12.yz until wave 7's far part, below.)
+  // (The free lanes of l14 and off2 are written by nothing: the older density models', the detail volume's and the removed switches'
+  // numbers stood there. l9's was free until step 2's part A, the scale's, l13.x until the droplets' light, l4.x, l5.xzw, l7.w and l12.yz
+  // until wave 7's far part, and l13.z until wave 7c's deep light, below.)
   // The light scattered once: the droplets' fit at their size, worked here once a frame into its kept record (`dropletFitInto`, handed
   // the look itself, so no fraction crosses the call): the spike's eccentricity, the Draine lobe's and its share in l2, the lobe's alpha
   // in l13.x (a lane the march already binds).
@@ -507,6 +508,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.l7.w = far.k;
   u.l12.y = far.deck;
   u.l12.z = far.deckC;
+  // Wave 7c: the deep light's gain ("Deep light" times the light's held height over pi) in l13.z, a lane of a vector every march program
+  // already binds (the droplets' alpha's), free until now.
+  u.l13.z = far.deep;
   const l3 = u.l3;
   l3.x = L.octaveExtinction;
   l3.y = L.octaveLight;
@@ -2496,19 +2500,28 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // octaves at its first multiple-scattering octave's phase. Arithmetic on numbers the sample has: no read.
           const glowP = float(depthGlowOf(SHAPE_NODE, plookL, dimP, dY, tau, cL)).toVar('swgCloudGlowP');
           // (Wave 7: a bake program keeps each body's light at the sample, its top times the air's transmittance, for the light under
-          // decks below: the same bodies, the same air.)
-          const tops: Any[] | null = bk !== null ? [] : null;
+          // decks below: the same bodies, the same air. Wave 7c: every program keeps them, for the deep light.)
+          const tops: Any[] = [];
           const lit = (dirB: Any, top: Any, ph: Any[], tag: string): Any => {
             const ta = vec3(tables.transmittanceAt(hKm, dirB.y)).toVar(`swgCloudTa${tag}`);
-            if (tops !== null) tops.push(top.mul(ta));
+            tops.push(top.mul(ta));
             return top.mul(ta).mul(octavesWith(LIGHT_NODE, falls, ph).add(glowP.mul(ph[1])));
           };
           // The look wave, round 2: the sun's light taken toward a neutral white of its luminance by day (`sunNeutral` now,
           // `L11.y`) and the moon's raised by `moonLight` (`L11.w`).
           const lS = lit(n.sunDir, n.sunTop, phS, 'S').add(lit(n.sun2Dir, n.sun2Top, phS2, 'S2')).toVar('swgCloudLsun');
+          // (Wave 7c: the suns' light summed as soon as both are lit, so their air ends before the moon's light is formed.)
+          const lbD = tops[0].add(tops[1]).toVar('swgCloudLbD');
           const lsY = dot(lS, vec3(0.2126, 0.7152, 0.0722));
           const Ls = mix(lS, vec3(lsY), L11.y).add(lit(n.moonDir, n.moonTop, phM, 'M').mul(L11.w)).toVar('swgCloudLs');
-          // Wave 7, the light's far part (a bake program's alone; today's program is the build before's to the text). G times its
+          // Wave 7c: the bodies' light at the sample (both suns toward white by `sunNeutral`, the moon by `moonLight`), worked once and
+          // kept as one vec3, so each body's air ends here: the deep light takes it below, and a bake program's light under decks too.
+          const bodies = mix(lbD, vec3(dot(lbD, vec3(0.2126, 0.7152, 0.0722))), L11.y).add(tops[2].mul(L11.w)).toVar('swgCloudBodies');
+          // The deep light (every program): the bodies' light times the two-stream curve at the sample's near depth (`deepLightOf`, on the
+          // far part's numbers L5.x, L5.z, L5.w and the first fall's e^(-tau)) and its gain, L13.z ("Deep light" times the light's held
+          // height over pi).
+          let deepB: Any = bodies.mul(float(deepLightOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, falls[0])).mul(L13.z)).toVar('swgCloudDeepB');
+          // Wave 7, the light's far part (a bake program's alone; today's program carries none of it). G times its
           // strength ("On lower clouds", L4.x) takes the direct beam, e^(-sG) on its plain depth (his answer: never delta-scaled), on the
           // octaves and the glow alike (`Ls`), chosen by that depth, sG over nought, so at the strength's nought and wherever nothing lies
           // past the reach the light is today's to the bit (a choice, never a product by e^(-0), which a card need not make one; G is
@@ -2520,14 +2533,16 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           let LsF: Any = Ls;
           let underDecks: Any = null;
           let underOn: Any = null;
-          if (bk !== null && tops !== null) {
+          if (bk !== null) {
             const sG = bk.g.mul(L4.x).toVar('swgCloudFarG');
             const eG = exp(sG.mul(-1)).toVar('swgCloudFarT');
             LsF = select(sG.greaterThan(0), Ls.mul(eG), Ls).toVar('swgCloudLsF');
             const kd = float(farDiffuseOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, sG, eG)).mul(L7.w);
-            const lb = tops[0].add(tops[1]);
-            underDecks = mix(lb, vec3(dot(lb, vec3(0.2126, 0.7152, 0.0722))), L11.y).add(tops[2].mul(L11.w)).mul(kd).toVar('swgCloudFarD');
+            underDecks = bodies.mul(kd).toVar('swgCloudFarD');
             underOn = L7.w.greaterThan(0).and(sG.greaterThan(0));
+            // (Wave 7c: the deep light comes through the far cloud as the beam does, e^(-sG), chosen on the same depth; where the curve is
+            // the larger, the light under decks then makes the whole the curve at the total depth, so more far cloud only dims it.)
+            deepB = select(sG.greaterThan(0), deepB.mul(eG), deepB).toVar('swgCloudDeepF');
           }
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
           // light over the light march's first three steps (wave 1's powder by the sample's own density darkened every thin
@@ -2557,8 +2572,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // (Wave 7: the light under decks beside the sky's light, chosen by its gain, L7.w, and the far depth, sG, so at either's nought
           // the ambient is today's to the bit.)
           const ambF = underDecks === null ? amb : select(underOn, amb.add(underDecks), amb);
+          // Wave 7c: the deep light's lift, what the curve gives over the octaves' light where it gives more (so the sun's light is the
+          // larger of the two, a colour at a time), chosen by its gain, L13.z: at "Deep light"'s nought the source adds an exact nought,
+          // its sums today's to the bit.
+          const deep = select(L13.z.greaterThan(0), max(deepB.sub(LsF.mul(dl)), vec3(0)), vec3(0)).toVar('swgCloudDeep');
           // The colour wave: the ground's light up into the base, fading to none at the layer's top.
-          const S = LsF.mul(dl).add(ambF).add(bounce.mul(float(1).sub(dY))).mul(L2.w).toVar('swgCloudS');
+          const S = LsF.mul(dl).add(ambF).add(bounce.mul(float(1).sub(dY))).add(deep).mul(L2.w).toVar('swgCloudS');
           // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
           const add = stepLightOf(LIGHT_NODE, S, sig, cut);
           const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');
@@ -4168,7 +4187,8 @@ export class GpuCloudPass implements FxPass {
         program: this.bakeKey,
         liveSteps: bakeVariantOf(this.bakeKey).bake,
         // Wave 7: the light's far part's numbers the last frame wrote (`farLightInto`): its strength, the droplets' g, the light's held
-        // height, the curve's A, C and D, the light under decks' gain and the deck's sky light's gain and C'.
+        // height, the curve's A, C and D, the light under decks' gain and the deck's sky light's gain and C'; and (wave 7c) the deep
+        // light's gain, `deep`, written every frame whether or not the light bake runs (every march program reads it).
         far: { ...FAR_LIGHT },
         computes: this.bakeC ? (this.bakeC.landed ? 'landed' : 'compiling') : 'not made',
         whole: this.bakeValid,

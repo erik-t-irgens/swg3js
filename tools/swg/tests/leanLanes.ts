@@ -45,6 +45,10 @@
 // `farLightInto`, a writer the older commits did not have (each lane free there, at its first value): left out of both by name, held to
 // the dials, the droplets' fit and the light's way by `cloudFar.test.ts`.
 //
+// Wave 7c (21 December) added the deep light's gain ("Deep light" times the light's held height over pi) in l13.z, written each frame by
+// `writeDials` from the same `farLightInto`, free in the older commits (at its first value): left out of both by name, held to its dial
+// and the light's way by `cloudFar.test.ts`.
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts`, `shapeProof.test.ts` and
 // `cloudFar.test.ts` import it.
@@ -64,6 +68,8 @@ const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 export const DROPLET_LANES: ReadonlySet<string> = new Set(['u.l2.x', 'u.l2.y', 'u.l2.z', 'u.l13.x']);
 /** Wave 7's lanes of the light's far part (`farLightInto`'s, written by `writeDials`), a writer the older commits did not have. */
 export const FAR_LANES: ReadonlySet<string> = new Set(['u.l4.x', 'u.l5.x', 'u.l5.z', 'u.l5.w', 'u.l7.w', 'u.l12.y', 'u.l12.z']);
+/** Wave 7c's lane of the deep light's gain (`farLightInto`'s `deep`, written by `writeDials`), a writer the older commits did not have. */
+export const DEEP_LANES: ReadonlySet<string> = new Set(['u.l13.z']);
 /** The look's dials whose starts the droplets' light moved, their lanes' writer unchanged (l3.yz). */
 const MOVED_STARTS = ['octaveLight', 'octavePhase'] as const;
 
@@ -97,7 +103,7 @@ export function typeLaneUnread(k: number): boolean {
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || FAR_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || FAR_LANES.has(name) || DEEP_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

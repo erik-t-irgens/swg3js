@@ -13,11 +13,23 @@
 //   3. the difference form: the foundation's table, the reference's photon counts at its scenes, nought without far cloud, falling with
 //      the near depth, never over the light through the far cloud alone; the deck's sky light against the count for light from the sky;
 //   4. the bake's read split: R alone the build before's read, R and G together its long shadows' read, to the bit;
-//   5. the lit sample's light: every dial at nought the build before's to the bit, each dial's nought its own, today's program untouched,
-//      and the starts where nothing lies past the reach and no deck stands the build before's too, a card's exp at nought included;
-//   6. failure 17 (the foundation's: more cloud toward the light brightens a deep sample beside today's octaves) measured and printed,
-//      not gated: waves 7a and 7c are its cure, his pick;
+//   5. the lit sample's light ("Deep light" at nought throughout): every dial at nought the build before's to the bit, each dial's nought
+//      its own, today's program untouched, and the starts where nothing lies past the reach and no deck stands the build before's too,
+//      a card's exp at nought included;
+//   6. failure 17 (the foundation's: more cloud toward the light brightens a deep sample beside today's octaves) measured and printed
+//      on wave 7's own lines (the deep light chosen away);
 //   7. the switch form gone: the bake's programs by their live steps, no `long` anywhere, the dials' place and words.
+// Wave 7c (21 December; `pass3-design\clouds-rebuild\W7AC.md`, the maker's report `w7c-maker.md`): the deep light on the curve. Deep in,
+// the sample's sun light is the larger of the octaves' light and the same two-stream curve at its near depth (`deepLightOf`), behind "Deep
+// light" (`deepLight`, l13.z, start 1), in every march program:
+//   8. its numbers, lane, dial and place; the curve the far part's own to the bit;
+//   9. "Deep light" at nought: wave 7's lit sample (00066bc's lines out of git, or a trace hash recorded from them) to the bit, bake and
+//      plain programs, in doubles, single floats and single floats with a card's exp a last place over and under; and at 1 with nothing
+//      past the reach, a bake program's deep light the plain program's to the bit in the same kits;
+//  10. the rule as written, the lit skin, the silver lining and the glow round the sun kept, the plain programs lit too;
+//  11. the gate: past the curve's peak a sample never brightens as cloud is added toward the light, and nowhere does the deep light
+//      brighten a sample more than wave 7 does (the lit skin's own residual printed);
+//  12. failure 17's table again with 7c's answer, and the hearts and shaded sides against the reference's photon count.
 //
 // Run: node tools/swg/tests/cloudFar.test.ts
 import { execFileSync } from 'node:child_process';
@@ -27,12 +39,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
-import { DIFFUSE_MU, FAR_LIGHT, FAR_MU_LEAST, LIGHT_NUM, ambientShareOf, deckSkyOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, skyLightOf, type DropletFit, type LightLook, type LightOps } from '../../../src/sky/clouds/cloudLight.ts';
+import { DIFFUSE_MU, FAR_LIGHT, FAR_MU_LEAST, LIGHT_NUM, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, phaseOf, rayPhasesOf, skyLightOf, type DropletFit, type LightLook, type LightOps } from '../../../src/sky/clouds/cloudLight.ts';
 import { PROFILE_DIM_STEPS, ambientDepthOf, depthGlowOf } from '../../../src/sky/clouds/cloudProfile.ts';
 import { BAKE_GRIDS, BAKE_N, BAKE_R, bakePartOf } from '../../../src/sky/clouds/cloudBake.ts';
 import { CLOUD_SHADOWS_GROUP, marchDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import * as MA from '../../../src/sky/clouds/cloudMarch.ts';
-import { FAR_LANES } from './leanLanes.ts';
+import { DEEP_LANES, FAR_LANES, leanDropped } from './leanLanes.ts';
 import { KITS, MARCH_TEXT, Nd, marchLiteralOf, standInMakers } from './marchWalk.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -77,8 +89,10 @@ const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length) % a.lengt
 // ---------------------------------------------------------------- 1. the frame's numbers
 /** The droplets' fit at `d` micrometres (the game's `dropletFitInto`), a record of its own. */
 const fitAt = (d: number): DropletFit => dropletFitInto({ droplet: d, spikeMost: CLOUD_LOOK.spikeMost }, { spikeG: 0.5, draineG: 0.5, draineAlpha: 0.5, draineShare: 0.5 });
-const farAt = (d: number, y: number, dials: { longShadows: number; longDiffuse: number; deckSky: number } = { longShadows: 1, longDiffuse: 1, deckSky: 1 }) =>
-  farLightInto(dials, fitAt(d), { y }, { strength: 0.5, a: 0.5, c: 0.5, d: 0.5, k: 0.5, deck: 0.5, deckC: 0.5, g: 0.5, mu: 0.5 });
+/** The far part's dials and wave 7c's "Deep light", as the frame's writer reads them. */
+type FarDials = { longShadows: number; longDiffuse: number; deckSky: number; deepLight: number };
+const farAt = (d: number, y: number, dials: FarDials = { longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 1 }) =>
+  farLightInto(dials, fitAt(d), { y }, { strength: 0.5, a: 0.5, c: 0.5, d: 0.5, k: 0.5, deck: 0.5, deckC: 0.5, deep: 0.5, g: 0.5, mu: 0.5 });
 {
   // The foundation's table (`W7-foundation.md` section 2, the checker's own script agreeing): the whole phase's mean cosine by size.
   const want: [number, number][] = [[5, 0.8434], [10, 0.8642], [20, 0.8793], [30, 0.8856], [50, 0.8912]];
@@ -114,20 +128,20 @@ const farAt = (d: number, y: number, dials: { longShadows: number; longDiffuse: 
   const low = farAt(5, -0.3);
   const lo2 = farAt(5, 0.05);
   ok(low.mu === FAR_MU_LEAST && lo2.mu === FAR_MU_LEAST && FAR_MU_LEAST === 0.1 && low.a === 0.5 + 0.075, "the light's height is held to 0.1 (a sun under 5.7 degrees, or under the horizon at dusk)");
-  ok(farAt(5, 0.5, { longShadows: 0, longDiffuse: 1, deckSky: 1 }).k === 0 && farAt(5, 0.5, { longShadows: 0, longDiffuse: 1, deckSky: 1 }).strength === 0, "at the far part's nought the light under decks' gain is nought whatever its own dial says (it moves nothing then)");
-  ok(farAt(5, 0.5, { longShadows: 1, longDiffuse: 0, deckSky: 1 }).k === 0 && farAt(5, 0.5, { longShadows: 1, longDiffuse: 1, deckSky: 0 }).deck === 0, "each gain's own dial at nought gives nought");
-  ok(farAt(5, 0.5, { longShadows: 7, longDiffuse: 1, deckSky: 1 }).strength === 1 && farAt(5, 0.5, { longShadows: -1, longDiffuse: 1, deckSky: 1 }).strength === 0, 'the strength held to 0 to 1');
+  ok(farAt(5, 0.5, { longShadows: 0, longDiffuse: 1, deckSky: 1, deepLight: 1 }).k === 0 && farAt(5, 0.5, { longShadows: 0, longDiffuse: 1, deckSky: 1, deepLight: 1 }).strength === 0, "at the far part's nought the light under decks' gain is nought whatever its own dial says (it moves nothing then)");
+  ok(farAt(5, 0.5, { longShadows: 1, longDiffuse: 0, deckSky: 1, deepLight: 1 }).k === 0 && farAt(5, 0.5, { longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight: 1 }).deck === 0, "each gain's own dial at nought gives nought");
+  ok(farAt(5, 0.5, { longShadows: 7, longDiffuse: 1, deckSky: 1, deepLight: 1 }).strength === 1 && farAt(5, 0.5, { longShadows: -1, longDiffuse: 1, deckSky: 1, deepLight: 1 }).strength === 0, 'the strength held to 0 to 1');
   // The frame's writer: the dials into the lanes (the session's uniforms, the light's way as `prepare` writes it before `writeDials`).
   const T = CLOUD_TUNE as Any;
   const keep = { ...T };
   const u = MA.CLOUD_U;
   const lightY = u.light.y;
   u.light.y = 0.42;
-  Object.assign(T, { longShadows: 0.7, longDiffuse: 0.6, deckSky: 0.3 });
+  Object.assign(T, { longShadows: 0.7, longDiffuse: 0.6, deckSky: 0.3, deepLight: 0.4 });
   MA.writeDials(u);
-  const want = farAt(CLOUD_LOOK.droplet, 0.42, { longShadows: 0.7, longDiffuse: 0.6, deckSky: 0.3 });
+  const want = farAt(CLOUD_LOOK.droplet, 0.42, { longShadows: 0.7, longDiffuse: 0.6, deckSky: 0.3, deepLight: 0.4 });
   ok(u.l4.x === want.strength && u.l5.x === want.a && u.l5.z === want.c && u.l5.w === want.d && u.l7.w === want.k && u.l12.y === want.deck && u.l12.z === want.deckC, `\`writeDials\` writes the far part's numbers into l4.x, l5.xzw, l7.w and l12.yz, each the record's (strength ${u.l4.x}, gain ${f4(u.l7.w)}, deck ${f4(u.l12.y)})`);
-  ok(u.l5.y === CLOUD_LOOK.tallness && u.l12.x !== undefined && u.l12.w === CLOUD_LOOK.octaveGain && u.l13.z === 0.5, "the lanes beside them keep their own (the tallness, the octaves' gain), and l13.z is still free");
+  ok(u.l5.y === CLOUD_LOOK.tallness && u.l12.x !== undefined && u.l12.w === CLOUD_LOOK.octaveGain && u.l13.z === want.deep, "the lanes beside them keep their own (the tallness, the octaves' gain), and l13.z is wave 7c's deep light's gain (section 8)");
   const lanes = [...FAR_LANES].sort().join();
   ok(lanes === ['u.l12.y', 'u.l12.z', 'u.l4.x', 'u.l5.w', 'u.l5.x', 'u.l5.z', 'u.l7.w'].sort().join(), `the lean suites leave these seven lanes out of their comparisons with older commits by name (\`FAR_LANES\`: ${lanes})`);
   Object.assign(T, keep);
@@ -371,10 +385,21 @@ const WINDOW = BAKE_N / 2 - 1.5;
 ok(/const BAKE_WINDOW = BAKE_N \/ 2 - 1\.5;/.test(MARCH_TEXT), "the read's window as the march holds it");
 
 // ---- the lit sample's light, from the bake read to the source
-const LIT_NAMES = ['v', 'bakeReadNodes', 'BKT', 'BK', 'p', 'y', 'tau', 'max', 'fract', 'd', 'floor', 'PROFILE_DIM_STEPS', 'octaveFallsOf', 'LIGHT_NODE', 'look', 'L13', 'mix', 'float', 'depthGlowOf', 'SHAPE_NODE', 'plookL', 'cL', 'vec3', 'tables', 'octavesWith', 'n', 'phS', 'phS2', 'phM', 'L11', 'dot', 'exp', 'select', 'L4', 'L5', 'L7', 'farDiffuseOf', 'depthLightOf', 'PL4', 'tauN', 'Ldir', 'skyLightOf', 'bakeOpenNodes', 'face', 'L8', 'L12', 'deckSkyOf', 'ambUp', 'ambSun', 'ambientShareOf', 'msCamL', 'ambientDepthOf', 'bounce', 'L2'];
+const LIT_NAMES = ['v', 'bakeReadNodes', 'BKT', 'BK', 'p', 'y', 'tau', 'max', 'fract', 'd', 'floor', 'PROFILE_DIM_STEPS', 'octaveFallsOf', 'LIGHT_NODE', 'look', 'L13', 'mix', 'float', 'depthGlowOf', 'SHAPE_NODE', 'plookL', 'cL', 'vec3', 'tables', 'octavesWith', 'n', 'phS', 'phS2', 'phM', 'L11', 'dot', 'exp', 'select', 'L4', 'L5', 'L7', 'farDiffuseOf', 'depthLightOf', 'PL4', 'tauN', 'Ldir', 'skyLightOf', 'bakeOpenNodes', 'face', 'L8', 'L12', 'deckSkyOf', 'ambUp', 'ambSun', 'ambientShareOf', 'msCamL', 'ambientDepthOf', 'bounce', 'L2', 'deepLightOf'];
 const LIT_NOW_TEXT = plain(sliceOf(graphCode(MARCH_TEXT), 'const bk = v.bake > 0 ? bakeReadNodes(BKT, BK, p, y) : null;', ".toVar('swgCloudS');"));
-const LIT_NOW = new Function(...LIT_NAMES, `${LIT_NOW_TEXT}\nreturn { S, sky, sky0, Ls, LsF, underDecks, top0: tops && tops[0], top1: tops && tops[1], top2: tops && tops[2] };`) as (...a: unknown[]) => Any;
+const LIT_NOW = new Function(...LIT_NAMES, `${LIT_NOW_TEXT}\nreturn { S, sky, sky0, Ls, LsF, underDecks, deep, deepB, dl };`) as (...a: unknown[]) => Any;
 const LIT_BASE = baseText ? (new Function(...LIT_NAMES, `${plain(sliceOf(graphCode(baseText), 'if (v.bake > 0) tau.addAssign(bakeReadNodes(BKT, BK, p, y, v.long));', ".toVar('swgCloudS');"))}\nreturn { S, sky, Ls };`) as (...a: unknown[]) => Any) : null;
+/** Wave 7's commit (`c2016/rebuild-w7`), 7c's base: its lit sample, out of git, "Deep light" at nought must give to the bit (section 9). */
+const BASE7 = '00066bc88abf93b9839071f1d929e5454be176fa';
+/** The hash of 00066bc's lit lines' answers over section 9's cases, recorded from them out of git (where git cannot hand them over). */
+const BASE7_TRACE = 'b87a6dd905be';
+let base7Text: string | null = null;
+try {
+  base7Text = execFileSync('git', ['show', `${BASE7}:src/sky/clouds/cloudMarch.ts`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 27, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n');
+} catch {
+  base7Text = null;
+}
+const LIT_W7 = base7Text ? (new Function(...LIT_NAMES, `${plain(sliceOf(graphCode(base7Text), 'const bk = v.bake > 0 ? bakeReadNodes(BKT, BK, p, y) : null;', ".toVar('swgCloudS');"))}\nreturn { S, sky, sky0, Ls, LsF, underDecks };`) as (...a: unknown[]) => Any) : null;
 const LOOK_OF = new Function('L2', 'L3', 'L12', 'L13', `${sliceOf(graphCode(MARCH_TEXT), 'const look = {', '};')} return look;`) as (...a: Nd[]) => LightLook<Nd>;
 const PLOOK_OF = new Function('P', plain(bodyOf(MARCH_TEXT, 'function profileLookNodes('))) as (P: Any) => Any;
 
@@ -412,9 +437,9 @@ const litCase = (): LitCase => {
   };
 };
 /** The frame's lanes as the game writes them for a set of the new dials and a light's height (`writeDials` and its kin). */
-const lanesFor = (dials: { longShadows: number; longDiffuse: number; deckSky: number }, lightY: number): Record<string, { x: number; y: number; z: number; w: number }> => {
+const lanesFor = (dials: FarDials, lightY: number): Record<string, { x: number; y: number; z: number; w: number }> => {
   const T = CLOUD_TUNE as Any;
-  const keep = { longShadows: T.longShadows, longDiffuse: T.longDiffuse, deckSky: T.deckSky };
+  const keep = { longShadows: T.longShadows, longDiffuse: T.longDiffuse, deckSky: T.deckSky, deepLight: T.deepLight };
   const u = MA.CLOUD_U;
   const was = u.light.y;
   u.light.y = lightY;
@@ -438,6 +463,18 @@ const lanesFor = (dials: { longShadows: number; longDiffuse: number; deckSky: nu
 };
 /** The stand-in air's transmittance at the ground, a channel (its fall with height and its rise with the way's height in `runLit`). */
 const AIR_TA = [0.62, 0.55, 0.4];
+/**
+ * A case's bodies' light at the sample, worked from the case and never taken from the lines: each body's top times the stand-in air's
+ * transmittance at the sample's height along its own way (a sunset's reddening by the air reaches it), the suns' toward white by
+ * `sunNeutral` (l11.y), the moon's times `moonLight` (l11.w). The light under decks and the deep light both take it.
+ */
+const bodiesLightOf = (c: LitCase, l11: { y: number; w: number }): number[] => {
+  const hKm = Math.max(c.y * 0.001, 0.001);
+  const tops = [0, 1, 2].map((b) => AIR_TA.map((t, j) => c.bodies[b][j] * (t + c.bodies[b][3] * 0.3 - hKm * 0.01)));
+  const b = [0, 1, 2].map((j) => tops[0][j] + tops[1][j]);
+  const lum = 0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2];
+  return b.map((x, j) => x * (1 - l11.y) + lum * l11.y + tops[2][j] * l11.w);
+};
 /** Run a lit sample's lines (today's or the base's) in a kit, at its lanes; answers what they return, their parts as numbers. */
 const runLit = (fn: (...a: unknown[]) => Any, k: Kit, c: LitCase, lanes: Record<string, { x: number; y: number; z: number; w: number }>, bake: number, over: Partial<Record<string, number[]>> = {}): Record<string, number[] | null> => {
   const L = (name: string): Nd => (over[name] ? N(k, over[name]!) : V4(k, lanes[name]));
@@ -470,6 +507,7 @@ const runLit = (fn: (...a: unknown[]) => Any, k: Kit, c: LitCase, lanes: Record<
   const r = fn(
     { bake, long: false }, read, null, { bk3: N(k, [0, 150000, c.openness, 1]) }, N(k, [10, 20, 30]), N(k, [c.y]), tau, k.m.max, k.m.fract, N(k, c.d), k.m.floor, PROFILE_DIM_STEPS, octaveFallsOf, k.LN, look, L13, k.m.mix, k.m.float, depthGlowOf, k.SN, plookL, cL, k.m.vec3, tables, octavesWith, n, phase(c.cL), phase(c.cL * 0.98), phase(-c.cL), L11, k.m.dot, k.m.exp, k.m.select,
     L4, L5, L7, farDiffuseOf, depthLightOf, PL4, N(k, [c.tauN]), N(k, [0.3, c.bodies[0][3], 0.2]), skyLightOf, open, null, L8, L12, deckSkyOf, N(k, c.amb[0]), N(k, c.amb[1]), ambientShareOf, N(k, [c.msCam]), ambientDepthOf, N(k, c.amb[2]), L2,
+    deepLightOf,
   );
   const out: Record<string, number[] | null> = {};
   for (const [key, v] of Object.entries(r)) out[key] = v === null || v === undefined ? null : (v as Nd).n.slice();
@@ -526,9 +564,11 @@ const trace: number[] = [];
 }
 
 // ---------------------------------------------------------------- 5. the lit sample's light
+// (Wave 7's own lines: "Deep light" at nought in every dial set of this section and the next; section 9 holds that against wave 7's own
+// commit to the bit.)
 {
   const cases = Array.from({ length: 160 }, litCase);
-  const OFF = { longShadows: 0, longDiffuse: 0, deckSky: 0 };
+  const OFF = { longShadows: 0, longDiffuse: 0, deckSky: 0, deepLight: 0 };
   const lightYs = [0.5, 0.17, 0.85, -0.05];
   let apartOff = 0;
   let apartSky = 0;
@@ -558,22 +598,22 @@ const trace: number[] = [];
         if (!same(now.S!, base.S!)) apartOff++;
         if (!same(now.sky!, base.sky!)) apartSky++;
       }
-      // Today's program (no bake): its lines read none of the new lanes, so at the dials' starts it is the build before's to the bit.
-      const plainNow = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1 }, ly), 0);
+      // Today's program (no bake): its lines read none of wave 7's lanes, so at their starts it is the build before's to the bit.
+      const plainNow = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly), 0);
       if (plainNow.underDecks !== null || !same(plainNow.LsF!, plainNow.Ls!) || !same(plainNow.sky!, plainNow.sky0!)) apartPlain++;
       if (LIT_BASE) {
         const plainBase = runLit(LIT_BASE, k, c, off, 0);
         if (!same(plainNow.S!, plainBase.S!)) apartPlain++;
       }
       // "On lower clouds" at nought: the light under decks moves nothing, to the bit (its gain nought by the writer, the choice by it).
-      const s0a = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0, longDiffuse: 1, deckSky: 1 }, ly), 3);
-      const s0b = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0, longDiffuse: 0, deckSky: 1 }, ly), 3);
+      const s0a = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly), 3);
+      const s0b = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0, longDiffuse: 0, deckSky: 1, deepLight: 0 }, ly), 3);
       if (!same(s0a.S!, s0b.S!) || !same(s0a.LsF!, s0a.Ls!)) apartL4++;
       // `deckSky` at nought: the sky's light is today's, whatever the rest.
-      const d0 = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0 }, ly), 3);
+      const d0 = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight: 0 }, ly), 3);
       if (!same(d0.sky!, d0.sky0!)) apartDeck++;
       // `longDiffuse` at nought: nothing of the curve reaches the light (its numbers scrambled, the answer the same to the bit).
-      const ldLanes = lanesFor({ longShadows: 1, longDiffuse: 0, deckSky: 1 }, ly);
+      const ldLanes = lanesFor({ longShadows: 1, longDiffuse: 0, deckSky: 1, deepLight: 0 }, ly);
       const ld0 = runLit(LIT_NOW, k, c, ldLanes, 3);
       const ld0b = runLit(LIT_NOW, k, c, ldLanes, 3, { l5: [0.9, ldLanes.l5.y, 0.37, 0.11] });
       if (!same(ld0.S!, ld0b.S!)) apartDiff++;
@@ -582,8 +622,8 @@ const trace: number[] = [];
       // depth's nought, never left to a product by e^(-0) or to a cover worked from today's sky light. Held against every dial at nought
       // (the build before's, above) in this arithmetic and, in single floats, in two more whose exp is a card's (a last place over, and
       // under: WGSL's exp need not give one at nought), where either would show.
-      const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0 }, ly);
-      const starts = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1 }, ly);
+      const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight: 0 }, ly);
+      const starts = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly);
       for (const kk of k.single ? [k, ...CARD_KITS] : [k]) {
         for (const [cc, lanes] of [[{ ...c, G: 0 }, on], [{ ...c, G: 0, O: 0 }, starts], [{ ...c, G: 0, openness: 0 }, starts]] as [LitCase, typeof on][]) {
           const r0 = runLit(LIT_NOW, kk, cc, lanes, 3);
@@ -598,7 +638,7 @@ const trace: number[] = [];
       if (!same(r1.LsF!, N(k, r1.Ls!).mul(eG).n)) beam++;
       // The light under decks: the bodies' light times the gain times the difference form (run apart from the lines, the same functions).
       if (r1.underDecks) {
-        const F = farLightInto({ longShadows: 1, longDiffuse: 1, deckSky: 0 }, fitAt(CLOUD_LOOK.droplet), { y: ly }, { ...FAR_LIGHT });
+        const F = farLightInto({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight: 0 }, fitAt(CLOUD_LOOK.droplet), { y: ly }, { ...FAR_LIGHT });
         const kd = farDiffuseOf(LIGHT_NUM, F.a, F.c, F.d, c.tau0 + c.R, c.G, Math.exp(-c.G)) * F.k;
         const sumU = r1.underDecks.reduce((a, b) => a + b, 0);
         // (Where the curve's light is a sliver, under a millionth, single floats may round it to nought: neither way is wrong there.)
@@ -606,32 +646,26 @@ const trace: number[] = [];
         if (sumU > 0) underOn++;
         worstUnder = Math.max(worstUnder, kd);
       }
-      const dk = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1 }, ly), 3);
+      const dk = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly), 3);
       if (c.O > 0 && c.openness > 0 && dk.sky![0] > dk.sky0![0]) deckOn++;
       // At half the strength, in doubles: the light under decks is the bodies' light (both suns toward white, the moon times
       // `moonLight`) times the gain times the curve on the strength-scaled G, and it reaches the source beside the sky's light alone,
       // times the albedo (never the depth light or the sky's share).
       if (!k.single) {
-        const half = lanesFor({ longShadows: 0.5, longDiffuse: 1, deckSky: 0 }, ly);
+        const half = lanesFor({ longShadows: 0.5, longDiffuse: 1, deckSky: 0, deepLight: 0 }, ly);
         const h1 = runLit(LIT_NOW, k, c, half, 3);
-        const h0 = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0.5, longDiffuse: 0, deckSky: 0 }, ly), 3);
+        const h0 = runLit(LIT_NOW, k, c, lanesFor({ longShadows: 0.5, longDiffuse: 0, deckSky: 0, deepLight: 0 }, ly), 3);
         const sG = c.G * 0.5;
         const kd = farDiffuseOf(LIGHT_NUM, half.l5.x, half.l5.z, half.l5.w, c.tau0 + c.R, sG, Math.exp(-sG)) * half.l7.w;
-        // (Each body's light worked here from the case, its top times the stand-in air's transmittance at the sample's height along
-        // its own way, never taken from the lines' own: a sunset's reddening by the air must reach the light under decks too.)
-        const hKm = Math.max(c.y * 0.001, 0.001);
-        const topOf = (b: number): number[] => AIR_TA.map((t, i) => c.bodies[b][i] * (t + c.bodies[b][3] * 0.3 - hKm * 0.01));
-        const tops = [0, 1, 2].map(topOf);
-        const b = [0, 1, 2].map((i) => tops[0][i] + tops[1][i]);
-        const lum = 0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2];
-        const want = b.map((x, i) => (x * (1 - half.l11.y) + lum * half.l11.y + tops[2][i] * half.l11.w) * kd);
+        // (The bodies' light worked from the case, never taken from the lines' own: `bodiesLightOf`.)
+        const want = bodiesLightOf(c, half.l11).map((x) => x * kd);
         const errU = Math.max(...want.map((w, i) => Math.abs(h1.underDecks![i] - w) / Math.max(1e-30, Math.abs(w))));
         const errS = Math.max(...[0, 1, 2].map((i) => Math.abs(h1.S![i] - h0.S![i] - h1.underDecks![i] * half.l2.w) / Math.max(1e-12, Math.abs(h1.S![i]))));
         worstHalf = Math.max(worstHalf, Number.isFinite(errU) ? errU : 1, errS);
         // The deck's light over today's sky light: the sample's own column's share e^(-above d.z), the deck's depth from O times the
         // openness, today's sky light itself (in doubles, the same functions), at "skyAbove"'s start and, every other case, at 0.6 (so
         // the own column's share is seen to take it).
-        const dl = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1 }, ly);
+        const dl = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly);
         const above = i % 2 === 0 ? dl.l8.x : 0.6;
         const dka = runLit(LIT_NOW, k, c, dl, 3, { l8: [above, dl.l8.y, dl.l8.z, dl.l8.w] });
         const wantD = deckSkyOf(LIGHT_NUM, dl.l12.y, dl.l12.z * c.openness * c.O, Math.exp(-(c.d[2] * above)), dl.l8.z, dka.sky0![0]);
@@ -670,7 +704,7 @@ const trace: number[] = [];
   // at G over the same at no G. Waves 7a (the cap) and 7c (the deep light on the curve) are its cures, his pick (question 11).
   const k = kits[1];
   const ly = Math.sin((35 * Math.PI) / 180);
-  const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0 }, ly);
+  const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight: 0 }, ly);
   const rows: string[] = [];
   let brighter = 0;
   for (const tl of [1, 5, 10, 22.2, 50]) {
@@ -685,7 +719,7 @@ const trace: number[] = [];
     rows.push(`tauL ${tl}: ${row.map((x) => (x >= 10 ? x.toFixed(0) : x.toFixed(2))).join(' / ')}`);
   }
   console.log(`failure 17 (G 1 / 3.5 / 10 / 40 over no G, a heart side-on, 35-degree sun): ${rows.join('; ')}`);
-  ok(true, `failure 17 measured, not cured here (7a and 7c are his pick): a deep sample brightens as cloud is added toward the light at ${brighter} of 5 depths (${rows.join('; ')})`);
+  ok(true, `failure 17 measured on wave 7's own lines (the deep light chosen away; 7c's answer in section 12): a deep sample brightens as cloud is added toward the light at ${brighter} of 5 depths (${rows.join('; ')})`);
 }
 
 // ---------------------------------------------------------------- 7. the switch form gone, the dials' place and words
@@ -711,6 +745,326 @@ const trace: number[] = [];
   ok(/'On lower clouds' is at nought/.test(byKey('longDiffuse').note) && /\(to start\)/.test(byKey('longDiffuse').note) && /\(to start\)/.test(byKey('deckSky').note) && /\(to start\)/.test(byKey('longShadows').note), 'each note says what it does, its start and that the light under decks needs the far part');
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   ok(/longDiffuse/.test(readme) && /deckSky/.test(readme) && /march\.pass\.bake\.far/.test(readme), "the README's debug lines name the new dials and the far part's numbers (`clouds().march.pass.bake.far`)");
+}
+
+// ================================================================ wave 7c: the deep light on the physics curve
+/** The sun's part of a lit sample's light alone: the case with no sky's light and no ground's (the source is then beam, light under decks
+ * and deep light, times the albedo). */
+const sunOnly = (c: LitCase): LitCase => ({ ...c, amb: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] });
+/** The curve's peak (its slant depth) at a light's height, from the game's own curve (`deepLightOf`), on a 0.01 grid. */
+const peakOf = (ly: number): number => {
+  const F = farAt(CLOUD_LOOK.droplet, ly);
+  let best = -1;
+  let at = 0;
+  for (let s = 0; s < 12; s += 0.01) {
+    const v = deepLightOf(LIGHT_NUM, F.a, F.c, F.d, s, Math.exp(-s));
+    if (v > best) {
+      best = v;
+      at = s;
+    }
+  }
+  return at;
+};
+
+// ---------------------------------------------------------------- 8. its numbers, lane, dial and curve
+{
+  const s35 = Math.sin((35 * Math.PI) / 180);
+  const F = farAt(5, s35);
+  ok(Math.abs(F.deep - s35 / Math.PI) < 1e-16 && F.deep === F.k, `the deep light's gain is "Deep light" times mu0 over pi (${f4(F.deep)} at a 35-degree sun), the light under decks' own constant`);
+  const lowSun = farAt(5, 0.03, { longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0.5 }).deep;
+  ok(farAt(5, s35, { longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }).deep === 0 && farAt(5, s35, { longShadows: 0, longDiffuse: 0, deckSky: 0, deepLight: 1 }).deep === F.deep && Math.abs(lowSun - (0.5 * FAR_MU_LEAST) / Math.PI) < 1e-17, "nought at the dial's nought; the far part's dials not in it (the near cloud's own light); mu0 held at 0.1 as the far part's");
+  ok(DEEP_LANES.has('u.l13.z') && DEEP_LANES.size === 1 && leanDropped('u.l13.z') && !FAR_LANES.has('u.l13.z'), "l13.z joins the lean suites' sets beside the far part's (`DEEP_LANES`), left out of their comparisons with older commits by name");
+  const T = CLOUD_TUNE as Any;
+  ok(T.deepLight === 1 && CLOUD_TUNE_RANGE.deepLight.join() === '0,1', '"Deep light" starts on (his rule: a new slider lands on), a share 0 to 1');
+  const said = tuneMarch({ deepLight: 3 });
+  const held = T.deepLight;
+  tuneMarch({ deepLight: 1 });
+  ok(said.length === 1 && held === 1 && T.deepLight === 1, `the console holds it to its range (${said[0]})`);
+  // Its place: "The look", right after the octaves' last dial, its key the march's; in no other group.
+  const groups = marchDialGroups();
+  const look = groups.find((g) => g.title === 'The look')!;
+  const at = look.dials.findIndex((d) => d.key === 'tune.march.deepLight');
+  const dial = look.dials[at] as Any;
+  ok(at > 0 && look.dials[at - 1].key === 'tune.look.octaveBase' && groups.filter((g) => g.dials.some((d) => d.key === 'tune.march.deepLight')).length === 1, `"Deep light" stands in "The look" right after the octaves' last dial (${look.dials[at - 1]?.key}), and nowhere else`);
+  ok(dial.label === 'Deep light' && dial.kind === 'number' && dial.min === 0 && dial.max === 1 && /\(to start\)/.test(dial.note) && /0 the octaves alone/.test(dial.note) && dial.get() === 1, `its plain name, range, start and what it does (${String(dial.note).slice(0, 70)}...)`);
+  // The curve: the far part's own. At no near depth the far part's difference form is the deep light's curve, to the bit (over sizes,
+  // heights and slant depths; the far part holds its own at nought or more, the deep light leaves that to the march's lift, and in
+  // doubles neither ever reads under nought on this grid), and the deep light's operations are the far part's near ones (so a compiler
+  // shares them).
+  let apart = 0;
+  let under = 0;
+  for (const d of [5, 20, 50])
+    for (const mu of [0.05, 0.1, 0.35, 0.5, 0.7, 1]) {
+      const G = farAt(d, mu);
+      for (let s = 0; s < 3000; s = s < 0.01 ? s + 0.001 : s * 1.07) {
+        const v = deepLightOf(LIGHT_NUM, G.a, G.c, G.d, s, Math.exp(-s));
+        if (v < 0) under++;
+        if (!Object.is(v, farDiffuseOf(LIGHT_NUM, G.a, G.c, G.d, 0, s, Math.exp(-s)))) apart++;
+      }
+    }
+  const lightText = readFileSync(join(root, 'src/sky/clouds/cloudLight.ts'), 'utf8').replace(/\r\n/g, '\n');
+  const deepBody = lightText.slice(lightText.indexOf('export function deepLightOf<N>('), lightText.indexOf('\n}\n', lightText.indexOf('export function deepLightOf<N>(')));
+  const farBody = lightText.slice(lightText.indexOf('export function farDiffuseOf<N>('), lightText.indexOf('\n}\n', lightText.indexOf('export function farDiffuseOf<N>(')));
+  const shared = deepBody.includes('const B = o.sub(o.k(1), A);') && farBody.includes('const B = o.sub(o.k(1), A);') && deepBody.includes('o.exp(o.mul(o.mul(D, tau), o.k(-1)))') && farBody.includes('o.exp(o.mul(o.mul(D, tauL), o.k(-1)))') && deepBody.includes('o.div(o.add(A, o.mul(B, eD)), o.add(o.k(1), o.mul(C, tau)))') && farBody.includes('o.div(o.add(A, o.mul(B, eDL)), o.add(o.k(1), o.mul(C, tauL)))');
+  const noFloor = !/o\.max\(/.test(deepBody);
+  ok(apart === 0 && under === 0 && shared && noFloor, `the deep light's curve is the far part's own: its difference form at no near depth to the bit (${apart} apart, ${under} under nought), its terms the far part's near ones, operation for operation, with no floor of its own (the march's lift is the floor)`);
+}
+
+// ---------------------------------------------------------------- 9. "Deep light" at nought: wave 7's lit sample to the bit
+const trace7: number[] = [];
+{
+  const cases = Array.from({ length: 96 }, litCase);
+  const lightYs = [0.5, 0.17, 0.85, -0.05];
+  const sets: FarDials[] = [{ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, { longShadows: 0, longDiffuse: 0, deckSky: 0, deepLight: 0 }, { longShadows: 0.6, longDiffuse: 0.3, deckSky: 1, deepLight: 0 }];
+  let apart = 0;
+  let deepOn = 0;
+  let runs = 0;
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const ly = lightYs[i % lightYs.length];
+    for (let si = 0; si < sets.length; si++) {
+      const lanes = lanesFor(sets[si], ly);
+      for (const bake of [3, 0]) {
+        // (The card's exp a last place over and under on wave 7's starts, where a product by e^(-0) would show.)
+        for (const k of si === 0 ? [...kits, ...CARD_KITS] : kits) {
+          const now = runLit(LIT_NOW, k, c, lanes, bake);
+          if (!now.deep!.every((x) => Object.is(x, 0))) deepOn++;
+          const w7 = LIT_W7 ? runLit(LIT_W7, k, c, lanes, bake) : null;
+          // (The trace is wave 7's own answers where git hands its lines over, today's where it cannot.)
+          if (k === kits[0] || k === kits[1]) trace7.push(...(w7 ?? now).S!, ...(w7 ?? now).sky!, ...(w7 ?? now).LsF!);
+          if (w7) {
+            const parts = ['S', 'sky', 'sky0', 'Ls', 'LsF'] as const;
+            if (!parts.every((p) => same(now[p]!, w7[p]!)) || (now.underDecks === null) !== (w7.underDecks === null) || (now.underDecks !== null && !same(now.underDecks, w7.underDecks!))) apart++;
+          }
+          runs++;
+        }
+      }
+    }
+  }
+  if (LIT_W7) ok(apart === 0 && deepOn === 0, `"Deep light" at nought: the lit sample's source, sky light, beam and light under decks are wave 7's (00066bc's lines, out of git) to the bit, in the bake and plain programs, at wave 7's starts, its noughts and between, in doubles, single floats and (at the starts) single floats with a card's exp a last place over and under (${apart} apart over ${runs}; the deep light's lift exactly nought in every run)`);
+  const h = createHash('sha256').update(Buffer.from(Float64Array.from(trace7).buffer)).digest('hex').slice(0, 12);
+  console.log(`trace7 ${h}`);
+  ok(h === BASE7_TRACE, `${LIT_W7 ? "the trace of today's lit lines at \"Deep light\"'s nought" : "git cannot hand wave 7's lines over: today's lit lines at \"Deep light\"'s nought give"} the trace recorded from 00066bc (${h})`);
+  // What node cannot see (a card's exp at nought, a fused product and sum): the lift is chosen on its own lane, and it joins the source as
+  // one more sum after today's, before the albedo, so today's products and sums keep their shape.
+  ok(/const deep = select\(L13\.z\.greaterThan\(0\), max\(deepB\.sub\(LsF\.mul\(dl\)\), vec3\(0\)\), vec3\(0\)\)/.test(LIT_NOW_TEXT) && /const S = LsF\.mul\(dl\)\.add\(ambF\)\.add\(bounce\.mul\(float\(1\)\.sub\(dY\)\)\)\.add\(deep\)\.mul\(L2\.w\)/.test(LIT_NOW_TEXT), "the lift is a choice on its gain's lane (L13.z), never a product by a nought, and joins the source after today's sums, before the albedo: today's products and sums keep their shape");
+  // At "Deep light" 1 with nothing past the reach (G and R nought) a bake program's deep light and its lift are the plain program's to
+  // the bit, in a card's exp a last place over and under too: the deep light is taken through the far cloud by a choice on sG over
+  // nought, as the beam is, never by a product with e^(-0), so the starts keep their exactness where nothing lies past the reach.
+  // (Its cases taken from the stream and the stream put back, so the sections after it draw the cases they drew before.)
+  const seedWas = seed;
+  let deepApart = 0;
+  let deepRuns = 0;
+  for (let i = 0; i < 48; i++) {
+    const c: LitCase = { ...litCase(), G: 0, R: 0 };
+    const lanes = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 1 }, lightYs[i % lightYs.length]);
+    for (const k of [...kits, ...CARD_KITS]) {
+      const inBake = runLit(LIT_NOW, k, c, lanes, 3);
+      const inPlain = runLit(LIT_NOW, k, c, lanes, 0);
+      if (!same(inBake.deepB!, inPlain.deepB!) || !same(inBake.deep!, inPlain.deep!) || inBake.deepB!.every((x) => x === 0)) deepApart++;
+      deepRuns++;
+    }
+  }
+  seed = seedWas;
+  ok(deepApart === 0, `with nothing past the reach a bake program's deep light and its lift are the plain program's to the bit, in doubles, single floats and single floats with a card's exp a last place over and under (${deepApart} apart over ${deepRuns}): the far cloud's e^(-sG) a choice on sG over nought`);
+}
+
+// ---------------------------------------------------------------- 10. the rule as written, the look kept, every program
+{
+  const k = kits[1];
+  const cases = Array.from({ length: 120 }, litCase);
+  const lightYs = [0.5, 0.17, 0.85, 0.03, 1];
+  let worstRule = 0;
+  let worstB = 0;
+  let kept = 0;
+  let lifted = 0;
+  let plainLifted = 0;
+  let plainBad = 0;
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const ly = lightYs[i % lightYs.length];
+    for (const dd of [1, 0.5]) {
+      const on = lanesFor({ longShadows: i % 3 === 0 ? 0.5 : 1, longDiffuse: 1, deckSky: 1, deepLight: dd }, ly);
+      const off = lanesFor({ longShadows: i % 3 === 0 ? 0.5 : 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly);
+      for (const bake of [3, 0]) {
+        const r1 = runLit(LIT_NOW, k, c, on, bake);
+        const r0 = runLit(LIT_NOW, k, c, off, bake);
+        const sun = r1.LsF!.map((x, j) => x * r1.dl![0]);
+        // The rule: the lift is what the curve gives over the octaves' light where it gives more, a colour at a time.
+        const lift = r1.deepB!.map((x, j) => Math.max(x - sun[j], 0));
+        worstRule = Math.max(worstRule, ...lift.map((x, j) => Math.abs(r1.deep![j] - x) / Math.max(1e-12, Math.abs(r1.S![j]))));
+        worstRule = Math.max(worstRule, ...[0, 1, 2].map((j) => Math.abs(r1.S![j] - r0.S![j] - r1.deep![j] * on.l2.w) / Math.max(1e-12, Math.abs(r1.S![j]))));
+        // The deep light itself: the bodies' light worked from the case (`bodiesLightOf`, section 5's), times the gain, times the curve
+        // at the near depth, through the far cloud's e^(-sG) as the beam (bake programs only).
+        const sG = bake > 0 ? c.G * on.l4.x : 0;
+        const curve = deepLightOf(LIGHT_NUM, on.l5.x, on.l5.z, on.l5.w, c.tau0 + (bake > 0 ? c.R : 0), Math.exp(-(c.tau0 + (bake > 0 ? c.R : 0))));
+        const want = bodiesLightOf(c, on.l11).map((x) => x * curve * on.l13.z * (sG > 0 ? Math.exp(-sG) : 1));
+        worstB = Math.max(worstB, ...want.map((w, j) => Math.abs(r1.deepB![j] - w) / Math.max(1e-30, Math.abs(w), Math.abs(r1.deepB![j]))));
+        // The octaves kept to the bit wherever they are the brighter in every colour.
+        if (r1.deepB!.every((x, j) => x <= sun[j])) {
+          if (!same(r1.S!, r0.S!)) kept++;
+        } else if (bake > 0) lifted++;
+        else if (r1.deep!.some((x) => x > 0)) plainLifted++;
+        if (bake === 0 && r1.underDecks !== null) plainBad++;
+      }
+    }
+  }
+  ok(worstRule < 1e-12 && worstB < 1e-12, `the rule as written: the source is today's plus the lift, the curve's light over the octaves' where it is more, a colour at a time (worst ${worstRule.toExponential(1)}); the deep light the bodies' light times its gain times the curve at the near depth, through the far cloud's e^(-sG) as the beam (worst ${worstB.toExponential(1)})`);
+  ok(kept === 0 && lifted > 0 && plainLifted > 0 && plainBad === 0, `where the octaves are the brighter in every colour the source is today's to the bit (${kept} apart); the curve lifts the others, in the bake programs (${lifted}) and the plain ones too (${plainLifted}), the plain ones with no far part (${plainBad})`);
+  // The look kept (the march's own lines, one light, every light height, view, profile, first steps' depth and height up the layer): at a
+  // near depth of 0.3 or less nothing moves, and looking within 8 degrees of the light (the silver lining and the glow round the sun)
+  // nothing moves to a near depth of 4. (One light: the stand-in's second sun stands at a wider angle than Tatooine's 1.5 degrees.)
+  let movedSkin = 0;
+  let movedSun = 0;
+  let lookRuns = 0;
+  for (const ly of [0.02, 0.1, 0.26, 0.5736, 0.866, 1]) {
+    const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 1 }, ly);
+    const off = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 1, deepLight: 0 }, ly);
+    for (const [cs, taus, tally] of [[[-1, -0.5, 0, 0.5, 0.9, 1], [0, 0.1, 0.2, 0.3], 'skin'], [[0.99, 0.995, 1], [0.5, 1, 2, 3, 4], 'sun']] as [number[], number[], string][])
+      for (const cL of cs)
+        for (const tl of taus)
+          for (const nf of [0, 0.5, 1])
+            for (const [dim, dY] of [[0, 0], [0.5, 0.5], [1, 1], [1, 0]]) {
+              const c: LitCase = { tau0: tl, R: 0, G: 0, O: 0, tauN: tl * nf, d: [0, Math.floor(dim * 1023) + Math.min(dY, 0.999), 0, 0], cL, y: 2000, bodies: [[10, 9, 8, ly], [0, 0, 0, ly], [0, 0, 0, -0.5]], amb: [[0.1, 0.1, 0.2], [0.1, 0.1, 0.1], [0.05, 0.05, 0.05]], msCam: 0.1, openness: 1 };
+              const a = runLit(LIT_NOW, k, c, on, 3);
+              const b0 = runLit(LIT_NOW, k, c, off, 3);
+              if (!same(a.S!, b0.S!)) {
+                if (tally === 'skin') movedSkin++;
+                else movedSun++;
+              }
+              lookRuns++;
+            }
+  }
+  ok(movedSkin === 0 && movedSun === 0, `the octaves keep the lit skin (near depth 0.3 or less, any sun, view and profile: ${movedSkin} moved) and the silver lining and the glow round the sun (within 8 degrees of the light, to near depth 4: ${movedSun} moved), to the bit, over ${lookRuns} samples`);
+}
+
+// ---------------------------------------------------------------- 11. the gate: more cloud toward the light only dims a deep sample
+{
+  // The march's own lines in doubles (a quarter of the cases again in single floats past the peak), "Deep light" at 1 against 0 (wave 7's
+  // lines), over light heights 0.02 to 1 (held at 0.1), views -1 to 1, near depths 0 to 240 (live steps and R), first steps' depth 0 to
+  // the whole, the profile and the height up the layer, both suns and the moon, the far part's strength 1 and a half and "Light under
+  // decks" 1, a half and nought; the sun's part alone (no sky's or ground's light), over far depths 0 to 300.
+  const Gs = [0, 0.05, 0.2, 0.5, 1, 2, 3.5, 6, 10, 20, 40, 100, 300];
+  const lys = [0.02, 0.05, 0.1, 0.17, 0.3, 0.5, 0.5736, 0.7, 0.85, 1];
+  const peaks = new Map(lys.map((ly) => [ly, peakOf(ly)] as [number, number]));
+  let cases = 0;
+  let deepCases = 0;
+  let deepRises = 0;
+  let singleRises = 0;
+  let singleRuns = 0;
+  let worse = 0;
+  let w7Deep = 0;
+  let skinRises = 0;
+  let worstDeep = { r: 1, at: '' };
+  const skinBy = new Map<number, number>();
+  for (let i = 0; i < 480; i++) {
+    const ly = lys[i % lys.length];
+    const tau0 = pick([0, rnd() * 0.5, rnd() * 3]);
+    const R = pick([0, rnd() * 2, rnd() * 6, rnd() * 40, rnd() * 240]);
+    const c: LitCase = sunOnly({ ...litCase(), tau0, R, tauN: rnd() * (tau0 + R) * pick([0, 1, 1]), cL: pick([-1, 1, 0.9, rnd() * 2 - 1, rnd() * 2 - 1]) });
+    const dials: FarDials = { longShadows: pick([1, 1, 0.5]), longDiffuse: pick([1, 1, 0.5, 0]), deckSky: 1, deepLight: 1 };
+    const on = lanesFor(dials, ly);
+    const w7 = lanesFor({ ...dials, deepLight: 0 }, ly);
+    const deep = tau0 + R >= peaks.get(ly)!;
+    const run = (k: Kit, lanes: typeof on): number[][] => Gs.map((G) => runLit(LIT_NOW, k, { ...c, G }, lanes, 3).S!);
+    const a = run(kits[1], on);
+    const b = run(kits[1], w7);
+    cases++;
+    if (deep) deepCases++;
+    let rose = false;
+    let peakR = 1;
+    let w7rose = false;
+    for (let j = 1; j < Gs.length; j++)
+      for (let ch = 0; ch < 3; ch++) {
+        const up = a[j][ch] - a[j - 1][ch];
+        const up7 = b[j][ch] - b[j - 1][ch];
+        const tol = 1e-12 * Math.max(Math.abs(a[j - 1][ch]), 1e-300);
+        if (up > tol) {
+          rose = true;
+          peakR = Math.max(peakR, a[j][ch] / a[0][ch]);
+        }
+        if (up7 > 1e-12 * Math.max(Math.abs(b[j - 1][ch]), 1e-300)) w7rose = true;
+        // Never brighter than wave 7 makes it, step for step.
+        if (up > up7 + 1e-12 * Math.max(Math.abs(a[j - 1][ch]), Math.abs(b[j - 1][ch]), 1e-300)) worse++;
+      }
+    if (deep && rose) {
+      deepRises++;
+      if (peakR > worstDeep.r) worstDeep = { r: peakR, at: `ly ${ly}, tauL ${f3(tau0 + R)}, c ${f3(c.cL)}` };
+    }
+    if (deep && w7rose) w7Deep++;
+    if (!deep && rose) {
+      skinRises++;
+      skinBy.set(ly, Math.max(skinBy.get(ly) ?? 1, peakR));
+    }
+    if (deep && i % 4 === 0) {
+      const s = run(kits[0], on);
+      singleRuns++;
+      for (let j = 1; j < Gs.length; j++) for (let ch = 0; ch < 3; ch++) if (s[j][ch] - s[j - 1][ch] > 4 * 1.2e-7 * Math.abs(s[j - 1][ch])) singleRises++;
+    }
+  }
+  ok(deepCases > 150 && deepRises === 0 && singleRises === 0, `the gate: past the curve's peak (near depth ${[...peaks.values()].map((x) => x.toFixed(2)).join(' to ').replace(/ to .* to /, ' to ')}), "Deep light" at 1, no sample brightens as cloud is added toward the light, over ${deepCases} deep samples of ${cases} (${deepRises} rise; ${singleRuns} again in single floats, ${singleRises} rise past four last places), where wave 7 brightens ${w7Deep} of them`);
+  ok(worse === 0, `nowhere does the deep light brighten a sample more than wave 7's own lines do, step for step (${worse})`);
+  const skin = [...skinBy.entries()].sort((x, y) => x[0] - y[0]).map(([ly, r]) => `sun ${Math.round((Math.asin(ly) * 180) / Math.PI)} deg ${f3(r)}`);
+  // (The lit skin's residual, under the curve's peak, is printed, not gated: wave 7's own, the deep light only lessens it; his look
+  // decides.)
+  console.log(`the lit skin's residual (under the curve's peak, wave 7's thin far cloud spread as even light): ${skinRises} of ${cases - deepCases} samples brighten, most ${skin.join(', ') || 'none'}`);
+}
+
+// ---------------------------------------------------------------- 12. failure 17 with 7c's answer; the hearts and shaded sides
+{
+  const k = kits[1];
+  const ly = Math.sin((35 * Math.PI) / 180);
+  const rowsOf = (deepLight: number): number[][] => {
+    const on = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight }, ly);
+    return [1, 5, 10, 22.2, 50].map((tl) => {
+      const at = (G: number): number => runLit(LIT_NOW, k, { tau0: tl, R: 0, G, O: 0, tauN: tl, d: [0, 1023 + 0.5, 0, 0], cL: 0, y: 2000, bodies: [[10, 9, 8, ly], [0, 0, 0, ly], [0, 0, 0, -0.5]], amb: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], msCam: 0.1, openness: 1 }, on, 3).S![1];
+      const g0 = at(0);
+      return [1, 3.5, 10, 40].map((G) => at(G) / g0);
+    });
+  };
+  const fmt = (r: number[][]): string => [1, 5, 10, 22.2, 50].map((tl, i) => `tauL ${tl}: ${r[i].map((x) => (x >= 10 ? x.toFixed(0) : x.toFixed(2))).join(' / ')}`).join('; ');
+  const w7 = rowsOf(0);
+  const c7 = rowsOf(1);
+  console.log(`failure 17, wave 7: ${fmt(w7)}`);
+  console.log(`failure 17, 7c:     ${fmt(c7)}`);
+  ok(c7.every((r) => r.every((x) => x <= 1)) && w7[4][1] > 100, `failure 17's table with 7c's answer: at G 1, 3.5, 10 and 40 over no G a heart only dims (${fmt(c7)}), where wave 7 gave up to ${w7[4][1].toFixed(0)} times`);
+  // The hearts and shaded sides against the reference's photon count (`w7-reference.md` section 5, its tables
+  // `w7\reference\out\mc\<scene>-final.json`: the mean intensity of all diffuse light from the whole medium, per steradian, sun irradiance
+  // one), on the march's own lines: the view side-on, a heart's profile for hearts and none for the rest, the first steps' depth the
+  // whole, the sun's part per unit of its light.
+  const MC: [string, number, number, number, number][] = [
+    // [point, light height, near depth (fine), far depth (fine), the count]
+    ['Tatooine heart1', 0.5736, 22.89, 0, 0.120], ['Tatooine heart2', 0.5736, 13.41, 0, 0.104], ['Tatooine heart3', 0.5736, 13.25, 0, 0.114],
+    ['Tatooine shade1', 0.5736, 16.88, 0, 0.0505], ['Tatooine shade2', 0.5736, 18.03, 0, 0.0289], ['Tatooine shade3', 0.5736, 16.69, 0, 0.0320],
+    ['Tatooine thick', 0.5736, 21.09, 0, 0.0175], ['Tatooine thick+300', 0.5736, 17.2, 0, 0.0335], ['Tatooine thick+700', 0.5736, 7.96, 0, 0.0748], ['Tatooine thick+1200', 0.5736, 1.44, 0, 0.137],
+    ['L1 heart1', 0.5, 121.44, 0, 0.162], ['L1 heart2', 0.5, 41.59, 11.91, 0.0504], ['L1 shade1', 0.5, 60.69, 170.63, 0.0595], ['L1 shade2', 0.5, 52.38, 12.04, 0.0188],
+    ['L2 heart1', 0.5, 3.02, 0, 0.0994], ['L2 heart2', 0.5, 3.67, 0, 0.0823],
+    ['L2b heart1', 0.5, 79.81, 0, 0.0626], ['L2b heart2', 0.5, 70.69, 0, 0.0712], ['L2b shade1', 0.5, 55.63, 4.86, 0.0360], ['L2b shade2', 0.5, 61.25, 4.47, 0.0295],
+  ];
+  const lightOf = (name: string, ly: number, tl: number, G: number, deepLight: number): number => {
+    const lanes = lanesFor({ longShadows: 1, longDiffuse: 1, deckSky: 0, deepLight }, ly);
+    const ta = AIR_TA.map((t) => t + ly * 0.3 - 2 * 0.01);
+    const heart = /heart/.test(name);
+    const c: LitCase = { tau0: tl, R: 0, G, O: 0, tauN: tl, d: [0, (heart ? 1023 : 0) + 0.5, 0, 0], cL: 0, y: 2000, bodies: [ta.map((t) => 1 / t).concat(ly), [0, 0, 0, ly], [0, 0, 0, -0.5]], amb: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], msCam: 0.1, openness: 1 };
+    return runLit(LIT_NOW, k, c, lanes, 3).S![1] / lanes.l2.w;
+  };
+  const rows: string[] = [];
+  let logToday = 0;
+  let log7c = 0;
+  let tatIn = 0;
+  const tatC = MC.filter(([n]) => /Tatooine (heart|shade)/.test(n)).map((m) => m[4]);
+  for (const [name, ly, tl, G, mc] of MC) {
+    const today = lightOf(name, ly, tl, G, 0);
+    const c7 = lightOf(name, ly, tl, G, 1);
+    logToday += Math.abs(Math.log(today / mc));
+    log7c += Math.abs(Math.log(c7 / mc));
+    if (/Tatooine (heart|shade)/.test(name) && c7 >= Math.min(...tatC) && c7 <= Math.max(...tatC)) tatIn++;
+    rows.push(`${name} ${mc} / today ${today.toPrecision(2)} / 7c ${c7.toPrecision(2)}`);
+  }
+  const gmToday = Math.exp(logToday / MC.length);
+  const gm7c = Math.exp(log7c / MC.length);
+  console.log(`hearts and shaded sides (the count / today / 7c): ${rows.join('; ')}`);
+  ok(gm7c < 3 && gm7c < gmToday / 4 && tatIn === 6, `the hearts and shaded sides come toward the photon count: off it by ${gm7c.toFixed(2)} times on the geometric mean of ${MC.length} points (today ${gmToday.toFixed(1)}), Tatooine's six inside the count's own range ${Math.min(...tatC)} to ${Math.max(...tatC)} (${tatIn} of 6); the gaps, a heart against its shaded side at one depth, reported`);
 }
 
 console.log(`\ncloudFar: ${checks} checks passed`);

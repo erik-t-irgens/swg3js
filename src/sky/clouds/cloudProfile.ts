@@ -68,7 +68,8 @@ export const PROFILE_LOOK = {
   relaxToward: 0.05,
   /**
    * Today's inner glow (`CLOUD_LOOK.glow`) as a share in this model, beside the glow by depth (`glow`): both brighten a heart
-   * toward the sun, so it starts at a half (WIRING section 4) and he judges both. 1 is today's whole.
+   * toward the sun, so it starts at a half (WIRING section 4) and he judges both. 1 is today's whole. (Since wave 7c both add to the
+   * octaves' light, so deep in, where "Deep light" gives more, neither reaches the picture.)
    */
   todayGlow: 0.5,
 };
