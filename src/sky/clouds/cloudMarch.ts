@@ -2496,12 +2496,20 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // octaves at its first multiple-scattering octave's phase. Arithmetic on numbers the sample has: no read.
           const glowP = float(depthGlowOf(SHAPE_NODE, plookL, dimP, dY, tau, cL)).toVar('swgCloudGlowP');
           // (Wave 7: a bake program keeps each body's light at the sample, its top times the air's transmittance, for the light under
-          // decks below: the same bodies, the same air.)
+          // decks below: the same bodies, the same air. Wave 7a: and each body's octaves with the glow by depth, its direct light's
+          // share at the sample, for the cap below; today's program keeps neither, its lines the build before's call for call.)
           const tops: Any[] | null = bk !== null ? [] : null;
+          const octs: Any[] | null = bk !== null ? [] : null;
+          const keptOct = (o: Any, tag: string): Any => {
+            if (octs === null) return o;
+            const v = float(o).toVar(`swgCloudOct${tag}`);
+            octs.push(v);
+            return v;
+          };
           const lit = (dirB: Any, top: Any, ph: Any[], tag: string): Any => {
             const ta = vec3(tables.transmittanceAt(hKm, dirB.y)).toVar(`swgCloudTa${tag}`);
             if (tops !== null) tops.push(top.mul(ta));
-            return top.mul(ta).mul(octavesWith(LIGHT_NODE, falls, ph).add(glowP.mul(ph[1])));
+            return top.mul(ta).mul(keptOct(octavesWith(LIGHT_NODE, falls, ph).add(glowP.mul(ph[1])), tag));
           };
           // The look wave, round 2: the sun's light taken toward a neutral white of its luminance by day (`sunNeutral` now,
           // `L11.y`) and the moon's raised by `moonLight` (`L11.w`).
@@ -2520,13 +2528,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           let LsF: Any = Ls;
           let underDecks: Any = null;
           let underOn: Any = null;
+          let eG: Any = null;
+          let kd: Any = null;
           if (bk !== null && tops !== null) {
             const sG = bk.g.mul(L4.x).toVar('swgCloudFarG');
-            const eG = exp(sG.mul(-1)).toVar('swgCloudFarT');
+            eG = exp(sG.mul(-1)).toVar('swgCloudFarT');
             LsF = select(sG.greaterThan(0), Ls.mul(eG), Ls).toVar('swgCloudLsF');
-            const kd = float(farDiffuseOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, sG, eG)).mul(L7.w);
-            const lb = tops[0].add(tops[1]);
-            underDecks = mix(lb, vec3(dot(lb, vec3(0.2126, 0.7152, 0.0722))), L11.y).add(tops[2].mul(L11.w)).mul(kd).toVar('swgCloudFarD');
+            kd = float(farDiffuseOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, sG, eG)).mul(L7.w).toVar('swgCloudFarK');
             underOn = L7.w.greaterThan(0).and(sG.greaterThan(0));
           }
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
@@ -2534,6 +2542,21 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // part alike; its switch, `rimsByDepth`, and `powderDepth` went in the shape rebuild's step 2). The light's inner glow
           // is taken at `todayGlow` (PL4.w) of itself, beside the density's glow by depth.
           const dl = depthLightOf(LIGHT_NODE, look, L7.z.mul(PL4.w), tauN, cL);
+          // Wave 7a, the cap (his question 11's first way): the light under decks at a sample never passes what the far cloud took
+          // from that sample's own direct light, so more cloud toward the light never brightens it. A body's direct light at the
+          // sample is its light times its octaves (the glow by depth with them) times the depth light, the beam's; the far cloud
+          // took 1 - e^(-sG) of it. So each body's gain is held to that, one `min` a body: the bodies' phases differ (Tatooine's two
+          // suns, the moon), so a min on the bodies' summed light would let one body's light under decks borrow another's beam.
+          // Today's octaves are untouched; where the cap does not bind the light under decks is wave 7's; at the far part's nought or
+          // "Light under decks"' nought it is chosen away as before (`underOn`), the build before's to the bit.
+          if (kd !== null && tops !== null && octs !== null) {
+            const took = float(1).sub(eG).mul(dl).toVar('swgCloudFarTook');
+            const kS = min(kd, took.mul(octs[0]));
+            const kS2 = min(kd, took.mul(octs[1]));
+            const kM = min(kd, took.mul(octs[2]));
+            const lb = tops[0].mul(kS).add(tops[1].mul(kS2));
+            underDecks = mix(lb, vec3(dot(lb, vec3(0.2126, 0.7152, 0.0722))), L11.y).add(tops[2].mul(L11.w).mul(kM)).toVar('swgCloudFarD');
+          }
           // Pass 3, wave 2 (maker B, the night): along the night light's way, as at the camera.
           const ms = dot(vec3(tables.multiScatterAt(hKm, Ldir.y)), vec3(1 / 3));
           // The look wave, round 1: the sky's light taken by the cloud above (`skyAbove`, never under `skyLeast`), and its sunward

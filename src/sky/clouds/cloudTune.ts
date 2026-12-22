@@ -401,8 +401,10 @@ export const CLOUD_TUNE = {
   /**
    * Wave 7: the light under decks, 0 to 1: the sun's light that came through the far cloud scattered (the two-stream's difference form,
    * `farDiffuseOf`), beside the sky's light on a lower cloud, so the clouds behind a storm or under a deck go dim grey with their shape
-   * and not black. 1 to start (his answer: every new dial lands on); 0 the light under decks gone (the far part's direct beam alone).
-   * Moves nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his answer), its asymmetry the droplet dial's.
+   * and not black (wave 7a: their thin and sunward parts; held to what the far cloud took from a sample's own light, a deep part keeps
+   * its light as with clear air sunward, today's octaves'). 1 to start (his answer: every new dial lands on); 0 the light under decks
+   * gone (the far part's direct beam alone). Moves nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his
+   * answer), its asymmetry the droplet dial's.
    */
   longDiffuse: 1,
   /**
