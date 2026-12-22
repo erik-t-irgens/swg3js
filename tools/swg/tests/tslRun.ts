@@ -5,7 +5,7 @@
 // every suite green (row 16e's check found the composite's float checks so); the line itself, run, cannot.
 //
 // What runs: `.mul`, `.add`, `.sub`, `.div`, `.max`, `.min` (a scalar broadcast over a vector), `.greaterThan` (one or nought, a
-// component each, for `select`), the swizzles `.x` `.y` `.z` `.w` `.r` `.g` `.b` `.rgb` `.a`, `.toVar()` (itself), and the makers
+// component each, for `select`), the swizzles `.x` `.y` `.z` `.w` `.r` `.g` `.b` `.rgb` `.a`, `.toVar()` (itself), `.assign` (in place), and the makers
 // `float`, `vec3`, `vec4`, `max`, `min`, `abs` and `select` (the see-through wave's lines); every other name the lines use is the
 // test's to hand in (an unknown one throws when it runs). The card may fuse a multiply and an add, which rounds once where this
 // rounds twice, so a claim to the bit holds on the card only where it holds either way (a term that is exactly nought).
@@ -89,6 +89,13 @@ export class TslV {
     return this.pick([0, 1, 2]);
   }
   toVar(): TslV {
+    return this;
+  }
+  /** A var given a new value of its own size, in place (TSL's `.assign` on a `toVar`: small fixes 2's under-water lines). */
+  assign(o: TslV | number): TslV {
+    const b = typeof o === 'number' ? [o] : o.n;
+    if (b.length !== this.n.length) throw new Error(`tslRun: a ${this.n.length}-vector assigned a ${b.length}-vector`);
+    for (let i = 0; i < b.length; i++) this.n[i] = this.single ? Math.fround(b[i]) : b[i];
     return this;
   }
 }

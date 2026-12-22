@@ -32,8 +32,9 @@ import * as THREE from 'three';
 import * as WEBGPU from 'three/webgpu';
 import { ARRIVALS_CAP, installLedger, keyFieldsOf, landingReport, LEDGER, LEDGER_CAP, LANDING_TUNE, ledgerFrame, ledgerRecords, passOf, recordPipeline, WHERE } from '../../../src/core/gpu/pipeLedger.ts';
 import { censusOf, DRAW_STATE_GROUPS, heldPipes, nearestSiblings, parsePipelineKey, propsDiffer, separate, signature, type Pipe } from '../../../src/core/gpu/keyCensus.ts';
-import { frameOfUid, passTimer, timerMs } from '../../../src/core/gpu/gpuTimer.ts';
-import { sectionOfPass, sectionSums } from '../../../src/core/gpu/framePerf.ts';
+import { frameOfUid, isComputeUid, passTimer, timerMs } from '../../../src/core/gpu/gpuTimer.ts';
+import { COMPUTE_MARKS, computeName, markCloudComputes, markComputes } from '../../../src/core/gpu/bindingCensus.ts';
+import { computeReport, sectionOfPass, sectionSums, splitTimestamps } from '../../../src/core/gpu/framePerf.ts';
 import { PASS } from '../../../src/core/perf.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -442,11 +443,18 @@ if (process.argv.includes('--alloc')) {
     const w = descriptor.timestampWrites;
     if (w !== undefined) w.querySet.ms.set(w.beginningOfPassWriteIndex, lengths.shift() ?? 0);
   };
+  // Small fixes 2, item 3: and its compute pass begun the same way (three's `beginCompute` asks `initTimestampQuery` alike).
+  proto.beginCompute = function (this: Any, nodes: Any) {
+    const descriptor: Any = {};
+    this.initTimestampQuery(nodes, descriptor);
+    const w = descriptor.timestampWrites;
+    if (w !== undefined) w.querySet.ms.set(w.beginningOfPassWriteIndex, lengths.shift() ?? 0);
+  };
   const be: Any = Object.create(proto);
   be.data = new WeakMap();
   be.device = card;
   be.timestampQueryPool = null;
-  be.getTimestampUID = (c: Any) => `r:${c.call}:${c.id}:f${c.frame}`;
+  be.getTimestampUID = (c: Any) => (c.compute ? `c:${c.call}:${c.id}:f${c.frame}` : `r:${c.call}:${c.id}:f${c.frame}`);
   const renderer: Any = { backend: be, _initialized: true };
   const t = passTimer(renderer, 'nvidia');
   ok(t.able && t.coarse === null && !t.on && be.timestampQueryPool === null && !Object.prototype.hasOwnProperty.call(be, 'beginRender'), 'made, the clock changes nothing: no pool, no wrap');
@@ -483,6 +491,51 @@ if (process.argv.includes('--alloc')) {
   ok(seen.join() === 'r:3:7:f12' && pool.currentQueryIndex === 0, 'watched, each pass is handed over with its uid as it begins, and not timed');
   unwatch();
   ok(!Object.prototype.hasOwnProperty.call(be, 'beginRender') && be.beginRender === proto.beginRender, "unwatched, three's own beginRender is back");
+  // Small fixes 2, item 3: the compute passes, timed alone round their beginning as the render passes are, and free unless asked.
+  ok(!Object.prototype.hasOwnProperty.call(be, 'beginCompute') && be.beginCompute === proto.beginCompute, "off, three's own beginCompute stands: nothing wraps it");
+  be.beginCompute({ compute: true, call: 0, id: 40, frame: 12 });
+  ok(pool.currentQueryIndex === 0 && pool.timers.size === 0, 'and a compute begun while nothing is timed is given no queries (no cost while nobody asks)');
+  t.start();
+  ok(Object.prototype.hasOwnProperty.call(be, 'beginCompute') && Object.prototype.hasOwnProperty.call(be, 'beginRender'), 'started, both kinds of pass are wrapped');
+  lengths = [0.5, 0.125, 2];
+  be.beginRender({ call: 0, id: 1, frame: 13 });
+  be.beginCompute({ compute: true, call: 0, id: 40, frame: 13 });
+  be.beginCompute({ compute: true, call: 1, id: 41, frame: 13 });
+  const pendingC = t.resolve(1000);
+  be.resolveTimestamps();
+  answer();
+  const tsC = await pendingC;
+  ok(tsC instanceof Map && tsC.get('r:0:1:f13') === 0.5 && tsC.get('c:0:40:f13') === 0.125 && tsC.get('c:1:41:f13') === 2 && tsC.size === 3, `the computes are timed alone beside the render passes, each by three's own compute uid (${JSON.stringify([...(tsC ?? new Map())])})`);
+  ok(isComputeUid('c:0:40:f13') && !isComputeUid('r:0:1:f13') && frameOfUid('c:1:41:f13') === '13', "a compute's uid is told from a render pass's by its first letter, and carries its frame the same way");
+  const { render: renderTs, compute: computeTs } = splitTimestamps(tsC ?? new Map());
+  ok(renderTs.size === 1 && computeTs.size === 2 && renderTs.has('r:0:1:f13') && computeTs.has('c:0:40:f13'), 'a read-back parts into the render passes and the computes');
+  t.stop();
+  ok(!Object.prototype.hasOwnProperty.call(be, 'beginCompute') && be.beginCompute === proto.beginCompute, "stopped, three's own beginCompute is back");
+  const seenC: string[] = [];
+  const unwatchC = t.watchComputes((uid, nodes) => seenC.push(`${uid} ${computeName(nodes)}`));
+  // (The haze's node as the air's tables mark it: never named, since a name is written into its program.)
+  const hazeStandIn = { compute: true, call: 2, id: 42, frame: 14, name: '' };
+  markComputes([hazeStandIn], COMPUTE_MARKS.haze);
+  be.beginCompute(hazeStandIn);
+  ok(seenC.join() === `c:2:42:f14 ${COMPUTE_MARKS.haze}` && pool.currentQueryIndex === 0 && hazeStandIn.name === '', 'watched, each compute is handed over with its uid and its mark as it begins, and not timed; the mark leaves the node unnamed');
+  unwatchC();
+  ok(!Object.prototype.hasOwnProperty.call(be, 'beginCompute') && !Object.prototype.hasOwnProperty.call(be, 'beginRender'), 'unwatched, both of three\'s own stand');
+  const marked = { name: '', id: 3 };
+  markComputes([marked], COMPUTE_MARKS.eyeCount);
+  markComputes([marked], COMPUTE_MARKS.haze);
+  ok(computeName([{ name: 'a', id: 1 }, { name: '', id: 7 }]) === 'a + unnamed #7' && computeName(marked) === COMPUTE_MARKS.eyeCount && computeName([marked, { name: '', id: 8 }]) === `${COMPUTE_MARKS.eyeCount} + unnamed #8`, 'a dispatch named by its nodes\' marks (a node\'s first mark stands), else its own name, an unnamed one by its id');
+  const parts = [{ name: '', id: 20 }, { name: '', id: 21 }, { name: '', id: 22 }];
+  markCloudComputes(parts, 'map');
+  ok(computeName(parts) === 'fx.gpu.clouds.map x3' && computeName([parts[0], marked]) === `fx.gpu.clouds.map + ${COMPUTE_MARKS.eyeCount}`, "the clouds' marks name their computes too, a name a dispatch's nodes share said once with their count");
+  ok(Object.values(COMPUTE_MARKS).every((m) => !m.startsWith('fx.gpu.clouds')), "no mark of the haze's or the eye's carries the clouds' prefix, so a failure of theirs never stands the clouds down (`cloudFailures`)");
+  // The report's compute part over whole frames: each compute's median a frame, their sum, the haze's apart, the main thread's column.
+  const hazeKey = `compute: ${COMPUTE_MARKS.haze}`;
+  const eyeKey = `compute: ${COMPUTE_MARKS.eyeCount}`;
+  const cf =[new Map([[hazeKey, 0.2], [eyeKey, 0.01]]), new Map([[hazeKey, 0.4], [eyeKey, 0.03]]), new Map([[hazeKey, 0.3]])];
+  const rep: Any = computeReport(cf, new Map([[hazeKey, 0.6], [eyeKey, 0.03]]), new Map([[hazeKey, 3], [eyeKey, 2]]), 3, true, { begun: 8, timed: 8 });
+  ok(rep.sections[hazeKey] === 0.3 && rep.sections[eyeKey] === 0.01 && rep.hazeMs === 0.3 && rep.ms.n === 3 && rep.ms.p50 === 0.3 && rep.ms.p95 === 0.43 && rep.restMs === 0 && rep.cpuMs[hazeKey] === 0.2 && rep.dispatchesAFrame[eyeKey] === 0.67 && rep.hazeCpuMs === 0.2 && rep.dispatchesAFrame[hazeKey] === 1 && rep.why === undefined, `the computes' report: medians by name, the whole a frame, the haze apart, the main thread's mean a frame (${JSON.stringify(rep)})`);
+  const blind: Any = computeReport([], new Map([[hazeKey, 0.9]]), new Map([[hazeKey, 3]]), 3, false, null);
+  ok(blind.ms === null && blind.sections === null && blind.hazeMs === null && blind.cpuMs[hazeKey] === 0.3 && typeof blind.why === 'string', 'with no timestamp query the card\'s columns are null, said why, and the main thread\'s stands');
   if (!hadUsage) delete g.GPUBufferUsage;
   if (!hadMap) delete g.GPUMapMode;
   ok(frameOfUid('r:4:2:f117') === '117' && frameOfUid('c:1:3') === null, "a pass's frame read off its uid");

@@ -528,4 +528,145 @@ const invAt = (d: number): number => 1000 / d;
   ok(readme.includes('`clouds({ tune: { march: { seeBand: 250 } } })`') && readme.includes('See-through band'), '6. the README names the dial and its line');
 }
 
+// ---------------------------------------------------------------- 7. under water (small fixes 2, item 4)
+// The march drew nothing with the camera below the surface, so the sky seen up through the water carried no cloud and the bed lost the
+// clouds' shadow. It draws there now; the water writes no depth, so a ray up through the surface marches the sky, and the composite
+// (CT.w, the camera submerged) takes the water's sheet as a see-through thing in front of every cloud: the cloud seen through the
+// sheet as the sky is. Above water the composite is small fixes 2's base's (wave 7's commit) to the bit, its lines out of git, or a
+// trace hash recorded from them where git cannot answer.
+{
+  /** Small fixes 2's base, wave 7's commit. */
+  const W7 = '00066bc88abf93b9839071f1d929e5454be176fa';
+  /** The hash of the base's lines' trace over this section's dry pixels (doubles and single floats), recorded from them out of git. */
+  const W7_TRACE = '7de19c00decb';
+  let w7Src: string | null = null;
+  try {
+    w7Src = execFileSync('git', ['show', `${W7}:src/sky/clouds/cloudMarch.ts`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n');
+  } catch {
+    w7Src = null;
+  }
+  const comp = compositeText(todaySrc);
+  ok(comp.includes("const sunk = CT.w.mul(select(wv.x.add(wv.y).add(wv.z).greaterThan(0), float(1), float(0))).toVar('swgCloudCSunk');") && comp.includes('wv.assign(select(sunk.greaterThan(0.5), vec3(0), wv));') && comp.includes('front.assign(select(sunk.greaterThan(0.5), float(0), front));') && (w7Src === null || !compositeText(w7Src).includes('const sunk = ')), `7. the composite holds the under-water lines (the base's${w7Src ? ', out of git,' : ''} none)`);
+  const kinds: SeeKind[] = ['over', 'overPremultiplied', 'add', 'addPremultiplied'];
+  /** A random pixel: a solid, then the water (or not) and up to two things after it, through the layer's own blends, no air. */
+  const pixel = (water: boolean, things: number, under: number): { p: CompositePixel; S: number[]; s: number[]; C: number[]; T: number } => {
+    const S = [light(), light(), light()];
+    const layers: { kind: SeeKind; rgb: number[]; a: number; t: number; l: number[]; world?: boolean; d: number }[] = [];
+    if (water) layers.push({ kind: 'over', rgb: [light() + 1e-3, light() + 1e-3, light() + 1e-3], a: rnd(), t: 1, l: [0, 0, 0], world: true, d: 2 + rnd() * 400 });
+    for (let k = 0; k < things; k++) layers.push({ kind: kinds[Math.floor(rnd() * 4)], rgb: [light(), light(), light()], a: rnd(), t: 1, l: [0, 0, 0], d: SEE_DIST_NEAREST_M + rnd() * 300 });
+    const c = [...S];
+    const s = [0, 0, 0, rnd() < 0.5 ? 1 : -1];
+    layerStackIn(layers, c, s);
+    const w = [0, 0, 0];
+    worldShareIn(layers, w);
+    const hz = [0, 0, 0];
+    hazePixelIn(c, s, 1, [0, 0, 0], rnd() < 0.5, hz);
+    const T = rnd();
+    const C = [rnd() < 0.2 ? 0 : light() * (1 - T), light() * (1 - T), light() * (1 - T)];
+    const band = rnd() < 0.2 ? 0 : rnd() * CLOUD_TUNE_RANGE.seeBand[1];
+    const meanD = rnd() * 150_000;
+    return { p: { c: hz, s, w, tc: T, cloud: C, inv: seeInvStackOf(layers), meanD, band, under }, S, s, C, T };
+  };
+  // Above water: every kind of pixel (nothing see-through, the water alone, things alone, things over the water) with the lane nought
+  // and with it left out, through today's lines and the base's, in doubles and in single floats.
+  {
+    const w7D = w7Src ? compositeOf(w7Src, false) : null;
+    const w7F = w7Src ? compositeOf(w7Src, true) : null;
+    const N = 120_000;
+    const trace = new Float64Array(N * 6);
+    const a = [0, 0, 0];
+    const b = [0, 0, 0];
+    let differ = 0;
+    let differLeft = 0;
+    for (let n = 0; n < N; n++) {
+      const kind = n % 4;
+      const { p } = pixel(kind === 1 || kind === 3, kind >= 2 ? 1 + Math.floor(rnd() * 2) : 0, 0);
+      const left: CompositePixel = { ...p };
+      delete left.under;
+      nowD(p, a);
+      nowD(left, b);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differLeft++;
+      for (let i = 0; i < 3; i++) trace[n * 6 + i] = a[i];
+      if (w7D) {
+        w7D(p, b);
+        for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differ++;
+      }
+      nowF(p, a);
+      for (let i = 0; i < 3; i++) trace[n * 6 + 3 + i] = a[i];
+      if (w7F) {
+        w7F(p, b);
+        for (let i = 0; i < 3; i++) if (!Object.is(a[i], b[i])) differ++;
+      }
+    }
+    const traceHash = createHash('sha1').update(new Uint8Array(trace.buffer)).digest('hex').slice(0, 12);
+    console.log(`     (section 7's above-water trace: ${traceHash})`);
+    ok(differLeft === 0, `7. above water the lane at nought is the lane left out, to the bit (${differLeft} channels differ)`);
+    if (w7Src) {
+      ok(differ === 0, `7. above water, ${N.toLocaleString('en')} pixels of every kind (nothing see-through, the water alone, things alone, things over the water) are the base's sum (wave 7's lines out of git) to the bit in doubles and in single floats (${differ} channels differ)`);
+      ok(traceHash === W7_TRACE, `7. and the trace those claims rest on is the one recorded from the base's lines (${traceHash}), for where git cannot answer`);
+    } else {
+      ok(traceHash === W7_TRACE, `7. (git cannot hand over the base) the trace of today's lines above water, doubles and single floats, is the one recorded from the base's lines (${traceHash})`);
+    }
+  }
+  // Under water: the composite's lines are `cloudLayIn`'s with `under` to the bit; with the water in the layer that is the order-correct
+  // pixel worked by hand with every see-through thing in front of the cloud (`inFront`): the cloud seen through the water's sheet as the
+  // sky is, the sheet's own light whole; with no water in the layer (the bed, a thing alone) it is the sum above water.
+  {
+    const a = [0, 0, 0];
+    const r = [0, 0, 0];
+    const dry = [0, 0, 0];
+    let differRef = 0;
+    let differDry = 0;
+    let worstD = 0;
+    let worstF = 0;
+    let wet = 0;
+    for (let n = 0; n < 60_000; n++) {
+      const water = n % 3 !== 2;
+      const { p, S, s, C, T } = pixel(water, Math.floor(rnd() * 3), 1);
+      nowD(p, a);
+      cloudLayIn(p.c, p.s, p.w, p.tc, p.cloud, seeFrontOf(SHAPE_NUM, p.inv, p.meanD, p.band), r, true);
+      for (let i = 0; i < 3; i++) if (!Object.is(a[i], r[i])) differRef++;
+      if (p.w[0] + p.w[1] + p.w[2] > 0) {
+        wet++;
+        const cov = Math.abs(s[3]);
+        for (const [run, single] of [
+          [nowD, false],
+          [nowF, true],
+        ] as [typeof nowD, boolean][]) {
+          run(p, a);
+          for (let i = 0; i < 3; i++) {
+            const want = inFront(S[i], s[i], cov, C[i], T);
+            const e = Math.abs(a[i] - want) / Math.max(1, Math.abs(want), C[i], S[i], s[i]);
+            if (single) worstF = Math.max(worstF, e);
+            else worstD = Math.max(worstD, e);
+          }
+        }
+      } else {
+        nowD({ ...p, under: 0 }, dry);
+        for (let i = 0; i < 3; i++) if (!Object.is(a[i], dry[i])) differDry++;
+      }
+    }
+    ok(differRef === 0, `7. under water the composite's own lines, run in doubles, are \`cloudLayIn\`'s with \`under\` to the bit (${differRef} channels differ)`);
+    ok(worstD < 1e-12 && wet > 30_000, `7. with the water in the layer (${wet.toLocaleString('en')} pixels, up to two things over it) the cloud is seen through the water's sheet and everything in front of it, the order-correct pixel worked by hand (worst ${worstD.toExponential(1)} in doubles)`);
+    ok(worstF < 2e-6, `7. and in single floats, to their rounding (worst ${worstF.toExponential(1)})`);
+    ok(differDry === 0, `7. with no water in the layer (the bed, a thing alone) the sum under water is the sum above it, to the bit (${differDry} channels differ)`);
+    // A case by hand: a sky of 0.6 behind a deck letting 2% through, its light 0.686, seen up through a sheet of 0.75 cover whose own
+    // light is 0.05. Through the sheet: 0.05 + 0.25 (0.686 + 0.02 · 0.6) = 0.2245. Laid as above water (the water under every cloud) the
+    // cloud would stand over the sheet whole: 0.05 · 0.02 + 0.686 + 0.15 · 0.02 = 0.69.
+    const sky = 0.6;
+    const cov = 0.25;
+    const Lw = 0.05;
+    const T = 0.02;
+    const C = 0.686;
+    const one: CompositePixel = { c: [sky * cov + Lw, sky * cov + Lw, sky * cov + Lw], s: [Lw, Lw, Lw, cov], w: [Lw, Lw, Lw], tc: T, cloud: [C, C, C], inv: 0, meanD: 3000, band: 250, under: 1 };
+    nowD(one, a);
+    nowD({ ...one, under: 0 }, r);
+    ok(Math.abs(a[0] - 0.2245) < 1e-12 && Math.abs(r[0] - 0.69) < 1e-12, `7. a deck seen up through a sheet of 75% cover: ${f3(a[0])} through the sheet (laid as above water it would read ${f3(r[0])}, over the sheet)`);
+  }
+  // The lane and the rule.
+  ok(todaySrc.includes('R.ct.w = ctx.cameraSubmerged ? 1 : 0;'), "7. the pass writes the camera's being under the surface into ct.w each frame (the strict answer, never the safe one with its margin)");
+  const tune = text('src/sky/clouds/cloudTune.ts');
+  ok(tune.includes('export function cloudsWouldDraw(space: boolean, airOn: boolean): boolean {\n  return cloudsMarching() && airOn && !space;\n}') && !tune.includes('the clouds are not marched under water'), '7. the draw rule asks only space and the air: under water the march draws');
+}
+
 console.log(`cloudSee: ${checks} checks passed`);

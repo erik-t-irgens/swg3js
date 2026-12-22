@@ -28,6 +28,7 @@ import type { FxFrameContext } from '../../core/fx/context.ts';
 import type { FxPassId, FxProductId, FxSettings } from '../../core/fxRegistry.ts';
 import { LUMA } from '../../core/fx/gradeMath.ts';
 import { chainMaterial, graph, tex, type ChainGraph } from '../../core/gpu/gpuChain.ts';
+import { COMPUTE_MARKS, markComputes } from '../../core/gpu/bindingCensus.ts';
 import { EYE_DEMO, EYE_FIXED, EYE_FRAME, EYE_SLOT, EYE_STATE, EYE_TUNE, binCentreLog, eyeFrame, targetStops, tuneEye } from './eyeMath.ts';
 import { EYE_LIGHTS } from '../eyeLights.ts';
 import { EYE_ATTR, EYE_BUFFER_FLOATS, EYE_GLOW_STATS, EYE_SLOT_MORE, readEyeBuffer, writeEyeCpu } from './eyeBuffer.ts';
@@ -194,6 +195,11 @@ function kit(): EyeKit {
     pre.element(PRE_SLOT.last).assign(pre.element(PRE_SLOT.now));
     pre.element(PRE_SLOT.now).assign(clamp(float(eye.element(EYE_SLOT.exposure)), PRE_FIXED.least, PRE_FIXED.most));
   })().compute(1, [1]);
+  // Small fixes 2, item 3: marked, so the frame report times each apart. Marked, not named: a name is written into the program
+  // (`bindingCensus.ts`), a mark is kept beside it, so the programs' text is the base's.
+  markComputes([count], COMPUTE_MARKS.eyeCount);
+  markComputes([adapt], COMPUTE_MARKS.eyeAdapt);
+  markComputes([roll], COMPUTE_MARKS.eyeRoll);
   KIT = { qw: { node: qw, wf: qwF, hf: qhF }, count, adapt, roll, ready: false, asked: false };
   return KIT;
 }

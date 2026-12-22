@@ -336,13 +336,24 @@ export function seeInvStackOf(layers: readonly { kind: SeeKind; rgb: ArrayLike<n
  * A thing wholly in front (`front` 0) lies over the cloud and covers it by its own opacity; one wholly behind (`front` 1) is seen
  * through it as the solid is. Where nothing see-through is drawn (`s` (0, 0, 0, ±1), `w` nought) or the water alone (`s` its light,
  * `w` the same) both terms are nought and the sum is row 16e's to the bit, whatever `front` is.
+ *
+ * Small fixes 2, item 4: `under`, the camera below the water's surface (the composite's CT.w). The water's sheet then stands between the
+ * eye and every cloud, so where the water is in the layer (`w` above nought) it is a see-through thing wholly in front: its share is read
+ * as none (its light not taken down by the cloud, its cover counted) and `front` is nought. Over the sky with the water alone that is the
+ * order-correct `Lw + (1 − a)(sky · tc + cloud)`: the cloud seen through the sheet as the sky is. False (above water), the sum as before.
  */
-export function cloudLayIn(c: ArrayLike<number>, s: ArrayLike<number>, w: ArrayLike<number>, tc: number, cloud: ArrayLike<number>, front: number, out: Float64Array | number[]): void {
-  const cover = w[0] + w[1] + w[2] > 0 ? 0 : 1 - Math.abs(s[3]);
+export function cloudLayIn(c: ArrayLike<number>, s: ArrayLike<number>, w: ArrayLike<number>, tc: number, cloud: ArrayLike<number>, front: number, out: Float64Array | number[], under = false): void {
+  const sunk = under && w[0] + w[1] + w[2] > 0;
+  const w0 = sunk ? 0 : w[0];
+  const w1 = sunk ? 0 : w[1];
+  const w2 = sunk ? 0 : w[2];
+  const fr = sunk ? 0 : front;
+  const cover = w0 + w1 + w2 > 0 ? 0 : 1 - Math.abs(s[3]);
   for (let i = 0; i < 3; i++) {
+    const wi = i === 0 ? w0 : i === 1 ? w1 : w2;
     const solid = Math.max(c[i] - s[i], 0);
-    const laid = solid * tc + cloud[i] + s[i] - w[i] * (1 - tc);
-    out[i] = laid - cloud[i] * ((1 - front) * cover) - (s[i] - w[i]) * (front * (1 - tc));
+    const laid = solid * tc + cloud[i] + s[i] - wi * (1 - tc);
+    out[i] = laid - cloud[i] * ((1 - fr) * cover) - (s[i] - wi) * (fr * (1 - tc));
   }
 }
 

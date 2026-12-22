@@ -1564,11 +1564,22 @@ export class Weather {
   /** Compile the falling effects' programs against their own scene (never the world's: its lights and fog are in the key). */
   compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, waitReady: boolean): Promise<void> | void {
     if (!this.scene.children.length) return;
-    // On WebGPU (the GPU port's step 5) a scene handed whole is walked as it stands, which steps over the batches still
-    // hidden for want of quads: handed as a root of its drawables, the warm-up lists every one (`patchWarm.ts`).
-    if (GPU.webgpu) return renderer.compileAsync(this.gpuRoot, camera, this.scene).then(() => undefined, () => undefined);
-    if (waitReady) return renderer.compileAsync(this.scene, camera, this.scene).then(() => undefined, () => undefined);
-    renderer.compile(this.scene, camera, this.scene);
+    // Small fixes 2, item 2: listed under layer 0 alone, as the pass draws (`draw`). The camera comes with whatever layers the
+    // last pass left on it (the rooms' and the actors' where a rooms pass came last, at or near a building), and three's walk
+    // takes only what the camera's layers see: every drawable of this scene is on layer 0 alone, so a sweep made then listed
+    // none of them, and the first storm drawn in play built its batch's pipeline at its draw. The walk is synchronous on both
+    // paths (the warm-up lists now and builds later), so the layers are put back as soon as it returns.
+    const mask = camera.layers.mask;
+    camera.layers.set(0);
+    try {
+      // On WebGPU (the GPU port's step 5) a scene handed whole is walked as it stands, which steps over the batches still
+      // hidden for want of quads: handed as a root of its drawables, the warm-up lists every one (`patchWarm.ts`).
+      if (GPU.webgpu) return renderer.compileAsync(this.gpuRoot, camera, this.scene).then(() => undefined, () => undefined);
+      if (waitReady) return renderer.compileAsync(this.scene, camera, this.scene).then(() => undefined, () => undefined);
+      renderer.compile(this.scene, camera, this.scene);
+    } finally {
+      camera.layers.mask = mask;
+    }
   }
 
   /** The weather scene's drawables as a root of their own, hidden ones too: for the warm-up on WebGPU alone (`compile`). */

@@ -112,6 +112,8 @@ function frame(): void {
   camera.position.y = k < 300 ? inBand : 40.5;
   // (Flights and ground both take the most steps.)
   ctx.cameraCut = st[0] % 500 === 0;
+  // Small fixes 2, item 4: the camera under water half of every 900 frames (the clouds draw on, the composite's lane written).
+  ctx.cameraSubmerged = st[0] % 900 < 450;
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);

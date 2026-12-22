@@ -1401,6 +1401,7 @@ export class Garage {
     // The glows and trails are made now, on their nodes, so the preparation below compiles them too.
     // On a pod's or bike's own engine points the width's glow is shared among them (`glowShare`).
     const glow = def.source !== 'creature' ? makeEngineGlow(spec, model, engines, def.raceThrusters?.length ? glowShare(engines.length) : 1) : null;
+    let panes: Pane[] = [];
     try {
       // The whole assembly (parts, cockpit frame, glows, trails) joins the world's material schemes and is compiled
       // before the vehicle exists, so nothing compiles once it is shown.
@@ -1413,9 +1414,23 @@ export class Garage {
       }
       // A custom paint: the copies made, prepared and rendered (in the paint worker) before the ship is shown, 3 s at most.
       if (paint && fit?.painted) await paint.apply(fit.paint, opts.paintWait ?? 3000);
+      // Small fixes 2, item 1: the clear glass a pilot or a crew sees through (`makePanes`), copied from the hull's glass as it
+      // stands after the paint and prepared here, before the vehicle exists. Made after the vehicle, as it was, it reached the
+      // warm-up only through the material scan's queue, and a pilot who boarded at once drew the clear pane before its
+      // pipelines existed: two built by the draw (the world's pass and the rooms'), every boarding of a freshly spawned ship.
+      if (def.source !== 'creature') {
+        panes = makePanes(model, def.id);
+        if (panes.length && opts.prepare) await opts.prepare(panes.map((p) => p.standIn));
+      }
       // The world the spawn was asked for may have gone meanwhile (a travel): nothing is made for the next one.
       if (opts.alive && !opts.alive()) throw new SpawnCancelled(def.id);
     } catch (err) {
+      // The clear copies are this spawn's alone: forgotten and disposed with the vehicle that never was.
+      if (panes.length) {
+        const clears = panes.map((p) => p.clear);
+        opts.forget?.(clears);
+        for (const m of clears) m.dispose();
+      }
       paint?.dispose();
       if (glow) opts.forget?.([glow.mat, ...glow.trails.map((t) => t.mesh.material as THREE.Material)]);
       for (const t of glow?.trails ?? []) t.dispose(scene);
@@ -1500,7 +1515,7 @@ export class Garage {
         v.riderHidden = shipPack && !frame;
       }
     }
-    if (def.source !== 'creature') collectPanes(v);
+    adoptPanes(v, panes);
     if (def.source === 'creature' && !animations.length) seatRider(def, v, model, hardpoints, saddle);
     // A pod plays its own clips and seats its pilot by rules of its own (src/vehicles/podSeat.ts), decided by what
     // it is rather than the kind it is tried as: a walker tried as a pod keeps its walk and its seat.
@@ -1654,16 +1669,28 @@ const CLEAR_PANE = 0.45;
 /** A "glass" covering more of the hull's triangles than this is its skin under a glassy name, not a window. */
 const PANE_SHARE = 0.35;
 
+/** One window pane of a hull: its mesh and material slot, its solid material, its clear copy and the copy's hidden stand-in. */
+interface Pane {
+  mesh: THREE.Mesh;
+  index: number;
+  solid: THREE.Material;
+  clear: THREE.Material;
+  standIn: THREE.Mesh;
+}
+
 /**
  * The hull's glass (the converter marks it by name): a clear copy of each pane's material, on
- * a hidden stand-in mesh so the background compile has its shader ready, swapped in while
- * someone is in the ship. A portal building's rooms (cells past the shell) are left alone.
+ * a hidden stand-in mesh so the compile has its shader ready, swapped in while someone is in the
+ * ship. A portal building's rooms (cells past the shell) are left alone. Made from the model before
+ * the vehicle exists (small fixes 2, item 1), so the spawn's own preparation builds the copies'
+ * pipelines before the vehicle is shown; `adoptPanes` hands them to the vehicle once it does.
  */
-function collectPanes(v: Vehicle): void {
+function makePanes(model: THREE.Object3D, id: string): Pane[] {
+  const out: Pane[] = [];
   const tris = new Map<THREE.Material, number>();
   let total = 0;
   const meshes: THREE.Mesh[] = [];
-  v.group.traverse((o) => {
+  model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || cellIndexOf(o) > 0 || m.userData.cockpit) return;
     meshes.push(m);
@@ -1677,7 +1704,7 @@ function collectPanes(v: Vehicle): void {
     mats.forEach((mat, i) => {
       if (mat.userData.invisible || !(mat.userData.glass || (mat.transparent && mat.opacity < 1))) return;
       if (total && (tris.get(mat) ?? 0) / total > PANE_SHARE) {
-        console.info(`${v.spec.id}: "${mat.name}" covers ${Math.round(((tris.get(mat) ?? 0) / total) * 100)}% of the hull, kept solid`);
+        console.info(`${id}: "${mat.name}" covers ${Math.round(((tris.get(mat) ?? 0) / total) * 100)}% of the hull, kept solid`);
         return;
       }
       const clear = mat.clone();
@@ -1685,18 +1712,25 @@ function collectPanes(v: Vehicle): void {
       clear.transparent = true;
       clear.opacity = Math.min(mat.transparent ? mat.opacity : 1, CLEAR_PANE);
       clear.depthWrite = false;
-      // This vehicle's alone: World.disposeVehicle forgets and disposes it.
-      v.ownedMaterials.push(clear);
-      v.panes.push({ mesh: m, index: i, solid: mat, clear });
       const standIn = new THREE.Mesh(m.geometry, clear);
       standIn.visible = false;
       standIn.castShadow = false;
       standIn.layers.enable(ACTOR_LAYER);
-      // It shares the cached hull's geometry, which Vehicle.dispose must leave alone; the mark lets a spawn find it to compile.
+      // It shares the cached hull's geometry, which Vehicle.dispose must leave alone.
       standIn.userData.shared = true;
-      standIn.userData.paneStandIn = true;
-      v.group.add(standIn);
+      out.push({ mesh: m, index: i, solid: mat, clear, standIn });
     });
+  }
+  return out;
+}
+
+/** The panes `makePanes` made, handed to the vehicle they were made for: its own to swap, dispose and draw. */
+function adoptPanes(v: Vehicle, panes: readonly Pane[]): void {
+  for (const p of panes) {
+    // This vehicle's alone: World.disposeVehicle forgets and disposes it.
+    v.ownedMaterials.push(p.clear);
+    v.panes.push({ mesh: p.mesh, index: p.index, solid: p.solid, clear: p.clear });
+    v.group.add(p.standIn);
   }
 }
 

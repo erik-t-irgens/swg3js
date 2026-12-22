@@ -18,10 +18,12 @@
 //      own), the cloud hazed at its mean distance by the haze pass's own rule (`airTerms`), and lays it over the picture:
 //      the solid as hazed times what gets through the cloud, plus the cloud; the see-through layer (falls, smoke, glass, bolts)
 //      laid back over it split at its nearest thing's distance (the see-through wave: what of the cloud stands behind the thing is
-//      covered by it, and what stands in front dims its light; the water, row 16e's, under every cloud).
+//      covered by it, and what stands in front dims its light; the water, row 16e's, under every cloud, and over every cloud with
+//      the camera under it: small fixes 2, item 4).
 //
-// Not drawn in a space zone, under water, on SWG's Sky row (not registered there), or with the switch off: then the pass is
-// not on and the frame is the base's. Nothing here is loaded on the WebGL path.
+// Not drawn in a space zone, on SWG's Sky row (not registered there), or with the switch off: then the pass is not on and the
+// frame is the base's. Under water it draws (small fixes 2, item 4): the sky seen up through the surface carries its cloud, and the
+// clouds' shadow stays. Nothing here is loaded on the WebGL path.
 
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -2719,6 +2721,12 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     If(notFinite(seeInv), () => {
       seeInv.assign(0);
     });
+    // Small fixes 2, item 4 (`cloudLayIn`'s `under`): with the camera below the surface (CT.w, `prepareReuse`'s) the water's sheet stands
+    // between the eye and every cloud, so where the water is in the layer it is taken as a see-through thing in front: its light is not
+    // taken down to what gets through the cloud (its share read as none), and the cloud behind it is covered by what the layer covers
+    // (`front` nought, below). Above water CT.w is nought, both selects hand back what they were given, and the sum is the base's to the bit.
+    const sunk = CT.w.mul(select(wv.x.add(wv.y).add(wv.z).greaterThan(0), float(1), float(0))).toVar('swgCloudCSunk');
+    wv.assign(select(sunk.greaterThan(0.5), vec3(0), wv));
     const dz = float(depth.load(px).x).toVar('swgCloudCD');
     const ndc = ndcOf(st).toVar('swgCloudCNdc');
     const dist = min(select(skyDepth(dz, s.reversed), T1.y, rayLengthOf(viewZ(dz, P0.x, P0.y, s.reversed), ndc, P1)), T1.y).toVar('swgCloudCDist');
@@ -2757,6 +2765,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     // what gets through the cloud's front share. Both terms are nought where nothing see-through is drawn or only the water (row 16e's
     // sum to the bit), and at the band's ends the thing lies wholly over the cloud (`front` 0) or wholly under it (`front` 1).
     const front = float(seeFrontOf(SHAPE_NODE, seeInv, meanD, CT.z)).toVar('swgCloudCFront');
+    front.assign(select(sunk.greaterThan(0.5), float(0), front));
     const cover = select(wv.x.add(wv.y).add(wv.z).greaterThan(0), float(0), float(1).sub(abs(sv.w))).toVar('swgCloudCCover');
     const outC = laid.sub(cloud.mul(float(1).sub(front).mul(cover))).sub(sv.rgb.sub(wv).mul(front.mul(float(1).sub(Tc)))).toVar('swgCloudCOut');
     // The console's views (`setMarchView`), in the stored picture's units so the eye shows them grey: the mean distance, what gets through.
@@ -3496,9 +3505,9 @@ export class GpuCloudPass implements FxPass {
       this.stoodAt = ctx.frame;
       return false;
     }
-    // Under water is the camera really below the surface (cameraSubmerged, what anything that draws reads), never the safe
-    // answer with its margin (cameraUnderwater, true in plain air near water: the march stood down over Mos Eisley's street).
-    const draws = cloudsWouldDraw(ctx.space, ctx.cameraSubmerged, AIR.frame.on && AIR.tables !== null && AIR.tables.ready);
+    // Under water it draws as in the air (small fixes 2, item 4): the composite is told the camera is below the surface
+    // (`prepareReuse`'s CT.w), and the clouds' shadow, written by `render` each frame it draws, stays on what is lit down there.
+    const draws = cloudsWouldDraw(ctx.space, AIR.frame.on && AIR.tables !== null && AIR.tables.ready);
     if (!draws) {
       // Why, in words, only when the console asks (`reason`): a word made each frame is a string made each frame.
       this.drewLast = false;
@@ -3515,7 +3524,7 @@ export class GpuCloudPass implements FxPass {
   }
 
   reason(ctx: FxFrameContext): string | null {
-    return cloudsWhyNot(ctx.space, ctx.cameraSubmerged, AIR.frame.on && AIR.tables !== null && AIR.tables.ready);
+    return cloudsWhyNot(ctx.space, AIR.frame.on && AIR.tables !== null && AIR.tables.ready);
   }
 
   /**
@@ -3729,6 +3738,10 @@ export class GpuCloudPass implements FxPass {
     // The see-through wave: the see-through band (metres times the scale, `seeFrontOf`), in ct.z, a lane of a vector the composite already
     // binds that no program read before it (its x and y the trace's size, written as the trace is read).
     R.ct.z = TT2.seeBand * sc;
+    // Small fixes 2, item 4: whether the camera is below the water's surface (`cameraSubmerged`, the strict answer anything drawn
+    // reads, never the safe `cameraUnderwater` with its margin over plain air), in ct.w, the vector's free lane: the composite then
+    // lays the cloud behind the water's sheet. One or nought into a lane begun as a fraction (nothing is made).
+    R.ct.w = ctx.cameraSubmerged ? 1 : 0;
     if (reset) {
       dc.x = 0;
       dc.y = 0;
@@ -4160,7 +4173,7 @@ export class GpuCloudPass implements FxPass {
       drewLast: this.drewLast,
       // (C1.1: why the clouds stood down, a program of theirs refused by the card; null while they stand.)
       stoodDown: CLOUD_GUARD.why,
-      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : cloudsWhyNot(false, false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
+      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
       trace: [this.hist[0].width, this.hist[0].height],
       // Pass 3, wave 2 (maker T): the fill-in and the tier's steps.
       reuse: {

@@ -2235,7 +2235,6 @@ export class World {
       vehicles: this.vehicles,
       garage: async () => (this.garage ??= await Garage.load(import.meta.env.BASE_URL)),
       spawnHull: (def, fit, at, heading) => this.spawnHull(def, fit, at, heading),
-      prepareExtras: (objects) => this.prepareExtras(objects),
       dispose: (v) => this.disposeVehicle(v),
       effects: () => this.npcDeps.effects ?? null,
       physics: this.physics,
@@ -10691,10 +10690,9 @@ export class World {
   }
 
   /**
-   * What a vehicle makes after it exists (an NPC ship's clear glass stand-ins; its glows and trails were compiled
-   * with the hull and cost a key lookup): the materials join the portal stencil and the cascades before any compile,
-   * then the programs are built a drawable at a time. No shadow flag is changed (a trail must not cast), unlike
-   * `prepareActor`.
+   * What is made apart from any body or vehicle and shown in play (the hyperspace tunnel): the materials join the portal
+   * stencil and the cascades before any compile, then the programs are built a drawable at a time. No shadow flag is
+   * changed (a trail must not cast), unlike `prepareActor`.
    */
   async prepareExtras(objects: THREE.Object3D[]): Promise<void> {
     for (const o of objects) this.adoptMaterials(o);
