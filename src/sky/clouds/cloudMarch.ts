@@ -215,7 +215,7 @@ export interface CloudMarchUniforms {
   /**
    * The look: (the droplets' forward spike's eccentricity, their Draine lobe's eccentricity, its share, albedo; the lobe's alpha is
    * l13.x), (octave extinction, light, phase, powder), (the light's far part's strength, ambient, belly, cone). l4.x held the older
-   * density model's numbers until wave 7's far part (`FAR_LIGHT.strength`, "On lower clouds").
+   * density model's numbers until wave 7's far part (`FAR_LIGHT.strength`, "On lower clouds" times the light's height).
    */
   l2: THREE.Vector4;
   l3: THREE.Vector4;
@@ -2532,9 +2532,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // far part's numbers L5.x, L5.z, L5.w and the first fall's e^(-tau)) and its gain, L13.z ("Deep light" times the light's held
           // height over pi).
           let deepB: Any = bodies.mul(float(deepLightOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, falls[0])).mul(L13.z)).toVar('swgCloudDeepB');
-          // Wave 7, the light's far part (a bake program's alone; today's program carries none of it). G times its
-          // strength ("On lower clouds", L4.x) takes the direct beam, e^(-sG) on its plain depth (his answer: never delta-scaled), on the
-          // octaves and the glow alike (`Ls`), chosen by that depth, sG over nought, so at the strength's nought and wherever nothing lies
+          // Wave 7, the light's far part (a bake program's alone; today's program carries none of it). G times its strength ("On lower
+          // clouds" times the light's held height, L4.x) takes the direct beam, e^(-sG) (his answer: never delta-scaled), on the octaves
+          // and the glow alike (`Ls`), chosen by that depth, sG over nought, so at the strength's nought and wherever nothing lies
           // past the reach the light is today's to the bit (a choice, never a product by e^(-0), which a card need not make one; G is
           // read from the bake, never under nought). The light that came through it scattered (`farDiffuseOf`, the two-stream's difference
           // form at the droplets' g, its numbers `writeDials`' L5.x, L5.z, L5.w) takes the same bodies' light as the beam (both suns toward
@@ -2552,7 +2552,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             underDecks = bodies.mul(kd).toVar('swgCloudFarD');
             underOn = L7.w.greaterThan(0).and(sG.greaterThan(0));
             // (Wave 7c: the deep light comes through the far cloud as the beam does, e^(-sG), chosen on the same depth; where the curve is
-            // the larger, the light under decks then makes the whole the curve at the total depth, so more far cloud only dims it.)
+            // the larger, the light under decks then makes the whole the curve at tau + sG, so more far cloud only dims it.)
             deepB = select(sG.greaterThan(0), deepB.mul(eG), deepB).toVar('swgCloudDeepF');
           }
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
@@ -4208,9 +4208,10 @@ export class GpuCloudPass implements FxPass {
         fits: bakeFits(),
         program: this.bakeKey,
         liveSteps: bakeVariantOf(this.bakeKey).bake,
-        // Wave 7: the light's far part's numbers the last frame wrote (`farLightInto`): its strength, the droplets' g, the light's held
-        // height, the curve's A, C and D, the light under decks' gain and the deck's sky light's gain and C'; and (wave 7c) the deep
-        // light's gain, `deep`, written every frame whether or not the light bake runs (every march program reads it).
+        // Wave 7: the light's far part's numbers the last frame wrote (`farLightInto`): its strength (the slider times the light's held
+        // height), the droplets' g, that height, the curve's A, C and D, the light under decks' gain and the deck's sky light's gain and
+        // C'; and (wave 7c) the deep light's gain, `deep`, written every frame whether or not the light bake runs (every march program
+        // reads it).
         far: { ...FAR_LIGHT },
         computes: this.bakeC ? (this.bakeC.landed ? 'landed' : 'compiling') : 'not made',
         whole: this.bakeValid,

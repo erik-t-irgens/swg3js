@@ -378,12 +378,14 @@ export const CLOUD_TUNE = {
    */
   bakeFirstSweeps: 1,
   /**
-   * The light's far part's strength, 0 to 1 (row 24a's item 5's switch made a strength by wave 7, his answer of 19 December): past the
-   * light's reach the bake's far grid holds the cloud from there to the top (G), and this much of it takes the sun's direct beam, e^(−G)
-   * on its plain depth (an anvil darkens the deck below, high decks shade low ones, a low sun lays dark lanes), its light coming through
-   * scattered as the light under decks (`longDiffuse`). 1 to start (his answer: every new dial lands on, so he compares the wave with the
-   * build before directly); 0 the build before's light with "On lower clouds" off, to the bit. No program of its own (a lane). On the
-   * shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
+   * The light's far part's strength with the light overhead, 0 to 1 (row 24a's item 5's switch made a strength by wave 7, his answer of
+   * 19 December): past the light's reach the bake's far grid holds the cloud from there to the top (G), and this times the light's height
+   * (held to a tenth or more, `farLightInto`) is the share of it that takes the sun's direct beam, e^(−share·G) (an anvil darkens the deck
+   * below, high decks shade low ones, a low sun lays soft lanes), its light coming through scattered as the light under decks
+   * (`longDiffuse`). The height is in it by his eye of 22 December: 1 better at noon, 0.04 to 0.125 natural with the sun low (a noon keeps
+   * the sine of its sun's height: 0.71 to 1 by world, 0.36 on Hoth). 1 to start (his answer: every new dial lands on, so he compares the
+   * wave with the build before directly); 0 the build before's light with "On lower clouds" off, to the bit. No program of its own (a lane).
+   * On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
    */
   longShadows: 1,
   /**
@@ -403,7 +405,8 @@ export const CLOUD_TUNE = {
    * Wave 7: the light under decks, 0 to 1: the sun's light that came through the far cloud scattered (the two-stream's difference form,
    * `farDiffuseOf`), beside the sky's light on a lower cloud, so the clouds behind a storm or under a deck go dim grey with their shape
    * and not black. 1 to start (his answer: every new dial lands on); 0 the light under decks gone (the far part's direct beam alone).
-   * Moves nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his answer), its asymmetry the droplet dial's.
+   * It reads the far depth as the beam does, at the far part's strength, so it is a slab's own answer only with the light overhead. Moves
+   * nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his answer), its asymmetry the droplet dial's.
    */
   longDiffuse: 1,
   /**
