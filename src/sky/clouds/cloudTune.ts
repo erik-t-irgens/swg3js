@@ -387,8 +387,9 @@ export const CLOUD_TUNE = {
    */
   longShadows: 1,
   /**
-   * Row 24a's item 5: the long shadows' reach toward the light, metres (the reach to here is the far grid's G; nothing past 64 km is
-   * baked). 150 km to start, "the top": a light 5 degrees up leaves the 13 km grid there.
+   * Row 24a's item 5: the long shadows' reach toward the light, metres (the reach to here is the far grid's G). 150 km to start, which
+   * ends almost no line: each ends where it leaves the grids' top or the far grid's square, 64 km each way from the camera. Shorter, the
+   * cloud past it shades nothing, and a low sun's bake costs less.
    */
   longReach: 150_000,
   /**

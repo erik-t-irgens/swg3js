@@ -10,9 +10,9 @@
 //     with its dome), every slice stands taller by one share so the grids reach it (`BAKE_IN[14]`, `bakeFloorFrame`'s stretch).
 //   - **Two computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer by the cut, with its detail read
 //     at the cell's point, stage 0's correction: without it the far part is 1.5 to 2.1 times too deep), then a march a cell toward
-//     the light through those densities (32 reads), keeping R, the depth from a tenth of the reach to the reach, in both grids, and
-//     in the far grid alone G, from the reach to the grid's top (or `longReach`), and O, the depth straight up from the cell to the
-//     top (the sky's openness).
+//     the light through those densities, keeping R, the depth from a tenth of the reach to the reach (32 reads), in both grids, and
+//     in the far grid alone G, from the reach to the grid's top or its window's end (or `longReach`; its reads by that line's length,
+//     a far cell apart at the most), and O, the depth straight up from the cell to the top (the sky's openness).
 //   - **Two pictures**, half floats in four channels, each channel a stretch of one grid's slices so a read is one filtered tap and a
 //     choice of channel (`bakePartOf`): the densities `BAKE_D` (near in channels 0 to 2, 35 slices apart with one shared at each seam;
 //     far in 3), the depths `BAKE_R` (near R in 0 and 1, 52 apart; far R in 2's first 26 slices and O in its last 26 after a gap; far G
@@ -45,7 +45,7 @@ export const BAKE_GRIDS = {
 export const BAKE_D = { depth: 36, nearStride: 35, nearParts: 3, farChannel: 3 } as const;
 /** The depths' picture: its depth, the near R's slices a channel apart, where the far O starts in channel 2. */
 export const BAKE_R = { depth: 53, nearStride: 52, nearParts: 2, farR: 2, farO: 2, farOAt: 27, farG: 3 } as const;
-/** The reads a cell's depth takes toward the light (R, and G for the long shadows). */
+/** The reads a cell's R takes toward the light, and the fewest its G takes (more where its line is longer: `bakeComputes`). */
 export const BAKE_READS = 32;
 /** The lines (a row or a column of the grids, every slice) one dispatch of each compute takes. */
 export const BAKE_LINES_MOST = 8;

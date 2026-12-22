@@ -1590,8 +1590,9 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
  *   - **the densities**: each channel's cell (near slices in 0 to 2, far in 3: `BAKE_D`) by `bakeDensityFn` at its lattice point;
  *   - **the depths**: each channel's cell (`BAKE_R`: near R in 0 and 1, far R and O in 2, far G in 3) marched through the densities,
  *     R toward the light from a tenth of the reach to the reach in `BAKE_READS` reads, G from the reach to where the light's line
- *     leaves the top (or `longReach`), O straight up to the top a near cell a read; each read the near grid's densities where the
- *     point stands inside it by a cell, else the far grid's, nought past both and over the top.
+ *     leaves the top or the far grid's window (or `longReach`) in reads by that line's length, a far cell apart at the most, O
+ *     straight up to the top a near cell a read; each read the near grid's densities where the point stands inside it by a cell,
+ *     else the far grid's, nought past both and over the top.
  * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
  */
 export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any } {
@@ -1675,6 +1676,8 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
     });
     return v;
   };
+  /** How far along the light's way the far grid's window ends on one axis: the way's part `w` on it, a cell at lattice offset `at`. */
+  const windowEnd = (at: Any, w: Any): Any => select(w.greaterThan(0), float(BAKE_WINDOW - 0.5).sub(at), at.add(BAKE_WINDOW + 0.5)).mul(B.bk2.z).div(max(abs(w), 1e-6));
   const depth = Fn(() => {
     const t = texelOf(BAKE_N * BAKE_R.depth);
     If(t.ok, () => {
@@ -1705,13 +1708,19 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
           const cell = select(nearK, B.bk2.y, B.bk2.z).toVar('swgBakeRCell');
           const yW = B.bk2.x.add(float(slice).mul(cell.mul(B.bk3.w))).toVar('swgBakeRYw');
           const pc = vec3(select(nearK, pnx, pfx), yW.sub(P0.z), select(nearK, pnz, pfz)).toVar('swgBakePc');
-          // Where the light's line from the cell leaves the grids' top (the light under the horizon: never), capped by `longReach` (bk3.y).
+          // Where the light's line from the cell leaves the grids' top (the light under the horizon: never) or the far grid's window (every
+          // read past it is nought), capped by `longReach` (bk3.y).
           const tTop = select(Ld.y.greaterThan(1e-3), B.bk2.w.sub(yW).div(max(Ld.y, 1e-3)), float(1e9));
-          const gEnd = max(min(tTop, B.bk3.y), reach);
+          const tOut = min(windowEnd(relOf(t.i, B.bk1.z), Ld.x), windowEnd(relOf(t.j, B.bk1.w), Ld.z));
+          const gEnd = max(min(min(tTop, tOut), B.bk3.y), reach).toVar('swgBakeGEnd');
+          // G's reads, by its line's length: a far cell apart at the most (farther apart, a low sun's line steps over whole clouds and a
+          // cell is lit or black by where its reads fell: square shadows), and never fewer than R's, which a short line takes at any sun
+          // (near the grids' top or the window's edge, and nearly every one under a high sun, where fewer read worse).
+          const gCount = int(ceil(max(gEnd.sub(reach).div(B.bk2.z), BAKE_READS)));
           const from = select(isG, reach, select(isO, float(0), reach.mul(BAKE_FROM))).toVar('swgBakeFrom');
           const to = select(isG, gEnd, select(isO, max(B.bk2.w.sub(yW), 0), reach));
-          const count = select(isO, int(ceil(max(B.bk2.w.sub(yW), 0).div(B.bk2.y.mul(B.bk3.w)))), int(BAKE_READS)).toVar('swgBakeCount');
-          const ds = select(isO, B.bk2.y.mul(B.bk3.w), to.sub(from).mul(1 / BAKE_READS)).toVar('swgBakeDs');
+          const count = select(isO, int(ceil(max(B.bk2.w.sub(yW), 0).div(B.bk2.y.mul(B.bk3.w)))), select(isG, gCount, int(BAKE_READS))).toVar('swgBakeCount');
+          const ds = select(isO, B.bk2.y.mul(B.bk3.w), to.sub(from).mul(select(isG, float(1).div(float(count)), float(1 / BAKE_READS)))).toVar('swgBakeDs');
           const dir = select(isO, vec3(0, 1, 0), Ld).toVar('swgBakeDir');
           const sum = float(0).toVar('swgBakeRSum');
           Loop({ start: int(0), end: count, type: 'int', condition: '<', name: 'br' }, ({ br }: Any) => {

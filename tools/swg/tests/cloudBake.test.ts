@@ -6,12 +6,16 @@
 //      and a frame; valid after two whole sweeps; the edges a moved centre brings in handed over that frame; every reset the brief names;
 //   3. the floor, the live steps, the programs the dials ask for and the device's room; the dials on the shelf;
 //   4. the march's and the computes' wiring: today's program binds nothing new, a bake program reads the bake once after its live steps,
-//      the cell's density is the light steps' own code, the depth compute's kinds are the layout's.
+//      the cell's density is the light steps' own code, the depth compute's kinds are the layout's;
+//   5. a cell's reads toward the light, the depth compute's own lines run over the march walk's stand-in of TSL (`marchWalk.ts`): how many
+//      and where at every sun, where G's line ends, and G through a stand-in sky at a low sun against a fine march; a fixed 32 put back
+//      for G's count (square blocks of light and dark across the clouds under a low sun, seen on 22 December) fails both.
 // Run: node tools/swg/tests/cloudBake.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { atBase } from './atBase.ts';
+import { KITS, MARCH_TEXT, Nd, standInMakers } from './marchWalk.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -526,5 +530,164 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   // (Row 24a's close: the clouds' shadow's own map is gone with its compute, and the benches count none of it.)
   const here = src('tools/swg/bench/clouds/hereReport.mjs');
   ok(/const map = \(num\(r\.map\) \?\? 0\) \+ \(num\(r\.bake\) \?\? 0\);/.test(here) && !/shadowMap/.test(here + src('tools/swg/bench/clouds/here.mjs') + stand), "the Mac's bench counts the bake too, in the card's frame and the clouds' own, and no bench reads the shadow's map that is gone");
+}
+
+// ------------------------------------------------------------------------------------------------ 5. a cell's reads toward the light
+{
+  /** The compute's text from the one place `a` stands to the first `b` after it, both kept, its comments and type words out. */
+  const slice = (a: string, b: string): string => {
+    const i = MARCH_TEXT.indexOf(a);
+    assert.ok(i >= 0 && MARCH_TEXT.indexOf(a, i + 1) < 0, `one ${JSON.stringify(a)} in the march`);
+    return MARCH_TEXT.slice(i, MARCH_TEXT.indexOf(b, i) + b.length).replace(/\/\/[^\n]*/g, '').replace(/ as Any\b|: Any\b/g, '');
+  };
+  const WINDOW = B.BAKE_N / 2 - 1.5;
+  ok(/const BAKE_WINDOW = BAKE_N \/ 2 - 1\.5;/.test(MARCH_TEXT), "the reads' window as the march holds it");
+  const NAMES = ['select', 'float', 'int', 'ceil', 'min', 'max', 'abs', 'vec3', 'vec4', 'Loop', 'If', 'BAKE_WINDOW', 'BAKE_FROM', 'BAKE_READS', 'BAKE_GRIDS', 'BAKE_D', 'bakePartOf', 'bakeAcross', 'JUMP_NODE', 'DT', 'B', 'P0', 'relOf', 't', 'yW', 'pc', 'Ld', 'reach', 'isO', 'isG', 'dRead'];
+  const LINES = `${slice('const windowEnd = ', ';\n')}\n${slice('const tTop = select(', 'sum.addAssign(dRead(q).mul(ds));\n          });')}\nreturn { count, ds, from, sum };`;
+  const G_COUNT = 'int(ceil(max(gEnd.sub(reach).div(B.bk2.z), BAKE_READS)))';
+  const FAULT = LINES.replace(G_COUNT, 'int(BAKE_READS)');
+  assert.ok(FAULT !== LINES, "the planted fault finds G's count");
+  const run = new Function(...NAMES, LINES) as (...a: unknown[]) => Any;
+  const runFault = new Function(...NAMES, FAULT) as (...a: unknown[]) => Any;
+  const ownRead = new Function(...NAMES.slice(0, -1), 'q', `${slice('const dRead = (q: Any): Any => {', '\n  };')}\nreturn dRead(q);`) as (...a: unknown[]) => Nd;
+
+  const REACH = 1800;
+  const FLOOR = 500;
+  const CAM = 900;
+  const FAR = [-40, -60];
+  type Way = [number, number, number];
+  const wayOf = (deg: number, az: number): Way => {
+    const e = (deg * Math.PI) / 180;
+    return [Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)];
+  };
+  interface Cell {
+    at: [number, number, number];
+    L: Way;
+    cap: number;
+    up: number;
+    kind: 'R' | 'O' | 'G';
+  }
+  /** What the lines are handed for a far cell `at` (its lattice offsets and its slice), but the density read, in a kit's arithmetic. */
+  const handed = (k: (typeof KITS)[number], c: Cell): unknown[] => {
+    const m = standInMakers(k.single) as Record<string, Any>;
+    const n = (...v: number[]): Nd => new Nd(v, k.single);
+    const If = (on: Nd, body: () => void): Any => {
+      if (on.n[0]) body();
+      return { Else: (b: () => void) => (on.n[0] ? undefined : b()) };
+    };
+    const y = FLOOR + c.at[2] * 500 * c.up;
+    const U = { bk0: n(20, 85, 0, 0), bk1: n(FAR[0], FAR[1], 3, 250), bk2: n(FLOOR, 125, 500, FLOOR + 13000 * c.up), bk3: n(2, c.cap, 1, c.up) };
+    const stored = (at: number, cm: number): Nd => n((((at + cm) % B.BAKE_N) + B.BAKE_N) % B.BAKE_N);
+    return [
+      m.select, m.float, m.int, m.ceil, m.min, m.max, m.abs, m.vec3, m.vec4, m.Loop, If, WINDOW, B.BAKE_FROM, B.BAKE_READS, B.BAKE_GRIDS, B.BAKE_D, B.bakePartOf, () => n(0, 0), k.jn,
+      // (The densities' picture stands at one everywhere: the read's own nought past the grids shows.)
+      { sample: () => ({ level: () => n(1, 1, 1, 1) }) }, U, n(0, 0, CAM, 0), (i: Nd, cm: Nd) => n(B.bakeRelOf(i.n[0], cm.n[0])), { i: stored(c.at[0], 3), j: stored(c.at[1], 250) },
+      n(y), n(FAR[0] + c.at[0] * 500, y - CAM, FAR[1] + c.at[1] * 500), n(...c.L), n(REACH), new Nd([c.kind === 'O' ? 1 : 0], k.single, true), new Nd([c.kind === 'G' ? 1 : 0], k.single, true),
+    ];
+  };
+  /** A cell's reads by the lines: their count, their step, and each one's place; `density` at a place answers the sum. */
+  const readsOf = (fn: typeof run, k: (typeof KITS)[number], c: Cell, density: (q: number[]) => number = () => 0): { count: number; ds: number; from: number; sum: number; at: number[][] } => {
+    const at: number[][] = [];
+    const r = fn(...handed(k, c), (q: Nd) => {
+      at.push(q.n);
+      return new Nd([density(q.n)], k.single);
+    });
+    return { count: r.count.n[0], ds: r.ds.n[0], from: r.from.n[0], sum: r.sum.n[0], at };
+  };
+
+  const SUNS = [3, 5, 7, 10, 20, 30, 35, 60, 88, -4];
+  const cells: Cell[] = [];
+  for (const deg of SUNS)
+    for (const az of [0, 0.7, 2.6, -1.9])
+      for (const at of [[0, 0, 0], [-120, 40, 3], [90, -127, 7], [127, 126, 1], [5, -9, 24]] as Cell['at'][])
+        for (const [cap, up] of [[150_000, 1], [20_000, 1], [REACH, 1], [150_000, 1.24]]) cells.push({ at, L: wayOf(deg, az), cap, up, kind: 'G' });
+  /** What is wrong with G's reads at a cell, or nought. */
+  const wrong = (fn: typeof run, k: (typeof KITS)[number], c: Cell): string | null => {
+    const r = readsOf(fn, k, c);
+    const P = [FAR[0] + c.at[0] * 500, FLOOR + c.at[2] * 500 * c.up, FAR[1] + c.at[1] * 500];
+    const end = r.from + r.count * r.ds;
+    const slack = k.single ? 0.5 : 1e-6;
+    /** Past the line's end at a distance `d` along it: over the grids' top, out of the far grid's window on the side it goes to (a line
+     *  along an edge: out of it all the way), or past the dial's reach. */
+    const past = (d: number): boolean =>
+      d > c.cap ||
+      P[1] + c.L[1] * d > FLOOR + 13000 * c.up ||
+      [0, 2].some((x, i) => {
+        const o = (P[x] + c.L[x] * d - FAR[i]) / 500 + 0.5;
+        return (c.L[x] === 0 ? Math.abs(o) : o * Math.sign(c.L[x])) >= WINDOW;
+      });
+    if (r.from !== REACH || r.at.length !== r.count) return 'where it starts';
+    if (r.ds > 500 + slack / 32) return `reads ${r.ds.toFixed(0)} m apart`;
+    if (r.count < B.BAKE_READS) return `${r.count} reads`;
+    if (r.count > B.BAKE_READS && (r.count - 1) * 500 > end - REACH + slack) return 'more reads than its line asks';
+    if (r.ds > 0 && past(end - 2 * slack - 1e-3)) return 'a line past its end';
+    if (!past(end + 2 * slack + 1e-3) && !past(REACH + 1e-3)) return 'a line short of its end';
+    return null;
+  };
+  for (const k of KITS) {
+    const bad = cells.map((c) => wrong(run, k, c)).filter((w) => w !== null);
+    const most = Math.max(...cells.map((c) => readsOf(run, k, c).count));
+    ok(bad.length === 0, `G's reads at suns of ${SUNS.join(', ')} degrees, four ways round, from the window's middle to its corner, low and high slices, the reach dial long and short, the grids stretched (${cells.length} cells, ${k.single ? 'single floats' : 'doubles'}): never a far cell apart or more, never under ${B.BAKE_READS}, no more than the line asks (the most ${most}), from the reach to the first of the grids' top, the far grid's window and the dial's reach${bad.length ? `; wrong: ${[...new Set(bad)].join(', ')}` : ''}`);
+  }
+  {
+    const inside = ownRead(...handed(KITS[1], { ...cells[0] }), new Nd([FAR[0] + 500 * (WINDOW - 0.6), 0, FAR[1]], false)).n[0];
+    const outside = ownRead(...handed(KITS[1], { ...cells[0] }), new Nd([FAR[0] + 500 * (WINDOW - 0.4), 0, FAR[1]], false)).n[0];
+    ok(inside === 1 && outside === 0, "past the far grid's window the compute's own read is nought, so a line that ends there loses nothing");
+  }
+  {
+    // R's and O's own counts, as they were: R 32 reads over nine tenths of the reach, O a near cell a read to the top.
+    let off = 0;
+    for (const k of KITS)
+      for (const c of cells) {
+        const P = [FAR[0] + c.at[0] * 500, FLOOR + c.at[2] * 500 * c.up - CAM, FAR[1] + c.at[1] * 500];
+        const R = readsOf(run, k, { ...c, kind: 'R' });
+        const O = readsOf(run, k, { ...c, kind: 'O' });
+        const near = 125 * c.up;
+        if (R.count !== 32 || R.at.some((q, i) => q.some((v, x) => Math.abs(v - (P[x] + c.L[x] * REACH * (B.BAKE_FROM + ((1 - B.BAKE_FROM) * (i + 0.5)) / 32))) > 0.02))) off++;
+        if (O.count !== (26 - c.at[2]) * 4 || O.at.some((q, i) => q.some((v, x) => Math.abs(v - (P[x] + (x === 1 ? (i + 0.5) * near : 0))) > 0.02))) off++;
+      }
+    ok(off === 0, `R is 32 reads from a tenth of the reach to the reach at every sun, and O a near cell a read straight up to the top (${off} not)`);
+  }
+  {
+    // G through separate heaps wider than a far cell, a 24 by 24 patch of cells 1.5 km up, against a march of 50 m: the light e^(-G) left
+    // at each cell (some lit and some in shadow, or the check would hold of anything).
+    let seed = 7;
+    const rnd = (): number => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const heaps = Array.from({ length: 40 }, () => [rnd() * 60_000, rnd() * 60_000 - 20_000, 1000 + rnd() * 2000, 1000 + rnd() * 2500, 1000 + rnd() * 600]);
+    const density = (x: number, y: number, z: number): number => {
+      let e = 0;
+      for (const [hx, hz, r, h, b] of heaps) {
+        const v = (y - b) / h;
+        if (v > 0 && v < 1) e = Math.max(e, Math.min(1, (r * Math.sqrt(1 - v * v) - Math.hypot(x - hx, z - hz)) / 600));
+      }
+      return 0.01 * e;
+    };
+    const at = (q: number[]): number => density(q[0], q[1] + CAM, q[2]);
+    const light = (fn: typeof run, deg: number): { off: number; half: number; lit: number } => {
+      const L = wayOf(deg, 0.35);
+      let off = 0;
+      let half = 0;
+      let lit = 0;
+      for (let i = 0; i < 24; i++)
+        for (let j = 0; j < 24; j++) {
+          const c: Cell = { at: [i, j, 2], L, cap: 150_000, up: 1, kind: 'G' };
+          const P = [FAR[0] + i * 500, FLOOR + 1000, FAR[1] + j * 500];
+          let truth = 0;
+          for (let d = REACH + 25; P[1] + L[1] * d < 5000; d += 50) truth += 50 * density(P[0] + L[0] * d, P[1] + L[1] * d, P[2] + L[2] * d);
+          const e = Math.abs(Math.exp(-readsOf(fn, KITS[0], c, at).sum) - Math.exp(-truth));
+          off += e / 576;
+          lit += Math.exp(-truth) / 576;
+          if (e > 0.5) half += 1 / 576;
+        }
+      return { off, half, lit };
+    };
+    for (const deg of [5, 7, 10]) {
+      const now = light(run, deg);
+      const was = light(runFault, deg);
+      ok(now.lit > 0.1 && now.lit < 0.9 && now.off < 0.01 && now.half === 0 && was.half > 0.01 && was.off > 5 * now.off, `under a sun at ${deg} degrees the light left by the far cloud (${now.lit.toFixed(2)} of it) is a fine march's (off by ${now.off.toFixed(3)} a cell in the mean, ${(100 * now.half).toFixed(0)}% of the cells by over a half); with G's reads a fixed 32 it is not (${was.off.toFixed(3)}, ${(100 * was.half).toFixed(0)}%: the square shadows)`);
+    }
+    const caught = cells.filter((c) => wrong(runFault, KITS[1], c) !== null).length;
+    ok(caught > cells.length / 4, `and the fixed 32 fails the rule itself (${caught} of ${cells.length} cells, the low suns')`);
+  }
 }
 console.log(`\ncloudBake: ${checks} checks passed`);

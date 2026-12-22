@@ -328,8 +328,8 @@ export interface FarLight {
 /** ...as the frame writes it, kept so a frame makes nothing; every field starts as a fraction. */
 export const FAR_LIGHT: FarLight = { strength: 0.5, a: 0.5, c: 0.5, d: 0.5, k: 0.5, deck: 0.5, deckC: 0.5, deep: 0.5, g: 0.5, mu: 0.5 };
 /**
- * The light's height μ0 is held to at least this (a sun under 5.7 degrees): the slab's curve breaks at a grazing light and the far grid's
- * line to the top is undersampled there (the foundation's failure 5; the reference read Naboo's dusk's G at 0.17 to 0.36 of the truth).
+ * The light's height μ0 is held to at least this (a sun under 5.7 degrees): the slab's curve breaks at a grazing light (the foundation's
+ * failure 5).
  */
 export const FAR_MU_LEAST = 0.1;
 /** The usual stand-in for light arriving from a whole hemisphere (the sky's on a deck): a beam at μ 0.66 (the slab's curve within 4%). */
