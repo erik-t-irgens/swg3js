@@ -1,17 +1,21 @@
-// Small fixes 2, items 1 and 2: two things drawn in play whose pipelines a draw built (CLAUDE.md: no frame waits on a shader
-// program), each now prepared before it is shown.
+// Things drawn in play whose pipelines a draw built (CLAUDE.md: no frame waits on a shader program), each now prepared before it is
+// shown as it is drawn: small fixes 2, items 1 and 2, and the ship rooms fix.
 //  1. A ship's clear glass, the copy of each window pane a pilot or a crew sees through (`setGlassClear`). It was made after the
 //     vehicle (`collectPanes`, after the spawn's preparation), so it reached the warm-up only through the material scan's queue,
 //     and a pilot who boarded at once drew it first: two pipelines built by the draw a boarding (the world's pass and the rooms').
 //     Now the garage makes the panes from the hull before the vehicle exists (`makePanes`), hands their stand-ins to the spawn's
 //     own preparation, and gives them to the vehicle after (`adoptPanes`); the NPC hulls' own late preparation of them is gone.
-//     The garage is never loaded by a suite (it reaches the world), so its order is read off its own text.
+//     Its order is read off the garage's own text.
 //  2. The weather's compile (`Weather.compile`) listed its scene under whatever layers the camera came with: whatever the last
 //     pass left on it, the rooms pass's and the actors' where a rooms pass came last (at or near a building), which the
 //     weather's drawables (layer 0 alone) are not on, so a sweep then listed none of them and the first storm in play built its
 //     batch's pipeline at its draw. Now it lists under layer 0 alone, as its pass draws (`draw`), and puts the camera's layers
 //     back. Run here on the game's own class.
-// Neither half shows that a draw then finds its pipeline made: that is the browser's (`__debug.gpu().warmUp.pipelinesMade`).
+//  3. A ship's rooms were given their shadow flags once the ship stood (`ShipInterior`'s constructor), after its preparation, and
+//     `receiveShadow` is in a WebGPU pipeline's key: every room mesh was prepared as one that takes no shadow and drawn as one that
+//     does, so each boarding of a freshly spawned ship with rooms built two to eight pipelines by its draws. Now they have them
+//     before anything is prepared (`shadeRooms`). Run here on the game's own garage and rooms, for the three ways rooms are made.
+// None of it shows that a draw then finds its pipeline made: that is the browser's (`__debug.gpu().warmUp.pipelinesMade`).
 // The weather names some neighbours without an extension, so this suite registers the off-proof's loader over today's tree.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -131,6 +135,148 @@ const THREE = (await import('three')) as typeof import('three');
   }
   const w = src('world/weather.ts');
   ok(/draw\(renderer: THREE\.WebGLRenderer, camera: THREE\.PerspectiveCamera, portalView: boolean\): void \{[\s\S]*?camera\.layers\.set\(0\);\s*renderer\.render\(this\.scene, camera\);/.test(w), "the pass the compile matches still draws under layer 0 alone");
+}
+
+// ---- 3. a ship's rooms, shaded before the spawn's preparation -------------------------------------------------------------
+// The game's own garage and rooms, run over a model built here in the converter's naming (its loader alone stood in for).
+{
+  const { Physics } = (await load('core/physics.ts')) as { Physics: Any };
+  const { Garage } = (await load('vehicles/garage.ts')) as { Garage: Any };
+  const { ShipInterior } = (await load('vehicles/interior.ts')) as { ShipInterior: Any };
+  const { GLTFLoader } = (await import('three/examples/jsm/loaders/GLTFLoader.js')) as Any;
+  const physics = await Physics.create();
+  const quiet = <T>(run: () => T): T => {
+    const was = { info: console.info, warn: console.warn };
+    console.info = () => {};
+    console.warn = () => {};
+    const back = (): void => void Object.assign(console, was);
+    let r: T;
+    try {
+      r = run();
+    } catch (e) {
+      back();
+      throw e;
+    }
+    if (r instanceof Promise) return r.finally(back) as T;
+    back();
+    return r;
+  };
+  // The engines' glow is painted on a canvas, which node has none of: one that takes every call.
+  const page = globalThis as Any;
+  const hadDocument = page.document;
+  page.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) };
+  const box = (name: string, size: [number, number, number], at: [number, number, number], material: Any): Any => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+    m.name = name;
+    m.position.set(...at);
+    return m;
+  };
+  const std = (o: Record<string, unknown> = {}, userData: Record<string, unknown> = {}): Any => Object.assign(new THREE.MeshStandardMaterial(o), { userData });
+  /** A hull with two rooms (`cell:1:hall` and `cell:2:storage`), a glass wall and an invisible pane among them, each file parsed afresh as a loader's is. */
+  const files: Record<string, () => Any> = {
+    hull: () => {
+      const s = new THREE.Group();
+      const metal = std();
+      const shell = box('cell:0:shell', [8, 3, 12], [0, 1.5, 0], metal);
+      shell.userData.name = shell.name;
+      s.add(shell);
+      for (const [name, x] of [['cell:1:hall', -4], ['cell:2:storage', 4]] as const) {
+        const room = new THREE.Group();
+        room.name = name;
+        room.userData.name = name;
+        // The floor and the wall wear the shell's own material, which the garage copies for the rooms.
+        room.add(box(`${name}:floor`, [6, 0.2, 8], [x, 0, 0], metal), box(`${name}:wall`, [0.2, 3, 8], [x + 3, 1.5, 0], std()));
+        s.add(room);
+      }
+      s.children[1].add(box('glass wall', [6, 3, 0.1], [-4, 1.5, 4], std({ transparent: true, opacity: 0.4 }, { glass: true })), box('window opening', [6, 3, 0.1], [-4, 1.5, -4], std({}, { invisible: true })));
+      return s;
+    },
+    chair: () => new THREE.Group().add(box('chair', [0.6, 1, 0.6], [0, 0.5, 0], std())),
+    crate: () => new THREE.Group().add(box('crate', [1, 1, 1], [0, 0.5, 0], std())),
+  };
+  const loadAsync = async (url: string): Promise<Any> => ({ scene: files[url.replace(/^.*\//, '')](), animations: [] });
+  const garage: Any = Reflect.construct(Garage, ['']);
+  garage.loader = { loadAsync };
+  const cells = [1, 2].map((index) => ({ index, name: index === 1 ? 'hall' : 'storage', bounds: { min: [0, 0, 0], max: [1, 1, 1] } }));
+  const { furniturePassable } = (await load('vehicles/shipAssembly.ts')) as { furniturePassable: (f: Any) => boolean };
+  const piece = (file: string, template: string, x: number): Any => ({ file, template, cell: 1, place: [x, 0.1, 0], turn: [1, 0, 0, 0] });
+  const chair = piece('chair', 'object/tangible/furniture/all/shared_frn_all_chair_s01.iff', -4);
+  const crate = piece('crate', 'object/tangible/furniture/all/shared_frn_all_crate_s01.iff', -5);
+  ok(furniturePassable(chair) && !furniturePassable(crate), 'the two pieces of furniture are a passable one and a solid one');
+  const def: Any = { id: 'roomed', label: 'a roomed hull', kind: 'ship', inferred: false, source: 'ship', file: 'hull', cells, furniture: [chair, crate], cockpit: null, interior: null };
+
+  /** What three keys a drawable by that the rooms once changed after the preparation, by mesh. */
+  type Flags = Map<string, string>;
+  const flagsOf = (m: Any): string => `${m.castShadow ? 'casts' : 'casts nothing'}, ${m.receiveShadow ? 'receives' : 'receives nothing'}, ${(Array.isArray(m.material) ? m.material : [m.material]).map((x: Any) => x.uuid).join('+')}`;
+  const note = (into: Flags) => async (roots: Any[]): Promise<void> => {
+    for (const r of roots) r.traverse((o: Any) => o.isMesh && into.set(o.uuid, flagsOf(o)));
+  };
+  /** Every room mesh a frame would draw once somebody is aboard, that was not prepared as it is drawn. */
+  const strays = (root: Any, prepared: Flags): { drawn: number; stray: string[] } => {
+    const stray: string[] = [];
+    let drawn = 0;
+    root.traverseVisible((o: Any) => {
+      if (!o.isMesh || /shell/.test(o.name)) return;
+      drawn++;
+      if (prepared.get(o.uuid) !== flagsOf(o)) stray.push(`${o.name}: prepared ${prepared.get(o.uuid)?.split(', ').slice(0, 2).join(', ') ?? 'never'}, drawn ${flagsOf(o).split(', ').slice(0, 2).join(', ')}`);
+    });
+    return { drawn, stray };
+  };
+  const look = (root: Any): Record<string, string> => {
+    const out: Record<string, string> = {};
+    root.traverse((o: Any) => {
+      if (o.isMesh && !/shell/.test(o.name)) out[o.name] = `${o.castShadow ? 'casts' : 'casts nothing'}, ${o.receiveShadow ? 'receives' : 'receives nothing'}`;
+    });
+    return out;
+  };
+  // As the rooms have always been drawn: every wall, the glass among them, casts and receives; an opening casts nothing; a seat keeps what the garage gave it.
+  const WANT: Record<string, string> = { 'cell:1:hall:floor': 'casts, receives', 'cell:1:hall:wall': 'casts, receives', 'cell:2:storage:floor': 'casts, receives', 'cell:2:storage:wall': 'casts, receives', 'glass wall': 'casts, receives', 'window opening': 'casts nothing, receives', crate: 'casts, receives', chair: 'casts, receives nothing' };
+  const sorted = (r: Record<string, string>): string => JSON.stringify(Object.entries(r).sort());
+
+  // A ship of the player's own: the spawn, then its rooms, then somebody aboard.
+  {
+    const prepared: Flags = new Map();
+    const v = await quiet(() => garage.spawn(def, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { prepare: note(prepared) }));
+    const rooms = quiet(() => ShipInterior.fromHull(v, 9.8, { cells, portals: [] }));
+    const hidden = strays(v.group, prepared);
+    ok(rooms && hidden.drawn === 0, 'a spawned ship stands with its rooms hidden');
+    rooms.reveal(true);
+    const s = strays(v.group, prepared);
+    ok(s.drawn === 7 && s.stray.length === 0, `every one of a ship's room meshes drawn at a boarding is drawn as the spawn prepared it (${s.drawn} drawn; ${s.stray.join('; ') || 'none otherwise'})`);
+    ok(sorted(look(v.group)) === sorted(WANT), `and casts and receives as the rooms always have: no look change (${JSON.stringify(look(v.group))})`);
+  }
+  // Another player's: the picture prepared, its rooms copied off it and prepared, then made a place.
+  {
+    const prepared: Flags = new Map();
+    const picture = await quiet(() => garage.visualParts(def, { prepare: note(prepared) }));
+    const host: Any = { group: new THREE.Group(), spec: { label: 'theirs' }, cockpit: null, eyeSource: '', occupied: false, setGlassClear() {} };
+    const copy = garage.visualRooms(picture.holder);
+    host.group.add(copy);
+    await note(prepared)([copy]);
+    const rooms = quiet(() => ShipInterior.fromHull(host, 9.8, { cells, portals: [] }));
+    copy.visible = true;
+    rooms.reveal(true);
+    const s = strays(host.group, prepared);
+    ok(s.drawn === 7 && s.stray.length === 0, `and so are the rooms of a ship another player flies (${s.drawn} drawn; ${s.stray.join('; ') || 'none otherwise'})`);
+    ok(sorted(look(host.group)) === sorted(WANT), 'casting and receiving alike');
+  }
+  // Rooms that are a model of their own, whose meshes need name no cell.
+  {
+    const prepared: Flags = new Map();
+    const host: Any = { group: new THREE.Group(), spec: { label: 'its own model' }, cockpit: null, eyeSource: '', occupied: false, setGlassClear() {} };
+    const was = GLTFLoader.prototype.loadAsync;
+    files.rooms = () => new THREE.Group().add(box('floor', [6, 0.2, 8], [0, 0, 0], std()), box('wall', [0.2, 3, 8], [3, 1.5, 0], std()), box('opening', [6, 3, 0.1], [0, 1.5, 4], std({}, { invisible: true })));
+    try {
+      GLTFLoader.prototype.loadAsync = loadAsync;
+      await quiet(() => ShipInterior.load(host, 'rooms', { cells: [] }, 9.8, { prepare: note(prepared) }));
+    } finally {
+      GLTFLoader.prototype.loadAsync = was;
+    }
+    const s = strays(host.group, prepared);
+    ok(s.drawn === 2 && s.stray.length === 0, `and so are rooms loaded as a model of their own (${s.drawn} drawn; ${s.stray.join('; ') || 'none otherwise'})`);
+    ok(sorted(look(host.group)) === sorted({ floor: 'casts, receives', wall: 'casts, receives', opening: 'casts nothing, receives' }), 'casting and receiving alike');
+  }
+  page.document = hadDocument;
 }
 
 console.log(`\nwarmInPlay: ${checks} checks passed`);
