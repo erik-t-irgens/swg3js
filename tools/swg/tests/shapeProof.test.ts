@@ -270,7 +270,8 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
 
 // ---------------------------------------------------------------------------------------------- 6. the light terms
 {
-  const lit = march.slice(march.indexOf("const dY = fract(d.y).toVar('swgCloudHwP');"), march.indexOf('const S = Ls.mul(dl)'));
+  // (Wave 7: the source's line takes the far part's direct beam, `LsF`, today's `Ls` itself in today's program.)
+  const lit = march.slice(march.indexOf("const dY = fract(d.y).toVar('swgCloudHwP');"), march.indexOf('const S = LsF.mul(dl)'));
   ok(/const glowP = float\(depthGlowOf\(SHAPE_NODE, plookL, dimP, dY, tau, cL\)\)\.toVar\('swgCloudGlowP'\);/.test(lit) && /octavesWith\(LIGHT_NODE, falls, ph\)\.add\(glowP\.mul\(ph\[1\]\)\)/.test(lit), "the glow of multiple scattering by the depth (the light march's optical depth and the ray's cosine to the light) is added to each body's octaves at its first multiple-scattering octave's phase");
   ok(/const amb = amb0\.mul\(ambientDepthOf\(SHAPE_NODE, plookL, dimP\)\);/.test(lit), "the ambient falls with the depth into the cloud, on top of the light's own terms");
   ok(PROFILE_LOOK.todayGlow === 0.5, "the look's inner glow is taken at `todayGlow` (a half to start)");

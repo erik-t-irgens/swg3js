@@ -429,20 +429,23 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
-  ok(MA.bakeWantOf() === 6 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by C2's census and 14 by its code since three layers, fits)");
+  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by C2's census and 14 by its code since three layers, fits)");
   // (The march's start is its count, so a stage of the start's textures is the one with no room.)
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 14;
   ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's picture beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
-  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 0 && MA.bakeWantOf() === 6, "with room, the bake on with three live steps and the long shadows off to start (his choice of 7 December, having compared it with today's)");
-  TU.tuneMarch({ longShadows: 'on', liveSteps: 2 });
-  ok(MA.bakeWantOf() === 5 && MA.bakeVariantOf(5).bake === 2 && MA.bakeVariantOf(5).long === true, 'two live steps and the long shadows are their own program');
+  ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), the light's far part whole to start (wave 7, his answer: every new dial lands on)");
+  // (Wave 7: the far part's strength is a lane of every bake program, so moving it builds nothing, and the bake's number is its live
+  // steps.)
+  TU.tuneMarch({ longShadows: 0.25, liveSteps: 2 });
+  ok(T.longShadows === 0.25 && MA.bakeWantOf() === 2 && MA.bakeVariantOf(2).bake === 2 && !('long' in MA.bakeVariantOf(2)), "two live steps are their own program, the far part's strength none (a number, held to 0 to 1, never a switch)");
+  ok(TU.tuneMarch({ longShadows: 'on' }).length === 1 && T.longShadows === 0.25 && TU.tuneMarch({ longShadows: 7 }).length === 1 && T.longShadows === 1, "the far part's strength wants a number, held to its range");
   // (Item 2's ceiling, debugging's, is out, so nothing of the march's asks moves the bake's number.)
-  ok(!('ceiling' in MA.MARCH_ASK) && MA.bakeWantOf() === 5, "no ceiling is asked of the march, and the bake's program stands as the dials ask");
+  ok(!('ceiling' in MA.MARCH_ASK) && MA.bakeWantOf() === 2, "no ceiling is asked of the march, and the bake's program stands as the dials ask");
   TU.tuneMarch({ lightBake: 'off' });
   ok(MA.bakeWantOf() === 0 && MA.bakeVariantOf(0) === MA.MARCH_PLAIN, "off, today's program");
   // (Row 24a's item 0, the light probes, debugging's, are out: no ask of one, no program of one.)
-  ok(!('probe' in MA.MARCH_ASK) && (MA as Any).LIGHT_PROBES === undefined && MA.bakeVariantOf(8) === MA.MARCH_PLAIN && MA.bakeVariantOf(1) === MA.MARCH_PLAIN && [2, 3, 4, 5, 6, 7].every((k) => MA.bakeVariantOf(k).bake === k >> 1 && MA.bakeVariantOf(k).long === ((k & 1) === 1)), "the bake's programs are 2 to 7 by their number, every other today's, and no light probe is asked or built");
+  ok(!('probe' in MA.MARCH_ASK) && (MA as Any).LIGHT_PROBES === undefined && MA.bakeVariantOf(4) === MA.MARCH_PLAIN && MA.bakeVariantOf(0) === MA.MARCH_PLAIN && [1, 2, 3].every((k) => MA.bakeVariantOf(k).bake === k && Object.keys(MA.bakeVariantOf(k)).join() === 'bake'), "the bake's programs are 1 to 3 by their number (their live steps), every other today's, and no light probe is asked or built");
   const said = TU.tuneMarch({ lightBake: 'sometimes' });
   ok(said.length === 1 && T.lightBake === 0, 'a switch takes 0, 1, off or on, and says so otherwise');
   Object.assign(T, keep);
@@ -452,15 +455,15 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   TU.setCloudTier('high');
   Object.assign(T, keep);
   // (Row 24a's close: the long shadows, their reach and the openness stand in the clouds' shadows' group beside the switch, the march
-  // keeping the switch, the live steps and the period.)
+  // keeping the switch, the live steps and the period; wave 7's light under decks and a deck's underside stand there too.)
   const groups = DI.marchDialGroups() as Any[];
   const march = groups.find((g: Any) => g.title === 'The march')!.dials as Any[];
   const shadows = groups.find((g: Any) => g.title === DI.CLOUD_SHADOWS_GROUP)!.dials as Any[];
   const byKey = (k: string) => [...march, ...shadows].find((d) => d.key === `tune.march.${k}`);
   const sw = byKey('lightBake');
   const ls = byKey('liveSteps');
-  ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').get() === 'off' && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch and the long shadows as off and on, the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
-  ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
+  ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').kind === 'number' && byKey('longShadows').get() === 1 && byKey('longShadows').min === 0 && byKey('longShadows').max === 1 && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch as off and on, the far part\'s strength a slider 0 to 1 at 1 (wave 7), the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
+  ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness', 'longDiffuse', 'deckSky'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
   ok(byKey('openness').label === 'Sky light under higher clouds' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Sky light under higher clouds" (the check read "Sky openness" backwards: more of it, less open)');
 }
 
@@ -468,7 +471,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's picture and its frame only in a bake program");
-  ok(/if \(v\.bake > 0\) tau\.addAssign\(bakeReadNodes\(BKT, BK, p, y, v\.long\)\);/.test(now), 'a bake program adds one read of the bake for every layer at once, after its live steps (and the long shadows in that read)');
+  ok(/const bk = v\.bake > 0 \? bakeReadNodes\(BKT, BK, p, y\) : null;\n {10}if \(bk !== null\) tau\.addAssign\(bk\.r\);/.test(now), "a bake program adds one read of the bake for every layer at once, after its live steps (the far grid's G read with it and kept apart, wave 7)");
   ok(/if \(v\.bake > 0\) \{\n {14}kernelRun\(BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\);/.test(now) && /const spanL = v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
   // (The clouds' consolidation, C3.4's check: the light steps' loop takes the depth's steps as the run's first ones (`inDepth`'s
   // `ls < under`, `under` their count), which holds only of picks in order. A pick list out of order would give the rims' depth wrong
@@ -486,7 +489,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     ok(calls === 3 && sites && runs.length === B.BAKE_PICKS.length + 1 + (hi - lo + 1) && bad.length === 0, `every run of the light steps' loop stands in order, so the depth's steps lead it: the bake's picks, \`lightPicksOf\`'s for ${lo} to ${hi} reads and the cone's ${cone}, at kernelRun's three calls (${calls})${bad.length ? `; out of order: ${bad.join(' | ')}` : ''}`);
   }
   ok(!/probing|probeLive|probeGrid|probeToday|PROBE_STEP|bakeReadOnlyNodes|detK/.test(now.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), "item 0's light probes, debugging's, are out of the march with their code");
-  ok(/v\.bake > 0 \? d\.z\.add\(BK\.bk3\.z\.mul\(bakeOpenNodes\(BKT, BK, p, face, d\.w\)\)\) : d\.z/.test(now), "the sky's openness adds to the column above in a bake program alone");
+  ok(/const openO = v\.bake > 0 \? bakeOpenNodes\(BKT, BK, p, face, d\.w\) : null;\n {10}const sky0 = skyLightOf\(LIGHT_NODE, openO !== null \? d\.z\.add\(BK\.bk3\.z\.mul\(openO\)\) : d\.z, L8\.x, L8\.z\);/.test(now), "the sky's openness adds to the column above in a bake program alone");
   const dens = now.slice(now.indexOf('function bakeDensityFn('), now.indexOf('export interface BakeSources'));
   // (Every layer is the cut's: no light form of the profile's.)
   ok(!/densL|hiP\.(less|greater)Than/.test(dens) && /cutPlaceNodes\(R, Q, 'BK', bl, p, y, s0, s1, hiP\)/.test(dens) && /recipeCoverWiredOf\(SHAPE_NODE, keepL, s0, g3k, pc\.cells, Q, rimsL/.test(dens) && /cutL\(p, y, float\(1\), bl,/.test(dens), "a cell's density is the light steps' own code at the cell's own point: the cut's place, its own cover and his detail read for every layer (stage 0's correction)");
@@ -496,7 +499,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const gpu = src('src/sky/clouds/cloudBakeGpu.ts');
   ok(/if \(!this\.landed\) return false;/.test(gpu) && /renderer\.compute\(this\.dens, this\.dispatchD\);/.test(gpu) && /renderer\.compute\(this\.depth, this\.dispatchR\);/.test(gpu), 'dispatched only once landed (a compute drawn before it lands throws), each by its kept size');
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
-  ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch, live steps or long shadows builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
+  ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
   ok(/const baking = this\.bakeValid && this\.bakeG !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
   // Row 24a's close: the quick first sweep's wiring, the app's frame saying whether the screen stands, the bake's frame baking whole on
   // the cadence's word, and the settle waiting for it within its bound, drawing a frame each time it looks.

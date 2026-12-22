@@ -41,8 +41,9 @@ tuneShadow({ strength: 1 });
   const shadows = groups.find((g) => g.title === CLOUD_SHADOWS_GROUP)!;
   ok(CLOUD_SHADOWS_GROUP === 'Cloud shadows' && !!shadows, 'one group, "Cloud shadows"');
   const keys = shadows.dials.map((d) => d.key);
-  ok(keys.join() === 'tune.shadow.strength,tune.march.longShadows,tune.march.longReach,tune.march.openness', `its dials in the brief's order, every console key kept (${keys.join(', ')})`);
-  ok(shadows.dials.map((d) => d.label).join('|') === 'On the ground and everything lit|On lower clouds|On lower clouds: reach|Sky light under higher clouds', 'their labels as the brief words them');
+  // (Wave 7: the light under decks beside the shadow on lower clouds and its reach, and a deck's underside after the sky's light.)
+  ok(keys.join() === 'tune.shadow.strength,tune.march.longShadows,tune.march.longReach,tune.march.longDiffuse,tune.march.openness,tune.march.deckSky', `its dials in the brief's order, every console key kept (${keys.join(', ')})`);
+  ok(shadows.dials.map((d) => d.label).join('|') === "On the ground and everything lit|On lower clouds|On lower clouds: reach|Light under decks|Sky light under higher clouds|A deck's underside lights the cloud below", 'their labels as the briefs word them');
   const march = groups.find((g) => g.title === 'The march')!;
   ok(!march.dials.some((d) => keys.includes(d.key)) && !groups.some((g) => g.dials.some((d) => d.key === 'tune.shadow.from')), 'no dial stands in two groups, and "Cloud shadow from" is gone');
   // Next to the light bake's switch: the one list (the menu's groups and the lab's tabs) puts the group right after the march, whose last
@@ -58,12 +59,17 @@ tuneShadow({ strength: 1 });
   strength.set(2);
   ok(strength.kind === 'number' && strength.unit === '×' && CLOUD_SHADOW_TUNE.strength === 2 && strength.get() === 2, 'the strength is a slider, more is darker');
   strength.set(1);
-  const on = shadows.dials[1] as { kind: string; choices: readonly string[]; get(): string; set(v: string): string[] };
-  ok(on.kind === 'choice' && on.choices.join() === 'off,on' && on.get() === 'off', 'on lower clouds: off and on, off to start');
+  // (Wave 7: "On lower clouds" is the light's far part's strength, a slider 0 to 1 at 1, his answer of 19 December.)
+  const on = shadows.dials[1] as { kind: string; min: number; max: number; get(): number };
+  ok(on.kind === 'number' && on.min === 0 && on.max === 1 && on.get() === 1, 'on lower clouds: a strength 0 to 1, 1 to start');
   const reach = shadows.dials[2] as { kind: string; unit: string; get(): number };
   ok(reach.kind === 'number' && reach.unit === 'm' && reach.get() === CLOUD_TUNE.longReach && /150 km$/.test(dialText(shadows.dials[2])), `its reach kept in metres as its key, said in km beside them (${dialText(shadows.dials[2])})`);
-  const open = shadows.dials[3] as { kind: string; get(): number };
+  const under = shadows.dials[3] as { kind: string; min: number; max: number; get(): number };
+  ok(under.kind === 'number' && under.min === 0 && under.max === 1 && under.get() === 1, 'the light under decks a slider 0 to 1, 1 to start');
+  const open = shadows.dials[4] as { kind: string; get(): number };
   ok(open.kind === 'number' && open.get() === 1, 'the sky light under higher clouds a slider, 1 to start');
+  const deck = shadows.dials[5] as { kind: string; min: number; max: number; get(): number };
+  ok(deck.kind === 'number' && deck.min === 0 && deck.max === 1 && deck.get() === 1, "a deck's underside as sky light a slider 0 to 1, 1 to start");
 }
 
 // ---------------------------------------------------------------- the readers' nodes, as text (node compiles no WGSL)

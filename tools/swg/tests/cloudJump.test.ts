@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { REPO } from './airTrees.ts';
 import { JUMP_BASE } from './cloudJumpBase.ts';
-import { DROPLET_LANES, MOON_LANES, leanStartsHeld } from './leanLanes.ts';
+import { DROPLET_LANES, FAR_LANES, MOON_LANES, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -848,8 +848,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // l13.x was free): those four lanes (`leanLanes.ts`' `DROPLET_LANES`) are held to the fit itself below, and left out of the
   // comparison with the build before. So is t14.x, free in the recorded build and the near fog's reach since the clouds' rebuild's wave 6b
   // (`writeDials`), held below to the reach times the scale. And the moon wave's seven records of the night body's lit part (`u.lp`,
-  // `leanLanes.ts`' `MOON_LANES`), a writer the recorded build did not have, held by `cloudLitPhase.test.ts`.
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && !DROPLET_LANES.has(k) && !MOON_LANES.test(k));
+  // `leanLanes.ts`' `MOON_LANES`), a writer the recorded build did not have, held by `cloudLitPhase.test.ts`; and wave 7's far part's
+  // seven lanes (`leanLanes.ts`' `FAR_LANES`, free in the recorded build), held by `cloudFar.test.ts`.
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !MOON_LANES.test(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {

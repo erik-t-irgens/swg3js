@@ -332,7 +332,8 @@ export const CLOUD_TUNE = {
    * Row 24a's item 3 (the light bake, `cloudBake.ts`): 1, on, the light march's steps past the third (180 m of its 1.8 km reach) read
    * from two grids baked on the card a little at a time, one read for every layer at once; 0, off, today's light march to the byte. On
    * to start, his choice of 7 December having compared the two ("the bake is pretty perfect", the long shadows off: as dramatic as before
-   * and far cheaper on the PC). Its look differs from today's wherever one deck stands over another or a storm deck is in view (the open
+   * and far cheaper on the PC; since wave 7 the long shadows are the light's far part, a lane of every bake program, on at 1 to start, his
+   * answer of 19 December). Its look differs from today's wherever one deck stands over another or a storm deck is in view (the open
    * dusk's six-layer stack 2.20 mean |dL*| against a floor of 0.31), and row 24a's third run found why: there today's few far steps are
    * the larger error and the bake stands nearer a fine march's truth (at far storms its 500 m far grid is the coarser; the row's account
    * in `docs/STATUS.md`). A card that cannot bind the bake's picture and its sampler beside the march's (`bakeFits`; since
@@ -377,11 +378,14 @@ export const CLOUD_TUNE = {
    */
   bakeFirstSweeps: 1,
   /**
-   * Row 24a's item 5: long cloud shadows, 1 on: past the light's reach the bake's far grid adds the cloud from there to the top (an anvil
-   * darkens the deck below, high decks shade low ones, a low sun lays dark lanes). 0 to start, his answer (behind a switch, off). A
-   * program of its own. On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
+   * The light's far part's strength, 0 to 1 (row 24a's item 5's switch made a strength by wave 7, his answer of 19 December): past the
+   * light's reach the bake's far grid holds the cloud from there to the top (G), and this much of it takes the sun's direct beam, e^(−G)
+   * on its plain depth (an anvil darkens the deck below, high decks shade low ones, a low sun lays dark lanes), its light coming through
+   * scattered as the light under decks (`longDiffuse`). 1 to start (his answer: every new dial lands on, so he compares the wave with the
+   * build before directly); 0 the build before's light with "On lower clouds" off, to the bit. No program of its own (a lane). On the
+   * shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
    */
-  longShadows: 0,
+  longShadows: 1,
   /**
    * Row 24a's item 5: the long shadows' reach toward the light, metres (the reach to here is the far grid's G; nothing past 64 km is
    * baked). 150 km to start, "the top": a light 5 degrees up leaves the 13 km grid there.
@@ -394,6 +398,19 @@ export const CLOUD_TUNE = {
    * (more is more shade: the row's check read "Sky openness" as backwards, more of it less open); the key stays the console's.
    */
   openness: 1,
+  /**
+   * Wave 7: the light under decks, 0 to 1: the sun's light that came through the far cloud scattered (the two-stream's difference form,
+   * `farDiffuseOf`), beside the sky's light on a lower cloud, so the clouds behind a storm or under a deck go dim grey with their shape
+   * and not black. 1 to start (his answer: every new dial lands on); 0 the light under decks gone (the far part's direct beam alone).
+   * Moves nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his answer), its asymmetry the droplet dial's.
+   */
+  longDiffuse: 1,
+  /**
+   * Wave 7: a deck's underside as a lower cloud's sky light, 0 to 1: where a deck over the sample's layer covers the sky ("Sky light
+   * under higher clouds"' depth), the sky's own light it lets through lights the cloud below from above (`deckSkyOf`), so a low layer
+   * under an overcast goes flat grey from above. 1 to start (his answer); 0 the sky's light as before, to the bit.
+   */
+  deckSky: 1,
 };
 
 /** The dials' ranges (the menu's sliders and the console's clamps). */
@@ -458,14 +475,16 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   longShadows: [0, 1],
   longReach: [1800, 150_000],
   openness: [0, 4],
+  longDiffuse: [0, 1],
+  deckSky: [0, 1],
 };
 
 /**
- * The march's switches' words: the light bake's (row 24a's `lightBake`, `longShadows`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`) and
- * the history's (the ghost wave's `ownSurface`, `nextRay`, the ghost dots' `gapRays`): the console takes the number or the word.
+ * The march's switches' words: the light bake's (row 24a's `lightBake`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`) and the history's
+ * (the ghost wave's `ownSurface`, `nextRay`, the ghost dots' `gapRays`): the console takes the number or the word.
  */
 export const ON_OFF = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
+const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;

@@ -37,7 +37,7 @@ import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
-import { DROPLET_FIT, LIGHT_STEPS, ambientShareOf, depthLightOf, dropletFitInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
+import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
@@ -212,16 +212,15 @@ export interface CloudMarchUniforms {
   t2: THREE.Vector4;
   /**
    * The look: (the droplets' forward spike's eccentricity, their Draine lobe's eccentricity, its share, albedo; the lobe's alpha is
-   * l13.x), (octave extinction, light, phase, powder), (free, ambient, belly, cone). The free lanes held the older density model's
-   * numbers (its sigma, erosion, edge bands, wispy band, the detail's tile and `powderDepth`), removed in the shape rebuild's step 2:
-   * nothing writes or reads them.
+   * l13.x), (octave extinction, light, phase, powder), (the light's far part's strength, ambient, belly, cone). l4.x held the older
+   * density model's numbers until wave 7's far part (`FAR_LIGHT.strength`, "On lower clouds").
    */
   l2: THREE.Vector4;
   l3: THREE.Vector4;
   l4: THREE.Vector4;
   /**
-   * (free, tallness, free, free): the shape's tallness the map read's warp walks up a column by (a dial). The free lanes held the older
-   * model's carve, taper, anvil power, bite and soft bite (removed in step 2).
+   * (the far part's two-stream A, tallness, its C, its D): the shape's tallness the map read's warp walks up a column by (a dial), and
+   * wave 7's curve (`farLightInto`, `farDiffuseOf`). x, z and w held the older model's carve, taper, anvil power and bite until then.
    */
   l5: THREE.Vector4;
   /** The light march's way (the air's `lightDir`: the sun by day, the moon by night), w 0. */
@@ -248,9 +247,9 @@ export interface CloudMarchUniforms {
    */
   rch: THREE.Vector4[];
   /**
-   * The look wave, round 1: (the rim's share now, eased up at a low sun; the rim's eccentricity; the inner glow; free), (sky above, sky
-   * fill, sky least, sky borrow). The free lanes held rims by the sample's own density (`rimsByDepth`) and the detail's fade by distance and
-   * near the lens, removed in step 2.
+   * The look wave, round 1: (the rim's share now, eased up at a low sun; the rim's eccentricity; the inner glow; wave 7's light under
+   * decks' gain, `FAR_LIGHT.k`), (sky above, sky fill, sky least, sky borrow). w held the detail's fade by distance (removed in step 2)
+   * until wave 7.
    */
   l7: THREE.Vector4;
   l8: THREE.Vector4;
@@ -260,7 +259,10 @@ export interface CloudMarchUniforms {
    */
   l9: THREE.Vector4;
   l11: THREE.Vector4;
-  /** The look wave, round 3: (free, free, free, octave gain); the free lanes held the older model's lobes (removed in step 2). */
+  /**
+   * The look wave, round 3: (the empty-air jump's lane, wave 7's deck's sky light's gain and its C', octave gain); y and z held the older
+   * model's lobes (removed in step 2) until wave 7 (`FAR_LIGHT.deck`, `FAR_LIGHT.deckC`).
+   */
   l12: THREE.Vector4;
   /**
    * The colour wave (pass 3, W1): (the droplets' Draine lobe's alpha, the octaves' base share, free, the ground's bounce); the ground's
@@ -479,8 +481,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   u.t2.x = sc * T.fadeBase;
   // (Pass 3, W2b fix 2's `growOverTops`, t11.y, is written by nothing: the growth over clear map it fed is out, and the density's count
   // of the cover met with it.)
-  // (The free lanes of l4, l5, l7, l12, l13.z, l14 and off2 are written by nothing: the older density models', the detail volume's and
-  // the removed switches' numbers stood there. l9's was free until step 2's part A, the scale's, and l13.x until the droplets' light.)
+  // (The free lanes of l13.z, l14 and off2 are written by nothing: the older density models', the detail volume's and the removed
+  // switches' numbers stood there. l9's was free until step 2's part A, the scale's, l13.x until the droplets' light, and l4.x, l5.xzw,
+  // l7.w and l12.yz until wave 7's far part, below.)
   // The light scattered once: the droplets' fit at their size, worked here once a frame into its kept record (`dropletFitInto`, handed
   // the look itself, so no fraction crosses the call): the spike's eccentricity, the Draine lobe's and its share in l2, the lobe's alpha
   // in l13.x (a lane the march already binds).
@@ -491,6 +494,19 @@ export function writeDials(u: CloudMarchUniforms): void {
   l2.z = fit.draineShare;
   l2.w = L.albedo;
   u.l13.x = fit.draineAlpha;
+  // Wave 7, the light's far part (`farLightInto`, its numbers worked here once a frame from the dials, the droplets' fit just worked
+  // and the light's way `prepare` wrote before this, into its kept record): the far part's strength in l4.x; the two-stream curve's A,
+  // C and D in l5.x, l5.z and l5.w; the light under decks' gain in l7.w; the deck's sky light's gain and C' in l12.y and l12.z (lanes of
+  // vectors the march already binds, free until now: no binding more).
+  const far = farLightInto(T, fit, u.light, FAR_LIGHT);
+  u.l4.x = far.strength;
+  const l5 = u.l5;
+  l5.x = far.a;
+  l5.z = far.c;
+  l5.w = far.d;
+  u.l7.w = far.k;
+  u.l12.y = far.deck;
+  u.l12.z = far.deckC;
   const l3 = u.l3;
   l3.x = L.octaveExtinction;
   l3.y = L.octaveLight;
@@ -1316,12 +1332,15 @@ function bakeAcross(nx: Any, nz: Any, b: Any): Any {
 }
 
 /**
- * The bake's depth at a lit sample `p` (relative to the camera) of world height `y`: the near grid's R where the sample stands inside it
- * (by a cell), else the far grid's, nought past both (one filtered tap and a choice of channel, `bakePartOf`); with `long`, the far
- * grid's G added (item 5: from the reach to the top). Read in a bake program alone.
+ * The bake's depths at a lit sample `p` (relative to the camera) of world height `y`, apart: `r`, the near grid's R where the sample stands
+ * inside it (by a cell), else the far grid's, nought past both (one filtered tap and a choice of channel, `bakePartOf`), the depth from the
+ * live steps to the reach; and `g`, the far grid's G (item 5: from the reach to the top), the light's far part (wave 7), nought past the
+ * far grid: in the far grid's own branch the same tap's fourth channel, in the near grid's one filtered tap of the far grid's more. Read
+ * in a bake program alone.
  */
-function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean): Any {
+function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any): { r: Any; g: Any } {
   const out = float(0).toVar('swgBakeR');
+  const outG = float(0).toVar('swgBakeG');
   const nx = p.x.sub(B.bk0.x).div(B.bk2.y).toVar('swgBakeNx');
   const nz = p.z.sub(B.bk0.y).div(B.bk2.y).toVar('swgBakeNz');
   const fx = p.x.sub(B.bk1.x).div(B.bk2.z).toVar('swgBakeFx');
@@ -1336,16 +1355,15 @@ function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any, long: boolean): Any
     const pn = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)), BAKE_GRIDS.near.slices, BAKE_R.nearStride, BAKE_R.nearParts, BAKE_R.depth, 0, { c: null, z: null } as Any);
     const t = vec4(T.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar('swgBakeTn');
     out.assign(select(float(pn.c).lessThan(0.5), t.x, t.y));
-    if (long) {
-      If(inFar, () => {
-        out.addAssign(vec4(T.sample(uvF).level(0)).w);
-      });
-    }
+    If(inFar, () => {
+      outG.assign(vec4(T.sample(uvF).level(0)).w);
+    });
   }).ElseIf(inFar, () => {
     const t = vec4(T.sample(uvF).level(0)).toVar('swgBakeTf');
-    out.assign(long ? t.z.add(t.w) : t.z);
+    out.assign(t.z);
+    outG.assign(t.w);
   });
-  return out;
+  return { r: out, g: outG };
 }
 
 /**
@@ -1783,11 +1801,10 @@ export interface MarchVariant {
   /**
    * Row 24a's item 3, the light bake: 0 today's light march; 1 to 3 the bake's program, its first one, two or three cone steps live
    * (`BAKE_PICKS`: Low's, Medium's and High's first part, to the third's end, 180 m of 1,800) and then one read of the bake's depth from
-   * there to the reach (`bakeReadNodes`) for every layer at once, no further step written; the sky's openness read with it (item 6).
+   * there to the reach (`bakeReadNodes`) for every layer at once, no further step written; the sky's openness read with it (item 6); and
+   * since wave 7 the far grid's G past the reach with them, kept apart for the light's far part (its strength a lane, no variant).
    */
   readonly bake: number;
-  /** Row 24a's item 5: with the bake, the long shadows (the far grid's G, from the reach to the top, added to its read). */
-  readonly long: boolean;
   /**
    * Row 24a's item 7 (his decision of 6 December): the calm program, built without the storm anvil's code (`Reads.anvil`), for the frames
    * no storm layer stands in (`STORM_COUNT` nought), where every egg is nought and its code gives nought to the bit. Absent or false: the
@@ -1849,7 +1866,7 @@ export function lightValuesCompute(u: CloudMarchUniforms): Any {
     out.element(int(2)).assign(vec4(v.sunGround, 0));
   })().computeKernel([1]);
 }
-export const MARCH_PLAIN: MarchVariant = { bake: 0, long: false };
+export const MARCH_PLAIN: MarchVariant = { bake: 0 };
 /**
  * Row 24a's item 7: whether the calm program is drawn while no storm layer stands (`MarchVariant.calm`, `__debug.clouds({ calm })`; on: off
  * holds the anvil's program in every sky, for the bench).
@@ -2460,8 +2477,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             });
           });
           // Row 24a's item 3, the light bake: the depth past the live steps (a tenth of the reach to the reach) for every layer at once, one
-          // read of the bake's grids at the lit sample (and with item 5's long shadows, the far grid's depth from the reach to the top).
-          if (v.bake > 0) tau.addAssign(bakeReadNodes(BKT, BK, p, y, v.long));
+          // read of the bake's grids at the lit sample, into the light march's depth; and (wave 7) the far grid's depth from the reach to
+          // the top, G, kept apart for the light's far part below, never in that depth (the octaves, the glow and the sunward sky keep the
+          // live steps and R alone, as before).
+          const bk = v.bake > 0 ? bakeReadNodes(BKT, BK, p, y) : null;
+          if (bk !== null) tau.addAssign(bk.r);
           // Each body's light at the sample's own height through the air, through the cloud by the light march's depth: the
           // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
           const hKm = max(y.mul(0.001), 0.001).toVar('swgCloudHKm');
@@ -2475,8 +2495,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // extinction relaxed toward the light and deeper in), a share of the light like an octave's fall, added to each body's
           // octaves at its first multiple-scattering octave's phase. Arithmetic on numbers the sample has: no read.
           const glowP = float(depthGlowOf(SHAPE_NODE, plookL, dimP, dY, tau, cL)).toVar('swgCloudGlowP');
+          // (Wave 7: a bake program keeps each body's light at the sample, its top times the air's transmittance, for the light under
+          // decks below: the same bodies, the same air.)
+          const tops: Any[] | null = bk !== null ? [] : null;
           const lit = (dirB: Any, top: Any, ph: Any[], tag: string): Any => {
             const ta = vec3(tables.transmittanceAt(hKm, dirB.y)).toVar(`swgCloudTa${tag}`);
+            if (tops !== null) tops.push(top.mul(ta));
             return top.mul(ta).mul(octavesWith(LIGHT_NODE, falls, ph).add(glowP.mul(ph[1])));
           };
           // The look wave, round 2: the sun's light taken toward a neutral white of its luminance by day (`sunNeutral` now,
@@ -2484,6 +2508,27 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const lS = lit(n.sunDir, n.sunTop, phS, 'S').add(lit(n.sun2Dir, n.sun2Top, phS2, 'S2')).toVar('swgCloudLsun');
           const lsY = dot(lS, vec3(0.2126, 0.7152, 0.0722));
           const Ls = mix(lS, vec3(lsY), L11.y).add(lit(n.moonDir, n.moonTop, phM, 'M').mul(L11.w)).toVar('swgCloudLs');
+          // Wave 7, the light's far part (a bake program's alone; today's program is the build before's to the text). G times its
+          // strength ("On lower clouds", L4.x) takes the direct beam, e^(-sG) on its plain depth (his answer: never delta-scaled), on the
+          // octaves and the glow alike (`Ls`), chosen by that depth, sG over nought, so at the strength's nought and wherever nothing lies
+          // past the reach the light is today's to the bit (a choice, never a product by e^(-0), which a card need not make one; G is
+          // read from the bake, never under nought). The light that came through it scattered (`farDiffuseOf`, the two-stream's difference
+          // form at the droplets' g, its numbers `writeDials`' L5.x, L5.z, L5.w) takes the same bodies' light as the beam (both suns toward
+          // white by `sunNeutral` and the moon by `moonLight`) times L7.w (`longDiffuse` times the light's height over pi, nought with the
+          // strength), and stands beside the sky's light below, never under it ("Sky light under higher clouds" would count the same deck
+          // twice), chosen by its gain and sG alike.
+          let LsF: Any = Ls;
+          let underDecks: Any = null;
+          let underOn: Any = null;
+          if (bk !== null && tops !== null) {
+            const sG = bk.g.mul(L4.x).toVar('swgCloudFarG');
+            const eG = exp(sG.mul(-1)).toVar('swgCloudFarT');
+            LsF = select(sG.greaterThan(0), Ls.mul(eG), Ls).toVar('swgCloudLsF');
+            const kd = float(farDiffuseOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, sG, eG)).mul(L7.w);
+            const lb = tops[0].add(tops[1]);
+            underDecks = mix(lb, vec3(dot(lb, vec3(0.2126, 0.7152, 0.0722))), L11.y).add(tops[2].mul(L11.w)).mul(kd).toVar('swgCloudFarD');
+            underOn = L7.w.greaterThan(0).and(sG.greaterThan(0));
+          }
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
           // light over the light march's first three steps (wave 1's powder by the sample's own density darkened every thin
           // part alike; its switch, `rimsByDepth`, and `powderDepth` went in the shape rebuild's step 2). The light's inner glow
@@ -2496,13 +2541,24 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // Row 24a's item 6, the sky's openness (with the bake): the cloud over the sample's own layer's top counted with its own column
           // (`d.z`), the far grid's O read over that top (`bakeOpenNodes`) so the sample's own column is never counted twice: with one
           // layer O is nought there, and the sky's light is the build before's to the bit. Times "Sky light under higher clouds" (`openness`, `bk3.z`).
-          const sky = skyLightOf(LIGHT_NODE, v.bake > 0 ? d.z.add(BK.bk3.z.mul(bakeOpenNodes(BKT, BK, p, face, d.w))) : d.z, L8.x, L8.z);
+          const openO = v.bake > 0 ? bakeOpenNodes(BKT, BK, p, face, d.w) : null;
+          const sky0 = skyLightOf(LIGHT_NODE, openO !== null ? d.z.add(BK.bk3.z.mul(openO)) : d.z, L8.x, L8.z);
+          // Wave 7: a deck's underside as the cloud's sky light (`deckSky`, a bake program's alone): where the deck over the sample's
+          // layer covers the sky, the sky's own light it lets through (`deckSkyOf`: L12.y `deckSky` times the stand-in's A', L12.z its C'
+          // times the openness, times O, and the sample's own column's share of the sky e^(-above d.z)) added to today's, chosen by the
+          // dial and by the deck's own depth (the openness times O over nought), so at the dial's nought and where no deck stands the sky's
+          // light is today's to the bit (its cover is worked from today's sky light and would leave a last place there). (The deck's depth
+          // is worked from O by its own products, never the sum's.)
+          const sky = openO === null ? sky0 : select(L12.y.greaterThan(0).and(BK.bk3.z.mul(openO).greaterThan(0)), sky0.add(deckSkyOf(LIGHT_NODE, L12.y, L12.z.mul(BK.bk3.z).mul(openO), exp(d.z.mul(L8.x).mul(-1)), L8.z, sky0)), sky0);
           const amb0 = ambUp.add(ambSun.mul(exp(tau.mul(L8.w).negate()))).mul(sky).mul(ambientShareOf(LIGHT_NODE, ms, msCamL, dY, L4.z)).mul(L4.y).mul(L11.z);
           // The shape proof (WIRING section 4): the ambient falls with the sample's depth into the profile (`ambientDepthOf`:
           // creases and a heart dark in shade, billow tops sky-lit), on top of the light's own terms.
           const amb = amb0.mul(ambientDepthOf(SHAPE_NODE, plookL, dimP));
+          // (Wave 7: the light under decks beside the sky's light, chosen by its gain, L7.w, and the far depth, sG, so at either's nought
+          // the ambient is today's to the bit.)
+          const ambF = underDecks === null ? amb : select(underOn, amb.add(underDecks), amb);
           // The colour wave: the ground's light up into the base, fading to none at the layer's top.
-          const S = Ls.mul(dl).add(amb).add(bounce.mul(float(1).sub(dY))).mul(L2.w).toVar('swgCloudS');
+          const S = LsF.mul(dl).add(ambF).add(bounce.mul(float(1).sub(dY))).mul(L2.w).toVar('swgCloudS');
           // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
           const add = stepLightOf(LIGHT_NODE, S, sig, cut);
           const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');
@@ -2715,18 +2771,19 @@ export function bakeFits(): boolean {
 
 /**
  * Row 24a: the bake program the dials ask for, as one number (nought none: the switch off or the device without room; else the live steps, 1
- * to 3, times two, plus one with the long shadows).
+ * to 3). Every bake program reads the far grid's G (wave 7: the light's far part, its strength a lane, so "On lower clouds" builds
+ * nothing).
  */
 export function bakeWantOf(): number {
   if (!bakeFits()) return 0;
   if (!(CLOUD_TUNE.lightBake > 0.5)) return 0;
-  return liveStepsOf(CLOUD_TUNE.liveSteps) * 2 + (CLOUD_TUNE.longShadows > 0.5 ? 1 : 0);
+  return liveStepsOf(CLOUD_TUNE.liveSteps);
 }
 
-/** The bake's programs' variants by that number (made once): 2 to 7 the bake's. */
-const BAKE_VARIANTS: readonly MarchVariant[] = Array.from({ length: 8 }, (_, k) => ({ bake: k >> 1, long: (k & 1) === 1 }));
+/** The bake's programs' variants by that number (made once): 1 to 3 the bake's. */
+const BAKE_VARIANTS: readonly MarchVariant[] = Array.from({ length: 4 }, (_, k) => ({ bake: k }));
 export function bakeVariantOf(key: number): MarchVariant {
-  return key > 1 && key < BAKE_VARIANTS.length ? BAKE_VARIANTS[key] : MARCH_PLAIN;
+  return key > 0 && key < BAKE_VARIANTS.length ? BAKE_VARIANTS[key] : MARCH_PLAIN;
 }
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
@@ -4110,7 +4167,9 @@ export class GpuCloudPass implements FxPass {
         fits: bakeFits(),
         program: this.bakeKey,
         liveSteps: bakeVariantOf(this.bakeKey).bake,
-        long: (this.bakeKey & 1) === 1,
+        // Wave 7: the light's far part's numbers the last frame wrote (`farLightInto`): its strength, the droplets' g, the light's held
+        // height, the curve's A, C and D, the light under decks' gain and the deck's sky light's gain and C'.
+        far: { ...FAR_LIGHT },
         computes: this.bakeC ? (this.bakeC.landed ? 'landed' : 'compiling') : 'not made',
         whole: this.bakeValid,
         drawing: this.bakeValid && this.bakeG !== null,
@@ -4183,25 +4242,24 @@ export interface MarchProgramSpec {
 
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
- * into both targets and read back, every byte compared. Each side names `reads` (the tier's) and the variant's fields (`bake`, `long`,
- * `calm`, `jump`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
- * refused in words before anything is built. `jump` true builds the side with the jump written in and draws it with the jump's lane on
- * where the bound is whole; absent or false, the program without the jump.
+ * into both targets and read back, every byte compared. Each side names `reads` (the tier's) and the variant's fields (`bake`, `calm`,
+ * `jump`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
+ * refused in words before anything is built (`long` among them: since wave 7 every bake program reads the far part, its strength a
+ * lane). `jump` true builds the side with the jump written in and draws it with the jump's lane on where the bound is whole; absent or
+ * false, the program without the jump.
  */
 export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<string, unknown>> | Record<string, unknown> {
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
-    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, long, calm, jump }, or nothing for the game's`;
+    if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, calm, jump }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'long' && k !== 'calm' && k !== 'jump') return `${side}.${k}: no such field (reads, bake, long, calm, jump)`;
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump') return `${side}.${k}: no such field (reads, bake, calm, jump)`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
     if (s.reads !== undefined && !Number.isFinite(s.reads)) return `${side}.reads: a number of light reads, not ${JSON.stringify(s.reads)}`;
-    // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3) and the long shadows (with a bake alone).
+    // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3).
     if (s.bake !== undefined && s.bake !== 0 && s.bake !== 1 && s.bake !== 2 && s.bake !== 3) return `${side}.bake: 0 (no bake) or its live steps 1, 2 or 3, not ${JSON.stringify(s.bake)}`;
-    if (s.long !== undefined && typeof s.long !== 'boolean') return `${side}.long: true or false, not ${JSON.stringify(s.long)}`;
-    if (s.long === true && !(Number(s.bake) > 0)) return `${side}.long: the long shadows are read from the bake: name its live steps too`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, long: s.long === true, calm: s.calm === true, jump: s.jump === true };
+    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     return out;
   };

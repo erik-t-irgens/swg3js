@@ -40,8 +40,14 @@
 // `writeLitFrame` from the air's frame (the night body, its way to its star, its size and the sun's height), a writer the older commits
 // did not have, read by the march alone where its gate (`lp[0].w`) is open: left out of both by name, held by `cloudLitPhase.test.ts`.
 //
+// Wave 7 (21 December) added the light's far part: its strength (l4.x), the two-stream curve's A, C and D (l5.x, l5.z, l5.w), the light
+// under decks' gain (l7.w) and the deck's sky light's gain and C' (l12.y, l12.z), written each frame by `writeDials` from
+// `farLightInto`, a writer the older commits did not have (each lane free there, at its first value): left out of both by name, held to
+// the dials, the droplets' fit and the light's way by `cloudFar.test.ts`.
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
-// `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts` and `shapeProof.test.ts` import it.
+// `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts`, `shapeProof.test.ts` and
+// `cloudFar.test.ts` import it.
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
 const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
@@ -56,6 +62,8 @@ export const MOON_LANES = /^u\.lp\[\d+\]\./;
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The light's lanes the droplets' fit writes, a writer the older commits did not have (l2.xyz, l13.x). */
 export const DROPLET_LANES: ReadonlySet<string> = new Set(['u.l2.x', 'u.l2.y', 'u.l2.z', 'u.l13.x']);
+/** Wave 7's lanes of the light's far part (`farLightInto`'s, written by `writeDials`), a writer the older commits did not have. */
+export const FAR_LANES: ReadonlySet<string> = new Set(['u.l4.x', 'u.l5.x', 'u.l5.z', 'u.l5.w', 'u.l7.w', 'u.l12.y', 'u.l12.z']);
 /** The look's dials whose starts the droplets' light moved, their lanes' writer unchanged (l3.yz). */
 const MOVED_STARTS = ['octaveLight', 'octavePhase'] as const;
 
@@ -89,7 +97,7 @@ export function typeLaneUnread(k: number): boolean {
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || FAR_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

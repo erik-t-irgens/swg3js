@@ -67,6 +67,10 @@ export class Nd {
   div(o: Nd | number): Nd {
     return this.op(o, (a, b) => a / b);
   }
+  /** Each part's sign turned (exact in either arithmetic; wave 7's light lines, `cloudFar.test.ts`). */
+  negate(): Nd {
+    return new Nd(this.n.map((v) => -v), this.single, false);
+  }
   greaterThan(o: Nd | number): Nd {
     return this.test(o, (a, b) => a > b);
   }

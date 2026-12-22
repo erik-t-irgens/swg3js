@@ -120,9 +120,11 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   bakeRealClock: "on: the light bake keeps its period by the wall clock at any frame rate; off: the game's own clock, which stops counting past a twentieth of a second a frame, so under 20 frames a second the bake runs slower (off to start). On, under 20 fps the bake's light trails the drifting clouds by half as much, at about twice the bake's rows a frame there; a frame counts at most an eighth of the period, so a stall bakes no more than that",
   bakeKeep: "on: the light bake keeps what it has baked through a change of the window's size, and through a gap shorter than its period when the clouds were not drawn (the gap one long frame, what came into its grids handed over), so the far ground's cloud shadow no longer drops to the client's grey tile for 4 s after them (a resize read on the PC: none on, 4 s off); a teleport, a new world, a change of the layers, the light handed over at dusk or the clouds stood down still start it again; off to start, as before",
   bakeFirstSweeps: "how much faster the light bake works while it starts again after a cut (a teleport, a resize, a ship room, a change of the layers, the light handed over at dusk), times its usual pace: 1 to start, 4 s of the client's grey tile on the far ground before the clouds' shadow comes back (read on the PC after a resize); 2 makes it 2 s, 4 makes it 1 s, each at that many times the bake's rows a frame for those seconds",
-  longShadows: 'on: a high deck or an anvil casts the sun\'s shadow on the clouds below it, and a low sun lays dark lanes across them; needs the light bake; a program of its own (off to start)',
+  longShadows: "how much of the cloud past the light march's reach (\"Light march reach\", 1.8 km to start) toward the sun shades the clouds below and behind it: a high deck or an anvil casts the sun's shadow on the clouds below, a low sun lays dark lanes across them, their light coming through grey by \"Light under decks\"; 1 the whole depth (to start), 0 none, the clouds lit as before; needs the light bake",
   longReach: "how far toward the sun the bake gathers the cloud that shades lower clouds, and the ground's shadow with it; more is farther (nothing past 64 km is baked; 150 km, the stack's top, to start); needs the light bake",
   openness: "not the sun's shadow: how much higher clouds dim the sky's own light on the clouds beneath them; more is more shade, 0 none (1, the cloud above as deep as it is); needs the light bake",
+  longDiffuse: "the sun's light that comes through the clouds shading a lower cloud scattered (as under an overcast or behind a storm), so a cloud there is dim grey with its shape and not black; 1 as a slab of cloud lets it through (to start), 0 none, the shadow black; nothing while 'On lower clouds' is at nought; needs the light bake",
+  deckSky: "where a higher deck covers the sky over a cloud, the sky's own light the deck lets through lights the cloud from above (a low layer under an overcast goes flat grey from above); 1 as the deck lets it through (to start), 0 none, the sky light as before; nothing while 'Sky light under higher clouds' is at nought (the deck is that dial's); needs the light bake",
 };
 
 const LOOK_NOTES: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -853,11 +855,13 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   longShadows: 'On lower clouds',
   longReach: 'On lower clouds: reach',
   openness: 'Sky light under higher clouds',
+  longDiffuse: 'Light under decks',
+  deckSky: "A deck's underside lights the cloud below",
 };
 const MARCH_METRES: ReadonlySet<string> = new Set(['reach', 'lightReach', 'stormReach', 'cutMove', 'evenReach', 'fadeBase', 'seeBand', 'surfaceMatchM', 'nearStep', 'farStep', 'nearFogReach', 'steadyNear']);
 const MARCH_UNITS: Readonly<Record<string, string>> = { cutTurn: '°', turnFull: 'rad', windFull: 'm/s', clockSpeed: '×', bakePeriod: 's', bakeFirstSweeps: '×', longReach: 'm' };
 /** The march's switches, off and on: the light bake's (row 24a's, C1.4's clock among them), the ghost wave's two on the history and the ghost dots' on the new rays. */
-const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'longShadows', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
+const MARCH_SWITCHES: ReadonlySet<string> = new Set(['lightBake', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
 
 /** The look's dials in words, and their units. */
 const LOOK_LABELS: Record<keyof typeof CLOUD_LOOK, string> = {
@@ -935,11 +939,15 @@ const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
 };
 const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
 
-/** The march's dials drawn in "Cloud shadows" (row 24a's close), in its order after the shadow on the ground. */
-const SHADOW_MARCH_KEYS: readonly (keyof typeof CLOUD_TUNE)[] = ['longShadows', 'longReach', 'openness'];
+/**
+ * The march's dials drawn in "Cloud shadows" (row 24a's close), in its order after the shadow on the ground: the shadow on lower clouds,
+ * its reach and the light it lets through (wave 7's `longDiffuse`), then the sky's light under higher clouds and a deck's underside as
+ * that light (wave 7's `deckSky`).
+ */
+const SHADOW_MARCH_KEYS: readonly (keyof typeof CLOUD_TUNE)[] = ['longShadows', 'longReach', 'longDiffuse', 'openness', 'deckSky'];
 
 /** "Cloud shadows"' note, and its first dial's (the shadow on the ground and everything lit). */
-const SHADOWS_NOTE = "The clouds' shadows, all needing the light bake (its switch is the march's, just before): on the ground and everything the sun lights, on lower clouds, and the sky's own light under higher clouds. Where the bake has nothing (switched off, its grids not yet whole, past its 64 km) the ground keeps the client's grey tile.";
+const SHADOWS_NOTE = "The clouds' shadows, all needing the light bake (its switch is the march's, just before): on the ground and everything the sun lights, on lower clouds with the light that comes through them grey, and the sky's own light under higher clouds with a deck's underside lighting the cloud below. Where the bake has nothing (switched off, its grids not yet whole, past its 64 km) the ground keeps the client's grey tile and the clouds their light march alone.";
 const SHADOW_STRENGTH_NOTE = "how dark the clouds' shadow is on the ground, the far rings, buildings, people, leaves and the haze's sunlit air (the god rays): the cloud's depth toward the sun times this; more is darker, 0 none (1, the clouds' own depth); needs the light bake";
 
 /** The march's and the look's groups (made once a call; the menu asks once). */
@@ -967,8 +975,9 @@ export function marchDialGroups(): DialGroup[] {
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
   });
   // Row 24a's close: "Cloud shadows", every shadow the clouds cast, together (his of 7 December: "these should be organized together and
-  // should also be clearer to distinguish"): on the ground and everything lit (`cloudSun.ts`), on lower clouds and its reach, and the sky
-  // light under higher clouds (the march's keys, kept: `tune.march.longShadows` and kin).
+  // should also be clearer to distinguish"): on the ground and everything lit (`cloudSun.ts`), on lower clouds, its reach and the light
+  // under decks, and the sky light under higher clouds with a deck's underside lighting the cloud below (the march's keys, kept:
+  // `tune.march.longShadows` and kin; wave 7's `longDiffuse` and `deckSky`).
   const shadows: Dial[] = [
     { kind: 'number', key: 'tune.shadow.strength', label: 'On the ground and everything lit', note: SHADOW_STRENGTH_NOTE, min: CLOUD_SHADOW_RANGE.strength[0], max: CLOUD_SHADOW_RANGE.strength[1], step: stepOf(CLOUD_SHADOW_RANGE.strength[0], CLOUD_SHADOW_RANGE.strength[1]), unit: '×', get: () => CLOUD_SHADOW_TUNE.strength, set: (v: number) => tuneShadow({ strength: v }) },
     ...SHADOW_MARCH_KEYS.map(dialOf),

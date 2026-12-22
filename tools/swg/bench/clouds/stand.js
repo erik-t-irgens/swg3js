@@ -391,9 +391,10 @@
     return 'unstood';
   };
 
-  // Row 24a: the march's dials that build a program (step 6's light reads; the light bake's switch, live steps and long shadows): a set
-  // that moves one waits for the programs to land (`CLOUD_READS.ready`), and where a bake is asked for, for its grids to be whole and its
-  // program drawn (a build with no bake reports none and waits for nothing more), then a few frames.
+  // Row 24a: the march's dials that build a program (step 6's light reads; the light bake's switch and live steps; the long shadows' switch
+  // in a base before wave 7, where it built one: since, a strength in a lane, waited for at no cost): a set that moves one waits for the
+  // programs to land (`CLOUD_READS.ready`), and where a bake is asked for, for its grids to be whole and its program drawn (a build with no
+  // bake reports none and waits for nothing more), then a few frames.
   const PROGRAM_KEYS = ['lightCone', 'lightBake', 'liveSteps', 'longShadows'];
   const movesProgram = (m) => !!m && PROGRAM_KEYS.some((k) => k in m);
   const programsLanded = async () => {
@@ -573,15 +574,17 @@
   // alone: at a camera inside cloud the skip's dropped first sample showed at share nought only, one in sixteen (`testing.md`). The
   // march pass's `probePrograms` is wrapped on its instance, calling the method it wraps unchanged, and taken off again after, so
   // nothing of the game's code moves; a share not reached within `holdMost` frames is drawn at the frame's own and said. The march
-  // drawn now (its bake, long shadows and calm program) is the probe's pair. A build with no skip (whose probe refuses `jump`) is said
-  // and probed no further.
+  // drawn now (its bake and calm program, and in a base before wave 7 its long shadows' program where it reports one drawn) is the probe's
+  // pair. A build with no skip (whose probe refuses `jump`) is said and probed no further.
   B.probe = async ({ shares = [...Array(16).keys()], holdMost = 64 } = {}) => {
     let M, Rs;
     try { M = await imp('/src/sky/clouds/cloudMarch.ts'); Rs = await imp('/src/sky/clouds/cloudResolve.ts'); } catch (e) { return { none: `no march to probe: ${String(e).slice(0, 160)}` }; }
     const p = typeof M.cloudPassNow === 'function' ? M.cloudPassNow() : null;
     if (!p || typeof p.probePrograms !== 'function' || !Rs.CLOUD_RU?.ru) return { none: 'no march pass with a programs probe and a start share here' };
     const pass = D.clouds().march?.pass ?? {};
-    const spec = { bake: pass.bake?.drawing ? pass.bake.liveSteps : 0, long: pass.bake?.drawing ? !!pass.bake.long : false, calm: !!pass.calm?.drawing };
+    // (Wave 7's build has no `long` field, its probe none either: since then every bake program reads the far part, its strength a lane.)
+    const spec = { bake: pass.bake?.drawing ? pass.bake.liveSteps : 0, calm: !!pass.calm?.drawing };
+    if (pass.bake?.drawing && pass.bake.long === true) spec.long = true;
     const H = { want: null, held: 0, at: null, missed: false };
     const own = Object.getPrototypeOf(p).probePrograms;
     p.probePrograms = function (r, into) {
