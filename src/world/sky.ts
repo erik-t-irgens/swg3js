@@ -965,7 +965,8 @@ export class SwgSky {
    * Pass 2, wave 5 (maker S): follow a star system's motion (`src/sky/system/skyMotion.ts`), or none. Each of SWG's own cards
    * the system names (its sun and second sun, its moons, each celestial) is placed where the system puts it from here on,
    * widened or narrowed to the system's size (its glow with it), so the bodies' cards (`skyBody.ts`, which read a card's place
-   * and width) follow; a place it hides is hidden. Called once behind the loading screen; nothing a frame calls.
+   * and width) follow; a place it hides is put away, whether a body of the system stands there or none does. Called once behind
+   * the loading screen; nothing a frame calls.
    */
   useMotion(motion: SkyMotion | null): void {
     // Each card back to SWG's own width before another motion widens it.
@@ -985,7 +986,8 @@ export class SwgSky {
     const lentItem = (place: string): number => (place === `${world}:sun` ? caster : place === `${world}:sun2` ? partner : -1);
     const take = (sprites: SkyBody[], place: string, c: Celestial | null): void => {
       if (!sprites.length || !c) return;
-      const j = lent ? lentItem(place) : byPlace.get(place);
+      // (a place no body names keeps SWG's rule, unless the system hides it: `-1`, put away each frame)
+      const j = lent ? lentItem(place) : byPlace.get(place) ?? (motion.hides.has(place) ? -1 : undefined);
       if (j === undefined) return;
       if (j < 0) {
         for (const s of sprites) {
@@ -1020,6 +1022,11 @@ export class SwgSky {
       const c = this.celestials.find((x) => x.data === this.data.celestials[it.celestial]);
       if (c && it.place) take(c.sprites, it.place, c.data);
     }
+    for (const p of motion.hides.values()) {
+      if (p.slot !== 'celestial' || byPlace.has(p.id)) continue;
+      const c = this.celestials.find((x) => x.data === this.data.celestials[p.index]);
+      if (c) take(c.sprites, p.id, c.data);
+    }
   }
 
   /**
@@ -1032,7 +1039,7 @@ export class SwgSky {
   }
 
   /**
-   * Pass 2, wave 5 (maker S): SWG's own cards the motion names, placed where it puts them this frame (after SWG's rule has
+   * Pass 2, wave 5 (maker S): SWG's own cards the motion names or hides, placed where it puts them this frame (after SWG's rule has
    * placed them, so a place it does not name keeps that rule): a sun by its height and the storms (and only where SWG's sun
    * pictures are drawn at all), a moon or a celestial faded by the storms alone (the bodies' own light does the rest), an
    * undrawn or hidden one put away. Allocates nothing.

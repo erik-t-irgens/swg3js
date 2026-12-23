@@ -314,6 +314,11 @@ export class SkyMotion {
   readonly ownsDay: boolean;
   /** The size of the world's SWG moon (its `moon` slot's square, degrees): the night light's unit (`moonShare` 1). */
   readonly moonRefDeg: number;
+  /**
+   * The places of this sky the system hides (the viewer's Hide ticks), whether a body names them or not: SWG's own card at such a
+   * place is put away (`SwgSky.useMotion`), and no look is planned or baked for it (`lookWorld.ts`).
+   */
+  readonly hides: ReadonlyMap<string, SkyPlace>;
 
   // ---- each frame (kept: written in place by `at`)
   readonly dir: Float64Array;
@@ -430,6 +435,7 @@ export class SkyMotion {
     const sheetOf = (pid: string): boolean => places.get(pid)?.sheet === true;
     const model = compileSystem(sys, sizeOf, sheetOf, { world, placeExists: (pid: string) => places.has(pid) }) as unknown as Model;
     this.model = model;
+    this.hides = new Map([...places].filter(([pid]) => model.hidden.has(pid)));
     this.state = makeSkyState(model) as unknown as State;
     this.version = model.version === 2 ? 2 : 1;
     this.ownsDay = this.version === 2;

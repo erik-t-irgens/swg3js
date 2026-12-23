@@ -210,7 +210,7 @@ export function skyViewOf(motion: SkyMotion, day: DayView): SkyView {
     motion,
     model: {
       version: motion.version,
-      hidden: new Set(),
+      hidden: new Set(motion.hides.keys()),
       itemOf,
       itemDrawn: u8((j) => motion.items[j].drawn),
       itemStar: u8((j) => motion.items[j].star),

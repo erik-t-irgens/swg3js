@@ -8,7 +8,7 @@
 //   3. the motion "draw as the game does" follows is the game's: the page's choices through Save to game's writer and the
 //      game's own reader make the motion the game makes from the written file, the same to the bit at every count, and an
 //      orbit edited in the System tab moves its body and nothing else;
-//   4. the place view's reading of that motion (`skyViewOf`) is the motion's own numbers;
+//   4. the place view's reading of that motion (`skyViewOf`) is the motion's own numbers, the places he hides among them;
 //   5. the page and the place view read it as the game hangs its bodies (`lookWorld.ts`, `lookBody.ts`), Save to game carries
 //      the places he moved, the match carries the day's count, and SWG's sun pictures are not drawn as the game does.
 import fs from 'node:fs';
@@ -154,6 +154,19 @@ if (mg) {
     if (v.model.itemSize[j] !== it.sizeDeg || v.model.itemDrawn[j] !== (it.drawn ? 1 : 0) || v.model.itemStar[j] !== (it.star ? 1 : 0) || v.model.itemSpin[j] !== it.spinDeg || v.model.items[j].turns !== it.spinDeg / 360) rows = false;
   });
   ok(rows, "each item's size, drawn, star and spin are the motion's (the game's sizes: the drawn disc's pair gap and eclipses)");
+}
+
+// ---------------------------------------------------------------- 4b. a place he hides is hidden drawn as the game does
+{
+  const day = { hours: 12, time: 0.5, ratio: 0.25, isDay: true, normalized: 0.25, light: { x: 0, y: 1, z: 0 }, sun: { x: 0, y: 1, z: 0 }, moon: { x: 0, y: -1, z: 0 }, clientTime: 0, slotAlpha: 1 };
+  // Yavin 13 taken off SWG's moon and that moon hidden (no body stands there), and a hide of a place this sky has not
+  const sysH = JSON.parse(JSON.stringify(sys0)) as { bodies: { name: string; places: string[] }[]; hide?: string[] };
+  for (const b of sysH.bodies) if (b.name === 'Yavin 13') b.places = [];
+  sysH.hide = ['yavin4:moon', 'yavin4:celestial:not_there'];
+  const mh = gameMotion(sysH);
+  const hidden = mh ? [...skyViewOf(mh, day).model.hidden] : [];
+  ok(!!mh && !mh.items.some((it) => it.place === 'yavin4:moon') && hidden.join() === 'yavin4:moon', `the place view is handed the very places the game hides, and no other (${hidden.join() || 'none'})`);
+  ok(PV.includes('if (sky.model.hidden.has(p.id)) return HIDDEN;'), 'and stands a body nowhere at one');
 }
 
 // ---------------------------------------------------------------- 5. the page and the place view read it as the game hangs its bodies

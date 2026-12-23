@@ -4472,7 +4472,7 @@ export class World {
     if (putOff.length) console.info(`sky: ${putOffWords(putOff)} put off to the next screen`);
     // (maker P, A) SWG's own pictures at the places the system's bodies are drawn by their looks put away, whatever they are
     sky.lookStands(motionLookPlaces(drawn));
-    const worn = await wearSkyLooks(this.skyLookSky, cards, GPU.rt!.looks, lookPlaces(drawn));
+    const worn = await wearSkyLooks(this.skyLookSky, cards, GPU.rt!.looks, lookPlaces(drawn, SKY_MOTION.now));
     const set = await GPU.rt!.skyBodies.make(worn.cards);
     if (this.swgSky !== sky) {
       set.dispose((m) => this.forgetMaterials(m));

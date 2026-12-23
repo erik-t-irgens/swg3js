@@ -4602,10 +4602,14 @@ function renderSystemPanel() {
   const free = state.places.filter((q) => q.zone === world && !q.stand && !linked.has(q.id));
   if (free.length) {
     panel.append(el('h3', { text: `${possessiveName(world)} places it does not name` }));
-    panel.append(el('p', { class: 'note', text: 'While the system applies, these keep SWG\'s rule, unless hidden here (a sheet of moons the system stands for, say).' }));
+    const copies = sys.grounds.filter((g) => g.copy === world).map((g) => worldName(g.world));
+    // (a hide that comes with the sky this one copies is shown, and is unticked on the world it comes from)
+    const from = M.hiddenFrom.get(free.find((q) => M.hiddenFrom.has(q.id))?.id);
+    panel.append(el('p', { class: 'note', text: `While the system applies, these keep SWG's rule, unless hidden here (a sheet of moons the system stands for, say).${copies.length ? ` A place hidden here is hidden on ${copies.join(', ')} too, whose ${copies.length > 1 ? 'skies copy' : 'sky copies'} this one.` : ''}${from ? ` A greyed tick is a place hidden on ${worldName(from)}, whose sky this copies: untick it there.` : ''}` }));
     for (const q of free) {
       const cb = el('input', { type: 'checkbox' });
-      cb.checked = sys.hide.includes(q.id);
+      cb.checked = M.hidden.has(q.id);
+      cb.disabled = M.hiddenFrom.has(q.id);
       cb.addEventListener('change', () => {
         const s = editableStar(id);
         s.hide = s.hide.filter((h) => h !== q.id);

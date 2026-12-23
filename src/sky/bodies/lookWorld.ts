@@ -32,6 +32,8 @@ export interface PlanMotion {
   readonly largestDeg?: Float64Array;
   /** (Skies of his own worlds) the sky this world borrows under a system of its own (`SkyMotion.lent`), else null or absent. */
   readonly lent?: string | null;
+  /** The places of the sky the system hides (`SkyMotion.hides`): no look is planned, and no disc picture baked, for one. */
+  readonly hides?: ReadonlyMap<string, unknown>;
 }
 
 /** A look by its id in the file: a generated one, else none. */
@@ -76,7 +78,8 @@ export function skyLookPlans(sky: string, cards: readonly SkyBodyCard[], group: 
     for (let j = 0; j < motion.items.length; j++) {
       const it = motion.items[j];
       if (!it.drawn || it.star || it.sheet) continue;
-      const place = it.place ?? `${sky}:system:${it.name}`;
+      // (a body with no place of SWG's by its number too: two bodies he gave one name are two bodies)
+      const place = it.place ?? `${sky}:system:${it.name}#${j}`;
       if (used.has(place)) continue;
       const card = it.place ? cardAt.get(it.place) ?? null : null;
       const onSwg = it.slot !== 'extra' && it.slot !== 'none';
@@ -87,11 +90,12 @@ export function skyLookPlans(sky: string, cards: readonly SkyBodyCard[], group: 
       plans.push({ place, id: hit.id, look: hit.look, record: card && card.air.kind === 'world' ? bodyRecord(card.air) : null, where: 'sky', card, item: j, byMotion: true, group, order: -5, halfRad: ((deg > 0 ? deg : 1) * Math.PI) / 360, fovDeg });
     }
   }
-  // SWG's cards the system does not draw by look (no system, or a place it does not name: SWG's rule there, as before); over a
-  // lent sky (a world of his under its own system) none: every card of the lender stands down (`SwgSky.useMotion`)
+  // SWG's cards the system does not draw by look (no system, or a place it does not name: SWG's rule there, as before), but for
+  // the places it hides; over a lent sky (a world of his under its own system) none: every card of the lender stands down
+  // (`SwgSky.useMotion`)
   if (motion?.lent) return plans;
   for (const [place, card] of cardAt) {
-    if (used.has(place)) continue;
+    if (used.has(place) || motion?.hides?.has(place)) continue;
     let item = -1;
     if (motion) {
       for (let j = 0; j < motion.items.length; j++) {
@@ -134,9 +138,12 @@ export function motionLookPlaces(plans: readonly LookBodyPlan[]): Set<string> {
 /** Where SWG's cards hang in a ground sky (`sky.ts`' `SKY_RADIUS`): a card's width over it is its angle's tangent. */
 export const SKY_CARD_REACH = 3500;
 
-/** The places a sky's plans draw whole (wave 4b's disc pictures are made only for the rest: `wearSkyLooks`). */
-export function lookPlaces(plans: readonly LookBodyPlan[]): Set<string> {
-  const out = new Set<string>();
+/**
+ * The places a sky's plans draw whole, and those the applied system hides: wave 4b's disc pictures are made only for the rest
+ * (`wearSkyLooks`), so no loading screen bakes a picture for a card that is never shown.
+ */
+export function lookPlaces(plans: readonly LookBodyPlan[], motion: PlanMotion | null = null): Set<string> {
+  const out = new Set<string>(motion?.hides?.keys());
   for (const p of plans) if (p.card) out.add(p.place);
   return out;
 }

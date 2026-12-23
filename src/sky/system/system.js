@@ -806,6 +806,18 @@ function compileSystem2(sys, sizeOf, sheetOf, opts) {
     }
     return id;
   };
+  // the places hidden in this world's sky: a hide follows to a copied sky by the very rule a body's place does (`placeFor`).
+  // It does not follow onto a place a body takes on the copy itself: the page has no Hide tick for a place a body takes, so
+  // that body would be gone there with nothing to bring it back. `hiddenFrom`: the hides that come from the copied world, and
+  // which world that is (the viewer's tick says so)
+  const hidden = new Set(), hiddenFrom = new Map();
+  const namedHere = (id) => B.some((b) => [b, ...(b.members || [])].some((x) => (x.places || []).includes(id)));
+  for (const h of sys.hide || []) {
+    const id = placeFor([h]);
+    if (!id || (id !== h && namedHere(id))) continue;
+    hidden.add(id);
+    if (id !== h) hiddenFrom.set(id, g.copy);
+  }
   const sizeHere = (own, place, kind) => own.sizes?.[world] ?? (place ? sizeOf(place) : null) ?? own.size ?? DEFAULT_SIZE2[kind] ?? 8;
 
   const items = [];
@@ -863,7 +875,7 @@ function compileSystem2(sys, sizeOf, sheetOf, opts) {
     version: 2, sys, world, ground: g, n, m, order, parent, follow, share, yearOf, period, radius, start, wobble, basis, axialTilt, lockDay, lockSeason, bodySpin,
     sunI, worldI, locked, lockable: lockable(worldI), dayDays, spinDays, year,
     lat: g.lat * DEG, lonDeg: g.lon, lon: g.lon * DEG, season: g.season * DEG,
-    items, itemOf, hidden: new Set(sys.hide || []), itemBody, itemSize, itemAlong, itemAcross, itemStar, itemDrawn, itemMember, itemBright, itemSheet, itemSpin, itemPair,
+    items, itemOf, hidden, hiddenFrom, itemBody, itemSize, itemAlong, itemAcross, itemStar, itemDrawn, itemMember, itemBright, itemSheet, itemSpin, itemPair,
     pairA, pairB, pairApart, pairAngle, casterJ,
   };
 }
