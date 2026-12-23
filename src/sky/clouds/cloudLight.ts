@@ -293,9 +293,9 @@ export function sunLightsClouds(sunY: number, topKm: number): boolean {
 // height, his eye's for low suns: `farLightInto`), and the light that came through it scattered, which falls like one over the depth,
 // never exponentially. That part is the two-stream answer for a slab that absorbs nothing (Meador and Weaver 1980's conservative solution
 // with Eddington's closure, delta-scaled after Joseph, Wiscombe and Weinman 1976, f = g²): a photon count of the same slab with the
-// droplets' own phase agrees with it to 1 to 5% at depth for a sun over 30 degrees, and in the bake's own densities the difference form
-// below is the count's within its 1 to 7% at every point of the reference's scenes (wave 7's reference). That is the curve at the depth it
-// is handed: the march hands it sG as the beam's, so the light drawn is a slab's own only with the light overhead.
+// droplets' own phase agrees with it to 1 to 5% at depth for a sun over 30 degrees, and in the bake's own densities `farDiffuseOf` below is
+// the count's within its 1 to 7% at every point of the reference's scenes (wave 7's reference). That is the curve at the depth it is
+// handed: the bake hands it sG as the beam's, so the light drawn is a slab's own only with the light overhead.
 
 /**
  * The droplets' whole phase's mean cosine (its asymmetry g): the spike's eccentricity and Draine's lobe's mean cosine,
@@ -311,8 +311,8 @@ function dropletMeanCosOf(fit: DropletFit): number {
 
 /**
  * The light's far part's numbers a frame (`farLightInto`, written into the march's lanes by `writeDials`): the far part's strength
- * ("On lower clouds", 0 to 1, times μ0), the curve's A, C and D (below), the light under decks' gain (`longDiffuse` times μ0 over π,
- * nought where the strength is), the deck's sky light's gain (`deckSky` times the diffuse stand-in's A) and its C, the deep light's gain
+ * ("On lower clouds", 0 to 1, times μ0), the curve's A, C and D (below), the light under decks' gain (`longDiffuse` times μ0 over π),
+ * the deck's sky light's gain (`deckSky` times the diffuse stand-in's A) and its C, the deep light's gain
  * (wave 7c's "Deep light" times μ0 over π, the light under decks' own constant), the droplets' g and μ0 itself.
  */
 export interface FarLight {
@@ -347,28 +347,26 @@ const INV_PI = 1 / Math.PI;
  *
  * The far part's strength is `longShadows` times μ0 (22 December, his eye: 0.04 to 0.125 looks natural with the sun low, 1 is better at
  * noon): the cloud on the light's slant line counted by the metres the line climbs, not by its length. A low light's line runs through tens
- * of kilometres of cloud, a depth of 10 to 100, and e to the minus that is black with a hard edge; a tenth of it lets the shade thin at
- * its edges. A look, not the truth: the direct beam behind such cloud is nought. More far cloud still only dims a deep sample: the march
- * reads the far depth through this one number, the same for every sample of a frame.
+ * of kilometres of cloud, a depth of 10 to 100, and e to the minus that is black; a tenth of it lets light through. A look, not the truth:
+ * the direct beam behind such cloud is nought. More far cloud still only dims a deep sample: the bake takes every far cell's depth times
+ * this one number (`bakeComputes`' light), so a move of it shows over the bake's next sweep.
  *
  * The light under decks' gain takes μ0 (the light on a level surface under a deck is μ0 F T_diff) and 1/π (that light as the ambient's own
- * radiance: fixed by units, his answer, never a dial), and is nought where the far part's strength is, so `longDiffuse` moves nothing then,
- * to the bit. The deep light's gain (wave 7c, `deepLight`) is the same μ0/π times its dial, the far part's strength or not: the near
- * cloud's own light deep in, on the same curve (`deepLightOf`). Reads its inputs from the records handed in (no fraction crosses the
+ * radiance: fixed by units, his answer, never a dial). The deep light's gain (wave 7c, `deepLight`) is the same μ0/π times its dial: the
+ * near cloud's own light deep in, on the same curve (`deepLightOf`). Reads its inputs from the records handed in (no fraction crosses the
  * call); allocates nothing.
  */
 export function farLightInto(dials: { longShadows: number; longDiffuse: number; deckSky: number; deepLight: number }, fit: DropletFit, light: { y: number }, out: FarLight): FarLight {
   const g = dropletMeanCosOf(fit);
   const mu = Math.max(light.y, FAR_MU_LEAST);
   const s = Math.min(1, Math.max(0, dials.longShadows));
-  const on = s > 0 ? 1 : 0;
   out.g = g;
   out.mu = mu;
   out.strength = s * mu;
   out.a = 0.5 + 0.75 * mu;
   out.c = 0.75 * (1 - g) * mu;
   out.d = 1 - g * g;
-  out.k = Math.max(0, dials.longDiffuse) * mu * INV_PI * on;
+  out.k = Math.max(0, dials.longDiffuse) * mu * INV_PI;
   out.deck = Math.max(0, dials.deckSky) * (0.5 + 0.75 * DIFFUSE_MU);
   out.deckC = 0.75 * (1 - g);
   out.deep = Math.max(0, dials.deepLight) * mu * INV_PI;
@@ -383,11 +381,9 @@ export function farLightInto(dials: { longShadows: number; longDiffuse: number; 
  * reference). The march takes the larger of the octaves' light and this times the body light and its gain, so the octaves keep the lit
  * skin, the silver lining and the glow round the sun where they are the brighter, and the curve takes over deep in. With the far part,
  * where the curve is the larger, the sample's whole sun light is the curve at the total depth, `T_diff(tau + G)` with G at the far part's
- * strength, so more cloud toward the light only dims it past the curve's peak (about 3). Its terms are the far part's near ones
- * (`farDiffuseOf`'s, the same operations, so a compiler shares them), and at no near depth the far part's difference form is this curve to
- * the bit wherever it is over nought. Not held at nought: single floats can leave a sliver under it at a trace of depth, which the march
- * never draws, since it takes the larger of this light and the octaves' (`max(deep − octaves, 0)`), so a floor here would be one more
- * operation at every lit sample doing nothing.
+ * strength, so more cloud toward the light only dims it past the curve's peak (about 3). Not held at nought: single floats can leave a
+ * sliver under it at a trace of depth, which the march never draws, since it takes the larger of this light and the octaves'
+ * (`max(deep − octaves, 0)`), so a floor here would be one more operation at every lit sample doing nothing.
  */
 export function deepLightOf<N>(o: LightOps<N>, A: N, C: N, D: N, tau: N, eTau: N): N {
   const B = o.sub(o.k(1), A);
@@ -398,22 +394,25 @@ export function deepLightOf<N>(o: LightOps<N>, A: N, C: N, D: N, tau: N, eTau: N
 
 /**
  * The light that came through the far cloud scattered, as it reaches a sample `tauL` deep toward the light (the live steps and the
- * bake's R): the difference form, `T_diff(tauL + G) − e^(−G) T_diff(tauL)` with `G` the far part's depth past the reach times its
- * strength and `eG` its e^(−G) (the march's own, shared with the direct beam). The light through the whole line less what the near
- * cloud alone would let through scattered from the direct beam that reached it: nought where nothing lies past the reach (in exact
- * arithmetic; the march chooses it away there, so a card's e^(−0) cannot leave a last place), the slab's own answer at the near cloud's
- * sunward edge, falling with the near depth. Its e^(−(tauL + G)) terms cancel (written out of it). At no near depth it is the curve
- * itself, `T_diff(G)`, to the bit (A + (1 − A) is exactly one for A between a half and two): nought at no depth, about one over the depth
- * deep in (2/3 + μ0 over (1 − g) times the vertical depth). Held at nought or more (single floats can leave a sliver under nought where
- * G is a trace).
+ * bake's R). `G` is the far part's depth past the reach, its strength in it, and `eG` what of the direct beam it lets through, both
+ * blended over the bake's far cells by the same shares. What the beam lost, 1 − eG, comes on through the depth of the cloud that took it:
+ * `(1 − eG) F(tauL + G / (1 − eG))`, F the two-stream's whole light, `(A + (1 − A) e^(−D s)) / (1 + C s)` (T_diff + e^(−s)). So it is
+ * nought where the beam lost none, never more than the beam lost, and falls with the near depth.
+ *
+ * Why the depth is over the share lost: at a far shadow's edge the cells blended are unlike, one 100 deep beside empty ones. A sample
+ * there is mostly in full sun and a little behind deep cloud, not wholly behind a thin one, and the curve worked at the blended depth
+ * itself, near its peak, lit the edge up to twice as bright as no far cloud at all. For cells empty or of one deep kind G over the share
+ * is their very depth, so this is the cells' own answers blended; for any others it is that answer to the first order of the curve's
+ * bend. Under one even far cloud it stands within a hundredth of the beam over `T_diff(tauL + G) − e^(−G) T_diff(tauL)`, the slab's own
+ * answer less what the near cloud scatters of the beam that reached it. More cloud in any far cell only dims a sample past a near depth
+ * of about 3 (`cloudFar.test.ts`, 11 and 14).
  */
 export function farDiffuseOf<N>(o: LightOps<N>, A: N, C: N, D: N, tauL: N, G: N, eG: N): N {
-  const B = o.sub(o.k(1), A);
-  const eDL = o.exp(o.mul(o.mul(D, tauL), o.k(-1)));
-  const eDG = o.exp(o.mul(o.mul(D, G), o.k(-1)));
-  const whole = o.div(o.add(A, o.mul(B, o.mul(eDL, eDG))), o.add(o.k(1), o.mul(C, o.add(tauL, G))));
-  const near = o.div(o.add(A, o.mul(B, eDL)), o.add(o.k(1), o.mul(C, tauL)));
-  return o.max(o.sub(whole, o.mul(eG, near)), o.k(0));
+  const lost = o.sub(o.k(1), eG);
+  // (The floor is for a share of nought alone, where the answer is nought: the bake's half floats hold no smaller share than 0.0005.)
+  const s = o.add(tauL, o.div(G, o.max(lost, o.k(1e-6))));
+  const eD = o.exp(o.mul(o.mul(D, s), o.k(-1)));
+  return o.div(o.mul(lost, o.add(A, o.mul(o.sub(o.k(1), A), eD))), o.add(o.k(1), o.mul(C, s)));
 }
 
 /**

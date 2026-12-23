@@ -4,7 +4,7 @@
 // with the clouds' shadow from the bake (drawn while its grids are whole, the client's tile for the two sweeps after each cut), the
 // first ten thousand of every fifty thousand frames behind a loading screen (`BAKE_QUICK`: each cut's grids baked whole at once), the
 // sun's own frame before each (`cloudSunHold`, the uniforms moved onto the frame's camera), the clouds left undrawn a frame now and then
-// (the hold standing every reader down), and the call-free twin asked at four points a frame over a picture of known depths
+// (the hold standing every reader down), and the call-free twin asked at four points a frame over a picture of known light
 // (`cloudSunNum`). Each the least of three clean windows of 60,000 frames.
 // Not a test itself:
 // `cloudSunAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
@@ -24,7 +24,7 @@ import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
-import { BAKE_N, BAKE_QUICK, BAKE_R } from '../../../src/sky/clouds/cloudBake.ts';
+import { BAKE_L, BAKE_N, BAKE_QUICK } from '../../../src/sky/clouds/cloudBake.ts';
 import { SUN_CAM, SUN_OUT, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, cloudSunHold, cloudSunNum } from '../../../src/sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -49,8 +49,8 @@ CLOUD_FACE.ready = () => true;
 GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
 // On to start (his choice); this harness is the bake's, so it holds it on whatever the start.
 CLOUD_TUNE.lightBake = 1;
-// The twin's picture of known depths.
-SUN_TWIN.bake = new Float32Array(BAKE_N * BAKE_N * BAKE_R.depth * 4).fill(0.25);
+// The twin's picture of known light.
+SUN_TWIN.bake = new Float32Array(BAKE_N * BAKE_N * BAKE_L.depth * 4).fill(0.25);
 const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
 const pass = new GpuCloudPass(r, target);
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 9000);

@@ -280,16 +280,15 @@ export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
 
 /**
  * The march's own bindings, the bake's program's start (`bakeFits`): its fragment stage as last counted, and what the bake's program
- * adds to it (its picture and that picture's sampler). The start is the census of the clouds' consolidation's wave C2 (15 textures,
- * 13 samplers; the bake's 16 and 14: C2.4's light values took a picture and a sampler out; 85b8ff2's were 16 and 14), counted before
- * three layers took the shape volume and the composite out of the march: by its code the march now binds 14 textures and 11 samplers (a
- * bake program 15 and 12; the cabin wave's see-through layer is the fourteenth, a nearest picture with no sampler), and the start stays
- * until a page's census confirms that (`__debug.gpu().bindings.march`). The start decides
- * `bakeFits` only before the first census, and the start and the count both fit every WebGPU device's least of 16 of each. Counted again
- * from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is the program without the bake,
- * which the march always builds beside any bake program, so the first build asks for the bake by what the census then finds.
+ * adds to it (its two pictures, the depths and the light, and their samplers). The start is the count of the programs' own text as three
+ * writes it (22 December, `__debug.gpu().bindings.march`'s once they land): 14 textures and 11 samplers, a bake program 16 and 13. It
+ * decides `bakeFits` only before the first census, and the start and the count both fit every WebGPU device's least of 16 of each, the
+ * textures with none to spare: the march's next picture is one too many there, and `bakeFits` then leaves such a device the light march
+ * without the bake. Counted again from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is
+ * a program without the bake, which the march always builds beside any bake program, so the first build asks for the bake by what the
+ * census then finds.
  */
-export const MARCH_BINDINGS = { tex: 15, smp: 13, bakeTex: 1, bakeSmp: 1, counted: false };
+export const MARCH_BINDINGS = { tex: 14, smp: 11, bakeTex: 2, bakeSmp: 2, counted: false };
 
 /** The march's count from a census's rows: the least march fragment stage, and the most past it as the bake's own where one is there. */
 export function countMarch(rows: readonly CensusRow[]): void {

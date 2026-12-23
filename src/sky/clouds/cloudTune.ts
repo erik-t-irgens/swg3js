@@ -336,7 +336,7 @@ export const CLOUD_TUNE = {
    * answer of 19 December). Its look differs from today's wherever one deck stands over another or a storm deck is in view (the open
    * dusk's six-layer stack 2.20 mean |dL*| against a floor of 0.31), and row 24a's third run found why: there today's few far steps are
    * the larger error and the bake stands nearer a fine march's truth (at far storms its 500 m far grid is the coarser; the row's account
-   * in `docs/STATUS.md`). A card that cannot bind the bake's picture and its sampler beside the march's (`bakeFits`; since
+   * in `docs/STATUS.md`). A card that cannot bind the bake's two pictures and their samplers beside the march's (`bakeFits`; since
    * 8 December every WebGPU grant can, the default 16 textures a stage included) keeps it off whatever this says. Each setting is a
    * program of its own, built a moment later off the frame (today's drawn meanwhile, and until the grids are whole after an arrival or a
    * jump).
@@ -388,7 +388,8 @@ export const CLOUD_TUNE = {
    * (`longDiffuse`). The height is in it by his eye of 22 December: 1 better at noon, 0.04 to 0.125 natural with the sun low (a noon keeps
    * the sine of its sun's height: 0.71 to 1 by world, 0.36 on Hoth). 1 to start (his answer: every new dial lands on, so he compares the
    * wave with the build before directly); 0 the build before's light with "On lower clouds" off, to the bit. No program of its own (a lane).
-   * On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
+   * The bake works that light in each far cell and blends it with its neighbours' (soft edges, never the cells' squares), so a move shows
+   * over its next sweep. On the shelf as "On lower clouds" in the clouds' shadows' group, its reach "On lower clouds: reach".
    */
   longShadows: 1,
   /**
@@ -405,9 +406,9 @@ export const CLOUD_TUNE = {
    */
   openness: 1,
   /**
-   * Wave 7: the light under decks, 0 to 1: the sun's light that came through the far cloud scattered (the two-stream's difference form,
-   * `farDiffuseOf`), beside the sky's light on a lower cloud, so the clouds behind a storm or under a deck go dim grey with their shape
-   * and not black. 1 to start (his answer: every new dial lands on); 0 the light under decks gone (the far part's direct beam alone).
+   * Wave 7: the light under decks, 0 to 1: the sun's light that came through the far cloud scattered (what the beam lost there, on the
+   * two-stream's curve, `farDiffuseOf`), beside the sky's light on a lower cloud, so the clouds behind a storm or under a deck go dim grey
+   * with their shape and not black. 1 to start (his answer: every new dial lands on); 0 the light under decks gone (the far part's direct beam alone).
    * It reads the far depth as the beam does, at the far part's strength, so it is a slab's own answer only with the light overhead. Moves
    * nothing while "On lower clouds" is at nought. Its constant is 1/π (units, his answer), its asymmetry the droplet dial's.
    */

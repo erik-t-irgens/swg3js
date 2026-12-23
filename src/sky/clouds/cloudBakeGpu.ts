@@ -1,16 +1,17 @@
-// Row 24a's item 3: the light bake on the card (its pure part, the grids' layout and cadence, is `cloudBake.ts`; its two computes
+// Row 24a's item 3: the light bake on the card (its pure part, the grids' layout and cadence, is `cloudBake.ts`; its three computes
 // are built by the march's module, `cloudMarch.ts`' `bakeComputes`, from the very functions the march's density and light steps
-// are, and handed in here). This holds the two pictures, the lines' uniform, the frame's dispatches and the read-back.
+// are, and handed in here). This holds the three pictures, the lines' uniform, the frame's dispatches and the read-back.
 //
 // The pictures are storage textures written on compute (`storageTexture3D(...).toWriteOnly().toStack()`, half floats, linear,
-// wrapped across as the rings are and clamped up), read by the depth compute (the densities) and by the march's bake programs
-// (the depths), each read one filtered tap. A frame's lines go in chunks of `BAKE_LINES_MOST`: each chunk's densities, then each
-// chunk's depths (a cell's march reads its neighbours' densities), every dispatch sized by a kept array written in place
-// (`computeKernel`, three's dispatch with no count), so a frame allocates nothing.
+// wrapped across as the rings are and clamped up), read by the depth compute (the densities), by the march's bake programs and the
+// light's compute (the depths) and by every lit program and the haze (the light), each reader's read one filtered tap. A frame's lines
+// go in chunks of `BAKE_LINES_MOST`: every chunk's densities, then every chunk's depths (a cell's march reads its neighbours'
+// densities), then every chunk's light (a cell's blend reads its neighbours' depths), every dispatch sized by a kept array written in
+// place (`computeKernel`, three's dispatch with no count), so a frame allocates nothing.
 
 import * as THREE from 'three/webgpu';
 import { Storage3DTexture } from 'three/webgpu';
-import { BAKE_D, BAKE_GRIDS, BAKE_IN, BAKE_LINES, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_R, bakeFrame } from './cloudBake.ts';
+import { BAKE_D, BAKE_GRIDS, BAKE_IN, BAKE_L, BAKE_LINES, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_R, bakeFrame } from './cloudBake.ts';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { censusNow, markCloudComputes } from '../../core/gpu/bindingCensus.ts';
 
@@ -61,10 +62,11 @@ function volume(depth: number, name: string): Storage3DTexture {
   return t;
 }
 
-/** The bake's two pictures (made once a session; the card's memory is taken at their first dispatch). */
+/** The bake's three pictures (made once a session; the card's memory is taken at their first dispatch). */
 export const BAKE_PICTURES = (() => {
   let d: Storage3DTexture | null = null;
   let r: Storage3DTexture | null = null;
+  let l: Storage3DTexture | null = null;
   return {
     get densities(): Storage3DTexture {
       return (d ??= volume(BAKE_D.depth, 'fx.gpu.clouds.bake.densities'));
@@ -72,36 +74,44 @@ export const BAKE_PICTURES = (() => {
     get depths(): Storage3DTexture {
       return (r ??= volume(BAKE_R.depth, 'fx.gpu.clouds.bake.depths'));
     },
+    get light(): Storage3DTexture {
+      return (l ??= volume(BAKE_L.depth, 'fx.gpu.clouds.bake.light'));
+    },
   };
 })();
-BAKE_STATS.megabytes = Math.round((BAKE_N * BAKE_N * (BAKE_D.depth + BAKE_R.depth) * 8) / 1e5) / 10;
+BAKE_STATS.megabytes = Math.round((BAKE_N * BAKE_N * (BAKE_D.depth + BAKE_R.depth + BAKE_L.depth) * 8) / 1e5) / 10;
+/** The lines the light's compute works for each line baked: it and the one on each side, whose blends read its depths. */
+export const BAKE_LIGHT_WIDE = 3;
 
 /**
- * The bake's computes and their frame. Made by the clouds' pass once its graphs exist, with the two compute nodes built by the march's
+ * The bake's computes and their frame. Made by the clouds' pass once its graphs exist, with the three compute nodes built by the march's
  * module; compiled off the frame (`compile`), dispatched only once landed (a compute drawn before it lands throws in the frame).
  */
 export class CloudBake {
   readonly dens: Any;
   readonly depth: Any;
+  readonly light: Any;
   /** The dispatch's workgroups, written in place: (lines times a line's texels over 64, 1, 1). */
   private readonly dispatchD: [number, number, number] = [1, 1, 1];
   private readonly dispatchR: [number, number, number] = [1, 1, 1];
+  private readonly dispatchL: [number, number, number] = [1, 1, 1];
   landed = false;
   private compiling: Promise<void> | null = null;
 
-  constructor(dens: Any, depth: Any) {
+  constructor(dens: Any, depth: Any, light: Any) {
     this.dens = dens;
     this.depth = depth;
+    this.light = light;
     BAKE_STATS.built++;
   }
 
-  /** Both computes compiled off the frame; answers their landing. */
+  /** The computes compiled off the frame; answers their landing. */
   compile(renderer: Any): Promise<void> {
     if (this.compiling) return this.compiling;
     const t0 = performance.now();
     // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.bake` (not named: a name would enter the program's text).)
-    markCloudComputes([this.dens, this.depth], 'bake');
-    this.compiling = Promise.resolve(renderer.compileComputeAsync([this.dens, this.depth])).then(() => {
+    markCloudComputes([this.dens, this.depth, this.light], 'bake');
+    this.compiling = Promise.resolve(renderer.compileComputeAsync([this.dens, this.depth, this.light])).then(() => {
       this.landed = true;
       BAKE_STATS.landed++;
       BAKE_STATS.warmMs = performance.now() - t0;
@@ -113,14 +123,14 @@ export class CloudBake {
 
   /**
    * Debugging's (the proofs' read-back): the grids held as they stand, no row baked again, the march still reading them; and the whole
-   * of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths worked from those very densities. The
-   * quick first sweep behind the loading screen is the same whole bake (`frame`, `BAKE_QUICK`).
+   * of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths and light worked from those very densities.
+   * The quick first sweep behind the loading screen is the same whole bake (`frame`, `BAKE_QUICK`).
    */
   held = false;
   wholeNow(renderer: Any): void {
     if (!this.landed) return;
     const u = BAKE_U;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       for (let at = 0; at < BAKE_N; at += BAKE_LINES_MOST) {
         for (let i = 0; i < BAKE_LINES_MOST; i++) {
           u.lines[i].x = 0;
@@ -130,17 +140,20 @@ export class CloudBake {
         if (pass === 0) {
           this.dispatchD[0] = (BAKE_LINES_MOST * BAKE_N * BAKE_D.depth) / 64;
           renderer.compute(this.dens, this.dispatchD);
-        } else {
+        } else if (pass === 1) {
           this.dispatchR[0] = (BAKE_LINES_MOST * BAKE_N * BAKE_R.depth) / 64;
           renderer.compute(this.depth, this.dispatchR);
+        } else {
+          this.dispatchL[0] = (BAKE_LINES_MOST * BAKE_LIGHT_WIDE * BAKE_N * BAKE_L.depth) / 64;
+          renderer.compute(this.light, this.dispatchL);
         }
       }
     }
   }
 
   /**
-   * The frame's bake: the cadence's lines (`bakeFrame`, its inputs in `BAKE_IN`, written by the caller), dispatched in chunks, each
-   * chunk's densities then its depths. Answers whether the grids are valid (the march may read them). Allocates nothing.
+   * The frame's bake: the cadence's lines (`bakeFrame`, its inputs in `BAKE_IN`, written by the caller), dispatched in chunks, every
+   * chunk's densities, then its depths, then its light. Answers whether the grids are valid (the march may read them). Allocates nothing.
    */
   frame(renderer: Any): boolean {
     // (Not landed, nothing is baked and the cadence waits: it starts afresh, invalid, at the first frame it runs.)
@@ -155,7 +168,7 @@ export class CloudBake {
     if (BAKE_OUT[7] > 0.5) {
       this.wholeNow(renderer);
       BAKE_STATS.quick++;
-      BAKE_STATS.dispatches += (2 * BAKE_N) / BAKE_LINES_MOST;
+      BAKE_STATS.dispatches += (3 * BAKE_N) / BAKE_LINES_MOST;
       BAKE_STATS.lines += BAKE_N;
     }
     const n = BAKE_OUT[0];
@@ -168,8 +181,9 @@ export class CloudBake {
         this.timer.begin();
       } else this.spans.push(BAKE_NONE);
     }
-    // Densities for every chunk first, then the depths (a cell's march reads its neighbours' densities, this frame's lines among them).
-    for (let pass = 0; pass < 2; pass++) {
+    // Densities for every chunk first, then the depths (a cell's march reads its neighbours' densities, this frame's lines among them),
+    // then the light (a cell's blend reads its neighbours' depths, so a line baked is worked with the line on each side of it).
+    for (let pass = 0; pass < 3; pass++) {
       for (let at = 0; at < n; at += BAKE_LINES_MOST) {
         const m = n - at < BAKE_LINES_MOST ? n - at : BAKE_LINES_MOST;
         for (let i = 0; i < m; i++) {
@@ -181,9 +195,12 @@ export class CloudBake {
         if (pass === 0) {
           this.dispatchD[0] = (m * BAKE_N * BAKE_D.depth) / 64;
           renderer.compute(this.dens, this.dispatchD);
-        } else {
+        } else if (pass === 1) {
           this.dispatchR[0] = (m * BAKE_N * BAKE_R.depth) / 64;
           renderer.compute(this.depth, this.dispatchR);
+        } else {
+          this.dispatchL[0] = (m * BAKE_LIGHT_WIDE * BAKE_N * BAKE_L.depth) / 64;
+          renderer.compute(this.light, this.dispatchL);
         }
         BAKE_STATS.dispatches++;
       }
@@ -225,8 +242,8 @@ export class CloudBake {
    * One slice of a picture read back (half floats decoded, four a texel, the storage's own order), asynchronously (never in a frame): the
    * proofs' read against the twin.
    */
-  async readSlice(renderer: Any, which: 'densities' | 'depths', k: number): Promise<Float32Array> {
-    const t = which === 'densities' ? BAKE_PICTURES.densities : BAKE_PICTURES.depths;
+  async readSlice(renderer: Any, which: 'densities' | 'depths' | 'light', k: number): Promise<Float32Array> {
+    const t = BAKE_PICTURES[which];
     const raw = await Promise.race([renderer.backend.copyTextureToBuffer(t, 0, 0, BAKE_N, BAKE_N, k), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     const h = new Uint16Array(raw.buffer, raw.byteOffset, BAKE_N * BAKE_N * 4);
     const out = new Float32Array(BAKE_N * BAKE_N * 4);
@@ -237,6 +254,7 @@ export class CloudBake {
   dispose(): void {
     this.dens.dispose?.();
     this.depth.dispose?.();
+    this.light.dispose?.();
   }
 }
 

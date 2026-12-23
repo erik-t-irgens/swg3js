@@ -27,8 +27,8 @@ const NOT_BASES: ReadonlyMap<string, { file: string; why: string }> = new Map([
   ['7de19c00decb', { file: 'cloudSee.test.ts', why: "a hash of a trace recorded from wave 7's composite lines above water (small fixes 2, item 4)" }],
   ['cd798cbc3fd0', { file: 'cloudLitPhase.test.ts', why: "a hash of the see-through wave's phase functions in `cloudLight.ts`, recorded from them" }],
   ['5486403ad639', { file: 'cloudGhost.test.ts', why: "a hash of a trace recorded from the moon wave's resolve lines" }],
-  ['45908a1f1052', { file: 'cloudFar.test.ts', why: "a hash of a trace recorded from the ghost wave's bake read and lit sample's lines" }],
-  ['b87a6dd905be', { file: 'cloudFar.test.ts', why: "a hash of a trace recorded from wave 7's lit sample's lines (wave 7c's base)" }],
+  ['66e44d474c3c', { file: 'cloudFar.test.ts', why: "a hash of a trace recorded from the ghost wave's bake read and lit sample's lines" }],
+  ['b3ade7916d95', { file: 'cloudFar.test.ts', why: "a hash of a trace recorded from wave 7's lit sample's lines (wave 7c's base)" }],
   ['da95220', { file: 'cloudJump.test.ts', why: 'the commit the recorded numbers name, checked against the record; never loaded' }],
   ['da95220677bf39d907bd72518179359592684cc4', { file: 'cloudJumpBase.ts', why: 'the commit the recorded numbers were taken from; never loaded' }],
 ]);

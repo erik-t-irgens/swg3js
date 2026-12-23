@@ -6,7 +6,7 @@
 //      and a frame; valid after two whole sweeps; the edges a moved centre brings in handed over that frame; every reset the brief names;
 //   3. the floor, the live steps, the programs the dials ask for and the device's room; the dials on the shelf;
 //   4. the march's and the computes' wiring: today's program binds nothing new, a bake program reads the bake once after its live steps,
-//      the cell's density is the light steps' own code, the depth compute's kinds are the layout's;
+//      the cell's density is the light steps' own code, the depth compute's kinds are the layout's, the light's dispatch follows them;
 //   5. a cell's reads toward the light, the depth compute's own lines run over the march walk's stand-in of TSL (`marchWalk.ts`): how many
 //      and where at every sun, where G's line ends, and G through a stand-in sky at a low sun against a fine march; a fixed 32 put back
 //      for G's count (square blocks of light and dark across the clouds under a low sun, seen on 22 December) fails both;
@@ -66,7 +66,9 @@ const DI = await import('../../../src/sky/clouds/cloudDials.ts');
       if (a) a[out[1]]++;
     }
   ok(nR.every((v) => v >= 1 && v <= 2) && nR.filter((v) => v === 2).length === 1 && fR.every((v) => v === 1) && fO.every((v) => v === 1) && fG.every((v) => v === 1), "the depths' picture holds every near R (one seam twice) and every far R, O and G once");
-  ok(Math.round((256 * 256 * (B.BAKE_D.depth + B.BAKE_R.depth) * 8) / 1e6) <= 47, "the two pictures are some 47 MB of half floats (the brief's 'about 45 MB', his 'fine')");
+  // (The light's picture holds the depths' cells where they stand: a channel's slice made light is the same channel's slice.)
+  ok(B.BAKE_L.depth === B.BAKE_R.depth && B.BAKE_L.nearStride === B.BAKE_R.nearStride && B.BAKE_L.nearParts === B.BAKE_R.nearParts && B.BAKE_L.cloudsAt === B.BAKE_R.farOAt && B.BAKE_L.cloudsAt >= F + 1 && B.BAKE_L.cloudsAt + F <= B.BAKE_L.depth, "the light's picture is laid out as the depths' is, the near grid's own part in the same two channels, slice for slice; the clouds' own stretch of the far channels stands past the ground's with a slice between, inside the picture (which channel holds what: `cloudSun.test.ts`, over the bake's and the readers' own lines)");
+  ok(Math.round((256 * 256 * (B.BAKE_D.depth + B.BAKE_R.depth + B.BAKE_L.depth) * 8) / 1e6) <= 75, "the three pictures are some 75 MB of half floats (two of them 47, the brief's 'about 45 MB', his 'fine'; the light's 28 since the shadows' edges were made soft)");
   // A filtered tap: the two slices it weighs are both written slices of its grid in the channel it chose, and the place is the slice asked.
   const part = { c: 0, z: 0 };
   let bad = '';
@@ -436,10 +438,10 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
-  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by C2's census and 14 by its code since three layers, fits)");
+  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by its code, the march's 14 and the bake's depths and light, fits)");
   // (The march's start is its count, so a stage of the start's textures is the one with no room.)
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 14;
-  ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's picture beside the march's draws today's light march whatever the switch says");
+  ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's pictures beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
   ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), \"On lower clouds\" at its full 1 to start (wave 7, his answer: every new dial lands on; the light's height is taken in the frame's lane, never in the dial)");
   // (Wave 7: the far part's strength is a lane of every bake program, so moving it builds nothing, and the bake's number is its live
@@ -477,8 +479,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
 // ------------------------------------------------------------------------------------------------ 4. the wiring
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
-  ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's picture and its frame only in a bake program");
-  ok(/const bk = v\.bake > 0 \? bakeReadNodes\(BKT, BK, p, y\) : null;\n {10}if \(bk !== null\) tau\.addAssign\(bk\.r\);/.test(now), "a bake program adds one read of the bake for every layer at once, after its live steps (the far grid's G read with it and kept apart, wave 7)");
+  ok(/const BKT = v\.bake > 0 \? texture3D\(s\.bake!\.depths\) : null;/.test(now) && /const BKL = v\.bake > 0 \? texture3D\(s\.bake!\.light\) : null;/.test(now) && /const BK = v\.bake > 0 \? bakeUniformNodes\(g\)/.test(now), "today's program binds nothing new: the bake's two pictures (its depths and its light) and its frame only in a bake program");
+  ok(/const bk = v\.bake > 0 \? bakeReadNodes\(BKT, BKL, BK, p, y\) : null;\n {10}if \(bk !== null\) tau\.addAssign\(bk\.r\);/.test(now), "a bake program adds one read of the bake for every layer at once, after its live steps (the far grid's G and the light it lets through read with it and kept apart, wave 7)");
   ok(/if \(v\.bake > 0\) \{\n {14}kernelRun\(BAKE_PICKS\[liveStepsOf\(v\.bake\)\]\);/.test(now) && /const spanL = v\.bake > 0 \? T1\.z\.mul\(LIGHT_STEPS\.ends\[DEPTH_STEPS - 1\]\) : T1\.z;/.test(now), "its live steps are the cone's own, and its low layers' `meets` takes the live span");
   // (The clouds' consolidation, C3.4's check: the light steps' loop takes the depth's steps as the run's first ones (`inDepth`'s
   // `ls < under`, `under` their count), which holds only of picks in order. A pick list out of order would give the rims' depth wrong
@@ -501,10 +503,49 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   // (Every layer is the cut's: no light form of the profile's.)
   ok(!/densL|hiP\.(less|greater)Than/.test(dens) && /cutPlaceNodes\(R, Q, 'BK', bl, p, y, s0, s1, hiP\)/.test(dens) && /recipeCoverWiredOf\(SHAPE_NODE, keepL, s0, g3k, pc\.cells, Q, rimsL/.test(dens) && /cutL\(p, y, float\(1\), bl,/.test(dens), "a cell's density is the light steps' own code at the cell's own point: the cut's place, its own cover and his detail read for every layer (stage 0's correction)");
   const comp = now.slice(now.indexOf('export function bakeComputes('), now.indexOf("// ---------------------------------------------------------------- the march's graph"));
-  ok(/computeKernel\(\[64\]\)/.test(comp) && !/\.compute\(/.test(comp) && /storageTexture3D\(DP, ivec3\(t\.i, t\.j, t\.k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp) && /storageTexture3D\(RP, ivec3\(t\.i, t\.j, k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp), 'both computes are kernels dispatched by a kept size (no count, so nothing is made a dispatch), each texel written once with its four channels');
+  ok(/computeKernel\(\[64\]\)/.test(comp) && !/\.compute\(/.test(comp) && /storageTexture3D\(DP, ivec3\(t\.i, t\.j, t\.k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp) && /storageTexture3D\(RP, ivec3\(t\.i, t\.j, k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp) && /storageTexture3D\(BAKE_PICTURES\.light, ivec3\(t\.i, t\.j, t\.k\), out\)\.toWriteOnly\(\)\.toStack\(\);/.test(comp) && (comp.match(/computeKernel\(\[64\]\)/g) ?? []).length === 3, 'the three computes are kernels dispatched by a kept size (no count, so nothing is made a dispatch), each texel written once with its four channels');
   ok(/int\(BAKE_KIND\.nearR\)/.test(comp) && /int\(BAKE_R\.farOAt\)/.test(comp) && /reach\.mul\(BAKE_FROM\)/.test(comp) && /int\(BAKE_READS\)/.test(comp), "the depth compute's kinds and spans are the layout's own numbers");
   const gpu = src('src/sky/clouds/cloudBakeGpu.ts');
-  ok(/if \(!this\.landed\) return false;/.test(gpu) && /renderer\.compute\(this\.dens, this\.dispatchD\);/.test(gpu) && /renderer\.compute\(this\.depth, this\.dispatchR\);/.test(gpu), 'dispatched only once landed (a compute drawn before it lands throws), each by its kept size');
+  ok(/if \(!this\.landed\) return false;/.test(gpu) && /renderer\.compute\(this\.dens, this\.dispatchD\);/.test(gpu) && /renderer\.compute\(this\.depth, this\.dispatchR\);/.test(gpu) && /renderer\.compute\(this\.light, this\.dispatchL\);/.test(gpu), 'dispatched only once landed (a compute drawn before it lands throws), each by its kept size');
+  {
+    // The bake's own frame over a stand-in renderer: every chunk's densities, then its depths, then its light, the light's dispatch the
+    // lines' own times the line on each side; and the whole of both grids the same way, every row.
+    const { CloudBake, BAKE_U, BAKE_LIGHT_WIDE } = await import('../../../src/sky/clouds/cloudBakeGpu.ts');
+    const asked: [string, number, number, string][] = [];
+    const linesNow = (): string => BAKE_U.lines.slice(0, BAKE_U.bk3.x).map((l) => `${l.x}:${l.y}`).join();
+    const rd: Any = { compute: (node: string, size: number[]) => asked.push([node, size[0], BAKE_U.bk3.x, linesNow()]), compileComputeAsync: () => Promise.resolve() };
+    const bakeC = new CloudBake('dens', 'depth', 'light');
+    bakeC.landed = true;
+    B.bakeReset();
+    let bad = '';
+    let frames = 0;
+    let most = 0;
+    for (let f = 0; f < 300; f++) {
+      I[0] = 1 / 60;
+      // (Halfway through, 2 km in one frame: some twenty lines at once, more than one dispatch takes.)
+      I[1] = 1000 + f * 40 + (f < 150 ? 0 : 2000);
+      I[2] = 2000 - f * 15;
+      I[3] = f === 0 ? 1 : 0;
+      I[10] = 2;
+      asked.length = 0;
+      bakeC.frame(rd);
+      const chunks = Math.ceil(O[0] / BAKE_U.lines.length);
+      most = Math.max(most, chunks);
+      if (asked.map((a) => a[0]).join() !== [...Array(chunks).fill('dens'), ...Array(chunks).fill('depth'), ...Array(chunks).fill('light')].join()) bad ||= `frame ${f}: ${asked.map((a) => a[0]).join()}`;
+      for (let c = 0; c < chunks; c++) {
+        const [d, r, l] = [asked[c], asked[chunks + c], asked[2 * chunks + c]];
+        const texels = d[2] * B.BAKE_N;
+        if (d[1] !== (texels * B.BAKE_D.depth) / 64 || r[1] !== (texels * B.BAKE_R.depth) / 64 || l[1] !== (texels * BAKE_LIGHT_WIDE * B.BAKE_L.depth) / 64 || d[3] !== r[3] || d[3] !== l[3]) bad ||= `frame ${f}, chunk ${c}: ${JSON.stringify([d, r, l])}`;
+      }
+      frames++;
+    }
+    asked.length = 0;
+    bakeC.wholeNow(rd);
+    const rows = (node: string): string => asked.filter((a) => a[0] === node).map((a) => a[3]).join();
+    const every = Array.from({ length: B.BAKE_N }, (_, j) => `0:${j}`).join();
+    ok(bad === '' && most > 1 && BAKE_LIGHT_WIDE === 3 && ['dens', 'depth', 'light'].every((node) => rows(node) === every) && asked.map((a) => a[0]).join() === [...asked.map((a) => a[0])].sort((a, b) => ['dens', 'depth', 'light'].indexOf(a) - ['dens', 'depth', 'light'].indexOf(b)).join(), `a frame bakes its lines' densities, then their depths, then their light with the line on each side of each (${frames} frames, up to ${most} dispatches of each), and the whole bake every row the same way${bad ? `: ${bad}` : ''}`);
+    B.bakeReset();
+  }
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
   ok(/const baking = this\.bakeValid && this\.bakeG !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
@@ -521,7 +562,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const toSlice = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(/g) ?? [];
   const toSliceUp = heightsAll.match(/\.sub\(B\.bk2\.x\)\.div\(B\.bk2\.[yz]\.mul\(B\.bk3\.w\)\)/g) ?? [];
   const toHeight = heightsAll.match(/B\.bk2\.x\.add\(float\((m|slice)\)\.mul\([^)]*\)\)/g) ?? [];
-  // (Five and five: the march's read takes three, the computes two.)
+  // (Five and five: the march's read takes three, the densities' and the depths' computes two; the light's works slice by slice.)
   ok(toSlice.length === 5 && toSliceUp.length === 5 && toHeight.length === 2 && toHeight.every((t) => /cell\.mul\(B\.bk3\.w\)/.test(t)) && /int\(ceil\(max\(B\.bk2\.w\.sub\(yW\), 0\)\.div\(B\.bk2\.y\.mul\(B\.bk3\.w\)\)\)\)/.test(comp), `every height made a slice (${toSlice.length}) and every slice made a height (${toHeight.length}), and the openness's upward reads, take the slice's stretched height`);
   ok(/u\.bk3\.w = up;/.test(gpu) && /u\.bk2\.w = I\[5\] \+ BAKE_GRIDS\.far\.slices \* cellF \* up;/.test(gpu), "the frame's uniforms carry the stretch and the grids' top stands at the stretched height");
   // The row's check: the bench's whole never counted the bake's own dispatches (compute passes; the chain's timers see render passes).
@@ -792,7 +833,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     return w;
   };
   const m = (w: number[]): string => R.layers.map((l, i) => `${l.name} ${w[i] < 0.001 ? 'under a millimetre' : `${w[i].toFixed(1)} m`}`).join(', ');
-  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE);
+  // (With the shadow's readers of its day: the march's shadow check asks them for the bake's depth, which today's have none of.)
+  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE, ['src/sky/clouds/cloudSunGpu.ts']);
   const OLD_BAKE = await atBase<typeof B>('src/sky/clouds/cloudBake.ts', WIND_BASE);
   assert.ok(OLD && OLD_BAKE, "git hands over the base's march and cadence");
   // (The wind aloft at 10 m/s: with no wind's world attached the drift's speeds are the wind's floor, so the drift summed from its epoch

@@ -1480,9 +1480,9 @@ export function cloudsDebug(o: unknown): unknown {
       if (!v) return c;
       const n = c.n as number;
       const k = CLOUD_SHADOW_TUNE.strength;
-      const out: Record<string, unknown> = { ...c, values: undefined, stats: sunCheckStats(v, n, c.spacing as number, 1), strength: k };
+      const out: Record<string, unknown> = { ...c, values: undefined, stats: sunCheckStats(v, n, c.spacing as number, k), strength: k };
       if (sc.pictures === true) {
-        const b = sunCheckBytes(v, n, 1);
+        const b = sunCheckBytes(v, n, k);
         out.pictures = { truth: bytesToB64(b[0]), bake: bytesToB64(b[1]) };
       }
       return out;

@@ -2,12 +2,19 @@
 // clouds' shadow is the light bake's, the cloud's transmittance toward the light at a point, read the same by a lit fragment and by a
 // compute (`cloudSunNode`), with a call-free twin (`cloudSunNum`):
 //
-//   - **the bake's grids**: the light bake's depths picture (`cloudBakeGpu.ts`' `BAKE_PICTURES.depths`), the near grid's R (125 m
-//     cells over the central 32 km, a tenth of the light's reach to the reach) where the point stands inside it, the far grid's (500 m
-//     over 128 km) past it, eased one into the other over the near grid's last cells, plus the far grid's G (the reach to the top): the
-//     depth toward the light from 180 m to the grids' top, at the point's own height. A point under the grids' floor (the lowest band's
-//     bottom, on the far lattice) follows the light up to it. Free where the bake runs; reaches 64 km; two filtered taps. The first 180 m
-//     along the light is not counted: under the floor no cloud stands there, and a receiver inside a cloud misses its own first 180 m.
+//   - **the bake's grids**: the light bake's light picture (`cloudBakeGpu.ts`' `BAKE_PICTURES.light`): what the cloud toward the light
+//     lets through from 180 m to the grids' top, at the point's own height. Where the point stands inside the near grid, the near grid's
+//     own part (125 m cells over the central 32 km, a tenth of the light's reach to the reach) times the far grid's past the reach (500 m
+//     cells over 128 km); past it, the far grid's for the whole line, eased one into the other over the near grid's last cells. A point
+//     under the grids' floor (the lowest band's bottom, on the far lattice) follows the light up to it. Free where the bake runs; reaches
+//     64 km; two filtered taps. The first 180 m along the light is not counted: under the floor no cloud stands there, and a receiver
+//     inside a cloud misses its own first 180 m.
+//   - **soft edges, never squares**: each cell's depth is made light in the bake, the strength in it, and blended with its neighbours'
+//     there (`BAKE_SOFT`); the readers blend that light and nothing else. Until 22 December the readers blended the depth and took e to the
+//     minus it after, so beside a deep cell the shadow was black almost at once and its edge ran along the cells, blocks 500 m a side
+//     (under a light below 40 degrees or so nearly all of a shadow is the far grid's, at the player's feet too). An edge is some
+//     500 to 700 m wide now where the far cells make it: far softer than a true one, which the half-degree sun blurs by 20 m at noon,
+//     2 km under a cloud, and some 200 m across the light at 5 degrees; a cell can hold no finer.
 //   - **the client's grey tile** wherever the bake has nothing: the light bake switched off, its grids not yet whole (its first two
 //     sweeps after an arrival, a teleport, a stack edited, the light handed to the moon), and past its far grid (64 km at the clouds'
 //     scale 1, faded over its last eight cells); the ground's and the rings' own tile as before row 24a.
@@ -19,7 +26,7 @@
 // definitely superior"), with "Cloud shadow from".
 //
 // This half is pure (the dials, the frame, the twin, the check's numbers: the WebGL boot loads it through the dials); the card's half,
-// the readers' nodes, is `cloudSunGpu.ts`. Every lit program binds the bake's depths picture for good (made once a session and never
+// the readers' nodes, is `cloudSunGpu.ts`. Every lit program binds the bake's light picture for good (made once a session and never
 // made again) and reads whether it is drawn from the uniforms below alone, in the sun light's colour node
 // (`src/core/gpu/cloudSunLight.ts`): a picture swapped under one binding reached only the render objects three refreshed in full after
 // the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute reads it on its single-scattered sunlight alone
@@ -34,7 +41,7 @@
 // fractions (`webgpu.md`).
 
 import * as THREE from 'three';
-import { BAKE_GRIDS, BAKE_N, BAKE_R } from './cloudBake.ts';
+import { BAKE_GRIDS, BAKE_L, BAKE_N } from './cloudBake.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 
 
@@ -47,7 +54,8 @@ export const CLOUD_SHADOW_TUNE = {
   /**
    * How dark the clouds' shadow is on the ground and everything lit: the cloud's depth toward the light times this before it is taken
    * as what gets through. 1 to start, the clouds' own depth, whole at every sun (the clouds take the part of it past the light march's
-   * reach by the light's height, `farLightInto`); more is darker, 0 none.
+   * reach by the light's height, `farLightInto`); more is darker, 0 none. It goes into each cell as the light bake works it, so a move of
+   * it comes over the ground with the bake's next sweep (`bakePeriod`, 2 seconds).
    */
   strength: 1,
 };
@@ -101,7 +109,8 @@ export const SUN_CHECK_REACH = 64_000;
  *   cs0 (the bake's shadow drawn, 0 or 1; the camera's height, world metres; the client's tile gives way, 0 or 1; unused, never written): every
  *       reader's point is the camera's offset to it (the anchor rule: no place from the world's middle is handed to the card), the
  *       camera's place kept in SUN_IN in doubles;
- *   cs1 (the light's way, unit; the strength).
+ *   cs1 (the light's way, unit; the strength, which the light bake's compute alone reads and the clouds' pass writes before the bake:
+ *       `bakeStep`).
  */
 export const SUN_U = {
   cs0: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
@@ -170,7 +179,7 @@ export function sunSpanOf(stack: Float32Array | Float64Array | null, count: numb
 }
 
 /**
- * One frame of the clouds' shadow (no arguments, no calls): reads `SUN_IN` and `CLOUD_SHADOW_TUNE` and writes `SUN_U` and `SUN_OUT`.
+ * One frame of the clouds' shadow (no arguments, no calls): reads `SUN_IN` and writes `SUN_U` (all but the strength) and `SUN_OUT`.
  * The bake's shadow is drawn where its grids are whole under a stack of layers drawn and a light high enough to cast; the client's tile
  * gives way there, and under a clear sky (the clouds drawn with no layer: nothing to cast), and nowhere else (the bake switched off, its
  * grids not yet whole), so the tile shows wherever the bake has nothing. Called by the clouds' pass each frame it draws, after the bake's
@@ -197,14 +206,13 @@ export function cloudSunFrame(): void {
   else if (give > 0.5) O[4] += 1;
   else if (passOn) O[5] += 1;
   // The uniforms: the bake's shadow drawn, the camera's height (its place stays here, in doubles: the card is handed none), the tile's
-  // give-way, the light and the strength.
+  // give-way and the light.
   u.cs0.x = drawn;
   u.cs0.y = I[1];
   u.cs0.z = give;
   u.cs1.x = I[6];
   u.cs1.y = I[7];
   u.cs1.z = I[8];
-  u.cs1.w = CLOUD_SHADOW_TUNE.strength;
 }
 
 /** This frame's camera (world metres, written by the sun's frame field by field before `cloudSunHold`): [0] x, [1] y, [2] z. */
@@ -262,13 +270,13 @@ export function cloudSunReset(): void {
 // ------------------------------------------------------------------------------------------------ the call-free twin
 
 /**
- * The twin's picture (the proofs' read-back, decoded to floats, four a texel in the storage's order): the bake's depths (`BAKE_N`² by
- * `BAKE_R.depth`). Null until handed in.
+ * The twin's picture (the proofs' read-back, decoded to floats, four a texel in the storage's order): the bake's light (`BAKE_N`² by
+ * `BAKE_L.depth`). Null until handed in.
  */
 export const SUN_TWIN: { bake: Float32Array | null } = { bake: null };
 /** The bake's frame the twin reads as the card does (`cloudBakeGpu.ts`' `BAKE_U`, handed in by `cloudSunGpu.ts` as it loads): null reads no bake. */
 export const SUN_TWIN_BAKE: { u: { bk0: THREE.Vector4; bk1: THREE.Vector4; bk2: THREE.Vector4; bk3: THREE.Vector4 } | null } = { u: null };
-/** The twin's point: [0..2] relative to the camera (x, y, z), [3] its world height. Its answer: [0] what gets through, [1] the depth, [2] the bake read (1). */
+/** The twin's point: [0..2] relative to the camera (x, y, z), [3] its world height. Its answer: [0] what gets through, [1] the bake read (1). */
 export const SUN_TWIN_IN = new Float64Array(4);
 export const SUN_TWIN_OUT = new Float64Array(4);
 /** One filtered tap's four channels (the twin's scratch), and where it is taken: [0] u, [1] v, [2] z (picture coordinates). */
@@ -324,7 +332,7 @@ function tapInto(a: Float32Array, w: number, d: number): void {
 }
 
 /**
- * The twin of `cloudSunNode` (no arguments, no calls but the built-in floor and exp and the tap's own): the point in `SUN_TWIN_IN`, the
+ * The twin of `cloudSunNode` (no arguments, no calls but the built-in floor and the tap's own): the point in `SUN_TWIN_IN`, the
  * frame's numbers read off `SUN_U` and `BAKE_U` as the card reads them, the picture `SUN_TWIN`'s; the answer into `SUN_TWIN_OUT`.
  */
 export function cloudSunNum(): void {
@@ -336,15 +344,13 @@ export function cloudSunNum(): void {
   const Lz = u.cs1.z;
   O[0] = 1;
   O[1] = 0;
-  O[2] = 0;
   // (The clouds' consolidation, C2.5: `cs0.x` alone, as the card's function reads it; the clamp below is its `max(L.y, SUN_LIGHT_LEAST)`.)
   if (!(u.cs0.x > 0.5)) return;
   const a = SUN_TWIN.bake;
   const B = SUN_TWIN_BAKE.u;
   if (!a || !B) return;
-  O[2] = 1;
+  O[1] = 1;
   const ly = Ly > SUN_LIGHT_LEAST ? Ly : SUN_LIGHT_LEAST;
-  let depth = 0;
   const b0 = B.bk0;
   const b1 = B.bk1;
   const b2 = B.bk2;
@@ -365,9 +371,9 @@ export function cloudSunNum(): void {
     wF = wF < 0 ? 0 : wF > F - 1 ? F - 1 : wF;
     TAP_AT[0] = (fx + b1.z + 0.5) / BAKE_N;
     TAP_AT[1] = (fz + b1.w + 0.5) / BAKE_N;
-    TAP_AT[2] = (wF + 0.5) / BAKE_R.depth;
-    tapInto(a, BAKE_N, BAKE_R.depth);
-    let r = TAP[2];
+    TAP_AT[2] = (wF + 0.5) / BAKE_L.depth;
+    tapInto(a, BAKE_N, BAKE_L.depth);
+    let l = TAP[2];
     const g = TAP[3];
     const nx = (qx - b0.x) / b2.y;
     const nz = (qz - b0.y) / b2.y;
@@ -378,36 +384,42 @@ export function cloudSunNum(): void {
       const N = BAKE_GRIDS.near.slices;
       let wN = (yq - fl) / (b2.y * b3.w);
       wN = wN < 0 ? 0 : wN > N - 1 ? N - 1 : wN;
-      let c = Math.floor(wN / BAKE_R.nearStride);
-      if (c > BAKE_R.nearParts - 1) c = BAKE_R.nearParts - 1;
-      const local = wN - c * BAKE_R.nearStride;
+      let c = Math.floor(wN / BAKE_L.nearStride);
+      if (c > BAKE_L.nearParts - 1) c = BAKE_L.nearParts - 1;
+      const local = wN - c * BAKE_L.nearStride;
       TAP_AT[0] = (nx + b0.z + 0.5) / BAKE_N;
       TAP_AT[1] = (nz + b0.w + 0.5) / BAKE_N;
-      TAP_AT[2] = (local + 0.5) / BAKE_R.depth;
-      tapInto(a, BAKE_N, BAKE_R.depth);
-      const nr = c < 0.5 ? TAP[0] : TAP[1];
+      TAP_AT[2] = (local + 0.5) / BAKE_L.depth;
+      tapInto(a, BAKE_N, BAKE_L.depth);
+      const near = (c < 0.5 ? TAP[0] : TAP[1]) * g;
       let t = (SUN_BAKE_WINDOW - nMax) / SUN_BAKE_SEAM;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
-      r = r + (nr - r) * t;
+      l = l + (near - l) * t;
     }
     let e = (SUN_BAKE_WINDOW - fMax) / SUN_BAKE_SEAM;
     e = e < 0 ? 0 : e > 1 ? 1 : e;
-    depth = (r + g) * e;
+    O[0] = 1 + (l - 1) * e;
   }
-  O[1] = depth;
-  O[0] = Math.exp(-depth * u.cs1.w);
 }
 
 /**
- * The check's numbers (`clouds({ shadowCheck })`, made on asking): `v` the check's read-back, (the truth's depth, the bake's, 0, 0) at
- * each of `n`² points `spacing` metres apart, each turned into what gets through (`exp(-depth · strength)`). For the bake against the
- * truth: the mean |ΔT| over every point and over the points either shades (T under 0.98), and the mean ΔT (a shadow too light is over
- * nought); for both, the edges' width: along every row and column, each fall or rise of at least 0.3 between two turning points
- * measured between where it passes a fifth and four fifths of its way (metres; the median and the count).
+ * What gets through at one point of the check's read-back `v`, (the truth's depth, what the bake lets through, 0, 0) a point: the truth's
+ * (`s` 0) as `exp(-depth · strength)`, the bake's (1) as it was read, the strength in it since it was baked.
+ */
+function checkThrough(v: Float32Array, i: number, s: number, strength: number): number {
+  return s === 0 ? Math.exp(-Math.max(0, v[i * 4]) * strength) : v[i * 4 + 1];
+}
+
+/**
+ * The check's numbers (`clouds({ shadowCheck })`, made on asking) from its read-back at each of `n`² points `spacing` metres apart
+ * (`checkThrough`), at the dial's strength. For the bake against the truth: the mean |ΔT| over every point and over the points either
+ * shades (T under 0.98), and the mean ΔT (a shadow too light is over nought); for both, the edges' width: along every row and column,
+ * each fall or rise of at least 0.3 between two turning points measured between where it passes a fifth and four fifths of its way
+ * (metres; the median and the count).
  */
 export function sunCheckStats(v: Float32Array, n: number, spacing: number, strength: number): Record<string, unknown> {
   const T = [new Float32Array(n * n), new Float32Array(n * n)];
-  for (let i = 0; i < n * n; i++) for (let s = 0; s < 2; s++) T[s][i] = Math.exp(-Math.max(0, v[i * 4 + s]) * strength);
+  for (let i = 0; i < n * n; i++) for (let s = 0; s < 2; s++) T[s][i] = checkThrough(v, i, s, strength);
   const near = (s: number): Record<string, number> => {
     let all = 0;
     let shaded = 0;
@@ -471,7 +483,7 @@ export function sunCheckStats(v: Float32Array, n: number, spacing: number, stren
 /** The check's two pictures (what gets through, a byte a point: the truth, the bake), for the proofs' pictures. */
 export function sunCheckBytes(v: Float32Array, n: number, strength: number): Uint8Array[] {
   const out = [new Uint8Array(n * n), new Uint8Array(n * n)];
-  for (let i = 0; i < n * n; i++) for (let s = 0; s < 2; s++) out[s][i] = Math.round(255 * Math.exp(-Math.max(0, v[i * 4 + s]) * strength));
+  for (let i = 0; i < n * n; i++) for (let s = 0; s < 2; s++) out[s][i] = Math.round(255 * checkThrough(v, i, s, strength));
   return out;
 }
 

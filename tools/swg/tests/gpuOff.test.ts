@@ -71,7 +71,7 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudRecipeGpu.ts');
 // Row 24a, item 3: the light bake's pictures and dispatches on the card, reached only through the march (`cloudMarch.ts`); its
 // grids' layout and cadence (`cloudBake.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudBakeGpu.ts');
-// Row 24a, item 8 and its close: the clouds' shadow's readers' nodes over the light bake's depths, reached only through the march
+// Row 24a, item 8 and its close: the clouds' shadow's readers' nodes over the light bake's light, reached only through the march
 // (`cloudMarch.ts`), the sun's light (`cloudSunLight.ts`), the ground and the haze; its dial, frame, twin and check's numbers
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');

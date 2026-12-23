@@ -13,15 +13,17 @@
 //     kept at its index modulo 256), so only the rows and columns that come in are new. Cells are the clouds' one scale times these
 //     (`cloudScale.ts`: everything new is born scaled). Where the stack's highest top stands over those 13 km (a 14 km storm ceiling
 //     with its dome), every slice stands taller by one share so the grids reach it (`BAKE_IN[14]`, `bakeFloorFrame`'s stretch).
-//   - **Two computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer by the cut, with its detail read
+//   - **Three computes** (`cloudMarch.ts`' `bakeComputes`): a cell's light-form density (every layer by the cut, with its detail read
 //     at the cell's point, stage 0's correction: without it the far part is 1.5 to 2.1 times too deep), then a march a cell toward
 //     the light through those densities, keeping R, the depth from a tenth of the reach to the reach (32 reads), in both grids, and
 //     in the far grid alone G, from the reach to the grid's top or its window's end (or `longReach`; its reads by that line's length,
-//     a far cell apart at the most), and O, the depth straight up from the cell to the top (the sky's openness).
-//   - **Two pictures**, half floats in four channels, each channel a stretch of one grid's slices so a read is one filtered tap and a
+//     a far cell apart at the most), and O, the depth straight up from the cell to the top (the sky's openness); then the light those
+//     depths let through, each cell's own e^(-strength x depth), blended with its eight neighbours' (`BAKE_SOFT`): the shadow on the
+//     ground's and, G's alone at a strength of its own, the shadow on lower clouds'.
+//   - **Three pictures**, half floats in four channels, each channel a stretch of one grid's slices so a read is one filtered tap and a
 //     choice of channel (`bakePartOf`): the densities `BAKE_D` (near in channels 0 to 2, 35 slices apart with one shared at each seam;
 //     far in 3), the depths `BAKE_R` (near R in 0 and 1, 52 apart; far R in 2's first 26 slices and O in its last 26 after a gap; far G
-//     in 3). About 47 MB on the card together.
+//     in 3), the light `BAKE_L` (laid out as the depths are, the clouds' own where O stands). About 75 MB on the card together.
 //   - **The cadence** (`bakeFrame`, stage 0's scheduler with two grids): whole every `bakePeriod` seconds by the clock, a frame's
 //     share of rows from the frame's own interval with the fraction carried (staleness never follows the frame rate over 20 frames a
 //     second, where the game's capped step is the real one; under it only with `bakeRealClock` on, C1.4), the rows and
@@ -51,6 +53,22 @@ export const BAKE_GRIDS = {
 export const BAKE_D = { depth: 36, nearStride: 35, nearParts: 3, farChannel: 3 } as const;
 /** The depths' picture: its depth, the near R's slices a channel apart, where the far O starts in channel 2. */
 export const BAKE_R = { depth: 53, nearStride: 52, nearParts: 2, farR: 2, farO: 2, farOAt: 27, farG: 3 } as const;
+/**
+ * The light's picture, its near slices where the depths' stand. For the clouds' shadow on the ground, everything lit and the haze
+ * (`cloudSunGpu.ts`): the near grid's e^(-strength x R) in channels 0 and 1; in the far grid's 26 slices, the whole line's
+ * e^(-strength x (R + G)) in 2, for where the near grid has ended, and G's alone in 3, which goes on where the near grid's R leaves off.
+ * For the clouds themselves (the march's `bakeReadNodes`), in the same two channels from slice `cloudsAt` up (one unread between, so a
+ * filtered tap never spans the two): G's light at "On lower clouds"' own strength in 2, and that strength x G in 3, by the same weights.
+ */
+export const BAKE_L = { depth: BAKE_R.depth, nearStride: BAKE_R.nearStride, nearParts: BAKE_R.nearParts, cloudsAt: BAKE_R.farOAt } as const;
+/**
+ * How a cell's light is blended with its neighbours' across, on each axis: this share from each side and the rest its own, so 1/6, 2/3,
+ * 1/6, a cubic B-spline's weights at its own cells, and a filtered tap between two cells then runs along that smooth curve. The light is
+ * blended and never the depth: beside a cell 100 deep a blended depth is black at a twentieth of the way, so the edge stood against the
+ * empty cell and drew the squares. (Unity's clouds filter their shadow's light by nearly these weights, a Gaussian's 1 to 3.4.) Not a
+ * dial: a narrower blend leaves small steps along the squares and a wider one only blurs.
+ */
+export const BAKE_SOFT = 1 / 6;
 /** The reads a cell's R takes toward the light, and the fewest its G takes (more where its line is longer: `bakeComputes`). */
 export const BAKE_READS = 32;
 /** The lines (a row or a column of the grids, every slice) one dispatch of each compute takes. */
@@ -167,10 +185,11 @@ export const BAKE_IN = new Float64Array(20);
 export const BAKE_OUT = new Float64Array(8);
 /**
  * Row 24a's close, the quick first sweep: `screen` 1 while the loading screen stands opaque (`main.ts`' `drawFrame` writes it each
- * draw). A frame of the cadence that finds the grids not valid then bakes both whole at once (every density, then every depth: a
- * cell's march reads its neighbours' densities, all of them new, so one whole bake stands for the two sweeps) and they are valid that
- * frame, so the screen lifts on the clouds' own shadow and their light bake, never on the first two sweeps' 4 s of the client's tile and
- * the old light march. In play the two sweeps' cadence stands as before: a whole bake in one frame is tens of milliseconds of card.
+ * draw). A frame of the cadence that finds the grids not valid then bakes both whole at once (every density, then every depth, then
+ * their light: a cell's march reads its neighbours' densities, all of them new, so one whole bake stands for the two sweeps) and they
+ * are valid that frame, so the screen lifts on the clouds' own shadow and their light bake, never on the first two sweeps' 4 s of the
+ * client's tile and the old light march. In play the two sweeps' cadence stands as before: a whole bake in one frame is tens of
+ * milliseconds of card.
  */
 export const BAKE_QUICK: { screen: number; settled: (() => boolean) | null; waitMs: number; waitFrames: number; waits: number } = {
   screen: 0,

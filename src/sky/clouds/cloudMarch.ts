@@ -48,12 +48,12 @@ import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
 // Row 24a's item 3: the light bake (its grids' layout and cadence, its pictures and dispatches).
-import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
-import { BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
+import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_L, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, BAKE_SOFT, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
+import { BAKE_LIGHT_WIDE, BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
-import { SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
-import { cloudSunUniformNodes, sunBakeDepthNodes } from './cloudSunGpu.ts';
+import { CLOUD_SHADOW_TUNE, SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
+import { cloudSunUniformNodes, sunBakeLightNodes } from './cloudSunGpu.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -215,7 +215,8 @@ export interface CloudMarchUniforms {
   /**
    * The look: (the droplets' forward spike's eccentricity, their Draine lobe's eccentricity, its share, albedo; the lobe's alpha is
    * l13.x), (octave extinction, light, phase, powder), (the light's far part's strength, ambient, belly, cone). l4.x held the older
-   * density model's numbers until wave 7's far part (`FAR_LIGHT.strength`, "On lower clouds" times the light's height).
+   * density model's numbers until wave 7's far part (`FAR_LIGHT.strength`, "On lower clouds" times the light's height), which the light
+   * bake alone reads (`bakeComputes`' light): the march takes the far depth with it in.
    */
   l2: THREE.Vector4;
   l3: THREE.Vector4;
@@ -1338,14 +1339,16 @@ function bakeAcross(nx: Any, nz: Any, b: Any): Any {
 }
 
 /**
- * The bake's depths at a lit sample `p` (relative to the camera) of world height `y`, apart: `r`, the near grid's R where the sample stands
- * inside it (by a cell), else the far grid's, nought past both (one filtered tap and a choice of channel, `bakePartOf`), the depth from the
- * live steps to the reach; and `g`, the far grid's G (item 5: from the reach to the top), the light's far part (wave 7), nought past the
- * far grid: in the far grid's own branch the same tap's fourth channel, in the near grid's one filtered tap of the far grid's more. Read
- * in a bake program alone.
+ * The bake at a lit sample `p` (relative to the camera) of world height `y`: `r`, from the depths `T`, the near grid's R where the sample
+ * stands inside it (by a cell), else the far grid's, nought past both (one filtered tap and a choice of channel, `bakePartOf`), the depth
+ * from the live steps to the reach; and the light's far part (wave 7), from the reach to the top, from one filtered tap of the light `L`:
+ * `e`, the far grid's e^(-strength x G) as the bake worked it in each cell and blended it with its neighbours' (never e to the minus of a
+ * depth blended here, which is black at a small share of a deep cell: a far cloud's shadow ran along the cells in squares), and `g`,
+ * strength x G blended by the same weights, one and nought past the far grid. Read in a bake program alone.
  */
-function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any): { r: Any; g: Any } {
+function bakeReadNodes(T: Any, L: Any, B: BakeNodes, p: Any, y: Any): { r: Any; e: Any; g: Any } {
   const out = float(0).toVar('swgBakeR');
+  const outE = float(1).toVar('swgBakeE');
   const outG = float(0).toVar('swgBakeG');
   const nx = p.x.sub(B.bk0.x).div(B.bk2.y).toVar('swgBakeNx');
   const nz = p.z.sub(B.bk0.y).div(B.bk2.y).toVar('swgBakeNz');
@@ -1361,15 +1364,16 @@ function bakeReadNodes(T: Any, B: BakeNodes, p: Any, y: Any): { r: Any; g: Any }
     const pn = bakePartOf(JUMP_NODE, y.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)), BAKE_GRIDS.near.slices, BAKE_R.nearStride, BAKE_R.nearParts, BAKE_R.depth, 0, { c: null, z: null } as Any);
     const t = vec4(T.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar('swgBakeTn');
     out.assign(select(float(pn.c).lessThan(0.5), t.x, t.y));
-    If(inFar, () => {
-      outG.assign(vec4(T.sample(uvF).level(0)).w);
-    });
   }).ElseIf(inFar, () => {
-    const t = vec4(T.sample(uvF).level(0)).toVar('swgBakeTf');
-    out.assign(t.z);
+    out.assign(vec4(T.sample(uvF).level(0)).z);
+  });
+  If(inFar, () => {
+    // (The clouds' own stretch stands `cloudsAt` slices up from the ground's, in the depths' own coordinates.)
+    const t = vec4(L.sample(uvF.add(vec3(0, 0, BAKE_L.cloudsAt / BAKE_L.depth))).level(0)).toVar('swgBakeTl');
+    outE.assign(t.z);
     outG.assign(t.w);
   });
-  return { r: out, g: outG };
+  return { r: out, e: outE, g: outG };
 }
 
 /**
@@ -1478,9 +1482,9 @@ function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) =
  * Row 24a's item 8's check (debugging's alone, built at its first ask): a grid of `SUN_CHECK_N`² points round the clouds' camera on a level
  * plane (`SUN_CHECK_U.ck0`: the spacing, the plane's world height, the truth's steps; its last lane is read by nothing), each written (the
  * truth's depth: the bake's own cell density, the cut's light form, `lightFormOf`, marched from the point toward the light to the stack's
- * top in that many steps, at most `SUN_CHECK_REACH` along it, both at the clouds' scale (`ck1`, written at the ask); the bake's depth,
- * read as a lit fragment reads it, through the readers' own picture and `sunBakeDepthNodes`; 0; 0). The proofs' mean |ΔT|, edge widths
- * and pictures are made from its read-back.
+ * top in that many steps, at most `SUN_CHECK_REACH` along it, both at the clouds' scale (`ck1`, written at the ask); what the bake lets
+ * through, the strength in it, read as a lit fragment reads it, through the readers' own picture and `sunBakeLightNodes`; 0; 0). The
+ * proofs' mean |ΔT|, edge widths and pictures are made from its read-back.
  */
 export const SUN_CHECK_N = 256;
 export const SUN_CHECK_U = { ck0: new THREE.Vector4(62.5, 0.5, 256, 30), ck1: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
@@ -1527,21 +1531,21 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
       });
     });
     // (Its own names: three renames a name met twice in a program, with a warning.)
-    const a = float(sunBakeDepthNodes(S.tex, S, p, y, 'KA')).toVar('swgSkA');
+    const a = float(sunBakeLightNodes(S.tex, S, p, y, 'KA')).toVar('swgSkA');
     storageTexture3D(sunCheckPictureOf(), ivec3(i, j, int(0)), vec4(truth, a, 0, 0)).toWriteOnly().toStack();
   })().computeKernel([64]);
 }
 
 /**
  * Row 24a's item 8's check, `twin`: the card's own bake column (read through the very nodes a lit fragment reads) held to the call-free
- * twin (`cloudSunNum`) at every point, over the bake's depths read back in the check's own turn and the frame's numbers kept there
- * (written into the uniforms' objects for the twin's reads alone, in one turn, and put back). Answers the worst and mean |Δ depth| and
- * the worst |ΔT|, beside the half floats' own step at the depths read. On asking only.
+ * twin (`cloudSunNum`) at every point, over the bake's light read back in the check's own turn and the frame's numbers kept there
+ * (written into the uniforms' objects for the twin's reads alone, in one turn, and put back). Answers the worst and mean |ΔT|, what gets
+ * through on the card less the twin's; a half float's own step near 1 is 0.0005. On asking only.
  */
 async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept: THREE.Vector4[], bakeRaw: Any[], halfOf: (raw: Any, count: number) => Float32Array): Promise<Record<string, unknown>> {
   const per = BAKE_N * BAKE_N * 4;
-  const bake = bakeRaw.length === BAKE_R.depth ? new Float32Array(per * BAKE_R.depth) : null;
-  if (bake) for (let k = 0; k < BAKE_R.depth; k++) bake.set(halfOf(bakeRaw[k], per), k * per);
+  const bake = bakeRaw.length === BAKE_L.depth ? new Float32Array(per * BAKE_L.depth) : null;
+  if (bake) for (let k = 0; k < BAKE_L.depth; k++) bake.set(halfOf(bakeRaw[k], per), k * per);
   const live = [SUN_U.cs0, SUN_U.cs1, BAKE_U.bk0, BAKE_U.bk1, BAKE_U.bk2, BAKE_U.bk3];
   const now = live.map((x) => x.clone());
   const picture = SUN_TWIN.bake;
@@ -1556,9 +1560,7 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
       // (The bake's column is read as drawn, whatever this frame drew.)
       SUN_U.cs0.x = 1;
       let worst = 0;
-      let worstT = 0;
       let sum = 0;
-      let biggest = 0;
       for (let j = 0; j < n; j++) {
         for (let i = 0; i < n; i++) {
           SUN_TWIN_IN[0] = (i - (n - 1) / 2) * spacing;
@@ -1566,16 +1568,12 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
           SUN_TWIN_IN[2] = (j - (n - 1) / 2) * spacing;
           SUN_TWIN_IN[3] = y;
           cloudSunNum();
-          const card = v[(j * n + i) * 4 + 1];
-          const d = Math.abs(SUN_TWIN_OUT[1] - card);
+          const d = Math.abs(SUN_TWIN_OUT[0] - v[(j * n + i) * 4 + 1]);
           sum += d;
           if (d > worst) worst = d;
-          const dt = Math.abs(Math.exp(-SUN_TWIN_OUT[1]) - Math.exp(-card));
-          if (dt > worstT) worstT = dt;
-          if (card > biggest) biggest = card;
         }
       }
-      res.bake = { worstDepth: Number(worst.toPrecision(3)), meanDepth: Number((sum / (n * n)).toPrecision(3)), worstT: Number(worstT.toPrecision(3)), deepest: Number(biggest.toPrecision(4)), halfStepThere: Number((2 ** (Math.floor(Math.log2(Math.max(biggest, 6.1e-5))) - 10)).toPrecision(3)) };
+      res.bake = { worstT: Number(worst.toPrecision(3)), meanT: Number((sum / (n * n)).toPrecision(3)) };
     }
   } finally {
     live.forEach((x, i) => x.copy(now[i]));
@@ -1585,17 +1583,23 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
 }
 
 /**
- * Row 24a's item 3: the bake's two computes (`cloudBakeGpu.ts`' `CloudBake` dispatches them), both over the frame's lines (`BAKE_U.lines`,
+ * Row 24a's item 3: the bake's three computes (`cloudBakeGpu.ts`' `CloudBake` dispatches them), all over the frame's lines (`BAKE_U.lines`,
  * a row or a column of stored cells, every slice), an invocation a texel of the picture each writes, its four channels together:
  *   - **the densities**: each channel's cell (near slices in 0 to 2, far in 3: `BAKE_D`) by `bakeDensityFn` at its lattice point;
  *   - **the depths**: each channel's cell (`BAKE_R`: near R in 0 and 1, far R and O in 2, far G in 3) marched through the densities,
  *     R toward the light from a tenth of the reach to the reach in `BAKE_READS` reads, G from the reach to where the light's line
  *     leaves the top or the far grid's window (or `longReach`) in reads by that line's length, a far cell apart at the most, O
  *     straight up to the top a near cell a read; each read the near grid's densities where the point stands inside it by a cell,
- *     else the far grid's, nought past both and over the top.
+ *     else the far grid's, nought past both and over the top;
+ *   - **the light** (`BAKE_L`): each channel's cell and its eight neighbours across, every one its own e^(-strength x depth) (the
+ *     clouds' shadow's strength, `SUN_U.cs1.w`), blended by `BAKE_SOFT`: the light is worked in each cell before anything is blended,
+ *     so a deep cell's edge falls between it and an empty one, where a blend of the depth would leave it black. In its far slices from
+ *     `cloudsAt` up, the clouds' own: G's light at the far part's strength (`L4.x`, "On lower clouds" times the light's height), and
+ *     that strength x G by the same weights, for the light that comes through scattered (both here, so the two are always of one
+ *     strength). A line baked is worked with the line on each side of it, whose blends read its depths (`BAKE_LIGHT_WIDE`).
  * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
  */
-export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any } {
+export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any; light: Any } {
   const { g, cellD } = lightFormOf(u, s);
   const B = bakeUniformNodes(g);
   const LINES = uniformArray(BAKE_U.lines, 'vec4').setGroup(renderGroup);
@@ -1605,19 +1609,23 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
   const DP = BAKE_PICTURES.densities;
   const RP = BAKE_PICTURES.depths;
   const half = BAKE_N / 2;
-  /** A texel of a line: the line, the cell along it and the depth `k` (`per` texels a line), and the stored column and row. */
-  const texelOf = (per: number): { i: Any; j: Any; k: Any; ok: Any } => {
+  /**
+   * A texel of a line: the line, the cell along it and the depth `k` (`per` texels a line), and the stored column and row. With `wide`
+   * over 1, that many lines side by side for each of the frame's, the frame's own the middle one, wrapped as the grids are.
+   */
+  const texelOf = (per: number, wide = 1): { i: Any; j: Any; k: Any; ok: Any } => {
     const idx = int(instanceIndex).toVar('swgBakeIdx');
     const line = idx.div(int(per)).toVar('swgBakeLine');
     const within = idx.sub(line.mul(int(per)));
     const a = within.mod(int(BAKE_N)).toVar('swgBakeA');
     const k = within.div(int(BAKE_N)).toVar('swgBakeK');
-    const ln = vec4(LINES.element(min(line, int(BAKE_LINES_MOST - 1)))).toVar('swgBakeLn');
+    const own = wide > 1 ? line.div(int(wide)) : line;
+    const ln = vec4(LINES.element(min(own, int(BAKE_LINES_MOST - 1)))).toVar('swgBakeLn');
     const row = ln.x.lessThan(0.5);
-    const at = int(ln.y);
+    const at = wide > 1 ? int(ln.y).add(line.mod(int(wide))).add(int(BAKE_N - (wide - 1) / 2)).mod(int(BAKE_N)) : int(ln.y);
     const i = select(row, a, at).toVar('swgBakeI');
     const j = select(row, at, a).toVar('swgBakeJ');
-    return { i, j, k, ok: float(line).lessThan(B.bk3.x) };
+    return { i, j, k, ok: float(own).lessThan(B.bk3.x) };
   };
   /** A stored cell's lattice offset from its grid's centre (`bakeRelOf`), in cells. */
   const relOf = (i: Any, cm: Any): Any => float(i.sub(int(cm)).add(int(3 * half)).mod(int(BAKE_N)).sub(int(half)));
@@ -1733,7 +1741,35 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
       storageTexture3D(RP, ivec3(t.i, t.j, k), out).toWriteOnly().toStack();
     });
   })().computeKernel([64]);
-  return { dens, depth };
+
+  // ---- the light
+  const RT = texture3D(RP);
+  const CS1 = g(SUN_U.cs1);
+  const L4 = g(u.l4);
+  const light = Fn(() => {
+    const t = texelOf(BAKE_N * BAKE_L.depth, BAKE_LIGHT_WIDE);
+    If(t.ok, () => {
+      const out = vec4(0, 0, 0, 0).toVar('swgBakeLOut');
+      const N = int(BAKE_N);
+      // Whether channels 2 and 3 hold the clouds' own here, and the far grid's slice they are worked from.
+      const clouds = t.k.greaterThanEqual(int(BAKE_L.cloudsAt)).toVar('swgBakeLc');
+      const kf = select(clouds, t.k.sub(int(BAKE_L.cloudsAt)), t.k).toVar('swgBakeLk');
+      const by = vec4(CS1.w, CS1.w, select(clouds, L4.x, CS1.w), CS1.w).negate().toVar('swgBakeLs');
+      for (let b = -1; b <= 1; b++) {
+        for (let a = -1; a <= 1; a++) {
+          const w = (a === 0 ? 1 - 2 * BAKE_SOFT : BAKE_SOFT) * (b === 0 ? 1 - 2 * BAKE_SOFT : BAKE_SOFT);
+          const i = t.i.add(int(BAKE_N + a)).mod(N).toVar(`swgBakeLi${a + 1}${b + 1}`);
+          const j = t.j.add(int(BAKE_N + b)).mod(N).toVar(`swgBakeLj${a + 1}${b + 1}`);
+          const d = vec4(RT.load(ivec3(i, j, t.k))).toVar(`swgBakeL${a + 1}${b + 1}`);
+          const f = vec4(RT.load(ivec3(i, j, kf))).toVar(`swgBakeLf${a + 1}${b + 1}`);
+          const e = exp(vec4(d.x, d.y, select(clouds, f.w, f.z.add(f.w)), f.w).mul(by)).toVar(`swgBakeLe${a + 1}${b + 1}`);
+          out.addAssign(vec4(e.x, e.y, e.z, select(clouds, f.w.mul(L4.x), e.w)).mul(w));
+        }
+      }
+      storageTexture3D(BAKE_PICTURES.light, ivec3(t.i, t.j, t.k), out).toWriteOnly().toStack();
+    });
+  })().computeKernel([64]);
+  return { dens, depth, light };
 }
 
 // ---------------------------------------------------------------- the march's graph
@@ -1789,8 +1825,8 @@ export interface MarchSources {
   face: CloudMapFace;
   /** The one model: his noise set, which the cut reads (made with the clouds' first graphs, baked behind the loading screen). */
   recipe: RecipeNoise;
-  /** Row 24a's item 3: the bake's depths picture, read by a bake program alone (`MarchVariant.bake`). */
-  bake?: THREE.Texture;
+  /** Row 24a's item 3: the bake's pictures, read by a bake program alone (`MarchVariant.bake`): its depths and its light (`BAKE_PICTURES`). */
+  bake?: { readonly depths: THREE.Texture; readonly light: THREE.Texture };
 }
 
 /**
@@ -1963,9 +1999,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const T11 = g(u.t11);
   // The near fog's reach (`t14.x`, the near cut's floor) and the far steps (`t14.yzw`).
   const T14 = g(u.t14);
-  // Row 24a's item 3: the bake's depths and its frame, bound by a bake program alone (today's programs bind nothing more).
-  if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its picture must be handed in');
-  const BKT = v.bake > 0 ? texture3D(s.bake) : null;
+  // Row 24a's item 3: the bake's depths, its light and its frame, bound by a bake program alone (today's programs bind nothing more).
+  if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its pictures must be handed in');
+  const BKT = v.bake > 0 ? texture3D(s.bake!.depths) : null;
+  const BKL = v.bake > 0 ? texture3D(s.bake!.light) : null;
   const BK = v.bake > 0 ? bakeUniformNodes(g) : (null as unknown as BakeNodes);
   // The extinction and the light by depth's dials (the shape proof's).
   const PL4 = g(u.pl4);
@@ -2493,9 +2530,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           });
           // Row 24a's item 3, the light bake: the depth past the live steps (a tenth of the reach to the reach) for every layer at once, one
           // read of the bake's grids at the lit sample, into the light march's depth; and (wave 7) the far grid's depth from the reach to
-          // the top, G, kept apart for the light's far part below, never in that depth (the octaves, the glow and the sunward sky keep the
-          // live steps and R alone, as before).
-          const bk = v.bake > 0 ? bakeReadNodes(BKT, BK, p, y) : null;
+          // the top, G, and what of the light it lets through, kept apart for the light's far part below, never in that depth (the octaves,
+          // the glow and the sunward sky keep the live steps and R alone, as before).
+          const bk = v.bake > 0 ? bakeReadNodes(BKT, BKL, BK, p, y) : null;
           if (bk !== null) tau.addAssign(bk.r);
           // Each body's light at the sample's own height through the air, through the cloud by the light march's depth: the
           // octaves' falls worked once a sample for every body, each body's phases its ray's (the look wave, round 1).
@@ -2533,26 +2570,29 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // height over pi).
           let deepB: Any = bodies.mul(float(deepLightOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, falls[0])).mul(L13.z)).toVar('swgCloudDeepB');
           // Wave 7, the light's far part (a bake program's alone; today's program carries none of it). G times its strength ("On lower
-          // clouds" times the light's held height, L4.x) takes the direct beam, e^(-sG) (his answer: never delta-scaled), on the octaves
+          // clouds" times the light's held height), sG, takes the direct beam, e^(-sG) (his answer: never delta-scaled), on the octaves
           // and the glow alike (`Ls`), chosen by that depth, sG over nought, so at the strength's nought and wherever nothing lies
-          // past the reach the light is today's to the bit (a choice, never a product by e^(-0), which a card need not make one; G is
-          // read from the bake, never under nought). The light that came through it scattered (`farDiffuseOf`, the two-stream's difference
-          // form at the droplets' g, its numbers `writeDials`' L5.x, L5.z, L5.w) takes the same bodies' light as the beam (both suns toward
-          // white by `sunNeutral` and the moon by `moonLight`) times L7.w (`longDiffuse` times the light's height over pi, nought with the
-          // strength), and stands beside the sky's light below, never under it ("Sky light under higher clouds" would count the same deck
-          // twice), chosen by its gain and sG alike.
+          // past the reach the light is today's to the bit (a choice, never a product by e^(-0), which a card need not make one; it is
+          // read from the bake, never under nought). Both numbers are the bake's (`bk.e`, `bk.g`): worked in each far cell and blended
+          // after by the same weights, so a far cloud's shadow falls off over the cells and not along them.
+          // The light that came through it scattered (`farDiffuseOf`: what the beam lost, on the two-stream's curve
+          // at the droplets' g, its numbers `writeDials`' L5.x, L5.z, L5.w) takes the same bodies' light as the beam (both suns toward
+          // white by `sunNeutral` and the moon by `moonLight`) times L7.w (`longDiffuse` times the light's height over pi), and stands
+          // beside the sky's light below, never under it ("Sky light under higher clouds" would count the same deck twice), chosen by its
+          // gain and sG alike.
           let LsF: Any = Ls;
           let underDecks: Any = null;
           let underOn: Any = null;
           if (bk !== null) {
-            const sG = bk.g.mul(L4.x).toVar('swgCloudFarG');
-            const eG = exp(sG.mul(-1)).toVar('swgCloudFarT');
+            const sG = bk.g;
+            const eG = bk.e;
             LsF = select(sG.greaterThan(0), Ls.mul(eG), Ls).toVar('swgCloudLsF');
             const kd = float(farDiffuseOf(LIGHT_NODE, L5.x, L5.z, L5.w, tau, sG, eG)).mul(L7.w);
             underDecks = bodies.mul(kd).toVar('swgCloudFarD');
             underOn = L7.w.greaterThan(0).and(sG.greaterThan(0));
             // (Wave 7c: the deep light comes through the far cloud as the beam does, e^(-sG), chosen on the same depth; where the curve is
-            // the larger, the light under decks then makes the whole the curve at tau + sG, so more far cloud only dims it.)
+            // the larger, the light under decks then makes the whole what the cells' own curves at tau + sG blend to, so more far cloud
+            // only dims it.)
             deepB = select(sG.greaterThan(0), deepB.mul(eG), deepB).toVar('swgCloudDeepF');
           }
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
@@ -2631,11 +2671,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   // (Its pictures: the scene's depth and its see-through layer (the cabin wave's inside mark), the blue noise of the far jitter and tiles'
   // turns, the curl, the map's rings near and far and their third slices, the storms' pages, his recipe's shape, detail and curl, the air's
-  // transmittance and multiple-scattering tables, and a bake program's bake: by its code 14 textures and 11 samplers, a bake program 15
-  // and 12 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The count is the
-  // program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the start until
-  // then; nothing draws by it. The start, C2's 15 and 13, was counted before three layers took two noise volumes from the march; the
-  // census replaces it once the march lands.)
+  // transmittance and multiple-scattering tables, and a bake program's depths and light: by its code 14 textures and 11 samplers, a bake
+  // program 16 and 13 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The
+  // count is the program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the
+  // start until then; nothing draws by it.)
   return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue, see } });
 }
 
@@ -2792,14 +2831,15 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 // ---------------------------------------------------------------- the pass
 
 /**
- * Row 24a's item 3: whether this device draws the bake's program (one texture more in the march, `gpuLimits.ts`). A device held to the
- * defaults keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
- * `MARCH_BINDINGS` (its start until its text is counted as its programs land), plus the bake's picture and its
- * sampler, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
+ * Row 24a's item 3: whether this device draws the bake's program (two textures more in the march, `gpuLimits.ts`). A device without room
+ * for them keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
+ * `MARCH_BINDINGS` (its start until its text is counted as its programs land), plus the bake's pictures and their
+ * samplers, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
  * the bake's program (16 textures, 14 samplers) came to fit a device held to WebGPU's default 16 textures, which drew without it until
  * then. C2's fix kept it from such a device so that wave changed no look; after C3 the owner gave weaker GPUs the bake (8 December), so
  * the decision is the programs' real count alone: today every grant a WebGPU device can have (16 textures and 16 samplers a stage at the
- * least) draws it, and a march that grows past the room says so here, not a number held beside it.
+ * least) draws it, the least with no texture to spare since the bake's light (16 of 16), and a march that grows past the room says so
+ * here, not a number held beside it.
  */
 export function bakeFits(): boolean {
   const M = MARCH_BINDINGS;
@@ -3025,7 +3065,7 @@ export class GpuCloudPass implements FxPass {
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
-      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
+      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
       this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
       this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
@@ -3192,6 +3232,8 @@ export class GpuCloudPass implements FxPass {
     I[13] = T.openness;
     // (Row 24a's close: behind the loading screen a frame that finds the grids not valid bakes them whole.)
     I[15] = BAKE_QUICK.screen;
+    // (The clouds' shadow's strength goes into each cell's light as it is baked, so it is written before the bake.)
+    SUN_U.cs1.w = CLOUD_SHADOW_TUNE.strength;
     writeBakeFrame();
     return c.frame(this.renderer);
   }
@@ -3230,7 +3272,7 @@ export class GpuCloudPass implements FxPass {
   private bakeComputesReady(): Promise<void> {
     if (!this.bakeC) {
       const c = bakeComputes(CLOUD_U, { noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! });
-      this.bakeC = new CloudBake(c.dens, c.depth);
+      this.bakeC = new CloudBake(c.dens, c.depth, c.light);
     }
     return this.bakeC.compile(this.renderer).catch(() => {});
   }
@@ -3265,8 +3307,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Row 24a's item 8's check (debugging's): `frames` frames waited out, then the check's grid (`sunCheckCompute`, built and compiled at
-   * its first ask) dispatched at the plane's world height `y` (NaN: 2 m under the camera) and read back: (the truth's depth, the bake's,
-   * 0, 0) a point, `SUN_CHECK_N`² of them, with the frame's numbers it was made at.
+   * its first ask) dispatched at the plane's world height `y` (NaN: 2 m under the camera) and read back: (the truth's depth, what the
+   * bake lets through, 0, 0) a point, `SUN_CHECK_N`² of them, with the frame's numbers it was made at.
    */
   async sunCheck(o: { spacing?: number; y?: number; steps?: number; foot?: number; frames?: number; twin?: boolean }): Promise<Record<string, unknown>> {
     if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return { none: 'the clouds are not built' };
@@ -3294,7 +3336,7 @@ export class GpuCloudPass implements FxPass {
     ck1.x = Number.isFinite(span[1]) ? span[1] : 0;
     ck1.y = SUN_CHECK_REACH * (sc > 0 ? sc : 1);
     r.compute(this.sunCheckC, [(SUN_CHECK_N * SUN_CHECK_N) / 64, 1, 1]);
-    // (With `twin`: the bake's depths read back in the same turn, before any frame moves them, and the frame's numbers kept.)
+    // (With `twin`: the bake's light read back in the same turn, before any frame moves it, and the frame's numbers kept.)
     const halfOf = (raw: Any, count: number): Float32Array => {
       const h = new Uint16Array(raw.buffer, raw.byteOffset, count);
       const out = new Float32Array(count);
@@ -3303,7 +3345,7 @@ export class GpuCloudPass implements FxPass {
     };
     const kept = o.twin === true ? [SUN_U.cs0, SUN_U.cs1, BAKE_U.bk0, BAKE_U.bk1, BAKE_U.bk2, BAKE_U.bk3].map((x) => x.clone()) : null;
     const checkRead = r.backend.copyTextureToBuffer(sunCheckPictureOf(), 0, 0, SUN_CHECK_N, SUN_CHECK_N, 0);
-    const bakeReads = kept && BAKE_PICTURES.depths ? Array.from({ length: BAKE_R.depth }, (_, k) => r.backend.copyTextureToBuffer(BAKE_PICTURES.depths, 0, 0, BAKE_N, BAKE_N, k)) : [];
+    const bakeReads = kept ? Array.from({ length: BAKE_L.depth }, (_, k) => r.backend.copyTextureToBuffer(BAKE_PICTURES.light, 0, 0, BAKE_N, BAKE_N, k)) : [];
     const v = halfOf(await checkRead, SUN_CHECK_N * SUN_CHECK_N * 4);
     const out: Record<string, unknown> = { n: SUN_CHECK_N, spacing: ck.x, y: ck.y, steps: ck.z, foot: ck.w, camera: [SUN_IN[0], SUN_IN[1], SUN_IN[2]], light: [SUN_IN[6], SUN_IN[7], SUN_IN[8]], span: [span[0], span[1]], bakeWhole: SUN_IN[9] > 0.5, values: v };
     if (kept) out.twin = await sunTwinAgainst(v, ck.x, ck.y, kept, await Promise.all(bakeReads), halfOf);
@@ -3337,7 +3379,7 @@ export class GpuCloudPass implements FxPass {
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
     let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
-      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES.depths };
+      const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
       bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
       bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
       jobs.push(this.bakeComputesReady());
@@ -3386,10 +3428,10 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const s = { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
     const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
-    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES.depths }, reads, calmOf(bakeVariantOf(bake))) : null;
+    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(bakeVariantOf(bake))) : null;
     // (The empty-air jump: each calm twin's own twin with the jump.)
     const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
-    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES.depths }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
+    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
     const prev = r.getRenderTarget();
     const jobs: Promise<unknown>[] = [];
     try {
@@ -3864,7 +3906,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES.depths : undefined }, p.reads, p.variant);
+    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES : undefined }, p.reads, p.variant);
     const ga = make(a);
     const gb = make(b);
     const jobs: Promise<unknown>[] = [];

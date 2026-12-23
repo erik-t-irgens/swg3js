@@ -18,24 +18,32 @@ const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 /**
  * `rel` (from the repository's root) as it stood at `rev` (by default `PASS_BASE`), imported; null where git cannot answer.
  * Its relative imports and its imports of three are pointed at today's tree, so a module that imports three shares the
- * very instance the test does (a scratch folder has no `node_modules` to find it in).
+ * very instance the test does (a scratch folder has no `node_modules` to find it in). `beside` names the files (from the
+ * root too) it imports that must be the old ones as well, where today's no longer hold what it asks of them.
  */
-export async function atBase<T>(rel: string, rev: string = PASS_BASE): Promise<T | null> {
-  let text: string;
+export async function atBase<T>(rel: string, rev: string = PASS_BASE, beside: readonly string[] = []): Promise<T | null> {
+  const old = [rel, ...beside];
+  const texts: string[] = [];
   try {
-    text = execFileSync('git', ['show', `${rev}:${rel}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n');
+    for (const r of old) texts.push(execFileSync('git', ['show', `${rev}:${r}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n'));
   } catch {
     return null;
   }
-  const from = dirname(resolve(REPO, rel));
-  const out = text
-    .replace(/from '(\.\.?\/[^']+)'/g, (_m, p: string) => `from '${pathToFileURL(resolve(from, p)).href}'`)
-    .replace(/from '(three(?:\/[^']*)?)'/g, (_m, p: string) => `from '${import.meta.resolve(p)}'`);
   const dir = mkdtempSync(join(tmpdir(), 'swg3js-at-base-'));
-  const file = join(dir, rel.split('/').pop()!);
-  writeFileSync(file, out);
+  const fileOf = (r: string): string => join(dir, r.split('/').pop()!);
+  old.forEach((r, i) => {
+    const from = dirname(resolve(REPO, r));
+    const out = texts[i]
+      .replace(/from '(\.\.?\/[^']+)'/g, (_m, p: string) => {
+        const to = resolve(from, p);
+        const its = old.find((o) => resolve(REPO, o) === to);
+        return `from '${pathToFileURL(its === undefined ? to : fileOf(its)).href}'`;
+      })
+      .replace(/from '(three(?:\/[^']*)?)'/g, (_m, p: string) => `from '${import.meta.resolve(p)}'`);
+    writeFileSync(fileOf(r), out);
+  });
   try {
-    return (await import(pathToFileURL(file).href)) as T;
+    return (await import(pathToFileURL(fileOf(rel)).href)) as T;
   } finally {
     // Evaluated once imported, so the scratch copy can go: nothing reads the file again.
     rmSync(dir, { recursive: true, force: true });
