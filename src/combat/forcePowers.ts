@@ -118,7 +118,7 @@ export const POWERS: PowerDef[] = [
   // INVENTED: the game's own "force throw" set is the one that drags a body about, which is what
   // Pull does here.
   { id: 'pull', name: 'Force Pull', cost: '20', kind: 'tap', blurb: 'Drags everything ahead of you to your feet.', sound: once('throw'), fx: { expect: 'throw', place: 'self', source: 'game' } },
-  { id: 'lightning', name: 'Force Lightning', cost: '18/s', kind: 'hold', blurb: 'A bolt at whatever is nearest ahead, hurting it while it lasts.', sound: { start: 'sound/pl_force_lightning_begin.snd', loop: 'sound/pl_force_lightning_lp.snd', end: 'sound/pl_force_lightning_end.snd' }, fx: { expect: 'lightning_start', place: 'hand', source: 'invented', note: "the eleven lightning particles are under names no client effect reaches, so which is the hand's and which the strike's is ours" } },
+  { id: 'lightning', name: 'Force Lightning', cost: '18/s', kind: 'hold', blurb: 'Hurts whatever is nearest ahead while it lasts.', sound: { start: 'sound/pl_force_lightning_begin.snd', loop: 'sound/pl_force_lightning_lp.snd', end: 'sound/pl_force_lightning_end.snd' }, fx: { expect: 'lightning_start', place: 'hand', source: 'invented', note: "the eleven lightning particles are under names no client effect reaches, so which is the hand's and which the strike's is ours" } },
   { id: 'drain', name: 'Force Drain', cost: '10/s', kind: 'hold', blurb: 'Draws life out of what is nearest ahead and into you.', sound: lasting('weaken'), fx: { expect: 'weaken', place: 'hand', source: 'game' } },
   { id: 'grip', name: 'Force Grip', cost: '12/s', kind: 'hold', blurb: 'Lifts the creature under the crosshair and holds it in the air, choking it; let go to throw it.', sound: lasting('choke'), fx: { expect: 'choke', place: 'target', source: 'game' } },
   { id: 'repulse', name: 'Force Repulse', cost: '40', kind: 'tap', blurb: 'A blast in every direction that throws everything near you away.', sound: once('blast'), fx: noFx('the client effect names a sound and no particle: the blast is ours and is what it always was') },
@@ -172,7 +172,7 @@ export interface PowerFxRow {
    * nothing for carries no file and says what it looked for.
    */
   parts?: PowerFxPart[];
-  /** The beam appearance this power is drawn with, a row of the block's own `beams`. */
+  /** The beam appearance the client draws this power with, a row of the block's own `beams`; none is drawn here. */
   beam?: string | null;
   /** The sound the client effect names. */
   sound?: string | null;
@@ -197,8 +197,8 @@ export interface PowerFxPart {
 
 /**
  * The block as the weapons pack carries it: the powers themselves, and beside them everything the
- * command read on the way (every Force particle, every client effect, every beam appearance), which
- * the beam pool reads for its own picture and which nothing here needs.
+ * command read on the way (every Force particle, every client effect, every beam appearance). Of
+ * those only the beams' own two ends are read here (`viaBeam`); no beam is drawn.
  */
 export interface ForcePowersPack {
   version?: number;
@@ -223,15 +223,15 @@ export interface PowerEffect {
   cast: PowerPart | null;
   hold: PowerPart | null;
   land: PowerPart | null;
-  /** The beam appearance the power is drawn with, when it has one; the beam pool's, never placed here. */
+  /** The beam appearance the client draws the power with, when it has one; none is drawn here. */
   beam: string | null;
   sound: string | null;
   /** The pack's word: 'game', 'invented' or 'none'. */
   source: string;
   note: string | null;
   /**
-   * Parts left to the beam pool: a beam appearance names the effect at each of its own two ends and
-   * plays them itself, so a row whose parts are those very files must not place them a second time.
+   * Parts that belong to the beam: a beam appearance names the effect at each of its own two ends,
+   * and a row whose parts are those very files does not place them. They wait for the beam's remake.
    */
   viaBeam: number;
 }
@@ -340,9 +340,9 @@ export function adoptPowerEffects(block: unknown): boolean {
     const expect = fx.expect;
     const row = rows.find((r) => r.power === def.id) ?? (expect ? rows.find((r) => r.name === expect || r.power === expect) : undefined);
     if (!row) continue;
-    // What the row's own beam plays at its two ends. The beam pool holds those itself for as long
-    // as the beam lasts, so a part that *is* one of them is the pool's and is counted, not placed:
-    // placed here as well, the lightning's start would stand at the hand twice.
+    // What the row's own beam plays at its two ends. A part that *is* one of them belongs to the
+    // beam and is counted, not placed: the beam is not drawn, and its sparks alone at the hand and on
+    // the target would be a look nobody chose. Whatever draws the beam next places its own ends.
     const ends = row.beam ? beams[row.beam] : undefined;
     const got: PowerEffect = { cast: null, hold: null, land: null, beam: row.beam ?? null, sound: row.sound ?? null, source: typeof row.source === 'string' ? row.source : fx.source, note: row.note ?? fx.note ?? null, viaBeam: 0 };
     for (const part of row.parts ?? []) {

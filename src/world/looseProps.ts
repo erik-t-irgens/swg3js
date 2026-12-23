@@ -508,7 +508,7 @@ class LoosePropPool {
   }
 }
 
-/** The world's props while a world is loaded. One at a time, as the Force's beams and the nebulae are. */
+/** The world's props while a world is loaded. One at a time, as the nebulae are. */
 let current: LoosePropPool | null = null;
 
 /** What the world hands over when it builds the pool: what the pool needs, and nothing of the world's shape. */

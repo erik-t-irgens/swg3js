@@ -392,7 +392,7 @@ function readOne(file: string, text: string, out: SourceHelpers): void {
   ok(['teleport', 'perf', 'hud', 'advance', 'windows'].every((k) => keys.has(k)), 'the ones every test leans on among them');
   const hung = keys.size - found.literal.keys;
   ok(hung >= 10, `and the helpers hung on it afterwards are found too (${hung}: the session's, the sabers', the marks', ...)`);
-  ok(keys.has('debugMenu') && keys.has('sabers') && keys.has('nebulae') && keys.has('galaxy') && keys.has('forceLightning'), "the debug menu's own handle among them, and the modules' own");
+  ok(keys.has('debugMenu') && keys.has('sabers') && keys.has('nebulae') && keys.has('galaxy') && keys.has('distant'), "the debug menu's own handle among them, and the modules' own");
   ok(found.unreadable.length === 0, `nothing is hung on the toolbox in a way the reader cannot name${found.unreadable.length ? `: ${found.unreadable.join('; ')}` : ''}`);
   ok(knobs.size >= 6 && knobs.has('__sharedDay') && !knobs.has('__stats') && !knobs.has('__character'), `the window's own knobs are found, and the plain objects on it are not (${[...knobs.keys()].join(', ')})`);
 

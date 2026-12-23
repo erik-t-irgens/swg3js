@@ -228,7 +228,6 @@ import { itemInfo, itemSwatch, wardrobeIndex, WEAPON_ORDER, type ItemContext } f
 import { GRAPPLE_RIG, OFF_HAND_CLASSES, firstItems, isOwnedKind, lookWithoutGarments, normalizeOwned, outfitTints, partToItemId, pickedTint, slotRank, slotWords, speciesWords, starterOutfit, type OwnedKind } from './core/inventory';
 import { ForceUi } from './ui/forceUi';
 import { DEFAULT_LOADOUT, POWERS, forceFxReport, type ForceFxTune } from './combat/forcePowers';
-import { setForceBeamLook } from './combat/forceLightning.ts';
 import { DEFAULT_GADGETS, GADGETS } from './combat/gadgets';
 import { RAGDOLL } from './combat/ragdoll';
 import { WeaponCatalogue, type WeaponDef } from './player/weapons';
@@ -547,7 +546,7 @@ import { SWAY_TUNE, setSwayTune, swayModel, swayReport, swaySelfTest, type SwayT
 import { FAR_CARD_RULE, FAR_CARD_TUNE, FAR_CARDS_ON, GRASS_CAST, GRASS_ON, GRASS_STATS, GRASS_STUDY, GRASS_SWAY, GRASS_TUNE, GRASS_UNIFORMS, setFarCardTune, setGrassTune, writeGrassUniforms, type FarCardKnob, type GrassKnob } from './world/grass.ts';
 import { GRASS_SHADOW_TUNE, setGrassShadowTune, type GrassShadowTune } from './world/grassMath.ts';
 import { SHADOW_CASTER_TUNE, setShadowCasterTune, type ShadowCasterTune } from './world/shadowCasters.ts';
-import { FLORA_KEYS, consoleToSettings, floraHeldNote, floraOverrides, floraReachBack, floraTunesFrom, type ConsoleSetting, type FloraHelper } from './world/floraSettings.ts';
+import { FLORA_KEYS, GRASS_ROWS, consoleToSettings, floraHeldNote, floraOverrides, floraReachBack, floraTunesFrom, type ConsoleSetting, type FloraHelper } from './world/floraSettings.ts';
 import { grassShadowSelfTest } from './world/grassSelfTest.ts';
 import { BASIN_WATER_TUNE } from './world/basinWater.ts';
 import { FOUNTAIN_SPRAY_TUNE } from './world/particleDraw.ts';
@@ -3487,13 +3486,6 @@ class App {
       };
       this.world.npcs?.attach(this.world.npcDeps);
       if (c) console.info(`weapons: ${c.weapons.length} on the rack, ${c.skipped.length} left out`);
-      // The Force beam's own appearance out of the weapons pack (a `.ltn`, FORM LEFX, converted
-      // beside the powers' particles, keyed by its own file name in the pack's `powers.beams`).
-      // The catalogue and the first world's load race each other, so this both keeps it for the
-      // next world and gives it to a pool that is already up; a texture is not part of a program's
-      // key, so the swap compiles nothing, and the look's own two particles are prepared before
-      // the pool takes it.
-      setForceBeamLook((c?.manifest as { powers?: { beams?: Record<string, unknown> } } | undefined)?.powers?.beams?.force_lightning ?? null, (file) => `${import.meta.env.BASE_URL}assets-private/weapons/${file}`);
       // The peers' weapons waiting for the rack go in their hands now (remotes is assigned later in the constructor).
       this.remotes?.refreshHeld();
     });
@@ -5695,6 +5687,8 @@ class App {
         return out;
       },
       roomAir: (opts?: RoomAirDebugOptions) => {
+        // Its step is not run there (`drawFrameRouted`), so there is nothing to list and nothing a knob would move.
+        if (GPU.webgpu) return { webgpu: "not on WebGPU yet: the rooms' motes, beams and lamp glow are not worked out or drawn, and no option here does anything" };
         const d = opts ? this.roomAir.debug(opts) : this.roomAir.describe();
         const pass = this.postfx?.describe().passes.find((p) => p.id === 'lightShafts') ?? null;
         return { ...d, effects: !!this.postfx, pass };
@@ -6757,7 +6751,7 @@ class App {
           ...(pageNotes.length ? { notes: pageNotes } : {}),
           sway: { ...GRASS_SWAY, stiff: GRASS_SWAY.stiff.source },
           roadsClearFlora: TERRAIN_GROUND_TUNE.roadsClearFlora,
-          world: setup ? { pictures: setup.file.layers, near: [...setup.file.shaders.values()].filter((e) => e.near).length, far: [...setup.file.shaders.values()].filter((e) => e.far).length, tiling: { ...setup.near } } : !GRASS_ON ? 'not loaded: the escape hatch is set for this load' : 'none (this world plants no radial flora, or its pack has no radial pictures: run the radial pass)',
+          world: GPU.webgpu ? 'not loaded: the grass is not on WebGPU yet' : setup ? { pictures: setup.file.layers, near: [...setup.file.shaders.values()].filter((e) => e.near).length, far: [...setup.file.shaders.values()].filter((e) => e.far).length, tiling: { ...setup.near } } : !GRASS_ON ? 'not loaded: the escape hatch is set for this load' : 'none (this world plants no radial flora, or its pack has no radial pictures: run the radial pass)',
           ...(r ? { chunks: r.chunks, built: r.built, draws: r.draws, tufts: r.tufts, tuftsInReach: r.inReach, tuftsInView: r.inView, reach: r.reach, fillScreens: r.fillScreens } : {}),
           study: GRASS_STUDY[this.world.planet.id]?.tufts ? { tuftsInRingMean: GRASS_STUDY[this.world.planet.id].tufts[0], p90: GRASS_STUDY[this.world.planet.id].tufts[1] } : null,
           builds: s.builds,
@@ -6790,6 +6784,7 @@ class App {
           settings: { farCards: this.settings.farCards, farCardReach: this.settings.farCardReach },
           overrides: { reach: FAR_CARD_TUNE.reach },
           ...(pageNotes.length ? { notes: pageNotes } : {}),
+          ...(GPU.webgpu ? { world: 'not loaded: the far tree cards are not on WebGPU yet' } : {}),
           ...(r ?? {}),
           study: GRASS_STUDY[this.world.planet.id]?.far ? { inRingMean: GRASS_STUDY[this.world.planet.id].far[0], p90: GRASS_STUDY[this.world.planet.id].far[1], note: 'the research counted the far tiling\'s whole ring; ours starts where our own trees stop' } : null,
           builds: s.farBuilds,
@@ -10476,7 +10471,7 @@ class App {
        * 1 })` also plays the sounds a placed effect's own emitters name (which are left to the
        * power's own voice, so that a particle naming the sound its client effect already named is
        * not heard twice), and `hitEvery`, `handAhead`, `handUp`, `selfUp` and `targetShare` are the
-       * rest. The beams themselves are `__debug.forceLightning()`.
+       * rest. No beam is drawn: `beam` is only the client's own name for it.
        */
       powers: (ids?: (string | null)[] | Partial<ForceFxTune>) => {
         if (Array.isArray(ids)) this.setSkills('jedi', ids);
@@ -15518,6 +15513,8 @@ class App {
     // On WebGPU (the GPU port's step 3) the effects, the volumetrics and the far rings are not drawn yet: their rows say so.
     // From step 6 the Effects setting and the rows of the passes ported move as on WebGL (`GPU.rt.chain.knobPorted`).
     if (GPU.webgpu && ((isFxSettingKey(key) && !GPU.rt!.chain.knobPorted(key)) || key.startsWith('vol') || key === 'farCardsHorizon')) return { off: GPU.rt!.chain.knobWhy(key) ?? 'not on WebGPU yet' };
+    // The grass's and the far tree cards' rows: neither is loaded or drawn there, so they would move nothing.
+    if (GPU.webgpu && GRASS_ROWS.has(key)) return { off: 'not on WebGPU yet' };
     // The far rings are on WebGPU from the port's step 5, unless their part was left out at load (localStorage['swg.gpu.rings'] = '0').
     if (GPU.webgpu && key === 'farRings' && GPU.rt!.look({}).rings !== true) return { off: 'left out at load on WebGPU (swg.gpu.rings)' };
     // The far tiles' radius while the rings stand in their place (the horizon pass): their reach is the Terrain distance.
@@ -25463,7 +25460,9 @@ class App {
     if (GPU.webgpu) ra.bufferHeight = GPU.rt!.taa.sceneSize(this.roomAirBuffer).y;
     else ra.bufferHeight = this.renderer.getDrawingBufferSize(this.roomAirBuffer).y;
     perf.begin(SEC.roomAir);
-    this.roomAir.update(ra);
+    // Neither the motes nor the light shafts, its only readers, are on WebGPU: nothing is worked out for them there, and its
+    // `frame` stays null.
+    if (!GPU.webgpu) this.roomAir.update(ra);
     perf.end(SEC.roomAir);
     const info = this.renderer.info.render;
     // Every renderer.render() resets these, so sum them as the passes go by.

@@ -35,6 +35,9 @@ export interface FloraSettings {
 /** Every flora setting's key, in the page's order. */
 export const FLORA_KEYS: readonly (keyof FloraSettings)[] = ['grass', 'grassReach', 'grassDensity', 'farCards', 'farCardReach', 'farCardsHorizon', 'floraPlantReach', 'floraTreeReach', 'floraTreeShadows', 'floraPlantShadows', 'grassShadows', 'grassTakesShadows', 'farCardShadows', 'leafShadows'];
 
+/** The rows that move the grass or the far tree cards alone, neither of which is loaded or drawn on WebGPU: greyed there. */
+export const GRASS_ROWS: ReadonlySet<string> = new Set<keyof FloraSettings>(['grass', 'grassReach', 'grassDensity', 'farCards', 'farCardReach', 'grassShadows', 'grassTakesShadows', 'farCardShadows']);
+
 /**
  * The ends the page's controls and the console both read, all ours. The far cards' scale starts at 1: their own end
  * is 500 to 1000 m, and below it a quarter or a half of that falls inside the detailed ground, where at the default

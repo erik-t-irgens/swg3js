@@ -967,9 +967,8 @@ export interface FireLookTaken {
  * manager, and make that file ready before anybody can be set alight.
  *
  * **It is called twice on purpose**, and the second call is not a belt. The rack is fetched once at
- * boot and the first world's load races it -- `main.ts` says exactly that where the Force beam's own
- * look has the same problem, and `jedi.ts` re-runs `prepareForceEffects` when the rack lands for the
- * same reason. A load that reached this with no rack in hand would otherwise stand at "no fire" for
+ * boot and the first world's load races it -- `jedi.ts` re-runs `prepareForceEffects` when the rack
+ * lands for the same reason. A load that reached this with no rack in hand would otherwise stand at "no fire" for
  * the whole session on that planet and draw nothing for every burn, with the console line blaming a
  * pack that is perfectly good. So it is called at the world's load **and** where the rack lands.
  *

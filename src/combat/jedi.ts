@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { KICK_DAMAGE } from './saber';
 import { THROW } from './saberThrow';
 import { DEFAULT_LOADOUT, FORCE_FX, SLOT_ACTIONS, SLOT_COUNT, adoptPowerPack, noteForceFx, noteForceFxMissing, powerById, powerEffect, powerVoice, prepareForceEffects, type PowerDef, type PowerPart } from './forcePowers';
-import { holdForceBeam, releaseForceBeam } from './forceLightning.ts';
 import { sabers } from '../audio/saberSounds.ts';
 import type { Hittable, Kit, KitContext, KitSlot, Living, Resource } from './kit';
 import { nearestInCone, type ConeQuery } from './targets';
@@ -23,9 +22,6 @@ const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const a = new THREE.Vector3();
 const b = new THREE.Vector3();
-/** Where a held beam goes and where it ends, so the frame that draws one allocates nothing. */
-const beamDir = new THREE.Vector3();
-const beamEnd = new THREE.Vector3();
 /** The one transform, turn, place and direction a placed effect is built from; kept, never made in a frame. */
 const fxM = new THREE.Matrix4();
 const fxQ = new THREE.Quaternion();
@@ -598,13 +594,12 @@ export class JediKit implements Kit {
     if (this.protectActive && onFoot && player.hp < this.lastHp) this.landFx(ctx, 'protect', null, world.simTime, this.fxGuardClock);
     this.lastHp = player.hp;
 
-    // Lightning and Drain: a bolt at the nearest creature ahead, hurting it while the key is down;
-    // the drain gives what it takes back to the player.
+    // Lightning and Drain: the nearest creature ahead, hurt while the key is down; the drain gives
+    // what it takes back to the player.
     this.lightningActive = lightning;
     this.drainActive = drain;
     if (lightning || drain) {
       res.value -= (drain ? 10 : 18) * dt;
-      cam.forward(tmp);
       const target = this.targetAhead(ctx, 26, 0.45);
       if (target) {
         const hurt = (drain ? 20 : 30) * dt;
@@ -617,48 +612,15 @@ export class JediKit implements Kit {
           target.knock?.(tmp2, 4);
         }
       }
-      // The beam is the world's own pool (`forceLightning.ts`), built and compiled behind the
-      // loading screen, so nothing is made on the frame the key goes down. Its near end borrows
-      // one pooled flash light on its own clock and its far end, given nothing struck, is a wall
-      // or the ground the pool finds by a ray of its own -- a beam never ends in the air.
-      //
-      // The frame is `fxFrame`, which is what every other effect in this file is placed with and
-      // is null on foot; `aboardFrame` is the kept struct behind it and is never cleared when the
-      // player steps off, so a beam given that would be drawn and cast in the last hull the player
-      // stood in. And everything handed to the pool must be in that one frame, exactly as
-      // `fxTransform` does for the powers' particles: aboard, `player.pos` already is the hull's,
-      // the camera's forward and a target's place are the world's and are carried in.
-      //
-      // Where the bolt leaves the hand is the very point a power's own effect at the hand is placed
-      // at, so the two are one number apiece and `__debug.powers({ handUp: 1.2 })` moves both.
-      const beamFrame = this.fxFrame;
-      beamDir.copy(tmp);
-      if (beamFrame) beamDir.transformDirection(this.intoFrame);
-      const start = tmp2.copy(player.pos).addScaledVector(beamDir, FORCE_FX.handAhead);
-      start.y += FORCE_FX.handUp;
-      let beamTo: THREE.Vector3 | null = null;
-      if (target) {
-        beamTo = beamEnd.copy(target.pos).setY(target.pos.y + target.halfHeight);
-        if (beamFrame) beamTo.applyMatrix4(this.intoFrame);
-      }
-      holdForceBeam({
-        owner: this,
-        style: drain ? 'drain' : 'lightning',
-        from: start,
-        dir: beamDir,
-        reach: 26,
-        to: beamTo,
-        frame: beamFrame,
-        exclude: player.body,
-      });
       // The game's own effects for a power that is held: what the row holds while the key is down
       // (the weaken on what is being drained), and what it plays where the power lands, on its own
-      // clock. What the power's *beam* plays at its two ends is the beam pool's and is never placed
-      // here (`viaBeam`), or the lightning's start would stand at the hand twice.
+      // clock. No beam is drawn between them until the Force's looks are made for WebGPU, and what
+      // the power's *beam* plays at its two ends is the beam's and is never placed here (`viaBeam`),
+      // so the lightning draws nothing.
       const held = drain ? 'drain' : 'lightning';
       this.holdFx(ctx, held, drain ? this.fxDrain : this.fxLightning, true, target);
       if (target) this.landFx(ctx, held, target, world.simTime, this.fxHeldClock);
-    } else releaseForceBeam(this);
+    }
     // Either key let go, or the other one taken up: the hand's effect goes with it.
     if (!lightning) this.dropFx(this.fxLightning);
     if (!drain) this.dropFx(this.fxDrain);
@@ -999,10 +961,6 @@ export class JediKit implements Kit {
     // was holding open goes with it, since nothing else will ever be told to end it.
     sabers.stopPowers();
     sabers.follow(null);
-    // And the beam, if one was being held: the pool's own step lets go of anything that merely
-    // stops asking (a Jedi who dies, or one whose panel takes the screen), but a kit that is going
-    // will never be stepped again.
-    releaseForceBeam(this);
     // And anything a lasting power was drawing: the effects player lives for the session, so a
     // standing effect nobody took down would go on playing where the kit last stood.
     this.dropAllFx();

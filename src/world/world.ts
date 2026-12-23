@@ -197,7 +197,6 @@ import { pairDialsFrom } from '../sky/stars.ts';
 // (the sky round's maker L, H) the sun's colour, brightness and size from the applied system, set before anything reads a sun
 import { clearSystemSuns, useSystemSuns } from '../sky/system/systemSuns.ts';
 import { groundPlacesMix } from '../sky/look/groundPlaces.ts';
-import { dropForceLightning, loadForceLightning, stepForceLightning } from '../combat/forceLightning.ts';
 import { dropLooseProps, loadLooseProps, loosePropAt, stepLooseProps } from './looseProps.ts';
 import { prepareForceEffects } from '../combat/forcePowers.ts';
 import { liveSettings } from '../core/settings.ts';
@@ -1465,7 +1464,9 @@ export class World {
     // A house of the owner's names its doors' styles and carries none of their numbers (Map-maker II's eleventh wave): they
     // are the player's own gallery pack's, asked only for a style a building's own table has not got.
     this.doors.moreStyles = () => galleryDoorStyles();
-    scene.add(this.chunkRoot, this.sun, this.sun.target, this.hemi, this.fill, this.fill.target, this.splashes.points, this.dust.points);
+    scene.add(this.chunkRoot, this.sun, this.sun.target, this.hemi, this.fill, this.fill.target);
+    // Neither is drawn on WebGPU (their GLSL has no stand-in there), and none is thrown (`emitRipples`, `emitDust`).
+    if (!GPU.webgpu) scene.add(this.splashes.points, this.dust.points);
     // What is added to the scene or the ground's root from here on is queued for the material scan (step 6).
     this.sceneAdds.watch(scene);
     this.sceneAdds.watch(this.chunkRoot);
@@ -2796,11 +2797,6 @@ export class World {
         for (const p of this.layoutStream.objects) if (p.radius >= 2 && !p.contained) this.terrain.addAnchor({ x: p.x, z: p.z, y: p.y, r: p.radius });
       }
     }
-    // The Force's own beams: a small pool built into the scene here, hidden, so the warm-up
-    // compiles it behind the loading screen and no beam is ever made on the frame a power is used.
-    // Every world has one, since a Jedi fights on the ground as well as in a ship.
-    await loadForceLightning(this, () => token === this.loadToken);
-    if (token !== this.loadToken) return null;
     // The Force powers' own effects, out of the weapons pack: their batches made hidden in the
     // scene and their textures uploaded here, so the warm-up compiles them behind the loading
     // screen and no power builds a program on the frame it is first used. The rack is the world's
@@ -3155,7 +3151,6 @@ export class World {
     this.dropNebulae();
     // Pass 2, wave 4b (maker C): the zone's volumes with its nebulae.
     if (GPU.webgpu) this.dropVolumes();
-    dropForceLightning(this);
     // The loose props go with the world they were stood in: their bodies out of the one Rapier
     // world (which outlives a planet and would otherwise keep two dozen of them for ever), their
     // materials forgotten by the portal set and the cascades, then freed.
@@ -5017,6 +5012,8 @@ export class World {
    * Spray stays on its own slower clock, since particles do not need the frame rate.
    */
   private emitRipples(dt: number, playerPos: THREE.Vector3): void {
+    // Neither the ripple field (`stepWaterSim` returns there) nor the spray is drawn on WebGPU.
+    if (GPU.webgpu) return;
     // A droplet thrown up out of a fountain falls back into the fountain, not through to the table under it.
     this.splashes.update(dt, (x, z) => {
       const table = this.terrain.waterHeightAt(x, z);
@@ -5140,6 +5137,7 @@ export class World {
    * in the colour of the ground there, none over water, none in the air.
    */
   private emitDust(dt: number): void {
+    if (GPU.webgpu) return; // not drawn there
     this.dust.update(dt);
     this.dustDue += dt;
     if (this.dustDue < 0.05) return;
@@ -6565,6 +6563,8 @@ export class World {
   private async loadGrass(pack: AssetPack, swg: SwgTerrain): Promise<void> {
     const token = this.loadToken;
     this.dropGrass();
+    // Neither is drawn on WebGPU (their GLSL has no stand-in there), so no picture is read and no tuft is planted.
+    if (GPU.webgpu) return;
     if (!GRASS_ON && !FAR_CARDS_ON) return;
     if (!swg.template.generator.radialGroup.childCount) return;
     const loaded = await loadRadialPack((f) => pack.bytes(f), World.anisotropy);
@@ -10405,6 +10405,7 @@ export class World {
    * replaced when its size moves and does not exist until its first shadow draw. Nothing allocated.
    */
   private syncGrassShadows(): void {
+    if (GPU.webgpu) return; // no grass there to read them
     const u = GRASS_UNIFORMS;
     const csm = this.csm;
     const r = this.renderer;
@@ -12665,8 +12666,6 @@ export class World {
     if (this.nebulae && this.camera) this.nebulae.update(dt, this.camera);
     // Pass 2, wave 4b (maker C): the Nebulae row (Off, Sheets, Volumes) shown, and the volumes' frame, in space on WebGPU.
     if (GPU.webgpu && this.spaceData) this.spaceNebulaFrame(camPos, dt);
-    // The Force's beams: the flicker, the flip-book and the fade of any one nothing is holding.
-    stepForceLightning(dt);
     // The loose props: the pose of any that is awake onto its mesh, the sleep rule, and any thrown
     // off the world put back on its stand. One asleep is not read at all.
     stepLooseProps(dt, playerPos);
@@ -12692,7 +12691,8 @@ export class World {
       stepWaterSim(this.renderer, cx, cz, Number.isNaN(basin) ? this.terrain.waterHeightAt(cx, cz) : basin, dt, this.camera.position.y);
     }
     this.emitDust(dt);
-    if (this.waterMaterials.length) updateWaterDepth(playerPos.x, playerPos.z, this.depthHeightAt);
+    // Read by the water's GLSL alone, which WebGPU never runs.
+    if (!GPU.webgpu && this.waterMaterials.length) updateWaterDepth(playerPos.x, playerPos.z, this.depthHeightAt);
     // The submerged roofs the depth window reads (Map-maker II's fifth wave), made again a few times a second while this world
     // has a lake of ours; nothing at all with none.
     if (this.ourLakeRows.length) this.stepRoofs(dt);
@@ -14460,6 +14460,7 @@ export class World {
       return w;
     };
     if (!field || !s || !this.horizonDrawn || !field.header || !swg) return why("the far ground's rings are not drawn here");
+    if (GPU.webgpu) return why('the far tree cards are not on WebGPU yet');
     if (!setup) return why('this world has no far tree cards (its radial pictures are not converted, or its terrain plants none)');
     const packId = this.packId;
     const json = await packJson(packId, HORIZON_CARDS_JSON, undefined, { probe: false });
@@ -16869,6 +16870,8 @@ export class World {
    * as a converted world's are (`loadGrass`), their source the paint's.
    */
   private async loadDemGrass(asset: AssetPack, src: PaintFloraSource, template: SwgTerrain['template']): Promise<void> {
+    // As `loadGrass`. Here and not round the call, where the mark the editor waits for is made (`df.grass`).
+    if (GPU.webgpu) return;
     const token = this.loadToken;
     if (!GRASS_ON && !FAR_CARDS_ON) return;
     const loaded = await loadRadialPack((f) => asset.bytes(f), World.anisotropy);
