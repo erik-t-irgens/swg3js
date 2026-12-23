@@ -362,7 +362,7 @@ export function farLightInto(dials: { longShadows: number; longDiffuse: number; 
   const s = Math.min(1, Math.max(0, dials.longShadows));
   out.g = g;
   out.mu = mu;
-  out.strength = s * mu;
+  out.strength = s; // (this look folder alone: without the sun-height rule, for the comparison)
   out.a = 0.5 + 0.75 * mu;
   out.c = 0.75 * (1 - g) * mu;
   out.d = 1 - g * g;
