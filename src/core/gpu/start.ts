@@ -480,6 +480,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     census: () => void censusNow(renderer),
     compileMark: () => warm.mark(),
     compiledSince: (mark: number) => warm.since(mark),
+    handOver: (objects, line, list, dropped) => warm.handOver(objects, line, list, dropped),
+    letGoWaiting: () => warm.letGo(),
     compileNow(fn: () => void) {
       const t0 = performance.now();
       WARM_NOW.on = true;
@@ -586,6 +588,9 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     pipelinesMade(): number {
       return LEDGER.made;
+    },
+    programsAgain(): number {
+      return LEDGER.again;
     },
     frameDraws(): number {
       return renderer.info.render.drawCalls - frame.lastDraws;

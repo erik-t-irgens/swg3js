@@ -499,6 +499,13 @@ export interface GpuSpaceRimIn {
   fillB: number;
 }
 
+/**
+ * The lines a set handed to the warm-up waits in (`GpuRuntime.handOver`). `now`: something held back until it can be drawn (a
+ * peer, a weapon, a ship). `rooms`: a building's rooms and doors, and a body's own rooms pass, which can be drawn before they are
+ * built. `street`: the scenery filling in, hidden until it is.
+ */
+export type WarmLine = 'now' | 'rooms' | 'street';
+
 /** What the WebGPU side hands the game (`src/core/gpu/start.ts`). Only ever set with the switch at WebGPU. */
 export interface GpuRuntime {
   /**
@@ -570,6 +577,14 @@ export interface GpuRuntime {
   /** Answers once every compile made after `mark` is built and its pipelines have landed. */
   compiledSince(mark: number): Promise<void>;
   /**
+   * A set of objects made ready on the warm-up's own clock (`patchWarm.ts`): `list` compiles one of them, called when its turn
+   * comes, in the line it is handed over in (what is wanted now and a building's rooms by turns, the street after). Answers
+   * when all of them are built and landed; `dropped` is told of each let go unbuilt.
+   */
+  handOver(objects: readonly THREE.Object3D[], line: WarmLine, list: (o: THREE.Object3D) => void, dropped?: ((o: THREE.Object3D) => void) | null): Promise<void>;
+  /** A world going: the rooms and the scenery still waiting are let go unbuilt and their callers answered. */
+  letGoWaiting(): void;
+  /**
    * `fn` run with the warm-up building each compile's items there and then, in this task, each pipeline still asked for
    * asynchronously (pass 1, wave 4's fixer: a jump's world swap, `World.gpuMadeNow`), so the next frame skips what has not
    * landed rather than building it.
@@ -598,6 +613,11 @@ export interface GpuRuntime {
    * alone): what a watch over a stretch of frames (the jump's tunnel) counts the pipelines made in it by. Allocates nothing.
    */
   pipelinesMade(): number;
+  /**
+   * Of those, the ones whose programs and draw state the session had built before and let go since (the ledger's `again`): what
+   * keeping every program would save. Never down, allocates nothing.
+   */
+  programsAgain(): number;
   /**
    * The draws made since the last frame's end, read as the frame's passes end: what WebGL's `info.render.calls` counts
    * there (three's WebGPU `calls` counts render calls, and is never put back, since three keys its uploads on it).

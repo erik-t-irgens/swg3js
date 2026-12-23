@@ -5,7 +5,8 @@
 //  1. the ledger (`pipeLedger.ts`): its wrap of `createRenderPipeline` records a draw's pipeline landed as it is asked and
 //     one asked ahead landed when three's promise answers; who asked (the warm-up, a loading screen, the world's queue, a
 //     draw, a self-test, three's own compileAsync) and the pass (world, rooms, shadow, chain, another scene); the parts of
-//     three's key read off real three objects (bones, morph targets, instancing, a texture's sampler); the ring bounded;
+//     three's key read off real three objects (bones, morph targets, instancing, a texture's sampler); the ring bounded; and
+//     a program three let go and built anew told as the same one, over three's own store of them;
 //  2. the arrivals and the landing log: an arrival begins when the travel's flag goes up, its screen goes when it comes
 //     down, and at 30 s the warm-up's queue is read by name; what was pending then is said by name;
 //  3. the census (`keyCensus.ts`): three's own draw-state key (`WebGPUBackend.getRenderCacheKey`, imported from the build
@@ -30,12 +31,15 @@ import * as THREE from 'three';
 // number of milliseconds, the src/'s a record), and a suite driven through the src/ passed while the game's clock answered
 // nothing (pass 1, wave 2's fixer).
 import * as WEBGPU from 'three/webgpu';
-import { ARRIVALS_CAP, installLedger, keyFieldsOf, landingReport, LEDGER, LEDGER_CAP, LANDING_TUNE, ledgerFrame, ledgerRecords, passOf, recordPipeline, WHERE } from '../../../src/core/gpu/pipeLedger.ts';
+// (Three's store of programs and pipelines is in the build and not handed out by it.)
+import Pipelines from 'three/src/renderers/common/Pipelines.js';
+import { ARRIVALS_CAP, installLedger, keyFieldsOf, landingReport, LEDGER, LEDGER_CAP, LANDING_TUNE, ledgerFrame, ledgerRecords, makeOf, passOf, recordPipeline, WHERE } from '../../../src/core/gpu/pipeLedger.ts';
 import { censusOf, DRAW_STATE_GROUPS, heldPipes, nearestSiblings, parsePipelineKey, propsDiffer, separate, signature, type Pipe } from '../../../src/core/gpu/keyCensus.ts';
 import { frameOfUid, isComputeUid, passTimer, timerMs } from '../../../src/core/gpu/gpuTimer.ts';
 import { COMPUTE_MARKS, computeName, markCloudComputes, markComputes } from '../../../src/core/gpu/bindingCensus.ts';
 import { computeReport, sectionOfPass, sectionSums, splitTimestamps } from '../../../src/core/gpu/framePerf.ts';
 import { PASS } from '../../../src/core/perf.ts';
+import { withFault } from './atBase.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** The build's WebGPU backend (its draw-state key, its timestamp queries and its pool) and the backend base under it. */
@@ -63,6 +67,8 @@ const resetLedger = (): void => {
   LEDGER.head = 0;
   LEDGER.made = 0;
   LEDGER.byKey.clear();
+  LEDGER.built.clear();
+  LEDGER.again = 0;
   LEDGER.arrivals.fill(null);
   LEDGER.arrivalsMade = 0;
   LEDGER.current = null;
@@ -214,6 +220,54 @@ if (process.argv.includes('--alloc')) {
   ok(ledgerRecords().length === LEDGER_CAP && !LEDGER.byKey.has('1,2,draw') && LEDGER.byKey.has(`r${LEDGER_CAP - 1}`), `the ring holds ${LEDGER_CAP} records and lets the oldest go`);
   ok(LEDGER.byKey.size <= LEDGER_CAP, 'and the key index never outgrows it');
   realClock();
+}
+
+// ---------------------------------------------------------------- 1b. programs built more than once, over three's own pipelines
+{
+  // Three's own store of programs and pipelines (`Pipelines`): it lets a program go with the last thing drawn by it, and builds the
+  // same text anew, under new numbers, for the next.
+  const builtAgain = async (rec: typeof recordPipeline, make: (p: Any) => string | null, ledger: typeof LEDGER): Promise<{ again: number; made: number; ids: string[] }> => {
+    ledger.built.clear();
+    ledger.again = 0;
+    ledger.made = 0;
+    const be: Any = {
+      createProgram() {},
+      destroyProgram() {},
+      destroyPipeline() {},
+      needsRenderUpdate: () => true,
+      getRenderCacheKey: (o: Any) => o.material.state,
+      createRenderPipeline(ro: Any) {
+        rec(ro, null, 0, false, false, false, null);
+      },
+    };
+    const store: Any = new Pipelines(be, null as Any, { createProgram() {}, destroyProgram() {} } as Any);
+    const ids: string[] = [];
+    const drawn = (text: string, state = 'opaque'): Any => {
+      const ro = { material: { name: 'house', state }, object: {}, getNodeBuilderState: () => ({ vertexShader: `vs ${text}`, fragmentShader: `fs ${text}` }) } as Any;
+      store.getForRender(ro);
+      assert.ok(make(ro.pipeline) !== null);
+      ids.push(ro.pipeline.cacheKey.split(',').slice(0, 2).join());
+      return ro;
+    };
+    const a = drawn('one');
+    const b = drawn('one'); // the same program, held: three makes nothing
+    drawn('one', 'see-through'); // the same text in another state: a pipeline of its own
+    const two = drawn('two');
+    store.delete(two);
+    drawn('two'); // let go and asked for again
+    store.delete(a);
+    store.delete(b);
+    drawn('one'); // its programs still held by the see-through one: the pipeline alone made again
+    return { again: ledger.again, made: ledger.made, ids };
+  };
+  const r = await builtAgain(recordPipeline, makeOf, LEDGER);
+  ok(r.made === 5 && r.ids[3] !== r.ids[4], 'three makes five pipelines of the seven asked for, and one of the same text under new numbers');
+  ok(r.again === 2, `two of them the session had made before (${r.again})`);
+  const said = (landingReport() as Any).builtAgain;
+  ok(said.builds === 2 && said.programs === 2 && said.ofPrograms === 3 && /^house \[.*\] 2 times$/.test(said.most[0]), `and the landing log names them (${JSON.stringify(said)})`);
+  const bad = await withFault<{ recordPipeline: typeof recordPipeline; makeOf: typeof makeOf; LEDGER: typeof LEDGER }>('src/core/gpu/pipeLedger.ts', "return `${stageMake(v)},${stageMake(f)}${key.slice(key.indexOf(',', key.indexOf(',') + 1))}`;", 'return key;');
+  ok((await builtAgain(bad.recordPipeline, bad.makeOf, bad.LEDGER)).again !== 2, "and the check catches a count by three's own numbers");
+  ok(makeOf({ cacheKey: '1,2,x' }) === null, 'a pipeline with no programs on it is told apart by nothing, and counted by nothing');
 }
 
 // ---------------------------------------------------------------- 2. the arrivals and the landing log

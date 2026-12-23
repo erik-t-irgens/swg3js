@@ -17,29 +17,39 @@
 // texture's bind groups and its backend's bind group maker (both held by `swapTexture.test.ts` to their text in the installed
 // three); where either is missing it answers null and touches nothing.
 //
+// A group with a binding that holds no texture is not made again here. A page resize lets go of the page-sized pictures and
+// three empties every binding that held one, mending each group at its render object's next full update; a graph built ahead
+// and not drawn since (the haze's half-size pass) stands with its bindings empty until then. Three's maker throws on such a
+// binding, part way through the one group description it fills for every group, and every group made after it in the session
+// carried what the throw left there: the world was gone until a reload. The group takes the new texture with nothing said of
+// its generation, so three finds it moved, and is left for three to make whole at that next update. It is never one a draw
+// goes on binding as it stands: that group would hold a picture the resize destroyed, whatever is swapped here.
+//
 // The nodes made over such a texture are held here too (`HeldNodes`), weakly, so the texture made again reaches every one alive.
 //
 // No three's build here and no DOM: node runs it over stand-ins of three's records (`swapTexture.test.ts`).
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** What the last swap did, for the console: the groups made again, and the bindings moved to the new texture. */
+/** What the last swap did, for the console: the groups made again, the bindings moved to the new texture, and the groups left for three to make. */
 export interface RebindWords {
   groups: number;
   bindings: number;
+  left: number;
 }
 
 /**
- * Every bind group `renderer` lists as holding `from` made again over `to`: answers how many groups and bindings moved, or null
- * where the renderer lacks the records and makers this reaches (nothing is then touched). Call it with both textures alive,
- * every node that read `from` already reading `to`, and dispose `from` after it.
+ * Every bind group `renderer` lists as holding `from` made again over `to` (or, with a binding a resize has emptied, handed it
+ * and left for three to make): answers how many groups and bindings moved, or null where the renderer lacks the records and
+ * makers this reaches (nothing is then touched). Call it with both textures alive, every node that read `from` already reading
+ * `to`, and dispose `from` after it.
  */
 export function rebindTexture(renderer: Any, from: Any, to: Any): RebindWords | null {
   const textures = renderer ? renderer._textures : null;
   const backend = renderer ? renderer.backend : null;
   if (!textures || typeof textures.has !== 'function' || typeof textures.get !== 'function' || typeof textures.updateTexture !== 'function' || typeof textures.updateSampler !== 'function') return null;
   if (!backend || typeof backend.updateBindings !== 'function') return null;
-  const out: RebindWords = { groups: 0, bindings: 0 };
+  const out: RebindWords = { groups: 0, bindings: 0, left: 0 };
   if (!textures.has(from)) return out;
   const groups: Set<Any> | undefined = textures.get(from).bindGroups;
   if (!groups || groups.size === 0) return out;
@@ -49,19 +59,28 @@ export function rebindTexture(renderer: Any, from: Any, to: Any): RebindWords | 
   const listed: Set<Any> | undefined = textures.get(to).bindGroups;
   for (const group of groups) {
     let moved = 0;
+    // Emptied by a resize and not mended yet (the file's head): three's maker throws on it.
+    let emptied = false;
+    for (const b of group.bindings) if (b.isSampler === true && b.texture === null) emptied = true;
     for (const b of group.bindings) {
       if (b.isSampler !== true || b.texture !== from) continue;
+      // Three's setter forgets the binding's generation and version with the texture.
       b.texture = to;
+      moved++;
+      if (emptied) continue;
       if (b.isSampledTexture === true) b.generation = generation;
       else b.samplerKey = textures.updateSampler(b);
       b.version = to.version;
-      moved++;
     }
     if (moved === 0) continue;
     if (listed) listed.add(group);
+    out.bindings += moved;
+    if (emptied) {
+      out.left++;
+      continue;
+    }
     backend.updateBindings(group, null, '', 0);
     out.groups++;
-    out.bindings += moved;
   }
   return out;
 }

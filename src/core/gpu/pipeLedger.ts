@@ -11,9 +11,14 @@
 // draw, a console self-test), the arrival it was asked in, and the parts of three's key read off the render object as it was
 // made (`KeyFields`), which the census compares.
 //
-// Bounded: a ring of `LEDGER_CAP` records, the oldest let go, and sixteen arrivals. Nothing is made at a frame that makes no
-// pipeline: the frame's one call (`ledgerFrame`) compares the travel's flag and stores two values, reading the clock only as
-// an arrival begins or its screen goes; the warm-up's queue is read thirty seconds into each arrival on a timer of its own.
+// And whether the session had built it before: three lets a program go with the last thing drawn by it, and builds it anew for the
+// next, under new numbers. So each pipeline is told apart by what it is made of -- the text of its two programs and its draw
+// state, three's numbers left out -- and one made again is counted (`LEDGER.again`).
+//
+// Bounded: a ring of `LEDGER_CAP` records, the oldest let go, sixteen arrivals, and one small row for each program there is (never
+// its text: a hash of it, worked once for each program three makes). Nothing is made at a frame that makes no pipeline: the
+// frame's one call (`ledgerFrame`) compares the travel's flag and stores two values, reading the clock only as an arrival begins
+// or its screen goes; the warm-up's queue is read thirty seconds into each arrival on a timer of its own.
 
 import { isPooledRO } from './bonePool.ts';
 
@@ -100,14 +105,22 @@ export interface ArrivalMark {
   at: number;
   /** When the loading screen went (the flag went down), -1 while it is up. */
   goneAt: number;
-  /** The warm-up's items listed and not yet built at `LANDING_TUNE.pendingAtMs`, -1 before. */
+  /** What waited in the warm-up at `LANDING_TUNE.pendingAtMs` (`LedgerDeps.queued`), -1 before. */
   queuedAt30: number;
   /** Pipeline batches in flight then. */
   inFlightAt30: number;
-  /** The first of those items' material names. */
+  /** The first of their materials' names. */
   queuedNames: string[];
   /** When the queue was looked at (its timer can run late in a hidden tab), -1 before. */
   lookedAt: number;
+}
+
+/** One program of the session's (its two stages and its draw state). */
+interface BuiltRow {
+  times: number;
+  /** The material and the pass it was last built for. */
+  mat: string;
+  pass: string;
 }
 
 /** The ledger's state. One per page (one renderer). */
@@ -119,6 +132,10 @@ export const LEDGER = {
   made: 0,
   /** The newest record for each key three holds a pipeline under. */
   byKey: new Map<string, PipeRecord>(),
+  /** Every program built this session, by what it is made of (`makeOf`): how many times, and what it was last built for. */
+  built: new Map<string, BuiltRow>(),
+  /** Pipelines made that the session had made before. */
+  again: 0,
   arrivals: new Array<ArrivalMark | null>(ARRIVALS_CAP).fill(null),
   arrivalsMade: 0,
   /** The arrival under way (its mark), or null between arrivals. */
@@ -137,13 +154,13 @@ export const LEDGER = {
 /** Kept slots for the warm-up's queued names at an arrival's thirtieth second, filled by reference. */
 const QUEUED_SLOTS: string[] = new Array<string>(PENDING_NAMES).fill('');
 
-/** The warm-up's queue, read once an arrival (`patchWarm.ts`'s `peekQueue`). */
+/** What waits in the warm-up, read once an arrival (`patchWarm.ts`'s `pendingItems`, `inFlightNow` and `queuedNames`). */
 export interface LedgerDeps {
-  /** Items listed and not yet built. */
+  /** How much waits to be built: the items listed (one for each pass and shadow map that draws an object), and the objects handed over and not listed yet. */
   queued(): number;
   /** Pipeline batches asked for and not landed. */
   inFlight(): number;
-  /** Writes up to `out.length` names of the queued items into `out` (existing strings), answers how many. */
+  /** Writes up to `out.length` names of what waits into `out` (existing strings), answers how many. */
   queuedNames(out: string[]): number;
 }
 
@@ -157,6 +174,23 @@ const hashStr = (s: string): number => {
   }
   return h >>> 0;
 };
+
+/** Each of three's programs (`ProgrammableStage`) by its text: the hash and the length, worked once. */
+const stageMakes = new WeakMap<object, string>();
+const stageMake = (stage: Any): string => {
+  let make = stageMakes.get(stage);
+  if (make === undefined) stageMakes.set(stage, (make = `${hashStr(stage.code).toString(36)}.${stage.code.length}`));
+  return make;
+};
+
+/** What a pipeline is made of: its programs' text and its draw state (three's key after its two programs' numbers). Null where three has no programs on it. */
+export function makeOf(pipeline: Any): string | null {
+  const v = pipeline?.vertexProgram;
+  const f = pipeline?.fragmentProgram;
+  if (typeof v?.code !== 'string' || typeof f?.code !== 'string') return null;
+  const key: string = pipeline.cacheKey;
+  return `${stageMake(v)},${stageMake(f)}${key.slice(key.indexOf(',', key.indexOf(',') + 1))}`;
+}
 
 /** Three's reduction of a material property to its key (`RenderObject.getMaterialCacheKey`). */
 const ENUM_PROPS = new Set(['side', 'blending', 'combine', 'normalMapType']);
@@ -327,6 +361,17 @@ export function recordPipeline(ro: Any, promises: Any[] | null, before: number, 
   LEDGER.ring[LEDGER.head] = rec;
   LEDGER.head = (LEDGER.head + 1) % LEDGER_CAP;
   LEDGER.byKey.set(key, rec);
+  const make = makeOf(ro.pipeline);
+  if (make !== null) {
+    const row = LEDGER.built.get(make);
+    if (row === undefined) LEDGER.built.set(make, { times: 1, mat: rec.matName || rec.matType, pass: rec.pass });
+    else {
+      row.times++;
+      row.mat = rec.matName || rec.matType;
+      row.pass = rec.pass;
+      LEDGER.again++;
+    }
+  }
   if (sync) rec.landedAt = now();
   else if (promises && promises.length) {
     const p = promises[promises.length - 1] as Promise<unknown>;
@@ -484,6 +529,7 @@ export function landingReport(o: { all?: boolean; last?: number; exact?: boolean
     });
   }
   const last = Math.max(1, Math.floor(o.last ?? 60));
+  const twice = [...LEDGER.built.values()].filter((b) => b.times > 1).sort((a, b) => b.times - a.times);
   return {
     renderer: 'WebGPU',
     installed: LEDGER.installed,
@@ -491,11 +537,13 @@ export function landingReport(o: { all?: boolean; last?: number; exact?: boolean
     held: recs.length,
     made: LEDGER.made,
     cap: LEDGER_CAP,
+    // What the session built more than once: three let it go with the last thing drawn by it.
+    builtAgain: { builds: LEDGER.again, programs: twice.length, ofPrograms: LEDGER.built.size, most: twice.slice(0, 12).map((b) => `${b.mat} [${b.pass}] ${b.times} times`) },
     recordingMs: Math.round(LEDGER.recordMs),
     pendingNow: recs.filter((r) => r.landedAt < 0).length,
     byWhere,
     arrivals,
     pipelines: (o.all ? recs : recs.slice(-last)).map(o.exact ? rowExact : rowOf),
-    note: `a draw's pipeline is made while the main thread waits (it lands as it is asked); one asked ahead lands when three's promise for it answers. Pending at ${LANDING_TUNE.pendingAtMs / 1000} s is every pipeline asked by then and not landed by then, with the warm-up's items listed and not yet built. { landing: { all: true } } lists every record held.`,
+    note: `a draw's pipeline is made while the main thread waits (it lands as it is asked); one asked ahead lands when three's promise for it answers. Pending at ${LANDING_TUNE.pendingAtMs / 1000} s is every pipeline asked by then and not landed by then, with what waited in the warm-up then: the items listed, and the objects handed over and not listed yet. { landing: { all: true } } lists every record held.`,
   };
 }

@@ -84,7 +84,7 @@ import { PLACED_TUNE } from './world/placedTiers.ts';
 import { legacyCount as legacyStencilCount, PORTAL_REF } from './world/stencilRef.ts';
 import { SCAN_TUNE } from './world/sceneAdds.ts';
 import { FIGHT_ACTIONS, Input, type Action } from './core/input';
-import { Group as ColliderGroup, PHYSICS_RECOVERY, Physics, groups as colliderGroups, isEngineFault } from './core/physics';
+import { Group as ColliderGroup, PHYSICS_RECOVERY, Physics, SOLID_SHAPES, groups as colliderGroups, isEngineFault } from './core/physics';
 import { PLANETS, packIdOf, planetBelow, planetById, planetsBelow, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './data/planets';
 import { OUR_WORLDS, editKeyOf, layWorldWeather, mergeOurWorlds, planetsVersion, readWithin, standsLife, waysPackOf } from './data/ourWorlds.ts';
 import { ADDED_ZONES, ADDED_ZONE_TUNE, layAddedZones, tuneAddedZones } from './data/addedZones.ts';
@@ -1316,6 +1316,9 @@ class App {
   private readonly albedoPictures = new Map<string, [number, number, number] | null>();
   /** The terrain's count of blocks made on the main thread, as the last frame left it (the frame report's). */
   private perfSyncMark = 0;
+  /** The same of the solid shapes made (`SOLID_SHAPES`) and of the programs built again (the ledger's, `programsAgain`). */
+  private perfSolidMark = 0;
+  private perfAgainMark = 0;
   /**
    * The frame report's flight in progress (`__debug.perf({ fly })`), or null. `askedAt` is when it was
    * asked for and `startedAt` the first frame of play it moved on (-1 until then), which is what its
@@ -6966,6 +6969,8 @@ class App {
           steps: this.physics.steps,
           bodies: sound ? this.physics.bodyCount() : null,
           colliders: sound ? (this.physics.world.colliders?.len() ?? null) : null,
+          // Solid shapes made this session, let go since or not, in this world and every ship's rooms: watched over a stretch, how many it built.
+          shapesMade: SOLID_SHAPES.made,
           broken: this.physics.broken ? String(this.physics.broken.message) : null,
           room: room ? { steps: room.steps, broken: room.broken ? String(room.broken.message) : null } : null,
           // Whether the frames have stopped for it (`physicsBroke`), which a room's world breaking does too.
@@ -24659,7 +24664,7 @@ class App {
       });
       if (!r) return 'the flight recorded nothing';
       const f = (s: { p50: number; p95: number; max: number }) => `p50 ${s.p50} p95 ${s.p95} max ${s.max}`;
-      say(`fly ${speed} m/s for ${seconds} s: ${r.frames} frames${r.paused ? ` (${r.paused} paused left out)` : ''}; frame ${f(r.frame)} ms; ${r.chunkFrames} made or dropped a terrain chunk: ${f(r.chunkFrame)} ms, the rest ${f(r.otherFrame)} ms; far-tile refresh on those ${f(r.farRefresh)} ms; ${r.syncBlocks} terrain blocks made on the main thread (${r.syncBlocksPerFrame} a frame); ${r.programsBuilt} programs built in play`);
+      say(`fly ${speed} m/s for ${seconds} s: ${r.frames} frames${r.paused ? ` (${r.paused} paused left out)` : ''}; frame ${f(r.frame)} ms; ${r.chunkFrames} made or dropped a terrain chunk: ${f(r.chunkFrame)} ms, the rest ${f(r.otherFrame)} ms; far-tile refresh on those ${f(r.farRefresh)} ms; ${r.syncBlocks} terrain blocks made on the main thread (${r.syncBlocksPerFrame} a frame); ${r.programsBuilt} programs built in play, ${r.programsAgain} built again; ${r.solidShapes} solid shapes, at most ${r.mostSolidShapes} in a frame, the frames that built any ${f(r.solidFrame)} ms`);
       return { speed, seconds, heading, alt, ...r };
     }
     const n = Math.max(8, Math.floor(o.frames ?? PERF_TUNE.frames));
@@ -38066,8 +38071,12 @@ class App {
       // The frame report's gauges and the terrain blocks generated on the main thread this frame (the
       // mark moves every frame, timed or not, so the first timed frame does not count the whole session).
       const sync = this.world.terrain.swg?.syncGenerations ?? 0;
+      const solids = SOLID_SHAPES.made;
+      const again = GPU.rt ? GPU.rt.programsAgain() : 0;
       if (PERF.timing) {
         perf.count(CNT.syncBlocks, Math.max(0, sync - this.perfSyncMark));
+        perf.count(CNT.solidsMade, solids - this.perfSolidMark);
+        perf.count(CNT.programsAgain, again - this.perfAgainMark);
         perf.gauge(CNT.portalMaterials, this.portals.materials.size);
         perf.gauge(CNT.mobiles, this.world.mobiles?.live.length ?? 0);
         perf.count(CNT.seenOff, this.world.mobiles?.walled ?? 0);
@@ -38080,6 +38089,8 @@ class App {
       // This frame's walk counts become the last frame's, timed or not, so the console reads a whole frame's.
       endBodyWalkFrame();
       this.perfSyncMark = sync;
+      this.perfSolidMark = solids;
+      this.perfAgainMark = again;
       // A frame the game did not simulate (the Escape menu, which is up whenever the console has the
       // mouse, a panel, the map, a loading screen, a death) is left out of the report and only counted.
       perf.frameEnd(performance.now(), this.frameCalls, simulate);

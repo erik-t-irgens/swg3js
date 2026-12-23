@@ -1,6 +1,6 @@
 import { followCameraDepth } from './csmDepth.ts';
 import { REVERSED_DEPTH } from '../core/depthMode.ts';
-import { GPU, type GpuModelBodySet, type GpuNightSky, type GpuSkyBodySet, type GpuSun } from '../core/gpuSwitch.ts';
+import { GPU, type GpuModelBodySet, type GpuNightSky, type GpuSkyBodySet, type GpuSun, type WarmLine } from '../core/gpuSwitch.ts';
 // Pass 2, wave 5 (agent P): what the world takes down for good let go by three's WebGPU renderer too (nothing on WebGL).
 import { keeperLike, letGoDrawn } from './letGo.ts';
 // Pass 2, wave 4b (maker C): a space zone's planets' air and nebula volumes, the runtime's (types alone); the map's globes'
@@ -120,7 +120,8 @@ import { PaintRows, cellsOfTile, copyRecipes, paintTileOfId, tileCells, type Pai
 import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } from './paintFlora.ts';
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
-import { LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
+import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
+import { clearSpot, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
@@ -216,6 +217,7 @@ import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { ACTOR_LAYER, INTERIOR_LAYER, markActor, type PortalRenderer } from './portalRender';
 import { cullOn, markNarrowRoot } from './portalVis.ts';
 import { furnitureOn, isFurniture } from './furnitureHost.ts';
+import { lendLayer } from './passLend.ts';
 import { coverChunk, coverFrom, FAR_TILE_TUNE, makeFarTileCut, writeKept, type FarTileCut } from './farTile.ts';
 import { refreshCascadeBoxes } from './bodyCull.ts';
 import { ShadowHold, ShadowMovers, listVehicleMovers, moverGroundInto, shadowCameraFar, type FarDepth } from './shadowCadence.ts';
@@ -2722,7 +2724,7 @@ export class World {
       // second for a player who had not moved. `swg.shaderPace` = '0' in local storage leaves it
       // null, which is the behaviour this had before -- a tier drawn the moment it loads -- and is
       // the way to see for yourself what the hold is worth on your own machine.
-      if (SHADER_PACING) this.layoutStream.prepare = (objects) => this.prepareStreamed(objects);
+      if (SHADER_PACING) this.layoutStream.prepare = (objects, rooms) => this.prepareStreamed(objects, rooms);
       // Each tier's still placed casters batched for the shadow pass once its meshes are shown (`shadowBatches.ts`).
       this.layoutStream.shadowBatches = this.shadowBatches;
       // The permanent rows' looks, worn in the session's copies (Map-maker II's seventh wave).
@@ -2881,7 +2883,7 @@ export class World {
     this.particlesRoot = stand.root;
     this.particles.heightAt = (x, z) => this.terrain.heightAt(x, z);
     this.layoutStream = new LayoutStreamer(this.scene, this.physics, stand, layout, this.particles, { reach: this.streamReach(), hugeColliders: false, stands: standsIn });
-    if (SHADER_PACING) this.layoutStream.prepare = (objects) => this.prepareStreamed(objects);
+    if (SHADER_PACING) this.layoutStream.prepare = (objects, rooms) => this.prepareStreamed(objects, rooms);
     this.layoutStream.shadowBatches = this.shadowBatches;
     this.layoutStream.looks = this.rowLooks;
     this.layoutStream.waterSurface = (geometry, matrix, name) => this.basinWaterBody(geometry, matrix, name);
@@ -2956,9 +2958,12 @@ export class World {
     this.prevPlayerPos.copy(pos);
   }
 
-  /** The editor's ghost and anything made like a streamed tier, prepared the streamer's own way (`prepareStreamed`), or adopted at once with no pacing. */
+  /**
+   * The editor's ghost and anything made like a streamed tier, prepared the streamer's own way (`prepareStreamed`), or adopted
+   * at once with no pacing. Somebody holds it and waits to see it, so it goes with the rooms, before the scenery.
+   */
   prepareLikeStreamed(objects: THREE.Object3D[]): Promise<void> {
-    if (SHADER_PACING) return this.prepareStreamed(objects);
+    if (SHADER_PACING) return this.prepareStreamed(objects, true);
     for (const o of objects) this.adoptMaterials(o);
     return Promise.resolve();
   }
@@ -3021,6 +3026,7 @@ export class World {
     // taken out of the scene, and whoever was waiting on one (a tier holding itself back until it
     // can be drawn without a stall) is answered rather than left waiting for ever.
     this.programs.clear();
+    if (GPU.webgpu) GPU.rt!.letGoWaiting();
     // The outdoor walkability grid: about forty megabytes of typed arrays for a 16 km world, and
     // nothing else holds them.
     outdoorNav.unload();
@@ -9100,7 +9106,7 @@ export class World {
    * game's switch (`App.reconcileEffects`). WebGPU keys a pipeline on the render context, and a person's material on its
    * bones' count, so nothing made ready for the target drawn now serves the other, and the person keys' stand-ins, which
    * cover WebGL's people for the other target, cover no WebGPU body: everything made ready while the switch is under way is
-   * listed for both targets (`gpuReady`), and whatever stood in the scene after the switch's sweep listed it (a clone of a
+   * listed for both targets (`listPasses`), and whatever stood in the scene after the switch's sweep listed it (a clone of a
    * look made ready before the switch, a tier shown) is listed by its catch-up (`gpuSwitchCatchUp`) before it changes over.
    */
   gpuSwitch: { target: THREE.WebGLRenderTarget | null; listed: WeakSet<THREE.Object3D> } | null = null;
@@ -9180,8 +9186,9 @@ export class World {
     for (const [layer, list] of byPass) {
       const root = World.rootOf(list);
       // Against the scene that pass draws (a rooms pass's proxy, `passScenes.ts`), so a compile sets up that pass's
-      // own lights and never leaves another pass's set in force for the next shadow pass.
-      this.withLayers(camera, layer, () => this.withTarget(r, target, () => r.compile(root, camera, this.passScene(layer))));
+      // own lights and never leaves another pass's set in force for the next shadow pass. What that pass draws though its
+      // own layers do not say so (a door, a room's furniture) is lent the pass's for the walk, or it lists nothing.
+      this.withLayers(camera, layer, () => lendLayer(list, camera, layer, () => this.withTarget(r, target, () => r.compile(root, camera, this.passScene(layer)))));
     }
     // After every pass, so a material drawn in two has both of its programs finished. This is what
     // makes the call synchronous in the only sense a caller cares about: every program these
@@ -9250,9 +9257,11 @@ export class World {
     let last = 0;
     while (at < passes.length) {
       const layer = passes[at];
-      const root = World.rootOf([o]);
+      const one = [o];
+      const root = World.rootOf(one);
       const was = r.info.programs?.length ?? 0;
-      this.withLayers(camera, layer, () => this.withTarget(r, target, () => r.compile(root, camera, this.passScene(layer))));
+      // Lent the pass's layer where its own lack it (a door for the rooms' pass), as `compileFor` does.
+      this.withLayers(camera, layer, () => lendLayer(one, camera, layer, () => this.withTarget(r, target, () => r.compile(root, camera, this.passScene(layer)))));
       made += (r.info.programs?.length ?? 0) - was;
       last = layer;
       at++;
@@ -9405,46 +9414,50 @@ export class World {
    * in the rain until the second arrived. The quarter-second scan used to be the only thing that
    * adopted these, and the queue drains every frame, so the scan lost that race fourteen times in
    * fifteen.
+   *
+   * `rooms` for a building's rooms and doors, which go before the scenery (`gpuReady`).
    */
-  private async prepareStreamed(objects: THREE.Object3D[]): Promise<void> {
+  private async prepareStreamed(objects: THREE.Object3D[], rooms = false): Promise<void> {
     if (!objects.length) return;
     for (const o of objects) this.adoptMaterials(o);
-    await this.queueOrBuild(objects, 'the placed-object streamer', false);
+    await this.queueOrBuild(objects, 'the placed-object streamer', false, null, rooms);
   }
 
   /**
-   * On WebGPU alone (the GPU port's step 3): every pass of each object handed to the warm-up (`compileOne` turn after turn
-   * until it is done, each turn one pass listed by `renderer.compile`, which the WebGPU runtime answers), then those
-   * compiles waited for. The WebGL queue counts programs to pace itself, and WebGPU makes none: its pipelines are made off
-   * the frame and a frame that meets one not yet made skips that draw.
+   * On WebGPU alone (the GPU port's step 3): the objects handed to the warm-up whole, never a call an object, so that its one
+   * clock counts them all. It lists them one at a time (`listPasses`, called back when each one's turn comes) and answers when
+   * the last is built and landed. `line` is where they wait: urgent work and a building's rooms by turns, and the scenery
+   * behind both.
    */
-  private async gpuReady(objects: THREE.Object3D[], own: OwnJob | null): Promise<void> {
-    const rt = GPU.rt!;
-    const mark = rt.compileMark();
-    const listAll = (): void => {
-      for (const o of objects) {
-        for (let guard = 0; guard < 8; guard++) {
-          const step = own ? own.compile(o, Number.POSITIVE_INFINITY, false) : this.compileOne(o, Number.POSITIVE_INFINITY, false);
-          if (step.done) break;
-        }
+  private gpuReady(objects: THREE.Object3D[], own: OwnJob | null, line: WarmLine): Promise<void> {
+    return GPU.rt!.handOver(objects, line, (o) => this.listPasses(o, own), own?.dropped ? (o) => own.dropped!(o) : null);
+  }
+
+  /**
+   * One object listed for every pass that draws it (`compileOne` turn after turn until it is done, each turn one pass listed
+   * by `renderer.compile`, which the WebGPU runtime answers). The WebGL queue counts programs to pace itself, and WebGPU
+   * makes none: its pipelines are made off the frame and a frame that meets one not yet made skips that draw.
+   */
+  private listPasses(o: THREE.Object3D, own: OwnJob | null): void {
+    const turns = (): void => {
+      for (let guard = 0; guard < 8; guard++) {
+        const step = own ? own.compile(o, Number.POSITIVE_INFINITY, false) : this.compileOne(o, Number.POSITIVE_INFINITY, false);
+        if (step.done) break;
       }
     };
-    listAll();
+    turns();
     // An Effects switch under way (step 6's fixer, `gpuSwitch`): listed for the target it changes over to as well, each turn
     // reading the target through `compileTarget` as it always does, so it is pointed there for the second walk.
     const sw = this.gpuSwitch;
-    if (sw && sw.target !== this.compileTarget()) {
-      const drawn = this.compileTarget;
-      this.compileTarget = () => sw.target;
-      try {
-        listAll();
-      } finally {
-        this.compileTarget = drawn;
-      }
-      for (const o of objects) sw.listed.add(o);
+    if (!sw || sw.target === this.compileTarget()) return;
+    const drawn = this.compileTarget;
+    this.compileTarget = () => sw.target;
+    try {
+      turns();
+    } finally {
+      this.compileTarget = drawn;
     }
-    // These objects' own compiles alone: what else is being built meanwhile (a tier streaming in elsewhere) is not waited for.
-    await rt.compiledSince(mark);
+    sw.listed.add(o);
   }
 
   /**
@@ -9561,11 +9574,12 @@ export class World {
    * whose saved world is a space zone is put back in a ship inside `play()`, which is before the
    * frame loop's own gate is opened, and this is the call it hangs on.
    */
-  private async queueOrBuild(objects: THREE.Object3D[], label: string, urgent: boolean, own: OwnJob | null = null): Promise<void> {
+  private async queueOrBuild(objects: THREE.Object3D[], label: string, urgent: boolean, own: OwnJob | null = null, rooms = own !== null): Promise<void> {
     if (!objects.length) return;
-    // On WebGPU (the GPU port's step 3) every pass of each object is listed for the warm-up at once, and the answer waits
-    // for its pipelines to land: no frame builds one, and the queue's program pacing is WebGL's.
-    if (GPU.webgpu) return this.gpuReady(objects, own);
+    // On WebGPU (the GPU port's step 3) the warm-up makes them ready on its own clock and the answer waits for its pipelines
+    // to land: no frame builds one, and the queue's program pacing is WebGL's. Work with a compile of its own that is not
+    // urgent is a body's rooms pass (`deferRooms`), which waits with the buildings' rooms.
+    if (GPU.webgpu) return this.gpuReady(objects, own, urgent ? 'now' : rooms ? 'rooms' : 'street');
     // On a page on screen the idle rule's bounds are the long ones (`PACE_TUNE.idleShownMs`): frames stand still there
     // only while the browser waits on the GPU process, never because the loop has gone.
     const shown = !document.hidden;
@@ -10607,7 +10621,7 @@ export class World {
           return spot;
         }
         if (inRoom) console.info(`garage: ${def.id} does not fit in this room with room to spare: it is stood on the ground instead`);
-        return this.clearGround(b, at, heading, def.source === 'creature');
+        return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');
       };
     let v: Vehicle;
     try {
@@ -10712,7 +10726,7 @@ export class World {
 
   /** Stand a ready-made model as a vehicle on clear ground ahead of a point (the garage's placement, for a model that is not in it). */
   addVehicle(spec: VehicleSpec, model: THREE.Object3D, at: THREE.Vector3, heading: number): Vehicle {
-    const [x, y, z] = this.clearGround(spec.bounds, at, heading);
+    const [x, y, z] = this.clearGround(spec.bounds, at, heading, spec.label, !!spec.ship);
     const v = new Vehicle(spec, model, this.physics, this.scene, x, y - spec.bounds.min[1] + spec.hover, z, heading);
     markActor(v.group);
     this.vehicles.push(v);
@@ -10721,37 +10735,14 @@ export class World {
 
   /**
    * Ground ahead of a point that a box of these bounds can stand on: ahead by the box's half
-   * length plus a gap, and further on while anything else stands there, since a box spawned
-   * inside an exhibit, a house or another vehicle is thrown out of it by the physics.
+   * length plus a gap, and further on, then round, while anything else stands there, since a box
+   * spawned inside an exhibit, a house or another vehicle is thrown out of it by the physics
+   * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
-  private clearGround(b: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, animal = false): [number, number, number] {
-    const w = b.max[0] - b.min[0];
-    const h = b.max[1] - b.min[1];
-    const l = b.max[2] - b.min[2];
-    // On the water rather than under it: a machine floats on the surface, an animal swims chest-deep.
-    const floorAt = (x: number, z: number) => Math.max(this.terrain.heightAt(x, z), this.terrain.waterHeightAt(x, z) - (animal ? h * 0.55 : 0));
-    const shape = new R.Cuboid(w / 2 + 0.3, h / 2, l / 2 + 0.3);
-    const rot = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) };
-    const first = l / 2 + 3;
-    // Not far: past 24 m the spot is out of sight, so the vehicle lands at the first spot anyway.
-    for (let d = first; d <= first + 24; d += 2) {
-      const x = at.x + Math.sin(heading) * d;
-      const z = at.z + Math.cos(heading) * d;
-      const y = floorAt(x, z);
-      // A vehicle spawned this same frame is not in the physics queries yet, so those are checked by distance.
-      let blocked = this.vehicles.some((v) => Math.hypot(v.pos.x - x, v.pos.z - z) < v.radius + Math.max(w, l) / 2 + 0.5);
-      if (!blocked) {
-        // With a group: a query that passes none is not group-tested at all, and would find the
-        // things that are meant to be found only by what is aimed at them -- another player's body,
-        // and the box round the hull they ride.
-        this.physics.world.intersectionsWithShape({ x, y: y - b.min[1] + h / 2 + 0.5, z }, rot, shape, () => {
-          blocked = true;
-          return false;
-        }, undefined, groups(Group.all, Group.all));
-      }
-      if (!blocked) return [x, y, z];
-    }
-    return [at.x + Math.sin(heading) * first, floorAt(at.x, at.z), at.z + Math.cos(heading) * first];
+  private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    if (!spot.clear) this.onNote?.(noClearGround(label));
+    return [spot.x, spot.y, spot.z];
   }
 
   /** The cell of a room state, or null when the building no longer has it. */
@@ -12055,10 +12046,12 @@ export class World {
   /**
    * Resolve when the world around a point is ready to be seen: every region tier within its load range
    * loaded, the huge objects' collider pieces built, the materials that came with them adopted
-   * (cascades before compile), and every queued or fresh object's programs made and linked
-   * (compileReady, a mesh at a time). Polls once a drawn frame (a message to itself when the tab is
-   * hidden). False after `timeoutMs`. Runs only inside the jump's closed tunnel or under a loading screen,
-   * so what it allocates is no frame's cost.
+   * (cascades before compile), every queued or fresh object's programs made and linked
+   * (compileReady, a mesh at a time), and every one of those tiers shown, which each is once its own
+   * programs are built: on WebGPU they wait in the warm-up, where nothing here hurries them. Polls once a
+   * drawn frame (a message to itself when the tab is hidden). False after `timeoutMs`. Runs inside the
+   * jump's closed tunnel, under a loading screen, or at the ultra cruise's stop, where frames are drawn:
+   * the scene is walked once when all is loaded and once when all is shown, not at every poll between.
    */
   async readyAround(pos: THREE.Vector3, timeoutMs: number): Promise<boolean> {
     // Nothing is raised here either. This is called inside a jump's closed tunnel, where the game
@@ -12071,18 +12064,25 @@ export class World {
 
   private async waitReadyAround(pos: THREE.Vector3, timeoutMs: number): Promise<boolean> {
     const t0 = performance.now();
+    let swept = false;
     for (; ;) {
       const ls = this.layoutStream;
       if (this.packStatus !== 'loading' && (!ls || (ls.loadedAround(pos.x, pos.z) && ls.collidersPending === 0))) {
-        // Cascades and the wet wrap first, then the programs: everything the queue is still holding
-        // (a tier waiting to be shown, the scan's finds) and anything new, built outright rather
-        // than a program a frame, since nothing is being looked at.
-        const fresh = this.adoptMaterials(this.scene);
-        const pending = this.programs.pending;
-        if (!fresh.length && !pending) return true;
-        await this.flushQueue();
-        if (fresh.length) await this.compileReady(fresh);
-        continue;
+        const shown = !ls || ls.loadedAround(pos.x, pos.z, true);
+        if (shown || !swept || this.programs.pending) {
+          // Cascades and the wet wrap first, then the programs: everything the queue is still holding
+          // (a tier waiting to be shown, the scan's finds) and anything new, built outright rather
+          // than a program a frame, since nothing is being looked at.
+          const fresh = this.adoptMaterials(this.scene);
+          const pending = this.programs.pending;
+          swept = true;
+          if (fresh.length || pending) {
+            await this.flushQueue();
+            if (fresh.length) await this.compileReady(fresh);
+            continue;
+          }
+          if (shown) return true;
+        }
       }
       if (performance.now() - t0 > timeoutMs) return false;
       // Hidden, no frame comes and `update` (which streams) does not run: poll on a timer rather than spin on
@@ -12861,7 +12861,7 @@ export class World {
 
   /** The door models' programs, built on the paced queue as a streamed tier's are; adopted at once with no pacing. */
   private prepareDoors(objects: THREE.Object3D[]): Promise<void> {
-    if (SHADER_PACING) return this.prepareStreamed(objects);
+    if (SHADER_PACING) return this.prepareStreamed(objects, true);
     for (const o of objects) this.adoptMaterials(o);
     return Promise.resolve();
   }

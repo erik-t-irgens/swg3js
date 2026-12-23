@@ -73,7 +73,7 @@ const UNLOAD_SLACK = 1.15;
  */
 const INTERIOR_RANGE = PORTAL_RANGE + INTERIOR_LEAD;
 const INTERIOR_DROP = 220;
-const COLLIDER_RANGE = 170;
+export const COLLIDER_RANGE = 170;
 /** The size under which a snapshot object is never given collision, by its radius: the size rule of `collidesByRule`. */
 export const COLLIDER_MIN_RADIUS = 1.5;
 /**
@@ -1039,8 +1039,11 @@ export class LayoutStreamer {
    * set the meshes go in hidden and are shown once their programs exist, which costs a moment's
    * more pop-in on a fast machine and takes a freeze off a slow one. Null puts the old behaviour
    * back exactly.
+   *
+   * `rooms` says a building's rooms are among them: they are drawn whether or not their programs
+   * exist (`buildInterior`), so the world takes them before the scenery that is held back.
    */
-  prepare: ((objects: THREE.Object3D[]) => Promise<void>) | null = null;
+  prepare: ((objects: THREE.Object3D[], rooms?: boolean) => Promise<void>) | null = null;
 
   /**
    * Makes a water body of a basin's water for one placed copy (`isBasinWater`): the world's, since the
@@ -3465,10 +3468,11 @@ export class LayoutStreamer {
 
   /**
    * Whether every tier that loads at a point (its region within the tier's own range) is loaded:
-   * `update`'s own range test, with nothing loading or still to load. What a hyperspace arrival
-   * waits for. Nothing allocated.
+   * `update`'s own range test, with nothing loading or still to load. A loaded tier stays hidden until
+   * its programs are built (`loadTier`), so with `shown` it is asked for that as well: both are what a
+   * hyperspace arrival waits for (`World.readyAround`). Nothing allocated.
    */
-  loadedAround(px: number, pz: number): boolean {
+  loadedAround(px: number, pz: number, shown = false): boolean {
     if (this.disposed) return true;
     const room = this.roomRange();
     for (const region of this.regions.values()) {
@@ -3476,7 +3480,7 @@ export class LayoutStreamer {
       for (let t = 0; t < TIERS.length; t++) {
         if (!region.objects[t].length || d > this.rangeOf(region, t, room)) continue;
         const state = region.tiers[t];
-        if (state === null || state === 'loading') return false;
+        if (state === null || state === 'loading' || (shown && !state.ready)) return false;
       }
     }
     return true;
@@ -3640,14 +3644,17 @@ export class LayoutStreamer {
     if (this.prepare && loaded.meshes.length) {
       // The meshes went in hidden: they are shown once their programs exist, so no frame is ever the
       // first to draw a material nothing had built. The tier is already recorded, so an unload while
-      // this waits takes them out in the ordinary way and the guard below drops the reveal.
+      // this waits takes them out in the ordinary way and the guard below drops the reveal. What is
+      // shown is what was handed over: a thing put down while this waits joins the tier's list with a
+      // wait of its own (`addToTierNow`).
+      const handed = loaded.meshes.slice();
       try {
-        await this.prepare(loaded.meshes);
+        await this.prepare(handed);
       } catch (err) {
         console.warn('snapshot: a tier could not be compiled ahead of its first draw; shown anyway', err);
       }
       if (this.disposed || region.tiers[tier] !== loaded) return;
-      for (const mesh of loaded.meshes) this.reveal(mesh);
+      for (const mesh of handed) this.reveal(mesh);
       // A folded row hidden in place while its tier was being prepared stays hidden: its water was hidden by its record.
       if (loaded.folds) for (const r of loaded.folds.values()) if (r.hidden !== 0) for (const w of r.waters) if (w.h) w.h.mesh.visible = false;
     }
@@ -4425,7 +4432,7 @@ export class LayoutStreamer {
     const held = building && roomsNow && this.prepare ? this.buildInterior(building, true) : NO_MESHES;
     if (this.prepare && (rec.meshes.length || held.length)) {
       try {
-        await this.prepare(held.length ? [...rec.meshes, ...held] : rec.meshes);
+        await this.prepare(held.length ? [...rec.meshes, ...held] : rec.meshes, held.length > 0);
       } catch (err) {
         console.warn('snapshot: an object placed in play could not be compiled ahead of its first draw; shown anyway', err);
       }
@@ -4608,7 +4615,7 @@ export class LayoutStreamer {
     // (`hold`) and compiled with its shell, which is hidden until then too, so the whole house shows at once.
     for (const mesh of made) this.scene.add(mesh);
     if (hold || !this.prepare) return made;
-    void this.prepare(made).catch((err) => {
+    void this.prepare(made, true).catch((err) => {
       console.warn('snapshot: a building’s rooms could not be compiled ahead of being drawn', err);
     });
     return made;

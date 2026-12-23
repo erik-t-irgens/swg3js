@@ -133,6 +133,10 @@ const COUNTER_DEFS = [
   // nought with one per pass), and the milliseconds the main thread waited on shader links, timed at the GL calls.
   { key: 'lightChurn', group: 'programs', label: 'light churn', kind: 'mean', scale: 1 },
   { key: 'linkWait', group: 'programs', label: 'link wait', kind: 'mean', scale: 1 },
+  // The solid shapes the physics was handed (`SOLID_SHAPES`), and the programs built that this session had built before and let go
+  // (the ledger's `again`; WebGPU alone).
+  { key: 'solidsMade', group: 'solid shapes', label: 'built', kind: 'sum', scale: 1 },
+  { key: 'programsAgain', group: 'programs', label: 'built again', kind: 'sum', scale: 1 },
   { key: 'portalMaterials', group: 'scene', label: 'portal materials', kind: 'last', scale: 1 },
   { key: 'mobiles', group: 'scene', label: 'mobiles', kind: 'last', scale: 1 },
   // The portal renderer's visible set (step 1): the flood's room visits, the room meshes shown in the
@@ -256,6 +260,9 @@ interface TraceRun {
   far: Float64Array;
   sync: Float64Array;
   programs: Float64Array;
+  /** Programs built again, and solid shapes built. */
+  again: Float64Array;
+  solids: Float64Array;
   calls: Float64Array;
 }
 
@@ -468,6 +475,8 @@ function frameEnd(now: number, calls: number, played = true): void {
     tr.far[k] = PERF.t[SEC.farRefresh];
     tr.sync[k] = PERF.c[CNT.syncBlocks];
     tr.programs[k] = PERF.c[CNT.programsPlay];
+    tr.again[k] = PERF.c[CNT.programsAgain];
+    tr.solids[k] = PERF.c[CNT.solidsMade];
   }
   if (PERF.waiters.length) {
     for (let i = PERF.waiters.length - 1; i >= 0; i--) {
@@ -832,6 +841,21 @@ function report(frames = PERF_TUNE.frames): PerfReport {
       );
       st['far refresh max ms'] = round(far.max, 1);
     }
+    // The frame that built the most solid shapes, and how long it took: shapes come in lumps, which a sum hides.
+    let most = 0;
+    let mostAt = -1;
+    for (let i = 0; i < n; i++) {
+      const made = PERF.ringC[CNT.solidsMade * PERF.cap + slots[i]];
+      if (made > most) {
+        most = made;
+        mostAt = i;
+      }
+    }
+    if (mostAt >= 0) {
+      const solids = (groups['solid shapes'] ??= {});
+      solids['most in a frame'] = most;
+      solids['that frame ms'] = round(frameS[mostAt], 1);
+    }
     if (PERF_TUNE.gpu && !g.frames) notes.push(g.gl ? (gpuReady() ? 'the GPU timer has not answered yet' : 'this browser has no GPU timer') : 'no renderer attached for the GPU timer');
     if (g.dropped) notes.push(`${g.dropped} GPU timings were thrown away (disjoint, or never begun)`);
     if (PERF_TUNE.gpu && g.held) notes.push(`${g.held} passes were not timed on the GPU because another timer was running (\`__debug.fxTiming(false)\` stops the effects chain's own)`);
@@ -996,7 +1020,7 @@ function cancelAb(): AbReport | null {
 
 function traceStart(maxFrames: number): void {
   const cap = Math.max(1, Math.floor(maxFrames));
-  PERF.trace = { kind: 'trace', cap, n: 0, paused: 0, frame: new Float64Array(cap), interval: new Float64Array(cap), chunks: new Float64Array(cap), far: new Float64Array(cap), sync: new Float64Array(cap), programs: new Float64Array(cap), calls: new Float64Array(cap) };
+  PERF.trace = { kind: 'trace', cap, n: 0, paused: 0, frame: new Float64Array(cap), interval: new Float64Array(cap), chunks: new Float64Array(cap), far: new Float64Array(cap), sync: new Float64Array(cap), programs: new Float64Array(cap), again: new Float64Array(cap), solids: new Float64Array(cap), calls: new Float64Array(cap) };
 }
 
 export interface TraceReport {
@@ -1014,6 +1038,12 @@ export interface TraceReport {
   syncBlocks: number;
   syncBlocksPerFrame: number;
   programsBuilt: number;
+  /** Of every program built in it, those the session had built before. */
+  programsAgain: number;
+  /** Solid shapes built, the most of them in one frame, and what the frames that built any cost. */
+  solidShapes: number;
+  mostSolidShapes: number;
+  solidFrame: Spread;
   calls: number;
 }
 
@@ -1027,10 +1057,18 @@ function traceEnd(): TraceReport | null {
   let sync = 0;
   let programs = 0;
   let calls = 0;
+  let again = 0;
+  let solids = 0;
+  let mostSolids = 0;
+  const solid: number[] = [];
   for (let i = 0; i < n; i++) {
     (t.chunks[i] > 0 ? chunky : other).push(i);
     sync += t.sync[i];
     programs += t.programs[i];
+    again += t.again[i];
+    solids += t.solids[i];
+    mostSolids = Math.max(mostSolids, t.solids[i]);
+    if (t.solids[i] > 0) solid.push(i);
     calls += t.calls[i];
   }
   const pick = (src: Float64Array, idx: number[]) => roundSpread(spreadOf(Float64Array.from(idx, (i) => src[i]), idx.length));
@@ -1046,6 +1084,10 @@ function traceEnd(): TraceReport | null {
     syncBlocks: sync,
     syncBlocksPerFrame: n ? round(sync / n, 2) : 0,
     programsBuilt: programs,
+    programsAgain: again,
+    solidShapes: solids,
+    mostSolidShapes: mostSolids,
+    solidFrame: pick(t.frame, solid),
     calls: n ? Math.round(calls / n) : 0,
   };
 }

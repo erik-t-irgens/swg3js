@@ -115,6 +115,12 @@ interface RagdollPiece {
 export const PHYSICS_RECOVERY = { reload: true };
 
 /**
+ * The solid shapes (colliders) made this session, in every world there is: the game's own and a ship's rooms'. Never down. The
+ * frame report counts each frame's by it, and `__debug.physics()` says it.
+ */
+export const SOLID_SHAPES = { made: 0 };
+
+/**
  * Whether a thrown error came out of the physics engine itself, which is the one piece of WebAssembly
  * in the game: a panic inside it (a WebAssembly trap, `RuntimeError: unreachable`), or the "recursive
  * use of an object detected" that every later call into that world meets, because a panic unwinds past
@@ -254,13 +260,15 @@ export class Physics {
     // against the ground, and with four they shiver where they lie.
     this.world.integrationParameters.numSolverIterations = 8;
     this.keeper = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    // Every collider this world makes, whoever makes it, timed as the colliders' stage of `__debug.load()` while a journey is
-    // open (`loadTimes.ts`): the engine's own build of a mesh's tree is inside the call. Closed, one flag read.
+    // Every collider this world makes, whoever makes it, counted (`SOLID_SHAPES`), and timed as the colliders' stage of
+    // `__debug.load()` while a journey is open (`loadTimes.ts`): the engine's own build of a mesh's tree is inside the call.
+    // Closed, one flag read.
     const make = this.world.createCollider.bind(this.world);
     this.world.createCollider = (desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider => {
       const t0 = markStart();
       const c = make(desc, parent);
       markEnd(ST_COLLIDERS, t0);
+      SOLID_SHAPES.made++;
       return c;
     };
   }

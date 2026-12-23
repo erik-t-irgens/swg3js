@@ -462,6 +462,9 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
       }
       perf.count(CNT.syncBlocks, i === 3 ? 4 : 0);
       perf.count(CNT.programsPlay, i === 7 ? 1 : 0);
+      perf.count(CNT.programsAgain, i === 7 || i === 8 ? 3 : 0);
+      // Solid shapes in lumps: the largest in a frame of 150 ms, a small one in a plain frame.
+      perf.count(CNT.solidsMade, i === 20 ? 300 : i === 33 ? 8 : 0);
     });
   }
   const t = perf.traceEnd();
@@ -469,8 +472,10 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
   ok(!!t && t.chunkFrame.p50 === 150 && t.otherFrame.max === 20, 'chunk frames are reported apart from the rest');
   ok(!!t && t.farRefresh.p50 === 30 && t.farRefresh.max === 30, 'the far tiles\' refresh on the chunk frames is the time spent in it');
   ok(!!t && t.syncBlocks === 4 && t.programsBuilt === 1, 'terrain blocks made on the main thread and programs built are summed');
+  ok(!!t && t.programsAgain === 6 && t.solidShapes === 308 && t.mostSolidShapes === 300 && t.solidFrame.n === 2 && t.solidFrame.max === 150, 'so are the programs built again and the solid shapes, with the most of those in one frame and what their frames cost');
   ok(perf.traceEnd() === null, 'a trace ended twice gives nothing the second time');
   const r = perf.report(50);
+  ok(r.groups['solid shapes']?.built === 308 && r.groups['solid shapes']['most in a frame'] === 300 && r.groups['solid shapes']['that frame ms'] === 150 && r.groups.programs?.['built again'] === 6, 'and the report says the same: the lump is not hidden in the sum');
   ok(r.groups.streaming?.['chunk frames'] === 5 && r.groups.streaming?.['chunk max ms'] === 150 && r.groups.streaming?.['far refresh max ms'] === 30 && r.groups.streaming?.['chunks made'] === 10, 'the report counts the chunk frames, what they cost and the far refresh in them');
   ok(formatReport(r).split('\n').every((line) => line.length <= 110), 'with the streaming line full, no line of the table is wider than a console');
 }
