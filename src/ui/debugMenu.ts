@@ -39,7 +39,7 @@ import { allDials, dialMoved, dialNumber, dialState, dialText, dialUnit, firstPa
 // The lab-and-menu build of 3 December: every slider's undo (its own ↶, and Ctrl+Z and Ctrl+Y over all of them), as the planet viewer's.
 import { DIAL_HISTORY_TUNE, DialHistory, type HistoryState } from './dialHistory.ts';
 // A sky kept from the cloud lab is a pin of this menu's own store: one at a time, the lab's Pin and the list here the same thing.
-import { KEPT_PIN_KEY, keptPinOf, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../sky/clouds/cloudKeep.ts';
+import { KEPT_PIN_KEY, cirrusPageOnce, keptPinOf, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../sky/clouds/cloudKeep.ts';
 import { DEBUG_MENU_TUNE, OTHER_GROUP, bestMatch, callText, captureConsole, describeValue, evaluateArgs, filterGroups, groupHelpers, isThenable, keepsColumns, pushHistory, readStore, sameCall, setAtStart, startCalls, togglePin, toJsonText, writeStore, type CallRecord, type ConsoleLike, type ConsoleLine, type DebugStore, type HelperEntry, type ViewNode } from './debugModel.ts';
 import { docKey, docsByHelper, firstArgs, inlineMarkdown, parseDebugTable, type DebugDoc, type DebugRow } from './debugReadme.ts';
 import { keyLabel } from './hud.ts';
@@ -115,11 +115,18 @@ function isField(t: EventTarget | null): boolean {
 }
 
 function loadStore(): DebugStore {
+  let text: string | null = null;
   try {
-    return readStore(localStorage.getItem(STORAGE_KEY));
+    text = localStorage.getItem(STORAGE_KEY);
   } catch {
-    return readStore(null);
+    // No storage: an empty store.
   }
+  const store = readStore(text);
+  // A store from before cirrus had its own sliders is changed once and saved at once, so a second load finds it done.
+  const cirrus = cirrusPageOnce(store);
+  if (cirrus.changed) saveStore(store);
+  for (const w of cirrus.words) console.info(`debug menu: ${w}`);
+  return store;
 }
 
 function saveStore(s: DebugStore): void {

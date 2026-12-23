@@ -216,6 +216,20 @@ export function evaluateArgs(text: string): ArgsResult {
   }
 }
 
+/**
+ * The arguments' text as the one object it writes, where it is plain data and nothing else: names as keys, numbers, quoted words, true,
+ * false, null, lists and objects. Null for anything more (a call, a name's value, a comment), so a pin can be read without any call in it
+ * being made: with no bracket of a call, no assignment and no backtick let through, the text can do nothing but write its data.
+ */
+export function plainArgs(text: string): Record<string, unknown> | null {
+  const bare = text.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, '""');
+  if (/[^\s\w$"{}[\],:.+-]/.test(bare)) return null;
+  for (const m of bare.matchAll(/(?<![\w$])[A-Za-z_$][\w$]*(\s*:)?/g)) if (!m[1] && !/^(?:true|false|null)$/.test(m[0])) return null;
+  const r = evaluateArgs(text);
+  const v = r.ok && r.args.length === 1 ? r.args[0] : null;
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
 /** What a name nothing defines is said to be, after the engine's own words for it. */
 export const PLACEHOLDER_HINT = ' (a name the README writes in an example stands for a value of your own: put one in its place)';
 
@@ -801,7 +815,12 @@ export interface DebugStore {
   pinned: CallRecord[];
   /** The helper that was picked last, so the menu opens on it. */
   last: CallRecord | null;
+  /** The changes made to this store one time and never again, by name (a pin of an older build carried to this one's sliders: `cloudKeep.ts`). */
+  once?: string[];
 }
+
+/** The most a kept call's arguments may run to. */
+export const ARGS_MOST = 8000;
 
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -810,7 +829,7 @@ function recordOf(v: unknown): CallRecord | null {
   const r = v as Bag;
   if (typeof r.helper !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(r.helper) || FORBIDDEN.has(r.helper)) return null;
   const on = r.on === 'window' ? 'window' : 'debug';
-  return { helper: r.helper, on, args: typeof r.args === 'string' ? r.args.slice(0, 4000) : '' };
+  return { helper: r.helper, on, args: typeof r.args === 'string' ? r.args.slice(0, ARGS_MOST) : '' };
 }
 
 /** What storage held, read defensively: anything that does not read is nothing kept. */
@@ -844,13 +863,14 @@ export function readStore(text: string | null | undefined): DebugStore {
     }
   }
   out.last = recordOf(r.last);
+  if (Array.isArray(r.once)) out.once = r.once.filter((n): n is string => typeof n === 'string');
   return out;
 }
 
 export function writeStore(s: DebugStore): string {
   const pinned = s.pinned.map((p) => (p.atStart ? { helper: p.helper, on: p.on, args: p.args, atStart: true } : { helper: p.helper, on: p.on, args: p.args }));
   const plain = (r: CallRecord | null) => (r ? { helper: r.helper, on: r.on, args: r.args } : null);
-  return JSON.stringify({ history: s.history.map((h) => ({ ...plain(h), at: h.at })), pinned, last: plain(s.last) });
+  return JSON.stringify({ history: s.history.map((h) => ({ ...plain(h), at: h.at })), pinned, last: plain(s.last), once: s.once });
 }
 
 export function sameCall(a: CallRecord, b: CallRecord): boolean {

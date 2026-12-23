@@ -1,5 +1,6 @@
-// Each low type's sheet by situation (pass 3's shape rebuild, step 2, part B: `src/sky/clouds/cloudSheets.ts`), run on the game's own
-// functions: the base sheets are today's values to the bit (and so is every lane the card reads of them), the blend is the base plus
+// Each type's sheet by situation (pass 3's shape rebuild, step 2, part B: `src/sky/clouds/cloudSheets.ts`), run on the game's own
+// functions: the base sheets are today's values to the bit (and so is every lane the card reads of them), cirrus's page and the rolls'
+// each move their own types and no other, the blend is the base plus
 // each situation's change by its strength, each strength function at its ends, the slow dials (sizes, swirl, lean, stretch) by the
 // layer's mean mix and the slow strengths with no history, the refusals, the console's form and its paste-back line, the shape's read
 // split between the main thread and the card (lean and stretch, the card's own lines run from its text), the brief's example (Evening
@@ -42,8 +43,12 @@ const stepAt = (hour: number, tau: number): void => {
 // ------------------------------------------------------------------------------------------------ 1. the base sheets are today's
 {
   reset();
-  ok(S.SHEET_TYPES.length === 6 && S.SHEET_TYPES.every((t) => (CLOUD_TYPES as readonly string[]).includes(t)), 'six low types have a sheet (stratus, stratocumulus, cumulus, towering, cumulonimbus, nimbostratus)');
-  ok(CLOUD_TYPES.every((t, i) => (S.SHEET_TYPES as readonly string[]).includes(t) ? S.SHEET_TYPES[S.SHEET_OF_TYPE[i]] === t : S.SHEET_OF_TYPE[i] === 1), "an alto or cirro type in a low layer reads stratocumulus's sheet, as it reads its curve");
+  ok(S.SHEET_TYPES.join() === 'stratus,stratocumulus,cumulus,towering,cumulonimbus,nimbostratus,cirrus' && S.SHEET_TYPES.every((t) => (CLOUD_TYPES as readonly string[]).includes(t)) && S.SHEET_TYPES[S.SHEET_STORM] === 'cumulonimbus', "the six low types have a sheet and cirrus after them, so the storm's keeps its index");
+  const reads = Object.fromEntries(CLOUD_TYPES.map((t, i) => [t, S.SHEET_TYPES[S.SHEET_OF_TYPE[i]]]));
+  ok(CLOUD_TYPES.every((t) => reads[t] === ((S.SHEET_TYPES as readonly string[]).includes(t) ? t : { cirrocumulus: 'cirrus', cirrostratus: 'cirrus', altocumulus: 'stratocumulus', altostratus: 'stratocumulus' }[t as string])), `cirrocumulus and cirrostratus read cirrus's sheet, the two alto types stratocumulus's still (${JSON.stringify(reads)})`);
+  ok(CLOUD_TYPES.every((t) => RECIPE_CURVE_KEYS[t].join() === `${reads[t]}From,${reads[t]}To`), "each type's height curve is its sheet's own pair");
+  ok(RECIPE_START.cirrusFrom === RECIPE_START.stratocumulusFrom && RECIPE_START.cirrusTo === RECIPE_START.stratocumulusTo && RECIPE_START.cirrusFrom === 0.1 && RECIPE_START.cirrusTo === 0.3, "cirrus's curve starts where stratocumulus's does, 0.1 and 0.3, which the cirro types read before they had a page");
+  ok(S.SHEET_TYPES.every((t) => (S.SHEET_PAGE_KEYS[t].includes('anvil') ? t === 'cumulonimbus' && S.SHEET_PAGE_KEYS[t].length === S.SHEET_KEY_COUNT : S.SHEET_PAGE_KEYS[t].join() === S.SHEET_PAGE_KEYS.stratocumulus.join())) && S.SHEET_PAGE_KEYS.cirrus.length === 16, "each page has its own list of sliders: cumulonimbus's every key, every other page's the sixteen with no anvil, cirrus's the rolls' own");
   let bad = 0;
   for (let t = 0; t < S.SHEET_TYPE_COUNT; t++) {
     for (let k = 0; k < S.SHEET_KEY_COUNT; k++) {
@@ -92,6 +97,63 @@ const stepAt = (hour: number, tau: number): void => {
   // The quiet re-timing: so the layers' lanes flag stands at 0.5 for every layer (the card reads none of the three vectors and works
   // no lean or stretch: what it reads in their place is the shared lanes just held equal to them).
   ok(U.rl.every((c) => c.w === 0.5), `at the base sheets every layer's lanes flag (rl.w) is 0.5, so the card reads none of its three vectors (${U.rl.map((c) => c.w).join(', ')})`);
+  reset();
+}
+
+// ------------------------------------------------------------------------------------------------ 1b. cirrus's page and the rolls', apart
+{
+  // What the card is handed for each type (its own Carving, Wispy edges, Thickness and curve) and for a layer of each (its sizes and
+  // wet dials), as text, with one page's sliders moved: only what reads that page may change.
+  const alone = (t: string): never => cleanLayer({ name: t, types: [t], cover: [0.4, 0.4, 0.4, 0.4, 0.4], base: 1000 } as never, null) as never;
+  // (Cumulonimbus left out: with Storms on its own numbers ride in the storm block, and its lanes are towering's.)
+  const shown = CLOUD_TYPES.filter((t) => t !== 'cumulonimbus');
+  const handed = (move: (() => void) | null, types: readonly string[] = shown): Map<string, string> => {
+    reset();
+    S.setSituationPreview({ evening: 1 }, false);
+    move?.();
+    const out = new Map<string, string>();
+    for (const t of types) {
+      const stack = new Float32Array(CLOUD_STACK_FLOATS);
+      const layers = [alone(t)];
+      CLOUD_FEED.stack = stack;
+      CLOUD_FEED.count = packStack(layers, newStackFrame(), stack);
+      CLOUD_FEED.layers = layers;
+      CLOUD_FEED.drift = null;
+      writeRecipeFrame({ x: 0.5, y: 0.5, z: 0.5 });
+      const c = CLOUD_TYPES.indexOf(t as never);
+      const U = RECIPE_U;
+      out.set(t, JSON.stringify([U.rc[c], U.tp[c], U.tr[c], U.lz[0], U.lw[0], U.lx[0], U.ro[0]]));
+    }
+    return out;
+  };
+  const still = handed(null);
+  const movedBy = (page: string): string[] => {
+    const p = S.SHEET_TYPES.indexOf(page as never);
+    const now = handed(() => {
+      S.setSheetBase(p, S.SK.density, 1.7);
+      S.setSheetBase(p, S.SK.shapeTile, 9000);
+      S.setSheetBase(p, S.SK.to, 0.55);
+      S.setSheetChange(p, S.SITUATIONS.indexOf('evening'), S.SK.erodeHigh, 0.17);
+    });
+    return shown.filter((t) => now.get(t) !== still.get(t));
+  };
+  const bySheet = Object.fromEntries(S.SHEET_TYPES.filter((t) => t !== 'cumulonimbus').map((t) => [t, movedBy(t)]));
+  ok([...bySheet.cirrus].sort().join() === 'cirrocumulus,cirrostratus,cirrus', `cirrus's sliders move the three cirro types and nothing else (${bySheet.cirrus.join(', ')})`);
+  ok([...bySheet.stratocumulus].sort().join() === 'altocumulus,altostratus,stratocumulus', `the rolls' sliders move the rolls and the two alto types, and no cirro type (${bySheet.stratocumulus.join(', ')})`);
+  ok(['stratus', 'cumulus', 'nimbostratus', 'towering'].every((t) => bySheet[t].join() === t), 'and every other page moves its own type alone');
+  // The shared curve sliders, the same split.
+  const curve = (key: 'cirrusTo' | 'stratocumulusTo'): string => {
+    const now = handed(() => void (RECIPE_TUNE[key] = 0.44));
+    return shown.filter((t) => now.get(t) !== still.get(t)).sort().join();
+  };
+  ok(curve('cirrusTo') === 'cirrocumulus,cirrostratus,cirrus' && curve('stratocumulusTo') === 'altocumulus,altostratus,stratocumulus', "cirrus's curve sliders move the cirro types alone, the rolls' curve the rolls and the alto types");
+  // Moved alike, the two pages hand a cirro type and a roll the same numbers to the bit, so a save copied over keeps its high clouds.
+  const p = [S.SHEET_TYPES.indexOf('stratocumulus'), S.SHEET_TYPES.indexOf('cirrus')];
+  const both = handed(() => {
+    for (const i of p) for (const [k, v] of [['density', 1.7], ['shapeTile', 9000], ['to', 0.55], ['lean', 0.4]] as const) S.setSheetBase(i, S.SK[k], v);
+  }, ['altocumulus', 'cirrus']);
+  const rowOf = (i: number): number[] => Array.from(S.SHEET_VALUE.slice(p[i] * S.SHEET_KEY_COUNT, (p[i] + 1) * S.SHEET_KEY_COUNT));
+  ok(both.size === 2 && rowOf(0).every((v, k) => Object.is(v, rowOf(1)[k])), 'moved alike, the two pages hold the same numbers to the bit');
   reset();
 }
 

@@ -1,10 +1,11 @@
-// Each low type's own sliders, by situation (pass 3's shape rebuild, step 2, part B; the owner's word of 2 December, his tab "Cloud
+// Each cloud type's own sliders, by situation (pass 3's shape rebuild, step 2, part B; the owner's word of 2 December, his tab "Cloud
 // sliders by situation"). Pure: no three, no DOM; the node tests read it as it stands.
 //
-// A SHEET is one low type's copy of the cut's shape dials (stratus, stratocumulus, cumulus, towering cumulus, cumulonimbus,
-// nimbostratus; the alto and cirro types in a low layer take stratocumulus's, as they take its curve). Its BASE is fair air, midday,
-// a mature cloud, calm: every dial of it reads the cut's shared start (`RECIPE_TUNE`, today's values, the curve's own per type)
-// until he moves it for that type, so with every situation empty the clouds are the build before's. A SITUATION (Morning, Afternoon,
+// A SHEET is one page's copy of the cut's shape dials: the six low types (stratus, stratocumulus, cumulus, towering cumulus,
+// cumulonimbus, nimbostratus) and cirrus each have one. Cirrocumulus and cirrostratus read cirrus's, the two alto types stratocumulus's
+// (`SHEET_OF_TYPE`), as they read its curve. Which dials a page holds is the page's own list (`SHEET_PAGE_KEYS`) over the one store.
+// Its BASE is fair air, midday, a mature cloud, calm: every dial of it reads the cut's shared start (`RECIPE_TUNE`, the curve's own per
+// page) until he moves it for that page, so with every situation empty the clouds are the build before's. A SITUATION (Morning, Afternoon,
 // Evening; Humid, Dry, Windy, After rain; Raining, Growing, Dying) holds only the dials he moved, each a CHANGE from the base, added
 // like an animation's additive layer: value = base + the sum over situations of (strength x change). A windy evening is the base
 // plus Evening plus Windy, with nothing more to tune.
@@ -23,9 +24,7 @@
 //     change moves no cloud sideways, and a deck turning to its rain type takes that type's);
 //   - the anvil's three (spread, depth, reach downwind) are cumulonimbus's alone (only a type past towering carries an anvil), so
 //     one value a frame for the sky.
-// Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world). (Since three layers, a
-// layer of alto or cirro types, which ours' profile drew outside every sheet, is the cut's and takes stratocumulus's sheet,
-// `SHEET_OF_TYPE`.)
+// Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world).
 // No sheet number is a history: each is a function of the sheets, the shared clock, the world's hour and the schedule, so two
 // players in one world see the same clouds whenever they came.
 //
@@ -36,21 +35,21 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES } from './cloudLayers.ts
 
 // ------------------------------------------------------------------------------------------------ the sheets' shape
 
-/** The low types that each have a sheet, in `CLOUD_TYPES` order. */
-export const SHEET_TYPES = ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus'] as const;
+/** The types that each have a sheet, in `CLOUD_TYPES` order: a new one goes at the end, so each before it keeps its index (`SHEET_STORM`). */
+export const SHEET_TYPES = ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus', 'cirrus'] as const;
 export type SheetType = (typeof SHEET_TYPES)[number];
 export const SHEET_TYPE_COUNT = SHEET_TYPES.length;
 
-/** Each type's sheet (its index in `SHEET_TYPES`), by its index in `CLOUD_TYPES`: the alto and cirro types take stratocumulus's. */
+/** Each type's sheet (its index in `SHEET_TYPES`), by its index in `CLOUD_TYPES`: its own, or cirrus's for a cirro type and stratocumulus's for an alto type. */
 export const SHEET_OF_TYPE: Int32Array = new Int32Array(CLOUD_TYPES.map((t) => {
-  const i = (SHEET_TYPES as readonly string[]).indexOf(t);
-  return i >= 0 ? i : 1;
+  const own = (SHEET_TYPES as readonly string[]).indexOf(t);
+  return own >= 0 ? own : SHEET_TYPES.indexOf(t.startsWith('cirro') ? 'cirrus' : 'stratocumulus');
 }));
 
 /** The cumulonimbus sheet's index: the anvil's three are read from it alone. */
 export const SHEET_STORM = 4;
 
-/** A sheet's dials, in the order the lab lists them. */
+/** Every dial a sheet's row keeps, in the row's order (appended to, never reordered); which of them a page shows is its own list, `SHEET_PAGE_KEYS`. */
 export const SHEET_KEYS = [
   'shapeTile',
   'detailTile',
@@ -89,22 +88,22 @@ export const SHEET_KEY_COUNT = SHEET_KEYS.length;
 /** Each dial's index in a sheet's row. */
 export const SK: Readonly<Record<SheetKey, number>> = Object.freeze(Object.fromEntries(SHEET_KEYS.map((k, i) => [k, i])) as Record<SheetKey, number>);
 
-/** The dials only cumulonimbus's sheet shows (no other low type carries an anvil). */
-export const SHEET_ANVIL_KEYS: ReadonlySet<SheetKey> = new Set<SheetKey>([
-  'anvil',
-  'anvilDepth',
-  'anvilLean',
-  'anvilFill',
-  'stormAnvilDepth',
-  'anvilFlare',
-  'anvilFlareSoft',
-  'anvilLid',
-  'overshoot',
-  'overshootWidth',
-  'anvilErodeLow',
-  'anvilErodeHigh',
-  'anvilStreaks',
-]);
+/** The dials of a page of the cut's with no anvil (only cumulonimbus carries one). */
+const CUT_PAGE: readonly SheetKey[] = ['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'erodeLow', 'erodeHigh', 'density', 'flatBase', 'denseFrom', 'from', 'to', 'wetThickens', 'wetFirms', 'rise', 'lean', 'stretch'];
+
+/**
+ * Each page's own list of sliders, in the order the lab and the menu draw them: what a page holds is this list alone, over the one store
+ * (every page has a row of every key; a key off a page's list has no slider there). Cirrus's is the cut's, as the rolls' it was copied from.
+ */
+export const SHEET_PAGE_KEYS: Readonly<Record<SheetType, readonly SheetKey[]>> = {
+  stratus: CUT_PAGE,
+  stratocumulus: CUT_PAGE,
+  cumulus: CUT_PAGE,
+  towering: CUT_PAGE,
+  cumulonimbus: SHEET_KEYS,
+  nimbostratus: CUT_PAGE,
+  cirrus: CUT_PAGE,
+};
 
 /**
  * Step 3's parts 5 and 6: the storm anvil's keys, cumulonimbus's sheet's alone (no shared start in His recipe: no other type has an anvil),
@@ -1046,6 +1045,19 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     raining: 'Raining hard: lower, darker, more ragged base, more scud. Try Thickness more, Wispy edges more.',
     growing: 'Not in the tab for nimbostratus.',
     dying: 'Not in the tab for nimbostratus.',
+  },
+  cirrus: {
+    base: "High ice cloud, drawn as thin rolls: these are the rolls' sliders on a page of the high clouds' own, so moving one moves no low roll. Cirrocumulus and cirrostratus read this page too. Today's look.",
+    morning: 'Not in the tab for cirrus.',
+    afternoon: 'Not in the tab for cirrus.',
+    evening: 'Not in the tab for cirrus.',
+    humid: 'Not in the tab for cirrus.',
+    dry: 'Not in the tab for cirrus.',
+    windy: 'Not in the tab for cirrus.',
+    afterRain: 'Not in the tab for cirrus.',
+    raining: 'Not in the tab for cirrus.',
+    growing: 'Not in the tab for cirrus.',
+    dying: 'Not in the tab for cirrus.',
   },
 };
 

@@ -323,9 +323,9 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   ok(!!pg && !groups.some((g: Any) => g.title === 'The density (alto, cirro)') && !pg.dials.some((d: Any) => d.kind === 'choice' || d.key === 'tune.profile.model' || d.key === 'tune.profile.body'), "the menu's Clouds section has the light by depth's group, no density group of ours, no model switch and no body dial");
   const keys = Object.keys(PROFILE_LOOK) as string[];
   ok(!!pg && keys.every((k) => pg.dials.some((d: Any) => d.key === `tune.profile.${k}` && d.note.length > 30)), `a slider for every one of its ${keys.length} dials, each with its note`);
-  // Every type's curve is the cut's pair; an alto or cirro type takes stratocumulus's, whose page holds it.
+  // Every type's curve is the cut's pair; the other cirro types take cirrus's, an alto type stratocumulus's, whose page holds it.
   const own = CLOUD_TYPES.filter((t: string) => RC.RECIPE_CURVE_KEYS[t][0] === `${t}From`);
-  ok(!!cg && !cg.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.')) && cg.dials.length === 2 * own.length && own.length === 6, `and the type curves are the cut's alone, each low type's two (${cg?.dials.length} sliders)`);
+  ok(!!cg && !cg.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.')) && cg.dials.length === 2 * own.length && own.length === 7, `and the type curves are the cut's alone, two for each type with a page of its own (${cg?.dials.length} sliders)`);
   ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cirrus'\]/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone)");
   ok(keys.every((k) => (PROFILE_LOOK as Any)[k] >= (PROFILE_LOOK_RANGE as Any)[k][0] && (PROFILE_LOOK as Any)[k] <= (PROFILE_LOOK_RANGE as Any)[k][1]), 'every dial starts in its range');
   const readme = src('README.md');

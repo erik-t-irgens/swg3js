@@ -10,7 +10,8 @@
 //      from the galaxy tab's own reader; Here is the default and the quiet stage is kept by name;
 //   5. the kept sky: what it holds, its pin in the debug menu's own store (one at a time, the menu's other pins left), a reload
 //      (the store written and read back, the pin run at start through the clouds' own console), and the menu's Reset all giving the
-//      world's sky back.
+//      world's sky back;
+//   6. cirrus's page: its sliders, each undone and put back; and a save from before it that moved the rolls, copied to it once.
 //
 // Run: node tools/swg/tests/cloudDialList.test.ts
 import assert from 'node:assert/strict';
@@ -27,11 +28,11 @@ import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
-import { SHEET_ANVIL_KEYS, SHEET_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, situationTakes } from '../../../src/sky/clouds/cloudSheets.ts';
-import { KEPT_ARGS_MOST, KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
+import { SHEET_KEYS, SHEET_PAGE_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, sheetsMoved, situationTakes, type SheetType } from '../../../src/sky/clouds/cloudSheets.ts';
+import { CIRRUS_PAGE, KEPT_PIN_KEY, cirrusPageOnce, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
-import { evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
+import { ARGS_MOST, evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
 import { CloudLab, LAB_DIAL_GROUPS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
 import { PLANETS } from '../../../src/data/planets.ts';
@@ -131,8 +132,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ];
   for (const type of SHEET_TYPES) {
     for (let s = -1; s < SITUATIONS.length; s++) {
-      for (const k of SHEET_KEYS) {
-        if (SHEET_ANVIL_KEYS.has(k) && type !== 'cumulonimbus') continue;
+      for (const k of SHEET_PAGE_KEYS[type]) {
         if (s >= 0 && situationTakes(s, k)) continue;
         want.push(`tune.sheets.${type}.${s < 0 ? 'base' : SITUATIONS[s]}.${k}`);
       }
@@ -222,7 +222,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(p1.list.filter(isKeptPin).length === 1, 'one kept sky pinned at a time');
   pins = p1.list;
   ok(pinKeptSky(pins, null).list.length === 2 && keptPinOf(pinKeptSky(pins, null).list) === null, 'Unpin takes the kept sky off, nothing else');
-  const long = pinKeptSky(pins, `{ keep: ${'x'.repeat(KEPT_ARGS_MOST)} }`);
+  const long = pinKeptSky(pins, `{ keep: ${'x'.repeat(ARGS_MOST)} }`);
   ok(long.list === pins || JSON.stringify(long.list) === JSON.stringify(pins), 'a kept sky longer than a pin keeps is refused, in words');
   ok(/not pinned/.test(long.words), long.words);
   // His answer of 3 December ("yes, Reset all should unpin it too"): the clouds' Reset all takes the pin off in the same history step.
@@ -355,6 +355,108 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(dialMoved(set, base0) && CLOUD_RUN.layers[0].base === was0 + 350, "a layer's slider moved reads moved against this world's own layer");
   resetDials(set);
   ok(!dialMoved(set, base0) && CLOUD_RUN.layers[0].base === was0, "and goes back to this world's own number");
+  CLOUD_RUN.detach();
+}
+
+// ---- 6. cirrus's page: its sliders, each undone and put back; and a save from before it, copied once
+{
+  clearSheets();
+  CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+  const all = set.groups.flatMap((g) => g.dials);
+  const pageOf = (type: SheetType): NumberDial[] => all.filter((d): d is NumberDial => d.kind === 'number' && d.key.startsWith(`tune.sheets.${type}.`));
+  // The page shows what its own list holds, the rolls' page's sliders beside it one for one.
+  const mine = pageOf('cirrus');
+  const rolls = pageOf('stratocumulus');
+  ok(mine.length === rolls.length && mine.every((d, i) => d.key === rolls[i].key.replace('stratocumulus', 'cirrus') && d.label === rolls[i].label && d.min === rolls[i].min && d.max === rolls[i].max && d.step === rolls[i].step && d.get() === rolls[i].get()), `cirrus's page holds the rolls' own sliders at the rolls' own numbers (${mine.length})`);
+  const choice = set.groups.find((g) => g.dials.includes(mine[0]))?.facets?.[0].choices.find((c) => c.id === 'cirrus');
+  ok(!!choice && /cirrocumulus and cirrostratus/.test(choice.note ?? ''), `the page's button says who reads it (${choice?.note})`);
+  // Every slider of it moved, undone, done again and put back to its start, as the menu's own undo and reset do it.
+  const bad: string[] = [];
+  for (const d of mine) {
+    const from = dialState(set, d);
+    const was = d.get();
+    const to = snapDial(was + (d.max - was > was - d.min ? 1 : -1) * Math.max(d.step, (d.max - d.min) / 20), d.min, d.max, d.step);
+    d.set(to);
+    const now = d.get();
+    const at = dialState(set, d);
+    if (now === was || !dialMoved(set, d)) bad.push(`${d.key} did not move`);
+    putDialState(d, from);
+    if (d.get() !== was || dialMoved(set, d)) bad.push(`${d.key} not undone`);
+    putDialState(d, at);
+    if (Math.abs(d.get() - now) > 1e-9 || !dialMoved(set, d)) bad.push(`${d.key} not done again`);
+    d.hold!.clear();
+    if (d.get() !== was || dialMoved(set, d)) bad.push(`${d.key} not put back`);
+  }
+  ok(bad.length === 0 && sheetsAtStart(), `every one of its ${mine.length} sliders moves, is undone, is done again and goes back to its start (${bad.slice(0, 3).join('; ')})`);
+  const curve = ['cirrusFrom', 'cirrusTo'].map((k) => all.find((d) => d.key === `tune.recipe.${k}`) as NumberDial);
+  ok(curve.every((d) => d && d.page?.[0] === 'cirrus' && !dialMoved(set, d)) && curve[0].get() === 0.1 && curve[1].get() === 0.3, "and its two curve sliders stand on cirrus's page of the type curves at 0.1 and 0.3");
+
+  // The save. What a build before this one kept: a line of dials that moved the rolls (their sheet, two situations, the shared curve), a
+  // kept sky that did the same, a pin of cumulus alone, and another helper's.
+  const rollsMoved = { base: { density: 1.7, shapeTile: 9000 }, evening: { erodeHigh: 0.17 }, windy: { lean: 0.25 } };
+  const line = '{ tune: { sheets: { stratocumulus: { base: { density: 1.7, shapeTile: 9000 }, evening: { erodeHigh: 0.17 }, windy: { lean: 0.25 } }, cumulus: { base: { density: 0.8 } } }, recipe: { stratocumulusTo: 0.44, erodeLow: 0.4 } } }';
+  const kept = keptSkyArgs({ layers: [labLayer(labTypeOf('cirrus'), { cover: 0.3, base: 8000, thickness: 1500 }) as unknown as Record<string, unknown>], tune: { recipe: { stratocumulusFrom: 0.2 }, sheets: { stratocumulus: rollsMoved } } });
+  const pin = (args: string, helper = 'clouds'): CallRecord => ({ helper, on: 'debug', args, atStart: true });
+  const old = { history: [{ helper: 'clouds', on: 'debug' as const, args: line, at: 3 }], pinned: [pin('true', 'god'), pin(line), pin(kept), pin('{ tune: { sheets: { cumulus: { base: { density: 0.8 } } } } }')], last: null };
+  const oldText = JSON.stringify(old);
+  const first = readStore(oldText);
+  const did = cirrusPageOnce(first);
+  type Tune = { sheets?: Record<string, unknown>; recipe?: Record<string, number> };
+  const tuneOf = (r: CallRecord): Tune => {
+    const a = evaluateArgs(r.args) as { args: Any[] };
+    return (a.args[0].keep?.tune ?? a.args[0].tune) as Tune;
+  };
+  const lineNow = tuneOf(first.pinned[1]);
+  const keptNow = tuneOf(first.pinned[2]);
+  ok(did.changed && JSON.stringify(lineNow.sheets!.cirrus) === JSON.stringify(rollsMoved) && lineNow.recipe!.cirrusTo === 0.44 && !('cirrusFrom' in lineNow.recipe!), "an old save's line of dials: the rolls' base, every situation's changes and the moved end of the curve copied to cirrus");
+  ok(JSON.stringify(keptNow.sheets!.cirrus) === JSON.stringify(rollsMoved) && keptNow.recipe!.cirrusFrom === 0.2 && !('cirrusTo' in keptNow.recipe!) && isKeptPin(first.pinned[2]) && JSON.stringify((evaluateArgs(first.pinned[2].args) as Any).args[0].keep.layers) === JSON.stringify((evaluateArgs(kept) as Any).args[0].keep.layers), 'and a kept sky the same, its layers as they were, still known as the kept sky');
+  ok(JSON.stringify(lineNow.sheets!.stratocumulus) === JSON.stringify(rollsMoved) && JSON.stringify(lineNow.sheets!.cumulus) === '{"base":{"density":0.8}}' && lineNow.recipe!.stratocumulusTo === 0.44 && lineNow.recipe!.erodeLow === 0.4 && first.pinned.every((p) => p.atStart === true), 'nothing else of a pin moves, and every tick stays');
+  ok(first.pinned[0].args === 'true' && first.pinned[3].args === old.pinned[3].args && did.words.length === 2, `a pin that moves no roll is left to the letter; each copy is said in words (${did.words[0]})`);
+  // Once: the store keeps the mark, so a second load does nothing, and a pin made since of the rolls alone stays the rolls' alone.
+  const text1 = writeStore(first);
+  const second = readStore(text1);
+  const again = cirrusPageOnce(second);
+  ok(second.once?.join() === CIRRUS_PAGE && !again.changed && again.words.length === 0 && writeStore(second) === text1, 'the second load finds the mark and changes nothing, to the letter');
+  const mineAlone = '{ tune: { sheets: { stratocumulus: { base: { density: 0.5 } } } } }';
+  const third = readStore(writeStore({ ...second, pinned: [...second.pinned, pin(mineAlone)] }));
+  ok(!cirrusPageOnce(third).changed && third.pinned.at(-1)!.args === mineAlone, 'a pin made since that moves the rolls alone is never copied');
+  // A pin that names cirrus already is its own word on it; one that is more than plain numbers is left, in words, and never run to read it.
+  (globalThis as Any).swgCirrusRan = 0;
+  const odd = readStore(JSON.stringify({ pinned: [pin("{ tune: { sheets: { stratocumulus: { base: { density: 1.5 } }, cirrus: { base: { density: 2 } } } } }"), pin("{ tune: { sheets: { stratocumulus: { base: { density: (globalThis.swgCirrusRan = 1.5) } } } } }")] }));
+  const oddDid = cirrusPageOnce(odd);
+  ok(JSON.stringify(tuneOf(odd.pinned[0]).sheets!.cirrus) === '{"base":{"density":2}}' && odd.pinned[1].args.includes('swgCirrusRan') && (globalThis as Any).swgCirrusRan === 0 && oddDid.words.length === 1 && /left as it stood/.test(oddDid.words[0]), `a pin that names cirrus keeps its own; one that is more than plain numbers is left and said, and nothing in it is run (${oddDid.words[0]?.slice(0, 80)}…)`);
+  delete (globalThis as Any).swgCirrusRan;
+  // The longest pin there could be, copied, still fits: none is cut short or dropped.
+  const most = Object.fromEntries(['base', ...SITUATIONS].map((s, i) => [s, Object.fromEntries(SHEET_PAGE_KEYS.stratocumulus.filter((k) => i === 0 || !situationTakes(i - 1, k)).map((k) => [k, k.endsWith('Tile') ? 12345 : 0.123]))]));
+  const longPin = `{ tune: { sheets: ${JSON.stringify({ stratocumulus: most })} } }`;
+  const longStore = readStore(JSON.stringify({ pinned: [pin(longPin)] }));
+  ok(cirrusPageOnce(longStore).words.length === 1 && JSON.stringify(tuneOf(readStore(writeStore(longStore)).pinned[0]).sheets!.cirrus) === JSON.stringify(most) && longStore.pinned[0].args.length < ARGS_MOST, `the rolls moved on every slider of every situation still fit a pin with cirrus beside them (${longPin.length} characters to ${longStore.pinned[0].args.length} of ${ARGS_MOST})`);
+
+  // Run at start as the menu runs it, the copied pins stand both pages alike; the old build's text alone would leave cirrus at its start.
+  const standing = (pins: CallRecord[]): { cirrus: unknown; rolls: unknown; to: number } => {
+    clearSheets();
+    Object.assign(RECIPE_TUNE, RECIPE_START);
+    for (const c of startCalls(pins)) if (c.helper === 'clouds') cloudsDebug((evaluateArgs(c.args) as Any).args[0]);
+    const m = sheetsMoved() as Record<string, unknown>;
+    const out = { cirrus: m.cirrus, rolls: m.stratocumulus, to: RECIPE_TUNE.cirrusTo };
+    clearSheets();
+    Object.assign(RECIPE_TUNE, RECIPE_START);
+    return out;
+  };
+  const after = standing([second.pinned[1]]);
+  const before = standing([old.pinned[1]]);
+  ok(!!after.cirrus && JSON.stringify(after.cirrus) === JSON.stringify(after.rolls) && after.to === 0.44, "run at start, the copied line stands cirrus's page and curve where it stands the rolls'");
+  ok(before.cirrus === undefined && !!before.rolls && before.to === RECIPE_START.cirrusTo, 'where the same line not copied would leave the high clouds at their start (what the copy is for)');
+  // The planted faults: a copy that forgets its mark copies a later pin of the rolls alone; one that takes the sheet alone loses the curve.
+  const NoMark = await withFault<typeof import('../../../src/sky/clouds/cloudKeep.ts')>('src/sky/clouds/cloudKeep.ts', 'store.once = [...(store.once ?? []), CIRRUS_PAGE];', '');
+  const forgot = readStore(oldText);
+  NoMark.cirrusPageOnce(forgot);
+  const later = readStore(writeStore({ ...forgot, pinned: [pin(mineAlone)] }));
+  ok(NoMark.cirrusPageOnce(later).changed && later.pinned[0].args !== mineAlone, 'the planted fault: with no mark kept, a later pin of the rolls alone is copied');
+  const NoCurve = await withFault<typeof import('../../../src/sky/clouds/cloudKeep.ts')>('src/sky/clouds/cloudKeep.ts', "for (const end of ['From', 'To'])", 'for (const end of [])');
+  const half = readStore(oldText);
+  NoCurve.cirrusPageOnce(half);
+  ok(!('cirrusTo' in tuneOf(half.pinned[1]).recipe!), "the planted fault: a copy of the sheet alone leaves the moved curve behind");
   CLOUD_RUN.detach();
 }
 

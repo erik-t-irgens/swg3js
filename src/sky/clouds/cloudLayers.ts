@@ -40,8 +40,8 @@ export const CLOUD_TYPES = [
 export type CloudTypeId = (typeof CLOUD_TYPES)[number];
 export const CLOUD_TYPE_COUNT = CLOUD_TYPES.length;
 
-// Every layer is drawn by the cut on our map (`cloudRecipe.ts`), an alto or cirro type taking stratocumulus's sheet and curve as it
-// does in a low layer's mix.
+// Every layer is drawn by the cut on our map (`cloudRecipe.ts`), each type on its own sheet and curve; cirrocumulus and cirrostratus take
+// cirrus's, the two alto types stratocumulus's (`cloudSheets.ts`' `SHEET_OF_TYPE`), in a layer alone or in a mix.
 
 /** Each type's name in words (the debug menu's choices and the report). */
 export const CLOUD_TYPE_WORDS: Readonly<Record<CloudTypeId, string>> = {

@@ -72,7 +72,7 @@ export const RECIPE_TUNE = {
   flatBase: 350,
   /** Dense from (m): metres over a column's base by which the density has risen to whole (his half of his layer), never over half the types' whole column there: 1,750. */
   denseFrom: 1_750,
-  /** Each low type's height curve, the share of its column where its top starts to fall off and where it is gone (his where his has one). */
+  /** Each page's height curve, the share of its column where its top starts to fall off and where it is gone (his where his has one). */
   stratusFrom: 0.8,
   stratusTo: 1,
   stratocumulusFrom: 0.1,
@@ -85,6 +85,9 @@ export const RECIPE_TUNE = {
   cumulonimbusTo: 1,
   nimbostratusFrom: 0.6,
   nimbostratusTo: 1,
+  /** The cirro types' own pair, standing where stratocumulus's do, which they read before they had a page: 0.1 and 0.3. */
+  cirrusFrom: 0.1,
+  cirrusTo: 0.3,
   /** Wet thickens: our extinction times (1 + this times the place's wetness times the cloud's depth inside, nought at its skin, one in its core): 0.5 (ours). */
   wetThickens: 0.5,
   /** Wet firms: both erosions times (1 - this times the place's wetness): 0.3 (ours). */
@@ -153,6 +156,8 @@ export const RECIPE_RANGE: Readonly<Record<RecipeDial, readonly [number, number]
   cumulonimbusTo: [0, 1],
   nimbostratusFrom: [0, 1],
   nimbostratusTo: [0, 1],
+  cirrusFrom: [0, 1],
+  cirrusTo: [0, 1],
   wetThickens: [0, 4],
   wetFirms: [0, 1],
   anvil: [0, 1],
@@ -1665,8 +1670,8 @@ export const RECIPE_TYPE_VALUE: Readonly<Record<CloudTypeId, number>> = {
 };
 
 /**
- * Each type's height curve dials (from, to). The alto and cirro types take stratocumulus's: they stand as a thin low roll until their own
- * method comes.
+ * Each type's height curve dials (from, to), its page's own pair (`cloudSheets.ts`' `SHEET_OF_TYPE`): the cirro types read cirrus's, the
+ * alto types stratocumulus's (they stand as a thin roll).
  */
 export const RECIPE_CURVE_KEYS: Readonly<Record<CloudTypeId, readonly [RecipeDial, RecipeDial]>> = {
   stratus: ['stratusFrom', 'stratusTo'],
@@ -1677,9 +1682,9 @@ export const RECIPE_CURVE_KEYS: Readonly<Record<CloudTypeId, readonly [RecipeDia
   nimbostratus: ['nimbostratusFrom', 'nimbostratusTo'],
   altostratus: ['stratocumulusFrom', 'stratocumulusTo'],
   altocumulus: ['stratocumulusFrom', 'stratocumulusTo'],
-  cirrus: ['stratocumulusFrom', 'stratocumulusTo'],
-  cirrocumulus: ['stratocumulusFrom', 'stratocumulusTo'],
-  cirrostratus: ['stratocumulusFrom', 'stratocumulusTo'],
+  cirrus: ['cirrusFrom', 'cirrusTo'],
+  cirrocumulus: ['cirrusFrom', 'cirrusTo'],
+  cirrostratus: ['cirrusFrom', 'cirrusTo'],
 };
 
 const CURVE_FROM = CLOUD_TYPES.map((t) => RECIPE_CURVE_KEYS[t][0]);

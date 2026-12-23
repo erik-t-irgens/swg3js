@@ -1070,11 +1070,16 @@ const ok = (what: string) => {
     L2.state.cover = -1;
     L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
-    // An alto or cirro type alone: the cut draws it too, on stratocumulus's curve, whose page holds it, so it has no page of its own.
-    L2.state.type = 'cirrus';
-    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).length === 0, "cirrus has no curves page of its own (ours' profile's are out; the cut reads stratocumulus's)");
+    // A high type alone: the cut draws it too. Cirrus has its own curve; a type that reads another's page has none of its own.
+    const curvesOf = (type: string): string[] => {
+      L2.state.type = type;
+      return (L2.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
+    };
+    assert.deepEqual(curvesOf('cirrus'), ['tune.recipe.cirrusFrom', 'tune.recipe.cirrusTo'], 'cirrus laid shows its own two curve sliders');
+    for (const t of ['cirrocumulus', 'cirrostratus', 'altocumulus', 'altostratus']) assert.deepEqual(curvesOf(t), [], `${t} has no curves page of its own (it reads cirrus's or stratocumulus's)`);
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
+  assert.ok(lab.includes('this.sheetPick = SHEET_TYPES[SHEET_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;'), 'the lab opens the Type sheets tab on the sheet the laid type reads (a cirrostratus layer on Cirrus)');
   assert.ok(lab.includes("this.state.base = -1;\n      this.state.thickness = -1;\n      this.state.mix = '';"), "a type button puts the type's own base, thickness and layer back");
   delete g.window;
   delete g.document;

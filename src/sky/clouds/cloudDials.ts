@@ -5,7 +5,7 @@
 
 //
 // The lab and the debug menu draw ONE list (`cloudDialGroups`, the lab-and-menu build of 3 December): the same groups, labels, notes,
-// order and ranges in both, the scale, the type curves and each low type's sheets by situation included, so the two can never drift.
+// order and ranges in both, the scale, the type curves and each type's sheets by situation included, so the two can never drift.
 // Every label is plain words (the key stays the console's). The menu adds one group at the end, Advanced, for what the game reads and
 // the lab does not show (the stack and its layers, the map's tune, the ships' ceiling: `cloudRun.ts`' `cloudDialSet`).
 
@@ -18,12 +18,13 @@ import { CLOUD_LOOK, CLOUD_LOOK_RANGE, tuneLook } from './cloudShape.ts';
 import { CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
 import { PROFILE_LOOK, PROFILE_LOOK_RANGE, tuneProfile } from './cloudProfile.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
-// Step 2's part B: the situations' strength dials, and each low type's sheets by situation.
+// Step 2's part B: the situations' strength dials, and each type's sheets by situation.
 import {
-  SHEET_ANVIL_KEYS,
   SHEET_KEYS,
   SHEET_KEY_NOTES,
   SHEET_KEY_WORDS,
+  SHEET_OF_TYPE,
+  SHEET_PAGE_KEYS,
   SHEET_TUNE,
   SHEET_TUNE_RANGE,
   SHEET_TYPES,
@@ -31,6 +32,7 @@ import {
   SITUATIONS,
   SITUATION_NOTES,
   SITUATION_WORDS,
+  SK,
   baseOf,
   changeHeld,
   changeOf,
@@ -41,6 +43,7 @@ import {
   sheetRangeOf,
   situationTakes,
   type SheetTuneKey,
+  type SheetType,
 } from './cloudSheets.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
 // Step 3: the Storms tab's dials.
@@ -215,9 +218,9 @@ export function profileDialGroups(): DialGroup[] {
 
 /**
  * Each type's height curve, as the cut reads it (`tune.recipe.<type>From` and `To`, His recipe's shared start that each type's sheet
- * reads until he moves it there). One page a type; the lab shows the pages of the types it laid. An alto or cirro type takes
- * stratocumulus's curve in the cut (`cloudRecipe.ts`' record of each type's curve dials), whose page holds it, so it has none of its
- * own: a type's page is here only where its curve is one of the cut's own dials, this file's `RECIPE_CURVE_KEYS` below.
+ * reads until he moves it there). One page a sheet, for the types with a curve of their own; the lab shows the pages of the types it
+ * laid. Cirrocumulus and cirrostratus take cirrus's curve and the alto types stratocumulus's (`cloudRecipe.ts`' record of each type's
+ * curve dials), whose page holds it, so they have none of their own.
  */
 export function typeCurveGroup(): DialGroup {
   const dials: NumberDial[] = [];
@@ -231,7 +234,7 @@ export function typeCurveGroup(): DialGroup {
   }
   return {
     title: 'The type curves',
-    note: "Each type's height curve in the cut, shares of its column: where its top starts to thin and where it is gone (each type's sheet reads them until moved there). An alto or cirro type takes stratocumulus's.",
+    note: "Each type's height curve in the cut, shares of its column: where its top starts to thin and where it is gone (each type's sheet reads them until moved there). Cirrocumulus and cirrostratus take cirrus's, altocumulus and altostratus stratocumulus's.",
     facets: [{ label: 'Type', choices: CLOUD_TYPES.map((t) => ({ id: t, label: CLOUD_TYPE_WORDS[t] })) }],
     dials,
   };
@@ -268,7 +271,7 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
     "metres over a column's base by which the density has risen to whole: small, dense right from the base; large, a thin lower body thickening upward. His half of his 3.5 km layer, 1,750 m; never more than half the place's column, so a tall type keeps a dense body and a shallow one his shape",
   stratusFrom: "stratus: the share of its column it stands whole to before its top starts to thin (more, a fuller, flatter-topped sheet). OURS, 0.8: a sheet fills its layer and only its top fifth feathers out (his recipe has no stratus)",
   stratusTo: 'stratus: the share of its column by which its top is gone (more, taller). 1, its whole layer',
-  stratocumulusFrom: "stratocumulus: the share of its column it stands whole to (more, fuller rolls). His 0.1 (his shares of his 3.5 km slab: in our own 700 m stratocumulus layer his start draws a roll some 200 m thick; raise the end toward 1 for a deck filling its layer). The alto and cirro types in a low layer take these too",
+  stratocumulusFrom: "stratocumulus: the share of its column it stands whole to (more, fuller rolls). His 0.1 (his shares of his 3.5 km slab: in our own 700 m stratocumulus layer his start draws a roll some 200 m thick; raise the end toward 1 for a deck filling its layer). Altocumulus and altostratus take these too",
   stratocumulusTo: "stratocumulus: the share of its column by which its top is gone (more, taller rolls). His 0.3",
   cumulusFrom: 'cumulus: the share of its column it stands whole to before its top narrows (more, a straighter, fuller tower; less, a dome). His 0.2',
   cumulusTo: "cumulus: the share of its column by which its top is gone (more, taller). His 1",
@@ -278,6 +281,8 @@ export const RECIPE_NOTES: Record<RecipeDial, string> = {
   cumulonimbusTo: 'cumulonimbus: the share of its column by which its top is gone. His 1',
   nimbostratusFrom: "nimbostratus: the share of its column it stands whole to (more, a flatter top). OURS, 0.6: a deep rain deck fills its layer, its top two fifths uneven (his recipe has none)",
   nimbostratusTo: 'nimbostratus: the share of its column by which its top is gone. 1, its whole layer',
+  cirrusFrom: "cirrus, cirrocumulus and cirrostratus: the share of their column they stand whole to (more, a fuller, thicker high cloud). 0.1, stratocumulus's own start, which they read before they had a page",
+  cirrusTo: "cirrus, cirrocumulus and cirrostratus: the share of their column by which their top is gone (more, taller). 0.3, stratocumulus's own start, which they read before they had a page",
   wetThickens:
     "Wet thickens: our extinction times (1 + this times the place's wetness times the cloud's depth inside it), the wetness the map's (the types' readiness to rain at the place's level, the term that decides where rain falls) and the depth his own cloud's value after its carving (nought at the skin, one in the core). 0: a rain cloud as thick as a fair one; more, a storm's core reads denser and darker than a fair cumulus beside it while its skin stays soft (the owner's caution: density to the core, never the whole cloud evenly, or a storm reads like rock). Each type's own density over a cumulus (cumulonimbus 1.6, nimbostratus 1.3, towering 1.15) goes in the same way. OURS, 0.5: a fully wet core half again as dense",
   wetFirms:
@@ -334,6 +339,8 @@ export const RECIPE_LABELS: Record<RecipeDial, string> = {
   cumulonimbusTo: 'Cumulonimbus top at (share)',
   nimbostratusFrom: 'Nimbostratus full to (share)',
   nimbostratusTo: 'Nimbostratus top at (share)',
+  cirrusFrom: 'Cirrus full to (share)',
+  cirrusTo: 'Cirrus top at (share)',
   wetThickens: 'Wet thickens',
   wetFirms: 'Wet firms',
   anvil: 'Storms off: anvil spread',
@@ -362,7 +369,7 @@ export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDi
   { part: 'the carving', keys: ['erodeLow', 'erodeHigh', 'density'] },
   {
     part: 'where and how tall',
-    keys: ['heapsDraw', 'groupsGather', 'towersRaise', 'baseFromMap', 'flatBase', 'denseFrom', 'stratusFrom', 'stratusTo', 'stratocumulusFrom', 'stratocumulusTo', 'cumulusFrom', 'cumulusTo', 'toweringFrom', 'toweringTo', 'cumulonimbusFrom', 'cumulonimbusTo', 'nimbostratusFrom', 'nimbostratusTo'],
+    keys: ['heapsDraw', 'groupsGather', 'towersRaise', 'baseFromMap', 'flatBase', 'denseFrom', 'stratusFrom', 'stratusTo', 'stratocumulusFrom', 'stratocumulusTo', 'cumulusFrom', 'cumulusTo', 'toweringFrom', 'toweringTo', 'cumulonimbusFrom', 'cumulonimbusTo', 'nimbostratusFrom', 'nimbostratusTo', 'cirrusFrom', 'cirrusTo'],
   },
   { part: 'the wetness', keys: ['wetThickens', 'wetFirms'] },
   { part: 'the anvil', keys: ['anvil', 'anvilDepth', 'anvilLean'] },
@@ -375,10 +382,8 @@ export const RECIPE_DIAL_ORDER: readonly { part: string; keys: readonly RecipeDi
 const RECIPE_METRES: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['shapeTile', 'detailTile', 'curlTile', 'curlReach', 'flatBase', 'denseFrom', 'anvilDepth', 'anvilLean', 'warp', 'warpTile']);
 const RECIPE_SPEEDS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(['rise', 'shapeRise', 'detailRise']);
 
-/** The cut's type curves (each low type's Full to and Top at): their sliders are the type curves' group's, never His recipe's too. */
-export const RECIPE_CURVE_KEYS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(
-  (['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus'] as const).flatMap((t) => [`${t}From`, `${t}To`] as RecipeDial[]),
-);
+/** The cut's type curves (each sheet's Full to and Top at): their sliders are the type curves' group's, never His recipe's too. */
+export const RECIPE_CURVE_KEYS: ReadonlySet<RecipeDial> = new Set<RecipeDial>(SHEET_TYPES.flatMap((t): RecipeDial[] => [`${t}From`, `${t}To`]));
 
 /**
  * The cut's group for the debug menu and the lab: every dial of `RECIPE_TUNE` in its order but the type curves (the type curves'
@@ -392,19 +397,26 @@ export function recipeDialGroups(): DialGroup[] {
   return [
     {
       title: 'His recipe',
-      note: "The low clouds (every layer but alto and cirro alone): his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from; each type's curve is the type curves' group), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). The dials each low type's sheet holds (the sizes, Carving, Wispy edges, Thickness, Flat base, Dense from, the curves, the wetness pair, Updraft, the anvil's three) are here the SHARED START every sheet reads until its sheet moves them for that type (Type sheets; clouds({ tune: { sheets } })). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
+      note: "Every layer's clouds, the high ones too: his whole shape generation (after the method of the 2016 Stingray clouds plugin and post, our code), its cut set at each place by our map. In order: the noise (Fluffy to billowy to Swirl strength), the carving (Carving, Wispy edges, Thickness), where the cloud grows and how tall (Heaps draw the edge, Groups gather the cover, Towers raise, Bases from the map, Flat base, Dense from; each type's curve is the type curves' group), the wetness, the anvil, the motion, the outlines' slow change and the shading. Cover is the layer's own (0 clear to 1 overcast). The dials each type's sheet holds (the sizes, Carving, Wispy edges, Thickness, Flat base, Dense from, the curves, the wetness pair, Updraft, the anvil's three) are here the SHARED START every sheet reads until its sheet moves them for that type (Type sheets; clouds({ tune: { sheets } })). From the console: clouds({ tune: { recipe: { heapsDraw: 0.5 } } }).",
       dials,
     },
   ];
 }
 
+/** The other types that read a sheet, in words ('' where it is its own type's alone): moving a page moves these too. */
+function sheetReaders(t: number): string {
+  return CLOUD_TYPES.filter((c, i) => SHEET_OF_TYPE[i] === t && c !== SHEET_TYPES[t])
+    .map((c) => CLOUD_TYPE_WORDS[c].toLowerCase())
+    .join(' and ');
+}
+
 /**
- * Step 2's part B: each low type's sheet by situation, as sliders (the lab's Type sheets and the menu's, one group): a page for each
- * sheet and situation (Base and the ten), a slider for every dial the situation may hold. A Base slider shows and keeps the type's
- * base (the shared start, His recipe's, until moved for that type); a situation's shows the RESULT (base plus its change) and keeps
- * the change, so what it holds, what is copied and what the history steps through is the change (`hold`), and its ↺ clears it. A
- * dial a situation may not hold is no slider on that page: the page's notes say why. Keys `tune.sheets.<type>.<base|situation>.<dial>`,
- * the console's own form, so a moved slider copies out as the line that keeps it.
+ * Step 2's part B: each type's sheet by situation, as sliders (the lab's Type sheets and the menu's, one group): a page for each
+ * sheet and situation (Base and the ten), a slider for every dial of the page's own list (`SHEET_PAGE_KEYS`) that the situation may
+ * hold. A Base slider shows and keeps the type's base (the shared start, His recipe's, until moved for that type); a situation's shows
+ * the RESULT (base plus its change) and keeps the change, so what it holds, what is copied and what the history steps through is the
+ * change (`hold`), and its ↺ clears it. A dial a situation may not hold is no slider on that page: the page's notes say why. Keys
+ * `tune.sheets.<type>.<base|situation>.<dial>`, the console's own form, so a moved slider copies out as the line that keeps it.
  */
 export function sheetDialGroup(): DialGroup {
   const dials: NumberDial[] = [];
@@ -413,9 +425,8 @@ export function sheetDialGroup(): DialGroup {
     const tw = CLOUD_TYPE_WORDS[type];
     for (let s = -1; s < SITUATIONS.length; s++) {
       const part = s < 0 ? 'base' : SITUATIONS[s];
-      for (let k = 0; k < SHEET_KEYS.length; k++) {
-        const key = SHEET_KEYS[k];
-        if (SHEET_ANVIL_KEYS.has(key) && type !== 'cumulonimbus') continue;
+      for (const key of SHEET_PAGE_KEYS[type]) {
+        const k = SK[key];
         if (s >= 0 && situationTakes(s, key)) continue;
         const [min, max] = sheetRangeOf(key);
         const more = SHEET_KEY_NOTES[key] ? ` (${SHEET_KEY_NOTES[key]})` : '';
@@ -447,13 +458,13 @@ export function sheetDialGroup(): DialGroup {
   }
   return {
     title: 'Type sheets',
-    note: "Each low type's own sliders: its Base (fair air, midday, a mature cloud, calm) and the ten situations, each holding only the dials moved as a change from the base, added by how strongly each applies now (The situations). Pick the sheet and the situation; a situation's slider shows the result and keeps the change, and its ↺ clears it. Cover is never in a sheet. From the console: clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } }).",
+    note: "Each type's own sliders, the high clouds' on the Cirrus page (altocumulus and altostratus take stratocumulus's): its Base (fair air, midday, a mature cloud, calm) and the ten situations, each holding only the dials moved as a change from the base, added by how strongly each applies now (The situations). Pick the sheet and the situation; a situation's slider shows the result and keeps the change, and its ↺ clears it. Cover is never in a sheet. From the console: clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } }).",
     facets: [
-      { label: 'Sheet', choices: SHEET_TYPES.map((x) => ({ id: x, label: CLOUD_TYPE_WORDS[x], note: `${CLOUD_TYPE_WORDS[x]}'s own sheet` })) },
+      { label: 'Sheet', choices: SHEET_TYPES.map((x, t) => ({ id: x, label: CLOUD_TYPE_WORDS[x], note: `${CLOUD_TYPE_WORDS[x]}'s own sheet${sheetReaders(t) ? `, which ${sheetReaders(t)} read too` : ''}` })) },
       { label: 'Situation', choices: [{ id: 'base', label: 'Base', note: 'fair air, midday, a mature cloud, calm' }, ...SITUATIONS.map((x) => ({ id: x, label: SITUATION_WORDS[x] }))] },
     ],
     pageNotes: (page) => {
-      const type = page[0] as (typeof SHEET_TYPES)[number];
+      const type = page[0] as SheetType;
       const part = page[1] ?? 'base';
       const notes = SITUATION_NOTES[type] ?? SITUATION_NOTES.cumulus;
       const out: string[] = [];
@@ -464,8 +475,7 @@ export function sheetDialGroup(): DialGroup {
         // What this situation may not hold says why (Updraft and the stretch are a base's alone; After rain moves no size, swirl or
         // lean; Raining, Growing and Dying only Carving, Wispy edges and Thickness).
         const refused = new Map<string, string[]>();
-        for (const key of SHEET_KEYS) {
-          if (SHEET_ANVIL_KEYS.has(key) && type !== 'cumulonimbus') continue;
+        for (const key of SHEET_PAGE_KEYS[type] ?? SHEET_PAGE_KEYS.cumulus) {
           const why = situationTakes(s, key);
           if (!why) continue;
           const list = refused.get(why) ?? [];
@@ -619,7 +629,7 @@ export function stormDialGroup(): DialGroup {
 export const CLOUD_ADVANCED = 'Advanced';
 
 /**
- * THE one list of the clouds' dial groups, in the lab's order: the type curves, each low type's sheets, the scale, the situations'
+ * THE one list of the clouds' dial groups, in the lab's order: the type curves, each type's sheets, the scale, the situations'
  * strengths, the storms, the light by depth, his recipe, the look, the give-way, the stuck frame's guard, the march and "Cloud shadows"
  * (right after the march, whose last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with
  * Advanced after them), so labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the
@@ -732,7 +742,7 @@ export const SCALE_NOTE =
 
 /**
  * Step 2's part B: what each of the situations' strength dials does (`cloudSheets.ts`' `SHEET_TUNE`; its start and reason are in the
- * dial's own comment there). The sheets themselves (each low type's base and its ten situations) are the lab's Type sheets tab and the
+ * dial's own comment there). The sheets themselves (each type's base and its ten situations) are the lab's Type sheets tab and the
  * console's `clouds({ tune: { sheets } })`, too many to be sliders here.
  */
 export const SITUATION_NOTES_TUNE: Record<SheetTuneKey, string> = {
@@ -780,7 +790,7 @@ export function situationDialGroups(): DialGroup[] {
   return [
     {
       title: 'The situations',
-      note: "How strongly each of the ten situations applies now (step 2's part B): the time of day's bells over the world's own day, the air's moisture by the world's character and the weather level, the wind aloft, the time since the rain ended, a place's wetness, and the span the sizes and the lean follow the weather over. Each low type's own changes for each situation are the lab's Type sheets tab (or clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } })).",
+      note: "How strongly each of the ten situations applies now (step 2's part B): the time of day's bells over the world's own day, the air's moisture by the world's character and the weather level, the wind aloft, the time since the rain ended, a place's wetness, and the span the sizes and the lean follow the weather over. Each type's own changes for each situation are the lab's Type sheets tab (or clouds({ tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } } })).",
       dials,
     },
   ];

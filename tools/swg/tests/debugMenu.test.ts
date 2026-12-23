@@ -835,6 +835,40 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   ok(asked.handedBack === handedWas + 1 && asked.held.at(-1) === DEBUG_MENU_TUNE.escapeHoldMs, "and gives the mouse back, holding the game's keys aside a moment");
 }
 
+// --- a save from before cirrus had its own sliders -----------------------------------------------------------
+//
+// The menu reads the browser's store as it is made: pins that moved the rolls are given the same for cirrus there and then, and the
+// store saved at once, so it happens on one load and no other (`cloudDialList.test.ts` holds what is copied).
+{
+  const keptStore = store.get('swg3js.debugMenu')!;
+  const made = () => new DebugMenu(new FakeNode('div') as unknown as HTMLElement, { keys: () => ['Backquote'], canOpen: () => true, freeMouse: () => {}, holdKeys: () => {}, dials: () => null });
+  const said: string[] = [];
+  const info = console.info;
+  console.info = (...a: unknown[]) => void said.push(a.join(' '));
+  const handed: unknown[] = [];
+  const debug = win.__debug as Record<string, unknown>;
+  const cloudsWas = debug.clouds;
+  debug.clouds = (o: unknown) => (handed.push(o), 'laid');
+  try {
+    ok((JSON.parse(keptStore) as { once?: string[] }).once?.join() === 'cirrus page', 'a store begun by this build carries the mark from its first load');
+    store.set('swg3js.debugMenu', JSON.stringify({ history: [], pinned: [{ helper: 'clouds', on: 'debug', args: '{ tune: { sheets: { stratocumulus: { base: { density: 1.7 }, evening: { erodeHigh: 0.17 } } } } }', atStart: true }], last: null }));
+    const first = made();
+    const text1 = store.get('swg3js.debugMenu')!;
+    ok(text1.includes('cirrus') && said.length === 1 && /^debug menu: .*cirrus/.test(said[0]), `an old store is changed and saved as the menu is made, and says so (${said[0]})`);
+    await first.runAtStart(() => {});
+    ok(JSON.stringify(handed) === '[{"tune":{"sheets":{"stratocumulus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}},"cirrus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}}}}}]', 'and the pin run at start hands the clouds both pages alike, on that very load');
+    first.dispose();
+    store.set('swg3js.debugMenu', text1);
+    said.length = 0;
+    made().dispose();
+    ok(store.get('swg3js.debugMenu') === text1 && said.length === 0, 'the next load finds it done: the store is the same to the letter, and nothing is said');
+  } finally {
+    console.info = info;
+    debug.clouds = cloudsWas;
+    store.set('swg3js.debugMenu', keptStore);
+  }
+}
+
 // --- where the mouse goes, in main.ts ------------------------------------------------------------------------
 //
 // Node cannot load main.ts, so what it hands the window is read. The window may be opened over a tab

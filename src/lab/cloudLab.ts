@@ -26,9 +26,10 @@ import { DIAL_HISTORY_TUNE, DialHistory, type HistoryChange, type HistoryState }
 import { CLOUD_ADVANCED } from '../sky/clouds/cloudDials.ts';
 import { keptSkyArgs, type KeptSky } from '../sky/clouds/cloudKeep.ts';
 import { PLANETS } from '../data/planets.ts';
-// Step 2's part B: each low type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab
+// Step 2's part B: each type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab
 // previews the strengths and puts a sheet back to its start).
 import {
+  SHEET_OF_TYPE,
   SHEET_STRENGTH,
   SHEET_TYPES,
   SITUATIONS,
@@ -43,7 +44,7 @@ import {
 } from '../sky/clouds/cloudSheets.ts';
 // Step 3's part 2: the storm stood here (its age held, `clouds({ storm })`).
 import { STORM_STAND } from '../sky/clouds/cloudStormTable.ts';
-import { CLOUD_TYPE_WORDS } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPE_WORDS, cloudTypeIndex } from '../sky/clouds/cloudLayers.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
 import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
 import { EDITOR_TUNE } from '../editor/editorTune.ts';
@@ -436,10 +437,10 @@ export class CloudLab {
     this.history.clear();
     this.placeWorld = this.state.place === 'place' ? this.state.world : this.host.planetId();
     // Step 2's part B: the lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
-    // was), the Type sheets tab on the laid type's sheet where it has one.
+    // was), the Type sheets tab on the sheet the laid type reads.
     setSituationPreview({}, false);
     this.situationPick = 'base';
-    if ((SHEET_TYPES as readonly string[]).includes(this.state.type)) this.sheetPick = this.state.type as SheetType;
+    this.sheetPick = SHEET_TYPES[SHEET_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;
     this.lastFrame = 0;
     this.build();
     window.addEventListener('keydown', this.keys, true);
@@ -1503,7 +1504,7 @@ export class CloudLab {
     const live = SHEET_STRENGTH.live[0] > 0.5;
     const [fSheet, fSit] = g.facets ?? [];
     if (!fSheet || !fSit) return;
-    box.appendChild(el('div', 'clab-note', "Sheet: the low type whose own sliders these are (Towers' mix holds three). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
+    box.appendChild(el('div', 'clab-note', "Sheet: the type whose own sliders these are (Towers' mix holds three; Cirrus is every high cloud's). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
     box.appendChild(this.buttons(fSheet.choices.map((c) => ({ id: c.id, label: `${c.label}${this.pageHeld(g, [c.id]) ? ' •' : ''}`, note: c.note ?? '' })), this.sheetPick, (v) => {
       this.sheetPick = v as SheetType;
       this.renderDials();

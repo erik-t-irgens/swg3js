@@ -11,7 +11,7 @@
 // debug menu's Reset all, which gives the world's sky back and takes its pin off (one step: Ctrl+Z pins it again); pinned, it is laid
 // again once the first world is up after a reload.
 
-import { sameCall, setAtStart, type CallRecord } from '../../ui/debugModel.ts';
+import { ARGS_MOST, plainArgs, sameCall, setAtStart, type CallRecord, type DebugStore } from '../../ui/debugModel.ts';
 import type { HistoryChange, HistoryState } from '../../ui/dialHistory.ts';
 
 /** What a kept sky is: the lab's layers (in `__debug.clouds({ layers })`'s form) and its dials (in `clouds({ tune })`'s). */
@@ -19,9 +19,6 @@ export interface KeptSky {
   layers: Record<string, unknown>[];
   tune: Record<string, unknown>;
 }
-
-/** The most a pin's arguments may run to: the debug menu's store keeps no more of a call (`debugModel.ts`' `recordOf`). */
-export const KEPT_ARGS_MOST = 4000;
 
 /**
  * A kept sky as the inside of the clouds helper's call: `{ keep: { layers: [...], tune: {...} } }`, plain JavaScript the debug
@@ -56,7 +53,7 @@ export function pinKeptSky(pinned: readonly CallRecord[], args: string | null): 
   const had = rest.length !== pinned.length;
   if (args === null) return { list: rest, words: had ? 'the kept sky is no longer pinned' : 'no kept sky was pinned' };
   const text = args.trim();
-  if (text.length > KEPT_ARGS_MOST) return { list: pinned.slice(), words: `the kept sky is ${text.length} characters, past the ${KEPT_ARGS_MOST} a pin keeps: not pinned (fewer moved dials or sheets would fit)` };
+  if (text.length > ARGS_MOST) return { list: pinned.slice(), words: `the kept sky is ${text.length} characters, past the ${ARGS_MOST} a pin keeps: not pinned (fewer moved dials or sheets would fit)` };
   const rec: CallRecord = { helper: 'clouds', on: 'debug', args: text };
   const list = setAtStart([...rest.filter((p) => !sameCall(p, rec)), rec], rec, true);
   return { list, words: had ? 'the kept sky pinned in place of the one pinned before: it is laid again once the first world is up after a reload' : 'the kept sky pinned: it is laid again once the first world is up after a reload' };
@@ -89,4 +86,59 @@ export function unpinOnResetAll(pinned: readonly CallRecord[], helper: string): 
 /** A step of the history put back on the pin: pinned again (ticked to run at start) when its state is on, taken off when not. */
 export function putKeptPinState(pinned: readonly CallRecord[], s: HistoryState): { list: CallRecord[]; words: string } {
   return pinKeptSky(pinned, s.on ? String(s.v) : null);
+}
+
+// ---- a save from before cirrus had its own page of sliders
+
+/** The store's mark (`DebugStore.once`) that its pins have had the rolls' sliders copied to cirrus's page. */
+export const CIRRUS_PAGE = 'cirrus page';
+
+type Bag = Record<string, unknown>;
+const isBag = (v: unknown): v is Bag => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * One pin's arguments with what they move of the rolls moved the same on cirrus: the rolls' sheet (its base and every situation's
+ * changes) and the rolls' two shared curve sliders, in a kept sky or a line of dials alike. The text as it stood where it moves neither,
+ * and null where it names the rolls but is not plain data or would not fit, so it was left alone.
+ */
+function withCirrus(args: string): string | null {
+  if (!args.includes('stratocumulus')) return args;
+  const call = plainArgs(args);
+  if (!call) return null;
+  const tune = isBag(call.keep) ? call.keep.tune : call.tune;
+  if (!isBag(tune)) return args;
+  const { sheets, recipe } = tune;
+  let moved = false;
+  if (isBag(sheets) && isBag(sheets.stratocumulus) && !('cirrus' in sheets)) {
+    sheets.cirrus = sheets.stratocumulus;
+    moved = true;
+  }
+  for (const end of ['From', 'To']) {
+    if (!isBag(recipe) || !(`stratocumulus${end}` in recipe) || `cirrus${end}` in recipe) continue;
+    recipe[`cirrus${end}`] = recipe[`stratocumulus${end}`];
+    moved = true;
+  }
+  if (!moved) return args;
+  // The outer name bare (a kept sky's pin is known by it: `isKeptPin`), the rest as a kept sky's own.
+  const text = `{ ${Object.entries(call).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ')} }`;
+  return text.length > ARGS_MOST ? null : text;
+}
+
+/**
+ * A store saved before cirrus had its own page: its pins that moved the rolls (stratocumulus) moved the high clouds with them, so each is
+ * given the same for cirrus, once, and the store is marked (`CIRRUS_PAGE`) so that a pin made since, which means the rolls alone, is never
+ * copied. Changes the store in place; answers whether it did (the caller then saves it) and what is worth saying.
+ */
+export function cirrusPageOnce(store: DebugStore): { changed: boolean; words: string[] } {
+  if (store.once?.includes(CIRRUS_PAGE)) return { changed: false, words: [] };
+  store.once = [...(store.once ?? []), CIRRUS_PAGE];
+  const words: string[] = [];
+  store.pinned = store.pinned.map((p) => {
+    if (p.helper !== 'clouds' || p.on !== 'debug') return p;
+    const args = withCirrus(p.args);
+    if (args === p.args) return p;
+    words.push(args === null ? `a pinned line that names stratocumulus is more than plain numbers and was left as it stood; if it moves stratocumulus's sliders, the high clouds no longer follow it: clouds(${p.args.slice(0, 80)}…)` : "a pin that moved stratocumulus's sliders now moves cirrus's the same, on cirrus's own page, so the sky looks as it did");
+    return args === null ? p : { ...p, args };
+  });
+  return { changed: true, words };
 }
