@@ -29,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DataTexture, DataUtils, HalfFloatType, NearestFilter, RGBAFormat } from 'three';
+import { DataUtils } from 'three';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CUT_YOUNG_LEAST, GAP_RING, MOVED_LEAST, NEAR_LEAST, YOUNG_LEAST_K, fetchSwitchesOf, lagrangeWeightsWith, movedOf, newReuseUniforms, ringWeightOf, seesPastOf, writeReuseDials, youngKeptOf, youngOf } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JITTER_OFFSETS } from '../../../src/core/gpu/taa/taaJitter.ts';
@@ -56,8 +56,10 @@ const BASE = 'bb1a2bac6ec3c82d29da879e3b3f44c483f53b67';
 /**
  * The hash of the base's lines' answers over section 4's pixels (doubles and single floats), recorded from them out of git at `BASE`:
  * where git cannot hand the base over (a release, a shallow clone), today's lines with both switches off are held to it instead.
+ * (Recorded again from the same lines when the stand-in's nearest sample came to round its product as the card does: it had worked it in
+ * doubles, and one single-float pixel of the 3000, its place on the very edge between two texels, read the other one.)
  */
-const BASE_TRACE = '5486403ad639';
+const BASE_TRACE = '2e15124e5002';
 let baseText: string | null = null;
 try {
   baseText = execFileSync('git', ['show', `${BASE}:src/sky/clouds/cloudResolve.ts`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n');
@@ -597,21 +599,20 @@ ok(cases.length > 2000 && kinds.cut > 500 && kinds.clean > 300 && kinds.refused 
   const passText = march.slice(march.indexOf('export class GpuCloudPass'));
   ok((passText.match(/traceIn\.dist|histIn\.dist/g) ?? []).length === 3 && passText.includes('history: this.histIn') && passText.includes('dist: this.traceIn.dist') && passText.includes('trace: this.traceIn'), "the pass hands the history's and the trace's distances to those three graphs alone");
   ok((resolveBody.match(/R\.rf\.w/g) ?? []).length === 2 && resolveBody.includes('const gapRays = fetchSwitchesOf(o, R.rf.w)[2];') && resolveBody.includes('const [ownSurface, nextRay] = fetchSwitchesOf(o, R.rf.w);') && (res.match(/\.rf\.w = /g) ?? []).length === 1 && res.includes('u.rf.w = (T.ownSurface > 0.5 ? 1 : 0) + (T.nextRay > 0.5 ? 2 : 0) + (T.gapRays > 0.5 ? 4 : 0);') && !/\.rf\.w\b/.test(march), 'the switches ride the lane rf.w of a vector the resolve already binds: one writer (the dials\' frame), two reads (the ghost dots\' switch before the new value\'s ring, the ghost wave\'s two before the fetch); nothing new bound');
-  // The nearest texel's distances (`HD`) are a nearest read, which the fetch keeping to its surface and the young mark both stand on:
+  // The nearest texel's distances (`HD`) are one texel whole, which the fetch keeping to its surface and the young mark both stand on:
   // its fallback keeps at least that texel's quarter of the two by two, and the mark's sign is read whole, not blended with a
-  // neighbour's. It is one because the graph is built on a stand-in filtered nearest (the history's own targets are linear): a linear
-  // stand-in (the old-code ledger's entry 93 once proposed one) would turn it into a bilinear sample, and fail here.
-  const fallback = body(res, 'function halfFallback(');
-  const probe = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
+  // neighbour's. It is a load by its own number, so no filter can blend it (it was a sample that came out nearest only because the graph
+  // is built on a stand-in filtered nearest, and a sample counts in the whole texture, where the clouds' picture may be a part of it:
+  // `cloudSize.test.ts`); and the resolve samples no picture at all.
   ok(
-    resolveBody.includes('const hd = liveTexture(s.history.dist, halfFallback());') && resolveBody.includes("const HD = vec4(hd.sample(huv).level(0)).toVar('swgCloudRHD');") && fallback.includes('new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType)') && !/Filter/.test(fallback) && probe.magFilter === NearestFilter && probe.minFilter === NearestFilter,
-    "the nearest texel's distances are a nearest read: the graph is built on the history's stand-in, which three makes filtered nearest and the resolve leaves so",
+    resolveBody.includes("const HD = vec4(hd.load(ivec2(clamp(floor(huv.mul(hs)), vec2(0), hMax)))).toVar('swgCloudRHD');") && resolveBody.includes('const hs = R.pt.zw;') && resolveBody.includes('const hMax = hs.sub(1);') && !/\.sample\(/.test(resolveBody),
+    "the nearest texel's distances are one texel loaded by its number in the part of the history last frame drew, and the resolve samples nothing",
   );
   // The copy's young mark reads the scene's motion only where a copy is taken, the four scene pixels under the texel, by `movedOf`.
   // (Those four are the pixel's own, from `st`, as the ray end's are: the cases above stand their history's place on the pixel's own
   // texel, so only the text tells them from the place's.)
   ok(
-    (resolveBody.match(/mot\.load\(/g) ?? []).length === 2 && resolveBody.includes('if (mot === null) copied.assign(1);') && resolveBody.includes('const sq = floor(st.mul(m0.p1.zw).sub(0.5));') && res.includes('const q = floor(st.mul(p1.zw).sub(0.5));') && resolveBody.includes('copied.assign(max(copied, float(movedOf(o, mq.x, mq.y, size.x, size.y))));') && (resolveBody.match(/copied\.assign\(/g) ?? []).length === 2,
+    (resolveBody.match(/mot\.load\(/g) ?? []).length === 2 && resolveBody.includes('if (mot === null) copied.assign(1);') && resolveBody.includes('const sq = floor(st.mul(m0.p1.zw).sub(0.5));') && res.includes('const q = floor(st.mul(p1.zw).sub(0.5));') && resolveBody.includes('copied.assign(max(copied, float(movedOf(o, mq.x, mq.y, hs.x, hs.y))));') && (resolveBody.match(/copied\.assign\(/g) ?? []).length === 2,
     "a copy counts as uncovered by the scene's own motion under the pixel's four scene pixels (`movedOf`), read only where the same-surface rule copies, or whole where the scene carries no motion",
   );
 }

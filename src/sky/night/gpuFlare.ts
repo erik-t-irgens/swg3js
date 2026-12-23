@@ -107,7 +107,11 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
   const band = uniform(SEEN.band).setGroup(renderGroup);
   // Pass 3, wave 1 (maker V): the clouds' trace (its alpha what gets through the cloud), read at the source's pixel on a frame
   // the march drew, in place of the four sheets (which the march hides); with the clouds off, the sheets as before.
+  // The picture may be a part of its texture (the clouds' give-way): a place of the screen is brought into that part and held at the
+  // middle of its last texel, so the filtered read mixes in nothing from outside it (`CLOUD_TRACE.part`, all ones at the ladder's top).
   const trace = liveTexture(CLOUD_TRACE, traceFallback());
+  const part = uniform(CLOUD_TRACE.part).setGroup(renderGroup);
+  const throughAt = (x: Any, y: Any): Any => float(trace.sample(min(vec2(clamp(x, 0, 1), clamp(y, 0, 1)).mul(part.xy), part.zw)).level(0).w);
   const marching = cloudsMarchingNode();
   const N = GPU_FLARE.taps;
   m.fragmentNode = Fn(() => {
@@ -131,7 +135,7 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
       covers.push(select(on, clamp(a.mul(layer.z).mul(f), 0, 1), float(0)));
     }
     // The trace's transmittance at the source's place (the WebGL pass's y up made a WebGPU picture's row from the top).
-    const cloudT = float(trace.sample(vec2(clamp(s.x, 0, 1), clamp(float(1).sub(s.y), 0, 1))).level(0).w).toVar('swgFlareCloudT');
+    const cloudT = throughAt(s.x, float(1).sub(s.y)).toVar('swgFlareCloudT');
     const open = float(0).toVar('swgFlareOpen');
     const clear = float(1).toVar('swgFlareClear');
     // The moon wave (M2): the trace's T over the lit part of the body's own disc (each tap of the same Vogel disc over its own radius,
@@ -151,7 +155,7 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
           const w = vec2(cos(a), sin(a)).mul(sqrt(fi.add(0.5).div(N))).toVar('swgFlareLitAt');
           const lw = float(litWeightOf(LIT_NODE, w.x, w.y, sl.y, sl.z, sl.w)).toVar('swgFlareLitWeight');
           const lp = centre.add(w.mul(sl.x));
-          const lt = float(trace.sample(vec2(clamp(lp.x.div(viewport.x), 0, 1), clamp(float(1).sub(lp.y.div(viewport.y)), 0, 1))).level(0).w);
+          const lt = throughAt(lp.x.div(viewport.x), float(1).sub(lp.y.div(viewport.y)));
           litT.addAssign(lw.mul(clamp(lt, 0, 1)));
           litW.addAssign(lw);
         });
@@ -184,7 +188,7 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
     const k = select(raw.greaterThan(was), rate.x, rate.y);
     return vec4(clamp(mix(was, raw, k), 0, 1), open, clear, 1);
   })();
-  return graph(m, 7, { uniforms: { uViewport: viewport, uNearFar: nearFar, uTanHalfFov: tanHalf, uRate: rate, uCameraPos: cam, marching }, textures: { tDepth: depth, tPrev: prev, tCloud0: clouds[0], tCloud1: clouds[1], tCloud2: clouds[2], tCloud3: clouds[3], tCloudTrace: trace } });
+  return graph(m, 7, { uniforms: { uViewport: viewport, uNearFar: nearFar, uTanHalfFov: tanHalf, uRate: rate, uCameraPos: cam, marching, cloudPart: part }, textures: { tDepth: depth, tPrev: prev, tCloud0: clouds[0], tCloud1: clouds[1], tCloud2: clouds[2], tCloud3: clouds[3], tCloudTrace: trace } });
 }
 
 /** The clouds' trace slot's own fallback: one half-float texel all through (alpha one), the trace's own kind. */

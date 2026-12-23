@@ -1,10 +1,10 @@
-// Step 6b: the clouds give way under load (the research verdict's dynamic resolution, its first lever only; his answer of 4 December:
-// "I'd like clouds to disappear more or get worse rather than everything"). The controller watches the whole frame against its target
-// (60 a second, a dial) and, while the frame stands over it and the main thread is not what holds it back, lowers the march's steps
-// on foot and in flight alike (the most steps, `raisedSteps` and `raisedStepsHorizon`, toward the quality tier's own row, `steps` and
-// `stepsHorizon`, times its floor: never under the row at the floor's start of 1); after a long calm it raises them again; at a run
-// of frames at twice the target it drops to the floor at once (the panic). It moves two uniforms and nothing else: nothing is built,
-// reallocated, reset or moved, and the march's loop is built to `CLOUD_STEPS_MOST` already. Nothing else in the game is made worse.
+// The clouds give way under load (his answer of 4 December: "I'd like clouds to disappear more or get worse rather than everything"),
+// down one ladder in his order of 19 December: the far steps, then the reach of heaps and storms, then the clouds' picture's size, and
+// never the march's steps, whose fewer, longer steps made near clouds pulse (`pass3-design/clouds-rebuild/GIVEWAY-BRIEF.md`). The
+// controller watches the whole frame against its target (60 a second, a dial) and, while the frame stands over it, the main thread is not
+// what holds it back and the clouds take enough of it to matter, goes down one rung at a time; after a long calm it comes back up one; at a
+// run of frames past twice the target it goes to the ladder's end at once (the panic). A rung is numbers the frame writes (`DYN_LADDER`,
+// `dynRungInto`): nothing is built, reallocated or reset. Nothing else in the game is made worse.
 //
 // What it reads, once a frame (`dynStep`, the march's `prepareReuse`): the frame's interval and the main thread's time for the frame
 // before (`DYN_IN`, written by the app), and, where the card's clock can be trusted, the clouds' own card time (the map's computes and the
@@ -13,7 +13,9 @@
 // timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it acts on the frame's interval alone, and
 // only while the main thread holds well under it.
 //
-// Pure and allocation-free (kept records; the tests run it in node). Off, the rays march the most steps, to the bit.
+// Pure and allocation-free (kept records; the tests run it in node). Off, or at the ladder's top, the march's numbers are its dials'
+// own, to the bit.
+import { CLOUD_TUNE } from './cloudTune.ts';
 
 /** How many frames each median is taken over: about sixteen (the verdict's). */
 export const DYN_WINDOW = 16;
@@ -21,40 +23,100 @@ export const DYN_WINDOW = 16;
 export const DYN_SETTLE = DYN_WINDOW + 4;
 
 /**
- * The controller's dials (the debugging shelf's "The clouds give way"), each with its start and its reason. The look under load is his
- * (answer 2); these numbers only say how soon and how far.
+ * One rung: what it says of itself (the report's word, whole, since the console prints one alone), whether the far steps stand at their
+ * fewest (`farLeast`), whether the layers of heaps and storms reach only as far as every other cloud (`reach` for `stormReach`, which a
+ * layer whose heaps the map can raise into towers has as a storm's does: `writeReachInto`), and how far the clouds' picture has gone from
+ * the tier's share to its smallest (`traceLeast`), nought to one, even in ratio.
+ */
+export interface DynRung {
+  readonly says: string;
+  readonly far: boolean;
+  readonly reach: boolean;
+  readonly size: number;
+}
+
+/**
+ * The ladder, in his order (19 December: the far steps, the reach, the picture's size, "never the steps"), each rung what the one above it
+ * gave and one thing more; `DynState.level` is the row stood on. One rung of far steps, not two: half way to 64 a view's rays keep 98 steps
+ * in 100 or more (worked over twelve skies), and the rung after it would wait a third of a second longer. The first two rungs save little
+ * by the same count (nought to 5 steps in 100 the first, to 11 both, a storm from the ground at Low), so the sizes are where the time is:
+ * three of them, each drawing about half the rays of the one above it at High (the display's own to his 0.35), so a rung is worth its change.
+ */
+export const DYN_LADDER: readonly DynRung[] = [
+  { says: 'nothing given way', far: false, reach: false, size: 0 },
+  { says: 'the fewest far steps', far: true, reach: false, size: 0 },
+  { says: "the fewest far steps, and heaps and storms reaching only as far as every other cloud", far: true, reach: true, size: 0 },
+  { says: "the far steps and the reach given way, and the clouds' picture a third of the way to its smallest", far: true, reach: true, size: 1 / 3 },
+  { says: "the far steps and the reach given way, and the clouds' picture two thirds of the way to its smallest", far: true, reach: true, size: 2 / 3 },
+  { says: "the ladder's end: the far steps and the reach given way, and the clouds' picture at its smallest", far: true, reach: true, size: 1 },
+];
+/** The ladder's last rung. */
+export const DYN_END = DYN_LADDER.length - 1;
+
+/**
+ * The controller's dials (the debugging shelf's "The clouds give way", the last three its "A stuck frame"), each with its start and its
+ * reason. The look under load is his (answer 2); these numbers only say how soon and how far.
  */
 export const DYN_TUNE = {
-  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the rays march the most steps, to the bit). */
+  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (every number the march reads is its own dial's, to the bit). */
   on: 1,
-  /** The frame the game aims at, frames a second: 60 (his answer 2's start, a slider). */
+  /**
+   * The frame the game aims at, frames a second: 60 on every machine (his of 19 December; "if not possible on lower-end, goal is 30", the
+   * number a tier's own starts are judged by, never a second aim here).
+   */
   fps: 60,
   /**
+   * The fewest far steps a ray may give way to (`farSteps` its most): 64. Over a 50 km reach a far step is then at most 1.6 times today's
+   * length at Low, 1.7 at Medium and 1.8 at High and Ultra, wherever it stands; 32 is 5 to 11 times. Under some 46 at High (40 at Low) the
+   * far part can no longer ease in from the even steps (`farStepOf`'s third rule) and its first step jumps to 7 times and more, a contour
+   * across the deck at 12 km. A storm reaching further takes the same steps longer until the next rung brings its reach in. Never nought: a
+   * ray with no far steps stops at the even part, 12 km of cloud, and everything past it goes. His to move.
+   */
+  farLeast: 64,
+  /** The smallest the clouds' picture may give way to, a share of the display each way (`trace` its own share): 0.35 (his, 4 December). */
+  traceLeast: 0.35,
+  /**
    * How far over the target's interval the frame's median stands before the clouds give way, a share: 0.1, so a frame at the target that
-   * wavers by the display's own pacing moves nothing (a 60 Hz screen's frames read 16.7 ms give or take a millisecond).
+   * wavers by the display's own pacing moves nothing (a 60 Hz screen's frames read 16.7 ms give or take a millisecond). A screen hands its
+   * frames over in whole steps of its own: at 120 Hz (his Mac's) they read 16.7 or 25 ms and nothing between, so at an aim of 60 the median
+   * passes the line only once half the frames read 25, some 48 frames a second, whatever this says up to a quarter. The panic's mark stands
+   * the same share over twice the target, since a screen's whole steps can fall on twice the target exactly.
    */
   over: 0.1,
   /**
    * The main thread's share of the frame's interval past which the frame is the main thread's to hold back, and the clouds do not give
-   * way (fewer steps cost the main thread nothing): 0.75, "well under it" (the brief) with room for the browser's own work.
+   * way (no rung costs the main thread less): 0.75, "well under it" (the brief) with room for the browser's own work.
    */
   mainShare: 0.75,
-  /** With the card's clock: the least of the frame the clouds' card time must take for them to give way, ms: 0.5 (less gives nothing back). */
-  cardLeast: 0.5,
-  /** A lowering's step, a share of the span from the most steps down to the floor: 0.25 (four steps from the top to the floor). */
-  down: 0.25,
-  /** A raise's step, the same share: 0.125, half a lowering's (slow to come back, so a raise seldom brings the load straight back). */
-  up: 0.125,
+  /**
+   * With the card's clock: the clouds give way only while they take at least this share of what the frame stands over its target; under it
+   * giving way could not matter, so they keep their quality, or come back to it after the calm (a city at 30 ms with the clouds taking 2).
+   * 0.3: where giving way starts at 60 (a tenth over, 1.7 ms) it asks the half millisecond the rule before it asked at any frame, and more
+   * the further over the frame stands. Judged at the top's size whatever rung they stand on (`dynCard`), so clouds made cheap by giving way
+   * are not taken for clouds that never cost much. Nought: never held.
+   */
+  cardShare: 0.3,
   /** Seconds the frame holds within its target before a raise: 4 (a long calm, the verdict's). */
   calm: 4,
   /** A raise a lowering follows within its own calm doubles the next calm, up to this many seconds: 64 (a screen at its edge stops trying). */
   calmMost: 64,
   /**
-   * Frames in a row at twice the target's interval that drop the budget to the tier's row at once: 3, the brief's "two or three" at its
-   * longer end, since a frame's work outside the game's own step (a collection, a task between frames) reads as a long frame with the
-   * main thread free, and on the PC's bench two such in a row once dropped the clouds for half a minute.
+   * Frames in a row past twice the target's interval (by `over`'s share) that go to the ladder's end at once: 3, the brief's "two or three"
+   * at its longer end, since a frame's work outside the game's own step (a collection, a task between frames) reads as a long frame with
+   * the main thread free, and on the PC's bench two such in a row once dropped the clouds for half a minute.
    */
   panic: 3,
+  /**
+   * The clouds' card time is taken one frame in this many: 8. Not a look: on a frame it times, three's timer writes timestamps on every
+   * pass the span holds and reads them back, making its records as it goes (the timer's, an array a pass, a map, the readback and its
+   * promises): timed every frame, 2.8 KB a frame on Dantooine's storm view from the ground on the PC, where one in eight makes 0.44 KB
+   * (step 6b's fixes, three's functions under the heap's sampling). Its main-thread time read +0.5 to 0.7 ms in the check's readings of
+   * 600 frames, and +0.00 to +0.09 ms against an off-against-off floor of 0.05 switched every 80 frames over 4,800 a way (the fixes'),
+   * so it is small. The card time is only the controller's gate (do the clouds take enough of the card for giving way to give anything
+   * back), which moves with the view and not by the frame: at 8 its median of 16 answers spans about two seconds at 60 a second, half the
+   * calm. 1 times every frame.
+   */
+  cardEvery: 8,
   /**
    * The march's bands (`marchBands`, Ultra's 4) are drawn only while the frame runs past this many milliseconds with the main thread free,
    * ms: 150, so only for a truly stuck frame (the clouds' consolidation, C1.3, the Mac's step A of 7 December). On Apple a band pass costs
@@ -80,41 +142,22 @@ export const DYN_TUNE = {
   bandSafe: 150,
   /** Seconds of bands before the first trial (and the wait a passed trial starts again from): 4, the give's own calm; doubled by each failed trial, to sixteen times it. */
   bandRetry: 4,
-  /**
-   * The clouds' card time is taken one frame in this many: 8. Not a look: on a frame it times, three's timer writes timestamps on every
-   * pass the span holds and reads them back, making its records as it goes (the timer's, an array a pass, a map, the readback and its
-   * promises): timed every frame, 2.8 KB a frame on Dantooine's storm view from the ground on the PC, where one in eight makes 0.44 KB
-   * (step 6b's fixes, three's functions under the heap's sampling). Its main-thread time read +0.5 to 0.7 ms in the check's readings of
-   * 600 frames, and +0.00 to +0.09 ms against an off-against-off floor of 0.05 switched every 80 frames over 4,800 a way (the fixes'),
-   * so it is small. The card time is only the controller's gate (do the clouds take enough of the card for fewer steps to give
-   * anything back), which moves with the view and not by the frame: at 8 its median of 16 answers spans about two seconds at 60 a
-   * second, half the calm. 1 times every frame.
-   */
-  cardEvery: 8,
-  /**
-   * The clouds' consolidation, C1.5(a) (his choice A): the fewest steps the clouds may give way to, a share of the quality tier's own row
-   * (`steps`, `stepsHorizon`): 1 to start, "never under the row". Under 1 the most steps the rays march may give way past the row.
-   * His to move: under load fewer, longer steps bring back some of the fixed dots (the hit-or-miss dither wherever a step is long,
-   * `volumetrics.md`). Not a program: two numbers.
-   */
-  floor: 1,
 };
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
   fps: [20, 240],
+  farLeast: [1, 128],
+  traceLeast: [0.2, 1],
   over: [0, 1],
   mainShare: [0.1, 1],
-  cardLeast: [0, 20],
-  down: [0.01, 1],
-  up: [0.01, 1],
+  cardShare: [0, 1],
   calm: [0.25, 60],
   calmMost: [1, 600],
   panic: [1, 10],
+  cardEvery: [1, 120],
   bandFrom: [0, 200],
   bandSafe: [0, 200],
   bandRetry: [0.5, 120],
-  cardEvery: [1, 120],
-  floor: [0.25, 1],
 };
 
 /**
@@ -208,7 +251,7 @@ export const DYN_IN = { interval: 16.5, main: 0.5, held: false, built: false, aw
  * The clouds' consolidation, C1.2: the longest frame interval the bands' guard and the give-way read, ms: 1000. Past it the frame is not
  * the card's load but the page stopped (the first frame back from a hidden tab, whose interval is the whole hidden span; a debugger; a long
  * collection; the browser's own stall). Read, one 30 s frame drove the bands' smoothed interval to 7.5 s and held them on for some 300
- * frames at a tier with bands, and handed the give-way 30 s of calm at once, raising its steps. The slowest frames of play read on his Mac
+ * frames at a tier with bands, and handed the give-way 30 s of calm at once, raising it. The slowest frames of play read on his Mac
  * were 111 ms (High, Kashyyyk's storm) and the bands' mark is 150 ms, so a second leaves the guard every frame a card runs in play. Not a
  * look: it only says which frames are read.
  */
@@ -234,10 +277,20 @@ export function dynWatchPage(doc: { addEventListener(type: 'visibilitychange', f
 /** Whether the card's clock can be trusted here (`start.ts`: timestamps granted, and not Apple's coarse ones). */
 export const DYN_CLOCK = { trusted: false };
 
+/**
+ * While the frame stands over its target, clouds given way come back up only where they take less than this share of `cardShare`'s line;
+ * between the two the rung holds. The clouds' time at the top is worked from their picture's width (`dynCard`), but in fair weather and
+ * flight it falls as the width to the power of 1.1 to 1.6 (the split study of 13 December), so each size climbed reads them up to a quarter
+ * dearer (a size at High is 1.42 times the next, and 1.42 to the 0.6 is 1.23). Under four fifths, one raise never carries them past the
+ * line that sends them down; with one line for both ways some steady skies went from the end nearly to the top and down again every half
+ * minute for good. No lower than it must be: the lower it is, the more clouds stay given way in a city they came to from a heavier sky.
+ */
+const DYN_SPARE = 0.8;
+
 /** The controller's record (kept; the report's and the tests'). Every field that holds a fraction starts as one. */
 export class DynState {
-  /** How far the steps stand lowered: nought the most steps, one the floor (the tier's row times `floor`). */
-  level = 0.5;
+  /** The rung stood on, a row of `DYN_LADDER`: nought the top, `DYN_END` the ladder's end. */
+  level = 0;
   /** The medians' rings (the last `DYN_WINDOW` frames) and how many each holds. */
   readonly iv = new Float64Array(DYN_WINDOW);
   readonly mn = new Float64Array(DYN_WINDOW);
@@ -246,10 +299,12 @@ export class DynState {
   cdN = 0;
   ivAt = 0;
   cdAt = 0;
-  /** The medians at the last decision, ms (the report's). */
+  /** The medians at the last decision, ms (the report's), the card's as the ring holds it: at the ladder's top (`dynCard`). */
   ivMed = 0.5;
   mnMed = 0.5;
   cdMed = 0.5;
+  /** The card's newest answer, the same way: what the panic asks, since a median of 16 at one frame in `cardEvery` follows a second late. */
+  cdLast = 0.5;
   /** Frames still to pass before the next decision. */
   hold = 0;
   /**
@@ -257,15 +312,26 @@ export class DynState {
    * such a moment are its own hitches, not the load, and neither the medians nor the panic take them.
    */
   quiet = 0;
-  /** Frames in a row at twice the target. */
+  /** Frames in a row past the panic's mark. */
   panicRun = 0;
-  /** Seconds within the target since the last change, the calm needed now (doubled by a raise a lowering soon followed), and since the last raise. */
+  /** Seconds within the target since the last change, and the calm needed now (doubled by a raise a lowering soon followed). */
   calmFor = 0.5;
   calmNeed = 0.5;
+  /**
+   * Seconds the last raise has stood; under nought where none stands (a lowering took it back, or there was none), so only a raise that
+   * held puts the calm back to its dial. (Counted on through a lowering, it did that at every edge: the calm never grew past 8 s and the
+   * clouds went down and up every 8 s for as long as the load stood.)
+   */
   sinceRaise = 0.5;
-  /** The steps the march takes now (`writeWayInto`'s), straight up and along the horizon. */
-  steps = 0.5;
-  horizon = 0.5;
+  /**
+   * The rung's numbers, worked once a frame at the end of `dynStep` (`dynRungInto`): the most far steps the march takes (`writeWayInto`),
+   * a storm layer's reach, metres (`writeReachInto`), the clouds' picture's share of the display each way, and how many times wider the
+   * ladder's top draws that picture (one at the top).
+   */
+  farSteps = 0.5;
+  stormReach = 0.5;
+  trace = 0.5;
+  toTop = 0.5;
   /** Counts for the console: lowerings, raises, panics, and what held the last decision back. */
   lowered = 0;
   raised = 0;
@@ -280,9 +346,20 @@ export class DynState {
 }
 
 /** The last decision's reason, by `DynState.why`. */
-export const DYN_WHY = ['not yet', 'within the target', 'lowered', 'raised', 'panic', 'over, but the main thread holds the frame', 'over, but the clouds take little of the card', 'at the floor', 'held (a journey, a loading screen, a program built or a cut)', 'off'] as const;
+export const DYN_WHY = [
+  'not yet',
+  'within the target',
+  'down a rung',
+  'up a rung',
+  "panic: to the ladder's end",
+  'over the target, but the main thread holds the frame',
+  'over the target, but the clouds take too little of it for giving way to matter',
+  "at the ladder's end and still over the target: the clouds have no more to give",
+  'held (a journey, a loading screen, a program built or a cut)',
+  'off',
+] as const;
 
-/** Back to the most steps and empty rings (a new state, or the switch turned on). Allocates nothing. */
+/** Back to the ladder's top and empty rings (a new state, or the switch turned on). Allocates nothing. */
 export function dynReset(s: DynState): void {
   s.level = 0;
   s.ivN = 0;
@@ -294,9 +371,27 @@ export function dynReset(s: DynState): void {
   s.panicRun = 0;
   s.calmFor = 0;
   s.calmNeed = DYN_TUNE.calm;
-  s.sinceRaise = 0;
+  s.sinceRaise = -1;
   s.cardTick = 0;
   s.timeCard = false;
+  dynRungInto(s);
+}
+
+/**
+ * The rung's numbers from the march's dials as they stand and the ladder's two ends (`farLeast`, `traceLeast`): never past what the dial
+ * itself asks (a dial set by hand under a rung's end is taken as it stands, no far steps among them), and at the top the dials' own to the
+ * bit. The sizes between go even in ratio. Worked by `dynStep` for the frame's writers; allocates nothing.
+ */
+export function dynRungInto(s: DynState): void {
+  const T = DYN_TUNE;
+  const C = CLOUD_TUNE;
+  const r = DYN_LADDER[s.level];
+  s.farSteps = r.far && T.farLeast < C.farSteps ? T.farLeast : C.farSteps;
+  s.stormReach = r.reach && C.reach < C.stormReach ? C.reach : C.stormReach;
+  if (!(r.size > 0) || !(T.traceLeast < C.trace)) s.trace = C.trace;
+  else if (r.size < 1) s.trace = C.trace * Math.pow(T.traceLeast / C.trace, r.size);
+  else s.trace = T.traceLeast;
+  s.toTop = C.trace / s.trace;
 }
 
 /**
@@ -328,42 +423,34 @@ function medianOf(a: Float64Array, n: number): number {
   return n % 2 === 1 ? SORT[h] : 0.5 * (SORT[h - 1] + SORT[h]);
 }
 
-/** A card time answered (ms; a frame's clouds, frames late). Allocates nothing. */
+/**
+ * A card time answered (ms; a frame's clouds, frames late), kept as what the clouds would take at the ladder's top: times how many times
+ * wider the top draws their picture than the rung stood on. Their time falls about as that width does, somewhat faster in fair weather and
+ * flight, hardly at all under a storm, and never faster than the picture's pixels (the split study of 13 December: at 0.72 of the width,
+ * half the rays, the march kept 0.59 to 0.69 of its time in the first and 0.93 to 1.01 under a storm), so the ring holds nearly one
+ * measure on every rung and `cardShare` asks nearly the same of cheap clouds that gave way as of the same clouds whole; `DYN_SPARE` is for
+ * what is left of the difference. Allocates nothing.
+ */
 export function dynCard(s: DynState, ms: number): void {
   if (!(ms >= 0)) return;
-  s.cd[s.cdAt] = ms;
+  s.cdLast = ms * s.toTop;
+  s.cd[s.cdAt] = s.cdLast;
   s.cdAt = s.cdAt + 1 < DYN_WINDOW ? s.cdAt + 1 : 0;
   if (s.cdN < DYN_WINDOW) s.cdN++;
 }
 
-/**
- * The steps between the most steps `hi` and the floor `lo` at `level` (whole; nought gives `hi` to the bit, one `lo`), never under the
- * floor nor over the most steps (a most-steps dial set under the floor by hand is taken as it stands). Allocates nothing.
- */
-export function dynStepsOf(hi: number, lo: number, level: number): number {
-  if (!(level > 0) || !(lo < hi)) return hi;
-  if (!(level < 1)) return lo;
-  const v = Math.round(hi + (lo - hi) * level);
-  return v < lo ? lo : v > hi ? hi : v;
+/** A lowering: soon after a raise, the next calm is longer (the screen stands at its edge); either way no raise stands now. Allocates nothing. */
+function raiseTaken(s: DynState): void {
+  const T = DYN_TUNE;
+  if (s.sinceRaise >= 0 && s.sinceRaise < s.calmNeed) s.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;
+  s.sinceRaise = -1;
 }
 
 /**
- * C1.5(a): the steps the clouds may give way to, from the tier's row `lo`: the row itself at a floor of 1 (the start, to the bit), else
- * the row times the floor, whole, never under one. Allocates nothing.
+ * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the ladder reaches the march now
+ * (`giveWayActs`: always but on a cut), then the rung's numbers (`dynRungInto`). Allocates nothing.
  */
-export function dynFloorOf(lo: number): number {
-  const f = DYN_TUNE.floor;
-  if (!(f < 1)) return lo;
-  const v = Math.round(lo * (f > 0 ? f : 0));
-  return v > 1 ? v : 1;
-}
-
-/**
- * One frame of the controller (the march's `prepareReuse`, once a frame): `acting` whether the lever reaches the march now
- * (`giveWayActs`: always but on a cut), `hi`/`hiH` the most steps and `lo`/`loH` the floor (the tier's row times `floor`; the march's
- * dials as they stand), then the steps into `s.steps` and `s.horizon`. Allocates nothing.
- */
-export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, lo: number, loH: number): void {
+export function dynStep(s: DynState, acting: boolean): void {
   const T = DYN_TUNE;
   const I = DYN_IN;
   if (!(T.on > 0.5)) {
@@ -372,9 +459,9 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     s.timeCard = false;
   } else if (I.held || I.built || I.away || !acting || !(I.interval > 0 && I.interval <= DYN_STALL_MS)) {
     // Nothing sampled: a journey's frames, a program built or a cut of the camera say nothing of the load; nor do the frames straight
-    // after (`quiet`). The windows are emptied (step 6b's check: the
-    // first decision after the quiet took up to 15 frames from before a journey), and the clouds' card is not timed meanwhile. (C1.2:
-    // nor does the first frame back from a hidden page, nor a stall past `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
+    // after (`quiet`). The windows are emptied (step 6b's check: the first decision after the quiet took up to 15 frames from before a
+    // journey), and the clouds' card is not timed meanwhile. (C1.2: nor does the first frame back from a hidden page, nor a stall past
+    // `DYN_STALL_MS`: read, a 30 s frame gave 30 s of calm at once.)
     s.panicRun = 0;
     s.quiet = DYN_SETTLE;
     s.ivN = 0;
@@ -397,18 +484,22 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
     s.ivAt = s.ivAt + 1 < DYN_WINDOW ? s.ivAt + 1 : 0;
     if (s.ivN < DYN_WINDOW) s.ivN++;
     const free = I.main < T.mainShare * iv;
-    s.sinceRaise += iv * 0.001;
-    // The panic: a run of frames at twice the target, the main thread not their cause: the tier's row at once.
-    if (iv > 2 * target && free) s.panicRun++;
+    if (s.sinceRaise >= 0) s.sinceRaise += iv * 0.001;
+    // The panic: a run of frames past twice the target, the main thread not their cause: the ladder's end at once, unless the card's newest
+    // answer says the clouds take too little of them (`cardShare`'s rule). Past it by `over`'s share: on a screen whose own rate is the
+    // target a frame that misses one refresh reads as twice the target give or take the clock's waver (at 120 Hz and an aim of 60, a frame
+    // held to four steps does), and at the bare double half of those counted, so an ordinary miss went to the ladder's end.
+    if (iv > 2 * target * (1 + T.over) && free) s.panicRun++;
     else s.panicRun = 0;
-    if (s.panicRun >= T.panic && s.level < 1) {
-      s.level = 1;
+    const spared = DYN_CLOCK.trusted && s.cdN > 0 && s.cdLast < T.cardShare * (iv - target);
+    if (s.panicRun >= T.panic && s.level < DYN_END && !spared) {
+      s.level = DYN_END;
       s.panics++;
       s.why = 4;
       s.hold = DYN_SETTLE;
       s.calmFor = 0;
       s.panicRun = 0;
-      if (s.sinceRaise < s.calmNeed) s.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;
+      raiseTaken(s);
     } else if (s.hold > 0) s.hold--;
     else if (s.ivN >= DYN_WINDOW) {
       s.ivMed = medianOf(s.iv, s.ivN);
@@ -416,28 +507,31 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
       const timed = DYN_CLOCK.trusted && s.cdN > 0;
       s.cdMed = timed ? medianOf(s.cd, s.cdN) : 0;
       const over = s.ivMed > target * (1 + T.over);
-      if (over) {
+      // Whether giving way could matter: over, with the clouds a small share of what the frame stands over by, counts toward the calm.
+      const line = T.cardShare * (s.ivMed - target);
+      const little = timed && s.cdMed < line;
+      if (over && !little) {
         s.calmFor = 0;
         if (!(s.mnMed < T.mainShare * s.ivMed)) s.why = 5;
-        else if (timed && s.cdMed < T.cardLeast) s.why = 6;
-        else if (!(s.level < 1)) s.why = 7;
+        else if (!(s.level < DYN_END)) s.why = 7;
         else {
-          const v = s.level + T.down;
-          s.level = v < 1 ? v : 1;
+          s.level++;
           s.lowered++;
           s.why = 2;
           s.hold = DYN_SETTLE;
-          // A lowering soon after a raise: the next calm is longer (the screen stands at its edge).
-          if (s.sinceRaise < s.calmNeed) s.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;
+          raiseTaken(s);
         }
+      } else if (over && !(s.cdMed < DYN_SPARE * line)) {
+        // Little, but not by enough that a rung back up would leave it so: the rung holds.
+        s.calmFor = 0;
+        s.why = 6;
       } else {
         s.calmFor += iv * 0.001;
-        s.why = 1;
+        s.why = over ? 6 : 1;
         // A raise held through a whole calm: the calm back to its dial.
         if (s.sinceRaise > s.calmNeed && s.calmNeed > T.calm) s.calmNeed = T.calm;
         if (s.calmFor >= s.calmNeed && s.level > 0) {
-          const v = s.level - T.up;
-          s.level = v > 0 ? v : 0;
+          s.level--;
           s.raised++;
           s.why = 3;
           s.hold = DYN_SETTLE;
@@ -447,8 +541,7 @@ export function dynStep(s: DynState, acting: boolean, hi: number, hiH: number, l
       }
     }
   }
-  s.steps = dynStepsOf(hi, lo, s.level);
-  s.horizon = dynStepsOf(hiH, loH, s.level);
+  dynRungInto(s);
 }
 
 /** The controller in words and numbers, for `__debug.clouds()`. */
@@ -457,10 +550,16 @@ export function dynReport(): Record<string, unknown> {
   return {
     on: DYN_TUNE.on > 0.5,
     clock: DYN_CLOCK.trusted ? "the card's (the clouds' own time beside the frame's)" : "none trusted here: the frame's interval alone, while the main thread holds well under it",
-    level: Number(s.level.toFixed(3)),
-    steps: [s.steps, s.horizon],
+    // The rung stood on, of how many, what it has given way, and the three numbers it asks of the march.
+    level: s.level,
+    rungs: DYN_END,
+    rung: DYN_LADDER[s.level].says,
+    farSteps: s.farSteps,
+    stormReachM: s.stormReach,
+    picture: Number(s.trace.toFixed(3)),
     targetMs: Number((1000 / DYN_TUNE.fps).toFixed(2)),
-    medians: { intervalMs: Number(s.ivMed.toFixed(2)), mainMs: Number(s.mnMed.toFixed(2)), cloudsCardMs: DYN_CLOCK.trusted ? Number(s.cdMed.toFixed(2)) : null },
+    // (The clouds' card time as it is now, and what it would be at the ladder's top, which `cardShare` is asked of.)
+    medians: { intervalMs: Number(s.ivMed.toFixed(2)), mainMs: Number(s.mnMed.toFixed(2)), cloudsCardMs: DYN_CLOCK.trusted ? Number((s.cdMed / s.toTop).toFixed(2)) : null, cloudsAtTopMs: DYN_CLOCK.trusted ? Number(s.cdMed.toFixed(2)) : null },
     // The card's answers its window holds now (one frame in `cardEvery` is timed).
     cardAnswers: s.cdN,
     last: DYN_WHY[s.why] ?? null,
@@ -485,7 +584,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
+    if (k === 'on' || k === 'panic' || k === 'cardEvery' || k === 'farLeast') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }

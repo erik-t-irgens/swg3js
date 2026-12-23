@@ -5,11 +5,15 @@
 // operations the graph hands its rules (`JUMP_NODE`, taken out of `cloudMarch.ts` as written) and the game's own rules
 // (`lagrangeWeightsWith`, `youngOf` and kin) from the file the lines are taken from, or the current file's where an older text is
 // run. The lines' type words (`: Any`) are taken off; everything else runs as written, so a claim about the fetch is a claim about the
-// card's own lines, never a copy of them. Node builds no WGSL, and a name the stand-in lacks throws.
+// card's own lines, never a copy of them. The whole file's two graphs run the same way (`graphsOf`, the give-way's sizes), from the
+// screen's place to the answer. Node builds no WGSL, and a name the stand-in lacks throws.
 //
 // Plain type stripping.
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import * as THREE from 'three';
 import * as RESOLVE from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { Nd, marchLiteralOf, refusing } from './marchWalk.ts';
 
 const root = new URL('../../../', import.meta.url);
@@ -74,6 +78,8 @@ export interface TailIn {
   rd1: number[];
   rd2: number[];
   rf: number[];
+  /** The size last frame's history was drawn at (`pt.zw`): the history pictures' own, the default, or the part of them it took. */
+  drawnAt?: [number, number];
   /** The ratio of this frame's pre-exposure to last frame's (1 where it stood). */
   pre?: number;
   /**
@@ -108,11 +114,14 @@ export function tailRunner(text: string, k: Kit): (hl: Pic, hd: Pic, inp: TailIn
       const y = Math.min(Math.max(at.n[1], 0), p.h - 1);
       return k.nv(picGet(p, x, y));
     },
-    // The history's distances are a nearest picture: a sample reads the texel the place stands in (its edges held).
+    // (A text of before the clouds' picture could be a part of its target reads the history's distances by `sample`, compiled to a nearest
+    // read: the texel of the whole texture the place stands in, its edges held, the place times the size in the kit's own arithmetic, as
+    // three's WGSL writes it.)
     sample: (uv: Nd) => ({
       level: (): Nd => {
-        const x = Math.min(Math.max(Math.floor(uv.n[0] * p.w), 0), p.w - 1);
-        const y = Math.min(Math.max(Math.floor(uv.n[1] * p.h), 0), p.h - 1);
+        const at = uv.mul(k.nv([p.w, p.h])).n;
+        const x = Math.min(Math.max(Math.floor(at[0]), 0), p.w - 1);
+        const y = Math.min(Math.max(Math.floor(at[1]), 0), p.h - 1);
         return k.nv(picGet(p, x, y));
       },
     }),
@@ -120,7 +129,8 @@ export function tailRunner(text: string, k: Kit): (hl: Pic, hd: Pic, inp: TailIn
   const E = k.env;
   return (hl, hd, inp) => {
     const v4 = (a: number[]): Nd => k.nv(a);
-    const R = { ru: v4(inp.ru), dc: v4(inp.dc), rd0: v4(inp.rd0), rd1: v4(inp.rd1), rd2: v4(inp.rd2), rf: v4(inp.rf) };
+    const drawnAt = inp.drawnAt ?? [hl.w, hl.h];
+    const R = { ru: v4(inp.ru), dc: v4(inp.dc), pt: v4([0, 0, drawnAt[0], drawnAt[1]]), rd0: v4(inp.rd0), rd1: v4(inp.rd1), rd2: v4(inp.rd2), rf: v4(inp.rf) };
     const mot = inp.mot ?? null;
     const out = run(
       k.nv([inp.place[0], inp.place[1]]),
@@ -169,6 +179,112 @@ export function tailRunner(text: string, k: Kit): (hl: Pic, hd: Pic, inp: TailIn
       E.If,
     );
     return { light: out.light.n.slice(), dist: out.dist.n.slice() };
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ the whole resolve and motion
+/**
+ * A picture a graph reads: `at` answers the four numbers of a whole place (the caller holds it to the texture, and may count or refuse
+ * one outside the part it drew).
+ */
+export interface Tex {
+  at(x: number, y: number): readonly number[];
+  w: number;
+  h: number;
+}
+/** A mat3 (column major, as three keeps it) in a kit's arithmetic: a vector through it, and its transpose. */
+class Mat3 {
+  e: number[];
+  k: Kit;
+  constructor(e: ArrayLike<number>, k: Kit) {
+    this.e = Array.from(e, (v) => (k.single ? Math.fround(v) : v));
+    this.k = k;
+  }
+  mul(v: Nd): Nd {
+    const row = (i: number): number => {
+      const m = (c: number): Nd => this.k.nv([this.e[c * 3 + i]]).mul(v.part(c));
+      return m(0).add(m(1)).add(m(2)).n[0];
+    };
+    return this.k.nv([row(0), row(1), row(2)]);
+  }
+  transposed(): Mat3 {
+    const e = this.e;
+    return new Mat3([e[0], e[3], e[6], e[1], e[4], e[7], e[2], e[5], e[8]], this.k);
+  }
+}
+/** A kept vector or matrix as a graph's node holds it: its numbers as they stand when the graph is made (a frame's, `Graphs`). */
+export const kept = (k: Kit, v: unknown): unknown => {
+  const m = v as { elements?: ArrayLike<number>; x?: number; y?: number; z?: number; w?: number };
+  return m.elements ? new Mat3(m.elements, k) : k.nv([m.x!, m.y!, m.z!, m.w!]);
+};
+/** The module's two graph makers over the stand-in, each answering its fragment's function: hand it a texture coordinate. */
+export interface Graphs {
+  resolve(m0: Record<string, unknown>, u: unknown, s: unknown): (u: number, v: number) => TailOut;
+  motion(m0: Record<string, unknown>, u: unknown, s: unknown): (u: number, v: number) => number[];
+}
+/**
+ * A whole `cloudResolve.ts` text run over the stand-in in one arithmetic: every line of it but its imports, its types off, so the graphs,
+ * their shared parts and the rules are the file's own. `texOf` answers the picture behind a texture a source names (a `{ value }` or the
+ * texture itself). A graph is made from the kept vectors as they stand at the call, so a frame makes its own.
+ */
+export function graphsOf(text: string, k: Kit, texOf: (t: unknown) => Tex): Graphs {
+  const E = k.env as Record<string, (...a: unknown[]) => Nd>;
+  let at: Nd = k.nv([0.5, 0.5]);
+  let body: (() => unknown) | null = null;
+  const reader = (t: Tex): unknown => ({
+    load: (p: Nd): Nd => k.nv(t.at(p.n[0], p.n[1]).slice()),
+    sample: (p: Nd) => ({
+      level: (): Nd => {
+        const at = p.mul(k.nv([t.w, t.h])).n;
+        return k.nv(t.at(Math.min(Math.max(Math.floor(at[0]), 0), t.w - 1), Math.min(Math.max(Math.floor(at[1]), 0), t.h - 1)).slice());
+      },
+    }),
+  });
+  const TSL: Record<string, unknown> = {
+    ...k.env,
+    Fn: (f: () => unknown) => () => {
+      body = f;
+      const out = { toConst: () => out, get: () => null };
+      return out;
+    },
+    uv: () => at,
+    uniform: (v: unknown) => ({ setGroup: () => kept(k, v) }),
+    texture: (t: unknown) => reader(texOf(t)),
+    transpose: (m: Mat3) => m.transposed(),
+    sqrt: (a: Nd) => k.nv(a.n.map(Math.sqrt)),
+    normalize: (a: Nd) => a.div(E.length(a)),
+    struct: () => (light: Nd, dist: Nd) => ({ light, dist }),
+    outputStruct: () => null,
+    renderGroup: null,
+  };
+  const js = stripTypeScriptTypes(text)
+    .replace(/^import [^;]*;$/gm, '')
+    .replace(/^export \{[^}]*\} from [^;]*;$/gm, '')
+    .replace(/^export /gm, '');
+  const names = ['THREE', 'TSL', 'chainMaterial', 'graph', 'liveTexture', 'preRatioNode', 'CLOUD_TUNE'];
+  const M = new Function(...names, `${js}\nreturn { resolveGraph, motionGraph };`)(THREE, TSL, () => ({}), () => null, (ref: unknown) => reader(texOf(ref)), () => k.nv([1]), CLOUD_TUNE) as Record<string, (...a: unknown[]) => unknown>;
+  const made = (make: () => unknown): ((u: number, v: number) => unknown) => {
+    body = null;
+    make();
+    const f = body as (() => unknown) | null;
+    if (!f) throw new Error('no fragment in the graph');
+    return (u, v) => {
+      at = k.nv([u, v]);
+      return f();
+    };
+  };
+  return {
+    resolve: (m0, u, s) => {
+      const f = made(() => M.resolveGraph(m0, u, s, E.o)) as (u: number, v: number) => { light: Nd; dist: Nd };
+      return (x, y) => {
+        const out = f(x, y);
+        return { light: out.light.n, dist: out.dist.n };
+      };
+    },
+    motion: (m0, u, s) => {
+      const f = made(() => M.motionGraph(m0, u, s)) as (u: number, v: number) => Nd;
+      return (x, y) => f(x, y).n;
+    },
   };
 }
 

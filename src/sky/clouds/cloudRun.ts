@@ -2270,9 +2270,9 @@ function advancedGroup(): DialGroup {
 
 /**
  * The clouds' dials: THE one list the lab shares (`cloudDialGroups`: the type curves, each low type's sheets, the scale, the
- * situations, the storms, the light by depth, his recipe, the look, the clouds giving way, the march and the clouds' shadows) and the
- * menu's Advanced after it. Made once a page, the first time anything asks or anything is changed through the console, so what each
- * dial shipped at is read before it moves.
+ * situations, the storms, the light by depth, his recipe, the look, the clouds giving way, the stuck frame's guard, the march and the
+ * clouds' shadows) and the menu's Advanced after it. Made once a page, the first time anything asks or anything is changed through the
+ * console, so what each dial shipped at is read before it moves.
  */
 export function cloudDialSet(): DialSet {
   if (!DIALS) {

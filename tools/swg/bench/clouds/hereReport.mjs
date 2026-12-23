@@ -75,7 +75,7 @@ const detailTierOf = (run) => (run.giveTier && run.giveTier !== 'none' ? run.giv
 
 /**
  * The clouds giving way under load at the tier they were timed at (`here.mjs`' `give` reading, a view's third): the medians over the
- * views that have one, beside the same views as they ship, and the fewest steps (looking up, along the horizon) any of them stood at.
+ * views that have one, beside the same views as they ship, and the lowest rung any of them stood at with what it asked for.
  */
 export function giveMedians(results) {
   const tier = results.run?.giveTier;
@@ -85,10 +85,9 @@ export function giveMedians(results) {
     const t = v.tiers?.[tier];
     const give = readingOf(t?.give);
     const on = readingOf(t?.on);
-    if (give && on) rows.push({ give, on, steps: Array.isArray(t.give?.give?.steps) ? t.give.give.steps : null });
+    if (give && on) rows.push({ give, on, stood: num(t.give.give?.level) === null ? null : t.give.give });
   }
   if (!rows.length) return null;
-  const least = (k) => rows.reduce((m, r) => (r.steps && num(r.steps[k]) !== null && (m === null || r.steps[k] < m) ? r.steps[k] : m), null);
   return {
     tier,
     views: rows.length,
@@ -96,7 +95,7 @@ export function giveMedians(results) {
     fpsShipped: median(rows.map((r) => r.on.fps)),
     clouds: median(rows.map((r) => r.give.cloudsAll)),
     cloudsShipped: median(rows.map((r) => r.on.cloudsAll)),
-    fewestSteps: [least(0), least(1)],
+    lowest: rows.reduce((m, r) => (r.stood && (m === null || r.stood.level > m.level) ? r.stood : m), null),
   };
 }
 
@@ -130,7 +129,7 @@ export function summarize(results) {
     L.push(`${(TIER_LABEL[tier] ?? tier).padEnd(7)} ${fx(m.fps, 0).padStart(4)} ${fx(m.frameP95, 1).padStart(10)} ${fx(m.card).padStart(5)} ${fx(m.clouds).padStart(7)} ${pct(m.share).padStart(6)} ${fx(m.off).padStart(5)} ${fx(m.offFps, 0).padStart(8)} ${fx(m.leastFps, 0).padStart(10)}`);
   }
   const gm = giveMedians(results);
-  if (gm) L.push(`Giving way under load at ${TIER_LABEL[gm.tier] ?? gm.tier} (${gm.views} views): ${fx(gm.fps, 0)} fps (as they ship ${fx(gm.fpsShipped, 0)}), clouds ${fx(gm.clouds)} ms (${fx(gm.cloudsShipped)}); the fewest steps it stood at ${gm.fewestSteps.map((s) => fx(s, 0)).join(' and ')}.`);
+  if (gm) L.push(`Giving way under load at ${TIER_LABEL[gm.tier] ?? gm.tier} (${gm.views} views): ${fx(gm.fps, 0)} fps (as they ship ${fx(gm.fpsShipped, 0)}), clouds ${fx(gm.clouds)} ms (${fx(gm.cloudsShipped)}); the lowest rung a view stood at ${fx(gm.lowest?.level, 0)} of ${fx(gm.lowest?.rungs, 0)} (far steps ${fx(gm.lowest?.farSteps, 0)}, storms to ${fx(gm.lowest?.stormReachM / 1000, 0)} km, picture ${fx(gm.lowest?.picture)} of the display).`);
   const slow = slowViews(results);
   if (slow.length) L.push(`Under 60 fps (the main thread's frame and the card's in ms; with the clouds off): ${slow.slice(0, 6).map((r) => `${r.id} at ${TIER_LABEL[r.tier] ?? r.tier} ${fx(r.on.fps, 0)} fps (main ${fx(r.on.main, 1)}, card ${fx(r.on.gpu, 1)}; off ${fx(r.off?.fps, 0)} fps)`).join('; ')}${slow.length > 6 ? `; and ${slow.length - 6} more` : ''}.`);
   else if ((run.tiers ?? []).length) L.push('Every view held 60 fps or more at every tier.');

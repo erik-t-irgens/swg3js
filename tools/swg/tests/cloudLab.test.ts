@@ -5,7 +5,8 @@
 //      `lookAt` would;
 //   3. the view's turn from the sun and its yaw are the bench stand's own (`stand.js` pinned as text), and the view the lab
 //      writes is one the stand reads;
-//   4. "best possible" moves only the march's own dials, inside their ranges, and the line the lab copies leaves them out;
+//   4. "best possible" moves only the march's own dials and the give-way's switch, inside their ranges, and the line the lab copies leaves
+//      them out; under any load it gives nothing way, and what it moved goes back as he had it, by the other button and by the close;
 //   5. the kept state read back field by field, anything wrong the default's;
 //   4d. the number field beside every slider: a typed value set on Enter or on leaving the field, held to the range, the slider
 //      following, the slider writing the field, Escape putting it back, and what is typed kept through the panel's redraws with
@@ -26,7 +27,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
-import { CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUDS_TUNE_HOOK } from '../../../src/sky/clouds/cloudDials.ts';
+import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, dynStep, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
+import { CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { dialNumber, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
@@ -330,10 +333,10 @@ const ok = (what: string) => {
   assert.equal(v.ship, undefined, 'on foot: no ship');
   assert.ok(!LAB_QUALITIES.some((q) => (q.id as string) === 'ship') && !('labModel' in v) && !('labDials' in v), 'no "in a ship" quality, and on foot no model and no dials (one model since the shape rebuild\'s step 2)');
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
-  assert.deepEqual(vb.labDials, { march: { ...LAB_BEST } }, "best possible's march dials carried for the bench");
+  assert.deepEqual(vb.labDials, { march: { ...LAB_BEST.march } }, "best possible's march dials carried for the bench");
   // The cut's moved dials go to the bench's dials file beside best possible's.
   const vr = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t, { base: 1500, thickness: 3500 }), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best', recipe: { heapsDraw: 0.5, anvil: 0.4 } }) as Record<string, Any>;
-  assert.deepEqual(vr.labDials, { march: { ...LAB_BEST }, recipe: { heapsDraw: 0.5, anvil: 0.4 } }, "his recipe's dials carried for the bench beside best possible's");
+  assert.deepEqual(vr.labDials, { march: { ...LAB_BEST.march }, recipe: { heapsDraw: 0.5, anvil: 0.4 } }, "his recipe's dials carried for the bench beside best possible's");
   assert.deepEqual([vr.stack[0].base, vr.stack[0].thickness], [1500, 3500], "the layer's own base and thickness carried");
   for (const k of ['v.ship', "v.mode === 'flight'"]) assert.ok(stand.includes(k), `the stand reads ${k}`);
   ok('stand');
@@ -341,13 +344,14 @@ const ok = (what: string) => {
 
 // ---- 4. best possible
 {
-  for (const [k, val] of Object.entries(LAB_BEST)) {
+  for (const [k, val] of Object.entries(LAB_BEST.march)) {
     assert.ok(k in CLOUD_TUNE, `best possible moves the march's own ${k}`);
     const [lo, hi] = CLOUD_TUNE_RANGE[k as keyof typeof CLOUD_TUNE];
     assert.ok(val >= lo && val <= hi, `${k} ${val} within its range [${lo}, ${hi}]`);
   }
-  assert.equal(LAB_BEST.trace, 1, 'the whole trace');
-  assert.equal(LAB_BEST.reuse, 0, 'every pixel every frame');
+  assert.equal(LAB_BEST.march.trace, 1, 'the whole trace');
+  assert.equal(LAB_BEST.march.reuse, 0, 'every pixel every frame');
+  assert.deepEqual(LAB_BEST.give, { on: 0 }, 'and nothing given way under load');
   // The line the lab copies leaves best possible's own dials out and keeps his.
   const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => false });
   const L = lab as unknown as { state: { quality: string }; dialLine(): string };
@@ -366,6 +370,64 @@ const ok = (what: string) => {
     assert.ok(L.dialLine().includes('trace: 0.5'), 'on the game\'s drawing every moved dial is in the line');
   } finally {
     tuneMarch(was);
+  }
+  // Under load, the lab's own two buttons and the clouds' own console setter: frames of 40 ms with the main thread free take the game's
+  // drawing to the ladder's end at once, and best possible to nothing (its first frame is back at the top); leaving it, by the other button
+  // or by the close, gives the switch back as he had it, off as well as on. (The build before the ladder kept it whole by the steps' floor.)
+  const g = globalThis as unknown as Record<string, unknown>;
+  const marchWas = { ...CLOUD_TUNE };
+  g.window = { __debug: { clouds: (o: { tune: Record<string, unknown> }) => CLOUDS_TUNE_HOOK.tune(o.tune) }, addEventListener() {}, removeEventListener() {} };
+  g.requestAnimationFrame = (f: () => void) => setTimeout(f, 0);
+  try {
+    const A = lab as unknown as Record<string, Any>;
+    A.open = true;
+    A.stepGen = A.gen;
+    const slow = (n: number) => {
+      Object.assign(DYN_IN, { interval: 40, main: 4, held: false, built: false, away: false });
+      for (let i = 0; i < n; i++) dynStep(DYN_STATE, true);
+      return [DYN_STATE.level, DYN_STATE.trace, DYN_STATE.farSteps, DYN_STATE.stormReach];
+    };
+    const press = async (q: string) => {
+      A.state.quality = q;
+      await A.applyQuality();
+    };
+    const top = (trace: number) => [0, trace, CLOUD_TUNE.farSteps, CLOUD_TUNE.stormReach];
+    DYN_CLOCK.trusted = false;
+    for (const tier of ['high', 'low']) {
+      setCloudTier(tier);
+      const own = CLOUD_TUNE.trace;
+      dynReset(DYN_STATE);
+      assert.deepEqual(slow(400), [DYN_END, DYN_TUNE.traceLeast, DYN_TUNE.farLeast, CLOUD_TUNE.reach], `${tier}: the game's drawing at the ladder's end`);
+      await press('best');
+      assert.deepEqual(slow(1), top(1), `${tier}: best possible from the ladder's end: every pixel on its first frame`);
+      assert.deepEqual(slow(2000), top(1), `${tier}: and after 80 s of 40 ms frames`);
+      await press('foot');
+      assert.ok(DYN_TUNE.on === 1 && CLOUD_TUNE.trace === own && CLOUD_TUNE.reuse === marchWas.reuse, `${tier}: the game's drawing: the switch on again and the tier's own size back`);
+      assert.equal(slow(400)[0], DYN_END, `${tier}: and it gives way as before`);
+    }
+    // His own switch off before best possible: off after it, and pressed twice it keeps what stood first.
+    tuneDyn({ on: 0 });
+    await press('best');
+    await press('best');
+    await press('foot');
+    assert.equal(DYN_TUNE.on, 0, 'a switch he had off comes back off');
+    tuneDyn({ on: 1 });
+    // The close's own way back.
+    const back = /if \(this\.bestBack\) d\.clouds\(\{ tune: this\.bestBack \}\);\n    this\.bestBack = null;/;
+    assert.ok(back.test(read('src/lab/cloudLab.ts')), 'and the close hands both tables back');
+    // The copied line leaves the switch out.
+    setCloudTier('high');
+    await press('best');
+    assert.equal(L.dialLine(), '', "the switch best possible turned off is not his, so it is not in the line he copies");
+    assert.deepEqual([...A.bestKeys()].filter((k: string) => !k.startsWith('tune.march.')), ['tune.give.on'], 'the one key of the give-way it holds');
+    await press('foot');
+  } finally {
+    Object.assign(CLOUD_TUNE, marchWas);
+    setCloudTier('high');
+    tuneDyn({ on: 1 });
+    dynReset(DYN_STATE);
+    delete g.window;
+    delete g.requestAnimationFrame;
   }
   ok('best');
 }
@@ -409,7 +471,7 @@ const ok = (what: string) => {
     dayHeld.length = 0;
     calls.length = 0;
     L.before = { god: false, lowDeg: 3, cloudsOn: false, at: [10, 20, 30], planet: 'naboo', eyeHeld: eyeHeldBefore, dayHeld: heldBefore !== null, dayTime: heldBefore };
-    L.bestBack = { trace: 0.5 };
+    L.bestBack = { march: { trace: 0.5 }, give: { on: 1 } };
     L.eyeByLab = true;
     L.skyTimer = setInterval(() => {}, 100000);
     MATCH_HOLD.on = true;
@@ -419,7 +481,7 @@ const ok = (what: string) => {
     assert.equal(SKY_HOURS.lowDeg, 3, "the dusk sun's height as it was");
     assert.equal(L.skyTimer, null, "the hour's timer stopped");
     assert.deepEqual(dayHeld, [false], 'the day runs again');
-    assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5}}})'), `best possible's march dials put back: ${calls.join(' ')}`);
+    assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5},"give":{"on":1}}})'), `best possible's march dials and the give-way's switch put back: ${calls.join(' ')}`);
     assert.ok(calls.includes('sky({"match":null})'), 'the hour let go');
     // The fixer's of 3 December: the match's let-go releases the day, which then walked home from the lab's hour for minutes in view;
     // the host now takes the world's own time outright (null), or writes back the hour he held by hand before the lab opened.
@@ -623,7 +685,7 @@ const ok = (what: string) => {
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
   // (Step 6b: the clouds giving way under load, a group of the one list's, before the march.)
   // (Row 24a's close: the clouds' shadows, a group of the one list's after the march, beside the light bake's switch, its last dials.)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the march, the clouds' shadows (row 24a's close)");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the guard against a stuck frame, the march, the clouds' shadows (row 24a's close)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
@@ -639,10 +701,11 @@ const ok = (what: string) => {
     }
     assert.notEqual(RECIPE_TUNE.dilate, RECIPE_START.dilate, 'the dilation among them (it bakes again)');
     CLOUD_MAP_TUNE.towerStorm = mapWas === 0.8 ? 0.6 : 0.8;
-    // Best possible stands: its trace is held at 1 and leaving it gives back 0.5.
+    // Best possible stands: its trace is held at 1 and the give-way off, and leaving it gives back 0.5 and his own switch, off.
     L.state.quality = 'best';
     tuneMarch({ trace: 1 });
-    L.bestBack = { trace: 0.5 };
+    tuneDyn({ on: 0 });
+    L.bestBack = { march: { trace: 0.5 }, give: { on: 0 } };
     L.state = { ...L.state, light: 'back', lowDeg: 12, rot: 33, zoom: 1.7, fov: 47, camera: 'above', cover: 0.22, type: 'towering' };
     const stateWas = JSON.stringify(L.state);
     // A value typed and not set.
@@ -657,11 +720,11 @@ const ok = (what: string) => {
     btn!.onclick!();
     await settled(L);
     for (const d of labDials) {
-      if (d.key === 'tune.march.trace') continue;
+      if (d.key === 'tune.march.trace' || d.key === 'tune.give.on') continue;
       assert.equal(d.get(), start(d), `${d.key} back to its start`);
     }
-    assert.equal(CLOUD_TUNE.trace, 1, "best possible's own dial still stands while it does (the quality untouched)");
-    assert.equal(L.bestBack.trace, traceShipped, 'and leaving it gives back its start');
+    assert.ok(CLOUD_TUNE.trace === 1 && DYN_TUNE.on === 0, "best possible's own dials still stand while it does (the quality untouched)");
+    assert.ok(L.bestBack.march.trace === traceShipped && L.bestBack.give.on === 1, 'and leaving it gives back their starts, the switch on');
     assert.notEqual(CLOUD_MAP_TUNE.towerStorm, mapWas, "the map's tune is the debug menu's, untouched");
     assert.equal(JSON.stringify(L.state), stateWas, 'the cloud, its cover, the camera, the sun and the quality as they stood');
     assert.equal(L.drafts.size, 0, 'what was typed and not set is dropped');
@@ -674,6 +737,7 @@ const ok = (what: string) => {
     assert.ok(/every dial stood at its start/.test(L.statusLine.textContent), `pressed again: ${L.statusLine.textContent}`);
   } finally {
     tuneMarch({ trace: traceShipped });
+    tuneDyn({ on: 1 });
     CLOUD_MAP_TUNE.towerStorm = mapWas;
     for (const d of labDials) {
       const s = start(d);
@@ -813,21 +877,23 @@ const ok = (what: string) => {
     L.state.thickness = 1500;
     L.state.mix = '';
     L.state.quality = 'best';
-    L.bestBack = { trace: 0.5 };
+    L.bestBack = { march: { trace: 0.5 }, give: { on: 1 } };
     tuneMarch({ trace: 1 });
+    tuneDyn({ on: 0 });
     RECIPE_TUNE.erodeLow = 0.44;
     asked.length = 0;
     const said = L.closeLab(true, true) as string;
     const kept = asked.find((o) => (o as Any)?.keep) as Any;
     assert.ok(kept && kept.keep.layers[0].name === 'lab' && kept.keep.layers[0].cover[0] === 0.15 && kept.keep.layers[0].types[0] === 'cumulus', `Keep lays the lab's layer for play: ${JSON.stringify(kept?.keep?.layers?.[0])}`);
-    assert.ok(kept.keep.tune.recipe?.erodeLow === 0.44 && !kept.keep.tune.march?.trace, "its dials kept, best possible's march dials left out");
+    assert.ok(kept.keep.tune.recipe?.erodeLow === 0.44 && !kept.keep.tune.march?.trace && !kept.keep.tune.give, "its dials kept, best possible's own left out (never a sky kept with the give-way off)");
     assert.ok(!('level' in kept.keep) && !('weather' in kept.keep) && !('hour' in kept.keep) && !('camera' in kept.keep), 'never the held clock, the hour, the camera');
-    assert.ok(asked.some((o) => JSON.stringify(o) === '{"tune":{"march":{"trace":0.5}}}'), "best possible's march dials given back to the game's");
+    assert.ok(asked.some((o) => JSON.stringify(o) === '{"tune":{"march":{"trace":0.5},"give":{"on":1}}}'), "best possible's march dials and the give-way's switch given back to the game's");
     assert.ok(pinned.length === 1 && /^\{ keep: /.test(String(pinned[0])) && said.includes('kept for play') && said.includes('the kept sky pinned'), `pinned through the menu's store: ${said}`);
     assert.ok(debugCalls.includes('teleport(10, 30)'), 'and back where he stood');
     ok('lab undo, reset, place picker, keep');
   } finally {
     tuneMarch({ trace: set.shipped.get('tune.march.trace') as number });
+    tuneDyn({ on: 1 });
     Object.assign(RECIPE_TUNE, RECIPE_START);
     const { clearSheets: clear } = await import('../../../src/sky/clouds/cloudSheets.ts');
     clear();

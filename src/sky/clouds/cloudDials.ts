@@ -1,6 +1,6 @@
 // The march's and the look's sliders for the debug menu's `clouds` (the GPU port's pass 3, wave 1, maker V): every number of
 // `CLOUD_TUNE` (`cloudTune.ts`) and `CLOUD_LOOK` (`cloudShape.ts`) as a dial, each set through the helper's own setter
-// (`tuneMarch`, `tuneLook`), its key the helper's argument path (`clouds({ tune: { march: { steps } } })`), so a slider moved
+// (`tuneMarch`, `tuneLook`), its key the helper's argument path (`clouds({ tune: { march: { trace } } })`), so a slider moved
 // copies out as the line that keeps it. Feel is the owner's: these are his to move. Pure.
 
 //
@@ -56,7 +56,6 @@ function stepOf(min: number, max: number): number {
 const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   trace: "the trace's share of the display each way (1: the display's own size, one pixel of each four by four marched a frame)",
   rayBudget: 'the most rays marched a frame; a larger display shrinks its trace to it',
-  steps: "the steps a ray looking straight up gives way down to under load, times the give-way's floor (the tier sets it); the rays march the most steps' dials",
   reach: 'metres the march reaches; past it the sky is clear',
   lightReach: 'metres the light march looks toward the light',
   minTransmittance: "a ray ends when this little gets through, and what gets through any cloudy ray is eased to nothing as it nears this (a stopped ray hides what is behind it whole): more dims every cloudy ray by up to this over one less this of what is behind (0.25 at 0.2)",
@@ -93,7 +92,6 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   gapRays:
     "on: where none of the four rays marched round a pixel this frame met its surface and it sees past what they met (sky through a gap in leaves narrower than the rays' four-pixel lattice), the twelve rays round them are read too, so the gap takes the sky's cloud and not a leaf ray's empty air, which showed the bright sky behind the cloud as a white dot until the pixel's own march (off: the nearest of the four whole, as before)",
   // Pass 3, wave 2 (maker T): the tier's steps, the fill-in, the storm reach and the fade.
-  stepsHorizon: "the steps a ray along the horizon gives way down to under load, times the give-way's floor (the tier sets it); the rays march the most steps' dials",
   lightExtra: "Ultra's eighth light step on (1) or off (0) (the tier sets it)",
   reuse: 'the fill-in: one pixel of each four by four marched a frame, the rest from history (1), or every pixel every frame (0)',
   reactive: 'how hard a cloud tells the edge smoothing to trust the new frame',
@@ -105,13 +103,13 @@ const MARCH_NOTES: Record<keyof typeof CLOUD_TUNE, string> = {
   cutTurn: 'degrees a frame it turns past which the history resets',
   cutZoom: 'the zoom ratio a frame past which the history resets',
   // The most steps a ray takes, and the clouds' clock.
-  raisedSteps: 'the most steps a ray looking straight up takes (under load the give-way lowers it toward the steps it gives way down to)',
-  raisedStepsHorizon: 'the most steps a ray along the horizon takes (under load the give-way lowers it toward the steps it gives way down to)',
+  raisedSteps: 'the most steps a ray looking straight up takes (the tier sets it; they never give way under load: fewer, longer steps make near clouds pulse)',
+  raisedStepsHorizon: 'the most steps a ray along the horizon takes (the tier sets it; they never give way under load either)',
   clockSpeed: "the clouds' own clock, times real time, so you can watch them drift, the weather change and storms be born, grow, rain and die (1: the shared clock itself; this machine's alone)",
   // Step 6 (the clouds cost less): the light's reads; the quality tier sets them (High's and Ultra's are every read).
   lightCone: "how many of the light march's six cone reads each lit sample takes, 3 to 6 (fewer is cheaper and its light coarser: the cone read in fewer, longer steps; the quality tier sets it; each count is a program of its own, drawn once it has been built a moment later)",
   // Step 6b (the Mac lost its device at Ultra): the march's submissions.
-  marchBands: "the march drawn in this many bands of rows, each its own submission to the card, so no one submission holds the whole march (a system's watchdog ends work that runs too long and the device goes with it); the picture is the same to the bit at any count; the quality tier sets it (4 at Ultra, else 1), and they are drawn only while a frame is stuck past the give-way's bands mark (150 ms)",
+  marchBands: "the march drawn in this many bands of rows, each its own submission to the card, so no one submission holds the whole march (a system's watchdog ends work that runs too long and the device goes with it); the picture is the same to the bit at any count; the quality tier sets it (4 at Ultra, else 1), and they are drawn only while a frame is stuck past the mark in 'A stuck frame' (150 ms)",
   // Row 24a (the light bake): its switch, its live steps and cadence; and its close's "Cloud shadows" (the shadows on lower clouds and
   // the sky light under higher clouds, drawn in their own group beside the clouds' shadow on the ground: `marchDialGroups`).
   lightBake: "on: the light march's steps past 180 m read from two grids baked on the card a little at a time, one read for every layer at once (cheaper, and what casts the clouds' shadow on the ground and lets the shadows on lower clouds and the sky light under higher clouds be); off: today's light march and the client's grey tile on the ground; a program each, built a moment later",
@@ -622,14 +620,14 @@ export const CLOUD_ADVANCED = 'Advanced';
 
 /**
  * THE one list of the clouds' dial groups, in the lab's order: the type curves, each low type's sheets, the scale, the situations'
- * strengths, the storms, the light by depth, his recipe, the look, the give-way, the march and "Cloud shadows" (right after the march,
- * whose last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with Advanced after them), so
- * labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the run (`cloudDialSet`),
- * which reads what each shipped.
+ * strengths, the storms, the light by depth, his recipe, the look, the give-way, the stuck frame's guard, the march and "Cloud shadows"
+ * (right after the march, whose last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with
+ * Advanced after them), so labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the
+ * run (`cloudDialSet`), which reads what each shipped.
  */
 export function cloudDialGroups(): DialGroup[] {
-  const [march, give, look, shadows] = marchDialGroups();
-  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, march, shadows];
+  const [march, give, look, shadows, stuck] = marchDialGroups();
+  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, stuck, march, shadows];
 }
 
 /**
@@ -794,11 +792,10 @@ export function situationDialGroups(): DialGroup[] {
  */
 export const CLOUDS_TUNE_HOOK: { tune: (o: Record<string, unknown>) => string[] } = { tune: () => ['the clouds are not loaded'] };
 
-/** The march's dials in words (the keys stay the console's: `clouds({ tune: { march: { steps } } })`), and their units. */
+/** The march's dials in words (the keys stay the console's: `clouds({ tune: { march: { trace } } })`), and their units. */
 const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   trace: 'Trace size',
   rayBudget: 'Most rays a frame',
-  steps: 'Give way down to, looking up',
   reach: 'How far it reaches',
   lightReach: 'Light march reach',
   minTransmittance: 'A ray ends at this little light',
@@ -831,7 +828,6 @@ const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {
   ownSurface: 'History keeps to its surface',
   nextRay: 'Uncovered sky takes its next ray',
   gapRays: 'Sky through gaps looks further for its rays',
-  stepsHorizon: 'Give way down to, along the horizon',
   lightExtra: 'Extra light step',
   reuse: 'Fill-in over frames',
   reactive: 'Edge smoothing trusts the new frame',
@@ -909,38 +905,38 @@ const GIVE_SWITCH = ['off', 'on'] as const;
 const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   on: 'Clouds give way under load',
   fps: 'Frame aimed at',
+  farLeast: 'Fewest far steps',
+  traceLeast: 'Smallest cloud picture',
   over: 'Over the frame before giving way',
   mainShare: "Main thread's share that holds them",
-  cardLeast: "Least clouds' card time",
-  down: 'A lowering',
-  up: 'A raise',
+  cardShare: "Clouds' share of the overrun that lets them",
   calm: 'Calm before a raise',
   calmMost: 'Longest calm',
   panic: 'Frames at twice the frame for a panic',
+  cardEvery: "Clouds' card time taken every",
   bandFrom: 'March in bands from a frame of',
   bandSafe: 'Try the march whole under a banded frame of',
   bandRetry: 'Bands before a try of the march whole',
-  cardEvery: "Clouds' card time taken every",
-  floor: 'Fewest steps when giving way',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
-  on: 'on: while the frame stands over its aim and the main thread is not what holds it, the most steps fall toward the tier\'s own (never under them, times the fewest steps below) and come back after a long calm, on foot and in flight alike; off: the rays march the most steps',
-  fps: 'the frame the game aims at, frames a second (60 to start: his answer); only the clouds give way to keep it',
-  over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing)',
-  mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds keep their steps (0.75)',
-  cardLeast: 'where the card\'s clock is trusted, the clouds give way only while they take at least this much of the card (0.5 ms)',
-  down: 'each lowering, a share of the way from the most steps to the tier\'s own (0.25: four steps)',
-  up: 'each raise, the same share (0.125: slow to come back)',
+  on: "on: while the frame stands over its aim, the main thread is not what holds it and the clouds take enough of it to matter, the clouds go down one rung at a time (the far steps, then the reach of heaps and storms down to every other cloud's, then the clouds' picture's size in three steps) and come back up one after a long calm, on foot and in flight alike; off: nothing gives way",
+  fps: 'the frame the game aims at, frames a second (60 to start on every machine: his answer); only the clouds give way to keep it',
+  farLeast: "the first rung: the most far steps a ray takes once it has given way ('Most far steps' before that); fewer is cheaper and coarser far off (64 to start: a far step is then at most 1.6 to 1.8 times today's over 50 km, 32 five to eleven times); it still reaches the end of the reach",
+  traceLeast: "the last three rungs: the clouds' picture's share of the display each way at the ladder's end ('Trace size' at its top); smaller is cheaper and softer (0.35 to start: his)",
+  over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing). A screen hands its frames over in whole steps: on a 120 Hz screen they read 16.7 or 25 ms and nothing between, so at an aim of 60 the clouds give way under some 48 frames a second whatever this says up to a quarter',
+  mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds do not give way (0.75)',
+  cardShare: "where the card's clock is trusted, the clouds give way only while they take at least this share of what the frame stands over its aim, and come back to their quality while they take clearly less (under four fifths of it), since giving way could not matter (0.3: a city at 30 ms keeps clouds that take 2); 0 never asks",
   calm: 'seconds within the aim before a raise (4)',
   calmMost: 'a raise that a lowering soon follows doubles the next calm, up to this (64 s)',
-  panic: 'this many frames in a row at twice the aim drop the steps to the tier\'s row at once (3)',
+  panic: "this many frames in a row past twice the aim's time go to the ladder's last rung at once (3); past it by the share above, so a frame that missed one refresh of the screen does not count",
+  cardEvery: 'where the card\'s clock is trusted, the clouds\' card time is taken one frame in this many (8): the card\'s timer makes its records on every frame it times (2.8 KB a frame timed every frame, 0.44 KB at 8), and the card time only says whether the clouds take enough of the card to give way at all',
   bandFrom: 'the march is drawn in its tier\'s bands (Ultra\'s 4, each its own submission, the same picture) only while the frame runs past this with the main thread free (150 ms: only a stuck frame; nought always): on a Mac each band past the first costs 12 to 15 ms and four halved its frame rate, while the whole march at Ultra ran six minutes with frames up to 92 ms and no lost device',
   bandSafe: 'the bands\' own cost must never hold them on (his Mac at Ultra: 30 a second banded, 50 whole): while they are on and the banded frame runs under this, the march is tried whole for 24 frames, and the bands go if it then runs under the mark above (150 ms, the mark itself: a whole march is never slower than in bands, so a try never runs a frame past it; nought never tries)',
   bandRetry: 'seconds of bands before the first try of the march whole (4); each try that finds them needed doubles the wait, to sixteen times this',
-  cardEvery: 'where the card\'s clock is trusted, the clouds\' card time is taken one frame in this many (8): the card\'s timer makes its records on every frame it times (2.8 KB a frame timed every frame, 0.44 KB at 8), and the card time only says whether the clouds take enough of the card to give way at all',
-  floor: "the fewest steps the clouds may give way to under load, a share of the quality tier's own (1 to start: never under the tier's, as before); under 1 they may give way further, but fewer, longer steps bring back some of the fixed dots in the clouds (a hit-or-miss dither wherever a step is long)",
 };
-const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', cardLeast: 'ms', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
+/** The controller's dials drawn in "A stuck frame": the bands' guard's, which acts whatever the give-way's switch says. */
+const STUCK_KEYS: readonly (keyof typeof DYN_TUNE)[] = ['bandFrom', 'bandSafe', 'bandRetry'];
+const GIVE_UNITS: Readonly<Record<string, string>> = { fps: '/s', calm: 's', calmMost: 's', bandFrom: 'ms', bandSafe: 'ms', bandRetry: 's', cardEvery: 'frames' };
 
 /**
  * The march's dials drawn in "Cloud shadows" (row 24a's close), in its order after the shadow on the ground: the shadow on lower clouds,
@@ -979,12 +975,13 @@ export function marchDialGroups(): DialGroup[] {
     return k === LOOK_MARCH_AFTER ? [d, ...LOOK_MARCH_KEYS.map(dialOf)] : [d];
   });
   // Step 6b: the clouds give way under load (`cloudDyn.ts`): its switch as two buttons, its numbers as sliders.
-  const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).map((k): Dial => {
+  const giveOf = (k: keyof typeof DYN_TUNE): Dial => {
     if (k === 'on') return { kind: 'choice', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], choices: GIVE_SWITCH, get: () => GIVE_SWITCH[DYN_TUNE[k] > 0.5 ? 1 : 0], set: (v: string) => tuneDyn({ [k]: v === GIVE_SWITCH[1] ? 1 : 0 }) };
     const [min, max] = DYN_TUNE_RANGE[k];
     const step = k === 'panic' || k === 'fps' || k === 'bandFrom' || k === 'bandSafe' || k === 'cardEvery' ? 1 : stepOf(min, max);
     return { kind: 'number', key: `tune.give.${k}`, label: GIVE_LABELS[k], note: GIVE_NOTES[k], min, max, step, unit: GIVE_UNITS[k] ?? '', get: () => DYN_TUNE[k], set: (v: number) => tuneDyn({ [k]: v }) };
-  });
+  };
+  const give: Dial[] = (Object.keys(DYN_TUNE) as (keyof typeof DYN_TUNE)[]).filter((k) => !STUCK_KEYS.includes(k)).map(giveOf);
   // Row 24a's close: "Cloud shadows", every shadow the clouds cast, together (his of 7 December: "these should be organized together and
   // should also be clearer to distinguish"): on the ground and everything lit (`cloudSun.ts`), on lower clouds, its reach and the light
   // under decks, and the sky light under higher clouds with a deck's underside lighting the cloud below (the march's keys, kept:
@@ -993,13 +990,14 @@ export function marchDialGroups(): DialGroup[] {
     { kind: 'number', key: 'tune.shadow.strength', label: 'On the ground and everything lit', note: SHADOW_STRENGTH_NOTE, min: CLOUD_SHADOW_RANGE.strength[0], max: CLOUD_SHADOW_RANGE.strength[1], step: stepOf(CLOUD_SHADOW_RANGE.strength[0], CLOUD_SHADOW_RANGE.strength[1]), unit: '×', get: () => CLOUD_SHADOW_TUNE.strength, set: (v: number) => tuneShadow({ strength: v }) },
     ...SHADOW_MARCH_KEYS.map(dialOf),
   ];
-  // The march's group stays first (the console's and the suites' place for it); the one list draws the first three reversed, the march
-  // last of them with the light bake's switch at its end, and "Cloud shadows" right after it (`cloudDialGroups`).
+  // The march's group stays first (the console's and the suites' place for it); the one list has its own order (`cloudDialGroups`), the
+  // march with the light bake's switch at its end and "Cloud shadows" right after it.
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
-    { title: 'The clouds give way', note: 'Under load the clouds alone give way (his answer of 4 December): the most steps lowered toward the quality tier\'s own, never under them (times the fewest steps), and raised after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).', dials: give },
+    { title: 'The clouds give way', note: "Under load the clouds alone give way (his answer of 4 December), down one ladder in his order: the far steps, then the reach of heaps and storms down to every other cloud's, then the clouds' picture's size, never the steps, and back up after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).", dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the warp's tile, lean, warp, phase, powder, octaves and the deep light, ambient. Every world's. Deep in a cloud, wherever 'Deep light' gives more light than the octaves and the glows on them, its light is drawn instead, so those dials set the light only down to where it takes over (turned down, it takes over nearer the skin).", dials: look },
     { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
+    { title: 'A stuck frame', note: "A guard, not a look: while a frame is stuck the march is drawn in its tier's bands, each its own submission to the card, so a system's watchdog does not end it and take the card with it. The picture is the same; it acts whether or not the clouds give way.", dials: STUCK_KEYS.map(giveOf) },
   ];
 }
 

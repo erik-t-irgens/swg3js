@@ -41,9 +41,9 @@ import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_T
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeOf } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
-import { DYN_STATE, dynBands, dynCard, dynFloorOf, dynReport, dynStep, dynStepsOf } from './cloudDyn.ts';
+import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
@@ -459,10 +459,9 @@ export function writeDials(u: CloudMarchUniforms): void {
   t0.y = sc * T.evenReach;
   t0.z = T.startShare;
   t0.x = T.tileShift;
-  // Past the even part, the far steps: their share of the distance (a share, unscaled), their count, and their shortest and longest,
-  // times the scale.
+  // Past the even part, the far steps: their share of the distance (a share, unscaled), and their shortest and longest, times the scale
+  // (their count, t1.x, gives way under load: `writeWayInto`'s, after the give-way's step).
   t0.w = T.grow;
-  u.t1.x = T.farSteps;
   u.t14.y = sc * T.nearStep;
   u.t14.z = sc * T.farStep;
   // ...and the most a far step may grow over the one before (`stepGrowth`, a share, unscaled), so the far part eases in at the join.
@@ -579,8 +578,9 @@ export const HEAP_TYPE: readonly number[] = CLOUD_TYPES.map((t) => (CLOUD_TYPE_T
 /**
  * Pass 3, wave 2 (maker T): the extra light step (`u.st.z`; the steps in `st.x` and `st.y` are `writeWayInto`'s) and each layer's
  * reach and band (`u.rch`) from the packed stack (`count` slots): a drawn layer holding towers now (a storm type's share over a
- * thousandth at the level, from its cuts) reaches `stormReach`, every other `reach`, its fade beginning `fade` of its reach before
- * it. Answers the farthest a drawn layer reaches (the plain reach when none is drawn): the ray's end. Allocates nothing.
+ * thousandth at the level, from its cuts) reaches the storm reach as far as the give-way leaves it (`DYN_STATE.stormReach`: the dial's
+ * own at the ladder's top), every other `reach`, its fade beginning `fade` of its reach before it. Answers the farthest a drawn layer
+ * reaches (the plain reach when none is drawn): the ray's end. Allocates nothing.
  */
 export function writeReach(u: CloudMarchUniforms, stack: Float32Array | null, count: number): number {
   writeReachInto(u, stack, count);
@@ -621,7 +621,7 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     // Step 3's part 1: a storm layer (`cloudStorm.ts`' `STORM_LAYERS`, the run's this frame) reaches the storm reach; its top in the stack
     // is the storm's already (the ceiling here), so every gate of it by its top takes that.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
-    const reach = storm ? T.stormReach : T.reach;
+    const reach = storm ? DYN_STATE.stormReach : T.reach;
     r.x = reach;
     r.y = reach * (1 - T.fade) - 1;
     r.z = drawn ? stack[o + STACK_BASE] : 1e9;
@@ -639,26 +639,23 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
 }
 
 /**
- * The march's steps and its empty-air skip: the most steps (`raisedSteps` and `raisedStepsHorizon`), with the jump's lane on where the
- * map's slots hold its rings and the read's warp stays within the borders, on foot and in flight alike. The steps go in the two lanes
- * the march reads them from, `st.x` and `st.y` (nothing else writes them); the jump's lane, `l12.x` (a lane of a uniform the march
+ * The march's steps and its empty-air skip: the most steps (`raisedSteps` and `raisedStepsHorizon`, which never give way) and the far
+ * steps as many as the give-way leaves (`DYN_STATE.farSteps`: the dial's own at the ladder's top), with the jump's lane on where the
+ * map's slots hold its rings and the read's warp stays within the borders, on foot and in flight alike. The steps go in the lanes the
+ * march reads them from, `st.x`, `st.y` and `t1.x` (nothing else writes them); the jump's lane, `l12.x` (a lane of a uniform the march
  * already binds, nothing else reads or writes it: 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing.
  */
 export function writeWayInto(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
   const st = u.st;
-  // Step 6b: the steps as far as the clouds have given way under load (`cloudDyn.ts`; at nought, the most steps), down to the tier's
-  // row, or under it by C1.5(a)'s floor, on foot and in flight alike.
-  const lv = DYN_STATE.level;
-  const lo = dynFloorOf(T.steps);
-  const loH = dynFloorOf(T.stepsHorizon);
-  st.x = dynStepsOf(T.raisedSteps, lo, lv);
-  st.y = dynStepsOf(T.raisedStepsHorizon, loH, lv);
+  st.x = T.raisedSteps;
+  st.y = T.raisedStepsHorizon;
+  u.t1.x = DYN_STATE.farSteps;
   u.l12.x = JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
 /**
- * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's lever reaches the march this frame (`dynStep`'s `acting`): always
+ * Step 6b, with the clouds' consolidation's C1.5: whether the give-way's ladder reaches the march this frame (`dynStep`'s `acting`): always
  * but on a cut, on foot and in flight alike. Allocates nothing.
  */
 export function giveWayActs(cut: boolean): boolean {
@@ -1933,8 +1930,7 @@ const INV_PI = 1 / Math.PI;
 
 /**
  * The march (the full-screen draw into the trace). Every picture read inside its loops is at a named level; its loop is built
- * to `CLOUD_STEPS_MOST` and walks the steps `writeWayInto` writes of it (`CLOUD_TUNE.raisedSteps`, given way under load), so a change of
- * steps builds nothing.
+ * to `CLOUD_STEPS_MOST` and walks the steps `writeWayInto` writes of it (`CLOUD_TUNE.raisedSteps`), so a change of steps builds nothing.
  * The one model (3 December): one program; its density (`densityFn`) draws every layer by the cut on our map (`cutLayerOf`).
  * The role swap: the light march takes the cut apart (`cutLightFn`), each layer's column, types and base read at the lit sample and
  * handed to its light steps, each step reading its own cover and wetness (the role swap's fixer).
@@ -2886,9 +2882,13 @@ export const CLOUD_FACE: { face: CloudMapFace | null; ready: () => boolean; fram
 
 /**
  * The trace the march drew last (its colour picture, whose alpha is what gets through the cloud), for the lens flare's read at
- * the sun's pixel (`gpuFlare.ts`); null until a march has drawn. The flare reads it only on a frame the march drew.
+ * the sun's pixel (`gpuFlare.ts`); null until a march has drawn. The flare reads it only on a frame the march drew. `part` is where
+ * in the texture that picture lies, for a filtered read by texture coordinate: (the share of its width and height the picture takes,
+ * the farthest coordinate each way a read may stand at: the middle of the picture's last texel, past which a filtered read would mix
+ * in what lies outside it). At the give-way's top the picture is the whole texture and all four are one, so the coordinate is the
+ * screen's own, to the bit.
  */
-export const CLOUD_TRACE: { value: THREE.Texture | null } = { value: null };
+export const CLOUD_TRACE: { value: THREE.Texture | null; readonly part: THREE.Vector4 } = { value: null, part: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
 
 /** A target of a chain buffer's own kind (half floats, no depth, no stencil): the composite is compiled against it in play. */
 const WARM_BUFFER = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0 });
@@ -2920,6 +2920,9 @@ export class GpuCloudPass implements FxPass {
    * outputs: the light and what gets through, the distances and drift), or into `whole` (the whole trace
    * marched with the fill-in off, at the trace's size); the resolve into one of `hist` (the
    * trace's size, two taken in turn), which the composite then reads; the clouds' motion into `motionRT` (the scene's size).
+   * The first four are made at the tier's size and no rung of the give-way makes them again: a smaller picture is drawn into the top
+   * left part of them, and each target's own `viewport` is that part (`sizeTrace`), so the size a history was drawn at is the
+   * history's own word.
    */
   readonly quarter: THREE.RenderTarget;
   readonly whole: THREE.RenderTarget;
@@ -2994,7 +2997,10 @@ export class GpuCloudPass implements FxPass {
    */
   private rn: RecipeNoise | null = null;
   private recipePrep: Promise<void> | null = null;
+  /** The clouds' picture's width and height this frame, in texels of the trace (`sizeTrace`). */
   private readonly size = new Int32Array(2);
+  /** The give-way's share of the display each way, on its way to `traceSizeAt` (a kept list, so no number is made). */
+  private readonly share = new Float64Array(1);
   /** His frame's place in its four by four and its start offset's share (`bayerPlaceInto`). */
   private readonly place = new Float64Array(3);
   private readonly streaks = new Float64Array(CLOUD_LAYER_MAX * 2);
@@ -3032,11 +3038,6 @@ export class GpuCloudPass implements FxPass {
     this.hist = [target('history0', 2, THREE.LinearFilter), target('history1', 2, THREE.LinearFilter)];
     this.motionRT = target('motion', 1, THREE.NearestFilter);
     LIVE.push(this);
-  }
-
-  /** The trace's picture the composite read last (its alpha what gets through the cloud: the flare reads it at the sun's pixel). */
-  get traceTexture(): THREE.Texture {
-    return this.traceIn.light.value ?? this.hist[0].textures[0];
   }
 
   /** Whether the graphs are made (a warm-up item there to hand). */
@@ -3714,8 +3715,8 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * Pass 3, wave 2 (maker T): each layer's reach (the ray's end the farthest a drawn layer reaches), and the steps after the give-way's
-   * step (`writeWayInto`); whether this frame resets the history (a cut, a frame not drawn, the layers changed); last frame's camera
+   * Pass 3, wave 2 (maker T): the give-way's step, then each layer's reach (the ray's end the farthest a drawn layer reaches) and the
+   * steps (`writeWayInto`); whether this frame resets the history (a cut, a frame not drawn, the layers changed); last frame's camera
    * against this one's (the move in doubles, its turn and tangents); the fill-in's dials. Allocates nothing.
    */
   private prepareReuse(ctx: FxFrameContext): void {
@@ -3723,13 +3724,11 @@ export class GpuCloudPass implements FxPass {
     const R = CLOUD_RU;
     const F = CLOUD_FEED;
     const cam = ctx.camera.position;
-    writeReachInto(u, F.stack, F.count);
     const cut = ctx.cameraCut === true;
-    // Step 6b: the clouds give way under load (`cloudDyn.ts`): the controller's frame, its lever the most steps, which `writeWayInto`
-    // below writes.
-    const TT = CLOUD_TUNE;
-    // (C1.5: down to its floor; `giveWayActs`.)
-    dynStep(DYN_STATE, giveWayActs(cut), TT.raisedSteps, TT.raisedStepsHorizon, dynFloorOf(TT.steps), dynFloorOf(TT.stepsHorizon));
+    // The clouds give way under load (`cloudDyn.ts`): the controller's frame first, then the two writers of the lanes its rungs move, so
+    // no lane stands a frame behind the rung.
+    dynStep(DYN_STATE, giveWayActs(cut));
+    writeReachInto(u, F.stack, F.count);
     writeWayInto(u);
     // Step 2's part A: the clouds' one scale, which the history's drift below is multiplied by.
     const sc = CLOUD_SCALE[0];
@@ -3848,7 +3847,8 @@ export class GpuCloudPass implements FxPass {
    * Each band is scissored to its rows (the bounds even, so no 2 by 2 quad straddles two), the target cleared as the one render clears it
    * by the first alone (a clear is the whole target's, whatever the scissor), the others drawing over what stands. Every pixel's ray is
    * its own, so the picture is the one render's to the bit (the probe below holds it on the card). One band: the one render, as it was.
-   * Allocates nothing.
+   * The rows are those of the part of the target the picture takes (its `viewport`), so each band has its share of the rays at every
+   * size. Allocates nothing.
    */
   private marchInBands(r: Any, into: Any, mesh: Any, bands: number): void {
     if (bands <= 1) {
@@ -3856,8 +3856,8 @@ export class GpuCloudPass implements FxPass {
       return;
     }
     const auto = r.autoClear;
-    const w = into.width;
-    const h = into.height;
+    const w = into.viewport.z;
+    const h = into.viewport.w;
     into.scissorTest = true;
     // (The clouds' consolidation, C1.2: the clear and the scissor put back whatever a band's render throws, as the specks', the air's and
     // the water's passes do, so a frame that fails leaves no later pass drawing into a scissored target without its clear.)
@@ -3872,7 +3872,7 @@ export class GpuCloudPass implements FxPass {
     } finally {
       r.autoClear = auto;
       into.scissorTest = false;
-      into.scissor.set(0, 0, w, h);
+      into.scissor.set(0, 0, into.width, into.height);
     }
     CLOUD_MARCH_STATS.bandFrames++;
   }
@@ -3953,11 +3953,12 @@ export class GpuCloudPass implements FxPass {
         } finally {
           CLOUD_U.l12.x = lane;
         }
+        // (The part this frame's picture takes: the rest of the target holds what the clear left, alike on both sides.)
         const out: Promise<ArrayBufferView>[] = [];
-        for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.width, into.height, i));
+        for (let i = 0; i < into.textures.length; i++) out.push(r.readRenderTargetPixelsAsync(into, 0, 0, into.viewport.z, into.viewport.w, i));
         reads.push(out);
       }
-      sizes.push([into.width, into.height]);
+      sizes.push([into.viewport.z, into.viewport.w]);
     }
     r.setRenderTarget(frameInto);
     void Promise.all(reads.map((x) => Promise.all(x))).then(
@@ -4003,8 +4004,8 @@ export class GpuCloudPass implements FxPass {
   private probeBands(r: Any, into: Any, mesh: Any): void {
     const p = this.probe!;
     this.probe = null;
-    const w = into.width;
-    const h = into.height;
+    const w = into.viewport.z;
+    const h = into.viewport.w;
     const n = into.textures.length;
     const read = (): Promise<ArrayBufferView>[] => {
       const out: Promise<ArrayBufferView>[] = [];
@@ -4100,38 +4101,32 @@ export class GpuCloudPass implements FxPass {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
       readL = this.whole.textures[0];
       readD = this.whole.textures[1];
-      R.ct.x = this.whole.width;
-      R.ct.y = this.whole.height;
       this.fresh = true;
     } else {
-      // Resolved into the history not read, from the one read: the quarter's new rays. The resolve reads the march's target's own size and
-      // writes the history's (the trace's).
+      // Resolved into the history not read, from the one read: the quarter's new rays. The history read is read at the size it was drawn
+      // at, its own viewport's, and the one drawn takes this frame's as it is drawn into and no sooner: a frame that throws between leaves
+      // the next one last frame's picture with its own size.
       const last = this.hist[this.hLast];
       const next = this.hist[1 - this.hLast];
       this.histIn.light.value = last.textures[0];
       this.histIn.dist.value = last.textures[1];
       this.marchIn.light.value = into.textures[0];
       this.marchIn.dist.value = into.textures[1];
-      R.qs.x = into.width;
-      R.qs.y = into.height;
-      if (CLOUD_U.tr.x !== next.width || CLOUD_U.tr.y !== next.height) {
-        CLOUD_U.tr.x = next.width;
-        CLOUD_U.tr.y = next.height;
-      }
+      R.pt.z = last.viewport.z;
+      R.pt.w = last.viewport.w;
+      next.viewport.set(0, 0, this.size[0], this.size[1]);
       r.setRenderTarget(next);
       r.render(this.resolveG.mesh, FX_CAMERA);
       this.hLast = 1 - this.hLast;
       readL = next.textures[0];
       readD = next.textures[1];
-      R.ct.x = next.width;
-      R.ct.y = next.height;
       if (R.ru.z > 0.5) CLOUD_REUSE_STATS.resets++;
       CLOUD_REUSE_STATS.resolved++;
       this.fresh = false;
     }
     this.traceIn.light.value = readL;
     this.traceIn.dist.value = readD;
-    CLOUD_TRACE.value = readL;
+    this.handTrace(readL);
     this.input.value = input.texture;
     r.setRenderTarget(output);
     r.render(this.compG.mesh, FX_CAMERA);
@@ -4159,36 +4154,71 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * The trace sized to the display (its CSS pixels: neither the pixel ratio nor the render scale multiplies it), capped by the
-   * budget: the history at the trace's size and the quarter a texel for each four by four of it (`quarterOf`); the whole trace (the
-   * fill-in off) at the trace's, the history's own, which `tr` takes whichever the march draws into. A dial moved resizes it.
+   * The clouds' targets and the part of them this frame draws. The targets stand at the trace's own size for the display (its CSS
+   * pixels: neither the pixel ratio nor the render scale multiplies it), capped by the budget: the histories and the whole trace (the
+   * fill-in off) at that size, the quarter a texel for each four by four of it (`quarterOf`); made again, and the history begun again,
+   * only when that size moves (the window, the tier, the dial `trace`, the budget). The picture (`size`) is as large as the give-way's
+   * rung leaves it (`DYN_STATE.trace`): the whole of them at the ladder's top, the top left part of them below it, set as each target's
+   * viewport, so no rung makes a target or loses the history. Every reader takes the picture's size from here and never the texture's:
+   * the march and the resolve (`tr`, `qs`), the composite and the motion (`ct`), the flare (`handTrace`); the resolve reads last
+   * frame's history at the size it was drawn at (`render`). Allocates nothing where no target is made.
    */
   private sizeTrace(): void {
     const el = this.renderer.domElement as HTMLCanvasElement | undefined;
     // Whole numbers (a canvas's client size is; the scene's held as one), so nothing is boxed across the call.
     const w = el && el.clientWidth > 0 ? el.clientWidth | 0 : CLOUD_U.p1.z | 0;
     const h = el && el.clientHeight > 0 ? el.clientHeight | 0 : CLOUD_U.p1.w | 0;
-    traceSizeOf(w, h, this.size);
-    const hw = this.size[0];
-    const hh = this.size[1];
+    const R = CLOUD_RU;
+    const size = this.size;
+    traceSizeOf(w, h, size);
+    const aw = size[0];
+    const ah = size[1];
     for (const t of this.hist) {
-      if (t.width !== hw || t.height !== hh) {
-        t.setSize(hw, hh);
+      if (t.width !== aw || t.height !== ah) {
+        t.setSize(aw, ah);
+        // Nothing stands in a target just made, so this very frame takes nothing from it (`prepareReuse` asked before it was made); and
+        // should this frame not come to its resolve, the next takes nothing either.
+        R.ru.z = 1;
         this.fresh = true;
       }
     }
-    // The march's target, a texel for each four by four.
-    const qw = quarterOf(hw);
-    const qh = quarterOf(hh);
-    if (this.quarter.width !== qw || this.quarter.height !== qh) this.quarter.setSize(qw, qh);
-    if (this.whole.width !== hw || this.whole.height !== hh) this.whole.setSize(hw, hh);
-    const qs = CLOUD_RU.qs;
-    qs.x = qw;
-    qs.y = qh;
-    if (CLOUD_U.tr.x !== hw || CLOUD_U.tr.y !== hh) {
-      CLOUD_U.tr.x = hw;
-      CLOUD_U.tr.y = hh;
+    const qaw = quarterOf(aw);
+    const qah = quarterOf(ah);
+    if (this.quarter.width !== qaw || this.quarter.height !== qah) this.quarter.setSize(qaw, qah);
+    if (this.whole.width !== aw || this.whole.height !== ah) this.whole.setSize(aw, ah);
+    // The rung's own size, never past the targets (a budget's cut to whole tiles can leave them a texel or two under a smaller share's).
+    if (DYN_STATE.trace < CLOUD_TUNE.trace) {
+      this.share[0] = DYN_STATE.trace;
+      traceSizeAt(w, h, this.share, size);
+      if (size[0] > aw) size[0] = aw;
+      if (size[1] > ah) size[1] = ah;
     }
+    const uw = size[0];
+    const uh = size[1];
+    const qw = quarterOf(uw);
+    const qh = quarterOf(uh);
+    this.quarter.viewport.set(0, 0, qw, qh);
+    this.whole.viewport.set(0, 0, uw, uh);
+    R.qs.x = qw;
+    R.qs.y = qh;
+    CLOUD_U.tr.x = uw;
+    CLOUD_U.tr.y = uh;
+    R.ct.x = uw;
+    R.ct.y = uh;
+  }
+
+  /** The frame's picture handed to the flare with the part of its target it takes, both at once, so neither is ever another frame's. Allocates nothing. */
+  private handTrace(light: THREE.Texture): void {
+    CLOUD_TRACE.value = light;
+    const uw = this.size[0];
+    const uh = this.size[1];
+    const aw = this.whole.width;
+    const ah = this.whole.height;
+    const part = CLOUD_TRACE.part;
+    part.x = uw / aw;
+    part.y = uh / ah;
+    part.z = uw < aw ? (uw - 0.5) / aw : 1;
+    part.w = uh < ah ? (uh - 0.5) / ah : 1;
   }
 
   /** The march's kept vectors the resolve and the motion read too, as nodes of their own (made once a build). */
@@ -4233,12 +4263,14 @@ export class GpuCloudPass implements FxPass {
       // (C1.1: why the clouds stood down, a program of theirs refused by the card; null while they stand.)
       stoodDown: CLOUD_GUARD.why,
       whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
-      trace: [this.hist[0].width, this.hist[0].height],
+      // The clouds' picture as the last frame drew it, and the targets it is a part of (the same two numbers but under the give-way).
+      trace: [this.size[0], this.size[1]],
+      traceMade: [this.hist[0].width, this.hist[0].height],
       // Pass 3, wave 2 (maker T): the fill-in and the tier's steps.
       reuse: {
         mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: one pixel in sixteen a frame',
-        quarter: [this.quarter.width, this.quarter.height],
-        whole: [this.whole.width, this.whole.height],
+        quarter: [this.quarter.viewport.z, this.quarter.viewport.w],
+        whole: [this.whole.viewport.z, this.whole.viewport.w],
         tier: CLOUD_TIER.name,
         // Step 6b: the march's bands a frame (each its own submission) at this tier, drawn only while the frame runs long (`give.bands`).
         bands: bandsOf(CLOUD_TUNE.marchBands),

@@ -15,9 +15,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, tileShareOf, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, tileShareOf, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { JUMP_NUM, type JumpOps } from '../../../src/sky/clouds/cloudJump.ts';
-import { CLOUD_U, FAR_PHASE_STEP, blueNoiseTexture, writeDials, writeFarPhase } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_U, FAR_PHASE_STEP, blueNoiseTexture, writeDials, writeFarPhase, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { BLUE_SIZE } from '../../../src/sky/clouds/blueNoise.ts';
 import { DataUtils } from 'three';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
@@ -25,7 +25,7 @@ import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, nearFogMarkOf, nearFogShareOf, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { SHAPE_NUM, type ShapeOps } from '../../../src/sky/clouds/cloudShape.ts';
-import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_STATE, DYN_TUNE, dynRungInto } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { tslLines } from './tslRun.ts';
 import { KITS, walkRay } from './marchWalk.ts';
@@ -85,11 +85,12 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     const jitReads = (code.match(/\bjit\b/g) ?? []).length - jitDecl;
     ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 2 && (code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}), and the far phase by it alone`);
   }
-  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale");
+  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = DYN_STATE\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count (as many as the give-way leaves, `cloudDyn.test.ts`), and their shortest and longest times the scale");
   ok(CLOUD_TUNE.grow === 0.016 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts: his eye's 1.6% (re-pinned from 2.5%), 30 m and 900 m, 128 of them at most, all the loop is built for");
   {
     // The far part's steps by the game's own rule (`farStepOf`, the card's, over the numbers) and the lanes the writer hands the card
-    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth, the count), along
+    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth; `writeWayInto`: the
+    // count), along
     // a ray whose bands run on from the lens past the even part: from the join (`t0.y`), the step before it the even one (`t0.y` over
     // the ray's 256 steps), to the reach and the storm reach. Only the loop that counts is the test's.
     const steps = CLOUD_TUNE.raisedSteps;
@@ -115,13 +116,18 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
       const was: Record<string, number> = {};
       for (const k of Object.keys(tune)) was[k] = (CLOUD_TUNE as Record<string, number>)[k];
       const sc = CLOUD_SCALE[0];
+      const write = (): void => {
+        writeDials(CLOUD_U);
+        dynRungInto(DYN_STATE);
+        writeWayInto(CLOUD_U);
+      };
       CLOUD_SCALE[0] = scale;
       tuneMarch(tune);
-      writeDials(CLOUD_U);
+      write();
       const r = run(end);
       tuneMarch(was);
       CLOUD_SCALE[0] = sc;
-      writeDials(CLOUD_U);
+      write();
       return r;
     };
     const ends = [CLOUD_TUNE.reach, CLOUD_TUNE.stormReach];
@@ -1685,7 +1691,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(!/checker|wantFar|inOrder|order\(o4\)|phase\.add/.test(code), 'no checkerboard, no depth-edge rule');
   ok(quarterOf(1600) === 400 && quarterOf(1601) === 401 && quarterOf(3) === 1, 'the rays marched a frame: a quarter of the trace each way, a part tile marched whole');
   const ws = [0, 0];
-  traceSizeAt(1600, 900, CLOUD_TUNE.trace, ws);
+  traceSizeOf(1600, 900, ws);
   ok(CLOUD_TUNE.trace === 1 && ws[0] === 1600 && ws[1] === 900, 'the trace is the display at its own size (High)');
   ok(/const c = p\.sub\(R\.qs\.zw\)\.mul\(0\.25\)\.toVar\('swgCloudRC'\);/.test(resolveBody) && /const fresh = f\.x\.lessThan\(0\.125\)\.and\(f\.y\.lessThan\(0\.125\)\);/.test(resolveBody), "the resolve reads this frame's rays on their own lattice (the pixel's place less the frame's, over four): a marched pixel reads its own ray, every other the bilinear of the four round it");
   // (The ghost dots' `gapRays` reads the twelve rays round them, inside its own gate, where none of the four is near: `cloudGhost.test.ts`.)
@@ -1795,7 +1801,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
 {
   const clampLines = resolveBody.split('\n').filter((l) => l.includes('clamp('));
   const indexClamps = clampLines.filter((l) => /clamp\(.*, vec2\(0\), (?:qMax|hMax|size\.sub\(1\)|m0\.p1\.zw\.sub\(1\))\)/.test(l));
-  ok(clampLines.length === indexClamps.length && clampLines.length === 5, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the ghost dots' ring's, the cubic's, the same-surface rule's and the scene motion's under a copy): no box of the new rays round the history`);
+  ok(clampLines.length === indexClamps.length && clampLines.length === 6, `the resolve clamps nothing but texel indices (${clampLines.length} clamps, ${indexClamps.length} of them indices: the new rays', the ghost dots' ring's, the cubic's, the nearest texel's distances', the same-surface rule's and the scene motion's under a copy): no box of the new rays round the history`);
   ok(!/boxOk|dLo|dHi|distOkOf|sameSurface|clampWiden|historySharp|nearW|keepF|wFloor|moving|motionPx|youngMost|heldK|staleHeld/.test(resolveBody), 'no distance test, no switch for the same-surface rule, no motion weight, no young mean, no held keep');
   // Our ray-end test (its tolerance the pixel's own ray end's share, `surfaceMatch`, plus metres, `surfaceMatchM`, and the camera's move)
   // and its same-surface rule: the history is used only where it was marched against the surface this pixel's ray meets now, so no ghost
@@ -1816,7 +1822,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   const order = RESOLVE_MOD.SAME_SURFACE_ORDER;
   const offs = new Set(order.map(([i, j]) => `${i},${j}`));
   ok(order.length === 9 && offs.size === 9 && order.every(([i, j]) => Math.abs(i) <= 1 && Math.abs(j) <= 1) && order[0][0] === 0 && order[0][1] === 0 && order.slice(1, 5).every(([i, j]) => Math.abs(i) + Math.abs(j) === 1), 'the same-surface rule looks at the nine texels round the place, its own first, its sides before its corners');
-  ok(/const hb = floor\(huv\.mul\(size\)\)\.toVar\('swgCloudRSb'\);/.test(resolveBody) && /for \(const \[i, j\] of SAME_SURFACE_ORDER\) \{/.test(resolveBody) && (resolveBody.match(/hd\.load\(ivec2\(qh\)\)/g) ?? []).length === 1, "the card walks those nine round the texel the place stands in (one load each, only where the history is refused)");
+  ok(/const hb = floor\(huv\.mul\(hs\)\)\.toVar\('swgCloudRSb'\);/.test(resolveBody) && /for \(const \[i, j\] of SAME_SURFACE_ORDER\) \{/.test(resolveBody) && (resolveBody.match(/hd\.load\(ivec2\(qh\)\)/g) ?? []).length === 1, "the card walks those nine round the texel the place stands in (one load each, only where the history is refused)");
   // (The cockpit's lines in flight, 15 December: where no cloud stands in front of its surface, by its surface's own motion instead;
   // `cloudReuse.test.ts` runs that rule.)
   ok(/const held = onPic\.and\(world\.front\)\.and\(ok\.greaterThan\(0\.5\)\)\.and\(R\.ru\.z\.lessThan\(0\.5\)\);/.test(resolveBody) && /const world = historyUvOf\(dir, CB\.y\.div\(DIST_UNIT\), CB\.zw, R\);/.test(resolveBody), "ours: the history of each pixel with cloud in front of its surface, or at the reach, found from its own distance (his point, the march's y) and drift and the camera's move; a reset, off the picture, behind the camera or another surface takes the new value whole");

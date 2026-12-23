@@ -176,7 +176,7 @@ export function standInMakers(single: boolean): Record<string, unknown> {
     vec2: sized(2),
     vec3: sized(3),
     vec4: sized(4),
-    ivec2: (a: Nd): Nd => new Nd(a.n.map(Math.trunc), single),
+    ivec2: (a: Nd | number): Nd => new Nd((typeof a === 'number' ? [a, a] : a.n).map(Math.trunc), single),
     floor: each(Math.floor),
     ceil: each(Math.ceil),
     abs: each(Math.abs),

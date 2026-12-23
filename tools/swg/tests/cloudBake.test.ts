@@ -833,8 +833,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     return w;
   };
   const m = (w: number[]): string => R.layers.map((l, i) => `${l.name} ${w[i] < 0.001 ? 'under a millimetre' : `${w[i].toFixed(1)} m`}`).join(', ');
-  // (With the shadow's readers of its day: the march's shadow check asks them for the bake's depth, which today's have none of.)
-  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE, ['src/sky/clouds/cloudSunGpu.ts']);
+  // (With the shadow's readers of its day: the march's shadow check asks them for the bake's depth, which today's have none of. And its own
+  // give-way: today's holds none of the names it gave its steps away by.)
+  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE, ['src/sky/clouds/cloudSunGpu.ts', 'src/sky/clouds/cloudDyn.ts']);
   const OLD_BAKE = await atBase<typeof B>('src/sky/clouds/cloudBake.ts', WIND_BASE);
   assert.ok(OLD && OLD_BAKE, "git hands over the base's march and cadence");
   // (The wind aloft at 10 m/s: with no wind's world attached the drift's speeds are the wind's floor, so the drift summed from its epoch

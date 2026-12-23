@@ -16,7 +16,8 @@ import type { JumpOps } from './cloudJump.ts';
 export const CLOUD_TUNE = {
   /**
    * The trace's share of the display each way: 1 (his picture is the display's own size, one pixel of each four by four marched a
-   * frame, so a sixteenth of the display's pixels are rays, what the half-size trace's quarter marched before).
+   * frame, so a sixteenth of the display's pixels are rays, what the half-size trace's quarter marched before). The targets are made at
+   * it, so moving it makes them again and begins the history again; the give-way's smaller pictures (`cloudDyn.ts`) are parts of them.
    */
   trace: 1,
   /**
@@ -24,15 +25,6 @@ export const CLOUD_TUNE = {
    * 1,100,000, so no display short of some 4,000 by 4,000 CSS pixels is held down; with the fill-in off every trace pixel is a ray.
    */
   rayBudget: 1_100_000,
-  /**
-   * The tier's own steps for a ray looking straight up, which the rays give way down to under load: 64, the design's High (2.6; Ultra's
-   * 96 set by the tier, `setCloudTier`). The rays march the most steps (`raisedSteps`, a ray between taking a share between it and
-   * `raisedStepsHorizon` by how high it looks, wave 2, maker T); under load the clouds give way toward these, times the give-way's floor
-   * (`DYN_TUNE.floor`), and never under that (`writeWayInto`).
-   */
-  steps: 64,
-  /** ...and along the horizon, where rays are longest: 128, the design's High (Ultra's 192 set by the tier). */
-  stepsHorizon: 128,
   /**
    * One more light step in the cone toward the light (1) or not (0): the design's Ultra takes eight light steps, High its six
    * and the far one. Set by the tier; a dial so either look can be seen on any tier.
@@ -80,7 +72,7 @@ export const CLOUD_TUNE = {
    * some 97 from 12 km to the 50 km reach and all 128 to a storm's 80 km, the last raised to reach it (`stepGrowth` easing the join).
    * Where the rule above would spend them before the ray's end (a smaller cloud scale, fewer far steps, a smaller share), the far
    * steps grow just enough to reach it (`farStepOf`), so the clouds are never cut short of the reach; fewer is cheaper and coarser
-   * far off.
+   * far off. Under load the first to give way (`DYN_TUNE.farLeast`).
    */
   farSteps: 128,
   /**
@@ -295,9 +287,10 @@ export const CLOUD_TUNE = {
   // The march spends its rays one way, on foot and in flight: the empty-air jump always on, on the steps below (`writeWayInto`).
   /**
    * The most steps for a ray looking straight up: 256, the jump's build's own measured option (from 4 km over Kashyyyk at level 3 a
-   * storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at High's 64
-   * and 128). The steps the march takes, the empty-air skip crossing what the map proves empty within them; the march's loop is built
-   * to `CLOUD_STEPS_MOST`, so it builds nothing.
+   * storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at 64 and 128).
+   * The steps the march takes, a ray between taking a share between this and `raisedStepsHorizon` by how high it looks, the empty-air
+   * skip crossing what the map proves empty within them; the march's loop is built to `CLOUD_STEPS_MOST`, so it builds nothing. The steps
+   * never give way under load (`cloudDyn.ts`): fewer, longer ones made near clouds pulse.
    */
   raisedSteps: 256,
   /** And along the horizon, where rays are longest: 256, the same measured option. */
@@ -324,7 +317,7 @@ export const CLOUD_TUNE = {
    * each band scissored, the target cleared once), so no single submission holds the whole march; 1, the march in one, as it was. The
    * picture is the same to the bit at any count (each pixel's ray is its own). The quality tiers' (`CLOUD_TIER_STEPS`): 4 at Ultra, the
    * one tier the Mac lost the device at, where the PC's march was 2.3 to 3.9 ms of a 2 device-pixel frame; 1 elsewhere, since every band
-   * past the first costs a pass's own setting up. Drawn only while a frame is stuck past the give-way's mark (`DYN_TUNE.bandFrom`, 150 ms
+   * past the first costs a pass's own setting up. Drawn only while a frame is stuck past the guard's mark (`DYN_TUNE.bandFrom`, 150 ms
    * since the clouds' consolidation's C1.3), so Ultra's four are the guard's ceiling and the Mac draws the march whole in play.
    */
   marchBands: 1,
@@ -435,7 +428,6 @@ export const CLOUD_TUNE = {
 export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly [number, number]>> = {
   trace: [0.2, 1],
   rayBudget: [50_000, 4_000_000],
-  steps: [8, 256],
   reach: [2000, 120_000],
   lightReach: [100, 8000],
   minTransmittance: [0.0005, 0.2],
@@ -468,7 +460,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   ownSurface: [0, 1],
   nextRay: [0, 1],
   gapRays: [0, 1],
-  stepsHorizon: [8, 256],
   lightExtra: [0, 1],
   reuse: [0, 1],
   reactive: [0, 1],
@@ -533,7 +524,7 @@ export function lightReadsOf(v: number): number {
   return n < 3 ? 3 : n > LIGHT_READS_ALL ? LIGHT_READS_ALL : n;
 }
 
-/** The loop bound the card's march is built with: the steps it walks (`CLOUD_TUNE.raisedSteps`, given way under load) move under it with nothing built. */
+/** The loop bound the card's march is built with: the steps it walks (`CLOUD_TUNE.raisedSteps`) move under it with nothing built. */
 export const CLOUD_STEPS_MOST = 256;
 /**
  * The most far steps past the even part the march's loop is built for, on top of `CLOUD_STEPS_MOST` (`farSteps` moves under it
@@ -543,29 +534,30 @@ export const CLOUD_STEPS_MOST = 256;
 export const FAR_STEPS_MOST = 128;
 
 /** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
-export const CLOUD_TIER_KEYS = ['steps', 'stepsHorizon', 'lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
+export const CLOUD_TIER_KEYS = ['lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
 export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
 
 /** High's row: every dial at its start, to the bit (row 24a's bake its three live steps). */
-const TIER_HIGH: CloudTierRow = { steps: 64, stepsHorizon: 128, lightExtra: 0, trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
+const TIER_HIGH: CloudTierRow = { lightExtra: 0, trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
 
 /**
  * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
- * and High march the most steps, 256 (256 toward the horizon), and give way under load no lower than 96 (192) at Ultra and 64 (128) at
- * High (`steps`, `stepsHorizon`); Ultra takes eight light steps, High six and the far one. Medium and Low, which marched as High until
- * step 6 (so a Mac at Medium paid High's clouds), now take their own numbers: a smaller trace (fewer rays, on foot and in flight), fewer
- * steps (the most steps and those they give way down to), a shorter reach (the far fade sooner, storms included) and fewer light
- * reads (the cone's, a program each: `lightReadsOf`). Their pictures are his to judge beside High's (`A:\swg3js\port\scratch\step6\`).
- * Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move from the tier's start.
+ * and High march the most steps, 256 (256 toward the horizon), Ultra with eight light steps, High with six and the far one. Medium and
+ * Low, which marched as High until step 6 (so a Mac at Medium paid High's clouds), take their own numbers: a smaller trace (fewer rays, on
+ * foot and in flight), fewer steps (his look of 22 December: no pulsing near clouds at either), a shorter reach (the far fade sooner,
+ * storms included) and fewer light reads (the cone's, a program each: `lightReadsOf`). Under load every tier gives way down the one ladder
+ * (`cloudDyn.ts`), from its own trace and reaches, never its steps. Their pictures are his to judge beside High's
+ * (`A:\swg3js\port\scratch\step6\`). Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move
+ * from the tier's start.
  */
 export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
   // (Row 24a's item 4: with the bake, Low takes one live light step and Medium two, the cone's steps each takes today below the third's
   // end, `lightPicksOf`; their strips beside High's are his to judge on the bake's page.) Each tier's trace is the display's share,
   // a sixteenth of it marched a frame.
-  low: { steps: 40, stepsHorizon: 80, lightExtra: 0, trace: 0.72, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
-  medium: { steps: 48, stepsHorizon: 96, lightExtra: 0, trace: 0.84, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
+  low: { lightExtra: 0, trace: 0.72, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
+  medium: { lightExtra: 0, trace: 0.84, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
   high: TIER_HIGH,
-  ultra: { ...TIER_HIGH, steps: 96, stepsHorizon: 192, lightExtra: 1, marchBands: 4 },
+  ultra: { ...TIER_HIGH, lightExtra: 1, marchBands: 4 },
 };
 
 /** The tier the steps were last set for (the report's word). */
@@ -740,11 +732,21 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
  * pass `rayBudget` (under the fill-in one of each four by four, `quarterOf` each way; with it off, every pixel).
  */
 export function traceSizeOf(cssW: number, cssH: number, out: Int32Array | number[]): void {
-  traceSizeAt(cssW, cssH, CLOUD_TUNE.trace, out);
+  DIAL_SHARE[0] = CLOUD_TUNE.trace;
+  traceSizeAt(cssW, cssH, DIAL_SHARE, out);
 }
+const DIAL_SHARE = new Float64Array(1);
 
-/** The trace's size at a share `s` of the display each way, capped by the same ray budget. */
-export function traceSizeAt(cssW: number, cssH: number, s: number, out: Int32Array | number[]): void {
+/**
+ * The trace's size at a share of the display each way (`share[0]`), capped by the same ray budget: the dial's own above, or a rung of
+ * the give-way's (`GpuCloudPass.sizeTrace`). The share comes in a kept list: handed bare, or read here off either record that holds one,
+ * it was a number made on every frame of a size rung (12 bytes, `cloudMarchAlloc.test.ts`). A rung's size is left as it falls, not
+ * brought to whole tiles of four: every pixel of a part-filled last tile still has its own ray once in sixteen frames
+ * (`cloudSize.test.ts` part 7), and in a run of the resolve's own lines the last columns of a picture one, two or three over a whole
+ * tile moved and strayed no more than those of a whole one.
+ */
+export function traceSizeAt(cssW: number, cssH: number, share: Float64Array, out: Int32Array | number[]): void {
+  const s = share[0];
   let w = Math.max(1, Math.ceil(cssW * s));
   let h = Math.max(1, Math.ceil(cssH * s));
   const budget = CLOUD_TUNE.rayBudget;
@@ -988,7 +990,7 @@ export function rayEndM(depth: number, near: number, far: number, reversed: bool
 /**
  * The trace's texel coordinate under a pixel at a share `st` of the screen (the composite's rule): `st · size − 0.5`, the
  * trace's OWN size, whatever share of the display it is marched at (the September march's third bug read a half-size
- * product's taps at a quarter and at the whole).
+ * product's taps at a quarter and at the whole), and never its texture's, which the give-way's rungs draw a part of.
  */
 export function traceTexelOf(st: number, size: number): number {
   return st * size - 0.5;
