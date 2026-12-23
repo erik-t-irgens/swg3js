@@ -67,6 +67,7 @@ import { RopeChains, type ChainAsk, type ChainWorld } from './ropeChain.ts';
 import { RopeCurve } from './ropeCurve.ts';
 import { ChainRibbon, chainRopeCarrier, drawChained, followHookLook } from './ropeChainDraw.ts';
 import { FLORA_WIND } from '../world/floraSway.ts';
+import { markSeePerson } from '../sky/air/airHazeMath.ts';
 import { WATER_WIND_FULL } from '../world/water.ts';
 import { ROPE_CLIP_NAMES, ROPE_SWING, ROPE_SWING_TWIN, measureRopeTables, type RopeTables } from '../anim/ropeClips.ts';
 import { measureRopeLandTables, type RopeLandTables } from '../anim/ropeClips.ts';
@@ -262,8 +263,9 @@ function buildCharacter(): { group: THREE.Group; parts: Parts } {
 
   const cloth = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a77a, roughness: 0.8, flatShading: true });
-  const metal = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.4, metalness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.5, metalness: 0.6 });
+  // The stand-in hilt and rifle, which a converted body holds too: no skin and not from the rack, so marked here (`SEE_PERSON`).
+  const metal = markSeePerson(new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.4, metalness: 0.8 }));
+  const dark = markSeePerson(new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.5, metalness: 0.6 }));
 
   const group = new THREE.Group();
   const hips = new THREE.Group();

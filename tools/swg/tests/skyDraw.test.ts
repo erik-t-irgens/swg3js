@@ -29,14 +29,14 @@ import { STAR_SYSTEMS, PAIR_TUNE, casterOf, kelvinToLinear, pairDirectionIn, sec
 import { SKY_HOURS, SKY_HOUR_NAMES, isSkyHour, skyHourTime, sunSineAt, type SkyHour } from '../../../src/sky/skyHours.ts';
 import { DISC_TUNE, SKY_TUNE_RANGE, skyDialSet, tuneSky } from '../../../src/sky/skyDials.ts';
 import { SKY_AT_LOAD, readSkyMode, resetSkyModeForTests, skyOurs, skyRowState } from '../../../src/sky/skyMode.ts';
-import { SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeInside, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeeWorld, rayDistance, referencePixelIn, seeInvStackOf, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
+import { SEE_HULL, SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeePerson, markSeeWorld, rayDistance, referencePixelIn, seeInvStackOf, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
 import { SEE_BLENDS, SEE_NAME, SEE_WORLD_BLENDS, SEE_WORLD_NAME, SEE_WORLD_OWN_BLENDS, markSeeTarget, seeTextureOf, seeWorldBlendOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
 import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
 import { GpuHazePass, hazeGraph, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
 import { airSkyMaterial } from '../../../src/sky/air/airSky.ts';
 import { PIPELINE_NOW, markMotionTarget, motionMrt } from '../../../src/core/gpu/motion.ts';
 import { TslV, tslMakers, tslMethodBody, tslRun } from './tslRun.ts';
-import { gpuBlend, seeInvRunner } from './seeRun.ts';
+import { gpuBlend, seeInvRunner, solidSignRunner } from './seeRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -350,11 +350,10 @@ const DEG = Math.PI / 180;
   const seeSrc = text('src/sky/air/airSee.ts');
   const T = tslMakers(false);
   const seeStats = { built: { solid: 0, over: 0, overPremultiplied: 0, add: 0, addPremultiplied: 0, keep: 0 }, world: 0 };
-  // (The cabin wave: a solid's sign is `solidSign`'s, run as its own lines too: minus one on a material marked as a ship's inside,
-  // the rooms' sign on every other.)
-  const signAt = seeSrc.indexOf('function solidSign(builder: Any): Any {');
-  const signBody = signAt < 0 ? 'throw new Error("no solidSign");' : seeSrc.slice(seeSrc.indexOf('{', signAt) + 1, seeSrc.indexOf('\n}\n', signAt));
-  const solidSignOf = (sign: number): ((builder: { material: THREE.Material }) => unknown) => (builder) => tslRun(signBody, { builder, isSeeInside, roomSign: () => T.float(sign) });
+  // (The cabin wave: a solid's sign is `solidSign`'s, run as its own lines too (`seeRun.ts`' `solidSignRunner`): minus one on a material
+  // marked as a ship's inside, a body's own on a body, the pass's on every other; `sign` under nought is the rooms pass.)
+  const signOf = solidSignRunner(seeSrc);
+  const solidSignOf = (sign: number): ((builder: { material: THREE.Material }) => number) => signOf(sign < 0);
   // (The see-through wave: a draw's distance into the share's alpha is `seeInvNode`'s, run as its own lines too, the draw standing
   // `d` metres off straight ahead of the camera: `seeRun.ts`' `seeInvRunner`.)
   const seeInvOfLines = seeInvRunner(seeSrc, T);
@@ -491,7 +490,7 @@ const DEG = Math.PI / 180;
   ok(node.getClearColor(SEE_WORLD_NAME)?.a === 0 && node.getClearColor(SEE_WORLD_NAME)?.r === 0 && node.getClearColor(SEE_WORLD_NAME)?.g === 0 && node.getClearColor(SEE_WORLD_NAME)?.b === 0, 'and it is cleared to nought: no light of the world in front, and no see-through thing\'s distance (past every cloud)');
   ok(/PIPELINE_NOW\.world = isSeeWorld\(m\);/.test(text('src/core/gpu/patchMotion.ts')) && /PIPELINE_NOW\.world = false;/.test(text('src/core/gpu/patchMotion.ts')), "the patch hands the world's mark in as three makes the pipeline, and puts it back after");
   const see = text('src/sky/air/airSee.ts');
-  ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") && see.includes('return isSeeInside(builder.material) ? -1 : roomSign();') && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign (minus one on a ship's inside, the cabin wave), nought into the colour with the alpha");
+  ok(see.includes('return vec4(timesAlpha(k) ? o.rgb.mul(o.a) : o.rgb, o.a);') && see.includes("if (k === 'solid') return vec4(0, 0, 0, solidSign(builder));") && see.includes('return vec4(0, 0, 0, vec4(output).a);'), "the layer's outputs are the rule's: a straight kind's light times its alpha, a solid's sign (run below), nought into the colour with the alpha");
   {
     // The cabin wave: a solid marked as a ship's inside writes minus one into the layer in any pass; unmarked, the pass's own sign (the
     // rooms' minus one, else plus one). The see-through wave: into the world share every solid writes nought (its alpha the nearest
@@ -500,6 +499,17 @@ const DEG = Math.PI / 180;
     const plain = new THREE.MeshBasicMaterial();
     const got = [layerOut(inside, [0.2, 0.3, 0.4, 1], 1), worldOut(inside, [0.2, 0.3, 0.4, 1], 1), layerOut(inside, [0.2, 0.3, 0.4, 1], -1), layerOut(plain, [0.2, 0.3, 0.4, 1], 1), layerOut(plain, [0.2, 0.3, 0.4, 1], -1), worldOut(plain, [0.2, 0.3, 0.4, 1], -1)].map((v) => v.join(','));
     ok(got.join(' / ') === '0,0,0,-1 / 0,0,0,0 / 0,0,0,-1 / 0,0,0,1 / 0,0,0,-1 / 0,0,0,0', `a ship's inside writes minus one into the layer wherever it is drawn, any other solid the pass's sign; every solid nought into the world share (${got.join(' / ')})`);
+    // The people aboard (22 December): a body's sign is the frame's. With the camera inside no hull it is every other solid's, value for
+    // value, in the world's pass and the rooms'; inside one it is the inside's in both, and no other solid's moves. Its share is nought.
+    const person = markSeePerson(new THREE.MeshBasicMaterial());
+    const out = (m: THREE.Material): string => [layerOut(m, [0.2, 0.3, 0.4, 1], 1), layerOut(m, [0.2, 0.3, 0.4, 1], -1), worldOut(m, [0.2, 0.3, 0.4, 1], 1)].map((v) => v.join(',')).join(' / ');
+    const all = (): string[] => [person, plain, inside].map(out);
+    const away = all();
+    SEE_HULL.inside = true;
+    const aboard = all();
+    SEE_HULL.inside = false;
+    ok(away[0] === away[1] && away[0] === '0,0,0,1 / 0,0,0,-1 / 0,0,0,0', `the camera inside no hull, a body signs as any other solid does in each pass (${away[0]})`);
+    ok(aboard[0] === '0,0,0,-1 / 0,0,0,-1 / 0,0,0,0' && aboard[1] === away[1] && aboard[2] === away[2] && all().join() === away.join(), `inside one, a body signs the inside's in both, and no other solid's sign moves (${aboard[0]})`);
   }
   {
     // Row 16e and the see-through wave: the world share's output, held as text besides being run above: the water's light as the layer
@@ -515,7 +525,7 @@ const DEG = Math.PI / 180;
       "the world share's output: the water's light as the layer's, nought of any other's light but what it lets through and its distance, a solid nought",
     );
   }
-  ok(see.includes("f.scene?.userData?.swgRoomsPass === true ? -1 : 1") && text('src/world/passScenes.ts').includes('this.rooms.userData.swgRoomsPass = true;'), "a room's solid pixels are marked by the rooms' own scene");
+  ok(text('src/world/passScenes.ts').includes('this.rooms.userData.swgRoomsPass = true;'), "a room's solid pixels are signed by the rooms' own scene (the rule is run above)");
 }
 
 // ---------------------------------------------------------------- 9. the graphs

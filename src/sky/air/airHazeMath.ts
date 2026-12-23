@@ -4,8 +4,8 @@
 // How a pixel is hazed on WebGPU with our sky. Every draw into the effects' scene target writes, beside its colour and its
 // motion, a third output, the see-through layer (`see`, RGBA16F, cleared to (0, 0, 0, 1)):
 //   - **a solid thing** (a material three does not blend) writes its colour as ever and in the layer (0, 0, 0, ±1), the sign
-//     minus in a building's rooms pass (`roomSign`) and on a ship's inside wherever it is drawn (`SEE_INSIDE`, the cabin wave), so a
-//     solid pixel of a room is known by its layer's sign;
+//     minus in a building's rooms pass (`roomSign`), on a ship's inside wherever it is drawn (`SEE_INSIDE`, the cabin wave) and on a
+//     person while the camera is inside a hull (`SEE_PERSON`), so a solid pixel of a room is known by its layer's sign;
 //   - **a see-through thing** three blends normally or additively writes nought into the colour with its own alpha, so the
 //     colour behind it is kept times one less its alpha (normal) or as it was (additive), and its own light into the layer,
 //     premultiplied, blended over what the layer holds (`SEE_BLENDS`): the layer's colour is then every see-through thing's
@@ -147,6 +147,35 @@ export function markSeeInside<M extends object>(m: M): M {
 export function isSeeInside(m: object | null | undefined): boolean {
   return !!m && (m as { swgSeeInside?: unknown }).swgSeeInside === true;
 }
+
+/**
+ * The people aboard (22 December, his "small veil over players that are inside a multicrew ship inside a cloud ... I'd actually like to
+ * remove it"): the own field of a material a person wears or holds. The sign is the frame's: the inside's minus one while the camera is
+ * inside a hull (`SEE_HULL`), else the pass's own as every other solid's (`airSee.ts`' `solidSign`). Not `SEE_INSIDE`'s constant, which
+ * would take the haze and the cloud off a person outdoors seen from a building, where both read the sign. Marked as the world adopts a
+ * material, by the people's one rule (`isPersonMaterial`: a skinned mesh's, or the rack's), and on the player's stand-in hilt and rifle
+ * where they are made. Its value is a word of its own because three's key writes a field's value and never its name: `true` would key a
+ * rifle as a ship's wall of the same maps, the two sharing one sign.
+ */
+export const SEE_PERSON = 'swgSeePerson';
+
+/** Marks a material as a person's, or a thing a person holds (`SEE_PERSON`). Returns it. */
+export function markSeePerson<M extends object>(m: M): M {
+  (m as Record<string, unknown>)[SEE_PERSON] = 'person';
+  return m;
+}
+
+/** Whether a material is marked as a person's (`SEE_PERSON`). */
+export function isSeePerson(m: object | null | undefined): boolean {
+  return !!m && (m as { swgSeePerson?: unknown }).swgSeePerson === 'person';
+}
+
+/**
+ * Whether the camera is inside a hull this frame: among a ship's rooms or at a cockpit's eye, and never in a building, its hangar
+ * included, from which the people outdoors keep their haze (the haze reads the sign there). Written before the scene is drawn
+ * (`main.ts`' `writeInsideReach`).
+ */
+export const SEE_HULL = { inside: false };
 
 /** Whether a kind's own light goes into the layer (and nought into the colour), or into the colour as ever. */
 export function intoLayer(k: SeeKind): boolean {

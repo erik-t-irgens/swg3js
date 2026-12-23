@@ -412,7 +412,7 @@ function personMaterial(opts: { cube?: boolean; normal?: boolean; mr?: boolean }
   const world = repo('src/world/world.ts');
   const adopt = world.slice(world.indexOf('  adoptMaterials(root: THREE.Object3D): THREE.Object3D[] {'), world.indexOf('  async prepareActor('));
   const join = adopt.indexOf('if (m.userData.swgCube === true) joinModelReflections(m);');
-  const norm = adopt.indexOf('if (isPersonMaterial(m, o)) normalisePerson(m, o);');
+  const norm = adopt.search(/if \(isPersonMaterial\(m, o\)\) \{\n\s*markSeePerson\(m\);\n\s*normalisePerson\(m, o\);\n\s*\}/);
   const csm = adopt.indexOf('csm.setupMaterial(m);');
   const wet = adopt.indexOf('if (csm && WET_WRAP) wetWrap(m, o);');
   const spec = adopt.indexOf('if (m.userData.swgSpec) specWrap(m);');

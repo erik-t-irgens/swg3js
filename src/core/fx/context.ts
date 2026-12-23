@@ -39,9 +39,10 @@ export interface FxFrameInput {
   /** The camera is among the rooms of the ship the player is aboard: first person aboard, or inside the rooms' bounds in the hull's frame. */
   cameraInHull: boolean;
   /**
-   * The cabin wave: how far from the camera a surface marked inside (a building's rooms, a ship's rooms and its cockpit frame) may stand
-   * and still be the inside the camera is in, metres: the building's width while the camera is in one, the rooms' box while it is among
-   * a ship's rooms, the hull's box at a cockpit's eye; nought (or absent) elsewhere. The clouds carry none in front of such a surface.
+   * The cabin wave: how far from the camera a surface signed inside (a building's rooms, a ship's rooms and its cockpit frame, the
+   * people aboard) may stand and still be the inside the camera is in, metres: the building's width while the camera is in one, the
+   * rooms' box while it is among a ship's rooms, the hull's box at a cockpit's eye; nought (or absent) elsewhere. The clouds carry none
+   * in front of such a surface.
    */
   insideReach?: number;
   inside: boolean;

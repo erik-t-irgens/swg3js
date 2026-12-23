@@ -473,6 +473,7 @@ import { laterZoneLooks } from './sky/look/skyLooks.ts';
 import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
+import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
 import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
@@ -22246,32 +22247,39 @@ class App {
   }
 
   /**
-   * The cabin wave: how far from the camera a surface marked inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
-   * building's rooms by the rooms pass's own sign) may stand and still be the inside the camera is in, metres, into the frame's input
-   * (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms' box's diagonal while it is among
-   * the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's eye (first person, seated by the
-   * eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The clouds carry no cloud in front of
-   * a marked surface within it, and none of it anywhere else: from outside a hull, or past its own size (another ship's cockpit seen
-   * through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any marked surface within it is
-   * cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius, say). Written into the
-   * kept record; allocates nothing.
+   * The cabin wave: how far from the camera a surface signed inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
+   * building's rooms by the rooms pass's own sign; a person by the word below) may stand and still be the inside the camera is in,
+   * metres, into the frame's input (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms'
+   * box's diagonal while it is among the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's
+   * eye (first person, seated by the eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The
+   * clouds carry no cloud in front of a marked surface within it, and none of it anywhere else: from outside a hull, or past its own
+   * size (another ship's cockpit seen through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any
+   * marked surface within it is cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius,
+   * say). The two hull cases are also the word a person is signed inside by (`SEE_HULL`), but never in a building (a fighter stood in a
+   * hangar), by the test each reader of the sign makes: the reach's (the camera's building, `view`) and the haze's (the player's,
+   * `world.inside`); so a person seen out of its door keeps their haze and cloud. Written into the kept records before the scene is
+   * drawn; allocates nothing.
    */
   private writeInsideReach(f: FxFrameInput, view: Building | null): void {
     let reach = view ? 2 * view.radius : 0;
+    let hull = false;
     const room = this.player.aboard;
     // (`cameraInHull` is already false on a walkable surface; the test is said again only so the room may be read as a ship's.)
     if (room && f.cameraInHull && !isSurfaceRoom(room)) {
       const b = (room as import('./vehicles/interior').ShipInterior).bounds;
       const d = boxReachOf(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, room.vehicle.group.scale);
       if (d > reach) reach = d;
+      hull = true;
     }
     const seat = this.player.mounted;
     if (seat && seat.eyeSeat && seat.cockpitFrame !== null && seat.cockpitFrame.visible && this.cam.firstPerson) {
       const b = seat.spec.bounds;
       const d = boxReachOf(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], seat.group.scale);
       if (d > reach) reach = d;
+      hull = true;
     }
     f.insideReach = reach;
+    SEE_HULL.inside = hull && view === null && !this.world.inside;
   }
 
   /** The colour grade on the live chain, so every console hook reads the same pass; null with the effects off. */
@@ -25441,7 +25449,10 @@ class App {
     ra.cell = this.world.cellState;
     // A ship's rooms have air, lamps and motes; a surface in space has none of it, so it is not one of these.
     ra.aboard = isSurfaceRoom(this.player.aboard) ? null : (this.player.aboard as import('./vehicles/interior').ShipInterior | null);
-    ra.cameraInHull = this.cameraInHull();
+    // Worked once, before the scene is drawn: a person writes their sign by it as they draw (`SEE_HULL`), and the effects read it after.
+    const f = this.fxInput;
+    f.cameraInHull = ra.cameraInHull = this.cameraInHull();
+    this.writeInsideReach(f, view);
     ra.playerPos = this.player.pos;
     ra.sun = this.world.sunInfo(this.fxSun);
     // The weather's overcast and dust, 0 to 1 (0 while the weather is off).
@@ -25493,14 +25504,11 @@ class App {
       perf.passEnd(PASS.weather);
     }
     if (postfx) {
-      const f = this.fxInput;
       f.camera = cam;
       f.dt = this.lastDt;
       f.realDt = this.lastRawDt;
       f.sun = this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
-      f.cameraInHull = this.cameraInHull();
-      this.writeInsideReach(f, view);
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
       // Step 6b: a journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).

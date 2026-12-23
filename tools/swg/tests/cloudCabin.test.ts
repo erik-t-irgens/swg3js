@@ -3,8 +3,8 @@
 // is in it, and the right fog in front of near surfaces. Node builds no WGSL, so the march's own lines are taken out of
 // `cloudMarch.ts` word for word and run over a stand-in of TSL's nodes, in the card's float32 and in doubles (`marchWalk.ts`: the
 // loop's lines from a step's length to its cut sample, with the operations the graph hands its rules and the game's own
-// `steadyShareOf` and `farStepOf`); what only the game hands over (the marks on a ship's materials, the frame's reach, the pass's
-// writer) is pinned as its text; the march before the wave is held by hashes of its lines recorded from a3d4a1b (sha1, base64, its
+// `steadyShareOf` and `farStepOf`); the frame's reach is `main.ts`' own lines, run; what only the game hands over (the marks on a
+// ship's materials, the pass's writer) is pinned as its text; the march before the wave is held by hashes of its lines recorded from a3d4a1b (sha1, base64, its
 // first 16 characters; nothing here loads git).
 //
 // Run: node tools/swg/tests/cloudCabin.test.ts
@@ -16,8 +16,11 @@ import { CLOUD_TUNE, steadyShareOf, tuneMarch } from '../../../src/sky/clouds/cl
 import { CLOUD_U, writeDials } from '../../../src/sky/clouds/cloudMarch.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
-import { SEE_INSIDE, isSeeInside, layerKindOf, markSeeInside } from '../../../src/sky/air/airHazeMath.ts';
+import RenderObject from 'three/src/renderers/common/RenderObject.js';
+import { SEE_HULL, SEE_INSIDE, isSeeInside, isSeePerson, layerKindOf, markSeeInside, markSeePerson } from '../../../src/sky/air/airHazeMath.ts';
 import { boxReachOf, createContext, updateContext, type FxFrameInput } from '../../../src/core/fx/context.ts';
+import { isPersonMaterial } from '../../../src/world/personKeys.ts';
+import { solidSignRunner } from './seeRun.ts';
 import { tslLines } from './tslRun.ts';
 import { GRAPH_CODE, GRAPH_TEXT, KITS, MAKERS, MARCH_TEXT, STEP_LINES, graphSlice, nd, walkRay, type Kit, type Nd, type WalkSample } from './marchWalk.ts';
 
@@ -277,6 +280,84 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
     }
   }
   ok(wrong === '' && cleared > 300 && cleared < cases / 4, `over ${cases} random sets of four texels the march clears a ray exactly where its farthest texel is marked and within the reach, reading the layer once there and nowhere else (${cleared} cleared)${wrong ? `: ${wrong}` : ''}`);
+
+  // The people aboard (22 December, `CABIN-BODIES.md`), the game's own lines end to end: whose material is a body's (the world's
+  // adoption), the frame's word and its reach (`writeInsideReach`), the sign a solid writes (`airSee.ts`) and the march's test above.
+  const world = src('world/world.ts');
+  const adoptAt = world.indexOf('if (isPersonMaterial(m, o)) {');
+  const adoptRun = new Function('m', 'o', 'isPersonMaterial', 'markSeePerson', 'normalisePerson', world.slice(adoptAt, world.indexOf('}', adoptAt) + 1)) as Run;
+  const adopted = (mat: THREE.MeshStandardMaterial, o: THREE.Object3D): THREE.MeshStandardMaterial => {
+    adoptRun(mat, o, isPersonMaterial, markSeePerson, () => false);
+    return mat;
+  };
+  const g = new THREE.BufferGeometry();
+  const std = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial();
+  const worn = adopted(std(), new THREE.SkinnedMesh(g));
+  const rifle = std();
+  rifle.userData.swgRack = true;
+  adopted(rifle, new THREE.Mesh(g));
+  // A warm-up's copy of a held thing's material drops the mark with every own field and takes it again as it is adopted.
+  const twin = rifle.clone();
+  const dropped = !isSeePerson(twin);
+  adopted(twin, new THREE.Mesh(g));
+  const wing = adopted(std(), new THREE.Mesh(g));
+  const wall = adopted(markSeeInside(std()), new THREE.Mesh(g));
+  ok(isSeePerson(worn) && isSeePerson(rifle) && dropped && isSeePerson(twin) && !isSeePerson(wing) && !isSeePerson(wall) && isSeeInside(wall), "the world's adoption marks what a skinned mesh wears and what the rack holds as a body's, a warm-up's copy again, and never a hull's own wing or a ship's wall");
+  const player = src('player/player.ts');
+  ok(/const metal = markSeePerson\(new THREE\.MeshStandardMaterial\([^\n]*\)\);\n\s*const dark = markSeePerson\(new THREE\.MeshStandardMaterial\([^\n]*\)\);/.test(player) && /const hilt = new THREE\.Mesh\([^\n]*, metal\);/.test(player) && /const stock = new THREE\.Mesh\([^\n]*, dark\);/.test(player) && /const barrel = new THREE\.Mesh\([^\n]*, metal\);/.test(player), "and the player's stand-in hilt and rifle, which come from no rack, are marked where they are made");
+
+  const main = src('main.ts');
+  const reachAt = main.indexOf('  private writeInsideReach(f: FxFrameInput, view: Building | null): void {');
+  const reachLines = main.slice(main.indexOf('{', reachAt) + 1, main.indexOf('\n  }\n', reachAt)).replace(/ as import\('[^']*'\)\.\w+/g, '');
+  const reachRun = new Function('f', 'view', 'isSurfaceRoom', 'boxReachOf', 'SEE_HULL', reachLines) as Run;
+  const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 3, y: 4, z: 12 } };
+  const one = { x: 1, y: 1, z: 1 };
+  const yacht = { bounds: box, vehicle: { group: { scale: one } } };
+  const fighter = { eyeSeat: true, cockpitFrame: { visible: true }, spec: { bounds: { min: [0, 0, 0], max: [6, 8, 24] } }, group: { scale: one } };
+  const surface = { surface: true };
+  /**
+   * The frame's reach and word for where the camera is (`view`, its building) and the player (`room`, in a building's rooms: where the
+   * camera is, unless said), by the game's lines; the word is left as they wrote it.
+   */
+  const frameOf = (at: { view?: object | null; room?: boolean; aboard?: object; inHull?: boolean; mounted?: object; first?: boolean }): number => {
+    const f = { cameraInHull: at.inHull === true, insideReach: 0.5 };
+    reachRun.call({ player: { aboard: at.aboard ?? null, mounted: at.mounted ?? null }, cam: { firstPerson: at.first === true }, world: { inside: at.room ?? !!at.view } }, f, at.view ?? null, (r: unknown) => r === surface, boxReachOf, SEE_HULL);
+    return f.insideReach;
+  };
+  const signs = solidSignRunner(src('sky/air/airSee.ts'));
+  /** A body 3 m off and a wall 4 m behind it, the way the camera's place has them drawn: what each signs, and whether its ray is cleared. */
+  const seen = (at: Parameters<typeof frameOf>[0], m: THREE.Material, d: number, rooms = false): string => {
+    const reach = frameOf(at);
+    const sign = signs(rooms)({ material: m });
+    return `${sign}:${answer(KITS[0], [[d, sign], [d, sign], [d, sign], [d, sign]], reach).inside}`;
+  };
+  const aboard = { aboard: yacht, inHull: true };
+  const eye = { mounted: fighter, first: true };
+  const house = { view: { radius: 16.9 } };
+  // The reach itself: the building's width, the rooms' box and the hull's by their hull's own scale, the largest that holds, else nought.
+  const twice = { x: 2, y: 2, z: 2 };
+  const reaches = [{}, house, aboard, eye, { ...aboard, aboard: { ...yacht, vehicle: { group: { scale: twice } } } }, { ...eye, mounted: { ...fighter, group: { scale: twice } } }, { ...eye, ...house }, { ...eye, view: { radius: 5 } }].map(frameOf);
+  ok(reaches.join(', ') === '0, 33.8, 13, 26, 26, 52, 33.8, 26', `the frame's reach: nought outdoors, twice a building's radius, the rooms' box among a ship's rooms, the hull's at a cockpit's eye, each by its hull's scale, the largest that holds (${reaches.join(', ')})`);
+  const clear = [worn, rifle, twin, wall].map((m) => [seen(aboard, m, 3), seen(eye, m, 3)].join(' ')).join(' ');
+  ok(clear === Array(8).fill('-1:1').join(' '), `among a ship's rooms and at a cockpit's eye a body, what it holds and the wall behind it are as clear as each other (${clear})`);
+  ok(seen(aboard, wing, 9) === '1:0' && seen(eye, wing, 9) === '1:0' && seen(aboard, worn, 60) === '-1:0', "there the ship's own wing keeps its cloud, and so does a body past the reach");
+  const outside = [{}, { aboard: yacht }, { aboard: surface, inHull: true }, { mounted: fighter }, { mounted: { ...fighter, cockpitFrame: { visible: false } }, first: true }, { mounted: { ...fighter, cockpitFrame: null }, first: true }, { mounted: { ...fighter, eyeSeat: false }, first: true }].map((at) => [worn, rifle, wing].map((m) => seen(at, m, 3)).join(' ') + ` ${SEE_HULL.inside}`);
+  ok(outside.every((s) => s === '1:0 1:0 1:0 false'), `out of doors, chasing the ship aboard, on a surface, in the chase view and in a ship with no cockpit shown or not seated by the eye, a body signs and is marched as the ship's wing is (${outside[0]})`);
+  // In a building the reach stands (33.8 m in the browser's house) and the haze reads the sign: a person seen out of the door signs plus
+  // one, so keeps both; a person in the room is the rooms pass's, clear as before.
+  const door = seen(house, worn, 9);
+  ok(!SEE_HULL.inside && door === '1:0' && seen(house, worn, 3, true) === '-1:1', `in a building the reach is no word for a body: one outdoors keeps its haze and its cloud (${door}), one in the room is clear by the rooms' sign`);
+  // A fighter stood in a hangar (`World.spawnVehicle`), its pilot at the cockpit's eye: the reach asks for the camera's building and the
+  // haze for the player's, so the word stays down while either is in one (the nose out of the door, or in at it).
+  const hangar = [house, { view: null, room: true }, { ...house, room: false }].map((at) => `${seen({ ...eye, ...at }, worn, 9)} ${SEE_HULL.inside}`);
+  ok(hangar.every((s) => s === '1:0 false') && seen({ ...eye, ...house }, worn, 3, true) === '-1:1', `at a cockpit's eye in a building the same, with the camera, the player or both in it (${hangar.join(', ')})`);
+  frameOf(eye);
+  const up = SEE_HULL.inside;
+  frameOf({});
+  ok(up && !SEE_HULL.inside, 'the word comes down the frame the camera is out');
+  // The word is read as the scene is drawn, so it is written before, once.
+  const drawn = main.slice(main.indexOf('  private drawFrameRouted('), main.indexOf('this.portals.render(this.scene, cam, view, this.world.buildings);'));
+  ok(/f\.cameraInHull = ra\.cameraInHull = this\.cameraInHull\(\);\n\s*this\.writeInsideReach\(f, view\);/.test(drawn) && (main.match(/this\.writeInsideReach\(/g) ?? []).length === 1 && (main.match(/this\.cameraInHull\(\)/g) ?? []).length === 1 && (main.match(/SEE_HULL\.inside = /g) ?? []).length === 1, "the camera's place in the hull is worked once a frame, before the scene is drawn, and the word has the one writer");
 }
 
 // ------------------------------------------------------------------------------------------------ 3. the mark and the program key
@@ -292,11 +373,17 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   const m = /if \( (\/\^\(is\[A-Z\]\|_\)\|\^\([^)]*\)\$\/)\.test\( property \) \) continue;/.exec(ro);
   const rule = m ? new RegExp(m[1].slice(1, -1)) : null;
   ok(rule !== null && Object.keys(solid).includes(SEE_INSIDE) && !rule.test(SEE_INSIDE) && rule.test('userData'), "the mark is an own key three's material key reads (a marked material builds its own program; a mark in userData would not)");
+  // Three writes a field's value into its key and never its name, so the body's mark is a word of its own: with `true` a rifle and a
+  // ship's wall of the same maps would be one program and share one sign. Three's own key, run.
+  const keyOf = (mark: (mat: THREE.Material) => THREE.Material): number =>
+    (RenderObject as unknown as { prototype: { getMaterialCacheKey: () => number } }).prototype.getMaterialCacheKey.call({ object: { receiveShadow: true, count: 1 }, material: mark(new THREE.MeshStandardMaterial()), renderer: { backend: { isWebGPUBackend: true }, currentSamples: 0 }, scene: null, _nodes: { getCustomProgramCacheKey: () => '' }, clippingContextCacheKey: '', context: { buildKey: '' } } as never);
+  const keys = [keyOf((mat) => mat), keyOf(markSeeInside), keyOf(markSeePerson)];
+  ok(new Set(keys).size === 3 && keyOf(markSeePerson) === keys[2], "three's key tells an unmarked material, a ship's inside and a body apart, so none shares another's program");
   // `Material.clone` carries no own field: a copy must be marked again.
   const copy = solid.clone();
   ok(!isSeeInside(copy), "three's clone drops the mark (so every copy of a marked material is marked by hand)");
   const see = src('sky/air/airSee.ts');
-  ok(/function solidSign\(builder: Any\): Any \{\n\s*return isSeeInside\(builder\.material\) \? -1 : roomSign\(\);\n\}/.test(see) && (see.match(/if \(k === 'solid'\) return vec4\(0, 0, 0, solidSign\(builder\)\);/g) ?? []).length === 1 && (see.match(/solidSign\(builder\)/g) ?? []).length === 1 && !/vec4\(0, 0, 0, roomSign\(\)\)/.test(see), "a marked solid writes minus one into the layer wherever it is drawn; every other solid the rooms' sign as before (the world share's alpha is the see-through wave's: every solid writes nought there)");
+  ok((see.match(/if \(k === 'solid'\) return vec4\(0, 0, 0, solidSign\(builder\)\);/g) ?? []).length === 1 && (see.match(/solidSign\(builder\)/g) ?? []).length === 1 && !/vec4\(0, 0, 0, roomSign\(\)\)/.test(see), "every solid writes `solidSign`'s sign into the layer, at its one place (the rule is run above); nought into the world share (its alpha is the see-through wave's)");
   const haze = src('sky/air/airHaze.ts');
   ok(/const room = s\.a\.lessThan\(0\)\.and\(p0\.z\.greaterThan\(0\.5\)\);/.test(haze) && /u\.p0\.z = ctx\.inside \? 1 : 0;/.test(haze), "the haze reads the sign only with the camera in a building, as before (a ship's inside is hazed as it was)");
   // Where the ship's materials are marked: the hull's rooms' own copies, an interior model's materials, the cockpit frame's, and the
@@ -359,13 +446,12 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   // A box's reach, run: its diagonal times the largest of its group's scales, whatever their signs.
   const reaches = [boxReachOf(3, 4, 12, { x: 1, y: 1, z: 1 }), boxReachOf(3, 4, 12, { x: 2, y: -3, z: 1 }), boxReachOf(3, 4, 12, { x: 0.5, y: 0.5, z: 0.25 }), boxReachOf(0, 0, 0, { x: 4, y: 4, z: 4 })];
   ok(reaches.join(', ') === '13, 39, 6.5, 0', `a box's reach is its diagonal times its group's largest scale (${reaches.join(', ')})`);
-  // The game's reach: the building's width, the rooms' box, the hull's box at a cockpit's eye in first person, each box by its hull's
-  // own scale (main.ts, which node cannot load: its text).
+  // The game's reach is run in section 2 (`frameOf`); that it makes nothing a frame is its text's.
   const main = src('main.ts');
   const wAt = main.indexOf('  private writeInsideReach(f: FxFrameInput, view: Building | null): void {');
   const w = main.slice(wAt, main.indexOf('\n  }\n', wAt)).replace(/\/\/[^\n]*/g, '');
-  ok(wAt > 0 && /import \{ boxReachOf \} from '\.\/core\/fx\/context';/.test(main) && /let reach = view \? 2 \* view\.radius : 0;/.test(w) && /if \(room && f\.cameraInHull && !isSurfaceRoom\(room\)\) \{/.test(w) && /const b = \(room as import\('\.\/vehicles\/interior'\)\.ShipInterior\)\.bounds;\n\s*const d = boxReachOf\(b\.max\.x - b\.min\.x, b\.max\.y - b\.min\.y, b\.max\.z - b\.min\.z, room\.vehicle\.group\.scale\);\n\s*if \(d > reach\) reach = d;/.test(w) && /if \(seat && seat\.eyeSeat && seat\.cockpitFrame !== null && seat\.cockpitFrame\.visible && this\.cam\.firstPerson\) \{\n\s*const b = seat\.spec\.bounds;\n\s*const d = boxReachOf\(b\.max\[0\] - b\.min\[0\], b\.max\[1\] - b\.min\[1\], b\.max\[2\] - b\.min\[2\], seat\.group\.scale\);\n\s*if \(d > reach\) reach = d;/.test(w) && /f\.insideReach = reach;/.test(w) && !/new THREE|\.clone\(|Math\.hypot/.test(w), "the reach: in a building twice its radius, among the ship's rooms their box's reach by the hull's scale, at a cockpit's eye (seated by the eye, its frame shown, first person) the hull's box's by its scale; written into the kept record, nothing made");
-  ok(/f\.cameraInHull = this\.cameraInHull\(\);\n\s*this\.writeInsideReach\(f, view\);/.test(main) && /cameraInHull: false, insideReach: 0\.5, inside: false/.test(main), "worked each drawn frame after the camera's place in the hull, the record's field begun as a fraction");
+  ok(wAt > 0 && !/new THREE|\.clone\(|Math\.hypot/.test(w), "the reach and the word are written into kept records, nothing made");
+  ok(/cameraInHull: false, insideReach: 0\.5, inside: false/.test(main), "the record's field begun as a fraction");
 }
 
 // ------------------------------------------------------------------------------------------------ 5. the picture the march reads
