@@ -385,19 +385,19 @@ const ok = (what: string) => {
     const slow = (n: number) => {
       Object.assign(DYN_IN, { interval: 40, main: 4, held: false, built: false, away: false });
       for (let i = 0; i < n; i++) dynStep(DYN_STATE, true);
-      return [DYN_STATE.level, DYN_STATE.trace, DYN_STATE.farSteps, DYN_STATE.stormReach];
+      return [DYN_STATE.level, DYN_STATE.trace];
     };
     const press = async (q: string) => {
       A.state.quality = q;
       await A.applyQuality();
     };
-    const top = (trace: number) => [0, trace, CLOUD_TUNE.farSteps, CLOUD_TUNE.stormReach];
+    const top = (trace: number) => [0, trace];
     DYN_CLOCK.trusted = false;
     for (const tier of ['high', 'low']) {
       setCloudTier(tier);
       const own = CLOUD_TUNE.trace;
       dynReset(DYN_STATE);
-      assert.deepEqual(slow(400), [DYN_END, DYN_TUNE.traceLeast, DYN_TUNE.farLeast, CLOUD_TUNE.reach], `${tier}: the game's drawing at the ladder's end`);
+      assert.deepEqual(slow(400), [DYN_END, DYN_TUNE.traceLeast], `${tier}: the game's drawing at the ladder's end`);
       await press('best');
       assert.deepEqual(slow(1), top(1), `${tier}: best possible from the ladder's end: every pixel on its first frame`);
       assert.deepEqual(slow(2000), top(1), `${tier}: and after 80 s of 40 ms frames`);

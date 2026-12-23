@@ -459,9 +459,10 @@ export function writeDials(u: CloudMarchUniforms): void {
   t0.y = sc * T.evenReach;
   t0.z = T.startShare;
   t0.x = T.tileShift;
-  // Past the even part, the far steps: their share of the distance (a share, unscaled), and their shortest and longest, times the scale
-  // (their count, t1.x, gives way under load: `writeWayInto`'s, after the give-way's step).
+  // Past the even part, the far steps: their share of the distance (a share, unscaled), their count, and their shortest and longest,
+  // times the scale.
   t0.w = T.grow;
+  u.t1.x = T.farSteps;
   u.t14.y = sc * T.nearStep;
   u.t14.z = sc * T.farStep;
   // ...and the most a far step may grow over the one before (`stepGrowth`, a share, unscaled), so the far part eases in at the join.
@@ -578,9 +579,8 @@ export const HEAP_TYPE: readonly number[] = CLOUD_TYPES.map((t) => (CLOUD_TYPE_T
 /**
  * Pass 3, wave 2 (maker T): the extra light step (`u.st.z`; the steps in `st.x` and `st.y` are `writeWayInto`'s) and each layer's
  * reach and band (`u.rch`) from the packed stack (`count` slots): a drawn layer holding towers now (a storm type's share over a
- * thousandth at the level, from its cuts) reaches the storm reach as far as the give-way leaves it (`DYN_STATE.stormReach`: the dial's
- * own at the ladder's top), every other `reach`, its fade beginning `fade` of its reach before it. Answers the farthest a drawn layer
- * reaches (the plain reach when none is drawn): the ray's end. Allocates nothing.
+ * thousandth at the level, from its cuts) reaches `stormReach`, every other `reach`, its fade beginning `fade` of its reach before
+ * it. Answers the farthest a drawn layer reaches (the plain reach when none is drawn): the ray's end. Allocates nothing.
  */
 export function writeReach(u: CloudMarchUniforms, stack: Float32Array | null, count: number): number {
   writeReachInto(u, stack, count);
@@ -621,7 +621,7 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     // Step 3's part 1: a storm layer (`cloudStorm.ts`' `STORM_LAYERS`, the run's this frame) reaches the storm reach; its top in the stack
     // is the storm's already (the ceiling here), so every gate of it by its top takes that.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
-    const reach = storm ? DYN_STATE.stormReach : T.reach;
+    const reach = storm ? T.stormReach : T.reach;
     r.x = reach;
     r.y = reach * (1 - T.fade) - 1;
     r.z = drawn ? stack[o + STACK_BASE] : 1e9;
@@ -639,18 +639,17 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
 }
 
 /**
- * The march's steps and its empty-air skip: the most steps (`raisedSteps` and `raisedStepsHorizon`, which never give way) and the far
- * steps as many as the give-way leaves (`DYN_STATE.farSteps`: the dial's own at the ladder's top), with the jump's lane on where the
- * map's slots hold its rings and the read's warp stays within the borders, on foot and in flight alike. The steps go in the lanes the
- * march reads them from, `st.x`, `st.y` and `t1.x` (nothing else writes them); the jump's lane, `l12.x` (a lane of a uniform the march
- * already binds, nothing else reads or writes it: 0.5 where it is off), picks the program (`GpuCloudPass.render`). Allocates nothing.
+ * The march's steps and its empty-air skip: the most steps (`raisedSteps` and `raisedStepsHorizon`, which never give way under load),
+ * with the jump's lane on where the map's slots hold its rings and the read's warp stays within the borders, on foot and in flight
+ * alike. The steps go in the two lanes the march reads them from, `st.x` and `st.y` (nothing else writes them); the jump's lane, `l12.x`
+ * (a lane of a uniform the march already binds, nothing else reads or writes it: 0.5 where it is off), picks the program
+ * (`GpuCloudPass.render`). Allocates nothing.
  */
 export function writeWayInto(u: CloudMarchUniforms): void {
   const T = CLOUD_TUNE;
   const st = u.st;
   st.x = T.raisedSteps;
   st.y = T.raisedStepsHorizon;
-  u.t1.x = DYN_STATE.farSteps;
   u.l12.x = JUMP_STATE.valid && CLOUD_SCALE[0] * CLOUD_LOOK.warp <= JUMP_WARP_MOST ? 2 : 0.5;
 }
 
@@ -3725,8 +3724,8 @@ export class GpuCloudPass implements FxPass {
     const F = CLOUD_FEED;
     const cam = ctx.camera.position;
     const cut = ctx.cameraCut === true;
-    // The clouds give way under load (`cloudDyn.ts`): the controller's frame first, then the two writers of the lanes its rungs move, so
-    // no lane stands a frame behind the rung.
+    // The clouds give way under load (`cloudDyn.ts`): the controller's frame before the picture is sized (`sizeTrace`), so the frame is
+    // drawn at the size of the rung it stands on. The two writers after it write the dials' own numbers on every rung.
     dynStep(DYN_STATE, giveWayActs(cut));
     writeReachInto(u, F.stack, F.count);
     writeWayInto(u);

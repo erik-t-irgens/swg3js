@@ -3,14 +3,12 @@
 // and 76d15d8 (the jump everywhere), every comparison by name less the lanes dropped since, `leanLanes.ts`.
 //   1. the rule: `writeWayInto` writes the most steps into the two lanes the march reads them from (st.xy; t0.x, which no program read,
 //      and t11.z are written by neither the way nor the reach: the dials write the tile's shift, `tileShift`, and the steady samples'
-//      reach, `steadyNear`, there), the far steps as many as the give-way leaves (t1.x; part 4 walks it down the ladder), and the jump's
-//      lane on where the map's slots are valid and the warp within its borders;
+//      reach, `steadyNear`, there), and the jump's lane on where the map's slots are valid and the warp within its borders;
 //   2. the uniforms at the start: every uniform the march's dials, reach and steps write is d448e4a's with its budget raised to 256 and
 //      256, to the bit;
 //   4. the pass's own frame (the game's `GpuCloudPass` over a stand-in renderer, as the march's allocation suite drives it): a ship's
 //      camera climbing into a band and coming back out, the most steps and the programs without the jump throughout while the map's slots
-//      are not valid, the steps written straight after the give-way's step; and under load each rung of the give-way in the march's lanes
-//      on the frame it moves;
+//      are not valid, the steps written once a frame, before anything reads them;
 //   5. the dials: the most steps' two on the march's shelf, where the jump's switch stood; the copied line read back by the console's own
 //      setter; the old switch and the ways refused.
 // (It was `cloudFlightFlip.test.ts`, then the way's suite; what only the ways, flight mode and the map's gathering by way reached is
@@ -24,7 +22,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { withFault } from './atBase.ts';
 import { leanAligned, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -260,44 +257,11 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   // (No flight mode, the skip always on; the map's slots never valid in this stand-in, so every frame is the programs without the jump
   // at the most steps, flying as on foot.)
   ok(inBand > 10 && wrong === '', `through a take-off and a landing (${frames} frames, ${inBand} inside the band) every frame marches at the most steps with the programs without the jump while the map's slots are not valid${wrong ? `: ${wrong}` : ''}`);
-  // Under load the give-way's rung is in the march's lanes on the very frame it moves (a lane written before the controller's step would
-  // stand a frame behind): down the ladder and back up, the far steps and the storms' reach as the rung asks on every frame, the steps the
-  // dials' throughout.
-  const DY = await load(NEW, 'sky/clouds/cloudDyn.ts');
-  /** The ladder walked by the pass's frames (200 at 25 ms, the rest at 12), a march's own lanes read after each: the rungs, the first lane behind. */
-  const walk = (u: Any, n: number): { rungs: string; behind: string } => {
-    DY.dynReset(DY.DYN_STATE);
-    let behind = '';
-    const rungs: number[] = [];
-    for (let i = 0; i < n; i++) {
-      DY.DYN_IN.interval = i < 200 ? 25 : 12;
-      DY.DYN_IN.main = 4;
-      step(lo - 600);
-      const S = DY.DYN_STATE;
-      if (rungs[rungs.length - 1] !== S.level) rungs.push(S.level);
-      const down = S.level > 0;
-      if (u.t1.x !== (down ? 64 : 128) || u.rch[0].x !== (S.level > 1 ? T.reach : T.stormReach) || u.t1.y !== u.rch[0].x || u.st.x !== T.raisedSteps || u.st.y !== T.raisedStepsHorizon) behind ||= `frame ${i}, rung ${S.level}: far steps ${u.t1.x}, reach ${u.rch[0].x}, end ${u.t1.y}, steps ${u.st.x} ${u.st.y}`;
-    }
-    DY.DYN_IN.interval = 16.5;
-    return { rungs: rungs.join(' > '), behind };
-  };
-  const down2up = walk(U, 2500);
-  ok(down2up.behind === '' && down2up.rungs === '0 > 1 > 2 > 3 > 4 > 5 > 4 > 3 > 2 > 1 > 0', `under load the pass's own frames carry each rung on the frame it moves (${down2up.rungs})${down2up.behind ? `: ${down2up.behind}` : ''}`);
-  {
-    // The planted fault: the lanes written before the controller's step, as the reach was before the ladder.
-    const FM = await withFault<Any>('src/sky/clouds/cloudMarch.ts', 'dynStep(DYN_STATE, giveWayActs(cut));\n    writeReachInto(u, F.stack, F.count);\n    writeWayInto(u);', 'writeReachInto(u, F.stack, F.count);\n    writeWayInto(u);\n    dynStep(DYN_STATE, giveWayActs(cut));');
-    P.prepareReuse = FM.GpuCloudPass.prototype.prepareReuse;
-    const late = walk(FM.CLOUD_U, 60);
-    delete P.prepareReuse;
-    ok(late.rungs.startsWith('0 > 1 > 2') && /rung 1: far steps 128/.test(late.behind), `(planted: written before the controller's step, a rung comes a frame late: ${late.behind})`);
-  }
-  DY.dynReset(DY.DYN_STATE);
   Object.assign(T, START);
   TU.setCloudsOn(false);
   pass.dispose();
   const m = src('src/sky/clouds/cloudMarch.ts');
-  // (The give-way's step, then the reach and the steps its rungs move.)
-  ok(/dynStep\(DYN_STATE, giveWayActs\(cut\)\);\n\s*writeReachInto\(u, F\.stack, F\.count\);\n\s*writeWayInto\(u\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2 && !/CLOUD_FLIGHT|flightStep/.test(m.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "the frame writes the reach and the way straight after the give-way's step, before anything else of the frame reads them, and nowhere else; no flight mode decides it");
+  ok(/writeReachInto\(u, F\.stack, F\.count\);\n\s*writeWayInto\(u\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2 && !/CLOUD_FLIGHT|flightStep/.test(m.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "the frame writes the reach and the way together, before anything else of the frame reads them, and nowhere else; no flight mode decides it");
   ok(!/t10\.x = /.test(m.slice(m.indexOf('export function writeDials('), m.indexOf('export function writeReach('))), "the march's dials no longer write the jump's lane (the way does)");
 }
 

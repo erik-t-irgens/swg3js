@@ -1,6 +1,6 @@
 // The clouds' march makes nothing a frame (the GPU port's pass 3, wave 1, maker V): `cloudMarchAllocOwn.ts` (the pass's
 // frame as the chain runs it, the feed's drift moving, the world's storm fade and the sheets' word; with the switch off,
-// the pass's `enabled` alone; and with the give-way's ladder moving, its size rungs among it) run in twelve processes, two waves of six, each the least of three clean windows of 60,000
+// the pass's `enabled` alone; and with the give-way's ladder moving) run in twelve processes, two waves of six, each the least of three clean windows of 60,000
 // frames, every process asserted under 0.05 bytes a frame with no collection in its window (`testing.md`). Run one copy at a
 // time: it is its own dozen.
 //
@@ -69,7 +69,7 @@ for (let i = 0; i < all.length; i++) {
   ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: drawing, the march's frame (today's model and the profile's in turn, the shape proof's switch), the feed's drift, the fade and the sheets' word make ${word(a.onMade, a.onScavenges, a.frames)}`);
   // Step 6 (the clouds cost less): Low's row, the trace, the steps, the reach and the light reads moved.
   ok(a.lowReads === 3 && a.lowScavenges === 0 && Math.max(0, a.lowMade) / a.frames < 0.05, `process ${i + 1} of 12: at Low's march, its pair with three light reads swapped in (${a.lowReads}), (a smaller trace, fewer steps, a shorter reach, its three light reads' programs followed) the frame makes ${word(a.lowMade, a.lowScavenges, a.frames)}`);
-  // The give-way's last rungs: the picture's size moving under load. (Nothing a frame, as ever, and a number or two allowed each move of
+  // The give-way's rungs: the picture's size moving under load. (Nothing a frame, as ever, and a number or two allowed each move of
   // a rung, 32 bytes: the controller's lines for a lowering run too seldom to be compiled, and uncompiled lines make the fractions they
   // work with. The window moves a rung some ten times as often as a load at its worst does in play.)
   const g = a.rungs;
@@ -80,6 +80,6 @@ for (let i = 0; i < all.length; i++) {
   // (Flights and ground draw the one march, with the jump where its lane is on.)
   ok(a.drawn > 0, `process ${i + 1} of 12: the flights and the ground drew the one program (${a.drawn} frames drawn)`);
 }
-// The ladder's window sees what only a size rung makes: a list made there a frame, planted in the pass, the other windows as clean as ever.
-for (const [i, a] of (await Promise.all([run('leak'), run('leak')])).entries()) ok((a.rungScavenges > 0 || a.rungMade / a.frames > 1) && a.lowScavenges === 0 && Math.max(0, a.lowMade) / a.frames < 0.05, `(planted, process ${i + 1} of 2: a list made on the size rungs alone: ${word(a.rungMade, a.rungScavenges, a.frames)} there, ${word(a.lowMade, a.lowScavenges, a.frames)} before it)`);
+// The ladder's window sees what only a rung below the top makes: a list made there a frame, planted in the pass, the other windows as clean as ever.
+for (const [i, a] of (await Promise.all([run('leak'), run('leak')])).entries()) ok((a.rungScavenges > 0 || a.rungMade / a.frames > 1) && a.lowScavenges === 0 && Math.max(0, a.lowMade) / a.frames < 0.05, `(planted, process ${i + 1} of 2: a list made below the ladder's top alone: ${word(a.rungMade, a.rungScavenges, a.frames)} there, ${word(a.lowMade, a.lowScavenges, a.frames)} before it)`);
 console.log(`\ncloudMarchAlloc: ${checks} checks passed`);

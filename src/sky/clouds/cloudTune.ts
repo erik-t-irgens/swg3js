@@ -72,7 +72,9 @@ export const CLOUD_TUNE = {
    * some 97 from 12 km to the 50 km reach and all 128 to a storm's 80 km, the last raised to reach it (`stepGrowth` easing the join).
    * Where the rule above would spend them before the ray's end (a smaller cloud scale, fewer far steps, a smaller share), the far
    * steps grow just enough to reach it (`farStepOf`), so the clouds are never cut short of the reach; fewer is cheaper and coarser
-   * far off. Under load the first to give way (`DYN_TUNE.farLeast`).
+   * far off. Under 46 of them at High (38 at Medium, 30 at Low; some six more to a storm's reach) the far part can no longer ease in
+   * from the even steps (`farStepOf`'s third rule) and its first step is 8 times the last even one and more (5 at Medium, 3.6 at Low), a
+   * contour across the deck at 12 km; at nought a ray stops at the even part's end.
    */
   farSteps: 128,
   /**
@@ -546,7 +548,7 @@ const TIER_HIGH: CloudTierRow = { lightExtra: 0, trace: 1, raisedSteps: 256, rai
  * Low, which marched as High until step 6 (so a Mac at Medium paid High's clouds), take their own numbers: a smaller trace (fewer rays, on
  * foot and in flight), fewer steps (his look of 22 December: no pulsing near clouds at either), a shorter reach (the far fade sooner,
  * storms included) and fewer light reads (the cone's, a program each: `lightReadsOf`). Under load every tier gives way down the one ladder
- * (`cloudDyn.ts`), from its own trace and reaches, never its steps. Their pictures are his to judge beside High's
+ * (`cloudDyn.ts`), from its own trace, never its steps or its reaches. Their pictures are his to judge beside High's
  * (`A:\swg3js\port\scratch\step6\`). Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move
  * from the tier's start.
  */
@@ -740,7 +742,7 @@ const DIAL_SHARE = new Float64Array(1);
 /**
  * The trace's size at a share of the display each way (`share[0]`), capped by the same ray budget: the dial's own above, or a rung of
  * the give-way's (`GpuCloudPass.sizeTrace`). The share comes in a kept list: handed bare, or read here off either record that holds one,
- * it was a number made on every frame of a size rung (12 bytes, `cloudMarchAlloc.test.ts`). A rung's size is left as it falls, not
+ * it was a number made on every frame below the ladder's top (12 bytes, `cloudMarchAlloc.test.ts`). A rung's size is left as it falls, not
  * brought to whole tiles of four: every pixel of a part-filled last tile still has its own ray once in sixteen frames
  * (`cloudSize.test.ts` part 7), and in a run of the resolve's own lines the last columns of a picture one, two or three over a whole
  * tile moved and strayed no more than those of a whole one.

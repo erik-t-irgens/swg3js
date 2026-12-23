@@ -542,10 +542,10 @@
     const parts = { march: v('chain: clouds.march'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
-    // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its rung and what that asks for.
+    // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its rung and the share of the display it draws the picture at.
     const gv = D.clouds().march?.give ?? null;
     return {
-      give: gv ? { on: gv.on, level: gv.level, farSteps: gv.farSteps, stormReachM: gv.stormReachM, picture: gv.picture } : null,
+      give: gv ? { on: gv.on, level: gv.level, picture: gv.picture } : null,
       whole: r4(num(parts.march) + num(parts.resolve) + num(parts.motion) + num(parts.composite) + num(map) + num(bake)),
       wholeP95: sum ? r4(sum.p95 + num(map) + num(bake)) : null,
       chainP50: sum ? sum.p50 : null, chainP95: sum ? sum.p95 : null, framesTimed: g.gpu?.renderMs?.n ?? null,

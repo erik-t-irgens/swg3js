@@ -1,11 +1,12 @@
 // The clouds give way under load (`src/sky/clouds/cloudDyn.ts`), down one ladder of rungs. Every check runs the game's own controller and
 // the march's own writers, and each way it could fail is shown failing: the same check on the controller with one fault planted in it
 // (`withFault`).
-//   1. off, and at the ladder's top, every number the rungs move is its own dial's to the bit;
-//   2. under load with the main thread free it goes down a rung at a time to the ladder's end, in his order (the far steps, the storms'
-//      reach, the picture's size, never the steps), and says plainly there that the clouds have no more to give; with the main thread
-//      holding the frame it does nothing; held (a journey, a loading screen) or on a cut it samples nothing, and its windows are emptied,
-//      so the first decision after the quiet holds no frame from before it (step 6b's check);
+//   1. off, and at the ladder's top, the picture's size is its own dial's to the bit;
+//   2. under load with the main thread free it goes down a rung at a time to the ladder's end, the picture's three sizes, and says plainly
+//      there that the clouds have no more to give; the sizes are the build's before the ladder was cut to them (out of git) to the bit, the
+//      first of them two rungs sooner; with the main thread holding the frame it does nothing; held (a journey, a loading screen) or on a
+//      cut it samples nothing, and its windows are emptied, so the first decision after the quiet holds no frame from before it (step 6b's
+//      check);
 //   3. after a long calm it comes up a rung at a time, back to the top to the bit; a lowering soon after a raise doubles the calm;
 //   4. the panic: three frames in a row past twice the target go to the ladder's end at once, and a screen's ordinary misses do not;
 //   5. with the card's clock, clouds that take too little of the overrun to matter are not spoiled, by a lowering or by the panic, and come
@@ -13,7 +14,7 @@
 //      check: three's timer on every frame made 2.8 KB of records a frame); the march begins its span on that word alone (its text);
 //   5b. and 5c. the bands' guard and the hidden page;
 //   5d. at the ladder's top every number of the march's uniforms is the build before the ladder's (out of git) to the bit, at every tier,
-//      and each rung moves its own lanes and no other;
+//      and no rung moves any of them;
 //   6. a live frame, its time following the controller's own last answer: no pumping (at the edge of two rungs, on a screen whose own rate
 //      is the aim, and at the edge of the clouds' share of the overrun), a coarse signal, a bad moment past;
 //   7. the frame makes nothing: the controller and the march's writers over 240,000 frames of a load that comes and goes, in twelve fresh
@@ -37,7 +38,8 @@ import { pathToFileURL } from 'node:url';
 import { extractOldSrc, REPO } from './airTrees.ts';
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 import * as THREE from 'three';
-import { CLOUD_U, GpuCloudPass, giveWayActs, writeDials, writeReachInto, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
+import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_U, GpuCloudPass, giveWayActs, writeReachInto, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_TIER_STEPS, CLOUD_TUNE, setCloudTier } from '../../../src/sky/clouds/cloudTune.ts';
 
 type Dyn = typeof NOW;
@@ -56,8 +58,8 @@ function frame(s: DynState, interval: number, main: number, acting = true): void
 function stepOf(M: Dyn, s: DynState): void {
   (M.dynStep as (...a: unknown[]) => void)(s, true, 256, 256, 64, 128);
 }
-/** The rung's numbers a frame's writers read. */
-const asked = (s: DynState): number[] => [s.farSteps, s.stormReach, s.trace, s.toTop];
+/** The rung's numbers: the picture's share of the display, and how many times wider the top draws it. */
+const asked = (s: DynState): number[] => [s.trace, s.toTop];
 
 /** A packed stack by a build's own modules: a heap deck (its towers reach as a storm's do), a cirrus and a sheet deck. */
 const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
@@ -69,7 +71,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
 // ------------------------------------------------------------------------------------------------ 7's child: the allocation window
 if (process.argv[2] === 'alloc') {
   // ('leak': the controller with a fault planted, a rung's numbers handed over in a list made each frame, which the window must show.)
-  const M = process.argv[3] === 'leak' ? await withFault<Dyn>(DYN_FILE, '  s.toTop = C.trace / s.trace;\n', '  s.toTop = C.trace / s.trace;\n  (globalThis as unknown as { rung: number[] }).rung = [s.farSteps, s.toTop];\n') : NOW;
+  const M = process.argv[3] === 'leak' ? await withFault<Dyn>(DYN_FILE, '  s.toTop = C.trace / s.trace;\n', '  s.toTop = C.trace / s.trace;\n  (globalThis as unknown as { rung: number[] }).rung = [s.trace, s.toTop];\n') : NOW;
   let scavenges = 0;
   const watch = new PerformanceObserver((list) => {
     for (const e of list.getEntries()) if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === perfConstants.NODE_PERFORMANCE_GC_MINOR) scavenges++;
@@ -142,18 +144,18 @@ const ok = (cond: boolean, what: string) => {
       const s = new DynState();
       DYN_TUNE.on = on;
       for (let i = 0; i < 200; i++) frame(s, on ? 12 : 40, 2);
-      if (s.level !== 0 || asked(s).join() !== [T.farSteps, T.stormReach, T.trace, 1].join()) wrong.push(`${tier} ${on}: ${s.level} ${asked(s)}`);
+      if (s.level !== 0 || asked(s).join() !== [T.trace, 1].join()) wrong.push(`${tier} ${on}: ${s.level} ${asked(s)}`);
     }
   }
   setCloudTier('high');
-  ok(wrong.length === 0, `off under any load, and on at the ladder's top, the far steps, the storms' reach and the picture's size are the dials' own to the bit at every tier${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
-  ok(DYN_TUNE.on === START.on && START.on === 1 && START.fps === 60 && START.farLeast === 64 && START.traceLeast === 0.35, 'it starts on, aiming at 60 frames a second on every machine (his answer), down to 64 far steps and 0.35 of the display (his)');
+  ok(wrong.length === 0, `off under any load, and on at the ladder's top, the picture's size is the dial's own to the bit at every tier${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
+  ok(DYN_TUNE.on === START.on && START.on === 1 && START.fps === 60 && START.traceLeast === 0.35, 'it starts on, aiming at 60 frames a second on every machine (his answer), down to 0.35 of the display (his)');
 }
 
 // ------------------------------------------------------------------------------------------------ 2. under load
 {
   DYN_CLOCK.trusted = false;
-  // Down the ladder at each tier: a rung at a time, each after the window settles, one thing more given way at each, in his order.
+  // Down the ladder at each tier: a rung at a time, each after the window settles, a smaller picture at each.
   const wrong: string[] = [];
   const walks: string[] = [];
   for (const tier of TIERS) {
@@ -172,36 +174,75 @@ const ok = (cond: boolean, what: string) => {
       at.push(i);
       seen.push(asked(s));
     }
-    const [top, far, reach, ...sizes] = seen;
-    const ratio = sizes.map((x, i) => x[2] / (i ? sizes[i - 1][2] : top[2]));
-    if (seen.length !== DYN_LADDER.length || s.level !== DYN_END || s.lowered !== DYN_END) wrong.push(`${tier}: ${seen.length} rungs seen, at ${s.level}`);
-    if (far.join() !== [64, row.stormReach, row.trace, 1].join()) wrong.push(`${tier}: the first rung ${far}`);
-    if (reach.join() !== [64, row.reach, row.trace, 1].join()) wrong.push(`${tier}: the second ${reach}`);
-    if (!sizes.every((x, i) => x[0] === 64 && x[1] === row.reach && x[2] < (i ? sizes[i - 1][2] : row.trace) && Math.abs(x[3] - row.trace / x[2]) < 1e-12 && Math.abs(ratio[i] - ratio[0]) < 1e-12) || sizes[sizes.length - 1][2] !== 0.35) wrong.push(`${tier}: the sizes ${JSON.stringify(sizes)}`);
+    const [top, ...sizes] = seen;
+    const ratio = sizes.map((x, i) => x[0] / (i ? sizes[i - 1][0] : top[0]));
+    if (seen.length !== 4 || DYN_LADDER.length !== 4 || s.level !== DYN_END || s.lowered !== DYN_END) wrong.push(`${tier}: ${seen.length} rungs seen, at ${s.level}`);
+    if (!sizes.every((x, i) => x[0] < (i ? sizes[i - 1][0] : row.trace) && Math.abs(x[1] - row.trace / x[0]) < 1e-12 && Math.abs(ratio[i] - ratio[0]) < 1e-12) || sizes[sizes.length - 1][0] !== 0.35) wrong.push(`${tier}: the sizes ${JSON.stringify(sizes)}`);
     if (least < DYN_SETTLE) wrong.push(`${tier}: two lowerings ${least} frames apart`);
     if (DYN_WHY[s.why] !== "at the ladder's end and still over the target: the clouds have no more to give") wrong.push(`${tier}: it says "${DYN_WHY[s.why]}"`);
-    walks.push(`${tier} ${top[0]} > ${far[0]} far steps, storms ${top[1] / 1000} > ${reach[1] / 1000} km, picture ${[top, ...sizes].map((x) => x[2].toFixed(2)).join(' > ')}`);
+    walks.push(`${tier} ${seen.map((x) => x[0].toFixed(2)).join(' > ')}`);
   }
-  ok(wrong.length === 0, `at 40 frames a second with the main thread free it goes down a rung at a time, each after the window settles, in his order: the fewest far steps, the storms' reach at the tier's own, then the picture's size, even in ratio, to 0.35, and says there plainly that the clouds have no more to give (${walks.join('; ')})${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
+  ok(wrong.length === 0, `at 40 frames a second with the main thread free it goes down a rung at a time, each after the window settles: the picture's size, even in ratio, in three to 0.35, and says there plainly that the clouds have no more to give (${walks.join('; ')})${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
   setCloudTier('high');
-  // The ladder never asks for more than the dials do, a rung's end set over a dial taken as it stands; no far steps stay none.
+  // The ladder never asks for a larger picture than the dial does, its end set over the dial taken as it stands.
   const s = new DynState();
   s.level = DYN_END;
-  T.farSteps = 40;
-  T.stormReach = 45_000;
   T.trace = 0.3;
   dynRungInto(s);
   const under = asked(s).join();
-  T.farSteps = 0;
-  dynRungInto(s);
-  const none = s.farSteps;
-  T.farSteps = 128;
   setCloudTier('high');
-  tuneDyn({ farLeast: 48.4, traceLeast: 0.5 });
+  tuneDyn({ traceLeast: 0.5 });
   dynRungInto(s);
   const moved = asked(s).join();
   Object.assign(DYN_TUNE, START);
-  ok(under === '40,45000,0.3,1' && none === 0 && moved === '48,50000,0.5,2', `dials set by hand under a rung's end are taken as they stand (${under}; no far steps: ${none}), and the ladder's two ends are dials (${moved})`);
+  ok(under === '0.3,1' && moved === '0.5,2', `a dial set by hand under the ladder's end is taken as it stands (${under}), and the ladder's end is a dial (${moved})`);
+  // The three sizes are the last three rungs of the build whose ladder gave the far steps and the storms' reach away before them, out of
+  // git over today's dials: to the bit, at every tier and with either end moved by hand. The first comes two rungs sooner.
+  const LONGER = 'a180211';
+  const longer = await atBase<Dyn>(DYN_FILE, LONGER);
+  if (longer) {
+    const apart: string[] = [];
+    let sizesHeld = 0;
+    const sizesOf = (M: Dyn, from: number): number[] => {
+      M.DYN_TUNE.traceLeast = DYN_TUNE.traceLeast;
+      const q = new M.DynState();
+      return [0, from, from + 1, from + 2].flatMap((level) => {
+        q.level = level;
+        M.dynRungInto(q);
+        return asked(q);
+      });
+    };
+    for (const tier of TIERS)
+      for (const trace of [0, 0.93, 0.61, 0.3])
+        for (const end of [START.traceLeast, 0.2, 0.57, 1]) {
+          setCloudTier(tier);
+          if (trace) T.trace = trace;
+          DYN_TUNE.traceLeast = end;
+          const mine = sizesOf(NOW, 1);
+          const his = sizesOf(longer, 3);
+          sizesHeld++;
+          if (!mine.every((v, i) => Object.is(v, his[i]))) apart.push(`${tier}, ${trace || 'its own'} to ${end}: ${mine} against ${his}`);
+        }
+    Object.assign(DYN_TUNE, START);
+    longer.DYN_TUNE.traceLeast = START.traceLeast;
+    setCloudTier('high');
+    ok(apart.length === 0 && longer.DYN_END === 5, `the top and the three sizes are ${LONGER}'s own top and its rungs 3, 4 and 5 to the bit, at every tier, with the dial and the ladder's end moved too (${sizesHeld} ladders)${apart.length ? `: ${apart[0]}` : ''}`);
+    /** Frames of a steady load (40 a second, the main thread free) until the picture is smaller than the dial's. */
+    const until = (M: Dyn): number => {
+      M.DYN_CLOCK.trusted = false;
+      const q = new M.DynState();
+      let n = 0;
+      while (!(q.trace < T.trace) && n < 1000) {
+        M.DYN_IN.interval = 25;
+        M.DYN_IN.main = 4;
+        M.dynStep(q, true);
+        n++;
+      }
+      return n;
+    };
+    const [soon, late] = [until(NOW), until(longer)];
+    ok(soon === DYN_WINDOW && late - soon === 2 * (DYN_SETTLE + 1), `the first smaller picture comes after ${soon} frames of load where it took ${late}: ${late - soon} frames sooner, the two rungs that stood before it (${(((late - soon) * 25) / 1000).toFixed(2)} s at 40 frames a second)`);
+  } else console.log(`note: git could not hand over ${LONGER}, so its sizes and its frames are not held beside today's`);
   const first = new DynState();
   for (let i = 0; i < DYN_WINDOW - 1; i++) frame(first, 25, 4);
   ok(first.lowered === 0, `no decision before the window holds ${DYN_WINDOW} frames`);
@@ -209,7 +250,7 @@ const ok = (cond: boolean, what: string) => {
   dynReset(DYN_STATE);
   for (let i = 0; i < 400; i++) frame(DYN_STATE, 25, 4);
   const said = dynReport() as Any;
-  ok(said.level === DYN_END && said.rungs === 5 && /^the ladder's end/.test(said.rung) && said.farSteps === 64 && said.stormReachM === 50_000 && said.picture === 0.35 && /no more to give/.test(said.last) && !('steps' in said), `the report says the rung, what it asks for and that the ladder's end still misses the target ("${said.rung}", "${said.last}")`);
+  ok(said.level === DYN_END && said.rungs === 3 && /^the ladder's end/.test(said.rung) && said.picture === 0.35 && /no more to give/.test(said.last) && !('steps' in said) && !('farSteps' in said) && !('stormReachM' in said), `the report says the rung, the picture it draws and that the ladder's end still misses the target ("${said.rung}", "${said.last}")`);
   dynReset(DYN_STATE);
   const busy = new DynState();
   for (let i = 0; i < 400; i++) frame(busy, 25, 22);
@@ -248,7 +289,7 @@ const ok = (cond: boolean, what: string) => {
     frame(s, 12, 4);
     frames++;
   }
-  ok(s.level === 0 && s.raised === DYN_END && asked(s).join() === [T.farSteps, T.stormReach, T.trace, 1].join(), `after a calm it comes up a rung at a time (each after ${DYN_TUNE.calm} s within the target), back to the top to the bit (${frames} frames at 12 ms)`);
+  ok(s.level === 0 && s.raised === DYN_END && asked(s).join() === [T.trace, 1].join(), `after a calm it comes up a rung at a time (each after ${DYN_TUNE.calm} s within the target), back to the top to the bit (${frames} frames at 12 ms)`);
   ok(frames * 12 >= DYN_END * DYN_TUNE.calm * 1000 - 1e-6, 'never sooner than a whole calm a raise');
   // A raise a lowering soon follows: the next calm doubles.
   const b = new DynState();
@@ -610,7 +651,7 @@ const ok = (cond: boolean, what: string) => {
   const one = { autoClear: true, render: () => {} };
   bands.call({}, one, into, {}, 1);
   ok(one.autoClear === true && into.scissorTest === false, 'one band is the one render, as it was');
-  // On the ladder's last rungs the picture is a part of its target: the bands share out its own rows, every one of them with rays to
+  // Below the ladder's top the picture is a part of its target: the bands share out its own rows, every one of them with rays to
   // march, and the scissor goes back to the whole target.
   into.viewport.set(0, 0, 45, 27);
   const rows: number[][] = [];
@@ -661,14 +702,20 @@ const ok = (cond: boolean, what: string) => {
     return out;
   };
   const differ = (a: Map<string, number>, b: Map<string, number>): string[] => [...new Set([...a.keys(), ...b.keys()])].filter((k) => !Object.is(a.get(k), b.get(k)));
-  /** The march's uniforms as today's frame writes them with the ladder on rung `level`. */
-  const now = (level: number, count = mine.count): Map<string, number> => {
+  type Writers = Pick<typeof MARCH, 'CLOUD_U' | 'writeDials' | 'writeReachInto' | 'writeWayInto'>;
+  /** The march's uniforms as today's frame (or one with a fault planted) writes them with the ladder on rung `level`. */
+  const now = (level: number, count = mine.count, M: Writers = MARCH): Map<string, number> => {
     DYN_STATE.level = level;
     dynRungInto(DYN_STATE);
-    writeDials(CLOUD_U);
-    writeReachInto(CLOUD_U, count ? mine.stack : null, count);
-    writeWayInto(CLOUD_U);
-    return numbersOf(CLOUD_U);
+    M.writeDials(M.CLOUD_U);
+    M.writeReachInto(M.CLOUD_U, count ? mine.stack : null, count);
+    M.writeWayInto(M.CLOUD_U);
+    return numbersOf(M.CLOUD_U);
+  };
+  /** What the ladder's rungs move of them, against its top. */
+  const movedBy = (M: Writers = MARCH): string[] => {
+    const top = now(0, mine.count, M);
+    return Array.from({ length: DYN_END }, (_, i) => differ(now(i + 1, mine.count, M), top)).flat();
   };
   const was = (count = his.count): Map<string, number> => {
     OD.DYN_STATE.level = 0;
@@ -691,19 +738,18 @@ const ok = (cond: boolean, what: string) => {
       numbers = top.size;
       const d = differ(top, was());
       if (d.length) wrong.push(`${tier}${storm ? ' storm' : ''}: ${d.join(' ')}`);
-      // Each rung's own lanes, against the top: the far steps' count; then the reach and fade of the decks a storm's reach was given and
-      // the ray's end; the size's rungs none of the march's.
-      const seen = [1, 2, 3, 4, 5].map((r) => differ(now(r), top).sort().join(' '));
-      const decks = [0, ...(storm ? [2] : [])].flatMap((i) => [`rch[${i}].x`, `rch[${i}].y`]);
-      const reach = [...decks, 't1.x', 't1.y'].sort().join(' ');
-      if (seen.join('|') !== ['t1.x', reach, reach, reach, reach].join('|')) moves.push(`${tier}${storm ? ' storm' : ''}: ${seen.join(' | ')}`);
-      if (CLOUD_U.st.x !== T.raisedSteps || CLOUD_U.st.y !== T.raisedStepsHorizon) moves.push(`${tier}: the steps gave way`);
+      const seen = movedBy();
+      if (seen.length) moves.push(`${tier}${storm ? ' storm' : ''}: ${seen.join(' ')}`);
+      if (CLOUD_U.st.x !== T.raisedSteps || CLOUD_U.st.y !== T.raisedStepsHorizon || CLOUD_U.t1.x !== T.farSteps || CLOUD_U.t1.y !== T.stormReach) moves.push(`${tier}: the steps or the reach gave way`);
     }
     if (differ(now(0, 0), was(0)).length) wrong.push(`${tier}, a clear sky`);
   }
   ST.STORM_LAYERS[2 * ST.STORM_LAYER_FLOATS] = 0;
   ok(wrong.length === 0 && numbers > 200, `at the ladder's top every number of the march's uniforms (${numbers}) is ${LADDER_BASE}'s to the bit at every tier, with a storm standing, with none and in a clear sky${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
-  ok(moves.length === 0, `the first rung moves the far steps' lane alone, the second the reach of the decks a storm's reach was given and the ray's end besides, and no rung the steps nor any other number${moves.length ? `: ${moves.join('; ')}` : ''}`);
+  ok(moves.length === 0, `and no rung moves any of them: the steps, the far steps and every reach are the dials' own down the whole ladder${moves.length ? `: ${moves.join('; ')}` : ''}`);
+  const shorter = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'const reach = storm ? T.stormReach : T.reach;', 'const reach = storm && DYN_STATE.level < 1 ? T.stormReach : T.reach;'));
+  const fewer = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'u.t1.x = T.farSteps;', 'u.t1.x = DYN_STATE.level < 1 ? T.farSteps : 64;'));
+  ok(shorter.includes('t1.y') && shorter.includes('rch[0].x') && [...new Set(fewer)].join() === 't1.x', `(planted: a rung that shortens the storms' reach moves ${[...new Set(shorter)].join(' ')}, one that takes far steps away ${[...new Set(fewer)].join(' ')})`);
   dynReset(DYN_STATE);
   setCloudTier('high');
   const table = `${giveWayActs(false)}/${giveWayActs(true)}`;
@@ -712,10 +758,9 @@ const ok = (cond: boolean, what: string) => {
 
 // ------------------------------------------------------------------------------------------------ 6. a live frame
 // The controller fed a frame whose time follows its own last answer: what the frame spends besides the clouds, and the clouds at the
-// rung stood on (the first two rungs' few hundredths, `GIVEWAY-foundation.md`'s and the wave's desk count; then as their picture's
-// width). The card's answers come three frames late, as three's timer hands them over. The changes are read off the level alone.
+// rung stood on (as their picture's width). The card's answers come three frames late, as three's timer hands them over. The changes are
+// read off the level alone.
 {
-  const SAVED = [1, 0.98, 0.95];
   interface Load {
     /** The rest of the frame and the clouds at the ladder's top, ms, by the seconds run. */
     rest: (t: number) => number;
@@ -752,7 +797,7 @@ const ok = (cond: boolean, what: string) => {
     let level = s.level;
     let read = 0;
     for (let t = 0; t < l.seconds; ) {
-      const now = l.clouds(t) * (M === NOW || 'toTop' in s ? SAVED[Math.min(s.level, 2)] / Math.pow(s.toTop, l.fall ?? 1) : 1 - 0.5 * s.level);
+      const now = l.clouds(t) * (M === NOW || 'toTop' in s ? 1 / Math.pow(s.toTop, l.fall ?? 1) : 1 - 0.5 * s.level);
       seed = (seed * 16807) % 2147483647;
       let iv = l.rest(t) + now + (l.waver ?? 0) * (2 * (seed / 2147483647) - 1);
       if (l.step) iv = Math.ceil(iv / l.step - 1e-9) * l.step;
@@ -791,7 +836,7 @@ const ok = (cond: boolean, what: string) => {
   const settled = quiet.every((r) => minutes(r) <= 2.2 && r.s.level > 0);
   ok(settled && quiet.filter((r) => r.s.calmNeed === START.calmMost).length >= quiet.length / 2, `no pumping: over ${EDGES.length} loads whose edge stands between two rungs, with a card's clock and none, steady and wavering 1.5 ms, the calm doubles to its ${START.calmMost} s and the clouds go down and up at most once in it (${Math.max(...quiet.map(minutes)).toFixed(1)} changes a minute at most past the fifth minute)`);
   const first = quiet.map((r) => r.moves.filter((m) => m.t < 60).length);
-  ok(Math.max(...first) <= 5 + 2 * 4, `and in the first minute at most the way down and four tries (${Math.max(...first)} changes)`);
+  ok(Math.max(...first) <= DYN_END + 2 * 4, `and in the first minute at most the way down and four tries (${Math.max(...first)} changes)`);
   // The fault of the build before the ladder: a raise already taken back still counted toward "held", so the calm went back to 4 s at every
   // edge and the clouds went down and up every 8 s for as long as the load stood.
   const pumping = await withFault<Dyn>(DYN_FILE, '  s.sinceRaise = -1;\n}', '}');
@@ -811,7 +856,7 @@ const ok = (cond: boolean, what: string) => {
     for (let level = DYN_END; level >= 0; level--) {
       probe.level = level;
       dynRungInto(probe);
-      if (rest + (clouds * SAVED[Math.min(level, 2)]) / probe.toTop <= 1000 / 60) want = level;
+      if (rest + clouds / probe.toTop <= 1000 / 60) want = level;
     }
     return { deepest: Math.max(0, ...r.moves.map((m) => m.level)), want, r };
   };
@@ -874,13 +919,14 @@ const ok = (cond: boolean, what: string) => {
   const hour = back(NOW, 3600, 12, 6.5);
   const deep = back(NOW, 3600, 16, 6);
   const most = 2 * START.calmMost + DYN_END * (START.calm + 1);
-  ok(one > 0 && one < DYN_END * (START.calm + 1) && hour < most && deep < most, `the load gone, the clouds are back at the top in ${one.toFixed(0)} s after one bad moment, and after an hour at an edge in ${hour.toFixed(0)} s from the second rung and ${deep.toFixed(0)} from the last (two of the longest calm and the rungs' own, ${most} s at most)`);
+  ok(one > 0 && one < DYN_END * (START.calm + 1) && hour < most && deep < most, `the load gone, the clouds are back at the top in ${one.toFixed(0)} s after one bad moment, and after an hour at an edge in ${hour.toFixed(0)} s from the first rung and ${deep.toFixed(0)} from the last (two of the longest calm and the rungs' own, ${most} s at most)`);
   const endless = await withFault<Dyn>(DYN_FILE, 's.calmNeed = s.calmNeed * 2 < T.calmMost ? s.calmNeed * 2 : T.calmMost;', 's.calmNeed = s.calmNeed * 2;');
   ok(back(endless, 3600, 16, 6) > most, '(planted: a calm that doubles without end is still waiting then)');
   // A slow machine (28 to 30 ms a frame, the clouds 6 of it at the top): it goes to the end and stays. Its clouds, made cheap by giving way,
   // are judged at the top's size; judged as they stand they read as clouds that cost little, and come back up on a frame that still misses
-  // the aim, there to hold or to go down again.
-  const slow = [22, 23.1, 24].map((rest) => ({ rest: at(rest), clouds: at(6), seconds: 600, trusted: true }));
+  // the aim, there to hold (24 ms besides the clouds) or to go down again (23.45, where the end's 2.1 ms is little and the 3 of the rung
+  // above is not).
+  const slow = [22, 23.45, 24].map((rest) => ({ rest: at(rest), clouds: at(6), seconds: 600, trusted: true }));
   const stays = slow.map((l) => live(NOW, l));
   const asIs = await withFault<Dyn>(DYN_FILE, 's.cdLast = ms * s.toTop;', 's.cdLast = ms;');
   const swings = slow.map((l) => live(asIs, l));

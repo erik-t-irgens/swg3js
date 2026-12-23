@@ -4,7 +4,7 @@
 // (`stormFadeOf`, `cloudsMarching`); and with the switch off, the pass's `enabled` alone (the base frame's whole cost of it);
 // and the give-way's ladder walked down and up by its own load, the picture's size moving with it. Each the least of three clean
 // windows of 60,000 frames. Not a test itself: `cloudMarchAlloc.test.ts` runs it in twelve processes
-// (`node --expose-gc --allow-natives-syntax`), and in two more with a leak planted on the size rungs (`leak` its one word).
+// (`node --expose-gc --allow-natives-syntax`), and in two more with a leak planted below the ladder's top (`leak` its one word).
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
@@ -24,7 +24,7 @@ import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// ('leak': the pass with a fault planted, a size rung's share handed over in a list, which the ladder's window alone must show.)
+// ('leak': the pass with a fault planted, the share of a rung below the top handed over in a list, which the ladder's window alone must show.)
 const MARCH = 'src/sky/clouds/cloudMarch.ts';
 const RUNG = 'traceSizeAt(w, h, this.share, size);';
 const { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } = process.argv[2] === 'leak' ? await withFault<typeof import('../../../src/sky/clouds/cloudMarch.ts')>(MARCH, RUNG, `${RUNG}\n      (globalThis as unknown as { rung: number[] }).rung = [DYN_STATE.trace];`) : await import('../../../src/sky/clouds/cloudMarch.ts');
@@ -211,7 +211,7 @@ for (let i = 0; i < 400 && (pass as unknown as { reads: number }).reads !== 3; i
 }
 const lowReads = (pass as unknown as { reads: number }).reads;
 const low = await measure(20_000);
-// The give-way walked by its own load at Low, its picture's size among its rungs: down a rung at a time, the jump to the end, back up. (A
+// The give-way walked by its own load at Low, its picture's size moving with it: down a rung at a time, the jump to the end, back up. (A
 // shorter calm, so the window holds many changes; the cuts among its frames stand.)
 DYN_CLOCK.trusted = false;
 DYN_TUNE.calm = 0.25;

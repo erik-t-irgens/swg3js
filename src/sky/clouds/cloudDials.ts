@@ -905,7 +905,6 @@ const GIVE_SWITCH = ['off', 'on'] as const;
 const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   on: 'Clouds give way under load',
   fps: 'Frame aimed at',
-  farLeast: 'Fewest far steps',
   traceLeast: 'Smallest cloud picture',
   over: 'Over the frame before giving way',
   mainShare: "Main thread's share that holds them",
@@ -919,10 +918,9 @@ const GIVE_LABELS: Record<keyof typeof DYN_TUNE, string> = {
   bandRetry: 'Bands before a try of the march whole',
 };
 const GIVE_NOTES: Record<keyof typeof DYN_TUNE, string> = {
-  on: "on: while the frame stands over its aim, the main thread is not what holds it and the clouds take enough of it to matter, the clouds go down one rung at a time (the far steps, then the reach of heaps and storms down to every other cloud's, then the clouds' picture's size in three steps) and come back up one after a long calm, on foot and in flight alike; off: nothing gives way",
+  on: "on: while the frame stands over its aim, the main thread is not what holds it and the clouds take enough of it to matter, the clouds go down one rung at a time (their picture drawn smaller, in three sizes) and come back up one after a long calm, on foot and in flight alike; off: nothing gives way",
   fps: 'the frame the game aims at, frames a second (60 to start on every machine: his answer); only the clouds give way to keep it',
-  farLeast: "the first rung: the most far steps a ray takes once it has given way ('Most far steps' before that); fewer is cheaper and coarser far off (64 to start: a far step is then at most 1.6 to 1.8 times today's over 50 km, 32 five to eleven times); it still reaches the end of the reach",
-  traceLeast: "the last three rungs: the clouds' picture's share of the display each way at the ladder's end ('Trace size' at its top); smaller is cheaper and softer (0.35 to start: his)",
+  traceLeast: "the clouds' picture's share of the display each way at the ladder's end ('Trace size' at its top, the two sizes between even in ratio); smaller is cheaper and softer (0.35 to start: his)",
   over: 'how far over the aim the frame stands (its median of 16) before the clouds give way, a share (0.1: a frame that wavers by the screen\'s pacing moves nothing). A screen hands its frames over in whole steps: on a 120 Hz screen they read 16.7 or 25 ms and nothing between, so at an aim of 60 the clouds give way under some 48 frames a second whatever this says up to a quarter',
   mainShare: 'past this share of the frame taken by the main thread, the frame is the main thread\'s and the clouds do not give way (0.75)',
   cardShare: "where the card's clock is trusted, the clouds give way only while they take at least this share of what the frame stands over its aim, and come back to their quality while they take clearly less (under four fifths of it), since giving way could not matter (0.3: a city at 30 ms keeps clouds that take 2); 0 never asks",
@@ -994,7 +992,7 @@ export function marchDialGroups(): DialGroup[] {
   // march with the light bake's switch at its end and "Cloud shadows" right after it.
   return [
     { title: 'The march', note: "How the clouds are marched (CLOUD_TUNE): the trace, the steps, the reach, the light bake. Every world's.", dials: march },
-    { title: 'The clouds give way', note: "Under load the clouds alone give way (his answer of 4 December), down one ladder in his order: the far steps, then the reach of heaps and storms down to every other cloud's, then the clouds' picture's size, never the steps, and back up after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).", dials: give },
+    { title: 'The clouds give way', note: "Under load the clouds alone give way (his answer of 4 December): their picture is drawn smaller, three sizes down one ladder, never with fewer steps nor a shorter reach, and back up after a long calm (DYN_TUNE, `cloudDyn.ts`; `__debug.clouds()` says where it stands).", dials: give },
     { title: 'The look', note: "How every layer is read from the map and lit (CLOUD_LOOK): the warp's tile, lean, warp, phase, powder, octaves and the deep light, ambient. Every world's. Deep in a cloud, wherever 'Deep light' gives more light than the octaves and the glows on them, its light is drawn instead, so those dials set the light only down to where it takes over (turned down, it takes over nearer the skin).", dials: look },
     { title: CLOUD_SHADOWS_GROUP, note: SHADOWS_NOTE, dials: shadows },
     { title: 'A stuck frame', note: "A guard, not a look: while a frame is stuck the march is drawn in its tier's bands, each its own submission to the card, so a system's watchdog does not end it and take the card with it. The picture is the same; it acts whether or not the clouds give way.", dials: STUCK_KEYS.map(giveOf) },

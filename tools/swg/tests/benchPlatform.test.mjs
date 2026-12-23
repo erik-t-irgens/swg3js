@@ -150,11 +150,11 @@ Pages purgeable:                          10000.
     sessions: { high: {}, low: {} },
     views: {
       street: { world: 'tatooine', ship: false, tiers: {
-        high: { on: reading(10, 1, 0.2, 50), off: reading(8.5, null, null, 60), give: reading(9.5, 0.8, 0.2, 52, { give: { on: true, level: 1, rungs: 5, farSteps: 64, stormReachM: 80000, picture: 1 } }) },
+        high: { on: reading(10, 1, 0.2, 50), off: reading(8.5, null, null, 60), give: reading(9.5, 0.8, 0.2, 52, { give: { on: true, level: 1, rungs: 3, picture: 0.705 } }) },
         low: { on: reading(6, 1, 0.2, 60), off: reading(4.6, null, null, 60) },
       } },
       'storm flight': { world: 'kashyyyk', ship: true, tiers: {
-        high: { on: reading(14, 3, 0.2, 40), off: reading(10.5, null, null, 55), give: reading(13, 2.5, 0.2, 43, { give: { on: true, level: 4, rungs: 5, farSteps: 64, stormReachM: 50000, picture: 0.497 } }) },
+        high: { on: reading(14, 3, 0.2, 40), off: reading(10.5, null, null, 55), give: reading(13, 2.5, 0.2, 43, { give: { on: true, level: 2, rungs: 3, picture: 0.497 } }) },
       }, errors: { low: 'the page went' } },
     },
     tests: { ran: true, passed: true, suites: 915, ms: 1500000, failed: [], flaky: [], skipped: [] },
@@ -171,9 +171,9 @@ Pages purgeable:                          10000.
   // One march, the skip always on: the ways' table and their names are gone from the report.
   ok(!('wayMedians' in REPORT) && !('WAY_NAMES' in REPORT), "the report has no ways to tabulate (the march's three ways are gone)");
   const gm = REPORT.giveMedians(results);
-  ok(gm && gm.views === 2 && near(gm.fps, 47.5) && near(gm.fpsShipped, 45) && near(gm.clouds, (1.0 + 2.7) / 2) && near(gm.cloudsShipped, (1.2 + 3.2) / 2) && gm.lowest.level === 4, `the give-way's readings at its tier: the medians over the views that have one, beside the same views as they ship, and the lowest rung any stood at (${JSON.stringify(gm)})`);
+  ok(gm && gm.views === 2 && near(gm.fps, 47.5) && near(gm.fpsShipped, 45) && near(gm.clouds, (1.0 + 2.7) / 2) && near(gm.cloudsShipped, (1.2 + 3.2) / 2) && gm.lowest.level === 2, `the give-way's readings at its tier: the medians over the views that have one, beside the same views as they ship, and the lowest rung any stood at (${JSON.stringify(gm)})`);
   const text = summarize(results);
-  ok(/^Giving way under load at High \(2 views\): 48 fps \(as they ship 45\), clouds 1\.85 ms \(2\.20\); the lowest rung a view stood at 4 of 5 \(far steps 64, storms to 50 km, picture 0\.50 of the display\)\.$/m.test(text), 'and the summary says them in one line, so the readings taken at every view are read');
+  ok(/^Giving way under load at High \(2 views\): 48 fps \(as they ship 45\), clouds 1\.85 ms \(2\.20\); the lowest rung a view stood at 2 of 3 \(picture 0\.50 of the display\)\.$/m.test(text), 'and the summary says them in one line, so the readings taken at every view are read');
   ok(REPORT.giveMedians({ ...results, run: { ...results.run, giveTier: 'none' } }) === null && !/Giving way/.test(summarize({ ...results, run: { ...results.run, giveTier: 'none' } })), 'a run that timed no give-way says nothing of it');
   ok(/Apple M2 Max/.test(text) && /metal-3/.test(text) && /coarse here/.test(text), 'the summary names the machine and its card, and says where the timer is coarse');
   ok(/High 1\.5, Ultra 2/.test(text), "and the render scale each tier draws at on this screen (a Retina's 2 lets High draw 1.5 of it)");

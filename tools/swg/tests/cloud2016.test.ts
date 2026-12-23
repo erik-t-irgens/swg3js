@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BAYER_ORDER, BAYER_SHARE, CLOUD_TIER_KEYS, CLOUD_TUNE, CLOUD_TUNE_RANGE, NEAR_CUT_SHARE, NEAR_FOG_MARK, bayerPlaceInto, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, nearCutOf, pastShareOf, quarterOf, steadyShareOf, tileShareOf, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { JUMP_NUM, type JumpOps } from '../../../src/sky/clouds/cloudJump.ts';
-import { CLOUD_U, FAR_PHASE_STEP, blueNoiseTexture, writeDials, writeFarPhase, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
+import { CLOUD_U, FAR_PHASE_STEP, blueNoiseTexture, writeDials, writeFarPhase } from '../../../src/sky/clouds/cloudMarch.ts';
 import { BLUE_SIZE } from '../../../src/sky/clouds/blueNoise.ts';
 import { DataUtils } from 'three';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
@@ -25,7 +25,7 @@ import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, nearFogMarkOf, nearFogShareOf, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { SHAPE_NUM, type ShapeOps } from '../../../src/sky/clouds/cloudShape.ts';
-import { DYN_STATE, DYN_TUNE, dynRungInto } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { tslLines } from './tslRun.ts';
 import { KITS, walkRay } from './marchWalk.ts';
@@ -85,12 +85,11 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     const jitReads = (code.match(/\bjit\b/g) ?? []).length - jitDecl;
     ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 2 && (code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}), and the far phase by it alone`);
   }
-  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = DYN_STATE\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count (as many as the give-way leaves, `cloudDyn.test.ts`), and their shortest and longest times the scale");
+  ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale");
   ok(CLOUD_TUNE.grow === 0.016 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts: his eye's 1.6% (re-pinned from 2.5%), 30 m and 900 m, 128 of them at most, all the loop is built for");
   {
     // The far part's steps by the game's own rule (`farStepOf`, the card's, over the numbers) and the lanes the writer hands the card
-    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth; `writeWayInto`: the
-    // count), along
+    // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth, the count), along
     // a ray whose bands run on from the lens past the even part: from the join (`t0.y`), the step before it the even one (`t0.y` over
     // the ray's 256 steps), to the reach and the storm reach. Only the loop that counts is the test's.
     const steps = CLOUD_TUNE.raisedSteps;
@@ -116,18 +115,13 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
       const was: Record<string, number> = {};
       for (const k of Object.keys(tune)) was[k] = (CLOUD_TUNE as Record<string, number>)[k];
       const sc = CLOUD_SCALE[0];
-      const write = (): void => {
-        writeDials(CLOUD_U);
-        dynRungInto(DYN_STATE);
-        writeWayInto(CLOUD_U);
-      };
       CLOUD_SCALE[0] = scale;
       tuneMarch(tune);
-      write();
+      writeDials(CLOUD_U);
       const r = run(end);
       tuneMarch(was);
       CLOUD_SCALE[0] = sc;
-      write();
+      writeDials(CLOUD_U);
       return r;
     };
     const ends = [CLOUD_TUNE.reach, CLOUD_TUNE.stormReach];

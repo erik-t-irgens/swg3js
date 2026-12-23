@@ -1,4 +1,4 @@
-// The clouds' picture's size as the give-way's last rungs, carried across a change with no reset and no target made again
+// The clouds' picture's size as the give-way's rungs, carried across a change with no reset and no target made again
 // (`src/sky/clouds/cloudMarch.ts`' `sizeTrace` and `render`, `cloudResolve.ts`' history read at the size it was drawn at, the flare's
 // read in `gpuFlare.ts`). The game's own pass draws its own frames over a stand-in for the card (`cloudSizeRig.ts`): only what a ray
 // meets is stood in for, a smooth cloud known everywhere, so each pixel's right answer is worked. What stands in a target outside the
@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { CLOUD_TUNE, quarterOf, setCloudTier, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
-import { DYN_CLOCK, DYN_END, DYN_IN, DYN_LADDER, DYN_STATE, DYN_TUNE, dynReset } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset } from '../../../src/sky/clouds/cloudDyn.ts';
 import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
 import { atBase, stoodAt, withFault } from './atBase.ts';
 import { Rig } from './cloudSizeRig.ts';
@@ -37,8 +37,8 @@ const MARCH_FILE = 'src/sky/clouds/cloudMarch.ts';
 const TIERS = ['high', 'medium', 'low'] as const;
 /** The build before the ladder drew sizes. */
 const BASE = '0bde8a8';
-/** The rungs that draw a size of their own: the top, and the last three. */
-const SIZES = [0, 3, 4, 5];
+/** The ladder's rungs, each drawing a size of its own. */
+const SIZES = Array.from({ length: DYN_END + 1 }, (_, l) => l);
 const START = { ...DYN_TUNE };
 const TUNE0 = { ...CLOUD_TUNE };
 /** The resolve's text with one fault planted in it. */
@@ -168,7 +168,7 @@ if (part(1)) {
           why(uw >= 1 && uh >= 1 && uw <= whole[0] && uh <= whole[1] && Number.isInteger(uw) && Number.isInteger(uh), `a picture ${uw} by ${uh} past its targets`);
           why(U.x === uw && U.y === uh && R.ct.x === uw && R.ct.y === uh && R.qs.x === quarterOf(uw) && R.qs.y === quarterOf(uh), 'a reader told another size');
           why(t.viewport.z === uw && t.viewport.w === uh && t.viewport.x === 0 && t.viewport.y === 0 && P.quarter.viewport.z === quarterOf(uw) && P.quarter.viewport.w === quarterOf(uh), 'a target drawn into another part');
-          why(l === 0 || DYN_LADDER[l].size === 0 ? uw === whole[0] && uh === whole[1] && part.x === 1 && part.y === 1 && part.z === 1 && part.w === 1 : uw * uh < was, 'not the whole picture at a rung without a size, or no smaller than the rung above');
+          why(l === 0 ? uw === whole[0] && uh === whole[1] && part.x === 1 && part.y === 1 && part.z === 1 && part.w === 1 : uw * uh < was, "not the whole picture at the ladder's top, or no smaller than the rung above");
           why(Math.abs(part.x * whole[0] - uw) < 1e-9 && Math.abs(part.y * whole[1] - uh) < 1e-9 && (uw === whole[0] || Math.abs(part.z * whole[0] - (uw - 0.5)) < 1e-9), "the flare's part is not the picture's");
           was = uw * uh;
           seen.add(`${uw % 4},${uh % 4}`);
@@ -180,7 +180,7 @@ if (part(1)) {
     return { bad, made, rungs, seen };
   };
   const now = await walk(MARCH);
-  ok(now.bad === '' && now.rungs === TIERS.length * shows.length * (DYN_END + 1), `at every tier, rung and display (${now.rungs}) the march, the resolve, the composite and the flare are told one size, the targets' viewports are it, it stays inside them, and it is all of them wherever the rung names no size${now.bad ? `: ${now.bad}` : ''}`);
+  ok(now.bad === '' && now.rungs === TIERS.length * shows.length * (DYN_END + 1), `at every tier, rung and display (${now.rungs}) the march, the resolve, the composite and the flare are told one size, the targets' viewports are it, it stays inside them, it is all of them at the ladder's top, and every rung below draws a smaller one than the rung above it${now.bad ? `: ${now.bad}` : ''}`);
   ok(now.made === 0 && now.seen.size > 10, `and no rung made a target again; of the sizes over whole tiles of four, ${now.seen.size} of the 16 kinds stood among them`);
   const old = await walk(await withFault<Any>(MARCH_FILE, 'traceSizeOf(w, h, size);\n    const aw', 'this.share[0] = DYN_STATE.trace;\n    traceSizeAt(w, h, this.share, size);\n    const aw'));
   ok(old.made > 0 && old.bad !== '', `(planted: the targets themselves sized by the rung, ${old.made} made again)`);
@@ -268,11 +268,11 @@ if (part(3)) {
   rig.dispose();
 
   const FAULTS: [string, string, (c: Carried & { outside: number }) => boolean, number, number][] = [
-    ["the history counted at this frame's size", planted('const hs = R.pt.zw;', 'const hs = size;'), (c) => c.inner > 0.5, 0, 5],
-    ['the same, growing', planted('const hs = R.pt.zw;', 'const hs = size;'), (c) => c.outside > 0, 5, 0],
-    ['half a texel lost in it', planted('const hp = huv.mul(hs).sub(0.5);', 'const hp = huv.mul(hs);'), (c) => c.shift > 0.4, 4, 3],
-    ["its reads held to this frame's size, not its own", planted('const hMax = hs.sub(1);', 'const hMax = size.sub(1);'), (c) => c.outside > 0, 5, 0],
-    ['its distances counted in the whole texture', planted('hd.load(ivec2(clamp(floor(huv.mul(hs)), vec2(0), hMax)))', 'hd.sample(huv).level(0)'), (c) => c.outside > 0, 5, 4],
+    ["the history counted at this frame's size", planted('const hs = R.pt.zw;', 'const hs = size;'), (c) => c.inner > 0.5, 0, 3],
+    ['the same, growing', planted('const hs = R.pt.zw;', 'const hs = size;'), (c) => c.outside > 0, 3, 0],
+    ['half a texel lost in it', planted('const hp = huv.mul(hs).sub(0.5);', 'const hp = huv.mul(hs);'), (c) => c.shift > 0.4, 2, 1],
+    ["its reads held to this frame's size, not its own", planted('const hMax = hs.sub(1);', 'const hMax = size.sub(1);'), (c) => c.outside > 0, 3, 0],
+    ['its distances counted in the whole texture', planted('hd.load(ivec2(clamp(floor(huv.mul(hs)), vec2(0), hMax)))', 'hd.sample(huv).level(0)'), (c) => c.outside > 0, 3, 2],
   ];
   for (const [what, text, caught, a, b] of FAULTS) {
     const bad = await new Rig(MARCH, 67, 39, text).ready();
@@ -286,7 +286,7 @@ if (part(3)) {
 if (part(4)) {
   leanOff();
   const rig = await new Rig(MARCH, 67, 39).ready();
-  const pairs: [number, number][] = [[0, 0], [0, 3], [3, 4], [4, 5], [0, 5], [5, 4], [4, 3], [3, 0], [5, 0]];
+  const pairs: [number, number][] = [[0, 0], [0, 1], [1, 2], [2, 3], [0, 3], [3, 2], [2, 1], [1, 0], [3, 0]];
   for (const [name, move] of [['turns', TURN(rig)], ['moves', MOVE(rig)]] as const) {
     let shift = 0;
     let inner = 0;
@@ -318,7 +318,7 @@ if (part(5)) {
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
   const STAND = 8;
-  const WALK = [0, 5, 4, 3, 0];
+  const WALK = [0, 3, 2, 1, 0];
   const PLACES: [number, number][] = [];
   for (let j = 0; j < 12; j++) for (let i = 0; i < 20; i++) if (!nearPost((i + 0.5) / 20, (j + 0.5) / 12)) PLACES.push([(i + 0.5) / 20, (j + 0.5) / 12]);
   /**
@@ -414,7 +414,7 @@ if (part(6)) {
   };
   const now = await walk(MARCH);
   ok(now.resets === 0 && now.made === 0 && now.wrong === 0, `the controller walked by its own load (${now.levels}) over ${now.frames} frames: the history never begun again, no target made, and every frame read last frame's history at the size last frame drew (${[...now.sizes].join('; ')})`);
-  ok(now.levels === '0 1 2 3 4 5 4 3 2 1 0 5 4 3 2 1 0' && now.sizes.size === 4 && now.late === 0, "down a rung at a time, up, the jump to the end, and up again, each frame's picture the size of the rung that very frame stands on");
+  ok(now.levels === '0 1 2 3 2 1 0 3 2 1 0' && now.sizes.size === 4 && now.late === 0, "down a rung at a time, up, the jump to the end, and up again, each frame's picture the size of the rung that very frame stands on");
   const behind = await walk(await withFault<Any>(MARCH_FILE, 'this.share[0] = DYN_STATE.trace;\n      traceSizeAt(w, h, this.share, size);', 'traceSizeAt(w, h, this.share, size);\n      this.share[0] = DYN_STATE.trace;'));
   ok(behind.late > 0, `(planted: the size taken from the frame before's rung: ${behind.late} frames behind it)`);
   const old = await walk(await withFault<Any>(MARCH_FILE, 'traceSizeOf(w, h, size);\n    const aw', 'this.share[0] = DYN_STATE.trace;\n    traceSizeAt(w, h, this.share, size);\n    const aw'));
@@ -466,7 +466,7 @@ if (part(7)) {
     const sizes: string[] = [];
     for (const tier of tiers) {
       setCloudTier(tier);
-      for (const l of [3, 4, 5]) {
+      for (const l of [1, 2, 3]) {
         rig.stand(l);
         rig.marched.length = 0;
         for (let i = 0; i < 16; i++) rig.frame();
@@ -500,7 +500,7 @@ if (part(8)) {
     tuneMarch({ marchBands: 4 });
     DYN_TUNE.bandFrom = 0;
     for (const at of ['march', 'resolve']) {
-      for (const [a, b] of [[0, 5], [5, 0], [3, 4]]) {
+      for (const [a, b] of [[0, 3], [3, 0], [1, 2]]) {
         rig.stand(a);
         rig.failAt = at;
         rig.rung(b);
@@ -596,7 +596,7 @@ if (part(8)) {
     ok(laid < 0.15 && flare < 0.1 && moved < 1e-4 && outside === 0, `${reuse ? 'the fill-in' : 'the fill-in off, every ray each frame'} (${drew.join(', ')} rays): at ${places.length} places of the screen, its corners among them, the composite reads the cloud there within ${f3(laid)}, the flare within ${f3(flare)}, a still sky moves by nothing, and nothing outside the part is read at any size`);
   }
   tuneMarch({ reuse: 1 });
-  rig.stand(5);
+  rig.stand(DYN_END);
   rig.frame();
   rig.outside = 0;
   for (const [u, v] of places) flareAt(line[1].replace(', part.zw)', ', vec2(1, 1))'), u, v);

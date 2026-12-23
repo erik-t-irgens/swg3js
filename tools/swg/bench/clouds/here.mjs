@@ -161,8 +161,8 @@ const EXTRA = `(() => {
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
       coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,
       on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null,
-      // Step 6b: where the clouds' giving way under load stood at the reading's end (its rung, what that asks for, its last word).
-      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, rungs: c.march.give.rungs, farSteps: c.march.give.farSteps, stormReachM: c.march.give.stormReachM, picture: c.march.give.picture, last: c.march.give.last } : null,
+      // Step 6b: where the clouds' giving way under load stood at the reading's end (its rung, the share of the display it draws the picture at, its last word).
+      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, rungs: c.march.give.rungs, picture: c.march.give.picture, last: c.march.give.last } : null,
       errors: (D.gpu().gpuErrors?.count ?? 0) - e0,
     };
   };
@@ -211,7 +211,7 @@ async function timeView(cdp, v, tier, st) {
   const rec = { stood: { pos: stood?.pos ?? null, flown: stood?.flown ?? null, flightAt: stood?.flightAt ?? null, storm: stood?.storm ?? null }, settle: { ms: settle.ms, capped: settle.capped } };
   rec.on = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
   // Step 6b: at the give-way's tier, the clouds giving way under load (held off for every other reading, `driver.mjs`' boot): on, given
-  // 150 frames to find their rung (the ladder's five take some 100), timed, and off again; its rung in the reading. At every
+  // 150 frames to find their rung (the ladder's three take some 60), timed, and off again; its rung in the reading. At every
   // view, a ship's too, since the give-way acts in flight as on foot.
   if (tier === GIVE_TIER) {
     await cdp.ev('__debug.clouds({ tune: { give: { on: 1 } } })');

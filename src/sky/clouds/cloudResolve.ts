@@ -31,7 +31,7 @@
 //      rays", `seesPastOf`, `GAP_RING`, `ringWeightOf`).
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
 //      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole. Not the give-way's
-//      smaller picture (`cloudDyn.ts`' last rungs): it is drawn into the top left part of the same targets, and the history is read at
+//      smaller picture (`cloudDyn.ts`' rungs): it is drawn into the top left part of the same targets, and the history is read at
 //      the size it was drawn at (`pt.zw`), so a change of size carries it across, one read between texels softer.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
 //      the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place of the scene's

@@ -16,7 +16,6 @@ import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setC
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
-import { DYN_STATE, dynRungInto } from '../../../src/sky/clouds/cloudDyn.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
@@ -243,8 +242,6 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   ok(CLOUD_TUNE.raisedSteps < 256 && CLOUD_TUNE.raisedStepsHorizon < 256 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
   setCloudTier('nonsense');
   ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
-  // (The storm reach as the give-way leaves it, `DYN_STATE.stormReach`: at its ladder's top High's own.)
-  dynRungInto(DYN_STATE);
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];
   layers[0].types = ['cumulus', 'cumulonimbus'];
   layers[0].shares = [1, 0];

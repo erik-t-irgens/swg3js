@@ -1,10 +1,10 @@
-// The clouds give way under load (his answer of 4 December: "I'd like clouds to disappear more or get worse rather than everything"),
-// down one ladder in his order of 19 December: the far steps, then the reach of heaps and storms, then the clouds' picture's size, and
-// never the march's steps, whose fewer, longer steps made near clouds pulse (`pass3-design/clouds-rebuild/GIVEWAY-BRIEF.md`). The
-// controller watches the whole frame against its target (60 a second, a dial) and, while the frame stands over it, the main thread is not
-// what holds it back and the clouds take enough of it to matter, goes down one rung at a time; after a long calm it comes back up one; at a
-// run of frames past twice the target it goes to the ladder's end at once (the panic). A rung is numbers the frame writes (`DYN_LADDER`,
-// `dynRungInto`): nothing is built, reallocated or reset. Nothing else in the game is made worse.
+// The clouds give way under load (his answer of 4 December: "I'd like clouds to disappear more or get worse rather than everything"), and
+// what gives way is their picture's size alone, three sizes down one ladder: never the march's steps, whose fewer, longer steps made near
+// clouds pulse (`pass3-design/clouds-rebuild/GIVEWAY-BRIEF.md`), nor its far steps or any layer's reach. The controller watches the whole
+// frame against its target (60 a second, a dial) and, while the frame stands over it, the main thread is not what holds it back and the
+// clouds take enough of it to matter, goes down one rung at a time; after a long calm it comes back up one; at a run of frames past twice
+// the target it goes to the ladder's end at once (the panic). A rung is one number the frame reads (`DYN_LADDER`, `dynRungInto`): nothing
+// is built, reallocated or reset. Nothing else in the game is made worse.
 //
 // What it reads, once a frame (`dynStep`, the march's `prepareReuse`): the frame's interval and the main thread's time for the frame
 // before (`DYN_IN`, written by the app), and, where the card's clock can be trusted, the clouds' own card time (the map's computes and the
@@ -13,8 +13,8 @@
 // timestamps, or Apple's (coarse, and on his Mac the clouds' time fell in another pass's), it acts on the frame's interval alone, and
 // only while the main thread holds well under it.
 //
-// Pure and allocation-free (kept records; the tests run it in node). Off, or at the ladder's top, the march's numbers are its dials'
-// own, to the bit.
+// Pure and allocation-free (kept records; the tests run it in node). Off, or at the ladder's top, the picture's size is its dial's own, to
+// the bit.
 import { CLOUD_TUNE } from './cloudTune.ts';
 
 /** How many frames each median is taken over: about sixteen (the verdict's). */
@@ -23,32 +23,25 @@ export const DYN_WINDOW = 16;
 export const DYN_SETTLE = DYN_WINDOW + 4;
 
 /**
- * One rung: what it says of itself (the report's word, whole, since the console prints one alone), whether the far steps stand at their
- * fewest (`farLeast`), whether the layers of heaps and storms reach only as far as every other cloud (`reach` for `stormReach`, which a
- * layer whose heaps the map can raise into towers has as a storm's does: `writeReachInto`), and how far the clouds' picture has gone from
- * the tier's share to its smallest (`traceLeast`), nought to one, even in ratio.
+ * One rung: what it says of itself (the report's word, whole, since the console prints one alone), and how far the clouds' picture has gone
+ * from the tier's share to its smallest (`traceLeast`), nought to one, even in ratio.
  */
 export interface DynRung {
   readonly says: string;
-  readonly far: boolean;
-  readonly reach: boolean;
   readonly size: number;
 }
 
 /**
- * The ladder, in his order (19 December: the far steps, the reach, the picture's size, "never the steps"), each rung what the one above it
- * gave and one thing more; `DynState.level` is the row stood on. One rung of far steps, not two: half way to 64 a view's rays keep 98 steps
- * in 100 or more (worked over twelve skies), and the rung after it would wait a third of a second longer. The first two rungs save little
- * by the same count (nought to 5 steps in 100 the first, to 11 both, a storm from the ground at Low), so the sizes are where the time is:
- * three of them, each drawing about half the rays of the one above it at High (the display's own to his 0.35), so a rung is worth its change.
+ * The ladder: the clouds' picture whole, then at three sizes, each drawing about half the rays of the one above it at High (the display's
+ * own to his 0.35), so a rung is worth its change; `DynState.level` is the row stood on. The size is the one thing on it because it is
+ * where the time is: on the card, fewer far steps and a shorter reach of storms save nought to 5% of the clouds' time, and the second
+ * draws far storms faint.
  */
 export const DYN_LADDER: readonly DynRung[] = [
-  { says: 'nothing given way', far: false, reach: false, size: 0 },
-  { says: 'the fewest far steps', far: true, reach: false, size: 0 },
-  { says: "the fewest far steps, and heaps and storms reaching only as far as every other cloud", far: true, reach: true, size: 0 },
-  { says: "the far steps and the reach given way, and the clouds' picture a third of the way to its smallest", far: true, reach: true, size: 1 / 3 },
-  { says: "the far steps and the reach given way, and the clouds' picture two thirds of the way to its smallest", far: true, reach: true, size: 2 / 3 },
-  { says: "the ladder's end: the far steps and the reach given way, and the clouds' picture at its smallest", far: true, reach: true, size: 1 },
+  { says: 'nothing given way', size: 0 },
+  { says: "the clouds' picture a third of the way to its smallest", size: 1 / 3 },
+  { says: "the clouds' picture two thirds of the way to its smallest", size: 2 / 3 },
+  { says: "the ladder's end: the clouds' picture at its smallest", size: 1 },
 ];
 /** The ladder's last rung. */
 export const DYN_END = DYN_LADDER.length - 1;
@@ -58,21 +51,13 @@ export const DYN_END = DYN_LADDER.length - 1;
  * reason. The look under load is his (answer 2); these numbers only say how soon and how far.
  */
 export const DYN_TUNE = {
-  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (every number the march reads is its own dial's, to the bit). */
+  /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the picture's size is its dial's own, to the bit). */
   on: 1,
   /**
    * The frame the game aims at, frames a second: 60 on every machine (his of 19 December; "if not possible on lower-end, goal is 30", the
    * number a tier's own starts are judged by, never a second aim here).
    */
   fps: 60,
-  /**
-   * The fewest far steps a ray may give way to (`farSteps` its most): 64. Over a 50 km reach a far step is then at most 1.6 times today's
-   * length at Low, 1.7 at Medium and 1.8 at High and Ultra, wherever it stands; 32 is 5 to 11 times. Under some 46 at High (40 at Low) the
-   * far part can no longer ease in from the even steps (`farStepOf`'s third rule) and its first step jumps to 7 times and more, a contour
-   * across the deck at 12 km. A storm reaching further takes the same steps longer until the next rung brings its reach in. Never nought: a
-   * ray with no far steps stops at the even part, 12 km of cloud, and everything past it goes. His to move.
-   */
-  farLeast: 64,
   /** The smallest the clouds' picture may give way to, a share of the display each way (`trace` its own share): 0.35 (his, 4 December). */
   traceLeast: 0.35,
   /**
@@ -146,7 +131,6 @@ export const DYN_TUNE = {
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
   fps: [20, 240],
-  farLeast: [1, 128],
   traceLeast: [0.2, 1],
   over: [0, 1],
   mainShare: [0.1, 1],
@@ -324,12 +308,9 @@ export class DynState {
    */
   sinceRaise = 0.5;
   /**
-   * The rung's numbers, worked once a frame at the end of `dynStep` (`dynRungInto`): the most far steps the march takes (`writeWayInto`),
-   * a storm layer's reach, metres (`writeReachInto`), the clouds' picture's share of the display each way, and how many times wider the
-   * ladder's top draws that picture (one at the top).
+   * The rung's numbers, worked once a frame at the end of `dynStep` (`dynRungInto`): the clouds' picture's share of the display each way
+   * (`GpuCloudPass.sizeTrace`), and how many times wider the ladder's top draws that picture (one at the top).
    */
-  farSteps = 0.5;
-  stormReach = 0.5;
   trace = 0.5;
   toTop = 0.5;
   /** Counts for the console: lowerings, raises, panics, and what held the last decision back. */
@@ -378,16 +359,14 @@ export function dynReset(s: DynState): void {
 }
 
 /**
- * The rung's numbers from the march's dials as they stand and the ladder's two ends (`farLeast`, `traceLeast`): never past what the dial
- * itself asks (a dial set by hand under a rung's end is taken as it stands, no far steps among them), and at the top the dials' own to the
- * bit. The sizes between go even in ratio. Worked by `dynStep` for the frame's writers; allocates nothing.
+ * The rung's numbers from the dial `trace` as it stands, the ladder's top, and `traceLeast`, its end: at the top the dial's own to the
+ * bit, the sizes between even in ratio, and never a larger picture than the dial asks (a dial set by hand under the ladder's end is taken
+ * as it stands). Worked by `dynStep` for the frame's sizing; allocates nothing.
  */
 export function dynRungInto(s: DynState): void {
   const T = DYN_TUNE;
   const C = CLOUD_TUNE;
   const r = DYN_LADDER[s.level];
-  s.farSteps = r.far && T.farLeast < C.farSteps ? T.farLeast : C.farSteps;
-  s.stormReach = r.reach && C.reach < C.stormReach ? C.reach : C.stormReach;
   if (!(r.size > 0) || !(T.traceLeast < C.trace)) s.trace = C.trace;
   else if (r.size < 1) s.trace = C.trace * Math.pow(T.traceLeast / C.trace, r.size);
   else s.trace = T.traceLeast;
@@ -550,12 +529,10 @@ export function dynReport(): Record<string, unknown> {
   return {
     on: DYN_TUNE.on > 0.5,
     clock: DYN_CLOCK.trusted ? "the card's (the clouds' own time beside the frame's)" : "none trusted here: the frame's interval alone, while the main thread holds well under it",
-    // The rung stood on, of how many, what it has given way, and the three numbers it asks of the march.
+    // The rung stood on, of how many, what it has given way, and the share of the display it draws the clouds' picture at.
     level: s.level,
     rungs: DYN_END,
     rung: DYN_LADDER[s.level].says,
-    farSteps: s.farSteps,
-    stormReachM: s.stormReach,
     picture: Number(s.trace.toFixed(3)),
     targetMs: Number((1000 / DYN_TUNE.fps).toFixed(2)),
     // (The clouds' card time as it is now, and what it would be at the ladder's top, which `cardShare` is asked of.)
@@ -584,7 +561,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     if (!Number.isFinite(v)) continue;
     const [lo, hi] = DYN_TUNE_RANGE[k];
     let x = v < lo ? lo : v > hi ? hi : v;
-    if (k === 'on' || k === 'panic' || k === 'cardEvery' || k === 'farLeast') x = Math.round(x);
+    if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
     said.push(`give way: ${k} ${x}`);
   }
