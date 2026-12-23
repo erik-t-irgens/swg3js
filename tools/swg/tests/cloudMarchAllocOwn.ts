@@ -1,9 +1,10 @@
 // The clouds' march makes nothing a frame (the GPU port's pass 3, wave 1, maker V): the pass's frame as the chain runs it
 // (`enabled`, `prepare`, `render` over a stand-in renderer that draws nothing), its camera turning and moving a thousand km
 // from the world's middle, the stack's feed moving its drift, and the world's storm fade and the sheets' word beside it
-// (`stormFadeOf`, `cloudsMarching`); and with the switch off, the pass's `enabled` alone (the base frame's whole cost of it).
-// Each the least of three clean windows of 60,000 frames. Not a test itself: `cloudMarchAlloc.test.ts` runs it in twelve
-// processes (`node --expose-gc --allow-natives-syntax`).
+// (`stormFadeOf`, `cloudsMarching`); and with the switch off, the pass's `enabled` alone (the base frame's whole cost of it);
+// and the give-way's ladder walked down and up by its own load, the picture's size moving with it. Each the least of three clean
+// windows of 60,000 frames. Not a test itself: `cloudMarchAlloc.test.ts` runs it in twelve processes
+// (`node --expose-gc --allow-natives-syntax`), and in two more with a leak planted on the size rungs (`leak` its one word).
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
@@ -11,16 +12,22 @@ import * as THREE from 'three';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
-import { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } from '../../../src/sky/clouds/cloudMarch.ts';
+import { DYN_CLOCK, DYN_IN, DYN_STATE, DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
+import { withFault } from './atBase.ts';
 import { CLOUD_FEED, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
-import { CLOUD_REUSE_STATS } from '../../../src/sky/clouds/cloudResolve.ts';
+import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 // (The density model was once switched both ways inside the windows; one model is drawn since the shape rebuild's step 2, its
 // dials, frames and curves written every frame.)
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+// ('leak': the pass with a fault planted, a size rung's share handed over in a list, which the ladder's window alone must show.)
+const MARCH = 'src/sky/clouds/cloudMarch.ts';
+const RUNG = 'traceSizeAt(w, h, this.share, size);';
+const { CLOUD_FACE, CLOUD_MARCH_STATS, GpuCloudPass } = process.argv[2] === 'leak' ? await withFault<typeof import('../../../src/sky/clouds/cloudMarch.ts')>(MARCH, RUNG, `${RUNG}\n      (globalThis as unknown as { rung: number[] }).rung = [DYN_STATE.trace];`) : await import('../../../src/sky/clouds/cloudMarch.ts');
 
 let scavenges = 0;
 const watch = new PerformanceObserver((list) => {
@@ -85,9 +92,29 @@ const st = new Float64Array(4);
 // held at nought here before, the 16 bytes a frame `writeEvolve`'s seconds made across its call went unseen).
 CLOUD_FEED.seconds = 31_536_000.375;
 
+/**
+ * The give-way's own load, for its window: the frame's interval and the main thread's time over sixteen stretches of 256 frames, a calm (the
+ * clouds come back up), a stretch over the target (down a rung at a time), a panic, the main thread's own; none while `load` is off, the
+ * frame's numbers then their starts, under the target.
+ */
+const IV = new Float64Array([10.5, 25.5, 25.5, 10.5, 10.5, 10.5, 10.5, 40.5, 10.5, 10.5, 25.5, 10.5, 10.5, 25.5, 10.5, 10.5]);
+const MN = new Float64Array([3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 22.5, 3.5, 3.5, 3.5, 3.5, 3.5]);
+let load = false;
+/**
+ * The ladder's window's frames whose picture was not the size of the one before (`CLOUD_RU.pt.z` against `ct.x`), and of those how many
+ * began the history again (the frames the ship jumps into the band or out of it left out: a jump begins it whatever the size).
+ */
+let sized = 0;
+let begun = 0;
+
 /** One frame: the camera turned and moved, the drift moved, the fade and the sheets' word, the pass as the chain runs it. */
 function frame(): void {
   st[0] += 1;
+  if (load) {
+    const at = (st[0] >> 8) & 15;
+    DYN_IN.interval = IV[at];
+    DYN_IN.main = MN[at];
+  }
   const a = st[0] * 0.003;
   const e = camera.matrixWorld.elements;
   const c = Math.cos(a);
@@ -117,6 +144,10 @@ function frame(): void {
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);
+    if (load && CLOUD_RU.pt.z !== CLOUD_RU.ct.x) {
+      sized++;
+      if (CLOUD_RU.ru.z > 0.5 && k % 300 !== 0) begun++;
+    }
   }
   taa.prepare(ctx);
 }
@@ -144,7 +175,8 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
     const before = young();
     frames(N);
     const made = young() - before;
-    await tick();
+    // (The observer is told of a collection some turns after it.)
+    for (let i = 0; i < 10; i++) await tick();
     if (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made)) best = { made, scavenges };
     if (best.scavenges === 0 && best.made <= 0) break;
   }
@@ -179,6 +211,18 @@ for (let i = 0; i < 400 && (pass as unknown as { reads: number }).reads !== 3; i
 }
 const lowReads = (pass as unknown as { reads: number }).reads;
 const low = await measure(20_000);
+// The give-way walked by its own load at Low, its picture's size among its rungs: down a rung at a time, the jump to the end, back up. (A
+// shorter calm, so the window holds many changes; the cuts among its frames stand.)
+DYN_CLOCK.trusted = false;
+DYN_TUNE.calm = 0.25;
+DYN_TUNE.calmMost = 1;
+load = true;
+const from = st[0];
+let made = 0;
+for (const t of [pass.quarter, pass.whole, ...pass.hist]) t.addEventListener('dispose', () => made++);
+const rung = await measure(20_000);
+load = false;
+const rungs = { sized, lowered: DYN_STATE.lowered, raised: DYN_STATE.raised, panics: DYN_STATE.panics, made, begun, moves: Math.round(((DYN_STATE.lowered + DYN_STATE.raised + DYN_STATE.panics) * N) / (st[0] - from)) };
 setCloudTier('high');
-console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, drawn: CLOUD_MARCH_STATS.drawn }));
+console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, rungMade: rung.made, rungScavenges: rung.scavenges, rungs, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, drawn: CLOUD_MARCH_STATS.drawn }));
 process.exit(0);

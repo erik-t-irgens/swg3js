@@ -123,7 +123,7 @@ const EXTRA = `(() => {
   // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): since 8 December every grant draws the light bake, WebGPU's default 16
   // sampled textures a stage included (\`bakeFits\`, from the march's count, \`gpu().bindings.march\`).
   B.limits = async () => { try { const a = await navigator.gpu?.requestAdapter({ featureLevel: 'compatibility' }); if (!a) return null; const o = {}; for (const k in a.limits) { const v = a.limits[k]; if (typeof v === 'number') o[k] = v; } return o; } catch { return null; } };
-  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, steps: D.clouds().march?.give?.steps ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
+  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
   // Step 6b: a lost device (Metal's watchdog on his Mac at Ultra): the game's own screen for it (\`deviceLost.ts\`) stands on the page.
   B.lost = () => { const e = document.querySelector('.device-lost'); return e ? (e.textContent || 'lost').slice(0, 400) : null; };
   // One reading: the frames' own spacing (animation frames, the display's refresh capping it), the main thread's frame, the
@@ -160,9 +160,9 @@ const EXTRA = `(() => {
       interval: { p50, p95: q(iv, 0.95), n: iv.length }, fps: p50 > 0 ? Math.round(10000 / p50) / 10 : null,
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
       coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,
-      on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null, steps: c.march?.give?.steps ?? null,
-      // Step 6b: where the clouds' giving way under load stood at the reading's end (its level, the steps marched, its last word).
-      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, steps: c.march.give.steps, last: c.march.give.last } : null,
+      on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null,
+      // Step 6b: where the clouds' giving way under load stood at the reading's end (its rung, what that asks for, its last word).
+      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, rungs: c.march.give.rungs, farSteps: c.march.give.farSteps, stormReachM: c.march.give.stormReachM, picture: c.march.give.picture, last: c.march.give.last } : null,
       errors: (D.gpu().gpuErrors?.count ?? 0) - e0,
     };
   };
@@ -211,7 +211,7 @@ async function timeView(cdp, v, tier, st) {
   const rec = { stood: { pos: stood?.pos ?? null, flown: stood?.flown ?? null, flightAt: stood?.flightAt ?? null, storm: stood?.storm ?? null }, settle: { ms: settle.ms, capped: settle.capped } };
   rec.on = await cdp.ev(`__bench.time(${FRAMES}, true)`, 300000);
   // Step 6b: at the give-way's tier, the clouds giving way under load (held off for every other reading, `driver.mjs`' boot): on, given
-  // 150 frames to find their level (four lowerings take some 80), timed, and off again; its level and steps in the reading. At every
+  // 150 frames to find their rung (the ladder's five take some 100), timed, and off again; its rung in the reading. At every
   // view, a ship's too, since the give-way acts in flight as on foot.
   if (tier === GIVE_TIER) {
     await cdp.ev('__debug.clouds({ tune: { give: { on: 1 } } })');
@@ -226,7 +226,7 @@ async function timeView(cdp, v, tier, st) {
   await cdp.ev('__bench.clouds(true, 60000)');
   const on = readingOf(rec.on);
   const off = readingOf(rec.off);
-  const give = rec.give ? ` | giving way: ${fmt(readingOf(rec.give)?.fps, 0)} fps at steps ${J(rec.give.give?.steps ?? null)}` : '';
+  const give = rec.give ? ` | giving way: ${fmt(readingOf(rec.give)?.fps, 0)} fps at rung ${rec.give.give?.level ?? '-'} of ${rec.give.give?.rungs ?? '-'}` : '';
   log(`${tier}: ${v.id} (${v.ship ? 'ship' : 'ground'}) ${fmt(on.fps, 0)} fps, card ${fmt(on.gpu)} ms, clouds ${fmt(on.cloudsAll)} (${on.share === null ? '-' : Math.round(on.share * 100)}%)${give} | off: card ${fmt(off.card)}, ${fmt(off.fps, 0)} fps${(on.errors || off.errors) ? ' | SPOILED: GPU errors while timing' : ''}`);
   return rec;
 }

@@ -13,6 +13,7 @@ import type * as THREE from 'three';
 import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
+import { DYN_TUNE } from '../sky/clouds/cloudDyn.ts';
 import { CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
 import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
@@ -189,7 +190,7 @@ export const LAB_OPTIONS: LabOption[] = [];
  * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
  * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'The march', 'Cloud shadows'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'];
 
 /** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {
@@ -270,7 +271,8 @@ export class CloudLab {
   /** The turn the camera stands at (the asked one, or the clearest near it in "one cloud"), and the cover left on its line. */
   private turnNow = 90;
   private blockedNow = 0;
-  private bestBack: Record<string, number> | null = null;
+  /** What best possible moved (`LAB_BEST`), as it stood before: put back when he leaves it or the lab closes; null while the game's drawing stands. */
+  private bestBack: Record<'march' | 'give', Record<string, number>> | null = null;
   private busy = false;
   /**
    * Counted up at every close; a step records it as it starts (`stepGen`) and stops at its next check (`live`) once a close has
@@ -482,7 +484,7 @@ export class CloudLab {
 
   /**
    * The sky the lab stands now, kept for play (`cloudKeep.ts`): its stack (the type it laid, or a preset's mix, at its cover, base and
-   * thickness) and every dial of its tabs standing off its start, the sheets among them, best possible's march dials left out (they
+   * thickness) and every dial of its tabs standing off its start, the sheets among them, best possible's own dials left out (they
    * go back as it closes). Null with no dials (no WebGPU clouds).
    */
   private keptSkyNow(): KeptSky | null {
@@ -505,7 +507,7 @@ export class CloudLab {
    */
   private closeLab(keep = false, pin = false): string {
     if (!this.open) return 'the cloud lab was not open';
-    // What is kept is read while the lab still stands (best possible's march dials are left out by key).
+    // What is kept is read while the lab still stands (best possible's own dials are left out by key).
     const kept = keep ? this.keptSkyNow() : null;
     this.open = false;
     this.gen++;
@@ -522,7 +524,7 @@ export class CloudLab {
     window.removeEventListener('dragover', this.dropOver);
     window.removeEventListener('drop', this.drop);
     const d = D();
-    if (this.bestBack) d.clouds({ tune: { march: this.bestBack } });
+    if (this.bestBack) d.clouds({ tune: this.bestBack });
     this.bestBack = null;
     // Step 3's part 2: a storm stood here (Storm here) is the lab's own: let go as it closes, never carried by Keep this sky. The check of
     // step 3: and one stood from the console while the lab was open too (`clouds({ storm })`: cleared as the lab closes, the brief's rule).
@@ -989,19 +991,18 @@ export class CloudLab {
   // ------------------------------------------------------------------------------------------------------------ the quality
 
   private async applyQuality(): Promise<void> {
-    // Once closed the march's dials are the game's: nothing moved again.
+    // Once closed the dials are the game's: nothing moved again.
     if (!this.open) return;
     const q = this.state.quality;
     const d = D();
     if (q === 'best') {
       if (!this.bestBack) {
-        const back: Record<string, number> = {};
-        for (const k of Object.keys(LAB_BEST)) back[k] = (CLOUD_TUNE as Record<string, number>)[k];
-        this.bestBack = back;
+        const as = (moved: Readonly<Record<string, number>>, now: Record<string, number>) => Object.fromEntries(Object.keys(moved).map((k) => [k, now[k]]));
+        this.bestBack = { march: as(LAB_BEST.march, CLOUD_TUNE), give: as(LAB_BEST.give, DYN_TUNE) };
       }
-      d.clouds({ tune: { march: LAB_BEST } });
+      d.clouds({ tune: LAB_BEST });
     } else if (this.bestBack) {
-      d.clouds({ tune: { march: this.bestBack } });
+      d.clouds({ tune: this.bestBack });
       this.bestBack = null;
     }
     await frames(2);
@@ -1582,7 +1583,8 @@ export class CloudLab {
       return;
     }
     if (g.group.note) box.appendChild(el('div', 'clab-note', g.group.note));
-    if (g.id === 'The march' && this.state.quality === 'best') box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
+    const best = this.bestKeys();
+    if (g.group.dials.some((d) => best.has(d.key))) box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
     for (const d of g.group.dials) box.appendChild(this.dialRow(d));
     if (g.id === 'Storms') this.drawStormHere(box);
   }
@@ -1816,13 +1818,14 @@ export class CloudLab {
     }, () => 0.35);
   }
 
-  /** The march's dials best possible holds while it stands (their keys), none on the game's drawing. */
+  /** The dials best possible holds while it stands (their keys: the march's and the give-way's switch), none on the game's drawing. */
   private bestKeys(): Set<string> {
-    return new Set(this.state.quality === 'best' ? Object.keys(LAB_BEST).map((k) => `tune.march.${k}`) : []);
+    if (this.state.quality !== 'best') return new Set();
+    return new Set([...Object.keys(LAB_BEST.march).map((k) => `tune.march.${k}`), ...Object.keys(LAB_BEST.give).map((k) => `tune.give.${k}`)]);
   }
 
   /**
-   * The line of the dials moved, less the march's dials best possible moved for itself: every tab's, each type's sheets among them (a
+   * The line of the dials moved, less the dials best possible moved for itself: every tab's, each type's sheets among them (a
    * sheet dial writes what it keeps, a situation's change: `tune: { sheets: { cumulus: { evening: { erodeHigh: 0.2 } } } }`).
    */
   private dialLine(): string {
@@ -1837,7 +1840,7 @@ export class CloudLab {
    * Defaults: every dial of every tab (the one list, `labGroupsOf`, each type's sheets among them) back to its start through its own
    * setter, the cut's from `RECIPE_START`, a sheet's cleared, every
    * other from the set's shipped value: one step of the history, which Ctrl+Z takes back whole. The view, the sun and the quality stay:
-   * best possible's own march dials keep standing while it does, and what leaving it gives back becomes their starts. What is typed
+   * best possible's own dials keep standing while it does, and what leaving it gives back becomes their starts. What is typed
    * and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and this waits for it, as a
    * preset does.
    */
@@ -1866,9 +1869,9 @@ export class CloudLab {
         const start = dialStart(set, d);
         if (start === undefined) continue;
         if (best.has(d.key)) {
-          // Held by best possible: what leaving it puts back is the start.
-          const k = d.key.slice('tune.march.'.length);
-          if (this.bestBack && typeof start === 'number') this.bestBack[k] = start;
+          // Held by best possible: what leaving it puts back is the start (a switch's by its place among its two words, off and on).
+          const [, table, k] = d.key.split('.');
+          if (this.bestBack) this.bestBack[table as 'march' | 'give'][k] = d.kind === 'choice' ? d.choices.indexOf(String(start)) : Number(start);
           continue;
         }
         if (d.get() === start) continue;

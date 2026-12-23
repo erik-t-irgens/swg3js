@@ -174,9 +174,10 @@ const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.
   traceSizeOf(3840, 2160, s);
   ok(((s[0] + 3) >> 2) * ((s[1] + 3) >> 2) <= 100_000 && s[0] * s[1] > 100_000 && near(s[0] / s[1], 16 / 9, 0.01), `a budget under its rays holds the trace down by the rays it marches, never its pixels, its shape kept (${s[0]} by ${s[1]})`);
   CLOUD_TUNE.rayBudget = budget;
-  const said = tuneMarch({ steps: 999, reach: 'x' as unknown as number, bogus: 1 });
-  ok(CLOUD_TUNE.steps === CLOUD_TUNE_RANGE.steps[1] && said.length === 3, `the march's dials are held to their ranges and the rest refused in words (${said.join('; ')})`);
-  CLOUD_TUNE.steps = 128;
+  const farSteps = CLOUD_TUNE.farSteps;
+  const said = tuneMarch({ farSteps: 999, reach: 'x' as unknown as number, bogus: 1 });
+  ok(CLOUD_TUNE.farSteps === CLOUD_TUNE_RANGE.farSteps[1] && said.length === 3, `the march's dials are held to their ranges and the rest refused in words (${said.join('; ')})`);
+  CLOUD_TUNE.farSteps = farSteps;
 }
 {
   ok(stormFadeOf(0.8, 0.1, 0, false) === 0.8, 'with the march not drawing the storm fade is the overcast, as it was');
@@ -358,9 +359,9 @@ AIR.tables = { nodes: {}, ready: true } as Any;
   }
   // Pass 3, wave 2 (maker T): the taps moved into `cloudResolve.ts`' `traceTapsOf` (the composite's and the motion's one read),
   // handed the size of the very picture read this frame (`CLOUD_RU.ct`: the resolved history's, or the whole trace's with the fill-in
-  // off; both the trace's own size, `tr`).
+  // off; both the trace's own size, `tr`, which one place writes with it: under the give-way a part of the targets, `cloudSize.test.ts`).
   const resolve = src('sky/clouds/cloudResolve.ts');
-  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && march.includes('R.ct.x = next.width;') && march.includes('R.ct.x = this.whole.width;') && /CLOUD_U\.tr\.x = hw;\s*\n\s*CLOUD_U\.tr\.y = hh;/.test(march), "3. the composite's taps are the trace's own size, written from the trace as it is sized and read");
+  ok(resolve.includes('const tc = st.mul(size).sub(0.5);') && march.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && /CLOUD_U\.tr\.x = uw;\s*\n\s*CLOUD_U\.tr\.y = uh;\s*\n\s*R\.ct\.x = uw;\s*\n\s*R\.ct\.y = uh;/.test(march) && (march.match(/\bct\.x = /g) ?? []).length === 1 && (march.match(/\btr\.x = /g) ?? []).length === 1, "3. the composite's taps are the trace's own size, written once with the trace's as it is sized");
   // 4. Nothing to draw draws nothing and says why.
   const r: Any = { reversedDepthBuffer: true, getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve(), compute() {}, copyTextureToTexture() {} };
   const pass = new GpuCloudPass(r, target);
@@ -424,11 +425,11 @@ AIR.tables = keepTables;
     const scan = (text: string): { reads: number; named: number; plain: number } => ({ reads: (text.match(/(?<!face)\.sample\(/g) ?? []).length, named: (text.match(/(?<!face)\.sample\([^;]*?\)\.level\(/g) ?? []).length, plain: (text.match(/\btexture(3D)?\([^()]*(\([^()]*\))?[^()]*,/g) ?? []).length });
     const prog = march.slice(march.indexOf('function densityFn('), march.indexOf('export function compositeGraph('));
     // (The clouds' consolidation, C2.1: the cut's far-ring tap is one function now, `tap1Of`, where `cutPair` and `cutCover` each wrote
-    // their own. Now the march's eleven and the face's six.)
+    // their own. Now the march's eleven and the face's six; the resolve and the motion load every texel they read, by its number.)
     const face = src('sky/clouds/cloudMapGpu.ts');
     const resolve = src('sky/clouds/cloudResolve.ts');
     const at = [scan(prog), scan(face), scan(resolve)];
-    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 11 && at[1].reads >= 6 && at[2].reads >= 1, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
+    ok(prog.includes('export function bakeComputes(') && prog.includes('function cutLightFn(') && prog.includes('export function sunCheckCompute(') && prog.includes('export function marchGraph(') && at.every((s) => s.reads === s.named && s.plain === 0) && at[0].reads >= 11 && at[1].reads >= 6 && at[2].reads === 0 && (resolve.match(/\.load\(/g) ?? []).length > 8, `every picture the march's programs, the map's face and the resolve read is read at a named level or loaded (${at.map((s) => `${s.named} of ${s.reads}`).join(', ')}), none by a plain texture(picture, place)`);
   }
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (Now the loop has room for the far steps past the even ones, `FAR_STEPS_MOST`, and walks the dial's steps and `farSteps`' far

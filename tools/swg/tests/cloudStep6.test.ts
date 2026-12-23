@@ -9,8 +9,8 @@
 //      against both targets, the pair before drawn until the new one has landed, then swapped in and the old disposed), and the tier's
 //      curtain waits the new pair out (`CLOUD_READS`), and a tier move writes the clouds' row only when their tier is another, behind
 //      the curtain even when no other setting moved;
-//   3. the tiers: High's row is every dial's start (today's march), Ultra's High's but its steps and eighth light step, and Medium and
-//      Low cut the steps, the trace, the most steps, the reach and the light's reads; `setCloudTier` writes each;
+//   3. the tiers: High's row is every dial's start (today's march), Ultra's High's but its eighth light step and its bands, and Medium and
+//      Low cut the trace, the most steps, the reach and the light's reads; `setCloudTier` writes each;
 //   4. the dial: on the march's shelf in whole reads, the console's setter holding it to 3..6.
 // (C3.4's loop: its numbers are held below, the whole cone held to its run.)
 //
@@ -104,14 +104,14 @@ const START = { ...T };
   ok(bad === '', `High's row is every tier dial's start, today's march (${keys.length} dials)${bad ? `: ${bad}` : ''}`);
   let ub = '';
   for (const k of keys) {
-    const want = k === 'steps' ? 96 : k === 'stepsHorizon' ? 192 : k === 'lightExtra' ? 1 : k === 'marchBands' ? 4 : R.high[k];
+    const want = k === 'lightExtra' ? 1 : k === 'marchBands' ? 4 : R.high[k];
     if (R.ultra[k] !== want) ub ||= k;
   }
-  ok(ub === '', `Ultra's row is High's but its 96 and 192 steps, its eighth light step and (step 6b) its march in four bands${ub ? `: ${ub}` : ''}`);
+  ok(ub === '' && !keys.includes('steps') && !keys.includes('stepsHorizon'), `Ultra's row is High's but its eighth light step and (step 6b) its march in four bands; no tier carries a second row of steps to give way to (\`cloudDyn.ts\`)${ub ? `: ${ub}` : ''}`);
   ok(R.low.marchBands === 1 && R.medium.marchBands === 1 && R.high.marchBands === 1, 'step 6b: every tier but Ultra marches in one band, as before');
   for (const tier of ['medium', 'low']) {
     const r = R[tier];
-    ok(r.steps < R.high.steps && r.stepsHorizon < R.high.stepsHorizon && r.trace < R.high.trace && !('flightTrace' in r) && r.raisedSteps < R.high.raisedSteps && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the steps, the trace (flying too), the most steps, the reach and the storms', and the light's reads`);
+    ok(r.trace < R.high.trace && !('flightTrace' in r) && r.raisedSteps < R.high.raisedSteps && r.raisedStepsHorizon < R.high.raisedStepsHorizon && r.reach < R.high.reach && r.stormReach < R.high.stormReach && r.lightCone < R.high.lightCone, `${tier} cuts the trace (flying too), the most steps, the reach and the storms', and the light's reads`);
     for (const k of keys) {
       const [lo, hi] = (TU.CLOUD_TUNE_RANGE as Any)[k];
       if (!(r[k] >= lo && r[k] <= hi)) bad ||= `${tier}.${k} ${r[k]} outside ${lo}..${hi}`;

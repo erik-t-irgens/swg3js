@@ -30,7 +30,9 @@
 //      (sky through a gap in leaves), the twelve rays round them are read (the ghost dots' "Sky through gaps looks further for its
 //      rays", `seesPastOf`, `GAP_RING`, `ringWeightOf`).
 //   3. **Resets** (ours, part 15): the whole history at a cut (`postfx.reset()`, a resize, the switch on, a layer changed, a jump
-//      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole.
+//      past `cutMove`, `cutTurn` or `cutZoom`); then, as off the picture, every pixel takes its new value whole. Not the give-way's
+//      smaller picture (`cloudDyn.ts`' last rungs): it is drawn into the top left part of the same targets, and the history is read at
+//      the size it was drawn at (`pt.zw`), so a change of size carries it across, one read between texels softer.
 //   4. **The motion** (`motionGraph`): the clouds' own motion (each pixel's cloud point moved by its drift and the camera) laid over
 //      the scene's motion by what the cloud covers, into a target the scene's size the edge smoothing reads in place of the scene's
 //      own motion on a frame the clouds drew (`TAA_MOTION_IN`), its reactive mark raised under cloud.
@@ -356,11 +358,14 @@ export function lagrangeWeightsWith<N>(o: ShapeOps<N>, x: N): [N, N, N, N] {
 export interface CloudReuseUniforms {
   /** (the quarter update on 1, the frame's start offset's share (its place's Bayer value over 16), reset 1, the drift's seconds times the scale). */
   ru: THREE.Vector4;
-  /** The quarter target's (width, height), and the frame's place in its four by four (x, y). */
+  /** The quarter's (width, height) as this frame marches it, a part of its target below the give-way's top, and the frame's place in its four by four (x, y). */
   qs: THREE.Vector4;
   /** (the camera's move since last frame, x, y, z, metres; 0). */
   dc: THREE.Vector4;
-  /** (last frame's half-angle tangents x and y, 0, 0). */
+  /**
+   * Last frame's: (its half-angle tangents x and y, the width and height its history was drawn at). The size is the picture's own on
+   * every frame but one the give-way moved it on; read off the history target's own viewport, so it cannot part from the picture.
+   */
   pt: THREE.Vector4;
   /** Last frame's camera turn (its world matrix's upper three rows and columns). */
   prevTurn: THREE.Matrix3;
@@ -379,8 +384,9 @@ export interface CloudReuseUniforms {
    */
   rf: THREE.Vector4;
   /**
-   * The picture the composite and the motion read: (its width, its height); and the composite's see-through band (the see-through
-   * wave: `seeBand` times the clouds' scale, metres, `prepareReuse`'s; `seeFrontOf`); w free.
+   * The picture the composite and the motion read: (its width, its height) as this frame drew it, the top left part of its target below
+   * the give-way's top; and the composite's see-through band (the see-through wave: `seeBand` times the clouds' scale, metres,
+   * `prepareReuse`'s; `seeFrontOf`); whether the camera is under water.
    */
   ct: THREE.Vector4;
 }
@@ -760,13 +766,17 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const huv = vec2(place).toVar('swgCloudRHuv');
     // His history fetch (part 13): the Lagrange cubic over the four by four texels round that place, sixteen point loads, never
     // under nought (his only bound). Each texel's place is kept for the fetch's own surface below (`taps`, rows first).
-    const hp = huv.mul(size).sub(0.5);
+    // Its texels are counted at the size last frame's history was drawn at (`pt.zw`), this frame's own but on the frame the give-way moved
+    // the picture's size: the place is a share of the screen, so the same cloud is found whichever size either was drawn at. Every read of
+    // it is held to that part, since what stands past it in the target was cleared or is another size's.
+    const hs = R.pt.zw;
+    const hp = huv.mul(hs).sub(0.5);
     const i0 = floor(hp).toVar('swgCloudRI0');
     const fx = hp.sub(i0).toVar('swgCloudRFx');
     const wx = lagrangeWeightsWith(o, fx.x).map((v, k) => float(v).toVar(`swgCloudRLx${k}`));
     const wy = lagrangeWeightsWith(o, fx.y).map((v, k) => float(v).toVar(`swgCloudRLy${k}`));
     const H = vec4(0).toVar('swgCloudRH');
-    const hMax = size.sub(1);
+    const hMax = hs.sub(1);
     const taps: Any[] = [];
     for (let j = 0; j < 4; j++) {
       for (let i = 0; i < 4; i++) {
@@ -775,7 +785,9 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
         H.addAssign(vec4(hl.load(at)).mul(wx[i].mul(wy[j])));
       }
     }
-    const HD = vec4(hd.sample(huv).level(0)).toVar('swgCloudRHD');
+    // Its distances at the texel the place stands in, loaded: the same read `hd.sample` was compiled to (the graph is built on a stand-in
+    // filtered nearest, so three wrote a load of the texel at the place times the whole texture's size), counted in the part.
+    const HD = vec4(hd.load(ivec2(clamp(floor(huv.mul(hs)), vec2(0), hMax)))).toVar('swgCloudRHD');
     const onPic = huv.greaterThanEqual(vec2(0)).all().and(huv.lessThanEqual(vec2(1)).all());
     // Our history test, the one thing his history lacked (method-2016 part 14). The history is used only where its ray ended at the
     // surface this pixel's ray ends at now (the history's y, its own ray end then, against `re`), within `surfaceMatch` of it (rd1.x)
@@ -805,9 +817,8 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     // was; where any tap with a weight stood on another surface, the pixel reads the bilinear two by two round its place, those of its
     // own surface alone, their weights made whole again, never the cubic made whole again, whose lobes would ring at a bright rim. The
     // nearest texel is one of the two by two and passed, so at least a quarter of the weight is kept: that holds because `HD` above is
-    // a nearest read, and it is one because the stand-in the graph is built on is filtered nearest (`halfFallback`; the history's own
-    // targets are linear), as the sign of the history's mean distance needs it too (`youngOf`): `cloudGhost.test.ts` holds the two
-    // together. `cutCopy` is the share of the two by two filled from the kept texels (`youngOf`). Sixteen loads of the history's ray
+    // one texel whole, as the sign of the history's mean distance needs it too (`youngOf`): `cloudGhost.test.ts` holds it so.
+    // `cutCopy` is the share of the two by two filled from the kept texels (`youngOf`). Sixteen loads of the history's ray
     // ends, and four of its light where a tap was cut; with the switch off none, and the cubic stands to the bit.
     const cutCopy = float(0).toVar('swgCloudRCutCopy');
     If(ownSurface.greaterThan(0.5).and(ok.greaterThan(0.5)).and(onPic).and(world.front).and(R.ru.z.lessThan(0.5)), () => {
@@ -836,11 +847,11 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
       // the place sits on a texel's middle, or a cloud's drift from it, so the two by two missed a matching texel above or to the
       // left, and a silhouette's top and left edges refused their history every other frame). Its own texel first, then the four
       // beside it, then the corners, so of equal ones the nearest is taken. Nine loads, only where the history is refused.
-      const hb = floor(huv.mul(size)).toVar('swgCloudRSb');
+      const hb = floor(huv.mul(hs)).toVar('swgCloudRSb');
       const bestDev = float(1e30).toVar('swgCloudRSdev');
       const bestQ = vec2(0).toVar('swgCloudRSq');
       for (const [i, j] of SAME_SURFACE_ORDER) {
-        const qh = clamp(hb.add(vec2(i, j)), vec2(0), size.sub(1));
+        const qh = clamp(hb.add(vec2(i, j)), vec2(0), hMax);
         const dq = vec4(hd.load(ivec2(qh))).toVar(`swgCloudRSd${i + 1}${j + 1}`);
         const dev = endDev(dq.y);
         If(dev.lessThan(bestDev), () => {
@@ -867,7 +878,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
             for (let j = 0; j <= 1; j++) {
               for (let i = 0; i <= 1; i++) {
                 const mq = vec4(mot.load(ivec2(clamp(sq.add(vec2(i, j)), vec2(0), m0.p1.zw.sub(1))))).toVar(`swgCloudRMq${i}${j}`);
-                copied.assign(max(copied, float(movedOf(o, mq.x, mq.y, size.x, size.y))));
+                copied.assign(max(copied, float(movedOf(o, mq.x, mq.y, hs.x, hs.y))));
               }
             }
           });

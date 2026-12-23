@@ -12,10 +12,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, setCloudsOn, traceSizeAt, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
+import { DYN_STATE, dynRungInto } from '../../../src/sky/clouds/cloudDyn.ts';
 import { TAA_MOTION_IN } from '../../../src/core/gpu/taa/taaGraphs.ts';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
@@ -232,16 +233,18 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   ok(res.includes('const Hn = vec4(max(H, vec4(0)).rgb.mul(preRatioNode()), max(H.a, 0))'), "last frame's light is brought to this frame's pre-exposure before it is used (the scene is stored pre-exposed)");
 }
 
-// ------------------------------------------------------------------------------------------------ the tiers' steps and the storm reach
+// ------------------------------------------------------------------------------------------------ the tiers and the storm reach
 
 {
   setCloudTier('ultra');
-  ok(CLOUD_TUNE.steps === 96 && CLOUD_TUNE.stepsHorizon === 192 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TIER.name === 'ultra', 'Ultra: 96 steps looking up, 192 along the horizon, eight light steps (the design\'s 2.6)');
+  ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TIER.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
   setCloudTier('medium');
   // Step 6 (the clouds cost less): Medium and Low take their own numbers (`cloudStep6.test.ts` holds every row).
-  ok(CLOUD_TUNE.steps < 64 && CLOUD_TUNE.stepsHorizon < 128 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
+  ok(CLOUD_TUNE.raisedSteps < 256 && CLOUD_TUNE.raisedStepsHorizon < 256 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
   setCloudTier('nonsense');
-  ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.steps === 64, 'an unknown tier takes High');
+  ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
+  // (The storm reach as the give-way leaves it, `DYN_STATE.stormReach`: at its ladder's top High's own.)
+  dynRungInto(DYN_STATE);
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];
   layers[0].types = ['cumulus', 'cumulonimbus'];
   layers[0].shares = [1, 0];
@@ -465,7 +468,7 @@ ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds
   frame();
   CLOUD_TUNE.cutMove = cutMove;
   const ws = [0, 0];
-  traceSizeAt(64, 36, CLOUD_TUNE.trace, ws);
+  traceSizeOf(64, 36, ws);
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out' && CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 0, `inside the deck a quarter is marched and resolved, the history kept, as on foot (${log.join('; ')})`);
   ok(pass.report().trace[0] === ws[0] && pass.report().trace[1] === ws[1] && CLOUD_RU.ct.x === ws[0] && compiles === before, `at the trace's own size (${ws[0]} by ${ws[1]}), and nothing compiled`);
   ok(!('flightTrace' in CLOUD_TUNE) && !('flightHistory' in CLOUD_TUNE) && !('flightEntered' in CLOUD_REUSE_STATS) && !('flight' in (pass.report().reuse ?? {})), "flight mode's trace, history, count and report are gone");

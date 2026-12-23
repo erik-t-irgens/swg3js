@@ -461,28 +461,26 @@ export function labLightOf(id: string): (typeof LAB_LIGHTS)[number] {
 export type LabQuality = 'best' | 'foot';
 
 export const LAB_QUALITIES: readonly { id: LabQuality; label: string; note: string }[] = [
-  { id: 'best', label: 'Best possible', note: 'every pixel at full size every frame, fine steps, built up over a second or two: the drawing adds no blur and no grain' },
+  { id: 'best', label: 'Best possible', note: "every pixel at full size every frame, at the quality setting's own steps, built up over a second or two, and never giving way under load: the drawing adds no blur and no grain" },
   { id: 'foot', label: 'Game, on foot', note: 'exactly what the game draws (on foot and in flight alike)' },
 ];
 
 /**
- * The march's dials "best possible" moves (`CLOUD_TUNE`, through the clouds helper's own setters): the whole trace at the
- * display's size, every pixel marched every frame at the most steps, and the extra light step. Every ray takes its 256 even steps,
- * and with the fill-in off no history is kept: each pixel starts at its own place's Bayer share, the fill-in's for that place (the
- * frame's one share cycled every ray through sixteen starts a frame), turned round by its tile (`tileShift`), so a still view's even
- * steps hold one still grain, the settled fill-in's rays every one, past twice the steady samples' reach (`steadyNear`, which this
+ * What "best possible" moves, by the helper's own tables and through its own setters (`clouds({ tune })`), the lab putting it all back as it
+ * stood when he leaves it. The give-way's switch off (`DYN_TUNE.on`): this is the dearest drawing there is, so a frame over its aim would
+ * take the picture to a third of its size under a label that says every pixel. And the march's dials (`CLOUD_TUNE`): the whole trace at the
+ * display's size, every pixel marched every frame, and the extra light step. Every ray takes the quality tier's even steps (256 at High
+ * and Ultra), and with the fill-in off no history is kept: each pixel starts at its own place's Bayer share, the fill-in's for that place
+ * (the frame's one share cycled every ray through sixteen starts a frame), turned round by its tile (`tileShift`), so a still view's
+ * even steps hold one still grain, the settled fill-in's rays every one, past twice the steady samples' reach (`steadyNear`, which this
  * leaves as it stands: 300 m at the start); within that reach every even sample sits at its step's start, so the even steps' slices
  * show there as at `startShare` 0, and between the grain fades in. The far steps past them take a fraction that moves on every
  * frame with the fill-in off (`writeFarPhase`); the clouds keep no history of their own there, so the edge smoothing's is what
  * gathers it (its reactive mark is laid only with the fill-in off, `reactive`), as it gathers the still the label speaks of.
  */
-export const LAB_BEST: Readonly<Record<string, number>> = {
-  trace: 1,
-  rayBudget: 4_000_000,
-  reuse: 0,
-  steps: 256,
-  stepsHorizon: 256,
-  lightExtra: 1,
+export const LAB_BEST: Readonly<Record<'march' | 'give', Readonly<Record<string, number>>>> = {
+  march: { trace: 1, rayBudget: 4_000_000, reuse: 0, lightExtra: 1 },
+  give: { on: 0 },
 };
 
 // ------------------------------------------------------------------------------------------------------------------ views
@@ -494,8 +492,9 @@ export const LAB_BEST: Readonly<Record<string, number>> = {
  */
 export function benchView(o: { id: string; world: string; pose: LabPose; fov: number; layer: LabLayer; hour: 'noon' | 'dusk'; lowDeg: number; title: string; quality?: LabQuality; recipe?: Record<string, number> }): Record<string, unknown> {
   const r = (v: number, k = 100) => Math.round(v * k) / k;
-  // The cut's dials as they stood where it was drawn, for the bench's `--dials` file beside best possible's.
-  const dials = { ...(o.quality === 'best' ? { march: { ...LAB_BEST } } : {}), ...(o.recipe ? { recipe: { ...o.recipe } } : {}) };
+  // The cut's dials as they stood where it was drawn, for the bench's `--dials` file beside best possible's (the march's: the bench holds
+  // the give-way off for every view itself).
+  const dials = { ...(o.quality === 'best' ? { march: { ...LAB_BEST.march } } : {}), ...(o.recipe ? { recipe: { ...o.recipe } } : {}) };
   return {
     id: o.id,
     groups: ['lab'],

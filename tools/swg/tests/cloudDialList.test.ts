@@ -20,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { CLOUD_ADVANCED, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { CLOUD_RUN, CLOUD_IN, cloudDialSet, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
+import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
+import { withFault } from './atBase.ts';
 import { CLOUD_LOOK } from '../../../src/sky/clouds/cloudShape.ts';
 import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
@@ -96,7 +98,10 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(bad.length === 0, `every label plain words and every dial a note (${bad.slice(0, 6).join('; ')})`);
   // The tabs the brief names: the Situations, the March and the Look by their plain words.
   const label = (k: string) => set.groups.flatMap((g) => g.dials).find((d) => d.key === k)?.label;
-  ok(label('tune.situations.morningAt') === 'Morning: whole at' && label('tune.situations.sizeEase') === 'Sizes follow the weather over' && label('tune.march.steps') === 'Give way down to, looking up' && label('tune.look.powder') === 'Dark thin edges (powder)', 'morningAt, sizeEase, steps and powder read as words');
+  ok(label('tune.situations.morningAt') === 'Morning: whole at' && label('tune.situations.sizeEase') === 'Sizes follow the weather over' && label('tune.march.raisedSteps') === 'Most steps looking up' && label('tune.look.powder') === 'Dark thin edges (powder)' && label('tune.give.farLeast') === 'Fewest far steps' && label('tune.give.traceLeast') === 'Smallest cloud picture', "morningAt, sizeEase, raisedSteps, powder and the give-way's two ends read as words");
+  // The give-way's ladder in one tab, the stuck frame's guard (its three dials' keys the console's still) in a tab of its own after it.
+  const tab = (title: string) => (set.groups.find((g) => g.title === title)?.dials ?? []).map((d) => d.key.replace('tune.give.', ''));
+  ok(tab('The clouds give way').join() === 'on,fps,farLeast,traceLeast,over,mainShare,cardShare,calm,calmMost,panic,cardEvery' && tab('A stuck frame').join() === 'bandFrom,bandSafe,bandRetry', `the give-way's tab holds the ladder's dials (${tab('The clouds give way').length}), the stuck frame's guard its own three`);
 }
 
 // ---- 3. every key the game reads reachable; what was taken out is read by nothing
@@ -104,6 +109,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const keys = new Set(set.groups.flatMap((g) => g.dials.map((d) => d.key)));
   const want: string[] = [
     ...Object.keys(CLOUD_TUNE).map((k) => `tune.march.${k}`),
+    ...Object.keys(DYN_TUNE).map((k) => `tune.give.${k}`),
     ...Object.keys(CLOUD_LOOK).map((k) => `tune.look.${k}`),
     ...Object.keys(PROFILE_LOOK).map((k) => `tune.profile.${k}`),
     ...Object.keys(RECIPE_TUNE).map((k) => `tune.recipe.${k}`),
@@ -261,6 +267,38 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const goneWords = ((oldKept?.said ?? []) as string[]).filter((w) => / is gone with the two lobes/.test(w));
   ok(CLOUD_RUN.kept && goneWords.length === 3 && ['forward', 'back', 'forwardShare'].every((k) => goneWords.some((w) => w.startsWith(`${k} is gone`))) && JSON.stringify(CLOUD_LOOK) === lookBefore, `a kept sky naming the two lobes' gone dials still loads, each ignored with a word (${goneWords.length}: ${goneWords[0] ?? 'none'})`);
   cloudsDebug({ keep: null });
+  // His pins from before the give-way's ladder, naming the keys that went with the steps it gave way to: each pin is run at start as the
+  // menu runs it (the store read back, `startCalls`, the box's own reader, the clouds' console), the gone keys passed over with a word and
+  // every other key of the same pin set, before and after them; nor do they stop the pin after them, or a kept sky that holds them.
+  {
+    const march = { ...CLOUD_TUNE };
+    const give = { ...DYN_TUNE };
+    const olds: CallRecord[] = [
+      { helper: 'clouds', on: 'debug', args: '{ tune: { march: { reach: 45000, steps: 96, stepsHorizon: 192, lightExtra: 1 }, give: { fps: 50, floor: 0.5, cardLeast: 0.3, down: 0.5, up: 0.25, calm: 6 } } }', atStart: true },
+      { helper: 'clouds', on: 'debug', args: '{ tune: { march: { trace: 0.8 } } }', atStart: true },
+    ];
+    const runs = startCalls(readStore(writeStore({ history: [], pinned: olds, last: null })).pinned);
+    const words = runs.flatMap((r) => {
+      const a = evaluateArgs(r.args);
+      return a.ok ? ((cloudsDebug(a.args[0] as Any) as Any)?.said ?? []) as string[] : [`not read: ${r.args}`];
+    });
+    const gone = ['steps', 'stepsHorizon', 'floor', 'cardLeast', 'down', 'up'];
+    const told = gone.filter((k) => words.some((w) => w.startsWith(`${k} is not a march dial`) || w === `give way: no dial ${k}`));
+    ok(runs.length === 2 && told.length === gone.length && CLOUD_TUNE.reach === 45000 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TUNE.trace === 0.8 && DYN_TUNE.fps === 50 && DYN_TUNE.calm === 6 && gone.every((k) => !(k in CLOUD_TUNE) && !(k in DYN_TUNE)), `a pin naming the give-way's gone keys (${gone.join(', ')}) still runs at start, each passed over with a word, its other keys set, and the pin after it runs`);
+    Object.assign(CLOUD_TUNE, march);
+    Object.assign(DYN_TUNE, give);
+    cloudsDebug({ keep: { layers: [single], tune: { march: { steps: 96, reach: 45000 }, give: { floor: 0.5, fps: 50 } } } });
+    ok(CLOUD_RUN.kept && CLOUD_TUNE.reach === 45000 && DYN_TUNE.fps === 50, 'and a kept sky naming them is laid whole, its other dials set');
+    cloudsDebug({ keep: null });
+    Object.assign(CLOUD_TUNE, march);
+    Object.assign(DYN_TUNE, give);
+    // The planted fault: setters that stop at the first key they do not know lose the keys after it, and the check above fails.
+    const FT = await withFault<typeof import('../../../src/sky/clouds/cloudTune.ts')>('src/sky/clouds/cloudTune.ts', ` is not a march dial (\${Object.keys(CLOUD_TUNE).join(', ')})\`);\n      continue;`, ` is not a march dial\`);\n      break;`);
+    const FD = await withFault<typeof import('../../../src/sky/clouds/cloudDyn.ts')>('src/sky/clouds/cloudDyn.ts', `said.push(\`give way: no dial \${String(k)}\`);\n      continue;`, `break;`);
+    FT.tuneMarch({ reach: 45000, steps: 96, lightExtra: 1 });
+    FD.tuneDyn({ fps: 50, floor: 0.5, calm: 6 } as Any);
+    ok(FT.CLOUD_TUNE.reach === 45000 && FT.CLOUD_TUNE.lightExtra === 0 && FD.DYN_TUNE.fps === 50 && FD.DYN_TUNE.calm === 4, 'the planted fault: a setter that stops at a key it does not know drops the light step and the calm written after it');
+  }
   // The fixer's of 3 December: Ctrl+Z after Reset all lays the kept sky again whole. The menu reads each dial's state before and after
   // a change (`dialState`) and puts a step back through `putDialState`; "The sky" keeps the stack itself (its `set` refuses the word
   // "kept from the lab", so the undo once brought the kept sky's dials back over the world's decks).
