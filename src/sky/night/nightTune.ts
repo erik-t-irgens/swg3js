@@ -1,28 +1,29 @@
-// The night sky's dials (the GPU port's pass 2, wave 3; the brief's defaults of 22 November, the owner asleep): the stars'
-// light and the eye's reach, the twinkle, the Milky Way's brightness, the towns' glow, the stars a tier draws, each world's
-// tilt of its sky against the galaxy, and the flare's moon and how bright a source must look to flare (and, since the two
-// lines' merge of 22 November, wave 4b's screen dither, set through `tuneDither` as `stars({ dither })` sets it). On sliders in
-// the debug menu when `stars` is picked (`src/ui/dials.ts`), each set through `tuneNight`, exactly as `__debug.stars({ tune,
-// counts, tilt, flare })` sets it, so the menu's copied line is that helper's own argument. Feel and look are the owner's:
-// each number starts where the brief says, with its reason beside it, and nobody tunes it by measuring.
+// The night sky's dials: the stars' light, the eye's reach and how many are drawn, the twinkle, the Milky Way's brightness, the
+// towns' glow, each world's tilt of its sky against the galaxy, the flare's moon and how bright a source must look to flare, and
+// the screen's dither (set through `tuneDither`, as `stars({ dither })` sets it). None of them goes by the quality setting: the
+// night is the same sky on Low as on Ultra. On sliders in the debug menu when `stars` is picked (`src/ui/dials.ts`), each set
+// through `tuneNight`, exactly as `__debug.stars({ tune, tilt, flare })` sets it, so the menu's copied line is that helper's own
+// argument. Feel and look are the owner's: each number starts where they set it, or where its reason beside it says, and nobody
+// tunes it by measuring.
 //
 // Pure: no three, no DOM; a node test moves every dial through the real tables.
 import type { DialGroup, DialSet, NumberDial } from '../../ui/dials.ts';
 import { readDials } from '../../ui/dials.ts';
 import { AIR_DIAL_WORLDS } from '../air/airDials.ts';
-import { seedOf } from './starCatalogue.ts';
+import { STAR_MOST, seedOf } from './starCatalogue.ts';
 import { DITHER_RANGE, DITHER_TUNE, tuneDither } from './ditherTune.ts';
 import { spaceStarsGroup } from './spaceStars.ts';
 
 /**
- * The look:
- *   - `stars` 1: the stars' light over their physical light (a star of magnitude m sends the sun's 10^(−0.4 (m + 26.74)));
- *   - `seeing` 0: magnitudes added to the dark-adapted eye's limit (`limitingMag`), so a star shows only where a real eye would
- *     see it against the sky behind it; above nought sees fainter stars, below fewer;
+ * The look (`stars`, `seeing`, `milkyWay` and `count` start where the owner set them by eye):
+ *   - `stars` 8: the stars' light over their physical light (a star of magnitude m sends the sun's 10^(−0.4 (m + 26.74)));
+ *   - `seeing` 3: magnitudes added to the dark-adapted eye's limit (`limitingMag`): at 0 a star shows only where a real eye would
+ *     see it against the sky behind it, above nought sees fainter stars, below fewer;
+ *   - `count` 12,000: the stars drawn, the brightest first, on the ground and in space alike: the whole catalogue (`STAR_MOST`);
  *   - `twinkle` 0.3: the share of a star's light that flickers at the horizon, nought at the zenith and growing with the air it
  *     looks through (the brief's "subtle by default");
  *   - `twinkleRate` 4: flickers a second, about: slow enough to read as a twinkle at sixty frames, not as noise;
- *   - `milkyWay` 1: the band over its physical brightness (the brief's default: seen only on dark nights with the eye open);
+ *   - `milkyWay` 9.5: the band over its physical brightness (1 is a real one's, seen only on dark nights with the eye open);
  *   - `cityGlow` 1: the towns' glow over its start (`CITY_GLOW`);
  *   - `glowHeightM` 0 (small fixes 1, item 3; the cloud-light handoff's doc 07, its quick fix): 0 is today's shape (a band
  *     always brightest at the horizon, its height and width from `CITY_GLOW`'s constants); above nought the lit air's height
@@ -32,10 +33,7 @@ import { spaceStarsGroup } from './spaceStars.ts';
  *     out (`smoothstep(2r, 0, d)` of it), so the near air overhead glows too (Bará et al.: much of a town's sky brightness is
  *     from the air near it).
  */
-export const NIGHT_TUNE = { stars: 1, seeing: 0, twinkle: 0.3, twinkleRate: 4, milkyWay: 1, cityGlow: 1, glowHeightM: 0, glowOverhead: 0 };
-
-/** The stars each tier draws, the brightest first (the brief's 2,000 Low, 4,000 Medium, 8,000 High, 12,000 Ultra). */
-export const STAR_COUNTS = { low: 2000, medium: 4000, high: 8000, ultra: 12000 };
+export const NIGHT_TUNE = { stars: 8, seeing: 3, count: STAR_MOST, twinkle: 0.3, twinkleRate: 4, milkyWay: 9.5, cityGlow: 1, glowHeightM: 0, glowOverhead: 0 };
 
 /**
  * The towns' glow (`cityGlow.ts`), each of `pois.json`'s cities with a reach:
@@ -56,14 +54,14 @@ export const CITY_GLOW = { strength: 6.5e-8, falloff: 2.5, near: 1000, width: 0.
  *     a little less of them than facing the sun);
  *   - `seenFrom` 1 and `seenTo` 8: how bright a source must look on the screen to flare at all and to flare fully, in the
  *     display's own light (1 is white): a sun under the land or a moon in the day's blue flares none, read through the eye;
- *   - `body` 0 (small fixes 1, item 2; the cloud-light handoff's doc 08, step 1): 0 is today's night slot, its disc and glow
- *     sized by SWG's moon slot and its light every body's summed; 1 takes them from the brightest body itself (its disc as its
- *     star system gives it, a moon's whole square, and its own share of the night's light, under an applied star system), so
- *     the seen gate reads that body's real surface brightness and a giant no longer flares at a moon's;
- *   - `maxDeg` 6 (the handoff's start): with `body` at 1, a body whose disc is wider than this many degrees across flares as a
- *     veil only (no core, starburst, streak or ghosts): a point source is wrong past a couple of degrees.
+ *   - `maxDeg` 6 (the cloud-light handoff's doc 08, its start): a night body whose disc is wider than this many degrees across
+ *     flares as a veil only (no core, starburst, streak or ghosts): a point source is wrong past a couple of degrees.
+ *
+ * Under an applied star system the night's flare is the brightest body's own: its disc as its system gives it (a moon's whole
+ * square) and its own share of the night's light, so the seen gate reads that body's real surface brightness and a dim giant never
+ * flares as a bright moon does. A world with no system has SWG's moon for its night.
  */
-export const FLARE_AIR = { moonWeight: 0.7, seenFrom: 1, seenTo: 8, body: 0, maxDeg: 6 };
+export const FLARE_AIR = { moonWeight: 0.7, seenFrom: 1, seenTo: 8, maxDeg: 6 };
 
 /** A world's sky against the galaxy: the galactic pole's tilt off the world's celestial pole and its turn about it, degrees. */
 export interface WorldTilt {
@@ -94,12 +92,11 @@ export function tiltOf(world: string): WorldTilt {
 /** A count every move of a dial adds to, so the sky reads its numbers again only when one moved. */
 export const NIGHT_STATE = { version: 0 };
 
-/** The ranges every number of `tuneNight` is held to, the sliders' and the console's alike. */
+/** The ranges every number of `tuneNight` is held to, the sliders' and the console's alike (`count` to what the catalogue holds). */
 export const NIGHT_TUNE_RANGE = {
-  tune: { stars: [0, 8], seeing: [-3, 3], twinkle: [0, 1], twinkleRate: [0.5, 12], milkyWay: [0, 50], cityGlow: [0, 20], glowHeightM: [0, 5000], glowOverhead: [0, 1] },
-  counts: { low: [0, 12000], medium: [0, 12000], high: [0, 12000], ultra: [0, 12000] },
+  tune: { stars: [0, 32], seeing: [-3, 8], count: [0, STAR_MOST], twinkle: [0, 1], twinkleRate: [0.5, 12], milkyWay: [0, 50], cityGlow: [0, 20], glowHeightM: [0, 5000], glowOverhead: [0, 1] },
   tilt: { tiltDeg: [0, 180], nodeDeg: [0, 360] },
-  flare: { moonWeight: [0, 1.5], seenFrom: [0.05, 20], seenTo: [0.1, 100], body: [0, 1], maxDeg: [1, 20] },
+  flare: { moonWeight: [0, 1.5], seenFrom: [0.05, 20], seenTo: [0.1, 100], maxDeg: [1, 20] },
 } as const;
 
 /** Hold a number to a range; words when it was held or refused. */
@@ -114,13 +111,13 @@ function held(path: string, v: unknown, r: readonly [number, number], said: stri
 }
 
 /**
- * Set the night sky's dials from the console's argument (`{ tune: { stars, seeing, twinkle, twinkleRate, milkyWay, cityGlow,
- * glowHeightM, glowOverhead }, counts: { low, medium, high, ultra }, tilt: { <world>: { tiltDeg, nodeDeg } }, flare: {
- * moonWeight, seenFrom, seenTo, body, maxDeg } }`): each held to its range, words for anything held or refused.
+ * Set the night sky's dials from the console's argument (`{ tune: { stars, seeing, count, twinkle, twinkleRate, milkyWay,
+ * cityGlow, glowHeightM, glowOverhead }, tilt: { <world>: { tiltDeg, nodeDeg } }, flare: { moonWeight, seenFrom, seenTo, maxDeg
+ * } }`): each held to its range, words for anything held or refused.
  */
 export function tuneNight(o: Record<string, unknown>): string[] {
   const said: string[] = [];
-  const flat = (section: 'tune' | 'counts' | 'flare', table: Record<string, number>): void => {
+  const flat = (section: 'tune' | 'flare', table: Record<string, number>): void => {
     const part = o[section];
     if (part === undefined) return;
     if (!part || typeof part !== 'object') {
@@ -134,11 +131,10 @@ export function tuneNight(o: Record<string, unknown>): string[] {
         continue;
       }
       const h = held(`${section}.${k}`, v, range[k], said);
-      if (h !== null) table[k] = section === 'counts' ? Math.round(h) : h;
+      if (h !== null) table[k] = k === 'count' ? Math.round(h) : h;
     }
   };
   flat('tune', NIGHT_TUNE);
-  flat('counts', STAR_COUNTS);
   flat('flare', FLARE_AIR);
   const tilt = o.tilt;
   if (tilt !== undefined) {
@@ -166,17 +162,11 @@ export function tuneNight(o: Record<string, unknown>): string[] {
   return said;
 }
 
-/** The count a tier draws (`TIER_NAMES`' index 0 to 3; anything else, a custom set of settings, High's). */
-export function countOfTier(tier: number): number {
-  const c = tier === 0 ? STAR_COUNTS.low : tier === 1 ? STAR_COUNTS.medium : tier === 3 ? STAR_COUNTS.ultra : STAR_COUNTS.high;
-  return c < 0 ? 0 : c > 12000 ? 12000 : Math.round(c);
-}
-
 // ---------------------------------------------------------------- the dials
 
-function dial(section: 'tune' | 'counts' | 'flare', k: string, label: string, step: number, unit: string, note: string): NumberDial {
+function dial(section: 'tune' | 'flare', k: string, label: string, step: number, unit: string, note: string): NumberDial {
   const r = (NIGHT_TUNE_RANGE[section] as Record<string, readonly [number, number]>)[k];
-  const table = (section === 'tune' ? NIGHT_TUNE : section === 'counts' ? STAR_COUNTS : FLARE_AIR) as Record<string, number>;
+  const table = (section === 'tune' ? NIGHT_TUNE : FLARE_AIR) as Record<string, number>;
   return { kind: 'number', key: `${section}.${k}`, label, note, min: r[0], max: r[1], step, unit, get: () => table[k], set: (v) => tuneNight({ [section]: { [k]: v } }) };
 }
 
@@ -189,29 +179,20 @@ function groups(): DialGroup[] {
   const out: DialGroup[] = [
     {
       title: 'The stars',
-      note: "Each system's own field (src/sky/night/starCatalogue.ts), at its physical light, seen only where a dark-adapted eye would see it against the sky behind it.",
+      note: "Each system's own field (src/sky/night/starCatalogue.ts), seen only where the eye reaches it against the sky behind it. The same on every quality setting, on the ground and in space.",
       dials: [
         dial('tune', 'stars', 'Star brightness', 0.05, '×', "The stars' light over their physical light: 1 is a real sky's."),
-        dial('tune', 'seeing', 'Eye reaches', 0.1, 'mag', "Magnitudes added to what a dark-adapted eye sees against the sky (Schaefer's limit): above nought shows fainter stars."),
+        dial('tune', 'seeing', 'Eye reaches', 0.1, 'mag', "Magnitudes added to what a dark-adapted eye sees against the sky (Schaefer's limit): 0 a real eye's, above nought shows fainter stars and shows them sooner after dusk."),
+        dial('tune', 'count', 'Stars drawn', 500, '', 'The brightest of the 12,000 a sky holds: fewer leaves the faintest out. Moving it builds nothing.'),
         dial('tune', 'twinkle', 'Twinkle', 0.05, '', "The share of a star's light that flickers at the horizon, none at the zenith: 0.3 is subtle."),
         dial('tune', 'twinkleRate', 'Twinkle speed', 0.5, '/s', 'Flickers a second, about.'),
-      ],
-    },
-    {
-      title: 'The stars a tier draws',
-      note: 'The brightest of one buffer of 12,000: a tier moved changes a count, nothing is built.',
-      dials: [
-        dial('counts', 'low', 'Low', 500, '', 'Stars drawn on Low (the brief: 2,000).'),
-        dial('counts', 'medium', 'Medium', 500, '', 'Stars drawn on Medium (4,000).'),
-        dial('counts', 'high', 'High', 500, '', 'Stars drawn on High and on settings of your own (8,000).'),
-        dial('counts', 'ultra', 'Ultra', 500, '', 'Stars drawn on Ultra (12,000).'),
       ],
     },
     {
       title: 'The Milky Way and the towns',
       note: "The band is the galaxy map's disc seen from the system's place (src/sky/night/galaxyDensity.ts); the towns are pois.json's cities.",
       dials: [
-        dial('tune', 'milkyWay', 'Milky Way brightness', 0.1, '×', "The band over its physical brightness (1): under SWG's moon, which is up all night, it is faint, as a real one is under a full moon."),
+        dial('tune', 'milkyWay', 'Milky Way brightness', 0.1, '×', "The band over its physical brightness: 1 is a real one's, faint under a moon."),
         dial('tune', 'cityGlow', 'Town glow', 0.1, '×', "The towns' glow low over the horizon toward them, which hides the faint stars there: 1 makes the horizon inside Mos Eisley about one and a half moonlit skies, and a sixth of that from 2 km."),
         // Small fixes 1, item 3.
         dial('tune', 'glowHeightM', 'Town glow: lit air height', 50, 'm', "0 today's shape: a band brightest at the horizon at any distance. Above nought the height of the lit air over a town, which shapes the glow as a dome: tall over a near town, low over a far one (about 2,000 m is the handoff's guess)."),
@@ -222,14 +203,12 @@ function groups(): DialGroup[] {
     spaceStarsGroup(),
     {
       title: 'The flare under our sky',
-      note: 'Follows the sun discs, and the moon at night, through the eye.',
+      note: "Follows the sun discs, and at night the brightest body up at its own size and light, through the eye.",
       dials: [
         dial('flare', 'moonWeight', "The moon's flare", 0.05, '×', "The moon's flare against the sun's."),
         dial('flare', 'seenFrom', 'Flares from', 0.05, '×', 'How bright a source must look on the screen to flare at all (1 is white).'),
         dial('flare', 'seenTo', 'Flares fully at', 0.5, '×', 'How bright it must look to flare fully.'),
-        // Small fixes 1, item 2.
-        dial('flare', 'body', 'Night flare from the body', 1, '', "0 today: the night's flare sized by SWG's moon and lit by every body together. 1: by the brightest body's own size and light, so a dim giant no longer flares like a bright moon."),
-        dial('flare', 'maxDeg', 'Veil only past', 0.5, '°', 'With the dial above at 1: a body whose disc is wider than this flares as a soft veil only, no ghosts, starburst or streak.'),
+        dial('flare', 'maxDeg', 'Veil only past', 0.5, '°', 'Under a star system: a night body whose disc is wider than this flares as a soft veil only, no ghosts, starburst or streak.'),
       ],
     },
     {

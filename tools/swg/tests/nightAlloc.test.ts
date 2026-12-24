@@ -51,7 +51,7 @@ const run = () =>
 // (the fixer of pass 2, wave 6) two waves of six, so the suite keeps to six node processes at once on the owner's machine
 const all: Answer[] = [];
 for (let wave = 0; wave < 2; wave++) all.push(...(await Promise.all(Array.from({ length: 6 }, () => run()))));
-ok(all.every((a) => a.towns === 3 && a.stars === 8000), "each child stood a real night: three towns and the default tier's 8,000 stars");
+ok(all.every((a) => a.towns === 3 && a.stars === 12000), 'each child stood a real night: three towns and all 12,000 stars');
 // (the fixer of pass 2, wave 6) and half its frames under an applied system, the stars turned about the world's own axis
 ok(all.every((a) => a.appliedFrames > 0), "each child turned the stars about an applied system's own axis in some of its frames (the Tatoo draft's celestial frame turning about its pole)");
 // (small fixes 1, items 2 and 3) and some under the night slot from the brightest body and the towns' dome

@@ -8404,11 +8404,11 @@ class App {
         return { ...(said.length ? { said } : {}), held: EYE_HOLD.held, ...report };
       },
       /**
-       * The night sky (pass 2, wave 3, `src/sky/night/`): `stars()` says what this world's night draws (its system, the stars a
-       * tier draws and how faint they reach, the band's bake, the sky's turn, the towns' glow) with the dials and the line that
-       * keeps them; `stars({ tune, counts, tilt, flare })` moves the dials as the debug menu's `stars` sliders do; `stars({ shape
-       * })` the galaxy's shape the map's disc and the band both read; `await stars({ band: true })` reads the band back and holds
-       * a few texels to the density's own sums. WebGPU's under our sky.
+       * The night sky (`src/sky/night/`): `stars()` says what this world's night draws (its system, the stars it draws and how
+       * faint they reach, the band's bake, the sky's turn, the towns' glow) with the dials and the line that keeps them; `stars({
+       * tune, tilt, flare })` moves the dials as the debug menu's `stars` sliders do; `stars({ shape })` the galaxy's shape the
+       * map's disc and the band both read; `await stars({ band: true })` reads the band back and holds a few texels to the
+       * density's own sums. WebGPU's under our sky.
        */
       stars: (o?: Record<string, unknown>) => starsConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, planet: this.world.planet?.id ?? null, night: this.world.skyNight }, o),
       /**

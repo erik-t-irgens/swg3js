@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { AIR, AIR_UNITS } from '../../../src/sky/air/airApi.ts';
 import { sceneUnits } from '../../../src/sky/air/airTwin.ts';
+import { bodyDiscRadius } from '../../../src/core/fx/flareMath.ts';
 import type { FxSkyLight } from '../../../src/core/fx/lensFlare.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -21,7 +22,7 @@ const { NightSky, NIGHT_IN } = await import('../../../src/sky/night/nightGpu.ts'
 const { airFlareDiscs, airFlareLights, AIR_FLARE_IN, openFlareSeen } = await import('../../../src/sky/night/flareSources.ts');
 // Small fixes 1, items 2 and 3: the night slot from the brightest body (its own size and share) and the towns' dome, each in
 // a stretch of the frames below.
-const { FLARE_AIR, NIGHT_TUNE } = await import('../../../src/sky/night/nightTune.ts');
+const { NIGHT_TUNE } = await import('../../../src/sky/night/nightTune.ts');
 let bodyFrames = 0;
 let domeFrames = 0;
 
@@ -130,10 +131,9 @@ function frame(): void {
   }
   if (NIGHT_TUNE.glowHeightM > 0) domeFrames++;
   night.frame();
-  // Small fixes 1, item 2: the night slot from the brightest body (a size of its own, a share of the light) in every other
-  // stretch of 4,096 frames, the giant's veil among them.
+  // The night slot from the brightest body (a size of its own, a share of the light) in every other stretch of 4,096 frames, the
+  // giant's veil among them, and SWG's moon, as on a world with no applied system, in the rest.
   if ((st[0] & 4096) !== 0) {
-    FLARE_AIR.body = 1;
     f.nightSizeDeg = 2 + 70 * s * s;
     f.nightShare = 0.2 + 0.5 * c * c;
     // (the moon wave: its way to its star turning, which the night slot hands the flare's lit read)
@@ -142,7 +142,6 @@ function frame(): void {
     f.nightLit.z = s;
     bodyFrames++;
   } else {
-    FLARE_AIR.body = 0;
     f.nightSizeDeg = 0;
     f.nightShare = 1;
   }
@@ -157,6 +156,9 @@ function frames(n: number): void {
 }
 try {
   new Function('f', '%NeverOptimizeFunction(f)')(frames);
+  // The disc's rule is left out of line in every process, as the compiler left it in about one in thirty: a night slot that called
+  // it made 24 bytes a frame there and none in the rest, so the check passed or not by luck. `writeSlot` works the sum in place.
+  new Function('f', '%NeverOptimizeFunction(f)')(bodyDiscRadius);
 } catch {
   // Without the flag the loop is left to the compiler.
 }

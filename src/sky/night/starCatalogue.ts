@@ -8,21 +8,21 @@
 //   - **How bright**: each a luminosity from a luminosity function (`CATALOGUE.lf`), so its brightness by its distance ranks
 //     it among the others; the brightest `STAR_MOST` kept, and each given the magnitude its rank has under a real sky's
 //     counts (`CATALOGUE.counts`: about three times as many stars a magnitude fainter, the twelve-thousandth at 6.8, a dark
-//     site's naked-eye limit), so a tier's count reaches the magnitude a real eye's would.
+//     site's naked-eye limit), so any count drawn reaches the magnitude a real sky's would.
 //   - **What colour**: a temperature by its luminosity (blue and red giants among the bright, white and yellow stars between,
 //     orange dwarfs among the faint), each seeded, through `stars.ts`'s black body.
 //   - **How big**: a soft card of 2 to 3 pixels across (its half-power width), wider as it is brighter and a little wider as
 //     it is cooler, its light the same whatever its size.
 //
-// The quality tiers draw the brightest 2,000 (Low), 4,000 (Medium), 8,000 (High) or 12,000 (Ultra) of one buffer
-// (`nightTune.ts`'s counts), so a tier moved changes a count and builds nothing.
+// The night draws the brightest `NIGHT_TUNE.count` of one buffer (`nightTune.ts`; all of it to start, on every quality setting),
+// so the dial moved changes a count and builds nothing.
 //
 // Pure: no three, no DOM; the node test imports it. Worked once a system behind the loading screen (and kept for the session).
 
 import { densityOf, NUM_OPS, hash2Number, numberParams, seeded, type DensityOut, type DensityParams } from './galaxyDensity.ts';
 import { starLinear } from '../stars.ts';
 
-/** The most stars a sky draws (Ultra's), and so the buffers' size. */
+/** The stars a sky holds, the most it draws, and so the buffers' size. */
 export const STAR_MOST = 12000;
 
 /**
@@ -53,7 +53,7 @@ export interface StarCatalogue {
   readonly star: Float32Array;
   readonly tint: Float32Array;
   readonly size: Float32Array;
-  /** The magnitude each tier's count reaches to, by count. */
+  /** The magnitudes of the first star and the last. */
   readonly brightest: number;
   readonly faintest: number;
   /** How the draw went, for the console. */
@@ -205,7 +205,7 @@ export function catalogueOf(key: string, place: { x: number; y: number; z: numbe
   return cat;
 }
 
-/** The magnitude of the faintest star a tier's count draws. */
+/** The magnitude of the faintest star a count draws. */
 export function faintestOf(cat: StarCatalogue, count: number): number {
   const n = Math.max(1, Math.min(cat.count, Math.round(count)));
   return cat.star[(n - 1) * 4 + 3];

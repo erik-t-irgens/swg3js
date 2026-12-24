@@ -33,8 +33,11 @@ const { nightPlaceOf } = await import('../../../src/sky/night/nightPlace.ts');
 const { systemOf, systemPlace } = await import('../../../src/data/galaxy.ts');
 const { bandRay, bandUvOf, numberParams, BAND_SIZE } = await import('../../../src/sky/night/galaxyDensity.ts');
 const { SPACE_EYE, EYE_IN } = await import('../../../src/sky/exposure/eyeRun.ts');
-const { nightDialSet, movedLine, resetDials } = await import('../../../src/sky/night/nightTune.ts').then(async (m) => ({ nightDialSet: m.nightDialSet, ...(await import('../../../src/ui/dials.ts')) }));
+const { nightDialSet, tuneNight, movedLine, resetDials } = await import('../../../src/sky/night/nightTune.ts').then(async (m) => ({ nightDialSet: m.nightDialSet, tuneNight: m.tuneNight, ...(await import('../../../src/ui/dials.ts')) }));
 const { starsConsole } = await import('../../../src/sky/night/nightConsole.ts');
+// The set asked for before anything below moves a dial: its starts are what the game starts at.
+nightDialSet();
+const DAZZLE_AT_START = S.SPACE_STARS.dazzle;
 
 const renderer: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, compileAsync: () => Promise.resolve(), reversedDepthBuffer: true };
 const deg = (r: number) => (r * 180) / Math.PI;
@@ -224,6 +227,20 @@ for (const [name, zone, world] of cases) {
   S.tuneSpaceStars({ ours: 1 });
   night.frame();
   ok(night.group.visible === true && r.turn.about.startsWith('none'), 'and back on, drawn; its turn is none');
+  // the stars drawn, their light and the eye's reach are the ground's own numbers, taken by both nights each frame
+  AIR.tables = saved;
+  const ground = new NightSky(renderer, { planet: 'endor', key: at.key, placeOf: at.placeOf }) as Any;
+  const both = [night, ground];
+  f.level = 1e-6;
+  for (const n of both) n.frame();
+  ok(both.every((n) => n.stars.geometry.instanceCount === 12000 && n.u.look.x === 8 && n.u.look.y === 3 && n.u.units.x === 9.5) && night.u.eye.y === S.SPACE_STARS_OUT.limit + 3, 'in space and on the ground alike: all 12,000 stars at 8 times their light, the eye reaching 3 magnitudes further, the Milky Way at 9.5');
+  tuneNight({ tune: { count: 5000 } });
+  for (const n of both) n.frame();
+  const few = both.map((n) => n.stars.geometry.instanceCount);
+  tuneNight({ tune: { count: 12000 } });
+  for (const n of both) n.frame();
+  ok(few.join() === '5000,5000' && both.every((n) => n.stars.geometry.instanceCount === 12000), "the one count dial sets both nights' stars at their next frame, and back");
+  ground.dispose();
   night.dispose();
   AIR.tables = saved;
 }
@@ -257,9 +274,16 @@ for (const [name, zone, world] of cases) {
     for (let i = 0; i < 600; i++) S.spaceStarsRun();
     return { gain: O.gain, limit: O.limit, stops: O.stops, cd: O.cd };
   };
+  // The start, nothing moved: the sky is the darkest night's into the sun, at a sunlit planet and away from both alike.
+  ok(DAZZLE_AT_START === 0 && S.SPACE_STARS.dazzle === 0, 'the dazzle starts at none');
+  look(0, 0, -1);
+  const startSun = settle();
+  look(pd.x, pd.y, pd.z);
+  const startPlanet = settle();
   S.tuneSpaceStars({ dazzle: 1 });
   look(0, 0, 1); // away from the sun and the planet
   const away = settle();
+  ok([startSun, startPlanet].every((v) => Math.abs(v.limit - 7.93) < 0.01 && v.limit >= away.limit - 1e-9 && v.gain > 0.999 * away.gain && Number.isFinite(v.gain)), `at the start the sun on the screen and a sunlit planet filling the view hide no star: seen to magnitude ${startSun.limit.toFixed(2)} and ${startPlanet.limit.toFixed(2)}, as looking away from both`);
   look(0, 0, -1); // into the sun
   const sun = settle();
   look(pd.x, pd.y, pd.z); // at the lit planet
@@ -290,7 +314,7 @@ for (const [name, zone, world] of cases) {
 {
   const said = S.tuneSpaceStars({ ours: false, nebula: 9, dazzle: -1, nope: 1 });
   ok(S.SPACE_STARS.ours === 0 && S.SPACE_STARS.nebula === 4 && S.SPACE_STARS.dazzle === 0 && said.some((s: string) => /nope/.test(s)) && said.some((s: string) => /held to 4/.test(s)), `the console's numbers are held to their ranges, a switch takes a yes or no (${said.join('; ')})`);
-  S.tuneSpaceStars({ ours: 1, nebula: 1, dazzle: 1 });
+  S.tuneSpaceStars({ ours: 1, nebula: 1, dazzle: 0 });
   const set = nightDialSet();
   const group = set.groups.find((g: Any) => g.title === 'The stars in space');
   ok(!!group && group.dials.length === 3 && group.dials[0].kind === 'choice' && group.dials[0].get() === 'ours', "the `stars` sliders carry the group: ours or SWG's, the dazzle, the nebula");
@@ -299,12 +323,12 @@ for (const [name, zone, world] of cases) {
   const line = movedLine(set);
   ok(S.SPACE_STARS.ours === 0 && /^__debug\.stars\(/.test(line) && /space/.test(line), `moved on the sliders, the copied line keeps them: ${line}`);
   resetDials(set);
-  ok(S.SPACE_STARS.ours === 1 && S.SPACE_STARS.nebula === 1 && S.SPACE_STARS.dazzle === 1, 'reset, each at its start');
+  ok(S.SPACE_STARS.ours === 1 && S.SPACE_STARS.nebula === 1 && S.SPACE_STARS.dazzle === 0, 'reset, each at its start: ours, the nebula as SWG paints it, no dazzle');
   // the copied line run as he pastes it, into the console's own helper
   let r: Any = null;
   new Function('__debug', line)({ stars: (o: unknown) => (r = starsConsole({ webgpu: true, ours: true, space: true, planet: 'space_endor', night: null }, o as Any)) });
   ok(S.SPACE_STARS.ours === 0 && S.SPACE_STARS.nebula === 0.25 && r.dials.space.nebula === 0.25 && r.why === 'no night made yet for this zone', 'the copied line pasted into the console sets them again (the helper\'s own argument), and a zone with no night says so');
-  S.tuneSpaceStars({ ours: 1, nebula: 1, dazzle: 1 });
+  S.tuneSpaceStars({ ours: 1, nebula: 1, dazzle: 0 });
 }
 
 // ---------------------------------------------------------------- 6. the switch off is today's zone (the game hands these over: pinned as text)
