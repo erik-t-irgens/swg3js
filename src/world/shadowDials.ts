@@ -15,7 +15,7 @@ import { SHADOW_PASS_TUNE, tuneShadowPass } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, softShare, tuneShadowSplits } from './shadowSplits.ts';
 
 /** Where a map ends or how soft it is, set through `tuneShadowSplits` as the console's line writes it (`{ splits: { nearReach: 16 } }`). */
-function splitDial(k: 'nearReach' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
+function splitDial(k: 'nearReach' | 'nearReachRiding' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
   return { kind: 'number', key: `splits.${k}`, label, note, min, max, step, unit: 'm', get: () => SHADOW_SPLIT_TUNE[k], set: (v) => tuneShadowSplits({ [k]: v }), text };
 }
 
@@ -52,9 +52,10 @@ function dial(k: 'fastMover' | 'coverDeep', label: string, min: number, max: num
 const SHADOW_GROUPS: DialGroup[] = [
   {
     title: 'How far each shadow map reaches, and how soft',
-    note: 'Three maps of the same size share the shadow distance: the nearer a map ends, the sharper its shadows. The near map ends at its own reach whatever the Shadow distance on the Graphics page, so near shadows stay sharp at any range; the middle map ends where the near reach and the distance meet on a log scale unless you give it a reach; the far map takes the rest. The page\'s Shadow softness is multiplied by each map\'s share.',
+    note: 'Three maps of the same size share the shadow distance: the nearer a map ends, the sharper its shadows. The near map ends at its own reach whatever the Shadow distance on the Graphics page (held to half of it), so near shadows stay sharp at any range; the middle map ends where the near reach and the distance meet on a log scale unless you give it a reach; the far map takes the rest. The page\'s Shadow softness is multiplied by each map\'s share.',
     dials: [
       splitDial('nearReach', 'Near map ends at', 2, 60, 1, 'Metres from your eye. 16 m is about 2 cm a texel at 2048: crisp. Larger keeps more ground sharp and each texel coarser.'),
+      splitDial('nearReachRiding', 'Near map ends at, riding', 2, 60, 1, 'The same while you ride a ship or a speeder; it changes as you get in and as you leave, never with the zoom. 30 m holds a whole X-wing seen from behind, so its wings shade each other sharply; the ground\'s shadows beside it are then about half as sharp as on foot, and those further off (other ships too) about a third softer. 16 is as on foot.'),
       splitDial('midReach', 'Middle map ends at', 0, 400, 5, 'Metres; 0 is the near reach and the distance met halfway on a log scale (about 72 m at the default 320 m, 113 m at 800).', (v) => (v > 0 ? `${v} m` : 'automatic')),
       softDial(0, 'Near softness share', 'Times the page\'s softness, in the near map\'s own fine texels.'),
       softDial(1, 'Middle softness share', 'Times the page\'s softness, in the middle map\'s texels.'),
