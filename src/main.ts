@@ -32252,7 +32252,8 @@ class App {
    * imported model taken down, every tier filed again (`refilePlaced` with `force`, as Fold now does, so no folded copy still
    * draws with what is let go), the imports' two packs let go and both folders read again (the file names carry their
    * content's hash, so a model made again is fetched afresh), the pictures their records borrow in hand, the rows stood again
-   * and the world round the eye waited for, whatever that builds built behind the screen. Answers what it came to.
+   * and the world round the eye waited for, then the landmarks, which went with the packs, stood again over what stands now,
+   * whatever that builds built behind the screen. Answers what it came to.
    */
   private async editorReloadImports(): Promise<string> {
     if (!import.meta.env.DEV) return "the editor is the dev server's";
@@ -32274,6 +32275,7 @@ class App {
       const builds = this.permanent.resync();
       ls.update(this.player.worldPos, this.world.cameraRoom.building);
       await this.dressingFiled(this.dressingWait(builds));
+      await this.world.standLandmarks();
       for (const s of this.permanent.standing) if (imported(s.row)) stood++;
     });
     return `imports reloaded: ${models} model${models === 1 ? '' : 's'} in the two folders, ${down} row${down === 1 ? '' : 's'} taken down and ${stood} stood again, ${r?.compiled ?? 0} programs built behind the screen, ${r?.ms ?? 0} ms`;

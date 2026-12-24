@@ -8221,9 +8221,13 @@ export class World {
   /**
    * The imports' packs let go (their materials out of the world's sets, then disposed) and forgotten by the streamer, so the
    * next `importsPack` reads both folders again: the editor's Reload imports, after it has taken every imported row down and
-   * filed the tiers again (`refilePlaced`), so nothing standing still draws with what is let go.
+   * filed the tiers again (`refilePlaced`), so nothing standing still draws with what is let go. The landmarks go first: their
+   * far meshes draw with the packs' own pictures, and drawn once more after the packs went they would make each picture again
+   * with nothing in it. Whoever lets the imports go in a world that stands on stands the landmarks again (`standLandmarks`); as
+   * a world goes they are gone already, and this is nothing.
    */
   releaseImports(): void {
+    this.dropLandmarks();
     this.importsAsk = null;
     const r = this.importsReady;
     this.imports = null;
