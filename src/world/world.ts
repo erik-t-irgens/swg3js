@@ -103,7 +103,7 @@ import { GROUND_DRAW_TUNE, NO_SHIFT, groundChunkAt, groundChunkOrigin, groundShi
 import { PICTURES_NOT_LOADED, appendLending, arrivalAsks, baseFamilyId, familyOfKey, groundPacksOf, lendInto, lentAnswer, lentPackDir, lentPacksOf, lentPicturesOf, loadLentTable, notGroundPack, planLending, shadersTiled, undrawnLent, type LendPlan, type LentFetch, type LentTable } from './lentGround.ts';
 import { AssetPack, lowerLevels, normalYOf, type Layout, type LoadedModel, type PackModelDef } from './assetPack';
 import { OUTPOSTS } from '../data/outposts';
-import { Group, groups, RAPIER as R } from '../core/physics';
+import { Group, groups, RAPIER as R, STILL } from '../core/physics';
 import { CHUNK_SIZE, chunkHeightfield, familyKeepFor, FAR_TILE_DROP, Terrain } from './terrain';
 import { HORIZON_TUNE, HoleGrid, RingHole, SKY_BASE, ringCardSurface, ringHoleMoved } from './horizon/horizonMath.ts';
 import { FarSea, HorizonFollow, applyFollow } from './horizon/horizonSea.ts';
@@ -3010,7 +3010,7 @@ export class World {
       if (!pos || !idx) continue;
       const vertices = new Float32Array(pos.array as ArrayLike<number>);
       const indices = new Uint32Array(idx.array as ArrayLike<number>);
-      const desc = R.ColliderDesc.trimesh(vertices, indices).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.8);
+      const desc = R.ColliderDesc.trimesh(vertices, indices).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.8).setCollisionGroups(STILL.any);
       this.structureColliders.push(this.physics.world.createCollider(desc));
     }
   }
@@ -11429,7 +11429,7 @@ export class World {
         nest: {
           scene: this.scene,
           physics: this.physics,
-          outdoorGroups: () => groups(Group.exterior, Group.all),
+          outdoorGroups: () => STILL.outside,
           forget: (mats) => this.forgetMaterials(mats),
           prepare: (root) => this.prepareActor(root),
           markActor,
@@ -13338,7 +13338,7 @@ export class World {
     return this.physics.pointInSolid(x, y, z);
   }
 
-  /** A collider that is part of the world rather than of something that moves. */
+  /** A collider that is part of the world rather than of something that moves (so never a hull's simple outline, which rides the hull's body, though the outdoor rays through this name no group). */
   private static readonly staticOnly = (c: R.Collider): boolean => {
     const body = c.parent();
     return !body || body.isFixed();

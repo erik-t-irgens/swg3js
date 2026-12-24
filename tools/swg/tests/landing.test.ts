@@ -3,7 +3,7 @@
 // pack is read, and the hull shapes stand in for the kinds the game has rather than naming any.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LANDING, SHIP_GROUND, catchDistance, fitFloor, floorUnder, heldPose, landingFoot, landingLiquid, landingLiquidNote, planeTilt, planeUp, planeY, restPose, settleEase, withFilter, type FloorPlane } from '../../../src/vehicles/landing.ts';
+import { LANDING, SHIP_GROUND, catchDistance, fitFloor, floorOut, floorUnder, heldPose, landingFoot, landingLiquid, landingLiquidNote, planeTilt, planeUp, planeY, restPose, settleEase, withFilter, type FloorPlane } from '../../../src/vehicles/landing.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -68,6 +68,23 @@ function samples(a: number, b: number, c: number, x = 0, z = 0, r = 4): THREE.Ve
   ok(catchDistance(0) === LANDING.reach && catchDistance(-5) === LANDING.reach, '1b: a hull barely moving is caught at its reach');
   ok(near(catchDistance(60), 60 * LANDING.catchLead), `1b: a fast fall is caught further out (${catchDistance(60)} m)`);
   ok(catchDistance(200) > 200 / 60, '1b: and always further than one step of that fall');
+}
+
+// --- 1c: the floor out to a sample, and an edge on the way ------------------------------------------
+{
+  const out = (floor: (z: number) => number, far = 18) => floorOut((_x, z) => floor(z), { x: 0, z: 0 }, floor(0), 0, 1, far);
+  // Slopes and uneven ground are read at their end, as they always were.
+  ok(out(() => 5) === 5 && near(out((z) => -z / 4), -4.5) && near(out((z) => z), 18), '1c: level ground, a slope down and a steep one up are read where the sample stands');
+  const rough = (z: number) => -z / 5 + 0.25 * Math.sin(z);
+  ok(near(out(rough), rough(18)), '1c: so is a slope with humps on it');
+  // A drop on the way is an edge, however gently it falls away over the whole of it: 6 m in 18 is 18 degrees.
+  for (const drop of [60, 6, 3, 1.5]) ok([1, 5.9, 11, 17].every((edge) => out((z) => (z < edge ? 0 : -drop)) === -Infinity), `1c: a deck ${drop} m up ends before the sample, and the ground under it is not read`);
+  ok(out((z) => (z < 5 ? 0 : -Infinity)) === -Infinity && out((z) => (z > 5 && z < 9 ? -Infinity : 0)) === -Infinity, '1c: nor is a floor past a hole');
+  // What stands on the floor is not its edge, on the way or at the end; nor is a kerb.
+  ok(out((z) => (z > 4 && z < 8 ? 3 : 0)) === 0 && out((z) => (z > 16 ? 3 : 0)) === 3 && out((z) => (z < 9 ? 0 : -0.5)) === -0.5, '1c: a crate or a railing on the way is no edge, and neither is a kerb');
+  let looks = 0;
+  floorOut(() => (looks++, 0), { x: 0, z: 0 }, 0, 0, 1, 1200);
+  ok(looks > 8 && looks <= 32, `1c: and a hull of two kilometres takes ${looks} looks, not hundreds`);
 }
 
 // --- 2: the floor fitted to the samples -----------------------------------------------------------

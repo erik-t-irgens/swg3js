@@ -166,7 +166,8 @@ function use(T: Any, how: How): Seen {
     ...more,
   });
   const bodies = how.ahead ? [body('ahead', 0.3, -6), body('behind', 0, 5), body('beside', 2, -1), body('dead', 0, -4, { dead: true }), body('turret', -0.5, -5, { slow: undefined, holdAt: undefined, knock: undefined })] : [];
-  const vehicle = (name: string, x: number, z: number): Any => ({ name, pos: new THREE.Vector3(x, 0, z), body: { mass: () => 900, applyImpulse: (i: Any) => did('shove', name, v(i)) } });
+  // `takeHold`: a hull left standing takes hold of its walls again before a shove (`Vehicle.takeHold`), which the code before had not.
+  const vehicle = (name: string, x: number, z: number): Any => ({ name, pos: new THREE.Vector3(x, 0, z), takeHold: () => {}, body: { mass: () => 900, applyImpulse: (i: Any) => did('shove', name, v(i)) } });
   const mine = vehicle('mine', 1, 1);
   const hull = new THREE.Matrix4().makeRotationY(0.7).setPosition(400, 90, -250);
   const player: Any = {

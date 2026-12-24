@@ -401,13 +401,13 @@ const walkedRows = [...fileRows.rows].filter(([, s]) => s === false).map(([t]) =
   pin(main, /const res = await fetchPublic\(SOLID_FILE, \{ cache: 'no-store' \}, import\.meta\.env\.BASE_URL\);\s*if \(!res\) return;\s*const type = res\.headers\.get\('content-type'\) \?\? '';\s*if \(!res\.ok \|\| !\(type\.includes\('json'\) \|\| type\.includes\('text\/plain'\)\)\) return;\s*const read = readSolidFile\(await res\.text\(\)\);[\s\S]{0,200}?setSolidRows\(read\.rows\);/, 'as a public file the build ships, its kind of answer asked (a page handed back for a missing file is no rows), its rows made the rules');
   pin(world, /if \(layout && this\.solidFileReady\) \{\s*await Promise\.race\(\[this\.solidFileReady, new Promise<void>\(\(r\) => setTimeout\(r, 4000\)\)\]\);\s*if \(token !== this\.loadToken\) return null;\s*\}\s*\/\/ Snapshot objects stream in/, 'an arrival waits for it a moment before its streamer makes a collider');
   pin(nav, /if \(walkThrough\.has\(o\.template\)\) \{\s*walkedThrough\+\+;\s*continue;\s*\}/, "the bake leaves out every copy of a template the file walks through");
-  pin(nav, /export function readGlbTriangles\(file, skip = isFallingWaterShader\)/, 'and every falling-water piece');
+  pin(nav, /export function readGlbTriangles\(file, skip = isFallingWaterShader, pose = null\)/, 'and every falling-water piece');
   pin(cli, /const walkThrough = walkThroughTemplates\(\);\s*let built = 0;/, 'the navgrid command reads the file once');
   // Moved on purpose by Map-maker II's fifth wave: the key and the bake take the world's committed edit files beside the set.
   pin(cli, /gridLayoutStale\(there, packDir, manifest, walkThrough, gridEditsOf\(planet, undefined, packDir\)\)/, 'its resumed run asks the same key status asks');
   pin(cli, /const edits = gridEditsOf\(planet, undefined, packDir\);\s*const layoutKey = layoutKeyOf\(packDir, walkThrough, edits\);\s*const grid = await buildNavGrid\(packDir, \{ cell, slope, walkThrough, edits,/, 'and it keys and bakes over the one set it read');
   pin(cli, /const navStale = gridLayoutStale\(navGrid, packDir, manifest, statusWalkThrough, gridEditsOf\(planet, undefined, packDir\)\);/, '`status` asks for a grid again when what the file reaches of a world moves');
-  pin(pack, /'src\/world\/walkThrough\.ts'\]/, "the launcher's release carries the reader the bake imports");
+  pin(pack, /'src\/world\/walkThrough\.ts'[,\]]/, "the launcher's release carries the reader the bake imports");
 }
 
 console.log(`\n${passed} checks passed`);

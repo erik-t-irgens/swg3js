@@ -236,6 +236,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // card's rows read exactly as the group roster's do.
 import { distanceWords, Hud, HUD_HIDDEN_CLASS, HUD_STAGE_CLASS, hudBindingsChanged, keyLabel, Roster, ROSTER_TUNE } from './ui/hud';
 import { BIG_SHIP_TURN, bigShipTurnShare, HOVER_TUNE, specFor, vehicleOfCollider, type DriveInput } from './vehicles/vehicle';
+import { HULL_RULE, tuneHull } from './vehicles/hullRule.ts';
+import { hullShapesNote } from './vehicles/hullShapes.ts';
+import { BumpView, bumpPage } from './vehicles/bumpView.ts';
+import { FALL_ASK, FallNotes, askHull, newWatched, type Watched } from './world/fallNotes.ts';
 import { interceptTime, leadPoint } from './combat/intercept';
 import { PostFX, type FxFrameInput, type SunInfo } from './core/postfx';
 import { FX_LAYERS, fxPassDef, isFxSettingKey, isShadowCast, isShadowOnly, type FxPassId } from './core/fxRegistry.ts';
@@ -8669,6 +8673,8 @@ class App {
           if (!v || this.world.planet.space) return 'not flying a ship over a world';
           const t = v.body.translation();
           const over = at !== undefined && Number.isFinite(at) ? at : SPACE_GATE_HEIGHT + 50;
+          // Off its gear first, and its walls again: a ship that is down would be written back to its place.
+          v.liftOff();
           v.body.setTranslation({ x: t.x, y: this.world.terrain.heightAt(t.x, t.z) + over, z: t.z }, true);
         }
         if (action === 'space') void this.goToSpace();
@@ -9324,6 +9330,33 @@ class App {
         return { ...BIG_SHIP_TURN, share: { '100 m': at(100), '300 m': at(300), '1600 m': at(1600) } };
       },
       /**
+       * What a ship or a speeder bumps into walls with (HULL_RULE in vehicles/hullRule.ts): `hullParts()` reports the rule and,
+       * for the nearest vehicle, whether it has let go of the walls; `hullParts({ parts: false })` puts the old way back for
+       * the next one stood; `stillAfter` (s), `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second)
+       * and `skidEnd` (m/s) move on their own, at once. `shapes` says whether the converter's shapes file was found.
+       */
+      hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
+        const words = tuneHull(patch);
+        const v = [...this.world.vehicles].sort((a, b) => a.pos.distanceTo(this.player.worldPos) - b.pos.distanceTo(this.player.worldPos))[0];
+        return { ...(words.length ? { words } : {}), ...HULL_RULE, shapes:hullShapesNote.models ? `${hullShapesNote.models} models have parts` : `${hullShapesNote.why}: one simple wrap a ship`, nearest: v ? { id: v.spec.id, ...v.shapeReport() } : null };
+      },
+      /** The solid shapes near the camera drawn as lines, each kind in its colour (`bumpView.ts`): `bumps({ show: true, reach: 80 })`. */
+      bumps: (o: { show?: boolean; reach?: number } = {}) => {
+        const view = this.bumpsOf();
+        if (typeof o.reach === 'number' && Number.isFinite(o.reach)) view.setReach(o.reach);
+        if (typeof o.show === 'boolean') view.show(o.show);
+        return view.report();
+      },
+      /** What went through a floor, a line each, the last twenty (`fallNotes.ts`); `falls({ clear: true })` empties the list. */
+      falls: (o: { clear?: boolean } = {}) => {
+        const lines = this.fallsOf().lines;
+        if (o.clear) {
+          lines.length = 0;
+          this.keepFalls();
+        }
+        return lines.length ? [...lines] : 'nobody has gone through a floor';
+      },
+      /**
        * How a machine on its springs keeps its feet, and how its speed comes down when its top speed falls
        * under it (HOVER_TUNE in vehicles/vehicle.ts): `hover()` reports the rules and the ridden (else the
        * nearest) vehicle's lean from the way it wants to stand, the corners on the ground and the cap it is
@@ -9900,6 +9933,7 @@ class App {
         const p = this.player;
         const v = p.aboard?.vehicle ?? this.world.vehicles.filter((x) => x.spec.ship && !x.autopilot).sort((a, b) => a.pos.distanceTo(p.worldPos) - b.pos.distanceTo(p.worldPos))[0];
         if (!v) return 'no ship';
+        v.takeHold();
         v.drift = speed !== 0 || spin !== 0;
         v.body.setGravityScale(v.drift ? 0 : 1, true);
         v.quaternion(tmpQ);
@@ -13044,7 +13078,9 @@ class App {
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
       dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
-      list: (helper) => (import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
+      // `bumps` shows its switch and its key.
+      list: (helper) => (helper === 'bumps' ? bumpPage(() => this.bumpsOf()) : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
+      switches: [{ label: 'Show what things bump into', helper: 'bumps', on: () => !!this.bumps?.shown, set: (on) => this.bumpsOf().show(on) }],
     });
     draggable(this.debugMenu.root, '.dbg-panel', '.dbg-head', 'debug');
     LANDMARK_SWITCH.set = (on) => void this.setLandmarks(on).then((said) => console.info(`landmarks: ${said}`));
@@ -22936,6 +22972,85 @@ class App {
   private trackArm: { what: string; until: number } | null = null;
   /** The editor's list in the debug menu, made the first time the menu asks for it. */
   private trackListView: TrackList | null = null;
+  /** "Show what things bump into" (`bumpView.ts`), made the first time it is asked for: null, and one test a frame, until then. */
+  private bumps: BumpView | null = null;
+  /** The falls through floors written down (`fallNotes.ts`), and what each body was doing a frame ago. */
+  private falls: FallNotes | null = null;
+  private readonly fallMe = newWatched();
+  private readonly fallHulls = new WeakMap<Vehicle, Watched>();
+
+  private bumpsOf(): BumpView {
+    this.bumps ??= new BumpView({
+      scene: this.world.scene,
+      places: () => {
+        const room = this.player.aboard;
+        return room ? [{ physics: this.physics, frame: null }, { physics: room.physics, frame: room.vehicle.group }] : [{ physics: this.physics, frame: null }];
+      },
+      prepare: (objects) => this.world.prepareExtras(objects),
+      screen: this.ui,
+    });
+    return this.bumps;
+  }
+
+  private fallsOf(): FallNotes {
+    this.falls ??= new FallNotes({
+      physics: this.physics,
+      groundAt: (x, z) => (this.world.planet.space ? Number.NaN : this.world.terrain.heightAt(x, z)),
+      nameOf: (handle) => this.world.colliderNameOf(handle),
+      place: (x, y, z) => {
+        const raw = gameToRaw(x, z, this.world.layoutCenter);
+        return `${this.world.planet.name} ${raw.x.toFixed(1)}, ${y.toFixed(1)}, ${raw.z.toFixed(1)}`;
+      },
+      told: (line, who) => {
+        console.warn(`fall: ${line}`);
+        this.keepFalls();
+        this.messages.system(`${who} went through a floor: it is written down (Debug, falls)`);
+      },
+    });
+    // The lines outlive the page: a fall is often followed by a reload.
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem('swg3js.falls') ?? '[]');
+      if (Array.isArray(kept)) for (const l of kept) if (typeof l === 'string') this.falls.lines.push(l);
+    } catch {
+      // Nothing kept that can be read.
+    }
+    return this.falls;
+  }
+
+  private keepFalls(): void {
+    try {
+      localStorage.setItem('swg3js.falls', JSON.stringify(this.falls?.lines ?? []));
+    } catch {
+      // No storage: the lines last this session.
+    }
+  }
+
+  /**
+   * After the engine's step: the player on foot and every hull asked whether it went through a floor it was over
+   * (`FallNotes`, which only reads). Not a body that something carries, flies through things or climbs with.
+   */
+  private stepFalls(dt: number, steps: number, simulate: boolean): void {
+    const f = this.falls ?? this.fallsOf();
+    f.frame(dt, steps);
+    const p = this.player;
+    const a = FALL_ASK;
+    a.x = p.pos.x;
+    a.y = p.pos.y;
+    a.z = p.pos.z;
+    // As little over the feet as a crawl under a bench keeps: what hangs over a bent back is no floor it was on.
+    a.tall = 1;
+    a.speed = Math.sqrt(p.vel.x * p.vel.x + p.vel.y * p.vel.y + p.vel.z * p.vel.z);
+    a.inside = this.world.inside;
+    a.grounded = p.grounded;
+    f.look(this.fallMe, 'you', simulate && !p.aboard && !p.mounted && !p.piloting && !p.noclip && !p.climbHolds && !p.grapple.out && !p.ragdoll && !this.dying && !this.editor?.on);
+    const space = !!this.world.planet.space;
+    for (const v of this.world.vehicles) {
+      let w = this.fallHulls.get(v);
+      if (!w) this.fallHulls.set(v, (w = newWatched()));
+      askHull(v);
+      f.look(w, v.spec.label, simulate && !space && !v.held && !v.ghosted);
+    }
+  }
 
   /** The frame this world's track file is written in: the game's own in a space zone, else the raw. */
   private trackFrame(): 'raw' | 'game' {
@@ -37606,11 +37721,15 @@ class App {
         // Not carried (the sky and light fix round): they light the room the eye adapts to, so the eye's flag is off for them.
         if (player.aboard) for (const l of player.aboard.roomLights(player.pos, 3, roomLightSpots)) this.effects.flash(l.pos, l.color, l.intensity, l.distance, 0.08, false);
       }
+      // What things bump into, shown as lines where the bodies stand in this frame's picture: nothing while it is off.
+      if (this.bumps?.shown) this.bumps.update(dt, this.cam.camera.position);
       const tPhys = performance.now();
+      const stepsBefore = this.physics.steps;
       perf.begin(SEC.physics);
       this.physics.step(dt);
       perf.end(SEC.physics);
       stats.physicsMs = performance.now() - tPhys;
+      this.stepFalls(dt, this.physics.steps - stepsBefore, simulate);
       this.effects.update(dt);
 
       if (simulate && player.hp <= 0) void this.die();

@@ -27,6 +27,7 @@ import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } f
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
+import { loadHullShapes, markShapes } from './hullShapes.ts';
 
 // Moved to shipAssembly.ts (node-testable); every existing import from here keeps working.
 export { hardpointName } from './shipAssembly';
@@ -319,6 +320,8 @@ export class Garage {
     } catch (err) {
       console.warn('garage: no projectile table', err);
     }
+    // The simple outlines the ships and speeders meet walls with (never throws: without them each gets one wrap, said once).
+    await loadHullShapes(baseUrl);
     g.vehicles.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
     // What this build carries, for the one report that can say whether the client's list of what a
     // flow cannot hurt joins to anything here. Templates only: a creature has none and is never on
@@ -790,6 +793,8 @@ export class Garage {
     let p = this.models.get(def.file);
     if (!p) {
       p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then((gltf) => {
+        // Which file it is, for its outline: every copy carries the name.
+        markShapes(gltf.scene, def.file);
         // A hull's rooms (cells past the shell) get their own copies of the materials they share
         // with the shell, marked dry: rain never reaches a room, and marking the shared material
         // would dry the hull too. Made once per model, before any instance reaches the scene; a
