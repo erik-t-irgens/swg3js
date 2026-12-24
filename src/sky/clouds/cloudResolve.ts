@@ -50,13 +50,14 @@ import * as TSL from 'three/tsl';
 import { chainMaterial, graph, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { preRatioNode } from '../exposure/preExpose.ts';
+import { sheetHides, type SheetSource } from './cirrusSheetGpu.ts';
 import type { JumpOps } from './cloudJump.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, abs, clamp, float, floor, ivec2, length, max, min, mix, normalize, outputStruct, select, sqrt, struct, texture, transpose, uniform, uv, vec2, vec3, vec4, renderGroup } = TSL as Any;
+const { Fn, If, abs, clamp, float, floor, ivec2, length, max, min, mix, normalize, outputStruct, select, smoothstep, sqrt, struct, texture, transpose, uniform, uv, vec2, vec3, vec4, renderGroup } = TSL as Any;
 
 /** What the fill-in has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_REUSE_STATS = { resolved: 0, resets: 0, fullFrames: 0, motionDrawn: 0, cuts: 0 };
@@ -931,16 +932,29 @@ export interface MotionSources {
   light: { value: THREE.Texture | null };
   dist: { value: THREE.Texture | null };
   reversed: boolean;
+  /** The high clouds' sheet, for the motion's twin that carries it (`cirrusSheetGpu.ts`); absent, the program without it. */
+  sheet?: SheetSource;
 }
+
+/**
+ * What of the sky the high clouds' sheet hides by which a pixel's motion is wholly the sheet's: an eighth. Under it, eased in from none.
+ * A motion mixed by the sheet's own share would be neither the sheet's nor the stars', and a thin wisp would trail behind itself when
+ * the camera flies; the sky behind it has nothing to trail by day.
+ */
+const SHEET_MOVES_FROM = 0.125;
 
 /**
  * The clouds' motion over the scene's (a picture the scene's size): each pixel's cloud point (its mean distance, its drift, the
  * camera's move) seen by last frame's camera gives its own motion, laid over the scene's by what the cloud covers (one less what
  * gets through); the scene's change of distance kept; the reactive mark the larger of the scene's and the cloud's.
+ *
+ * With `s.sheet` it is the twin a sky with the high clouds' sheet is drawn by: where nothing solid stands before it, the sheet's own
+ * distance and drift are laid over the scene's motion first, and the trace's cloud over that as before.
  */
 export function motionGraph(m0: MarchNodes, u: CloudReuseUniforms, s: MotionSources): ChainGraph {
   const R = reuseNodes(u);
   const m = chainMaterial('fx.gpu.clouds.motion');
+  if (s.sheet) m.name = 'fx.gpu.clouds.motionSheet';
   m.blending = THREE.NoBlending;
   m.transparent = false;
   (m as Any).swgRawOut = true;
@@ -961,6 +975,13 @@ export function motionGraph(m0: MarchNodes, u: CloudReuseUniforms, s: MotionSour
     const prevNdc = vec2(h.uv.x.mul(2).sub(1), float(1).sub(h.uv.y.mul(2)));
     const cmv = select(h.front, ndc.sub(prevNdc), mv.xy);
     const cover = clamp(float(1).sub(t.tr.w), 0, 1);
+    if (s.sheet) {
+      const solid = select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(viewZ(dz, m0.p0.x, m0.p0.y, s.reversed), ndc, m0.p1));
+      const sheet = sheetHides(s.sheet, dir, m0.p1.y.mul(2).div(m0.p1.w), solid);
+      const hs = historyUvOf(dir, max(sheet.dist, 1), sheet.wind, R);
+      const smv = ndc.sub(vec2(hs.uv.x.mul(2).sub(1), float(1).sub(hs.uv.y.mul(2))));
+      mv.assign(vec4(mix(mv.xy, select(hs.front, smv, mv.xy), smoothstep(0, SHEET_MOVES_FROM, sheet.hides)), mv.zw));
+    }
     // The reactive mark only where the trace was marched whole (the fill-in off): there the clouds keep no history of their own and the
     // smoothing's is the only one to smear; under the fill-in their own history has gathered the grain, and a mark there would only
     // stop the smoothing gathering the rest.

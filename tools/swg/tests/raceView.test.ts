@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { ThirdPersonCamera } from '../../../src/core/camera.ts';
-import { Group, Physics, RAPIER, groups } from '../../../src/core/physics.ts';
+import { Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import { RACE_BASE, RACE_TUNE, RACE_UPGRADES } from '../../../src/vehicles/raceTune.ts';
 import { levelsAt, newBase, resolveRace, wrap } from '../../../src/vehicles/raceMath.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, fovAt, frameRaceView, newRaceView, newRaceViewOut, pullAt, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, type RaceViewInput } from '../../../src/vehicles/raceView.ts';
@@ -355,7 +355,7 @@ for (const fps of RATES) {
 {
   const physics = await Physics.create();
   // A corridor 20 m wide between bodiless cylinders 0.5 m across every 6 m (the flora's colliders' shape).
-  for (let z = -100; z < 1400; z += 6) for (const x of [-10, 10]) physics.world.createCollider(RAPIER.ColliderDesc.cylinder(10, 0.25).setTranslation(x, 10, z).setCollisionGroups(groups(Group.exterior, Group.all)));
+  for (let z = -100; z < 1400; z += 6) for (const x of [-10, 10]) physics.world.createCollider(RAPIER.ColliderDesc.cylinder(10, 0.25).setTranslation(x, 10, z).setCollisionGroups(STILL.outside));
   physics.stepOnce();
   /** The race view's own blocker as main.ts' `raceBlock` makes it: the physics' block distance handed to `raceBlocked`. */
   const blockerFor = (st: { clear: number }, dtRef: { dt: number }) => (from: THREE.Vector3, to: THREE.Vector3) => {
@@ -399,7 +399,7 @@ for (const fps of RATES) {
     const focus = new THREE.Vector3(0, 1.2, 2000);
     for (let i = 0; i < 30; i++) cam.update(stub, focus, block, dt, null, 1.3, 1.5);
     const free = cam.orbitDistance;
-    const wall = physics.world.createCollider(RAPIER.ColliderDesc.cuboid(20, 20, 0.5).setTranslation(0, 1, 2000 - free * 0.5).setCollisionGroups(groups(Group.exterior, Group.all)));
+    const wall = physics.world.createCollider(RAPIER.ColliderDesc.cuboid(20, 20, 0.5).setTranslation(0, 1, 2000 - free * 0.5).setCollisionGroups(STILL.outside));
     physics.stepOnce();
     cam.update(stub, focus, block, dt, null, 1.3, 1.5);
     const pulled = cam.orbitDistance;

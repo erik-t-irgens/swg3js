@@ -1,8 +1,7 @@
-// The see-through light's frame makes nothing (small fixes 1, item 1: `src/world/seeThrough.ts`): its inputs written field by
-// field as the world writes them, the main light wheeling round the day's circle, the overcast and the floor moving, the switch
-// off in one stretch of every four and no lighting fields in another, over a window with no collection, the least of three
-// clean windows kept. Not a test itself: `seeThroughAlloc.test.ts` runs it in twelve processes (`node --expose-gc
-// --allow-natives-syntax`).
+// The see-through light's frame makes nothing (`src/world/seeThrough.ts`): its inputs written field by field as the world writes
+// them, the main light wheeling round the day's circle, the overcast and the floor moving, no lighting fields in one stretch of
+// every four, over a window with no collection, the least of three clean windows kept. Not a test itself:
+// `seeThroughAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { SEE_THROUGH, SEE_THROUGH_IN, seeThroughFrame } from '../../../src/world/seeThrough.ts';
@@ -25,7 +24,6 @@ function frame(): void {
   const s = Math.sin(a);
   const i = SEE_THROUGH_IN;
   const day = c > 0;
-  i.lit = (st[0] & 1024) === 0 ? 1 : 0;
   i.none = (st[0] & 3072) === 3072;
   i.floor = (st[0] & 512) === 0 ? 0 : 0.01 + 0.01 * s * s;
   i.ambient[0] = 0.9 + 0.05 * s;

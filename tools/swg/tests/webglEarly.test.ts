@@ -3,8 +3,7 @@
 // reach for watched: on WebGPU a gated one may reach for the switch and nothing else, on WebGL it goes on as it did.
 //   1. the grass and the far tree cards: no picture read, no uniform written, and the editor's wait for a real-elevation world's
 //      flora still ends (`df.grass`); the card field and the console say why there is none;
-//   2. the Force lightning: nothing of it left, and Lightning and Drain, through the real kit, still cost Force, hurt, and (Drain)
-//      heal, while no effect that belongs to a beam's two ends is placed;
+//   2. the Force lightning: nothing of it left (what Lightning and every other power still does is `forcePowers.test.ts`);
 //   3. the vehicles' dust neither thrown nor stood in the scene; 4. the water's depth window not filled; 5. no ripple or splash,
 //      nor the splashes' points in the scene;
 //   6. the room's old air not worked out, no room handed to the effects, and the console's word for it;
@@ -186,60 +185,6 @@ const OFF = { webgpu: false };
   const naming = files.filter((f) => /[fF]orceLightning|ForceBeam/.test(readFileSync(join(SRC, f), 'utf8')));
   ok(naming.length === 0 && files.length > 100, `nothing under src/ names it (${naming.join(', ') || `${files.length} files read`})`);
   await check('nor does the README', () => !/forceLightning/.test(read('README.md')));
-
-  // Lightning and Drain through the kit the game makes, on the block the converter writes for them: Lightning's two parts are
-  // its beam's own two ends; the drain has a beam and two parts of its own, on what it drains.
-  const THREE = await import('three');
-  const { JediKit } = await load('combat/jedi.ts');
-  const { adoptPowerPack, powerEffect } = await load('combat/forcePowers.ts');
-  const { SLOT_ACTIONS } = await load('combat/forcePowers.ts');
-  const START = 'particles/fx_lightning_start.json';
-  const END = 'particles/fx_lightning_end.json';
-  const RAY = ['particles/fx_drain_start.json', 'particles/fx_drain_end.json'];
-  const manifest = {
-    powers: {
-      version: 1,
-      beams: { force_lightning: { start: START, end: END }, pt_drain_force: { start: RAY[0], end: RAY[1] } },
-      powers: [
-        { power: 'lightning', source: 'game', beam: 'force_lightning', parts: [{ role: 'cast', at: 'hand', file: START }, { role: 'land', at: 'target', file: END }] },
-        { power: 'drain', source: 'game', beam: 'pt_drain_force', parts: [{ role: 'hold', at: 'target', file: 'particles/weaken.json' }, { role: 'land', at: 'target', file: 'particles/weaken_hit.json' }] },
-      ],
-    },
-  };
-  adoptPowerPack(manifest);
-  ok(powerEffect('lightning')?.viaBeam === 2, "both of Lightning's parts are its beam's own ends");
-  /** A second of a held power, thirty frames of it, with one body standing ahead or none. */
-  const hold = (id: string, ahead: boolean): Any => {
-    const said = { hurt: 0, by: new Set<string>(), healed: 0, knocks: 0, placed: [] as string[], standing: 0, lights: 0 };
-    const kit = new JediKit(new THREE.Scene());
-    kit.setLoadout([id, null, null, null, null, null]);
-    const me: Any = { pos: new THREE.Vector3(), halfHeight: 0.9, dead: false };
-    const body: Any = { pos: new THREE.Vector3(0, 0, -6), halfHeight: 0.9, dead: false, grounded: true, radiusToward: () => 0.4, damage: (n: number, _f: Any, _p: Any, who: Any) => { said.hurt += n; said.by.add(who === me ? 'the player' : 'nobody'); }, knock: () => said.knocks++ };
-    const player: Any = { pos: me.pos, worldPos: me.pos.clone(), saberBlades: [], blocks: 0, swing: 0, saberOn: false, bladeActive: false, bladeCount: 0, orbiting: false, mounted: null, aboard: null, hp: 50, maxHp: 100, grounded: true, thrown: { inFlight: false }, saber: { attackId: 0, kicking: null }, stats: { meleePush: 1 }, heal: (n: number) => { said.healed += n; } };
-    const world: Any = { planet: { gravity: 9.8 }, simTime: 0, playerTarget: me, targets: () => (ahead ? [me, body] : [me]), vehicles: [], renderer: null, weaponFx: { place: (f: string) => { said.placed.push(f); said.standing++; return {}; }, move() {}, remove: () => said.standing--, prepare: async () => true } };
-    const ctx: Any = { dt: 1 / 30, input: { pressedAction: () => false, held: (a: string) => a === SLOT_ACTIONS[0] }, player, world, cam: { forward: (v: Any) => v.set(0, 0, -1) }, physics: {}, effects: { ring() {}, flash: () => said.lights++ }, weapons: { manifest } };
-    const full = kit.resource.value;
-    for (let i = 0; i < 30; i++) {
-      world.simTime += ctx.dt;
-      kit.update(ctx);
-    }
-    const spent = full - kit.resource.value;
-    const active = kit.slotActive(0);
-    ctx.input.held = () => false;
-    kit.update(ctx);
-    return { ...said, by: [...said.by], spent, active, after: kit.slotActive(0) };
-  };
-  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
-  const l = hold('lightning', true);
-  // 18 a second spent, 9 a second coming back
-  ok(near(l.spent, 18 - 9) && near(l.hurt, 30) && l.by.join() === 'the player' && l.healed === 0 && l.active && !l.after, `Lightning held a second costs its Force and hurts as it did, in the player's name (spent ${l.spent.toFixed(2)}, hurt ${l.hurt.toFixed(2)})`);
-  ok(l.placed.length === 0 && l.lights === 0, `and places no effect and lights nothing: its two ends wait for a beam (${l.placed.join(', ') || 'none'})`);
-  const d = hold('drain', true);
-  ok(near(d.spent, 10 - 9) && near(d.hurt, 20) && near(d.healed, 12) && d.by.join() === 'the player' && d.knocks === 0 && d.active, `Drain held a second costs its Force, hurts and heals as it did (spent ${d.spent.toFixed(2)}, hurt ${d.hurt.toFixed(2)}, healed ${d.healed.toFixed(2)})`);
-  const own = [...new Set(d.placed)].sort().join();
-  ok(own === 'particles/weaken.json,particles/weaken_hit.json' && !d.placed.some((f: string) => RAY.includes(f)) && d.placed.filter((f: string) => f.endsWith('weaken.json')).length === 1, `Drain keeps its own effect on what it drains, held once, and none of its beam's ends (${own})`);
-  const n = hold('lightning', false);
-  ok(near(n.spent, 9) && n.hurt === 0 && n.placed.length === 0, 'with nobody ahead Lightning still costs, and hurts and places nothing');
 }
 
 // ---------------------------------------------------------------- 3. the vehicles' dust

@@ -1,6 +1,6 @@
 import { followCameraDepth } from './csmDepth.ts';
 import { REVERSED_DEPTH } from '../core/depthMode.ts';
-import { GPU, type GpuModelBodySet, type GpuNightSky, type GpuSkyBodySet, type GpuSun, type WarmLine } from '../core/gpuSwitch.ts';
+import { GPU, type DrawKind, type GpuModelBodySet, type GpuNightSky, type GpuSkyBodySet, type GpuSun, type WarmLine } from '../core/gpuSwitch.ts';
 // Pass 2, wave 5 (agent P): what the world takes down for good let go by three's WebGPU renderer too (nothing on WebGL).
 import { keeperLike, letGoDrawn } from './letGo.ts';
 // Pass 2, wave 4b (maker C): a space zone's planets' air and nebula volumes, the runtime's (types alone); the map's globes'
@@ -18,6 +18,7 @@ import { nightPlaceOf } from '../sky/night/nightPlace.ts';
 import { AIR_FLARE_IN, airFlareDiscs, airFlareLights, openFlareSeen, type AirFlareDiscs } from '../sky/night/flareSources.ts';
 import type { CityRow } from '../story/cities.ts';
 // Pass 2, wave 1, the air itself (maker A): the world's rows, its twin and its tables (pure; the tables' WebGPU module is a dynamic import inside).
+import { blueIdOf } from '../sky/air/airDials.ts';
 import { AirRun } from '../sky/air/airRun.ts';
 // Pass 2, wave 4 (maker A): the space body viewer's Save to game, read again behind every loading screen (pure; no WebGPU build).
 import { applyFileAir, readBodiesFile } from '../sky/look/bodiesFile.ts';
@@ -103,7 +104,7 @@ import { GROUND_DRAW_TUNE, NO_SHIFT, groundChunkAt, groundChunkOrigin, groundShi
 import { PICTURES_NOT_LOADED, appendLending, arrivalAsks, baseFamilyId, familyOfKey, groundPacksOf, lendInto, lentAnswer, lentPackDir, lentPacksOf, lentPicturesOf, loadLentTable, notGroundPack, planLending, shadersTiled, undrawnLent, type LendPlan, type LentFetch, type LentTable } from './lentGround.ts';
 import { AssetPack, lowerLevels, normalYOf, type Layout, type LoadedModel, type PackModelDef } from './assetPack';
 import { OUTPOSTS } from '../data/outposts';
-import { Group, groups, RAPIER as R } from '../core/physics';
+import { Group, groups, RAPIER as R, STILL } from '../core/physics';
 import { CHUNK_SIZE, chunkHeightfield, familyKeepFor, FAR_TILE_DROP, Terrain } from './terrain';
 import { HORIZON_TUNE, HoleGrid, RingHole, SKY_BASE, ringCardSurface, ringHoleMoved } from './horizon/horizonMath.ts';
 import { FarSea, HorizonFollow, applyFollow } from './horizon/horizonSea.ts';
@@ -200,7 +201,6 @@ import { pairDialsFrom } from '../sky/stars.ts';
 import { clearSystemSuns, useSystemSuns } from '../sky/system/systemSuns.ts';
 import { groundPlacesMix } from '../sky/look/groundPlaces.ts';
 import { dropLooseProps, loadLooseProps, loosePropAt, stepLooseProps } from './looseProps.ts';
-import { prepareForceEffects } from '../combat/forcePowers.ts';
 import { liveSettings } from '../core/settings.ts';
 import { CNT, perf, SEC } from '../core/perf.ts';
 import { peerBodies, type RemoteBodies } from '../net/remoteBodies.ts';
@@ -220,8 +220,9 @@ import { cullOn, markNarrowRoot } from './portalVis.ts';
 import { furnitureOn, isFurniture } from './furnitureHost.ts';
 import { lendLayer } from './passLend.ts';
 import { coverChunk, coverFrom, FAR_TILE_TUNE, makeFarTileCut, writeKept, type FarTileCut } from './farTile.ts';
+import { GroundStands, GroundWait } from './groundWait.ts';
 import { refreshCascadeBoxes } from './bodyCull.ts';
-import { ShadowHold, ShadowMovers, listVehicleMovers, moverGroundInto, shadowCameraFar, type FarDepth } from './shadowCadence.ts';
+import { ShadowHold, ShadowMovers, listVehicleMovers, shadowCameraFar, type FarDepth } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, shadowSplitsVersion, softShare, splitBreaks } from './shadowSplits.ts';
 import { ShadowBatches, shadowBatchMaterial } from './shadowBatches.ts';
 import { createPlaceholderSpeeder } from '../vehicles/speeder';
@@ -319,6 +320,7 @@ const QUAD_AXIS = new THREE.Vector3(0, 0, 1);
 const standPlace: StandingBodyPlace = { drawnAt: 0, scale: 1, tan: 0, depthScale: 1 };
 /** Detailed ground chunks each way, by default; the settings move it (World.viewRadius). */
 const VIEW_RADIUS = 6;
+/** The most chunks a frame of play makes, where the ground has been outrun; one a frame otherwise (`GroundWait.share`). */
 const STREAM_BUDGET = 3;
 /** Placed models loaded at once behind a loading screen for their programs' sake (`World.warmPlaced`). Ours. */
 const PLACED_WARM_LOADS = 4;
@@ -926,6 +928,8 @@ export class World {
   private readonly moonColor = new THREE.Color(0x8fa8d8);
   private lastCx = Number.NaN;
   private lastCz = Number.NaN;
+  /** The near ground still to be made round where the stream stands. */
+  private readonly groundWait = new GroundWait();
   private exclusions: Exclusion[] = [];
   pack: AssetPack | null = null;
   packStatus = 'no pack';
@@ -1071,6 +1075,20 @@ export class World {
     if (!Number.isFinite(this.streamPcx)) return true;
     const far = Math.max(Math.abs(Math.floor(x / CHUNK_SIZE) - this.streamPcx), Math.abs(Math.floor(z / CHUNK_SIZE) - this.streamPcz));
     return far <= PHYSICS_RADIUS;
+  }
+  /** The chunks whose heightfields are up: written where one goes up or comes down, and nowhere else. */
+  private readonly groundUp = new GroundStands(PHYSICS_RADIUS);
+  /**
+   * Whether the ground itself stands under a point and can hold a body there now, which `groundSolidAt` does not say: it
+   * answers by distance, and a chunk within reach may still be coming from the terrain worker. Where it does not, nothing
+   * solid is under a body out of doors and the terrain's own height is its floor (the player's, `Player.update`; a mobile
+   * and a creature are held where they are). Always in space, which has no ground to wait for. A place and not two numbers,
+   * so a frame that asks makes none.
+   */
+  groundHolds(at: { readonly x: number; readonly z: number }): boolean {
+    if (this.planet.space) return true;
+    const s = this.terrain.groundShift;
+    return this.groundUp.holds(groundChunkAt(at.x, s.x, CHUNK_SIZE), groundChunkAt(at.z, s.z, CHUNK_SIZE), this.physics.steps);
   }
   private readonly waterAtFn = (x: number, z: number): number => this.terrain.waterHeightAt(x, z);
   /** Set by main: needed to filter the sky into an environment map for reflective surfaces. */
@@ -1364,7 +1382,6 @@ export class World {
   private walkReadAt = -1;
   private portals: PortalRenderer | null = null;
   private readonly csmMaterials = new WeakSet<THREE.Material>();
-  private csmScanAt = 0;
   private loadToken = 0;
   /**
    * True while this world is being loaded only to stand a character in one of the captured places.
@@ -1389,8 +1406,18 @@ export class World {
    * hold is bound to the cascades of three's `CSMShadowNode` and decided inside the render (`src/core/gpu/heldCsm.ts`).
    */
   readonly shadowHold = new ShadowHold();
-  /** This frame's fast movers, filled by the game after the shuttles are posed and before `updateShadows`. */
-  readonly shadowMovers = new ShadowMovers();
+  /**
+   * The ground a mover's shade ends on (`shadowMovers`): the cached ground, where the ground is drawn at all (not in space,
+   * nor where it is the client's empty punch-out), is the ground drawn (a patch of real elevation laid over a converted
+   * world stands in its place) and casts: only the detailed chunks do, the far tiles and the horizon's rings never.
+   */
+  private readonly castingGround = (x: number, z: number): number | null => {
+    if (this.planet.space || !this.chunkRoot.visible || (this.terrain.dem && this.terrain.swg)) return null;
+    const far = Math.max(Math.abs(Math.floor(x / CHUNK_SIZE) - this.streamPcx), Math.abs(Math.floor(z / CHUNK_SIZE) - this.streamPcz));
+    return far <= this.viewRadius ? this.groundAtCached(x, z) : null;
+  };
+  /** This frame's movers, filled by the game after the shuttles are posed and before `updateShadows`, with the ground their shade ends on. */
+  readonly shadowMovers = new ShadowMovers(this.castingGround);
   /** Each loaded region tier's still placed casters as one draw for the shadow pass (`shadowBatches.ts`). */
   readonly shadowBatches: ShadowBatches;
   /**
@@ -2160,6 +2187,7 @@ export class World {
     // after the first bodies are stood and is hung deeper, so the group is queued again when it does.
     this.sceneAdds.watch(this.creatures.group);
     this.creatures.onModel = (root) => this.noteAdded(root);
+    this.creatures.groundHolds = (at) => this.groundHolds(at);
     this.turrets = new TurretManager(this.physics, this.terrain);
     this.scene.add(this.turrets.group);
     this.sceneAdds.watch(this.turrets.group);
@@ -2211,6 +2239,8 @@ export class World {
       // reach the terrain's own answer can mean generating a whole block on this frame.
       groundIfCached: (x, z) => this.groundIfCached(x, z),
       groundSolid: (x, z) => this.groundSolidAt(x, z),
+      // And whether that ground has come there yet: one stood over a chunk still to be made is held where it is.
+      groundHolds: (at) => this.groundHolds(at),
       // A getter: the rack arrives after the world is made, and a person spawned before it is unarmed.
       weapons: () => this.npcDeps.weapons ?? null,
       // How the portal renderer's last frame saw a body's rooms: one nobody could see is off screen (commit 2c).
@@ -2805,14 +2835,6 @@ export class World {
         for (const p of this.layoutStream.objects) if (p.radius >= 2 && !p.contained) this.terrain.addAnchor({ x: p.x, z: p.z, y: p.y, r: p.radius });
       }
     }
-    // The Force powers' own effects, out of the weapons pack: their batches made hidden in the
-    // scene and their textures uploaded here, so the warm-up compiles them behind the loading
-    // screen and no power builds a program on the frame it is first used. The rack is the world's
-    // own and is null only while it is still coming (the kit asks again when it lands); a second
-    // call over the same files prepares nothing again.
-    const forceReady = await prepareForceEffects(this.weaponFx, this.renderer, this.npcDeps.weapons?.manifest);
-    if (token !== this.loadToken) return null;
-    if (forceReady) console.info(`the Force: ${forceReady} of the powers' own effects made ready`);
     this.props.dispose();
     this.props = new PropFactory(planet, this.flora ? [] : scatter);
     for (const c of this.chunks.values()) this.disposeChunk(c);
@@ -3004,7 +3026,7 @@ export class World {
       if (!pos || !idx) continue;
       const vertices = new Float32Array(pos.array as ArrayLike<number>);
       const indices = new Uint32Array(idx.array as ArrayLike<number>);
-      const desc = R.ColliderDesc.trimesh(vertices, indices).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.8);
+      const desc = R.ColliderDesc.trimesh(vertices, indices).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.8).setCollisionGroups(STILL.any);
       this.structureColliders.push(this.physics.world.createCollider(desc));
     }
   }
@@ -3140,8 +3162,9 @@ export class World {
     // that owns them is disposed below, or each world visited would leave its whole flora list behind.
     if (this.flora) this.forgetMaterials(this.flora.materials());
     this.floraWarm = [];
-    // Nothing queued for the material scan outlives the world it was added to.
+    // Nothing queued for the material scan, nor waiting for its safety walk, outlives the world it was added to.
     this.sceneAdds.clear();
+    this.scan.clear();
     for (const o of this.structures) this.scene.remove(o);
     this.structures.length = 0;
     // The landmarks (wave 5b) before the streamer they ask: their meshes out of the scene, their looks let go.
@@ -4242,7 +4265,7 @@ export class World {
    */
   private async loadAir(sky: SwgSky, pack: AssetPack, token: number): Promise<void> {
     this.skyAir?.dispose();
-    const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file));
+    const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file), blueIdOf(this.planet.id, this.packId));
     this.skyAir = run;
     run.ask();
     if (this.camera) await run.attachTables(this.camera);
@@ -5959,27 +5982,24 @@ export class World {
     const up = space ? 1 : this.day.sunDir.y > 0.02 ? this.day.daylight : 0;
     k.sunColour.value.copy(this.sun.color).multiplyScalar(up > 0 ? up : 0);
     const L = this.swgSky?.lighting;
-    if (L) k.ambient.value.copy(L.ambient);
-    // Small fixes 1, item 1: with the see-through light on, the sky's light and the sun's at their own scales, as the rain's
-    // colour takes them (`rainColourIn`): the ambient is a colour of luminance one and the sun's colour the main light's
-    // colour, each without its strength, so the dust came back at noon's light all night. Off, today's above.
-    if (L && AIR_TUNE.seeThrough.lit > 0.5) {
-      k.ambient.value.multiplyScalar(L.ambientScale);
+    // The ambient is a colour of luminance one and the sun's colour the main light's colour, neither with its strength: each
+    // takes its own scale here, as the rain's colour does (`rainColourIn`), so the dust darkens with the night. With no sky to
+    // read, the light the record is made with (`newKickLight`), never the last world's night.
+    if (L) {
+      k.ambient.value.copy(L.ambient).multiplyScalar(L.ambientScale);
       k.sunColour.value.multiplyScalar(L.mainScale);
-    }
+    } else k.ambient.value.setRGB(0.3, 0.3, 0.3);
   }
 
   /**
-   * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the see-through light's inputs from the lighting fields just turned
-   * into lights, written into the kept record's own fields, and the frame's answer the particles read as they build their
-   * quads (a frame late for the world's own effects, which are built before the sky: the light moves slowly). `L` null (no
-   * lighting fields, a space zone) answers one. Allocates nothing.
+   * The see-through light's inputs (`src/world/seeThrough.ts`) from the lighting fields just turned into lights, written into
+   * the kept record's own fields, and the frame's answer the particles read as they build their quads (a frame late for the
+   * world's own effects, which are built before the sky: the light moves slowly). `L` null (no lighting fields, a space zone)
+   * answers one. Allocates nothing.
    */
   private writeSeeThrough(L: SkyLighting | null): void {
     const i = SEE_THROUGH_IN;
-    const T = AIR_TUNE.seeThrough;
-    i.lit = T.lit;
-    i.floor = T.floor;
+    i.floor = AIR_TUNE.seeThrough.floor;
     i.none = L === null || !!this.planet?.space;
     if (L !== null) {
       i.ambient[0] = L.ambient.r;
@@ -5998,8 +6018,8 @@ export class World {
   }
 
   /**
-   * Small fixes 1, item 1 (`__debug.seeThrough`): every particle set's playing emitters (the world's, the weather's, the ships'
-   * and the weapons') and what the see-through light does to each. The console's.
+   * `__debug.seeThrough`'s: every particle set's playing emitters (the world's, the weather's, the ships' and the weapons') and
+   * what the see-through light does to each. The console's.
    */
   seeThroughBatches(): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];
@@ -6033,6 +6053,23 @@ export class World {
     for (const t of this.farTiles.values()) if (t === o) return true;
     for (const c of this.chunks.values()) if (c.ground === o) return true;
     return false;
+  }
+
+  /**
+   * What the world hangs where, a root and the kind of everything under it, for the count of draws by kind
+   * (`core/gpu/drawKinds.ts`). Only what no mark or name of its own tells: the placed pieces, the grass, the lakes and the night
+   * sky say it themselves. Asked once as a count begins, never in a frame.
+   */
+  drawnKinds(out: Map<object, DrawKind>): void {
+    const put = (kind: DrawKind, ...roots: (THREE.Object3D | null | undefined)[]): void => {
+      for (const o of roots) if (o) out.set(o, kind);
+    };
+    put('near ground', this.chunkRoot);
+    for (const c of this.chunks.values()) put('plants', c.props, c.extra);
+    put('far ground', ...this.farTiles.values(), this.horizonSession?.patch, this.horizonSession?.skirt);
+    put('sky and water', this.sky, this.swgSky?.group, this.swgSky?.cloudGroup, this.spaceBodies, this.spaceVolumes?.group, this.nebulae?.group, this.weather.scene);
+    put('buildings and props', this.turrets?.group, ...this.structures);
+    put('people', this.creatures?.group, this.mobiles?.group);
   }
 
   /** Whether the world's ground names a family at a point (a converted world's terrain, or a real-elevation world's rules). */
@@ -6116,7 +6153,7 @@ export class World {
       }
       updateCardLight(L.card, this.day.lightDir, r);
     } else updateCardLight(L.card, this.day.lightDir, 0);
-    // Small fixes 1, item 1: the see-through light from these same fields.
+    // The see-through light from these same fields.
     this.writeSeeThrough(L);
   }
 
@@ -6148,6 +6185,7 @@ export class World {
     if (!c.physics) return;
     for (const col of c.physics) this.physics.removeCollider(col);
     c.physics = null;
+    this.groundUp.down(c.cx, c.cz);
   }
 
   private addChunkPhysics(c: Chunk): void {
@@ -6157,6 +6195,7 @@ export class World {
     // Its plantings after it, by the one function a node test stands them through too (`chunkPhysics.ts`).
     plantingColliders(this.physics, c.colliders, this.chunkGroundAt, cols);
     c.physics = cols;
+    this.groundUp.up(c.cx, c.cz, this.physics.steps);
   }
 
   /** The converted flora models, keyed by the appearance file the terrain names. */
@@ -6455,7 +6494,7 @@ export class World {
     if (!GPU.webgpu) return;
     const m = mesh.material as THREE.Material;
     if (this.groundKeepers.has(m)) return;
-    const k = keeperLike(mesh);
+    const k = keeperLike(mesh, 'ground keeper');
     if (k) this.groundKeepers.set(m, k);
   }
 
@@ -7936,7 +7975,7 @@ export class World {
     if (GPU.webgpu) {
       for (const l of this.csm.lights) l.visible = false;
       this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target) });
-      // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's fast movers and the
+      // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's movers and the
       // frame report's two counts; every `dirtyAll` of the world's, the console's and the debug menu's reaches them so.
       this.gpuSun.hold(this.shadowHold, this.shadowMovers, (drawn, refused) => {
         perf.count(CNT.cascadesDrawn, drawn);
@@ -8216,11 +8255,14 @@ export class World {
 
   /**
    * The imports' packs let go (their materials out of the world's sets, then disposed) and forgotten by the streamer, so the
-   * next `importsPack` reads both folders again. Whoever calls it has first taken down everything that draws with them: the
-   * editor's Reload imports takes every imported row down, files the tiers again (`refilePlaced`) and drops the landmarks, and
-   * the unload has done all three by then. A picture let go while something still draws it goes up to the card again, empty.
+   * next `importsPack` reads both folders again: the editor's Reload imports, after it has taken every imported row down and
+   * filed the tiers again (`refilePlaced`), so nothing standing still draws with what is let go. The landmarks go first: their
+   * far meshes draw with the packs' own pictures, and drawn once more after the packs went they would make each picture again
+   * with nothing in it. Whoever lets the imports go in a world that stands on stands the landmarks again (`standLandmarks`); as
+   * a world goes they are gone already, and this is nothing.
    */
   releaseImports(): void {
+    this.dropLandmarks();
     this.importsAsk = null;
     const r = this.importsReady;
     this.imports = null;
@@ -8649,15 +8691,19 @@ export class World {
   private setupShadowMaterials(): void {
     const fresh = this.adoptMaterials(this.scene);
     if (fresh.length) this.compileObjects(fresh);
+    // The safety walk behind the scan is told what an arrival brought.
+    let all = 0;
+    this.scene.traverse(() => all++);
+    this.scan.sized(all);
   }
 
   /**
    * What was added to the scene, the ground's root and the world's standing containers since the scan last
-   * ran (step 6, `sceneAdds.ts`), and the scan that walks it with the whole scene as a slower backstop.
+   * ran (step 6, `sceneAdds.ts`), and the scan that walks it, a safety walk of the whole scene going round behind it.
    */
   private readonly sceneAdds = new SceneAdds();
   private readonly scan = new MaterialScan(this.sceneAdds);
-  /** What the scan asks of this world: made once, read by the scan a few times a second. */
+  /** What the scan asks of this world: made once, read by the scan every frame. */
   private readonly scanHost: ScanHost = (() => {
     const world = this;
     return {
@@ -8665,6 +8711,7 @@ export class World {
         return world.scene;
       },
       adopt: (root: THREE.Object3D) => world.adoptMaterials(root),
+      adoptOne: (o: THREE.Object3D) => world.adoptOne(o),
       compile: (fresh: THREE.Object3D[]) => world.compileObjects(fresh),
       get behindScreen(): boolean {
         return world.behindScreen;
@@ -8673,10 +8720,10 @@ export class World {
   })();
 
   /**
-   * The material scan, a few times a second (`MaterialScan.run`): the roots added since it last ran, with the
-   * whole scene walked every `SCAN_TUNE.backstopMs` behind them for whatever was added somewhere nobody
-   * watches -- and anything that walk finds new is counted as missed. With `SCAN_TUNE.queued` off it walks
-   * the whole scene every time, as it always did.
+   * The material scan, every frame (`MaterialScan.run`): every `SCAN_TUNE.everyMs` the roots added since, and a slice of the
+   * safety walk, which goes round the whole scene once in `SCAN_TUNE.backstopMs` for whatever was added somewhere nobody
+   * watches -- and anything it finds new is counted as missed. With `SCAN_TUNE.queued` off it walks the whole scene every
+   * `everyMs`, as it always did.
    */
   private scanMaterials(now: number): void {
     this.scan.run(now, this.scanHost);
@@ -8689,7 +8736,7 @@ export class World {
   /**
    * Adopt everything under a root now and queue its new programs, for a path that hangs things under a
    * container nothing watches and shows them at once (the placement ghost's see-through copies): the next
-   * quarter-second scan would not hear of them, and the backstop only every two seconds.
+   * quarter-second scan would not hear of them, and the safety walk is up to two seconds in coming to them.
    */
   adoptNow(root: THREE.Object3D): void {
     const fresh = this.adoptMaterials(root);
@@ -8741,17 +8788,6 @@ export class World {
     return { queued: SCAN_TUNE.queued, everyMs: SCAN_TUNE.everyMs, backstopMs: SCAN_TUNE.backstopMs, scans: s.scans, wholeScans: s.whole, rootsWalked: s.roots, missed: s.missed, missedInPlay: s.missedInPlay, lastMissed: s.lastMissed.slice(), adds: { ...this.sceneAdds.stats }, pending: this.sceneAdds.pending, watching: this.sceneAdds.watching };
   }
 
-  /**
-   * Everything a material must join before it is drawn: the portal stencil scheme, the normal-map
-   * convention and the shadow cascades. Called over the whole scene by the quarter-second scan
-   * and over one root by `prepareActor`, so an actor made at run time is ready at once rather
-   * than at the next scan. Returns the objects whose materials were new, for the compile queue.
-   *
-   * The order is fixed and the cascades must come before any compile: `CSM.setupMaterial` sets
-   * `defines.USE_CSM` and an `onBeforeCompile`, both part of the program key, so compiling first
-   * builds a program that is never drawn. A material flagged `userData.unlit` is kept out of the
-   * cascades altogether, for the same reason in reverse.
-   */
   /**
    * A baked place made ready to be shown (`sceneWorld.ts`, built with `defer`): its leaf cards ruled and their
    * geometry mirrored as any placed object's are as it loads (`cardRule.ts`), which needs the card table its own
@@ -8815,74 +8851,102 @@ export class World {
     return n;
   }
 
-  /** Public because a baked place's materials are adopted from outside: see sceneWorld.ts. */
+  /**
+   * Everything a material must join before it is drawn (`adoptMaterial`), for every object under a root. Called over the
+   * whole scene by a loading screen, over each root added since by the quarter-second scan (an object at a time by its
+   * safety walk, `adoptOne`) and over one root by `prepareActor`, so an actor made at run time is ready at once rather
+   * than at the next scan. Returns the objects whose materials were new, for the compile queue. Public because a baked
+   * place's materials are adopted from outside: see sceneWorld.ts.
+   */
   adoptMaterials(root: THREE.Object3D): THREE.Object3D[] {
-    const csm = this.csm;
     const fresh: THREE.Object3D[] = [];
     root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!(mesh.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !mesh.material) return;
-      // WebGPU's morph bake (pass 1, wave 4), before anything reads or compiles the body.
-      if (GPU.webgpu) GPU.rt!.morphBake.adopt(mesh);
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      let isNew = false;
-      for (const m of mats) {
-        this.portals?.registerMaterial(m, m.userData.interior === true);
-        if (!this.compiledMaterials.has(m)) {
-          this.compiledMaterials.add(m);
-          isNew = true;
-          const std = m as THREE.MeshStandardMaterial;
-          if (takesNormalScale(m)) std.normalScale.copy(this.normalScale);
-          // An imported model's normal map is read the glTF way, its green the other way up from the world's (`normalYOf`).
-          if (takesNormalScale(m)) std.normalScale.y *= normalYOf(m);
-          // The only place an animated surface is joined: this material is in the scene now.
-          if (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail) surfaces.adopt(m);
-          // And a model's reflection (worn, held, flown, ridden, a creature's), where its shader has a cube: the
-          // environment is in the program key, so it goes on here, before anything compiles, on every path that
-          // loads something in play. A planet's own materials registered as their pack loaded them.
-          if (m.userData.swgCube === true) joinModelReflections(m);
-          // And a skinned material's or a rack weapon's maps made one superset, with the environment at nought where it
-          // has no cube (the performance pass's fourth wave, `personKeys.ts`): every one of them is in the program key,
-          // so here, after the cube's own join and before the cascades and every wrap below, in this same iteration.
-          // The same rule says whose sign in the see-through layer is a person's (`SEE_PERSON`), in the key too.
-          if (isPersonMaterial(m, o)) {
-            markSeePerson(m);
-            normalisePerson(m, o);
-          }
-        }
-        if (csm && !this.csmMaterials.has(m) && !(m as THREE.ShaderMaterial).isShaderMaterial && m.userData.unlit !== true) {
-          csm.setupMaterial(m);
-          this.csmMaterials.add(m);
-        }
-        // The wet-surface wrap, in this same iteration and after the cascades' own hook
-        // (CSM.setupMaterial overwrites onBeforeCompile, so nothing may come before it), and so
-        // before the program is ever asked for: rain then moves uniforms and compiles nothing.
-        // Every material reaches this point; none is wrapped before `csm` exists.
-        if (csm && WET_WRAP) wetWrap(m, o);
-        // And the detail map, after both of those and for the same reason: it is a define and a
-        // hook, both in the program key, so it must be on before anything compiles. A material with
-        // no detail map (every one in a pack converted before this) is left exactly as it was.
-        if (m.userData.swgDetail) detailWrap(m);
-        // And the client's own highlight, last of the four and for the same reason: a hook and a key prefix,
-        // on before anything compiles, its mode, colour and power uniforms. A material converted before
-        // material format 6 says nothing of its highlight and keeps three's, exactly as it was.
-        if (m.userData.swgSpec) specWrap(m);
-        // The leaf cards' rule after it (its cut, its wet look, its stored normal, and the client's light and the
-        // leaf shadow under their defines), on a material the card rule marked as it loaded (`cardRule.ts`); and
-        // the sway after that, so its text lands before the card's leaf capture and the capture reads the swayed
-        // place. Both a hook and a key prefix, on before anything compiles.
-        if (m.userData.swgCardBlend !== undefined) cardWrap(m);
-        if (m.userData.swgSway !== undefined) swayWrap(m);
-      }
-      // A swaying mesh casts its shadow with the same sway (`floraSway.ts`), hung before it ever casts; and under
-      // the cards' `none` a card mesh that casts receives nothing (a flora batch keeps to its own finest-level rule).
-      if (mesh.isMesh && !Array.isArray(mesh.material)) {
-        if (mesh.material.userData.swgSway !== undefined) hangSwayDepth(mesh);
-        if (CARD_LIGHT_TUNE.shadow === 'none' && mesh.name !== 'flora batch' && isCard(mesh.material)) mesh.receiveShadow = cardReceives(mesh.material, cardOfTree(mesh));
-      }
-      if (isNew) fresh.push(o);
+      if (this.adoptOne(o)) fresh.push(o);
     });
     return fresh;
+  }
+
+  /**
+   * One material of an object's (`adoptOne`) joined to the portal stencil scheme, the normal-map convention, the shadow
+   * cascades and the wraps after them: whether it was new.
+   *
+   * The order is fixed and the cascades must come before any compile: `CSM.setupMaterial` sets
+   * `defines.USE_CSM` and an `onBeforeCompile`, both part of the program key, so compiling first
+   * builds a program that is never drawn. A material flagged `userData.unlit` is kept out of the
+   * cascades altogether, for the same reason in reverse.
+   */
+  private adoptMaterial(m: THREE.Material, o: THREE.Object3D): boolean {
+    const csm = this.csm;
+    let isNew = false;
+    this.portals?.registerMaterial(m, m.userData.interior === true);
+    if (!this.compiledMaterials.has(m)) {
+      this.compiledMaterials.add(m);
+      isNew = true;
+      const std = m as THREE.MeshStandardMaterial;
+      if (takesNormalScale(m)) std.normalScale.copy(this.normalScale);
+      // An imported model's normal map is read the glTF way, its green the other way up from the world's (`normalYOf`).
+      if (takesNormalScale(m)) std.normalScale.y *= normalYOf(m);
+      // The only place an animated surface is joined: this material is in the scene now.
+      if (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail) surfaces.adopt(m);
+      // And a model's reflection (worn, held, flown, ridden, a creature's), where its shader has a cube: the
+      // environment is in the program key, so it goes on here, before anything compiles, on every path that
+      // loads something in play. A planet's own materials registered as their pack loaded them.
+      if (m.userData.swgCube === true) joinModelReflections(m);
+      // And a skinned material's or a rack weapon's maps made one superset, with the environment at nought where it
+      // has no cube (the performance pass's fourth wave, `personKeys.ts`): every one of them is in the program key,
+      // so here, after the cube's own join and before the cascades and every wrap below, in this same iteration.
+      // The same rule says whose sign in the see-through layer is a person's (`SEE_PERSON`), in the key too.
+      if (isPersonMaterial(m, o)) {
+        markSeePerson(m);
+        normalisePerson(m, o);
+      }
+    }
+    if (csm && !this.csmMaterials.has(m) && !(m as THREE.ShaderMaterial).isShaderMaterial && m.userData.unlit !== true) {
+      csm.setupMaterial(m);
+      this.csmMaterials.add(m);
+    }
+    // The wet-surface wrap, in this same iteration and after the cascades' own hook
+    // (CSM.setupMaterial overwrites onBeforeCompile, so nothing may come before it), and so
+    // before the program is ever asked for: rain then moves uniforms and compiles nothing.
+    // Every material reaches this point; none is wrapped before `csm` exists.
+    if (csm && WET_WRAP) wetWrap(m, o);
+    // And the detail map, after both of those and for the same reason: it is a define and a
+    // hook, both in the program key, so it must be on before anything compiles. A material with
+    // no detail map (every one in a pack converted before this) is left exactly as it was.
+    if (m.userData.swgDetail) detailWrap(m);
+    // And the client's own highlight, last of the four and for the same reason: a hook and a key prefix,
+    // on before anything compiles, its mode, colour and power uniforms. A material converted before
+    // material format 6 says nothing of its highlight and keeps three's, exactly as it was.
+    if (m.userData.swgSpec) specWrap(m);
+    // The leaf cards' rule after it (its cut, its wet look, its stored normal, and the client's light and the
+    // leaf shadow under their defines), on a material the card rule marked as it loaded (`cardRule.ts`); and
+    // the sway after that, so its text lands before the card's leaf capture and the capture reads the swayed
+    // place. Both a hook and a key prefix, on before anything compiles.
+    if (m.userData.swgCardBlend !== undefined) cardWrap(m);
+    if (m.userData.swgSway !== undefined) swayWrap(m);
+    return isNew;
+  }
+
+  /**
+   * One object's materials adopted, nothing under it (`adoptMaterials`): whether any was new. The scan's safety walk asks it of
+   * a few dozen objects a frame, so for one whose materials are all in already it makes nothing.
+   */
+  private adoptOne(o: THREE.Object3D): boolean {
+    const mesh = o as THREE.Mesh;
+    if (!(mesh.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !mesh.material) return false;
+    // WebGPU's morph bake (pass 1, wave 4), before anything reads or compiles the body.
+    if (GPU.webgpu) GPU.rt!.morphBake.adopt(mesh);
+    const worn = mesh.material;
+    let isNew = false;
+    if (!Array.isArray(worn)) isNew = this.adoptMaterial(worn, o);
+    else for (let i = 0; i < worn.length; i++) if (this.adoptMaterial(worn[i], o)) isNew = true;
+    // A swaying mesh casts its shadow with the same sway (`floraSway.ts`), hung before it ever casts; and under
+    // the cards' `none` a card mesh that casts receives nothing (a flora batch keeps to its own finest-level rule).
+    if (mesh.isMesh && !Array.isArray(mesh.material)) {
+      if (mesh.material.userData.swgSway !== undefined) hangSwayDepth(mesh);
+      if (CARD_LIGHT_TUNE.shadow === 'none' && mesh.name !== 'flora batch' && isCard(mesh.material)) mesh.receiveShadow = cardReceives(mesh.material, cardOfTree(mesh));
+    }
+    return isNew;
   }
 
   /**
@@ -10008,6 +10072,11 @@ export class World {
     // pipelines when a teleport drops every chunk at once. None on WebGL.
     const keepers = this.groundKeepersNow();
     for (const k of keepers) objects.push(k);
+    // And the held weapons' (`MobileManager.weaponReady`), each prepared with its weapon already: swept with everything else, so
+    // an Effects switch's other target is held as the frames' own is. None on WebGL.
+    this.mobiles?.weaponKeepers.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) objects.push(o);
+    });
     // The tile ground and its air variant, one stand-in each, with the volumetrics master on (the second wave): so the
     // one the scene is not wearing is built too, and a ground switch or the master's soft off swaps compiled materials.
     let liquidCovered: THREE.Material[] | null = null;
@@ -10340,6 +10409,7 @@ export class World {
 
   /** Call once per frame after the camera has moved. */
   updateShadows(now: number): void {
+    perf.begin(SEC.shadowFit);
     // The sway's distance fade measures from the view camera, written once a frame after it has moved: the chunk
     // never reads `cameraPosition`, which in the shadow pass is the cascade's (`floraSway.ts`).
     if (this.camera) setSwayEye(this.camera.position);
@@ -10376,13 +10446,13 @@ export class World {
     // since pass 1's third wave): the sun of three's `CSMShadowNode` copies their fit, colour and shadow look, once they
     // have moved this frame.
     if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera, this.renderer?.shadowMap.enabled === true);
-    if (now - this.csmScanAt > SCAN_TUNE.everyMs) {
-      this.csmScanAt = now;
-      perf.begin(SEC.scan);
-      this.scanMaterials(now);
-      perf.end(SEC.scan);
-    }
+    perf.end(SEC.shadowFit);
+    perf.begin(SEC.scan);
+    this.scanMaterials(now);
+    perf.end(SEC.scan);
+    perf.begin(SEC.compiles);
     this.drainCompiles();
+    perf.end(SEC.compiles);
   }
 
   /**
@@ -10410,26 +10480,12 @@ export class World {
     refreshCascadeBoxes(csm.lights, this.cascadeBoxes);
   }
 
-  /** Each vehicle's place last frame (x, y, z, and 1 once known), for its speed as a shadow mover: kept per hull. */
-  private readonly moverLast = new WeakMap<Vehicle, Float64Array>();
-
   /**
-   * The world's vehicles as fast movers for the cascades' holds (`shadowCadence.ts`): each shown hull moving faster than
-   * `fastMover`, by its own `speed` or, where that is larger, how far it went since last frame over the frame's step (a
-   * hull whose pose is written for it, a shuttle trip's on its clips or a run's, carries no speed of its own; never
-   * `body.linvel()`, which makes an object a call). A shuttle that carries somebody is its rig made a vehicle, and so is
-   * among them. Allocates nothing but a hull's first record.
+   * The world's vehicles as movers for the cascades' holds (`shadowCadence.ts`), a shuttle that carries somebody among them
+   * (its rig made a vehicle). Allocates nothing but a hull's first record.
    */
   vehicleMovers(out: ShadowMovers): void {
-    listVehicleMovers(out, this.vehicles, this.moverLast);
-  }
-
-  /**
-   * The cached ground under each listed mover, NaN where nothing cached answers (`moverGroundInto` over `groundAtCached`,
-   * which never makes a block and never builds a far grid's key: `SwgTerrain.heightIfCached` finds a far grid by number).
-   */
-  moverGround(out: ShadowMovers): void {
-    moverGroundInto(out, this.groundAtCached);
+    listVehicleMovers(out, this.vehicles);
   }
 
   /** Where each cascade ends, metres, for the grass's cast count: a kept array written in place. */
@@ -11394,7 +11450,7 @@ export class World {
         nest: {
           scene: this.scene,
           physics: this.physics,
-          outdoorGroups: () => groups(Group.exterior, Group.all),
+          outdoorGroups: () => STILL.outside,
           forget: (mats) => this.forgetMaterials(mats),
           prepare: (root) => this.prepareActor(root),
           markActor,
@@ -11834,12 +11890,12 @@ export class World {
     return nearTierRange() * this.objectReach;
   }
 
-  /** How far placed objects load, live: the streamer re-ranges, and the ground radii re-stream on the next move. */
   /** How far placed objects load: the setting, and in space (no ground, no buildings, only a few hundred rocks and a station) three times as far. */
   private streamReach(): number {
     return this.objectReach * (this.planet?.space ? SPACE_REACH : 1);
   }
 
+  /** How far placed objects load, live: the streamer re-ranges, and the ground radii re-stream on the next move. */
   setReach(objects: number, terrain: number, far: number): void {
     this.objectReach = objects;
     if (this.layoutStream && this.planet?.id !== 'gallery') this.layoutStream.setReach(this.streamReach());
@@ -12674,7 +12730,7 @@ export class World {
       this.refreshEnvironment(dt);
     } else {
       this.applyLighting();
-      // Small fixes 1, item 1: no lighting fields (the procedural dome): the see-through light answers one.
+      // No lighting fields (the procedural dome): the see-through light answers one.
       this.writeSeeThrough(null);
     }
     perf.end(SEC.sky);
@@ -13303,7 +13359,7 @@ export class World {
     return this.physics.pointInSolid(x, y, z);
   }
 
-  /** A collider that is part of the world rather than of something that moves. */
+  /** A collider that is part of the world rather than of something that moves (so never a hull's simple outline, which rides the hull's body, though the outdoor rays through this name no group). */
   private static readonly staticOnly = (c: R.Collider): boolean => {
     const body = c.parent();
     return !body || body.isFixed();
@@ -13690,29 +13746,35 @@ export class World {
     // The terrain keeps a family grid for every chunk that can stand at this radius (the feet and the moving air read
     // them), never fewer: past the view radius and one more is where a chunk goes.
     this.terrain.familyKeep = familyKeepFor(this.viewRadius);
-    const wanted: { cx: number; cz: number; d: number }[] = [];
-    const R = this.viewRadius;
-    for (let dz = -R; dz <= R; dz++) {
-      for (let dx = -R; dx <= R; dx++) {
-        const key = `${pcx + dx},${pcz + dz}`;
-        if (!this.chunks.has(key)) wanted.push({ cx: pcx + dx, cz: pcz + dz, d: dx * dx + dz * dz });
-      }
-    }
-    wanted.sort((a, b) => a.d - b.d);
+    // The chunks missing, nearest first, listed again only where the square moved or a chunk came or went (`GroundWait`);
+    // one made a frame, up to the budget only once the ground has been outrun, everything behind a loading screen.
+    const wait = this.groundWait;
+    const listed = wait.list(pcx, pcz, this.viewRadius, this.chunks.size, this.chunkLoaded);
+    const share = wait.share(budget);
     let made = 0;
     const sync = budget === Infinity;
-    for (const w of wanted) {
-      if (made >= budget) break;
+    for (let i = 0; i < wait.chunks.length; ) {
+      // Past the frame's share the rest are asked of the worker all the same, on the frame they are listed, so what is made
+      // a frame at a time is never waited for a frame at a time.
+      if (made >= share && !listed) break;
+      const w = wait.chunks[i];
       // With SWG terrain the pole grids come from a worker; skip until they arrive.
-      if (!this.terrain.prepareChunk(w.cx, w.cz, sync)) continue;
+      if (!this.terrain.prepareChunk(w.cx, w.cz, sync) || made >= share) {
+        i++;
+        continue;
+      }
       this.createChunk(w.cx, w.cz);
       this.noteChunk(w.cx, w.cz, true);
+      wait.chunks.splice(i, 1);
       made++;
     }
-    if (wanted.length <= made) {
+    perf.gauge(CNT.chunksWaiting, wait.chunks.length);
+    if (!wait.chunks.length) {
       this.lastCx = pcx;
       this.lastCz = pcz;
     }
+    // A frame that only waits on the worker: nothing came, nothing is newly out of reach. An arrival or a jump goes on to its grass.
+    if (!listed && !made && !sync) return;
     this.terrain.evict(center, this.viewRadius + 2);
     let changed = made > 0;
     let dropped = 0;
@@ -13731,6 +13793,7 @@ export class World {
         this.removeChunkPhysics(c);
       }
     }
+    wait.standing = this.chunks.size;
     // The frame report's streaming counters: what this frame made and dropped, and what re-indexing
     // the far tiles over them cost.
     perf.count(CNT.chunksMade, made);
@@ -13767,7 +13830,7 @@ export class World {
   private flipN = 0;
   /** The tiles a stream call's chunks lie in, written by index and never shortened. */
   private readonly dirtyTiles: (THREE.Mesh | null)[] = [];
-  /** Whether a chunk is loaded, for a tile's first cut: one closure, made with the world. */
+  /** Whether a chunk is loaded, for a tile's first cut and the list of what is missing (`stream`): one closure, made with the world. */
   private readonly chunkLoaded = (cx: number, cz: number): boolean => this.chunks.has(`${cx},${cz}`);
 
   private noteChunk(cx: number, cz: number, loaded: boolean): void {
@@ -14388,9 +14451,9 @@ export class World {
   }
 
   /**
-   * A frame of the rings, after the camera is placed: the selection over the camera's frustum from the eye, the reach in
-   * force from the fog, the hole, and the sky's dome uniforms copied for the horizon fade. Nothing while the switch is at
-   * `'tiles'` or the bake is not ready.
+   * A frame of the rings, after the camera is placed and its matrices are up to date: the reach in force from the fog, the
+   * hole, the selection (kept while it holds this picture, `RingChoice`), and the sky's dome uniforms copied for the
+   * horizon fade. Nothing while the switch is at `'tiles'` or the bake is not ready.
    */
   updateHorizon(camera: THREE.PerspectiveCamera): void {
     const field = this.horizonField;
@@ -14623,7 +14686,7 @@ export class World {
       follow: { rings: this.horizonFollow.on, far: Math.round(this.horizonFollow.far), cameraFar: this.camera ? Math.round(this.camera.far) : null, sky: Math.round(this.horizonFollow.sky), raysGroundSky: Math.round(this.horizonFollow.groundSky), flareSky: Math.round(this.horizonFollow.flareSky), farSeaEdge: this.farSea ? Math.round(this.farSea.edge) : null, heightReach: HORIZON_TUNE.heightReach, raysBlock: HORIZON_TUNE.raysBlock },
       // W5 (§1b Q11): the far tree cards to the horizon.
       cardField: { on: CARD_FIELD_TUNE.on, drawn: !!this.cardField, why: this.cardFieldNote || null, ...(this.cardField ? { withFamily: this.cardField.withFamily, dropped: this.cardField.dropped, families: this.cardField.families, childrenMost: this.cardField.children, cut: this.cardField.cut, megabytes: Math.round(this.cardField.megabytes() * 10) / 10, from: Math.round(FAR_CARD_HANDOVER.from), levels: this.cardAsk.levels, cells: this.cardAsk.cells, instances: this.cardAsk.levels * this.cardAsk.cells * this.cardAsk.cells } : {}) },
-      selection: sel ? { patches: sel.patchCount, perLevel: Array.from(sel.perLevel), fine: { level4m: sel.perFine[0], level2m: sel.perFine[1] }, skirts: sel.skirtCount, triangles: sel.patchCount * 128 + sel.skirtCount * 32, overflow: sel.overflow, room: sel.patchCap, us: f ? Math.round(f.selectMean() * 10) / 10 : null, benchUs: f && s && opts?.bench ? Math.round(f.benchSelect(s, this.horizonHole, opts.bench) * 10) / 10 : null } : null,
+      selection: sel ? { patches: sel.patchCount, perLevel: Array.from(sel.perLevel), fine: { level4m: sel.perFine[0], level2m: sel.perFine[1] }, skirts: sel.skirtCount, triangles: sel.patchCount * 128 + sel.skirtCount * 32, overflow: sel.overflow, room: sel.patchCap, chosen: s!.choice.made, us: f ? Math.round(f.selectMean() * 10) / 10 : null, benchUs: f && s && opts?.bench ? Math.round(f.benchSelect(s, this.horizonHole, opts.bench) * 10) / 10 : null } : null,
       // Wave 3b: the rings' shape up close (the finer levels' ranges, the shape window round the eye and what it has made).
       shape: f
         ? {
@@ -15220,6 +15283,7 @@ export class World {
       if (c.physics && c.physics.length) {
         this.physics.removeCollider(c.physics[0]);
         c.physics[0] = chunkHeightfield(this.physics, c);
+        this.groundUp.up(c.cx, c.cz, this.physics.steps);
       }
       this.grass?.circleChanged(c.origin.x + CHUNK_SIZE / 2, c.origin.z + CHUNK_SIZE / 2, CHUNK_SIZE * 0.75);
     }

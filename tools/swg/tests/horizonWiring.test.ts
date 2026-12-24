@@ -48,12 +48,23 @@ else {
   ok(cut(now('src/world/groundMath.ts'), "\n\n/**\n * The steep faces' side pictures", '  out[1] = ov;\n  return out;\n}') === old('src/world/groundMath.ts'), `src/world/groundMath.ts is ${PRE_PASS}'s to the byte but for wave 3b's mirrors`);
   // The second wave's two additions to swgTerrain.ts (the bake's hook in heightIfCached, null with no field, and the live
   // generator's grid for the overlays) and wave 3b's worker getter taken back out by their own text: the rest PRE_PASS's to the byte.
-  const swgNow = cut(now('src/world/swgTerrain.ts'), '  /** Whether the terrain worker is there and ready', '    return !!this.worker && this.workerReady;\n  }\n\n');
+  // The near ground's line for the worker (`nearLine.ts`): the record, and every line that asks it with the words over it.
+  const swgLine = [
+    ["  /** The near ground's blocks, a few of them with the worker", '    stands: (bx, bz) => this.sampler.hasBlock(bx, bz),\n  });\n'],
+    ["import { NearLine } from './nearLine.ts';", '\n'],
+    ['    // And those as far off still in line for the worker', 'blockRadius);\n'],
+    ["    // The near ground's own blocks (`prepareArea`) go through their line", '/ bw));\n'],
+    ['        this.nearLine.back(msg.id);', '\n'],
+    ['      // A grid it could not make gives up its place', 'this.nearLine.back(msg.id);\n'],
+    ['    this.nearLine.clear();', '\n'],
+  ].reduce((s, [from, to]) => cut(s, from, to), now('src/world/swgTerrain.ts'));
+  ok(!swgLine.includes('nearLine') && now('src/world/nearLine.ts').includes('export class NearLine'), "the near ground's line is a record of its own, and nothing else in the terrain names it");
+  const swgNow = cut(swgLine, '  /** Whether the terrain worker is there and ready', '    return !!this.worker && this.workerReady;\n  }\n\n');
   const hookAt = swgNow.indexOf("    // The far ground's bake, laid, while the rings stand");
   const hookEnd = swgNow.indexOf('      if (b === b) return b;\n    }\n', hookAt) + '      if (b === b) return b;\n    }\n'.length;
   const genAt = swgNow.indexOf("  /** The far ground's bake `heightIfCached` reads past the blocks");
   const genEnd = swgNow.indexOf('    return new Promise((resolve) => this.request(`horizon:${this.nextId}`, startX, startZ, n, step, resolve));\n  }\n\n', genAt) + '    return new Promise((resolve) => this.request(`horizon:${this.nextId}`, startX, startZ, n, step, resolve));\n  }\n\n'.length;
-  ok(hookAt > 0 && genAt > hookAt && swgNow.slice(0, hookAt) + swgNow.slice(hookEnd, genAt) + swgNow.slice(genEnd) === old('src/world/swgTerrain.ts'), `src/world/swgTerrain.ts is ${PRE_PASS}'s to the byte but for the bake's hook (null with no field) and generatePoles`);
+  ok(hookAt > 0 && genAt > hookAt && swgNow.slice(0, hookAt) + swgNow.slice(hookEnd, genAt) + swgNow.slice(genEnd) === old('src/world/swgTerrain.ts'), `src/world/swgTerrain.ts is ${PRE_PASS}'s to the byte but for the bake's hook (null with no field), generatePoles and the near ground's line`);
   const gen = now('src/swg/terrain/generator.ts');
   const start = gen.indexOf('\n/**\n * The generator\'s revision');
   const end = gen.indexOf('export const GENERATOR_REVISION = 1;\n') + 'export const GENERATOR_REVISION = 1;\n'.length;
@@ -107,7 +118,15 @@ pin(w, "this.horizonFollow.follow(field.rules);\n    this.applyHorizonFollow();"
 pin(w, "if (session.patch.parent !== this.chunkRoot) this.chunkRoot.add(session.patch, session.skirt);", "world.ts: the rings hang under the chunks' root (layer 0, the world pass)");
 // The hand-overs in main.ts.
 const m = now('src/main.ts');
-pin(m, "this.world.updateWeatherView(dt);\n      // The far ground's rings selected from this frame's camera (the horizon pass): nothing at the switch's 'tiles'.\n      this.world.updateHorizon(this.cam.camera);", "main.ts: the rings selected once a frame after the camera is placed");
+pin(m, "this.world.updateWeatherView(dt);\n      // The far ground's rings for this frame's camera, chosen again only as it leaves the kept choice: nothing at the switch's 'tiles'.\n      this.world.updateHorizon(this.cam.camera);", "main.ts: the rings selected once a frame after the camera is placed");
+{
+  // The kept choice reads the turn out of the camera's matrices (`RingChoice.holds`), which `lookAt` leaves a turn behind: the
+  // ear's step, straight after the frame's last camera move and before the rings, brings them up to date.
+  const placed = m.indexOf('\n      this.updateCamera(');
+  const ear = m.indexOf('\n      this.stepAudio(dt);\n');
+  const rings = m.indexOf('\n      this.world.updateHorizon(this.cam.camera);\n');
+  ok(placed > 0 && ear > placed && rings > ear && m.includes('private stepAudio(dt: number): void {\n    const cam = this.cam.camera;\n    cam.updateMatrixWorld();'), "main.ts: the camera's matrices are this frame's when the rings are asked whether their pieces still hold");
+}
 pin(m, "this.airSimulate = simulate;\n      // The far plane follows the reach the rings answered above (W5), through the jump's tunnel's own writer, before the\n      // cascades are decided below (the air's step reads no far plane).\n      this.followHorizonFar();", "main.ts: the far plane follows the rings' reach in the same frame, before the cascades (W5)");
 pin(m, "this.world.updateHorizon(cam);\n    this.followHorizonFar();", "main.ts: the place shoot's frame follows the reach too (W5)");
 pin(m, "registerPerfSwitch('horizon', {", "main.ts: the frame report's A/B switch");

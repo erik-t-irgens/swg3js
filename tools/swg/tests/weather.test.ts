@@ -118,6 +118,51 @@ ok(seed === seedOf('tatooine') && seed !== seedOf('naboo'), 'the seed is a funct
   const m = climateFor('mustafar', 5);
   ok(m.length === 5 && m[3] === m[2] && m[4] === m[2], 'a short climate is padded with its last weight');
 }
+{
+  // How often it rains (`CLIMATES`' rule): halfway from the game's own first guess to the nearest real place's share.
+  // Each world: the guess's numbers, the lowest level its rows rain at, the real place's rain reports in percent.
+  const RAIN: Record<string, { first: readonly number[]; from: number; real: number }> = {
+    naboo: { first: [40, 22, 18, 13, 7], from: 2, real: 10 },
+    corellia: { first: [45, 22, 17, 11, 5], from: 2, real: 18 },
+    dantooine: { first: [45, 20, 17, 12, 6], from: 1, real: 5 },
+    dathomir: { first: [35, 22, 20, 15, 8], from: 1, real: 6 },
+    endor: { first: [35, 22, 20, 15, 8], from: 2, real: 14 },
+    rori: { first: [30, 22, 22, 17, 9], from: 2, real: 7 },
+    talus: { first: [40, 22, 18, 13, 7], from: 1, real: 11 },
+    yavin4: { first: [35, 20, 20, 16, 9], from: 2, real: 4 },
+    kashyyyk: { first: [35, 22, 20, 15, 8], from: 2, real: 7 },
+    taanab: { first: [50, 20, 15, 10, 5], from: 2, real: 10 },
+  };
+  const sum = (a: readonly number[], from = 0): number => a.reduce((t, v, i) => t + (i >= from ? v : 0), 0);
+  const said: string[] = [];
+  let wetKept = true;
+  let dryTogether = true;
+  let worstAsk = 0;
+  let worstRun = 0;
+  for (const [w, r] of Object.entries(RAIN)) {
+    const now = CLIMATES[w];
+    if (now.length !== 5 || now.slice(r.from).join() !== r.first.slice(r.from).join()) wetKept = false;
+    // The dry levels raised by one factor, each to a whole number.
+    const by = sum(now.slice(0, r.from)) / sum(r.first.slice(0, r.from));
+    for (let i = 0; i < r.from; i++) if (!(by > 1) || Math.abs(now[i] - by * r.first[i]) > 1) dryTogether = false;
+    const half = (sum(r.first, r.from) / sum(r.first) + r.real / 100) / 2;
+    worstAsk = Math.max(worstAsk, Math.abs(sum(now, r.from) / sum(now) - half));
+    // And the walk itself, on the pack each world is played on.
+    const pack = w === 'kashyyyk' ? 'kashyyyk_main' : w;
+    const c = climateFor(pack, 5);
+    let wet = 0;
+    const N = 200_000;
+    for (let s = 5_900_000; s < 5_900_000 + N; s++) if (levelAtStep(seedOf(pack), c, s) >= r.from) wet++;
+    worstRun = Math.max(worstRun, Math.abs(wet / N - half));
+    said.push(`${w} ${(100 * (wet / N)).toFixed(0)}% (halfway ${(100 * half).toFixed(1)})`);
+  }
+  ok(wetKept, 'the levels whose rows rain keep the numbers they had, so they keep their proportions to one another');
+  ok(dryTogether, 'the dry levels take what is freed, raised together');
+  ok(worstAsk <= 0.004, `each world's numbers ask for rain halfway from the first guess's share to its real place's (worst ${(100 * worstAsk).toFixed(2)} points off)`);
+  ok(worstRun <= 0.02, `and nearly two years of the schedule's own walk rain that often, within two points: ${said.join(', ')}`);
+  ok(CLIMATES.tatooine.join() === '60,20,12,6,2' && CLIMATES.lok.join() === '55,20,13,8,4' && CLIMATES.mustafar.join() === '60,25,15', 'the dry worlds (dust, smoke) stay as they were');
+  ok(Object.keys(CLIMATES).length === Object.keys(RAIN).length + 3, 'and no other world has a line of its own');
+}
 
 // --- rows and the mix ---
 const rows = (name: string, byLevel: number[]): FamilyRows => ({ name, byLevel: Int16Array.from(byLevel) });

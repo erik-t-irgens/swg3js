@@ -282,9 +282,11 @@ export class Bolts {
   /**
    * The world ray's filter: a collider in no collision group is a ghosted hull (a ship in a jump, or a
    * ship's hull still being prepared before it joins the world's vehicles), and a bolt flies through it.
-   * `Vehicle.setGhost` is the only thing that empties a collider's groups. Made once, not per ray.
+   * `Vehicle.setGhost` is the only thing that empties a collider's groups. A hull's simple outline is flown through as well:
+   * a bolt strikes the plating itself. By handle, never by naming a group on the ray, which would hide every other player's
+   * body from it. Made once, not per ray.
    */
-  private readonly passable = (c: RAPIER.Collider): boolean => c.collisionGroups() !== 0;
+  private readonly passable = (c: RAPIER.Collider): boolean => c.collisionGroups() !== 0 && !this.peers?.isOutline(c.handle);
   /**
    * The same for a picture of somebody else's bolt, with every other player's body passed over as
    * well. Such a copy is fired from the very muzzle it left on the other screen, and that muzzle is
@@ -293,15 +295,15 @@ export class Bolts {
    * also not this browser's business whether the shot hit anybody: the one who fired says where it
    * stopped, and the copy is cut short there.
    */
-  private readonly passableNotPeer = (c: RAPIER.Collider): boolean => c.collisionGroups() !== 0 && !this.peers?.isPeer(c.handle);
+  private readonly passableNotPeer = (c: RAPIER.Collider): boolean => this.passable(c) && !this.peers?.isPeer(c.handle);
   /**
    * The other half of that: every other player's body and nothing else. It answers one question, and
    * only for a picture of somebody else's shot -- did somebody stand in the way of this copy? A copy
    * flies over them on purpose, so the wall behind a player it went through is not where anybody
-   * shot, and no mark is left there. Made once, not per ray.
+   * shot, and no mark is left there. (It takes a peer or nothing, so a hull's outline is nothing to it.) Made once, not per ray.
    */
   private readonly peerOnly = (c: RAPIER.Collider): boolean => !!this.peers?.isPeer(c.handle);
-  /** The physics of the world being flown through, for the filter above; set at the top of every update. */
+  /** The physics of the world being flown through, for the filters above; set at the top of every update. */
   private peers: Physics | null = null;
 
   /** The effects player for a visual's pack. */

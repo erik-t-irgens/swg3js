@@ -44,6 +44,7 @@ I.sy = 0.2;
 I.sz = -0.98;
 const st = new Float64Array(2);
 let drawnFrames = 0;
+let dazzledFrames = 0;
 
 /** One frame: the camera turning about two axes through the sun, the bodies and the dark, as the world writes it, then the night. */
 function frame(): void {
@@ -67,6 +68,12 @@ function frame(): void {
   I.dt = 0.016 + 0.002 * sb;
   // the switch thrown now and then (SWG's field shown, ours not)
   SPACE_STARS.ours = (st[0] & 2048) === 0 ? 1 : 0;
+  // the dazzle at its start (never) and at a real eye's in turn
+  if ((st[0] & 4096) === 0) SPACE_STARS.dazzle = 0;
+  else {
+    SPACE_STARS.dazzle = 1;
+    dazzledFrames++;
+  }
   spaceStarsRun();
   night.frame();
   if (night.group.visible) drawnFrames++;
@@ -98,5 +105,5 @@ for (let attempt = 0; attempt < 3; attempt++) {
   if (best.scavenges === 0 && best.made <= 0) break;
 }
 const r = night.report() as Any;
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, stars: r.stars.drawn, drawnFrames, frames_: st[0], limit: SPACE_STARS_OUT.limit }));
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, stars: r.stars.drawn, drawnFrames, dazzledFrames, frames_: st[0], limit: SPACE_STARS_OUT.limit }));
 process.exit(0);

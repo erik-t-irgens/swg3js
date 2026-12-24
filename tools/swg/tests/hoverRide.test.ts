@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { Group, Physics, RAPIER, groups } from '../../../src/core/physics.ts';
+import { Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import { HOVER_TUNE, Vehicle, specFor, type DriveInput, type VehicleKind } from '../../../src/vehicles/vehicle.ts';
 
 let checks = 0;
@@ -111,7 +111,7 @@ async function world(g: Ground, rocks = 0): Promise<Physics> {
       RAPIER.ColliderDesc.cuboid(s, s * 0.6, s)
         .setTranslation(x, g.at(x, z) + s * 0.2, z)
         .setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) })
-        .setCollisionGroups(groups(Group.exterior, Group.all)),
+        .setCollisionGroups(STILL.outside),
     );
   }
   return physics;

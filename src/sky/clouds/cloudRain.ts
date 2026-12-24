@@ -8,7 +8,7 @@
 // The camera's read is the card's own sampler over the four texels about it (each the texel's middle, as the card stores it),
 // the ring's the nearest texel at each of eight bearings. The frame's path (`stepRain`) allocates nothing: every place handed
 // to the twin is a whole texel (a whole number crosses a call as itself), every answer is written into a kept record.
-import { CLOUD_LAYER_VEC4, CLOUD_TYPE_VEC4 } from './cloudLayers.ts';
+import { CLOUD_LAYER_VEC4, CLOUD_TYPE_VEC4, STACK_COUNT, STACK_MARK } from './cloudLayers.ts';
 import { RING_FLOATS, TexelOut, evalTexel, texelLeastInto, type CloudMapFrame, type CloudMapTune } from './cloudMap.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '../../world/rainHere.ts';
 // The role swap's fixer: the rain asks whether the cut draws cloud over a place (his red over the place's own cut).
@@ -411,10 +411,13 @@ function layerAdd(): void {
   SUM[3] += LSUM[3] * g + CUT_IN[6] * c;
 }
 
-/** Whether layer `l` can rain anything: drawn, and a type of it wet or a place forcing its weather. */
+/**
+ * Whether layer `l` can rain anything: drawn, not the high clouds' sheet (flat ice rains nothing, and the cut the rain is asked of draws none
+ * of it), and a type of it wet or a place forcing its weather.
+ */
 function rains(stack: Float32Array, types: Float32Array, frame: CloudMapFrame, l: number): boolean {
   const s = l * CLOUD_LAYER_VEC4 * 4;
-  if (!(stack[s + 7] > 0)) return false;
+  if (!(stack[s + STACK_COUNT] > 0) || stack[s + STACK_MARK] > 0.5) return false;
   if (frame.regionCount > 0) return true;
   const TV = CLOUD_TYPE_VEC4 * 4;
   return types[stack[s + 4] * TV + 9] > 0 || types[stack[s + 5] * TV + 9] > 0 || types[stack[s + 6] * TV + 9] > 0;

@@ -1,5 +1,5 @@
-// The see-through light's frame makes nothing (small fixes 1, item 1): `seeThroughAllocOwn.ts` (its inputs written as the world
-// writes them over a day and a night, the switch, the floor and the overcast moving) run in twelve processes, two waves of six,
+// The see-through light's frame makes nothing: `seeThroughAllocOwn.ts` (its inputs written as the world writes them over a day
+// and a night, with and without lighting fields, the floor and the overcast moving) run in twelve processes, two waves of six,
 // each the least of three clean windows of 60,000 frames, every process asserted under 0.05 bytes a frame with no collection
 // in its window (`testing.md`). Then the particles' own fill with the light (`seeThroughFillOwn.ts`, the game's own
 // `ParticleEffects` playing effects of our own): each kind of batch takes what the rule says, to the bit, the console's list says
@@ -60,7 +60,7 @@ const run = <T = Answer>(script = file) =>
   });
 const all: Answer[] = [];
 for (let wave = 0; wave < 2; wave++) all.push(...(await Promise.all(Array.from({ length: 6 }, () => run()))));
-ok(all.every((a) => a.onFrames > 0 && Number.isFinite(a.alpha)), 'each child worked the light with the switch on in most of its frames (and off, and with no fields, in the rest)');
+ok(all.every((a) => a.onFrames > 0 && Number.isFinite(a.alpha)), 'each child worked the light in most of its frames (and with no lighting fields in the rest)');
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const per = Math.max(0, a.made) / a.frames;
@@ -70,8 +70,8 @@ for (let i = 0; i < all.length; i++) {
 // ---- the particles' own fill with the light
 const fills = await Promise.all(Array.from({ length: 6 }, () => run<FillAnswer>(fillFile)));
 const f0 = fills[0];
-const label: Record<string, string> = { smoke: 'alpha', room: 'today (in a room or a hull)', hull: 'today (in a room or a hull)', glow: 'today (named a glow)', spark: 'today (adds: the glow rule)', mod: 'today (modulates)', rain: 'weather', rainAdd: 'weather' };
-for (const [id, c] of Object.entries(f0.cases)) ok(c.quads > 0 && c.asTheRule, `the fill: ${id}'s ${c.quads} quads take ${c.takes === 'today' ? "today's colour" : `the ${c.takes} answer`}, to the bit`);
+const label: Record<string, string> = { smoke: 'alpha', room: 'as painted (in a room or a hull)', hull: 'as painted (in a room or a hull)', glow: 'as painted (named a glow)', spark: 'as painted (adds: the glow rule)', mod: 'as painted (modulates)', rain: 'weather', rainAdd: 'weather' };
+for (const [id, c] of Object.entries(f0.cases)) ok(c.quads > 0 && c.asTheRule, `the fill: ${id}'s ${c.quads} quads take ${c.takes === 'painted' ? 'their painted colour as it stands' : `the ${c.takes} answer`}, to the bit`);
 ok(Object.keys(label).every((id) => f0.listed.some((x) => x.picture === `particles/t_${id}.png` && x.takes === label[id])) && f0.listed.length === Object.keys(label).length, `the console's list says what the fill did, by the same rule (${f0.listed.map((x) => `${x.picture.slice(12, -4)}: ${x.takes}`).join('; ')})`);
 for (let i = 0; i < fills.length; i++) {
   const a = fills[i];

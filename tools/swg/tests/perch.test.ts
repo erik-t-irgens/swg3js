@@ -420,8 +420,8 @@ const T: PerchTune = { ...PERCH_TUNE };
   ok(!/\bperch\s*=/.test(manager.slice(decided + 'perch = placed.perch;'.length, literalAt)), 'with nothing between the decision and the spawn changing it');
   ok(/const m = new Mobile\(spawn, \{/.test(manager.slice(literalAt)), 'and that spawn is the one the body is made from');
 
-  const loop = /if \(m\.perched\) this\.stepPerch\(m, ctx, dt\);[\s\S]*?m\.setAirless\(m\.perched \|\| \(held\.cell !== null && !\(this\.deps\.cellSolid\?\.\(held\.cell\) \?\? true\)\)\);/.test(manager);
-  ok(loop, 'every frame the perch is stepped, then written into the airless hold the room\'s floor already uses');
+  const loop = /if \(m\.perched\) this\.stepPerch\(m, ctx, dt\);[\s\S]*?m\.setAirless\(m\.perched \|\| \(held\.cell !== null && !\(this\.deps\.cellSolid\?\.\(held\.cell\) \?\? true\)\) \|\| \(held\.cell === null && this\.groundWaits\(m\)\)\);/.test(manager);
+  ok(loop, 'every frame the perch is stepped, then written into the airless hold the room\'s floor already uses, as ground still to come does');
   ok(/this\.perchPaused = this\.deps\.waiting\?\.\(\) \?\? false;/.test(manager), 'and whether the world is behind a loading screen is read once a frame');
   const step = /private stepPerch\(m: Mobile, ctx: MobileContext, dt: number\): void \{([\s\S]*?)\n {2}\}/.exec(manager)?.[1] ?? '';
   ok(/topSurface\(p\.x, p\.z, p\.y \+ T\.up, T\.up \+ T\.down, PERCH_FILTER, staticOnly\)/.test(step), 'one probe a frame, among what stands still');

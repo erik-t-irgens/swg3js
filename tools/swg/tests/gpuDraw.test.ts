@@ -13,12 +13,17 @@
 //     on and off: in a shadow pass exactly the things the shadow function draws are listed with it on, and with it off
 //     those and the rest; a main pass and the variance shadow type's receivers are untouched;
 //  3. the frame report's counters (`framePerf.ts`): every call counted with its bytes, and every prototype and instance
-//     method put back after.
+//     method put back after; and the draws, the things looked over and the refreshes by pass and by kind (`drawKinds.ts`),
+//     the report itself run over three's own walk of a street of every kind: the kinds add up to the renderer's own whole, and
+//     no frame outside the counting window has a wrapper over it.
 //
 // Run: node tools/swg/tests/gpuDraw.test.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import NodeMaterialObserver from '../../../node_modules/three/src/materials/nodes/manager/NodeMaterialObserver.js';
+import Info from '../../../node_modules/three/src/renderers/common/Info.js';
 import StandardDrawingPipeline from '../../../node_modules/three/src/renderers/common/StandardDrawingPipeline.js';
 import Renderer from '../../../node_modules/three/src/renderers/common/Renderer.js';
 import NodeManager from '../../../node_modules/three/src/renderers/common/nodes/NodeManager.js';
@@ -29,7 +34,11 @@ import { DRAW_COST, DRAW_STATS, setDrawSwitch } from '../../../src/core/gpu/draw
 import { installReplayPatch } from '../../../src/core/gpu/patchReplay.ts';
 import { installShadowPatch } from '../../../src/core/gpu/patchShadow.ts';
 import { installShadowCull } from '../../../src/core/gpu/shadowCull.ts';
-import { completeCardFrames, installCounters, writeBufferBytes } from '../../../src/core/gpu/framePerf.ts';
+import { completeCardFrames, gpuFramePerf, installCounters, writeBufferBytes } from '../../../src/core/gpu/framePerf.ts';
+import { DRAW_KINDS, kindOfDrawn, ROOMS_LAYER } from '../../../src/core/gpu/drawKinds.ts';
+import type { DrawKind } from '../../../src/core/gpuSwitch.ts';
+import { FxMoverList } from '../../../src/core/fx/velocity.ts';
+import { PASS, perf, SEC } from '../../../src/core/perf.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -626,6 +635,236 @@ if (process.argv.includes('--alloc')) {
   } finally {
     names.forEach((n, i) => (g[n] = had[i]));
   }
+}
+
+// ---------------------------------------------------------------- 3b. the draws by pass and by kind
+// The game's own report (`gpuFramePerf`) run over frames drawn through three's own walk and its own count of draws, with a
+// stand-in for the rest of the renderer: a street of every kind of thing, a sun cascade drawn inside the world pass as three
+// draws it, a bundle played back, the rooms and the effects. What hangs where is said by the game's own two methods, cut out
+// of `world.ts` and `main.ts`.
+{
+  const read = (p: string): string => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const method = (file: string, head: string): string => {
+    const text = read(file);
+    const at = text.indexOf(`\n  ${head}`);
+    assert.ok(at > 0, `${file} holds ${head}`);
+    return stripTypeScriptTypes(`class Cut {${text.slice(at, text.indexOf('\n  }\n', at) + 4)}\n}`);
+  };
+  const cut = (code: string, names: Record<string, unknown>): Any => new (new Function(...Object.keys(names), `${code}\nreturn Cut;`)(...Object.values(names)))();
+  const loose = new THREE.Group();
+  const worldPart = cut(method('world/world.ts', 'drawnKinds(out: Map<object, DrawKind>): void {'), {});
+  const mainPart = cut(method('main.ts', 'private drawnKinds(out: Map<object, DrawKind>): void {'), { FxMoverList, loosePropsGroup: () => loose });
+
+  const scene = new THREE.Scene();
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshBasicMaterial();
+  const want = new Map<object, string>();
+  /** A mesh hung under `parent`, with the kind it must be counted as. */
+  const hang = (parent: THREE.Object3D, kind: string, how: { name?: string; data?: object; layer?: number } = {}): THREE.Mesh => {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = how.name ?? '';
+    Object.assign(m.userData, how.data);
+    if (how.layer !== undefined) m.layers.set(how.layer);
+    m.frustumCulled = false;
+    parent.add(m);
+    want.set(m, kind);
+    return m;
+  };
+  const group = (parent: THREE.Object3D, name = ''): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = name;
+    parent.add(g);
+    return g;
+  };
+  // The ground: a chunk's own mesh, what grows on it, its grass, the far tiles and the far ground's patch, all under one root.
+  const chunkRoot = group(scene);
+  const chunk = group(chunkRoot);
+  hang(chunk, 'near ground');
+  const props = group(chunk);
+  const flora = group(props);
+  for (let i = 0; i < 3; i++) hang(flora, 'plants');
+  hang(chunkRoot, 'plants', { name: 'grass' });
+  hang(chunkRoot, 'plants', { name: 'far card field' });
+  const tile = hang(chunkRoot, 'far ground');
+  const patch = hang(chunkRoot, 'far ground');
+  // Placed: a house, a placed tree (it carries both marks), a landmark, a door, a lake, a star, a room of the house's.
+  const house = hang(scene, 'buildings and props', { data: { casterRadius: 4, casterFlora: false } });
+  hang(scene, 'plants', { name: 'level:a-tree', data: { casterRadius: 3, casterFlora: true } });
+  hang(scene, 'buildings and props', { name: 'landmark' });
+  hang(scene, 'buildings and props', { name: 'door:a' });
+  hang(scene, 'sky and water', { name: 'water:a-lake' });
+  hang(group(scene, 'night sky'), 'sky and water', { name: 'night: stars' });
+  hang(scene, 'buildings and props', { layer: ROOMS_LAYER });
+  // People: one in the crowd's own root whose skin has a plant's name, never hung with the plants' marks; one fighter.
+  const mobiles = group(scene, 'mobiles');
+  hang(group(mobiles, 'mobile:a'), 'people', { name: 'nightsister_body' });
+  const fighter = group(scene);
+  hang(fighter, 'people');
+  // A speeder with its rider on it, a ship with its own rooms on the rooms' layer, and one crate.
+  const speeder = group(scene);
+  hang(speeder, 'ships and vehicles');
+  const player = group(speeder);
+  hang(player, 'people');
+  const ship = group(scene);
+  hang(ship, 'ships and vehicles');
+  hang(ship, 'ships and vehicles', { layer: ROOMS_LAYER });
+  const cabin = group(scene);
+  hang(cabin, 'ships and vehicles');
+  scene.add(loose);
+  hang(loose, 'buildings and props');
+  // Sparks nobody speaks for, and a hidden branch no walk may go into.
+  hang(scene, 'the rest');
+  const hidden = group(scene);
+  hidden.visible = false;
+  hang(hidden, 'never');
+  scene.updateMatrixWorld(true);
+  // The bundle played back: two of the houses' pieces, drawn by no draw of three's.
+  const bundled = [new THREE.Mesh(geo, mat), new THREE.Mesh(geo, mat)];
+  for (const b of bundled) b.userData.casterRadius = 2;
+
+  Object.assign(worldPart, { chunkRoot, chunks: new Map([['a', { props, extra: null }]]), farTiles: new Map([['b', tile]]), horizonSession: { patch, skirt: null }, sky: null, swgSky: null, spaceBodies: null, spaceVolumes: null, nebulae: null, weather: { scene: new THREE.Scene() }, turrets: { group: group(scene, 'turret') }, structures: [], creatures: { group: group(scene) }, mobiles: { group: mobiles } });
+  worldPart.doors = { moved: [] };
+  mainPart.world = worldPart;
+  mainPart.collectMovers = (out: FxMoverList): void => {
+    out.add(player, true, 'player');
+    out.add(speeder, true, 'ridden');
+    out.add(ship, false, 'vehicle', null, cabin);
+    out.add(fighter, false, 'npc');
+    out.add(loose, false, 'vehicle');
+  };
+
+  const roots = new Map<object, DrawKind>();
+  mainPart.drawnKinds(roots);
+  const seen = new Map<object, DrawKind | null>();
+  const wrong = [...want].filter(([o, kind]) => kind !== 'never' && kindOfDrawn(o, roots, seen) !== kind).map(([o, kind]) => `${(o as Any).name || 'a mesh'}: ${kindOfDrawn(o, roots, seen)}, not ${kind}`);
+  ok(wrong.length === 0 && new Set(want.values()).size === DRAW_KINDS.length + 1, `each thing in the street is of its own kind, every kind among them, by the nearest word over it (${wrong.join('; ')})`);
+  ok(new RegExp(`export const INTERIOR_LAYER = ${ROOMS_LAYER};`).test(read('world/portalRender.ts')), "the rooms' layer is the portal renderer's own number");
+
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  camera.layers.enableAll();
+  camera.updateMatrixWorld();
+  const cascade = new THREE.OrthographicCamera(-50, 50, 50, -50, 0.1, 100);
+  cascade.updateMatrixWorld();
+  const quad = new THREE.Mesh(geo, mat);
+  const fxScene = new THREE.Scene();
+  fxScene.name = 'fx.gpu.output';
+  fxScene.add(quad);
+  // Three's own answers: the house written whole every time, the people for what they share, the rest not at all.
+  const refresh = (o: object): number => (o === house || bundled.includes(o as THREE.Mesh) ? 2 : want.get(o) === 'people' ? 1 : 0);
+  const stage: Any = {
+    info: new Info(),
+    drawingPipeline: new StandardDrawingPipeline(),
+    sortObjects: false,
+    backend: {},
+    _nodes: { needsRefresh: (ro: Any) => refresh(ro.object) },
+    _renderObjectDirect(object: Any) {
+      this._nodes.needsRefresh({ object });
+      this.info.update(object, 36, 1);
+    },
+    _renderBundle() {
+      for (const object of bundled) this._nodes.needsRefresh({ object });
+    },
+    _renderScene(s: Any, cam: Any) {
+      const dp = this.drawingPipeline;
+      const listed: Any[] = [];
+      dp.begin(cam, { frustumArray: null });
+      dp.project(s, cam, 0, { push: (o: Any) => listed.push(o), pushLight: () => undefined, pushBundle: () => undefined }, null);
+      if (s === scene && cam === camera) {
+        this._renderScene(scene, cascade);
+        this._renderBundle();
+      }
+      for (const o of listed) this._renderObjectDirect(o);
+    },
+  };
+  stage.drawingPipeline.renderer = stage;
+  /** Everything a counter may lie over, as it stands: the four things of three's, each member with whose it is. */
+  const lies = (): string => [stage, stage._nodes, stage.info, stage.drawingPipeline].map((o) => Object.getOwnPropertyNames(o).filter((k) => typeof o[k] === 'function').join()).join(' | ');
+  const held = (): unknown[] => [stage._renderObjectDirect, stage._renderBundle, stage._renderScene, stage._nodes.needsRefresh, stage.info.update, stage.drawingPipeline.project];
+  const before = held();
+  const laidBefore = lies();
+
+  let ended = 0;
+  let t = 1000;
+  const wrappedAt: number[] = [];
+  const drawFrame = (): void => {
+    if (held().some((f, i) => f !== before[i])) wrappedAt.push(ended);
+    // The frame's milliseconds on this clock: two of the player's, one of nobody's, and in the drawing one that makes it ready,
+    // two of the passes', a half of nobody's and a quarter of the effects'.
+    perf.frameStart(t);
+    perf.begin(SEC.player);
+    t += 2;
+    perf.end(SEC.player);
+    t += 1;
+    perf.begin(SEC.draw);
+    perf.begin(SEC.prepare);
+    t += 1;
+    perf.end(SEC.prepare);
+    perf.begin(SEC.portals);
+    perf.passBegin(PASS.world);
+    stage._renderScene(scene, camera);
+    t += 2;
+    perf.passEnd(PASS.world);
+    perf.end(SEC.portals);
+    t += 0.5;
+    perf.passBegin(PASS.post);
+    stage._renderScene(fxScene, camera);
+    t += 0.25;
+    perf.passEnd(PASS.post);
+    perf.end(SEC.draw);
+    perf.frameEnd(t, 0);
+    ended++;
+  };
+  const now = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => t, configurable: true, writable: true });
+  for (let i = 0; i < 5; i++) drawFrame();
+  let out: Any = null;
+  void gpuFramePerf(stage, { ended: () => ended, cascadeNodes: () => [{ shadow: { camera: cascade } }], switches: () => ({}), timer: {} as Any, kinds: (m) => mainPart.drawnKinds(m) }, { frames: 8 }).then((r) => (out = r));
+  const from = ended;
+  for (let i = 0; i < 400 && !out; i++) {
+    drawFrame();
+    await new Promise((r) => setImmediate(r));
+  }
+  const upTo = ended;
+  for (let i = 0; i < 5; i++) drawFrame();
+  Object.defineProperty(performance, 'now', { value: now, configurable: true, writable: true });
+  assert.ok(out, 'the report answered');
+  ok(out.mainThread.unnamed.frame === 1 && out.mainThread.unnamed.draw === 0.5, `the report says what of the frame, and of its drawing, stands under no name (${JSON.stringify(out.mainThread.unnamed)})`);
+  const p = out.byPass;
+  const [DRAWS, LOOKED, SHARED, FULL, BUNDLED] = ['draws', 'looked over', 'shared', 'full', 'in bundles'].map((c) => p.columns.indexOf(c));
+  ok([DRAWS, LOOKED, SHARED, FULL, BUNDLED].join() === '0,1,2,3,4', `the columns are named (${p.columns})`);
+
+  // The whole, counted here by hand: every thing not hidden, walked once a pass that walks the street, and the effects' own.
+  let shown = 0;
+  let meshes = 0;
+  const count = (o: THREE.Object3D): void => {
+    if (!o.visible) return;
+    shown++;
+    if ((o as THREE.Mesh).isMesh) meshes++;
+    for (const c of o.children) count(c);
+  };
+  count(scene);
+  // The cascade's camera sees the first layer alone: it goes into the things of the rooms' layer and lists none of them.
+  const onRooms = [...want.keys()].filter((o) => (o as THREE.Mesh).layers.mask === 1 << ROOMS_LAYER).length;
+  const w = p.passes['world pass'];
+  const c0 = p.passes['cascade 0'];
+  const fx = p.passes.effects;
+  ok(w && c0 && fx && Object.keys(p.passes).length === 3, `three passes, the cascade three draws inside the world pass its own (${Object.keys(p.passes)})`);
+  ok(w.whole[LOOKED] === shown && c0.whole[LOOKED] === shown && fx.whole[LOOKED] === 2, `each walk's things are counted once, the hidden branch not gone into (${w.whole[LOOKED]} and ${c0.whole[LOOKED]} of ${shown}, ${fx.whole[LOOKED]})`);
+  ok(w.whole[DRAWS] === meshes && c0.whole[DRAWS] === meshes - onRooms && fx.whole[DRAWS] === 1 && p.hidden === 2, `each pass's draws are its own (${w.whole[DRAWS]}, ${c0.whole[DRAWS]}, ${fx.whole[DRAWS]}), and the hidden branch is met once a walk of the street (${p.hidden})`);
+  // By kind, against the street as it was laid.
+  const laid = (kind: string, layer = true): number => [...want].filter(([o, k]) => k === kind && (layer || (o as THREE.Mesh).layers.mask !== 1 << ROOMS_LAYER)).length;
+  ok(DRAW_KINDS.every((k) => (w[k]?.[DRAWS] ?? 0) === laid(k) && (c0[k]?.[DRAWS] ?? 0) === laid(k, false)), `in both passes each kind draws what was laid of it (${DRAW_KINDS.map((k) => `${k} ${w[k]?.[DRAWS] ?? 0}`).join(', ')})`);
+  ok(w['buildings and props'][BUNDLED] === 2 && w.whole[BUNDLED] === 2 && w['buildings and props'][FULL] === 3 && w.people[SHARED] === 3 && w.whole[SHARED] === 3, "what a bundle plays back is counted apart from the draws, with its refreshes under its kind; the people's are the shared ones");
+  // The kinds add up to the whole, in every pass and over them all, and to the renderer's own whole counted beside them.
+  const sums = (rows: Record<string, number[]>): string => p.columns.map((_: string, c: number) => Object.entries(rows).reduce((a, [k, v]) => (k === 'whole' ? a : a + v[c]), 0)).join();
+  ok(Object.values(p.passes).every((rows) => sums(rows as Any) === (rows as Any).whole.join()) && sums(p.kinds) === p.whole.join(), 'the kinds add up to the whole of each pass, and the passes to the whole of the frame');
+  ok(p.whole[DRAWS] === out.perFrame.draws && p.whole[SHARED] === out.perFrame.refresh.shared && p.whole[FULL] === out.perFrame.refresh.full && out.perFrame.draws > 0 && p.apart.draws === 0 && p.apart.shared === 0 && p.apart.full === 0, `and that whole is the renderer's own (${p.whole[DRAWS]} draws a frame of ${out.perFrame.draws}; ${JSON.stringify(p.apart)} apart)`);
+  // An ordinary frame pays nothing: not one wrapper lies over three's before the report is asked, while it times, or after it.
+  ok(held().every((f, i) => f === before[i]) && lies() === laidBefore, 'nothing is left over three once the count is done, and no field of its own is left behind');
+  ok(wrappedAt.length >= 8 && wrappedAt.length <= 9 && wrappedAt[0] >= from + 8 && wrappedAt[wrappedAt.length - 1] < upTo, `the wrappers lay over the counting window alone: frames ${wrappedAt[0]} to ${wrappedAt[wrappedAt.length - 1]} of ${from} to ${upTo}, after the frames that are timed`);
+  const uses = read('core/gpu/framePerf.ts').split('installCounters(').length - 1;
+  const others = ['main.ts', 'core/gpu/start.ts', 'world/world.ts'].filter((f) => /installCounters|new KindCounts/.test(read(f)));
+  ok(uses === 2 && others.length === 0, 'and they are put in by the report alone, in its one window');
 }
 
 // ---------------------------------------------------------------- 4. nothing more made a frame

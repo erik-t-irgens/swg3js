@@ -70,7 +70,7 @@ export type HeldCounted = (drawn: number, refused: number) => void;
 export class HeldCsmShadowNode extends CSMShadowNode {
   /** The world's holds, bound to this node's cascade lights (`_heldAttach`), or null: three's own node until then. */
   _held: ShadowHold | null = null;
-  /** The frame's fast movers (the world's own list, filled before `World.updateShadows`). */
+  /** The frame's movers (the world's own list, filled before `World.updateShadows`). */
   _heldMovers: ShadowMovers | null = null;
   /** Told each decision's cascades drawn and holds refused. */
   _heldCounted: HeldCounted | null = null;
@@ -118,7 +118,7 @@ export class HeldCsmShadowNode extends CSMShadowNode {
 
   /**
    * The world's holds handed over: bound to this node's cascade lights, every cascade dirty (drawn at the first decision),
-   * with the world's list of fast movers and who counts each decision.
+   * with the world's list of movers and who counts each decision.
    */
   _heldAttach(hold: ShadowHold, movers: ShadowMovers, counted: HeldCounted | null): void {
     this._held = hold;

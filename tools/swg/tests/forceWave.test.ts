@@ -96,6 +96,7 @@ function vehicle(x: number, y: number, z: number, mass = 200): Veh {
   const v: Veh = {
     pos: new THREE.Vector3(x, y, z),
     impulses: [],
+    takeHold: () => {},
     body: {
       mass: () => mass,
       applyImpulse(i: { x: number; y: number; z: number }): void {
@@ -319,10 +320,19 @@ for (const [name, kind, reach] of [
   const jediWas = showAt(PRE_WAVE, 'src/combat/jedi.ts');
   ok(jediNow.includes('readonly waves = new ForceWaves();\n  private readonly knock = new WaveKnock(this.waves);') && jediNow.includes('if (this.waves.waves.length > 0) this.knock.step(ctx);') && (jediNow.match(/this\.knock\.step\(/g) ?? []).length === 1, "the jedi kit steps the waves through this very WaveKnock every frame one runs, and in no other way");
   ok(/if \(this\.wavePlanet !== planet\) \{\n\s+this\.waves\.clear\(\);\n\s+this\.wavePlanet = planet;\n\s+\}\n\s+if \(this\.waves\.waves\.length > 0\) this\.knock\.step\(ctx\);/.test(jediNow), 'a world left lets every wave go before the step');
+  // A power draws nothing now, so the ring, the ball and the light the old ones threw are left out of what is compared.
+  const DRAWS = /^\s*effects\.(ring|burst|flash)\(.*\n/gm;
+  const does = (s: string): string => s.replace(/^\s*\/\/.*\n/gm, '').replace(DRAWS, '').replace(', effects }', ' }');
   for (const head of ['  private shove(ctx: KitContext, sign: number): void {', '  private repulse(ctx: KitContext): void {']) {
     const was = body0(jediWas, head);
-    const now0 = body0(jediNow, head);
-    ok(was.length > 200 && was === now0, `with the switch off the power is the instant knock as it stood before the wave, line for line (${head.trim().split('(')[0]})`);
+    // One line is not the old one's, on purpose: a hull left standing has let go of the walls and takes hold of them again just
+    // before its shove (`Vehicle.takeHold`).
+    const holds = /(?: +\/\/ Its walls first:[^\n]*\n)? +sp\.takeHold\(\);\n/g;
+    const raw = body0(jediNow, head);
+    const now0 = raw.replace(holds, '');
+    ok((raw.match(holds) ?? []).length === 1 && /sp\.takeHold\(\);\n +sp\.body\.applyImpulse\(/.test(raw), `a hull takes hold of its walls once, just before its impulse (${head.trim().split('(')[0]})`);
+    ok(does(was).length > 200 && does(was) === does(now0), `with the switch off the power is the instant knock as it stood before the wave, line for line but for what it drew (${head.trim().split('(')[0]})`);
+    ok(/effects\./.test(was) && !/effects/.test(raw), 'and it draws nothing');
   }
   ok(jediNow.includes('if (FORCE_WAVE.travels) this.shoveWave(ctx, 1);\n            else this.shove(ctx, 1);') && jediNow.includes('if (FORCE_WAVE.travels) this.shoveWave(ctx, -1);\n            else this.shove(ctx, -1);') && jediNow.includes('if (FORCE_WAVE.travels) this.repulseWave(ctx);\n            else this.repulse(ctx);'), 'and the press takes it whenever the switch is off');
   // Only when, never how hard: the travelling knock's arithmetic is the instant knock's own.

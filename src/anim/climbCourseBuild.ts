@@ -9,7 +9,7 @@
 // (-cos h, 0, sin h) and whose forward is (sin h, 0, cos h). So a course point (x, y, z) stands at
 // origin + right * x + up * (y + the piece's floor) + forward * z: with h = 0, the world's x is the course's turned round.
 
-import { Group, RAPIER, groups } from '../core/physics.ts';
+import { RAPIER, STILL } from '../core/physics.ts';
 import type { ClimbCourse, CoursePiece, CourseSolid, SolidRole } from './climbCourse.ts';
 import { solidFoot } from './climbCourse.ts';
 import { courseRopes, type HangingRope } from '../player/hangingRope.ts';
@@ -91,7 +91,7 @@ export interface CourseWorld {
  */
 export function buildCourseColliders(world: CourseWorld, course: ClimbCourse, f: CourseFrame): CourseCollider[] {
   const out: CourseCollider[] = [];
-  const g = groups(Group.exterior, Group.all);
+  const g = STILL.outside;
   const w = { x: 0, y: 0, z: 0 };
   for (const p of course.pieces) {
     for (const s of p.solids) {

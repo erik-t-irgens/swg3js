@@ -1,8 +1,8 @@
-// `__debug.stars()` (the GPU port's pass 2, wave 3, maker A): the night sky's report and its dials from the console.
+// `__debug.stars()`: the night sky's report and its dials from the console.
 //
-//   - `stars()`: what this world's night draws (its system and place, the stars a tier draws and how faint they reach, the
-//     band's bake, the sky's turn, the towns), the dials as they stand and the line that keeps any moved;
-//   - `stars({ tune, counts, tilt, flare })`: the dials moved, exactly as the debug menu's `stars` sliders move them;
+//   - `stars()`: what this world's night draws (its system and place, the stars drawn and how faint they reach, the band's bake,
+//     the sky's turn, the towns), the dials as they stand and the line that keeps any moved;
+//   - `stars({ tune, tilt, flare })`: the dials moved, exactly as the debug menu's `stars` sliders move them;
 //   - `stars({ shape })`: the galaxy's shape (`MILKY_SHAPE`), which the map's disc and the band both read (the band bakes
 //     again at the next frame, the map's disc at its next build);
 //   - `await stars({ band: true })`: the band's picture read back (never in a frame) and held to the density's own sums along a
@@ -11,11 +11,14 @@
 //   - `stars({ space: { ours, nebula, dazzle } })` (pass 3, row 23c): a space zone's stars, ours (1) or SWG's star field (0),
 //     SWG's nebula picture's strength under them, and how much a sunlit view hides them (`spaceStars.ts`).
 //
+// A name it does not take is answered with a word, and the rest of the line still does its work: a line pinned at the start of
+// the game may name a dial the game no longer has.
+//
 // No three's WebGPU build here: the world's night is reached through its interface.
 import type { GpuNightSky } from '../../core/gpuSwitch.ts';
 import { movedLine } from '../../ui/dials.ts';
 import { BAND_SIZE, MILKY_SHAPE, bandDirOf, bandRay, bandUnit, numberParams, tuneShape } from './galaxyDensity.ts';
-import { CITY_GLOW, FLARE_AIR, NIGHT_TUNE, STAR_COUNTS, nightDialSet, tiltOf, tuneNight } from './nightTune.ts';
+import { CITY_GLOW, FLARE_AIR, NIGHT_TUNE, nightDialSet, tiltOf, tuneNight } from './nightTune.ts';
 import { AIR_UNITS } from '../air/airApi.ts';
 import { nightPlaceOf } from './nightPlace.ts';
 import { DITHER_TUNE, ditherReport, tuneDither } from './ditherTune.ts';
@@ -69,11 +72,18 @@ async function bandCheck(night: GpuNightSky, planet: string): Promise<Record<str
   return { brightest: best, brightestDir: dir.map((v) => Number(v.toFixed(3))), degreesFromTheMapsMiddle: Number(angle.toFixed(1)), texels: rows, worstError: Number(worst.toFixed(4)) };
 }
 
+/** What `stars` takes. */
+const TAKES = ['tune', 'tilt', 'flare', 'shape', 'band', 'off', 'dither', 'space'];
+
 /** The helper itself: words, the report and the dials, or a promise of them with `band`. */
 export function starsConsole(host: StarsHost, o?: Record<string, unknown>): Record<string, unknown> | Promise<Record<string, unknown>> {
   const said: string[] = [];
+  // Asked for before anything is moved: the set reads its starts (what Reset puts back) the first time it is asked for, and a
+  // line pinned at the start of the game may be the first to ask.
+  const set = nightDialSet();
   if (o && typeof o === 'object') {
-    if ('tune' in o || 'counts' in o || 'tilt' in o || 'flare' in o) said.push(...tuneNight(o));
+    for (const k of Object.keys(o)) if (!TAKES.includes(k)) said.push(`${k}: stars takes no such thing (${TAKES.join(', ')})`);
+    if ('tune' in o || 'tilt' in o || 'flare' in o) said.push(...tuneNight(o));
     if (o.shape !== undefined) said.push(...(o.shape && typeof o.shape === 'object' ? tuneShape(o.shape as Record<string, unknown>) : ['shape: not a record']));
     // The prover's switch: the night not drawn, for an A/B on one screen (a picture, a timing).
     if (typeof o.off === 'boolean' && host.night) host.night.off = o.off;
@@ -84,13 +94,12 @@ export function starsConsole(host: StarsHost, o?: Record<string, unknown>): Reco
   }
   const dials = {
     tune: { ...NIGHT_TUNE },
-    counts: { ...STAR_COUNTS },
     flare: { ...FLARE_AIR },
     tilt: host.planet ? { [host.planet]: { ...tiltOf(host.planet) } } : {},
     shape: { ...MILKY_SHAPE },
     townGlow: { ...CITY_GLOW },
     space: { ...SPACE_STARS },
-    keep: movedLine(nightDialSet()) || 'nothing moved',
+    keep: movedLine(set) || 'nothing moved',
     dither: { ...ditherReport(), keep: DITHER_TUNE.amount === 1 ? 'at its start' : `__debug.stars({ dither: ${DITHER_TUNE.amount} })` },
   };
   const why = !host.webgpu

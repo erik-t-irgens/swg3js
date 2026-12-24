@@ -20,8 +20,16 @@ import { CLOUD_FEED, CLOUD_TUNE, setCloudsOn } from '../../../src/sky/clouds/clo
 import { RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_NOISE_STATS } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
-import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, STACK_BASE, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
+import { SHEET_NOW, SHEET_PICTURES, SHEET_U } from '../../../src/sky/clouds/cirrusSheetGpu.ts';
+import { CIRRUS_AT, CIRRUS_NOW } from '../../../src/sky/clouds/cloudSheets.ts';
+
+// ('sheet', `cirrusAlloc.test.ts`' word: the high clouds' pictures here, so the stack's cirrus layer is drawn as its sheet, the camera climbing
+// and sinking through it, its sliders moving, a second sun and a moon over it now and then.)
+const SHEET = process.argv[2] === 'sheet';
+if (SHEET) SHEET_PICTURES.value = new THREE.Texture();
+const seenSheet = { on: 0, inside: 0, twins: false };
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -137,9 +145,25 @@ function frame(): void {
       RECIPE_TUNE.cumulusFrom = 0.2;
     }
   }
+  if (SHEET) {
+    // Up through the sheet's depth and down again over two thousand frames, between a kilometre under it and a kilometre over.
+    const sheetAt = stack[CLOUD_LAYER_VEC4 * 4 + STACK_BASE];
+    const w = st[0] % 2000;
+    camera.position.y = sheetAt - 1000.25 + (w < 1000 ? w : 2000 - w) * 2;
+    AIR.frame.heightKm = camera.position.y * 0.001;
+    CIRRUS_NOW[CIRRUS_AT.size] = 1 + 0.25 * s;
+    CIRRUS_NOW[CIRRUS_AT.passFade] = 250.5 + 40.25 * c;
+    AIR.frame.sunDir.set(s, 0.05 * c, c);
+    AIR.frame.sun2Top.r = w < 700 ? 0.5 : 0;
+    AIR.frame.moonTop.g = w > 1300 ? 0.02 : 0;
+  }
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);
+  }
+  if (SHEET && SHEET_NOW.on) {
+    seenSheet.on++;
+    if (SHEET_U.part.y > 0 && SHEET_U.part.w > 0) seenSheet.inside++;
   }
   taa.prepare(ctx);
 }
@@ -193,5 +217,5 @@ for (let i = 0; i < 400 && !pass.drewLast; i++) {
 const ready = pass.recipeReady();
 const drawn0 = CLOUD_MARCH_STATS.drawn;
 const on = await measure(20_000);
-console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, drawn: CLOUD_MARCH_STATS.drawn - drawn0, rebakes: rebakes[0], bake: { ...BAKE_STATS }, report: (pass.report() as Any).bake }));
+console.log(JSON.stringify({ frames: N, onMade: on.made, onScavenges: on.scavenges, ready, drawn: CLOUD_MARCH_STATS.drawn - drawn0, rebakes: rebakes[0], bake: { ...BAKE_STATS }, report: (pass.report() as Any).bake, ...(SHEET ? { sheet: { ...seenSheet, twins: (pass as Any).compSheetG !== null && (pass as Any).motionSheetG !== null } } : {}) }));
 process.exit(0);

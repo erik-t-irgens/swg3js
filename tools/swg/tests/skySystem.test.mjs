@@ -323,7 +323,9 @@ section('the first round\'s drafts and every draft of version 2, as recorded fro
   // (Skies of his own worlds, 24 November) the twelve of the game's worlds as recorded then, and Utapau's, drafted for a world of
   // his, beside them (its digest recorded from the module when it was added): the twelve unchanged by it. (The wave's fixer
   // recorded Utapau's again after its orbit's radius was set by Kepler's law as every draft's, and its fourth moon unnamed.)
-  const RECORDED = { drafts1File: 'f19aaf65f179923b', v1Worlds: 14, v1: '1b6279c877787844', v2Systems: 12, v2: '8186d664ae0a1f14', added: { utapau: '02184085eea66c30' } };
+  // The twelve hold no copy of Tatooine's sky for Echo Base, which stands under Hoth's star; with that one ground put back in the Tatoo
+  // draft they hash to 8186d664ae0a1f14, the number first recorded.
+  const RECORDED = { drafts1File: 'f19aaf65f179923b', v1Worlds: 14, v1: '1b6279c877787844', v2Systems: 12, v2: '38c438dadd01eba2', added: { utapau: '02184085eea66c30' } };
   // Hashed with its line ends as git keeps them (LF): a checkout made with `core.autocrlf` has CRLF on disk.
   ok(hash(readFileSync(new URL('drafts1.js', SYS), 'utf8').replace(/\r\n/g, '\n')) === RECORDED.drafts1File, 'drafts1.js is the first round\'s drafts.js unchanged (its hash as recorded)');
   const v1 = createHash('sha256');

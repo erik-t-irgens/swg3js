@@ -43,7 +43,7 @@
 // nothing that touches the page at load.
 
 import { fetchPublic } from '../../world/packFiles.ts';
-import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, airDialsOf, setAirFileFields, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
+import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, airDialsOf, setAirFileFields, setClearDay, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
 import { SMOKE_DIAL_NAMES } from './airProfile.js';
 import { HELD_DISTANCE_KM } from '../bodies/heldBodies.ts';
 
@@ -644,7 +644,8 @@ const FILE_AIR: { set: Record<string, { before: FileAirDials; to: FileAirDials }
 
 /**
  * The file's saved air made each named world's air (behind a loading screen, before the world's air is made): its dials set
- * as the live dials set them (`tuneAirDials`) and its record fields laid (`setAirFileFields`). What an earlier screen set for a
+ * as the live dials set them (`tuneAirDials`), its record fields laid (`setAirFileFields`) and its saved visibility kept as its
+ * own clear day (`setClearDay`). What an earlier screen set for a
  * world the file no longer names is put back first, where the owner has not moved it since. With no file, or a file naming no
  * world, nothing is touched: every sky as before. (Skies of his own worlds) `lends`: a world of his and the world whose sky it
  * borrows (`{ <its id>: <the lender's> }`): such a world takes its own saved air where the file names it, else its lender's.
@@ -659,6 +660,7 @@ export function applyFileAir(file: BodiesFile | null = SKY_BODIES.file, lends: R
     for (const [k, v] of Object.entries(was.to)) if (now[k] === v) back[k] = (was.before as Record<string, number>)[k];
     if (Object.keys(back).length) tuneAirDials({ [world]: back });
     setAirFileFields(world, null);
+    setClearDay(world, null);
   }
   FILE_AIR.set = {};
   const report: Record<string, unknown> = {};
@@ -673,6 +675,9 @@ export function applyFileAir(file: BodiesFile | null = SKY_BODIES.file, lends: R
     for (const k of Object.keys(g.dials)) to[k] = after[k];
     FILE_AIR.set[world] = { before: before as FileAirDials, to: to as FileAirDials };
     setAirFileFields(world, g.fields);
+    // The saved visibility is the world's own clear day: what its clean air's blue is read off the painting under, wherever the
+    // live slider goes after (`airParams.ts`' `clearDayOf`).
+    setClearDay(world, g.dials.visibilityKm ?? null);
     report[world] = { dials: g.dials, fields: g.fields, viewerOnly: g.viewerOnly };
   }
   FILE_AIR.report = report;

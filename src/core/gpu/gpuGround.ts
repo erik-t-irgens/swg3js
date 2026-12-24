@@ -151,12 +151,18 @@ const live = (read: () => number): Any => uniform(read()).setGroup(renderGroup).
  * (`bindTiles`, the field's textures): every sample of it is a clone of one base (one binding), and each clone takes the
  * object's picture once a render, writing it through to the base. A picture not there yet is a fallback of the same kind,
  * so a sampler always holds a real texture.
+ *
+ * Never merged with another slot (three's own switch for a texture that will change): left to itself three gives two nodes
+ * holding one picture as a program is built one binding for good, and most programs are built behind the first screen, over
+ * the stand-in several slots of a WebGL pass share. The occlusion read the sun's near shadow map in place of the middle and
+ * far ones that way, and the flare one cloud sheet in place of four.
  */
 export class LiveTexture extends (TextureNode as Any) {
   constructor(value: THREE.Texture, uvNode: Any = null, levelNode: Any = null, biasNode: Any = null) {
     super(value, uvNode, levelNode, biasNode);
     this.updateType = NodeUpdateType.RENDER;
     this.setUpdateMatrix(false);
+    this.mergeable = false;
     this.isLiveTexture = true;
   }
 

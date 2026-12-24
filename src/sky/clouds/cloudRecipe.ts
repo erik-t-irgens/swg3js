@@ -4,8 +4,8 @@
 // cut by a threshold. His plugin set that threshold from one coverage for the whole sky (or a weather picture of its own); ours sets
 // it at each place from the map (`cloudMap.ts`). Since the role swap (3 December) the noise draws every cloud and the map does only
 // the slow work: the local cover of the cascade's regions and fields (the groups by a dial), the types' mix, the place's column
-// (its types' own, raised by a tower's soft spot), its base and its wetness. Layers of high types alone (alto and cirro) are drawn by
-// ours' profile density as before (`cloudMarch.ts`' one march chooses by layer); they get a method of their own later.
+// (its types' own, raised by a tower's soft spot), its base and its wetness. Every layer the march walks is this cut's, the alto types' too;
+// a layer of the high ice types alone is no part of it (`cirrusSheet.ts`' one flat sheet).
 //
 // Pure: no three here. Everything is written once over operations: the noise (`NoiseOps`, `NoiseKit`: plain numbers for the node
 // tests, three's shading language for the bake's computes, `cloudRecipeGpu.ts`) and the cloud (`ShapeOps`, `cloudShape.ts`: the
@@ -33,7 +33,7 @@ import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import { SHIPPED_CUTS } from './cloudRecipeTables.ts';
 // Step 2's part A: the clouds' one scale, folded into the frame's offsets (`recipeFrameInto`).
 import { CLOUD_SCALE } from './cloudScale.ts';
-// Step 2's part B: each low type's sheet by situation, blended per layer for the frame's offsets (`recipeFrameInto`).
+// Each type's sheet by situation, blended per layer for the frame's offsets (`recipeFrameInto`).
 import { LAYER_FLOATS, SHEET_IN, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_STORM, SHEET_VALUE, SK, stepSheets } from './cloudSheets.ts';
 
 // ------------------------------------------------------------------------------------------------ the dials
@@ -72,7 +72,7 @@ export const RECIPE_TUNE = {
   flatBase: 350,
   /** Dense from (m): metres over a column's base by which the density has risen to whole (his half of his layer), never over half the types' whole column there: 1,750. */
   denseFrom: 1_750,
-  /** Each low type's height curve, the share of its column where its top starts to fall off and where it is gone (his where his has one). */
+  /** Each page's height curve, the share of its column where its top starts to fall off and where it is gone (his where his has one). */
   stratusFrom: 0.8,
   stratusTo: 1,
   stratocumulusFrom: 0.1,
@@ -177,10 +177,14 @@ export const RECIPE_RANGE: Readonly<Record<RecipeDial, readonly [number, number]
  */
 export const RECIPE_ASK = { ask: false };
 
+/** The high clouds' own curve, gone since they are drawn as a sheet: a line kept from before still names it, and it is passed over without a word. */
+const RECIPE_GONE: ReadonlySet<string> = new Set(['cirrusFrom', 'cirrusTo']);
+
 /** Set the cut's dials from the console (each held to its range): answers what was held or refused, in words. */
 export function tuneRecipe(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
+    if (RECIPE_GONE.has(k)) continue;
     if (!(k in RECIPE_TUNE)) {
       said.push(`${k} is not one of the cut's dials (${Object.keys(RECIPE_TUNE).join(', ')})`);
       continue;
@@ -1665,8 +1669,8 @@ export const RECIPE_TYPE_VALUE: Readonly<Record<CloudTypeId, number>> = {
 };
 
 /**
- * Each type's height curve dials (from, to). The alto and cirro types take stratocumulus's: they stand as a thin low roll until their own
- * method comes.
+ * Each type's height curve dials (from, to), its sheet's own pair (`cloudSheets.ts`' `SHEET_OF_TYPE`): the alto types read stratocumulus's (they
+ * stand as a thin roll), and so does an ice type where one is mixed into a lower layer, the only place the cut meets it.
  */
 export const RECIPE_CURVE_KEYS: Readonly<Record<CloudTypeId, readonly [RecipeDial, RecipeDial]>> = {
   stratus: ['stratusFrom', 'stratusTo'],

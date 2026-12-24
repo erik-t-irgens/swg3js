@@ -284,6 +284,11 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   // Every deck the build before laid is its own to the bit at every level (its rows, covers and plain shares: the storms are a deck of
   // their own), the storm deck lays nothing at a level that does not thunder, and only the worlds whose low deck held no cumulonimbus
   // have one.
+  // (Three worlds' low decks hold flat rolls the build before's do not, their rows pinned in `cloudStacks.test.ts`: of those three decks
+  // the types and their shares differ, and Taanab's base, and every other field is the build before's.)
+  const ROLLS: Record<string, string> = { naboo: 'levelShares,shares,types', dantooine: 'levelShares,shares,types', taanab: 'base,levelShares,shares,types' };
+  const fieldsApart = (a: Any, b: Any): string => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort().join();
+  const rolled: string[] = [];
   const moved: string[] = [];
   const stormDecks: string[] = [];
   for (const w of [...(N.CL.climateWorlds() as string[]), 'nowhere']) {
@@ -293,7 +298,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     const kept = was.filter((L) => L.name !== N.CL.DECK_NAMES.middle);
     if (now.some((L) => L.name === N.CL.DECK_NAMES.middle)) moved.push(`${w} Middle deck (still in the start)`);
     for (let i = 0; i < kept.length; i++) {
-      if (JSON.stringify(now[i]) !== JSON.stringify(kept[i])) moved.push(`${w} ${kept[i].name}`);
+      if (i === 0 && ROLLS[w] && fieldsApart(now[i], kept[i]) === ROLLS[w]) rolled.push(w);
+      else if (JSON.stringify(now[i]) !== JSON.stringify(kept[i])) moved.push(`${w} ${kept[i].name}`);
     }
     const extra = now.slice(kept.length);
     for (const L of extra) {
@@ -304,16 +310,18 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
       if (!(L.name === N.CL.STORM_DECK_NAME && L.types.join() === 'cumulonimbus' && L.base === now[0].base && L.diurnal === 0)) moved.push(`${w}: an extra layer that is no storm deck`);
     }
   }
-  ok(moved.length === 0, `every deck the build before laid but the Middle deck, out of every start, is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
+  ok(moved.length === 0, `every deck the build before laid but the Middle deck, out of every start, and the three low decks given rolls, is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
+  ok(rolled.sort().join() === 'dantooine,naboo,taanab', `and of those three low decks only the types and their shares have moved, and Taanab's base, every other field the build before's (${rolled.join(', ')})`);
   ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk', `a storm deck of cumulonimbus alone at the low deck's base, laying no cloud of its own and bearing storms only at the levels SWG thunders at, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
   // (The start's third.)
   const nab = N.CL.cloudStartFor('naboo', 'naboo').layers[2];
   ok(JSON.stringify(nab.levelShares) === JSON.stringify([[0, 0, 0.05, 0.1, 0.2]]) && nab.cover.every((c: number) => c === 0), "Naboo's storm deck: its share by level the thunder's (its storms' potential), its cover nought at every level (the check of step 3: its storms alone draw it)");
   // The ships' ceiling follows the low deck's fair top, never the storm deck's tower (raised over it or not).
   const tops = (T: Any, w: string): number => T.CE.fairDeckTopOf(T.CL.cloudStartFor(w, w).layers);
-  const shipBad = (N.CL.climateWorlds() as string[]).filter((w) => !Object.is(tops(N, w), tops(O, w)));
+  // (Taanab's stands 200 m over the build before's, as its base does.)
+  const shipBad = (N.CL.climateWorlds() as string[]).filter((w) => !Object.is(tops(N, w), tops(O, w) + (w === 'taanab' ? 200 : 0)));
   const raised = N.CL.cloudStartFor('naboo', 'naboo').layers.map((L: Any, i: number) => (i === 0 ? { ...L, base: L.base + 500 } : L));
-  ok(shipBad.length === 0 && N.CE.fairDeckTopOf(raised) === tops(N, 'naboo') + 500, `the ships' ceiling (the low deck's fair top) is the build before's on every world, and follows the low deck raised over its storm deck (${shipBad.join(', ') || 'all'})`);
+  ok(shipBad.length === 0 && N.CE.fairDeckTopOf(raised) === tops(N, 'naboo') + 500, `the ships' ceiling (the low deck's fair top) is the build before's on every world, Taanab's 200 m up with its base, and follows the low deck raised over its storm deck (${shipBad.join(', ') || 'all'})`);
   // The thunder's levels and shares are written in the climate with their reason.
   const climate = src('src/sky/clouds/cloudClimate.ts');
   ok((climate.match(/SWG's rows thunder here/g) ?? []).length >= 10, "each thundering world's row in the climate carries its reason, \"SWG's rows thunder here\"");
@@ -438,9 +446,13 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           const mine = (k: string): boolean => new RegExp(`^u\\.(off|off2|streak|poff|rch)\\[${i}\\]`).test(k);
           // Its stack slot: the build before's but a storm layer's top, which is its storm's (the deck's own its less its rise, exactly).
           const slot = Array.from({ length: V }, (_, k) => [rn.stackF[i * V + k], ro.stackF[i * V + k]]);
-          // (Part 3: and a storm layer's s6.w, its storm mark, minus one; and a high layer's s6.w, the profile's flag, one in the build
-          // before, nought as packed here.)
-          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1))) bad.push(`${where}: its stack slot`);
+          // (Part 3: and a storm layer's s6.w, its storm mark, minus one; and an alto layer's s6.w, the profile's flag, one in the build
+          // before, nought as packed here. A layer of high ice alone, flagged there too, is one here as well: the mark of the sheet that
+          // draws it, whose reach in the march is nought with no height of its own.)
+          const ice = rn.stackF[i * V + 27] > 0.5;
+          if (ice !== rn.layers[i].types.every((t: string) => /^cirr/.test(t))) bad.push(`${where}: the sheet's mark`);
+          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1 && !ice))) bad.push(`${where}: its stack slot`);
+          if (ice) for (const [k, v] of [['x', 0], ['z', 1e9], ['w', -1e9]] as const) ou.set(`u.rch[${i}].${k}`, v);
           if (storm) {
             stormLayers++;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];

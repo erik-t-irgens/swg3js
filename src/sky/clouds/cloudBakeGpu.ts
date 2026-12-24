@@ -90,7 +90,9 @@ export const BAKE_LIGHT_WIDE = 3;
 export class CloudBake {
   readonly dens: Any;
   readonly depth: Any;
-  readonly light: Any;
+  /** The light's compute drawn now: the plain one, or its twin with the high clouds' sheet in the light's way (`sheet`). */
+  light: Any;
+  private readonly lights: readonly [Any, Any];
   /** The dispatch's workgroups, written in place: (lines times a line's texels over 64, 1, 1). */
   private readonly dispatchD: [number, number, number] = [1, 1, 1];
   private readonly dispatchR: [number, number, number] = [1, 1, 1];
@@ -98,11 +100,17 @@ export class CloudBake {
   landed = false;
   private compiling: Promise<void> | null = null;
 
-  constructor(dens: Any, depth: Any, light: Any) {
+  constructor(dens: Any, depth: Any, light: Any, lightSheet: Any = null) {
     this.dens = dens;
     this.depth = depth;
     this.light = light;
+    this.lights = [light, lightSheet];
     BAKE_STATS.built++;
+  }
+
+  /** Which of the two the lines baked from now on are lit by: the sheet's twin while a sheet stands (`SHEET_NOW.on`). Both are compiled together. */
+  sheet(on: boolean): void {
+    this.light = on && this.lights[1] !== null ? this.lights[1] : this.lights[0];
   }
 
   /** The computes compiled off the frame; answers their landing. */
@@ -110,8 +118,9 @@ export class CloudBake {
     if (this.compiling) return this.compiling;
     const t0 = performance.now();
     // (The clouds' consolidation, C1.1: marked for the census as `fx.gpu.clouds.bake` (not named: a name would enter the program's text).)
-    markCloudComputes([this.dens, this.depth, this.light], 'bake');
-    this.compiling = Promise.resolve(renderer.compileComputeAsync([this.dens, this.depth, this.light])).then(() => {
+    const all = [this.dens, this.depth, ...this.lights.filter((l) => l !== null)];
+    markCloudComputes(all, 'bake');
+    this.compiling = Promise.resolve(renderer.compileComputeAsync(all)).then(() => {
       this.landed = true;
       BAKE_STATS.landed++;
       BAKE_STATS.warmMs = performance.now() - t0;
@@ -254,7 +263,7 @@ export class CloudBake {
   dispose(): void {
     this.dens.dispose?.();
     this.depth.dispose?.();
-    this.light.dispose?.();
+    for (const l of this.lights) l?.dispose?.();
   }
 }
 

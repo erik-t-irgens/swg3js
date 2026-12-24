@@ -668,7 +668,8 @@ function accessorOf(json, bin, idx) {
   return out;
 }
 
-function nodeMatrix(node) {
+/** A node's own place, as a matrix (column by column). */
+export function nodeMatrix(node) {
   if (node.matrix) return node.matrix.slice();
   const [tx, ty, tz] = node.translation ?? [0, 0, 0];
   const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
@@ -685,7 +686,7 @@ function nodeMatrix(node) {
   ];
 }
 
-function mulMatrix(a, b) {
+export function mulMatrix(a, b) {
   const o = new Array(16);
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
@@ -695,13 +696,70 @@ function mulMatrix(a, b) {
   return o;
 }
 
+/** Stand a document's nodes as the first frame of a clip has them: the first of `names` it carries, else its first clip. */
+function poseNodes(json, bin, names) {
+  const clips = json.animations ?? [];
+  const clip = names.map((n) => clips.find((c) => c.name === n)).find(Boolean) ?? clips[0];
+  for (const ch of clip?.channels ?? []) {
+    const node = json.nodes[ch.target?.node];
+    if (!node || !['translation', 'rotation', 'scale'].includes(ch.target.path)) continue;
+    const s = clip.samplers[ch.sampler];
+    const values = accessorOf(json, bin, s.output);
+    const size = ch.target.path === 'rotation' ? 4 : 3;
+    // A cubic key is three values, its own in the middle.
+    const at = s.interpolation === 'CUBICSPLINE' ? size : 0;
+    node[ch.target.path] = Array.from(values.slice(at, at + size));
+  }
+}
+
+/** Every node's place in the model's space, by its number, in the order the tree is walked. */
+export function nodeStands(json, roots) {
+  const out = new Map();
+  const walk = (idx, parent) => {
+    const m = mulMatrix(parent, nodeMatrix(json.nodes[idx]));
+    out.set(idx, m);
+    for (const kid of json.nodes[idx].children ?? []) walk(kid, m);
+  };
+  for (const r of roots) walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  return out;
+}
+
+/** A skinned primitive's corners where its bones stand them, in the model's space. */
+function skinnedPositions(json, bin, prim, skinIndex, stands) {
+  const pos = accessorOf(json, bin, prim.attributes.POSITION);
+  const joints = accessorOf(json, bin, prim.attributes.JOINTS_0);
+  const weights = accessorOf(json, bin, prim.attributes.WEIGHTS_0);
+  const unit = { 5121: 255, 5123: 65535 }[json.accessors[prim.attributes.WEIGHTS_0].componentType] ?? 1;
+  const skin = json.skins[skinIndex];
+  const binds = skin.inverseBindMatrices !== undefined ? accessorOf(json, bin, skin.inverseBindMatrices) : null;
+  const bones = skin.joints.map((j, i) => {
+    const m = stands.get(j) ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    return binds ? mulMatrix(m, Array.from(binds.subarray(i * 16, i * 16 + 16))) : m;
+  });
+  const out = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length / 3; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    for (let k = 0; k < 4; k++) {
+      const w = weights[i * 4 + k] / unit;
+      if (!w) continue;
+      const m = bones[joints[i * 4 + k]];
+      out[i * 3] += w * (m[0] * x + m[4] * y + m[8] * z + m[12]);
+      out[i * 3 + 1] += w * (m[1] * x + m[5] * y + m[9] * z + m[13]);
+      out[i * 3 + 2] += w * (m[2] * x + m[6] * y + m[10] * z + m[14]);
+    }
+  }
+  return out;
+}
+
 /**
  * One GLB's triangles in model space: `positions` nine floats a triangle, `cells` the portal cell
  * index each stands in (0 the exterior shell, -1 a plain model with no cells at all). A primitive whose
  * material `skip` names (by the material's name, its shader) is left out: a waterfall's falling water
- * (`isFallingWaterShader`), which the game builds no collider for.
+ * (`isFallingWaterShader`), which the game builds no collider for. A model on a skeleton stands as it was
+ * bound unless `pose` names clips: then as the first frame of the first of them it has stands it (else of its
+ * first clip), its skin worked out as the game works it out (a pod, a walker, for its outline).
  */
-export function readGlbTriangles(file, skip = isFallingWaterShader) {
+export function readGlbTriangles(file, skip = isFallingWaterShader, pose = null) {
   const buf = readFileSync(file);
   if (buf.length < 12 || buf.readUInt32LE(0) !== 0x46546c67) throw new Error(`not a glb: ${file}`);
   let off = 12;
@@ -726,6 +784,8 @@ export function readGlbTriangles(file, skip = isFallingWaterShader) {
     const m = /^cell[:_]?(\d+)/.exec(name ?? '');
     return m ? Number(m[1]) : -1;
   };
+  if (pose && bin) poseNodes(json, bin, pose);
+  const stands = pose && json.skins ? nodeStands(json, roots) : null;
   const walk = (idx, parent, cell) => {
     const node = json.nodes[idx];
     if (!node) return;
@@ -740,13 +800,19 @@ export function readGlbTriangles(file, skip = isFallingWaterShader) {
         if (prim.material !== undefined && json.materials?.[prim.material]?.extras?.swgNoCollide === true) continue;
         const posIdx = prim.attributes?.POSITION;
         if (posIdx === undefined) continue;
-        const pos = accessorOf(json, bin, posIdx);
+        const bones = stands && node.skin !== undefined ? skinnedPositions(json, bin, prim, node.skin, stands) : null;
+        const pos = bones ?? accessorOf(json, bin, posIdx);
         const idxs = prim.indices !== undefined ? accessorOf(json, bin, prim.indices) : null;
         const count = idxs ? idxs.length : pos.length / 3;
         for (let t = 0; t + 2 < count; t += 3) {
           for (let k = 0; k < 3; k++) {
             const v = idxs ? idxs[t + k] : t + k;
             const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+            // A skinned mesh stands where its bones do, wherever its own node is.
+            if (bones) {
+              tris.push(x, y, z);
+              continue;
+            }
             tris.push(m[0] * x + m[4] * y + m[8] * z + m[12]);
             tris.push(m[1] * x + m[5] * y + m[9] * z + m[13]);
             tris.push(m[2] * x + m[6] * y + m[10] * z + m[14]);

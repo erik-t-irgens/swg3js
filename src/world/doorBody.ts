@@ -7,10 +7,10 @@
 // and it is marked a wall (`Physics.markWall`), so whatever stops only at what stands still -- a fighter's
 // character controller, the camera, a gunner's line of fire, a corpse -- stops at it while it is shut.
 import * as THREE from 'three';
-import { Group, groups, RAPIER, type Physics } from '../core/physics.ts';
+import { RAPIER, STILL, type Physics } from '../core/physics.ts';
 
-/** The collision groups of every door leaf: a member of the rooms' group, meeting everything. */
-export const DOOR_LEAF_GROUPS = groups(Group.interior, Group.all);
+/** The collision groups of every door leaf: a member of the rooms' group, meeting everything, a hull's outline with the rest. */
+export const DOOR_LEAF_GROUPS = STILL.room;
 
 /** The box a leaf's body is made of, in the leaf's own frame: its middle and its half sizes. */
 export interface LeafBox {

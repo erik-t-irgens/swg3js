@@ -557,6 +557,11 @@ export class HoleGrid {
   private cz = new Int32Array(0);
   private on = new Uint8Array(0);
   count = 0;
+  /**
+   * Goes up at every real change and at nothing else: what the kept choice reads (`RingChoice`). The count alone misses a
+   * chunk come and another gone in one frame.
+   */
+  moved = 0;
   resize(radius: number): boolean {
     const n = 2 * (radius + 2) + 1;
     if (n === this.size) return false;
@@ -565,9 +570,11 @@ export class HoleGrid {
     this.cz = new Int32Array(n * n);
     this.on = new Uint8Array(n * n);
     this.count = 0;
+    this.moved++;
     return true;
   }
   clear(): void {
+    if (this.count) this.moved++;
     this.on.fill(0);
     this.count = 0;
   }
@@ -584,10 +591,12 @@ export class HoleGrid {
         this.on[k] = 1;
         this.cx[k] = cx;
         this.cz[k] = cz;
+        this.moved++;
       }
     } else if (this.on[k] && this.cx[k] === cx && this.cz[k] === cz) {
       this.on[k] = 0;
       this.count--;
+      this.moved++;
     }
   }
   standing(cx: number, cz: number): boolean {
@@ -612,6 +621,8 @@ export interface MinMaxPyramid {
   levels: number;
   lo: Float32Array[];
   hi: Float32Array[];
+  /** Goes up whenever an edit makes cells of it again in place (`pyramidRelay`): what the kept choice reads (`RingChoice`). */
+  moved: number;
 }
 
 // ---------------------------------------------------------------- the selection
@@ -653,6 +664,12 @@ export const LEVEL_COUNT = LEVELS_MOST + 1;
 export const REACH_BINS = 1024;
 
 /**
+ * The most nodes a walk can have waiting: one root, and three more at each split from the topmost level down to the 2 m one
+ * (a node taken off, its four put on). Known, so the walk's arrays never grow.
+ */
+const WALK_STACK = 1 + 3 * (LEVELS_MOST + 2);
+
+/**
  * The CDLOD selection over kept stacks: `select` writes the patches (node corner x, z, level, 0) and the skirts (leaf
  * corner x, z, 0, side + 1: 1 south, 2 east, 3 north, 4 west, the side toward a standing chunk) into the kept arrays and
  * answers how many patches. Pure of the scene: a frustum, a hole, an eye and a reach, so Light and shadow can run it
@@ -684,13 +701,17 @@ export class RingSelector {
   readonly perFine = new Int32Array(2);
   /** Leaves left out because their chunk stands. */
   holeLeaves = 0;
-  private stackI = new Int32Array(4096);
-  private stackJ = new Int32Array(4096);
-  private stackL = new Int8Array(4096);
-  private readonly box = new THREE.Box3();
+  /** The walk's nodes still to look at (`WALK_STACK`): each its place, its level and the sides of the view it may still cross. */
+  private readonly stackI = new Int32Array(WALK_STACK);
+  private readonly stackJ = new Int32Array(WALK_STACK);
+  private readonly stackL = new Int32Array(WALK_STACK);
+  private readonly stackM = new Int32Array(WALK_STACK);
+  /** The view's six sides, four numbers each, and by level (+ 2) the range inside which a node splits, squared: one walk's. */
+  private readonly sides = new Float64Array(24);
+  private readonly splitAt = new Float64Array(LEVELS_MOST + 3);
   // Room for every patch the settings the game offers can select all round the eye, with nothing culled: the window of 2,048
-  // at its 1.55 km, a 4 m bake and the Terrain distance at 16 km select 102,558 at the most from the ground, and 133,162 with
-  // the horizon dials' Morph share at its top of 0.6 (`horizonDirections.test.ts`), so no field of view, screen or height
+  // at its 1.55 km, a 4 m bake, the Terrain distance at 16 km and the horizon dials' Morph share at its top of 0.6 select
+  // 133,466 at the most, a kept choice's margin among them (`horizonDirections.test.ts`), so no field of view, screen or height
   // runs it out. Wave h6a's 32,768 held its ground view at 60 degrees, 8 km and the shipped morph (about 21,000); the owner's
   // own view of 21 November (45 degrees on a 3,840 by 1,431 screen, 16 km, the morph at 0.6) selected 34,274, and the
   // patches the walk came to last were dropped. The instance buffer 2.6 MB, nothing of it uploaded past the patches drawn.
@@ -746,21 +767,77 @@ export class RingSelector {
     this.reachBins.fill(0);
   }
 
-  /** One walk of the roots and their nodes, every node from `cutBin` on left out. */
+  /**
+   * One walk of the roots and their nodes, every node from `cutBin` on left out. A node wholly inside a side of the view
+   * hands that on to its four, which are never held to that side again; a node's cell of the pyramid is its own index less
+   * the base's; and what is the same for every node is worked out once, above the loop.
+   */
   private walk(frustum: THREE.Frustum, a: RingAsk, pyr: MinMaxPyramid, hole: HoleGrid): void {
     this.clearWalk();
-    const top = Math.min(a.levels - 1, pyr.levels - 1, LEVELS_MOST);
+    const sides = this.sides;
+    for (let p = 0; p < 6; p++) {
+      const plane = frustum.planes[p];
+      sides[p * 4] = plane.normal.x;
+      sides[p * 4 + 1] = plane.normal.y;
+      sides[p * 4 + 2] = plane.normal.z;
+      sides[p * 4 + 3] = plane.constant;
+    }
+    const stackI = this.stackI;
+    const stackJ = this.stackJ;
+    const stackL = this.stackL;
+    const stackM = this.stackM;
+    const patches = this.patches;
+    const skirts = this.skirts;
+    const bins = this.reachBins;
+    const cap = this.patchCap;
+    const skirtCap = this.skirtCap;
+    const scale = this.binScale;
+    const cut = this.cutBin;
+    const top = Math.min(a.levels - 1, pyr.levels - 1, LEVELS_MOST) | 0;
     const S = LEAF * (1 << top);
     const R = a.reach;
-    const i0 = Math.floor((a.ex - R - a.shiftX) / S);
-    const i1 = Math.floor((a.ex + R - a.shiftX) / S);
-    const j0 = Math.floor((a.ez - R - a.shiftZ) / S);
-    const j1 = Math.floor((a.ez + R - a.shiftZ) / S);
+    const R2 = R * R;
+    const ex = a.ex;
+    const ey = a.ey;
+    const ez = a.ez;
+    const pad = a.pad;
+    const drop = a.drop;
+    const sx = a.shiftX;
+    const sz = a.shiftZ;
+    const finest = a.finest;
+    const band = a.edgeBand;
+    const cx0 = a.cx0;
+    const cx1 = a.cx1;
+    const cz0 = a.cz0;
+    const cz1 = a.cz1;
+    // The hole's square in the game's frame.
+    const qx0 = cx0 * LEAF + sx;
+    const qx1 = (cx1 + 1) * LEAF + sx;
+    const qz0 = cz0 * LEAF + sz;
+    const qz1 = (cz1 + 1) * LEAF + sz;
+    // The finer levels' ranges (wave 3b) where they are drawn, then a doubling range a level.
+    const splitAt = this.splitAt;
+    splitAt[0] = 0;
+    splitAt[1] = a.r2 * a.r2;
+    splitAt[2] = a.r1 * a.r1;
+    for (let L = 1; L <= top; L++) splitAt[L + 2] = a.lod0 * (1 << (L - 1)) * (a.lod0 * (1 << (L - 1)));
+    // The pyramid's base stands on the leaves' own lattice, a whole number of the topmost nodes from its origin.
+    const bi = Math.round((sx - pyr.x0) / LEAF) | 0;
+    const bj = Math.round((sz - pyr.z0) / LEAF) | 0;
+    let count = 0;
+    let refused = 0;
+    let skirtCount = 0;
+    let skirtsRefused = 0;
+    let holeLeaves = 0;
+    const i0 = Math.floor((ex - R - sx) / S);
+    const i1 = Math.floor((ex + R - sx) / S);
+    const j0 = Math.floor((ez - R - sz) / S);
+    const j1 = Math.floor((ez + R - sz) / S);
     // The roots are walked nearest first, in square rings round the eye's own root (the owner's report of 21 November), so
     // the instances go to the card near to far in every direction; walked by rows from the south they went far to near
     // looking south.
-    const ie = Math.floor((a.ex - a.shiftX) / S);
-    const je = Math.floor((a.ez - a.shiftZ) / S);
+    const ie = Math.floor((ex - sx) / S);
+    const je = Math.floor((ez - sz) / S);
     const rings = Math.max(ie - i0, i1 - ie, je - j0, j1 - je);
     for (let k = 0; k <= rings; k++) {
       // A ring of 8k roots (one at k = 0): its row at the least j, its column at the most i, its row at the most j, its
@@ -787,163 +864,135 @@ export class RingSelector {
           }
         }
         if (i < i0 || i > i1 || j < j0 || j > j1) continue;
-        let sp = 0;
-        this.stackI[0] = i;
-        this.stackJ[0] = j;
-        this.stackL[0] = top;
-        sp = 1;
+        stackI[0] = i;
+        stackJ[0] = j;
+        stackL[0] = top;
+        stackM[0] = 63;
+        let sp = 1;
         while (sp > 0) {
           sp--;
-          const ni = this.stackI[sp];
-          const nj = this.stackJ[sp];
-          const L = this.stackL[sp];
-          // A node finer than a leaf (wave 3b) is a power-of-two share of one: its size by a division, never a shift of a negative.
-          const size = L >= 0 ? LEAF * (1 << L) : LEAF / (1 << -L);
-          const x0 = a.shiftX + ni * size;
-          const z0 = a.shiftZ + nj * size;
+          const ni = stackI[sp];
+          const nj = stackJ[sp];
+          const L = stackL[sp];
+          let mask = stackM[sp];
+          // A node finer than a leaf (wave 3b) is a power-of-two share of one: never a shift by a negative.
+          const size = L >= 0 ? LEAF << L : LEAF >> -L;
+          const x0 = sx + ni * size;
+          const z0 = sz + nj * size;
           const x1 = x0 + size;
           const z1 = z0 + size;
           // Wholly past the reach: nothing of it stands.
-          const hx = Math.max(x0 - a.ex, 0, a.ex - x1);
-          const hz = Math.max(z0 - a.ez, 0, a.ez - z1);
-          if (hx * hx + hz * hz > R * R) continue;
-          // Its nearest point's bin (`select`'s cut): past the cut, it and every node under it (none nearer) left out. An int32 by
-          // `| 0` (the distance never negative), so the emit below is handed a small integer.
-          const bin = ((hx * hx + hz * hz) * this.binScale) | 0;
-          if (bin >= this.cutBin) continue;
+          const hx = x0 > ex ? x0 - ex : ex > x1 ? ex - x1 : 0;
+          const hz = z0 > ez ? z0 - ez : ez > z1 ? ez - z1 : 0;
+          const h2 = hx * hx + hz * hz;
+          if (h2 > R2) continue;
+          // Its nearest point's bin (`select`'s cut): past the cut, it and every node under it (none nearer) left out.
+          const bin = (h2 * scale) | 0;
+          if (bin >= cut) continue;
           // The heights its vertices take (a node finer than a leaf: its leaf's); none baked there, none drawn.
           const pl = L > 0 ? L : 0;
           const n = pyr.n >> pl;
-          const psize = LEAF * (1 << pl);
-          const pi = Math.floor((x0 - pyr.x0) / psize);
-          const pj = Math.floor((z0 - pyr.z0) / psize);
+          const pi = (L >= 0 ? ni : ni >> -L) + (bi >> pl);
+          const pj = (L >= 0 ? nj : nj >> -L) + (bj >> pl);
           if (pi < 0 || pj < 0 || pi >= n || pj >= n) continue;
           const lo = pyr.lo[pl][pj * n + pi];
           const hi = pyr.hi[pl][pj * n + pi];
           if (!(lo <= hi)) continue;
-          const yl = lo - a.drop;
-          // The 2 m heights stand off the bake's samples: the frustum's box grown for them (never the range's).
-          this.box.min.set(x0, yl - a.pad, z0);
-          this.box.max.set(x1, hi + a.pad, z1);
-          if (!frustum.intersectsBox(this.box)) continue;
-          const meets = a.cx0 * LEAF + a.shiftX <= x1 && (a.cx1 + 1) * LEAF + a.shiftX >= x0 && a.cz0 * LEAF + a.shiftZ <= z1 && (a.cz1 + 1) * LEAF + a.shiftZ >= z0;
-          if (L <= 0) {
-            // A leaf whose chunk stands is left out; one finer than a leaf is inside a leaf already found standing nowhere.
-            if (L === 0 && ni >= a.cx0 && ni <= a.cx1 && nj >= a.cz0 && nj <= a.cz1 && hole.standing(ni, nj)) {
-              this.holeLeaves++;
-              continue;
-            }
-            if (L > a.finest) {
-              // The finer levels' split (wave 3b): by range alone, from level 0 at the 4 m level's range and from the 4 m
-              // level at the 2 m level's.
-              const dy = Math.max(yl - a.ey, 0, a.ey - hi);
-              const r = L === 0 ? a.r1 : a.r2;
-              if (hx * hx + hz * hz + dy * dy < r * r) {
-                if (sp + 4 > this.stackI.length) this.growStack();
-                const ci = ni * 2;
-                const cj = nj * 2;
-                for (let q = 0; q < 4; q++) {
-                  this.stackI[sp] = ci + (q & 1);
-                  this.stackJ[sp] = cj + (q >> 1);
-                  this.stackL[sp] = L - 1;
-                  sp++;
-                }
-                continue;
+          const yl = lo - drop;
+          if (mask !== 0) {
+            // The 2 m heights stand off the bake's samples: the box held to the view is grown for them (never the range's).
+            const y0 = yl - pad;
+            const y1 = hi + pad;
+            let out = false;
+            for (let p = 0; p < 6; p++) {
+              if ((mask & (1 << p)) === 0) continue;
+              const px = sides[p * 4];
+              const py = sides[p * 4 + 1];
+              const pz = sides[p * 4 + 2];
+              const pw = sides[p * 4 + 3];
+              // The corner farthest in along the side's normal (three's own test): behind the side, the whole box is.
+              if (px * (px > 0 ? x1 : x0) + py * (py > 0 ? y1 : y0) + pz * (pz > 0 ? z1 : z0) + pw < 0) {
+                out = true;
+                break;
               }
+              // The corner farthest out: in front of it, so is the whole box, and so is every node under this one, whose
+              // heights are within these.
+              if (px * (px > 0 ? x0 : x1) + py * (py > 0 ? y0 : y1) + pz * (pz > 0 ? z0 : z1) + pw >= 0) mask &= ~(1 << p);
             }
-            this.emitPatch(x0, z0, L, bin);
-            if (meets) {
-              // A side on its leaf's own edge, with a standing chunk across it, takes a skirt (a leaf's every side).
-              const k = L < 0 ? -L : 0;
-              const li = ni >> k;
-              const lj = nj >> k;
-              const top = (1 << k) - 1;
-              const mi = ni - (li << k);
-              const mj = nj - (lj << k);
-              if (mj === 0 && hole.standing(li, lj - 1)) this.emitSkirt(x0, z0, L, 1);
-              if (mi === top && hole.standing(li + 1, lj)) this.emitSkirt(x0, z0, L, 2);
-              if (mj === top && hole.standing(li, lj + 1)) this.emitSkirt(x0, z0, L, 3);
-              if (mi === 0 && hole.standing(li - 1, lj)) this.emitSkirt(x0, z0, L, 4);
+            if (out) continue;
+          }
+          // A leaf whose chunk stands is left out; one finer than a leaf is inside a leaf already found standing nowhere.
+          if (L === 0 && ni >= cx0 && ni <= cx1 && nj >= cz0 && nj <= cz1 && hole.standing(ni, nj)) {
+            holeLeaves++;
+            continue;
+          }
+          const meets = qx0 <= x1 && qx1 >= x0 && qz0 <= z1 && qz1 >= z0;
+          let split = L > 0 && meets;
+          if (!split && L > finest) {
+            // By range: a level past the finer one's (level 0 at the 4 m level's, the 4 m level at the 2 m level's).
+            const dy = yl > ey ? yl - ey : ey > hi ? ey - hi : 0;
+            split = h2 + dy * dy < splitAt[L + 2];
+          }
+          if (!split && L > 0) {
+            // By the edge: level L wants its nearest point to the square past the bands of the finer levels, each twice the
+            // one before it from `edgeBand` (`ringEdgeLevel`'s whole level).
+            const gx = qx0 - x1 > x0 - qx1 ? qx0 - x1 : x0 - qx1;
+            const gz = qz0 - z1 > z0 - qz1 ? qz0 - z1 : z0 - qz1;
+            split = (gx > gz ? gx : gz) < band * ((1 << L) - 1);
+          }
+          if (split) {
+            for (let q = 0; q < 4; q++) {
+              stackI[sp] = ni * 2 + (q & 1);
+              stackJ[sp] = nj * 2 + (q >> 1);
+              stackL[sp] = L - 1;
+              stackM[sp] = mask;
+              sp++;
             }
             continue;
           }
-          let split = meets;
-          if (!split) {
-            const dy = Math.max(yl - a.ey, 0, a.ey - hi);
-            const d2 = hx * hx + hz * hz + dy * dy;
-            const r = a.lod0 * (1 << (L - 1));
-            if (d2 < r * r) split = true;
-          }
-          if (!split) {
-            // The edge's whole level at the node's nearest point to the square (`ringEdgeLevel`'s band, written out: a
-            // number handed back from a call the compiler leaves out is a number made): a node coarser than it is split.
-            // Its morph share never reaches one inside its own band, so the whole level is the band's.
-            const gap = Math.max(Math.max(a.cx0 * LEAF + a.shiftX - x1, x0 - ((a.cx1 + 1) * LEAF + a.shiftX)), Math.max(a.cz0 * LEAF + a.shiftZ - z1, z0 - ((a.cz1 + 1) * LEAF + a.shiftZ)));
-            const ex = gap > 0 ? gap : 0;
-            const ek = Math.floor(Math.log2(ex / a.edgeBand + 1));
-            if (L > ek) split = true;
-          }
-          if (!split) {
-            this.emitPatch(x0, z0, L, bin);
-            continue;
-          }
-          if (sp + 4 > this.stackI.length) this.growStack();
-          const ci = ni * 2;
-          const cj = nj * 2;
-          for (let q = 0; q < 4; q++) {
-            this.stackI[sp] = ci + (q & 1);
-            this.stackJ[sp] = cj + (q >> 1);
-            this.stackL[sp] = L - 1;
-            sp++;
+          // Binned whether it fits or not: the cut a second walk makes counts what the full reach selects.
+          bins[bin < REACH_BINS ? bin : REACH_BINS - 1]++;
+          if (count < cap) {
+            const o = count * 4;
+            patches[o] = x0;
+            patches[o + 1] = z0;
+            patches[o + 2] = L;
+            patches[o + 3] = 0;
+            count++;
+            if (L >= 0) this.perLevel[L]++;
+            else this.perFine[-L - 1]++;
+          } else refused++;
+          if (L > 0 || !meets) continue;
+          // A side on its leaf's own edge, with a standing chunk across it, takes a skirt (a leaf's every side).
+          const li = ni >> -L;
+          const lj = nj >> -L;
+          const last = (1 << -L) - 1;
+          const mi = ni - (li << -L);
+          const mj = nj - (lj << -L);
+          for (let side = 1; side <= 4; side++) {
+            let stands = false;
+            if (side === 1) stands = mj === 0 && hole.standing(li, lj - 1);
+            else if (side === 2) stands = mi === last && hole.standing(li + 1, lj);
+            else if (side === 3) stands = mj === last && hole.standing(li, lj + 1);
+            else stands = mi === 0 && hole.standing(li - 1, lj);
+            if (!stands) continue;
+            if (skirtCount < skirtCap) {
+              const o = skirtCount * 4;
+              skirts[o] = x0;
+              skirts[o + 1] = z0;
+              skirts[o + 2] = L;
+              skirts[o + 3] = side;
+              skirtCount++;
+            } else skirtsRefused++;
           }
         }
       }
     }
-  }
-
-  private growStack(): void {
-    const n = this.stackI.length * 2;
-    const i = new Int32Array(n);
-    i.set(this.stackI);
-    const j = new Int32Array(n);
-    j.set(this.stackJ);
-    const l = new Int8Array(n);
-    l.set(this.stackL);
-    this.stackI = i;
-    this.stackJ = j;
-    this.stackL = l;
-  }
-
-  private emitPatch(x0: number, z0: number, L: number, bin: number): void {
-    // Binned whether it fits or not: the cut a second walk makes counts what the full reach selects.
-    this.reachBins[bin < REACH_BINS ? bin : REACH_BINS - 1]++;
-    const k = this.patchCount;
-    if (k >= this.patchCap) {
-      this.refused++;
-      return;
-    }
-    const p = this.patches;
-    p[k * 4] = x0;
-    p[k * 4 + 1] = z0;
-    p[k * 4 + 2] = L;
-    p[k * 4 + 3] = 0;
-    this.patchCount++;
-    if (L >= 0) this.perLevel[L]++;
-    else this.perFine[-L - 1]++;
-  }
-
-  private emitSkirt(x0: number, z0: number, L: number, side: number): void {
-    const k = this.skirtCount;
-    if (k >= this.skirtCap) {
-      this.skirtsRefused++;
-      return;
-    }
-    const s = this.skirts;
-    s[k * 4] = x0;
-    s[k * 4 + 1] = z0;
-    s[k * 4 + 2] = L;
-    s[k * 4 + 3] = side;
-    this.skirtCount++;
+    this.patchCount = count;
+    this.refused = refused;
+    this.skirtCount = skirtCount;
+    this.skirtsRefused = skirtsRefused;
+    this.holeLeaves = holeLeaves;
   }
 }
 
@@ -984,4 +1033,177 @@ function lookPlane(plane: THREE.Plane, e: ArrayLike<number>, base: number, row: 
   n.y = y * inv;
   n.z = z * inv;
   plane.constant = w * inv;
+}
+
+// ---------------------------------------------------------------- the choice kept over frames
+
+/**
+ * How far past the picture a kept choice looks (degrees at each side), and how far the eye may go from where it was made
+ * (metres): together they say how long a choice lasts, and how many more pieces than the picture's own are drawn (about a
+ * fifth over the game's worlds). Not feel, so no dial: were the card to charge over a tenth of a millisecond for those,
+ * the two are narrowed together.
+ *
+ * Five degrees at the sides is worth 3.2 of any turn at the corners of a picture 2.4 to 1 and 60 degrees high (`take` works
+ * it out): a look round at 60 degrees a second for a twentieth of a second. Four metres is small beside the shortest range, which is
+ * longer by as much.
+ */
+export const KEEP_PAD = 5;
+export const KEEP_SLACK = 4;
+/** How far short of the reach a choice was made for the live one may fall before the pieces past it are worth a new one: a twentieth. */
+export const KEEP_SHORT = 0.05;
+/** The projection and the view together, for a choice's one read of them (`RingChoice.take`). */
+const VIEW_PROJ = new THREE.Matrix4();
+
+/**
+ * The selection kept over frames: a choice made a little wider than the picture needs, held until the eye, the look or
+ * anything it was made from leaves the margin. A kept piece finer than this frame would pick draws the same ground (the
+ * vertex stage moves its vertices to the level their own distance wants, off this frame's eye); a coarser one would crack,
+ * so every range is longer by the slack.
+ *
+ * What a choice holds past the picture: each side turned out by `KEEP_PAD` and moved out by `KEEP_SLACK`, the near and
+ * far sides left out; `lod0`, `r1` and `r2` longer by the slack; and the reach by the slack and by what the slack's climb
+ * lets it grow (`HORIZON_TUNE.heightReach`). `holds` asks a frame whether the choice stands; `take` sets `frustum` and
+ * `ask`, which the selector is then run on. Pure of the scene, as the selector is.
+ */
+export class RingChoice {
+  /** What the selector is run on: the view widened, and the ask with its ranges and its reach longer. */
+  readonly frustum = new THREE.Frustum();
+  readonly ask: RingAsk = { ex: 0.5, ey: 0.5, ez: 0.5, reach: 0.5, lod0: 0.5, levels: 1, morph: 0.5, edgeBand: 0.5, drop: 0.5, shiftX: 0.5, shiftZ: 0.5, cx0: 0, cz0: 0, cx1: 0, cz1: 0, finest: 0, r1: 0.5, r2: 0.5, pad: 0.5 };
+  /** Choices made since the session began: how often it is chosen again, for the console. */
+  made = 0;
+  /** The camera's shape and its turn as the choice was made: the projection's sixteen numbers and the view matrix's. */
+  private readonly shape = new Float64Array(16);
+  private readonly look = new Float64Array(16);
+  /** The least the two turns' product may come to (`take`), and the longest and shortest live reach the choice is good for. */
+  private readonly most = new Float64Array(3);
+  private pyr: MinMaxPyramid | null = null;
+  private pyrMoved = 0;
+  private hole: HoleGrid | null = null;
+  private holeMoved = 0;
+
+  /**
+   * Whether the choice still holds all this frame's picture can show: each line a reason of its own to choose again, and a
+   * number that is none (NaN) one too. The camera's matrices are this frame's (`stepAudio` brings them up to date before
+   * the world is asked).
+   */
+  holds(camera: THREE.PerspectiveCamera, a: RingAsk, pyr: MinMaxPyramid | null, hole: HoleGrid): boolean {
+    const k = this.ask;
+    // The ground: another world's, or an edit of this one's; the chunks standing.
+    if (pyr === null || pyr !== this.pyr || pyr.moved !== this.pyrMoved) return false;
+    if (hole !== this.hole || hole.moved !== this.holeMoved) return false;
+    // The eye past the slack.
+    const dx = a.ex - k.ex;
+    const dy = a.ey - k.ey;
+    const dz = a.ez - k.ez;
+    if (!(dx * dx + dy * dy + dz * dz <= KEEP_SLACK * KEEP_SLACK)) return false;
+    // The reach past the one chosen for (the eye climbed over falling ground, the fog thinned), or well short of it.
+    const most = this.most;
+    if (!(a.reach <= most[1] && a.reach >= most[2])) return false;
+    // The square the stream stands in, and every knob the walk reads.
+    if (a.cx0 !== k.cx0 || a.cx1 !== k.cx1 || a.cz0 !== k.cz0 || a.cz1 !== k.cz1) return false;
+    if (a.shiftX !== k.shiftX || a.shiftZ !== k.shiftZ || a.drop !== k.drop || a.edgeBand !== k.edgeBand) return false;
+    if (a.levels !== k.levels || a.finest !== k.finest || a.pad !== k.pad) return false;
+    if (a.lod0 + KEEP_SLACK !== k.lod0 || a.r1 + KEEP_SLACK !== k.r1 || a.r2 + KEEP_SLACK !== k.r2) return false;
+    // The camera's shape: its zoom, its window, its near or far plane.
+    const shape = this.shape;
+    const p = camera.projectionMatrix.elements;
+    for (let i = 0; i < 16; i++) if (p[i] !== shape[i]) return false;
+    // The look turned past the allowance, about any axis: two turns' product sums to 1 + 2 cos of the angle between them.
+    const look = this.look;
+    const v = camera.matrixWorldInverse.elements;
+    const same = v[0] * look[0] + v[1] * look[1] + v[2] * look[2] + v[4] * look[4] + v[5] * look[5] + v[6] * look[6] + v[8] * look[8] + v[9] * look[9] + v[10] * look[10];
+    return same >= most[0];
+  }
+
+  /** A choice from this frame: `frustum` and `ask` made for the selector, and what `holds` compares kept. */
+  take(camera: THREE.PerspectiveCamera, a: RingAsk, pyr: MinMaxPyramid | null, hole: HoleGrid): void {
+    this.made++;
+    this.pyr = pyr;
+    this.pyrMoved = pyr === null ? 0 : pyr.moved;
+    this.hole = hole;
+    this.holeMoved = hole.moved;
+    const k = this.ask;
+    k.ex = a.ex;
+    k.ey = a.ey;
+    k.ez = a.ez;
+    k.lod0 = a.lod0 + KEEP_SLACK;
+    k.r1 = a.r1 + KEEP_SLACK;
+    k.r2 = a.r2 + KEEP_SLACK;
+    k.levels = a.levels;
+    k.morph = a.morph;
+    k.edgeBand = a.edgeBand;
+    k.drop = a.drop;
+    k.shiftX = a.shiftX;
+    k.shiftZ = a.shiftZ;
+    k.cx0 = a.cx0;
+    k.cz0 = a.cz0;
+    k.cx1 = a.cx1;
+    k.cz1 = a.cz1;
+    k.finest = a.finest;
+    k.pad = a.pad;
+    // The reach grows `heightReach` metres a metre of the eye's height (`reachRules`): the slack's climb takes it that far.
+    const most = this.most;
+    most[1] = a.reach + KEEP_SLACK * Math.max(0, HORIZON_TUNE.heightReach);
+    most[2] = a.reach * (1 - KEEP_SHORT);
+    k.reach = most[1] + KEEP_SLACK;
+    const shape = this.shape;
+    const look = this.look;
+    const p = camera.projectionMatrix.elements;
+    const v = camera.matrixWorldInverse.elements;
+    for (let i = 0; i < 16; i++) {
+      shape[i] = p[i];
+      look[i] = v[i];
+    }
+    // Each side of the view turned out about the eye, toward the look, then moved out by the slack: every ray of a picture
+    // whose corners are in front of a turned side is, wherever within the slack its eye stands.
+    cameraFrustum(camera, VIEW_PROJ, this.frustum);
+    const planes = this.frustum.planes;
+    const fx = -v[2];
+    const fy = -v[6];
+    const fz = -v[10];
+    const cosPad = Math.cos((KEEP_PAD * Math.PI) / 180);
+    const sinPad = Math.sin((KEEP_PAD * Math.PI) / 180);
+    let least = 1.5;
+    for (let i = 0; i < 4; i++) {
+      const plane = planes[i];
+      const n = plane.normal;
+      const s = n.x * fx + n.y * fy + n.z * fz;
+      const c = Math.sqrt(1 - s * s);
+      const x = n.x * cosPad + ((fx - s * n.x) / c) * sinPad;
+      const y = n.y * cosPad + ((fy - s * n.y) / c) * sinPad;
+      const z = n.z * cosPad + ((fz - s * n.z) / c) * sinPad;
+      n.x = x;
+      n.y = y;
+      n.z = z;
+      plane.constant = KEEP_SLACK - (x * a.ex + y * a.ey + z * a.ez);
+      // What the turned side is worth at the picture's corners, the least of which is the allowance: the sine of the angle
+      // from the corner's ray to the side. At the sides' middles it is the pad's; a corner is nearer.
+      for (let q = 0; q < 4; q++) {
+        const rx = ((q & 1 ? 1 : -1) + p[8]) / p[0];
+        const ry = ((q & 2 ? 1 : -1) + p[9]) / p[5];
+        const wx = v[0] * rx + v[1] * ry - v[2];
+        const wy = v[4] * rx + v[5] * ry - v[6];
+        const wz = v[8] * rx + v[9] * ry - v[10];
+        const at = (x * wx + y * wy + z * wz) / Math.sqrt(wx * wx + wy * wy + wz * wz);
+        if (at < least) least = at;
+      }
+    }
+    // As the turns' product (`holds`), so a frame works out no angle. A corner past a turned side allows no turn at all.
+    most[0] = least > 0 ? 1 + 2 * Math.sqrt(1 - least * least) : 4;
+    // The near and far sides hold everything.
+    planes[4].normal.set(0, 0, 0);
+    planes[4].constant = 1;
+    planes[5].normal.set(0, 0, 0);
+    planes[5].constant = 1;
+  }
+
+  /**
+   * The choice let go, and the next frame chooses again: its world is left (`HorizonField.dispose`; the choice lives as long
+   * as the session, and a world's pyramid is some eight megabytes), or something else has written over the arrays it filled
+   * (`benchSelect`).
+   */
+  drop(): void {
+    this.pyr = null;
+    this.hole = null;
+  }
 }

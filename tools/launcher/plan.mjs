@@ -61,6 +61,7 @@ const WORDS = {
   clouds: 'Clouds',
   loading: 'Loading pictures',
   lods: 'Simpler models for far away',
+  shapes: 'What ships and speeders bump into walls with',
 };
 
 /** The page's words for a step. */

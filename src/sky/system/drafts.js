@@ -36,7 +36,7 @@ const D = {
     note: 'Tatoo I and Tatoo II drawn as one body at the centre, the two suns side by side in Tatooine\'s sky, their line square to the sun\'s path, Tatoo II below (it rises after Tatoo I and sets before it), never overlapping. Tatooine round them in 304 days with its three moons, each on its own orbit; the ringed gas giants Ohann and Adriana farther out, small points by eye. The night-sky sheet of three moons is hidden while this applies (the moons stand for it).',
     grounds: [
       { world: 'tatooine', body: 'tatooine', lat: 25, lon: 0, dayHours: defaultDayHours(23), season: 60, note: 'All desert: a world\'s dry belt sits near 20 to 30 degrees. A summer time of year: the twins stand high at noon (75 degrees).' },
-      { world: 'tuskan_raid_encounter', copy: 'tatooine' }, { world: 'adventure1', copy: 'tatooine' }, { world: 'adventure2', copy: 'tatooine' }, { world: 'gallery', copy: 'tatooine' },
+      { world: 'tuskan_raid_encounter', copy: 'tatooine' }, { world: 'adventure1', copy: 'tatooine' }, { world: 'gallery', copy: 'tatooine' },
     ],
     bodies: [
       { id: 'twins', kind: 'pair', name: 'Tatoo I and Tatoo II', separation: 1.5, lineAngle: -90,
