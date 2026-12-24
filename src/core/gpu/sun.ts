@@ -59,6 +59,9 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
   light.name = 'gpu sun';
   // The one light the leaf cards take as the sun (`gpuCard.ts`): its direction and its cascades' shadow feed their sum.
   light.userData.swgSun = true;
+  // For good: Shadows off is the renderer's own switch alone (`World.setShadowsEnabled`), which three builds by. Three also writes
+  // down, at a thing's first draw into any pass, how many lights cast, and is never told to write it again for the shadow maps'
+  // own draws: a sun that casts none for a while leaves notes that say nought, and three throws at them once it casts again.
   light.castShadow = true;
   light.shadow.mapSize.set(opts.mapSize, opts.mapSize);
   // The held node at the revision it was read against, three's plain node at any other (pass 1, wave 3).
@@ -95,7 +98,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
     arm(now) {
       if (notHeld === null) (node as HeldCsmShadowNode)._heldArm(now);
     },
-    sync(cascades, cam, castShadow) {
+    sync(cascades, cam) {
       // (Row 24a's item 8: a frame the clouds' pass wrote nothing in the frame before stands the clouds' shadow down; else its
       // uniforms, written after the last frame's scene, are moved onto this frame's camera before anything is drawn.)
       SUN_CAM[0] = cam.position.x;
@@ -109,7 +112,6 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
         light.intensity = first.intensity;
         light.shadow.intensity = first.shadow.intensity;
       }
-      light.castShadow = castShadow;
       // The light at the camera, standing back along the direction the light comes from.
       light.target.position.copy(cam.position);
       light.position.copy(cam.position).addScaledVector(cascades.lightDirection, -SUN_BACK);
@@ -157,7 +159,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
       sky.sun.direction.copy(cascades.lightDirection).negate().normalize();
       sky.sun.color.copy(light.color).multiplyScalar(on ? light.intensity : 0);
       sky.sun.luminance = on ? luminanceOf(light.color, light.intensity) : 0;
-      if (light.castShadow) fillCascades(sky.cascades, r, node.lights as THREE.DirectionalLight[], node.breaks as number[], range, cascades.fade);
+      fillCascades(sky.cascades, r, node.lights as THREE.DirectionalLight[], node.breaks as number[], range, cascades.fade);
     },
     describe() {
       const own = (node.lights ?? []) as { position: THREE.Vector3; shadow: THREE.DirectionalLightShadow }[];

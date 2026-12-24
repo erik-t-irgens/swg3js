@@ -282,7 +282,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   let loadingNow = true;
   // The region tiers' bundles (item 7): shown within the sun's shadow reach as well as the view.
   const bundles = new TierBundles();
-  bundles.shadowReach = () => (sunNow && renderer.shadowMap.enabled && (sunNow.light as Any).castShadow ? Number((sunNow.node as Any)?.maxFar ?? 0) : 0);
+  bundles.shadowReach = () => (sunNow && renderer.shadowMap.enabled ? Number((sunNow.node as Any)?.maxFar ?? 0) : 0);
   try {
     if (localStorage.getItem('swg.gpu.bundles') === '0') BUNDLE_TUNE.on = false;
   } catch {
