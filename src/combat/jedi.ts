@@ -847,6 +847,8 @@ export class JediKit implements Kit {
       if (d > 12 || sp === player.mounted || sp === player.aboard?.vehicle) continue;
       tmp2.normalize().multiplyScalar(sign);
       const m = sp.body.mass();
+      // Its walls first: one standing where it was left has let go of them (`Vehicle.takeHold`).
+      sp.takeHold();
       sp.body.applyImpulse({ x: tmp2.x * m * 9 * (1 - d / 14), y: m * 4, z: tmp2.z * m * 9 * (1 - d / 14) }, true);
     }
     // The loose props (src/world/looseProps.ts). They are not in `targets()` -- nothing should ever
@@ -882,6 +884,7 @@ export class JediKit implements Kit {
       if (d > 10 || sp === player.mounted || sp === player.aboard?.vehicle) continue;
       tmp2.normalize();
       const m = sp.body.mass();
+      sp.takeHold();
       sp.body.applyImpulse({ x: tmp2.x * m * 10 * (1 - d / 12), y: m * 5, z: tmp2.z * m * 10 * (1 - d / 12) }, true);
     }
     // Every loose prop within reach, in every direction: no cone, as the bodies above take none.

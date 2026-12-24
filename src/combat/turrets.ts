@@ -3,7 +3,7 @@
 // target is now, not where it will be, so a running target is missed and a standing one is hit.
 import * as THREE from 'three';
 import { combatSounds, type GunLike } from '../audio/combatSounds';
-import { Group, groups, RAPIER, type Physics } from '../core/physics';
+import { Group, groups, RAPIER, STILL, type Physics } from '../core/physics';
 import type { Terrain } from '../world/terrain';
 import { markActor } from '../world/portalRender';
 import { BLASTER, type Bolts } from './bolts';
@@ -101,7 +101,7 @@ export class Turret implements Hittable {
     this.group.rotation.y = this.yaw;
 
     this.body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + this.halfHeight, z));
-    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.cylinder(this.halfHeight, 0.45), this.body);
+    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.cylinder(this.halfHeight, 0.45).setCollisionGroups(STILL.any), this.body);
   }
 
   damage(amount: number): void {

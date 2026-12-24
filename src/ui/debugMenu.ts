@@ -63,6 +63,16 @@ export interface DebugMenuDeps {
   dials?: (helper: string) => DialSet | null;
   /** A list a helper on `__debug` shows in the window (the track editor's gates, on the dev server), or null for one with none. */
   list?: (helper: string) => DebugListSource | null;
+  /** Things turned on and off with one press, at the head of the window's side: each opens its own helper's page as well. */
+  switches?: readonly DebugSwitch[];
+}
+
+/** One such switch: its words, the helper on `__debug` whose page explains it, and what it does. */
+export interface DebugSwitch {
+  label: string;
+  helper: string;
+  on(): boolean;
+  set(on: boolean): void;
 }
 
 /**
@@ -303,6 +313,17 @@ const DEBUG_MENU_CSS = `
 .dbg-panel button.dbg-dreset.off, .dbg-panel button.dbg-dback.off { visibility: hidden; }
 .dbg-dn { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.3; margin: 0 0 3px; }
 .dbg-listview { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.dbg-panel button.dbg-switch { display: flex; justify-content: space-between; gap: 8px; width: 100%; margin: 2px 0 4px; padding: 4px 8px; text-align: left; }
+.dbg-switch b { color: var(--muted); }
+.dbg-switch.on b { color: var(--good); }
+.bump-key { position: absolute; left: 14px; top: 34%; width: 262px; box-sizing: border-box; padding: 8px 10px; background: color-mix(in srgb, var(--void) 78%, transparent); border: 1px solid var(--edge); border-radius: 6px; font: 500 12px/1.35 system-ui, sans-serif; color: var(--ink); pointer-events: none; }
+.bump-title { font-weight: 600; color: var(--accent); margin-bottom: 5px; }
+.bump-row { display: flex; gap: 8px; margin: 0 0 6px; }
+.bump-line { flex: none; width: 20px; height: 0; margin-top: 8px; border-top: 3px solid var(--ink); }
+.bump-words b { display: block; font-weight: 600; }
+.bump-words span, .bump-foot { color: var(--muted); font-size: 11px; }
+.bump-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 10px; }
+.bump-page { max-width: 460px; }
 `;
 
 export class DebugMenu {
@@ -310,6 +331,7 @@ export class DebugMenu {
   private readonly panel: HTMLElement;
   private readonly capEl: HTMLElement;
   private readonly findEl: HTMLInputElement;
+  private readonly switchesEl: HTMLElement;
   private readonly pinsEl: HTMLElement;
   private readonly recentEl: HTMLElement;
   private readonly listEl: HTMLElement;
@@ -423,7 +445,8 @@ export class DebugMenu {
 
     const body = el('div', 'dbg-body');
     const side = el('div', 'dbg-side');
-    side.append(el('h4', '', 'Pinned'));
+    this.switchesEl = el('div', 'dbg-switches');
+    side.append(this.switchesEl, el('h4', '', 'Pinned'));
     this.pinsEl = el('div', 'dbg-pins');
     side.append(this.pinsEl, el('h4', '', 'Recent'));
     this.recentEl = el('div', 'dbg-recent');
@@ -538,6 +561,7 @@ export class DebugMenu {
     this.readHelpers();
     this.drawList();
     this.drawSaved();
+    this.drawSwitches();
     // The console may have moved a number while the window was shut: the sliders read them all again, and a list
     // (a track edited from the console meanwhile) is drawn again.
     this.refreshDials();
@@ -813,9 +837,30 @@ export class DebugMenu {
     if (this.open && this.modeNow === 'list') this.drawHelperList();
   }
 
+  /** The switches at the head of the side, as they stand now. */
+  private drawSwitches(): void {
+    this.switchesEl.replaceChildren();
+    for (const s of this.deps.switches ?? []) {
+      const b = el('button', `dbg-switch${s.on() ? ' on' : ''}`);
+      b.type = 'button';
+      b.append(el('span', '', s.label), el('b', '', s.on() ? 'on' : 'off'));
+      b.addEventListener('click', () => {
+        s.set(!s.on());
+        const h = this.find(s.helper, 'debug');
+        if (h) {
+          this.viewMode = 'list';
+          this.pick(h, false);
+        }
+        this.drawSwitches();
+      });
+      this.switchesEl.append(b);
+    }
+  }
+
   /** The picked helper's list, drawn afresh by the list itself, keeping the keyboard in the window. */
   private drawHelperList(): void {
     const src = this.listSource;
+    this.drawSwitches();
     this.keepFocus(() => {
       this.listView.replaceChildren();
       if (!src) return;

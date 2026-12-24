@@ -41,6 +41,7 @@ import { stepRelayVelocity } from '../../../src/core/fx/velocityMath.ts';
 import { RemoteBodies } from '../../../src/net/remoteBodies.ts';
 import { RECKON_TUNE, copyReckon, newReckonState, placeMoment, readReckon, reckonStepIn, reckonsIn, type ReckonState } from '../../../src/net/peerReckon.ts';
 import { Vehicle, specFor, type DriveInput, type VehicleKind, type VehicleSpec } from '../../../src/vehicles/vehicle.ts';
+import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { SWIM_DEPTH } from '../../../src/player/swimStep.ts';
 import { fnv32 } from '../../../src/progress/record.ts';
 import { RAPIER, TestBody, THREE, box, heightChunk, makePhysics, type Physics } from './grappleBody.ts';
@@ -330,7 +331,21 @@ await section(1, 'day one for vehicles', async () => {
       }
       return { trace, travelled };
     };
+    // The old way of a hull's collision (`HULL_RULE.parts` off: one shape, its triangles) is that class's, to the bit. The new
+    // way, a second shape that carries the weight, flies the ship the same to the bit too and drives the pod within a
+    // millimetre of it in ten seconds: the engine works the same weight out with its three axes in another order.
+    HULL_RULE.parts = false;
     const now = await run(Vehicle);
+    HULL_RULE.parts = true;
+    const two = await run(Vehicle);
+    const EACH = 19;
+    let shipDiffers = 0;
+    let podOff = 0;
+    for (let i = 0; i < two.trace.length; i += EACH * 2) {
+      for (let k = 0; k < 3; k++) podOff = Math.max(podOff, Math.abs(two.trace[i + k] - now.trace[i + k]));
+      for (let k = EACH; k < EACH * 2; k++) if (!Object.is(two.trace[i + k], now.trace[i + k])) shipDiffers++;
+    }
+    ok(shipDiffers === 0 && podOff < 0.001 && two.trace.length === now.trace.length && two.travelled > 20, `${fps} fps: with a second shape for the walls, the ship flies the same to the bit (${shipDiffers} differ) and the pod drives within a millimetre (${(podOff * 1000).toFixed(3)} mm)`);
     const print = fnv32(traceText(now.trace));
     if (Old) {
       const old = await run(Old);

@@ -38,7 +38,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { cleanTrimesh, Group, groups, RAPIER as R, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
+import { cleanTrimesh, RAPIER as R, STILL, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { OUTSIDE, type SoundSpace } from '../audio/distance.ts';
 import type { EffectHandle } from './particles.ts';
 import { inSight, poseRigAction, rampFootOf, type Pad } from './rigPath.ts';
@@ -1331,7 +1331,7 @@ export class ShuttleRigs {
       if (!s.hull) return;
     }
     const desc = R.ColliderDesc.trimesh(s.hull.vertices, s.hull.indices, TRIMESH_FLAGS).setFriction(0.8);
-    desc.setCollisionGroups(s.inside ? groups(Group.interior, Group.all) : groups(Group.all, Group.all));
+    desc.setCollisionGroups(s.inside ? STILL.room : STILL.any);
     s.collider = this.deps.physics.world.createCollider(desc);
   }
 

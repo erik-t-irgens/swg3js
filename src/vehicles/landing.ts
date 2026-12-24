@@ -190,6 +190,41 @@ export interface FloorPlane {
 }
 
 /**
+ * Whether a floor `away` metres on is past an edge: further under this one than the steepest slope a ship will put down on
+ * would have it. It is then some other floor, below a deck's or a roof's end, and one slope laid over both would set the hull
+ * down in the air or sunk in the deck. Only a drop is asked about: ground that rises steeply is still read, and still refused.
+ */
+export function pastEdge(here: number, there: number, away: number): boolean {
+  return here - there > Math.tan(THREE.MathUtils.degToRad(LANDING.tilt)) * away + LANDING.gap;
+}
+
+/** How far apart (m) the floor is looked at on the way out to a sample, and the most looks one way out takes (a hull of a kilometre looks further apart). */
+const EDGE_STEP = 2;
+const EDGE_LOOKS = 32;
+
+/**
+ * The floor `far` metres out from the foot along (`dx`, `dz`), or -Infinity where an edge lies before it. The end alone cannot
+ * tell: a freighter's samples stand 18 metres out, and a deck six metres high falls away over that as gently as a hill does.
+ * So the way there is walked, and each look is held against the lowest floor so far, so a crate or a railing on the way is no edge.
+ */
+export function floorOut(floorAt: (x: number, z: number) => number, foot: { x: number; z: number }, atFoot: number, dx: number, dz: number, far: number): number {
+  const looks = Math.min(EDGE_LOOKS, Math.max(1, Math.ceil(far / EDGE_STEP)));
+  let low = atFoot;
+  let lowAt = 0;
+  let y = atFoot;
+  for (let k = 1; k <= looks; k++) {
+    const d = (far * k) / looks;
+    y = floorAt(foot.x + dx * d, foot.z + dz * d);
+    if (pastEdge(low, y, d - lowAt)) return -Infinity;
+    if (y <= low) {
+      low = y;
+      lowAt = d;
+    }
+  }
+  return y;
+}
+
+/**
  * Least squares fit of y = a·x + b·z + c through the samples (three or more). Samples that stand in
  * a line, or all at one spot, leave no slope to read: the fit is then flat at their mean height.
  * Returns false when there is nothing to fit at all.

@@ -65,7 +65,7 @@ export const FORBIDDEN_KINDS = new Set(['.tre', '.toc', '.pk3', '.iff', '.msh', 
  * the server runs the very files the browser does and every wave of the story adds to them; the one file
  * outside it they may import is the hashing.
  */
-const SOURCE_FILES = ['src/swg/normalDecode.ts', 'src/world/horizon/horizonFile.ts', 'src/world/groundTiles.ts','src/data/ourWorlds.ts', 'src/world/editFiles/worldsFile.ts', 'src/swg/terrain/trn.ts', 'src/swg/terrain/heightEdits.ts', 'src/swg/terrain/groundPaint.ts', 'src/swg/terrain/generator.ts', 'src/swg/terrain/flora.ts', 'src/swg/terrain/fractal.ts', 'src/swg/terrain/iff.ts', 'src/swg/terrain/shaderKey.ts', 'src/swg/terrain/ribbons.ts', 'src/swg/terrain/radialFile.ts', 'src/swg/terrain/courseCarve.ts', 'src/race/coursePath.ts', 'src/race/courseTrack.ts', 'src/race/trackFile.ts', 'src/race/raceWalls.ts', 'src/race/courseGround.ts', 'src/race/trackPath.ts', 'src/core/fx/cloudMath.ts', 'src/data/scenes.ts', 'src/world/scenePlaces.ts', 'src/data/planets.ts', 'src/world/demShader.ts', 'src/world/sceneCapture.ts', 'src/net/hash.ts', 'src/world/dayPhase.ts', 'src/world/weatherSchedule.ts', 'src/world/nav/gridRules.ts', 'src/world/ourWater.ts', 'src/world/rowSolid.ts', 'src/world/editFiles/heightsFile.ts', 'src/world/editFiles/waterFile.ts', 'src/world/editFiles/looksFile.ts', 'src/world/floraShapes.ts', 'src/sky/system/worldDays.ts', 'src/sky/system/system.js', 'src/sky/system/places.js', 'src/world/walkThrough.ts'];
+const SOURCE_FILES = ['src/swg/normalDecode.ts', 'src/world/horizon/horizonFile.ts', 'src/world/groundTiles.ts','src/data/ourWorlds.ts', 'src/world/editFiles/worldsFile.ts', 'src/swg/terrain/trn.ts', 'src/swg/terrain/heightEdits.ts', 'src/swg/terrain/groundPaint.ts', 'src/swg/terrain/generator.ts', 'src/swg/terrain/flora.ts', 'src/swg/terrain/fractal.ts', 'src/swg/terrain/iff.ts', 'src/swg/terrain/shaderKey.ts', 'src/swg/terrain/ribbons.ts', 'src/swg/terrain/radialFile.ts', 'src/swg/terrain/courseCarve.ts', 'src/race/coursePath.ts', 'src/race/courseTrack.ts', 'src/race/trackFile.ts', 'src/race/raceWalls.ts', 'src/race/courseGround.ts', 'src/race/trackPath.ts', 'src/core/fx/cloudMath.ts', 'src/data/scenes.ts', 'src/world/scenePlaces.ts', 'src/data/planets.ts', 'src/world/demShader.ts', 'src/world/sceneCapture.ts', 'src/net/hash.ts', 'src/world/dayPhase.ts', 'src/world/weatherSchedule.ts', 'src/world/nav/gridRules.ts', 'src/world/ourWater.ts', 'src/world/rowSolid.ts', 'src/world/editFiles/heightsFile.ts', 'src/world/editFiles/waterFile.ts', 'src/world/editFiles/looksFile.ts', 'src/world/floraShapes.ts', 'src/sky/system/worldDays.ts', 'src/sky/system/system.js', 'src/sky/system/places.js', 'src/world/walkThrough.ts', 'src/vehicles/hullWrap.ts'];
 /**
  * The story's rules, its test set, and the adoptions of the emulator's conversations (`core3/`, which the
  * server folds with the Core3 reference), all read from `src/story/` as they are.
@@ -92,9 +92,13 @@ const CONVERTER_DATA = ['tools/swg/README.md', 'tools/swg/manifests/retail.json'
  * package's own name (`meshoptimizer/simplifier`, tools/swg/madelods.mjs). Each carries its `package.json` (whose
  * `exports` is how Node finds the file by that name), its licence and the files the names it is imported by reach, and
  * nothing else of the package; `bareImports` holds every name the release's modules import to this list, since the
- * relative-import check never sees a package's name.
+ * relative-import check never sees a package's name. The physics engine (Apache 2.0, `LICENSES/rapier-Apache-2.0.txt`; the
+ * module holds its wasm) is the one the game runs, and splits hulls for `shapes` (tools/swg/hullshapes.mjs).
  */
-export const CONVERTER_PACKAGES = [{ name: 'meshoptimizer', files: ['package.json', 'LICENSE.md', 'meshopt_simplifier.js'], imports: ['meshoptimizer/simplifier'] }];
+export const CONVERTER_PACKAGES = [
+  { name: 'meshoptimizer', files: ['package.json', 'LICENSE.md', 'meshopt_simplifier.js'], imports: ['meshoptimizer/simplifier'] },
+  { name: '@dimforge/rapier3d-compat', files: ['package.json', 'LICENSE', 'dist/rapier.mjs'], imports: ['@dimforge/rapier3d-compat'] },
+];
 
 /** Where the pack's own build of the game goes: the only dist folder a release is ever packed from. */
 export const PACK_DIST = join(ROOT, 'launcher-build', 'dist');

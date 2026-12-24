@@ -573,7 +573,7 @@ export class BountyHunterKit implements Kit {
       end.copy(from).addScaledVector(dir, hit ? hit.timeOfImpact : 60);
     } else {
       const ray = new RAPIER.Ray(from, dir);
-      const hit = physics.world.castRay(ray, 300, true, undefined, undefined, undefined, player.body);
+      const hit = physics.world.castRay(ray, 300, true, undefined, undefined, undefined, player.body, physics.notOutline);
       end.copy(from).addScaledVector(dir, hit ? hit.timeOfImpact : 300);
     }
     aimDir.copy(end).sub(muzzle);
@@ -673,7 +673,7 @@ export class BountyHunterKit implements Kit {
     const { player, world, physics, effects } = ctx;
     const room = player.aboard;
     const ray = new RAPIER.Ray(at, along);
-    const hit = room ? room.physics.world.castRay(ray, 60, true) : physics.world.castRay(ray, 400, true, undefined, undefined, undefined, player.body);
+    const hit = room ? room.physics.world.castRay(ray, 60, true) : physics.world.castRay(ray, 400, true, undefined, undefined, undefined, player.body, physics.notOutline);
     const reach = hit ? hit.timeOfImpact : room ? 60 : 400;
     end.copy(at).addScaledVector(along, reach);
     if (room) {
@@ -921,6 +921,8 @@ export class BountyHunterKit implements Kit {
       for (const sp of ctx.world.vehicles) {
         if (sp === ctx.player.mounted || sp.pos.distanceTo(target.pos) > 3) continue;
         const m = sp.body.mass();
+        // Its walls first: one standing where it was left has let go of them (`Vehicle.takeHold`).
+        sp.takeHold();
         sp.body.applyImpulse({ x: aimDir.x * m * 6, y: m * 3, z: aimDir.z * m * 6 }, true);
       }
     }
@@ -986,6 +988,7 @@ export class BountyHunterKit implements Kit {
       const f = 1 - d / (radius * 1.5);
       const m = sp.body.mass();
       tmp.normalize();
+      sp.takeHold();
       sp.body.applyImpulse({ x: tmp.x * m * 6 * f * machines, y: m * 4 * f * machines, z: tmp.z * m * 6 * f * machines }, true);
       if (machines > 1) sp.damage(damage * f * machines);
     }
