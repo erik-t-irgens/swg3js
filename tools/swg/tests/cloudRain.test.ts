@@ -62,6 +62,7 @@ import { heapBaseOf } from '../../../src/sky/clouds/cloudMarch.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { READ_IN, READ_LIFE, stormReadKept } from '../../../src/sky/clouds/cloudStormSlice.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
+import { withFault } from './atBase.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
 
@@ -813,6 +814,39 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   const fix = ['wetFromRows', 'rainEmbed', 'towerStorm', 'groundSmooth', 'orogRoom'] as const;
   const readme = src('README.md');
   ok(fix.every((k) => typeof T[k] === 'number' && T[k] >= CLOUD_MAP_TUNE_RANGE[k][0] && T[k] <= CLOUD_MAP_TUNE_RANGE[k][1] && readme.includes(`\`${k}\``)), "the fixer's dials start in their ranges and each has its README row");
+}
+
+// ---------------------------------------------------------------------------------------------- the high clouds' sheet rains nothing
+// An ice type is dry, so in ordinary weather its layer never rained; in a place that forces rain it did while the cut drew that layer, and now
+// the layer is a flat sheet of ice, with no cloud of the cut's in it for rain to fall from. The same ice mixed into a lower layer, which the
+// cut still draws, rains there as it did.
+{
+  const Wet = await withFault<typeof import('../../../src/sky/clouds/cloudRain.ts')>('src/sky/clouds/cloudRain.ts', ' || stack[s + STACK_MARK] > 0.5) return false;', ') return false;');
+  const place = new RainPlace();
+  /** The mean rate over sixteen places in the rain's own place, as today's read has it and as the faulted one does, at the same moment. */
+  const rainOver = (layers: Record<string, unknown>[]): [number, number] => {
+    I.camX = 900.5;
+    I.camZ = -4000.5;
+    stand(layers, 2, true);
+    const sum: [number, number] = [0, 0];
+    for (let k = 0; k < 16; k++) {
+      I.camX = 900.5 + 400 * ((k % 4) - 1.5);
+      I.camZ = -4000.5 + 400 * (Math.floor(k / 4) - 1.5);
+      run.frame();
+      [rainAtCamera, Wet.rainAtCamera].forEach((read, q) => {
+        const S1 = new RainState();
+        S1.camX = I.camX;
+        S1.camZ = I.camZ;
+        read(run.stackF, run.typesF, run.planF, run.mf, T, run.count, S1, place);
+        sum[q] += place.rate / 16;
+      });
+    }
+    return sum;
+  };
+  const alone = rainOver([deck(['cirrus', 'cirrostratus'], 0.9, { base: 8000 })]);
+  const mixedIn = rainOver([deck(['stratocumulus', 'cirrus'], 0.9, { base: 1500, shares: [0.5, 0.5] })]);
+  ok(alone[0] === 0 && alone[1] > 0.01, `in a place that forces rain the high clouds' sheet rains nothing (${alone[0]}; ${alone[1].toFixed(3)} with the planted fault, the sheet's mark not looked at)`);
+  ok(mixedIn[0] > 0.01 && mixedIn[0] === mixedIn[1], `and a layer the cut draws, with ice mixed into it, rains to the bit what it did (${mixedIn[0].toFixed(3)})`);
 }
 
 void CloudMapFrame;

@@ -7,6 +7,7 @@
 // three sets (`isVector3`, `isObject3D`), which is all the menu reads them by.
 import assert from 'node:assert/strict';
 import {
+  ARGS_MOST,
   CAPTURED_LEVELS,
   DEBUG_GROUPS,
   DEBUG_MENU_TUNE,
@@ -265,6 +266,11 @@ const entry = (b: ViewBranch, key: string) => b.entries().find((e) => e.key === 
   ok(s.pinned.length === 2 && s.pinned[1].on === 'window', 'the pins too, the same call pinned twice read once, and a window knob kept as one');
   ok(s.last?.helper === 'wild' && s.last.args === '', 'and what was picked last, arguments that are not text read as none');
   ok(JSON.stringify(readStore(writeStore(s))) === JSON.stringify(s), 'what is written reads back as it was');
+  // Anything else a store holds is passed over, whatever made it: the mark a build before this one left (`once`, of a change to the pins that is
+  // gone with what it was for), or a word of a newer build's.
+  ok(JSON.stringify(readStore(JSON.stringify({ ...s, once: ['cirrus page'], later: { a: 1 } }))) === JSON.stringify(s), 'and anything else in it, of an older build or a newer, is passed over');
+  const long = readStore(JSON.stringify({ pinned: [{ helper: 'hud', args: 'x'.repeat(ARGS_MOST + 5) }] }));
+  ok(long.pinned[0].args.length === ARGS_MOST, `a kept call's arguments run to ${ARGS_MOST} characters`);
 
   let h = pushHistory([], { helper: 'perf', on: 'debug', args: '' }, 1);
   h = pushHistory(h, { helper: 'hud', on: 'debug', args: '{ boxes: true }' }, 2);

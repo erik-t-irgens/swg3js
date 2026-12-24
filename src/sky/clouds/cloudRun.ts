@@ -85,7 +85,9 @@ import { RAIN_HERE, RAIN_KIND_WORDS, RAIN_ROWS, forgetRainHere } from '../../wor
 import { CLOUD_GROUND, clearGround, groundAt, groundEdgeOf, makeGround, smoothGround, type GroundSource } from './cloudGround.ts';
 // Pass 3, W2b fixer: the base channel's one rule, and the rows' least fall that counts as a wet level.
 import { BASE_IO, ROWS_FALL_LEAST, baseScaleKept } from './cloudMap.ts';
-import { mixDecodeInto } from './cloudLayers.ts';
+import { iceOnly, mixDecodeInto, sheetLayerOf } from './cloudLayers.ts';
+// The high clouds' pictures, asked for and let go by the world's sky.
+import { SHEET_LOAD, sheetPictures, sheetPicturesSettled } from './cirrusSheetGpu.ts';
 import { LEVEL_RATE, seedOf } from '../../world/weatherSchedule.ts';
 import { WIND_PROFILES, WIND_TUNE, windEntryNow, windWorldOf, windWorldTable } from '../../world/wind.ts';
 import { PACK_FLOATS, WindPattern, defaultWindTable } from '../../world/windMath.ts';
@@ -97,7 +99,7 @@ import { fairDeckTopOf } from './cloudCeiling.ts';
 import { SHIP_CEILING, SHIP_CEILING_RANGE, setDeckTop, tuneShipCeiling } from '../../vehicles/shipCeiling.ts';
 // Step 2's part A: the clouds' one scale (the world's start, the lab's dial, the drifts and the console's reads at it).
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts';
-// Step 2's part B: each low type's sheet by situation (the frame's step, the console's sheets and situations, the report).
+// The types' pages of sliders by situation (the frame's step, the console's pages and situations, the report).
 import { SHEET_IN, SHEET_KEY_COUNT, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SITUATIONS, SK, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
@@ -183,6 +185,9 @@ const ANCHOR_W = 6;
  */
 const SLOW_MOST_STEPS = 48;
 const SLOW_KEEP = 64;
+
+/** How long the high clouds' pictures are kept after the last world that has a layer of ice (ms). */
+const HIGH_KEPT_MS = 60000;
 
 export class CloudRun {
   /** The world the run is attached to, and its start's key and line of why. */
@@ -336,6 +341,29 @@ export class CloudRun {
     // The places that force their weather, as the world's index has them now (its file may land later: `regionsMoved` again).
     this.regionsMoved();
     this.publish();
+    this.highPictures(true);
+  }
+
+  /** The high clouds' pictures' let-go, under way since the last world that had them. */
+  private highGoing: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The high clouds' pictures (`cirrusSheetGpu.ts`) asked for where this world's sky holds a layer of ice and the clouds are wanted: at an
+   * arrival, behind its loading screen (a file that could not be had is tried again), else in play off the frame, for a layer added in
+   * the lab or the clouds switched on. Kept while the world stands, whatever its layers become.
+   */
+  private highPictures(arrival: boolean): void {
+    if (!this.attached || !this.renderer || !CLOUD_DRAW.want || sheetLayerOf(this.layers) < 0) return;
+    if (this.highGoing !== null) clearTimeout(this.highGoing);
+    this.highGoing = null;
+    void sheetPictures(this.renderer, true, arrival);
+  }
+  /** No world wants them now: let go in a minute (near 80 MB of the card's), unless the next world does, so a trip between two that do reads nothing again. */
+  private highLetGo(): void {
+    if (SHEET_LOAD.state === 'none' || this.highGoing !== null) return;
+    this.highGoing = setTimeout(() => {
+      this.highGoing = null;
+      void sheetPictures(this.renderer, false);
+    }, HIGH_KEPT_MS);
   }
 
   /** One of this world's decks as a fresh layer at its real height and types (an `add` of a deck: `cloudEdit.ts`'s `StackHost`). */
@@ -395,6 +423,7 @@ export class CloudRun {
   setOn(on: boolean, build: boolean): boolean {
     setCloudsOn(on);
     if (on && build) this.ensureMap();
+    if (on) this.highPictures(false);
     return CLOUD_DRAW.want;
   }
 
@@ -411,6 +440,7 @@ export class CloudRun {
     clearGround(CLOUD_GROUND);
     // The W2b fixer (part C's checker, item 6): nothing the clouds read stands between worlds (today's rain until they read again).
     forgetRainHere();
+    this.highLetGo();
   }
 
   /**
@@ -580,6 +610,7 @@ export class CloudRun {
     CLOUD_FEED.layers = this.layers;
     CLOUD_FEED.version = this.version;
     CLOUD_FEED.bandTop = this.sf.bandTop;
+    this.highPictures(false);
   }
 
   // ---------------------------------------------------------------- the level
@@ -870,7 +901,7 @@ export class CloudRun {
     rs.camX = this.camX;
     rs.camZ = this.camZ;
     rs.drift = fd;
-    // Step 2's part B: each low type's sheet by situation (`cloudSheets.ts`): the strengths' inputs written field by field, then the
+    // Every type's page by situation, the high clouds' with them (`cloudSheets.ts`): the strengths' inputs written field by field, then the
     // types' values and each layer's numbers, before the rain asks where the cut draws cloud (it reads them) and the march writes them.
     const SI = SHEET_IN;
     SI.tau = tau;
@@ -894,7 +925,7 @@ export class CloudRun {
     this.frames++;
   }
 
-  /** Step 2's part B: the sheets' feed (the stack, the drift and the layers by reference; the count written each frame). */
+  /** What the types' pages are worked from (the stack, the drift and the layers by reference; the count written each frame). */
   readonly sheetFeed: SheetFeed = { stack: this.stackF, count: 0, drift: this.fullDrift, layers: [] };
   /** The world's air (its climate's character, `cloudClimate.ts`' `moist`): what Humid and Dry read at its fair level. */
   worldMoist = 0.5;
@@ -1111,11 +1142,12 @@ export class CloudRun {
     return this.map.warmed && this.attached;
   }
 
-  /** The map warmed behind a loading screen (an arrival with the switch on). */
+  /** The map warmed behind a loading screen (an arrival with the switch on), and the high clouds' pictures here, where this sky has any. */
   async warmBehindScreen(): Promise<void> {
     if (!CLOUD_DRAW.want) return;
     this.ensureMap();
     if (this.warming) await this.warming;
+    await sheetPicturesSettled();
   }
 }
 
@@ -1266,7 +1298,7 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   // `profileTypes`, are out with its density: a line that sets them is told so.
   if (o.profile && typeof o.profile === 'object') words.push(...tuneProfile(o.profile as Record<string, unknown>));
   if (o.profileTypes !== undefined) words.push("profileTypes: the profile's type curves are out with its density; a type's curve is the cut's, tune.recipe.<type>From and To");
-  // Step 2's part B: each low type's sheet (`{ sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } }`, a
+  // Each type's page (`{ sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: { erodeHigh: 0.2 } } } }`, a
   // situation's numbers its changes, null clears one; `replaceSheets: true` first puts every sheet back, as a pasted line wants), the
   // strengths' dials (`{ situations: { eveningAt: 18.5 } }`) and the lab's preview (`{ preview: { evening: 1 }, live: false }`).
   if (o.sheets && typeof o.sheets === 'object') words.push(...tuneSheets(o.sheets as Record<string, unknown>, o.replaceSheets === true));
@@ -1357,7 +1389,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     scale: { now: CLOUD_SCALE[0], world: r.worldScale, about: round(CLOUD_SCALE[1], 1), note: 'every cloud and its weather taken about the ground and multiplied by it (the layers below are their own heights; the stack is at the scale)' },
     // The lab-and-menu build: whether the stack drawn is a sky kept from the cloud lab (clouds({ keep })), or the world's.
     sky: r.kept ? 'kept from the cloud lab: the debug menu\'s Reset all (or clouds({ keep: null })) gives the world\'s sky back' : "the world's",
-    // Step 2's part B: each low type's sheet by situation: the strengths now (the game's, and the lab's preview where it stands), the
+    // Each type's page by situation: the strengths now (the game's, and the lab's preview where it stands), the
     // inputs, and what the sheets hold off their starts.
     sheets: {
       live: SHEET_STRENGTH.live[0] > 0.5,
@@ -2017,8 +2049,9 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
   viewTimer = null;
   // Pass 3, wave 1 (maker V): the march's own views over the picture (a uniform of its composite's: nothing built), and none
   // for any other view.
-  const marchWord = setMarchView(view === 'distance' || view === 'transmittance' ? view : null);
-  if (view === 'distance' || view === 'transmittance') {
+  const ofMarch = view === 'distance' || view === 'transmittance' || view === 'ice';
+  const marchWord = setMarchView(ofMarch ? view : null);
+  if (ofMarch) {
     viewCanvas?.remove();
     viewCanvas = null;
     return marchWord;
@@ -2061,7 +2094,7 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
  */
 const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
   cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
-  stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind (cirrus streaks), a factor on one axis.", 0.25, 16, 0.05, '×'],
+  stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind, a factor on one axis.", 0.25, 16, 0.05, '×'],
   density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
   wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
   base: ["A new layer's base", "Where a layer added of this type starts, over the world's ground (a layer's own base is its Layer page's).", 0, 12000, 50, 'm'],
@@ -2071,7 +2104,7 @@ const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeI
 
 const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: number; unit: string; note: string }[] = [
   { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "Its base over the world's ground (its median height): any type at any height." },
-  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: 'From its base to its top.' },
+  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: "From its base to its top. (A layer of high ice alone is one flat sheet and has none.)" },
   { k: 'cover0', label: 'Cover, level 0', min: 0, max: 1, step: 0.01, unit: '', note: 'Its cover at the clearest weather level.' },
   { k: 'cover1', label: 'Cover, level 1', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 1.' },
   { k: 'cover2', label: 'Cover, level 2', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 2.' },
@@ -2263,13 +2296,13 @@ function advancedGroup(): DialGroup {
   return {
     title: CLOUD_ADVANCED,
     note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts` }))] }],
+    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts${iceOnly([t]) ? ". A layer of high ice alone is one flat sheet and reads of these only Cells, by which the map lays it, and a new layer's starts: its own sliders are the Cirrus page of Type sheets" : ''}` }))] }],
     dials,
   };
 }
 
 /**
- * The clouds' dials: THE one list the lab shares (`cloudDialGroups`: the type curves, each low type's sheets, the scale, the
+ * The clouds' dials: THE one list the lab shares (`cloudDialGroups`: the type curves, each type's page, the scale, the
  * situations, the storms, the light by depth, his recipe, the look, the clouds giving way, the stuck frame's guard, the march and the
  * clouds' shadows) and the menu's Advanced after it. Made once a page, the first time anything asks or anything is changed through the
  * console, so what each dial shipped at is read before it moves.

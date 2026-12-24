@@ -803,6 +803,9 @@ export interface DebugStore {
   last: CallRecord | null;
 }
 
+/** The most a kept call's arguments may run to. */
+export const ARGS_MOST = 8000;
+
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 
 function recordOf(v: unknown): CallRecord | null {
@@ -810,7 +813,7 @@ function recordOf(v: unknown): CallRecord | null {
   const r = v as Bag;
   if (typeof r.helper !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(r.helper) || FORBIDDEN.has(r.helper)) return null;
   const on = r.on === 'window' ? 'window' : 'debug';
-  return { helper: r.helper, on, args: typeof r.args === 'string' ? r.args.slice(0, 4000) : '' };
+  return { helper: r.helper, on, args: typeof r.args === 'string' ? r.args.slice(0, ARGS_MOST) : '' };
 }
 
 /** What storage held, read defensively: anything that does not read is nothing kept. */

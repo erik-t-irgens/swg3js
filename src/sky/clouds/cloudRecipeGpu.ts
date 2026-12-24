@@ -21,7 +21,7 @@ import { markCloudComputes } from '../../core/gpu/bindingCensus.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_LAYERS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 import { CLOUD_TYPE_TUNE } from './cloudLayers.ts';
-// Step 2's part B: each low type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
+// Each type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, RECIPE_TYPE_VALUE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 

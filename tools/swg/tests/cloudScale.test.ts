@@ -578,8 +578,15 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           const own = (f: Any): [number, number] => [f.stack[i * V + 1] - f.rise[i], f.storm[i] > 0.5 ? f.bandIn[i] : f.bandTop[i]];
           const [ts, bs] = own(fs);
           const [t1, b1] = own(f1);
-          const pairs: [number, number][] = [[fs.stack[i * V], f1.stack[i * V]], [ts, t1], [bs, b1], [fs.u.get(`u.rch[${i}].z`), f1.u.get(`u.rch[${i}].z`)]];
-          if (!anyStorm) pairs.push([fs.bandTop[i], f1.bandTop[i]], [fs.u.get(`u.rch[${i}].w`), f1.u.get(`u.rch[${i}].w`)]);
+          // (The high clouds' sheet, marked in s6.w at both, is not the march's: its slot's heights go through the door as any layer's, and its
+          // reach is nought with no height of its own at either scale.)
+          const ice = fs.stack[i * V + 27] > 0.5;
+          if (ice !== f1.stack[i * V + 27] > 0.5) bandsBad++;
+          if (ice) for (const f of [fs, f1]) if (f.u.get(`u.rch[${i}].x`) !== 0 || f.u.get(`u.rch[${i}].z`) !== 1e9 || f.u.get(`u.rch[${i}].w`) !== -1e9) bandsBad++;
+          const pairs: [number, number][] = [[fs.stack[i * V], f1.stack[i * V]], [ts, t1], [bs, b1]];
+          if (!ice) pairs.push([fs.u.get(`u.rch[${i}].z`), f1.u.get(`u.rch[${i}].z`)]);
+          if (!anyStorm) pairs.push([fs.bandTop[i], f1.bandTop[i]]);
+          if (!anyStorm && !ice) pairs.push([fs.u.get(`u.rch[${i}].w`), f1.u.get(`u.rch[${i}].w`)]);
           for (const [a, b] of pairs) {
             worldOfCloudInto(0, b, 0, s, G, w3);
             if (!(Math.abs(a - w3[1]) <= 1e-3)) bandsBad++;

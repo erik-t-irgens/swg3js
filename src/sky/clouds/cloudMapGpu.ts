@@ -797,6 +797,8 @@ export class CloudMapGpu {
         const o = off.element(l);
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2).add(1)).level(0);
       },
+      // The high clouds' sheet's reads: the far ring's one tap of either slice.
+      farTap: (layer: Any, rel: Any, slice: 0 | 2): Any => vec4(tap1Of(int(layer), rel, slice === 2 ? far3T : farT)),
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),

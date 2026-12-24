@@ -1,4 +1,5 @@
-// The cloud map's pure twin and its closed forms (pass 3, wave 1, maker M): the layer contract's packing, the integer hash,
+// The cloud map's pure twin and its closed forms (pass 3, wave 1, maker M): the layer contract's packing (the high clouds' layer packed
+// and marked, and no band of the march's), the integer hash,
 // the schedule's level eased in closed form (held to the weather's own walk and to the wind's own closed form), the drift
 // summed from the one wind aloft (its derivative the wind, no seam at a step's turn, the same for a late joiner), and the
 // map's texels (a function of the world and not of the camera, moved by exactly the drift, cover following the dial, the
@@ -16,6 +17,8 @@ import {
   CLOUD_TYPE_FLOATS,
   CLOUD_TYPE_TUNE,
   COVER_FLOATS,
+  SHEET_MARK,
+  STACK_MARK,
   cleanLayer,
   levelMixInto,
   mixWeights,
@@ -26,8 +29,12 @@ import {
   packStack,
   packStackFrame,
   packTypes,
+  sheetLayerOf,
+  sheetSlotOf,
   type CloudLayer,
 } from '../../../src/sky/clouds/cloudLayers.ts';
+import { STORM_MARK } from '../../../src/sky/clouds/cloudStorm.ts';
+import { withFault } from './atBase.ts';
 import {
   CLOUD_MAP_TUNE,
   CloudDrift,
@@ -126,15 +133,43 @@ const ok = (cond: boolean, what: string) => {
   const off = cleanLayer({ name: 'off', on: false }, null);
   packStack([off], f, out);
   ok(out[7] === 0, 'a layer off is packed with count nought');
-  // Bands: three layers, two overlapping, one apart.
-  const a = cleanLayer({ name: 'a', types: ['cumulus'], base: 1000, thickness: 1500, cover: [0.5, 0.5, 0.5, 0.5, 0.5] }, null);
-  const b = cleanLayer({ name: 'b', types: ['altocumulus'], base: 2000, thickness: 800, cover: [0.5, 0.5, 0.5, 0.5, 0.5] }, null);
-  const c = cleanLayer({ name: 'c', types: ['cirrus'], base: 8000, thickness: 1000, cover: [0.5, 0.5, 0.5, 0.5, 0.5] }, null);
+  // Bands: three layers, two overlapping, one apart. (The one apart is altostratus: a layer of ice alone is no band any more, below.)
+  const half = [0.5, 0.5, 0.5, 0.5, 0.5];
+  const a = cleanLayer({ name: 'a', types: ['cumulus'], base: 1000, thickness: 1500, cover: half }, null);
+  const b = cleanLayer({ name: 'b', types: ['altocumulus'], base: 2000, thickness: 800, cover: half }, null);
+  const c = cleanLayer({ name: 'c', types: ['altostratus'], base: 8000, thickness: 1000, cover: half }, null);
   f.groundY = 0;
   const cnt = packStack([c, a, b], f, out);
   const bands = new Float32Array(CLOUD_BAND_FLOATS);
   const nb = packBands(out, cnt, bands);
   ok(nb === 2 && bands[0] === 1000 && bands[1] === 2800 && bands[4] === 8000 && bands[5] === 9000, `the bands sort and merge the overlapping layers (${Array.from(bands.slice(0, 8)).join(', ')})`);
+  // The high clouds are drawn as one flat sheet, so the march is not handed their layer: the first that is on and made of ice types alone. Its
+  // slot is packed as any layer's (the map lays its cover and mix) with a mark in s6.w, which is what every reader knows it by.
+  const M = CLOUD_LAYER_VEC4 * 4;
+  const ice = (name: string, types: string[], base: number, on = true) => cleanLayer({ name, types, base, thickness: 1000, cover: half, on }, null);
+  const marksOf = (layers: Parameters<typeof packStack>[0]): { n: number; marks: string; bands: string; slot: number; layer: number } => {
+    const n = packStack(layers, f, out);
+    const k = packBands(out, n, bands);
+    return { n, marks: Array.from({ length: n }, (_, i) => out[i * M + STACK_MARK]).join(), bands: Array.from({ length: k }, (_, i) => `${bands[i * 4]}-${bands[i * 4 + 1]}`).join(), slot: sheetSlotOf(out, n), layer: sheetLayerOf(layers) };
+  };
+  const said = (x: ReturnType<typeof marksOf>): string => `${x.marks} | ${x.bands || 'none'} | ${x.slot} ${x.layer}`;
+  const alone = marksOf([a, ice('high', ['cirrus', 'cirrostratus'], 8000)]);
+  ok(said(alone) === '0,1 | 1000-2500 | 1 1' && out[M + 7] === 2 && out[M] === 8000 && out[M + 1] === 9000 && Math.abs(out[M + 11] - 0.5) < 1e-7, `a layer of ice alone keeps its slot, its heights and its cover, is marked, and is no band (${said(alone)})`);
+  ok(said(marksOf([ice('high', ['cirrocumulus'], 8000)])) === '1 | none | 0 0', 'with nothing else up the march has no band at all');
+  const two = marksOf([a, ice('off', ['cirrus'], 7000, false), ice('high', ['cirrus'], 8000), ice('higher', ['cirrostratus'], 10000)]);
+  ok(said(two) === '0,0,1,0 | 1000-2500,10000-11000 | 2 2', `one layer is the sheet, the first that is on; a second of ice stays on the march (${said(two)})`);
+  // An ice type mixed by hand into a lower layer is that layer's: nothing of it is marked, and its band stays.
+  const mixedIn = marksOf([cleanLayer({ name: 'low', types: ['cumulus', 'cirrus'], shares: [0.6, 0.4], base: 1000, thickness: 1500, cover: half }, null), cleanLayer({ name: 'mid', types: ['cirrostratus', 'altostratus'], shares: [0.9, 0.1], base: 5000, thickness: 800, cover: half }, null)]);
+  ok(said(mixedIn) === '0,0 | 1000-2500,5000-5800 | -1 -1', `an ice type mixed into a lower layer stays on the march with it (${said(mixedIn)})`);
+  // The frame's own packing leaves the mark as the stack's edit wrote it, and a storm's mark is its other sign, so the two are never one.
+  packStack([a, ice('high', ['cirrus'], 8000)], f, out);
+  const frameCovers = new Float64Array(CLOUD_LAYER_MAX * COVER_FLOATS);
+  packCovers([a, ice('high', ['cirrus'], 8000)], frameCovers);
+  packStackFrame(2, frameCovers, f, out);
+  ok(out[STACK_MARK] === 0 && out[M + STACK_MARK] === SHEET_MARK && SHEET_MARK > 0.5 && STORM_MARK < -0.5, 'and the frame leaves it standing, the storms\' own mark on the other side of nought');
+  // The planted fault: bands that never look at the mark walk the sheet again.
+  const Walked = await withFault<typeof import('../../../src/sky/clouds/cloudLayers.ts')>('src/sky/clouds/cloudLayers.ts', ' || stack[o + STACK_MARK] > 0.5) continue;', ') continue;');
+  ok(Walked.packBands(out, 2, bands) === 2, 'the planted fault: with the mark not looked at, the march walks the high clouds again');
   const types = new Float32Array(CLOUD_TYPE_FLOATS);
   packTypes(types);
   ok(types[2 * 12 + 4] === 1 && types[8 * 12 + 4] === 0, "the types' table carries cumulus's cells and cirrus's none");

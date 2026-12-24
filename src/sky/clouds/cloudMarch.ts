@@ -37,7 +37,10 @@ import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
-import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
+import { layerTurnIn, type SheetOps } from './cirrusSheet.ts';
+// The high ice clouds' one sheet: its frame, and its part in the composite, the motion and the light bake.
+import { SHEET_CAM, SHEET_NOW, sheetBefore, sheetFrame, sheetOver, sheetReport, sheetShadeAt, type SheetOver, type SheetSource } from './cirrusSheetGpu.ts';
+import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_MARK, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
@@ -167,6 +170,10 @@ export const LIGHT_NODE: LightOps<Any> = {
   sqrt: (a) => sqrt(a),
   mix: (a, b, t) => mix(a, b, t),
 };
+
+/** The high clouds' sheet's operations over nodes, and what a graph that draws the sheet is handed: those and the map it reads. */
+export const SHEET_NODE: SheetOps<Any> = { ...JUMP_NODE, ...LIGHT_NODE };
+export const sheetSourceOf = (face: CloudMapFace): SheetSource => ({ o: SHEET_NODE, face });
 
 /**
  * The moon wave (M1): the lit part's phase's operations over nodes (`cloudLitPhase.ts`' `LitOps`): the light's, and an arc tangent, a
@@ -599,7 +606,10 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const r = u.rch[i];
     const o = i * V;
-    const drawn = stack !== null && i < count && stack[o + STACK_COUNT] > 0 && stack[o + STACK_DENSITY] > 0;
+    // The high clouds' sheet (`cirrusSheet.ts`) is worked where a ray crosses it, never walked: its reach is nought, and every loop over the
+    // layers asks whether a place lies within it (the density's, the light's, the bake's, the rain curtain's, the empty-air jump's).
+    const sheet = stack !== null && i < count && stack[o + STACK_MARK] > 0.5;
+    const drawn = !sheet && stack !== null && i < count && stack[o + STACK_COUNT] > 0 && stack[o + STACK_DENSITY] > 0;
     let storm = false;
     if (drawn) {
       // Pass 3, W2b part D (part B's checker, item 4): a storm type present at any whole level the weather field spans now
@@ -622,7 +632,7 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     // is the storm's already (the ceiling here), so every gate of it by its top takes that.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
     const reach = storm ? T.stormReach : T.reach;
-    r.x = reach;
+    r.x = sheet ? 0 : reach;
     r.y = reach * (1 - T.fade) - 1;
     r.z = drawn ? stack[o + STACK_BASE] : 1e9;
     r.w = drawn ? stack[o + STACK_TOP] : -1e9;
@@ -675,8 +685,10 @@ export function streakInto(types: readonly string[], shares: readonly number[], 
     s += p.stretch * k;
     w += k;
   }
+  out[at] = seed;
+  out[at + 1] = turnDeg;
+  layerTurnIn(out, at);
   out[at] = w > 0 ? s / w : 1;
-  out[at + 1] = ((seed % 3600) / 3600) * Math.PI + (turnDeg * Math.PI) / 180;
 }
 
 /**
@@ -863,7 +875,7 @@ interface RecipeReads {
   rk: Any;
   rv: Any;
   rm: Any;
-  /** Step 2's part B: the layer's lean and stretch (`RECIPE_U.lx`), set where a layer's lanes are made (`sheetLanesOf`). */
+  /** The layer's lean and stretch (`RECIPE_U.lx`), set where a layer's lanes are made (`sheetLanesOf`). */
   lx?: Any;
   /**
    * The quiet re-timing: the layer's lanes flag (`RECIPE_U.rl`'s w, the writer's): over 0.75 where the layer holds lanes of its own,
@@ -873,7 +885,7 @@ interface RecipeReads {
 }
 
 /**
- * Step 2's part B (each low type's sheet by situation, `cloudSheets.ts`): the cut's lanes for one layer and one place, as the wirings
+ * A type's own page by situation (`cloudSheets.ts`; no high ice cloud comes here): the cut's lanes for one layer and one place, as the wirings
  * read them, from the shared ones: Carving, Wispy edges and Thickness the place's own (`sheet`, worked in `cutPlaceNodes` by the
  * place's type weights), the flat base, dense from and the wetness dials the layer's (`lw`), the tiles the layer's (`lz` in `rt`'s
  * place) and its lean and stretch (`lx`). At the base sheets every lane is the shared one's number, so the wirings read today's.
@@ -1002,7 +1014,7 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   // Step 3's part 1: the layer's storm rise (`cloudStorm.ts`' `STORM_LAYERS`, written into the warp's offset vector's free lane by
   // `writeOffsets`, read here with it: no read more), by the place's cumulonimbus weight (`cur.w`) in the column.
   const place = recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, kit.o2W.y, Q, rims, (v: Any) => floor(v), pairAt, {} as RecipePlace<Any>);
-  // Step 2's part B: the place's own Carving, Wispy edges and Thickness: each type's own less the shared (`tp`) blended by the place's
+  // The place's own Carving, Wispy edges and Thickness: each type's own less the shared (`tp`) blended by the place's
   // weights (the first type's plus each other's difference by its weight, so types that agree give their number to the bit), and
   // Raining's change (`tr`) by the place's own wetness (`g3.z`, the rain's: from `tp.w` over one over `tr.w`, nought where the lab
   // previews), added to the shared, never under nought. Base sheets: the shared to the bit.
@@ -1163,7 +1175,7 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     const wq2 = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy)).level(0)).xy.mul(2).sub(1);
     sOff.assign(vec3(wq2.x, 0, wq2.y).mul(Q.rv.x));
   });
-  // Step 2's part B: Lean with the wind and Stretch along the wind (the layer's, `lx`): the shape's read moved upwind by the lean
+  // Lean with the wind and Stretch along the wind (the layer's, `lx`): the shape's read moved upwind by the lean
   // times the height over the layer's base (so the cloud's upper part stands downwind), then its along-axis taken in by the stretch
   // (b the layer's axis times the root of the stretch's share: p - b (b . p), the main thread's offsets taken in alike). Each at
   // nought, the place itself to the bit. The quiet re-timing: worked only where the layer leans or stretches (its lanes flag over 1.5,
@@ -1223,7 +1235,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const { li, p, y, far, s0, s1, rc, hi } = at;
   const t = `${tag}C`;
   const { place, sheet, own, skin } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
-  // Step 2's part B: the cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
+  // The cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
   // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
   const f = cutFrameNodes(Q, t, y, place);
@@ -1284,7 +1296,7 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place (none in
       // row 24a's calm program).
       if (R.anvil !== false) place.egg = pk.x;
-      // Step 2's part B: the lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
+      // The lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
@@ -1498,7 +1510,8 @@ export function sunCheckPictureOf(): WEBGPU.Storage3DTexture {
   }
   return sunCheckPicture;
 }
-export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
+/** With `sheet` the truth holds the high clouds' sheet too, as the bake's light then does. */
+export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources, sheet: SheetSource | null = null): Any {
   const { g, cellD } = lightFormOf(u, s);
   const S = cloudSunUniformNodes();
   const P0 = g(u.p0);
@@ -1525,6 +1538,7 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources): Any {
         const yq = P0.z.add(q.y);
         truth.addAssign(float(cellD(q, yq)).mul(ds));
       });
+      if (sheet !== null) truth.addAssign(sheetShadeAt(sheet, p, L, sp));
     });
     // (Its own names: three renames a name met twice in a program, with a warning.)
     const a = float(sunBakeLightNodes(S.tex, S, p, y, 'KA')).toVar('swgSkA');
@@ -1595,7 +1609,7 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
  *     strength). A line baked is worked with the line on each side of it, whose blends read its depths (`BAKE_LIGHT_WIDE`).
  * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
  */
-export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any; light: Any } {
+export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any; light: Any; lightSheet: Any } {
   const { g, cellD } = lightFormOf(u, s);
   const B = bakeUniformNodes(g);
   const LINES = uniformArray(BAKE_U.lines, 'vec4').setGroup(renderGroup);
@@ -1742,7 +1756,11 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
   const RT = texture3D(RP);
   const CS1 = g(SUN_U.cs1);
   const L4 = g(u.l4);
-  const light = Fn(() => {
+  // The light's program, and its twin for a sky with the high clouds' sheet (`sheet`): the sheet is in none of the bake's densities, so its
+  // shade goes in here, the last program, where the light on its way to each cell of the far grid crosses it (`sheetShadeAt`). In the far
+  // grid's channels alone (2 and 3), since every reader takes one of them: the ground near the camera the near grid's light times channel 3,
+  // past it channel 2, the clouds the far part's pair.
+  const lightOf = (sheet: SheetSource | null): Any => Fn(() => {
     const t = texelOf(BAKE_N * BAKE_L.depth, BAKE_LIGHT_WIDE);
     If(t.ok, () => {
       const out = vec4(0, 0, 0, 0).toVar('swgBakeLOut');
@@ -1762,10 +1780,18 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
           out.addAssign(vec4(e.x, e.y, e.z, select(clouds, f.w.mul(L4.x), e.w)).mul(w));
         }
       }
+      if (sheet !== null) {
+        const cell = B.bk2.z;
+        const rel = vec3(B.bk1.x.add(relOf(t.i, B.bk1.z).mul(cell)), B.bk2.x.add(float(kf).mul(cell.mul(B.bk3.w))).sub(P0.z), B.bk1.y.add(relOf(t.j, B.bk1.w).mul(cell))).toVar('swgBakeSheetRel');
+        const beam = sheetShadeAt(sheet, rel, normalize(LIGHT.xyz).toVar('swgBakeSheetL'), cell);
+        const deep = beam.mul(select(clouds, L4.x, CS1.w)).toVar('swgBakeSheetD');
+        const through = exp(deep.negate()).toVar('swgBakeSheetT');
+        out.assign(vec4(out.x, out.y, out.z.mul(through), select(clouds, out.w.add(deep), out.w.mul(through))));
+      }
       storageTexture3D(BAKE_PICTURES.light, ivec3(t.i, t.j, t.k), out).toWriteOnly().toStack();
     });
   })().computeKernel([64]);
-  return { dens, depth, light };
+  return { dens, depth, light: lightOf(null), lightSheet: lightOf(sheetSourceOf(s.face)) };
 }
 
 // ---------------------------------------------------------------- the march's graph
@@ -1874,6 +1900,8 @@ export interface MarchVariant {
  * sun's light on level ground through the air, `sunGround`; 0). Their nodes are `lightValuesOf`'s, the very expressions each pixel worked.
  */
 export const LIGHT_VALUES = new WEBGPU.StorageBufferAttribute(new Float32Array(12), 4);
+/** They as a graph reads them. */
+const lightValuesNode = (): Any => storage(LIGHT_VALUES, 'vec4', 3).toReadOnly().setGroup(renderGroup);
 /** The light values' one thread (a workgroup of one), its dispatch kept (nothing made a frame). */
 const LIGHT_DISPATCH: [number, number, number] = [1, 1, 1];
 
@@ -2209,7 +2237,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
     // (`LIGHT_VALUES`, worked by `lightValuesOf`'s very expressions).
-    const LV = storage(LIGHT_VALUES, 'vec4', 3).toReadOnly().setGroup(renderGroup);
+    const LV = lightValuesNode();
     const lv0 = vec4(LV.element(int(0))).toVar('swgCloudLv0');
     // The look wave, round 1: the ambient in two parts, the zenith's and the far side's (with the night's floor) and the sun's
     // side's, so the light march's depth can take the sunward sky from a cloud's shaded side (`skyBorrow`).
@@ -2487,7 +2515,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
               const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
-              // Step 2's part B: the place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
+              // The place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
               // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
               const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
               const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
@@ -2691,6 +2719,8 @@ export interface CompositeSources {
    */
   world: THREE.Texture;
   reversed: boolean;
+  /** The high clouds' sheet, for the composite's twin that draws it (`cirrusSheetGpu.ts`); absent, the program without it. */
+  sheet?: SheetSource;
 }
 
 /** Row 16e: the world share's stand-in for a target made without one (a test's of three outputs): nought, no water and no distance. */
@@ -2718,12 +2748,16 @@ function halfFallback(): THREE.DataTexture {
  * share's alpha, `seeFrontOf`), so a thing behind a cloud is dimmed by it and one in front covers it. Opaque, writing its alpha as one (a
  * full-screen pass writes its target outright: the September march's first bug was an alpha read as coverage), and keeping
  * the picture wherever anything is not a number.
+ *
+ * With `s.sheet` it is the twin a sky with the high clouds' sheet is drawn by: the sheet at the pixel (`sheetOver`), a second cloud laid with
+ * the trace's by which of the two stands before the other, each split at the nearest see-through thing by its own distance.
  */
 export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): ChainGraph {
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds composite through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
   const m = chainMaterial('fx.gpu.clouds.composite');
+  if (s.sheet) m.name = 'fx.gpu.clouds.compositeSheet';
   m.blending = THREE.NoBlending;
   m.transparent = false;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -2811,12 +2845,50 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     front.assign(select(sunk.greaterThan(0.5), float(0), front));
     const cover = select(wv.x.add(wv.y).add(wv.z).greaterThan(0), float(0), float(1).sub(abs(sv.w))).toVar('swgCloudCCover');
     const outC = laid.sub(cloud.mul(float(1).sub(front).mul(cover))).sub(sv.rgb.sub(wv).mul(front.mul(float(1).sub(Tc)))).toVar('swgCloudCOut');
-    // The console's views (`setMarchView`), in the stored picture's units so the eye shows them grey: the mean distance, what gets through.
-    If(VIEW.equal(1), () => {
+    let over: SheetOver | null = null;
+    if (s.sheet) {
+      const g8 = g(u.l8);
+      const l11 = g(u.l11);
+      over = sheetOver(s.sheet, {
+        ndc,
+        p1: P1,
+        turn: TURN,
+        // (The solid's own distance, whatever the clouds' reach: a sheet low over the horizon stands some hundreds of kilometres off.)
+        solid: select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(viewZ(dz, P0.x, P0.y, s.reversed), ndc, P1)),
+        light: g(u.light),
+        neutral: l11.y,
+        moonLight: l11.w,
+        airFront: T2.z,
+        skyLeast: g8.z,
+        skyAbove: g8.x,
+        values: lightValuesNode(),
+      });
+      // How much of the sheet stands before the trace's cloud, by the two's distances: each is laid in full where it is the nearer, and behind
+      // the other as what the other lets through.
+      const first = float(sheetBefore(over.dist, meanD, over.soft)).toVar('swgSheetFirst');
+      const kept = float(1).sub(over.hides).toVar('swgSheetKept');
+      const lc = cloud.mul(mix(float(1), kept, first)).toVar('swgSheetLc');
+      const ls = over.light.mul(mix(Tc, float(1), first)).toVar('swgSheetLs');
+      // The same sums as the lines above for two clouds: what gets through is through both, and each has its own share before the nearest
+      // see-through thing.
+      const frontS = select(sunk.greaterThan(0.5), float(0), seeFrontOf(SHAPE_NODE, seeInv, over.dist, CT.z)).toVar('swgSheetFront');
+      const dims = float(1).sub(float(1).sub(front.mul(float(1).sub(Tc))).mul(float(1).sub(frontS.mul(over.hides))));
+      const behind = lc.mul(float(1).sub(front)).add(ls.mul(float(1).sub(frontS))).mul(cover);
+      outC.assign(solid.mul(Tc).mul(kept).add(lc).add(ls).add(sv.rgb).sub(wv.mul(float(1).sub(Tc.mul(kept)))).sub(behind).sub(sv.rgb.sub(wv).mul(dims)));
+    }
+    // The console's views (`setMarchView`), in the stored picture's units so the eye shows them grey: the mean distance, what gets through,
+    // what the high clouds' sheet hides.
+    const views = If(VIEW.equal(1), () => {
       outC.assign(vec3(clamp(meanD.div(T1.y), 0, 1)).mul(storedOf()));
     }).ElseIf(VIEW.equal(2), () => {
       outC.assign(vec3(Tc).mul(storedOf()));
     });
+    if (over !== null) {
+      const { hides } = over;
+      views.ElseIf(VIEW.equal(3), () => {
+        outC.assign(vec3(hides).mul(storedOf()));
+      });
+    }
     const bad = notFinite(outC.x).or(notFinite(outC.y)).or(notFinite(outC.z));
     return vec4(clamp(select(bad, c.rgb, outC), vec3(0), vec3(CHAIN_NUMBERS.sanitize.stored)), 1);
   })();
@@ -2984,9 +3056,16 @@ export class GpuCloudPass implements FxPass {
   private lightC: Any = null;
   private bakeValid = false;
   private bakeVersion = -1;
-  /** Row 24a's item 8: the clouds' shadow's check's compute, debugging's, made at its first ask. */
+  /** Row 24a's item 8: the clouds' shadow's check's compute, debugging's, made at its first ask (and again where the high clouds' sheet has come or gone since). */
   private sunCheckC: Any = null;
+  private sunCheckSheet = false;
   private compG: ChainGraph | null = null;
+  /**
+   * The composite's and the motion's twins with the high clouds' sheet (`cirrusSheetGpu.ts`), built and compiled beside them and drawn in
+   * their place while a sheet stands (`SHEET_NOW.on`), so its coming and going, in the weather or from world to world, builds nothing.
+   */
+  private compSheetG: ChainGraph | null = null;
+  private motionSheetG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
   private noise: CloudNoise | null = null;
@@ -3114,7 +3193,7 @@ export class GpuCloudPass implements FxPass {
           this.bakeCalmG = twins.bon;
           this.calmJump = twins.jon;
           this.bakeCalmJump = twins.bjon;
-          void Promise.all(twins.jobs).then(() => done());
+          void Promise.all([...twins.jobs, ...this.sheetTwins()]).then(() => done());
         }, 0);
       }),
     );
@@ -3232,6 +3311,8 @@ export class GpuCloudPass implements FxPass {
     I[13] = T.openness;
     // (Row 24a's close: behind the loading screen a frame that finds the grids not valid bakes them whole.)
     I[15] = BAKE_QUICK.screen;
+    // (The light with the high clouds' sheet in it, only while one stands.)
+    c.sheet(SHEET_NOW.on);
     // (The clouds' shadow's strength goes into each cell's light as it is baked, so it is written before the bake.)
     SUN_U.cs1.w = CLOUD_SHADOW_TUNE.strength;
     writeBakeFrame();
@@ -3272,7 +3353,7 @@ export class GpuCloudPass implements FxPass {
   private bakeComputesReady(): Promise<void> {
     if (!this.bakeC) {
       const c = bakeComputes(CLOUD_U, { noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! });
-      this.bakeC = new CloudBake(c.dens, c.depth, c.light);
+      this.bakeC = new CloudBake(c.dens, c.depth, c.light, c.lightSheet);
     }
     return this.bakeC.compile(this.renderer).catch(() => {});
   }
@@ -3313,8 +3394,10 @@ export class GpuCloudPass implements FxPass {
   async sunCheck(o: { spacing?: number; y?: number; steps?: number; foot?: number; frames?: number; twin?: boolean }): Promise<Record<string, unknown>> {
     if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return { none: 'the clouds are not built' };
     const r = this.renderer;
-    if (!this.sunCheckC) {
-      this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn });
+    if (!this.sunCheckC || this.sunCheckSheet !== SHEET_NOW.on) {
+      this.sunCheckC?.dispose?.();
+      this.sunCheckSheet = SHEET_NOW.on;
+      this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, SHEET_NOW.on ? sheetSourceOf(CLOUD_FACE.face) : null);
       markCloudComputes([this.sunCheckC], 'sun');
       await r.compileComputeAsync([this.sunCheckC]);
     }
@@ -3444,6 +3527,27 @@ export class GpuCloudPass implements FxPass {
       r.setRenderTarget(prev);
     }
     return { on, bon, jon, bjon, jobs };
+  }
+
+  /** The high clouds' sheet's twins of the composite and the motion, made and their compiles asked. Called outside the frame alone (`build`'s timer). */
+  private sheetTwins(): Promise<unknown>[] {
+    const r = this.renderer;
+    const reversed = r.reversedDepthBuffer === true;
+    const depth = this.sceneTarget.depthTexture as THREE.Texture;
+    const sheet = sheetSourceOf(CLOUD_FACE.face!);
+    this.compSheetG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed, sheet });
+    this.motionSheetG = motionGraph(this.marchNodes(), CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed, sheet });
+    const prev = r.getRenderTarget();
+    const jobs: Promise<unknown>[] = [];
+    try {
+      for (const g of [this.motionSheetG, this.compSheetG]) {
+        r.setRenderTarget(WARM_BUFFER);
+        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
+      }
+    } finally {
+      r.setRenderTarget(prev);
+    }
+    return jobs;
   }
 
   /**
@@ -3710,6 +3814,11 @@ export class GpuCloudPass implements FxPass {
     }
     // The one model: the cut's numbers (allocating nothing).
     writeRecipeFrame(cam);
+    // The high clouds' sheet: whether one stands this frame, and its numbers.
+    SHEET_CAM[0] = cam.x;
+    SHEET_CAM[1] = cam.y;
+    SHEET_CAM[2] = cam.z;
+    sheetFrame(F.stack, F.count, F.drift, F.layers);
     this.prepareReuse(ctx);
   }
 
@@ -4128,13 +4237,14 @@ export class GpuCloudPass implements FxPass {
     this.handTrace(readL);
     this.input.value = input.texture;
     r.setRenderTarget(output);
-    r.render(this.compG.mesh, FX_CAMERA);
+    const sheet = SHEET_NOW.on;
+    r.render(sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);
     // The clouds' motion for the edge smoothing, where it draws this frame (it stands after this pass in the chain).
     const taa = taaPassNow();
     if (this.sceneMotion && taa && taa.canDraw()) {
       if (this.motionRT.width !== input.width || this.motionRT.height !== input.height) this.motionRT.setSize(input.width, input.height);
       r.setRenderTarget(this.motionRT);
-      r.render(this.motionG.mesh, FX_CAMERA);
+      r.render(sheet && this.motionSheetG !== null ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);
       TAA_MOTION_IN.value = this.motionRT.texture;
       TAA_MOTION_IN.frame = ctx.frame;
       CLOUD_REUSE_STATS.motionDrawn++;
@@ -4252,6 +4362,8 @@ export class GpuCloudPass implements FxPass {
     if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
+    // (And the sheet's twins of those two: high ice coming or going builds nothing.)
+    for (const g of [this.motionSheetG, this.compSheetG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
     return out;
   }
 
@@ -4283,6 +4395,8 @@ export class GpuCloudPass implements FxPass {
       inside: { reach: +CLOUD_U.t11.w.toFixed(1), on: CLOUD_U.t11.w > 0 },
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
+      // The high clouds' sheet: whether one stands, where, and its pictures' load.
+      sheet: sheetReport(CLOUD_DRAW.drew),
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
       bake: {
         asked: bakeWantOf(),
@@ -4334,6 +4448,8 @@ export class GpuCloudPass implements FxPass {
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
+    this.compSheetG?.material.dispose();
+    this.motionSheetG?.material.dispose();
     this.quarter.dispose();
     this.whole.dispose();
     this.hist[0].dispose();
