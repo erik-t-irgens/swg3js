@@ -227,7 +227,7 @@ import { Equipment, ITEMS_TUNE, tuneItems } from './player/equipment';
 import { itemInfo, itemSwatch, wardrobeIndex, WEAPON_ORDER, type ItemContext } from './player/items';
 import { GRAPPLE_RIG, OFF_HAND_CLASSES, firstItems, isOwnedKind, lookWithoutGarments, normalizeOwned, outfitTints, partToItemId, pickedTint, slotRank, slotWords, speciesWords, starterOutfit, type OwnedKind } from './core/inventory';
 import { ForceUi } from './ui/forceUi';
-import { DEFAULT_LOADOUT, POWERS, forceFxReport, type ForceFxTune } from './combat/forcePowers';
+import { DEFAULT_LOADOUT, POWERS } from './combat/forcePowers';
 import { DEFAULT_GADGETS, GADGETS } from './combat/gadgets';
 import { RAGDOLL } from './combat/ragdoll';
 import { WeaponCatalogue, type WeaponDef } from './player/weapons';
@@ -10465,23 +10465,10 @@ class App {
           tune: { ...TORCH_TUNE },
         };
       },
-      /**
-       * The Force powers. With a list it puts them in the number slots, as it always did:
-       * `powers(['grip', 'pull', null, 'repulse'])` (ids from forcePowers.ts). With no argument it
-       * lists the slots, every power, and **what each one draws** -- the game's own effect as it
-       * fires, the one held while it lasts and the one where it lands, the beam it is drawn with,
-       * the sound, and whether that pairing is the client's own (`game`), one of the client's
-       * effects worn by a power the game never had (`invented`) or nothing at all (`none`, which is
-       * push, repulse, jump and slow, each of which looks exactly as it always did). With an object
-       * it moves `FORCE_FX`: `powers({ on: 0 })` places no Force effect at all, `powers({ fxSound:
-       * 1 })` also plays the sounds a placed effect's own emitters name (which are left to the
-       * power's own voice, so that a particle naming the sound its client effect already named is
-       * not heard twice), and `hitEvery`, `handAhead`, `handUp`, `selfUp` and `targetShare` are the
-       * rest. No beam is drawn: `beam` is only the client's own name for it.
-       */
-      powers: (ids?: (string | null)[] | Partial<ForceFxTune>) => {
+      /** The Force powers in the number slots: `powers(['grip', 'pull', null, 'repulse'])` sets them (ids from forcePowers.ts), no argument lists them. */
+      powers: (ids?: (string | null)[]) => {
         if (Array.isArray(ids)) this.setSkills('jedi', ids);
-        return { slots: this.jediKit().loadout, all: POWERS.map((p) => `${p.id}: ${p.name} (${p.kind}, ${p.cost})`), ...forceFxReport(ids && !Array.isArray(ids) ? ids : null) };
+        return { slots: this.jediKit().loadout, all: POWERS.map((p) => `${p.id}: ${p.name} (${p.kind}, ${p.cost})`) };
       },
       /** The Bounty Hunter's gadgets in the slots: `gadgets(['cryoban', 'trip_mine', 'det_pack'])` sets them (ids from gadgets.ts), no argument lists them. */
       gadgets: (ids?: (string | null)[]) => {
@@ -20553,15 +20540,20 @@ class App {
   private readonly kits: Partial<Record<ClassId, Kit>> = {};
 
   private kitFor(id: ClassId): Kit {
-    return (this.kits[id] ??= id === 'jedi' ? new JediKit(this.scene) : new BountyHunterKit(this.scene));
+    return (this.kits[id] ??= id === 'jedi' ? new JediKit() : new BountyHunterKit(this.scene));
   }
 
   private setClass(id: ClassId): void {
     // Leaving the Bounty Hunter: a flame held at the switch stops, heat and effect, since its kit stops updating.
     if (this.kit?.id === 'bounty_hunter' && id !== 'bounty_hunter') this.hunterKit().coolDown();
+    // Leaving the Jedi: a lasting power's loop stops for the same reason. One still on is heard again as its kit comes back.
+    if (this.kit?.id === 'jedi' && id !== 'jedi') sabers.stopPowers();
     this.kit = this.kitFor(id);
     this.player.setClass(id);
+    // What the Jedi's kit writes on the body every step it runs (speed, protect, rage), off it.
     this.player.speedMultiplier = 1;
+    this.player.damageTaken = 1;
+    this.player.damageBoost = 1;
     this.hud.setKit(this.kit);
     this.updateUrl();
     // The class is kept with the character, so the weapon saved in its hand comes back with the kit that fights with it.

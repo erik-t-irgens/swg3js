@@ -200,7 +200,6 @@ import { pairDialsFrom } from '../sky/stars.ts';
 import { clearSystemSuns, useSystemSuns } from '../sky/system/systemSuns.ts';
 import { groundPlacesMix } from '../sky/look/groundPlaces.ts';
 import { dropLooseProps, loadLooseProps, loosePropAt, stepLooseProps } from './looseProps.ts';
-import { prepareForceEffects } from '../combat/forcePowers.ts';
 import { liveSettings } from '../core/settings.ts';
 import { CNT, perf, SEC } from '../core/perf.ts';
 import { peerBodies, type RemoteBodies } from '../net/remoteBodies.ts';
@@ -2820,14 +2819,6 @@ export class World {
         for (const p of this.layoutStream.objects) if (p.radius >= 2 && !p.contained) this.terrain.addAnchor({ x: p.x, z: p.z, y: p.y, r: p.radius });
       }
     }
-    // The Force powers' own effects, out of the weapons pack: their batches made hidden in the
-    // scene and their textures uploaded here, so the warm-up compiles them behind the loading
-    // screen and no power builds a program on the frame it is first used. The rack is the world's
-    // own and is null only while it is still coming (the kit asks again when it lands); a second
-    // call over the same files prepares nothing again.
-    const forceReady = await prepareForceEffects(this.weaponFx, this.renderer, this.npcDeps.weapons?.manifest);
-    if (token !== this.loadToken) return null;
-    if (forceReady) console.info(`the Force: ${forceReady} of the powers' own effects made ready`);
     this.props.dispose();
     this.props = new PropFactory(planet, this.flora ? [] : scatter);
     for (const c of this.chunks.values()) this.disposeChunk(c);
