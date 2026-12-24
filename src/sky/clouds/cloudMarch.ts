@@ -45,7 +45,7 @@ import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
-import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, markCloudComputes, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
+import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
@@ -71,11 +71,15 @@ import { motionTextureOf } from '../../core/gpu/motion.ts';
 import { taaPassNow } from '../../core/gpu/taa/taaPass.ts';
 // The one model (the shape rebuild, 3 December; after the method of the 2016 Stingray clouds plugin and post): his cut on our map draws
 // every layer.
-import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
+import { RECIPE_ASK, RECIPE_CURTAIN, RECIPE_TUNE, coreMixOf, recipeCoreOf, recipeCoverOf, recipeCoverWiredOf, recipeCutWiredOf, recipeDensityWiredOf, recipeDetailOf, recipeLowOf, recipePlaceWiredOf, recipeStormAdjustOf, stormSheetOf, type RecipeAnvil, type RecipeColumn, type RecipeCover, type RecipeFrame, type RecipeLow, type RecipePlace, type RecipeWired, type StormAdjust, type StormCore } from './cloudRecipe.ts';
 import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type RecipeNoise } from './cloudRecipeGpu.ts';
 // Step 2's part A: the clouds' one scale, folded into the march's numbers (`writeDials`, `writeProfileDials`, `writeOffsets`,
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
+// A hero storm (`cloudHero.ts`), laid in its own storm layer alone (`heroIn`).
+import { HERO_LAYER_AT, HERO_ROWS, HERO_VECS, heroGivenInto, heroPointOf, heroStepOf, type HeroCut, type HeroOps, type HeroPoint } from './cloudHero.ts';
+import { HERO_U, type HeroShape } from './cloudHeroGpu.ts';
+import { HERO_NOW, HERO_RUN, heroRefused, heroWorn } from './cloudHeroRun.ts';
 // The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march; and each four by
 // four tile's turn of its even steps' shares, from the mask's value at the tile (`tileShareOf`).
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
@@ -110,7 +114,7 @@ export function blueNoiseTexture(): THREE.DataTexture {
 // (The mask is read for the far steps' fraction, and at each four by four tile's place for that tile's shift of its even steps' Bayer
 // shares, `tileShift`.)
 
-const { Break, Fn, If, Loop, abs, array, atan, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, inverseSqrt, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Break, Fn, If, Loop, abs, array, atan, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, inverseSqrt, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, sin, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
 export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
@@ -157,6 +161,9 @@ export const JUMP_NODE: JumpOps<Any> = {
   gt: (a, b) => select(float(a).greaterThan(b), float(1), float(0)),
   keep: (a) => float(a).toVar(),
 };
+
+/** The hero's operations over nodes: the shape's, and the sine and cosine its banding turns by. */
+export const HERO_NODE: HeroOps<Any> = { ...SHAPE_NODE, sin: (a) => sin(a), cos: (a) => cos(a) };
 
 /** The light's operations over nodes. */
 export const LIGHT_NODE: LightOps<Any> = {
@@ -444,6 +451,11 @@ const MARCH_ARRAY_SOURCES: MarchArraySources = { off2: CLOUD_U.off2, streak: CLO
 let marchArrayList: THREE.Vector4[] | null = null;
 export function marchArrayList0(): THREE.Vector4[] {
   return (marchArrayList ??= marchArrayVectors(MARCH_ARRAY_SOURCES));
+}
+let marchArrayListH: THREE.Vector4[] | null = null;
+/** The same for a program that draws a hero storm: the hero's vectors stand after all the others, so a program without one keeps its array, and its text. */
+export function marchArrayListHero(): THREE.Vector4[] {
+  return (marchArrayListH ??= [...marchArrayList0(), ...HERO_U.h, ...HERO_U.rows]);
 }
 
 /**
@@ -789,6 +801,8 @@ interface Reads {
    * nought to the bit. Absent, the anvil's code is built.
    */
   anvil?: boolean;
+  /** A hero storm's shape (`cloudHeroGpu.ts`): in a program that draws one alone. Absent, nothing of the hero is written into the program. */
+  hero?: Any;
 }
 
 /** The shape proof: the light by depth's dials as the card reads them (`CLOUD_U.pl2` to `pl4`), for the light terms. */
@@ -821,10 +835,12 @@ function densityFn(R: Reads, Q: RecipeReads): Any {
   const inputs = [
     { name: 'p', type: 'vec3' },
     { name: 'y', type: 'float' },
+    // (A hero's program alone: the step its shape is read by.)
+    ...(R.hero === undefined ? [] : [{ name: 'stepH', type: 'float' }]),
   ];
   return Fn((args: Any[]) => {
     // (Three hands a laid-out function's inputs as an iterable, not an array: read in order, never by index.)
-    const [p, y] = [...args];
+    const [p, y, stepH] = [...args];
     const sigma = float(0).toVar(`swgCloud${tag}Sig`);
     const hw = float(0).toVar(`swgCloud${tag}Hw`);
     // The look wave, round 1: the optical depth of the cloud over the point in its own cells' columns.
@@ -843,11 +859,12 @@ function densityFn(R: Reads, Q: RecipeReads): Any {
       // The stack's s6.w for the layer: minus one marks a storm layer (step 3's part 3), nought every other. One read a layer.
       const hiL = float(vec4(face.slot(li, 6)).w).toVar(`swgCloud${tag}Hi`);
       // Pass 3, W2b part C: from as far under the layer's base as a heap's own base may stand (`t11.x`, the map's base scale).
-      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));
+      const span = layerSpanOf(Q, heroIn(R, Q, hiL, li), s0, R.t11.x);
+      const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));
       // The one model: every layer, the cut on our map, its sums into these records (the light steps take the cut apart, the place's
       // column and types read at the lit sample: `cutLightFn`).
       If(inBand, () => {
-        cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });
+        cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL, stepH }, { sigma, hw, upTau, most, mostL, dimW });
       });
     });
     // The light's depth `dim` packed beside the height share in y where there is cloud (`packDimHwOf`: the depth in the whole part,
@@ -951,6 +968,8 @@ interface CutAt {
   rc: Any;
   /** The stack's s6.w for the layer: minus one marks a storm layer (step 3's part 3). */
   hi: Any;
+  /** The step a hero's shape is read by, in its program alone. */
+  stepH?: Any;
 }
 interface CutSums {
   sigma: Any;
@@ -1135,8 +1154,65 @@ function placeOfVecs(pa: Any, pb: Any): RecipePlace<Any> {
   return { base: pa.x, height: pa.y, x: pa.z, W: pa.z, wet: pa.w, gs: pb.x, ge: pb.y, typeV: pb.z, density: pb.w };
 }
 
+/** The hero's vector `k` (`writeHero`'s ten, then its shape's table): after the cut's own in the one array. */
+const heroVec = (Q: RecipeReads, k: number): Any => vec4(Q.rq.element(int(RQ_BASE + RQ_AT.size + k)));
+
+/**
+ * Whether the hero stands in layer `li`: the storm layer's mark (`hi`, the stack's s6.w, minus one), by which our own anvil's egg is read, and the hero's own
+ * layer, since a deck that holds storms and a storm deck may both carry the mark. Every layer whose heights hold the point is added up, so a hero worked in two
+ * would be laid twice. Null in a program that draws none.
+ */
+function heroIn(R: Reads, Q: RecipeReads, hi: Any, li: Any): Any {
+  return R.hero === undefined ? null : hi.lessThan(-0.5).and(int(heroVec(Q, HERO_LAYER_AT).x.add(0.5)).equal(li));
+}
+
+/**
+ * The heights a layer's cloud is looked for between: from as far under its base as a heap's own may stand (`under`, `t11.x`) to its top; in the hero's own layer
+ * (`on`) down to the hero's foot and up to its top where they reach past those.
+ */
+function layerSpanOf(Q: RecipeReads, on: Any, s0: Any, under: Any): { lo: Any; top: Any } {
+  const lo = s0.x.sub(under);
+  if (on === null) return { lo, top: s0.y };
+  const f = heroVec(Q, 8);
+  return { lo: select(on, min(lo, f.z), lo), top: select(on, max(s0.y, f.w), s0.y) };
+}
+
+/** What the hero's own layer hands its light steps and its bake beside the egg (`pk.w`): one and the step its shape is read by; nought in every other layer. */
+function heroMarkOf(on: Any, step: Any): Any {
+  return on === null ? 0 : select(on, step.add(1), float(0));
+}
+
+/**
+ * The hero at a point `p` (relative to the camera, as its core is written) of world height `y`, worked where `on` alone; nought elsewhere, where nothing of it is
+ * read. One read of its shape for each of its three pieces whose box holds the point.
+ */
+function heroNodes(R: Reads, Q: RecipeReads, t: string, on: Any, p: Any, y: Any, step: Any): HeroCut<Any> | undefined {
+  if (on === null) return undefined;
+  const h = Array.from({ length: HERO_VECS }, (_, k) => heroVec(Q, k));
+  const out = {} as HeroCut<Any>;
+  out.H = float(0).toVar(`swgHero${t}On`);
+  out.above = float(0).toVar(`swgHero${t}Over`);
+  heroGivenInto(h, out);
+  If(on, () => {
+    const rows = Array.from({ length: HERO_ROWS }, (_, k) => heroVec(Q, HERO_VECS + k));
+    const keep = (name: string, v: Any): Any => float(v).toVar(`swg${t}${name}`);
+    let k = 0;
+    const read = (u: Any, v: Any, w: Any, want: Any, none: Any): Any => {
+      const x = float(none).toVar(`swgHero${t}R${k++}`);
+      If(want.greaterThan(0), () => {
+        x.assign(vec4(R.hero.sample(vec3(u, v, w)).level(0)).x);
+      });
+      return x;
+    };
+    const at = heroPointOf(HERO_NODE, keep, p.x, y, p.z, step, h, rows, read, {} as HeroPoint<Any>);
+    out.H.assign(at.H);
+    out.above.assign(at.above);
+  });
+  return out;
+}
+
 /** The cut at a point of a place's column before any noise is read (`recipeCutWiredOf`): its column, its frame, the threshold, the anvil's lean. */
-function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any>): { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> } {
+function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any>, hero?: HeroCut<Any>): { col: RecipeColumn<Any>; fr: RecipeFrame<Any>; thr: Any; leanK: Any; an: RecipeAnvil<Any> } {
   const keep = (name: string, v: Any): Any => float(v).toVar(`swgCloud${t}${name}`);
   // Step 3's part 5: the storm anvil's lanes (the cut's array's storm block, cb[6] and cb[7]), so `recipeCutWiredOf` lays the anvil by the
   // place's egg (nought outside every egg and every storm layer: the cut to the bit).
@@ -1144,7 +1220,9 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
   // (Row 24a's item 7: a place handed no egg, the calm program's, takes no lanes, and the cut lays no anvil.)
   const QA = place.egg === undefined ? Q : { ...Q, ra: rqA(RQ_AT.cb + 6), rb: rqA(RQ_AT.cb + 7) };
   const an = {} as RecipeAnvil<Any>;
-  const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA, { col: {} as RecipeColumn<Any>, frame: {} as RecipeFrame<Any>, anvil: an } as RecipeWired<Any>);
+  const wired = recipeCutWiredOf(SHAPE_NODE, keep, y, place, QA, { col: {} as RecipeColumn<Any>, frame: {} as RecipeFrame<Any>, anvil: an } as RecipeWired<Any>, hero);
+  // (Inside a hero storm the place's density goes toward the hero's own, by H.)
+  if (hero) place.density = float(coreMixOf(SHAPE_NODE, place.density, hero.density, hero.H)).toVar(`swgCloud${t}HeroD`);
   const thr = float(wired.frame.threshold).toVar(`swgCloud${t}Thr`);
   const leanK = float(wired.frame.lean).toVar(`swgCloud${t}Lean`);
   if (an.A === undefined) an.A = float(0);
@@ -1238,7 +1316,8 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   // The cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
   // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
-  const f = cutFrameNodes(Q, t, y, place);
+  const hero = heroNodes(R, Q, t, heroIn(R, Q, hi, li), p, y, at.stepH);
+  const f = cutFrameNodes(Q, t, y, place, hero);
   const ac = float(max(f.fr.altCov, f.fr.anvilW)).toVar(`swgCloud${t}Ac`);
   // The sky's fill from the cut (`recipeCoverOf`): the allowance. (Its cover met, 1 less the threshold, is read by nothing: the growth
   // over clear map it stopped is out.)
@@ -1269,6 +1348,8 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
         const aAbove = max(ra.x.sub(max(y, f.an.under)), 0).mul(clamp(place.egg.mul(1e20), 0, 1));
         sum.upTau.addAssign(aFill.mul(extCol).mul(R.l8.y).mul(aAbove).mul(v.fadeK));
       }
+      // And the hero storm's own cloud over the point.
+      if (hero) sum.upTau.addAssign(extCol.mul(R.l8.y).mul(hero.above).mul(v.fadeK));
     }
     If(v.pd.greaterThan(sum.most), () => {
       sum.most.assign(v.pd);
@@ -1291,7 +1372,10 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
     const s0 = vec4(face.slot(li, 0)).toVar('swgCloudLCS0');
     const rc = vec4(R.rch.element(li)).toVar('swgCloudLCRc');
     const far = length(p).toVar('swgCloudLCFar');
-    If(y.greaterThan(s0.x.sub(R.t11.x)).and(y.lessThan(s0.y)).and(far.lessThan(rc.x)), () => {
+    // (The hero in the lit sample's own layer, by the mark handed over, worked at each step's own point.)
+    const onH = R.hero === undefined ? null : pk.w.greaterThan(0.5);
+    const span = layerSpanOf(Q0, onH, s0, R.t11.x);
+    If(y.greaterThan(span.lo).and(y.lessThan(span.top)).and(far.lessThan(rc.x)), () => {
       const place = placeOfVecs(pa, pb);
       // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place (none in
       // row 24a's calm program).
@@ -1300,7 +1384,7 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
-      const f = cutFrameNodes(Q, 'LC', y, place);
+      const f = cutFrameNodes(Q, 'LC', y, place, heroNodes(R, Q, 'LC', onH, p, y, pk.w.sub(1)));
       If(f.thr.lessThan(0.9999), () => {
         out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f, pk.yz).pd);
       });
@@ -1423,14 +1507,16 @@ function bakeDensityFn(R: Reads, Q: RecipeReads, cutL: Any): Any {
       const rcP = vec4(R.rch.element(bl));
       // (The stack's s6.w: minus one a storm layer, for the place's storm read.)
       const hiP = float(vec4(face.slot(bl, 6)).w).toVar('swgBakeHi');
-      If(s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rcP.x)), () => {
+      const onH = heroIn(R, Q, hiP, bl);
+      const span = layerSpanOf(Q, onH, s0, R.t11.x);
+      If(s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rcP.x)), () => {
         const pc = cutPlaceNodes(R, Q, 'BK', bl, p, y, s0, s1, hiP);
         const pl = pc.place;
         const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgBakePA');
         const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgBakePB');
         const ps = vec4(pc.sheet, pc.own).toVar('swgBakePS');
         const lsv = layerSheetVecs(Q, 'BKL', bl, pc.own);
-        const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgBakePK');
+        const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, heroMarkOf(onH, float(0))) : vec4(0, 0, 0, 0)).toVar('swgBakePK');
         const kitL = cutReadKit(R, 'BKK', bl);
         const rqL = (k: Any): Any => vec4(Q.rq.element(int(k).add(RQ_BASE)));
         const pairAtL = (i: Any): readonly [Any, Any] => {
@@ -1466,6 +1552,8 @@ export interface BakeSources {
   noise: CloudNoise;
   face: CloudMapFace;
   recipe: RecipeNoise;
+  /** A hero storm's shape, in the computes that hold one alone. */
+  hero?: THREE.Texture;
 }
 
 /**
@@ -1476,12 +1564,12 @@ export interface BakeSources {
 function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) => Any; cellD: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
   const A = MARCH_ARRAYS;
-  const ARR = uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
+  const ARR = uniformArray(s.hero ? marchArrayListHero() : marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number): Any => ({ element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
   const curl = texture(s.noise.curl);
   const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const RCH = view(A.rch);
-  const R: Reads = { face: s.face, curl, off2: view(A.off2), streak: view(A.streak), l5: g(u.l5), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t11: g(u.t11), prof };
+  const R: Reads = { face: s.face, curl, off2: view(A.off2), streak: view(A.streak), l5: g(u.l5), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t11: g(u.t11), prof, hero: s.hero ? texture3D(s.hero) : undefined };
   const Q = recipeReadsOf(s.recipe, g, RCH);
   return { g, cellD: bakeDensityFn(R, Q, cutLightFn(R, Q)) };
 }
@@ -1849,6 +1937,8 @@ export interface MarchSources {
   recipe: RecipeNoise;
   /** Row 24a's item 3: the bake's pictures, read by a bake program alone (`MarchVariant.bake`): its depths and its light (`BAKE_PICTURES`). */
   bake?: { readonly depths: THREE.Texture; readonly light: THREE.Texture };
+  /** A hero storm's shape (`cloudHeroGpu.ts`), read by a hero's program alone (`MarchVariant.hero`). */
+  hero?: THREE.Texture;
 }
 
 /**
@@ -1890,6 +1980,8 @@ export interface MarchVariant {
    * the jump, to the text. It rides the variant as `calm` does, so the callers and their pinned call keep their form.
    */
   readonly jump?: boolean;
+  /** The hero storm's program (`cloudHero.ts`), drawn while one stands within the storm layer's reach. Absent or false: nothing of the hero in it, to the text. */
+  readonly hero?: boolean;
 }
 
 /**
@@ -1951,6 +2043,8 @@ export const MARCH_ASK = { calm: true };
 const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
 /** The empty-air jump: a variant's twin with the jump written in. */
 const jumpOf = (v: MarchVariant): MarchVariant => ({ ...v, jump: true });
+/** A variant's twin that draws a hero storm. */
+const heroOf = (v: MarchVariant): MarchVariant => ({ ...v, hero: true });
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -1969,8 +2063,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
-  // (The frame's timers sum the march by this name.)
-  const m = chainMaterial('fx.gpu.clouds.march');
+  // (The frame's timers sum the march by this name; a hero's program has its own, so the count of a march without one, `countMarch`, stays that.)
+  const m = chainMaterial(v.hero === true ? 'fx.gpu.clouds.march-hero' : 'fx.gpu.clouds.march');
   // Two outputs, carried through no output of three's (the haze's terms' way).
   (m as Any).swgRawOut = true;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -1992,7 +2086,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // a uniform buffer of its own, and the march stood at the card's twelve. A view reads its array's base plus the index it read
   // before. (A read-only storage buffer timed dearer: see there.)
   const A = MARCH_ARRAYS;
-  const ARR = uniformArray(marchArrayList0(), 'vec4').setGroup(renderGroup);
+  const withHero = v.hero === true;
+  if (withHero && (!s.hero || v.calm === true)) throw new Error('a program that draws a hero storm reads its shape, and is never the calm one');
+  const ARR = uniformArray(withHero ? marchArrayListHero() : marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number, _vs: THREE.Vector4[]): Any => ({ element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
   const OFF2 = view(A.off2, u.off2);
   const STREAK = view(A.streak, u.streak);
@@ -2031,7 +2127,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const PL4 = g(u.pl4);
   const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4 };
   const face = s.face;
-  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true };
+  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined };
   // The cut's reads, and the density (the cut on our map, every layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   const dens = densityFn(R, Q);
@@ -2071,8 +2167,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const s0 = vec4(face.slot(jl, 0)).toVar('swgJumpS0');
             const on = select(float(vec4(face.slot(jl, 1)).w).greaterThan(0.5), float(1), float(0)).toVar('swgJumpOn');
             const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');
-            const bandLo = s0.x.sub(T11.x).toVar('swgJumpBandLo');
-            If(float(jumpFreeOf(JUMP_NODE, tA, camY, dyJ, bandLo, s0.y, reach, on)).lessThan(0.5), () => {
+            const spanH = layerSpanOf(Q, R.hero === undefined ? null : heroIn(R, Q, float(vec4(face.slot(jl, 6)).w), jl), s0, T11.x);
+            const bandLo = spanH.lo.toVar('swgJumpBandLo');
+            If(float(jumpFreeOf(JUMP_NODE, tA, camY, dyJ, bandLo, spanH.top, reach, on)).lessThan(0.5), () => {
               // The read's place unwarped (the density's lean: downwind by the height over the layer's base), and how it moves a metre on.
               const wv = vec4(face.slot(jl, 3)).zw;
               const wl = length(wv);
@@ -2103,7 +2200,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               };
               If(float(zone.near).greaterThan(0.5), () => ring(true));
               If(float(zone.far).greaterThan(0.5), () => ring(false));
-              const r = jumpLayerOf(JUMP_NODE, tA, tX, camY, dyJ, lo, hi, bandLo, s0.y, reach, on, { e: null, block: null } as Any);
+              const r = jumpLayerOf(JUMP_NODE, tA, tX, camY, dyJ, lo, hi, bandLo, spanH.top, reach, on, { e: null, block: null } as Any);
               const re = float(r.e).toVar('swgJumpRe');
               e.assign(min(e, re));
               If(re.lessThanEqual(tA), () => {
@@ -2416,7 +2513,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const p = dir.mul(tm).toVar('swgCloudP');
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4).
-        const d = vec4(dens(p, y)).toVar('swgCloudDen');
+        // (A hero's shape is read by the step to the next sample, moved by the pixel's own dither.)
+        const stepH = R.hero === undefined ? null : float(heroStepOf(HERO_NODE, dsNow, jit)).toVar('swgHeroStep');
+        const d = vec4(stepH === null ? dens(p, y) : dens(p, y, stepH)).toVar('swgCloudDen');
         const sig = d.x;
         // Lit only where the density is not nought (part 4).
         If(sig.greaterThan(1e-7), () => {
@@ -2508,7 +2607,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const hiP = float(vec4(face.slot(lc, 6)).w).toVar('swgCloudPCHi');
             // (The bake's live steps: a layer met within the span its light steps reach.)
             const spanL = v.bake > 0 ? T1.z.mul(LIGHT_STEPS.ends[DEPTH_STEPS - 1]) : T1.z;
-            const meets = y.add(spanL).greaterThan(s0.x.sub(T11.x)).and(y.sub(spanL).lessThan(s0.y));
+            const onH = heroIn(R, Q, hiP, lc);
+            const spanH = layerSpanOf(Q, onH, s0, T11.x);
+            const meets = y.add(spanL).greaterThan(spanH.lo).and(y.sub(spanL).lessThan(spanH.top));
             // (Every layer.)
             If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
@@ -2520,7 +2621,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
               const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
               // Step 3's parts 5 and 6: the place's storm anvil egg and stretch, handed to its light steps with the rest.
-              const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, 0) : vec4(0, 0, 0, 0)).toVar('swgCloudPCK');
+              const pk = (pl.egg !== undefined ? vec4(pl.egg, pc.skin.x, pc.skin.y, heroMarkOf(onH, stepH)) : vec4(0, 0, 0, 0)).toVar('swgCloudPCK');
               // The role swap's fixer: each light step's own cover and wetness (the third slice alone, where the step stands, by
               // ours' lean and warp), since the calibrated cut is steep near a whole cover; the column, the types and the base are
               // the lit sample's (`recipeCoverWiredOf`).
@@ -2698,7 +2799,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // program 14 and 11 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The
   // count is the program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the
   // start until then; nothing draws by it.)
-  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue, see } });
+  return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0) + (withHero ? 1 : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue, see } });
 }
 
 // ---------------------------------------------------------------- the composite's graph
@@ -2899,18 +3000,25 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
 
 /**
  * Row 24a's item 3: whether this device draws the bake's program (two textures more in the march, `gpuLimits.ts`). A device without room
- * for them keeps today's light march whatever the switch says. (The clouds' consolidation, C1.1: from the march's own count,
- * `MARCH_BINDINGS` (its start until its text is counted as its programs land), plus the bake's pictures and their
- * samplers, against the device's textures and samplers a stage.) Wave C2's check: C2.4 took a picture and a sampler out of the march, so
- * the bake's program (16 textures, 14 samplers) came to fit a device held to WebGPU's default 16 textures, which drew without it until
- * then. C2's fix kept it from such a device so that wave changed no look; after C3 the owner gave weaker GPUs the bake (8 December), so
- * the decision is the programs' real count alone: today every grant a WebGPU device can have (16 textures and 16 samplers a stage at the
- * least) draws it, the least with two textures to spare since the map's slices share their pictures (14 of 16), and a march that grows
- * past the room says so here, not a number held beside it.
+ * for them keeps today's light march whatever the switch says. The decision is the programs' real count alone (the owner gave weaker GPUs the
+ * bake, 8 December): the march's own (`MARCH_BINDINGS`, its start until its text is counted as its programs land) plus the bake's pictures and
+ * their samplers, against the device's textures and samplers a stage. Today every grant a WebGPU device can have (16 textures and 16 samplers a
+ * stage at the least) draws it, the least with two textures to spare (14 of 16), and a march that grows past the room says so here, not a
+ * number held beside it.
  */
 export function bakeFits(): boolean {
   const M = MARCH_BINDINGS;
   return M.tex + M.bakeTex <= GPU_LIMITS.maxSampledTexturesPerShaderStage && M.smp + M.bakeSmp <= GPU_LIMITS.maxSamplersPerShaderStage;
+}
+
+/**
+ * Whether this device draws a hero storm beside the bake: its shape is a picture and a sampler more than the bake's program binds (14 and 11, so 15 and 12 of
+ * the 16 and 16 every device has). It says so here all the same, by the census's own numbers: where they pass a device's room, the storm layer's own storm is
+ * drawn in its place.
+ */
+export function heroFits(): boolean {
+  const M = MARCH_BINDINGS;
+  return M.tex + M.bakeTex + 1 <= GPU_LIMITS.maxSampledTexturesPerShaderStage && M.smp + M.bakeSmp + 1 <= GPU_LIMITS.maxSamplersPerShaderStage;
 }
 
 /**
@@ -2929,6 +3037,28 @@ const BAKE_VARIANTS: readonly MarchVariant[] = Array.from({ length: 4 }, (_, k) 
 export function bakeVariantOf(key: number): MarchVariant {
   return key > 0 && key < BAKE_VARIANTS.length ? BAKE_VARIANTS[key] : MARCH_PLAIN;
 }
+
+/** A hero storm's programs, each made in a turn of its own (null until its turn, the bake's where it is off), what they are made for (the shape and its number, the light reads, the bake's number), and whether they have all landed: none is drawn before. */
+interface HeroSet {
+  readonly number: number;
+  readonly shape: HeroShape;
+  readonly reads: number;
+  readonly bake: number;
+  on: ChainGraph | null;
+  jon: ChainGraph | null;
+  bon: ChainGraph | null;
+  bjon: ChainGraph | null;
+  dens: Any;
+  landed: boolean;
+}
+/**
+ * The milliseconds between two of a hero storm's programs being laid out: some frames, so that no two of their long pieces of work meet in one frame or in two
+ * frames running. (One program's own, its WGSL written by three's builder, is a single piece of 65 to 90 ms and cannot be cut: a storm the weather itself stands
+ * must have its programs made behind the loading screen.)
+ */
+const HERO_TURN_MS = 60;
+/** The longest a curtain waits for a hero storm's programs (ms): past it the picture is shown all the same, the set before drawing until they land. */
+const HERO_WAIT_MS = 15000;
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE: GpuCloudPass[] = [];
@@ -3052,6 +3182,16 @@ export class GpuCloudPass implements FxPass {
   private bakeG: ChainGraph | null = null;
   private bakeKey = 0;
   private bakeC: CloudBake | null = null;
+  /**
+   * A hero storm's programs (`cloudHeroRun.ts`): each of the march's that stands (without the jump and with it, by today's light and by the bake) and the
+   * bake's densities, with that shape in them; made and compiled away from the frame the first time a storm that wears it is stood (`followHero`), and
+   * drawn in the plain ones' place only while one stands near enough. `heroNext` is the set for another light or bake, or another shape, while it compiles:
+   * for another light or bake the one before it is drawn until it has landed; for another shape our own storm stands meanwhile.
+   */
+  private heroSet: HeroSet | null = null;
+  private heroNext: HeroSet | null = null;
+  /** Whether the last frame drew a hero's program (the console's, and the bake's densities with it). */
+  private heroLast = false;
   /** The clouds' consolidation, C2.4: the ray's light values' compute (lightValuesCompute), made in `build`, run before the march each frame. */
   private lightC: Any = null;
   private bakeValid = false;
@@ -3059,6 +3199,7 @@ export class GpuCloudPass implements FxPass {
   /** Row 24a's item 8: the clouds' shadow's check's compute, debugging's, made at its first ask (and again where the high clouds' sheet has come or gone since). */
   private sunCheckC: Any = null;
   private sunCheckSheet = false;
+  private sunCheckHero: THREE.Texture | null = null;
   private compG: ChainGraph | null = null;
   /**
    * The composite's and the motion's twins with the high clouds' sheet (`cirrusSheetGpu.ts`), built and compiled beside them and drawn in
@@ -3313,6 +3454,8 @@ export class GpuCloudPass implements FxPass {
     I[15] = BAKE_QUICK.screen;
     // (The light with the high clouds' sheet in it, only while one stands.)
     c.sheet(SHEET_NOW.on);
+    // (And the hero storm's densities, only while its program is the one drawn.)
+    c.hero(this.heroLast && this.heroSet !== null ? this.heroSet.dens : null);
     // (The clouds' shadow's strength goes into each cell's light as it is baked, so it is written before the bake.)
     SUN_U.cs1.w = CLOUD_SHADOW_TUNE.strength;
     writeBakeFrame();
@@ -3394,10 +3537,13 @@ export class GpuCloudPass implements FxPass {
   async sunCheck(o: { spacing?: number; y?: number; steps?: number; foot?: number; frames?: number; twin?: boolean }): Promise<Record<string, unknown>> {
     if (!this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return { none: 'the clouds are not built' };
     const r = this.renderer;
-    if (!this.sunCheckC || this.sunCheckSheet !== SHEET_NOW.on) {
+    // (With a hero storm drawn the truth holds it too, as the bake does.)
+    const hero = this.heroLast ? this.heroSet!.shape.picture : null;
+    if (!this.sunCheckC || this.sunCheckSheet !== SHEET_NOW.on || this.sunCheckHero !== hero) {
       this.sunCheckC?.dispose?.();
       this.sunCheckSheet = SHEET_NOW.on;
-      this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, SHEET_NOW.on ? sheetSourceOf(CLOUD_FACE.face) : null);
+      this.sunCheckHero = hero;
+      this.sunCheckC = sunCheckCompute(CLOUD_U, { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, ...(hero ? { hero } : {}) }, SHEET_NOW.on ? sheetSourceOf(CLOUD_FACE.face) : null);
       markCloudComputes([this.sunCheckC], 'sun');
       await r.compileComputeAsync([this.sunCheckC]);
     }
@@ -3529,6 +3675,121 @@ export class GpuCloudPass implements FxPass {
     return { on, bon, jon, bjon, jobs };
   }
 
+  /**
+   * The hero storm's programs kept at what stands (the shape loaded, the light reads, the bake), each frame before the march draws: a set for anything else is made
+   * and compiled away from the frame (a timer: `followReads`' rule), the one before it drawn until it has landed (another shape's never: our own storm stands
+   * then), and none is made again while no storm wears a shape. Says to the run which shape can be drawn from the next frame on (`HERO_RUN.landed`), so our own
+   * storm steps aside for it and no sooner. Allocates nothing while nothing moves.
+   */
+  private followHero(): void {
+    const R = HERO_RUN;
+    const next = this.heroNext;
+    // (The first of them waits for the bake's grids too: they start again as a shape is loaded where they must stand taller for it, and the storm would show in
+    // the plainer light until they are whole. Its own cloud comes into them over the sweep after, two seconds, as any cloud's does that is put down whole.)
+    if (next !== null && next.landed && (this.heroSet !== null || this.bakeSettled())) {
+      const was = this.heroSet;
+      this.heroSet = next;
+      this.heroNext = null;
+      if (was !== null) this.dropHero(was, was.shape !== next.shape);
+    }
+    const s = this.heroSet;
+    R.landed = s !== null ? s.number : 0;
+    if (R.number === 0 || this.heroNext !== null || this.heroQueued || this.readsNext !== null || !this.landed) return;
+    if (this.heroStands() || (s !== null && !heroWorn())) return;
+    if (!heroFits()) {
+      R.why = 'this card has no room for its picture beside the clouds\' others, so our own storm stands in its place';
+      return;
+    }
+    this.heroQueued = true;
+    setTimeout(this.startHeroLater, 0);
+  }
+  private heroQueued = false;
+  private readonly startHeroLater = (): void => {
+    this.heroQueued = false;
+    this.startHero();
+  };
+  /** Whether the set drawn is the one for the shape loaded, the light reads and the bake as they stand. */
+  private heroStands(): boolean {
+    const s = this.heroSet;
+    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey;
+  }
+  /**
+   * A set begun: its picture handed to the card, then its programs laid out and their compiles asked one a turn, some frames between two (`HERO_TURN_MS`), so the
+   * picture is held up by one program's work at a time and never by them all. Let go of on the way (the pass disposed of, a program refused), the turns stop.
+   */
+  private startHero(): void {
+    const shape = HERO_RUN.shape;
+    if (shape === null || this.heroNext !== null || !this.landed || !this.noise || !this.rn || !CLOUD_FACE.face) return;
+    const r = this.renderer;
+    const reads = this.reads;
+    const bake = this.bakeKey;
+    // (Its picture onto the card now, not in the first frame that draws it.)
+    r.initTexture?.(shape.picture);
+    const cut = { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, hero: shape.picture };
+    const s = { ...cut, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, reversed: r.reversedDepthBuffer === true };
+    const made: HeroSet = { number: HERO_RUN.number, shape, reads, bake, on: null, jon: null, bon: null, bjon: null, dens: null, landed: false };
+    this.heroNext = made;
+    const jobs: Promise<unknown>[] = [];
+    const program = (v: MarchVariant): ChainGraph => {
+      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
+      const prev = r.getRenderTarget();
+      try {
+        jobs.push(...this.compileBoth(g));
+      } finally {
+        r.setRenderTarget(prev);
+      }
+      return g;
+    };
+    const turns: (() => void)[] = [() => void (made.on = program(MARCH_PLAIN)), () => void (made.jon = program(jumpOf(MARCH_PLAIN)))];
+    if (bake > 0) {
+      turns.push(
+        () => void (made.bon = program(bakeVariantOf(bake))),
+        () => void (made.bjon = program(jumpOf(bakeVariantOf(bake)))),
+        () => {
+          made.dens = bakeComputes(CLOUD_U, cut).dens;
+          // (By a mark of its own: refused, it sets the hero alone down.)
+          markCloudComputes([made.dens], 'bake-hero');
+          jobs.push(Promise.resolve(r.compileComputeAsync([made.dens])).catch(() => {}));
+        },
+      );
+    }
+    CLOUD_MARCH_STATS.compiles++;
+    const turn = (): void => {
+      if (this.heroNext !== made) return;
+      const make = turns.shift();
+      if (make === undefined) {
+        void Promise.all(jobs).then(() => {
+          if (this.heroNext !== made) return;
+          made.landed = true;
+          censusNow(this.renderer);
+        });
+        return;
+      }
+      try {
+        make();
+      } catch (err) {
+        this.heroDown(err instanceof Error ? err.message : String(err));
+        return;
+      }
+      // (Twice the wait: the first timer comes late, behind the program's own long work, and the second leaves the frames.)
+      setTimeout(() => setTimeout(turn, HERO_TURN_MS), HERO_TURN_MS);
+    };
+    turn();
+  }
+  /** The hero alone set down, a program of its own refused by the card or not to be made: its programs and its picture let go, none made again (`heroRefused`), the clouds and our own storm as they were. */
+  private heroDown(why: string): void {
+    heroRefused(why);
+    for (const s of [this.heroSet, this.heroNext]) if (s !== null) this.dropHero(s, true);
+    this.heroSet = null;
+    this.heroNext = null;
+    this.heroLast = false;
+  }
+  private dropHero(s: HeroSet, picture: boolean): void {
+    for (const g of [s.on, s.jon, s.bon, s.bjon]) g?.material.dispose();
+    s.dens?.dispose?.();
+    if (picture) s.shape.picture.dispose();
+  }
+
   /** The high clouds' sheet's twins of the composite and the motion, made and their compiles asked. Called outside the frame alone (`build`'s timer). */
   private sheetTwins(): Promise<unknown>[] {
     const r = this.renderer;
@@ -3552,10 +3813,19 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Step 6: the march's programs at the light reads the dials ask for, built and landed (the tier's curtain waits it out; a frame
-   * then swaps them in); at once where they stand already or the clouds are not built.
+   * then swaps them in); at once where they stand already or the clouds are not built. And then a hero storm's, where a storm wears one.
    */
   readsReady(): Promise<void> {
-    return this.startReads() ?? Promise.resolve();
+    return (this.startReads() ?? Promise.resolve()).then(() => this.heroReady());
+  }
+  /**
+   * A hero storm's programs at the march's own light and bake, landed and swapped in by a frame, while a storm wears a shape already loaded (nothing to wait for
+   * else, nor where no frame draws the clouds): waited for behind the same curtain, or the storm would stand at the quality before for some seconds after it.
+   */
+  private async heroReady(): Promise<void> {
+    const t0 = performance.now();
+    const waits = (): boolean => HERO_RUN.number > 0 && heroFits() && this.drewLast && this.heroSet !== null && heroWorn() && (this.readsNext !== null || !this.heroStands());
+    while (waits() && performance.now() - t0 < HERO_WAIT_MS) await new Promise<void>((done) => setTimeout(done, 30));
   }
 
   /**
@@ -3649,13 +3919,14 @@ export class GpuCloudPass implements FxPass {
    */
   private guardRows(rows: CensusRow[]): void {
     countMarch(rows);
+    // (A hero storm's own refused: the hero alone is set down, and the clouds go on with our own storm in its place.)
+    const hero = heroFailures(rows);
+    if (hero.length > 0 && !HERO_RUN.refused) this.heroDown(rowWords(rowSaying(hero), deviceLimitsOf(this.renderer)));
     if (CLOUD_GUARD.why !== null) return;
     const bad = cloudFailures(rows);
     if (bad.length === 0) return;
-    // (The stage that says why: one at or over a limit first, else a fragment's or a compute's; a refused pipeline marks both its stages.)
-    const pick = bad.find((r) => r.at.length > 0) ?? bad.find((r) => r.stage !== 'vertex') ?? bad[0];
     const more = bad.filter((r) => r.stage !== 'vertex').length - 1;
-    CLOUD_GUARD.why = `a program of theirs failed on this card: ${rowWords(pick, deviceLimitsOf(this.renderer))}${more > 0 ? ` (and ${more} more of their programs)` : ''}`;
+    CLOUD_GUARD.why = `a program of theirs failed on this card: ${rowWords(rowSaying(bad), deviceLimitsOf(this.renderer))}${more > 0 ? ` (and ${more} more of their programs)` : ''}`;
     console.error(`[clouds] stood down, ${CLOUD_GUARD.why}; nothing is retried, and the sky is drawn without them until a reload`);
   }
 
@@ -4014,7 +4285,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
-    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES : undefined }, p.reads, p.variant);
+    const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES : undefined, hero: p.variant.hero === true ? HERO_RUN.shape!.picture : undefined }, p.reads, p.variant);
     const ga = make(a);
     const gb = make(b);
     const jobs: Promise<unknown>[] = [];
@@ -4144,6 +4415,10 @@ export class GpuCloudPass implements FxPass {
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
     // Step 6: the march's pair at the tier's light reads, swapped in once a pair built for them has landed.
     if (this.readsNext !== null || this.landed) this.followReads();
+    if (HERO_RUN.number > 0) this.followHero();
+    // (A hero storm is drawn by its own programs, landed, while the run has stood one near enough, in the frame our own storm steps aside.)
+    const hero = this.heroSet !== null && HERO_NOW[0] > 0.5 ? this.heroSet : null;
+    this.heroLast = hero !== null;
     if (output === null || !this.marchG || !this.compG || !this.resolveG || !this.motionG) return false;
     const r = ctx.renderer as Any;
     const u = CLOUD_U;
@@ -4190,13 +4465,13 @@ export class GpuCloudPass implements FxPass {
     // flight), each program's twin with the jump in its place.
     const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
-    const baking = this.bakeValid && this.bakeG !== null;
+    const baking = this.bakeValid && (hero !== null ? hero.bon : this.bakeG) !== null;
     // Row 24a's item 7: the calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and
     // compiled with its program.
-    const calm = MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
+    const calm = hero === null && MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
     this.calmLast = calm;
-    const march = (calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
-    const marchJ = jumping ? (calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump) : null;
+    const march = (hero !== null ? (baking ? hero.bon! : hero.on!) : calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
+    const marchJ = !jumping ? null : hero !== null ? (baking ? hero.bjon : hero.jon) : calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump;
     const drawn = marchJ ? marchJ.mesh : march;
     // Row 24a: the program probe's two programs drawn and read back first, where asked and built (debugging's alone).
     if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
@@ -4395,6 +4670,8 @@ export class GpuCloudPass implements FxPass {
       inside: { reach: +CLOUD_U.t11.w.toFixed(1), on: CLOUD_U.t11.w > 0 },
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
+      // A hero storm's programs: whether the last frame drew one, and whether they were made with the light bake's.
+      hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, bake: this.heroSet !== null ? this.heroSet.bake : null },
       // The high clouds' sheet: whether one stands, where, and its pictures' load.
       sheet: sheetReport(CLOUD_DRAW.drew),
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
@@ -4444,6 +4721,11 @@ export class GpuCloudPass implements FxPass {
       if (w && w !== g) w.material.dispose();
     }
     this.bakeC?.dispose();
+    // (A hero storm's programs, and none to draw until a pass has made its own; its picture stays with the shape loaded.)
+    for (const s of [this.heroSet, this.heroNext]) if (s !== null) this.dropHero(s, s.shape !== HERO_RUN.shape);
+    this.heroSet = null;
+    this.heroNext = null;
+    HERO_RUN.landed = 0;
     this.lightC?.dispose?.();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
@@ -4492,14 +4774,18 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
     if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, calm, jump }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump') return `${side}.${k}: no such field (reads, bake, calm, jump)`;
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump' && k !== 'hero') return `${side}.${k}: no such field (reads, bake, calm, jump, hero)`;
+    // A hero storm's program: only while one is drawn (its numbers are the frame's), and never the calm one.
+    if (s.hero !== undefined && typeof s.hero !== 'boolean') return `${side}.hero: true or false, not ${JSON.stringify(s.hero)}`;
+    if (s.hero === true && !(HERO_NOW[0] > 0.5)) return `${side}.hero: no hero storm is drawn now (clouds({ storm: { shape: 'large-storm' } }) stands one)`;
+    if (s.hero === true && s.calm === true) return `${side}.hero: a storm stands, so its program is never the calm one`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
     if (s.reads !== undefined && !Number.isFinite(s.reads)) return `${side}.reads: a number of light reads, not ${JSON.stringify(s.reads)}`;
     // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3).
     if (s.bake !== undefined && s.bake !== 0 && s.bake !== 1 && s.bake !== 2 && s.bake !== 3) return `${side}.bake: 0 (no bake) or its live steps 1, 2 or 3, not ${JSON.stringify(s.bake)}`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true };
+    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true, ...(s.hero === true ? { hero: true } : {}) };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     return out;
   };

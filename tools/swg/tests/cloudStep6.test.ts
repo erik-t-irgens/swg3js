@@ -82,8 +82,9 @@ const START = { ...T };
   const perFrame = follow.slice(0, follow.indexOf('  private readsQueued'));
   ok(!/marchGraph\(/.test(perFrame) && /setTimeout\(this\.startReadsLater, 0\);/.test(perFrame), "the frame only queues a new pair; it is built from a timer, outside the frame's calls (built inside them, the frame was left making 48 bytes ever after)");
   ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /for \(const into of \[this\.quarter, this\.whole\]\) \{/.test(follow) && /if \(!plainSame\) jobs\.push\(\.\.\.this\.compileBoth\(on\)\);/.test(follow) && /made\.landed = true;/.test(follow), 'the new program is compiled off the frame against both targets, as the first build does');
-  const render = now.slice(now.indexOf('  render(ctx: FxFrameContext'), now.indexOf('  render(ctx: FxFrameContext') + 600);
-  ok(/this\.followReads\(\);\n {4}if \(output === null/.test(render), 'each frame follows the count before the march draws');
+  const render = now.slice(now.indexOf('  render(ctx: FxFrameContext'), now.indexOf('  render(ctx: FxFrameContext') + 1000);
+  // (And after it a hero storm's own programs, kept at the same count: only while a made shape is loaded.)
+  ok(/this\.followReads\(\);\n {4}if \(HERO_RUN\.number > 0\) this\.followHero\(\);\n[^{}]*if \(output === null/.test(render), 'each frame follows the count before the march draws');
   ok(/CLOUD_READS\.ready = \(\) => cloudPassNow\(\)\?\.readsReady\(\) \?\? Promise\.resolve\(\);/.test(now), "the march's module hands the tier's curtain its wait");
   const main = src('src/main.ts');
   const curtain = main.slice(main.indexOf('  private async tierCurtain('), main.indexOf('  private queueEffects(): void'));

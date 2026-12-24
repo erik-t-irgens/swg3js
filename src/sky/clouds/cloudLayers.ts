@@ -975,6 +975,8 @@ const bandHi = new Float64Array(CLOUD_LAYER_MAX);
  * too, by `baseTerrain`.
  */
 export const BAND_UNDER = new Float64Array(1);
+/** The hero storm's own layer (its place in the stack, -1 none), its foot and its top (world y, `cloudHero.ts`' `HERO_REACH`): that layer's band holds it whole. */
+export const BAND_HERO = Float64Array.of(-1, 0, 0);
 export function packBands(stack: Float32Array, count: number, out: Float32Array, tops?: Float64Array | null): number {
   const V = CLOUD_LAYER_VEC4 * 4;
   let n = 0;
@@ -984,8 +986,12 @@ export function packBands(stack: Float32Array, count: number, out: Float32Array,
     if (!(stack[o + STACK_COUNT] > 0) || !(stack[o + STACK_DENSITY] > 0) || stack[o + STACK_MARK] > 0.5) continue;
     // Insertion by base, in place.
     let j = n;
-    const lo = stack[o] - below;
-    const hi = tops ? tops[i] : stack[o + 1];
+    let lo = stack[o] - below;
+    let hi = tops ? tops[i] : stack[o + 1];
+    if (i === BAND_HERO[0]) {
+      if (BAND_HERO[1] < lo) lo = BAND_HERO[1];
+      if (BAND_HERO[2] > hi) hi = BAND_HERO[2];
+    }
     while (j > 0 && bandLo[j - 1] > lo) {
       bandLo[j] = bandLo[j - 1];
       bandHi[j] = bandHi[j - 1];

@@ -285,8 +285,9 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it.)
-  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));') && march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
+  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it. Its heights are the layer's own, opened to a hero storm's in
+  // the hero's own layer and program alone.)
+  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));') && march.includes('const span = layerSpanOf(Q, heroIn(R, Q, hiL, li), s0, R.t11.x);') && march.includes('const lo = s0.x.sub(under);\n  if (on === null) return { lo, top: s0.y };') &&march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
   ok(march.includes('const a1 = min(max(ta, tb), rb);') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }

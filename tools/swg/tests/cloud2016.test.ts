@@ -79,11 +79,12 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/const jit = select\(TR\.w\.greaterThan\(0\.5\), fract\(float\(blue\.load\(ivec2\(tp\.x\.mod\(BLUE_SIZE\), tp\.y\.mod\(BLUE_SIZE\)\)\)\.x\)\.add\(TR\.z\)\), float\(0\.5\)\)\.toVar\('swgCloudJit'\);/.test(graph) && /textures: \{ depth, curl, blue, see \}/.test(graph), "the far steps' fraction is the pixel's blue-noise value moved on by the far phase, wrapped to one (the step's middle with `jitter` off), its mask a picture of the program's");
   {
     // Every reader of the far fraction (the trap of the moving phase: the skip must still draw the march's picture to the byte). The
-    // graph declares `jit` once; every far step's lead, the dry loop's and the march's, reads it, and nothing else reads `tr.z`.
+    // graph declares `jit` once; every far step's lead, the dry loop's and the march's, reads it, and nothing else reads `tr.z`. (A hero storm's program
+    // reads it once more, at the sample itself, for the step its shape's copy is picked by: the same variable, so the skip lands on the same copy.)
     const leads = [...code.matchAll(/select\((\w+), (\w+), steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)/g)].map((m) => `${m[1]}:${m[2]}`);
     const jitDecl = (code.match(/const jit = /g) ?? []).length;
     const jitReads = (code.match(/\bjit\b/g) ?? []).length - jitDecl;
-    ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 2 && (code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}), and the far phase by it alone`);
+    ok(jitDecl === 1 && leads.join() === 'farD:jit,far:jit' && jitReads === 3 && /const stepH = R\.hero === undefined \? null : float\(heroStepOf\(HERO_NODE, dsNow, jit\)\)\.toVar\('swgHeroStep'\);/.test(code) &&(code.match(/TR\.z/g) ?? []).length === 1 && /const leadD = lenD\.mul\(select\(farD, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudDryLead'\);/.test(code) && /const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);/.test(code), `the far fraction is one variable, read by the skip's dry far steps and the march's far steps alone (${leads.join(', ')}; and by a hero storm's program for its shape's copy), and the far phase by it alone`);
   }
   ok(/t0\.w = T\.grow;/.test(march) && /u\.t1\.x = T\.farSteps;/.test(march) && /u\.t14\.y = sc \* T\.nearStep;/.test(march) && /u\.t14\.z = sc \* T\.farStep;/.test(march), "the writer hands the card the far steps' share (unscaled), their count, and their shortest and longest times the scale");
   ok(CLOUD_TUNE.grow === 0.016 && CLOUD_TUNE.nearStep === 30 && CLOUD_TUNE.farStep === 900 && CLOUD_TUNE.farSteps === 128 && TUNE_MOD.FAR_STEPS_MOST === 128 && CLOUD_TUNE_RANGE.farSteps[1] === TUNE_MOD.FAR_STEPS_MOST, "the far steps' starts: his eye's 1.6% (re-pinned from 2.5%), 30 m and 900 m, 128 of them at most, all the loop is built for");
@@ -156,7 +157,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);/.test(loop) && /If\(t\.lessThan\(bandEnd\), \(\) => \{\n\s*Break\(\);/.test(loop), "a gap between bands is jumped: the step's rest carried into the next band, at no step's cost");
   ok(/u\.t0\.y|t0\.y = sc \* T\.evenReach;/.test(march) && /t0\.z = T\.startShare;/.test(march) && /t1\.w = T\.minTransmittance;/.test(march), "the writer hands the card the 12 km times the scale, the start share (a share of the step, unscaled), and the exit");
   const densCalls = loop.match(/\bdens\(/g) ?? [];
-  ok(densCalls.length === 1 && /const d = vec4\(dens\(p, y\)\)/.test(loop), `one full density call a step (${densCalls.length})`);
+  // (Written twice in one statement: a hero storm's program hands it the step besides, every other program does not. A program makes the one or the other.)
+  ok(densCalls.length === 2 && /const d = vec4\(stepH === null \? dens\(p, y\) : dens\(p, y, stepH\)\)/.test(loop), `one full density call a step (one of the ${densCalls.length} written)`);
   ok(/If\(sig\.greaterThan\(1e-7\), \(\) => \{/.test(loop) && loop.indexOf('If(sig.greaterThan(1e-7)') < loop.indexOf('const e = exp(sig.mul(cut).negate())') && loop.includes('stepLightOf(LIGHT_NODE, S, sig, cut)'), 'lit only where the density is not nought, the light and the extinction inside, each over the step the sample stands for (cut at the scene\'s surface: `cloudCabin.test.ts`)');
   ok(!/\bgrow\b|clOn|clBase|spent|halvings|EDGE_SEARCH|sfWas|sfLast|clEmpty|clIn\b|cloudStepOf|clearStrideOf|T12|T16|T7\b/.test(code), 'no growth, no walk, no search: none of their names is left in the graph');
   const declared = [...beforeLoop.matchAll(/const (\w+) = [^;]*?\.toVar\('swgCloud\w+'\);/g)].map((m) => m[1]);
@@ -1878,7 +1880,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   // it build none of it.)
   ok(!/stormGateAt|R\.gate|ungated|MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES/.test(bare('sky/clouds/cloudMarch.ts')), 'the storm light gate and the debugging builds stay gone');
   ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance stays gone");
-  ok(/const march = \(calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin');
+  ok(/const march = \(hero !== null \? \(baking \? hero\.bon! : hero\.on!\) : calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin (and a hero storm\'s own two while one stands)');
   const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
   ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
   // (The skip, at the most steps, his 256, always on, on foot and in flight: no way and no menu of ways.)

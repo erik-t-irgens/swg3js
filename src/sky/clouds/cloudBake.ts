@@ -346,6 +346,14 @@ export function bakeFrame(): void {
   O[5] = next / n;
 }
 
+/**
+ * The room the grids keep for a hero storm (`cloudHeroRun.ts`' `heroRoomInto` writes it each frame): [0] 1 while a made shape is loaded on a world that can hold
+ * storms, [1] the lowest foot and [2] the highest top such a storm could stand with (world y). Kept from the loading on, whether or not one stands, so the grids'
+ * floor and stretch move once and never as a storm comes or goes: each move starts them again, four seconds of the plainer light. Nought with no shape loaded:
+ * the grids are then as they are without any of this.
+ */
+export const BAKE_ROOM = new Float64Array(3);
+
 /** Back to the start (an arrival's, a test's): no camera held, nothing swept, invalid. */
 export function bakeReset(): void {
   BAKE_STATE[1] = 0;
@@ -404,6 +412,11 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
     I[19] = sheet;
     lo = CLOUD_SCALE[1];
     hi = lo;
+  }
+  // (And the room of a hero storm that may come, whether or not one stands: its foot may lie under every band's bottom, its top over every layer's.)
+  if (BAKE_ROOM[0] > 0.5) {
+    if (BAKE_ROOM[1] < lo) lo = BAKE_ROOM[1];
+    if (BAKE_ROOM[2] > hi) hi = BAKE_ROOM[2];
   }
   const cellF = BAKE_GRIDS.far.cell * (I[4] > 0 ? I[4] : 1);
   I[5] = Math.floor(lo / cellF) * cellF;

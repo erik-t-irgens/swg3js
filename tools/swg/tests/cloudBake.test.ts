@@ -325,7 +325,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     light.set(0.6, 0.64, 0.48, light.w);
     const step = (MA.GpuCloudPass.prototype as Any).bakeStep as (ctx: Any) => boolean;
     // (The stand-in's computes run the cadence as the bake's own frame does, CloudBake.frame, and answer the grids' valid flag.)
-    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const ctx: Any = { camera: { position: { x: 1000.5, y: 40, z: 2000.5 } }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const tick = (o: { cut?: boolean; jump?: boolean; skip?: number; stood?: boolean } = {}): boolean => {
       const skip = o.skip ?? 0;
@@ -566,7 +566,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   }
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
-  ok(/const baking = this\.bakeValid && this\.bakeG !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
+  ok(/const baking = this\.bakeValid && \(hero !== null \? hero\.bon : this\.bakeG\) !== null;/.test(now),"the bake's program is drawn only while its grids are whole, today's meanwhile");
   // Row 24a's close: the quick first sweep's wiring, the app's frame saying whether the screen stands, the bake's frame baking whole on
   // the cadence's word, and the settle waiting for it within its bound, drawing a frame each time it looks.
   const app = src('src/main.ts').replace(/\r\n/g, '\n');
@@ -781,7 +781,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fly = (M: Any, o: { vx?: number; vz?: number; ground?: boolean } = {}) => {
     M.CLOUD_U.light.set(0.6, 0.64, 0.48, M.CLOUD_U.light.w);
     const step = M.GpuCloudPass.prototype.bakeStep as (ctx: Any) => boolean;
-    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const pos = { x: 1234.567, y: 40, z: -2345.678 };
     const ctx: Any = { camera: { position: pos }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const px = GRIDS.map(() => new Float64Array(N * N));

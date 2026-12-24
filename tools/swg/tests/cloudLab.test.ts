@@ -690,7 +690,7 @@ const ok = (what: string) => {
   // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
   // (Step 6b: the clouds giving way under load, a group of the one list's, before the march.)
   // (Row 24a's close: the clouds' shadows, a group of the one list's after the march, beside the light bake's switch, its last dials.)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the guard against a stuck frame, the march, the clouds' shadows (row 24a's close)");
+  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The hero storm', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the hero storm, the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the guard against a stuck frame, the march, the clouds' shadows (row 24a's close)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
@@ -950,15 +950,107 @@ const ok = (what: string) => {
     grow.onchange!();
     const lingerNow = unitOf('tune.storms.linger');
     assert.equal(lingerNow, `${Math.round((20 * STORM_TUNE.linger) / (STORM_TUNE.grow + STORM_TUNE.rainOut + STORM_TUNE.linger))} min at 20`, `moving one part moves the others' minutes (${lingerNow})`);
-    // A storm stood from the console while the lab is open (not by Storm here): Keep this sky lets it go as the lab closes.
+    // A storm stood by hand: the same buttons on the Storms tab and the hero storm's. Shape picks whose it is, Stand it where; nothing is stood by a pick alone.
+    const press = (label: string): void => {
+      const b = box.all().find((e) => e.tagName === 'BUTTON' && e.textContent === label);
+      assert.ok(b, `a button "${label}" on ${L.dialGroup}`);
+      b!.onclick!();
+    };
+    const lit = (): string[] => box.all().filter((e) => e.tagName === 'BUTTON' && e.classList.contains('clab-on')).map((e) => e.textContent);
+    const rowOf = (t: string): string[] => box.all().filter((e) => e.tagName === 'BUTTON').map((e) => e.textContent).filter((w) => w.includes(t));
+    // (The stage of the Storm type here, which holds a storm layer of its own; a sky with none, after.)
+    const typeWas = L.state.type as string;
+    L.state.type = 'cumulonimbus';
+    for (const tab of ['Storms', 'The hero storm']) {
+      STORM_STAND.fill(0);
+      L.stormShape = 0;
+      L.dialGroup = tab;
+      L.renderDials();
+      assert.deepEqual([rowOf('Our own'), rowOf('Large'), rowOf('ahead'), rowOf('Overhead'), rowOf('Let it go')], [['Our own'], ['Large storm'], ['20 km ahead', '40 km ahead', '80 km ahead'], ['Overhead'], ['Let it go']], `${tab}: Shape, Stand it and Let it go`);
+      assert.equal(L.stormLine.textContent, 'No storm stands by hand.');
+      const words = box.all().map((e) => e.textContent);
+      if (tab === 'The hero storm') assert.ok(words.indexOf('Shape') < words.indexOf('Whose tower') && words.indexOf('Whose tower') > 0, "the hero storm's sliders show nothing until one stands, so its buttons come first");
+      asked.length = 0;
+      press('Large storm');
+      assert.ok(asked.length === 0 && lit().includes('Large storm'), 'a shape picked with none standing stands none');
+      press('40 km ahead');
+      assert.deepEqual(asked.pop(), { storm: { km: 40, age: 0.35, shape: 'large-storm' } }, 'it is stood 40 km the way the camera looks, in the shape picked, at Storm age');
+      // (The console answers here by a stand-in: the storm's own record written as `standStorm` writes it.)
+      STORM_STAND.set([1, 2, 0, 0, 0.35, 1, 0, 1]);
+      L.renderDials();
+      assert.ok(/^Our own storm stands: /.test(L.stormLine.textContent) && lit().includes('40 km ahead') && lit().includes('Large storm'), `until its programs land the line says what stands meanwhile (${L.stormLine.textContent})`);
+      press('Our own');
+      assert.deepEqual(asked.pop(), { storm: { at: 'there', age: 0.35 } }, 'another shape picked while one stands takes its place');
+      STORM_STAND[7] = 0;
+      L.renderDials();
+      assert.equal(L.stormLine.textContent, 'Our own storm stands.');
+      press('Overhead');
+      assert.deepEqual(asked.pop(), { storm: { km: 0, age: 0.35 } });
+      L.knobs.get('lab.storm.age').set(0.6);
+      assert.equal(STORM_STAND[4], 0.6, 'Storm age moves the storm that stands');
+      L.knobs.get('lab.storm.age').set(0.35);
+      press('Let it go');
+      assert.deepEqual(asked.pop(), { storm: null });
+    }
+    // Over a sky with no storm layer (the lab opens on cumulus) the buttons work by themselves: a storm layer of the lab's own is laid after the type's, with no
+    // cloud of its own and no storm born at any level, and the storm stood in it once the run has read it.
+    {
+      const { STORM_IN, STORM_IN_FLOATS, stormLayerRowsInto } = await import('../../../src/sky/clouds/cloudStormTable.ts');
+      const { STORM_ONLY } = await import('../../../src/sky/clouds/cloudStorm.ts');
+      const { cleanLayer } = await import('../../../src/sky/clouds/cloudLayers.ts');
+      const { labSky } = await import('../../../src/lab/labMath.ts');
+      L.state.type = 'cumulus';
+      STORM_STAND.fill(0);
+      L.renderDials();
+      asked.length = 0;
+      press('20 km ahead');
+      while (L.busy) await new Promise((r) => setImmediate(r));
+      const laid = asked.find((o) => (o as Any).layers) as { layers: Any[] };
+      assert.deepEqual([asked.indexOf(laid), laid.layers.map((l) => l.types), asked.filter((o) => 'storm' in (o as Any))], [0, [['cumulus'], ['cumulonimbus']], [{ storm: { km: 20, age: 0.35 } }]], 'the storm layer first, then the storm');
+      assert.deepEqual(laid.layers[0], labLayer(labTypeOf('cumulus')), "the stage's own cloud is as it was");
+      const deck = cleanLayer(laid.layers[1], null);
+      const was = [...STORM_IN];
+      stormLayerRowsInto(deck, 1);
+      const row = STORM_IN.subarray(STORM_IN_FLOATS, 2 * STORM_IN_FLOATS);
+      assert.ok(STORM_ONLY[1] === 1 && row[0] === 1 && row.subarray(8, 13).every((v) => v === 0), 'it is drawn by its storms alone, may hold one, and none is born there at any level');
+      STORM_IN.set(was);
+      STORM_ONLY[1] = 0;
+      // It is laid once, stays with the storm as the type changes, and goes with it; never kept with a sky, and never laid with no storm.
+      STORM_STAND.set([1, 1, 0, 0, 0.35, 1, 0, 0]);
+      L.renderDials();
+      asked.length = 0;
+      press('40 km ahead');
+      assert.deepEqual(asked, [{ storm: { km: 40, age: 0.35 } }], 'one standing already: only its place moves');
+      const skies = async (type: string): Promise<unknown[]> => {
+        L.state.type = type;
+        L.stepGen = L.gen;
+        asked.length = 0;
+        await L.layType();
+        return asked.map((o) => ('storm' in (o as Any) ? 'storm let go' : (o as { layers: Any[] }).layers.map((l) => l.types[0]).join(' and ')));
+      };
+      assert.deepEqual(await skies('stratus'), ['stratus and cumulonimbus'], 'another type: the storm stays in its layer');
+      assert.deepEqual(await skies('cumulonimbus'), ['storm let go', 'cumulonimbus'], 'the Storm type is its own storm layer: the storm goes');
+      STORM_STAND.fill(0);
+      assert.deepEqual(await skies('cumulus'), ['cumulus'], 'none standing: the type alone');
+      assert.equal(L.keptSkyNow().layers.length, 1, 'a kept sky has no storm layer of the lab\'s');
+      assert.equal(labSky(labLayer(labTypeOf('cumulonimbus')), true).length, 1);
+      L.state.type = typeWas;
+      L.renderDials();
+    }
+    // The hero's dials are never kept with a sky, though every other tab's are; Copy line has them.
+    const { HERO_TUNE } = await import('../../../src/sky/clouds/cloudHero.ts');
+    set.groups.flatMap((x) => x.dials).filter((d): d is Dial & { kind: 'number' } => d.key === 'tune.hero.carving').forEach((d) => d.set(0.4));
+    assert.ok(HERO_TUNE.carving === 0.4 && L.keptSkyNow().tune.hero === undefined && L.keptSkyNow().tune.storms?.life === 20 && L.dialLine().includes('hero: { carving: 0.4 }'), `the kept sky leaves the hero storm's dials out (${L.dialLine()})`);
+    HERO_TUNE.carving = 0.15;
+    // A storm stood from the console while the lab is open (not by its buttons): Keep this sky lets it go as the lab closes.
     STORM_STAND[0] = 1;
     asked.length = 0;
     L.closeLab(true);
     assert.ok(asked.some((o) => JSON.stringify(o) === '{"storm":null}'), `a storm stood from the console goes as the lab closes, Keep this sky too (${asked.map((o) => JSON.stringify(o)).slice(0, 6).join(' ')})`);
-    ok('storms tab minutes, a console storm at the close');
+    ok("storms tab minutes, the storm's shape and place, a console storm at the close");
   } finally {
     Object.assign(STORM_TUNE, STORM_START);
-    STORM_STAND[0] = 0;
+    STORM_STAND.set([0, 0, 0, 0, 0.3, 1, 0, 0]);
     PAGE.activeElement = null;
     PAGE.body.children = [];
     delete g.window;

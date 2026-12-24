@@ -30,6 +30,7 @@
 
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, type CloudTypeId } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
+import type { HeroCut } from './cloudHero.ts';
 import { SHIPPED_CUTS } from './cloudRecipeTables.ts';
 // Step 2's part A: the clouds' one scale, folded into the frame's offsets (`recipeFrameInto`).
 import { CLOUD_SCALE } from './cloudScale.ts';
@@ -1514,9 +1515,10 @@ export function newRecipeWired(): RecipeWired<number> {
  * The cut at a point of world height `y` in a place's column, WIRED as the march wires it (the view-ray sample's own density and its
  * light steps alike, `cloudMarch.ts`' `cutCloudNodes`): the point's share of the column, then his threshold, erosions and our anvil
  * against it (`recipeCutFrameOf`), from the place (`recipePlaceWiredOf`'s, or the two vectors it was handed in) and the cut's dials
- * `U`. Into `out`.
+ * `U`. `hero` a hero storm at the point (`cloudHero.ts`), worked by the caller at the point's own place, in its storm layer alone; with none
+ * handed, or its H nought, every number is the cut's without it, to the bit. Into `out`.
  */
-export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) => N, y: N, place: RecipePlace<N>, U: RecipeLanes<N>, out: RecipeWired<N>): RecipeWired<N> {
+export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) => N, y: N, place: RecipePlace<N>, U: RecipeLanes<N>, out: RecipeWired<N>, hero?: HeroCut<N>): RecipeWired<N> {
   const col = out.col;
   col.base = place.base;
   col.height = place.height;
@@ -1534,6 +1536,12 @@ export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) =
     eL = o.add(eL, o.mul(o.sub(U.rb.z, eL), an.A));
     eH = o.add(eH, o.mul(o.sub(U.rb.w, eH), an.A));
   }
+  // The hero storm: inside it the column runs from the base to its lid, and its own Carving and Wispy edges come in, all by H.
+  if (hero) {
+    col.height = keep('HeroC', coreMixOf(o, col.height, o.sub(hero.lid, place.base), hero.H));
+    eL = o.add(eL, o.mul(o.sub(hero.carve, eL), hero.H));
+    eH = o.add(eH, o.mul(o.sub(hero.wispy, eH), hero.H));
+  }
   recipeColumnAt(o, y, col);
   col.alt = keep('Alt', col.alt);
   col.below = keep('Below', col.below);
@@ -1550,6 +1558,8 @@ export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) =
     f.lean = o.add(f.lean, o.mul(an.A, o.mul(an.h, an.h)));
     f.anvilW = o.max(f.anvilW, an.A);
   }
+  // The hero's threshold, from one toward the calibrated cut of "Hero fill" by H, as the anvil's: the lower of the two stands.
+  if (hero) out.frame.threshold = o.min(out.frame.threshold, o.add(o.sub(o.k(1), hero.H), o.mul(hero.cut, hero.H)));
   return out;
 }
 

@@ -436,7 +436,7 @@ AIR.tables = keepTables;
   // ones.)
   ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; no walk adds to them)");
   // (The density is the cut's, `cutLayerOf`, for every layer.)
-  ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
+  ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL, stepH }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
 }
 
 // ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.3

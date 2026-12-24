@@ -23,7 +23,7 @@ import { dialMoved, dialNumber, dialState, dialUnit, movedLine, movedTree, onPag
 // The lab-and-menu build of 3 December: every slider's undo and reset (the planet viewer's way), one list of dials with the menu, the
 // place picked, and the sky kept for play.
 import { DIAL_HISTORY_TUNE, DialHistory, type HistoryChange, type HistoryState } from '../ui/dialHistory.ts';
-import { CLOUD_ADVANCED } from '../sky/clouds/cloudDials.ts';
+import { CLOUD_ADVANCED, HERO_GROUP } from '../sky/clouds/cloudDials.ts';
 import { keptSkyArgs, type KeptSky } from '../sky/clouds/cloudKeep.ts';
 import { PLANETS } from '../data/planets.ts';
 // Each type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab previews the
@@ -42,8 +42,9 @@ import {
   setSituationPreview,
   type SheetType,
 } from '../sky/clouds/cloudSheets.ts';
-// Step 3's part 2: the storm stood here (its age held, `clouds({ storm })`).
+// The storm stood by hand (`clouds({ storm })`): its record, the made shapes it may wear, and what stands of one.
 import { STORM_STAND } from '../sky/clouds/cloudStormTable.ts';
+import { HERO_SHAPES, heroReport } from '../sky/clouds/cloudHeroRun.ts';
 import { CLOUD_TYPE_WORDS, cloudTypeIndex } from '../sky/clouds/cloudLayers.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
 import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
@@ -78,6 +79,7 @@ import {
   labLightOf,
   labNumber,
   labPresetOf,
+  labSky,
   labTyped,
   labTypeOf,
   layIceLook,
@@ -195,7 +197,7 @@ export const LAB_OPTIONS: LabOption[] = [];
  * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
  * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'];
+export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', HERO_GROUP, 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'];
 
 /** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {
@@ -488,13 +490,14 @@ export class CloudLab {
   /**
    * The sky the lab stands now, kept for play (`cloudKeep.ts`): its stack (the type it laid, or a preset's mix, at its cover, base and
    * thickness) and every dial of its tabs standing off its start, the sheets among them, best possible's own dials left out (they
-   * go back as it closes). Null with no dials (no WebGPU clouds).
+   * go back as it closes) and the hero storm's (a storm stood by hand is the lab's own, and so are they). Null with no dials (no
+   * WebGPU clouds).
    */
   private keptSkyNow(): KeptSky | null {
     const set = this.host.cloudDials();
     if (!set) return null;
     const skip = this.bestKeys();
-    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: labGroupsOf(set).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
+    const only: DialSet = { helper: set.helper, shipped: set.shipped, groups: labGroupsOf(set).filter((g) => g.title !== HERO_GROUP).map((g) => ({ ...g, dials: g.dials.filter((d) => !skip.has(d.key)) })) };
     const tree = movedTree(only) as { tune?: Record<string, unknown> };
     const layer = labLayer(labTypeOf(this.state.type), this.layerOver());
     return { layers: [layer as unknown as Record<string, unknown>], tune: { ...(tree.tune ?? {}) } };
@@ -529,10 +532,10 @@ export class CloudLab {
     const d = D();
     if (this.bestBack) d.clouds({ tune: this.bestBack });
     this.bestBack = null;
-    // Step 3's part 2: a storm stood here (Storm here) is the lab's own: let go as it closes, never carried by Keep this sky. The check of
-    // step 3: and one stood from the console while the lab was open too (`clouds({ storm })`: cleared as the lab closes, the brief's rule).
-    if (this.stormStood || STORM_STAND[0] > 0.5) d.clouds({ storm: null });
-    this.stormStood = false;
+    // A storm stood by hand is the lab's own, whether by its buttons or from the console while it was open: let go as the lab closes, never carried
+    // by Keep this sky.
+    if (STORM_STAND[0] > 0.5) d.clouds({ storm: null });
+    this.stormLine = null;
     MATCH_HOLD.on = false;
     d.sky({ match: null });
     // The hour the lab held handed back (writing an hour holds the day; the lab's close long left it held, so the world stood at the
@@ -609,6 +612,8 @@ export class CloudLab {
   private async travel(world: string): Promise<void> {
     this.say(`travelling to ${world}`);
     MATCH_HOLD.on = false;
+    // (A storm stood by hand stays behind: its place is this world's.)
+    if (STORM_STAND[0] > 0.5) D().clouds({ storm: null });
     D().travel(world);
     const t0 = performance.now();
     let seen = false;
@@ -685,7 +690,11 @@ export class CloudLab {
   private async layType(): Promise<void> {
     this.live();
     const t = labTypeOf(this.state.type);
-    D().clouds({ layers: [labLayer(t, this.layerOver())], level: 0, now: true });
+    // A storm stood by hand stays while the new sky holds its layer where the last one did (the lab's own storm layer after any type without one); the
+    // Storm type and the mixes with storms in them are their own storm layer, so it is let go between those and the rest.
+    const sky = labSky(labLayer(t, this.layerOver()), STORM_STAND[0] > 0.5);
+    if (STORM_STAND[0] > 0.5 && sky.findIndex((l) => l.types.includes('cumulonimbus')) !== STORM_STAND[1]) D().clouds({ storm: null });
+    D().clouds({ layers: sky, level: 0, now: true });
     this.say(`laying ${t.label.toLowerCase()} and waiting for the clouds`);
     const t0 = performance.now();
     while (performance.now() - t0 < 60_000) {
@@ -987,6 +996,7 @@ export class CloudLab {
       }
       if (this.frameLine && t >= this.nextLine) {
         this.nextLine = t + 500;
+        if (this.stormLine) this.stormLine.textContent = this.stormWords();
         const dist = Math.round(Math.sqrt((this.pose.x - this.subject.x) ** 2 + (this.pose.z - this.subject.z) ** 2));
         this.frameLine.textContent = `frame ${this.frameMs.toFixed(1)} ms · ${(dist / 1000).toFixed(1)} km from the subject · camera ${Math.round(this.pose.y)} m · flying ${Math.round(this.fly.speed)} m/s (wheel)`;
       }
@@ -1623,38 +1633,87 @@ export class CloudLab {
     if (g.group.note) box.appendChild(el('div', 'clab-note', g.group.note));
     const best = this.bestKeys();
     if (g.group.dials.some((d) => best.has(d.key))) box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
+    // (The hero storm's sliders show nothing until one is stood, so its buttons come first there; the Storms tab's sliders are every storm's, the one by hand after them.)
+    if (g.id === HERO_GROUP) {
+      this.drawStormHere(box);
+      box.appendChild(el('h3', '', 'Its sliders'));
+    }
     for (const d of g.group.dials) box.appendChild(this.dialRow(d));
     if (g.id === 'Storms') this.drawStormHere(box);
   }
 
-  /** Step 3's part 2: a storm stood by hand in the lab (`clouds({ storm })`): the lab's own, let go as the lab closes. */
-  private stormStood = false;
+  /** A storm stood by hand in the lab (`clouds({ storm })`): the shape picked (0 our own, else its number in `HERO_SHAPES`), where it was stood, its age. The lab's own, let go as the lab closes. */
+  private stormShape = 0;
+  private stormAt = '';
   private stormAge = 0.35;
+  private stormLine: HTMLElement | null = null;
   private drawStormHere(box: HTMLElement): void {
+    const stood = STORM_STAND[0] > 0.5;
+    if (stood) this.stormShape = STORM_STAND[7];
     box.appendChild(el('h3', '', 'In the lab alone'));
-    box.appendChild(el('div', 'clab-note', "Storm here stands one storm where you stand, in the first layer holding cumulonimbus, held at Storm age (a share of its life: 0 just born, about 0.15 still growing at the starts, 0.35 mature, 0.6 raining out, 0.85 lingering). It drifts with its clouds, it is the lab's own (let go as you leave, never kept with the sky), and Let it go lets it go now."));
-    const row = el('div', 'clab-row');
-    const here = el('button', 'clab-b', this.stormStood ? 'Storm here again' : 'Storm here');
-    here.title = 'stand one storm where you stand, held at the age below';
-    here.onclick = () => {
-      const r = D().clouds({ storm: { at: 'here', age: this.stormAge } }) as { said?: string[] };
-      this.stormStood = !(r.said ?? []).some((s) => /^storm: /.test(s));
-      this.say((r.said ?? []).join('; ') || 'a storm stood here');
-      this.renderDials();
-    };
-    row.appendChild(here);
+    box.appendChild(el('div', 'clab-note', "One storm stood by hand, beside whatever cloud is on the stage. Shape is whose shape it wears; Stand it is where; Storm age holds it at a moment of its life (a made shape stands full grown at every age as yet). Another shape picked while one stands takes its place, so the two can be compared. It drifts with its clouds, and it is the lab's own: let go as you leave, never kept with the sky."));
+    box.appendChild(el('div', 'clab-label', 'Shape'));
+    const shapes = HERO_SHAPES.map((s, i) => {
+      const name = s.words.replace(/^the /, '');
+      return { id: String(i + 1), label: name[0].toUpperCase() + name.slice(1), note: `${s.words}, made outside the game; where its file is not on this computer our own storm stands in its place, and the line below says so` };
+    });
+    box.appendChild(this.buttons([{ id: '0', label: 'Our own', note: "the game's own storm" }, ...shapes], String(this.stormShape), (v) => {
+      this.stormShape = Number(v);
+      if (stood) this.standStorm({ at: 'there' });
+      else this.renderDials();
+    }));
+    box.appendChild(el('div', 'clab-label', 'Stand it'));
+    const row = this.buttons(
+      [{ id: '0', label: 'Overhead', note: 'over the camera' }, ...[20, 40, 80].map((km) => ({ id: String(km), label: `${km} km ahead`, note: `${km} km off, the way the camera looks now` }))],
+      stood ? this.stormAt : '',
+      (v) => {
+        this.stormAt = v;
+        this.standStorm({ km: Number(v) });
+      },
+    );
     const go = el('button', 'clab-b', 'Let it go');
-    go.title = 'the storm stood here let go';
+    go.title = 'the storm stood by hand let go';
     go.onclick = () => {
       D().clouds({ storm: null });
-      this.stormStood = false;
-      this.say('the storm stood here let go');
+      this.say('the storm stood by hand let go');
       this.renderDials();
     };
     row.appendChild(go);
     box.appendChild(row);
+    this.stormLine = el('div', 'clab-note', this.stormWords());
+    box.appendChild(this.stormLine);
     const knob = this.knobs.get('lab.storm.age')!;
-    box.appendChild(this.slider('Storm age', 'how far through its life the storm stood here is held: 0 just born (its top low), 0.35 mature (its top at the ceiling), 0.6 raining out, 0.85 lingering (its anvil alone, after part 5); a share of the life, so it means the same at any Storm lifetime', 0, 0.999, 0.001, () => knob.get(), (v) => knob.set(v), { key: 'lab.storm.age' }));
+    box.appendChild(this.slider('Storm age', 'how far through its life the storm stood by hand is held: 0 just born (its top low), 0.15 still growing at the starts, 0.35 mature (its top at the ceiling), 0.6 raining out, 0.85 lingering (its anvil alone); a share of the life, so it means the same at any Storm lifetime', 0, 0.999, 0.001, () => knob.get(), (v) => knob.set(v), { key: 'lab.storm.age' }));
+  }
+
+  /** Stands the storm by hand in the shape picked, at the age held, and says what came of it; over a sky with no storm layer, the lab's own laid first (`labSky`). */
+  private standStorm(where: Record<string, unknown>): void {
+    const ask = (): void => {
+      const shape = HERO_SHAPES[this.stormShape - 1];
+      const r = D().clouds({ storm: { ...where, age: this.stormAge, ...(shape ? { shape: shape.id } : {}) } }) as { said?: string[] };
+      this.say((r.said ?? []).join('; '));
+      this.renderDials();
+    };
+    const layer = labLayer(labTypeOf(this.state.type), this.layerOver());
+    const sky = labSky(layer, true);
+    if (STORM_STAND[0] > 0.5 || sky.length === 1) ask();
+    else
+      void this.run('standing the storm', async () => {
+        D().clouds({ layers: sky, now: true });
+        // (The run reads a new sky at its next frame; a storm is stood in a layer it has read.)
+        await frames(3);
+        this.live();
+        ask();
+      });
+  }
+
+  /** What stands by hand now, in words: a made shape is fetched and its programs made after it is asked for, our own storm standing meanwhile. */
+  private stormWords(): string {
+    if (!(STORM_STAND[0] > 0.5)) return 'No storm stands by hand.';
+    const shape = HERO_SHAPES[STORM_STAND[7] - 1];
+    if (!shape) return 'Our own storm stands.';
+    const r = heroReport();
+    return r.drawn ? `${shape.words[0].toUpperCase()}${shape.words.slice(1)} stands, ${String(r.km)} km off.` : `Our own storm stands: ${String(r.why)}.`;
   }
 
   private dialRow(d: Dial): HTMLElement {
@@ -1852,11 +1911,11 @@ export class CloudLab {
     for (let i = 0; i < SITUATIONS.length; i++) {
       k(`lab.strength.${SITUATIONS[i]}`, () => SHEET_STRENGTH.preview[i], (v) => setSituationPreview({ [SITUATIONS[i]]: v }, false, true), () => 0);
     }
-    // Step 3's part 2: the age the storm stood here is held at (moving it moves a storm stood already).
+    // The age the storm stood by hand is held at (moving it moves a storm stood already).
     k('lab.storm.age', () => this.stormAge, (v) => {
       this.stormAge = v;
       // The stood storm keeps its place and takes the age at its next frame (the table reads the age it is held at each frame).
-      if (this.stormStood) STORM_STAND[4] = Math.min(0.999, Math.max(0, v));
+      if (STORM_STAND[0] > 0.5) STORM_STAND[4] = Math.min(0.999, Math.max(0, v));
     }, () => 0.35);
   }
 

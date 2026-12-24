@@ -95,8 +95,21 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
     const theirs = BC.cloudFailures(BC.programCensus(rendererOf([cloudOwn]), lim));
     ok(vRow.name === 'fx.gpu.clouds.march' && vRow.program === 'lit.ground' && BC.cloudFailures(rs).length === 0 && theirs.length === 2 && theirs.every((x) => x.program === 'fx.gpu.clouds.march'), `a failed program is the clouds' by its own name (its fragment's), never by a vertex stage it shares: another's failure under their vertex name is not theirs (${BC.cloudFailures(rs).length}), theirs under another's vertex name is (${theirs.length} rows)`);
   }
+  // A hero storm's own programs are named apart (`-hero`): one refused is the hero's failure and never the clouds', and neither is a cloud's the hero's.
+  {
+    const node = { name: '' };
+    const dens = program('', stage(16, 13, 1), true, true);
+    const rh: Any = rendererOf([program('fx.gpu.clouds.march', stage(12, 9, 3)), program('fx.gpu.clouds.march-hero', stage(15, 12, 3), true), program('fx.gpu.clouds.march-hero', stage(13, 10, 3)), dens]);
+    rh._pipelines.data = { get: (k: object) => (k === node ? { pipeline: dens } : undefined), has: (k: object) => k === node };
+    BC.markCloudComputes([node], 'bake-hero');
+    const rs = BC.programCensus(rh, lim);
+    const hero = BC.heroFailures(rs);
+    const plain = BC.programCensus(rendererOf([program('fx.gpu.clouds.march', stage(17, 15, 3), true)]), lim);
+    ok(BC.cloudFailures(rs).length === 0 && hero.length === 3 && hero.every((x) => x.program.endsWith('-hero')) && hero.some((x) => x.program === 'fx.gpu.clouds.bake-hero') && BC.heroFailures(plain).length === 0 && BC.cloudFailures(plain).length === 2, `a hero storm's refused programs, its march's and its light bake's, are the hero's alone (${hero.map((x) => `${x.program} ${x.stage}`).join(', ')})`);
+    ok(BC.rowSaying(plain).at.includes('tex') && BC.rowSaying(hero).stage !== 'vertex', 'and the stage that says why is the one at a limit, else the one that is no vertex stage');
+  }
   // The start, before any census, is the march's count by its code: 12 textures and 9 samplers (the cabin wave's see-through layer the
-  // twelfth, a nearest picture with no sampler; the map's two slices on pages of the same two pictures since hero storm A), the bake's
+  // twelfth, a nearest picture with no sampler; the map's two slices on pages of the same two pictures), the bake's
   // program two more of each (its depths and its light, the clouds' shadows' soft edges): 14 textures of the 16 a device at WebGPU's
   // defaults grants, so two more pictures fit there and a third does not.
   const start = { ...BC.MARCH_BINDINGS };
@@ -194,7 +207,7 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   const read = words.map((w) => LIM.limitsHeldByAddress(w as string | null)).join();
   ok(read === 'true,true,true,false,false,false,false', `the switch is the address's gpuLimits=default alone (${read})`);
   LIM.keepWouldBeLimits({ maxSampledTexturesPerShaderStage: 32, maxStorageBuffersPerShaderStage: 10, maxSamplersPerShaderStage: 16 });
-  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (on the card the bake\'s program stood over the defaults until wave C2, the real failure; C2.4\'s census counted 16 textures, at them, and by its code it binds 14 since the map\'s two slices share their pictures)');
+  ok(LIM.GPU_LIMITS.held && LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage === 32 && MA.bakeFits(), 'held, the game is told what asking would have granted: the bake is built as if it fit (by its code it binds 14 textures, two under the defaults)');
   Object.assign(LIM.GPU_LIMITS, keep);
   const s = src('src/core/gpu/start.ts');
   ok((s.match(/limitsHeldByAddress\(/g) ?? []).length === 1 && s.indexOf('limitsHeldByAddress(') < s.indexOf('new WebGPURenderer(') && /const requiredLimits = held \? \{\} : limitsToAsk\(adapter\.limits\);/.test(s) && /if \(held\) \{\n\s*keepWouldBeLimits\(adapter\.limits\);/.test(s), 'the switch is read once at start, before the device is asked for, and costs one look at the address when absent');

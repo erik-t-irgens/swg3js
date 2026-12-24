@@ -795,7 +795,7 @@ const trace: number[] = [];
   Object.assign(T, keep);
   ok(was.every((w) => w === MA.bakeWantOf()) && [1, 2, 3].every((n) => MA.bakeVariantOf(n).bake === n), `the bake's program is its live steps alone, whatever the far part's strength (${was.join(', ')}): moving it builds nothing`);
   const probe = MA.cloudProgramsProbe({ a: {}, b: { bake: 3, long: true } }) as Any;
-  ok(probe.programs === 'refused' && /no such field \(reads, bake, calm, jump\)/.test(String(probe.why)), `the programs probe refuses \`long\` in words (${String(probe.why).slice(0, 80)})`);
+  ok(probe.programs === 'refused' && /no such field \(reads, bake, calm, jump, hero\)/.test(String(probe.why)), `the programs probe refuses \`long\` in words (${String(probe.why).slice(0, 80)})`);
   const groups = marchDialGroups();
   const shadows = groups.find((g) => g.title === CLOUD_SHADOWS_GROUP)!;
   const byKey = (key: string): Any => shadows.dials.find((d) => d.key === `tune.march.${key}`);

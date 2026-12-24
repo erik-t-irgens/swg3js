@@ -937,7 +937,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; the rule is the slots
   // and the warp alone, on foot and in flight alike.)
   ok(/u\.l12\.x = JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && !('WAY_SKIP' in TU), "the jump's lane is on, on foot and in flight, where the map's slots are valid and the warp within the borders");
-  ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = jumping \? \(calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump\) : null;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
+  ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = !jumping \? null : hero !== null \? \(baking \? hero\.bjon : hero\.jon\) : calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A

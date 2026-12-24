@@ -88,7 +88,9 @@ export const BAKE_LIGHT_WIDE = 3;
  * module; compiled off the frame (`compile`), dispatched only once landed (a compute drawn before it lands throws in the frame).
  */
 export class CloudBake {
-  readonly dens: Any;
+  /** The densities' compute drawn now: the plain one, or its twin with a hero storm in it (`hero`). */
+  dens: Any;
+  private readonly plainDens: Any;
   readonly depth: Any;
   /** The light's compute drawn now: the plain one, or its twin with the high clouds' sheet in the light's way (`sheet`). */
   light: Any;
@@ -102,6 +104,7 @@ export class CloudBake {
 
   constructor(dens: Any, depth: Any, light: Any, lightSheet: Any = null) {
     this.dens = dens;
+    this.plainDens = dens;
     this.depth = depth;
     this.light = light;
     this.lights = [light, lightSheet];
@@ -111,6 +114,13 @@ export class CloudBake {
   /** Which of the two the lines baked from now on are lit by: the sheet's twin while a sheet stands (`SHEET_NOW.on`). Both are compiled together. */
   sheet(on: boolean): void {
     this.light = on && this.lights[1] !== null ? this.lights[1] : this.lights[0];
+  }
+  /**
+   * Which densities the lines baked from now on are worked by: a hero storm's twin while one is drawn (made, compiled and let go of by the pass, with the hero's
+   * other programs), or the plain ones (null). Called in the frame that draws the hero's own program, so the light and the shade never miss the storm they belong to.
+   */
+  hero(dens: Any): void {
+    this.dens = dens !== null ? dens : this.plainDens;
   }
 
   /** The computes compiled off the frame; answers their landing. */
@@ -261,7 +271,7 @@ export class CloudBake {
   }
 
   dispose(): void {
-    this.dens.dispose?.();
+    this.plainDens.dispose?.();
     this.depth.dispose?.();
     for (const l of this.lights) l?.dispose?.();
   }

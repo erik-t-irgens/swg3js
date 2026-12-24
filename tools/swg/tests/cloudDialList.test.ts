@@ -33,7 +33,9 @@ import { SHEET_KEYS, SHEET_PAGE_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, chang
 import { SHEET_LOOK, SHEET_LOOK_RANGE } from '../../../src/sky/clouds/cirrusSheet.ts';
 import { KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
-import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
+import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
+import { HERO_SKIN, HERO_TUNE } from '../../../src/sky/clouds/cloudHero.ts';
+import { dialMoved, dialState, dialText, movedArgs, putDialState, resetDials, snapDial, type ChoiceDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { ARGS_MOST, evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
 import { CloudLab, LAB_DIAL_GROUPS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
@@ -108,6 +110,8 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
 }
 
 // ---- 3. every key the game reads reachable; what was taken out is read by nothing
+/** The hero storm's four that hold still at their starts, no storm growing, dying or turning in a made shape: in the rule, off the page. */
+const HERO_STILL = ['lidRound', 'erodes', 'banding', 'turns'];
 {
   const keys = new Set(set.groups.flatMap((g) => g.dials.map((d) => d.key)));
   const want: string[] = [
@@ -122,6 +126,8 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     // Step 3 (storms): the Storms tab, the switch and this world's ceiling among it.
     ...Object.keys(STORM_TUNE).map((k) => `tune.storms.${k}`),
     'tune.storms.ceiling',
+    // The hero storm's, but the four that hold still.
+    ...Object.keys(HERO_TUNE).filter((k) => !HERO_STILL.includes(k)).map((k) => `tune.hero.${k}`),
     // The fixer's of 3 December: each type's own row and the mix's soft borders, which the game reads (packed for the card, read by the
     // map, the mixes and a new layer) and no slider reached.
     ...CLOUD_TYPES.flatMap((t) => Object.keys(CLOUD_TYPE_TUNE[t]).map((k) => `tune.types.${t}.${k}`)),
@@ -170,6 +176,48 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   d.set(0.33);
   ok(RECIPE_TUNE.cumulusFrom === 0.33, "a type curve's slider sets his recipe's own number");
   d.set(RECIPE_START.cumulusFrom);
+}
+
+// ---- 3b. the hero storm's tab
+{
+  const HERO = HERO_TUNE as unknown as Record<string, number>;
+  const tab = set.groups.find((g) => g.title === 'The hero storm')!;
+  const was = { ...HERO_TUNE };
+  const at = (k: string) => tab.dials.find((d) => d.key === `tune.hero.${k}`)!;
+  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length - HERO_STILL.length && HERO_STILL.every((k) => !tab.dials.some((d) => d.key === `tune.hero.${k}`)), `the hero storm's tab stands after the Storms', ${tab.dials.length} dials: the four that hold still are not among them`);
+  const bad: string[] = [];
+  for (const d of tab.dials) {
+    if (dialMoved(set, d)) bad.push(`${d.key} moved before anything did`);
+    if (!/[Ss]tarts? (?:on|at)/.test(d.note)) bad.push(`${d.key} does not say its start`);
+    // The number its words give is the number it starts at (a start moved without its words would have him read the old one).
+    const told = d.kind === 'number' ? Number((/Starts at ([\d.,]*\d)/.exec(d.note)?.[1] ?? 'none').replace(/,/g, '')) : NaN;
+    if (d.kind === 'number' && told !== d.get()) bad.push(`${d.key} says it starts at ${told} and starts at ${d.get()}`);
+    if (d.kind === 'number' && (!/More, /.test(d.note) || snapDial(d.get(), d.min, d.max, d.step) !== d.get())) bad.push(`${d.key} does not say what more does, or starts off its step`);
+  }
+  ok(bad.length === 0, `each says its start, and each number what more of it does, standing on its slider's step (${bad.join('; ')})`);
+  // Moved by its own slider or button, it copies out as one console line, and that line puts the same numbers back.
+  (at('carving') as NumberDial).set(0.3);
+  (at('base') as ChoiceDial).set('our own');
+  (at('anvil') as ChoiceDial).set('none');
+  (at('leanDownwind') as ChoiceDial).set('off');
+  const line = movedArgs(set);
+  ok(HERO.carving === 0.3 && HERO.base === 0 && HERO.anvil === 2 && HERO.leanDownwind === 0 && line.includes("hero: { anvil: 'none', base: 'our own', carving: 0.3, leanDownwind: 'off' }"), `moved, they copy out as the console's line (${line})`);
+  Object.assign(HERO_TUNE, was);
+  const said = (cloudsDebug((evaluateArgs(line) as { args: unknown[] }).args[0]) as Any).said ?? [];
+  ok(HERO.carving === 0.3 && HERO.base === 0 && HERO.anvil === 2 && HERO.leanDownwind === 0 && !said.some((w: string) => /hero/.test(w)), 'and the line pasted back sets the same');
+  const refused = ((cloudsDebug({ tune: { hero: { carving: 7, tower: 'mine', wispy: 'much', height: 2, base: 1.5 } } }) as Any).said ?? []) as string[];
+  ok(HERO.carving === 1 && HERO.tower === 1 && HERO.wispy === was.wispy && HERO.base === 0 && ['hero.carving held to 1', `hero.tower: "mine" is not 'our own', 'made shape', 'none'`, 'hero.wispy: "much" is not a number', 'hero: "height" is not one of', 'hero.base: 1.5 is not'].every((w) => refused.some((s) => s.includes(w))), `past its range a number is held, and what it does not know is refused in words (${refused.join('; ').slice(0, 200)})`);
+  resetDials(set);
+  ok(Object.entries(was).every(([k, v]) => HERO[k] === v), "Reset all puts every one back");
+  // The two skins say so where the slider asks for more than the shape holds; before any shape is loaded they say nothing.
+  const skin = at('skinIn') as NumberDial;
+  HERO_SKIN.fill(0);
+  const quiet = dialText(skin);
+  HERO_SKIN.set([400, 700, 500, 900.4].map((v) => v * CLOUD_SCALE[0]));
+  const held = [dialText(skin), dialText(at('skinOut'))];
+  HERO_SKIN.set([800, 1100, 1000, 1200]);
+  ok(quiet === '1100 m' && held[0] === '1100 m · held to 900, the most the shape holds here' && held[1] === '800 m · held to 500, the most the shape holds here' && dialText(skin) === '1100 m', `the skins say when the shape holds less than they ask for (${held.join(' | ')})`);
+  HERO_SKIN.fill(0);
 }
 
 // ---- 4. the place list: the game's own

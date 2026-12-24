@@ -49,6 +49,7 @@ import {
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
 // Step 3: the Storms tab's dials.
 import { STORM_CEILING_RANGE, STORM_RANGE, STORM_TUNE, STORM_WORLD, stormPartMinutes, type StormDial } from './cloudStorm.ts';
+import { HERO_RANGE, HERO_SKIN, HERO_TUNE, PIECE_WORDS, type HeroDial } from './cloudHero.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -586,7 +587,7 @@ const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut
 
 /**
  * Step 3: the Storms tab (the lab's and the debug menu's, one group): the switch, this world's ceiling and the storms' life. The lab adds
- * its own two beside them, Storm here and Storm age (`clouds({ storm })`: one storm stood at a place and held at an age, the lab's own).
+ * its own beside them, Shape, Stand it and Storm age (`clouds({ storm })`: one storm stood at a place and held at an age, the lab's own).
  */
 export function stormDialGroup(): DialGroup {
   const dials: Dial[] = [
@@ -645,19 +646,68 @@ export function stormDialGroup(): DialGroup {
   };
 }
 
+/** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
+export const HERO_GROUP = 'The hero storm';
+/** The numbers on the tab, in its order. (The lid's roundness, the erosion, the banding and the slow turn hold still at their starts and have no slider: no storm grows, dies or turns in a made shape yet.) */
+const HERO_DIAL_ORDER = ['size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+/** Each dial's label, what it does with its start and why, and its unit. The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
+const HERO_WORDS: Record<'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
+  tower: ['Whose tower', "The storm's tower: the made shape's, our own storm's in the same place, or none (left out, so the anvil and the base can be looked at alone). It starts on the made shape. Moving it builds nothing."],
+  anvil: ['Whose anvil', "The storm's anvil: the made shape's, our own storm's, or none. It starts on the made shape. Moving it builds nothing."],
+  base: ['Whose base', "The low, broad skirt under the tower: the made shape's, our own storm's, or none. It starts on the made shape. Moving it builds nothing."],
+  size: ['Hero size', "How wide the whole storm is, times the shape as it was made. More, a wider storm; its height stays the world's (from the deck's base to the storm ceiling). Starts at 1, as it was made.", '×'],
+  anvilWidth: ['Hero anvil width', 'How wide the anvil is, times the shape as it was made. More, a broader anvil on the same tower. Starts at 1, as it was made.', '×'],
+  baseWidth: ['Hero base width', 'How wide the low skirt under the tower is, times the shape as it was made. More, a wider foot. Starts at 0.65: at 1 the skirt is as wide as the anvil, and from 40 km the storm stands like a mushroom.', '×'],
+  skinOut: ['Hero skin out (m)', "How far outside the tower's own skin our noise may still raise cloud. More, bigger and looser heads round it; less, a tighter tower. Starts at 800, with the skin in at 1,100: together they are deep enough for heads as big and round as our own heaps'.", 'm'],
+  skinIn: ['Hero skin in (m)', "How far inside its skin the tower is solid, so how deep our noise may bite into it. More, deeper folds between big heads; less, a smooth tower with small knobs and pits. Starts at 1,100: at 400 the tower was covered in small knobs.", 'm'],
+  fill: ['Hero fill', "How solid the storm's heart is. More, solid through; less, the noise opens holes in it. Starts at 1, whole."],
+  carving: ['Hero carving', "The storm's own Carving. More, deeper and sharper cuts between the heads; 0, the bare shape, which reads as packed sand. Starts at 0.15, half our own storms' (0.3), where the heads stood crisp and round."],
+  wispy: ['Hero wispy edges', "The storm's own Wispy edges. More, thinner and more torn edges; 0, none. Starts at 0.125, half our own storms' (0.25), judged in the same pictures as the carving."],
+  density: ['Hero density', "How thick the storm's cloud is to the light. More, darker inside and under it, with crisper edges; less, a lighter, softer storm. Starts at 1.6, our own storms'."],
+  turn: ['Hero turn (degrees)', 'The tower and the base turned from the way they stand; the anvil stays along the wind. More, turned further, to see another side of the shape. Starts at 0.', '°'],
+  leanDownwind: ['Tower leans with the wind', "On, the tower's own lean lies downwind, as a real tower's does; off, each storm stands turned its own way. Starts on."],
+  fullShape: ['Hero full shape', 'How far off the shape is still read in full before a coarser copy takes over. More, the small heads stay from farther off, at a higher cost. Starts at 2: the tower goes to its half copy about 25 km off, and at 1 its heads were gone by there.', '×'],
+};
+const heroSet = (k: HeroDial, v: number | string): string[] => CLOUDS_TUNE_HOOK.tune({ hero: { [k]: v } });
+function heroChoice(k: 'tower' | 'anvil' | 'base' | 'leanDownwind', choices: readonly string[], get: () => string): Dial {
+  const [label, note] = HERO_WORDS[k];
+  return { kind: 'choice', key: `tune.hero.${k}`, label, note, choices, get, set: (v: string) => heroSet(k, v) };
+}
+const pieceDial = (k: 'tower' | 'anvil' | 'base'): Dial => heroChoice(k, PIECE_WORDS, () => PIECE_WORDS[HERO_TUNE[k]]);
+/** What a skin's slider asks for past what the shape's bytes hold, said beside it (nothing is known before a shape is loaded). */
+function skinWords(v: number, most: number): string {
+  const holds = HERO_SKIN[most] / CLOUD_SCALE[0];
+  return holds > 0 && v > holds + 0.5 ? `held to ${Math.round(holds)}, the most the shape holds here` : '';
+}
+/** The hero storm's tab: whose each piece is, then its numbers. A storm that wears a made shape is stood by the lab's Shape and Stand it, or on the console (`clouds({ storm: { shape: 'large-storm', km: 40 } })`). */
+export function heroDialGroup(): DialGroup {
+  const numbers = HERO_DIAL_ORDER.map((k): NumberDial => {
+    const [label, note, unit] = HERO_WORDS[k];
+    const [min, max, step] = HERO_RANGE[k];
+    const text = k === 'skinOut' ? (v: number) => skinWords(v, 2) : k === 'skinIn' ? (v: number) => skinWords(v, 3) : undefined;
+    return { kind: 'number', key: `tune.hero.${k}`, label, note, min, max, step, unit: unit ?? '', get: () => HERO_TUNE[k], set: (v: number) => heroSet(k, v), ...(text ? { text } : {}) };
+  });
+  const lean = heroChoice('leanDownwind', ['on', 'off'], () => (HERO_TUNE.leanDownwind > 0.5 ? 'on' : 'off'));
+  return {
+    title: HERO_GROUP,
+    note: "A storm drawn by a shape made outside the game, in our own light, haze, shadow and wind. Nothing here shows until one is stood: the lab's Shape and Stand it, or the console. More is more. No slider here builds anything.",
+    dials: [pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
+  };
+}
+
 /** The group the debug menu adds after the shared list: what the game reads and the lab does not show (`cloudRun.ts`). */
 export const CLOUD_ADVANCED = 'Advanced';
 
 /**
  * THE one list of the clouds' dial groups, in the lab's order: the type curves, each type's sheets, the scale, the situations'
- * strengths, the storms, the light by depth, his recipe, the look, the give-way, the stuck frame's guard, the march and "Cloud shadows"
+ * strengths, the storms, the hero storm, the light by depth, his recipe, the look, the give-way, the stuck frame's guard, the march and "Cloud shadows"
  * (right after the march, whose last dials are the light bake's). The lab draws these as its tabs and the debug menu as its groups (with
  * Advanced after them), so labels, notes, order and ranges are one (`cloudDialList.test.ts` holds them equal). Made once a page by the
  * run (`cloudDialSet`), which reads what each shipped.
  */
 export function cloudDialGroups(): DialGroup[] {
   const [march, give, look, shadows, stuck] = marchDialGroups();
-  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, stuck, march, shadows];
+  return [typeCurveGroup(), sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), heroDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, stuck, march, shadows];
 }
 
 /**
