@@ -221,7 +221,7 @@ import { lendLayer } from './passLend.ts';
 import { coverChunk, coverFrom, FAR_TILE_TUNE, makeFarTileCut, writeKept, type FarTileCut } from './farTile.ts';
 import { GroundStands, GroundWait } from './groundWait.ts';
 import { refreshCascadeBoxes } from './bodyCull.ts';
-import { ShadowHold, ShadowMovers, listVehicleMovers, moverGroundInto, shadowCameraFar, type FarDepth } from './shadowCadence.ts';
+import { ShadowHold, ShadowMovers, listVehicleMovers, shadowCameraFar, type FarDepth } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, shadowSplitsVersion, softShare, splitBreaks } from './shadowSplits.ts';
 import { ShadowBatches, shadowBatchMaterial } from './shadowBatches.ts';
 import { createPlaceholderSpeeder } from '../vehicles/speeder';
@@ -1400,8 +1400,18 @@ export class World {
    * hold is bound to the cascades of three's `CSMShadowNode` and decided inside the render (`src/core/gpu/heldCsm.ts`).
    */
   readonly shadowHold = new ShadowHold();
-  /** This frame's fast movers, filled by the game after the shuttles are posed and before `updateShadows`. */
-  readonly shadowMovers = new ShadowMovers();
+  /**
+   * The ground a mover's shade ends on (`shadowMovers`): the cached ground, where the ground is drawn at all (not in space,
+   * nor where it is the client's empty punch-out), is the ground drawn (a patch of real elevation laid over a converted
+   * world stands in its place) and casts: only the detailed chunks do, the far tiles and the horizon's rings never.
+   */
+  private readonly castingGround = (x: number, z: number): number | null => {
+    if (this.planet.space || !this.chunkRoot.visible || (this.terrain.dem && this.terrain.swg)) return null;
+    const far = Math.max(Math.abs(Math.floor(x / CHUNK_SIZE) - this.streamPcx), Math.abs(Math.floor(z / CHUNK_SIZE) - this.streamPcz));
+    return far <= this.viewRadius ? this.groundAtCached(x, z) : null;
+  };
+  /** This frame's movers, filled by the game after the shuttles are posed and before `updateShadows`, with the ground their shade ends on. */
+  readonly shadowMovers = new ShadowMovers(this.castingGround);
   /** Each loaded region tier's still placed casters as one draw for the shadow pass (`shadowBatches.ts`). */
   readonly shadowBatches: ShadowBatches;
   /**
@@ -7942,7 +7952,7 @@ export class World {
     if (GPU.webgpu) {
       for (const l of this.csm.lights) l.visible = false;
       this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target) });
-      // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's fast movers and the
+      // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's movers and the
       // frame report's two counts; every `dirtyAll` of the world's, the console's and the debug menu's reaches them so.
       this.gpuSun.hold(this.shadowHold, this.shadowMovers, (drawn, refused) => {
         perf.count(CNT.cascadesDrawn, drawn);
@@ -10445,26 +10455,12 @@ export class World {
     refreshCascadeBoxes(csm.lights, this.cascadeBoxes);
   }
 
-  /** Each vehicle's place last frame (x, y, z, and 1 once known), for its speed as a shadow mover: kept per hull. */
-  private readonly moverLast = new WeakMap<Vehicle, Float64Array>();
-
   /**
-   * The world's vehicles as fast movers for the cascades' holds (`shadowCadence.ts`): each shown hull moving faster than
-   * `fastMover`, by its own `speed` or, where that is larger, how far it went since last frame over the frame's step (a
-   * hull whose pose is written for it, a shuttle trip's on its clips or a run's, carries no speed of its own; never
-   * `body.linvel()`, which makes an object a call). A shuttle that carries somebody is its rig made a vehicle, and so is
-   * among them. Allocates nothing but a hull's first record.
+   * The world's vehicles as movers for the cascades' holds (`shadowCadence.ts`), a shuttle that carries somebody among them
+   * (its rig made a vehicle). Allocates nothing but a hull's first record.
    */
   vehicleMovers(out: ShadowMovers): void {
-    listVehicleMovers(out, this.vehicles, this.moverLast);
-  }
-
-  /**
-   * The cached ground under each listed mover, NaN where nothing cached answers (`moverGroundInto` over `groundAtCached`,
-   * which never makes a block and never builds a far grid's key: `SwgTerrain.heightIfCached` finds a far grid by number).
-   */
-  moverGround(out: ShadowMovers): void {
-    moverGroundInto(out, this.groundAtCached);
+    listVehicleMovers(out, this.vehicles);
   }
 
   /** Where each cascade ends, metres, for the grass's cast count: a kept array written in place. */

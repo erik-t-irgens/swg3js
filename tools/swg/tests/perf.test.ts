@@ -922,11 +922,11 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
 
 // ---------------------------------------------------------------------------------------------
 // The sixth wave: nothing allocated by a frame of the town's shadow pass's own work -- the movers listed from vehicles,
-// a shuttle in flight and a peer, the ground under them read through the far grids found by number
-// (`moverGroundInto`, `FarGridIndex`), the holds' decision with its guards (three's real `CSM` in node, the view turning,
+// a shuttle in flight and a peer with their ride, the ground their shade ends on read through the far grids found by
+// number (`FarGridIndex`), the holds' decision with its guards (three's real `CSM` in node, the view turning,
 // with a big step now and then that the guards refuse), and the shadow batches following their sources (a plain tier
 // mesh and a level group, repacked now and then) and swapping their casting round the pass -- over windows with a
-// repack, a refusal and a fast mover in them, and over windows without. Two things in such a frame are not the wave's
+// repack, a refusal and a mover in them, and over windows without. Two things in such a frame are not the wave's
 // and are left out of what is held: `refreshCascadeBoxes`, which is three's own `updateMatrices` and makes numbers in
 // node whatever the wave does, and the level group's own sweep, whose repack makes its numbers in the frame it repacks
 // (measured with every part of the wave taken out, and only what the wave adds to it held).
@@ -934,7 +934,7 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
   const gc = (globalThis as { gc?: (o?: { type?: string }) => void }).gc;
   if (gc) {
     const { CSM } = await import('three/examples/jsm/csm/CSM.js');
-    const { ShadowHold, ShadowMovers, listPeerMover, listShuttleMover, listVehicleMovers, moverGroundInto, shadowCameraFar } = await import('../../../src/world/shadowCadence.ts');
+    const { ShadowHold, ShadowMovers, listPeerMover, listShuttleMover, listVehicleMovers, shadowCameraFar } = await import('../../../src/world/shadowCadence.ts');
     const { ShadowBatches } = await import('../../../src/world/shadowBatches.ts');
     const { LevelGroup } = await import('../../../src/world/levelGroup.ts');
     const { FarGridIndex } = await import('../../../src/world/farGridIndex.ts');
@@ -953,12 +953,11 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
     csm.lightDirection.copy(new THREE.Vector3(0.83, 0.51, -0.21).normalize()).negate();
     const lights = csm.lights;
     const hold = new ShadowHold();
-    const movers = new ShadowMovers();
     // The movers' sources: a vehicle (its body moved by the physics' whole sixtieths, its group copying it before them), a
     // stood shuttle's joint, a peer.
-    const vehicle = { group: { position: new THREE.Vector3(0, 1, -150), visible: true }, speed: 0, radius: 2, disposed: false, holding: false };
+    const vehicle = { group: new THREE.Group(), spec: { bounds: { min: [-1.1, 0, -1.6], max: [1.1, 1.3, 1.5] }, animal: false }, disposed: false, holding: false };
+    vehicle.group.position.set(0, 1, -150);
     const vehicles = [vehicle];
-    const last = new WeakMap<object, Float64Array>();
     let bodyZ = -150;
     let stepAcc = 0;
     let steps = 0;
@@ -968,10 +967,13 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
     const farIndex = new FarGridIndex<{ h: number }>();
     for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) farIndex.set(i * 512 + 1, j * 512 + 1, 512, 32, { h: 0 });
     const groundOf = (x: number, z: number): number | null => (farIndex.get(Math.floor((x - 1) / 512) * 512 + 1, Math.floor((z - 1) / 512) * 512 + 1, 512, 32) ? 0 : null);
+    const movers = new ShadowMovers(groundOf);
     const joint = new THREE.Object3D();
     scene.add(joint);
-    const shuttle = { shown: true, role: 'land', body: joint, radius: 20, moverAt: new Float64Array(3), moverKnown: false };
-    const peer = { group: { visible: true, position: new THREE.Vector3(10, 2, -60) }, vel: new THREE.Vector3(), vehicle: null };
+    const shuttle = { shown: true, role: 'land', body: joint, radius: 20 };
+    const peer = { group: new THREE.Group(), vehicle: { obj: new THREE.Group(), mount: false, box: { half: [2.1, 1.2, 3.3], mid: [0, 1.2, 0.4] } } };
+    peer.group.position.set(10, 2, -60);
+    peer.vehicle.obj.position.set(300, 40, -60);
     // The batches' sources: a plain tier mesh of eight copies and a level group of six copies on two levels.
     const mat = new THREE.MeshStandardMaterial();
     const box = new THREE.BoxGeometry(4, 6, 4);
@@ -1027,15 +1029,16 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
         if (events) bodyZ = bodyZ < -400 ? -150 : bodyZ - 50 / 60;
       }
       joint.position.set(0, events ? 200 - (f % 300) : 0, -200);
-      peer.vel.set(events ? 35 : 0, 0, 0);
+      // Whole metres a frame, so that the test's own frame makes no number either.
+      peer.group.position.x = events ? 10 + (f % 40) : 10;
+      peer.vehicle.obj.position.z = events ? -60 - (f % 200) : -60;
       csm.update();
       if (wave) {
         movers.dt[0] = 1 / 144;
         movers.begin();
-        listVehicleMovers(movers, vehicles, last);
+        listVehicleMovers(movers, vehicles);
         listShuttleMover(movers, shuttle);
         listPeerMover(movers, peer);
-        moverGroundInto(movers, groundOf);
         hold.decide(lights, csm, camera, now, movers);
       }
       for (let i = 0; i < lights.length; i++) if (lights[i].shadow.autoUpdate) lights[i].shadow.needsUpdate = false;
@@ -1084,7 +1087,7 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
     const decisions = hold.decisions;
     const added = busy - busyBase;
     const addedQuiet = quiet - quietBase;
-    ok(Number.isFinite(busy) && Number.isFinite(busyBase) && added < 4, `a frame of the shadow pass's own work with fast movers, refused holds and repacks in it makes no garbage of its own (${added.toFixed(2)} bytes a frame: ${busy.toFixed(2)} with it, ${busyBase.toFixed(2)} the frame without it, the sweep's repacks in both; ${decisions} decisions)`);
+    ok(Number.isFinite(busy) && Number.isFinite(busyBase) && added < 4, `a frame of the shadow pass's own work with movers, refused holds and repacks in it makes no garbage of its own (${added.toFixed(2)} bytes a frame: ${busy.toFixed(2)} with it, ${busyBase.toFixed(2)} the frame without it, the sweep's repacks in both; ${decisions} decisions)`);
     ok(Number.isFinite(quiet) && Number.isFinite(quietBase) && addedQuiet < 4, `nor one with nothing moving and nothing repacked (${addedQuiet.toFixed(2)} bytes a frame: ${quiet.toFixed(2)} with it, ${quietBase.toFixed(2)} without)`);
   } else console.log("skip nothing allocated by the shadow pass's frame: run with node --expose-gc to measure");
 }

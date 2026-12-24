@@ -10,15 +10,15 @@
 // band, its corners and the depths), an exact tie on the cover line apart; the holds it must refuse refused by their own
 // reasons and a cascade asked and not drawn made dirty; the old depth's far cut-off as a fact of three's fitting and the
 // shipped depth's none; the schedule turning at 90 degrees a second through the real `decide`; the band and its corners
-// against the shader's own arithmetic and a real camera; the mover reach; the sun step; and day one: with the cadence off
-// every cascade is due every frame with nothing put back, and `refreshCascadeBoxes` today gives the frusta it gave at the
-// wave's base, out of git.
+// against the shader's own arithmetic and a real camera; the sun step; and day one: with the cadence off every cascade is
+// due every frame with nothing put back, and `refreshCascadeBoxes` today gives the frusta it gave at the wave's base, out
+// of git. The movers have a test of their own (`shadowMovers.test.ts`).
 //
 // Everything is synthetic: the game's camera and cascade numbers, nothing read from the game's files.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
-import { CascadeClock, SHADOW_PASS_TUNE, ShadowHold, ShadowMovers, bandCorners, cascadeBand, dueCascades, holdCovers, moverReaches, shadowCameraFar, sunMoved, tuneShadowPass, type ShadowReason } from '../../../src/world/shadowCadence.ts';
+import { CascadeClock, SHADOW_PASS_TUNE, ShadowHold, ShadowMovers, bandCorners, cascadeBand, dueCascades, holdCovers, shadowCameraFar, sunMoved, tuneShadowPass, type ShadowReason } from '../../../src/world/shadowCadence.ts';
 import { refreshCascadeBoxes } from '../../../src/world/bodyCull.ts';
 import { atBase } from './atBase.ts';
 
@@ -530,57 +530,7 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   console.log(`     ${say("farDepth 'slice', coverDeep 0 (the old depth, guard exact)", exactOld)}`);
 }
 
-// ---- 5. The mover's reach. ----
-{
-  const cam = new THREE.Vector3();
-  const fwd = new THREE.Vector3();
-  const near = new Float64Array(2);
-  const bands: [number, number][] = [];
-  for (let i = 0; i < 3; i++) {
-    cascadeBand(csm.breaks, MAX_FAR, camera.near, i, near);
-    bands.push([near[0], near[1]]);
-  }
-  let underNear = 0;
-  let underFar = 0;
-  let poses = 0;
-  for (const [name, sun] of Object.entries({ ...SUNS, ten: new THREE.Vector3(Math.cos(THREE.MathUtils.degToRad(10)), Math.sin(THREE.MathUtils.degToRad(10)), 0) })) {
-    const tan = sun.y / Math.hypot(sun.x, sun.z);
-    for (let h = 0; h < 360; h += 10) {
-      const a = THREE.MathUtils.degToRad(h);
-      // A 3 m hull (its middle 1.5 m over the ground, a radius of 1.5) under a camera 6 m behind it and 2.5 m up.
-      fwd.set(-Math.sin(a), 0, -Math.cos(a));
-      cam.set(Math.sin(a) * 6, 2.5, Math.cos(a) * 6);
-      poses++;
-      if (moverReaches(0, 1.5, 0, 1.5, 0, cam, fwd, tan, bands[0][0], bands[0][1], 470)) underNear++;
-      if (moverReaches(0, 1.5, 0, 1.5, 0, cam, fwd, tan, bands[1][0], bands[1][1], 470) || moverReaches(0, 1.5, 0, 1.5, 0, cam, fwd, tan, bands[2][0], bands[2][1], 470)) {
-        underFar++;
-        console.log(`     the rider's own hull reached a far band (${name}, heading ${h})`);
-      }
-    }
-  }
-  ok(underNear === poses && underFar === 0, `a 3 m hull under a third-person camera reaches the near band on every heading under a high, a noon, a low and a 10-degree sun, and never the middle or far (${underNear} of ${poses}, ${underFar})`);
-  fwd.set(0, 0, -1);
-  cam.set(0, 2, 0);
-  const tan = SUNS.noon.y / Math.hypot(SUNS.noon.x, SUNS.noon.z);
-  ok(moverReaches(0, 1.5, -150, 1.5, 0, cam, fwd, tan, bands[2][0], bands[2][1], 470) && !moverReaches(0, 1.5, -150, 1.5, 0, cam, fwd, tan, bands[0][0], bands[0][1], 470), 'one 150 m ahead reaches the far band and not the near one');
-  // A hull 100 m up over ground at 0, 20 m ahead: its shadow falls up to (100 + r) / tan from it, ahead or behind, so it
-  // reaches every band that span meets along the view, and the answer is that arithmetic for each band.
-  const upReach = Math.min(470, (100 + 3) / tan);
-  const d = 20;
-  const span = upReach + 3;
-  let agrees = true;
-  let reached = 0;
-  for (const [n0, f0] of bands) {
-    const want = d - span < f0 && d + span > n0;
-    const got = moverReaches(0, 100, -20, 3, 0, cam, fwd, tan, n0, f0, 470);
-    if (want !== got) agrees = false;
-    if (got) reached++;
-  }
-  ok(agrees && reached === 3, `a hull 100 m up reaches the bands its shadow can fall in, all three here (${upReach.toFixed(0)} m of reach)`);
-  ok(moverReaches(0, 1.5, -5, 1, Number.NaN, cam, fwd, tan, bands[2][0], bands[2][1], 470) && moverReaches(0, 1.5, -5, 1, Number.NaN, cam, fwd, tan, bands[1][0], bands[1][1], 470), 'a mover whose ground is unknown reaches every band (its reach taken as the cap)');
-}
-
-// ---- 6. The sun step. ----
+// ---- 5. The sun step. ----
 {
   const a = new THREE.Vector3(0.3, -1, 0.2).normalize();
   const b = a.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(0.2));
@@ -588,7 +538,7 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   ok(!sunMoved(a, b, 0.25) && sunMoved(a, c, 0.25) && !sunMoved(a, a.clone().multiplyScalar(3), 0.25), 'the sun step: 0.2 degrees holds, 0.3 does not, and a direction of another length is the same direction');
 }
 
-// ---- 7. The tune: clamps and refusals. ----
+// ---- 6. The tune: clamps and refusals. ----
 {
   resetTune();
   const words = tuneShadowPass({ maxAgeMs: { 2: 5000, 1: 33 }, coverDeep: -4, cadence: 'yes', nope: 1 } as Record<string, unknown>);
@@ -598,7 +548,7 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   resetTune();
 }
 
-// ---- 8. Day one: the cadence off is today; `refreshCascadeBoxes` untouched since the wave's base. ----
+// ---- 7. Day one: the cadence off is today; `refreshCascadeBoxes` untouched since the wave's base. ----
 {
   resetTune();
   SHADOW_PASS_TUNE.cadence = false;
@@ -647,7 +597,7 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   }
 }
 
-// ---- 9. The debug menu's dials: each moves its own number through the console's own setter, and the line keeps them. ----
+// ---- 8. The debug menu's dials: each moves its own number through the console's own setter, and the line keeps them. ----
 {
   resetTune();
   const { SHADOW_DIALS, shadowDialsFor } = await import('../../../src/world/shadowDials.ts');

@@ -14101,7 +14101,7 @@ class App {
     this.world.updateWeatherView(dt);
     this.world.updateHorizon(cam);
     this.followHorizonFar();
-    // A shoot's frame lists no fast mover: nothing it draws flies.
+    // A shoot's frame lists no mover: nothing it draws flies.
     this.world.shadowMovers.begin();
     this.world.updateShadows(performance.now());
     this.player.drawBlades(dt, cam);
@@ -22487,7 +22487,7 @@ class App {
     if (simulate && pilot?.spec.ship && !this.hyperspace.drives(pilot)) this.aimShip(pilot, dt);
     else this.shipLeadValid = false;
     // The physics steps the hulls' places stand at as each copies its body's below (the frame's own step comes after):
-    // what the cascades' fast movers time a hull's distance in, never the frame's step (`listVehicleMovers`). Above the
+    // what the cascades' movers time a hull's distance in, never the frame's step (`listVehicleMovers`). Above the
     // race's pair, which a test reads as neighbours.
     this.world.shadowMovers.steps[0] = this.physics.steps;
     // Other players' rides drawn near the hull the player races, for its turn's nudge away from them.
@@ -25802,10 +25802,10 @@ class App {
   }
 
   /**
-   * This frame's fast movers for the sun's cascade holds (`shadowCadence.ts`): the world's vehicles (a shuttle that
-   * carries somebody among them, its rig made a vehicle), the stood shuttles in flight, and every other player's ride and
-   * figure, each written only while faster than `fastMover`, with the cached ground under each. After `stepAudio`, which
-   * poses the shuttles, and before `updateShadows`. Allocates nothing.
+   * This frame's movers for the sun's cascade holds (`shadowCadence.ts`): the world's vehicles (a shuttle that carries
+   * somebody among them, its rig made a vehicle), the stood shuttles in flight, and every other player's ride and figure,
+   * each listed only while a held shadow map could show its shade where it no longer is. After `stepAudio`, which poses the
+   * shuttles, and before `updateShadows`. Allocates nothing.
    */
   private fillShadowMovers(dt: number): void {
     perf.begin(SEC.shadowFit);
@@ -25815,7 +25815,6 @@ class App {
     this.world.vehicleMovers(m);
     this.shuttleRigs?.shadowMovers(m);
     this.remotes.shadowMovers(m);
-    this.world.moverGround(m);
     perf.end(SEC.shadowFit);
   }
 
@@ -37802,7 +37801,7 @@ class App {
       // The far plane follows the reach the rings answered above (W5), through the jump's tunnel's own writer, before the
       // cascades are decided below (the air's step reads no far plane).
       this.followHorizonFar();
-      // What moves fast enough to draw a far cascade every frame it could cast into (the sixth wave): after `stepAudio`
+      // What has moved since a held shadow map was drawn, and would be shown in it where it no longer is: after `stepAudio`
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);
       this.world.updateShadows(performance.now());

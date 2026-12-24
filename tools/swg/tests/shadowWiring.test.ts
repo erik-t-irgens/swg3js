@@ -187,7 +187,7 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   const shadows = main.findIndex((l, i) => i > frame && l.includes('this.world.updateShadows(performance.now());'));
   ok(frame > 0 && audio > 0 && audio < frame && shadows === frame + 1, 'the movers are listed after stepAudio (which poses the shuttles) and straight before updateShadows');
   const fill = body(main, /^ {2}private fillShadowMovers\(dt/, 'fillShadowMovers');
-  ok(['this.world.vehicleMovers(m)', 'this.shuttleRigs?.shadowMovers(m)', 'this.remotes.shadowMovers(m)', 'this.world.moverGround(m)'].every((s) => fill.some((l) => l.includes(s))), 'from the vehicles, the stood shuttles and the peers, with the cached ground under each');
+  ok(['this.world.vehicleMovers(m)', 'this.shuttleRigs?.shadowMovers(m)', 'this.remotes.shadowMovers(m)'].every((s) => fill.some((l) => l.includes(s))), 'from the vehicles, the stood shuttles and the peers');
   // A hull's speed from its places is timed in the physics' steps: the count is written as the hulls copy their bodies'
   // places, before any of them steps and before the frame's physics step.
   const sv = body(main, /^ {2}private stepVehicles\(dt: number, simulate: boolean\): void \{/, 'stepVehicles');
