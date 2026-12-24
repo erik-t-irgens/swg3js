@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { Group, groups, Physics, RAPIER } from '../../../src/core/physics.ts';
+import { Group, groups, Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import { LANDING } from '../../../src/vehicles/landing.ts';
 import { Vehicle, specFor } from '../../../src/vehicles/vehicle.ts';
 import { clearSpot, noClearGround, type ClearSpot, type SpotAsk, type SpotWorld } from '../../../src/world/clearGround.ts';
@@ -55,7 +55,7 @@ function stand(p: Place, s: ClearSpot, b: SpotAsk['bounds'], heading: number): v
   p.world.step();
 }
 const wall = (p: Place, x: number, y: number, z: number, hx: number, hy: number, hz: number): void => {
-  p.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(groups(Group.exterior, Group.all)));
+  p.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(STILL.outside));
 };
 /** What of the world, the ground apart, a box of these bounds standing there meets. */
 function meets(p: Place, s: ClearSpot, b: SpotAsk['bounds'], heading: number): number {
@@ -243,7 +243,7 @@ const closest = (spots: ClearSpot[]): number => {
       const [w, h, l] = [b.max[0], b.max[1], b.max[2]].map((v, i) => (i === 1 ? v : 2 * v));
       // Something across the whole of the first look.
       const d = l / 2 + 15;
-      p.world.createCollider(RAPIER.ColliderDesc.cuboid(60, 60, 12).setTranslation(Math.sin(heading) * d, 0, Math.cos(heading) * d).setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }).setCollisionGroups(groups(Group.exterior, Group.all)));
+      p.world.createCollider(RAPIER.ColliderDesc.cuboid(60, 60, 12).setTranslation(Math.sin(heading) * d, 0, Math.cos(heading) * d).setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }).setCollisionGroups(STILL.outside));
       p.world.step();
       const s = search(p, { bounds: b, x: 0, z: 0, heading, ship: true });
       if (!s.clear) continue;

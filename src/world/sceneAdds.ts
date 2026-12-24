@@ -1,18 +1,19 @@
 // What was added to the scene since the material scan last ran (step 6 of the frame-time wave).
 //
 // Every material in the world must join the portal stencil scheme, the shadow cascades and the wet wrap
-// before its program is built, and the world makes sure of it with a scan a few times a second that walks
-// the whole scene -- eleven thousand nodes in a town, 2.6 ms every quarter second -- to find the handful of
-// meshes that are new. Almost everything new arrives the same way: added straight to the scene (a tier's
+// before its program is built, and the world makes sure of it with a scan a few times a second. Walking the
+// whole scene for the handful of meshes that are new -- eleven thousand nodes in a town -- cost 2.6 ms every
+// quarter second. Almost everything new arrives the same way: added straight to the scene (a tier's
 // meshes, a building's rooms, a vehicle, a placed prop, a fighter's group) or under one of a few containers
 // that stand in the scene for a world's whole life (the ground's root, the mobiles', the creatures' and the
 // turrets' groups). Three says so as it happens, with a `childadded` event on the parent, so this keeps a
-// list of what was added under the containers it watches and the scan walks that list instead, keeping the
-// whole-scene walk as a slower backstop for anything added deeper -- and counting what the backstop finds,
-// which is the one number that says whether the list is missing something.
+// list of what was added under the containers it watches and the scan walks that list instead. For anything
+// added deeper a safety walk goes round the whole scene behind it, once in about two seconds, and counts what
+// it finds, which is the one number that says whether the list is missing something. It goes a slice a frame:
+// at one go it is some three milliseconds of whichever frame it falls in.
 //
 // The paths that hang things deeper than any watched container adopt their own before they compile or show
-// them, which is the rule the backstop exists to catch a breach of: `World.compileReady` adopts whatever it
+// them, which is the rule the safety walk exists to catch a breach of: `World.compileReady` adopts whatever it
 // is handed (a fighter dressed at run time), the placement ghost adopts its see-through copies the moment it
 // takes a model, and the creatures' own model, which arrives after its bodies are stood, queues its group.
 //
@@ -24,8 +25,18 @@
 
 import type * as THREE from 'three';
 
-/** The scan: walk what was added (true), or the whole scene every time (false, the old way); and how often each. Ours. */
+/**
+ * The scan: walk what was added (true), or the whole scene every time (false, the old way); how often it does; and how long
+ * the safety walk behind it takes to go round the whole scene once. Ours.
+ */
 export const SCAN_TUNE = { queued: true, everyMs: 250, backstopMs: 2000 };
+
+/**
+ * The safety walk's slice (ours): the fewest objects a frame looks at, which is what gets it round a scene it has not counted
+ * yet; and the longest a frame is taken to have lasted, so one after a long wait looks at an eighth of the scene at most, of a
+ * round as long as `backstopMs` is. At four frames a second and over, then, a round is no longer for the frames being slow.
+ */
+const SLICE = { least: 48, longestMs: 250 };
 
 export class SceneAdds {
   /** Roots added since the last drain, oldest first: a kept array written by index. */
@@ -76,6 +87,8 @@ export class SceneAdds {
    */
   drain(scene: THREE.Object3D, visit: (root: THREE.Object3D) => void): number {
     const n = this.n;
+    // Nothing queued is most of the time, and clearing a set makes it a new table each time.
+    if (n === 0) return 0;
     this.n = 0;
     let walked = 0;
     for (let i = 0; i < n; i++) {
@@ -96,6 +109,12 @@ export class SceneAdds {
     this.seen.clear();
     this.stats.walked += walked;
     return walked;
+  }
+
+  /** Whether an object is, or hangs under, a root that waits here still. */
+  holds(o: THREE.Object3D): boolean {
+    for (let i = 0; i < this.n; i++) if (under(o, this.roots[i] as THREE.Object3D)) return true;
+    return false;
   }
 
   /** Forget everything queued (a world let go). */
@@ -119,10 +138,12 @@ export function shownUp(o: THREE.Object3D): boolean {
 
 /** What the scan asks of the world it runs for. */
 export interface ScanHost {
-  /** The scene the whole-scene backstop walks and a queued root must still hang under. */
+  /** The scene the safety walk goes round and a queued root must still hang under. */
   readonly scene: THREE.Object3D;
   /** Join every material under a root to the world's schemes; answers the drawables whose materials were new. */
   adopt(root: THREE.Object3D): THREE.Object3D[];
+  /** The same for one object alone, nothing under it: whether any of its materials was new. Makes nothing for one already joined. */
+  adoptOne(o: THREE.Object3D): boolean;
   /** Queue those drawables' programs to be built. */
   compile(fresh: THREE.Object3D[]): void;
   /** Whether a screen is up that nobody is looking past (a miss found then was never drawn unadopted). */
@@ -130,17 +151,26 @@ export interface ScanHost {
 }
 
 /**
- * The quarter-second material scan (`World.updateShadows`): the roots added since it last ran, adopted and
- * queued to compile, with the whole scene walked every `backstopMs` behind them -- and whatever that walk
- * finds new counted as missed (`missedInPlay` the part of it found with no screen up, which could have been
- * drawn unadopted) and named in `lastMissed`. With `queued` off it walks the whole scene every time, as it
- * always did, and counts nothing as missed. Its one visit is made with it, so a scan makes no closure.
+ * The material scan (`World.updateShadows`), run every frame: every `everyMs` the roots added since, adopted and
+ * queued to compile, and on every frame a slice of the safety walk, which goes round the whole scene once in
+ * `backstopMs` -- whatever it finds new that no queued root holds is counted as missed (`missedInPlay` the part of
+ * it found with no screen up, which could have been drawn unadopted) and named in `lastMissed`. With `queued` off
+ * it walks the whole scene every `everyMs`, as it always did, and counts nothing as missed. Its one visit is made
+ * with it and what the walk has still to look at is a kept array, so a frame that finds nothing new makes nothing.
  */
 export class MaterialScan {
-  /** Since the session began. */
+  /** Since the session began; `whole` counts the rounds the safety walk has finished (the old way, its whole-scene scans). */
   readonly stats = { scans: 0, whole: 0, roots: 0, missed: 0, missedInPlay: 0, lastMissed: [] as string[] };
-  /** When the whole scene was last walked (ms): the backstop's clock. */
-  wholeAt = Number.NEGATIVE_INFINITY;
+  /** When what was added was last walked (ms), when the safety walk's round began and when its last slice was. */
+  private ranAt = Number.NEGATIVE_INFINITY;
+  private roundAt = Number.NEGATIVE_INFINITY;
+  private slicedAt = Number.NEGATIVE_INFINITY;
+  /** What this round has still to look at, the next at the end: a kept array written by index. */
+  private readonly ahead: (THREE.Object3D | null)[] = [];
+  private n = 0;
+  /** How many objects this round has looked at, and how many the last whole one did: what its pace is worked out from. */
+  private looked = 0;
+  private size = 0;
   private host: ScanHost | null = null;
   private readonly adds: SceneAdds;
   private readonly visit = (root: THREE.Object3D): void => {
@@ -154,40 +184,106 @@ export class MaterialScan {
     this.adds = adds;
   }
 
-  /** What the last scan did: the roots the queue handed it, whether it walked the whole scene, and what that walk missed. Kept, not made. */
+  /** What the last frame's run did: the roots the queue handed it, whether a whole walk ended with it, and what that walk's slice found missed. Kept, not made. */
   readonly last = { roots: 0, whole: false, missed: 0 };
 
-  /** One scan at `now` (ms); `last` says what it did. */
+  /** One frame's run at `now` (ms); `last` says what it did. */
   run(now: number, host: ScanHost, tune: typeof SCAN_TUNE = SCAN_TUNE): void {
-    const s = this.stats;
     const last = this.last;
-    s.scans++;
     last.roots = 0;
     last.whole = false;
     last.missed = 0;
-    if (tune.queued) {
-      this.host = host;
-      try {
-        last.roots = this.adds.drain(host.scene, this.visit);
-      } finally {
-        this.host = null;
-      }
-      s.roots += last.roots;
-      if (now - this.wholeAt < tune.backstopMs) return;
-    } else this.adds.clear();
-    this.wholeAt = now;
-    s.whole++;
-    last.whole = true;
-    const fresh = host.adopt(host.scene);
-    if (!fresh.length) return;
-    host.compile(fresh);
-    if (!tune.queued) return;
-    last.missed = fresh.length;
-    this.noteMissed(fresh, now, !host.behindScreen);
+    if (now - this.ranAt > tune.everyMs) {
+      this.ranAt = now;
+      this.stats.scans++;
+      if (tune.queued) this.walkAdded(host);
+      else this.walkWhole(host);
+    }
+    if (tune.queued) this.slice(now, host, tune.backstopMs);
   }
 
   /**
-   * What the backstop found that nothing queued: counted, and the last dozen named with where they hung.
+   * How many objects the scene holds, told where all of it is adopted at once behind a loading screen: else the first round
+   * over a world that has only now arrived goes at the pace of the emptier scene before it, and takes several times as long.
+   */
+  sized(objects: number): void {
+    this.size = objects;
+  }
+
+  /** A world let go: nothing of it held by what the round had still to look at. */
+  clear(): void {
+    for (let i = 0; i < this.n; i++) this.ahead[i] = null;
+    this.n = 0;
+  }
+
+  /** The roots added since the last time, adopted and queued to compile. */
+  private walkAdded(host: ScanHost): void {
+    this.host = host;
+    try {
+      this.last.roots = this.adds.drain(host.scene, this.visit);
+    } finally {
+      this.host = null;
+    }
+    this.stats.roots += this.last.roots;
+  }
+
+  /** The old way: the whole scene at once. */
+  private walkWhole(host: ScanHost): void {
+    this.adds.clear();
+    this.clear();
+    this.stats.whole++;
+    this.last.whole = true;
+    const fresh = host.adopt(host.scene);
+    if (fresh.length) host.compile(fresh);
+  }
+
+  /**
+   * A frame's slice of the safety walk: as many objects as the frame's share of the round's time asks of a scene the last
+   * round's size (`sized` where a world has only now arrived), each looked at once a round, a parent before its children and the child hung last first. That order is what
+   * finds a thing within one round of its arrival wherever it hangs: on a parent this round has come to already, it is the
+   * first thing under it when the next round does. One no longer under the scene when its turn comes is passed over and let
+   * go of. A round done early waits for its time, so each object is looked at every `roundMs`, however fast the frames come.
+   */
+  private slice(now: number, host: ScanHost, roundMs: number): void {
+    const since = Math.min(now - this.slicedAt, SLICE.longestMs);
+    this.slicedAt = now;
+    const ahead = this.ahead;
+    if (this.n === 0) {
+      if (now - this.roundAt < roundMs) return;
+      this.roundAt = now;
+      this.looked = 0;
+      ahead[0] = host.scene;
+      this.n = 1;
+    }
+    let left = Math.max(SLICE.least, Math.ceil((Math.max(this.size, this.looked) * since) / roundMs));
+    let fresh: THREE.Object3D[] | null = null;
+    let missed: THREE.Object3D[] | null = null;
+    for (; left > 0 && this.n > 0; left--) {
+      const o = ahead[--this.n] as THREE.Object3D;
+      ahead[this.n] = null;
+      if (!under(o, host.scene)) continue;
+      this.looked++;
+      if (host.adoptOne(o)) {
+        (fresh ??= []).push(o);
+        // One the queue has heard of and not come to yet is no miss: the walk was only the sooner of the two.
+        if (!this.adds.holds(o)) (missed ??= []).push(o);
+      }
+      const kids = o.children;
+      for (let i = 0; i < kids.length; i++) ahead[this.n++] = kids[i];
+    }
+    if (this.n === 0) {
+      this.size = this.looked;
+      this.stats.whole++;
+      this.last.whole = true;
+    }
+    if (fresh) host.compile(fresh);
+    if (!missed) return;
+    this.last.missed = missed.length;
+    this.noteMissed(missed, now, !host.behindScreen);
+  }
+
+  /**
+   * What the safety walk found that nothing queued: counted, and the last dozen named with where they hung.
    * `missedInPlay` counts only what could have been drawn unadopted -- found with no screen up, and shown all
    * the way up its parents -- since a thing still hidden while it is dressed (a fighter's clothes go on under
    * a rig kept hidden until its programs exist) is adopted by its own path before it is shown.

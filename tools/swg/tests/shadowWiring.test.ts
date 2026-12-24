@@ -156,7 +156,7 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
     ok(b.some((l) => l.includes('this.applyShadowQuality()')), `${name} refits through applyShadowQuality, which marks every cascade dirty`);
   }
   for (const [name, decl] of [
-    ['unload', /^ {2}private unload\(\): void \{/],
+    ['unload', /^ {2}private unload\(same = false\): void \{/],
     ['jumpTo', /^ {2}jumpTo\(center/],
     ['setShadowsEnabled', /^ {2}setShadowsEnabled\(on/],
   ] as const) {
@@ -185,9 +185,9 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   const frame = main.findIndex((l) => l.includes('this.fillShadowMovers(dt);'));
   const audio = main.lastIndexOf(main.slice(0, frame).reverse().find((l) => l.includes('this.stepAudio(dt);')) ?? '', frame);
   const shadows = main.findIndex((l, i) => i > frame && l.includes('this.world.updateShadows(performance.now());'));
-  ok(frame > 0 && audio > 0 && audio < frame && shadows === frame + 1, 'the movers are listed after stepAudio (which poses the shuttles) and straight before updateShadows');
+  ok(frame > 0 && audio > 0 && audio < frame && shadows > frame && main.slice(frame + 1, shadows).every((l) => /^\s*\/\/|\bridden\b/.test(l)), 'the movers are listed after stepAudio (which poses the shuttles) and before updateShadows, nothing between them but who rides');
   const fill = body(main, /^ {2}private fillShadowMovers\(dt/, 'fillShadowMovers');
-  ok(['this.world.vehicleMovers(m)', 'this.shuttleRigs?.shadowMovers(m)', 'this.remotes.shadowMovers(m)', 'this.world.moverGround(m)'].every((s) => fill.some((l) => l.includes(s))), 'from the vehicles, the stood shuttles and the peers, with the cached ground under each');
+  ok(['this.world.vehicleMovers(m)', 'this.shuttleRigs?.shadowMovers(m)', 'this.remotes.shadowMovers(m)'].every((s) => fill.some((l) => l.includes(s))), 'from the vehicles, the stood shuttles and the peers');
   // A hull's speed from its places is timed in the physics' steps: the count is written as the hulls copy their bodies'
   // places, before any of them steps and before the frame's physics step.
   const sv = body(main, /^ {2}private stepVehicles\(dt: number, simulate: boolean\): void \{/, 'stepVehicles');
@@ -200,8 +200,10 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   const physicsStep = main.findIndex((l, i) => i > frameLoop && l.includes('this.physics.step(dt);'));
   const fillAt = main.findIndex((l) => l.includes('this.fillShadowMovers(dt);'));
   ok(frameLoop > 0 && physicsStep > frameLoop && fillAt > physicsStep, 'and in the frame loop the hulls step, then the physics, then the movers are listed');
-  const ground = body(world, /^ {2}moverGround\(out: ShadowMovers\): void \{/, 'moverGround');
-  ok(ground.some((l) => l.includes('moverGroundInto(out, this.groundAtCached);')), "the movers' ground is the world's cached ground, read through moverGroundInto (the walk the perf test measures)");
+  const casting = body(world, /^ {2}private readonly castingGround = /, 'castingGround').join('\n');
+  ok(world.some((l) => l.includes('readonly shadowMovers = new ShadowMovers(this.castingGround);')) && ['this.planet.space', '!this.chunkRoot.visible', '(this.terrain.dem && this.terrain.swg)'].every((s) => casting.includes(s)) && casting.includes('return far <= this.viewRadius ? this.groundAtCached(x, z) : null;'), "the movers' shade ends on the world's cached ground, and on none where the ground is not drawn, another is drawn in its place, or it stands past the chunks, which alone cast");
+  const cadence = read('src/world/shadowCadence.ts');
+  ok(read('src/vehicles/garage.ts').some((l) => l.includes("m.receiveShadow = rideTakesShade(def.source === 'creature');")) && ["listMoved(out, v.group, 'vehicle', rideTakesShade(v.spec.animal), !v.holding);", "listMoved(out, ride, 'ride', rideTakesShade(r.vehicle!.mount), false);"].every((s) => cadence.some((l) => l.includes(s))), 'which rides take the shade is said once (`rideTakesShade`): the garage loads them by it and the movers are listed by it');
   const terrain = read('src/world/swgTerrain.ts');
   const cached = body(terrain, /^ {2}heightIfCached\(gx: number/, 'heightIfCached');
   ok(cached.some((l) => l.includes('this.farGridAt(gx0, gz0, farSize, farRes)')) && !cached.some((l) => l.includes('farKey(')), 'and the cached ground finds a far grid by number, building no key');

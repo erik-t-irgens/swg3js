@@ -13,7 +13,7 @@
 //   - **the day**: the game's `DayCycle` on SWG's path at the hour (the sun, the moon), the game's twin's lighting; and
 //     (wave 5) a world whose star system the file applies follows it as the game does (`SkyMotion`, `src/sky/system/`):
 //     the sun, the second sun, the night body, eclipses and the night light where the game puts them, at the day's count;
-//   - **the night** (wave 5): the game's own night sky (`src/sky/night/`: its stars at their physical light, the Milky Way
+//   - **the night** (wave 5): the game's own night sky at the game's own starts (`src/sky/night/`: its stars, the Milky Way
 //     baked for the world's system, the towns' glow), shown only below the level light the game hides it above;
 //   - **the haze on solids** (wave 5): the stage's ground, a level ground at the eye's height round as the world is, lit by
 //     the twin's own ground light and hazed at its own distance by the haze volume and the sky view as the game's haze pass

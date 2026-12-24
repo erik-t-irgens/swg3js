@@ -12,10 +12,10 @@
 import * as THREE from 'three';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { AIR, AIR_UNITS, type AirTables } from './airApi.ts';
-import { AIR_DIAL_STATE, AIR_FILE_FIELDS, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
+import { AIR_DIAL_STATE, AIR_FILE_FIELDS, AIR_PAINTED_BLUE, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, clearDayOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
 import { AirTwin, DEPTH_FLOATS, IN, MOON_SHARE, PSI_FLOATS, SMOKE_FLOATS, TWIN_STEPS, buildDepthTable, buildPsiTable, buildSmokeTable, sceneUnits, steerGain, writeTwinLighting, type TwinLighting } from './airTwin.ts';
 import { SMOKE_DIAL_NAMES, type SmokeDials } from '../look/airProfile.js';
-import { fitGradients, fitSkyOf, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
+import { fitGradients, fitSkyOf, mainClearRow, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
 import { PAIR_TUNE, STAR_WHITE, SYSTEM_SUNS, casterOf, secondOf, starLinear } from '../stars.ts';
 import { registerAirDials } from './airDials.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
@@ -76,11 +76,19 @@ export class AirRun {
   /** Pass 2, wave 2: the ozone's limits the rows were last fitted under (the owner's dials), and a kept pair to read the dials into. */
   private readonly ozSet: [number, number] = [0.75, 4];
   private readonly ozNow: [number, number] = [0.75, 4];
-  /** How many times a moved ozone limit asked for a refit, for the report. */
+  /** How many times a number the clean air is fitted from moved and asked for a refit (`frame`'s `cleanMoved`), for the report. */
   refits = 0;
   /** The colour wave (pass 3, W1): the floor on the noon hold's thinning and the star's white share the rows were last fitted under. */
   private floorSet = 0.6;
   private whiteSet = 1;
+  /** The id this sky's chosen blue and its painting's number are kept under: the world's, or a zone's own (`airDials.ts`'s `blueIdOf`). */
+  private readonly blueId: string;
+  /**
+   * The blue of the clear sky (the owner's slider; nought the painting's own) and the world's own clear day the rows' clean air was
+   * last fitted under: either moved, the rows are fitted again. Each starts as a fraction, as every number of a frame's does.
+   */
+  private blueSet = 0.5;
+  private clearSet = 0.5;
   /** Pass 2, wave 4a: the haze colour the rows were last set to (the world's dials), and what the last fit was asked with. */
   private readonly hazeSet: [number, number, number] = [1, 1, 1];
   private readonly hazeAsked: [number, number, number] = [1, 1, 1];
@@ -99,6 +107,8 @@ export class AirRun {
   private worker: Worker | null = null;
   private fitAsked = 0;
   private fitAnswered = 0;
+  /** A fit was asked for while the worker still worked on the one before: asked again, with the dials as they then stand, at its answer. */
+  private askAgain = false;
   private readonly fitWaiters: (() => void)[] = [];
   private lastFit: Omit<FitReply, 'records' | 'psis' | 'depth'> | null = null;
   private readonly sky: { planet: string; sunElevationDegrees: number; blocks: readonly FitRow[] };
@@ -119,8 +129,9 @@ export class AirRun {
   heightM = 0.5;
   overcast = 0.5;
 
-  constructor(planet: string, sky: { sunElevationDegrees: number; blocks: readonly FitRow[] }, urlOf: (file: string) => string) {
+  constructor(planet: string, sky: { sunElevationDegrees: number; blocks: readonly FitRow[] }, urlOf: (file: string) => string, blueId: string = planet) {
     this.planet = planet;
+    this.blueId = blueId;
     this.urlOf = urlOf;
     this.sky = { planet, sunElevationDegrees: sky.sunElevationDegrees, blocks: sky.blocks };
     this.base = worldRecord(planet);
@@ -135,6 +146,8 @@ export class AirRun {
     this.secondColour();
     sky.blocks.forEach((b, i) => this.rows.set(b, i));
     const dials = airDialsOf(planet);
+    this.blueSet = airDialsOf(blueId).blue;
+    this.clearSet = clearDayOf(planet);
     this.visSet = dials.visibilityKm;
     setVisibility(this.base, dials.visibilityKm);
     // Pass 2, wave 4a: the world's haze colour (its dials; grey to start).
@@ -188,14 +201,31 @@ export class AirRun {
     this.twin.useSmoke(this.smokeTable);
   }
 
-  /** The fit asked of the worker (at load, and again when the world's visibility dial moves). */
+  /**
+   * The fit asked of the worker (at load, and again when one of the world's dials moves). One at a time: a slider dragged moves
+   * the dials many times while the worker works on one answer (a fifth of a second to two seconds a world), and every ask posted
+   * would be worked in turn with only the last one's answer taken, so the sky would stand still for the whole drag and its queue.
+   */
   ask(): void {
     if (this.disposed) return;
+    if (this.worker && this.fitAsked > this.fitAnswered) {
+      this.askAgain = true;
+      return;
+    }
     if (!this.worker) {
       try {
         this.worker = new Worker(new URL('./airFit.worker.ts', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e: MessageEvent<FitReply>) => this.take(e.data);
-        this.worker.onerror = () => this.fallback('the fit worker failed');
+        this.worker.onerror = () => {
+          // That ask is over: nothing will answer it. The worker goes with it (one that could not load never speaks again), so the
+          // next ask makes a new one; and where a dial moved while it worked, the numbers as they stand are asked for once more.
+          this.fitAnswered = this.fitAsked;
+          this.dropWorker();
+          const again = this.askAgain;
+          this.askAgain = false;
+          this.fallback('the fit worker failed');
+          if (again) this.ask();
+        };
       } catch {
         this.fallback('no fit worker');
         return;
@@ -213,8 +243,17 @@ export class AirRun {
     // The world's saved air's record fields (wave 4b) and its glow round the sun (the fix round's dial, which the saved air's
     // forward glow sets: `bodiesFile.ts`) both handed over; the worker lays the fields, then the glow over them.
     // The colour wave (pass 3, W1): the world's floor on the noon hold's thinning and the star's white share handed over too.
-    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet };
+    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet, clearDayKm: this.clearSet, blue: this.blueSet };
     this.worker.postMessage(ask);
+  }
+
+  /** The worker let go: stopped, and nothing it had still to say heard. */
+  private dropWorker(): void {
+    const w = this.worker;
+    if (!w) return;
+    w.onmessage = w.onerror = null;
+    w.terminate();
+    this.worker = null;
   }
 
   /** Answers once the fit asked last has answered (or `ms` has gone by): an arrival waits on it behind its screen. */
@@ -235,10 +274,10 @@ export class AirRun {
   /** The fit's answer taken: every row's record and multiple scattering, the world's column densities. */
   private take(r: FitReply): void {
     if (this.disposed) return;
-    this.fitAnswered = Math.max(this.fitAnswered, r.id);
+    this.fitAnswered = r.id;
     if (r.error || r.records.length !== this.sky.blocks.length) {
       this.fallback(r.error ?? 'the fit answered for other rows');
-    } else if (r.id === this.fitAsked) {
+    } else {
       this.recs.length = 0;
       this.psis.length = 0;
       for (let i = 0; i < r.records.length; i++) {
@@ -252,6 +291,8 @@ export class AirRun {
       if (r.depth.length === DEPTH_FLOATS) this.twin.useDepth(r.depth);
       const { records: _a, psis: _b, depth: _c, ...words } = r;
       this.lastFit = words;
+      // Where SWG's painted noon put this clear sky, for the slider to stand at and to say.
+      AIR_PAINTED_BLUE[this.blueId] = r.painted;
       this.lastN = -1;
       // A dial moved while the worker worked: the rows' haze follows it now, and the fit is asked again.
       if (this.visSet !== r.visibilityKm) this.setRowsVisibility(this.visSet);
@@ -259,6 +300,12 @@ export class AirRun {
       if (this.hazeSet[0] !== this.hazeAsked[0] || this.hazeSet[1] !== this.hazeAsked[1] || this.hazeSet[2] !== this.hazeAsked[2] || this.glowSet !== this.glowAsked) this.setRowsHaze();
       // Pass 2, wave 6: likewise the smoke and ash (its multiple scattering follows when the asked fit lands).
       if (smokeMoved(this.smokeSet, this.smokeAsked)) this.setRowsSmoke();
+    }
+    // Dials moved while it worked: asked again as they stand now, and an arrival waiting waits for that answer.
+    if (this.askAgain) {
+      this.askAgain = false;
+      this.ask();
+      return;
     }
     const w = this.fitWaiters.splice(0);
     for (const f of w) f();
@@ -337,8 +384,17 @@ export class AirRun {
         this.secondColour();
         this.lastN = -1;
       }
-      const ozMoved = oz[0] !== this.ozSet[0] || oz[1] !== this.ozSet[1] || floorNow !== this.floorSet || whiteMoved;
-      if (ozMoved) {
+      // The blue of the clear sky, or the world's own clear day (a saved air laid again: the viewer's "draw as the game does"):
+      // the rows' clean air is the worker's to fit again, so the sky in force stands until its answer, as with a moved ozone limit.
+      const blueNow = airDialsOf(this.blueId).blue;
+      const blueMoved = blueNow !== this.blueSet || clearDayOf(this.planet) !== this.clearSet;
+      if (blueMoved) {
+        this.blueSet = blueNow;
+        this.clearSet = clearDayOf(this.planet);
+      }
+      // Any number the clean air is fitted from moved: its rows are the worker's to fit again.
+      const cleanMoved = oz[0] !== this.ozSet[0] || oz[1] !== this.ozSet[1] || floorNow !== this.floorSet || whiteMoved || blueMoved;
+      if (cleanMoved) {
         this.ozSet[0] = oz[0];
         this.ozSet[1] = oz[1];
         this.floorSet = floorNow;
@@ -366,7 +422,7 @@ export class AirRun {
         this.visSet = dials.visibilityKm;
         this.setRowsVisibility(this.visSet);
         this.ask();
-      } else if (ozMoved || hazeMoved || smokeNow) this.ask();
+      } else if (cleanMoved || hazeMoved || smokeNow) this.ask();
     }
     this.blendMix(mix);
     const tw = this.twin;
@@ -708,8 +764,7 @@ export class AirRun {
   dispose(): null {
     this.disposed = true;
     AIR.frame.on = false;
-    this.worker?.terminate();
-    this.worker = null;
+    this.dropWorker();
     const w = this.fitWaiters.splice(0);
     for (const f of w) f();
     return null;
@@ -723,7 +778,10 @@ export class AirRun {
       planet: this.planet,
       on: f.on,
       dials: { ...airDialsOf(this.planet) },
-      ozoneLimits: { least: this.ozSet[0], most: this.ozSet[1], refits: this.refits },
+      ozoneLimits: { least: this.ozSet[0], most: this.ozSet[1] },
+      // The blue of the clear sky: the id it is kept under, the power the main clear row is drawn at (the last answer's own), SWG's
+      // painting's, whether one is chosen, and the clear day the painting was read under.
+      blue: this.lastFit ? { of: this.blueId, inForce: Number((this.lastFit.words[mainClearRow(this.sky.blocks)]?.power ?? this.lastFit.painted).toFixed(2)), painted: Number(this.lastFit.painted.toFixed(2)), chosen: this.blueSet > 0, clearDayKm: this.clearSet } : 'no fit yet',
       level: Number(f.level.toPrecision(4)),
       night: this.twin.out.night,
       visibilityKm: Number(f.visibilityKm.toFixed(2)),
@@ -740,7 +798,7 @@ export class AirRun {
         sums: this.twin.out.sums,
       },
       record: recordWords(this.twin.record),
-      fit: this.lastFit ? { ms: Math.round(this.lastFit.ms), distinct: this.lastFit.distinct, rows: this.sky.blocks.length, visibilityKm: this.lastFit.visibilityKm, asked: this.fitAsked, answered: this.fitAnswered } : { asked: this.fitAsked, answered: this.fitAnswered, rows: 'the base record (no fit yet)' },
+      fit: this.lastFit ? { ms: Math.round(this.lastFit.ms), distinct: this.lastFit.distinct, rows: this.sky.blocks.length, visibilityKm: this.lastFit.visibilityKm, asked: this.fitAsked, answered: this.fitAnswered, refits: this.refits } : { asked: this.fitAsked, answered: this.fitAnswered, rows: 'the base record (no fit yet)' },
       tables: this.tables ? this.tables.report() : 'not made (WebGL, or not yet)',
       frames: this.frames,
     };

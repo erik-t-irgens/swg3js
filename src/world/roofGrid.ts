@@ -21,11 +21,11 @@ export const ROOF_REACH = 400;
 export const ROOF_OPEN = -1e9;
 /**
  * Not a building's rooms: cells can reach outside the shell they are drawn in. Rapier interaction
- * groups, `groups(Group.all, Group.all & ~Group.interior)` from core/physics written out (membership
- * 0xffff in the high half, every group but interior's 0x0004 in the low), so this module loads in
+ * groups, `groups(Group.all, Group.all & ~Group.interior)` from core/physics written out (`all`, 0xff3f,
+ * in the high half, the same but interior's 0x0004 in the low), so this module loads in
  * node without the physics engine; weather.test.ts checks the number against those constants.
  */
-export const ROOF_GROUPS = ((0xffff << 16) | (0xffff & ~0x0004)) >>> 0;
+export const ROOF_GROUPS = ((0xff3f << 16) | (0xff3f & ~0x0004)) >>> 0;
 
 export interface RoofSources {
   /** The terrain's height from cached tiles, or null. */

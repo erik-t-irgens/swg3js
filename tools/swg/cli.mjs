@@ -107,6 +107,11 @@
 //                                                                  triangles and written as the client's own levels are (madelods.mjs). It reads
 //                                                                  no archive, so it takes no <swg-dir>; it writes the packs' models and
 //                                                                  manifests in place, so stop the dev server first. A second run changes nothing
+//   node tools/swg/cli.mjs shapes <out-dir> [--only=<text>]
+//                                                                  the simple outlines ships, speeders and pods meet walls and one another with:
+//                                                                  a few convex parts for each of their models, into hull-shapes.json at the top
+//                                                                  of the folder (hullshapes.mjs). It reads no archive and converts no model; a
+//                                                                  second run works out only the models that have changed
 //   node tools/swg/cli.mjs navgrid <planet>|all <out-dir> [--cell=2] [--slope=47] [--skip-existing]
 //                                                                  bake a world's outdoor walkability grid (nav.json, nav.bin) from the pack
 //                                                                  it already has: the terrain, the placements and the models' own triangles.
@@ -312,6 +317,7 @@ import { OBJECT_EFFECTS_VERSION, readClientChildren } from './clientfx.mjs';
 import { paintRecipeMaker } from './paintrecipes.mjs';
 import { instanceFramesOf, mapFrameOf } from './mapframe.mjs';
 import { floraCollisionFile, floraCollisionStatus } from './extent.mjs';
+import { FIT, hullShapesWant, makeHullShapes } from './hullshapes.mjs';
 import { DOORS_PACK_VERSION, doorModelId, doorsStale, packDoorTable, pobDoorReader, readDoorStyles } from './doors.mjs';
 import { CORE3_WORLDS } from './core3.mjs';
 import { loadEffect } from './texrender.mjs';
@@ -3816,6 +3822,11 @@ function packStatus(dir) {
     // asked for again, as the snapshot's, the props', the weapons' and the ships' are.
     if (doorModels && (doorModels.materialFormat ?? 1) < MATERIAL_FORMAT) need(`doors <swg-dir> ${dir} --retail-only`, `the door models were ${MATERIAL_WHY}`);
     else if (stale.length) need(`doors <swg-dir> ${dir} --retail-only`, `the buildings on ${stale.length} pack${stale.length === 1 ? '' : 's'} have no doors in their doorways, or were converted again after their doors were written (${stale.slice(0, 3).join(', ')}${stale.length > 3 ? ', ...' : ''})`);
+  }
+  // The simple outlines ships and speeders meet walls with (`shapes`), over the ships and the gallery's own vehicles.
+  {
+    const why = hullShapesWant(dir);
+    if (why) need(`shapes ${dir}`, why);
   }
   const readQuiet = (file) => {
     try {
@@ -9825,6 +9836,20 @@ switch (cmd) {
     if (out.failed.length > 10) console.log(`scenes: and ${out.failed.length - 10} more`);
     break;
   }
+  case 'shapes': {
+    // <out-dir> [--only=<text>]: the simple outline of every ship, speeder and pod model the packs hold (`tools/swg/hullshapes.mjs`),
+    // in one file at the top of the folder. It opens no archive, so it takes no <swg-dir> and `--retail-only` changes nothing. A
+    // model that has not changed keeps the outline it has; `--only` makes those whose file's name holds the text and keeps the rest.
+    if (!pos[1]) usage();
+    if (flags.has('--retail-only')) console.log('shapes: reads no archive, so --retail-only changes nothing');
+    const t0 = performance.now();
+    console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline`);
+    const r = await makeHullShapes(pos[1], { only: options.only ? String(options.only) : null });
+    if (!r.files) console.log(options.only ? `shapes: no ship's or speeder's model has "${options.only}" in its path, so nothing was made` : 'shapes: no ships and no speeders are converted yet, so there is nothing to outline (run ships and gallery first)');
+    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
+    break;
+  }
+
   case 'lods': {
     // <out-dir> [--only=<pack>,...] [--dry-run]: lower levels of detail for every placed model and plant the client gave
     // none (`tools/swg/madelods.mjs`), in every pack the snapshot or the gallery stamped with the client's own levels. It

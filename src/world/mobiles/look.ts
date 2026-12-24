@@ -2,9 +2,10 @@
 // NPC, or the NPC's own parts model) with the entry's shape sliders and colours, and its outfit on,
 // each piece in its own colours, the textures drawn before anything is cloned. A look is fixed by
 // its entry, so one prototype serves every spawn of it: the clones share its geometry, its rendered
-// textures and its materials, and so its compiled programs. Built with a hold (lookShare.ts), it also
-// shares every piece it has in common with the other looks: the same body's textures and geometry, the
-// same clothes, and every render of the same colours.
+// textures and its materials, and so its compiled programs. Through its hold (lookShare.ts) it also
+// shares every piece it has in common with the other looks: the same body's geometry, the same clothes,
+// and every render of the same colours. The pictures its parts brought are the game's one list's
+// (`sharedImages.ts`), as every model's are.
 //
 // No rig is fetched: a species rig is two hundred megabytes of clips, and an NPC plays its animation
 // pack, which the mobile's animator binds to the clone by joint name.
@@ -54,24 +55,28 @@ export function lookFolder(entry: MobileEntry, cat: MobileCatalogue): string | n
  * colour recipe has been drawn. Throws when the body will not load; a piece that will not go on is
  * left off and named in `missing`.
  *
- * With `hold`, the colours are drawn through the shared renders and the finished look is put on the
- * shared pieces before it is handed back (`shareLook`), so nothing it has in common with another look
- * is kept, uploaded or counted twice; the hold is then what the look holds of them. Without, the look
- * is built alone, as every look was before the pieces were shared.
+ * The colours are drawn through the shared renders and the finished look is put on the shared pieces
+ * before it is handed back (`shareLook`), so nothing it has in common with another look is kept, uploaded
+ * or counted twice; `hold` is then what the look holds of them. A hold of no folder builds the look alone:
+ * its geometry and its renders are its own, and only its pictures are shared.
  */
-export async function buildLook(baseUrl: string, entry: MobileEntry, cat: MobileCatalogue, hold: LookHold | null = null): Promise<BuiltLook> {
+export async function buildLook(baseUrl: string, entry: MobileEntry, cat: MobileCatalogue, hold: LookHold): Promise<BuiltLook> {
   const folder = lookFolder(entry, cat);
   if (!folder) throw new Error(`${entry.id} has no parts body to build`);
   const dressed = entry.kind === 'dressed';
   // A dressed body starts bare (its outfit is the catalogue's, not the species pack's default
   // clothes); an NPC's own parts model wears what it was converted wearing.
-  const character = await Character.load(baseUrl, dressed ? (entry.species ?? 'human_male') : (entry.appearance ?? entry.id), dressed ? [] : undefined, { dir: folder, skipRig: true, share: hold ?? undefined });
-  const missing = await dressLook(character, entry, baseUrl);
-  // Every piece onto the shared one, now that nothing about the look will change again.
-  const sources = hold ? character.lookSources() : null;
-  if (hold && sources) shareLook(hold, sources);
-  const scene = character.group;
-  scene.name = `look:${entry.id}`;
-  scene.updateMatrixWorld(true);
-  return { scene, missing, source: `${folder}parts.json${missing.length ? `, ${missing.length} piece${missing.length === 1 ? '' : 's'} short` : ''}` };
+  const character = await Character.load(baseUrl, dressed ? (entry.species ?? 'human_male') : (entry.appearance ?? entry.id), dressed ? [] : undefined, { dir: folder, skipRig: true, share: hold.folder === null ? undefined : hold });
+  try {
+    const missing = await dressLook(character, entry, baseUrl);
+    // Every piece onto the shared one, now that nothing about the look will change again.
+    shareLook(hold, character.lookSources());
+    const scene = character.group;
+    scene.name = `look:${entry.id}`;
+    scene.updateMatrixWorld(true);
+    return { scene, missing, source: `${folder}parts.json${missing.length ? `, ${missing.length} piece${missing.length === 1 ? '' : 's'} short` : ''}` };
+  } finally {
+    // What the finished look wears is its hold's by now; what its parts brought and it does not wear goes.
+    character.letGo();
+  }
 }

@@ -670,7 +670,7 @@ export const PLACEHOLDERS = {
 
 /** Each system's other names: its draft, its ground worlds, the skies that copy it and its space zones. */
 export const SYSTEM_NAMES = {
-  tatoo: ['tatooine', 'space_tatooine', 'tuskan_raid_encounter', 'adventure1', 'adventure2', 'gallery'],
+  tatoo: ['tatooine', 'space_tatooine', 'tuskan_raid_encounter', 'adventure1', 'gallery'],
   naboo: ['naboo', 'rori', 'space_naboo', 'otoh_gunga'],
   corell: ['corellia', 'talus', 'space_corellia'],
   dina: ['dantooine', 'space_dantooine'],
@@ -680,7 +680,7 @@ export const SYSTEM_NAMES = {
   karthakk: ['lok', 'space_lok'],
   kashyyyk: ['kashyyyk_main', 'kashyyyk', 'space_kashyyyk', 'kashyyyk_dead_forest', 'kashyyyk_hunting', 'kashyyyk_north_dungeons', 'kashyyyk_pob_dungeons', 'kashyyyk_south_dungeons'],
   mustafar: ['mustafar'],
-  hoth: ['hoth'],
+  hoth: ['hoth', 'adventure2'],
   tive: ['taanab'],
   brightjewel: ['space_ord_mantell', 'ord_mantell'],
   kessel: ['space_light1', 'kessel'],
@@ -725,12 +725,14 @@ const PLACES = {
   'kashyyyk_main:celestial:cels_moon_earthy01': 'kashyyyk/m2', 'kashyyyk_main:celestial:cels_mars1': 'kashyyyk/m3',
   'space_kashyyyk:planet_kashyyyk': 'kashyyyk/kashyyyk', 'space_kashyyyk:planet_tatooine_moon_02': 'kashyyyk/m3',
   'mustafar:sun': 'mustafar/sun', 'mustafar:moon': 'mustafar/nur', 'mustafar:celestial:jestefad': 'mustafar/jestefad', 'mustafar:celestial:lefrani': 'mustafar/lefrani',
+  // (Echo Base's own sky, under Hoth's star: `src/sky/stars.ts`' WORLD_SYSTEM)
+  'adventure2:sun': 'hoth/sun', 'adventure2:moon': 'hoth/m1', 'adventure2:celestial:cels_moon_earthy01': 'hoth/m2',
   'taanab:sun': 'tive/sun', 'taanab:moon': 'tive/icemoon', 'taanab:moon2': 'tive/m2', 'taanab:celestial:cels_moon_earthy01': 'tive/m3',
   'space_ord_mantell:planet_ord_mantell': 'brightjewel/ordmantell', 'space_ord_mantell:planet_ord_mantell_moon#1': 'brightjewel/quantxi',
   'space_light1:planet_kessel': 'kessel/kessel', 'space_light1:planet_tatooine_moon_03#1': 'kessel/garrison',
 };
 const COPIES = {
-  tatooine: ['tuskan_raid_encounter', 'adventure1', 'adventure2', 'gallery'],
+  tatooine: ['tuskan_raid_encounter', 'adventure1', 'gallery'],
   naboo: ['otoh_gunga'],
   endor: ['endor_asommers'],
   kashyyyk_main: ['kashyyyk_dead_forest', 'kashyyyk_hunting', 'kashyyyk_north_dungeons', 'kashyyyk_pob_dungeons', 'kashyyyk_south_dungeons'],

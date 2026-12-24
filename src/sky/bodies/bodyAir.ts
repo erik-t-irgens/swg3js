@@ -3,7 +3,8 @@
 // its rim change together), a body with no ground (a gas giant, Tralus) its look's own record (the viewer's starts,
 // `src/sky/look/airProfile.js`'s `airStartFor`), and a moon none. Until the owner's looks name each place's bodies (Save to
 // game, the viewer's `bodies.json`), SWG's own sky pictures are told apart by the world they show. Pure: no three, no page.
-import { AIR_FIELD_COUNT, applyHazeDials, airDialsOf, setVisibility, worldRecord } from '../air/airParams.ts';
+import { AIR_FIELD_COUNT, applyHazeDials, airDialsOf, clearDayOf, rayleighFloorOf, setVisibility, worldRecord } from '../air/airParams.ts';
+import { layBlue } from '../air/airFit.ts';
 import { airStartFor, makeTables, recordKey, recordLength, recordOf, type AirProfileTables } from '../look/airProfile.js';
 
 /** What a sky picture shows: a ground world (its id), a body of air but no ground, a moon, or no body at all (a sun, a ship). */
@@ -39,12 +40,18 @@ export function hasAir(b: BodyAir): boolean {
 /**
  * A body's air record (`AIR_FIELD_COUNT` numbers, the game's layout and the viewer's alike), or null for none: a ground world's
  * own at its dials (its clear-day visibility and haze colour: the world's base record, unfitted, since the fit reads the sky of
- * the world one stands on), a giant's or a temperate world's from the viewer's starts.
+ * the world one stands on; and, where the owner chose the blue of its clear sky, that blue, laid as the fit lays it, so its rim
+ * and its ground sky are one air), a giant's or a temperate world's from the viewer's starts.
  */
 export function bodyRecord(b: BodyAir): Float64Array | null {
   if (b.kind === 'world') {
     const r = worldRecord(b.world);
-    setVisibility(r, airDialsOf(b.world).visibilityKm);
+    const d = airDialsOf(b.world);
+    if (d.blue > 0) {
+      setVisibility(r, clearDayOf(b.world));
+      layBlue(r, d.blue, rayleighFloorOf(b.world));
+    }
+    setVisibility(r, d.visibilityKm);
     applyHazeDials(b.world, r);
     return r;
   }

@@ -274,7 +274,7 @@ setEnvironment(sky, 1);
 // ---------------------------------------------------------------- 6. the load paths, as written
 {
   const world = text('src/world/world.ts');
-  const adopt = bodyOf(world, 'adoptMaterials(root: THREE.Object3D): THREE.Object3D[] {');
+  const adopt = bodyOf(world, 'private adoptMaterial(m: THREE.Material, o: THREE.Object3D): boolean {');
   const firstSight = adopt.slice(adopt.indexOf('if (!this.compiledMaterials.has(m)) {'), adopt.indexOf('if (csm && !this.csmMaterials.has(m)'));
   ok(/if \(m\.userData\.swgCube === true\) joinModelReflections\(m\);/.test(firstSight), "a model joins the first time the world adopts its material, before any of the wraps' compile");
   ok((world.match(/joinModelReflections\(/g) ?? []).length === 1, 'and nowhere else in the world');

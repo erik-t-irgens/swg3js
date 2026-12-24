@@ -19,22 +19,65 @@ import { markEnd, markStart, ST_COLLIDERS } from './loadTimes.ts';
  * the player leaves it out of its own solver filter (`WALK_THROUGH_SOLVER`): the narrow phase still finds
  * the two touching, and a bolt and a blade still stop on the follower, but no force passes between them, so
  * the player's kinematic capsule walking through one never shoves it, nor pins one parked against a wall.
+ *
+ * `skin`, `solid` and `prop` are for the hulls (src/vehicles/vehicle.ts), which carry two shapes on one body. The `skin`
+ * is the hull's own triangles, which people, creatures, shots, blades, the camera and the grapple meet. The `solid` is the
+ * simple outline, a few convex parts, which the still world and other hulls' outlines meet and nothing else does. `all`
+ * leaves `solid` out, so a lookup that names `all` cannot see an outline, and a lookup that names no group must ask
+ * `isOutline` by handle: another player's body is found only by such a lookup, so a group there would hide them. `prop` is a
+ * loose prop's second bit (it is a member of `exterior` too), so a skin can meet a crate and not the wall behind it;
+ * `all` leaves it out as well, or a crate lying outside would be found from inside a room. `skin` is in the solver groups too
+ * (`HULL_SOLVER`, `ON_FOOT_SOLVER`): people walk through a hull, and must not push it along as they do.
  */
-export const Group = { terrain: 0x0001, exterior: 0x0002, interior: 0x0004, peer: 0x0008, player: 0x0010, all: 0xffff } as const;
+export const Group = { terrain: 0x0001, exterior: 0x0002, interior: 0x0004, peer: 0x0008, player: 0x0010, skin: 0x0020, solid: 0x0040, prop: 0x0080, all: 0xff3f } as const;
 
 /** Rapier interaction groups: membership in the high half, filter in the low half. */
 export const groups = (membership: number, filter: number): number => ((membership << 16) | filter) >>> 0;
 
-/** The world editor's aim's two filters, worked out once: indoors a room's own floor and walls, never the ground or a shell. */
-const AIM_INSIDE = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
-const AIM_OUTSIDE = groups(Group.all, Group.all);
+/**
+ * What stands still, by where it stands: `outside` a building's shell or a thing in the open, `room` what a building's rooms are
+ * made of, `any` a thing that is met from both sides (a tree, a rock, a parked shuttle). All three are met by everything, a
+ * hull's outline (`Group.solid`) included, which `Group.all` as a filter would leave out: a still thing made with that is a
+ * wall no ship meets. Every still shape says one of these where it is made; one that says nothing gets `any`
+ * (`defaultGroups`).
+ */
+export const STILL = {
+  outside: groups(Group.exterior, 0xffff),
+  room: groups(Group.interior, 0xffff),
+  any: groups(Group.terrain | Group.exterior | Group.interior, 0xffff),
+} as const;
+/** The engine's own answer for a collider nobody gave groups to: everything, met by everything. */
+const NO_GROUPS = 0xffffffff;
+/** What such a collider gets instead when it hangs on a body that moves: everything a person meets, and no hull's outline. */
+const MOVING_DEFAULT = groups(Group.all, Group.all);
+
+/**
+ * The groups a collider made with none is given: by what it hangs on. With no body, or a fixed one, it stands still and is
+ * a wall to a hull's outline (`STILL.any`); on a body that moves (a creature, the player, a thrown ball, a corpse) it must
+ * never meet an outline, only the skin.
+ */
+export function defaultGroups(parent: RAPIER.RigidBody | undefined): number {
+  return !parent || parent.isFixed() ? STILL.any : MOVING_DEFAULT;
+}
+
+/** The two filters of a lookup that names its groups, worked out once: indoors a room's own floor and walls, never the ground or a shell; outdoors everything but a hull's outline. */
+export const LOOK_INSIDE = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
+export const LOOK_OUTSIDE = groups(Group.all, Group.all);
 
 /** The player's capsule's solver groups: a member of `player` alone, taking every other's contacts. */
 export const PLAYER_SOLVER = groups(Group.player, Group.all);
+/** Rapier's own default, which every collider not touched by the others here keeps. */
+export const DEFAULT_SOLVER = groups(0xffff, 0xffff);
 /** A body the player walks through: a member of everything, taking every contact but the player capsule's. */
-export const WALK_THROUGH_SOLVER = groups(Group.all, Group.all & ~Group.player);
-/** Rapier's own default, which every collider not touched by the two above keeps. */
-export const DEFAULT_SOLVER = groups(Group.all, Group.all);
+export const WALK_THROUGH_SOLVER = groups(0xffff, 0xffff & ~Group.player);
+/**
+ * A hull's shapes that people meet, and the capsule of anybody on foot who is not the player. Such a body stops only at what
+ * stands still (`Physics.stillOrWall`), so it walks into a ship, and as its place is written rather than pushed nothing could
+ * hold it: it carried a parked freighter off at walking pace. The two still touch, so a shot and a blade find both, and no
+ * force passes between them.
+ */
+export const HULL_SOLVER = groups(Group.skin, 0xffff);
+export const ON_FOOT_SOLVER = groups(0xffff, 0xffff & ~Group.skin);
 
 /**
  * A mesh's triangles made safe for a trimesh collider: indices past the vertices, triangles with
@@ -134,6 +177,9 @@ export function isEngineFault(err: unknown): boolean {
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   return /recursive use of an object detected/.test(message);
 }
+
+/** What a hull's outline answers the engine's `contactShape` with (`Physics.markOutline`). */
+const noContact = (): null => null;
 
 /** Thin wrapper around a Rapier world with a fixed-step accumulator. */
 export class Physics {
@@ -262,10 +308,12 @@ export class Physics {
     this.keeper = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     // Every collider this world makes, whoever makes it, counted (`SOLID_SHAPES`), and timed as the colliders' stage of
     // `__debug.load()` while a journey is open (`loadTimes.ts`): the engine's own build of a mesh's tree is inside the call.
-    // Closed, one flag read.
+    // Closed, one flag read. And a collider that came with no groups said gets the right ones for what it hangs on
+    // (`defaultGroups`), so a still thing somebody adds and forgets is a wall to a ship, and a moving one never meets an outline.
     const make = this.world.createCollider.bind(this.world);
     this.world.createCollider = (desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider => {
       const t0 = markStart();
+      if (desc.collisionGroups === NO_GROUPS) desc.collisionGroups = defaultGroups(parent);
       const c = make(desc, parent);
       markEnd(ST_COLLIDERS, t0);
       SOLID_SHAPES.made++;
@@ -411,20 +459,54 @@ export class Physics {
   }
 
   /**
+   * The hulls' simple outlines (`Group.solid`, src/vehicles/vehicle.ts): what a hull meets walls and other hulls with. People,
+   * shots, blades, the camera and the grapple meet the hull's own triangles and must never be answered with one of these.
+   * A lookup that names a group is kept from them by `Group.all`; one that names none asks `isOutline`.
+   *
+   * One question passes both by: the engine's `contactShape`, asked of a collider in hand, knows nothing of groups, and the
+   * grapple's rope pushes its hanger out of every shape on a hull that way (`hullTest` in src/player/grappleFrames.ts). So
+   * the outline itself answers "no contact" to it. The engine keeps one object a collider, so the answer is written there.
+   */
+  private readonly outlines = new Set<number>();
+
+  markOutline(c: RAPIER.Collider, on: boolean): void {
+    if (on) {
+      this.outlines.add(c.handle);
+      c.contactShape = noContact;
+    } else {
+      this.outlines.delete(c.handle);
+      delete (c as Partial<RAPIER.Collider>).contactShape;
+    }
+  }
+
+  /** Whether a collider is a hull's simple outline, which only walls and other hulls meet. */
+  isOutline(handle: number): boolean {
+    return this.outlines.has(handle);
+  }
+
+  /** How many outlines are filed, for the tests: a hull disposed leaves none. */
+  outlineCount(): number {
+    return this.outlines.size;
+  }
+
+  /**
    * The bodies the player walks through as though they were not there: the people following them
    * (src/world/followers.ts), who stay out of the player's way by never being in it. Two lines, as a
    * peer's body has: the player's own character controller asks this set and walks past what is in it, and
    * the collider leaves the player's capsule out of its solver groups (`WALK_THROUGH_SOLVER`), or the
    * capsule driven through it would shove it aside at walking pace. A follower still stops a bolt, a blade
-   * and everybody else, and still meets everything else in the solver.
+   * and everybody else, and still meets everything else in the solver. Only the player's bit is taken out and put
+   * back: a hull ridden by a rope and a person on foot have solver groups of their own to come back to.
    */
   private readonly walkThrough = new Set<number>();
 
   markWalkThrough(c: RAPIER.Collider, on: boolean): void {
     if (on) this.walkThrough.add(c.handle);
     else this.walkThrough.delete(c.handle);
-    // A collider whose body has already gone keeps its handle but nothing else, and must not be written to.
-    if (c.isValid()) c.setSolverGroups(on ? WALK_THROUGH_SOLVER : DEFAULT_SOLVER);
+    // A collider whose body has already gone keeps its handle but nothing else, and must not be asked or written to.
+    if (!c.isValid()) return;
+    const g = c.solverGroups();
+    c.setSolverGroups((on ? g & ~Group.player : g | Group.player) >>> 0);
   }
 
   /** Whether the player walks through a collider (one of a follower's). */
@@ -504,13 +586,19 @@ export class Physics {
   };
 
   /**
-   * What the one ray that filters nothing at all passes over: another player's body, and a corpse.
-   * Neither is a surface to stand on -- a peer standing under a speeder would be its road, and so
+   * For a line that names no group, so that it finds the other players: anything but a hull's simple outline. A hunter's
+   * crosshair and shot pass over it and land on the plating. Kept, so a caller makes no closure.
+   */
+  readonly notOutline = (c: RAPIER.Collider): boolean => !this.outlines.has(c.handle);
+
+  /**
+   * What the one ray that filters nothing at all passes over: another player's body, a corpse, and a hull's outline.
+   * None is a surface to stand on -- a peer standing under a speeder would be its road, and so
    * would a dead body lying under one -- and the two other rays that ask for a floor among things
    * that move already pass over corpses by hand (a ship's set-down probe, the boots' patch).
    * Kept, not made per call: a vehicle casts one of these per wheel per step.
    */
-  private readonly notPeerOrCorpse = (c: RAPIER.Collider): boolean => !this.peers.has(c.handle) && !this.ragdolls.has(c.handle);
+  private readonly notPeerOrCorpse = (c: RAPIER.Collider): boolean => !this.peers.has(c.handle) && !this.ragdolls.has(c.handle) && !this.outlines.has(c.handle);
 
   static async create(): Promise<Physics> {
     await RAPIER.init();
@@ -605,6 +693,7 @@ export class Physics {
    */
   createHeightfield(originX: number, originZ: number, size: number, subdivs: number, heights: Float32Array): RAPIER.Collider {
     const c = this.createHeightfieldRaw(originX, originZ, size, subdivs, heights);
+    // Met by everything but a hull's outline, whose own filter leaves the ground out too: the springs hold a hull off it.
     c.setCollisionGroups(groups(Group.terrain, Group.all));
     return c;
   }
@@ -697,7 +786,7 @@ export class Physics {
     r.dir.x = dx;
     r.dir.y = dy;
     r.dir.z = dz;
-    const filter = inside ? AIM_INSIDE : AIM_OUTSIDE;
+    const filter = inside ? LOOK_INSIDE : LOOK_OUTSIDE;
     const hit = this.world.castRayAndGetNormal(r, len, true, undefined, filter, undefined, undefined, this.stillOrWall);
     if (!hit) return false;
     out.toi = hit.timeOfImpact;
@@ -805,6 +894,8 @@ export class Physics {
   private readonly aimRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   private aimSkip = -1;
   private readonly aimPass = (c: RAPIER.Collider): boolean => {
+    // Outdoors the ray names no group, so a hull's outline is passed over here, by hand: the light falls on the hull itself.
+    if (this.outlines.has(c.handle)) return false;
     if (this.aimSkip < 0) return true;
     const b = c.parent();
     return !b || b.handle !== this.aimSkip;
@@ -867,7 +958,7 @@ export class Physics {
   /** A static cylinder, or null for a degenerate one (the physics engine aborts on non-positive or NaN sizes). */
   createStaticCylinder(x: number, y: number, z: number, radius: number, halfHeight: number): RAPIER.Collider | null {
     if (![x, y, z, radius, halfHeight].every(Number.isFinite) || radius <= 0.01 || halfHeight <= 0.01) return null;
-    const desc = RAPIER.ColliderDesc.cylinder(halfHeight, radius).setTranslation(x, y, z).setFriction(0.6);
+    const desc = RAPIER.ColliderDesc.cylinder(halfHeight, radius).setTranslation(x, y, z).setFriction(0.6).setCollisionGroups(STILL.any);
     return this.world.createCollider(desc);
   }
 
@@ -903,7 +994,7 @@ export class Physics {
       default:
         return null;
     }
-    return this.world.createCollider(desc.setFriction(0.6));
+    return this.world.createCollider(desc.setFriction(0.6).setCollisionGroups(STILL.any));
   }
 
   removeCollider(c: RAPIER.Collider): void {
@@ -918,9 +1009,10 @@ export class Physics {
   /**
    * Most callers pass no groups at all, and with none the engine does no group test, so another
    * player's body would be found here however its own groups are set, and so would a corpse, whose
-   * colliders are kept out of the living by a contact filter that a ray never reaches. Nobody
-   * stands on either: both are passed over (`notPeerOrCorpse`; a node test pins this call site by
-   * its exact text, so the name and the test move together).
+   * colliders are kept out of the living by a contact filter that a ray never reaches, and so would the
+   * simple outline round a parked ship. Nobody stands on any of them: all are passed over
+   * (`notPeerOrCorpse`; a node test pins this call site by its exact text, so the name and the test
+   * move together).
    */
   groundDistance(x: number, y: number, z: number, maxDist: number, exclude?: RAPIER.RigidBody, filterGroups?: number): number | null {
     const ray = new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 });

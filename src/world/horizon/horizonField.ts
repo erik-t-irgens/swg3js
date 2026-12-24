@@ -1,6 +1,6 @@
 // The browser's far-ground bake for one world (DESIGN.md §2.3, §2.13): the header and its sections fetched, decoded in a
 // worker of its own behind the loading screen (`horizonDecode.ts`), its textures made at the world's own size and
-// uploaded there, and, a frame, the selection run from the camera and the ring's uniforms written. The ring program,
+// uploaded there, and, a frame, the ring's uniforms written and the selection run where the kept one no longer holds. The ring program,
 // its uniforms and its two meshes are the session's (`RingSession`), made once and handed each world's textures, so a
 // travel builds no ring program. W1: no overlay is laid (the owner's heights, the carve and the paint are W2 and W4's);
 // what is drawn is the raw bake, behind a switch that starts at `'tiles'`.
@@ -16,7 +16,7 @@ import type { HeightEdits } from '../../swg/terrain/heightEdits.ts';
 import { DETAIL_TILE, STRIP_TILES, clipRect, freshRects, layerMeans, normalsRect, poleTiles, pyramidRelay, windowPlace, windowTiles, wrapPieces, type DecodedBake, type IndexRect, type RgbaRegion, type TileTables, type WindowPlace } from './horizonDecode.ts';
 import { HORIZON_BIN, HORIZON_JSON, readHorizonHeader, type HorizonHeader } from './horizonFile.ts';
 import { PlainColours, plainAlbedoRect, type MadeGroundSpec, type PlainGround } from './horizonDem.ts';
-import { ALBEDO_THREADS_MOST, HORIZON_TUNE, HORIZON_VIEWS, HoleGrid, LEAF, PATCH, RingSelector, bakeHeightAt, cameraFrustum, newReachRules, newRingSurface, reachRules, ringLevelOf, ringSurfaceAt, type MinMaxPyramid, type ReachRules, type RingAsk, type RingSurface } from './horizonMath.ts';
+import { ALBEDO_THREADS_MOST, HORIZON_TUNE, HORIZON_VIEWS, HoleGrid, LEAF, PATCH, RingChoice, RingSelector, bakeHeightAt, newReachRules, newRingSurface, reachRules, ringLevelOf, ringSurfaceAt, type MinMaxPyramid, type ReachRules, type RingAsk, type RingSurface } from './horizonMath.ts';
 import { HORIZON_TILE, HeightOverlay, REGEN_STEP, overridesOf, regenPlan, samplesIn, type RawRect, type SampleRect } from './horizonOverlay.ts';
 import { PAINT_TILE, paintTileOf } from '../../swg/terrain/groundPaint.ts';
 import { makeRingUniforms, patchGeometry, ringMaterial, ringMesh, ringMipOffset, skirtGeometry, widenWindowTex, type RingUniforms } from './horizonRings.ts';
@@ -31,6 +31,8 @@ export class RingSession {
   readonly uniforms: RingUniforms = makeRingUniforms();
   readonly ground: GroundTileUniforms = groundTileUniforms();
   readonly selector = new RingSelector();
+  /** Which view the pieces in the selector's arrays were chosen for, and whether a frame still may draw them. */
+  readonly choice = new RingChoice();
   readonly patch: THREE.Mesh;
   readonly skirt: THREE.Mesh;
   readonly material: THREE.MeshStandardMaterial;
@@ -417,9 +419,7 @@ export class HorizonField {
   private readonly shapeAt = new THREE.Vector2();
   /** For the console: blocks put on the card, and whole windows. */
   readonly shapeWork = { blocks: 0, wholes: 0 };
-  private readonly frustum = new THREE.Frustum();
-  private readonly m = new THREE.Matrix4();
-  /** The selection's microseconds, the last 64 frames (a rolling median for the console). */
+  /** The selection's microseconds, the last 64 frames (their mean, for the console). */
   readonly selectUs = new Float32Array(64);
   private selectAt = 0;
   readonly world: string;
@@ -1695,8 +1695,8 @@ export class HorizonField {
 
   /**
    * A frame: the reach in force from the fog (the caller writes the fog's density into `rules.fogDensity` first: a
-   * fraction handed across this call is a number made), the hole's square, the eye, the selection over the camera's
-   * frustum, and the uniforms the program reads, each vector's fields written as they stand. Allocates nothing, builds
+   * fraction handed across this call is a number made), the hole's square, the eye, the uniforms the program reads, each
+   * vector's fields written as they stand, and the selection where the kept one no longer holds. Allocates nothing, builds
    * no string, and reads the clock only while the console times the selection (`timing`).
    */
   update(s: RingSession, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, viewRadius: number, pcx: number, pcz: number, hole: HoleGrid, reversed: boolean): void {
@@ -1772,17 +1772,9 @@ export class HorizonField {
     s.patch.renderOrder = s.skirt.renderOrder = t.renderOrder;
     if (this.timing) {
       const t0 = performance.now();
-      cameraFrustum(camera, this.m, this.frustum);
-      s.selector.select(this.frustum, a, this.pyramid, hole);
+      this.choose(s, camera, hole);
       this.selectUs[this.selectAt++ & 63] = (performance.now() - t0) * 1000;
-    } else {
-      cameraFrustum(camera, this.m, this.frustum);
-      s.selector.select(this.frustum, a, this.pyramid, hole);
-    }
-    s.upload();
-    // The room ran out (the owner's report of 21 November: never at the settings the game offers, a console tune past them
-    // can): what was left out is the farthest ground, and the console is told once, in words.
-    if (s.selector.overflow > 0 && !this.overflowSaid) this.sayOverflow(s.selector);
+    } else this.choose(s, camera, hole);
     // The shape window kept round the eye (wave 3b) while the finer levels are drawn: its blocks made nearest first, put on
     // the card as they come, the uniforms its place in the same frame as a move empties what moved.
     if (sh !== null && r.finest < 0) this.stepShape(sh, u);
@@ -1790,6 +1782,21 @@ export class HorizonField {
     // made poles again, whole when the distance's side moved, a retune when the ground's knobs moved (nothing asked, nothing made).
     if (this.worker && !this.windowAsked) this.askWindow();
     this.stepLive();
+  }
+
+  /**
+   * The pieces drawn this frame: those already chosen while they hold all this picture can show (`RingChoice`: nothing
+   * walked, nothing uploaded, the uniforms alone following the live eye), else a new choice a little wider than the picture.
+   */
+  private choose(s: RingSession, camera: THREE.PerspectiveCamera, hole: HoleGrid): void {
+    const c = s.choice;
+    if (c.holds(camera, this.ask, this.pyramid, hole)) return;
+    c.take(camera, this.ask, this.pyramid, hole);
+    s.selector.select(c.frustum, c.ask, this.pyramid, hole);
+    s.upload();
+    // The room ran out (the owner's report of 21 November: never at the settings the game offers, a console tune past them
+    // can): what was left out is the farthest ground, and the console is told once, in words.
+    if (s.selector.overflow > 0 && !this.overflowSaid) this.sayOverflow(s.selector);
   }
 
   /** The selection's room ran out: the console told once a field (the one string made, on the one frame it happened). */
@@ -1910,9 +1917,10 @@ export class HorizonField {
   }
 
   /**
-   * The selection's microseconds: the mean over the last 64 frames (a browser's clock is coarse, 0.1 ms or worse, so a
-   * frame's own reading is mostly nought or one step; the mean of many is the measure), or, with `bench`, the last
-   * frame's selection run again `bench` times on its own inputs and timed whole.
+   * The selection's microseconds: the mean over the last 64 frames, the ones that kept their choice among them (a browser's
+   * clock is coarse, 0.1 ms or worse, so a frame's own reading is mostly nought or one step; the mean of many is the
+   * measure), or, with `bench`, the last choice made again `bench` times on its own inputs and timed whole: it writes over
+   * the arrays the pieces are drawn from, so the next frame chooses for itself.
    */
   selectMean(): number {
     let s = 0;
@@ -1921,7 +1929,8 @@ export class HorizonField {
   }
   benchSelect(s: RingSession, hole: HoleGrid, n: number): number {
     const t0 = performance.now();
-    for (let i = 0; i < n; i++) s.selector.select(this.frustum, this.ask, this.pyramid, hole);
+    for (let i = 0; i < n; i++) s.selector.select(s.choice.frustum, s.choice.ask, this.pyramid, hole);
+    s.choice.drop();
     return ((performance.now() - t0) * 1000) / Math.max(1, n);
   }
 
@@ -1968,6 +1977,8 @@ export class HorizonField {
     this.worker = null;
     this.letHelpersGo();
     if (s) {
+      // The session outlives the world: a choice kept over this world's ground would keep that ground.
+      s.choice.drop();
       // The stand-ins put back (made once a session), so no freed texture stays bound.
       const fresh = (standIns ??= makeRingUniforms());
       const u = s.uniforms;

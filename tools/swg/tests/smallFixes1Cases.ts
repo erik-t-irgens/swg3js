@@ -67,8 +67,9 @@ export async function textHash(text: string): Promise<string> {
 
 /**
  * The flare's sources from the air over a day and a night on three worlds' discs: every number of both slots (`dir`, `color`,
- * `alpha`, `discRadius`, `glowRadius`, `weight`, `skyDistance`) and the seen gate's, frame by frame. The frame's brightest-body
- * fields (`nightShare`, `nightSizeDeg`) are written too, which the code before the change never read.
+ * `alpha`, `discRadius`, `glowRadius`, `weight`, `skyDistance`) and the seen gate's, frame by frame. The worlds have no applied
+ * star system (`nightSizeDeg` 0), so the night's slot is SWG's moon; the night's share is written all the same, which must not
+ * be read there.
  */
 export function flareNumbers(m: { airFlareLights: Any; airFlareDiscs: Any; AIR_FLARE_IN: Any; FLARE_SEEN: Any; makeAirFrame: Any }, THREE: Any): number[] {
   const out = [0, 1].map(() => ({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity }));
@@ -94,7 +95,7 @@ export function flareNumbers(m: { airFlareLights: Any; airFlareDiscs: Any; AIR_F
       f.sun2Here.setRGB(0.5, 0.45, 0.3 + 0.01 * k);
       f.moonHere.setRGB(2e-6 * (1 + 0.1 * k), 2.1e-6, 2.3e-6);
       f.nightShare = 0.25 + 0.03 * k;
-      f.nightSizeDeg = 2 + 3.5 * k;
+      f.nightSizeDeg = 0;
       m.AIR_FLARE_IN.skyDistance = 3500 + k;
       m.AIR_FLARE_IN.nightSuns = k % 5 !== 0;
       nums.push(m.airFlareLights(out, f, d));

@@ -1,14 +1,16 @@
-// The air's own dials (the GPU port's pass 2, wave 1; the owner's answers of 20 and 21 November): a world's clear-day
-// visibility and its steer toward SWG's colours, one pair a world, joining the sky's dial set (`src/sky/skyDials.ts`'s
-// `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument: `__debug.sky({ air: { tatooine: {
-// visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the owner's: each starts where `AIR_DIAL_START`
-// says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows take the new haze at once and
-// the fit's worker is asked again for their multiple scattering (`AirRun.frame`).
+// The air's sliders. Each world has a group of its own ("The air of ..."): its clear-day visibility, the blue of its clear sky, its
+// steer toward SWG's colours, its own limits on the fit (the ozone, the clean air's strength), its haze's colour, the glow round its
+// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, the haze volume's tests and the haze
+// floor's comparison. All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's
+// helper's own argument: `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the
+// owner's: each starts where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows
+// take the new haze at once, and the fit's worker is asked again for what it alone makes (`AirRun.frame`).
 //
 // Pure: no three, no DOM.
+import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_RANGE, tuneHazeTest } from './hazeTest.ts';
@@ -27,6 +29,7 @@ export const AIR_DIAL_WORLDS: readonly [string, string][] = [
   ['rori', 'Rori'],
   ['mustafar', 'Mustafar'],
   ['kashyyyk', 'Kashyyyk'],
+  ['taanab', 'Taanab'],
   ['adventure2', 'Hoth (Echo Base)'],
 ];
 
@@ -43,6 +46,58 @@ function dial(id: string, key: 'visibilityKm' | 'steer' | 'hazeR' | 'hazeG' | 'h
     unit,
     get: () => airDialsOf(id)[key],
     set: (v) => tuneAirDials({ [id]: { [key]: v } }),
+  };
+}
+
+/**
+ * The skies of a world split into zones (Kashyyyk), each with a painting of its own and so a blue of its own: the id each one's blue
+ * is kept under, and the zone's name. The first zone, where travel lands, is kept under the world's own id, which the world seen from
+ * space reads too (`bodyAir.ts`); every other under its pack's. None for a world of one sky. (One number for them all would make
+ * them alike: Kachirho is painted 5.7, the hunting grounds 2.)
+ */
+export function blueZonesOf(id: string): [string, string][] {
+  return (PLANETS.find((p) => p.id === id)?.zones ?? []).map((z, i) => [i === 0 ? id : z.pack, z.name]);
+}
+
+/** The id the blue of a world's sky is kept under while its pack `packId` is the one stood on (`blueZonesOf`'s rule). */
+export function blueIdOf(id: string, packId: string): string {
+  return blueZonesOf(id).some(([z]) => z === packId) ? packId : id;
+}
+
+/**
+ * The blue of the clear sky (`AirDialRow.blue`), `zone` the zone's name where the world has several. The slider stands at the number
+ * chosen, else at the one the fit read off SWG's painted noon (`AIR_PAINTED_BLUE`), which its side says and its reset goes back to.
+ * What it keeps is the choice alone (`hold`: nought while there is none), so a slider never touched writes nothing into the copied
+ * line and follows its painting. The side's words are short, since the menu cuts them at some twenty letters; a later zone's note
+ * is one line, the first zone's saying the rest above it.
+ */
+function blueDial(id: string, zone = ''): NumberDial {
+  const [min, max] = AIR_BLUE_RANGE;
+  const painted = (): string => (AIR_PAINTED_BLUE[id] === undefined ? '' : AIR_PAINTED_BLUE[id].toFixed(2));
+  const put = (v: number): string[] => tuneAirDials({ [id]: { blue: v } });
+  const later = !AIR_DIAL_WORLDS.some(([w]) => w === id);
+  return {
+    kind: 'number',
+    key: `air.${id}.blue`,
+    label: zone ? `Blue: ${zone}` : 'Blue of the clear sky',
+    note: later
+      ? "This zone's own blue: it starts where SWG's painting of this zone put it, and moves this zone alone."
+      : `How blue the clean air is: 2 is the palest, 4 is clean air as on Earth, 6 is bluer than real air gets. Haze and smoke pale it and a red sun tints it, so one number looks different from world to world. It starts where SWG's painted noon sky put it, and its reset goes back there. ${zone ? 'It is this zone\'s alone: each zone has its own, below. ' : ''}The other areas here move with it and keep their difference, never past 2 or 6. The noon light on the ground stays. Seen from space the planet is drawn at 4 until you move this, then at your number.`,
+    min,
+    max,
+    step: 0.05,
+    unit: '',
+    get: () => {
+      const own = airDialsOf(id).blue;
+      return own > 0 ? own : Number((AIR_PAINTED_BLUE[id] ?? EARTH_POWER).toFixed(2));
+    },
+    set: put,
+    text: () => {
+      const p = painted();
+      if (airDialsOf(id).blue > 0) return p ? `SWG's: ${p}` : "SWG's: not read yet";
+      return p ? "SWG's painting" : 'not read yet: go there';
+    },
+    hold: { value: () => airDialsOf(id).blue, put, moved: () => airDialsOf(id).blue > 0, clear: () => put(0) },
   };
 }
 
@@ -70,8 +125,8 @@ function floorDial(id: string): NumberDial {
   return {
     kind: 'number',
     key: `air.${id}.rayleighFloor`,
-    label: 'Blue scattering at least',
-    note: "This world's own floor on how far the fit's noon hold may thin its Rayleigh (the air's blue scattering), a share of Earth's; nought takes the all-worlds floor. With its ozone top raised to 4 and this at 0.05 a world has its old tint back. Moved, its rows are fitted again (a second or so).",
+    label: "Clean air's strength at least",
+    note: "This world's own floor on how far the fit's noon hold may thin its clean air (its Rayleigh), a share of Earth's; nought takes the all-worlds floor. With its ozone top raised to 4 and this at 0.05 a world has its old tint back. Moved, its rows are fitted again (a second or so).",
     min,
     max,
     step: 0.01,
@@ -84,11 +139,13 @@ function floorDial(id: string): NumberDial {
 
 /** A world's dials as one group of the sky's set. */
 export function airDialGroup(id: string, name: string): DialGroup {
+  const zones = blueZonesOf(id);
   return {
     title: `The air of ${name}`,
-    note: "Its clear-day visibility, from which every weather row's haze is scaled (a storm with ten times the clear row's fog sees a tenth as far), how far its light and sky are bent toward SWG's own colours of the hour (0: the physical air alone), its own limits on the fit's ozone (nought: the all-worlds limits), its haze's colour (1, 1, 1: grey, the sky as it was), the glow round the sun its haze throws (the world's own to start), and a second layer of smoke and ash with the lava's glow from below (none to start but Mustafar's measured plume).",
+    note: "Its clear-day visibility, from which every weather row's haze is scaled (a storm with ten times the clear row's fog sees a tenth as far), how blue its clean air is, how far its light and sky are bent toward SWG's own colours of the hour (0: the physical air alone), its own limits on the fit's ozone (nought: the all-worlds limits), its haze's colour (1, 1, 1: grey, the sky as it was), the glow round the sun its haze throws (the world's own to start), and a second layer of smoke and ash with the lava's glow from below (none to start but Mustafar's measured plume).",
     dials: [
-      dial(id, 'visibilityKm', 'Clear-day visibility', 0.5, 'km', "How far a dark thing stays seen on a clear day (2% contrast): 40 km is a very clear day. Weather scales from here, so nearer than 2 km in storms is in reach."),
+      dial(id, 'visibilityKm', 'Clear-day visibility', 0.5, 'km', "How far a dark thing stays seen on a clear day (2% contrast): 40 km is a very clear day. Weather scales from here, so nearer than 2 km in storms is in reach. It moves the haze alone: the clean air's blue is below."),
+      ...(zones.length > 1 ? zones.map(([sky, zone]) => blueDial(sky, zone)) : [blueDial(id)]),
       dial(id, 'steer', 'Steer to SWG', 0.05, '', "0 draws the physical air alone (realism first); 1 bends the sky's light and the lights' colours to SWG's of the hour, channel by channel."),
       ozoneDial(id, 'ozoneMin', 'Ozone at least', "This world's own floor on the fit's ozone, as a share of Earth's; nought takes the all-worlds floor. Moved, its rows are fitted again (a second or so) and its sky follows."),
       ozoneDial(id, 'ozoneMax', 'Ozone at most', "This world's own top on the fit's ozone; nought takes the all-worlds top (Earth's own since the colour wave). At wave 1's 4, six worlds' fits stood at the top (Naboo, Kashyyyk, Endor, Rori, Lok, Yavin 4) and their low sun turned magenta; 4 here gives a world that back."),
@@ -138,7 +195,7 @@ export function airOzoneGroup(): DialGroup {
       {
         kind: 'number',
         key: 'air.all.rayleighFloor',
-        label: 'Blue scattering at least',
+        label: "Clean air's strength at least",
         note: "0.6 to start: the fit's noon hold (which keeps the noon sun's light by scaling the air's Rayleigh) never thins it under this share of Earth's. With the ozone at Earth's it thins nothing anywhere, so this binds only on a world given a higher ozone top, where the hold thinned the blue to a third and its dusk turned violet. 0.05 is as good as none.",
         min: AIR_RAYLEIGH_RANGE.all[0],
         max: AIR_RAYLEIGH_RANGE.all[1],
@@ -227,7 +284,7 @@ export function registerAirDials(): void {
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub, oldFloor } }'];
+  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub, oldFloor } }'];
   // Small fixes 1, item 4: the haze volume's test dials are no world's: taken out before the worlds' dials are read.
   const { haze, ...worlds } = o as Record<string, unknown>;
   const said = haze === undefined ? [] : tuneHazeTest(haze);

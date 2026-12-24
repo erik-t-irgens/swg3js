@@ -8,7 +8,7 @@
 //                                                           `lent` the families other worlds lent the main thread's group)
 //      { type: 'generate', id, startX, startZ, n, step }
 // Out: { type: 'ready', info } | { type: 'grid', id, rev, heights, shaders, children, colors, excluded,
-//      floraCollidable, floraNonCollidable, radialNear, radialFar, environments, seasonal, colorsUnpainted?, roads } | { type: 'error', message }
+//      floraCollidable, floraNonCollidable, radialNear, radialFar, environments, seasonal, colorsUnpainted?, roads } | { type: 'error', message, id? }
 //      (`roads`, Map-maker II's fourth wave: one byte a pole a road's flat part or a river's bed reached.)
 //
 // Every grid carries the paint's revision it was made at (`rev`), so the main thread can tell a grid asked for before a
@@ -130,7 +130,10 @@ export class TerrainWorkerCore {
       }
       return { message: { type: 'error', message: `terrain worker: unknown message ${(msg as { type?: unknown }).type}` }, transfer: [] };
     } catch (err) {
-      return { message: { type: 'error', message: err instanceof Error ? err.message : String(err) }, transfer: [] };
+      const message: TerrainWorkerReply['message'] = { type: 'error', message: err instanceof Error ? err.message : String(err) };
+      // Which grid could not be made, so the main thread stops waiting for it.
+      if (msg.type === 'generate') message.id = msg.id;
+      return { message, transfer: [] };
     }
   }
 }

@@ -26,7 +26,7 @@ import { SUN_IN, SUN_U } from '../clouds/cloudSun.ts';
 import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
 // Small fixes 1, item 4: the haze volume's test dials.
 import { HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords } from './hazeTest.ts';
-import { HeldNodes, rebindTexture, type RebindWords } from '../../core/gpu/swapTexture.ts';
+import { HeldNodes, rebindTextures, type RebindWords } from '../../core/gpu/swapTexture.ts';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { COMPUTE_MARKS, markComputes } from '../../core/gpu/bindingCensus.ts';
 
@@ -452,7 +452,7 @@ class Tables implements AirTables {
     this.volume = vol;
     this.haze = vol;
     this.volumeNodes.setAll(vol);
-    const rebound = rebindTexture(this.renderer, old, vol);
+    const rebound = rebindTextures(this.renderer, [old], () => [vol]);
     this.lastSwap = { frame: this.frames, size: [w, h, d], rebound };
     // A recorded bundle replays the groups it was recorded with: every one recorded again (a solid hazes itself, and so binds
     // the volume, where the scene target carries no see-through layer).

@@ -270,7 +270,7 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   // Every step that opens an archive is retail-only. A couple of commands open none at all -- they
   // are built out of packs that are already converted -- and asking those for `--retail-only` would
   // be asking them about something they never look at.
-  const ARCHIVE_FREE = new Set(['navgrid', 'scenes', 'clouds', 'lods']);
+  const ARCHIVE_FREE = new Set(['navgrid', 'scenes', 'clouds', 'lods', 'shapes']);
   const fromArchives = real.steps.filter((s) => !ARCHIVE_FREE.has(s.command));
   ok(fromArchives.every((s) => s.args.includes('--retail-only')), `every step that reads an archive is retail-only (${fromArchives.length} of ${real.steps.length})`);
   ok(real.steps.filter((s) => ARCHIVE_FREE.has(s.command)).every((s) => !s.args.includes('--retail-only')), 'and the ones that read none do not pretend to care');
@@ -538,13 +538,17 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   const missing = unreachedImports([{ path: 'tools/a.mjs', from: join(lib, 'tools', 'a.mjs') }, { path: 'tools/b.mjs', from: join(lib, 'tools', 'b.mjs') }], lib);
   ok(missing.length === 2 && missing[0].startsWith('src/c.ts') && missing[1].startsWith('tools/d.json'), `a named file left out of the list is found, and a name with no file is not (${missing.join('; ')})`);
 
-  // The converter's one dependency outside Node (the GPU port's pass 1, wave 7: meshoptimizer's simplifier, which
-  // `lods` imports by its package's name, tools/swg/madelods.mjs). The relative-import check above never sees a
-  // package's name, so a release that left it out would install and then fail at the first `lods` a player's
+  // The converter's two dependencies outside Node (meshoptimizer's simplifier, which `lods` imports by its package's
+  // name, tools/swg/madelods.mjs; and the physics engine, which `shapes` splits hulls with, tools/swg/hullshapes.mjs).
+  // The relative-import check above never sees a
+  // package's name, so a release that left one out would install and then fail at the first `lods` a player's
   // conversion asks for: the release carries the package's own manifest, licence and the file the name reaches, from
   // node_modules at the version package.json pins, and every package name any module of it imports is held to that.
   const pinned = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies ?? {};
   ok(pinned.meshoptimizer === '1.1.1' && CONVERTER_PACKAGES.some((p) => p.name === 'meshoptimizer'), `package.json pins meshoptimizer exactly (${pinned.meshoptimizer}) and the release names it`);
+  const engine = '@dimforge/rapier3d-compat';
+  const locked = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')).packages[''].dependencies[engine];
+  ok(/^\d+\.\d+\.\d+$/.test(pinned[engine]) && locked === pinned[engine] && CONVERTER_PACKAGES.some((p) => p.name === engine), `and the physics engine (${pinned[engine]}), as the lock file has it`);
   const depFiles = CONVERTER_PACKAGES.flatMap((p) => p.files.map((f) => `node_modules/${p.name}/${f}`));
   ok(depFiles.length >= 3 && depFiles.every((f) => packedPaths.has(f)), `the release carries ${depFiles.join(', ')}`);
   ok(!packed.some((f) => f.path.startsWith('node_modules/') && !depFiles.includes(f.path)), 'and nothing else of node_modules');
@@ -579,6 +583,20 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   writeFileSync(join(rel, 'tools', 'swg', 'probe.mjs'), "import { MeshoptSimplifier as S } from 'meshoptimizer/simplifier';\nawait S.ready;\nconst [ix] = S.simplify(new Uint32Array([0, 1, 2, 0, 2, 3]), new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3, 3, 0.01);\nconsole.log(`ok ${S.supported} ${ix.length}`);\n");
   const ran = spawnSync(process.execPath, [join(rel, 'tools', 'swg', 'probe.mjs')], { cwd: rel, encoding: 'utf8' });
   ok(ran.status === 0 && /^ok true \d+/.test(ran.stdout.trim()), `in a release's layout holding only the carried files, the converter imports the simplifier by its name and runs it (${(ran.stdout || ran.stderr).trim().slice(0, 200)})`);
+  // And the whole converter loads there, no three and nothing of the game's but what is carried, and makes a hull's outline
+  // with the engine: `status` asks for `shapes`, and its module is loaded with every command.
+  for (const f of packed) {
+    if (!/^(src\/|tools\/swg\/([^/]+\.mjs|manifests\/[^/]+|regions\/[^/]+)$|package\.json$)/.test(f.path)) continue;
+    mkdirSync(dirname(join(rel, ...f.path.split('/'))), { recursive: true });
+    writeFileSync(join(rel, ...f.path.split('/')), readFileSync(f.from));
+  }
+  writeFileSync(join(rel, 'tools', 'swg', 'probe2.mjs'), "import engine from '@dimforge/rapier3d-compat';\nimport { outlineOf } from './hullshapes.mjs';\nawait engine.init();\nconst p = [[0, 0, 0], [4, 0, 0], [0, 2, 0], [0, 0, 9]];\nconst tris = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]].flatMap((t) => t.flatMap((i) => p[i]));\nconsole.log(`ok ${outlineOf(engine, tris, 0.3).wraps.length}`);\n");
+  const hull = spawnSync(process.execPath, [join(rel, 'tools', 'swg', 'probe2.mjs')], { cwd: rel, encoding: 'utf8' });
+  ok(hull.status === 0 && /^ok 1$/m.test(hull.stdout.trim()), `and a hull's simple outline is made there with the engine (${(hull.stdout || hull.stderr).trim().slice(0, 300)})`);
+  const empty = join(scratch, 'nothing converted');
+  mkdirSync(empty, { recursive: true });
+  const shapes = spawnSync(process.execPath, [join(rel, 'tools', 'swg', 'cli.mjs'), 'shapes', empty], { cwd: rel, encoding: 'utf8' });
+  ok(shapes.status === 0 && /nothing to outline/.test(shapes.stdout), `and the shapes command itself runs (${(shapes.stdout || shapes.stderr).trim().slice(-300)})`);
 }
 
 // ---------------------------------------------------------------------------------------------

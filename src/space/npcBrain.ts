@@ -170,8 +170,13 @@ export class NpcBrain {
   private readonly rayOrigin = { x: 0, y: 0, z: 0 };
   private readonly rayDir = { x: 0, y: 0, z: 1 };
   private readonly ray = new RAPIER.Ray(this.rayOrigin, this.rayDir);
-  /** What the obstacle ray may meet: not a ghosted hull (in a jump, or still being prepared; its colliders in no group) nor a sensor. Made once. */
-  private readonly solidOnly = (c: RAPIER.Collider): boolean => c.collisionGroups() !== 0 && !c.isSensor();
+  /** The world the obstacle ray is cast in, for its filter below; set just before the cast. */
+  private rayWorld: Physics | null = null;
+  /**
+   * What the obstacle ray may meet: not a ghosted hull (in a jump, or still being prepared; its colliders in no group), nor
+   * a sensor, nor another ship's simple outline: a pilot sees the plating. Made once.
+   */
+  private readonly solidOnly = (c: RAPIER.Collider): boolean => c.collisionGroups() !== 0 && !c.isSensor() && !this.rayWorld?.isOutline(c.handle);
   /** Within the leash of the group's anchor (or where it was stood): nothing farther is chased. Made once. */
   private readonly leashed = (t: Living): boolean => {
     const g = this.ship.group;
@@ -488,6 +493,7 @@ export class NpcBrain {
     this.rayDir.x = nose.x;
     this.rayDir.y = nose.y;
     this.rayDir.z = nose.z;
+    this.rayWorld = ctx.physics;
     const hit = ctx.physics.world.castRayAndGetNormal(this.ray, reach, true, undefined, undefined, undefined, v.body, this.solidOnly);
     if (!hit) return;
     this.avoid.set(hit.normal.x, hit.normal.y, hit.normal.z);

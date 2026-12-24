@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WEATHER_UNIFORMS, applyWetness, injectWetness, isWettable, wetWrap } from '../../../src/world/wetness.ts';
+import { plainFile } from './listedPictures.ts';
 
 let passed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -154,7 +155,7 @@ const meshOf = (m: THREE.Material) => new THREE.Mesh(box, m);
   const multi = [standard(), standard()];
   loaded.add(meshOf(gunMat));
   loaded.add(new THREE.Mesh(box, multi));
-  (rack as unknown as { loader: { loadAsync: (url: string) => Promise<{ scene: THREE.Group }> } }).loader.loadAsync = async () => ({ scene: loaded });
+  (rack as unknown as { loader: { loadAsync: (url: string) => Promise<unknown> } }).loader.loadAsync = async () => plainFile(loaded);
   const model = await rack.model({ id: 'gun', file: 'gun.glb' } as never);
   const mats: THREE.Material[] = [];
   model.traverse((o) => {

@@ -1,5 +1,5 @@
 // The terrain's far grids found by number (`SwgTerrain`): a lookup on a frame's path -- the cached ground under the
-// cascades' fast movers, the weather's own ground, a far lattice point a racing hull reads -- built the grid's string key
+// cascades' movers, the weather's own ground, a far lattice point a racing hull reads -- built the grid's string key
 // on every call (`f:<x>,<z>,<size>,<res>`, four numbers turned into text and joined), which is garbage a frame for
 // every caller that asks off the built blocks. The grids are filed here a second time beside the string-keyed map that
 // owns them, by their tiling (a short list, walked) and their cell along each axis (a small integer pair packed into one

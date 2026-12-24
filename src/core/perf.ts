@@ -62,10 +62,17 @@ const SECTION_DEFS = [
   // The moving air's frame (`World.updateAir`, the volumetrics): its window, its sources and its step, on the main thread.
   { key: 'air', parent: '' },
   { key: 'hud', parent: '' },
-  // The material scan a few times a second (step 6): the roots added since, or the whole scene.
+  // The material scan (step 6): the roots added since, a few times a second, and a slice of its safety walk every frame.
   { key: 'scan', parent: '' },
+  // What the shadows are worked out from before the drawing: the list of what has moved and the cascades' fit.
+  { key: 'shadowFit', parent: '' },
+  // The program queue's share of the frame (`World.drainCompiles`), which is nearly nothing with nothing waiting on it.
+  { key: 'compiles', parent: '' },
   { key: 'draw', parent: '' },
   { key: 'roomAir', parent: 'draw' },
+  // What a draw is made ready with: the eye's exposure, the camera's water, the clouds' feed, the air's tables
+  // and the smoothing's start before the scene, and what the effects are told of the frame after it.
+  { key: 'prepare', parent: 'draw' },
   { key: 'portals', parent: 'draw' },
   // The scene's one matrix walk a frame, made just before the shadow pass (the performance pass's sixth wave), so the
   // `shadows` line under it is the shadow pass and nothing else.
@@ -120,6 +127,8 @@ const COUNTER_DEFS = [
   { key: 'skelBytes', group: 'skeletons', label: 'MB', kind: 'mean', scale: 1e-6 },
   { key: 'chunksMade', group: 'streaming', label: 'chunks made', kind: 'sum', scale: 1 },
   { key: 'chunksDropped', group: 'streaming', label: 'chunks dropped', kind: 'sum', scale: 1 },
+  // The chunks still to be made round the player as the frame's share was done (`GroundWait`): nought where the ground is whole.
+  { key: 'chunksWaiting', group: 'streaming', label: 'chunks waiting', kind: 'last', scale: 1 },
   { key: 'farTiles', group: 'streaming', label: 'far tiles rebuilt', kind: 'sum', scale: 1 },
   // The horizon pass: the far ground's patches the rings' selection kept this frame.
   { key: 'horizonPatches', group: 'streaming', label: 'horizon patches', kind: 'mean', scale: 1 },
@@ -157,11 +166,11 @@ const COUNTER_DEFS = [
   { key: 'floraShown', group: 'flora', label: 'plant groups shown', kind: 'last', scale: 1 },
   { key: 'floraHidden', group: 'flora', label: 'plant groups hidden', kind: 'last', scale: 1 },
   { key: 'floraInstances', group: 'flora', label: 'plants shown', kind: 'last', scale: 1 },
-  // Step 6: the material scan -- roots it walked from the queue of what was added, and the whole-scene
-  // backstop's finds, which the queue should have left it none of.
+  // Step 6: the material scan -- roots it walked from the queue of what was added, the rounds of the whole scene its safety
+  // walk finished (a slice a frame), and that walk's finds, which the queue should have left it none of.
   { key: 'scanRoots', group: 'scan', label: 'roots walked', kind: 'sum', scale: 1 },
-  { key: 'scanWhole', group: 'scan', label: 'whole-scene scans', kind: 'sum', scale: 1 },
-  { key: 'scanMissed', group: 'scan', label: 'found by the backstop', kind: 'sum', scale: 1 },
+  { key: 'scanWhole', group: 'scan', label: 'whole scenes walked', kind: 'sum', scale: 1 },
+  { key: 'scanMissed', group: 'scan', label: 'found by the safety walk', kind: 'sum', scale: 1 },
   // Steps 7 and 8: the placed objects' level groups repacked, the flora's regions rebuilt and still waiting,
   // and the ride bias the eye's speed made.
   { key: 'lodRepacks', group: 'levels', label: 'groups repacked', kind: 'sum', scale: 1 },
@@ -287,6 +296,11 @@ export const PERF = {
   lastStartAt: -1,
   interval: 0,
   pass: PASS.other as number,
+  /**
+   * Whether anybody hands over each draw (`perf.draw`, from the portal renderer's hook on three's WebGL renderer). WebGPU has no
+   * such hook: the portal renderer says so as it is made, and the report leaves the draws out instead of giving noughts.
+   */
+  drawsCounted: true,
   skelStamp: 1,
   // The frame now running.
   start: new Float64Array(NSEC),
@@ -789,6 +803,8 @@ function report(frames = PERF_TUNE.frames): PerfReport {
       sections.push({ name: SECTION_DEFS[i].key, depth: SECTION_DEPTH[i], mean: round(s.mean, 3), p50: round(s.p50, 3), p95: round(s.p95, 3), max: round(s.max, 3) });
     }
     const g = PERF.gpu;
+    const counted = PERF.drawsCounted;
+    const drawn = (at: number): number | null => (counted ? round(meanAt(PERF.ringC, at, slots), 1) : null);
     for (let k = 0; k < NPASS; k++) {
       const base = PASS_BASE + k * NPF;
       const row: PassRow = {
@@ -796,14 +812,15 @@ function report(frames = PERF_TUNE.frames): PerfReport {
         ms: PASS_SECTION[k] >= 0 ? round(meanAt(PERF.ringT, PASS_SECTION[k], slots), 3) : 0,
         gpuMs: PERF_TUNE.gpu && g.frames > 0 ? round(g.sum[k] / g.frames, 3) : null,
         calls: round(meanAt(PERF.ringC, base + PF.calls, slots)),
-        draws: round(meanAt(PERF.ringC, base + PF.draws, slots), 1),
-        skinned: round(meanAt(PERF.ringC, base + PF.skinned, slots), 1),
-        instanced: round(meanAt(PERF.ringC, base + PF.instanced, slots), 1),
-        instances: round(meanAt(PERF.ringC, base + PF.instances, slots), 1),
+        draws: drawn(base + PF.draws),
+        skinned: drawn(base + PF.skinned),
+        instanced: drawn(base + PF.instanced),
+        instances: drawn(base + PF.instances),
         triangles: Math.round(meanAt(PERF.ringC, base + PF.triangles, slots)),
       };
-      if (row.draws > 0 || row.calls > 0) passes.push(row);
+      if ((row.draws ?? 0) > 0 || row.calls > 0) passes.push(row);
     }
+    if (!counted && passes.length) notes.push('what each pass drew is not counted on WebGPU here: `await __debug.gpu({ perf: true })` counts it, by pass and by kind of thing');
     for (let k = 0; k < CASTER_SLOTS; k++) {
       const v = meanAt(PERF.ringC, CNT.caster0 + k, slots);
       if (v > 0) casters.push(round(v, 1));
@@ -874,7 +891,7 @@ function report(frames = PERF_TUNE.frames): PerfReport {
     calls: n ? Math.round(calls / n) : 0,
     sections,
     passes,
-    shadow: { casters, strays },
+    shadow: PERF.drawsCounted ? { casters, strays } : null,
     groups,
     switches,
     notes,

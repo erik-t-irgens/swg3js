@@ -681,7 +681,8 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
   // there right after it, so nothing of the WebGL path moved round it.
   {
     const wave4: [string, string, string][] = [
-      ['src/world/world.ts', 'if (GPU.webgpu) GPU.rt!.morphBake.adopt(mesh);', 'const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];'],
+      // The adoption asks one object at a time and makes no list of its materials, so the line after reads them as worn.
+      ['src/world/world.ts', 'if (GPU.webgpu) GPU.rt!.morphBake.adopt(mesh);', 'const worn = mesh.material;'],
       ['src/world/portalRender.ts', 'if (GPU.webgpu) GPU.rt!.morphBake.frame();', "// On WebGPU each region tier's render bundle is shown this frame while the view or the sun's shadow reach meets it."],
       ['src/main.ts', 'if (GPU.webgpu) GPU.rt!.morphBake.play(true);', 'this.input.captured = false;'],
       ['src/main.ts', 'if (GPU.webgpu) GPU.rt!.morphBake.play(false);', '// Whatever was built on the world being left is forgotten outright, not merely taken down: the'],
@@ -696,7 +697,7 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     }
     const w = lines('src/world/world.ts');
     const adopt = w.indexOf('if (GPU.webgpu) GPU.rt!.morphBake.adopt(mesh);');
-    ok(adopt > 0 && w[adopt - 2] === 'if (!(mesh.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !mesh.material) return;', 'world.ts: the bake is asked inside the adoption, after its drawables test, as 499c5d5 had that test');
+    ok(adopt > 0 && w[adopt - 2] === 'if (!(mesh.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !mesh.material) return false;', 'world.ts: the bake is asked inside the adoption, after its drawables test, as 499c5d5 had that test');
     const m = lines('src/main.ts');
     const left = m.indexOf('if (GPU.webgpu) GPU.rt!.morphBake.play(false);');
     ok(left > 0 && m[left - 2] === 'this.inWorld = false;', "main.ts: play ends for the bake straight after the world's own flag");

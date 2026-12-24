@@ -169,9 +169,9 @@ export const LOOK_BODY_RANGE: Record<keyof typeof LOOK_BODY_TUNE, readonly [numb
 
 /**
  * The tier the look bodies read (0 Low to 3 Ultra) from what `tierIndexOf` answers: a custom set of settings (−1) takes
- * High's, as the bodies' air (`bodyTier.ts`' `tierRule`) and the night sky do. Read as Low before (30 November), a player who
- * had moved any one setting got every look body at a quarter of its picture (256 in a ground sky) with painted air: the
- * owner's pixelated Kef Bir and Endor's giant on his Mac.
+ * High's, as the bodies' air does (`bodyTier.ts`' `tierRule`). Read as Low before (30 November), a player who had moved any
+ * one setting got every look body at a quarter of its picture (256 in a ground sky) with painted air: the owner's pixelated
+ * Kef Bir and Endor's giant on his Mac.
  */
 export function lookTierOf(tier: number): number {
   return tier >= 0 && tier <= 3 ? Math.floor(tier) : 2;

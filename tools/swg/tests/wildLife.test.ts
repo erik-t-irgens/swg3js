@@ -11,11 +11,13 @@ import * as THREE from 'three';
 import { WildLife, WILD_TUNE, intoWorld, readsSpawns, type WildDeps, type WildManifest, type WildPack, type WildSpawn } from '../../../src/world/wildLife.ts';
 import { SPAWNS_FORMAT } from '../spawnpack.mjs';
 import { LAIR_TUNE, nestHealth, reinforcements, type LairDef, type LairSite } from '../../../src/world/mobiles/lairs.ts';
-import { NEST_MODEL_TUNE, NestModels, WildCamp, WildNest, effectMatrix, pieceGround, type NestDeps } from '../../../src/world/wildNest.ts';
+import { NEST_MODEL_TUNE, NestModels, WildCamp, WildNest, effectMatrix, pieceGround, type NestDeps, type NestModel } from '../../../src/world/wildNest.ts';
 import { Physics } from '../../../src/core/physics.ts';
 import { relativeRoot } from '../../../src/world/packPath.ts';
+import { sharedImages } from '../../../src/world/sharedImages.ts';
 import { surfaces } from '../../../src/world/surfaces.ts';
 import { setDifficulty } from '../../../src/world/difficulty.ts';
+import { fileOf, listEmpty } from './listedPictures.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -659,7 +661,7 @@ const recsOf = (x: WildLife): Rec[] => [...(x as unknown as { standing: Map<stri
       const mesh = new THREE.Mesh(geometry, mat);
       mesh.name = file;
       root.add(mesh);
-      return root;
+      return { root, pictures: sharedImages.hold() };
     },
     effects: {
       prepare: async (file) => {
@@ -1012,19 +1014,17 @@ const recsOf = (x: WildLife): Rec[] => [...(x as unknown as { standing: Map<stri
   const models = new NestModels();
   const disposed = new Set<string>();
   let loads = 0;
-  // A model of about 5.6 MB: one 1024-pixel texture with its mips, and a box.
-  const make = (name: string): THREE.Object3D => {
+  // A model of about 5.6 MB: one 1024-pixel picture with its mips, its own unless `seed` is another's, and a box.
+  const make = async (name: string, seed = name.charCodeAt(0)): Promise<NestModel> => {
     loads++;
-    const texture = new THREE.Texture();
-    texture.image = { width: 1024, height: 1024 };
-    const material = new THREE.MeshStandardMaterial({ map: texture });
-    const geometry = new THREE.BoxGeometry();
-    texture.addEventListener('dispose', () => disposed.add(`${name}:texture`));
+    const gltf = await fileOf([{ seed, w: 1024, h: 1024 }], ([map]) => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map })));
+    const pictures = await sharedImages.land(gltf);
+    const mesh = gltf.scene.children[0] as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    material.map!.addEventListener('dispose', () => disposed.add(`${name}:texture`));
     material.addEventListener('dispose', () => disposed.add(`${name}:material`));
-    geometry.addEventListener('dispose', () => disposed.add(`${name}:geometry`));
-    const root = new THREE.Group();
-    root.add(new THREE.Mesh(geometry, material));
-    return root;
+    mesh.geometry.addEventListener('dispose', () => disposed.add(`${name}:geometry`));
+    return { root: gltf.scene, pictures };
   };
   const whole = (name: string) => ['texture', 'material', 'geometry'].every((k) => disposed.has(`${name}:${k}`));
   try {
@@ -1046,12 +1046,32 @@ const recsOf = (x: WildLife): Rec[] => [...(x as unknown as { standing: Map<stri
     models.release('c');
     models.clear();
     ok(whole('c') && models.stats().models === 0, 'and that one too once it is let go');
-    let land: (m: THREE.Object3D) => void = () => undefined;
-    const late = models.take('d', () => new Promise<THREE.Object3D>((r) => (land = r)));
+    let land: (m: NestModel) => void = () => undefined;
+    const late = models.take('d', () => new Promise<NestModel>((r) => (land = r)));
     models.release('d');
     models.clear();
-    land(make('d'));
+    land(await make('d'));
     ok((await late) === null && whole('d'), 'a model still loading when the world goes is disposed the moment it lands, and handed to nobody');
+    ok(listEmpty(), "and none of their pictures is left on the game's list");
+
+    // A picture a nest's model and the world's placed objects both wear, a wall here: it goes with the last of them, whichever
+    // that is, and a model thrown away twice gives it back once.
+    const wall = await sharedImages.land(await fileOf([{ seed: 500, w: 64, h: 64 }], ([map]) => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map }))));
+    const texture = wall.textures[0];
+    const f = await models.take('f', () => make('f', 500));
+    ok(((f!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map === texture && sharedImages.pictures.wearers === 2, "a nest's model wears the very texture a wall of the world wears");
+    const twin = await models.take('g', () => make('g', 500));
+    ok(!!twin && sharedImages.pictures.worn === 1 && sharedImages.pictures.wearers === 3, 'and so does another model of the same picture');
+    models.release('f');
+    models.release('f');
+    models.clear();
+    models.clear();
+    ok(disposed.has('f:material') && !disposed.has('f:texture') && sharedImages.pictures.wearers === 2, 'the first model thrown away, its picture stays for the wall and the other model, given back once');
+    wall.give();
+    ok(!disposed.has('g:texture') && sharedImages.pictures.wearers === 1, 'the wall gone, the model still in use keeps it');
+    models.release('g');
+    models.clear();
+    ok(disposed.has('g:texture') && whole('g') && listEmpty(), 'and the last wearer gone, it goes');
 
     // A cached model's own materials hold its detail map for it: otherwise the last camp put away
     // frees it and every camp cloned afterwards comes out with none.
@@ -1061,7 +1081,7 @@ const recsOf = (x: WildLife): Rec[] => [...(x as unknown as { standing: Map<stri
     material.userData.swgDetail = id;
     const root = new THREE.Group();
     root.add(new THREE.Mesh(new THREE.BoxGeometry(), material));
-    await models.take('e', async () => root);
+    await models.take('e', async () => ({ root, pictures: sharedImages.hold() }));
     const clone = material.clone();
     surfaces.adopt(clone);
     surfaces.forget(clone);

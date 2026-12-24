@@ -24,6 +24,7 @@ import { reference, renderGroup } from 'three/tsl';
 import { leafBiasNode } from './gpuCard.ts';
 import { HeldCsmShadowNode, heldCsmApplies } from './heldCsm.ts';
 import { LOOKS_AT_LOAD } from './looks.ts';
+import { rebindTextures, type RebindWords } from './swapTexture.ts';
 import { fillCascades, luminanceOf } from '../fx/lights.ts';
 import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
 // Row 24a's item 8: the sun lit through the clouds (its node registered as the module loads) and the clouds' shadow's own frame.
@@ -35,11 +36,32 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** How far the sun stands back from its target along its direction: any distance, a directional light's place is its direction. */
 const SUN_BACK = 100;
 
+/**
+ * Each cascade's map made again at its own shadow's size, all in one go, and every bind group that held one's depth (the one
+ * texture of a map's that anything binds) made again over the new one, in the picture or out of it (`swapTexture.ts`): answers
+ * what moved. Kept out of `sync`, so that no frame pays for the closure.
+ */
+function remakeMaps(renderer: Any, own: readonly { shadow: THREE.DirectionalLightShadow }[], nodes: readonly { shadowMap?: THREE.RenderTarget | null }[]): RebindWords | null {
+  const maps: { map: THREE.RenderTarget; size: THREE.Vector2 }[] = [];
+  for (let i = 0; i < own.length; i++) {
+    const map = nodes[i]?.shadowMap;
+    if (map) maps.push({ map, size: own[i].shadow.mapSize });
+  }
+  const depths = maps.map((m) => m.map.depthTexture);
+  return rebindTextures(renderer, depths, () => {
+    for (const { map, size } of maps) map.setSize(size.x, size.y, map.depth);
+    return depths;
+  });
+}
+
 export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.PerspectiveCamera, opts: GpuSunOptions): GpuSun {
   const light = new CloudSunLight(0xffffff, 0);
   light.name = 'gpu sun';
   // The one light the leaf cards take as the sun (`gpuCard.ts`): its direction and its cascades' shadow feed their sum.
   light.userData.swgSun = true;
+  // For good: Shadows off is the renderer's own switch alone (`World.setShadowsEnabled`), which three builds by. Three also writes
+  // down, at a thing's first draw into any pass, how many lights cast, and is never told to write it again for the shadow maps'
+  // own draws: a sun that casts none for a while leaves notes that say nought, and three throws at them once it casts again.
   light.castShadow = true;
   light.shadow.mapSize.set(opts.mapSize, opts.mapSize);
   // The held node at the revision it was read against, three's plain node at any other (pass 1, wave 3).
@@ -62,6 +84,8 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
   // the cascade's own bias to the bit, in every other material's lookup. Only with the leaf cards' part taken in at load.
   if (LOOKS_AT_LOAD.card) for (const l of node.lights as { shadow: Any }[]) l.shadow.biasNode = leafBiasNode(reference('bias', 'float', l.shadow).setGroup(renderGroup));
   let fittedReversed = camera.reversedDepth === true;
+  // What the maps' last remaking at another size moved, for the console; null until one, or where three's records were out of reach.
+  let remade: RebindWords | null = null;
   const sun: GpuSun = {
     light,
     holds: notHeld === null,
@@ -74,7 +98,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
     arm(now) {
       if (notHeld === null) (node as HeldCsmShadowNode)._heldArm(now);
     },
-    sync(cascades, cam, castShadow) {
+    sync(cascades, cam) {
       // (Row 24a's item 8: a frame the clouds' pass wrote nothing in the frame before stands the clouds' shadow down; else its
       // uniforms, written after the last frame's scene, are moved onto this frame's camera before anything is drawn.)
       SUN_CAM[0] = cam.position.x;
@@ -88,7 +112,6 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
         light.intensity = first.intensity;
         light.shadow.intensity = first.shadow.intensity;
       }
-      light.castShadow = castShadow;
       // The light at the camera, standing back along the direction the light comes from.
       light.target.position.copy(cam.position);
       light.position.copy(cam.position).addScaledVector(cascades.lightDirection, -SUN_BACK);
@@ -99,21 +122,15 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
         if (node.camera) node.updateFrustums();
       }
       const own = node.lights as { shadow: THREE.DirectionalLightShadow }[];
-      // The maps' size moved in play (pass 1, wave 6: the Shadow resolution row, the quality tiers). Three makes a cascade's map
-      // again at its next draw and destroys the old textures, and a render object keeps the bind groups it was refreshed with:
-      // three refreshes every lit one in full only where the size its observer reads moved, which is the sun light's own
-      // (`NodeMaterialObserver.getLightsData`), never a cascade's copy, so every receiver went on binding the destroyed maps (a
-      // GPU error a draw, the frame's submits refused). So the maps are made again here, before anything draws this frame, the
-      // sun's own size is moved with them for three's observer, and the bundles are told (`resized`).
+      // The maps' size moved in play (the Shadow resolution row, the quality tiers). They are made again here, before anything
+      // draws, with every bind group that holds one (`remakeMaps`): left to three, a thing out of the picture would come back
+      // drawing with a destroyed map. The sun's own size marks the move and is what three's observer reads; the bundles replay
+      // the groups they were recorded with, so they are told (`resized`).
       const size = first ? first.shadow.mapSize.x : light.shadow.mapSize.x;
       if (light.shadow.mapSize.x !== size) {
         light.shadow.mapSize.set(size, first!.shadow.mapSize.y);
-        const nodes = (node._shadowNodes ?? []) as { shadowMap?: { setSize(w: number, h: number, d?: number): void; depth?: number } | null }[];
-        for (let i = 0; i < own.length && i < lights.length; i++) {
-          own[i].shadow.mapSize.copy(lights[i].shadow.mapSize);
-          const map = nodes[i]?.shadowMap;
-          if (map) map.setSize(own[i].shadow.mapSize.x, own[i].shadow.mapSize.y, map.depth);
-        }
+        for (let i = 0; i < own.length && i < lights.length; i++) own[i].shadow.mapSize.copy(lights[i].shadow.mapSize);
+        remade = remakeMaps(renderer, own, node._shadowNodes ?? []);
         opts.resized?.();
       }
       for (let i = 0; i < own.length && i < lights.length; i++) {
@@ -123,7 +140,6 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
         to.normalBias = from.normalBias;
         to.radius = from.radius;
         to.intensity = from.intensity;
-        if (to.mapSize.x !== from.mapSize.x) to.mapSize.copy(from.mapSize);
         const fc = from.camera;
         const tc = to.camera;
         if (tc.near !== fc.near || tc.far !== fc.far) {
@@ -143,7 +159,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
       sky.sun.direction.copy(cascades.lightDirection).negate().normalize();
       sky.sun.color.copy(light.color).multiplyScalar(on ? light.intensity : 0);
       sky.sun.luminance = on ? luminanceOf(light.color, light.intensity) : 0;
-      if (light.castShadow) fillCascades(sky.cascades, r, node.lights as THREE.DirectionalLight[], node.breaks as number[], range, cascades.fade);
+      fillCascades(sky.cascades, r, node.lights as THREE.DirectionalLight[], node.breaks as number[], range, cascades.fade);
     },
     describe() {
       const own = (node.lights ?? []) as { position: THREE.Vector3; shadow: THREE.DirectionalLightShadow }[];
@@ -154,6 +170,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
         maxFar: node.maxFar,
         breaks: (node.breaks as number[]).map((b) => Number(b.toFixed(4))),
         fade: node.fade,
+        remade,
         // Pass 1, wave 3: the holds on three's cascades (decisions a game frame, renders that reached the node, draws).
         hold: notHeld === null ? (node as HeldCsmShadowNode)._heldReport() : notHeld,
         cascades: own.map((l) => {

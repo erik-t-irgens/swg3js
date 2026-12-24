@@ -18,6 +18,8 @@ import type { Living } from './kit.ts';
 export interface WaveVehicle {
   readonly pos: THREE.Vector3;
   readonly body: { mass(): number; applyImpulse(impulse: { x: number; y: number; z: number }, wake: boolean): void };
+  /** Its walls again, before it is shoved: one standing where it was left has let go of them (`Vehicle.takeHold`). */
+  takeHold(): void;
 }
 
 /** What a step reads of the frame: the kit's own context satisfies it. */
@@ -90,6 +92,7 @@ export class WaveKnock {
         const d = w.d;
         tmp2.copy(sp.pos).sub(waveFrom).normalize();
         const m = sp.body.mass();
+        sp.takeHold();
         if (repulse) sp.body.applyImpulse({ x: tmp2.x * m * 10 * (1 - d / 12), y: m * 5, z: tmp2.z * m * 10 * (1 - d / 12) }, true);
         else {
           tmp2.multiplyScalar(sign);

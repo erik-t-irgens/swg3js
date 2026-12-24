@@ -364,6 +364,7 @@ export const LATE_EXEMPT = {
   'clips-save': 'reads no archive; follows the player pack',
   'clips-apply': 'reads no archive; follows the parts rig',
   lods: "reads no archive; asked again by the models it looked at (each pack's madeLods key)",
+  shapes: "reads no archive; asked again by the size of each model it outlined",
 };
 
 /**

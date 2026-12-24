@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { isReflective, registerReflective } from './envmap.ts';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { surfaces } from './surfaces.ts';
-import { SharedImages } from './sharedImages.ts';
+import { WornPictures, sharedImages, type PictureHold } from './sharedImages.ts';
 import { drawnLevels } from './lodLevels.ts';
 import { mergeFloraCollision, modelExtentOf, type FloraCollision } from './floraCollision.ts';
 import { DOORS_PACK_VERSION, type DoorsFile } from './doorMath.ts';
@@ -455,13 +455,14 @@ export class AssetPack {
   private readonly baseUrl: string;
   /** A folder of the owner's own imported models (`load`'s `dir`), not a converted pack: what the world lets go and reloads apart. */
   imported = false;
-  /** An imports folder's pictures, one decoded and uploaded per distinct image its models embed; null for a converted pack. */
-  images: SharedImages | null = null;
+  /** What its loaded models wear of the game's one list of pictures (`sharedImages.ts`), given back with the pack. */
+  private readonly worn = new WornPictures();
 
   // Written out, not as parameter properties: node's type stripping runs this file in the leaf cards' wiring test.
   private constructor(manifest: PackManifest, baseUrl: string) {
     this.manifest = manifest;
     this.baseUrl = baseUrl;
+    this.loader.register((parser) => sharedImages.plugin(parser));
   }
 
   /** The folder this pack is served from, which a pack standing behind another's needs to be named relative to. */
@@ -540,10 +541,6 @@ export class AssetPack {
         // An import's folder: its flora's own shapes, and the pack's one difference from a converted one (`imported`).
         pack.imported = true;
         pack.effectsLoad = Promise.resolve();
-        // Every copy of one picture its models embed decoded and uploaded once for the folder (`sharedImages.ts`).
-        const images = new SharedImages();
-        pack.images = images;
-        pack.loader.register((parser) => images.plugin(parser));
         if (manifest.categories.flora?.length) {
           try {
             const cr = await fetch(`${baseUrl}flora-collision.json`, { cache: 'no-store' });
@@ -677,7 +674,7 @@ export class AssetPack {
     if (!p) {
       const def = this.defFor(id);
       if (!def) return Promise.reject(new Error(`model ${id} is not in the ${this.manifest.planet} pack`));
-      p = this.loader.loadAsync(this.baseUrl + def.file).then((gltf) => {
+      p = this.file(def.file).then((gltf) => {
         const primitives: Primitive[] = [];
         // An imported model's collider-only pieces and any light its file carried (Map-maker II's tenth wave): the import pass
         // leaves no light, and a file put in the folder by hand is held to it here, since a light added to the scene by a path
@@ -706,21 +703,20 @@ export class AssetPack {
             const mats = Array.isArray(o.material) ? o.material : [o.material];
             for (let i = 0; i < mats.length; i++) {
               let m = mats[i];
-              if (isReflective(m)) registerReflective(m);
               // Interior cells get their own material instances: the portal renderer stencils them apart from the shell.
               if (cell > 0 && !m.userData.interior) {
                 const original = m;
                 m = m.clone();
                 m.userData.interior = true;
-                // The copy joins the registry as the original did. Left out, it kept whatever reflection
-                // map the original had when it was cloned -- none at all when the sky had not been
-                // captured yet, and a freed one once an old capture is let go of. It takes the original's
-                // own strength, not the one the registry has since written into the original's field.
+                // The copy alone joins the reflections' registry, which holds what it is given until that is disposed:
+                // the original joins where the shell wears it, and one no piece wears would never leave it, nor would
+                // its pictures. The copy takes the original's own strength, not the one the registry has written into
+                // the original's field where that has joined.
                 if (isReflective(m)) registerReflective(m, original as THREE.MeshStandardMaterial);
                 mats[i] = m;
                 if (Array.isArray(o.material)) o.material[i] = m;
                 else o.material = m;
-              }
+              } else if (isReflective(m)) registerReflective(m);
               primitives.push({ geometry: o.geometry, material: m, cell });
             }
             // A placed object never morphs: it stands at its default shape. A geometry that came
@@ -792,6 +788,26 @@ export class AssetPack {
     return p;
   }
 
+  /**
+   * One of the pack's model files, its textures put on the game's list and held there for the model, before anything reads or
+   * copies a material of it. One that lands after the pack was let go keeps nothing.
+   */
+  private async file(file: string): Promise<GLTF> {
+    const gltf = await this.loader.loadAsync(this.baseUrl + file);
+    await this.worn.land(gltf);
+    return gltf;
+  }
+
+  /** The textures its models wear, each once, and their size on the card with their mips, for the console. */
+  get pictures(): { worn: number; wornMB: number } {
+    return this.worn.tally;
+  }
+
+  /** What its models wear held once more, by whoever asks: a world loaded again while it stands keeps its pictures so. */
+  holdPictures(): PictureHold[] {
+    return this.worn.again();
+  }
+
   /** A model that has already finished loading, or null. */
   loaded(id: string): LoadedModel | null {
     return this.ready.get(id) ?? null;
@@ -849,20 +865,16 @@ export class AssetPack {
     return out;
   }
 
+  /**
+   * The pack let go: every model's geometry and materials, a model still loading when it lands, and at once its hold on every
+   * picture they wear, so what nothing else wears is off the card before another world's come. A material's dispose frees no
+   * picture, and one only dropped waits there, and decoded in the page, for the garbage collector.
+   */
   dispose(): void {
+    this.worn.give();
     for (const p of this.cache.values()) {
       void p.then((m) => {
-        for (const prim of m.primitives) {
-          prim.geometry.dispose();
-          prim.material.dispose();
-        }
-        for (const lv of lowerLevels(m)) {
-          for (const prim of lv.primitives) {
-            prim.geometry.dispose();
-            prim.material.dispose();
-          }
-        }
-        for (const prim of m.colliderOnly ?? []) {
+        for (const prim of [...m.primitives, ...lowerLevels(m).flatMap((lv) => lv.primitives), ...(m.colliderOnly ?? [])]) {
           prim.geometry.dispose();
           prim.material.dispose();
         }

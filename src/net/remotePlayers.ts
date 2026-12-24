@@ -746,7 +746,12 @@ export class RemotePlayers {
     const species = remote.hello.species;
     try {
       const rig = await loadPlayerRig(this.baseUrl, species);
-      if (this.remotes.get(remote.id) !== remote || remote.hello.species !== species) return;
+      if (this.remotes.get(remote.id) !== remote || remote.hello.species !== species) {
+        rig.letGo();
+        return;
+      }
+      // One of the same species may have landed first (they changed there and back meanwhile): one figure stands.
+      this.dropRig(remote);
       rig.root.scale.setScalar(rig.scale);
       // Hidden until its look is on and its shaders compiled, as a fighter is: the first sight of a
       // peer must not be a stall.
@@ -781,6 +786,15 @@ export class RemotePlayers {
     } catch (err) {
       console.warn(`remote player ${remote.hello.name}: no rig for ${species}`, err);
     }
+  }
+
+  /** The peer's figure taken off and let go for good: they left, or changed species. */
+  private dropRig(r: Remote): void {
+    const rig = r.rig;
+    if (!rig) return;
+    r.group.remove(rig.root);
+    r.rig = null;
+    rig.letGo();
   }
 
   /**
@@ -884,8 +898,7 @@ export class RemotePlayers {
     // material in the world's material sets, which the portal renderer walks a dozen times a frame.
     if (r.label.userData.labelText !== hello.name) relabel(r.label, hello.name);
     if (speciesChanged) {
-      if (r.rig) r.group.remove(r.rig.root);
-      r.rig = null;
+      this.dropRig(r);
       void this.dress(r);
     }
   }
@@ -1181,9 +1194,10 @@ export class RemotePlayers {
     this.dropVehicle(r);
     this.scene.remove(r.group);
     this.dropLabel(r.label);
-    // Last, so whatever a watcher holds of them (a body in the physics, a blade) goes with them and
-    // never outlives the peer or the world it was made in.
+    // After that, so whatever a watcher holds of them (a body in the physics, a blade) goes with them and
+    // never outlives the peer or the world it was made in; and the figure once nobody reads it.
     for (const w of watchers) w.peerRemoved?.(id);
+    this.dropRig(r);
   }
 
   update(dt: number): void {
@@ -1875,10 +1889,9 @@ export class RemotePlayers {
   }
 
   /**
-   * The peers as fast movers for the sun's cascade holds (`shadowCadence.ts`), shaped like `collectMovers`: each shown
-   * peer's ride, by the velocity its game sent while its picture is reckoned and else the relay's, and their figure by the
-   * relay's (so a friend swinging on a rope at 35 m/s counts), each written only while faster than `fastMover`; the ride's
-   * radius its picture's own, a figure's a metre. `forEach` with a kept callback, so not even an iterator is made.
+   * The peers as movers for the sun's cascade holds (`shadowCadence.ts`), shaped like `collectMovers`: each shown peer's
+   * figure (so a friend swinging on a rope at 35 m/s counts) and the picture of their ride, by where they are drawn.
+   * `forEach` with a kept callback, so not even an iterator is made.
    */
   shadowMovers(out: ShadowMovers): void {
     this.moverOut = out;

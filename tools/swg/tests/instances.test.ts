@@ -444,7 +444,7 @@ type Raw = { key: string; who: string; x: number; y: number; z: number; heading:
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
   ok(/this\.doors\.mayOpen = \(door\) => !this\.instanceLocks\.refuses\(door\.building\.object, door\.cells\);/.test(world), 'a door answers the copy\'s locks, by the copy its building is and the two rooms it stands between');
   ok(/liftStops\(b\.model\.def, this\.cellState\.cell\)\.filter\(\(s\) => !locks\.isLocked\(b\.object, s\.cell\)\)/.test(world), 'and the lift will not stop at a locked room');
-  const unload = world.indexOf('  private unload(): void {');
+  const unload = world.indexOf('  private unload(same = false): void {');
   ok(unload > 0 && /this\.instanceLocks\.clear\(\);/.test(world.slice(unload, world.indexOf('\n  }', unload))), 'and the locks go with the world');
   ok(/scope: \(x, y, z\) => this\.inCopy\(x, y, z\),/.test(world) && /private inCopy\(x: number, y: number, z: number\): boolean \{\s*if \(!this\.planet\?\.instances\) return true;\s*const b = this\.cellState\?\.building;\s*if \(!b\) return false;/.test(world), 'nobody stands in a world of copies but in the copy the player is in, and everybody anywhere else');
   // Locks made only from the copy's whole list of fittings, and a room the player comes back standing in

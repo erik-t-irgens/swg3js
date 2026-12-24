@@ -41,7 +41,7 @@ const BARK = 'shader/test_wiring_bark.sht';
 const bounds = { min: [-2, 0, -2], max: [2, 8, 2] };
 
 /** A model as GLTFLoader hands one over: a trunk and, where named, a cut-out card sheet (both sides drawn, as converted). */
-function gltfOf(card: string | null): { scene: THREE.Group; scenes: THREE.Group[] } {
+function gltfOf(card: string | null): { scene: THREE.Group; scenes: THREE.Group[]; parser: object } {
   const scene = new THREE.Group();
   scene.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 5), Object.assign(new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), { name: BARK })));
   if (card) {
@@ -51,7 +51,7 @@ function gltfOf(card: string | null): { scene: THREE.Group; scenes: THREE.Group[
     g.translate(0, 6, 0);
     scene.add(new THREE.Mesh(g, leaf));
   }
-  return { scene, scenes: [scene] };
+  return { scene, scenes: [scene], parser: {} };
 }
 const materialsOf = (root: THREE.Object3D): THREE.MeshStandardMaterial[] => {
   const out: THREE.MeshStandardMaterial[] = [];

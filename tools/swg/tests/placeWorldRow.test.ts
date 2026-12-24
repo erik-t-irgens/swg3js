@@ -2,8 +2,9 @@
 // world row read where it sets each, the code's tables by identity otherwise. Held here, each through the game's own code
 // (the wind and the clouds' feed loaded under the off-proof's hook beside dd994e9's own, the rest plain):
 //
-//   1. the climate: with none of its own, `climateFor` is dd994e9's to the bit over every world and level count; with one,
-//      the world's weights padded and cut as the table's are, and the schedule walks by them;
+//   1. the climate: with none of its own, `climateFor` is dd994e9's to the bit over every level count and every world but the
+//      three here whose dry levels the table's rule of rain raises (their wet levels' numbers dd994e9's still); with one, the
+//      world's weights padded and cut as the table's are, and the schedule walks by them;
 //   2. the fog: with no row, the table's own look (by identity) and every day's draw dd994e9's; Monument, which the table
 //      never fogs, fogs on the days its own row's chance draws, as thick as its row allows, and the morning's fog stands;
 //      the world's kept day (`FogDays`) draws from a row landing after the day was drawn on that same day;
@@ -79,18 +80,26 @@ function dayOne(what: string, today: number[][], before: number[][] | null, reco
     ok(hashOf(before) === recorded, `${what}: the recorded hash is ${BASE}'s own trace's (${hashOf(before)})`);
   } else ok(hashOf(today) === recorded, `${what}: git cannot answer, held to ${BASE}'s recorded hash (${hashOf(today)})`);
 }
-const RECORDED = { climate: '7ac935746f4b', fog: '3421e618558a', wind: 'ac04f8613719', feed: 'ca9fb534b326' };
+// (The climate's is over the worlds whose weights the table's rule of rain leaves alone.)
+const RECORDED = { climate: '92ea8f5a750f', fog: '3421e618558a', wind: 'ac04f8613719', feed: 'ca9fb534b326' };
 
 // ---- 1. the climate ----
 {
-  const climates = (F: typeof S, given: boolean): number[][] => {
+  const climates = (F: typeof S, given: boolean, worlds: readonly string[]): number[][] => {
     const out: number[][] = [];
-    for (const w of WORLDS) for (let l = 1; l <= 6; l++) out.push(given ? F.climateFor(w, l, null) : F.climateFor(w, l));
+    for (const w of worlds) for (let l = 1; l <= 6; l++) out.push(given ? F.climateFor(w, l, null) : F.climateFor(w, l));
     return out;
   };
-  const today = climates(S, false);
-  ok(sameTrace(today, climates(S, true)), 'with no climate of its own given (null) the weights are those with none');
-  dayOne("with no climate of its own, every world's weights at every level count are", today, old ? climates(old.S, false) : null, RECORDED.climate);
+  // The rule of rain (`weatherSchedule.ts`' `CLIMATES`) reaches, of these worlds, Naboo, Corellia and Kashyyyk: their dry levels' numbers
+  // are over dd994e9's and their wet levels' are its own; every other world's are held to the bit.
+  const RAINED = ['naboo', 'corellia', 'kashyyyk_main', 'kashyyyk_hunting'];
+  const HELD = WORLDS.filter((w) => !RAINED.includes(w));
+  ok(sameTrace(climates(S, false, WORLDS), climates(S, true, WORLDS)), 'with no climate of its own given (null) the weights are those with none');
+  dayOne("with no climate of its own, every world's weights at every level count (but the three the rule of rain reaches) are", climates(S, false, HELD), old ? climates(old.S, false, HELD) : null, RECORDED.climate);
+  if (old) {
+    const was = climates(old.S, false, RAINED);
+    ok(climates(S, false, RAINED).every((r, i) => r.every((v, k) => (k < 2 ? v > was[i][k] : v === was[i][k]))), `on the three, the dry levels' numbers (0 and 1) are over ${BASE}'s and the wet levels' are its own`);
+  }
   ok(S.climateFor('monument', 5, [9, 3]).join() === '9,3,3,3,3' && S.climateFor('mustafar', 3, [5, 4, 3, 2, 1]).join() === '5,4,3' && S.climateFor('tatooine', 5, []).join() === S.CLIMATES.tatooine.join(), "a world's own climate padded with its last weight and cut to the world's levels, an empty one the table's");
   const seed = S.seedOf('monument');
   let differ = 0;

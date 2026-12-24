@@ -171,9 +171,9 @@ for (let i = 0; i < on.textures.length; i++) {
   ok(t(on, 'm1.map').image && (t(on, 'm1.map').image as { bytes: string }).bytes === Buffer.from(pic(4, 21)).toString('hex'), 'the picture by address is three\'s own load, untouched');
 }
 
-// ------------------------------------------------------------------ an imports folder's one picture per distinct image
-// The plugin answers no texture itself, so a plugin registered after it that picks the texture (an imports pack's
-// `SharedImages`, registered after `surfaces.withPlugin` as `AssetPack.load` does) still decides which pictures are decoded,
+// ------------------------------------------------------------------ one picture per distinct image
+// The plugin answers no texture itself, so a plugin registered after it that picks the texture (the list of pictures'
+// `SharedImages`, registered after `surfaces.withPlugin` as `AssetPack` does) still decides which pictures are decoded,
 // and those it decodes go straight to the decoder.
 {
   const { SharedImages } = await import('../../../src/world/sharedImages.ts');
@@ -189,7 +189,7 @@ for (let i = 0; i < on.textures.length; i++) {
     await loader.parseAsync(glb(), '');
     const hexA = Buffer.from(pngA).toString('hex');
     // Four textures a file hold a picture of the buffer (the fifth, by address, is three's): eight asked, three distinct.
-    ok(images.decoded === 3 && images.asked === 8 && decodes.filter((d) => d.bytes === hexA).length === 1, `${direct ? 'straight' : "three's way"}: the shared pictures still decode each distinct image once for the folder (${images.decoded} decoded for ${images.asked} asked)`);
+    ok(images.decoded === 3 && images.asked === 8 && decodes.filter((d) => d.bytes === hexA).length === 1, `${direct ? 'straight' : "three's way"}: the shared pictures still decode each distinct image once for every file (${images.decoded} decoded for ${images.asked} asked)`);
     ok(direct ? objectUrls === 0 : objectUrls === 3, direct ? 'and the straight decode makes no object URL for them' : 'and three makes an object URL for each (3)');
   }
   SURFACE_TUNE.directPictures = true;

@@ -11,7 +11,9 @@
 //      (a3e46ff, read out of git): the base's leaves the ground mesh's render objects in three's set, the tree's leaves none,
 //      and a stand-in drawn beside it keeps its own;
 //   4. holds every other take-down this wave mended as text: each far tile taken out of the ground's root, the old plantings
-//      a replant takes down and a grass chunk's mesh are let go.
+//      a replant takes down and a grass chunk's mesh are let go;
+//   5. runs the ground's keepers over a teleport, and 6. the held weapons' over guards that come and go: what holds the
+//      pipelines of a kind of which every one can go.
 // node tools/swg/tests/letGo.test.ts
 
 import assert from 'node:assert/strict';
@@ -24,6 +26,7 @@ import * as THREE from 'three';
 import { ChainMap } from 'three/tsl';
 import { GPU } from '../../../src/core/gpuSwitch.ts';
 import { keeperLike, letGoDrawn, LET_GO_STATS } from '../../../src/world/letGo.ts';
+import { plainFile } from './listedPictures.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -41,7 +44,7 @@ const WEBGPU = read('node_modules/three/build/three.webgpu.js');
 const CORE = read('node_modules/three/build/three.core.js');
 /** A top-level class of a build, its `class X {` line to the `}` closing it at the first column. */
 function classOf(src: string, name: string): string {
-  const at = src.indexOf(`\nclass ${name} {\n`);
+  const at = src.search(new RegExp(`\\nclass ${name}(?: extends \\w+)? \\{\\n`));
   assert.ok(at >= 0, `three's build has class ${name}`);
   const end = src.indexOf('\n}\n', at + 1);
   return src.slice(at + 1, end + 2);
@@ -325,6 +328,170 @@ ok(/scene\.remove\(this\.group\);[\s\S]*?\n\s+letGoDrawn\(this\.group\);\n  \}/.
   ok(/const keepers = this\.groundKeepersNow\(\);\n\s+for \(const k of keepers\) objects\.push\(k\);/.test(method(src, 'compileEverything')), "the screen's sweep compiles the keepers with the world's other stand-ins");
   ok(/for \(const k of this\.groundKeepers\.values\(\)\) if \(k\.castShadow\) keepers\.push\(k\);\n\s+const drawn: THREE\.Object3D\[\] = \[\.\.\.standIns, \.\.\.plain, \.\.\.skinned, batched, \.\.\.keepers\];/.test(method(src, 'compileShadowDepth')), 'the shadow warm draws the casting keepers into the shadow maps');
   ok(/this\.chunkMaterial = want;\n\s+for \(const c of this\.chunks\.values\(\)\) \{\n\s+this\.keepGround\(c\.ground\);/.test(method(src, 'syncGroundMaterial')), 'a ground swap offers the material now worn to the keepers');
+}
+
+// ---- 6. A held weapon's keepers: the last guard with a gun leaves, another comes, and nothing is built. ----
+//
+// The manager makes a weapon ready once a file and keeps that promise for good, while three lets the weapon's pipelines go with
+// the last body that holds it (`Mobile.dispose`, held as text below). Here three's own `RenderObjects` and its own `Pipelines`
+// (the very count that lets one go) run over the rack's own `model` (`WeaponCatalogue`, its file read handed a scene) and the
+// manager's own lines: the base's (98e5f0e, read out of git), where the fault is, and the tree's.
+{
+  const SPEED_BASE = '98e5f0e';
+  const MANAGER = 'src/world/mobiles/manager.ts';
+  const stageId = /this\.id = (\S+) \+\+;/.exec(classOf(WEBGPU, 'ProgrammableStage'))?.[1] ?? '_id';
+  const { Pipelines } = new Function(`let ${stageId} = 0;\n${['Pipeline', 'RenderObjectPipeline', 'ComputePipeline', 'ProgrammableStage', 'DataMap', 'Pipelines'].map((c) => classOf(WEBGPU, c)).join('\n')}\nreturn { Pipelines };`)() as {
+    Pipelines: new (...a: unknown[]) => { getForRender(ro: object, promises: unknown[] | null): unknown; caches: Map<string, unknown> };
+  };
+  type Drawn = { object: THREE.Mesh; material: THREE.Material; context: { pass: string } };
+  // The program's text stood in (node builds no node graph): a material's own a pass, whose lights differ, and in the shadow
+  // passes the shadow material's one for every caster.
+  (three.RenderObject.prototype as Record<string, unknown>).getNodeBuilderState = function (this: Drawn) {
+    const text = `${this.material.uuid} ${this.context.pass}`;
+    return { vertexShader: text, fragmentShader: text };
+  };
+  const layoutOf = (g: THREE.BufferGeometry) => Object.keys(g.attributes).sort().map((n) => `${n}:${g.attributes[n].array.constructor.name}:${g.attributes[n].itemSize}:${g.attributes[n].normalized}`).join('|') + `|${g.index?.array.constructor.name ?? 'none'}`;
+
+  const { WeaponCatalogue } = await import('../../../src/player/weapons.ts');
+  /** A rack of one gun, two materials, laid out as the pack's models are (three floats, three and two, on sixteen-bit indices). */
+  const rackOf = () => {
+    const rack = new (WeaponCatalogue as unknown as new (m: unknown, base: string) => InstanceType<typeof WeaponCatalogue>)({ classes: {}, weapons: [], skipped: [] }, '/');
+    const scene = new THREE.Group();
+    for (let i = 0; i < 2; i++) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(30 * 3), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(30 * 3), 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(30 * 2), 2));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(60), 1));
+      scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial()));
+    }
+    (rack as unknown as { loader: { loadAsync: () => Promise<unknown> } }).loader.loadAsync = async () => plainFile(scene);
+    return rack;
+  };
+  type Lines = { ready(file: string, model: THREE.Object3D): Promise<void>; dispose(): void; preparedWeapons: Map<string, Promise<void>>; weaponKeepers?: THREE.Group; disposed: boolean };
+  /** The manager's own lines about a weapon made ready, and its `dispose`, out of a text of it. */
+  const managerLines = (text: string): { prototype: Lines } => {
+    const src = text.split('\n');
+    // The base had them inline in `armsFor`; the tree's are a method of their own.
+    const inline = /\n    if \(def\.file\) \{\n(      let ready = this\.preparedWeapons[\s\S]*?\n      await ready;\n)    \}\n/.exec(text);
+    const ready = inline ? `async ready(file, model) {\n const def = { file };\n${inline[1]}\n}` : `ready(file, model) { return this.weaponReady(file, model); }\n${method(src, 'weaponReady')}`;
+    const js = ts.transpileModule(`class ManagerLines {\n${ready}\n${method(src, 'dispose')}\n}\n`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+    return new Function('THREE', 'GPU', 'keeperLike', 'letGoDrawn', `${js}\nreturn ManagerLines;`)(THREE, GPU, keeperLike, letGoDrawn) as { prototype: Lines };
+  };
+
+  const stand = (text: string, webgpu = true) => {
+    GPU.webgpu = webgpu;
+    const count = { asked: 0, inFrame: 0, released: 0 };
+    const backend = {
+      createProgram() {}, destroyProgram() {}, needsRenderUpdate: () => false,
+      getRenderCacheKey: (ro: Drawn) => layoutOf(ro.object.geometry),
+      // Three's own second argument: a list when the warm-up asks ahead, null when a draw makes it there and then.
+      createRenderPipeline: (_ro: object, promises: unknown[] | null) => void (promises === null ? count.inFrame++ : count.asked++),
+      destroyPipeline: () => void count.released++,
+    };
+    const pipelines = new Pipelines(backend, {}, { createProgram() {}, destroyProgram() {} });
+    const stub = { delete() {}, deleteVertexState() {}, deleteNodeAttributes() {}, deleteForRender() {} };
+    const renderer = { _currentSourceMaterial: null as THREE.Material | null };
+    const objects = new three.RenderObjects(renderer, stub, stub, pipelines, stub, {});
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const lights = new THREE.EventDispatcher();
+    const contexts = { world: { pass: 'world' }, rooms: { pass: 'rooms' }, c0: { pass: 'shadow' }, c1: { pass: 'shadow' }, c2: { pass: 'shadow' } };
+    const shadow = new THREE.MeshBasicMaterial();
+    /** Every pass a held weapon is drawn in: the world's, the rooms' and the sun's three cascades. */
+    const passes = (o: THREE.Mesh, promises: unknown[] | null) => {
+      const own = o.material as THREE.Material;
+      for (const p of ['world', 'rooms'] as const) pipelines.getForRender(objects.get(o, own, scene, camera, lights, contexts[p], null, p) as object, promises);
+      renderer._currentSourceMaterial = own;
+      if (o.castShadow) for (const c of ['c0', 'c1', 'c2'] as const) pipelines.getForRender(objects.get(o, shadow, scene, camera, lights, contexts[c], null, 'shadow') as object, promises);
+      renderer._currentSourceMaterial = null;
+    };
+    const each = (root: THREE.Object3D, fn: (m: THREE.Mesh) => void) => root.traverse((o) => { if ((o as THREE.Mesh).isMesh) fn(o as THREE.Mesh); });
+    const prepared: string[] = [];
+    /** What `World.prepareActor` and the warm-up do of it: it casts and receives, and every pass is asked for ahead, off the frame. */
+    const prepareRoot = async (root: THREE.Object3D, label: string) => {
+      prepared.push(label);
+      each(root, (m) => { m.castShadow = true; m.receiveShadow = true; });
+      await new Promise((r) => setTimeout(r, 0));
+      each(root, (m) => passes(m, []));
+    };
+    const m = Object.assign(Object.create(managerLines(text).prototype) as Lines & Record<string, unknown>, { deps: { assets: { prepareRoot } }, preparedWeapons: new Map<string, Promise<void>>(), weaponKeepers: new THREE.Group(), disposed: false, live: [], byCollider: new Map(), ragdollQueue: [], held: new Map(), pending: new Set(), version: 0, remove() {} });
+    const rack = rackOf();
+    const gun = { id: 'rifle', file: 'rifle.glb' } as never;
+    /** One body armed as `armsFor` arms it: a copy off the rack, made ready, hung in its hand. */
+    const arm = async () => {
+      const model = await rack.model(gun);
+      await m.ready('rifle.glb', model);
+      const holder = new THREE.Group();
+      holder.add(model);
+      return holder;
+    };
+    const frame = (...holders: THREE.Object3D[]) => { for (const h of holders) each(h, (o) => passes(o, null)); };
+    return { m, count, objects, pipelines, prepared, arm, frame, rack, gun };
+  };
+
+  const walk = async (text: string) => {
+    const s = stand(text);
+    const first = await s.arm();
+    const second = await s.arm();
+    s.frame(first, second);
+    const whileHeld = s.count.inFrame;
+    letGoDrawn(first);
+    s.frame(second);
+    const oneLeft = s.count.inFrame;
+    letGoDrawn(second);
+    const released = s.count.released;
+    let after = 0;
+    for (let i = 0; i < 3; i++) {
+      const next = await s.arm();
+      s.frame(next);
+      letGoDrawn(next);
+      after = s.count.inFrame;
+    }
+    return { ...s, whileHeld, oneLeft, released, after };
+  };
+  const baseText = execFileSync('git', ['show', `${SPEED_BASE}:${MANAGER}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\r\n/g, '\n');
+  const was = await walk(baseText);
+  ok(was.whileHeld === 0 && was.oneLeft === 0, 'a gun made ready once draws in every hand while one body holds it, and nothing is built');
+  ok(was.released === 5 && was.after === 15 && was.prepared.length === 1, `the base (${SPEED_BASE}): the last guard with a gun leaves and three lets its ${was.released} pipelines go, the promise that it is ready is kept, and each guard that takes it up after builds them inside a frame (${was.after} in three comings): the fault`);
+  const now = await walk(read(MANAGER));
+  ok(now.released === 0 && now.after === 0 && now.whileHeld === 0, `the tree: the last guard leaves, others come and go, nothing is let go and nothing is built in a frame (${now.after})`);
+  ok(now.count.asked === was.count.asked && now.prepared.length === 2, `and nothing more is asked of the card for it: ${now.count.asked} pipelines, made ready once`);
+  const keepers: THREE.Mesh[] = [];
+  now.m.weaponKeepers!.traverse((o) => { if ((o as THREE.Mesh).isMesh) keepers.push(o as THREE.Mesh); });
+  ok(keepers.length === 2 && new Set(keepers.map((k) => k.material)).size === 2 && now.m.weaponKeepers!.parent === null && keepers.every((k) => k.castShadow && k.receiveShadow && k.userData.swgKeeper === true && k.name === 'weapon keeper'), 'one keeper a material of the gun, in no scene, casting and receiving as it does, marked so that the warm-up never passes it over');
+  const gunMesh = (await now.rack.model(now.gun)).children[0] as THREE.Mesh;
+  ok(layoutOf(keepers[0].geometry) === layoutOf(gunMesh.geometry), `and laid out as the gun is (${layoutOf(keepers[0].geometry)})`);
+  // The world goes: every keeper with it, and the pipelines it held.
+  now.m.dispose();
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  ok(now.objects._renderObjects.size === 0 && now.pipelines.caches.size === 0 && now.count.released === 5 && now.m.weaponKeepers!.children.length === 0, 'leaving the world lets every keeper go, and the pipelines with them');
+  {
+    // The world goes while a gun is still being made ready: its keepers go once that is done, none left standing.
+    const s = stand(read(MANAGER));
+    const arming = s.arm();
+    for (let i = 0; i < 50 && !s.prepared.length; i++) await Promise.resolve();
+    ok(s.prepared.length === 2 && s.objects._renderObjects.size === 0, 'the gun and its keepers are asked for and not yet ready as the world goes');
+    s.m.dispose();
+    const holder = await arming;
+    letGoDrawn(holder);
+    await new Promise((r) => setTimeout(r, 5));
+    ok(s.prepared.length === 2 && s.objects._renderObjects.size === 0 && s.pipelines.caches.size === 0, `a world left while a gun is being made ready keeps nothing of it (${s.objects._renderObjects.size} render objects)`);
+    // And one asked for after the world has gone makes no keeper.
+    s.m.preparedWeapons.clear();
+    s.m.disposed = true;
+    await s.arm();
+    ok(s.m.weaponKeepers!.children.length === 0, 'a gun made ready for a world that has gone gets no keeper');
+  }
+  {
+    const s = stand(read(MANAGER), false);
+    await s.arm();
+    ok(s.m.weaponKeepers!.children.length === 0 && s.prepared.length === 1, 'on WebGL no keeper is made');
+    GPU.webgpu = false;
+  }
+  ok(/if \(def\.file\) await this\.weaponReady\(def\.file, model\);/.test(method(read(MANAGER).split('\n'), 'armsFor')), 'every weapon a person is armed with is made ready through it (`armsFor`)');
+  ok(/this\.mobiles\?\.weaponKeepers\.traverse\(\(o\) => \{\n\s+if \(\(o as THREE\.Mesh\)\.isMesh\) objects\.push\(o\);/.test(method(TREE_WORLD.split('\n'), 'compileEverything')), "and a sweep takes the weapons' keepers with the ground's, so an Effects switch's other target is held too");
 }
 
 ok(/this\.holder\?\.parent\?\.remove\(this\.holder\);\s*\n(?:\s*\/\/.*\n)*\s*letGoDrawn\(this\.holder\);/.test(mobileDispose) && /this\.inner\.remove\(this\.model\);\s*\n\s*letGoDrawn\(this\.model\);/.test(mobileDispose), "a body taken down lets its model and its weapon's copy go (their materials are its cached look's and the rack's, which outlive it)");

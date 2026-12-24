@@ -242,6 +242,11 @@ export function injectSpec(shader: THREE.WebGLProgramParametersWithUniforms, mat
   return true;
 }
 
+/** The wrap itself (`applySpec`). */
+function putSpec(mat: THREE.MeshStandardMaterial): void {
+  wrapCompile(mat as unknown as Wrappable, SPEC_HOOK, 'spec', (shader) => injectSpec(shader as unknown as THREE.WebGLProgramParametersWithUniforms, mat));
+}
+
 /**
  * Wrap a material's compile hook so the client's highlight follows whatever came before (the cascades', the
  * wet look's, the detail map's), and key its program apart under `spec`. Idempotent through `wrapCompile`,
@@ -249,9 +254,10 @@ export function injectSpec(shader: THREE.WebGLProgramParametersWithUniforms, mat
  * after the cascades replace the hook, which is what a replaced hook needs.
  */
 export function applySpec(mat: THREE.MeshStandardMaterial, count = true): void {
-  // Asked before the injection's closure is made: the scan comes round every quarter second, and over the whole
-  // scene every two, for thousands of materials already wrapped, and a closure made only to be refused is garbage.
-  if (!chainHas(mat.onBeforeCompile, SPEC_HOOK)) wrapCompile(mat as unknown as Wrappable, SPEC_HOOK, 'spec', (shader) => injectSpec(shader as unknown as THREE.WebGLProgramParametersWithUniforms, mat));
+  // Asked before the injection's closure is made: the scan's safety walk comes by on every frame, over materials long since
+  // wrapped, and a closure made only to be refused is garbage. And made in a function of its own (`putSpec`): one that
+  // holds a closure over its own argument makes the closure's scope each time it is called, whether it gets to it or not.
+  if (!chainHas(mat.onBeforeCompile, SPEC_HOOK)) putSpec(mat);
   if (count && !counted.has(mat)) {
     counted.add(mat);
     SPEC_STATS.wrapped++;

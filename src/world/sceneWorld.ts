@@ -24,6 +24,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedImages, WornPictures } from './sharedImages.ts';
 import { surfaces } from './surfaces.ts';
 
 /** One instance of one model, as the bake writes it: the place's own frame, feet at the origin. */
@@ -102,6 +103,8 @@ export interface BuiltPlace {
    * only once the place's own world has loaded its pack, which happens after the place is built.
    */
   sources: { id: string; root: THREE.Object3D }[];
+  /** What its models hold of the game's one list of pictures, given back with the place. */
+  pictures: WornPictures;
 }
 
 const tmpM = new THREE.Matrix4();
@@ -135,7 +138,8 @@ export async function buildPlace(
 
   // The one loader that keeps a model's flip-books and scrolls. A plain GLTFLoader reads these
   // models perfectly and silently drops every animated surface on them.
-  const loader = surfaces.withPlugin(new GLTFLoader());
+  const loader = surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
+  const pictures = new WornPictures();
   const wanted = new Map<string, SceneInstance[]>();
   for (const i of place.instances) {
     const list = wanted.get(i.m);
@@ -153,6 +157,7 @@ export async function buildPlace(
     let root: THREE.Object3D;
     try {
       const gltf = await loader.loadAsync(`${ROOT}/models/${id}.glb`);
+      await pictures.land(gltf);
       root = gltf.scene;
     } catch {
       missing.push(id);
@@ -195,16 +200,16 @@ export async function buildPlace(
   }
 
   if (!deps.defer) deps.adopt(group);
-  return { place, group, models: wanted.size - missing.length, draws, triangles: Math.round(triangles), missing, sources };
+  return { place, group, models: wanted.size - missing.length, draws, triangles: Math.round(triangles), missing, sources, pictures };
 }
 
 /**
  * Let go of a built place.
  *
  * The geometry and materials came from this place's own files and are shared with nothing else, so
- * both are disposed. Whoever holds the world's material sets must be told first -- see
- * `World.forgetMaterials` -- since the portal renderer walks its set a dozen times a frame and the
- * cascades' map is a leak that shows as a stutter.
+ * both are disposed; its pictures may be another place's too, and are given back. Whoever holds the
+ * world's material sets must be told first -- see `World.forgetMaterials` -- since the portal renderer
+ * walks its set a dozen times a frame and the cascades' map is a leak that shows as a stutter.
  */
 export function disposePlace(built: BuiltPlace, forget: (materials: THREE.Material[]) => void): void {
   const materials: THREE.Material[] = [];
@@ -223,4 +228,5 @@ export function disposePlace(built: BuiltPlace, forget: (materials: THREE.Materi
   });
   built.group.removeFromParent();
   built.group.clear();
+  built.pictures.give();
 }

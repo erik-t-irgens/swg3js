@@ -9,13 +9,15 @@
 // `prepareActor`: the portal stencil, the shadow cascades, its textures uploaded and its programs
 // compiled a mesh at a time), so only the first of a species ever waits and no first sight stalls.
 //
-// A person's look shares every piece it has in common with the other looks (lookShare.ts): the look's
-// own bytes are then only what is its alone, and the shared pieces are counted once each, referenced
-// while any look that is out holds them.
+// The pictures a model or a look brought are the game's one list's (`sharedImages.ts`), and a person's look
+// shares every piece it has in common with the other looks besides (lookShare.ts): an asset's own bytes are
+// then only what is its alone, and the shared pieces are counted once each, referenced while anything that
+// is out holds them.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // The value imports carry their extensions so the node tests can drive the cache itself (lookBudget.test.ts).
 import { surfaces } from '../surfaces.ts';
+import { sharedImages, textureBytes } from '../sharedImages.ts';
 import { LOOK_LABEL } from '../../core/programQueue.ts';
 import { cloneShared } from './cloneShared.ts';
 import type { AnimPack, MobileEntry, Vec3 } from './types';
@@ -23,7 +25,7 @@ import type { MobileCatalogue } from './catalogue';
 import { makeAdditiveOnce, missingCarries, missingRoles, rolesFor, type PackClipSource } from './packClips.ts';
 import { makeHologram } from './hologram.ts';
 import { buildLook, isLook, lookFolder, lookKey } from './look.ts';
-import { FreeTally, LOOK_SHARE, LookShare, geometryBytes, textureBytes, texturesOf, type LookHold } from './lookShare.ts';
+import { FreeTally, LOOK_SHARE, LookShare, geometryBytes, texturesOf, type LookHold } from './lookShare.ts';
 import { roomJob, type RoomJob } from '../roomDefer.ts';
 
 /**
@@ -100,8 +102,9 @@ export interface ModelAsset {
   /** A look's outfit pieces that would not go on. */
   missing?: string[];
   /**
-   * What a look holds of the shared pieces (lookShare.ts), for one built to share: `bytes` is then only
-   * what is its alone, and what it holds is counted by the share, once however many looks hold it.
+   * What it holds of the shared pieces (lookShare.ts), its pictures on the game's list among them: `bytes` is
+   * only what is its alone, and what it holds is counted by the share, once however many hold it. A hologram
+   * has none, its pieces its plain asset's.
    */
   hold?: LookHold;
   /**
@@ -130,7 +133,7 @@ export interface AssetStat {
   bytes: number;
   /** Seconds since something last took it. */
   age: number;
-  /** A look built to share: the bytes of the shared pieces it wears (counted once, by the share), and of those no other look wears. */
+  /** The bytes of the shared pieces it wears (counted once, by the share), and of those no other model or look wears. */
   shared?: number;
   alone?: number;
 }
@@ -220,7 +223,7 @@ export class MobileAssets {
    * largest ratio seen), so the budget check for the next look of that species is not too low.
    */
   private readonly lookScale = new Map<string, number>();
-  /** The pieces the looks share (lookShare.ts), counted once each whoever holds them. */
+  /** The pieces the models and looks share (lookShare.ts), counted once each whoever holds them. */
   readonly shared = new LookShare();
   /**
    * Per body folder, the share of a look's bytes that standing it really added while another look of
@@ -235,6 +238,7 @@ export class MobileAssets {
 
   private constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
+    this.loader.register((parser) => sharedImages.plugin(parser));
   }
 
   private url(path: string): string {
@@ -350,7 +354,12 @@ export class MobileAssets {
     } catch (err) {
       throw this.fail(file, err);
     }
-    const asset = MobileAssets.measure(file, gltf.scene, bounds);
+    // No window shows one, so its pictures' decoded copies go once the card has them.
+    const hold = this.shared.hold();
+    hold.wear(await sharedImages.land(gltf));
+    const asset = MobileAssets.measure(file, gltf.scene, bounds, this.shared);
+    asset.hold = hold;
+    hold.owner = asset;
     asset.prepared = this.prepareRoot(asset.scene, `model:${file}`, roomsLater ? asset.roomJob : undefined);
     await asset.prepared;
     return asset;
@@ -358,10 +367,10 @@ export class MobileAssets {
 
   /**
    * A fresh asset around a parsed scene: its meshes, materials and textures, and the GPU bytes they hold.
-   * With `shared`, a geometry or texture that is one of the shared pieces is neither counted nor listed
-   * as the asset's own: the share counts it, once, and disposes it when the last look lets go.
+   * A geometry or texture that is one of the shared pieces is neither counted nor listed as the asset's
+   * own: the share counts it, once, and it goes when the last to hold it lets go.
    */
-  private static measure(file: string, scene: THREE.Group, bounds?: { min: Vec3; max: Vec3 }, shared?: LookShare): ModelAsset {
+  private static measure(file: string, scene: THREE.Group, bounds: { min: Vec3; max: Vec3 } | undefined, shared: LookShare): ModelAsset {
     const meshes: THREE.Mesh[] = [];
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -372,7 +381,7 @@ export class MobileAssets {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       meshes.push(m);
-      if (!shared?.owns(m.geometry)) geometries.add(m.geometry);
+      if (!shared.owns(m.geometry)) geometries.add(m.geometry);
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
         materials.add(mat);
         texturesOf(mat, textures);
@@ -380,7 +389,7 @@ export class MobileAssets {
       const s = o as THREE.SkinnedMesh;
       if (s.isSkinnedMesh && s.skeleton) joints = Math.max(joints, s.skeleton.bones.length);
     });
-    if (shared) for (const t of [...textures]) if (shared.owns(t)) textures.delete(t);
+    for (const t of [...textures]) if (shared.owns(t)) textures.delete(t);
     for (const g of geometries) bytes += geometryBytes(g);
     for (const t of textures) bytes += textureBytes(t);
     return {
@@ -410,23 +419,22 @@ export class MobileAssets {
    */
   private async loadLook(key: string, spec: LookSpec, bounds?: { min: Vec3; max: Vec3 }, roomsLater = false): Promise<ModelAsset> {
     // Taken before the build starts, so a look of the same body built meanwhile counts as already out.
-    const hold = LOOK_SHARE.on ? this.shared.hold(lookFolder(spec.entry, spec.cat) ?? '') : null;
+    const folder = LOOK_SHARE.on ? (lookFolder(spec.entry, spec.cat) ?? '') : null;
+    const hold = this.shared.hold(folder);
     let built;
     try {
       built = await this.slot(() => buildLook(this.baseUrl, spec.entry, spec.cat, hold));
     } catch (err) {
-      hold?.release();
+      hold.release();
       throw this.fail(key, err);
     }
-    const asset = MobileAssets.measure(key, built.scene, bounds, hold ? this.shared : undefined);
+    const asset = MobileAssets.measure(key, built.scene, bounds, this.shared);
     asset.look = true;
-    if (hold) {
-      asset.hold = hold;
-      hold.owner = asset;
-    }
+    asset.hold = hold;
+    hold.owner = asset;
     // What the look weighs whole, shared pieces and all: what its species' estimates are measured
     // against, since a guess is of a whole look whoever else is out.
-    const whole = asset.bytes + (hold ? this.shared.holdBytes(hold) : 0);
+    const whole = asset.bytes + this.shared.holdBytes(hold);
     if (spec.entry.kind === 'dressed' && spec.entry.species && whole > 0) {
       const ratio = whole / dressedGuess(spec.entry);
       const scale = THREE.MathUtils.clamp(Math.max(ratio, this.lookScale.get(spec.entry.species) ?? 0), LOOK_SCALE_MIN, LOOK_SCALE_MAX);
@@ -437,10 +445,10 @@ export class MobileAssets {
     // still being built is referenced the moment this one stands). What the next such look's estimate is
     // scaled by (`estimate`), as the largest seen. Measured only while another of its body is out, since
     // with none out the whole look is its own and says nothing about what a second one adds.
-    if (hold && whole > 0 && this.shared.folderOut(hold.folder, hold)) {
+    if (folder !== null && whole > 0 && this.shared.folderOut(folder, hold)) {
       const own = (asset.bytes + this.shared.soleBytes(hold)) / whole;
-      const was = this.uniqueShare.get(hold.folder) ?? 0;
-      this.uniqueShare.set(hold.folder, THREE.MathUtils.clamp(Math.max(was, own), UNIQUE_MIN, UNIQUE_MAX));
+      const was = this.uniqueShare.get(folder) ?? 0;
+      this.uniqueShare.set(folder, THREE.MathUtils.clamp(Math.max(was, own), UNIQUE_MIN, UNIQUE_MAX));
     }
     asset.missing = built.missing;
     if (built.missing.length) console.warn(`mobiles: ${spec.entry.id} wears ${built.missing.length} piece${built.missing.length === 1 ? '' : 's'} this pack has not got: ${built.missing.join(', ')}`);
@@ -560,6 +568,8 @@ export class MobileAssets {
       const [j, gltf] = await Promise.all([this.packJson(id, jsonPath), this.slot(() => this.loader.loadAsync(this.url(file)))]);
       json = j;
       clips = gltf.animations;
+      // A pack is its clips alone, so nothing its file may embed is kept.
+      sharedImages.turnAway(gltf.parser);
     } catch (err) {
       throw this.fail(file, err);
     }
@@ -606,7 +616,7 @@ export class MobileAssets {
     for (const a of idle) {
       if (total <= budget) break;
       if (a.refs > 0) continue;
-      // A look gives back its own bytes and the shared pieces nothing else holds.
+      // A model or a look gives back its own bytes and the shared pieces no other holds.
       let gone = a.bytes;
       disposed++;
       if (a.kind === 'model') {
@@ -620,7 +630,7 @@ export class MobileAssets {
     return { disposed, bytes: freed };
   }
 
-  /** Dispose a model; answers the bytes of shared pieces that went with it (the last look to hold them). */
+  /** Dispose a model; answers the bytes of shared pieces that went with it (the last to hold them). */
   private disposeModel(a: ModelAsset): number {
     this.models.delete(a.key);
     // Its rooms work still queued (the room deferral) compiles nothing from here on: compiled after the dispose below,
@@ -638,6 +648,7 @@ export class MobileAssets {
     const geometries = new Set<THREE.BufferGeometry>();
     for (const m of a.meshes) if (!this.shared.owns(m.geometry)) geometries.add(m.geometry);
     for (const g of geometries) g.dispose();
+    // Its own textures: a colour render the look has alone. A picture its files brought is given back with its hold.
     for (const t of a.textures) t.dispose();
     return a.hold ? a.hold.release() : 0;
   }
@@ -645,7 +656,7 @@ export class MobileAssets {
   /**
    * Bytes held by assets something still points at: what a trim can never free, and what the spawn
    * cap must respect. A load in flight that someone has asked for counts at its estimate. A shared
-   * piece counts once, while any look that is out holds it.
+   * piece counts once, while any model or look that is out holds it.
    */
   referencedBytes(): number {
     let n = 0;

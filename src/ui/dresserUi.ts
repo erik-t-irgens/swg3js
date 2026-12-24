@@ -14,6 +14,7 @@
 // The dev server's alone: reached only through the editor's own dynamic import. Every colour on it is one of the eighteen
 // (it draws with the editor window's own rules).
 
+import type * as THREE from 'three';
 import { Character, loadSpeciesIndex, type SpeciesEntry, type Wardrobe } from '../player/character.ts';
 import { CharacterPreview } from './characterPreview.ts';
 import { WardrobeUi, type WardrobeFigure } from './wardrobeUi.ts';
@@ -66,23 +67,20 @@ interface DresserRecord {
 }
 
 /**
- * A figure's resources let go: the customizer's renders (one still out in the worker puts nothing), and every geometry,
- * material and picture of its own. Safe because the figure is the dresser's alone -- loaded fresh, never drawn by the world --
- * and the previews that cloned it share only its geometry, which a preview made again uploads again.
+ * A figure's resources let go: the customizer's renders (one still out in the worker puts nothing), every geometry and
+ * material of its own, and the pictures its parts wear, given back to the game's list, since the world's people and the
+ * player may wear the same ones (`Character.letGo`). Safe because the figure is the dresser's alone -- loaded fresh, never
+ * drawn by the world -- and the previews that cloned it share only its geometry, which a preview made again uploads again.
  */
 function disposeFigure(c: Character): void {
   c.customizer?.dispose();
   c.group.traverse((o) => {
-    const m = o as unknown as { isMesh?: boolean; geometry?: { dispose(): void }; material?: unknown };
+    const m = o as THREE.Mesh;
     if (!m.isMesh) return;
-    m.geometry?.dispose();
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mat of mats as ({ dispose?(): void } & Record<string, unknown>)[]) {
-      if (!mat) continue;
-      for (const v of Object.values(mat)) if (v && typeof v === 'object' && (v as { isTexture?: boolean }).isTexture) (v as { dispose(): void }).dispose();
-      mat.dispose?.();
-    }
+    m.geometry.dispose();
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
   });
+  c.letGo();
 }
 
 export class DresserUi {

@@ -1,37 +1,21 @@
-// A texture three binds, replaced in play by another (the haze volume made again at a test size, `airTables.ts`), with no draw
-// left binding the old one once it is destroyed.
+// Textures three binds, made again in play with nothing left drawing with an old one. Either another texture takes the old one's
+// place (the haze volume, `airTables.ts`), or the same one is made again at another size (the sun's shadow maps, `sun.ts`).
 //
-// Why it is needed (small fixes 1's haze dials, 19 Dec): three destroys a disposed texture at once (`Textures._destroyTexture`)
-// and, for the bind groups it lists as holding it, only clears their caches, counting on each to be made again at its render
-// object's next `Bindings._update`. Three runs that update only where its change monitor refreshes a render object in full
-// (`NodeMaterialObserver.needsRefresh`); a classic material that moved nothing of its own is refreshed in part (its shared
-// buffers alone) and keeps the bind group it had. The scene's fog node reads the haze volume in every see-through classic
-// material (`airHaze.ts`' `HazeFogNode`), so the sea's draw went on binding the destroyed volume, and every submit of the scene's
-// pass failed validation: the scene went black but for the clouds, and stayed so with the dial put back.
+// Three destroys a disposed texture at once and empties the bindings that held it, counting on each thing to be refreshed in full
+// at its next draw (`Textures._destroyTexture`, `NodeMaterialObserver.needsRefresh`). Not everything is: a texture read by the
+// scene's fog node is not watched, and of a shadow map only the size is, so a thing out of the picture for one size comes back to
+// the number it last saw. It then draws with a destroyed texture, and the card refuses the whole frame.
 //
-// So every bind group three lists as holding the old texture is made again over the new one here, before the old one is let go:
-// each binding that held the old texture takes the new one (three's own setter, its sampler and its generation as three's update
-// would set them), the group is listed under the new texture (so the new one's dispose finds it in turn), and its GPU group is
-// made again from its bindings as they stand (three's backend's own maker: no buffer is written). A render object three refreshes
-// then finds its binding already the new texture's; one it does not, draws the new group. Reaches three's private record of a
-// texture's bind groups and its backend's bind group maker (both held by `swapTexture.test.ts` to their text in the installed
-// three); where either is missing it answers null and touches nothing.
+// So three's own list of the bind groups that hold an old texture is taken before it goes, and each group is made again once over
+// the new one, drawn now or not. A group with another binding empty (a page resize empties them) takes the new texture and is left
+// for three's next full refresh: three's maker throws on an empty binding and spoils every group made after it.
 //
-// A group with a binding that holds no texture is not made again here. A page resize lets go of the page-sized pictures and
-// three empties every binding that held one, mending each group at its render object's next full update; a graph built ahead
-// and not drawn since (the haze's half-size pass) stands with its bindings empty until then. Three's maker throws on such a
-// binding, part way through the one group description it fills for every group, and every group made after it in the session
-// carried what the throw left there: the world was gone until a reload. The group takes the new texture with nothing said of
-// its generation, so three finds it moved, and is left for three to make whole at that next update. It is never one a draw
-// goes on binding as it stands: that group would hold a picture the resize destroyed, whatever is swapped here.
-//
-// The nodes made over such a texture are held here too (`HeldNodes`), weakly, so the texture made again reaches every one alive.
-//
-// No three's build here and no DOM: node runs it over stand-ins of three's records (`swapTexture.test.ts`).
+// Reaches three's private records, held to their text by `swapTexture.test.ts`. Where one is missing the new textures are still
+// made, no group is touched and the answer is null. No three's build here and no DOM, so node runs it.
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** What the last swap did, for the console: the groups made again, the bindings moved to the new texture, and the groups left for three to make. */
+/** What the last rebinding did, for the console: the groups made again, the bindings moved to a new texture, and the groups left for three to make. */
 export interface RebindWords {
   groups: number;
   bindings: number;
@@ -39,45 +23,54 @@ export interface RebindWords {
 }
 
 /**
- * Every bind group `renderer` lists as holding `from` made again over `to` (or, with a binding a resize has emptied, handed it
- * and left for three to make): answers how many groups and bindings moved, or null where the renderer lacks the records and
- * makers this reaches (nothing is then touched). Call it with both textures alive, every node that read `from` already reading
- * `to`, and dispose `from` after it.
+ * The textures `old` made again by `make`, which answers the new ones in the same order (the same textures, where it makes them
+ * again where they stand), and every bind group `renderer` lists as holding an old one made again over its new one: answers how
+ * many groups and bindings moved, or null where the renderer lacks the records and makers this reaches. Where another texture
+ * takes an old one's place, call it with every node that read the old one already reading the new one, and dispose the old one
+ * after it. Not a frame's work: a setting or a dial moved.
  */
-export function rebindTexture(renderer: Any, from: Any, to: Any): RebindWords | null {
+export function rebindTextures(renderer: Any, old: readonly Any[], make: () => readonly Any[]): RebindWords | null {
   const textures = renderer ? renderer._textures : null;
   const backend = renderer ? renderer.backend : null;
-  if (!textures || typeof textures.has !== 'function' || typeof textures.get !== 'function' || typeof textures.updateTexture !== 'function' || typeof textures.updateSampler !== 'function') return null;
-  if (!backend || typeof backend.updateBindings !== 'function') return null;
-  const out: RebindWords = { groups: 0, bindings: 0, left: 0 };
-  if (!textures.has(from)) return out;
-  const groups: Set<Any> | undefined = textures.get(from).bindGroups;
-  if (!groups || groups.size === 0) return out;
-  // The new texture made on the card now (three makes a storage texture at its first update), and its generation, which every
-  // binding three updates over it would take.
-  const generation = textures.updateTexture(to);
-  const listed: Set<Any> | undefined = textures.get(to).bindGroups;
-  for (const group of groups) {
-    let moved = 0;
-    // Emptied by a resize and not mended yet (the file's head): three's maker throws on it.
-    let emptied = false;
-    for (const b of group.bindings) if (b.isSampler === true && b.texture === null) emptied = true;
-    for (const b of group.bindings) {
-      if (b.isSampler !== true || b.texture !== from) continue;
-      // Three's setter forgets the binding's generation and version with the texture.
-      b.texture = to;
-      moved++;
-      if (emptied) continue;
-      if (b.isSampledTexture === true) b.generation = generation;
-      else b.samplerKey = textures.updateSampler(b);
-      b.version = to.version;
+  const reached = !!textures && typeof textures.has === 'function' && typeof textures.get === 'function' && typeof textures.updateTexture === 'function' && typeof textures.updateSampler === 'function' && !!backend && typeof backend.updateBindings === 'function';
+  // Each group that holds an old texture, with its bindings that do and which one each holds.
+  const held = new Map<Any, { b: Any; k: number }[]>();
+  if (reached) {
+    for (let k = 0; k < old.length; k++) {
+      if (!textures.has(old[k])) continue;
+      for (const group of textures.get(old[k]).bindGroups ?? []) {
+        for (const b of group.bindings) {
+          if (b.isSampler !== true || b.texture !== old[k]) continue;
+          const holds = held.get(group);
+          if (holds) holds.push({ b, k });
+          else held.set(group, [{ b, k }]);
+        }
+      }
     }
-    if (moved === 0) continue;
-    if (listed) listed.add(group);
-    out.bindings += moved;
-    if (emptied) {
+  }
+  const made = make();
+  if (!reached) return null;
+  const out: RebindWords = { groups: 0, bindings: 0, left: 0 };
+  if (held.size === 0) return out;
+  // The new textures made on the card now (three makes a storage texture and a render target's at its first update), and their
+  // generations, which every binding three updates over them would take.
+  const generations = made.map((t) => textures.updateTexture(t));
+  for (const [group, holds] of held) {
+    for (const { b, k } of holds) {
+      // Three's setter forgets the binding's generation and version with the texture.
+      b.texture = made[k];
+      textures.get(made[k]).bindGroups.add(group);
+    }
+    out.bindings += holds.length;
+    // Emptied by a resize and not mended yet (the file's head): three's maker throws on it.
+    if (group.bindings.some((b: Any) => b.isSampler === true && b.texture === null)) {
       out.left++;
       continue;
+    }
+    for (const { b, k } of holds) {
+      if (b.isSampledTexture === true) b.generation = generations[k];
+      else b.samplerKey = textures.updateSampler(b);
+      b.version = made[k].version;
     }
     backend.updateBindings(group, null, '', 0);
     out.groups++;

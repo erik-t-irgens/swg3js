@@ -21,6 +21,7 @@ interface Answer {
   scavenges: number;
   stars: number;
   drawnFrames: number;
+  dazzledFrames: number;
   frames_: number;
 }
 const run = () =>
@@ -46,7 +47,7 @@ const run = () =>
   });
 const all: Answer[] = [];
 for (let wave = 0; wave < 2; wave++) all.push(...(await Promise.all(Array.from({ length: 6 }, () => run()))));
-ok(all.every((a) => a.stars === 8000 && a.drawnFrames > 0 && a.drawnFrames < a.frames_), "each child stood a real space night (the default tier's 8,000 stars), drawn in some frames and switched to SWG's field in others");
+ok(all.every((a) => a.stars === 12000 && a.drawnFrames > 0 && a.drawnFrames < a.frames_ && a.dazzledFrames > 0 && a.dazzledFrames < a.frames_), "each child stood a real space night (all 12,000 stars), drawn in some frames and switched to SWG's field in others, the eye never dazzled in half of them (the start) and dazzled as a real one in the rest");
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   const per = Math.max(0, a.made) / a.frames;

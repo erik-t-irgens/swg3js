@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { WARM_NOW, WARM_PATCH, WARM_STATS, WARM_TUNE, installWarm } from '../../../src/core/gpu/patchWarm.ts';
 import { BONES } from '../../../src/core/gpu/bonePool.ts';
 import { GPU_KEYS } from '../../../src/core/gpu/gpuKeys.ts';
+import { keeperLike } from '../../../src/world/letGo.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -172,6 +173,15 @@ const breath = (): Promise<void> => new Promise((res) => setTimeout(res, 0));
   ok(of(wide) === 1 && of(narrow) === 1 && of(normed) === 1, "an attribute of another size, or normalised, or of another array: a build each");
   ok(of(few) === 1 && of(many) === 1, "two skeletons of other bone counts: a build each");
   ok(of(same) === 0 && WARM_STATS.same === before + 1, 'an object exactly like one already built in the burst: no build of its own');
+  // All but a keeper (`letGo.ts`), which is exactly like what it stands for and is there to hold its pipeline.
+  const pair = new THREE.Group();
+  const gun = new THREE.Mesh(tri(), new THREE.MeshStandardMaterial());
+  const copy = new THREE.Mesh(gun.geometry, gun.material);
+  const keeper = keeperLike(gun, 'weapon keeper')!;
+  pair.add(gun, copy, keeper);
+  built.length = 0;
+  await warm.compile(pair, camera, null);
+  ok(of(gun) === 1 && of(copy) === 0 && of(keeper) === 1, "behind a screen a gun's second copy is passed over and its keeper is built, so it holds the pipeline when the gun has gone");
   // Pass 1, wave 4: with the bone pool applied and on, three keys every skinned body "pooled" whatever its bones
   // (`patchBones.ts`), and the dedupe keys them so: one build for both.
   BONES.applied = true;

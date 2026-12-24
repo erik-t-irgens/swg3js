@@ -36,7 +36,9 @@ import {
 import { CATALOGUE, STAR_MOST, cardSize, catalogueOf, faintestOf, limitingMag, magnitudeOfRank, starLight, LIMIT_K } from '../../../src/sky/night/starCatalogue.ts';
 import { DAY_AXIS, NOON, QUARTER, SWG_POLE_DEG, dayAngleOf, nightFrameInto, offCircle, tiltFrameInto } from '../../../src/sky/night/skyTurn.ts';
 import { CITY_MOST, CityGlow, glowToward } from '../../../src/sky/night/cityGlow.ts';
-import { CITY_GLOW, FLARE_AIR, NIGHT_STATE, NIGHT_TUNE, NIGHT_TUNE_RANGE, STAR_COUNTS, countOfTier, nightDialSet, starsDialsFor, tiltOf, tuneNight } from '../../../src/sky/night/nightTune.ts';
+import { CITY_GLOW, FLARE_AIR, NIGHT_STATE, NIGHT_TUNE, NIGHT_TUNE_RANGE, nightDialSet, starsDialsFor, tiltOf, tuneNight } from '../../../src/sky/night/nightTune.ts';
+import { starsConsole } from '../../../src/sky/night/nightConsole.ts';
+import { evaluateArgs } from '../../../src/ui/debugModel.ts';
 import { tierIndexOf } from '../../../src/sky/night/nightTier.ts';
 import { AIR_FLARE_IN, FLARE_SEEN, FLARE_SEEN_OPEN, airFlareDiscs, airFlareLights, openFlareSeen } from '../../../src/sky/night/flareSources.ts';
 import { PRE_FIXED } from '../../../src/sky/exposure/preExpose.ts';
@@ -297,7 +299,7 @@ const SCENE = sceneUnits();
   ok(sorted && unit < 1e-5 && lum < 1e-3 && size, 'every star a unit direction, sorted brightest first, its colour of luminance one, its card 2 to 3 pixels across');
   ok(a.brightest >= CATALOGUE.brightest - 1e-6 && Math.abs(a.faintest - CATALOGUE.faintest) < 1e-6, `the brightest at ${a.brightest.toFixed(2)} (never past ${CATALOGUE.brightest}), the 12,000th at ${a.faintest.toFixed(2)}`);
   const reach = [2000, 4000, 8000, 12000].map((n) => faintestOf(a, n));
-  ok(Math.abs(reach[0] - magnitudeOfRank(2000)) < 1e-5 && reach[0] > 4.9 && reach[0] < 5.2 && reach[2] > 6.3 && reach[3] === a.faintest, `the tiers reach the magnitudes a real sky's counts give (${reach.map((m) => m.toFixed(2)).join(', ')})`);
+  ok(Math.abs(reach[0] - magnitudeOfRank(2000)) < 1e-5 && reach[0] > 4.9 && reach[0] < 5.2 && reach[2] > 6.3 && reach[3] === a.faintest, `2,000, 4,000, 8,000 and 12,000 stars reach the magnitudes a real sky's counts give (${reach.map((m) => m.toFixed(2)).join(', ')})`);
   // A real sky's counts: tens brighter than 2, hundreds than 4.
   let n2 = 0;
   let n4 = 0;
@@ -546,17 +548,40 @@ const SCENE = sceneUnits();
 
 // ---------------------------------------------------------------- 9. the dials, the tier, the places
 {
+  // The stars start where the owner set them, the same on every quality setting: nothing the night is made of reads the settings
+  // or their tier, so there is nothing for Low to take away.
+  const T = NIGHT_TUNE;
+  ok(T.stars === 8 && T.seeing === 3 && T.milkyWay === 9.5 && T.count === 12000 && T.count === STAR_MOST && T.twinkle === 0.3, 'the starts: the stars 8 times their light, the eye reaching 3 magnitudes further, the Milky Way at 9.5, all 12,000 stars drawn, a subtle twinkle');
+  ok((['stars', 'seeing', 'milkyWay'] as const).every((k) => NIGHT_TUNE_RANGE.tune[k][0] < T[k] && T[k] * 2 <= NIGHT_TUNE_RANGE.tune[k][1]), 'each of the three has room below its start and to twice it above');
+  ok(['nightGpu', 'nightTune', 'starCatalogue', 'spaceStars', 'nightConsole', 'galaxyDensity', 'cityGlow'].every((m) => !/core\/settings|qualityTiers|nightTier|liveSettings|tierIndexOf/.test(text(`src/sky/night/${m}.ts`))), 'nothing the stars, the band and the towns are made of reads the quality setting');
+  // A pinned line of the owner's, the very first thing to ask for the set after the game starts: its counts by quality are
+  // answered with a word and the rest of it does its work.
+  const host = { webgpu: true, ours: true, space: false, planet: 'tatooine', night: null };
+  const pin = (args: string): { said?: string[]; dials: { keep: string } } => {
+    const parsed = evaluateArgs(args);
+    if (!parsed.ok) throw new Error(parsed.error);
+    return starsConsole(host, parsed.args[0] as Record<string, unknown>) as { said?: string[]; dials: { keep: string } };
+  };
+  const first = pin('{ tune: { stars: 8, seeing: 3, milkyWay: 9.5 }, counts: { low: 12000, medium: 12000, high: 12000 } }');
+  ok(first.said?.length === 1 && /^counts: stars takes no such thing/.test(first.said[0]) && first.dials.keep === 'nothing moved' && T.stars === 8 && T.seeing === 3 && T.milkyWay === 9.5 && T.count === 12000, `the stars' pinned line sets what is now the start, and its counts by quality are answered with a word (${first.said?.[0]})`);
+  const body = pin('{ flare: { body: 1 } }');
+  ok(body.said?.length === 1 && body.said[0] === 'flare.body: no such dial' && body.dials.keep === 'nothing moved', `the flare's pinned line is answered with a word (${body.said?.[0]})`);
+  const half = pin('{ flare: { body: 1, maxDeg: 9 }, tune: { stars: 4 }, counts: { low: 1 } }');
+  ok(half.said?.length === 2 && FLARE_AIR.maxDeg === 9 && T.stars === 4 && T.count === 12000, 'a line that names a dial gone and dials that stand moves the ones that stand');
+  resetDials(nightDialSet());
+  ok(FLARE_AIR.maxDeg === 6 && T.stars === 8 && T.seeing === 3 && T.milkyWay === 9.5, 'and reset puts them back at the starts, though a line was the first to ask for the set');
+}
+{
   const set = nightDialSet();
   ok(starsDialsFor('stars') === set && starsDialsFor('sky') === null && set.helper === 'stars', "the night's dials belong to `stars`, the helper whose argument the menu's copied line is");
   const dials = allDials(set);
-  ok(['tune.stars', 'tune.seeing', 'tune.twinkle', 'tune.twinkleRate', 'tune.milkyWay', 'tune.cityGlow', 'counts.low', 'counts.medium', 'counts.high', 'counts.ultra', 'flare.moonWeight', 'flare.seenFrom', 'flare.seenTo', 'dither', 'tilt.tatooine.tiltDeg', 'tilt.tatooine.nodeDeg', 'tilt.adventure2.tiltDeg'].every((k) => dials.some((d) => d.key === k)), `the dials: the stars, the eye, the twinkle, the Milky Way, the towns, the counts a tier, the flare, the screen's dither (wave 4b's, the picture's only one since the merge with the sky and light fix round) and each world's tilt (${dials.length})`);
-  ok(NIGHT_TUNE.twinkle === 0.3 && NIGHT_TUNE.milkyWay === 1 && NIGHT_TUNE.stars === 1 && STAR_COUNTS.low === 2000 && STAR_COUNTS.medium === 4000 && STAR_COUNTS.high === 8000 && STAR_COUNTS.ultra === 12000, "the brief's starts: physical stars and band, a subtle twinkle, 2,000 to 12,000 stars by tier");
+  ok(['tune.stars', 'tune.seeing', 'tune.count', 'tune.twinkle', 'tune.twinkleRate', 'tune.milkyWay', 'tune.cityGlow', 'flare.moonWeight', 'flare.seenFrom', 'flare.seenTo', 'dither', 'tilt.tatooine.tiltDeg', 'tilt.tatooine.nodeDeg', 'tilt.adventure2.tiltDeg'].every((k) => dials.some((d) => d.key === k)) && !dials.some((d) => d.key.startsWith('counts.')), `the dials: the stars, the eye, one count of the stars drawn, the twinkle, the Milky Way, the towns, the flare, the screen's dither (wave 4b's, the picture's only one since the merge with the sky and light fix round) and each world's tilt (${dials.length})`);
   // Every dial moves its table through its setter, and the copied line is the helper's argument.
   const v0 = NIGHT_STATE.version;
   for (const d of dials) {
     if (d.kind !== 'number') continue;
     const was = d.get();
-    const to = Math.min(d.max, was + d.step * 2);
+    const to = was + d.step * 2 <= d.max ? was + d.step * 2 : was - d.step * 2;
     d.set(to);
     ok(Math.abs(d.get() - to) < 1e-9, `${d.key} moves through its setter (${was} to ${d.get()})`);
     d.set(was);
@@ -568,11 +593,11 @@ const SCENE = sceneUnits();
   ok(line.startsWith('__debug.stars(') && line.includes('milkyWay: 3') && line.includes('tatooine: { tiltDeg: 55 }'), `the copied line keeps what moved: ${line}`);
   resetDials(set);
   ok(!dials.some((d) => dialMoved(set, d)), 'reset puts every dial back');
-  const held = tuneNight({ tune: { twinkle: 4, nope: 1 }, counts: { low: -3 }, tilt: { tatooine: { tiltDeg: 'x' } } });
-  ok(held.join(' | ') === 'tune.twinkle: held to 1 | tune.nope: no such dial | counts.low: held to 0 | tilt.tatooine.tiltDeg: not a number', `every number held to its range, with words (${held.join('; ')})`);
+  const held = tuneNight({ tune: { twinkle: 4, nope: 1, count: 40000 }, tilt: { tatooine: { tiltDeg: 'x' } } });
+  ok(held.join(' | ') === 'tune.twinkle: held to 1 | tune.nope: no such dial | tune.count: held to 12000 | tilt.tatooine.tiltDeg: not a number', `every number held to its range, with words (${held.join('; ')})`);
+  tuneNight({ tune: { count: 2500.4 } });
+  ok(NIGHT_TUNE.count === 2500 && NIGHT_TUNE_RANGE.tune.count[1] === STAR_MOST, 'the stars drawn are a whole number, and never more than the buffer holds');
   resetDials(set);
-  tuneNight({ counts: { low: 2000 }, tune: { twinkle: 0.3 } });
-  ok(NIGHT_TUNE_RANGE.counts.ultra[1] === STAR_MOST, 'no tier may ask for more stars than the buffer holds');
   // Two seeded dials a world: the same every session, different world to world.
   const t1 = tiltOf('naboo');
   const t2 = tiltOf('dantooine');
@@ -588,8 +613,7 @@ const SCENE = sceneUnits();
     const custom = { ...DEFAULT_SETTINGS, ...tierValues('high', dpr), grassReach: 0.9 };
     if (tierIndexOf(custom, dpr) !== -1 || tierOf(custom, dpr) !== 'custom') agree = false;
   }
-  ok(agree, "the night's tier reader answers as `tierOf` for every tier and a custom set, on screens of one and two pixels a point");
-  ok(countOfTier(0) === 2000 && countOfTier(3) === 12000 && countOfTier(-1) === 8000, "a tier's count, a custom set taking High's");
+  ok(agree, "the tier reader (`nightTier.ts`) answers as `tierOf` for every tier and a custom set, on screens of one and two pixels a point");
   // Where each world's night is seen from.
   const tp = nightPlaceOf('tatooine');
   const rp = nightPlaceOf('rori');

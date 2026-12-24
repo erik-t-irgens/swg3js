@@ -54,7 +54,7 @@ export function testPyramid(half = 24000, shift = { x: 1, z: 0 }, h = rolling): 
     hi.push(ph);
     m = p;
   }
-  return { x0, z0, n, levels: LEVELS_MOST + 1, lo, hi };
+  return { x0, z0, n, levels: LEVELS_MOST + 1, lo, hi, moved: 0 };
 }
 
 /** The chunks a view radius stands round the camera's chunk, every one or all but a few still streaming. */
@@ -67,8 +67,10 @@ export function testHole(hole: HoleGrid, pcx: number, pcz: number, radius: numbe
 const rules = newReachRules();
 
 /** The ask the world fills for a camera (`HorizonField.update`'s first lines). */
-export function testAsk(a: RingAsk, eye: THREE.Vector3, fogDensity: number, radius: number, shift: { x: number; z: number }, fit: { side?: number; bakeStep?: number } = {}): RingAsk {
+export function testAsk(a: RingAsk, eye: THREE.Vector3, fogDensity: number, radius: number, shift: { x: number; z: number }, fit: { side?: number; bakeStep?: number; eyeOver?: number } = {}): RingAsk {
   rules.fogDensity = fogDensity;
+  // The eye's height over the ground, which the reach grows with (W5); nought where a test asks for none.
+  rules.eyeOver = fit.eyeOver ?? 0;
   // Wave h6a: the shape window's side and the bake's own step, as the field writes them at its load (today's by default).
   rules.side = fit.side ?? 1024;
   rules.bakeStep = fit.bakeStep ?? 8;

@@ -282,7 +282,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   let loadingNow = true;
   // The region tiers' bundles (item 7): shown within the sun's shadow reach as well as the view.
   const bundles = new TierBundles();
-  bundles.shadowReach = () => (sunNow && renderer.shadowMap.enabled && (sunNow.light as Any).castShadow ? Number((sunNow.node as Any)?.maxFar ?? 0) : 0);
+  bundles.shadowReach = () => (sunNow && renderer.shadowMap.enabled ? Number((sunNow.node as Any)?.maxFar ?? 0) : 0);
   try {
     if (localStorage.getItem('swg.gpu.bundles') === '0') BUNDLE_TUNE.on = false;
   } catch {
@@ -598,8 +598,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     forced(name: string, why: string) {
       if (!forcedOff.has(name)) forcedOff.set(name, why);
     },
-    perf(o) {
-      return gpuFramePerf(renderer, { ended: () => frame.ended, cascadeNodes: () => ((sunNow?.node as Any)?._shadowNodes ?? []) as Any[], switches: drawSwitchesNow, timer }, o);
+    perf(o, kinds) {
+      return gpuFramePerf(renderer, { ended: () => frame.ended, cascadeNodes: () => ((sunNow?.node as Any)?._shadowNodes ?? []) as Any[], switches: drawSwitchesNow, timer, kinds }, o);
     },
     keys(o) {
       // Pass 1, wave 5: the pipelines made for a draw into a motion target, the see-through ones named.

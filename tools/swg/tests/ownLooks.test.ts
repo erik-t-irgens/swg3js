@@ -5,9 +5,9 @@
 // look an `own:<id>` dressed entry after the converter's, in a group of its own, standing on its species in its own dress and
 // taking its `from`'s size, move, stats, animation pack, flags and readiness by `Object.is`; a look whose `from` is missing or
 // no dressed entry skipped and named, one whose species pack is not here skipped and its wearer stood in its `from`; the cache
-// key a look is built under moving with its content and never with its words; and `buildLook` the very function it was, its
-// dressing moved out into `dressLook` (which the dresser dresses its figure by) and called. Over the real catalogue where it
-// is converted, else a fixture; where git cannot hand c3d619d over, held to answers and text recorded from it. And what a
+// key a look is built under moving with its content and never with its words; and the dressing a look is built by (`dressLook`,
+// which the dresser dresses its figure by too) called by `buildLook` and written nowhere else. Over the real catalogue where it
+// is converted, else a fixture; where git cannot hand c3d619d over, held to answers recorded from it. And what a
 // landing compares (`looksMoved` over `ownBodies`), and a looks file that could not be read is never no looks.
 //
 // Run: node tools/swg/tests/ownLooks.test.ts
@@ -218,32 +218,19 @@ const look = (o: Partial<OwnLookRow> = {}): OwnLookRow =>
   ok(dressedIds.length > 0, `there are dressed entries to take numbers from (${dressedIds.length})`);
 }
 
-// ---- `buildLook` is the very function it was, its dressing moved out and called ----
-/** c3d619d's `buildLook`, the whole function as its file holds it (LF), hashed: recorded from it. */
-const RECORDED_BUILD = '2fb42b66c6dc1af2';
+// ---- a look is dressed by lines of their own that `buildLook` calls ----
 {
   const read = (f: string) => readFileSync(join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
   const now = read('src/world/mobiles/look.ts');
   const dressNow = read('src/world/mobiles/dressLook.ts');
-  const buildOf = (s: string) => {
-    const at = s.indexOf('export async function buildLook(');
-    return at < 0 ? '' : s.slice(at, s.indexOf('\n}\n', at) + 3);
-  };
   const head = '  for (const [name, v] of Object.entries(entry.morphs ?? {})) character.setMorph(name, v);\n';
   const tail = '    await cz.settled();\n  }\n';
   const dressingOf = (s: string) => (s.indexOf(head) < 0 ? '' : s.slice(s.indexOf(head), s.indexOf(tail, s.indexOf(head)) + tail.length));
-  const call = '  const missing = await dressLook(character, entry, baseUrl);\n';
-  // Today's buildLook with its one call put back as the lines it calls: c3d619d's whole buildLook, to the character.
-  const rebuilt = buildOf(now).includes(call) ? buildOf(now).replace(call, dressingOf(dressNow)) : '';
-  ok(dressingOf(dressNow).length > 600 && /const missing: string\[\] = \[\];/.test(dressingOf(dressNow)) && /\n  return missing;\n\}\n$/.test(dressNow.slice(dressNow.indexOf(tail))), "dressLook is buildLook's own dressing lines, its pieces short handed back");
-  ok(digest(rebuilt) === RECORDED_BUILD && /if \(hold && sources\) shareLook\(hold, sources\);/.test(rebuilt), `today's buildLook with its dressing put back in place of its call is ${PRE_WAVE}'s whole buildLook, the share and everything after it included (${digest(rebuilt)})`);
-  const t = oldTexts(['src/world/mobiles/look.ts'], PRE_WAVE);
-  if (!t) note(`git cannot hand ${PRE_WAVE} over here: buildLook is held to the text recorded from it`);
-  else {
-    const was = t.get('src/world/mobiles/look.ts')!;
-    ok(rebuilt === buildOf(was) && digest(buildOf(was)) === RECORDED_BUILD, `and ${PRE_WAVE}'s own buildLook is that text, the one recorded (${buildOf(was).split('\n').length} lines)`);
-    ok(/return `look:\$\{entry\.id\}`;/.test(was) && /return lookCacheKey\(entry\);/.test(now), 'its cache key is the merged one, the only other line of the file that moved');
-  }
+  const dressing = dressingOf(dressNow);
+  ok(dressing.length > 600 && /const missing: string\[\] = \[\];/.test(dressing) && /\n  return missing;\n\}\n$/.test(dressNow.slice(dressNow.indexOf(tail))), 'dressLook is the dressing and no more, its pieces short handed back');
+  const dressed = now.indexOf('const missing = await dressLook(character, entry, baseUrl);\n');
+  ok(dressed > 0 && now.indexOf('shareLook(hold, character.lookSources());', dressed) > dressed && dressingOf(now) === '', 'buildLook calls it, and puts the look on the shared pieces once it is dressed');
+  ok(/return lookCacheKey\(entry\);/.test(now), 'and its cache key is the merged one');
 }
 
 // ---- what a landing compares, and the reads that could not be made ----

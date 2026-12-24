@@ -163,7 +163,7 @@ export class Effects {
   /**
    * A short light: the pool's first light neither held by a blade this frame nor holding a flash, else the one whose flash is
    * oldest (a held light is never taken). `carried` (the sky and light fix round) is the eye's flag where the pool's lights
-   * carry one: true for a shot, a hit, a power, a glow; false for a light a room is lit by (a ship's rooms), which the eye's
+   * carry one: true for a shot, a hit, a glow; false for a light a room is lit by (a ship's rooms), which the eye's
    * Carried lights dial leaves alone. Nothing is made once the pool has been full once.
    */
   flash(pos: THREE.Vector3, color: number, intensity: number, distance: number, life: number, carried = true): void {

@@ -241,13 +241,13 @@ function scanned(userData: Record<string, unknown>, opts: { wet?: boolean; detai
 
 {
   // The order the chain above is built in is the world's own only if world.ts says so: the cascades' setup,
-  // the wet look, the detail map and then the highlight, in one iteration of one traverse.
+  // the wet look, the detail map and then the highlight, in the one method every material of an object goes through.
   // A checkout may carry Windows line ends: read as one kind, so the method's closing brace is found either way.
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const start = world.indexOf('adoptMaterials(root: THREE.Object3D): THREE.Object3D[] {');
+  const start = world.indexOf('private adoptMaterial(m: THREE.Material, o: THREE.Object3D): boolean {');
   const body = start >= 0 ? world.slice(start, world.indexOf('\n  }\n', start)) : '';
   // The leaf cards' rule and the sway come after it (`cardRule.ts`, `floraSway.ts`), and only those two.
-  ok(/for \(const m of mats\) \{[\s\S]*?csm\.setupMaterial\(m\);[\s\S]*?if \(csm && WET_WRAP\) wetWrap\(m, o\);[\s\S]*?if \(m\.userData\.swgDetail\) detailWrap\(m\);\s*(?:\/\/[^\n]*\n\s*)*if \(m\.userData\.swgSpec\) specWrap\(m\);\s*(?:\/\/[^\n]*\n\s*)*if \(m\.userData\.swgCardBlend !== undefined\) cardWrap\(m\);\s*if \(m\.userData\.swgSway !== undefined\) swayWrap\(m\);\s*\}/.test(body), 'World.adoptMaterials wraps the highlight after the cascades, the wet look and the detail map, and only the leaf cards\' rule and the sway after it, in the same iteration over a mesh\'s materials');
+  ok(/let isNew = false;[\s\S]*?csm\.setupMaterial\(m\);[\s\S]*?if \(csm && WET_WRAP\) wetWrap\(m, o\);[\s\S]*?if \(m\.userData\.swgDetail\) detailWrap\(m\);\s*(?:\/\/[^\n]*\n\s*)*if \(m\.userData\.swgSpec\) specWrap\(m\);\s*(?:\/\/[^\n]*\n\s*)*if \(m\.userData\.swgCardBlend !== undefined\) cardWrap\(m\);\s*if \(m\.userData\.swgSway !== undefined\) swayWrap\(m\);\s*return isNew;/.test(body) && /root\.traverse\(\(o\) => \{\s*if \(this\.adoptOne\(o\)\) fresh\.push\(o\);\s*\}\);/.test(world) && /isNew = this\.adoptMaterial\(worn, o\);\s*else for \(let i = 0; i < worn\.length; i\+\+\) if \(this\.adoptMaterial\(worn\[i\], o\)\) isNew = true;/.test(world), 'World.adoptMaterials wraps the highlight after the cascades, the wet look and the detail map, and only the leaf cards\' rule and the sway after it, for each of a mesh\'s materials');
   ok((world.match(/specWrap\(/g) ?? []).length === 1, 'and nowhere else in the world, so no material is wrapped out of that order');
 }
 

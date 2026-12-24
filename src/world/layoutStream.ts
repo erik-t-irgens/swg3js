@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { packIdOfRoot, relativeRoot } from './packPath.ts';
-import { cleanTrimesh, Group, groups, RAPIER as R, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
+import { cleanTrimesh, RAPIER as R, STILL, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { splitTrimesh } from './trimeshPieces.ts';
 import type { AssetPack, Layout, LoadedModel, PackEffect, PackModelDef, Primitive } from './assetPack';
 import { CHUNK_SIZE } from './terrain.ts';
@@ -3573,8 +3573,7 @@ export class LayoutStreamer {
           .setTranslation(o.x, o.y, o.z)
           .setRotation({ x: o.q.x, y: o.q.y, z: o.q.z, w: o.q.w })
           .setFriction(0.8);
-        if (prim.cell === 0) desc.setCollisionGroups(groups(Group.exterior, Group.all));
-        else if (prim.cell > 0) desc.setCollisionGroups(groups(Group.interior, Group.all));
+        desc.setCollisionGroups(prim.cell === 0 ? STILL.outside : prim.cell > 0 ? STILL.room : STILL.any);
         const col = this.physics.world.createCollider(desc);
         cols.push(col);
         if (prim.material.userData.invisible) this.physics.markPane(col.handle, true);
@@ -4810,7 +4809,7 @@ export class LayoutStreamer {
       for (const part of parts) {
         const col = this.physics.createStaticPart(part);
         if (!col) continue;
-        if (o.contained) col.setCollisionGroups(groups(Group.interior, Group.all));
+        if (o.contained) col.setCollisionGroups(STILL.room);
         cols.push(col);
         this.colliderTemplate.set(col.handle, o.effectsOf ?? o.template);
       }
@@ -4866,11 +4865,10 @@ export class LayoutStreamer {
         .setFriction(0.8);
       // Building shells and interiors get their own collision groups so someone inside ignores the
       // shell. A thing standing **in** a room is the room's, whatever cell its own primitives claim:
-      // a plain prop's are -1, which would leave it wearing the engine's default groups -- accepted
+      // a plain prop's are -1, which would leave it met from both sides (`STILL.any`) -- accepted
       // by the player, and also by the weather's roof grid and the outdoor ground test, neither of
       // which has any business finding a chair.
-      if (o.contained || prim.cell > 0) desc.setCollisionGroups(groups(Group.interior, Group.all));
-      else if (prim.cell === 0) desc.setCollisionGroups(groups(Group.exterior, Group.all));
+      desc.setCollisionGroups(o.contained || prim.cell > 0 ? STILL.room : prim.cell === 0 ? STILL.outside : STILL.any);
       const col = this.physics.world.createCollider(desc);
       cols.push(col);
       // A window's pane is a collider nobody sees: the grapple's dart refuses it, and the rope still bends on it.
