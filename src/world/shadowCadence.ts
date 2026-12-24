@@ -15,9 +15,10 @@
 // band the shader samples the cascade over (CSMShader.js's `csmx` to `csmy`) that the fresh box holds, the held box holds
 // with `coverMargin` to spare (or as much as the fresh box gives it); along the sun the held map's deep end is never more
 // than `coverDeep` short of the fresh map's (or of the band's deepest corner, where that is nearer), and the held light
-// never more than `coverHigh` nearer the slice. A sun that has moved past `sunStepDeg`, a fast mover that could cast into
-// the band (`moverReaches`), a map that is null or a cascade made dirty by the world's own events (`dirtyAll`) all draw
-// the cascade now; and the stagger keeps two far cascades due by age alone from being drawn on one frame.
+// never more than `coverHigh` nearer the slice. A sun that has moved past `sunStepDeg`, a mover whose shade the held map
+// would show in the wrong place (`moverMeets`), a map that is null or a cascade made dirty by the world's own events
+// (`dirtyAll`) all draw the cascade now; and the stagger keeps two far cascades due by age alone from being drawn on one
+// frame.
 //
 // `autoUpdate` of each light is written by `ShadowHold.decide` and `dirtyAll` and nowhere else: true for a cascade due,
 // false for one held, so a draw that no `decide` preceded (the settle's frame, a respawn, `bench`, the picture helpers)
@@ -48,9 +49,10 @@ export const SHADOW_PASS_TUNE = {
   cadence: true,
   /**
    * A cascade is drawn on any frame where its map would otherwise be shown this old or older, in ms: the near map
-   * (0-54 m) every frame; the middle (54-115 m) and far (115-320 m) at 144 Hz every 2nd and every 6th frame. It is how
-   * far a moving thing's shadow may trail it there: a walker at 6 m/s 8 and 25 cm, under a texel of either map (14 and
-   * 40 cm). Counted in time, so the trail is the same at every frame rate. [0, 0, 0] is today exactly. The owner's eye.
+   * every frame; the middle and the far (where each ends is `shadowSplits.ts`') at 144 Hz every 2nd and every 6th frame. It
+   * is how far a moving thing's shadow may trail it there: a walker at 6 m/s 8 and 25 cm, under a texel of either map on
+   * High (10 and 47 cm). Counted in time, so the trail is the same at every frame rate. [0, 0, 0] is every map every frame.
+   * The owner's eye.
    * But for `stagger`: when the middle and far come due on one frame the older map is drawn and the other is shown one
    * frame more, past this age by up to a frame (by a slow frame's length after a hitch).
    */
@@ -73,9 +75,11 @@ export const SHADOW_PASS_TUNE = {
   /** Degrees: a held cascade whose light points further than this from the sun now is drawn now (a time jump, an arrival under another sun). Technical. */
   sunStepDeg: 0.25,
   /**
-   * m/s: a cascade is drawn every frame while anything listed as a mover (a vehicle, a starport's shuttle in flight,
-   * another player's ride or figure) and moving faster than this could cast into the band it is sampled over. At 40 m/s
-   * a speeder's shadow would trail 1.6 m in the far map; 0 lists every mover whatever its speed. The owner's eye.
+   * m/s: how fast a vehicle, a starport's shuttle in flight or another player's ride or figure must go for the shade it
+   * casts to be kept up with: each map is then drawn whenever it has moved, wherever that shade falls in what the camera
+   * sees through the map. At 40 m/s a speeder's shadow would trail 1.6 m in the far map; 0 is every one of them at any
+   * speed. The owner's eye. The shade a hull casts on itself has no number here: that one follows from the map's own
+   * texel (`moverMeets`).
    */
   fastMover: 20,
   /** A region tier's still placed casters reach the shadow maps as one draw (`shadowBatches.ts`); false stops drawing the batches built. The perf switch `shadowBatches`. */
@@ -175,21 +179,22 @@ const TANX = 0;
 const TANY = 1;
 const NEAR = 2;
 const FAR = 3;
-const SUNTAN = 4;
-const CAP = 5;
+const HALF_TEXEL = 4;
+const SOFT = 5;
+const LIT = 6;
 
 /**
- * The view as the guards read it, written once a frame from the camera `csm.update` just fitted to: where it stands and
- * which way it looks, the projection's own half-extents at one metre (so aiming's zoom is counted), the near plane and
- * the shadow distance (`min(camera.far, maxFar)`, the shader's `shadowFar`), the way toward the sun and its height's
- * tangent, and the band of the cascade being asked about. Kept; nothing is made.
+ * The view as the guards read it, written once a frame from the camera `csm.update` just fitted to: where it stands, the
+ * projection's own half-extents at one metre (so aiming's zoom is counted), the near plane and the shadow distance
+ * (`min(camera.far, maxFar)`, the shader's `shadowFar`), the way toward the sun, and what the movers are asked with about
+ * one cascade: its band, half a texel of its map, its blur, and how high toward the sun it draws anything at all. Kept;
+ * nothing is made.
  */
 export class ShadowView {
   readonly at = new THREE.Vector3();
-  readonly fwd = new THREE.Vector3();
   readonly sun = new THREE.Vector3(0, 1, 0);
-  /** tanX, tanY, near, shadow distance, the sun's height's tangent, the shadow camera's range (the cap on a shadow's reach). */
-  readonly num = new Float64Array(6);
+  /** tanX, tanY, near, shadow distance; then of the cascade being asked about, half its map's texel and its blur's width in metres, and the place along the sun past which its light draws nothing. */
+  readonly num = new Float64Array(7);
   /** The band of the cascade being asked about: its near and far distance along the view. */
   readonly band = new Float64Array(2);
 }
@@ -338,40 +343,28 @@ function sunMovedIn(heldDir: THREE.Vector3, nowDir: THREE.Vector3, tune: ShadowP
   return cos < Math.cos((tune.sunStepDeg * Math.PI) / 180);
 }
 
-/**
- * Whether a mover could cast into a band (`near` to `far` along the view): its shadow's reach along the ground,
- * `(max(y - ground, 0) + r) / sunTan` capped at `cap` (the shadow camera's range), the ground unknown (NaN) taken as the
- * cap; the band met when its distance along the view less the reach and its radius is short of the band's far end and
- * that distance plus them is past its near end. Conservative across the view (it does not ask the frustum's sides),
- * exact enough along it, which is where a rider's own shadow and a far map's band are told apart.
- */
-export function moverReaches(x: number, y: number, z: number, r: number, ground: number, cam: THREE.Vector3, fwd: THREE.Vector3, sunTan: number, near: number, far: number, cap: number): boolean {
-  const m = scratchMovers;
-  m.x[0] = x;
-  m.y[0] = y;
-  m.z[0] = z;
-  m.r[0] = r;
-  m.ground[0] = ground;
-  const v = scratchView;
-  v.at.copy(cam);
-  v.fwd.copy(fwd);
-  v.num[SUNTAN] = sunTan;
-  v.num[CAP] = cap;
-  v.band[0] = near;
-  v.band[1] = far;
-  return moverReachesBand(m, 0, v);
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The movers.
+//
+// A held map is older than the picture it shades, so a thing that has moved since the map was drawn has its shade in it
+// where the thing was. It has the map drawn again for one of two reasons and no other. It **gives** shade in this frame's
+// picture: it goes faster than `fastMover`, and its shade (the tube its ball leaves along the sun's light) crosses the
+// piece of the world the camera sees through the map's band. Or it **takes** shade: a machine is shaded by its own wings,
+// so where it stands in that piece the map must not be older than half a texel of the machine's own move. Both are asked
+// of the ball as wide as everywhere it has been since that map was drawn, so no shade is left standing where a hull was.
+// What has not moved since a map was drawn is in it exactly, and is no mover to it: a ship parked or let go, and a flying
+// one on a frame that took no step of the physics.
 
 /** How many movers a frame lists at most: past it the rest are not listed (the console says so). */
 export const MOVERS_MOST = 64;
 
+/** What the game holds of the ground at a place, or null: never made on the spot (`World.groundAtCached`). */
+export type GroundRead = (x: number, z: number) => number | null;
+
 /**
- * This frame's fast movers (anything listed moving faster than `fastMover`): where each stands, its radius, the cached
- * ground under it (NaN where no cached block answers), its speed, and the cascades it reached as a bit each. Filled once a
- * frame by the game, after the shuttles are posed and before `decide`; every source writes a slot it `take`s.
+ * This frame's movers, what has moved since some map was drawn and gives shade fast or takes it: the ball that holds each,
+ * its speed, how far it has gone since each map was drawn, whether it takes the sun's shade, and the cascades it had drawn
+ * as a bit each. Filled once a frame by the game, after the shuttles are posed and before `decide`.
  */
 export class ShadowMovers {
   n = 0;
@@ -381,10 +374,15 @@ export class ShadowMovers {
   readonly y = new Float64Array(MOVERS_MOST);
   readonly z = new Float64Array(MOVERS_MOST);
   readonly r = new Float64Array(MOVERS_MOST);
-  readonly ground = new Float64Array(MOVERS_MOST);
   readonly speed = new Float64Array(MOVERS_MOST);
+  /** Metres: the furthest any point of it can have gone since each cascade's map was last drawn, `CASCADES_MOST` to a mover. */
+  readonly gone = new Float64Array(MOVERS_MOST * CASCADES_MOST);
+  /** Whether its own shade on itself is kept up with: a ride's that takes the sun's (`rideTakesShade`). A person's is left to the maps' ages. */
+  readonly shaded = new Uint8Array(MOVERS_MOST);
   readonly reached = new Uint8Array(MOVERS_MOST);
-  /** The frame's step in seconds, for a source that works its speed out from its last place (a stood shuttle's joint). */
+  /** What each slot is, for the console: a vehicle, a shuttle, a ride or a figure. */
+  readonly kind: string[] = new Array<string>(MOVERS_MOST).fill('');
+  /** The frame's step in seconds, for what is posed every frame. */
   readonly dt = new Float64Array(1);
   /**
    * The physics steps the vehicles' places stand at this frame: the step count as the vehicles copied their bodies'
@@ -392,8 +390,17 @@ export class ShadowMovers {
    * sixtieths of a second, so a hull's speed from its place is timed in the steps it really took, never in frames).
    */
   readonly steps = new Float64Array(1);
-  /** What each slot is, for the console: a vehicle, a shuttle, a ride or a figure. */
-  readonly kind: string[] = new Array<string>(MOVERS_MOST).fill('');
+  /** How often each cascade has been given to be drawn (`ShadowHold.decide` counts it): what `gone` is counted from. */
+  readonly draws = new Uint32Array(CASCADES_MOST);
+  /** Written by a source before it lists a thing: its ball's middle in the thing's own frame, and the ball's radius. */
+  readonly ball = new Float64Array(4);
+  /** Each thing's place as last listed, by the object that carries it: kept, a thing's first being all that is made. */
+  readonly last = new WeakMap<object, Float64Array>();
+  readonly ground: GroundRead | null;
+
+  constructor(ground: GroundRead | null = null) {
+    this.ground = ground;
+  }
 
   /** Empty for this frame (the caller writes the frame's step into `dt[0]`, so no number crosses a call). */
   begin(): void {
@@ -408,215 +415,305 @@ export class ShadowMovers {
       return -1;
     }
     const i = this.n++;
-    this.ground[i] = Number.NaN;
     this.reached[i] = 0;
     return i;
   }
 }
 
+/** Each of the six sides of the box the camera sees through a band: how far outside it the ball's middle stands, and how fast that grows along the light. Kept. */
+const SIDES = 6;
+const outBy = new Float64Array(SIDES);
+const outRate = new Float64Array(SIDES);
+
 /**
- * Whether mover `j` reaches the band in `v`: `moverReaches`'s arithmetic, read off the kept arrays (every number a frame
- * reads stays in a typed array, so nothing is boxed on its way into a call the engine did not build in).
+ * Whether mover `j` has cascade `i`'s map drawn again: whether the held map would show its shade in the wrong place
+ * anywhere in this frame's picture. `v` holds the band and the numbers that go with it, `world` the camera's matrix.
+ *
+ * The ball is put to the band's own box as the camera sees it, its near and far ends and the view's four sides, each side
+ * pushed out by the ball's radius. Inside it, a fast mover and a machine gone more than half a texel both draw the map.
+ * Outside it, a fast mover does where its middle, moved along the light, comes inside: the box ends that walk by itself, at
+ * its own lowest corner at the furthest, so nothing need be guessed where the game holds no ground. Where it holds some, a
+ * ball wholly under it where it would first come into the box shades nothing in the box: all that light met the ground on
+ * the way, and what lies past that is in the ground's own shade. The ground is read under the middle, where it must stand a
+ * radius clear of the ball's top: proof by itself wherever the ground falls no steeper than 52 degrees. And it is read at
+ * the four corners of the square round the ball, for a cliff: whichever way its edge runs, an edge that uncovers any of the
+ * ball leaves one of those corners over the low ground.
+ *
+ * Every number stays in this function or in a kept array, so nothing is boxed on its way into a call the engine did not
+ * build in. A read of the terrain is several calls deep, and a fraction handed to each is a number made: so it is asked at
+ * whole metres, which are handed over as they are (the metre on `clear` and the one on `aside` are for that rounding), and
+ * only with `ask`, when no mover has the map drawn without it. What the terrain makes on its way to a height is left: a few
+ * dozen bytes a read.
  */
-function moverReachesBand(m: ShadowMovers, j: number, v: ShadowView): boolean {
+function moverMeets(m: ShadowMovers, j: number, i: number, v: ShadowView, world: THREE.Matrix4, ask: boolean): boolean {
+  const gone = m.gone[j * CASCADES_MOST + i];
+  if (!(gone > 0)) return false;
   const num = v.num;
-  const cap = num[CAP];
-  const sunTan = num[SUNTAN];
+  const gives = m.speed[j] > SHADOW_PASS_TUNE.fastMover;
+  if (!gives && !(m.shaded[j] === 1 && gone > num[HALF_TEXEL])) return false;
+  // The ball as wide as everywhere it has been since the map was drawn, and the blur at its shade's edge.
+  const r = m.r[j] + gone + num[SOFT];
+  const x = m.x[j];
   const y = m.y[j];
-  const ground = m.ground[j];
-  const r = m.r[j];
-  let reach = cap;
-  if (ground === ground && sunTan > 0) {
-    const h = y - ground;
-    reach = ((h > 0 ? h : 0) + r) / sunTan;
-    if (!(reach < cap)) reach = cap;
+  const z = m.z[j];
+  const s = v.sun;
+  // Wholly nearer the sun than the cascade's light stands, it is in neither the held map nor a fresh one.
+  if (x * s.x + y * s.y + z * s.z - r > num[LIT]) return false;
+  // Its middle, and the way the light goes, in the camera's frame: across, up, and out along the view.
+  const e = world.elements;
+  const dx = x - v.at.x;
+  const dy = y - v.at.y;
+  const dz = z - v.at.z;
+  const cx = dx * e[0] + dy * e[1] + dz * e[2];
+  const cy = dx * e[4] + dy * e[5] + dz * e[6];
+  const cd = -(dx * e[8] + dy * e[9] + dz * e[10]);
+  const lx = -(s.x * e[0] + s.y * e[1] + s.z * e[2]);
+  const ly = -(s.x * e[4] + s.y * e[5] + s.z * e[6]);
+  const ld = s.x * e[8] + s.y * e[9] + s.z * e[10];
+  const tx = num[TANX];
+  const ty = num[TANY];
+  const rx = r * Math.sqrt(1 + tx * tx);
+  const ry = r * Math.sqrt(1 + ty * ty);
+  outBy[0] = v.band[0] - cd - r;
+  outRate[0] = -ld;
+  outBy[1] = cd - v.band[1] - r;
+  outRate[1] = ld;
+  outBy[2] = cx - tx * cd - rx;
+  outRate[2] = lx - tx * ld;
+  outBy[3] = -cx - tx * cd - rx;
+  outRate[3] = -lx - tx * ld;
+  outBy[4] = cy - ty * cd - ry;
+  outRate[4] = ly - ty * ld;
+  outBy[5] = -cy - ty * cd - ry;
+  outRate[5] = -ly - ty * ld;
+  // How far along the light the middle comes inside every side, and how far on it leaves one.
+  let from = 0;
+  let to = Number.POSITIVE_INFINITY;
+  let stands = true;
+  for (let k = 0; k < SIDES; k++) {
+    const by = outBy[k];
+    const rate = outRate[k];
+    if (by > 0) stands = false;
+    if (rate < 0) {
+      const t = -by / rate;
+      if (t > from) from = t;
+    } else if (rate > 0) {
+      const t = -by / rate;
+      if (t < to) to = t;
+    } else if (by > 0) return false;
   }
-  const d = (m.x[j] - v.at.x) * v.fwd.x + (y - v.at.y) * v.fwd.y + (m.z[j] - v.at.z) * v.fwd.z;
-  const span = reach + r;
-  return d - span < v.band[1] && d + span > v.band[0];
+  if (stands) return true;
+  if (!ask || !gives || !(from <= to)) return false;
+  const ground = m.ground;
+  if (!ground) return true;
+  const gx = x - s.x * from;
+  const gz = z - s.z * from;
+  const clear = y - s.y * from + 2 * r + 1;
+  const aside = r + 1;
+  // The middle, then the square's corners.
+  for (let k = 0; k < 5; k++) {
+    const h = ground(Math.round(k === 0 ? gx : k < 3 ? gx - aside : gx + aside) | 0, Math.round(k === 0 ? gz : k % 2 === 1 ? gz - aside : gz + aside) | 0);
+    if (h === null || !(h >= clear)) return true;
+  }
+  return false;
 }
 
-const scratchMovers = new ShadowMovers();
-const scratchView = new ShadowView();
+/** Indices into a thing's kept record: whether its last place is known, the step count then, the speed its places last gave, its ball's middle, its three axes, and per cascade how often it had been drawn and how far the thing has gone since. */
+const AT_KNOWN = 0;
+const AT_STEPS = 1;
+const AT_SPEED = 2;
+const AT_X = 3;
+const AT_Y = 4;
+const AT_Z = 5;
+const AT_AXES = 6;
+const AT_DRAWS = 15;
+const AT_GONE = AT_DRAWS + CASCADES_MOST;
+const AT_LENGTH = AT_GONE + CASCADES_MOST;
+/** Where a matrix keeps its three axes. */
+const AXES = new Uint8Array([0, 1, 2, 4, 5, 6, 8, 9, 10]);
+
+/** A thing not in the picture: its last place is forgotten, so it has gone nowhere when it comes back. */
+function forget(out: ShadowMovers, o: THREE.Object3D): void {
+  const at = out.last.get(o);
+  if (at) at[AT_KNOWN] = 0;
+}
 
 /**
- * The ground under each listed mover, written into its slot, NaN where `ground` answers nothing (no cached block and no
- * far grid under it; `moverReaches` then takes the reach as the cap). `ground` is the world's cached ground
- * (`World.groundAtCached`, which never makes a block and, since this wave, never builds a key for a far grid either);
- * the walk itself makes nothing, and what a terrain read costs is the terrain's, as every read of it is.
+ * One thing that may have moved, by the very matrix it is drawn with (worked out from its parents now, for a joint its
+ * mixer posed after the frame's last walk), with its ball in `out.ball`. How far any point of it can have gone since it
+ * was last listed is how far the ball's middle went and what the turn swept at the ball's edge; that is added up for each
+ * cascade from the last time its map was given to be drawn, and the thing takes a slot if any of the sums is not nought and
+ * it either takes the sun's shade or goes fast enough for its own to be kept up with.
+ *
+ * Its speed is what its places give, never what it says of itself: a ship let go, held in a jump or pressed against a
+ * wall still says its cruise. A body moves only on whole sixtieths of a second and a hull copies its body's place before
+ * the frame's physics step, so a hull the physics moves (`stepped`) is timed in the steps between its two places
+ * (`out.steps`): timed in frames, one at 10 m/s read 24 m/s on the frames a 144 Hz frame took a step. A frame that saw no
+ * step keeps the speed the last one gave, and a step that moved it nowhere says it stands. Anything else is timed in the
+ * frame's own step.
  */
-export function moverGroundInto(out: ShadowMovers, ground: (x: number, z: number) => number | null): void {
-  for (let j = 0; j < out.n; j++) {
-    const g = ground(out.x[j], out.z[j]);
-    out.ground[j] = g === null ? Number.NaN : g;
+function listMoved(out: ShadowMovers, o: THREE.Object3D, kind: string, shaded: boolean, stepped: boolean): void {
+  let at = out.last.get(o);
+  if (!at) {
+    at = new Float64Array(AT_LENGTH);
+    out.last.set(o, at);
   }
+  o.updateWorldMatrix(true, false);
+  const e = o.matrixWorld.elements;
+  const b = out.ball;
+  const x = e[0] * b[0] + e[4] * b[1] + e[8] * b[2] + e[12];
+  const y = e[1] * b[0] + e[5] * b[1] + e[9] * b[2] + e[13];
+  const z = e[2] * b[0] + e[6] * b[1] + e[10] * b[2] + e[14];
+  const r = b[3];
+  const dt = out.dt[0];
+  const steps = out.steps[0];
+  const known = at[AT_KNOWN] === 1;
+  let went = 0;
+  let speed = 0;
+  if (known) {
+    const dx = x - at[AT_X];
+    const dy = y - at[AT_Y];
+    const dz = z - at[AT_Z];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    // A turn moves the ends of the three axes by squares that add up to twice the square of the most it moves any point a
+    // metre out from the middle.
+    let turn = 0;
+    for (let k = 0; k < 9; k++) {
+      const a = e[AXES[k]] - at[AT_AXES + k];
+      turn += a * a;
+    }
+    went = d + r * Math.sqrt(turn / 2);
+    const took = steps - at[AT_STEPS];
+    if (stepped && took > 0) speed = d / (took * FIXED_DT);
+    else if (stepped && d === 0) speed = at[AT_SPEED];
+    else if (dt > 0) speed = d / dt;
+  }
+  at[AT_KNOWN] = 1;
+  at[AT_STEPS] = steps;
+  at[AT_SPEED] = speed;
+  at[AT_X] = x;
+  at[AT_Y] = y;
+  at[AT_Z] = z;
+  for (let k = 0; k < 9; k++) at[AT_AXES + k] = e[AXES[k]];
+  let moved = false;
+  for (let i = 0; i < CASCADES_MOST; i++) {
+    // Given to be drawn since it was last listed, so drawn with the thing where it was listed then: counted from there.
+    const draws = out.draws[i];
+    if (!known || at[AT_DRAWS + i] !== draws) {
+      at[AT_DRAWS + i] = draws;
+      at[AT_GONE + i] = 0;
+    }
+    at[AT_GONE + i] += went;
+    if (at[AT_GONE + i] > 0) moved = true;
+  }
+  if (!moved || !(shaded || speed > SHADOW_PASS_TUNE.fastMover)) return;
+  const j = out.take();
+  if (j < 0) return;
+  out.x[j] = x;
+  out.y[j] = y;
+  out.z[j] = z;
+  out.r[j] = r;
+  out.speed[j] = speed;
+  out.shaded[j] = shaded ? 1 : 0;
+  out.kind[j] = kind;
+  for (let i = 0; i < CASCADES_MOST; i++) out.gone[j * CASCADES_MOST + i] = at[AT_GONE + i];
+}
+
+/**
+ * Whether what a player rides takes the sun's shade: every machine does and no mount. The one place it is said: the garage
+ * loads a ride's meshes by it (`Garage.model`), and the lists below keep the maps up with whatever takes it.
+ */
+export function rideTakesShade(mount: boolean): boolean {
+  return !mount;
 }
 
 // The three sources a frame's movers are listed from, each a pure walk over records of the shapes the game keeps, so a
 // node test runs the very rules the world, the shuttles and the peers run (`shadowMovers.test.ts`).
 
-/** A vehicle as the movers' list reads it: where its group stands, whether it is shown, its own speed and radius. */
+/** A vehicle as the movers' list reads it: the group it is drawn by, its model's box in that group's frame, and whether it is a mount. */
 export interface VehicleMoverSource {
-  readonly group: { readonly position: THREE.Vector3; readonly visible: boolean };
-  readonly speed: number;
-  readonly radius: number;
+  readonly group: THREE.Object3D;
+  readonly spec: { readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] }; readonly animal: boolean };
   readonly disposed: boolean;
   /** Something writes its pose every frame (a landing, a dock, a carrier, a jump: `Vehicle.hold`), so it moves on frames rather than on the physics' steps. */
   readonly holding: boolean;
 }
 
-/** Indices into a vehicle's kept record: its last place, whether known, the step count then, and the speed its places last gave. */
-const AT_X = 0;
-const AT_Y = 1;
-const AT_Z = 2;
-const AT_KNOWN = 3;
-const AT_STEPS = 4;
-const AT_SPEED = 5;
-
-/**
- * The world's vehicles faster than `fastMover`: by each hull's own `speed` or, where that is larger, the speed its own
- * places give (a hull whose pose is written for it, a shuttle trip's on its clips or a run's, carries no speed of its
- * own), its place and radius. A body moves only on whole sixtieths of a second and a hull's group copies its body's place
- * before the frame's physics step, so the distance it went since the last frame is timed in the physics steps between
- * the two places (`out.steps`), never in the frame's own step: timed in frames, a hull at 10 m/s read 24 m/s on the frames
- * a 144 Hz frame took a step and was listed on 4 frames in 10. A frame that saw no step keeps the speed the last step
- * gave, and a step that moved it nowhere says it stands; a hull whose pose is written every frame (`holding`), or moved
- * with no step seen, is timed in the frame's step. `last` keeps each hull's record; a hull's first is the one thing made.
- */
-export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMoverSource[], last: WeakMap<object, Float64Array>): void {
-  const dt = out.dt[0];
-  const steps = out.steps[0];
-  const fast = SHADOW_PASS_TUNE.fastMover;
+/** The world's vehicles, each in the ball round its model's own box. */
+export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMoverSource[]): void {
+  const b = out.ball;
   for (let i = 0; i < list.length; i++) {
     const v = list[i];
     if (v.disposed) continue;
-    const p = v.group.position;
-    let at = last.get(v);
-    if (!at) {
-      at = new Float64Array(6);
-      last.set(v, at);
+    if (!v.group.visible) {
+      forget(out, v.group);
+      continue;
     }
-    let pose = 0;
-    if (at[AT_KNOWN] === 1) {
-      const dx = p.x - at[AT_X];
-      const dy = p.y - at[AT_Y];
-      const dz = p.z - at[AT_Z];
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const stepped = steps - at[AT_STEPS];
-      if (v.holding) pose = dt > 0 ? d / dt : 0;
-      else if (stepped > 0) pose = d / (stepped * FIXED_DT);
-      else if (d > 0) pose = dt > 0 ? d / dt : 0;
-      else pose = at[AT_SPEED];
-    }
-    at[AT_X] = p.x;
-    at[AT_Y] = p.y;
-    at[AT_Z] = p.z;
-    at[AT_KNOWN] = 1;
-    at[AT_STEPS] = steps;
-    at[AT_SPEED] = pose;
-    let speed = v.speed < 0 ? -v.speed : v.speed;
-    if (pose > speed) speed = pose;
-    if (!v.group.visible || !(speed > fast)) continue;
-    const j = out.take();
-    if (j < 0) return;
-    out.x[j] = p.x;
-    out.y[j] = p.y;
-    out.z[j] = p.z;
-    out.r[j] = v.radius;
-    out.speed[j] = speed;
-    out.kind[j] = 'vehicle';
+    const lo = v.spec.bounds.min;
+    const hi = v.spec.bounds.max;
+    const w = (hi[0] - lo[0]) / 2;
+    const h = (hi[1] - lo[1]) / 2;
+    const l = (hi[2] - lo[2]) / 2;
+    b[0] = lo[0] + w;
+    b[1] = lo[1] + h;
+    b[2] = lo[2] + l;
+    b[3] = Math.sqrt(w * w + h * h + l * l);
+    listMoved(out, v.group, 'vehicle', rideTakesShade(v.spec.animal), !v.holding);
   }
 }
 
 /** A stood shuttle as the movers' list reads it (`ShuttleRigs`' record). */
 export interface ShuttleMoverSource {
-  shown: boolean;
-  role: string;
-  body: THREE.Object3D;
-  radius: number;
-  moverAt: Float64Array;
-  moverKnown: boolean;
+  readonly shown: boolean;
+  readonly role: string;
+  readonly body: THREE.Object3D;
+  readonly radius: number;
 }
 
-/**
- * A stood shuttle in flight: shown and not in its `ground` role, its body joint's place worked out from its parents now
- * (`updateWorldMatrix(true, false)`: posed by its mixer after the frame's last walk), its speed from that place against
- * last frame's, listed when faster than `fastMover` with twice its biggest piece's half-diagonal as its radius; one on
- * its pad or not shown writes nothing and forgets its last place.
- */
+/** A stood shuttle in flight, in a ball round its body joint twice its biggest piece's half-diagonal; one on its pad or not shown is no mover. */
 export function listShuttleMover(out: ShadowMovers, s: ShuttleMoverSource): void {
   if (!s.shown || s.role === 'ground') {
-    s.moverKnown = false;
+    forget(out, s.body);
     return;
   }
-  s.body.updateWorldMatrix(true, false);
-  const e = s.body.matrixWorld.elements;
-  const a = s.moverAt;
-  const known = s.moverKnown;
-  const dx = e[12] - a[0];
-  const dy = e[13] - a[1];
-  const dz = e[14] - a[2];
-  a[0] = e[12];
-  a[1] = e[13];
-  a[2] = e[14];
-  s.moverKnown = true;
-  const dt = out.dt[0];
-  if (!known || !(dt > 0)) return;
-  const speed = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
-  if (!(speed > SHADOW_PASS_TUNE.fastMover)) return;
-  const j = out.take();
-  if (j < 0) return;
-  out.x[j] = e[12];
-  out.y[j] = e[13];
-  out.z[j] = e[14];
-  out.r[j] = 2 * s.radius;
-  out.speed[j] = speed;
-  out.kind[j] = 'shuttle';
+  const b = out.ball;
+  b[0] = 0;
+  b[1] = 0;
+  b[2] = 0;
+  b[3] = 2 * s.radius;
+  listMoved(out, s.body, 'shuttle', true, false);
 }
 
 /** Another player as the movers' list reads them (`RemotePlayers`' record): their figure and the picture of their ride. */
 export interface PeerMoverSource {
-  readonly group: { readonly visible: boolean; readonly position: THREE.Vector3 };
-  readonly vel: THREE.Vector3;
-  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly reckoned: boolean; readonly sentVel: THREE.Vector3; readonly vel: THREE.Vector3; readonly size: { readonly radius: number } | null } | null;
+  readonly group: THREE.Object3D;
+  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly mount: boolean; readonly box: { readonly half: readonly number[]; readonly mid: readonly number[] } | null } | null;
 }
 
-/**
- * A shown peer: their figure by the relay's velocity (a friend swinging on a rope at 35 m/s counts), a metre across; their
- * ride by the velocity their game sent while its picture is reckoned, else the relay's, its picture's own radius; each
- * listed only while faster than `fastMover`.
- */
+/** A shown peer: their figure (a friend swinging on a rope at 35 m/s counts), and their ride in the ball round its picture's own box. */
 export function listPeerMover(out: ShadowMovers, r: PeerMoverSource): void {
-  if (!r.group.visible) return;
-  const fast = SHADOW_PASS_TUNE.fastMover;
-  const f = r.vel;
-  const fs = Math.sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
-  if (fs > fast) {
-    const j = out.take();
-    if (j >= 0) {
-      const p = r.group.position;
-      out.x[j] = p.x;
-      out.y[j] = p.y;
-      out.z[j] = p.z;
-      out.r[j] = 1;
-      out.speed[j] = fs;
-      out.kind[j] = 'figure';
-    }
+  const ride = r.vehicle ? r.vehicle.obj : null;
+  if (!r.group.visible) {
+    forget(out, r.group);
+    if (ride) forget(out, ride);
+    return;
   }
-  const rv = r.vehicle;
-  if (!rv || !rv.obj) return;
-  const v = rv.reckoned ? rv.sentVel : rv.vel;
-  const vs = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-  if (!(vs > fast)) return;
-  const j = out.take();
-  if (j < 0) return;
-  const p = rv.obj.position;
-  out.x[j] = p.x;
-  out.y[j] = p.y;
-  out.z[j] = p.z;
-  out.r[j] = rv.size ? rv.size.radius : 2;
-  out.speed[j] = vs;
-  out.kind[j] = 'ride';
+  const b = out.ball;
+  b[0] = 0;
+  b[1] = 1;
+  b[2] = 0;
+  b[3] = 1.3;
+  listMoved(out, r.group, 'figure', false, false);
+  if (!ride) return;
+  const box = r.vehicle!.box;
+  if (box) {
+    const h = box.half;
+    b[0] = box.mid[0];
+    b[1] = box.mid[1];
+    b[2] = box.mid[2];
+    b[3] = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+  } else b[3] = 2;
+  listMoved(out, ride, 'ride', rideTakesShade(r.vehicle!.mount), false);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -812,11 +909,6 @@ export class ShadowHold {
     v.at.x = e[12];
     v.at.y = e[13];
     v.at.z = e[14];
-    const fl = Math.sqrt(e[8] * e[8] + e[9] * e[9] + e[10] * e[10]);
-    const fk = fl > 0 ? -1 / fl : 0;
-    v.fwd.x = e[8] * fk;
-    v.fwd.y = e[9] * fk;
-    v.fwd.z = e[10] * fk;
     const p = camera.projectionMatrix.elements;
     v.num[TANX] = 1 / p[0];
     v.num[TANY] = 1 / p[5];
@@ -828,8 +920,6 @@ export class ShadowHold {
     v.sun.x = ld.x * sk;
     v.sun.y = ld.y * sk;
     v.sun.z = ld.z * sk;
-    const hz = Math.sqrt(v.sun.x * v.sun.x + v.sun.z * v.sun.z);
-    v.num[SUNTAN] = hz > 1e-6 ? v.sun.y / hz : 1e6;
     if (movers) for (let j = 0; j < movers.n; j++) movers.reached[j] = 0;
     const ages = t.maxAgeMs;
     for (let i = 0; i < c.n; i++) {
@@ -858,6 +948,7 @@ export class ShadowHold {
         s.autoUpdate = true;
         s.needsUpdate = true;
         this.held[i] = 0;
+        if (movers) movers.draws[i]++;
       }
       this.windowReasons[REASON_INDEX[this.reason[i]]]++;
     }
@@ -867,7 +958,7 @@ export class ShadowHold {
     return drawn;
   }
 
-  /** One cascade's guards: the sun, the band's cover across the light and in depth, then the fast movers. */
+  /** One cascade's guards: the sun, the band's cover across the light and in depth, then the movers. */
   private guard(i: number, l: THREE.DirectionalLight, csm: HoldCsm, camera: THREE.PerspectiveCamera, movers: ShadowMovers | null): ShadowReason | '' {
     const t = SHADOW_PASS_TUNE;
     const v = this.view;
@@ -887,7 +978,6 @@ export class ShadowHold {
     q.num[1] = pos.x * s.x + pos.y * s.y + pos.z * s.z;
     q.num[2] = l.position.x * s.x + l.position.y * s.y + l.position.z * s.z;
     q.num[3] = cam.far;
-    v.num[CAP] = cam.far;
     // How far the held light stands off this frame's fit, for the console.
     tmpOff.subVectors(pos, l.position);
     const along = tmpOff.x * s.x + tmpOff.y * s.y + tmpOff.z * s.z;
@@ -899,9 +989,20 @@ export class ShadowHold {
     const r = holdCoversIn(q, t);
     if (r !== '') return r;
     if (movers) {
+      const texel = (cam.right - cam.left) / l.shadow.mapSize.width;
+      v.num[HALF_TEXEL] = texel / 2;
+      v.num[SOFT] = texel * (l.shadow.radius + 1);
+      v.num[LIT] = (q.num[1] > q.num[2] ? q.num[1] : q.num[2]) - cam.near;
+      // Those that stand in the picture first, every one marked; the ground is asked of the rest only where none does, and
+      // only till one has the map drawn.
       let met = false;
       for (let j = 0; j < movers.n; j++) {
-        if (!moverReachesBand(movers, j, v)) continue;
+        if (!moverMeets(movers, j, i, v, camera.matrixWorld, false)) continue;
+        movers.reached[j] |= 1 << i;
+        met = true;
+      }
+      for (let j = 0; j < movers.n && !met; j++) {
+        if (!moverMeets(movers, j, i, v, camera.matrixWorld, true)) continue;
         movers.reached[j] |= 1 << i;
         met = true;
       }

@@ -17,7 +17,7 @@
 //     real `gpuFramePerf`) laid over the permanent one counts the same draws and leaves it in place;
 //  5. the switch and the sliders: `cadence` false draws every cascade every frame with nothing put back, a `dirtyAll` of the
 //     world's reaches the node's lights, and the debug menu's own age dial reaches the next decision;
-//  6. fast movers: a hull at speed in the far band draws the far map that frame ('mover');
+//  6. movers: a hull that has moved in the far band has the far map drawn that frame ('mover'), and one standing does not;
 //  7. the coverage proof made again against this node's own fit: the classic proof's 15,552 holds (three suns, three
 //     rates, three ages, eight motions, twelve headings, three pitches, the middle and the far cascade), with the game's own
 //     splits and with three's practical split to compare. Wherever a hold passes, every ground sample of the band this
@@ -38,7 +38,7 @@ import * as THREE from 'three';
 import { ShadowNode } from 'three/webgpu';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
-import { SHADOW_PASS_TUNE, ShadowHold, ShadowMovers, bandCorners, cascadeBand, holdCovers, shadowCameraFar, type ShadowReason } from '../../../src/world/shadowCadence.ts';
+import { SHADOW_PASS_TUNE, ShadowHold, ShadowMovers, bandCorners, cascadeBand, holdCovers, listVehicleMovers, shadowCameraFar, type GroundRead, type ShadowReason } from '../../../src/world/shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, splitBreaks } from '../../../src/world/shadowSplits.ts';
 import { followCameraDepth } from '../../../src/world/csmDepth.ts';
 import { createFxLights } from '../../../src/core/fx/lights.ts';
@@ -89,7 +89,7 @@ const rad = THREE.MathUtils.degToRad;
  * margin, `followCameraDepth`, each shadow camera's depth by `shadowCameraFar`), then the game's sun (`makeSun`, which turns
  * the camera reversed and fits three's node), then the world's holds handed to it with the frame's movers.
  */
-function stage(split: 'custom' | 'practical' = 'custom') {
+function stage(split: 'custom' | 'practical' = 'custom', ground: GroundRead | null = null) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, ASPECT, 0.05, 9000);
   const tune = split === 'custom' ? SHADOW_SPLIT_TUNE : { ...SHADOW_SPLIT_TUNE, scheme: 'practical' as const };
@@ -111,7 +111,7 @@ function stage(split: 'custom' | 'practical' = 'custom') {
   for (const l of lights) (l.shadow as Any).map = { depthTexture: { compareFunction: THREE.LessEqualCompare } };
   const hold = new ShadowHold();
   hold.bind(csm.lights);
-  const movers = new ShadowMovers();
+  const movers = new ShadowMovers(ground);
   const counted = { calls: 0, drawn: 0, refused: 0 };
   const holds = sun.hold(hold, movers, (d, r) => {
     counted.calls++;
@@ -159,7 +159,7 @@ if (ALLOC) {
   const turn = (): Promise<void> => new Promise((r) => setImmediate(r));
   /**
    * The least of three windows no collection fell inside, after the call is warmed over turns of the event loop. The
-   * adapter's frame is warmed long and measured over long windows: a path that runs on one frame in five (a fast mover's)
+   * adapter's frame is warmed long and measured over long windows: a path that ran on one frame in five (a mover's)
    * is optimised last, and 5,000 frames in it still read 4.4 B a frame where 40,000 read the harness's own floor.
    */
   const measure = async (step: () => void, n: number, warmTurns: number, warmSteps: number): Promise<number | null> => {
@@ -187,7 +187,13 @@ if (ALLOC) {
     return best;
   };
   resetTune();
-  const s = stage('custom');
+  // Ground that stands over the hulls' shade on one side and far under it on the other, a whole number either way: what a
+  // read of the terrain itself costs is the terrain's.
+  const asked = new Int32Array(1);
+  const s = stage('custom', (x, z) => {
+    asked[0]++;
+    return x > z ? 400 : -400;
+  });
   const cam = s.camera;
   // The view turning a little each frame and now and then a big step the guards refuse, recorded once: each pose's camera
   // matrix and three's own fit of it, so a frame hands nothing across a call to make a pose.
@@ -212,6 +218,19 @@ if (ALLOC) {
     }
   }
   const at = new Int32Array(1);
+  // Twelve ships all round the view, slow and fast, near and far, turning as they fly, each frame's place and turn of each
+  // recorded once too, listed by the game's own walk every frame: in some frames the maps are drawn for them, in others not.
+  const HULLS = 12;
+  const hulls = Array.from({ length: HULLS }, () => ({ group: new THREE.Group(), spec: { bounds: { min: [-5.5, -1.2, -6.5], max: [5.5, 2.3, 6.1] }, animal: false }, disposed: false, holding: false }));
+  const flown = new Float64Array(K * HULLS * 5);
+  for (let k = 0; k < K; k++) {
+    for (let h = 0; h < HULLS; h++) {
+      const speed = 4 + h * 9.7;
+      const bearing = h * 0.61 + 0.2;
+      const along = (k < K / 2 ? k : K - k) * (speed / 144);
+      flown.set([Math.sin(bearing) * (30 + h * 55.5) + along, 6.3 + h * 17.1, Math.cos(bearing) * (30 + h * 55.5) - along, Math.sin(k * 0.01), Math.cos(k * 0.01)], (k * HULLS + h) * 5);
+    }
+  }
   // Three's fit stood in by the pose recorded for this frame: what the adapter adds is all a window then holds.
   const standInFit = function (this: Any): void {
     const k = at[0];
@@ -231,17 +250,18 @@ if (ALLOC) {
     f++;
     at[0] = f % K;
     cam.matrixWorld.copy(turns[at[0]]);
-    // Now and then a fast hull 150 m ahead, which the far guard meets.
-    m.begin();
-    if (f % 50 < 10) {
-      const j = m.take();
-      m.x[j] = 0;
-      m.y[j] = 1.5;
-      m.z[j] = -150;
-      m.r[j] = 2;
-      m.ground[j] = 0;
-      m.speed[j] = 40;
+    for (let h = 0; h < HULLS; h++) {
+      const o = (at[0] * HULLS + h) * 5;
+      const g = hulls[h].group;
+      g.position.x = flown[o];
+      g.position.y = flown[o + 1];
+      g.position.z = flown[o + 2];
+      g.quaternion.set(0, flown[o + 3], 0, flown[o + 4]);
     }
+    m.steps[0] = f;
+    m.dt[0] = 1 / 144;
+    m.begin();
+    listVehicleMovers(m, hulls);
     s.sun.arm(f * 7);
     s.sun.sync(s.csm, cam);
     s.render(true);
@@ -254,6 +274,14 @@ if (ALLOC) {
   (CSMShadowNode.prototype as Any).updateBefore = standInFit;
   DRAW.matrices = false;
   const adapter = await measure(() => step(4), 20000, 40, 1000);
+  // What such a frame does, over one round of the poses: hulls that had a map drawn for them, and times the ground was asked.
+  let met = 0;
+  asked[0] = 0;
+  for (let k = 0; k < K; k++) {
+    step(4);
+    for (let j = 0; j < m.n; j++) if (m.reached[j] !== 0) met++;
+  }
+  const asks = asked[0];
   // (b) The whole frame, three's fit and three's matrices written as it draws, one render a frame; against three's plain node
   // doing the same render (the holds taken off, every cascade asked every frame).
   (CSMShadowNode.prototype as Any).updateBefore = THREE_FIT;
@@ -271,7 +299,7 @@ if (ALLOC) {
   s.node._held = null;
   const base = await measure(real, 2000, 10, 500);
   s.node._held = keep;
-  process.stdout.write(`${JSON.stringify({ adapter, whole, base, decisions: s.hold.decisions })}\n`);
+  process.stdout.write(`${JSON.stringify({ adapter, whole, base, decisions: s.hold.decisions, met, asks })}\n`);
   process.exit(0);
 }
 
@@ -482,38 +510,35 @@ if (ALLOC) {
   ok(middleEvery && SHADOW_PASS_TUNE.maxAgeMs[1] === TUNE0.maxAgeMs[1], "the shadowPass slider of the middle map's age at nought draws it every frame from the next decision, and Reset puts it back");
 }
 
-// ---------------------------------------------------------------- 6. fast movers
+// ---------------------------------------------------------------- 6. movers
 {
   resetTune();
   ages(0, 1e6, 1e6);
   const s = stage();
   pose(s.camera, 0, -5, 0);
   s.hold.dirtyAll();
-  s.world(NOON, 100);
-  s.render(true);
   const m = s.movers;
-  const list = (on: boolean): void => {
-    m.dt[0] = 1 / 144;
+  const ship = { group: new THREE.Group(), spec: { bounds: { min: [-1, 0, -1.5], max: [1, 1.5, 1.5] }, animal: false }, disposed: false, holding: false };
+  /** A frame with the ship gone `metres` further ahead: its reasons, and how many times it drew the far map. */
+  const fly = (metres: number, now: number): { why: string; far: number } => {
+    ship.group.position.z -= metres;
+    m.steps[0]++;
     m.begin();
-    if (!on) return;
-    const j = m.take();
-    m.x[j] = 0;
-    m.y[j] = 1.5;
-    m.z[j] = -150;
-    m.r[j] = 2;
-    m.ground[j] = 0;
-    m.speed[j] = 40;
-    m.kind[j] = 'vehicle';
+    listVehicleMovers(m, [ship]);
+    s.world(NOON, now);
+    const d = s.node._heldCounts.draws[2];
+    s.render(true);
+    return { why: s.hold.reason.slice(0, 3).join(' '), far: s.node._heldCounts.draws[2] - d };
   };
-  list(false);
-  s.world(NOON, 110);
-  s.render(true);
-  const without = s.hold.reason.slice(0, 3).join(' ');
-  list(true);
-  s.world(NOON, 120);
-  const d = s.node._heldCounts.draws[2];
-  s.render(true);
-  ok(without === 'age held held' && s.hold.reason[2] === 'mover' && s.node._heldCounts.draws[2] === d + 1 && (m.reached[0] & 4) !== 0 && s.hold.reason[1] === 'held', `a hull at 40 m/s 150 m ahead draws the far map that frame ('mover') and leaves the middle held (${without}, then ${s.hold.reason.slice(0, 3).join(' ')})`);
+  ship.group.position.set(0, 1.5, -150);
+  fly(0, 100);
+  const still = fly(0, 110);
+  const flying = fly(40 / 60, 120);
+  const reached = m.reached[0];
+  const after = fly(0, 130);
+  ok(still.why === 'age held held' && still.far === 0, `a hull standing 150 m ahead leaves both maps held (${still.why})`);
+  ok(flying.why === 'age held mover' && flying.far === 1 && reached === 4, `gone on at 40 m/s it has the far map drawn that frame ('mover') and leaves the middle held (${flying.why})`);
+  ok(after.why === 'age held held' && after.far === 0 && m.reached[0] === 0, `and the frame after, still where that map was drawn with it, no map is drawn for it (${after.why})`);
 }
 
 // ---------------------------------------------------------------- 7. the coverage proof against this node's own fit
@@ -773,7 +798,7 @@ for (const split of ['custom', 'practical'] as const) {
     Array.from(
       { length: 12 },
       () =>
-        new Promise<{ adapter: number | null; whole: number | null; base: number | null; decisions: number }>((res, rej) => {
+        new Promise<{ adapter: number | null; whole: number | null; base: number | null; decisions: number; met: number; asks: number }>((res, rej) => {
           const ch = spawn(process.execPath, ['--expose-gc', me, '--alloc'], { stdio: ['ignore', 'pipe', 'pipe'] });
           let out = '';
           let err = '';
@@ -795,7 +820,8 @@ for (const split of ['custom', 'practical'] as const) {
   const added = runs.map((r) => (r.whole === null || r.base === null ? null : r.whole - r.base));
   console.log(`     the adapter's own frame (four renders and a precompile, three's fit stood in), B a frame in 12 processes: ${adapter.map(say).join(' ')}`);
   console.log(`     the whole frame with three's fit against three's plain node, B a frame added in 12 processes: ${added.map(say).join(' ')} (whole ${runs.map((r) => say(r.whole)).join(' ')}; plain ${runs.map((r) => say(r.base)).join(' ')})`);
-  ok(adapter.every((x) => x !== null && x < 0.5), `the hold on three's cascades allocates nothing in a frame of four renders and a precompile, in 12 of 12 processes (${adapter.map(say).join(' ')} B)`);
+  ok(adapter.every((x) => x !== null && x < 0.5), `the hold on three's cascades allocates nothing in a frame of four renders and a precompile with twelve ships flying about, in 12 of 12 processes (${adapter.map(say).join(' ')} B)`);
+  ok(runs.every((r) => r.met > 50 && r.asks > 50), `and those ships do what movers do: over 240 such frames a map was drawn for one ${runs[0].met} times and the ground asked ${runs[0].asks} times`);
   ok(added.every((x) => x !== null && x < 4) && runs.every((r) => r.decisions > 1000), `and the whole frame with three's own fit makes nothing three's plain node does not (${added.map(say).join(' ')} B added)`);
 }
 

@@ -10,6 +10,14 @@
 // mean, about 72 m at 320 m and 113 m at 800 m) unless a reach is given; and the far map takes the rest. Each map's blur
 // is the page's softness times a share of its own, so how quality falls off with distance is the owner's to set.
 //
+// **While you ride a ship or a speeder the near map ends further off** (`nearReachRiding`). Hulls take the sun's shade, and
+// the camera that follows a ship stands further from it than the near reach: an X-wing spans some 14 to 28 m from the eye,
+// so at 16 m most of it was shaded by the middle map, whose texels are four times as coarse. The game says who rides
+// (`rideShadows`, a frame's one word: the reach moves as you get in and as you leave, and the camera's zoom never moves it).
+//
+// **A near reach is held to half the shadow distance**, which leaves the two maps past it room: so a longer reach never
+// ends the near map nearer, at any distance.
+//
 // Every number here is ours and the owner's eye (CLAUDE.md, "Feel is the owner's"): live through
 // `__debug.shadowPass({ splits })` and the `shadowPass` sliders in the debug menu. `scheme: 'practical'` is three's split
 // exactly as it was, to compare. Pure: no three, so node's tests run it as the game does.
@@ -19,9 +27,16 @@ export type SplitScheme = 'near' | 'practical';
 export interface ShadowSplitTune {
   /** 'near' (ships): the near map at a reach of its own. 'practical': three's own split over the whole distance, as before. */
   scheme: SplitScheme;
-  /** Metres from the eye the near map ends at, whatever the shadow distance: 16 m is about 2 cm a texel at 2048. */
+  /** Metres from the eye the near map ends at, up to half the shadow distance: 16 m is about 2 cm a texel at 2048. */
   nearReach: number;
-  /** Metres the middle map ends at; 0 is the geometric mean of the near reach and the shadow distance. */
+  /**
+   * The same while you ride a ship or a speeder, in place of `nearReach`. 30 m to start: the least that holds the whole of an
+   * X-wing seen from behind, so its wings shade each other at the near map's texel (4.4 cm at 2048). What it costs is
+   * sharpness, the owner's to weigh: ground shadows beside the ship about half as sharp as on foot, and past it, since the
+   * middle map then runs further (98 m in place of 72 at 320 m), about a third softer.
+   */
+  nearReachRiding: number;
+  /** Metres the middle map ends at; 0 is the geometric mean of the near reach in force and the shadow distance. */
   midReach: number;
   /** Each map's blur as a share of the page's softness (in that map's own texels), near to far. */
   soft: number[];
@@ -30,13 +45,14 @@ export interface ShadowSplitTune {
 export const SHADOW_SPLIT_TUNE: ShadowSplitTune = {
   scheme: 'near',
   nearReach: 16,
+  nearReachRiding: 30,
   midReach: 0,
   soft: [1, 1, 1],
 };
 
 /** How far a break may be pushed toward its neighbours (shares of the next break) so the maps stay in order. */
 const ORDER_GAP = 1.15;
-/** The near reach and the middle reach are held inside these, metres. */
+/** The near reaches and the middle reach are held inside these, metres. */
 const NEAR_MOST = 200;
 const NEAR_LEAST = 2;
 const MID_MOST = 4000;
@@ -50,16 +66,29 @@ export function shadowSplitsVersion(): number {
   return version;
 }
 
+/** Whether you ride a ship or a speeder now, as the game last said. */
+let riding = false;
+
+/** Told every frame; only a change moves anything, and then the cascades are refitted once, as for a slider. */
+export function rideShadows(on: boolean): void {
+  if (on === riding) return;
+  riding = on;
+  version++;
+}
+
+/** The near reach in force now, metres: `nearReachRiding` while you ride, else `nearReach`. */
+export function nearReachNow(tune: ShadowSplitTune = SHADOW_SPLIT_TUNE): number {
+  return riding ? tune.nearReachRiding : tune.nearReach;
+}
+
 /**
  * The cascades' breaks as three's `CSM` keeps them: each map's far end as a share of `far` (the lesser of the camera's far
  * plane and the shadow distance), ascending, the last always 1. `target` is three's own array, written in place.
  */
 export function splitBreaks(amount: number, near: number, far: number, tune: ShadowSplitTune, target: number[]): void {
   target.length = 0;
-  const reach = tune.nearReach;
-  // The near rule needs room for the maps after it: with the whole distance under twice the near reach the old split is
-  // the right one (the maps are short enough to be sharp already).
-  if (tune.scheme === 'near' && amount >= 2 && far > reach * 2) {
+  if (tune.scheme === 'near') {
+    const reach = Math.min(nearReachNow(tune), far / 2);
     let prev = 0;
     for (let i = 1; i < amount; i++) {
       let d: number;
@@ -100,8 +129,8 @@ export function softShare(i: number, tune: ShadowSplitTune = SHADOW_SPLIT_TUNE):
 
 /**
  * Move the split tune in memory (never saved), as `__debug.shadowPass({ splits })` and the sliders do: `scheme`,
- * `nearReach`, `midReach` and `soft` (an array near to far, or an object by index). Answers words for anything refused or
- * held, and moves the version only when something really changed.
+ * `nearReach`, `nearReachRiding`, `midReach` and `soft` (an array near to far, or an object by index). Answers words for
+ * anything refused or held, and moves the version only when something really changed.
  */
 export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
   const words: string[] = [];
@@ -115,13 +144,13 @@ export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
       } else words.push("scheme is 'near' (the near map at a reach of its own) or 'practical' (three's split, as before)");
       continue;
     }
-    if (k === 'nearReach' || k === 'midReach') {
+    if (k === 'nearReach' || k === 'nearReachRiding' || k === 'midReach') {
       if (typeof v !== 'number' || !Number.isFinite(v)) {
         words.push(`${k} must be a number of metres`);
         continue;
       }
-      const least = k === 'nearReach' ? NEAR_LEAST : 0;
-      const most = k === 'nearReach' ? NEAR_MOST : MID_MOST;
+      const least = k === 'midReach' ? 0 : NEAR_LEAST;
+      const most = k === 'midReach' ? MID_MOST : NEAR_MOST;
       const held = Math.min(most, Math.max(least, v));
       if (held !== v) words.push(`${k} held at ${held} (${least} to ${most} m${k === 'midReach' ? '; 0 is the near reach and the distance met halfway on a log scale' : ''})`);
       if (t[k] !== held) (t[k] = held), (moved = true);
@@ -150,7 +179,7 @@ export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
       }
       continue;
     }
-    words.push(`splits has no ${k} (scheme, nearReach, midReach, soft)`);
+    words.push(`splits has no ${k} (scheme, nearReach, nearReachRiding, midReach, soft)`);
   }
   if (moved) version++;
   return words;

@@ -707,7 +707,7 @@ export interface GpuSun {
   readonly holds: boolean;
   readonly notHeld: string | null;
   /**
-   * The world's holds handed to the node, bound to its own cascade lights, with the frame's fast movers and who counts
+   * The world's holds handed to the node, bound to its own cascade lights, with the frame's movers and who counts
    * each decision's cascades drawn and holds refused; answers whether it holds. Once, as the sun is made.
    */
   hold(hold: ShadowHold, movers: ShadowMovers, counted: ((drawn: number, refused: number) => void) | null): boolean;

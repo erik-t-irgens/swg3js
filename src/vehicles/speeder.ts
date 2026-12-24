@@ -37,7 +37,8 @@ export function placeholderBike(): { model: THREE.Group; glows: THREE.Mesh[] } {
     glows.push(disc);
   }
   model.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.castShadow = true;
+    // It takes the sun's shade as the garage's machines do.
+    if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
   });
   return { model, glows };
 }

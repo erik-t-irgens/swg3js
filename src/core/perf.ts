@@ -64,7 +64,7 @@ const SECTION_DEFS = [
   { key: 'hud', parent: '' },
   // The material scan (step 6): the roots added since, a few times a second, and a slice of its safety walk every frame.
   { key: 'scan', parent: '' },
-  // What the shadows are worked out from before the drawing: the list of fast movers and the cascades' fit.
+  // What the shadows are worked out from before the drawing: the list of what has moved and the cascades' fit.
   { key: 'shadowFit', parent: '' },
   // The program queue's share of the frame (`World.drainCompiles`), which is nearly nothing with nothing waiting on it.
   { key: 'compiles', parent: '' },

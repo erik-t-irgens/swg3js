@@ -72,7 +72,7 @@ import { groundAirSelfTest } from './world/volumetrics/airGround.ts';
 import type { AirField } from './world/volumetrics/airField.ts';
 import { SHADOW_PASS_TUNE, tuneShadowPass } from './world/shadowCadence.ts';
 import { SHADOW_BATCH_HATCH } from './world/shadowBatches.ts';
-import { SHADOW_SPLIT_TUNE, splitEnds, tuneShadowSplits } from './world/shadowSplits.ts';
+import { SHADOW_SPLIT_TUNE, nearReachNow, rideShadows, splitEnds, tuneShadowSplits } from './world/shadowSplits.ts';
 import type { AbReport } from './core/perfMath.ts';
 import { FAR_TILE_TUNE } from './world/farTile.ts';
 import { FAR_PROBE, FAR_PROBE_STATS } from './world/mobiles/groundProbe.ts';
@@ -11299,8 +11299,9 @@ class App {
        * `SHADOW_PASS_TUNE` (in memory, never saved; the debug menu has the numbers of the eye as sliders), `{ redraw: true }`
        * marks every cascade dirty, `{ farDepth: 'slice' }` puts the far map's old depth back to compare with 'whole' (which
        * ships, Q8), `{ groundShadows }` sets the switch that measures, and `{ compare: 'hold' }` / `{ compare: 'batches' }`
-       * are the picture tests on the effects' scene target. `{ splits: { nearReach, midReach, soft, scheme } }` moves where
-       * each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its own whatever the
+       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, midReach, soft,
+       * scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
+       * own, `nearReachRiding` while you ride a ship or a speeder (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
        * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. None of it is saved.
        */
@@ -11311,7 +11312,7 @@ class App {
         if (opts?.farDepth || opts?.groundShadows) this.world.setShadowSwitches({ farDepth: opts.farDepth, groundShadows: opts.groundShadows });
         const compared = opts?.compare ? this.shadowCompare(opts.compare) : null;
         const reach = this.settings.shadowDistance;
-        const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
+        const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
         return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, ...this.shadowPassReport() };
       },
       /** The volumetrics pass's moving air (`src/world/volumetrics/`): see the README's Debugging rows. */
@@ -14101,7 +14102,7 @@ class App {
     this.world.updateWeatherView(dt);
     this.world.updateHorizon(cam);
     this.followHorizonFar();
-    // A shoot's frame lists no fast mover: nothing it draws flies.
+    // A shoot's frame lists no mover: nothing it draws flies.
     this.world.shadowMovers.begin();
     this.world.updateShadows(performance.now());
     this.player.drawBlades(dt, cam);
@@ -22487,7 +22488,7 @@ class App {
     if (simulate && pilot?.spec.ship && !this.hyperspace.drives(pilot)) this.aimShip(pilot, dt);
     else this.shipLeadValid = false;
     // The physics steps the hulls' places stand at as each copies its body's below (the frame's own step comes after):
-    // what the cascades' fast movers time a hull's distance in, never the frame's step (`listVehicleMovers`). Above the
+    // what the cascades' movers time a hull's distance in, never the frame's step (`listVehicleMovers`). Above the
     // race's pair, which a test reads as neighbours.
     this.world.shadowMovers.steps[0] = this.physics.steps;
     // Other players' rides drawn near the hull the player races, for its turn's nudge away from them.
@@ -25802,10 +25803,10 @@ class App {
   }
 
   /**
-   * This frame's fast movers for the sun's cascade holds (`shadowCadence.ts`): the world's vehicles (a shuttle that
-   * carries somebody among them, its rig made a vehicle), the stood shuttles in flight, and every other player's ride and
-   * figure, each written only while faster than `fastMover`, with the cached ground under each. After `stepAudio`, which
-   * poses the shuttles, and before `updateShadows`. Allocates nothing.
+   * This frame's movers for the sun's cascade holds (`shadowCadence.ts`): the world's vehicles (a shuttle that carries
+   * somebody among them, its rig made a vehicle), the stood shuttles in flight, and every other player's ride and figure,
+   * each listed only while a held shadow map could show its shade where it no longer is. After `stepAudio`, which poses the
+   * shuttles, and before `updateShadows`. Allocates nothing.
    */
   private fillShadowMovers(dt: number): void {
     perf.begin(SEC.shadowFit);
@@ -25815,7 +25816,6 @@ class App {
     this.world.vehicleMovers(m);
     this.shuttleRigs?.shadowMovers(m);
     this.remotes.shadowMovers(m);
-    this.world.moverGround(m);
     perf.end(SEC.shadowFit);
   }
 
@@ -37802,9 +37802,12 @@ class App {
       // The far plane follows the reach the rings answered above (W5), through the jump's tunnel's own writer, before the
       // cascades are decided below (the air's step reads no far plane).
       this.followHorizonFar();
-      // What moves fast enough to draw a far cascade every frame it could cast into (the sixth wave): after `stepAudio`
+      // What has moved since a held shadow map was drawn, and would be shown in it where it no longer is: after `stepAudio`
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);
+      // The near map reaches further while you ride a machine (`nearReachRiding`), so its own hull is shaded sharply; not on a mount.
+      const ridden = player.mounted ?? player.piloting;
+      rideShadows(ridden !== null && !ridden.spec.animal);
       this.world.updateShadows(performance.now());
 
       // The short bar of things you can press. Its state is gathered a few times a second into one
