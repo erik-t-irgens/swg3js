@@ -62,7 +62,7 @@
 // `__debug.fighters({ tier: 0 })` is for.
 import * as THREE from 'three';
 import { combatSounds } from '../audio/combatSounds';
-import { Group, groups, RAPIER, type Physics } from '../core/physics';
+import { Group, groups, ON_FOOT_SOLVER, RAPIER, type Physics } from '../core/physics';
 import { CharacterRig, loadPlayerRig, type RigState } from '../player/rig';
 import { applyLook } from '../player/look';
 import { FIGHTS, gunKindOf, isSaber, type WeaponCatalogue, type WeaponDef } from '../player/weapons';
@@ -997,7 +997,8 @@ export class Npc implements Living, ErrandBody, NpcSubject {
     // player and a wall for a fighter -- a lintel, a pipe, a low doorway -- which is the "stuck
     // where it used to walk through" the controller was given to avoid rather than to cause.
     // `halfHeight` is untouched: it is the aim point the rest of the game shoots at.
-    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(FIGHTER_BODY.standHalf, FIGHTER_BODY.radius).setTranslation(0, capsuleDrop(), 0), this.body);
+    // It walks through a ship standing in its way, and its solver groups keep it from carrying the ship off.
+    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(FIGHTER_BODY.standHalf, FIGHTER_BODY.radius).setTranslation(0, capsuleDrop(), 0).setSolverGroups(ON_FOOT_SOLVER), this.body);
     // The controller is made with the body and set to the fighters' numbers, which are the
     // player's. It never pushes what it walks into: the engine's push works the contact against
     // the other body's own shape, and with a hull's triangles as that shape it panics and every

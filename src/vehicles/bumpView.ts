@@ -197,6 +197,8 @@ interface Drawn {
   lines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   kind: BumpKind;
   body: R.RigidBody | null;
+  /** The world of shapes it was found in, which may be let go of before the next look (a ship's rooms). */
+  physics: Physics;
   frame: THREE.Object3D | null;
   /** What it was made of, so a look that finds the same makes nothing again. */
   of: string;
@@ -346,7 +348,15 @@ export class BumpView {
     // Nearer the eye by a hair along the way it is seen, so the picture is the same and a line wins over the face it lies on.
     const k = 1 - BUMP_VIEW.lift;
     lift.makeScale(k, k, k).setPosition(eye.x * (1 - k), eye.y * (1 - k), eye.z * (1 - k));
-    for (const d of this.drawn.values()) {
+    const places = this.deps.places();
+    for (const [key, d] of this.drawn) {
+      // A body put away since the last look, by itself or with the whole of its rooms, takes its lines with it: asked where it
+      // stands, the engine panics, and with it goes every world of shapes there is.
+      if (d.body && !(places.some((at) => at.physics === d.physics) && d.body.isValid())) {
+        this.drop(d);
+        this.drawn.delete(key);
+        continue;
+      }
       d.frame?.updateWorldMatrix(true, false);
       if (d.body) {
         const at = d.body.translation();
@@ -425,7 +435,7 @@ export class BumpView {
           const turn = c.rotation();
           near(points, this.found.get(c)!.lines!, m4.compose(p.set(at.x, at.y, at.z), q.set(turn.x, turn.y, turn.z, turn.w), one), eyeIn, reach);
         }
-        this.put(key, kind, points, null, frame, of);
+        this.put(key, kind, points, null, physics, frame, of);
       }
       for (const [key, h] of hulls) {
         const was = this.drawn.get(key);
@@ -439,9 +449,9 @@ export class BumpView {
           const r = c.rotationWrtParent();
           near(points, this.found.get(c)!.lines!, w && r ? m4.compose(p.set(w.x, w.y, w.z), q.set(r.x, r.y, r.z, r.w), one) : m4.identity(), null, 0);
         }
-        this.put(key, h.kind, points, h.body, frame, h.of);
+        this.put(key, h.kind, points, h.body, physics, frame, h.of);
       }
-      if (!frame) this.put(`${i} pass`, 'pass', this.passing(eye, physics), null, null, '');
+      if (!frame) this.put(`${i} pass`, 'pass', this.passing(eye, physics), null, physics, null, '');
     }
     for (const [key, d] of this.drawn) {
       if (d.seen === this.looks || this.more) continue;
@@ -452,14 +462,14 @@ export class BumpView {
   }
 
   /** Lines put up under a name, in place of what stood under it. */
-  private put(key: string, kind: BumpKind, points: number[], body: R.RigidBody | null, frame: THREE.Object3D | null, of: string): void {
+  private put(key: string, kind: BumpKind, points: number[], body: R.RigidBody | null, physics: Physics, frame: THREE.Object3D | null, of: string): void {
     const was = this.drawn.get(key);
     if (was) this.drop(was);
     this.drawn.delete(key);
     if (!points.length) return;
     const lines = this.linesOf(kind, Float32Array.from(points));
     this.deps.scene.add(lines);
-    this.drawn.set(key, { lines, kind, body, frame, of, seen: this.looks });
+    this.drawn.set(key, { lines, kind, body, physics, frame, of, seen: this.looks });
   }
 
   /**
