@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { DEFAULT_SOLVER, Group, Physics, RAPIER, STILL, TRIMESH_FLAGS, defaultGroups, groups } from '../../../src/core/physics.ts';
 import { partnerLoss } from '../../../src/space/shipDamage.ts';
+import { cellIndexOf } from '../../../src/vehicles/cells.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { vehicleOfCollider, type Vehicle } from '../../../src/vehicles/vehicle.ts';
 import { DT, HAVE_SHIPS, PUSH, ROOT, Yard, building, dice, freighter, inside, meet, quiet, ramNose, realGarage, speeder, wallPairs, way } from './hullYard.ts';
@@ -845,17 +846,40 @@ if (HAVE_SHIPS) {
       }
       return [...lo, ...hi];
     };
-    const poses: number[][][] = [];
+    // The plating as it stands now, with the guns or without them: a gun has no part in the outline.
+    const plating = (guns: boolean): number[] => {
+      const b = new THREE.Box3();
+      const p = new THREE.Vector3();
+      const walk = (o: THREE.Object3D): void => {
+        // What is hidden is no plating.
+        if (!o.visible) return;
+        if (!guns && /^weapon/.test((o.userData.slot as string | undefined) ?? '')) return;
+        const m = o as THREE.Mesh;
+        if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !m.userData.noCollider && cellIndexOf(m) <= 0) {
+          const at = m.geometry.getAttribute('position');
+          const ix = m.geometry.getIndex();
+          for (let i = 0; i < (ix ? ix.count : at.count); i++) b.expandByPoint(p.fromBufferAttribute(at, ix ? ix.getX(i) : i).applyMatrix4(m.matrixWorld));
+        }
+        for (const c of o.children) walk(c);
+      };
+      s.v.group.updateWorldMatrix(true, true);
+      walk(s.v.group);
+      return [...b.min.toArray(), ...b.max.toArray()];
+    };
+    const apart = (a: readonly number[], b: readonly number[]): number => Math.max(...a.map((n, i) => Math.abs(n - b[i])));
+    const poses: { hull: number[]; off: number; seen: number }[] = [];
     for (const open of [false, true]) {
       s.v.snapWings(open);
       s.v.update(DT, s.physics, null, () => 0, () => -Infinity);
       s.physics.stepOnce();
-      poses.push([box(inside(s.v).skins), box(inside(s.v).solids)]);
+      const hull = plating(false);
+      poses.push({ hull, off: apart(hull, box(inside(s.v).solids)), seen: apart(plating(true), box(inside(s.v).skins)) });
     }
-    const long = Math.max(...[0, 1, 2].map((k) => poses[0][0][k + 3] - poses[0][0][k]));
-    const off = poses.map(([skin, solid]) => Math.max(...skin.map((n, i) => Math.abs(n - solid[i]))));
-    const moved = Math.max(...poses[0][0].map((n, i) => Math.abs(n - poses[1][0][i])));
-    ok(moved > 0.3 && off.every((n) => n < long * 0.05), `12: ${id}: its wings move ${n2(moved)} m and the outline goes with them (reaches within ${n2(off[0])} m shut and ${n2(off[1])} m open, of ${n2(long)} m)`);
+    const [shut, open] = poses;
+    const long = Math.max(...[0, 1, 2].map((k) => shut.hull[k + 3] - shut.hull[k]));
+    const moved = apart(shut.hull, open.hull);
+    ok(poses.every((p) => p.seen < 0.05), `12: ${id}: the plating read here is what the game's full model is made of (within ${n2(Math.max(shut.seen, open.seen))} m)`);
+    ok(moved > 0.3 && poses.every((p) => p.off < long * 0.05), `12: ${id}: its wings move ${n2(moved)} m and the outline goes with them (reaches within ${n2(shut.off)} m of the ship without its guns shut and ${n2(open.off)} m open, of ${n2(long)} m)`);
     s.free();
   }
 

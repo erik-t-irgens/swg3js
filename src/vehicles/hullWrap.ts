@@ -5,7 +5,7 @@
 /** The converter's file, at the root of the converted content (it spans the ships', the gallery's and the travel packs). */
 export const HULL_SHAPES_FILE = 'hull-shapes.json';
 /** Bumped when the parts are made another way, so `status` asks for the file again. */
-export const HULL_SHAPES_FORMAT = 1;
+export const HULL_SHAPES_FORMAT = 2;
 /** The most corners one part has: what a contact costs grows with them. */
 export const PART_CORNERS = 40;
 
@@ -192,6 +192,22 @@ export function wrapOf(p: ArrayLike<number>, eps: number, most = PART_CORNERS): 
     planes.push(f.x, f.y, f.z, f.d);
   }
   return { corners: Float64Array.from(corners), tris, planes: Float64Array.from(planes) };
+}
+
+/** How much room a wrap shuts in, cubic metres. */
+export function roomIn(w: Wrap): number {
+  const p = w.corners;
+  let v = 0;
+  for (let t = 0; t < w.tris.length; t += 3) {
+    const a = w.tris[t] * 3;
+    const b = w.tris[t + 1] * 3;
+    const c = w.tris[t + 2] * 3;
+    const ax = p[a] - p[0], ay = p[a + 1] - p[1], az = p[a + 2] - p[2];
+    const bx = p[b] - p[0], by = p[b + 1] - p[1], bz = p[b + 2] - p[2];
+    const cx = p[c] - p[0], cy = p[c + 1] - p[1], cz = p[c + 2] - p[2];
+    v += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+  }
+  return Math.abs(v) / 6;
 }
 
 /** How deep a point lies in a wrap, metres in from its nearest face; under nought, how far it stands out of it (or a little less). */

@@ -9846,7 +9846,7 @@ switch (cmd) {
     console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline`);
     const r = await makeHullShapes(pos[1], { only: options.only ? String(options.only) : null });
     if (!r.files) console.log(options.only ? `shapes: no ship's or speeder's model has "${options.only}" in its path, so nothing was made` : 'shapes: no ships and no speeders are converted yet, so there is nothing to outline (run ships and gallery first)');
-    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
+    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.trimmed} wires, masts and gun barrels left out, ${r.simpler} held to fewer parts by name, ${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
     break;
   }
 

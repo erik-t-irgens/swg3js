@@ -2,15 +2,19 @@
 // packs already hold, written once beside them (`hull-shapes.json`) on the player's own machine. It reads no archive and
 // converts nothing again; `src/vehicles/hullShapes.ts` is what the game reads it with, and `src/vehicles/hullWrap.ts` the wrap itself.
 //
-// How a model's parts are found: the physics engine's own splitter cuts its plating into many convex pieces, the pieces are
-// joined two at a time, the pair whose joint wrap adds the least empty room first, and the answer is the fewest parts that
-// still stand close enough, both ways: nine in ten points of the plating anybody can see from outside lie near the outline's
-// face, and nine in ten points of the outline's face lie within twice as much of the plating (two gun barrels in one wrap are
-// near its face, and the sheet of nothing between them is not near the guns). Near is `FIT.share` of the longest side of the vehicle the file
-// belongs to, and never more than `FIT.most` metres. A hull no count brings so near keeps the count past which more stop paying.
+// How a model's parts are found: what is too small for an outline is left out first (wires, antennas, gun barrels:
+// `hulltrim.mjs`), and all that follows is measured on the rest. The physics engine's own splitter cuts that into many convex
+// pieces, the pieces are joined two at a time, the pair whose joint wrap adds the least empty room first, and the answer is the
+// fewest parts that still stand close enough, both ways: nine in ten points of the plating anybody can see from outside lie
+// near the outline's face, and nine in ten points of the outline's face lie within twice as much of the plating (two engines in
+// one wrap are near its face, and the sheet of nothing between them is not near the engines). Near is `FIT.share` of the
+// longest side of the vehicle the file belongs to, and never more than `FIT.most` metres. A hull no count brings so near keeps
+// the count past which more stop paying. Some vehicles catch on walls by the notches between such parts: `SIMPLER` holds those
+// to fewer by name, and says why.
 import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, wrapOf } from '../../src/vehicles/hullWrap.ts';
+import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, roomIn, wrapOf } from '../../src/vehicles/hullWrap.ts';
+import { trimOf } from './hulltrim.mjs';
 import { mulMatrix, nodeMatrix, nodeStands, readGlbTriangles } from './navgrid.mjs';
 
 /** What "close enough" is, and what the search may spend on it. */
@@ -20,15 +24,61 @@ export const FIT = {
   most: 1,
   /** The share of the points that must lie so close. */
   points: 0.9,
-  /** The most parts one model file may have, and a file shorter than this share of its ship (an engine, a gun): its nozzles are too little of the ship to pay for. */
+  /** The most parts one model file may have, and a file shorter than this share of its ship (an engine): its nozzles are too little of the ship to pay for. */
   parts: 32,
   hung: 0.5,
   hungParts: 4,
-  /** How many times as far the outline may stand out over empty air as the plating may stand from it: enough to keep two guns or two engines from being one wrap, and to let a rounded or ribbed hull have few parts. */
+  /**
+   * How many times as far the outline may stand out over empty air as the plating may stand from it: little enough to keep two
+   * engines from being one wrap, and enough to let a rounded or ribbed hull have few parts.
+   */
   empty: 2,
   /** A model no count brings close enough keeps the fewest parts that come within this much of the best it can do. */
   near: 1.15,
 };
+/**
+ * The most parts a model may have, for vehicles that catch on walls, corners and doorways with all the parts their fit asks:
+ * the parts are joined on, the way that shuts in the least empty room (`joinedTo`), so the vehicle stays as long, as wide and
+ * as high as it was and only hollows fill. `whole` is one wrap round all of the vehicle that stands still and one round each
+ * wing, joined where it is put together (`shutIn`, hullShapes.ts), for a notch between a hull and what hangs on it.
+ *
+ * A line stands if a vehicle that wears the model, flown at walls some four hundred times, came free in five more of a hundred
+ * runs, or in three where that is a third of all that stuck: less is chance (`hullOutline.test.ts` holds each line to it). The
+ * YT-2400 and Grievous's starship came near it and fell short.
+ *
+ * Others stick and are not here, for what a simpler shape would cost. The merchant cruisers and the smuggler warlord's ship
+ * have hollows a fighter can fly into, and the garage's Imperial station has its docking mouths: they would fill. The Y-8 is
+ * then thrown at many times its speed when it is let down on another. The wings of the X-wing and the B-wing turn, and one
+ * block round hull and wings would stay where they no longer are.
+ */
+export const SIMPLER = [
+  {
+    why: 'panels or wings that stand apart, and hook a corner between them',
+    files: { 'ships/tie_fighter.glb': 1, 'ships/tie_fighter_in.glb': 1, 'ships/tie_fighter_modified.glb': 1, 'ships/tie_interceptor.glb': 1, 'ships/tie_interceptor_imperial_guard.glb': 1, 'ships/tie_defender.glb': 1, 'ships/tie_aggressor.glb': 1, 'ships/tie_bomber_b.glb': 1, 'ships/vwing_wing_top.glb': 1, 'ships/vwing_wing_bottom.glb': 1, 'ships/snowspeeder_ship.glb': 1, 'ships/arc170_body.glb': 1, 'ships/a_havoc_nyms.glb': 1 },
+  },
+  {
+    why: 'a pair of engines either side of the hull, a notch between each and the hull',
+    files: { 'ships/twing_engine_01.glb': 1, 'ships/twing_engine_02.glb': 1, 'ships/naboo_engine_s01.glb': 1, 'ships/naboo_engine_s02.glb': 1 },
+  },
+  {
+    why: 'a hull all steps, arms and boxes, which catch on an edge one after another',
+    files: { 'ships/probe_droid_pod.glb': 4, 'ships/blacksun_transport.glb': 4, 'ships/blacksun_transport_player.glb': 6, 'ships/hutt_transport.glb': 6, 'ships/sorosuub_space_yacht.glb': 1, 'ships/ykl37r.glb': 1, 'ships/ykl37r_npc.glb': 1, 'ships/ykl37r_engine_s01.glb': 1, 'ships/ykl37r_engine_s02.glb': 1, 'ships/vt49.glb': 2, 'ships/vt49_npc.glb': 2, 'gallery/enclosed_military_vehicle.glb': 1, 'gallery/swamp_speeder.glb': 1, 'gallery/mechno_chair.glb': 2, 'gallery/pv_ma3_mark_2_vehicle.glb': 1 },
+  },
+  {
+    why: 'the notch is between the hull and what hangs on it',
+    files: { 'ships/kse_firespray_body.glb': 'whole', 'ships/z95_body.glb': 'whole', 'ships/lambda_shuttle_body.glb': 'whole', 'ships/hutt_fighter_heavy_body_s01.glb': 'whole', 'ships/hutt_fighter_heavy_body_s03.glb': 'whole', 'ships/black_sun_fighter_light_body_s02.glb': 'whole', 'ships/black_sun_fighter_heavy_body_s01.glb': 'whole', 'ships/black_sun_fighter_heavy_body_s02.glb': 'whole', 'ships/cargo_freighter.glb': 'whole', 'ships/kessel_mine_turret_main_s01.glb': 'whole' },
+  },
+  {
+    why: 'a wedge with its tower, by the look of it; a small ship can fly up into its hangar, so the wedge is left open there',
+    files: { 'ships/star_destroyer_2005e3.glb': 2 },
+    open: { 'ships/star_destroyer_2005e3.glb': 'star_destroyer_hangar.glb' },
+  },
+];
+/** What `SIMPLER` says of a model: `simpler`, its number of parts or `whole`, and `open`, the file of the hangar left open in it. */
+export function simplerOf(name) {
+  const line = SIMPLER.find(({ files }) => files[name]);
+  return { simpler: line?.files[name], open: line?.open?.[name] };
+}
 /**
  * How the engine's splitter is asked: coarsely, two ways, since where it cuts turns on how it is asked and one way often needs
  * half the parts of the other; finely (several times as slow) only for a model neither brings near enough; and as finely as is
@@ -44,8 +94,6 @@ const SPLITS = [
 const DRIVES = ['run', 'loop_stand:speed2', 'walk', 'loop_stand:speed1', 'idle'];
 /** A model with nothing in it longer than this is a mark, not a machine (a jetpack's, a speeder drawn all of light), metres. */
 const NOTHING = 0.25;
-/** An "on" picture (an engine's flame, a booster's): light, not plating. */
-const isFlame = (file) => /_on\d?\.glb$/i.test(file);
 
 const readJson = (file) => {
   try {
@@ -77,7 +125,8 @@ export function hullFiles(dir) {
   for (const s of readJson(join(dir, 'ships/manifest.json'))?.ships ?? []) {
     add(`ships/${s.file}`, s);
     const take = (a) => {
-      if (!a.on && !isFlame(a.file)) add(`ships/${a.file}`, s);
+      // What is hung to be lit (`on`: an engine's flame, a booster's) is light, not plating.
+      if (!a.on) add(`ships/${a.file}`, s);
       for (const c of a.children ?? []) take(c);
     };
     for (const a of s.attachments ?? []) take(a);
@@ -138,7 +187,7 @@ export function shipSide(dir, ship) {
     const file = join(dir, 'ships', a.file);
     // A stand-in waits for a component of its slot, and is not hung when one is listed.
     const stoodFor = a.standInFor && all.some((o) => o.kind === 'component' && (o.slot === a.standInFor || o.slot?.startsWith(`${a.standInFor}_`)));
-    hung.push(!at || a.on || isFlame(a.file) || stoodFor || !existsSync(file) ? null : stand(frameOf(file), mulMatrix(mulMatrix(on.m, at), a.place ? placeMatrix(a.place) : UNMOVED)));
+    hung.push(!at || a.on || stoodFor || !existsSync(file) ? null : stand(frameOf(file), mulMatrix(mulMatrix(on.m, at), a.place ? placeMatrix(a.place) : UNMOVED)));
   }
   return longestSide(boxOver(points));
 }
@@ -260,21 +309,8 @@ export function fitOf(wraps, plating, points, count = 1500) {
   return [shareOf(under, 0.5), shareOf(under, FIT.points), shareOf(under, 1), shareOf(over, FIT.points)];
 }
 
-function roomIn(w) {
-  let v = 0;
-  const p = w.corners;
-  for (let t = 0; t < w.tris.length; t += 3) {
-    const [a, b, c] = [w.tris[t] * 3, w.tris[t + 1] * 3, w.tris[t + 2] * 3];
-    const ax = p[a] - p[0], ay = p[a + 1] - p[1], az = p[a + 2] - p[2];
-    const bx = p[b] - p[0], by = p[b + 1] - p[1], bz = p[b + 2] - p[2];
-    const cx = p[c] - p[0], cy = p[c + 1] - p[1], cz = p[c + 2] - p[2];
-    v += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
-  }
-  return Math.abs(v) / 6;
-}
-
 /** The engine's pieces joined two at a time down to one, the pair whose joint wrap adds the least empty room first: the wraps for every count. */
-export function joinedDown(pieces, eps) {
+function joinedDown(pieces, eps) {
   let list = pieces.map((p) => wrapOf(p, eps, 200)).filter(Boolean).map((w) => ({ w, room: roomIn(w), joins: new Map() }));
   const counts = new Map([[list.length, list.map((x) => x.w)]]);
   const joint = (a, b) => {
@@ -335,8 +371,116 @@ function fewest(counts, near, most, eps, plating, points) {
   return last;
 }
 
-/** The simple parts of one model: the fewest that bring it within `near` metres both ways. Null for one with nothing to wrap. */
-export function outlineOf(R, tris, near, most = FIT.parts) {
+/** How many wraps `joinedTo` tries every grouping of: more is slow (nine into four is 7,770 ways), and what is alike has long been joined by then. */
+const GROUPED = 8;
+
+/**
+ * Some wraps made `most`: joined in pairs until eight are left, and then the grouping of those that shuts in the least empty
+ * room of all there are. Pairs alone, each the best at its turn, end with a joint nobody would make (a tower joined to the deck behind it).
+ */
+export function joinedTo(wraps, most) {
+  const from = Math.max(most, Math.min(wraps.length, GROUPED));
+  const list = joinedDown(wraps.map((w) => w.corners), 0).get(from);
+  const known = new Map();
+  const group = (mask) => {
+    if (!known.has(mask)) {
+      const w = wrapOf(list.flatMap((x, i) => (mask & (1 << i) ? [...x.corners] : [])), 0, 200);
+      known.set(mask, { w, room: roomIn(w) });
+    }
+    return known.get(mask);
+  };
+  let best = null;
+  const share = (i, groups) => {
+    if (list.length - i < most - groups.length) return;
+    if (i === list.length) {
+      const room = groups.reduce((sum, mask) => sum + group(mask).room, 0);
+      if (!best || room < best.room) best = { room, groups: [...groups] };
+      return;
+    }
+    for (let g = 0; g <= groups.length && g < most; g++) {
+      const was = groups[g];
+      groups[g] = (was ?? 0) | (1 << i);
+      share(i + 1, groups);
+      if (was === undefined) groups.pop();
+      else groups[g] = was;
+    }
+  };
+  share(0, []);
+  return best.groups.map((mask) => wrapOf(group(mask).w.corners, 0, PART_CORNERS));
+}
+
+/** The piece of a wrap where one of its three measures (x, y or z by `k`) is at most `end`, or at least it for `sign` -1; null for none. */
+function cutAt(w, k, end, sign) {
+  const c = w.corners;
+  const over = (i) => (c[i * 3 + k] - end) * sign;
+  const out = [];
+  let least = 0;
+  for (let i = 0; i < c.length / 3; i++) {
+    if (over(i) <= 0) out.push(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]);
+    least = Math.min(least, over(i));
+  }
+  // What only touches the cut is no piece.
+  if (least > -1e-3) return null;
+  for (let t = 0; t < w.tris.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const [i, j] = [w.tris[t + e], w.tris[t + ((e + 1) % 3)]];
+      const [a, b] = [over(i), over(j)];
+      // Each edge is two triangles', once each way round.
+      if (a * b < 0 && i < j) for (let n = 0; n < 3; n++) out.push(c[i * 3 + n] + ((c[j * 3 + n] - c[i * 3 + n]) * a) / (a - b));
+    }
+  }
+  return wrapOf(out, 0, PART_CORNERS);
+}
+
+/** Some wraps with a room left empty in them: each that reaches into it gives way to what of it lies beyond the room's sides, front, back and top or bottom. */
+export function leftOpen(wraps, room) {
+  const out = [];
+  for (const w of wraps) {
+    const round = [];
+    let rest = w;
+    for (const k of [0, 2, 1]) {
+      for (const [end, sign] of [[room.min[k], 1], [room.max[k], -1]]) {
+        const piece = rest && cutAt(rest, k, end, sign);
+        if (piece) round.push(piece);
+        rest = rest && cutAt(rest, k, end, -sign);
+      }
+    }
+    if (rest) out.push(...round);
+    else out.push(w);
+  }
+  return out;
+}
+
+/** The room inside a hangar hung with its mouth down: how far it is from its middle to its walls and its roof, by the middle of nine looks each way, and open below. */
+export function roomUnder(R, tris) {
+  const { min, max } = boxOver(tris);
+  const mid = min.map((x, k) => (x + max[k]) / 2);
+  const world = new R.World({ x: 0, y: 0, z: 0 });
+  const mesh = world.createCollider(R.ColliderDesc.trimesh(Float32Array.from(tris), Uint32Array.from({ length: tris.length / 3 }, (_, i) => i)));
+  world.step();
+  const far = (k, sign) => {
+    const looks = [];
+    const [a, b] = [0, 1, 2].filter((n) => n !== k);
+    for (const u of [-1, 0, 1]) {
+      for (const v of [-1, 0, 1]) {
+        const from = [...mid];
+        from[a] += (u * (max[a] - min[a])) / 8;
+        from[b] += (v * (max[b] - min[b])) / 8;
+        const way = [0, 1, 2].map((n) => (n === k ? sign : 0));
+        const reach = (max[k] - min[k]) / 2;
+        const hit = mesh.castRay(new R.Ray({ x: from[0], y: from[1], z: from[2] }, { x: way[0], y: way[1], z: way[2] }), reach, true);
+        looks.push(hit < 0 ? reach : hit);
+      }
+    }
+    return mid[k] + sign * looks.sort((p, q) => p - q)[4];
+  };
+  const room = { min: [far(0, -1), -Infinity, far(2, -1)], max: [far(0, 1), far(1, 1), far(2, 1)] };
+  world.free();
+  return room;
+}
+
+/** The simple parts of one model: the fewest that bring it within `near` metres both ways, or `atMost` where it is held to fewer (`SIMPLER`). Null for one with nothing to wrap. */
+export function outlineOf(R, tris, near, most = FIT.parts, atMost = Infinity) {
   const side = longestSide(boxOver(tris));
   if (!(side > 0.01)) return null;
   const eps = Math.min(near * 0.2, side * 0.003);
@@ -358,6 +502,10 @@ export function outlineOf(R, tris, near, most = FIT.parts) {
       // Of two that are near enough the one of fewer parts; else the nearer, unless it is hardly nearer.
       if (good ? offBy(got.fit) <= near && got.wraps.length < answer.wraps.length : offBy(got.fit) <= near || farBy(got.fit, near) < farBy(answer.fit, near) * 0.97) answer = got;
     }
+    if (answer.wraps.length > atMost) {
+      const wraps = joinedTo(answer.wraps, atMost);
+      answer = { wraps, fit: fitOf(wraps, plating, points) };
+    }
     return answer;
   } finally {
     plating.free();
@@ -365,6 +513,25 @@ export function outlineOf(R, tris, near, most = FIT.parts) {
 }
 
 const mm = (n) => Math.round(n * 1000) / 1000;
+/**
+ * What `SIMPLER` asks of a model, in the words its entry keeps: `simpler`, and `open`, the hangar left open in it, by its file
+ * and that file's size (one that is not there asks nothing).
+ */
+function askedOf(dir, name) {
+  const { simpler, open } = simplerOf(name);
+  const hangar = open && join(dir, 'ships', open);
+  return { simpler, open: hangar && existsSync(hangar) ? `${open} ${statSync(hangar).size}` : undefined };
+}
+/** Whether a model's entry was made for the file as it is and by what `SIMPLER` asks of it today. */
+function madeSo(dir, name, entry) {
+  const { simpler, open } = askedOf(dir, name);
+  return entry?.bytes === statSync(join(dir, name)).size && entry.simpler === simpler && entry.open === open;
+}
+/** Some triangles where a matrix puts them. */
+const movedBy = (m, tris) => Float32Array.from(tris, (_, i) => {
+  const [o, k] = [i - (i % 3), i % 3];
+  return m[k] * tris[o] + m[4 + k] * tris[o + 1] + m[8 + k] * tris[o + 2] + m[12 + k];
+});
 
 /** The triangles of one model file's own outside, posed as it drives: a portal hull's shell, every mesh of another. */
 export function platesOf(file) {
@@ -377,9 +544,22 @@ export function platesOf(file) {
 }
 
 /**
+ * What of a model file is outlined: its plating (`platesOf`) without what is too small beside the vehicle that wears it, `side`
+ * metres long (nought for a vehicle that is this one file, which is measured by itself), and `trimmed`, how many things were
+ * (`trimOf`). `hull` says the file is a vehicle's own body, which is never trimmed to nothing, as a gun's can be.
+ */
+export function outlinedPlates(file, side, hull) {
+  const tris = platesOf(file);
+  const long = side || longestSide(boxOver(tris));
+  const { gone, trimmed } = trimOf(tris, long);
+  if (hull && !gone.includes(0)) return { plates: tris, side: long, trimmed: 0 };
+  return { plates: tris.filter((_, i) => !gone[Math.floor(i / 9)]), side: long, trimmed };
+}
+
+/**
  * Make (or bring up to date) the shapes file of some converted content. A model whose file has the size it had, wanted as
- * close as it was, keeps the parts it has. `to` writes it somewhere else than beside the packs; `only` (a piece of a file's
- * name, or an expression) looks at those models alone and leaves the rest of the file as it was.
+ * close as it was and held to what the table says today, keeps the parts it has. `to` writes it somewhere else than beside the
+ * packs; `only` (a piece of a file's name, or an expression) looks at those models alone and leaves the rest of the file as it was.
  */
 export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), only = null, log = console.log } = {}) {
   const { default: R } = await import('@dimforge/rapier3d-compat');
@@ -388,7 +568,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
   const kept = old?.format === HULL_SHAPES_FORMAT ? (old.shapes ?? {}) : {};
   const shapes = only ? { ...kept } : {};
   const wanted = (name) => !only || (typeof only === 'string' ? name.includes(only) : only.test(name));
-  const tally = { files: 0, made: 0, parts: 0, short: 0, empty: 0, missing: 0 };
+  const tally = { files: 0, made: 0, parts: 0, trimmed: 0, short: 0, simpler: 0, empty: 0, missing: 0 };
   const sides = new Map();
   const files = [...hullFiles(dir)].filter(([name]) => wanted(name)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const [name, ships] of files) {
@@ -401,22 +581,28 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
     // How big the smallest ship that wears it is, with everything hung on it; a speeder or a pod is one file, its own size.
     for (const s of ships) if (!sides.has(s)) sides.set(s, shipSide(dir, s));
     const side = mm(ships.length ? Math.min(...ships.map((s) => sides.get(s))) : 0);
-    const bytes = statSync(file).size;
     const had = kept[name];
-    if (had?.bytes === bytes && had.side === side) {
+    const { simpler, open } = askedOf(dir, name);
+    if (had?.side === side && madeSo(dir, name, had)) {
       shapes[name] = had;
     } else {
-      const tris = platesOf(file);
-      const own = longestSide(boxOver(tris));
-      const near = Math.min(FIT.most, (side || own) * FIT.share);
-      const made = own > NOTHING ? outlineOf(R, tris, near, own < side * FIT.hung ? FIT.hungParts : FIT.parts) : null;
-      shapes[name] = { bytes, side, near: mm(near), fit: made ? made.fit.map(mm) : [], parts: made ? made.wraps.map((w) => [...w.corners].map(mm)) : [] };
+      const { plates, side: long, trimmed } = outlinedPlates(file, side, !ships.length || ships.some((s) => name === `ships/${s.file}`));
+      const own = longestSide(boxOver(plates));
+      const near = Math.min(FIT.most, long * FIT.share);
+      const made = own > NOTHING ? outlineOf(R, plates, near, own < side * FIT.hung ? FIT.hungParts : FIT.parts, simpler === 'whole' ? Infinity : simpler) : null;
+      const hangar = open && simplerOf(name).open;
+      const hung = hangar && ships.flatMap((s) => s.attachments ?? []).find((a) => a.file === hangar);
+      const at = hung && frameOf(file).hardpoints.get(hung.hardpoint?.toLowerCase());
+      if (made && at) made.wraps = leftOpen(made.wraps, roomUnder(R, movedBy(at, platesOf(join(dir, 'ships', hangar)))));
+      shapes[name] = { bytes: statSync(file).size, side, near: mm(near), trimmed, fit: made ? made.fit.map(mm) : [], simpler, open, parts: made ? made.wraps.map((w) => [...w.corners].map(mm)) : [] };
       tally.made++;
       if (tally.made % 50 === 0) log(`  ${tally.made} of ${files.length} made, at ${name}`);
     }
     const s = shapes[name];
     tally.parts += s.parts.length;
-    if (!s.parts.length) tally.empty++;
+    tally.trimmed += s.trimmed;
+    if (simpler) tally.simpler++;
+    else if (!s.parts.length) tally.empty++;
     else if (offBy(s.fit) > s.near) tally.short++;
   }
   if (tally.files) {
@@ -436,7 +622,7 @@ export function hullShapesWant(dir) {
   let stale = 0;
   for (const name of files.keys()) {
     const path = join(dir, name);
-    if (existsSync(path) && file.shapes?.[name]?.bytes !== statSync(path).size) stale++;
+    if (existsSync(path) && !madeSo(dir, name, file.shapes?.[name])) stale++;
   }
-  return stale ? `${stale} ship or speeder models are newer than their simple outlines` : null;
+  return stale ? `${stale} ship or speeder models are newer than their simple outlines, or are to have other ones` : null;
 }

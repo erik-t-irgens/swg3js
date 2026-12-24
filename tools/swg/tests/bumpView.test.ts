@@ -50,6 +50,33 @@ plating.setEnabled(true);
   ok(count(shapeLines(house)) === 12 && count(shapeLines(outline)) === 12 && count(shapeLines(crate)) === 12, '2: a mesh, a wrap and a plain box are twelve lines each');
   const sheet = creaseLines([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3, 2, 1, 0, 3, 2, 0]);
   ok(count(sheet) <= 4, '2: a sheet with both its sides is drawn by its rim');
+  // A round shape's lines lie on its face and go all the way round it: every end of a line is where the engine's own nearest point is.
+  const egg: number[] = [];
+  for (let i = 0; i < 40; i++) {
+    const y = 1 - (2 * i + 1) / 40;
+    const r = Math.sqrt(1 - y * y);
+    egg.push(Math.cos(i * 2.4) * r * 2, y * 1.5, Math.sin(i * 2.4) * r * 4);
+  }
+  const { ColliderDesc } = RAPIER;
+  for (const [name, desc, half] of [
+    ['a ball', ColliderDesc.ball(0.7), [0.7, 0.7, 0.7]],
+    ['a capsule', ColliderDesc.capsule(0.6, 0.3), [0.3, 0.9, 0.3]],
+    ['a cylinder', ColliderDesc.cylinder(0.8, 0.4), [0.4, 0.8, 0.4]],
+    ['a cone', ColliderDesc.cone(0.8, 0.4), [0.4, 0.8, 0.4]],
+    ['an egg', ColliderDesc.convexHull(Float32Array.from(egg))!, [0, 1, 2].map((k) => Math.max(...egg.filter((_, i) => i % 3 === k)))],
+  ] as const) {
+    const c = w.createCollider(desc.setTranslation(-40, 30, -40));
+    const l = shapeLines(c);
+    let off = 0;
+    const far = [0, 0, 0];
+    for (let i = 0; i < l.length; i += 3) {
+      const hit = c.projectPoint({ x: l[i] - 40, y: l[i + 1] + 30, z: l[i + 2] - 40 }, false)!;
+      off = Math.max(off, Math.abs(hit.point.x + 40 - l[i]), Math.abs(hit.point.y - 30 - l[i + 1]), Math.abs(hit.point.z + 40 - l[i + 2]));
+      for (let k = 0; k < 3; k++) far[k] = Math.max(far[k], l[i + k]);
+    }
+    ok(off < 0.002 && far.every((x, k) => Math.abs(x - half[k]) < 0.002), `2: ${name} is drawn as what it is, out to its face on every side (${off.toFixed(4)} m off it)`);
+    w.removeCollider(c, false);
+  }
   // The ground's lines lie on the ground the engine has.
   const l = shapeLines(ground);
   const at = ground.translation();

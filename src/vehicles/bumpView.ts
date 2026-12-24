@@ -148,6 +148,11 @@ export function shapeLines(c: R.Collider): Float32Array {
       const z = Math.sin((i * Math.PI) / 2) * s.radius;
       out.push(x, -s.halfHeight, z, type === T.Cone ? 0 : x, s.halfHeight, type === T.Cone ? 0 : z);
     }
+    // A capsule's two round ends: two half circles over each.
+    for (let i = 0; type === T.Capsule && i < 8; i++) {
+      const [ax, ay, bx, by] = [i, i + 1].flatMap((n) => [Math.cos((n * Math.PI) / 8) * s.radius, Math.sin((n * Math.PI) / 8) * s.radius + s.halfHeight]);
+      for (const end of [-1, 1]) out.push(ax, ay * end, 0, bx, by * end, 0, 0, ay * end, ax, 0, by * end, bx);
+    }
   } else if (type === T.Ball) {
     ring(out, s.radius, 0);
     const flat = out.slice();
