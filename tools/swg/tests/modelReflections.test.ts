@@ -283,7 +283,7 @@ setEnvironment(sky, 1);
     ['async prepareVehicle(roots: THREE.Object3D[]): Promise<void> {', 'await this.compileReady('],
     ['async prepareExtras(objects: THREE.Object3D[]): Promise<void> {', 'await this.compileReady('],
     ['async compileReady(objects: THREE.Object3D[], label?: string, opts?: { roomsLater?: RoomJob }): Promise<void> {', 'await this.queueOrBuild('],
-    ['private async prepareStreamed(objects: THREE.Object3D[]): Promise<void> {', 'await this.queueOrBuild('],
+    ['private async prepareStreamed(objects: THREE.Object3D[], rooms = false): Promise<void> {', 'await this.queueOrBuild('],
     ['private async compileEverything(', 'await this.sweepBatches('],
     ['async compileCourse(', 'await this.sweepBatches('],
   ];

@@ -441,8 +441,9 @@ class Tables implements AirTables {
 
   /**
    * The haze volume made again at `w` by `h` by `d` (the fix of 19 Dec): a new texture, every node over the old one handed it,
-   * every bind group three lists as holding the old one made again over it (`swapTexture.ts`, which says why three's own
-   * resize left a draw binding the destroyed one), and only then the old one let go. Three's `Storage3DTexture.setSize`
+   * every bind group three lists as holding the old one made again over it, but for a group with a binding a page resize has
+   * emptied, which takes the new texture and is left for three to make (`swapTexture.ts`, which says why, and why three's
+   * own resize left a draw binding the destroyed one), and only then the old one let go. Three's `Storage3DTexture.setSize`
    * destroyed the volume in place, and the sea's classic material, which three refreshes only in part, kept drawing with it.
    */
   private swapVolume(w: number, h: number, d: number): void {

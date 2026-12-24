@@ -15,15 +15,28 @@
 //     WebGL's compile takes every material whatever its object's visibility, the game's tiers being hidden until their
 //     programs exist), and where the pass sees the sun's layer, each of the sun's cascades with its shadow material as
 //     the override and its map as the target, casters alone;
-//  2. **build** each item on its own clock (`WARM_TUNE.sliceMs` of the main thread a turn, a message's breath between,
-//     never a frame's): its render object, node graph, geometry, nodes and bindings made synchronously, its pipeline
+//  2. **build** each item on the warm-up's own clock (a slice of the main thread a turn, a message's breath between, never a
+//     frame's): its render object, node graph, geometry, nodes and bindings made synchronously, its pipeline
 //     asynchronously (`createRenderPipelineAsync`), at most `WARM_TUNE.inFlight` at once. A frame that draws an item
 //     before its pipeline lands finds the pipeline in three's cache, not ready, and skips the draw: no frame waits on a
-//     pipeline. Items of one burst that would build the same program twice (one material on many objects) are built once.
+//     pipeline.
+//
+// **One clock, whoever asks.** A set of objects to be made ready is handed over whole (`handOver`, `World.gpuReady`) and
+// listed here one object at a time, so the listing spends the clock as the building does and the warm-up is never on the
+// main thread longer than its slice and one piece of work, however many ask and however much each brings: a slice holds only
+// while one clock counts everybody's work. What waits stands in lines (`WarmLine`, and one more for the compiles called for
+// outright): what is wanted now and a building's rooms and doors are taken in turn, an object or an item each, and the
+// scenery filling in goes on only when neither has anything left. Behind a loading screen each call and each object keeps
+// a slice of its own: nothing drawn waits for the thread there, and a pause would only let one more loading frame in.
+//
+// **What is skipped as a look-alike, and where.** Behind a loading screen an item whose program the same burst has built is
+// skipped (one material on many objects) and its own buffers and bindings are made at its first draw, behind the screen.
+// In play nothing is: a skipped object's buffers would be made inside the frame that first draws it.
+//
 // Each call answers once its own items are built and their pipelines have landed (or `WARM_TUNE.landMs` has gone by,
 // counted lost: a pipeline three failed to make is said in the console by three itself); `compiled()` answers once
 // everything handed over so far has. Every loading screen's sweep waits on `compiled()` (`World.sweepBatches`), and
-// anything made ready in play waits on its own calls (`World.gpuReady`, `since`).
+// anything made ready in play waits on its own handover.
 //
 // With the switch off (`WARM_PATCH.on`, `gpu({ patches: { warm: false } })`, `localStorage['swg.gpu.patch.warm'] = '0'`
 // at load) the same calls go to three's own `compileAsync` over the same objects, waited for the same way: no shadow
@@ -35,6 +48,7 @@
 import * as THREE from 'three';
 import { withTargetDepth } from './warmDepth.ts';
 import { pooledFor, pooledWith } from './bonePool.ts';
+import type { WarmLine } from '../gpuSwitch.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -122,11 +136,33 @@ export function landingOf(material: object): Promise<void> | null {
 /** The adjustments three makes to the shadow material for each caster (`Renderer.renderObject`). */
 const TWEAKS = ['side', 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'transparent', 'colorNode', 'depthNode', 'positionNode'] as const;
 
+/**
+ * The lines the warm-up's work stands in: the three a set is handed over in, and `outright`, every compile called for with no
+ * line of its own (the Effects switch's sweep in play is the whole scene of them), which goes when nothing waits in `now`.
+ */
+type Line = WarmLine | 'outright';
+
 /** One call's work: how much of it is still out, and its answer. */
 interface Job {
+  /** Items to build, pipeline batches not landed, and one for as long as the call may still list more. */
   left: number;
-  seq: number;
   resolve: () => void;
+}
+
+/** One call's place in its line: the objects still to list, and the items of the one listed last still to build. */
+interface Handover {
+  job: Job;
+  line: Line;
+  objects: readonly THREE.Object3D[];
+  objectAt: number;
+  items: Item[];
+  itemAt: number;
+  /** Lists one object: its passes compiled through `compile`, whose items come here. */
+  list: (o: THREE.Object3D) => void;
+  /** Told of each object let go unbuilt (`letGo`). */
+  dropped: ((o: THREE.Object3D) => void) | null;
+  /** The objects handed over with no parent, or null: any other that has none when its turn comes was taken down as it waited. */
+  loose: Set<THREE.Object3D> | null;
 }
 
 interface Item {
@@ -154,7 +190,7 @@ interface Item {
    */
   tex: Any;
   depthTex: Any;
-  job: Job | null;
+  job: Job;
 }
 
 export interface WarmDeps {
@@ -167,18 +203,27 @@ export interface WarmDeps {
 export interface Warm {
   /** The game's compile on WebGPU: lists now, builds on its own clock; answers when this call's items are built and landed. */
   compile(root: THREE.Object3D, camera: THREE.Camera, targetScene: THREE.Scene | null): Promise<void>;
+  /**
+   * A set of objects to be made ready, listed and built on the warm-up's own clock in the line it is given: `list` is called
+   * once an object, when its turn comes, and compiles its passes (`compile`). Answers when every one of them is built and
+   * landed. An object of the rooms' or the street's that stood in something when it was handed over and stands in nothing when
+   * its turn comes was taken down as it waited, and is not built: three would keep its buffers for good.
+   */
+  handOver(objects: readonly THREE.Object3D[], line: WarmLine, list: (o: THREE.Object3D) => void, dropped?: ((o: THREE.Object3D) => void) | null): Promise<void>;
+  /** A world going: what waits in the rooms' and the street's lines is let go unbuilt, its owners told and its callers answered. */
+  letGo(): void;
   /** Answers once everything handed over so far is built and every pipeline asked for has landed. */
   compiled(): Promise<void>;
   /** The count of calls made so far, to wait for the calls made after it (`since`). */
   mark(): number;
   /** Answers once every call made after `mark` is answered. */
   since(mark: number): Promise<void>;
-  /** Items listed and not yet built, and pipeline batches in flight. */
+  /** What waits, items listed and not yet built and objects not yet listed together, and pipeline batches in flight. */
   pending(): { items: number; inFlight: number };
   /** The same two as numbers (the landing log reads them in a frame). */
   pendingItems(): number;
   inFlightNow(): number;
-  /** The material names of the items listed and not yet built, into `out` (existing strings); answers how many. */
+  /** The material names of what waits, line by line, into `out` (existing strings); answers how many. */
   queuedNames(out: string[]): number;
 }
 
@@ -243,9 +288,14 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     };
   }
 
-  // ---- the work: items listed, built on their own clock -------------------------------------------------------------------
-  const queue: Item[] = [];
-  let head = 0;
+  // ---- the work: what waits in its lines, listed and built on one clock ---------------------------------------------------
+  const lines: Record<Line, Handover[]> = { now: [], outright: [], rooms: [], street: [] };
+  /** Whether the rooms' line had the last turn, where it and what is wanted now both had work. */
+  let roomsHad = false;
+  /** What waits in them: the items listed and not yet built, and the objects handed over and not yet listed. */
+  let left = 0;
+  /** The call an object of which is being listed now: what `compile` lists meanwhile is that call's. */
+  let into: Handover | null = null;
   let running = false;
   /** Pipeline batches asked for and not landed. */
   let inFlight = 0;
@@ -253,8 +303,27 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
   let calls = 0;
   const open = new Map<number, Promise<void>>();
   const idleWaiters: (() => void)[] = [];
-  /** What this burst has built already, by what decides its program: built once however many objects share it. */
+  /** What this burst has built already behind a screen, by what decides its program: built once however many objects share it. */
   const seen = new Set<string>();
+
+  /**
+   * The warm-up's one clock. The first piece of its work in a turn of the main thread opens a slice, whoever handed it over,
+   * and posts the message that ends it: until that comes round the turn is the same turn, and what a second caller brings
+   * is charged to the slice the first one opened. Behind a loading screen a call and each object it hands over opens a slice
+   * of its own until something makes the loop wait (`waited`), as nothing drawn waits for the thread there.
+   */
+  let sliceFrom = 0;
+  let turnOver: Promise<void> | null = null;
+  let waited = false;
+  const endTurn = (): void => {
+    turnOver = null;
+  };
+  const openSlice = (): void => {
+    if (turnOver === null) turnOver = breath().then(endTurn);
+    else if (waited || !deps.loading()) return;
+    sliceFrom = performance.now();
+  };
+  const spent = (): boolean => performance.now() - sliceFrom > (deps.loading() ? WARM_TUNE.sliceMs : WARM_TUNE.sliceInPlayMs);
   /** The render id each build takes (below nought: three's own are its render calls' counts, never negative). */
   let buildRenderId = 0;
 
@@ -284,30 +353,35 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     return `${it.ctx?.id}:${scene?.id ?? '-'}:${lightsNode?.id ?? '-'}:${material.id}:${it.src?.id ?? '-'}:${it.side}:${passId ?? ''}:${kind}:${morph}:${attrs}:${more}:${tw}`;
   };
 
+  /** Nothing waiting, nothing out and nothing under way. */
+  const idle = (): boolean => left === 0 && inFlight === 0 && !running;
+
   const settleIdle = (): void => {
-    if (head < queue.length || inFlight > 0 || running) return;
-    queue.length = 0;
-    head = 0;
+    if (!idle()) return;
     // A burst's duplicates are its own: three lets a pipeline go once nothing uses it (a world's objects disposed), so
     // what was built in an earlier burst may be gone, and is built again when it is next listed.
     seen.clear();
+    // Nor is a scene that may go held by what was last read off it.
+    gathered.clear();
     while (idleWaiters.length) idleWaiters.shift()!();
   };
 
-  /** One piece of a call's work done (an item handled, a batch of its pipelines landed). */
-  const done = (job: Job | null): void => {
-    if (!job) return;
-    if (--job.left <= 0) {
-      open.delete(job.seq);
-      job.resolve();
-    }
+  /** One piece of a call's work done (an item handled, a batch of its pipelines landed, its last object listed). */
+  const done = (job: Job): void => {
+    if (--job.left <= 0) job.resolve();
+  };
+
+  /** What went wrong with one piece of work, kept for the console: the rest goes on. */
+  const failed = (err: unknown): void => {
+    WARM_STATS.errors++;
+    WARM_STATS.lastError = String((err as Error)?.message ?? err).slice(0, 300);
   };
 
   /** Waits for a batch of pipelines, bounded: one three never answers is counted lost and waited for no longer. */
-  const land = (promises: Promise<unknown>[], job: Job | null): void => {
+  const land = (promises: Promise<unknown>[], job: Job): void => {
     WARM_STATS.pipelinesAsked += promises.length;
     inFlight++;
-    if (job) job.left++;
+    job.left++;
     let over = false;
     const finish = (lost: boolean): void => {
       if (over) return;
@@ -402,23 +476,26 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     return promises;
   };
 
-  /** One item handled: built (its pipelines asked for) unless this burst built its program already. */
+  /** One item handled: built, its pipelines asked for (behind a screen, unless this burst built its program already). */
   const handle = (it: Item): void => {
-    const key = keyOf(it);
-    if (seen.has(key)) {
-      WARM_STATS.same++;
-      done(it.job);
-      return;
+    // In play every object has its own buffers and bindings made here: skipped, they were made inside the frame that first
+    // drew it, and a line that stays full would skip a whole street's.
+    if (deps.loading()) {
+      const key = keyOf(it);
+      if (seen.has(key)) {
+        WARM_STATS.same++;
+        done(it.job);
+        return;
+      }
+      seen.add(key);
     }
-    seen.add(key);
     const t = performance.now();
     let promises: Promise<unknown>[] = [];
     try {
       promises = buildOne(it);
       WARM_STATS.built++;
     } catch (err) {
-      WARM_STATS.errors++;
-      WARM_STATS.lastError = String((err as Error)?.message ?? err).slice(0, 300);
+      failed(err);
     }
     const ms = performance.now() - t;
     WARM_STATS.buildMs += ms;
@@ -429,31 +506,126 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     done(it.job);
   };
 
+  /** Whose turn it is: what is wanted now and the rooms by turns, the street when neither waits. */
+  const next = (): Handover => {
+    const { now, outright, rooms, street } = lines;
+    const wanted = now[0] ?? outright[0];
+    roomsHad = rooms.length > 0 && !(roomsHad && wanted !== undefined);
+    return (roomsHad ? rooms[0] : wanted) ?? street[0];
+  };
+  const workLeft = (): boolean => lines.now.length + lines.outright.length + lines.rooms.length + lines.street.length > 0;
+
+  /** An object of a call's let go unbuilt: its owner is told. */
+  const drop = (h: Handover, o: THREE.Object3D): void => {
+    try {
+      h.dropped?.(o);
+    } catch (err) {
+      failed(err);
+    }
+  };
+
+  /** Whether an object of a call's was taken down while it waited, and so let go (`handOver`). What is wanted now moves from hand to hand and is never asked. */
+  const takenDown = (h: Handover, o: THREE.Object3D): boolean => {
+    if (h.line === 'now' || h.line === 'outright' || o.parent !== null || h.loose?.has(o)) return false;
+    drop(h, o);
+    return true;
+  };
+
+  /** One object of a call's listed, its items the call's next. */
+  const listNext = (h: Handover): void => {
+    const o = h.objects[h.objectAt++];
+    left--;
+    if (takenDown(h, o)) return;
+    openSlice();
+    // Behind a screen each object is a burst of its own until the loop has had to wait or a pipeline is out (`seen`).
+    if (!waited && inFlight === 0) seen.clear();
+    h.items.length = 0;
+    h.itemAt = 0;
+    into = h;
+    try {
+      h.list(o);
+    } catch (err) {
+      failed(err);
+    } finally {
+      into = null;
+      left += h.items.length;
+    }
+  };
+
+  /** One piece of a call's work: its next item built, else its next object listed; and the call closed once it has neither. */
+  const step = (h: Handover): void => {
+    if (h.itemAt < h.items.length) {
+      const it = h.items[h.itemAt];
+      h.items[h.itemAt++] = null as unknown as Item;
+      left--;
+      if (takenDown(h, it.a[0])) done(it.job);
+      else handle(it);
+    } else listNext(h);
+    if (h.itemAt < h.items.length || h.objectAt < h.objects.length) return;
+    // It is the first of its line: `next` hands out no other, and nothing leaves a line but here and `letGo`.
+    lines[h.line].shift();
+    done(h.job);
+  };
+
+  /** The one loop that does the work, for every caller: a second one waiting for the slice's end could find it spent for ever. */
   const run = async (): Promise<void> => {
     if (running) return;
     running = true;
     try {
-      let sliceFrom = performance.now();
-      while (head < queue.length) {
-        const it = queue[head];
-        queue[head++] = null as unknown as Item;
-        handle(it);
-        while (inFlight >= WARM_TUNE.inFlight) await breath();
-        const slice = deps.loading() ? WARM_TUNE.sliceMs : WARM_TUNE.sliceInPlayMs;
-        if (performance.now() - sliceFrom > slice) {
-          await breath();
-          sliceFrom = performance.now();
-        }
+      openSlice();
+      gathered.clear();
+      while (workLeft()) {
+        if (turnOver === null) openSlice();
+        // Asked before a turn is given out, so a wait costs nobody theirs.
+        if (inFlight >= WARM_TUNE.inFlight || spent()) {
+          waited = true;
+          await turnOver;
+          gathered.clear();
+        } else step(next());
       }
     } finally {
       running = false;
+      waited = false;
       settleIdle();
     }
   };
 
   // ---- the listing ------------------------------------------------------------------------------------------------------
-  /** One walk of three's own: what this pass would draw of `root` (a scene, or a stand-in holding the objects as children). */
-  const list = (root: Any, camera: Any, targetScene: Any, override: Any, shadow: boolean, out: Item[]): void => {
+  /**
+   * The lights standing in each scene a listing is made against, as three gathers them: by a walk of the whole scene at every
+   * listing, of which one object takes four in the world's pass (its own and the sun's three cascades). Nothing but the
+   * warm-up runs between two of its pauses, so one walk serves every listing between them: emptied, and so read afresh, where
+   * a turn has gone by or a caller has come in.
+   */
+  const gathered = new Map<Any, Any[]>();
+  const lightsIn = (scene: Any): Any[] => {
+    const known = gathered.get(scene);
+    if (known) return known;
+    const lights: Any[] = [];
+    THREE.Object3D.prototype.traverseVisible.call(scene, (o: Any) => {
+      if (o.isLight) lights.push(o);
+    });
+    gathered.set(scene, lights);
+    return lights;
+  };
+  /** Three's compile over a scene that answers its walk for lights (`traverseVisible`, all it asks of the scene so) with those kept. */
+  const withLights = <T>(scene: Any, fn: () => T): T => {
+    // Not a scene that walks some other way of its own, and not where a mesh shown for this listing alone may stand over a
+    // light: the walk then meets what the kept one did not.
+    if (!scene || shownOver || scene.traverseVisible !== THREE.Object3D.prototype.traverseVisible) return fn();
+    const lights = lightsIn(scene);
+    scene.traverseVisible = (cb: (o: Any) => void): void => {
+      for (let i = 0; i < lights.length; i++) cb(lights[i]);
+    };
+    try {
+      return fn();
+    } finally {
+      delete scene.traverseVisible;
+    }
+  };
+
+  /** One walk of three's own: what this pass would draw of `root` (a scene, or a stand-in holding the objects as children), each item a job's to build. */
+  const list = (root: Any, camera: Any, targetScene: Any, override: Any, shadow: boolean, out: Item[], job: Job): void => {
     const sceneRef = root.isScene === true ? root : targetScene?.isScene === true ? targetScene : null;
     const prev = { override: sceneRef?.overrideMaterial ?? null, background: sceneRef?.background ?? null, create: r._createObjectPipeline };
     r._createObjectPipeline = function (this: Any, ...a: Any[]) {
@@ -461,7 +633,8 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
       if (shadow && a[0]?.castShadow !== true) return;
       builtFor.add(a[0]);
       const c = this._currentRenderContext;
-      out.push({ a, ctx: c, tweak: override ? TWEAKS.map((k) => a[1][k]) : null, side: a[1].side, src: this._currentSourceMaterial, scene: sceneRef, rt: this._renderTarget ?? null, tex: c ? c.textures : null, depthTex: c ? c.depthTexture : null, job: null });
+      out.push({ a, ctx: c, tweak: override ? TWEAKS.map((k) => a[1][k]) : null, side: a[1].side, src: this._currentSourceMaterial, scene: sceneRef, rt: this._renderTarget ?? null, tex: c ? c.textures : null, depthTex: c ? c.depthTexture : null, job });
+      job.left++;
     };
     if (override && sceneRef) {
       sceneRef.overrideMaterial = override;
@@ -471,7 +644,7 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     try {
       // The synchronous half of three's own compile walks and lists; its own queue stays empty, so what it answers
       // settles with nothing more done.
-      p = withTargetDepth(r, () => nativeCompileAsync(root, camera, targetScene ?? null));
+      p = withLights(targetScene, () => withTargetDepth(r, () => nativeCompileAsync(root, camera, targetScene ?? null)));
     } finally {
       r._createObjectPipeline = prev.create;
       if (override && sceneRef) {
@@ -488,6 +661,8 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
   holder.matrixAutoUpdate = false;
   const drawables: Any[] = [];
   const kept: { o: Any; v: boolean; f: boolean }[] = [];
+  /** Whether one of them was hidden and has something under it, which its showing shows too (`withLights`). */
+  let shownOver = false;
   /** Every drawable under a root shown and unculled for a walk, each a child of a holder that is no parent of any. */
   const holdOut = (root: Any): Any => {
     drawables.length = 0;
@@ -514,6 +689,7 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     kept.length = 0;
     for (const o of drawables) {
       kept.push({ o, v: o.visible, f: o.frustumCulled });
+      if (!o.visible && o.children.length) shownOver = true;
       o.visible = true;
       o.frustumCulled = false;
     }
@@ -526,6 +702,7 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
       k.o.frustumCulled = k.f;
     }
     kept.length = 0;
+    shownOver = false;
     (holder as Any).children = [];
     drawables.length = 0;
   };
@@ -540,6 +717,14 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
 
   const compile = (root: THREE.Object3D, camera: THREE.Camera, targetScene: THREE.Scene | null): Promise<void> => {
     WARM_STATS.calls++;
+    // An object handed over being listed: its items are that call's, and so is the answer. A compile called for outright
+    // lists here, in its caller's turn (the camera, the target and the scene stand as it set them), and what it lists
+    // stands in a line of its own.
+    const of = into;
+    if (of === null) {
+      openSlice();
+      gathered.clear();
+    }
     const t0 = performance.now();
     const isScene = (root as Any).isScene === true;
     // The game's own stand-in roots (`World.rootOf`) list their objects by `traverse` and hold no children of their own.
@@ -555,26 +740,34 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
         WARM_STATS.listMs += performance.now() - t0;
       }
       inFlight++;
+      if (of) of.job.left++;
       const fin = (): void => {
         inFlight--;
+        if (of) done(of.job);
         settleIdle();
       };
       void p.then(fin, fin);
-      return answer(p.then(() => undefined));
+      const over = p.then(() => undefined);
+      return of ? over : answer(over);
     }
-    const items: Item[] = [];
+    let resolve = (): void => undefined;
+    const p = of ? null : new Promise<void>((res) => (resolve = res));
+    const job: Job = of ? of.job : { left: 1, resolve: () => resolve() };
+    const items: Item[] = of ? of.items : [];
+    const from = items.length;
+    /** How many of its first items are built as they are listed, below: nothing of them waits. */
+    let early = 0;
     try {
-      list(walkRoot, camera, targetScene, null, false, items);
+      list(walkRoot, camera, targetScene, null, false, items, job);
       const sceneItems = items.length;
-      WARM_STATS.listed += sceneItems;
+      WARM_STATS.listed += sceneItems - from;
       // The sun's cascades, where this pass sees the sun's layer and the shadows are on.
       const shadowScene = targetScene ?? (isScene ? root : null);
       if (shadowScene && r.shadowMap?.enabled && camera.layers.test(SUN_LAYERS)) {
         // Three makes a cascade's map only when it first builds a program lit by the sun: the first of this pass's items
         // built here until the maps stand, so the very first compile of a world lists its shadows too.
         const nodes = deps.shadowNodes();
-        // Handled now, before the call has its job: left in the list, each is a duplicate the burst steps over in the queue.
-        for (let i = 0; i < items.length && i < 64 && nodes.some((sn) => sn && !sn.shadowMap); i++) handle(items[i]);
+        for (; early < items.length - from && early < 64 && nodes.some((sn) => sn && !sn.shadowMap); early++) handle(items[from + early]);
         for (const sn of nodes) {
           if (!sn?.shadowMap || typeof sn.getShadowMaterial !== 'function') continue;
           const sc = sn.shadow?.camera;
@@ -587,7 +780,7 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
           const mip = r.getActiveMipmapLevel();
           r.setRenderTarget(sn.shadowMap);
           try {
-            list(walkRoot, sc, shadowScene, sn.getShadowMaterial(), true, items);
+            list(walkRoot, sc, shadowScene, sn.getShadowMaterial(), true, items, job);
           } finally {
             r.setRenderTarget(target, face, mip);
             sc.layers.mask = mask;
@@ -599,24 +792,56 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
       if (!isScene) putBack();
       WARM_STATS.listMs += performance.now() - t0;
     }
-    if (!items.length) return Promise.resolve();
-    const now = WARM_NOW.on;
-    const p = new Promise<void>((resolve) => {
-      const job: Job = { left: items.length, seq: 0, resolve };
-      for (const it of items) it.job = job;
-      if (now) {
-        WARM_NOW.calls++;
-        WARM_NOW.items += items.length;
-        for (const it of items) handle(it);
-      } else for (const it of items) queue.push(it);
-    });
-    if (!now) void run();
+    if (early) items.splice(from, early);
+    // An object handed over: what was listed waits in its own call, which answers its caller.
+    if (p === null || (!items.length && !early)) return Promise.resolve();
+    if (WARM_NOW.on) {
+      WARM_NOW.calls++;
+      WARM_NOW.items += early + items.length;
+      for (const it of items) handle(it);
+      done(job);
+    } else if (items.length) {
+      // It has listed all it will: no objects, and nothing to list them with.
+      lines.outright.push({ job, line: 'outright', objects: [], objectAt: 0, items, itemAt: 0, list: () => undefined, dropped: null, loose: null });
+      left += items.length;
+      void run();
+    } else done(job);
     return answer(p);
+  };
+
+  const handOver = (objects: readonly THREE.Object3D[], line: WarmLine, listOne: (o: THREE.Object3D) => void, dropped: ((o: THREE.Object3D) => void) | null = null): Promise<void> => {
+    if (!objects.length) return Promise.resolve();
+    let loose: Set<THREE.Object3D> | null = null;
+    for (const o of objects) if (o.parent === null) (loose ??= new Set()).add(o);
+    const p = new Promise<void>((resolve) => {
+      // The list is the call's own: a caller's may be taken apart while it waits.
+      lines[line].push({ job: { left: 1, resolve }, line, objects: objects.slice(), objectAt: 0, items: [], itemAt: 0, list: listOne, dropped, loose });
+    });
+    left += objects.length;
+    void run();
+    return answer(p);
+  };
+
+  const letGo = (): void => {
+    for (const line of [lines.rooms, lines.street]) {
+      for (const h of line) {
+        const items = h.items.length - h.itemAt;
+        const objects = h.objects.length - h.objectAt;
+        // An object listed and not wholly built is as good as not begun.
+        for (let i = h.objectAt - (items > 0 ? 1 : 0); i < h.objects.length; i++) drop(h, h.objects[i]);
+        left -= items + objects;
+        // Its items out of the count with the one it holds while it may list more: only what is in flight is waited for.
+        h.job.left -= items;
+        done(h.job);
+      }
+      line.length = 0;
+    }
+    settleIdle();
   };
 
   const compiled = (): Promise<void> =>
     new Promise<void>((res) => {
-      if (head >= queue.length && inFlight === 0 && !running) res();
+      if (idle()) res();
       else idleWaiters.push(res);
     });
 
@@ -627,19 +852,23 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     return wait.length ? Promise.all(wait).then(() => undefined) : Promise.resolve();
   };
 
-  // Pass 1, wave 1 (the landing log, `pipeLedger.ts`): the queue read in numbers and, by reference into the caller's kept
-  // slots, the names of the items listed and not yet built; once an arrival, at its thirtieth second.
+  // Pass 1, wave 1 (the landing log, `pipeLedger.ts`): what waits read in numbers and, by reference into the caller's kept
+  // slots, the names of its materials; once an arrival, at its thirtieth second.
   const queuedNames = (out: string[]): number => {
     let k = 0;
-    for (let i = head; i < queue.length && k < out.length; i++) {
-      const it = queue[i];
-      if (!it) continue;
-      const m = it.a[1];
-      out[k++] = m?.name || m?.type || '?';
+    const put = (m: Any): void => {
+      const one = Array.isArray(m) ? m[0] : m;
+      if (k < out.length) out[k++] = one?.name || one?.type || '?';
+    };
+    for (const line of [lines.now, lines.outright, lines.rooms, lines.street]) {
+      for (const h of line) {
+        for (let i = h.itemAt; i < h.items.length && k < out.length; i++) put(h.items[i].a[1]);
+        for (let i = h.objectAt; i < h.objects.length && k < out.length; i++) put((h.objects[i] as Any).material);
+      }
     }
     return k;
   };
-  return { compile, compiled, mark, since, pending: () => ({ items: queue.length - head, inFlight }), pendingItems: () => queue.length - head, inFlightNow: () => inFlight, queuedNames };
+  return { compile, handOver, letGo, compiled, mark, since, pending: () => ({ items: left, inFlight }), pendingItems: () => left, inFlightNow: () => inFlight, queuedNames };
 }
 
 /** The sun's layer: a pass whose camera sees it draws with the sun, and three draws the sun's maps in it. */

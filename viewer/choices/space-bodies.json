@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "savedAt": "2026-12-07T20:58:25.889Z",
+  "savedAt": "2026-12-08T16:50:12.398Z",
   "looks": {
     "naboo": {
       "name": "Naboo",
@@ -60200,14 +60200,12 @@
             "kind": "moon",
             "name": "Ghomrassen",
             "parent": "tatooine",
-            "places": [
-              "tatooine:moon"
-            ],
+            "places": [],
             "look": "ph:tatoo-ghomrassen",
             "drawn": true,
             "period": 29,
             "radius": 0.002189,
-            "tilt": 4,
+            "tilt": 11,
             "node": 0,
             "start": 150,
             "size": null,
@@ -60230,15 +60228,13 @@
             "kind": "moon",
             "name": "Guermessa",
             "parent": "tatooine",
-            "places": [
-              "tatooine:moon2"
-            ],
+            "places": [],
             "look": "ph:tatoo-guermessa",
             "drawn": true,
             "period": 41,
             "radius": 0.002757,
-            "tilt": 6,
-            "node": 120,
+            "tilt": -30.5,
+            "node": 116,
             "start": 40,
             "size": null,
             "sizes": {},
@@ -60260,15 +60256,13 @@
             "kind": "moon",
             "name": "Chenini",
             "parent": "tatooine",
-            "places": [
-              "tatooine:celestial:cels_moon_earthy01"
-            ],
+            "places": [],
             "look": "ph:tatoo-chenini",
             "drawn": true,
             "period": 13,
             "radius": 0.001282,
-            "tilt": 3,
-            "node": -120,
+            "tilt": 48,
+            "node": -62,
             "start": -90,
             "size": null,
             "sizes": {},
@@ -60371,9 +60365,7 @@
             "members": [
               {
                 "name": "First of four (unnamed)",
-                "places": [
-                  "tatooine:moon"
-                ],
+                "places": [],
                 "look": null,
                 "along": 0,
                 "across": 0,
@@ -60381,9 +60373,7 @@
               },
               {
                 "name": "Second of four (unnamed)",
-                "places": [
-                  "tatooine:moon"
-                ],
+                "places": [],
                 "look": null,
                 "along": 1,
                 "across": 0,
@@ -60391,9 +60381,7 @@
               },
               {
                 "name": "Third of four (unnamed)",
-                "places": [
-                  "tatooine:moon"
-                ],
+                "places": [],
                 "look": null,
                 "along": -1,
                 "across": 0,
@@ -60401,9 +60389,7 @@
               },
               {
                 "name": "Fourth of four (unnamed)",
-                "places": [
-                  "tatooine:moon"
-                ],
+                "places": [],
                 "look": null,
                 "along": 0,
                 "across": 1,
@@ -60465,7 +60451,10 @@
           }
         ],
         "hide": [
-          "tatooine:nightsky"
+          "tatooine:nightsky",
+          "tatooine:moon2",
+          "tatooine:celestial:cels_moon_earthy01",
+          "tatooine:moon"
         ]
       }
     },
@@ -60543,10 +60532,8 @@
             "kind": "moon",
             "name": "Rori",
             "parent": "naboo",
-            "places": [
-              "naboo:moon"
-            ],
-            "look": "generated:twin-rori-ground",
+            "places": [],
+            "look": "generated:twin-rori",
             "drawn": true,
             "period": 18,
             "radius": 0.001845,
@@ -60574,7 +60561,6 @@
             "name": "Ohma-D'un",
             "parent": "naboo",
             "places": [
-              "naboo:moon2",
               "rori:moon"
             ],
             "look": "ph:naboo-ohma",
@@ -60605,7 +60591,6 @@
             "name": "Third moon (unnamed in Legends; canon: Veruna)",
             "parent": "naboo",
             "places": [
-              "naboo:celestial:cels_moon_mercury",
               "rori:celestial:moon_single"
             ],
             "look": "ph:naboo-third",
@@ -60616,12 +60601,14 @@
             "node": -100,
             "start": -80,
             "size": null,
-            "sizes": {},
-            "spinHours": 0,
+            "sizes": {
+              "naboo": 2.2
+            },
+            "spinHours": 5.998,
             "axialTilt": 0,
             "brightness": 1,
             "colour": "#8a8780",
-            "locked": true,
+            "locked": false,
             "wobble": 0,
             "follows": null,
             "share": 0.5,
@@ -60694,7 +60681,11 @@
             "note": ""
           }
         ],
-        "hide": []
+        "hide": [
+          "naboo:celestial:cels_moon_mercury",
+          "naboo:moon2",
+          "naboo:moon"
+        ]
       }
     },
     "corell": {
