@@ -13639,6 +13639,8 @@ class App {
     this.world.serverHoldsWorld = () => this.serverHoldsHere();
     // An arrival on a world with states (Restuss) waits a moment for a saved server's hail first (`worldStatesHere`).
     this.world.worldStatesReady = () => this.worldStatesHere();
+    // A world left takes its copy of the props pack with it, whichever way it is left (`World.unload`).
+    this.world.releaseProps = () => this.props.release((p) => this.world.releaseGuest(p));
     // Each world's height edits (Map-maker II, `public/placements/heights/<world>.json`), fetched as its load begins and
     // laid over the ground before it is made (`World.askHeights`).
     this.world.heightsSource = (pack, kind) => this.fetchHeights(pack, kind);
@@ -20788,8 +20790,7 @@ class App {
         this.personalWorld = placesFor;
         if (this.homesKeeper === 'local') void this.standLocalHomes();
       }
-      // What this world stands for every player, after `enterPlaced`, which lets the last world's copy of
-      // the props pack go before anything of this world's is stood from it.
+      // What this world stands for every player.
       dressing = this.standDressing(dressingPack, dressingGen);
       // And the chairs and tables of ours under the people the data sits down, once the dressing is filed
       // (bounded), since the seats are planned round what stands and a permanent chair is a chair.
@@ -27619,10 +27620,6 @@ class App {
    */
   private async enterPlaced(pack: string): Promise<void> {
     placedProps.leave();
-    // The last world's copy of the props pack goes with the last world: its materials joined that
-    // world's cascades and the portal renderer's set, which hold them strongly, so it is let go through
-    // the world's own hand for a guest, which takes them out of both before it disposes the pack.
-    this.props.release((p) => this.world.releaseGuest(p));
     // The catalogue only where there is something to stand -- this machine's rows, or the server's -- and
     // the world always.
     if ((this.placedStore().get(propsKey(pack)) || keptProps.rows.size) && !this.props.loaded) {
@@ -27654,8 +27651,8 @@ class App {
   /** A server saved in this browser that a session's first world will connect to once its loading screen is done. */
   private relayAsked = false;
   /**
-   * The world this player's own things may be stood in now, or '' while one is arriving: set once the arrival
-   * has let the last world's props pack go (`enterPlaced`), so nothing of the next is stood out of the last.
+   * The world this player's own things may be stood in now, or '' while one is arriving: set once the arrival has
+   * handed the store the world it came to (`enterPlaced`), so nothing is stood before there is a world to put it in.
    */
   private personalWorld = '';
 

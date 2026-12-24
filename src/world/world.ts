@@ -766,6 +766,11 @@ export class World {
    */
   worldStatesReady: (() => Promise<void>) | null = null;
   /**
+   * Set by the game: this world's copy of the props pack, which the game's own catalogue holds (`PropCatalogue.release`),
+   * let go. Called as a world is left, beside the guests the world holds itself, so nothing of it stands beside the next.
+   */
+  releaseProps: (() => void) | null = null;
+  /**
    * The states block of the world this arrival is for, set before its wait (`worldStatesReady`) and kept: what the game's
    * wait asks whether any key is one a server keeps (`serverKeptIn`), since a world whose only states are the holidays'
    * waits on no server's word.
@@ -3266,6 +3271,8 @@ export class World {
     this.furniturePack = null;
     // The owner's own imported models (Map-maker II's tenth wave), through the same hand; asked again by the next world's rows.
     this.releaseImports();
+    // And the props catalogue's copy of its pack, the one guest the world does not hold itself.
+    this.releaseProps?.();
     this.interiorsFile = null;
     this.interiorsReport = null;
     this.placeStandIn = null;

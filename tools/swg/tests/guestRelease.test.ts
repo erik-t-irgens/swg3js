@@ -50,8 +50,21 @@ function body(src: string, signature: string): string {
   const release = body(catalogue, '  release(releaseGuest: (pack: AssetPack) => void): void {');
   ok(release.includes('if (this.assets) releaseGuest(this.assets);'), 'the props catalogue hands its world copy to the hand it is given');
   ok(!release.includes('.dispose()'), 'and disposes nothing itself');
-  ok(main.includes('this.props.release((p) => this.world.releaseGuest(p));'), 'and the game hands it the world\'s releaseGuest');
-  ok(!/this\.props\.release\(\)/.test(main), 'with no call left that would dispose it alone');
+  ok(main.includes('this.world.releaseProps = () => this.props.release((p) => this.world.releaseGuest(p));'), 'and the game hands it the world\'s releaseGuest');
+  ok(main.split('this.props.release(').length === 2, 'in one place alone');
+}
+
+// One order for every world left, whichever way (a travel, a jump, the select screen, a captured place): `load` and `leave`
+// both unload first, and the unload lets go of every pack that stood in the world before the next world's is asked for. The
+// props catalogue's, which the game holds, went only once the next world's pack was in, and never on the way to the select
+// screen, so its models stood beside the next world's.
+{
+  const load = body(world, '  load(planet: PlanetDef, packId = packIdOf(planet)): void {');
+  ok(load.split('\n')[1].trim() === 'this.unload();', 'a world loaded lets the one before go first of all');
+  ok(body(world, '  leave(): void {').includes('this.unload();'), 'and so does the way back to the select screen');
+  const unload = body(world, '  private unload(): void {');
+  const at = ['this.rowLooks.clear();', 'this.doors.unload();', 'this.pack?.dispose();', 'this.housePack?.then((p) => this.releaseGuest(p))', 'this.releaseGuest(g);', 'this.releaseGuest(this.furniturePack);', 'this.releaseImports();', 'this.releaseProps?.();', 'surfaces.sweep();'].map((s) => unload.indexOf(s));
+  ok(at.every((n, i) => n > (i ? at[i - 1] : 0)), "the unload lets go of the rows' looks, the doors, the world's own pack and every guest, the props pack among them, and sweeps what no material joined last");
 }
 
 console.log(`\n${checks} checks passed`);

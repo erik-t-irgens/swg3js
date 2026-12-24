@@ -3,6 +3,7 @@ import { isReflective, registerReflective } from './envmap.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { surfaces } from './surfaces.ts';
 import { SharedImages } from './sharedImages.ts';
+import { texturesOf } from './mobiles/lookShare.ts';
 import { drawnLevels } from './lodLevels.ts';
 import { mergeFloraCollision, modelExtentOf, type FloraCollision } from './floraCollision.ts';
 import { DOORS_PACK_VERSION, type DoorsFile } from './doorMath.ts';
@@ -709,21 +710,20 @@ export class AssetPack {
             const mats = Array.isArray(o.material) ? o.material : [o.material];
             for (let i = 0; i < mats.length; i++) {
               let m = mats[i];
-              if (isReflective(m)) registerReflective(m);
               // Interior cells get their own material instances: the portal renderer stencils them apart from the shell.
               if (cell > 0 && !m.userData.interior) {
                 const original = m;
                 m = m.clone();
                 m.userData.interior = true;
-                // The copy joins the registry as the original did. Left out, it kept whatever reflection
-                // map the original had when it was cloned -- none at all when the sky had not been
-                // captured yet, and a freed one once an old capture is let go of. It takes the original's
-                // own strength, not the one the registry has since written into the original's field.
+                // The copy alone joins the reflections' registry, which holds what it is given until that is disposed:
+                // the original joins where the shell wears it, and one no piece wears would never leave it, nor would
+                // its pictures. The copy takes the original's own strength, not the one the registry has written into
+                // the original's field where that has joined.
                 if (isReflective(m)) registerReflective(m, original as THREE.MeshStandardMaterial);
                 mats[i] = m;
                 if (Array.isArray(o.material)) o.material[i] = m;
                 else o.material = m;
-              }
+              } else if (isReflective(m)) registerReflective(m);
               primitives.push({ geometry: o.geometry, material: m, cell });
             }
             // A placed object never morphs: it stands at its default shape. A geometry that came
@@ -852,28 +852,31 @@ export class AssetPack {
     return out;
   }
 
+  /**
+   * The pack let go: every model's geometry, materials and pictures, and a model still loading when it lands. A material's
+   * dispose frees no picture, and one only dropped waits on the card, and decoded in the page, for the garbage collector,
+   * which has the next world to make room for by then: an imports folder's go with the list that holds them, any other
+   * pack's here, off the card and their decoded copies closed.
+   */
   dispose(): void {
+    const pictures = this.images ? null : new Set<THREE.Texture>();
     for (const p of this.cache.values()) {
       void p.then((m) => {
-        for (const prim of m.primitives) {
+        for (const prim of [...m.primitives, ...lowerLevels(m).flatMap((lv) => lv.primitives), ...(m.colliderOnly ?? [])]) {
+          if (pictures) texturesOf(prim.material, pictures);
           prim.geometry.dispose();
           prim.material.dispose();
         }
-        for (const lv of lowerLevels(m)) {
-          for (const prim of lv.primitives) {
-            prim.geometry.dispose();
-            prim.material.dispose();
-          }
+        if (!pictures) return;
+        for (const t of pictures) {
+          t.dispose();
+          (t.image as Partial<ImageBitmap> | null)?.close?.();
         }
-        for (const prim of m.colliderOnly ?? []) {
-          prim.geometry.dispose();
-          prim.material.dispose();
-        }
+        pictures.clear();
       }).catch(() => undefined);
     }
     this.cache.clear();
     this.ready.clear();
-    // A material's dispose frees no texture: an imports folder's are let go by the list that holds them.
     this.images?.dispose();
   }
 }

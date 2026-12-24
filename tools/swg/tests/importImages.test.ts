@@ -28,6 +28,7 @@ import { cardPerObject } from '../../../src/core/gpu/gpuCard.ts';
 import { smallPictureOf } from '../../../src/world/sharedImages.ts';
 import { RowMaterials } from '../../../src/world/rowMaterials.ts';
 import { surfaces } from '../../../src/world/surfaces.ts';
+import { reflectiveCount } from '../../../src/world/envmap.ts';
 
 let checks = 0;
 function ok(cond: boolean, what: string): void {
@@ -133,8 +134,9 @@ const MADE: Record<string, Buffer> = {
     materials: [wears('a', 0, { at: { offset: [0.25, 0] } }), wears('b', 0, { at: { offset: [0.5, 0] } }), wears('c', 0, { at: { offset: [0.25, 0] } }), wears('d', 0, { at: { rotation: 0.5 } }), wears('e', 0, { at: { scale: [2, 2] } }), wears('f', 0)],
     pieces: pieces(0, 1, 2, 3, 4, 5),
   }),
-  // A house whose outside and room wear one material; a model with a lower level and a collider-only piece.
-  'house.glb': made({ pictures: [P1], textures: [0], materials: [wears('wall', 0)], pieces: [{ node: 'cell:0:exterior', material: 0 }, { node: 'cell:1:room', material: 0 }] }),
+  // A house whose outside and room wear one material, the room another besides; a model with a lower level and a collider-only
+  // piece.
+  'house.glb': made({ pictures: [P1], textures: [0], materials: [wears('wall', 0), wears('plaster', 0)], pieces: [{ node: 'cell:0:exterior', material: 0 }, { node: 'cell:1:room', material: 0 }, { node: 'cell:1:other', material: 1 }] }),
   'lower.glb': made({
     pictures: [P1],
     textures: [0, 0, 0],
@@ -152,6 +154,7 @@ const folder = (dir: string, planet: string, files: Record<string, Buffer>): voi
 folder(join('site', 'imports-private'), 'imported', FILES);
 folder(join('site', 'assets-private', 'conv'), 'conv', FILES);
 folder(join('site', 'imports-made'), 'imported', MADE);
+folder(join('site', 'assets-private', 'conv_made'), 'conv_made', MADE);
 // The third folder: the second's, and a file whose second picture the decoder can be held at.
 folder(join('site', 'imports-later'), 'imported', { ...MADE, 'held.glb': made({ pictures: [P1, P4], textures: [0, 1], materials: [wears('wall', 0), wears('sign', 1)], pieces: pieces(0, 1) }) });
 
@@ -318,7 +321,7 @@ try {
   ok(s[0] !== s[1] && s[0] === s[2] && s[0].offset.x === 0.25 && s[1].offset.x === 0.5, 'two offsets are two textures, two equal offsets one');
   ok(new Set(s).size === 5 && s[3].rotation === 0.5 && s[4].repeat.x === 2 && s[5] === wall, 'a turned one and a scaled one are their own, and the one as it is wears the shared one');
   // A room's copy of a material, a lower level and a collider-only piece.
-  ok(m.house.primitives.length === 2 && mat(m.house, 0) !== mat(m.house, 1) && mat(m.house, 1).userData.interior === true, "a room's piece wears a copy of its own of the material");
+  ok(m.house.primitives.length === 3 && mat(m.house, 0) !== mat(m.house, 1) && mat(m.house, 1).userData.interior === true, "a room's piece wears a copy of its own of the material");
   ok(map(m.house, 0) === wall && map(m.house, 1) === wall, "and the room's copy and its original hold the same shared texture");
   const low = lowerLevels(m.lower)[0]?.primitives[0].material as THREE.MeshStandardMaterial | undefined;
   const solid = m.lower.colliderOnly?.[0].material as THREE.MeshStandardMaterial | undefined;
@@ -373,7 +376,29 @@ try {
   await settled();
   ok(card.on.size === 1, 'and that load goes as the first did');
 
-  // ---------------------------------------------------------------- 6. the decoded copy let go once the card has it
+  // ---------------------------------------------------------------- 6. a converted pack left: gone with its world, not when the collector comes by
+  conv!.dispose();
+  await settled();
+  ok(card.on.size === 0, "a converted pack let go, its pictures are off the card before the next world's come");
+  {
+    const registered = reflectiveCount();
+    const from = bitmaps.length;
+    const left = await AssetPack.load('conv_made', SITE, { layout: false });
+    const stood: LoadedModel[] = [];
+    for (const id of ['wall', 'wall_2', 'house', 'lower', 'detail']) stood.push(await left!.model(id));
+    const screen = new Card();
+    screen.draw(stood.flatMap(materialsOf));
+    const worn = new Set(stood.flatMap(materialsOf)).size;
+    ok(reflectiveCount() - registered === worn, `the reflections' registry holds the materials its models wear and no other, a room's copy without the one it was copied from (${reflectiveCount() - registered} for ${worn})`);
+    const coming = left!.model('shifted');
+    left!.dispose();
+    await coming;
+    await settled();
+    const [on, open, still] = [screen.on.size, bitmaps.slice(from).filter((b) => b.open).length, reflectiveCount() - registered];
+    ok(on === 0 && open === 0 && still === 0, `let go, nothing of it is on the card, decoded in the page or registered, a model that was still loading among it (${on}, ${open}, ${still})`);
+  }
+
+  // ---------------------------------------------------------------- 7. the decoded copy let go once the card has it
   const doc = globalThis as unknown as { document?: unknown };
   const hadDocument = doc.document;
   const small: { drawn: Bitmap | null; whole: boolean }[] = [];
