@@ -1,11 +1,12 @@
-// The haze volume made again at a test size with no draw left binding the old one (small fixes 1's haze dials, the fix of 19 Dec:
-// `src/core/gpu/swapTexture.ts`, `src/sky/air/airTables.ts`' `swapVolume`). Three's `Storage3DTexture.setSize` destroyed the volume
-// in place, and a classic see-through material three refreshes only in part (the sea's) kept binding it: every submit of the
-// scene's pass failed. The game's `rebindTexture` is run here over three's own binding classes (a texture binding and a sampler
-// binding as a fog node's read makes them, a compute's store) and a stand-in of three's texture records and backend; the GPU path
-// itself is only a browser's (the fix's PC proof), so `airTables.ts`' swap is held as text; and every method of three's the swap
-// stands on is held to its text in the installed three by a recorded hash, as `gpuPatches.test.ts` holds the patches', so an
-// upgrade that moves one fails here, naming it.
+// Textures made again in play with no draw left binding an old one (`src/core/gpu/swapTexture.ts`), run over three's own binding
+// classes with the card alone a stand-in:
+//
+//   1. another texture in the old one's place, as the haze volume at another size (`airTables.ts`' `swapVolume`): every group that
+//      held the old one, a sampled read's or a compute's store, draws with the new one, though three never refreshes it
+//   2. the same after a page resize has emptied a group's other binding: nothing throws, that group is left for three to make
+//   3. several textures made again where they stand, as the sun's three shadow maps (its own half is `gpuShadowResize.test.ts`)
+//   4. the haze's swap held as text (its card half is only a browser's), and every method of three's the swap stands on held to
+//      its text in the installed three by a recorded hash, so an upgrade that moves one fails here, naming it
 //
 // Run: node tools/swg/tests/swapTexture.test.ts   (print the hashes as they stand: add --print)
 import assert from 'node:assert/strict';
@@ -19,11 +20,14 @@ import { NodeSampledTexture3D } from 'three/src/renderers/common/nodes/NodeSampl
 import NodeSampler from 'three/src/renderers/common/nodes/NodeSampler.js';
 import BindGroup from 'three/src/renderers/common/BindGroup.js';
 import Bindings from 'three/src/renderers/common/Bindings.js';
+import Textures from 'three/src/renderers/common/Textures.js';
 import WebGPUBindingUtils from 'three/src/renderers/webgpu/utils/WebGPUBindingUtils.js';
-import { HELD_SWEEP_EVERY, HeldNodes, rebindTexture } from '../../../src/core/gpu/swapTexture.ts';
+import { HELD_SWEEP_EVERY, HeldNodes, rebindTextures } from '../../../src/core/gpu/swapTexture.ts';
 import { withFault } from './atBase.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Rebind = typeof rebindTextures;
+const SWAP = 'src/core/gpu/swapTexture.ts';
 
 // The held nodes' sweep needs the collector: this file runs itself with `--expose-gc` and `--held` (below), prints one line and
 // stops there.
@@ -138,7 +142,7 @@ const ok = (cond: unknown, msg: string): void => {
   // `swapVolume`'s order: the nodes handed the new volume first.
   fogNode.value = vol;
   storeNode.value = vol;
-  const said = rebindTexture(renderer, old, vol);
+  const said = rebindTextures(renderer, [old], () => [vol]);
   ok(said !== null && said.groups === 2 && said.bindings === 3, `the two groups holding the old volume made again, three bindings moved (${JSON.stringify(said)})`);
   ok(fogTex.texture === vol && fogSmp.texture === vol && store.texture === vol, 'every binding that held the old volume holds the new one');
   ok(otherTex.texture === other, 'a binding of another texture is left as it was');
@@ -155,10 +159,14 @@ const ok = (cond: unknown, msg: string): void => {
   unseenNode.value = vol;
   ok(unseen.update() === true && unseen.texture === vol, "a binding of a group three never listed (made, never updated) finds its node's new volume at its first update: three's own rule");
   ok(data.has(old), 'the old volume is not let go here: the caller disposes it after');
-  // Where three's records are out of reach nothing is touched, and a texture three never made moves nothing.
-  ok(rebindTexture({ backend: renderer.backend }, old, vol) === null && rebindTexture({ _textures: textures }, old, vol) === null, 'a renderer without the records or the maker answers null');
+  // Where three's records are out of reach no group is touched, though the new texture is still made; and one three never made moves nothing.
+  let called = 0;
+  const make = (): Any[] => (called++, [vol]);
+  const groupsBefore = remade.length;
+  ok(rebindTextures({ backend: renderer.backend }, [old], make) === null && rebindTextures({ _textures: textures }, [old], make) === null && rebindTextures(null, [old], make) === null, 'a renderer without the records or the maker answers null');
+  ok(called === 3 && remade.length === groupsBefore, 'and the new texture is made all the same, once a call, with no group touched');
   const never = new Storage3DTexture(4, 4, 4);
-  const none = rebindTexture(renderer, never, vol);
+  const none = rebindTextures(renderer, [never], () => [vol]);
   ok(none !== null && none.groups === 0 && none.bindings === 0, 'a texture three holds no record of moves nothing');
 }
 
@@ -169,7 +177,7 @@ const ok = (cond: unknown, msg: string): void => {
 {
   const page = (w: number): Any => new Storage3DTexture(w, 32, 1);
   /** The world as a haze dial finds it after a resize, the swap run by `rebind`: what each group is made of after, and what three made next. */
-  const swapAfterResize = (rebind: typeof rebindTexture, times = 1): { threw: boolean; said: Any; sea: Any[]; half: Any[]; halfTex: Any; vol: Any; later: Any[]; mended: Any[]; newPage: Any } => {
+  const swapAfterResize = (rebind: Rebind, times = 1): { threw: boolean; said: Any; sea: Any[]; half: Any[]; halfTex: Any; vol: Any; later: Any[]; mended: Any[]; newPage: Any } => {
     const old = new Storage3DTexture(32, 32, 32);
     let vol: Any = old;
     const oldPage = page(1920);
@@ -224,7 +232,7 @@ const ok = (cond: unknown, msg: string): void => {
       seaVol.value = vol;
       halfVol.value = vol;
       try {
-        said = rebind({ _textures: textures, backend }, was, vol);
+        said = rebind({ _textures: textures, backend }, [was], () => [vol]);
       } catch {
         threw = true;
       }
@@ -244,21 +252,96 @@ const ok = (cond: unknown, msg: string): void => {
     }
     return { threw, said, sea: seaNow, half: halfWas, halfTex, vol, later: laterNow, mended: cardOf(half).group.entries, newPage };
   };
-  const r = swapAfterResize(rebindTexture);
+  const r = swapAfterResize(rebindTextures);
   ok(!r.threw && r.said !== null && r.said.groups === 1 && r.said.left === 1 && r.said.bindings === 4, `after a resize the swap does not throw: the whole group made again, the one with an emptied binding left (${JSON.stringify(r.said)})`);
-  ok(r.sea.length === 2 && r.sea[0] === r.vol, 'the group three refreshes only in part binds the new volume at its very next draw (the black scene of 19 December)');
+  ok(r.sea.length === 2 && r.sea[0] === r.vol, 'the group three refreshes only in part binds the new volume at its very next draw');
   ok(r.halfTex === r.vol, 'the group left has the new volume in its binding, so the old one can be let go');
   ok(r.mended.length === 4 && r.mended[0] === r.vol && r.mended[2] === r.newPage, "and three makes it whole at its next draw, over the new volume and the page's new picture");
   ok(r.later.length === 2, 'and a group made after the swap is made of its own bindings alone');
   // The group left is listed under the new volume like the rest, so the dial's next move finds it still.
-  const twice = swapAfterResize(rebindTexture, 2);
+  const twice = swapAfterResize(rebindTextures, 2);
   ok(!twice.threw && twice.said.left === 1 && twice.halfTex === twice.vol && twice.mended[0] === twice.vol, 'a dial moved twice before the group is drawn hands it the last volume, never the one between');
-  const { rebindTexture: unlisted } = await withFault<{ rebindTexture: typeof rebindTexture }>('src/core/gpu/swapTexture.ts', 'if (listed) listed.add(group);', 'if (listed && !emptied) listed.add(group);');
+  const { rebindTextures: unlisted } = await withFault<{ rebindTextures: Rebind }>(SWAP, 'textures.get(made[k]).bindGroups.add(group);', 'if (!group.bindings.some((o: Any) => o.isSampler === true && o.texture === null)) textures.get(made[k]).bindGroups.add(group);');
   const missed = swapAfterResize(unlisted, 2);
   ok(missed.said.left === 0 && missed.halfTex !== missed.vol, "the check catches the group left out of the new volume's list: the second move passes it by");
-  const { rebindTexture: bad } = await withFault<{ rebindTexture: typeof rebindTexture }>('src/core/gpu/swapTexture.ts', 'b.texture === null) emptied = true;', 'b.texture === null) emptied = false;');
+  const { rebindTextures: bad } = await withFault<{ rebindTextures: Rebind }>(SWAP, 'b.isSampler === true && b.texture === null)) {', 'b.isSampler === true && b.texture === null) && false) {');
   const f = swapAfterResize(bad);
   ok(f.threw && f.later.length > 2, `the check catches the group made again with its binding empty: three throws, and the next group is made of ${f.later.length} entries where it has two`);
+}
+
+// ---------------------------------------------------------------- made again where they stand, several at once
+// The sun's three shadow maps at another size: the same textures, each let go and made again. Three's own records, bindings and
+// bind group maker, the card alone a stand-in, so what three empties and forgets is three's own doing.
+{
+  const remakeInPlace = (rebind: Rebind): Any => {
+    const card = new WeakMap<object, Any>();
+    const cardOf = (o: object): Any => card.get(o) ?? card.set(o, {}).get(o);
+    const dead = new Set<Any>();
+    const madeOf = new Map<Any, number>();
+    const maker = new WebGPUBindingUtils({ device: { createBindGroup: (d: Any) => ({ entries: d.entries.map((e: Any) => e.resource) }) }, get: cardOf } as Any);
+    const backend: Any = {
+      get: cardOf,
+      createTexture: (t: Any) => {
+        const picture = { of: t, width: t.image.width };
+        cardOf(t).texture = { width: t.image.width, height: t.image.height, depthOrArrayLayers: t.image.depth, mipLevelCount: 1, createView: () => picture, picture };
+      },
+      destroyTexture: (t: Any) => (dead.add(cardOf(t).texture.picture), card.delete(t)),
+      updateSampler: (b: Any) => ((cardOf(b).sampler = 'a sampler'), 'the one key'),
+      destroySampler: (b: Any) => card.delete(b),
+      updateBindings: (g: Any) => {
+        madeOf.set(g, (madeOf.get(g) ?? 0) + 1);
+        cardOf(g).group = maker.createBindGroup(g, {} as Any);
+      },
+    };
+    const textures: Any = new Textures({} as Any, backend, { createTexture() {}, destroyTexture() {}, updateTexture() {}, memory: {} } as Any);
+    const three: Any = new Bindings(backend, { updateGroup: () => true } as Any, textures, null as Any, {} as Any, null as Any);
+    const maps: Any[] = [0, 1, 2].map(() => new Storage3DTexture(2048, 2048, 1));
+    const page: Any = new Storage3DTexture(1920, 1080, 1);
+    const nextPage = new Storage3DTexture(2560, 1440, 1);
+    const pageNode = { value: page };
+    const bind = (name: string, node: Any): Any[] => [new NodeSampledTexture3D(name, node, null as Any), new NodeSampler(`${name}_sampler`, node, null as Any)];
+    const lit = new BindGroup('object', maps.flatMap((m, i) => bind(`map${i}`, { value: m })), 1);
+    const one = new BindGroup('object', bind('map1', { value: maps[1] }), 1);
+    const half = new BindGroup('object', [...bind('map2', { value: maps[2] }), ...bind('depth', pageNode)], 1);
+    const groups = [lit, one, half];
+    for (const g of groups) three._update(g, [g]);
+    page.dispose();
+    madeOf.clear();
+    let makes = 0;
+    const move = (w: number): Any =>
+      rebind({ _textures: textures, backend }, maps, () => {
+        makes++;
+        for (const m of maps) {
+          m.image.width = m.image.height = w;
+          m.dispose();
+        }
+        return maps;
+      });
+    const holdsDead = (g: Any): boolean => cardOf(g).group.entries.some((e: Any) => dead.has(e));
+    const said = move(4096);
+    const once = { makes, lit: madeOf.get(lit) ?? 0, one: madeOf.get(one) ?? 0, half: madeOf.get(half) ?? 0, litDead: holdsDead(lit), oneDead: holdsDead(one), widths: cardOf(lit).group.entries.filter((e: Any) => e.of).map((e: Any) => e.width) };
+    const listed = maps.map((m) => (textures.has(m) ? textures.get(m).bindGroups?.size : 0));
+    const again = move(2048);
+    const back = { litDead: holdsDead(lit), oneDead: holdsDead(one), halfTex: (half.bindings as Any[])[0].texture };
+    // Three's next full update of a group made here finds nothing to do; the one left it makes whole.
+    madeOf.clear();
+    three._update(lit, [lit]);
+    const asked = madeOf.get(lit) ?? 0;
+    pageNode.value = nextPage;
+    three._update(half, [half]);
+    return { said, again, once, listed, back, asked, halfDead: holdsDead(half), halfWidths: cardOf(half).group.entries.filter((e: Any) => e.of).map((e: Any) => e.width), maps };
+  };
+  const r = remakeInPlace(rebindTextures);
+  ok(r.said?.groups === 2 && r.said.left === 1 && r.said.bindings === 10 && r.once.makes === 1, `three textures made again where they stand, in one go: every group that held one found, though three had emptied their bindings (${JSON.stringify(r.said)})`);
+  ok(!r.once.litDead && !r.once.oneDead && r.once.widths.join() === '4096,4096,4096', 'no group binds a picture let go, and the one over all three binds the three new ones');
+  ok(r.once.lit === 1 && r.once.one === 1 && r.once.half === 0, 'each group is made again once, however many of the textures it holds; the one a page resize emptied is left for three');
+  ok(r.listed.join() === '1,2,2' && r.again?.groups === 2 && r.again.left === 1 && !r.back.litDead && !r.back.oneDead && r.back.halfTex === r.maps[2], 'and each is listed under the new textures, so a second move, back again, finds them all with nothing drawn between');
+  ok(r.asked === 0, "three's own next full update of a group made here has nothing to make");
+  ok(!r.halfDead && r.halfWidths.join() === '2048,2560', "and makes the group left whole over the new map and the page's new picture");
+  // The maps made again first, with nothing noted of who held them.
+  const { rebindTextures: late } = await withFault<{ rebindTextures: Rebind }>(SWAP, '  if (reached) {\n', '  if (reached) {\n    make();\n');
+  const l = remakeInPlace(late);
+  ok(l.said.groups === 0 && l.once.litDead && l.once.oneDead, 'the check catches the holders looked for after the old textures are gone: none is found, and both groups go on binding pictures let go');
 }
 
 // ---------------------------------------------------------------- the haze's swap, as text (its GPU path is a browser's)
@@ -269,7 +352,7 @@ const ok = (cond: unknown, msg: string): void => {
   ok(apply.includes('this.swapVolume(n.cols, n.rows, n.slices);') && !apply.includes('setSize'), "a test size makes the volume again through `swapVolume`, never three's `setSize`");
   const swap = src.slice(src.indexOf('  private swapVolume('), src.indexOf('  async warm('));
   const at = (s: string): number => swap.indexOf(s);
-  ok(at('const vol = newVolume(w, h, d);') > 0 && at('this.volumeNodes.setAll(vol);') > at('const vol = newVolume') && at('rebindTexture(this.renderer, old, vol)') > at('this.volumeNodes.setAll(vol);') && at('bundles.relight()') > at('rebindTexture(') && at('old.dispose()') > at('bundles.relight()'), 'the swap: a new volume, every kept node handed it, the groups made again, the bundles recorded again, and only then the old one let go');
+  ok(at('const vol = newVolume(w, h, d);') > 0 && at('this.volumeNodes.setAll(vol);') > at('const vol = newVolume') && at('rebindTextures(this.renderer, [old], () => [vol])') > at('this.volumeNodes.setAll(vol);') && at('bundles.relight()') > at('rebindTextures(') && at('old.dispose()') > at('bundles.relight()'), 'the swap: a new volume, every kept node handed it, the groups made again, the bundles recorded again, and only then the old one let go');
   ok(src.includes('private readonly volumeNodes = new HeldNodes();') && /keepVolumeNode<N>\(node: N\): N \{\n {4}return this\.volumeNodes\.keep\(node\);\n {2}\}/.test(src) && !/new WeakRef\(/.test(src), "the volume's nodes are held by `HeldNodes` (its refs of nodes gone swept as nodes are added), never by a set of its own");
   ok(/if \(rebound !== null\) old\.dispose\(\);/.test(swap), "the old volume is kept where three's records were out of reach");
   // Every node made over the volume is kept: the reader's, the compute's store and the probe's, each read of `texture3D` and
@@ -299,17 +382,23 @@ const ok = (cond: unknown, msg: string): void => {
 // ---------------------------------------------------------------- three's methods the swap stands on, to their text
 // (`gpuPatches.test.ts`' rule: a method is its class's line from `\t<name>(` to the class's next `\t}`, in the build the game loads.)
 const RECORDED: Record<string, string> = {
+  'three.core.js RenderTarget.setSize': '3a95441e232ac522',
+  'three.webgpu.js Textures._destroyRenderTarget': '4e368e98cba894d1',
   'three.webgpu.js Textures._destroyTexture': '53ef1a8382fa00f5',
+  'three.webgpu.js Textures.updateRenderTarget': '16f193ea69ded7e0',
   'three.webgpu.js Textures.updateTexture': '2b25781f5d12fdb3',
   'three.webgpu.js Textures.updateSampler': 'cf5da46db790430a',
   'three.webgpu.js Bindings._update': '8bca54d8bbdca6dc',
   'three.webgpu.js Sampler.update': '47b76871f1ec1ceb',
   'three.webgpu.js Sampler.reset': 'aca21e1a0bd62ec0',
+  'three.webgpu.js Sampler.release': '0f5cd947813f5db6',
   'three.webgpu.js NodeSampledTexture.update': 'e870ec4580e99fd9',
   'three.webgpu.js WebGPUBackend.updateBindings': 'bd08d4c0e9f4f8d2',
   'three.webgpu.js WebGPUBindingUtils.createBindings': '608e5263b72e9d37',
   'three.webgpu.js WebGPUBindingUtils.createBindGroup': 'fb5eb9834f637634',
   'three.tsl.js NodeMaterialObserver.needsRefresh': '522d452d6589354f',
+  'three.tsl.js NodeMaterialObserver.equals': '7b4b90afcd33a2fa',
+  'three.tsl.js NodeMaterialObserver.getLightsData': '98b87e5e6f3d0ee0',
 };
 {
   const print = process.argv.includes('--print');
