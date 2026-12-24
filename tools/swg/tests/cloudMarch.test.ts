@@ -414,7 +414,7 @@ AIR.tables = keepTables;
   // (Now none: the density's body walks the layers and hands each to the cut, whose reads, the map read's warp among them, stand after
   // it and are held by the widened scan below and by `cloudRecipe.test.ts`.)
   ok(body.length > 0 && reads === samples.length && samples.length === 0 && body.includes('cutLayerOf(R, Q, tag,'), `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: the density reads none itself, the cut's reads below)`);
-  ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
+  ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(pageOf(l, slice)).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
   // C1.7(d): the scan widened to everything the march's programs and the resolve call inside their loops and branches: the cut, the
   // bake's reads, its density and its computes, the light steps and the cut's light, the sun's check, the march graph's own walk (the
   // jump's walk among it, through the map's face), the map's face itself and the resolve. Every `.sample(` names its level; a picture is

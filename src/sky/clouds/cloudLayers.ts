@@ -476,7 +476,7 @@ export const CLOUD_DRIFT_WRAP = 65536;
  *  `baseScaleOf`, `cloudMap.ts`' `baseEncOf`; until part C the wetness, which moved to the second slice's r as the rain rate), a = the
  *  cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where the layer is continuous). The second slice
  *  (W2b part B: rain rate, core, tower, level / 4) is the twin's alone, which the rain at the camera reads (`cloudMap.ts`' `evalTexel`); no
- *  picture of the card has held it since the shape rebuild's step 2. The third (`near3` and `far3`) is the cut's (the local cover, the
+ *  picture of the card has held it since the shape rebuild's step 2. The third (its pages after the first's, `CUT_PAGE0`) is the cut's (the local cover, the
  *  place's rank among the heaps, its wetness, the towers' soft spot: `cloudMap.ts`' `cutTexelInto`), read beside the first (`cutPair`).
  */
 export const CLOUD_MAP_RINGS = {

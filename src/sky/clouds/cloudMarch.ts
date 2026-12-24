@@ -2693,9 +2693,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   })().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   // (Its pictures: the scene's depth and its see-through layer (the cabin wave's inside mark), the blue noise of the far jitter and tiles'
-  // turns, the curl, the map's rings near and far and their third slices, the storms' pages, his recipe's shape, detail and curl, the air's
-  // transmittance and multiple-scattering tables, and a bake program's depths and light: by its code 14 textures and 11 samplers, a bake
-  // program 16 and 13 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The
+  // turns, the curl, the map's rings near and far (each two pages a layer), the storms' pages, his recipe's shape, detail and curl, the air's
+  // transmittance and multiple-scattering tables, and a bake program's depths and light: by its code 12 textures and 9 samplers, a bake
+  // program 14 and 11 (the depth, the layer and the blue noise are nearest pictures, read by `load`, so three binds them no sampler). The
   // count is the program's own as the census reads it from its text when it lands (`MARCH_BINDINGS`, the clouds' consolidation, C1.7), the
   // start until then; nothing draws by it.)
   return graph(m, MARCH_BINDINGS.tex + (v.bake > 0 ? MARCH_BINDINGS.bakeTex : 0), { uniforms: { p0: P0, p1: P1, turn: TURN, tr: TR, t0: T0, t1: T1, t2: T2, l2: L2, l3: L3, l4: L4, light: LIGHT, st: ST, ru: RU, qs: QS, t14: T14 }, textures: { depth, curl, blue, see } });
@@ -2905,8 +2905,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
  * the bake's program (16 textures, 14 samplers) came to fit a device held to WebGPU's default 16 textures, which drew without it until
  * then. C2's fix kept it from such a device so that wave changed no look; after C3 the owner gave weaker GPUs the bake (8 December), so
  * the decision is the programs' real count alone: today every grant a WebGPU device can have (16 textures and 16 samplers a stage at the
- * least) draws it, the least with no texture to spare since the bake's light (16 of 16), and a march that grows past the room says so
- * here, not a number held beside it.
+ * least) draws it, the least with two textures to spare since the map's slices share their pictures (14 of 16), and a march that grows
+ * past the room says so here, not a number held beside it.
  */
 export function bakeFits(): boolean {
   const M = MARCH_BINDINGS;

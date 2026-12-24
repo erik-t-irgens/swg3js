@@ -341,7 +341,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
 // ---------------------------------------------------------------------------------------------- 9. the third slice is the cut's, written always
 {
   const gpu = src('src/sky/clouds/cloudMapGpu.ts');
-  ok(!/t17v\.z\.greaterThan|tune\.element\(int\(17\)\)\.z/.test(gpu) && /const st3 = storageTexture\(target3, ivec2\(i, j\), v3\)\.depth\(l\);/.test(gpu) && !/PROFILE_SCALE_ENC|mapGradeOf|mapScaleOf/.test(gpu.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')) && /cutPlaceOf\(/.test(gpu), "the card works the third slice, the cut's four, and stores it at every texel (ours' two out with ours)");
+  ok(!/t17v\.z\.greaterThan|tune\.element\(int\(17\)\)\.z/.test(gpu) && /const st3 = storageTexture\(target, ivec2\(i, j\), v3\)\.depth\(l\.add\(CUT_PAGE0\)\);/.test(gpu) && !/PROFILE_SCALE_ENC|mapGradeOf|mapScaleOf/.test(gpu.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')) && /cutPlaceOf\(/.test(gpu), "the card works the third slice, the cut's four, and stores it at every texel (ours' two out with ours)");
   ok(!/near2|far2/.test(gpu.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')), 'and keeps no second slice of its own (no graph read it; the rain at the camera reads the twin)');
   const run = src('src/sky/clouds/cloudRun.ts');
   ok(!/modelSeen|PROFILE_LOOK\.model/.test(run) && /for \(const slice of \[0, 2\] as const\) \{/.test(run), "the run writes no map anew for a model, and its check holds the first and third slices to their twin always");

@@ -456,9 +456,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
-  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by its code, the march's 14 and the bake's depths and light, fits)");
+  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 14 textures by its code, the march's 12 and the bake's depths and light, fits)");
   // (The march's start is its count, so a stage of the start's textures is the one with no room.)
-  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 14;
+  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 12;
   ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's pictures beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
   ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), \"On lower clouds\" at its full 1 to start (wave 7, his answer: every new dial lands on; the light's height is taken in the frame's lane, never in the dial)");
