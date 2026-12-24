@@ -135,7 +135,7 @@ function stage(split: 'custom' | 'practical' = 'custom') {
     csm.lightDirection.copy(toSun).negate();
     csm.update();
     sun.arm(now);
-    sun.sync(csm, camera, true);
+    sun.sync(csm, camera);
   };
   return { scene, camera, csm, sun, node, lights, hold, movers, counted, holds, nodes, frame, render, precompile, world, renderer };
 }
@@ -198,7 +198,7 @@ if (ALLOC) {
   for (let k = 0; k < K; k++) {
     pose(cam, 40 + k * 0.25 + (k % 61 === 0 ? 30 : 0), -10, -k * 0.02);
     turns.push(cam.matrixWorld.clone());
-    s.sun.sync(s.csm, cam, true);
+    s.sun.sync(s.csm, cam);
     THREE_FIT.call(s.node, s.frame);
     for (let i = 0; i < 3; i++) {
       const l = s.lights[i];
@@ -243,7 +243,7 @@ if (ALLOC) {
       m.speed[j] = 40;
     }
     s.sun.arm(f * 7);
-    s.sun.sync(s.csm, cam, true);
+    s.sun.sync(s.csm, cam);
     s.render(true);
     if (renders > 1) {
       s.precompile();
@@ -262,7 +262,7 @@ if (ALLOC) {
     f++;
     pose(cam, 40 + (f % 400) * 0.2, -10, 0);
     s.sun.arm(f * 7);
-    s.sun.sync(s.csm, cam, true);
+    s.sun.sync(s.csm, cam);
     s.render(true);
   };
   const whole = await measure(real, 2000, 10, 500);
@@ -293,7 +293,7 @@ if (ALLOC) {
   const plain = stage();
   plain.node._held = null;
   pose(plain.camera, 30, -10, 0);
-  plain.sun.sync(plain.csm, plain.camera, true);
+  plain.sun.sync(plain.csm, plain.camera);
   plain.precompile();
   const a = plain.lights[2].position.clone();
   pose(plain.camera, 60, -10, 0);
@@ -366,7 +366,7 @@ if (ALLOC) {
   const drawnMatrix = s.lights.map((l) => l.shadow.matrix.clone());
   // The camera moves a little: three's own fit would move every light.
   pose(s.camera, 40.5, -10, -0.1);
-  s.sun.sync(s.csm, s.camera, true);
+  s.sun.sync(s.csm, s.camera);
   THREE_FIT.call(s.node, s.frame);
   const fresh = s.lights.map((l) => l.position.clone());
   s.world(NOON, 1010);
@@ -621,7 +621,7 @@ function coverage(split: 'custom' | 'practical'): { holds: number; passed: numbe
               pose(cam, yaw0, pitch, 0);
               s.csm.lightDirection.copy(sun).negate();
               s.csm.update();
-              s.sun.sync(s.csm, cam, true);
+              s.sun.sync(s.csm, cam);
               THREE_FIT.call(s.node, s.frame);
               for (let i = 0; i < 3; i++) {
                 freshPos[i].copy(lights[i].position);

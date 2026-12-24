@@ -10410,7 +10410,7 @@ export class World {
     // On WebGPU (the GPU port's step 3) the cascades' own lights are hidden and never held (the holds are three's node's
     // since pass 1's third wave): the sun of three's `CSMShadowNode` copies their fit, colour and shadow look, once they
     // have moved this frame.
-    if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera, this.renderer?.shadowMap.enabled === true);
+    if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera);
     perf.end(SEC.shadowFit);
     perf.begin(SEC.scan);
     this.scanMaterials(now);
