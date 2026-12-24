@@ -86,6 +86,7 @@ import type { HeatSources, LavaHeatTable } from './heatSources';
 import { DOME_CUBE, DomeCapture, REFLECTIONS, isRegisteredReflective, joinModelReflections, registerReflective, setEnvironment } from './envmap';
 import type { CaptureRenderer, SkyCapture } from '../sky/capture/skyCapture.ts';
 import { RowMaterials } from './rowMaterials.ts';
+import type { PictureHold } from './sharedImages.ts';
 import { RowAttachments, attachFileOf } from './rowAttach.ts';
 import { PropFactory, type Collider, type Exclusion, type ScatterItem } from './props';
 import { FLORA_WARM, FloraPlanter, plantedShadow } from './flora.ts';
@@ -767,6 +768,11 @@ export class World {
    * state and not this browser's. Settles at once with nothing to wait for. None, and nothing is waited on.
    */
   worldStatesReady: (() => Promise<void>) | null = null;
+  /**
+   * Set by the game: this world's copy of the props pack, which the game's own catalogue holds (`PropCatalogue.release`),
+   * let go. Called as a world is left, beside the guests the world holds itself, so nothing of it stands beside the next.
+   */
+  releaseProps: (() => void) | null = null;
   /**
    * The states block of the world this arrival is for, set before its wait (`worldStatesReady`) and kept: what the game's
    * wait asks whether any key is one a server keeps (`serverKeptIn`), since a world whose only states are the holidays'
@@ -2037,7 +2043,7 @@ export class World {
   editKey = '';
 
   load(planet: PlanetDef, packId = packIdOf(planet)): void {
-    this.unload();
+    this.unload(packId === this.packId);
     // The trees' gust form (the volumetrics' seventh wave) chosen as this arrival begins, before any flora material is
     // wrapped or anything compiled: the master, the unified wind and its trees' switch on. A material wrapped in an
     // earlier arrival keeps its form; turned on or off in play it waits for the next arrival both ways.
@@ -3040,7 +3046,22 @@ export class World {
   /** Moved on by every unload: a vehicle being prepared for the world that went is not made (spawnVehicle's `alive`). */
   private loadGeneration = 0;
 
-  private unload(): void {
+  /**
+   * What the world wore of the game's list of pictures (`sharedImages.ts`), held across the unload by the same world loaded
+   * again (a state of it chosen, an arrival where you stand), so none of it is let go only to be decoded and sent up again.
+   * Given back when that is left in its turn.
+   */
+  private heldAcross: PictureHold[] = [];
+
+  private picturesInUse(): PictureHold[] {
+    return [this.pack, this.furniturePack, ...this.guestWorldsReady.values(), this.importsReady?.shipped, this.importsReady?.private].flatMap((p) => p?.holdPictures() ?? []);
+  }
+
+  /** Everything of the world that stands let go, before anything of the next is asked for; `same` says the next is this one again. */
+  private unload(same = false): void {
+    const before = this.heldAcross;
+    this.heldAcross = same ? this.picturesInUse() : [];
+    for (const h of before) h.give();
     this.loadGeneration++;
     // Every arrival draws every cascade whole: a map held from the world that is going covers nothing of the next.
     this.shadowHold.dirtyAll();
@@ -3156,7 +3177,7 @@ export class World {
     // region list and its pack's parsed layout reachable until the next race start's need test asked again.
     this.courseWarmed = { ls: null, ids: new Set() };
     // And the rows' looks after the streamer has let go of every copy its tiers held: what is left (an editor's hand) is
-    // forgotten by the world's sets and then disposed, never a texture.
+    // forgotten by the world's sets and then disposed, its pictures given back.
     this.rowLooks.clear();
     // The doors came down with their buildings' rooms just above; the door models go with the world they
     // were prepared in, their materials out of the portal set and the cascades first.
@@ -3287,8 +3308,10 @@ export class World {
     // The pack over the props folder this world's buildings' furniture stood out of (`interiors.ts`), through the same hand.
     this.releaseGuest(this.furniturePack);
     this.furniturePack = null;
-    // The owner's own imported models (Map-maker II's tenth wave), through the same hand; asked again by the next world's rows.
+    // The owner's own imported models, through the same hand; asked again by the next world's rows.
     this.releaseImports();
+    // And the props catalogue's copy of its pack, the one guest the world does not hold itself.
+    this.releaseProps?.();
     this.interiorsFile = null;
     this.interiorsReport = null;
     this.placeStandIn = null;
@@ -8129,8 +8152,8 @@ export class World {
   }
 
   /**
-   * The pack the buildings a player can put down come out of, fetched once and then kept for the
-   * session. It is the gallery's: a snapshot pack holds what the game's own worlds placed, and the
+   * The pack the buildings a player can put down come out of, fetched when one is first wanted in a
+   * world and let go with it. It is the gallery's: a snapshot pack holds what the game's own worlds placed, and the
    * player houses are not placed on any world. On the gallery world itself it is the world's own
    * pack and nothing is fetched twice.
    */
@@ -8151,7 +8174,9 @@ export class World {
    */
   releaseGuest(pack: AssetPack | null | undefined): void {
     if (!pack || pack === this.pack) return;
-    this.forgetMaterials(pack.loadedMaterials());
+    const materials = pack.loadedMaterials();
+    this.forgetMaterials(materials);
+    this.rowLooks.dropSpares(materials);
     pack.dispose();
   }
 
@@ -10420,7 +10445,7 @@ export class World {
     // On WebGPU (the GPU port's step 3) the cascades' own lights are hidden and never held (the holds are three's node's
     // since pass 1's third wave): the sun of three's `CSMShadowNode` copies their fit, colour and shadow look, once they
     // have moved this frame.
-    if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera, this.renderer?.shadowMap.enabled === true);
+    if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera);
     perf.end(SEC.shadowFit);
     perf.begin(SEC.scan);
     this.scanMaterials(now);

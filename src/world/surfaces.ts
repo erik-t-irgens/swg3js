@@ -58,14 +58,8 @@ class Track {
   readonly frames: THREE.Texture[];
   /** Empty, or one glow texture per frame. */
   readonly emissive: THREE.Texture[];
-  /** The frame textures no material slot names: this track's to dispose. */
-  readonly owned: THREE.Texture[];
-  /**
-   * Every texture a swap can bind except frame 0 (the material's own map), owned or not: a frame that is another
-   * material's base colour may not have been drawn yet, and uploading it here keeps its first swap free of an upload.
-   * `initTexture` on a texture already uploaded only binds it.
-   */
-  readonly warm: THREE.Texture[];
+  /** The frame textures this track disposes: those no material slot names and the game's list of pictures does not keep. */
+  owned: THREE.Texture[];
   readonly clock: FlipClock;
   readonly materials: THREE.Material[] = [];
   readonly pending: THREE.Texture[] = [];
@@ -78,12 +72,18 @@ class Track {
     this.frames = frames;
     this.emissive = emissive;
     this.owned = owned;
-    const warm = new Set<THREE.Texture>();
-    for (let i = 1; i < frames.length; i++) warm.add(frames[i]);
-    for (const g of emissive) warm.add(g);
-    warm.delete(frames[0]);
-    this.warm = [...warm];
     this.clock = clock;
+  }
+
+  /**
+   * Every texture a swap can bind except frame 0 (the material's own map), owned or not: a frame that is another
+   * material's base colour may not have been drawn yet, and uploading it as the track starts keeps its first swap free of
+   * an upload. `initTexture` on a texture already uploaded only binds it.
+   */
+  get warm(): THREE.Texture[] {
+    const warm = new Set<THREE.Texture>([...this.frames, ...this.emissive]);
+    warm.delete(this.frames[0]);
+    return [...warm];
   }
 }
 
@@ -119,7 +119,9 @@ class ScrollRec {
 class DetailRec {
   readonly id: string;
   readonly name: string;
-  readonly texture: THREE.Texture;
+  texture: THREE.Texture;
+  /** Whether the texture is this record's to dispose: not where the game's list of pictures keeps it. */
+  owned = true;
   readonly materials: THREE.Material[] = [];
 
   constructor(id: string, name: string, texture: THREE.Texture) {
@@ -216,6 +218,37 @@ export class AnimatedSurfaces {
     this.details.set(id, new DetailRec(id, name, texture));
     this.detailByTexture.set(texture, id);
     return id;
+  }
+
+  /** Set by the game's one list of pictures (`sharedImages.ts`): whether a texture is on it, and so never disposed here. */
+  listed: ((t: THREE.Texture) => boolean) | null = null;
+
+  /** Whether a texture's offset is moved here (`update`): the one thing written to a texture once its file has loaded. */
+  moves(t: THREE.Texture): boolean {
+    return this.scrollByTexture.has(t);
+  }
+
+  /**
+   * The textures a material reads beside its slots, a flip-book's frames and glows and a detail layer's picture, each put
+   * through `on` and what that answers read from then on: how the list of pictures puts them on the textures it keeps, and
+   * counts who wears them.
+   */
+  beside(m: THREE.Material, on: (t: THREE.Texture) => THREE.Texture): void {
+    const track = this.tracks.get(m.userData.swgTrack as string);
+    if (track) {
+      for (const list of [track.frames, track.emissive]) for (let i = 0; i < list.length; i++) list[i] = on(list[i]);
+      track.owned = track.owned.filter((t) => {
+        if (!this.listed?.(on(t))) return true;
+        this.ownedRefs.delete(t);
+        return false;
+      });
+    }
+    const detail = this.details.get(m.userData.swgDetail as string);
+    if (detail) {
+      if (this.detailByTexture.get(detail.texture) === detail.id) this.detailByTexture.delete(detail.texture);
+      detail.texture = on(detail.texture);
+      detail.owned = !this.listed?.(detail.texture);
+    }
   }
 
   /** The texture a material's `userData.swgDetail` names, or null. What the shader injection reads. */
@@ -410,16 +443,14 @@ export class AnimatedSurfaces {
   }
 
   /**
-   * The last material naming a detail map has gone: forget it, and free the texture.
-   *
-   * Freeing it here is right because no standard material slot names a detail map -- three would
-   * hold its GL texture for the life of the renderer otherwise, and a world's worth of them is
-   * megabytes a travel.
+   * The last material naming a detail map has gone: forget it, and free the texture where it is this record's to free. No
+   * standard slot names a detail map, so nothing else would; one on the game's list of pictures goes with its last wearer
+   * there, since another file's layer or wall may show the same texture.
    */
   private retireDetail(rec: DetailRec): void {
     this.details.delete(rec.id);
     if (this.detailByTexture.get(rec.texture) === rec.id) this.detailByTexture.delete(rec.texture);
-    rec.texture.dispose();
+    if (rec.owned) rec.texture.dispose();
   }
 }
 
@@ -685,7 +716,7 @@ type PictureLoader = { isImageBitmapLoader?: boolean; options?: ImageBitmapOptio
  * where it would hand the parser's bitmap loader, a decoder that goes through the branch three keeps for a loader that parses
  * a picture's bytes itself (its KTX2 branch, `isKTX2Loader` with the bytes of the buffer view). So whoever picks the texture
  * -- three's own `loadTexture`, or a plugin registered after this one that calls `loadTextureImage` with the parser's loader,
- * the imports folders' one picture per distinct image (`sharedImages.ts`) among them -- gets the straight decode, and the
+ * the game's one picture per distinct image (`sharedImages.ts`) among them -- gets the straight decode, and the
  * picture's cache, its clones, its extras and type, which way up it is (`flipY` false), its name, its sampler's filters and
  * wrapping and the parser's associations all stay three's. `directPictures.test.ts` holds those lines of three's by hash and
  * drives three's own loader both ways, with and without the shared pictures. A picture held by address (`uri`), a loader

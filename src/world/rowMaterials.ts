@@ -6,11 +6,12 @@
 // program built by a tier that comes back), the oldest past `SPARE_COPIES` and every one at the world's going forgotten by
 // the world (`forget`: the portal renderer's set, the cascades' map, the scan's set) and then disposed. Disposed at once on
 // the last one's going instead, a copy whose source no row draws took its program with it, and every tier coming back into
-// reach built it again in play. **A texture is never disposed**: a copy's own
-// picture is its source's or its donor's, which their own models hold. A tint and a borrowed picture keep their source's
-// program (three keys a program on whether a map is there and on its channel, never on which texture), so a copy is put on
-// its source's key once the world adopts it (its `userData`, which `clone` copies, carries every wrap the world applies); a
-// borrowed material may change the key, which is why the world editor puts one on behind its curtain.
+// reach built it again in play. **A copy is a wearer of its pictures** on the game's one list (`sharedImages.ts`), its
+// source's and its donor's alike, whose own models may go before it does, and gives them back as it is disposed. A tint and a
+// borrowed picture keep their source's program (three keys a program on whether a map is there and on its channel, never on
+// which texture), so a copy is put on its source's key once the world adopts it (its `userData`, which `clone` copies, carries
+// every wrap the world applies); a borrowed material may change the key, which is why the world editor puts one on behind its
+// curtain.
 //
 // **What is refused, in words** (never thrown; the row then wears its own material and the reason is noted): a picture
 // borrowed onto a material with no picture, or from a donor whose picture is on another coordinate set (another program);
@@ -23,6 +24,7 @@
 
 import * as THREE from 'three';
 import type { RowLook } from '../story/placements.ts';
+import { sharedImages, type PictureHold } from './sharedImages.ts';
 
 /**
  * Every number of the looks, ours: live through `__debug.editor({ tune: { look: { ... } } })` and a slider under `editor`.
@@ -52,11 +54,13 @@ export interface RowMaterialsDeps {
   onCopy?(copy: THREE.Material, source: THREE.Material): void;
 }
 
-/** One copy made: its key, its source, the look it wears, how many hold it. */
+/** One copy made: its key, its source, the donor it borrows from, its pictures, the look it wears, how many hold it. */
 interface Copy {
   key: string;
   source: THREE.Material;
+  donor: THREE.Material | null;
   material: THREE.Material;
+  pictures: PictureHold;
   look: RowLook;
   count: number;
 }
@@ -191,9 +195,10 @@ export class RowMaterials {
     const key = copyKey(source, look);
     let c = this.copies.get(key);
     if (!c) {
-      c = { key, source, material: this.make(source, look, donor), look, count: 0 };
+      const material = this.make(source, look, donor);
+      c = { key, source, donor: donor?.material ?? null, material, pictures: sharedImages.hold(material), look, count: 0 };
       this.copies.set(key, c);
-      this.sources.set(c.material, source);
+      this.sources.set(material, source);
       this.made++;
       this.deps.onCopy?.(c.material, source);
     }
@@ -277,18 +282,30 @@ export class RowMaterials {
     if (over > 0) this.drop(this.spare.splice(0, over));
   }
 
-  /** Copies let go: out of the world's sets first, then disposed (a material's dispose frees its programs, never a texture). */
+  /**
+   * The spares made of any of these materials, or borrowing from one, let go: their pack is going while the world stands (the
+   * editor's Reload imports), so no row can ask for one again, and each would hold that pack's pictures until the world goes.
+   */
+  dropSpares(of: Iterable<THREE.Material>): void {
+    const gone = new Set(of);
+    const over = this.spare.filter((c) => gone.has(c.source) || (c.donor && gone.has(c.donor)));
+    for (const c of over) this.unspare(c);
+    this.drop(over);
+  }
+
+  /** Copies let go: out of the world's sets first, then disposed (which frees a material's programs), their pictures given back. */
   private drop(gone: Copy[]): void {
     if (!gone.length) return;
     this.deps.forget(gone.map((c) => c.material));
     for (const c of gone) {
       this.copies.delete(c.key);
       c.material.dispose();
+      c.pictures.give();
       this.disposed++;
     }
   }
 
-  /** Every copy let go, spares and all: the world going. Forgotten, then disposed; never a texture. */
+  /** Every copy let go, spares and all: the world going. Forgotten, then disposed, their pictures given back. */
   clear(): void {
     const all = [...this.copies.values()];
     this.owned.clear();

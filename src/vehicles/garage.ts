@@ -10,6 +10,7 @@ import { glowShare, noteRaceThrusters, type EnginePoint } from './raceSpots.ts';
 import { PodHalfRefused, buildHybrid, cloneSkinned, disposePodHybrid, framedExtents, hybridDefOf, hybridId, hybridSeatCockpit, isHalf, parseHybridId, pickHalves, type HybridReport } from './podHybrid.ts';
 import type { Physics } from '../core/physics';
 import { ACTOR_LAYER } from '../world/portalRender';
+import { sharedImages } from '../world/sharedImages';
 import { rideTakesShade } from '../world/shadowCadence.ts';
 import { surfaces } from '../world/surfaces';
 import { cellIndexOf, ownCellIndex, shadeRooms } from './interior';
@@ -214,7 +215,7 @@ export class Garage {
    * were in the mount), or undefined for a pack it did not read: what `__debug.late()` reports of the garage.
    */
   readonly late: { gallery?: unknown; creatures?: unknown; ships?: unknown } = {};
-  private readonly loader = surfaces.withPlugin(new GLTFLoader());
+  private readonly loader = surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
   private readonly models = new Map<string, Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>>();
 
   private constructor(private readonly baseUrl: string) {}
@@ -793,7 +794,10 @@ export class Garage {
   private model(def: VehicleDef): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
     let p = this.models.get(def.file);
     if (!p) {
-      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then((gltf) => {
+      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then(async (gltf) => {
+        // Before a room's copy of a material is made. A model stands loaded for the page's life and its pictures with it, held here
+        // for every craft made of it; the ship window and the garage's own draw it too, so they stay decoded.
+        await sharedImages.land(gltf, true);
         // Which file it is, for its outline: every copy carries the name.
         markShapes(gltf.scene, def.file);
         // A hull's rooms (cells past the shell) get their own copies of the materials they share

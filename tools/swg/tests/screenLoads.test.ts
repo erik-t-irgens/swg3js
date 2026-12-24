@@ -46,7 +46,7 @@ let most = 0;
   underWay--;
   const root = new THREE.Group();
   root.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()));
-  return { group: root, customizer: null, setMorph() {}, async wearItemFrom() { return true; }, lookSources: () => null };
+  return { group: root, customizer: null, setMorph() {}, async wearItemFrom() { return true; }, lookSources: () => ({ root, skeleton: '', meshSource: () => null }), letGo() {} };
 };
 // Each its own parts body (an appearance of its own folder), so no look waits on another's.
 const cat = { modelFile: () => null, appearanceOf: (e: { id: string }) => ({ form: 'parts', file: `characters/${e.id}/parts.json` }), packOf: () => null } as unknown as MobileCatalogue;

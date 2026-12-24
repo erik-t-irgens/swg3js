@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Character, type GripAxes } from './character';
+import { sharedImages, type PictureHold } from '../world/sharedImages.ts';
 import { aimArmBones } from './armAim.ts';
 import { HeadHider, type HeadStatusRow } from './headHide.ts';
 import { HeadLook } from './lookAt.ts';
@@ -458,8 +459,20 @@ export class CharacterRig {
   }
 
   static async load(url: string, options: RigOptions = {}): Promise<CharacterRig> {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    return new CharacterRig(gltf.scene, gltf.animations, options);
+    const gltf = await new GLTFLoader().register((p) => sharedImages.plugin(p)).loadAsync(url);
+    const pictures = await sharedImages.land(gltf, true);
+    const rig = new CharacterRig(gltf.scene, gltf.animations, options);
+    rig.pictures = pictures;
+    return rig;
+  }
+
+  /** What a single model wears of the game's one list of pictures (`sharedImages.ts`); a character of parts holds its own. */
+  private pictures: PictureHold | null = null;
+
+  /** The rig is leaving for good: its pictures, or its character's, given back (`Character.letGo`). */
+  letGo(): void {
+    this.character?.letGo();
+    this.pictures?.give();
   }
 
   /**
@@ -2396,8 +2409,9 @@ export async function attachImportedClips(rig: CharacterRig, label: string): Pro
 export async function loadPlayerRig(baseUrl: string, id = 'human_male'): Promise<CharacterRig> {
   // A parts pack first: one skeleton with the body, head and clothing as separate meshes, which
   // is what lets the character be reshaped and dressed while the game is running.
+  let character: Character | null = null;
   try {
-    const character = await Character.load(baseUrl, id);
+    character = await Character.load(baseUrl, id);
     const m = character.manifest;
     const names = new Set(character.clips.map((c) => c.name));
     // Without the named locomotion set the character could only stand: use the single model instead.
@@ -2409,6 +2423,7 @@ export async function loadPlayerRig(baseUrl: string, id = 'human_male'): Promise
     console.info(`player ${m.id}: assembled from ${m.parts.length} parts, ${character.clips.length} clips, ${Object.keys(character.morphValues()).length} shape sliders`);
     return rig;
   } catch (err) {
+    character?.letGo();
     console.info('no parts pack for the player, falling back to the single model', err instanceof Error ? err.message : err);
   }
   try {

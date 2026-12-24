@@ -10,6 +10,7 @@ import { nextLivingKey, type Aggression, type Living, type Side } from '../comba
 import { applyDifficultyTo, rescaleBody, scaledByDifficulty } from './difficulty.ts';
 import { skinnedPlugin } from '../core/skinnedLoad.ts';
 import { fellOut } from './fellOut.ts';
+import { sharedImages, type PictureHold } from './sharedImages.ts';
 import { holdAir } from './mobiles/airless.ts';
 
 export type CreatureDef = PlanetDef['creatures'];
@@ -33,6 +34,8 @@ export interface CreatureModel {
   clips: Map<string, THREE.AnimationClip>;
   /** Movement speed each locomotion clip was animated at (m/s), to scale playback to the real speed. */
   speeds: Map<string, number>;
+  /** What it holds of the game's one list of pictures: whoever loaded it gives it back once nothing of it is drawn. */
+  pictures: PictureHold;
 }
 
 /** Load the converted creature for a species name, or null when the pack has none. */
@@ -46,7 +49,11 @@ export async function loadCreatureModel(name: string): Promise<CreatureModel | n
     const entry = manifest.creatures.find((c) => c.id === id);
     if (!entry) return null;
     // Float32 joints and the morph ladder at load (`skinnedLoad.ts`), before anything draws it.
-    const gltf = await new GLTFLoader().register(skinnedPlugin).loadAsync(`${import.meta.env.BASE_URL}assets-private/${entry.file}`);
+    const gltf = await new GLTFLoader()
+      .register(skinnedPlugin)
+      .register((parser) => sharedImages.plugin(parser))
+      .loadAsync(`${import.meta.env.BASE_URL}assets-private/${entry.file}`);
+    const pictures = await sharedImages.land(gltf, true);
     gltf.scene.traverse((o) => {
       o.layers.enable(ACTOR_LAYER);
       const m = o as THREE.Mesh;
@@ -55,7 +62,7 @@ export async function loadCreatureModel(name: string): Promise<CreatureModel | n
         m.frustumCulled = false;
       }
     });
-    return { gltf, clips: new Map(gltf.animations.map((a) => [a.name, a])), speeds: new Map(Object.entries(entry.clipSpeeds ?? {})) };
+    return { gltf, clips: new Map(gltf.animations.map((a) => [a.name, a])), speeds: new Map(Object.entries(entry.clipSpeeds ?? {})), pictures };
   } catch (err) {
     console.warn('creature model', id, err);
     return null;
@@ -553,7 +560,11 @@ export class CreatureManager {
     this.modelAsked = true;
     const name = this.planet.creatures.name;
     void loadCreatureModel(name).then((m) => {
-      if (!m || this.disposed) return;
+      if (!m) return;
+      if (this.disposed) {
+        m.pictures.give();
+        return;
+      }
       this.model = m;
       for (const c of this.creatures) c.setModel(m);
       this.onModel?.(this.group);
@@ -637,5 +648,7 @@ export class CreatureManager {
     this.byCollider.clear();
     this.version++;
     this.mat.dispose();
+    this.model?.pictures.give();
+    this.model = null;
   }
 }

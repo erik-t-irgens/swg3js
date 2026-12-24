@@ -2,6 +2,7 @@
 // kind fights like, so a weapon put in a hand picks the carries, the style and the blade's reach.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedImages } from '../world/sharedImages.ts';
 import { surfaces } from '../world/surfaces.ts';
 import { OFF_HAND_CLASSES } from '../core/inventory.ts';
 import { fireLookLine, pickFireLook, type FireLook } from './fireLook.ts';
@@ -110,7 +111,7 @@ export function gunKindOf(cls: WeaponClass): 'pistol' | 'rifle' {
 export class WeaponCatalogue {
   readonly weapons: WeaponDef[];
   readonly skipped: { template: string; why: string }[];
-  private readonly loader = surfaces.withPlugin(new GLTFLoader());
+  private readonly loader = surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
   private readonly models = new Map<string, Promise<THREE.Group>>();
   /** The fire chosen for a burning body: undefined until it is first asked for, then kept. */
   private fireChosen: FireLook | null | undefined;
@@ -190,7 +191,10 @@ export class WeaponCatalogue {
     if (!def.file) return new THREE.Group();
     let p = this.models.get(def.file);
     if (!p) {
-      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then((gltf) => {
+      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then(async (gltf) => {
+        // The rack keeps a model for the page's life and its pictures with it, held here for every hand that holds a copy; a
+        // figure in a window may hold one, so they stay decoded.
+        await sharedImages.land(gltf, true);
         gltf.scene.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh) {

@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { ChainMap } from 'three/tsl';
 import { GPU } from '../../../src/core/gpuSwitch.ts';
 import { keeperLike, letGoDrawn, LET_GO_STATS } from '../../../src/world/letGo.ts';
+import { plainFile } from './listedPictures.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -364,7 +365,7 @@ ok(/scene\.remove\(this\.group\);[\s\S]*?\n\s+letGoDrawn\(this\.group\);\n  \}/.
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(60), 1));
       scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial()));
     }
-    (rack as unknown as { loader: { loadAsync: () => Promise<unknown> } }).loader.loadAsync = async () => ({ scene });
+    (rack as unknown as { loader: { loadAsync: () => Promise<unknown> } }).loader.loadAsync = async () => plainFile(scene);
     return rack;
   };
   type Lines = { ready(file: string, model: THREE.Object3D): Promise<void>; dispose(): void; preparedWeapons: Map<string, Promise<void>>; weaponKeepers?: THREE.Group; disposed: boolean };
@@ -470,9 +471,8 @@ ok(/scene\.remove\(this\.group\);[\s\S]*?\n\s+letGoDrawn\(this\.group\);\n  \}/.
     // The world goes while a gun is still being made ready: its keepers go once that is done, none left standing.
     const s = stand(read(MANAGER));
     const arming = s.arm();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < 50 && !s.prepared.length; i++) await Promise.resolve();
+    ok(s.prepared.length === 2 && s.objects._renderObjects.size === 0, 'the gun and its keepers are asked for and not yet ready as the world goes');
     s.m.dispose();
     const holder = await arming;
     letGoDrawn(holder);

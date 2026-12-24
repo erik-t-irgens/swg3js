@@ -8,6 +8,7 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { markActor } from './portalRender';
 import { additiveAgainstRest, isAdditive } from '../player/rig';
 import { skinnedPlugin } from '../core/skinnedLoad.ts';
+import { sharedImages, WornPictures } from './sharedImages.ts';
 
 export interface GalleryClip {
   name: string;
@@ -76,6 +77,8 @@ export class Gallery {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
   private readonly models = new Map<'swg' | 'jka', { scene: THREE.Group; clips: Map<string, THREE.AnimationClip> } | 'loading' | 'failed'>();
+  /** What the mannequins' models hold of the game's one list of pictures, given back as the gallery goes. */
+  private readonly pictures = new WornPictures();
   private index: GalleryIndex | null = null;
   private live = 0;
   private readonly heightAt: (x: number, z: number) => number;
@@ -182,8 +185,10 @@ export class Gallery {
       // Float32 joints and the morph ladder at load (`skinnedLoad.ts`), before anything draws it.
       new GLTFLoader()
         .register(skinnedPlugin)
+        .register((parser) => sharedImages.plugin(parser))
         .loadAsync(`${this.baseUrl}${file}`)
-        .then((gltf) => {
+        .then(async (gltf) => {
+          await this.pictures.land(gltf, true);
           gltf.scene.traverse((o) => {
             const m = o as THREE.Mesh;
             if (m.isMesh) {
@@ -279,5 +284,6 @@ export class Gallery {
     });
     this.scene.remove(this.group);
     this.group.clear();
+    this.pictures.give();
   }
 }

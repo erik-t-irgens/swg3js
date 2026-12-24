@@ -31,7 +31,8 @@
 // preparing is what put it in those sets. A geometry shared with the cached model must not be disposed
 // by a camp at all, which is why the model is cloned and the clone's own materials are the only ones a
 // camp owns. And the cached models themselves are let go (`NestModels`): held while anything standing
-// uses them, kept a while after for the next camp of the same kind, and thrown away with the world.
+// uses them, kept a while after for the next camp of the same kind, and thrown away with the world. Their
+// pictures are the game's one list's (`sharedImages.ts`), given back by the cached model and never freed here.
 //
 // Every model is read through `surfaces.withPlugin`, as every converted static model must be: 34 of the
 // camp pieces carry the converter's own surface data (72 detail maps, two additive screens), which
@@ -48,6 +49,7 @@ import { PLAYER_KEY, type Hittable, type Living } from '../combat/kit.ts';
 import type { PlacedPiece } from './mobiles/lairs.ts';
 import { npcNow, type NpcEnd, type NpcRow, type NpcSubject } from '../net/npcNet.ts';
 import { rescaleBody, scaledByDifficulty } from './difficulty.ts';
+import { sharedImages, type PictureHold } from './sharedImages.ts';
 import { castsShadow, drawsAfterWater, surfaces } from './surfaces.ts';
 
 /** The world's particle effects, as a nest or a camp uses them. Files are the spawns pack's own. */
@@ -83,7 +85,7 @@ export interface NestDeps {
   /** The world's particle effects, for what a nest or a camp hangs on itself; none, and it hangs nothing. */
   effects?: NestEffects | null;
   /** Load one of the pack's models; the module's own loader when absent (a node test hands its own in). */
-  loadModel?(file: string): Promise<THREE.Object3D | null>;
+  loadModel?(file: string): Promise<NestModel | null>;
   /** The cache the models are held in; the session's own (`nestModels`) when absent. */
   models?: NestModels;
 }
@@ -100,13 +102,19 @@ export const NEST_MODEL_TUNE = {
   idleMegabytes: 32,
 };
 
+/** One of the pack's models as it was read: itself, and what it holds of the game's one list of pictures (`sharedImages.ts`). */
+export interface NestModel {
+  root: THREE.Object3D;
+  pictures: PictureHold;
+}
+
 interface HeldModel {
   promise: Promise<THREE.Object3D | null>;
-  model: THREE.Object3D | null;
+  model: NestModel | null;
   settled: boolean;
   /** How many standing (or building) nests and camps hold it. */
   users: number;
-  /** What it weighs, textures decoded and mipmapped and its buffers, once it has arrived. */
+  /** What it weighs once it has arrived, a picture something else wears too counted whole (`modelBytes`). */
   bytes: number;
   /** When it was last taken or let go, in takes and releases, for the order the idle ones leave in. */
   lastUsed: number;
@@ -139,27 +147,25 @@ export function modelBytes(root: THREE.Object3D): number {
   return Math.round(n);
 }
 
-/** Everything a cached model owns: its geometry, its textures and its own materials, and its place in the animated surfaces. */
-function disposeModel(root: THREE.Object3D): void {
+/**
+ * What a cached model owns let go: its geometry, its own materials and their place in the animated surfaces, and its hold on its
+ * pictures, which the world's placed objects may be wearing too and which leave the card with their last wearer.
+ */
+function disposeModel(model: NestModel): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
-  const textures = new Set<THREE.Texture>();
-  root.traverse((o) => {
+  model.root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     geometries.add(mesh.geometry);
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      if (!m) continue;
-      materials.add(m);
-      for (const v of Object.values(m as unknown as Record<string, unknown>)) if (v && (v as THREE.Texture).isTexture) textures.add(v as THREE.Texture);
-    }
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m) materials.add(m);
   });
-  // Out of the animated surfaces first, which frees a detail map or a flip-book's frames once the last
+  // Out of the animated surfaces first, which forgets a detail map or a flip-book's frames once the last
   // material naming it has gone.
   for (const m of materials) surfaces.forget(m);
   for (const g of geometries) g.dispose();
-  for (const t of textures) t.dispose();
   for (const m of materials) m.dispose();
+  model.pictures.give();
 }
 
 /**
@@ -181,19 +187,18 @@ function joinSurfaces(root: THREE.Object3D): void {
  *
  * A model nothing uses is kept for the next camp of the same kind, since walking away from a camp and
  * back is common, but only up to `NEST_MODEL_TUNE.idleMegabytes`, the one let go longest ago leaving
- * first, and every one nothing uses goes when the world does (`clear`). Before this the cache kept every
- * model of every camp ever met for the session, textures on the GPU and all.
+ * first, and every one nothing uses goes when the world does (`clear`).
  */
 export class NestModels {
   private readonly held = new Map<string, HeldModel>();
   private tick = 0;
 
   /** Take a hold on a model, loading it with `load` if it is not held already; let it go with `release`. */
-  take(file: string, load: () => Promise<THREE.Object3D | null>): Promise<THREE.Object3D | null> {
+  take(file: string, load: () => Promise<NestModel | null>): Promise<THREE.Object3D | null> {
     let h = this.held.get(file);
     if (!h) {
       const rec: HeldModel = { promise: Promise.resolve(null), model: null, settled: false, users: 0, bytes: 0, lastUsed: 0, dropped: false };
-      let loading: Promise<THREE.Object3D | null>;
+      let loading: Promise<NestModel | null>;
       try {
         loading = load();
       } catch {
@@ -209,11 +214,11 @@ export class NestModels {
           }
           rec.model = model;
           if (model) {
-            joinSurfaces(model);
-            rec.bytes = modelBytes(model);
+            joinSurfaces(model.root);
+            rec.bytes = modelBytes(model.root);
           }
           if (rec.users === 0) this.trim();
-          return model;
+          return model?.root ?? null;
         });
       this.held.set(file, (h = rec));
     }
@@ -295,11 +300,15 @@ export const nestModels = new NestModels();
 
 let gltfLoader: GLTFLoader | null = null;
 
-/** Fetch and parse one of the spawns pack's models, through the surfaces plugin as every converted static model is. */
-function loadGltf(url: string): Promise<THREE.Object3D | null> {
-  gltfLoader ??= surfaces.withPlugin(new GLTFLoader());
-  const loader = gltfLoader;
-  return new Promise<THREE.Object3D | null>((resolve) => loader.load(url, (gltf) => resolve(gltf.scene), undefined, () => resolve(null)));
+/** Fetch and parse one of the spawns pack's models, through the surfaces plugin as every converted static model is, its pictures the game's. */
+async function loadGltf(url: string): Promise<NestModel | null> {
+  gltfLoader ??= surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
+  try {
+    const gltf = await gltfLoader.loadAsync(url);
+    return { root: gltf.scene, pictures: await sharedImages.land(gltf) };
+  } catch {
+    return null;
+  }
 }
 
 /** Take a hold on one model for a nest or a camp, noted in `held` so it is let go with the thing. */

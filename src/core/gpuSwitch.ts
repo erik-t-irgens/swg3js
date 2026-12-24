@@ -714,7 +714,7 @@ export interface GpuSun {
   /** Once a game frame, where WebGL's `updateShadows` decides: the next render that lights with the sun decides, once. */
   arm(now: number): void;
   /** Every frame after the classic cascades' `update`: direction, colour, intensity, shadow intensity, bias, softness, reach. */
-  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number }, camera: THREE.PerspectiveCamera, castShadow: boolean): void;
+  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number }, camera: THREE.PerspectiveCamera): void;
   /** The camera's projection or the splits moved: the cascades refitted. */
   frustums(): void;
   /** What the console says of it (`__debug.gpu()`): the light, the breaks and each cascade's box, depth, bias and map. */

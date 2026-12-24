@@ -1,36 +1,37 @@
-// What the dressed people the mobiles stand share between them. A look (look.ts) is a parts body
-// dressed and coloured once for its catalogue entry, and before this every look loaded its own body,
-// head and clothes and drew its own renders of them: the thirty-two looks the Mos Eisley cantina stood
-// weighed three hundred megabytes, every human among them with its own copy of the same normal maps.
-// Here a look's pieces are kept once and shared by every look that wears them: a part's own textures
-// by their image's own bytes (a Zabrak's body carries the human body's normal maps, and a shoe is one
-// picture in the men's and the women's wardrobe), a colour render by its recipe and every value it
-// reads, a normal map by the files it is made from, every render once more by its pixels (two species
-// folders hold copies of the same images), and a mesh's geometry by its file, its place in it, the
-// skeleton it was fitted to and the triangles the outfit leaves showing. A texture is only ever the
-// same as another when it is drawn the same way too, so nothing any look wears changes by a pixel.
+// What the bodies the mobiles stand share between them, and what their budget counts. A look (look.ts) is
+// a parts body dressed and coloured once for its catalogue entry; built each alone, the thirty-two looks
+// the Mos Eisley cantina stood weighed three hundred megabytes. So a look's pieces are kept once and
+// shared by every look that wears them. A picture a file brought is on the game's one list
+// (`../sharedImages.ts`), which any model of any kind may wear it from, and is only counted here. The
+// pieces made here are kept here: a colour render by its recipe and every value it reads, a normal map by
+// the files it is made from, every render once more by its pixels (two species folders hold copies of the
+// same images), and a mesh's geometry by its file, its place in it, the skeleton it was fitted to and the
+// triangles the outfit leaves showing. A texture is only ever the same as another when it is drawn the
+// same way too, so nothing any look wears changes by a pixel.
 //
-// Everything shared is counted, once, by what holds it: a look holds what it wears through its hold
-// (`LookHold`), and a piece is disposed the moment the last look holding it goes. What putting several
-// people down together gives back is therefore a figure of the set and never a sum of each one's
-// (`FreeTally`). A look's materials stay its own, since a material is where each look's own colours go
-// and costs nothing to draw twice.
+// Everything shared is counted, once, by what holds it: a look, or a plain model, holds what it wears
+// through its hold (`LookHold`), and goes from the count, a piece made here disposed and a picture given
+// back to the list, with the last to hold it. What putting several people down together gives back is
+// therefore a figure of the set and never a sum of each one's (`FreeTally`). A look's materials stay its
+// own, since a material is where each look's own colours go and costs nothing to draw twice.
 //
 // Nothing here is drawn or compiled: a look's own copies are swapped for the shared ones before the look
 // is prepared, and a shared piece taken by a later look is one already prepared, so standing another
 // person of the same body compiles nothing and uploads only what is new about them.
 import * as THREE from 'three';
 import { hashBytes, hashRun } from '../../player/bytesHash.ts';
+import { sharedImages, textureBytes, textureParams, type PictureHold } from '../sharedImages.ts';
 
 /**
  * The switch and the one number that is ours, live through `__debug.mobileAssets({ share })`. Off, a
- * look built from then on is built alone, exactly as every look was before; looks already built keep
- * what they have. `unique` is the share of a look's bytes taken to be its own (not already held by
- * another look of the same body) before any look of that body has been measured. INVENTED.
+ * look built from then on is built alone, but for the pictures its parts brought, which are the game's
+ * list's either way; looks already built keep what they have. `unique` is the share of a look's bytes
+ * taken to be its own (not already held by another look of the same body) before any look of that body
+ * has been measured. INVENTED.
  */
 export const LOOK_SHARE = { on: true, unique: 0.45 };
 
-/** What a shared piece is: a part's own texture, a colour render, a normal map made from a render's recipe, or a mesh's geometry. */
+/** What a shared piece is: a picture of the game's list, a colour render, a normal map made from a render's recipe, or a mesh's geometry. */
 export type ShareKind = 'texture' | 'render' | 'normal' | 'geometry';
 
 type Shared = THREE.Texture | THREE.BufferGeometry;
@@ -39,7 +40,7 @@ interface Entry {
   /**
    * Every key it is kept under: the one it was asked for by, and what its pixels are once they are known
    * (`contentKey`), and any other key whose piece came out the same, so one image is kept once whichever
-   * way it was reached.
+   * way it was reached. None for a picture of the list, which finds its own.
    */
   keys: string[];
   kind: ShareKind;
@@ -66,16 +67,6 @@ export { hashBytes };
 export const CONTENT_HASH = 'swgContentHash';
 
 /**
- * Everything about a texture besides its pixels that changes how it is drawn: its colour space, which
- * way up it is, how it wraps and filters, how sharp it stays at a slant, which coordinate set it reads
- * and its format. Two textures of the same pixels are the same texture only when all of these agree
- * too: a part's normal map and a render of the same one differ in their anisotropy, and stay two.
- */
-export function textureParams(t: THREE.Texture): string {
-  return [t.colorSpace, t.flipY, t.wrapS, t.wrapT, t.minFilter, t.magFilter, t.anisotropy, t.channel, t.generateMipmaps, t.format, t.type, t.premultiplyAlpha, t.unpackAlignment].join(',');
-}
-
-/**
  * A texture made from pixels here (a render) as its pixels and its drawing: two renders that came out
  * the same are one texture, whatever they were asked for by (two species folders holding copies of one
  * normal map, two recipes baking one colour). Null for a texture whose pixels are not to hand.
@@ -87,14 +78,6 @@ export function contentKey(t: THREE.Texture): string | null {
   const known = t.userData?.[CONTENT_HASH];
   const hash = typeof known === 'string' ? known : hashBytes(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
   return `px|${img!.width}x${img!.height}|${hash}|${textureParams(t)}`;
-}
-
-/** GPU bytes of a texture, with its mips: what the asset cache has always counted a texture at. */
-export function textureBytes(t: THREE.Texture): number {
-  const img = t.image as { width?: number; height?: number } | null;
-  const w = img?.width ?? 0;
-  const h = img?.height ?? 0;
-  return w * h * 4 * 1.34;
 }
 
 /** Bytes of a geometry's buffers, the blend shapes' included. */
@@ -121,80 +104,25 @@ export function indexKey(g: THREE.BufferGeometry): string {
   return hashRun(idx.array as ArrayLike<number>, idx.count);
 }
 
-/**
- * What the GLTF parser keeps of a part file that says where each of its textures came from: the file's
- * own json, which texture index each texture object was made for, and the bytes of a buffer view (which
- * it has already read to decode the image, so asking again reads nothing new).
- */
-export interface PartFile {
-  json: { textures?: { source?: number }[]; images?: { bufferView?: number }[] };
-  associations: Map<unknown, { textures?: number }>;
-  getDependency(type: 'bufferView', index: number): Promise<unknown>;
-}
-
-/** Where each mesh and each part texture of a character built to share came from (`recordPartSources`). */
-export interface PartSources {
-  meshes: WeakMap<THREE.Mesh, { file: string; index: number }>;
-  textures: WeakMap<THREE.Texture, string>;
-}
-
-/**
- * Record where one part file's meshes and textures came from: a mesh as the file and its place among
- * `meshes` (the file's own, in the order the file holds them), a texture as its image's own encoded
- * bytes where the file carries them (the same picture embedded in two files is one texture: a Zabrak's
- * body wears the human body's normal maps, and a shoe is the same image in the men's and the women's
- * wardrobe) and how it is drawn (`textureParams`). A texture whose image the file does not carry as bytes
- * (a picture named by address, or one the loader copied and never listed) is kept by the file and its
- * own place in it instead, which only that file can match. A texture recorded already keeps what it has.
- */
-export async function recordPartSources(parser: PartFile, file: string, meshes: readonly THREE.Mesh[], into: PartSources): Promise<void> {
-  meshes.forEach((s, index) => into.meshes.set(s, { file, index }));
-  for (const s of meshes) {
-    for (const mat of Array.isArray(s.material) ? s.material : [s.material]) {
-      for (const [slot, v] of Object.entries(mat)) {
-        const t = v as THREE.Texture | null;
-        if (!t || !t.isTexture || into.textures.has(t)) continue;
-        const at = parser.associations.get(t)?.textures;
-        // Where the file carries no bytes of its own for it, its place in the file stands in.
-        into.textures.set(t, `${file}#${at ?? `${mat.name}:${slot}`}|${textureParams(t)}`);
-        const image = at === undefined ? undefined : parser.json.textures?.[at]?.source;
-        const view = image === undefined ? undefined : parser.json.images?.[image]?.bufferView;
-        if (view === undefined) continue;
-        try {
-          const bytes = (await parser.getDependency('bufferView', view)) as ArrayBuffer;
-          into.textures.set(t, `png|${hashBytes(new Uint8Array(bytes))}|${textureParams(t)}`);
-        } catch {
-          // Its place in the file stands.
-        }
-      }
-    }
-  }
-}
-
-/** Where a look's own pieces came from, as the character built to share records it (`Character.lookSources`). */
+/** What a finished look is made of and where its meshes came from, as its character says it (`Character.lookSources`). */
 export interface LookSources {
   /** Everything the look draws. */
   root: THREE.Object3D;
   /** The folder the skeleton came from: a piece fitted to another species' joints is another piece. */
   skeleton: string;
-  /** A mesh's part file and its place among that file's meshes; null for one the character did not load. */
+  /** A mesh's part file and its place among that file's meshes; null for one of a character not built to share. */
   meshSource(mesh: THREE.Mesh): { file: string; index: number } | null;
-  /**
-   * A part's texture as what its image is (its encoded bytes' hash where the file carries them, else its
-   * file and its own place in it) and how it is drawn (`textureParams`); null for one no part file carried.
-   */
-  textureSource(t: THREE.Texture): string | null;
 }
 
-/** The pieces the looks share, one cache for all of them. */
+/** The pieces the looks share and the pictures every body wears, one count of all of them. */
 export class LookShare {
   private readonly entries = new Map<string, Entry>();
   private readonly byValue = new Map<Shared, Entry>();
   private readonly pending = new Map<string, Promise<THREE.Texture | null>>();
   private readonly holds = new Set<LookHold>();
 
-  /** A new hold, for a look about to be built from the body in `folder`. */
-  hold(folder: string): LookHold {
+  /** A new hold, for a look about to be built from the body in `folder`, or for a body that shares its pictures alone (null). */
+  hold(folder: string | null = null): LookHold {
     const h = new LookHold(this, folder);
     this.holds.add(h);
     return h;
@@ -273,11 +201,16 @@ export class LookShare {
    * `value` shared under `key` and held by `hold`: the piece already kept under that key when there is
    * one (the caller then wears that instead of its own), else `value` itself, kept from now on.
    */
-  share<T extends Shared>(hold: LookHold, key: string, kind: ShareKind, value: T, bytes: number): T {
+  share<T extends Shared>(hold: LookHold, key: string, kind: 'render' | 'geometry', value: T, bytes: number): T {
     if (hold.released) return value;
     const e = this.entries.get(key) ?? this.add([key], kind, value, bytes);
     this.join(hold, e);
     return e.value as T;
+  }
+
+  /** A picture of the game's list worn by what `hold` is for (`LookHold.wear`): counted once, however many wear it. */
+  count(hold: LookHold, picture: THREE.Texture): void {
+    this.join(hold, this.byValue.get(picture) ?? this.add([], 'texture', picture, textureBytes(picture)));
   }
 
   private add(keys: string[], kind: ShareKind, value: Shared, bytes: number): Entry {
@@ -298,14 +231,14 @@ export class LookShare {
     hold.entries.add(e);
   }
 
-  /** `hold` lets go of one piece; the last to let go disposes it. The bytes that freed. */
+  /** `hold` lets go of one piece; the last to let go disposes it, but for a picture, which is the list's to let go. The bytes that freed. */
   leave(hold: LookHold, e: Entry): number {
     e.holds.delete(hold);
     hold.entries.delete(e);
     if (e.holds.size > 0) return 0;
     for (const k of e.keys) if (this.entries.get(k) === e) this.entries.delete(k);
     if (this.byValue.get(e.value) === e) this.byValue.delete(e.value);
-    e.value.dispose();
+    if (e.kind !== 'texture') e.value.dispose();
     return e.bytes;
   }
 
@@ -380,6 +313,7 @@ export class LookShare {
     }
     const looks = { out: 0, kept: 0, building: 0 };
     for (const h of this.holds) {
+      if (h.folder === null) continue;
       if (h.building) looks.building++;
       else if (h.referenced) looks.out++;
       else looks.kept++;
@@ -390,31 +324,40 @@ export class LookShare {
   /** Everything (the page going away). */
   dispose(): void {
     for (const h of [...this.holds]) h.release();
-    for (const e of this.byValue.values()) e.value.dispose();
-    this.entries.clear();
-    this.byValue.clear();
     this.pending.clear();
   }
 }
 
 /**
- * What one look holds of the shared pieces, from the moment it starts being built until it is disposed.
- * It is the look's `RenderShare` while the look is coloured, then `shareLook` swaps the look's own copies
- * for the shared ones and lets go of whatever the finished look does not wear.
+ * What one look or plain model holds of the shared pieces, from the moment it starts being built until it
+ * is disposed. It is the look's `RenderShare` while the look is coloured, then `shareLook` swaps the
+ * look's own copies for the shared ones and lets go of whatever the finished look does not wear.
  */
 export class LookHold {
   readonly store: LookShare;
-  /** The body folder the look stands on (`lookFolder`). */
-  readonly folder: string;
+  /** The body folder the look stands on (`lookFolder`); null for a plain model, and for a look built alone, which share their pictures and no more. */
+  readonly folder: string | null;
   /** The pieces held, each once. */
   readonly entries = new Set<Entry>();
+  /** What it holds on the game's list of pictures (`wear`). */
+  private pictures: PictureHold | null = null;
   /** The look's asset once built: the look is out while that has references. Null while it is built. */
   owner: { refs: number } | null = null;
   released = false;
 
-  constructor(store: LookShare, folder: string) {
+  constructor(store: LookShare, folder: string | null) {
     this.store = store;
     this.folder = folder;
+  }
+
+  /** The listed pictures the finished body wears, taken over and counted: given back to the list as this lets go. Once a hold. */
+  wear(pictures: PictureHold): void {
+    if (this.released) {
+      pictures.give();
+      return;
+    }
+    this.pictures = pictures;
+    for (const t of pictures.textures) this.store.count(this, t);
   }
 
   /** Still being built (nothing owns it yet). */
@@ -445,6 +388,7 @@ export class LookHold {
     this.released = true;
     let n = 0;
     for (const e of [...this.entries]) n += this.store.leave(this, e);
+    this.pictures?.give();
     this.store.forgetHold(this);
     return n;
   }
@@ -452,7 +396,7 @@ export class LookHold {
 
 /**
  * What the asset cache counts of one of its assets (a model, a look or an animation pack): its own bytes,
- * how many bodies hold it, and for a look built to share what it holds of the shared pieces.
+ * how many bodies hold it, and for a model or a look what it holds of the shared pieces.
  */
 export interface Counted {
   bytes: number;
@@ -523,26 +467,27 @@ export class FreeTally {
 
 /**
  * Put a finished look on the shared pieces: every mesh onto the geometry already kept for its file, its
- * place in it, its skeleton and the triangles it draws, and every texture its materials wear onto the one
- * kept for where it came from (a render the customizer took from the share is one already). The look's
- * own copies that were swapped out were never drawn and are simply dropped. Then `hold` lets go of
- * anything it took along the way that the finished look does not wear. A mesh or texture with no known
- * source is left as the look's own, and the look's own bytes count it.
+ * place in it, its skeleton and the triangles it draws. The look's own copies that were swapped out were
+ * never drawn and are simply dropped. Its colour renders are the shared ones already (the customizer took
+ * them from the share), and the pictures its parts brought are the game's list's, which `hold` wears from
+ * here on. Then `hold` lets go of anything it took along the way that the finished look does not wear. A
+ * mesh with no known source, and a texture neither shared nor listed, is left as the look's own, and the
+ * look's own bytes count it.
  *
  * Must run before the look is prepared: its own copies are then never uploaded, and nothing is compiled
- * for them.
+ * for them. And before the character that brought the pictures gives its own holds back.
  */
 export function shareLook(hold: LookHold, src: LookSources): void {
   const store = hold.store;
   const worn = new Set<unknown>();
-  // Each of the look's own objects once, to the shared one it became: two meshes of one file can share a
-  // geometry, and two materials of one file a texture.
-  const became = new Map<unknown, Shared>();
+  // Each of the look's own geometries once, to the shared one it became: two meshes of one file can share one.
+  const became = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
   src.root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     const g = mesh.geometry;
-    let geo = became.get(g) as THREE.BufferGeometry | undefined;
+    let geo = became.get(g);
     if (!geo) {
       const from = src.meshSource(mesh);
       const key = store.keyOf(g) ?? (from ? `g|${src.skeleton}|${from.file}#${from.index}|${indexKey(g)}` : null);
@@ -551,22 +496,15 @@ export function shareLook(hold: LookHold, src: LookSources): void {
     }
     if (geo !== g) mesh.geometry = geo;
     worn.add(geo);
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      const slots = mat as unknown as Record<string, unknown>;
-      for (const k of Object.keys(slots)) {
-        const t = slots[k] as THREE.Texture | null;
-        if (!t || !t.isTexture) continue;
-        let tex = became.get(t) as THREE.Texture | undefined;
-        if (!tex) {
-          const own = store.keyOf(t);
-          const from = own ? null : src.textureSource(t);
-          tex = own ? store.share(hold, own, 'render', t, textureBytes(t)) : from ? store.share(hold, `t|${from}`, 'texture', t, textureBytes(t)) : t;
-          became.set(t, tex);
-        }
-        if (tex !== t) slots[k] = tex;
-        worn.add(tex);
-      }
-    }
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(mat);
   });
+  const textures = new Set<THREE.Texture>();
+  for (const m of materials) texturesOf(m, textures);
+  for (const t of textures) {
+    worn.add(t);
+    const render = store.keyOf(t);
+    if (render) store.share(hold, render, 'render', t, textureBytes(t));
+  }
   hold.keep(worn);
+  hold.wear(sharedImages.hold(...materials));
 }

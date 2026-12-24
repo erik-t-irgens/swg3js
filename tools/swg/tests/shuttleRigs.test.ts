@@ -3,7 +3,8 @@
 // shuttle's round is made of. Nothing of the game's data is read, so it runs on any machine; what is
 // checked is the runtime's own half -- the pieces hung on the right joints, the pose put where the
 // round says, the parked hull solid and the flying one not, the sounds, flames and shake its clips
-// mark, and everything taken down when the world goes, including a stand still loading when it went.
+// mark, and everything taken down when the world goes, including a stand still loading when it went and
+// the pictures its pieces hold of the game's one list.
 //
 // Run: node tools/swg/tests/shuttleRigs.test.ts
 
@@ -12,6 +13,8 @@ import * as THREE from 'three';
 import { Physics, RAPIER } from '../../../src/core/physics.ts';
 import { SHUTTLE_RIG_TUNE, ShuttleRigs, type RigDrive } from '../../../src/world/shuttleRigs.ts';
 import type { ShuttleState, TravelRig } from '../../../src/world/travelTerminal.ts';
+import { sharedImages } from '../../../src/world/sharedImages.ts';
+import { fileOf, listEmpty, plainFile, type ModelFile } from './listedPictures.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -23,7 +26,7 @@ const near = (a: number, b: number, eps = 1e-3) => Math.abs(a - b) < eps;
 
 // ---------------------------------------------------------------- a rig made up here
 
-function makeRig(): { scene: THREE.Group; animations: THREE.AnimationClip[] } {
+function makeRig(): ModelFile {
   const scene = new THREE.Group();
   const root = new THREE.Bone();
   root.name = 'root';
@@ -33,15 +36,12 @@ function makeRig(): { scene: THREE.Group; animations: THREE.AnimationClip[] } {
   root.add(arm);
   scene.add(root);
   const track = (times: number[], values: number[]) => new THREE.VectorKeyframeTrack('root.position', times, values);
-  return {
-    scene,
-    animations: [
-      new THREE.AnimationClip('land', 10, [track([0, 10], [0, 100, 500, 0, 0, 0])]),
-      new THREE.AnimationClip('take_off', 5, [track([0, 5], [0, 0, 0, 0, 50, 300])]),
-      new THREE.AnimationClip('loop_ground', 1 / 30, [track([0, 1 / 30], [0, 0, 0, 0, 0, 0])]),
-      new THREE.AnimationClip('loop_sky', 1 / 30, [track([0, 1 / 30], [0, 100, 500, 0, 100, 500])]),
-    ],
-  };
+  return plainFile(scene, [
+    new THREE.AnimationClip('land', 10, [track([0, 10], [0, 100, 500, 0, 0, 0])]),
+    new THREE.AnimationClip('take_off', 5, [track([0, 5], [0, 0, 0, 0, 50, 300])]),
+    new THREE.AnimationClip('loop_ground', 1 / 30, [track([0, 1 / 30], [0, 0, 0, 0, 0, 0])]),
+    new THREE.AnimationClip('loop_sky', 1 / 30, [track([0, 1 / 30], [0, 100, 500, 0, 100, 500])]),
+  ]);
 }
 const box = (w: number, h: number, d: number, name: string) => {
   const g = new THREE.Group();
@@ -79,8 +79,14 @@ const rigs = new ShuttleRigs({
   },
   forget: (m) => forgotten.push(...m),
 });
-// The network stood in for: the rig and its pieces handed over as a loader would. The door is glass.
+// The network stood in for: the rig and its pieces handed over as a loader would. The door is glass, and wears the hull's own
+// picture beside one of its own.
 let loads = 0;
+const HULL_PLATE = { seed: 1, w: 64, h: 64 };
+const mapped = (g: THREE.Group, map: THREE.Texture, normalMap: THREE.Texture | null = null): THREE.Group => {
+  Object.assign((g.children[0] as THREE.Mesh).material, { map, normalMap });
+  return g;
+};
 const glassDoor = () => {
   const g = box(0.2, 2, 1, 'door');
   ((g.children[0] as THREE.Mesh).material as THREE.Material).userData.glass = true;
@@ -90,7 +96,8 @@ const glassDoor = () => {
   loadAsync: async (url: string) => {
     loads++;
     if (url.endsWith('rig.glb')) return makeRig();
-    return { scene: url.endsWith('hull.glb') ? box(4, 2, 10, 'hull') : glassDoor(), animations: [] };
+    if (url.endsWith('gone.glb')) throw new Error('missing');
+    return url.endsWith('hull.glb') ? fileOf([HULL_PLATE], ([plate]) => mapped(box(4, 2, 10, 'hull'), plate)) : fileOf([HULL_PLATE, { seed: 2, w: 32, h: 32 }], ([plate, pane]) => mapped(glassDoor(), plate, pane));
   },
 };
 
@@ -119,6 +126,8 @@ const worldY = (o: THREE.Object3D) => {
   ok(!!shuttle && shuttle.position.equals(new THREE.Vector3(100, 20, -30)) && !shuttle.visible, 'on its pad and not shown until its round says so');
   ok(!!joint('hull') && joint('hull').parent?.parent?.name === 'root' && joint('door').parent?.parent?.name === 'arm', 'each piece hangs on the joint its client data names');
   ok(joint('hull').castShadow && !joint('door').castShadow, 'its glass casts no shadow though the preparation had every piece cast, as a hull flown from the garage in its place does');
+  const map = (o: THREE.Object3D): THREE.Texture | null => ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).map;
+  ok(!!map(joint('hull')) && map(joint('hull')) === map(joint('door')) && sharedImages.pictures.worn === 2 && sharedImages.pictures.wearers === 3, "the hull and the door wear one texture of the game's list for the picture both files carry");
 }
 
 // ---------------------------------------------------------------- posed by its round
@@ -289,8 +298,20 @@ const worldY = (o: THREE.Object3D) => {
   await new Promise((r) => setTimeout(r, 0));
   ok(forgotten.length > 0, "and the rigs' materials are forgotten before they are disposed");
   ok(rigs.describe().stood === 0, 'nothing is left stood');
+  ok(listEmpty(), "and none of its pictures is left on the game's list");
+  // A rig whose first load the world going overtakes, and one with a piece that will not load, leave none either.
+  const under = rigs.stand('u', { ...rig, file: 'travel/under/rig.glb' }, '', pad, false, clock);
+  rigs.clear();
+  ok(!(await under), 'a rig still loading when the world went is dropped');
+  await new Promise((r) => setTimeout(r, 0));
+  ok(listEmpty(), 'and its pictures go as it lands');
+  const warn = console.warn;
+  console.warn = () => {};
+  const short = await rigs.stand('s', { ...rig, file: 'travel/short/rig.glb', parts: [...rig.parts, { joint: 'arm', file: 'travel/gone.glb' }] }, '', pad, false, clock);
+  console.warn = warn;
+  ok(!short && listEmpty(), 'a rig with a piece that will not load gives back what its other pieces brought');
   const again = await rigs.stand('d', rig, '', pad, false, clock);
-  ok(again && loads > 3, 'and the next world loads its rig again rather than using what was disposed');
+  ok(again && loads > 3 && sharedImages.pictures.wearers === 3, 'and the next world loads its rig again rather than using what was disposed');
 }
 
 {
@@ -454,7 +475,7 @@ const worldY = (o: THREE.Object3D) => {
     shake: (a) => shakes.push(a),
   });
   (fxRigs as unknown as { loader: { loadAsync(url: string): Promise<unknown> } }).loader = {
-    loadAsync: async (url: string) => (url.endsWith('rig.glb') ? makeRig() : { scene: url.endsWith('hull.glb') ? box(4, 2, 10, 'hull') : box(0.2, 2, 1, 'door'), animations: [] }),
+    loadAsync: async (url: string) => (url.endsWith('rig.glb') ? makeRig() : plainFile(url.endsWith('hull.glb') ? box(4, 2, 10, 'hull') : box(0.2, 2, 1, 'door'))),
   };
   const fxRig: TravelRig = {
     ...rig,

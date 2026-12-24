@@ -471,7 +471,7 @@ function order(over: Partial<FollowOrder> = {}): FollowOrder {
   // The world steps it before the bodies think, clears it with itself, and the standing people keep off it.
   const stepAt = world.indexOf('this.followers.step(dt, this.playerTarget);');
   ok(stepAt > 0 && stepAt < world.indexOf('this.mobiles?.update(dt, { now: this.simTime'), 'the world places the followers before the bodies think');
-  ok(/this\.followers\.clear\(\);/.test(body(world, /private unload\(\): void \{/)), "and lets them go in its own unload, which is a travel and the select screen");
+  ok(/this\.followers\.clear\(\);/.test(body(world, /private unload\(same = false\): void \{/)), "and lets them go in its own unload, which is a travel and the select screen");
   ok(/keeps: \(m\) => this\.followers\.holds\(m\),/.test(world), 'the standing people are told which bodies the followers hold');
   // Put down for distance, or for standing outside the copy of a dungeon the player is in (`scope`): either way never one a follower holds.
   ok(/const outside = away > PEOPLE_TUNE\.drop[^;]*;\s*if \(outside && !\(here\.body && deps\.keeps\?\.\(here\.body\)\)\)/.test(people) && /deps\?\.keeps\?\.\(b\)/.test(people) && /deps\.keeps\?\.\(b\)\) continue;/.test(people), 'and put none of them down for distance, for the cap or for memory');
